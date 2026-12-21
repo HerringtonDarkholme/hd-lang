@@ -626,11 +626,14 @@ impl Ck<'_, '_> {
         let (r, ft, own) = self.closure_with(n, parts, None)?;
         let l = named_closure_binding(own)?;
         let caps = self.closure_caps(r);
+        let group_open = self.spec.local_rows.is_some();
         // `closure_with` enters a named generic closure in `local_generics`.
         let g = self.local_generic_entry(l)?;
         g.fn_ty = ft;
         g.const_inputs = None;
-        g.caps = Some(caps);
+        // Inside an open group its captures are known once the group is
+        // solved, which sets them.
+        g.caps = (!group_open).then_some(caps);
         let sub = g.sub as usize;
         let body = self.b.body_mut();
         body.local_ty[l.idx()] = ft;
@@ -739,6 +742,60 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
+    /// Captures outer local `l` into the closure of sub `mark`, open or
+    /// closed. A closed closure's capture list moves to the end of the
+    /// body's captures with `l` after it. A local function group learns
+    /// such a capture only once it is solved ([`Ck::finish_local_rows`]).
+    pub(crate) fn capture_late(&mut self, mark: hd_tir::ir::SubMark, late: &[(usize, LocalId)]) {
+        if self.subs.iter().any(|s| s.mark == mark) {
+            for &(_, l) in late {
+                self.b.capture(mark, l);
+            }
+            return;
+        }
+        let sub = mark.sub().raw();
+        let body = self.b.body_mut();
+        let Some(at) = (0..body.len()).rev().find_map(|i| {
+            (body.tags[i] == Tag::Closure
+                && body.data[i][0] == sub
+                && body.record(body.data[i][1]).len() == 2)
+                .then_some(body.data[i][1] as usize)
+        }) else {
+            return;
+        };
+        let (start, len) = (body.extra[at + 1] as usize, body.extra[at + 2] as usize);
+        let had = body.cap_local[start..start + len].to_vec();
+        // The order the captures would have had: before its `i`th
+        // capture, the late ones of each use it had made `i` captures at.
+        let mut caps: Vec<LocalId> = Vec::with_capacity(had.len() + late.len());
+        for i in 0..=had.len() {
+            for &(_, l) in late.iter().filter(|(k, _)| *k == i) {
+                if !caps.contains(&l) {
+                    caps.push(l);
+                }
+            }
+            if let Some(&l) = had.get(i)
+                && !caps.contains(&l)
+            {
+                caps.push(l);
+            }
+        }
+        if caps == had {
+            return;
+        }
+        let moved = body.cap_local.len();
+        body.cap_local.extend_from_slice(&caps);
+        // ruled out: a body's capture count fits the u32 its records hold,
+        // as `TirBuilder::close_sub` writes them.
+        body.extra[at + 1] = u32::try_from(moved).unwrap_or(u32::MAX);
+        body.extra[at + 2] = u32::try_from(caps.len()).unwrap_or(u32::MAX);
+        // A value of the closure's own type made before holds its new
+        // captures once the group's solution is given to the body.
+        let tys: Vec<Ty> = caps.iter().map(|l| body.local_ty[l.idx()]).collect();
+        let tys = self.pool().list(&tys);
+        self.spec.solved_captures_mut().insert(sub, tys);
+    }
+
     /// The outer locals the closure `r` captures.
     pub(crate) fn closure_caps(&mut self, r: Ref) -> Vec<LocalId> {
         let body = self.b.body_mut();
@@ -823,7 +880,6 @@ impl Ck<'_, '_> {
             };
             self.unsolvable_const_slots(&g.generics, &named, explicit.len(), &mut vars, n);
         }
-        self.row_argument_vars(self.gen_owner, &vars, n);
         let (owner, first) = (self.gen_owner, g.first);
         let inst = |t: Ty| {
             pool.subst(t, &|p: ParamRef| {
@@ -921,10 +977,14 @@ impl Ck<'_, '_> {
         );
         // Its captures cross every closure open around this use; inside
         // its own body they are its own.
-        self.local_capture_use(g.sub);
-        if let Some(caps) = &g.caps {
-            for &c in caps {
-                self.note_capture(c);
+        match &g.caps {
+            Some(caps) => {
+                for &c in caps {
+                    self.note_capture(c);
+                }
+            }
+            None => {
+                self.local_generic_use(g.sub);
             }
         }
         let list = pool.list(vars);

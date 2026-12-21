@@ -572,7 +572,6 @@ impl Ck<'_, '_> {
             }
         }
         let (r, mut t) = self.literal_at(first, strip, n);
-        self.row_argument_vars(DefId::NONE, &[t], n);
         if let Some(fixed) = primitive {
             self.expect_ty(t, fixed, n, "literal", ExpectPosition::General);
             t = fixed;
@@ -3732,7 +3731,6 @@ impl Ck<'_, '_> {
                 self.infer.fresh(pool, VarKind::General)
             });
         }
-        self.row_argument_vars(def, &targs, n);
         // An expected type of the same declaration solves the inferred
         // arguments first, so a field sees its substituted type.
         if let Some(w) = want
@@ -5234,22 +5232,14 @@ impl Ck<'_, '_> {
             l
         });
         let infer_recursive_row = own.is_some() && written.is_none();
-        let source_base = self.spec.row_sources.len();
-        let bank = self.spec.row_banks.len();
-        let group_root = own.is_some() && self.spec.local_rows.is_none();
-        if group_root {
-            self.spec.row_banks_mut().push(HashMap::default());
-            *self.spec.local_rows_mut() = Some(crate::local_rows::LocalRows::Discover(
-                crate::local_rows::Discovery::new(n.index(), self.gen_owner),
-            ));
-        }
+        // A named local function opens a group of omitted rows, unless one
+        // is open: the group is checked once and solved at its end.
+        let group_root = own.is_some() && self.local_rows_open(n.index());
         let header = infer_recursive_row
             .then(|| self.local_row_header(n.index()))
             .flatten();
         own_row = header.unwrap_or(own_row);
-        loop {
-            // One discovery and one final traversal per lexical group.
-            // Nested declarations never retry their own subtrees.
+        {
             if let Some(l) = own {
                 let t = pool
                     .fn_ty(pool.list(&ptys), public_ret, own_row)
@@ -5258,19 +5248,13 @@ impl Ck<'_, '_> {
                     .intern();
                 self.b.body_mut().local_ty[l.idx()] = t;
             }
-            let discovering = group_root
-                && matches!(
-                    self.spec.local_rows,
-                    Some(crate::local_rows::LocalRows::Discover(_))
-                );
             let _result_scope = (n.kind() == SyntaxKind::FnDecl || parts.ret.is_some())
                 .then(|| crate::results::local_scope(self.cx, n, parts.ret.is_none(), ret));
-            // One traversal of the body: the discovery's, or the final one.
             let pass = |ck: &mut Self| -> StageResult<(Ref, Ty)> {
                 crate::work::local_body(ck, n.index());
                 let first = ck.b.body().len();
                 let mark = ck.b.open_sub(&params);
-                ck.local_capture_open(mark.sub().raw(), n.index(), local_base, own);
+                ck.local_capture_open(mark.sub().raw(), local_base, own);
                 // A generic local function's name: what its uses instantiate, over
                 // its type so far (the written result and row), for a recursive
                 // call in its body.
@@ -5278,14 +5262,12 @@ impl Ck<'_, '_> {
                     let mut g = g.clone();
                     g.sub = mark.sub().raw();
                     g.fn_ty = ck.b.local_ty(l);
-                    if let Some(caps) = ck.local_capture_header(n.index()) {
-                        g.caps = Some(caps);
-                    }
                     ck.spec.local_generics_mut().insert(l, g);
                 }
                 ck.subs.push(OpenSub {
                     mark,
                     depth: ck.scopes.depth(),
+                    locals: local_base,
                     writes: None,
                 });
                 ck.rets.push(ret);
@@ -5316,7 +5298,9 @@ impl Ck<'_, '_> {
                     Some(crate::body::RowFrame::Closure {
                         written: Some(r), ..
                     }) => r,
-                    Some(crate::body::RowFrame::Closure { used, .. }) => pool.row(&used),
+                    Some(crate::body::RowFrame::Closure { used, .. }) => {
+                        ck.settle_row(pool.row(&used))
+                    }
                     _ => hd_types::RowId::EMPTY,
                 };
                 ck.rets.pop();
@@ -5338,14 +5322,8 @@ impl Ck<'_, '_> {
                     }
                     ck.local_row_equation(header, row);
                 }
-                let exported_row = if matches!(
-                    ck.spec.local_rows,
-                    Some(crate::local_rows::LocalRows::Discover(_))
-                ) {
-                    header.unwrap_or(row)
-                } else {
-                    row
-                };
+                // Inside its group a function is known by its row parameter.
+                let exported_row = header.unwrap_or(row);
                 let ft = pool
                     .fn_ty(pool.list(&ptys), public_ret, exported_row)
                     .suspends(suspends)
@@ -5368,76 +5346,27 @@ impl Ck<'_, '_> {
                 ck.send_unique(mark, first, n);
                 let lifted = ck.wire_lift(mark, first, ft, n).unwrap_or(ft);
                 let r = ck.b.close_sub(mark, root, lifted, n.index());
-                if matches!(
-                    ck.spec.local_rows,
-                    Some(crate::local_rows::LocalRows::Discover(_))
-                ) {
+                if ck.spec.local_rows.is_some() {
                     let caps = ck.closure_caps(r);
                     ck.local_capture_close(mark.sub().raw(), &caps);
                 }
                 Ok((r, ft))
             };
-            let (r, ft) = if discovering {
-                // The discovery runs as a trial whose rollback undoes its
-                // growth; its solution goes on in the final traversal.
-                let found = self.trial(|ck| {
-                    let (r, ft) = pass(ck)?;
-                    let Some(crate::local_rows::LocalRows::Discover(discovery)) =
-                        ck.spec.local_rows_mut().take()
-                    else {
-                        return Ok(Settle::Keep(Err((r, ft))));
-                    };
-                    let crate::local_rows::Solution {
-                        rows: settled,
-                        errors,
-                        captures,
-                    } = discovery.solve(ck)?;
-                    // All rows share one variable/origin index for this
-                    // group; no per-body scan of accumulated sources.
-                    let rows: Vec<_> = settled.iter().map(|(_, row)| *row).collect();
-                    let mut roots = ptys.clone();
-                    roots.extend([public_ret, ret]);
-                    roots.extend(wrow.map(|row| pool.intern_ty(&TyData::Row(row))));
-                    roots.extend(ck.closure_caps(r).into_iter().map(|l| ck.b.local_ty(l)));
-                    let seed = ck.recursive_row_seeds(&rows, &roots, source_base);
-                    *ck.spec.local_rows_mut() =
-                        Some(crate::local_rows::LocalRows::Discover(discovery));
-                    let at: Vec<_> = settled.into_iter().map(|(at, _)| at).collect();
-                    Ok(Settle::Undo(Ok((seed, at, errors, captures))))
-                })?;
-                match found {
-                    Ok((seed, at, errors, captures)) => {
-                        let rows = self.restore_row_seeds(seed, bank);
-                        let rows: HashMap<_, _> = at.into_iter().zip(rows).collect();
-                        own_row = rows.get(&n.index()).copied().unwrap_or(own_row);
-                        *self.spec.local_rows_mut() = Some(crate::local_rows::LocalRows::Final {
-                            rows,
-                            errors,
-                            diag_base: self.diags.code.len(),
-                            captures,
-                            replay: crate::local_rows::CaptureReplay::new(
-                                self.b.body().local_ty.len(),
-                            ),
-                        });
-                        continue;
-                    }
-                    Err(done) => done,
-                }
-            } else {
-                pass(self)?
-            };
+            let (r, mut ft) = pass(self)?;
             if opaque.is_some() {
                 self.spec.strict_rets_mut().truncate(strict_before);
             }
             if group_root {
-                self.finish_local_rows();
-                self.spec.row_banks_mut().pop();
-                if self.spec.row_banks.is_empty() {
-                    self.spec.row_sources_mut().truncate(source_base);
+                self.finish_local_rows()?;
+                // The function's own name and value take its solved row.
+                if let Some(l) = own {
+                    let t = self.settle_ty(self.b.local_ty(l));
+                    self.b.body_mut().local_ty[l.idx()] = t;
                 }
+                ft = self.settle_ty(ft);
             }
             self.scopes.pop();
-            return Ok((r, ft, own));
+            Ok((r, ft, own))
         }
     }
 
@@ -6023,7 +5952,7 @@ impl Ck<'_, '_> {
         let Some((key, key_trait)) = self.key_node(kn)? else {
             return Ok((Ref(NONE), Ty::POISON));
         };
-        self.require_key(key, n, kn);
+        self.require_key(key, n);
         let supplier = self.selected_key_supplier(key);
         let TyData::TraitValue {
             def: supplier_trait,

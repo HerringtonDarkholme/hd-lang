@@ -1,0 +1,28 @@
+# @dump: diagnostics
+# expected: the closure calls the group, whose row is Tag, so a pure `Fn` bound fails
+use std.ops.{Fn}
+
+trait Tag:
+    fn name(&self) -> string
+
+struct FixedTag:
+    value: string
+
+impl Tag for FixedTag:
+    fn name(&self) -> string:
+        self.value
+
+fn apply[F < Fn() -> string](value: F) -> string:
+    value()
+
+fn outer() -> string $ Tag:
+    fn walk[V < Display & 'static & Copy](v: V, k: i32) -> string:
+        if k == 0:
+            return $.use(Tag).name()
+        g := fn(): walk(v, k - 1)
+        apply(g)
+    walk(1, 2)
+
+pub fn main() -> void $ Console:
+    $.with(Tag=FixedTag { value: "t" }):
+        println(outer())

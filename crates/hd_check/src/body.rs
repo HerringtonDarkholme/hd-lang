@@ -363,6 +363,9 @@ impl LocalSet {
 pub(crate) struct OpenSub {
     pub mark: SubMark,
     pub depth: usize,
+    /// The body's locals before the closure: a local older than these is
+    /// outside it, so a read of it inside is a capture.
+    pub locals: usize,
     /// The first captured local the closure changes, if any: such a
     /// closure implements `FnMut` but not `Fn` (`fn.trait.read-only`).
     pub writes: Option<LocalId>,
@@ -564,6 +567,10 @@ pub(crate) struct Ck<'a, 'c> {
     /// `F < Fn(..)` parameter or a type parameter field. Only that closure
     /// may capture local references (`ref.generic.outlives.argument`).
     pub local_capture_argument: Option<hd_base::NodeIdx>,
+    /// The row pairs a permission fit took as equal because a row of the
+    /// open local function group decides them ([`Ck::rows_equal`]). The
+    /// conversion that asked defers their check ([`Ck::defer_equal`]).
+    pub row_pairs: std::cell::RefCell<Vec<(RowId, RowId)>>,
     /// Each closure expression whose parameter annotations write a
     /// lifetime: the lifetime each local reference slot of its inputs
     /// writes, in [`hd_types::Types::ref_slots`] order, 0 where none, `k`
@@ -898,8 +905,8 @@ pub(crate) fn new_ck<'a, 'c>(
             declared_tys: HashSet::default(),
             local_ref_call_targs: Vec::new(),
             fn_bounds: HashMap::default(),
-            row_banks: Vec::new(),
-            row_sources: Vec::new(),
+            solved_rows: HashMap::default(),
+            solved_captures: HashMap::default(),
             local_rows: None,
             place_root: None,
             crossing_uses: HashSet::default(),
@@ -976,6 +983,7 @@ pub(crate) fn new_ck<'a, 'c>(
         shown: None,
         run_loans: None,
         local_capture_argument: None,
+        row_pairs: std::cell::RefCell::default(),
         closure_lifetimes: HashMap::default(),
         static_values: Vec::new(),
         static_annotation: Vec::new(),
@@ -2931,7 +2939,16 @@ impl Ck<'_, '_> {
         if self.diags.len() == before && !joined {
             self.solve_nested_rows(got, want, 0);
         }
-        if self.diags.len() == before && !joined && !self.perm_fits(got, want, true, 0) {
+        self.row_pairs.get_mut().clear();
+        let fits = self.diags.len() != before || joined || self.perm_fits(got, want, true, 0);
+        let pairs = std::mem::take(self.row_pairs.get_mut());
+        // A row the open local function group decides: whether the
+        // conversion is explicit is known once the group is solved.
+        let mut open_rows = !pairs.is_empty();
+        if fits && !pairs.is_empty() {
+            self.defer_equal(pairs, (got, want), n, what);
+        }
+        if !fits {
             let (want_s, got_s) = self.show_pair(want, got);
             let msg = format!(
                 "in {what}: expected {want_s}, found {got_s}; convert the value explicitly"
@@ -2947,6 +2964,7 @@ impl Ck<'_, '_> {
                 pool.get(self.infer.resolve(pool, ws)),
             )
         {
+            open_rows |= self.local_row_open(gr) || self.local_row_open(wr);
             self.fit_row(gr, wr, n, what);
         }
         // An accepted conversion whose types still differ is explicit
@@ -2960,8 +2978,9 @@ impl Ck<'_, '_> {
                 // A type still open here, as an open literal class's
                 // (`types.literal.local.class.open`), may differ only once
                 // it settles: the kind is decided then
-                // (`Deferred::Conversion`).
-                if [gr, wr].iter().any(|t| pool.has_infer(*t)) {
+                // (`Deferred::Conversion`). So is one whose rows the open
+                // local function group decides.
+                if open_rows || [gr, wr].iter().any(|t| pool.has_infer(*t)) {
                     let c = self.b.coerce(Coercion::Identity, NONE, r, want, n.index());
                     self.defer(Deferred::Conversion(c, got, want));
                     return c;
@@ -3048,6 +3067,8 @@ impl Ck<'_, '_> {
         } else {
             result
         };
+        // A closed local function group's row, solved.
+        let row = self.settle_row(row);
         Some([input, output, pool.intern_ty(&TyData::Row(row))])
     }
 
@@ -4213,6 +4234,24 @@ impl Ck<'_, '_> {
         // the plain-function case; the checker also admits the lowered
         // constructor of a suspending function, whose coercion is driven
         // by its generic bound rather than an expected concrete type.
+        // A function value whose row an open local function group decides
+        // waits for the group's solution, as a goal on an unknown type does.
+        if self.function_row_waits(tref) {
+            self.defer_goal(PendingGoal {
+                operand,
+                result: hd_tir::ir::Ref(hd_tir::ir::NONE),
+                region_source: source,
+                report,
+                tref,
+                at: at.index(),
+                kind: Waiting::Bound {
+                    code,
+                    method: DefId::NONE,
+                    context_bound: Ty::VOID,
+                },
+            });
+            return Ok(None);
+        }
         if let Some(evidence) = self.function_evidence(tref) {
             return Ok(Some(evidence));
         }
@@ -4507,6 +4546,18 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         self.infer.unify_batch(pool, learned).is_ok()
+    }
+
+    /// Whether `tref` asks `Fn` or `FnMut` of a function value whose row
+    /// names a row of the open local function group.
+    fn function_row_waits(&self, tref: TraitRef) -> bool {
+        let known = &self.cx.names.known;
+        if tref.trait_ != known.fn_trait && tref.trait_ != known.fn_mut_trait {
+            return false;
+        }
+        let pool = self.pool();
+        let t = self.fn_view(self.resolved(self.infer.shallow(pool, tref.self_ty)));
+        matches!(pool.get(t), TyData::Fn { row, .. } if self.local_row_open(row))
     }
 
     /// The unique sealed Fn/FnMut implementation learns its argument,
@@ -5162,6 +5213,9 @@ impl Ck<'_, '_> {
         };
         let node = self.cx.src.parse.tree.node(g.at);
         self.move_to(self.cx.src.span(node).lo);
+        if self.function_row_waits(tref) {
+            return Ok(false);
+        }
         if self.function_evidence(tref).is_some() {
             return Ok(true);
         }
@@ -6536,7 +6590,7 @@ impl Ck<'_, '_> {
     /// other constraint take their default type (`crates/hd_check/DESIGN.md` (type checking) §3.6).
     pub(crate) fn zonk(&mut self, t: Ty) -> Ty {
         let pool = self.pool();
-        let r = self.infer.resolve(pool, t);
+        let r = self.settle_ty(self.infer.resolve(pool, t));
         if !pool.has_infer(r) {
             return if pool.has_assoc(r) {
                 self.normalize_deep(r).unwrap_or(r)
@@ -6574,7 +6628,7 @@ impl Ck<'_, '_> {
     /// is the empty row, the least solution.
     pub(crate) fn zonk_row(&mut self, row: RowId) -> RowId {
         let pool = self.pool();
-        let row = self.infer.resolve_row(pool, row);
+        let row = self.settle_row(self.infer.resolve_row(pool, row));
         let mut d = pool.row_data(row);
         if !d.keys.iter().any(|k| pool.has_infer(*k)) {
             return row;

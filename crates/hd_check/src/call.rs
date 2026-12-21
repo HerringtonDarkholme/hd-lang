@@ -1402,13 +1402,7 @@ impl Ck<'_, '_> {
     /// A call with an argument that is already an error, or has type
     /// `never` because of one, reports nothing more: that error stands
     /// for the whole call.
-    pub(crate) fn open_call_params(
-        &mut self,
-        owner: DefId,
-        vars: &[Ty],
-        refs: &[Ref],
-        n: NodeRef<'_>,
-    ) {
+    pub(crate) fn open_call_params(&mut self, vars: &[Ty], refs: &[Ref], n: NodeRef<'_>) {
         let pool = self.pool();
         let poisoned = refs.iter().any(|r| {
             r.as_inst().is_none_or(|i| {
@@ -1419,7 +1413,6 @@ impl Ck<'_, '_> {
         if poisoned {
             return;
         }
-        self.row_argument_vars(owner, vars, n);
         for &v in vars {
             if self.unsolved(v) {
                 self.defer(Deferred::CallParam(v, n.index()));
@@ -2085,6 +2078,15 @@ impl Ck<'_, '_> {
             _ => want,
         };
         let before = self.diags.len();
+        // A closure whose row the open local function group decides takes
+        // its own type when that row is the only difference: the group's
+        // solution must then fit the bound's row (`req.row.subsume`).
+        if open
+            && e.kind() == SyntaxKind::ClosureExpr
+            && let Some(own) = self.closure_type_open_row(r, t, want, e, read_only)
+        {
+            return (r, own);
+        }
         let r = self.coerce(r, t, want, e, "argument", ExpectPosition::General);
         if self.diags.len() > before {
             (r, Ty::POISON)
@@ -2099,6 +2101,45 @@ impl Ck<'_, '_> {
             // (`req.row.subsume`).
             (r, want)
         }
+    }
+
+    /// The own type of closure literal `r` of type `got`, for the bound
+    /// signature `want`, when the two unify but for a function row the
+    /// open local function group decides, against a known row. The row
+    /// fit waits for the group's solution.
+    fn closure_type_open_row(
+        &mut self,
+        r: Ref,
+        got: Ty,
+        want: Ty,
+        e: NodeRef<'_>,
+        read_only: bool,
+    ) -> Option<Ty> {
+        let pool = self.pool();
+        let got = self.resolved(self.infer.resolve(pool, got));
+        let want = self.resolved(self.infer.resolve(pool, want));
+        let (TyData::Fn { row: gr, .. }, TyData::Fn { row: wr, .. }) =
+            (pool.get(got), pool.get(want))
+        else {
+            return None;
+        };
+        let wr = self.infer.resolve_row(pool, wr);
+        let row_var =
+            (pool.row_data(wr).keys.iter()).any(|k| matches!(pool.get(*k), TyData::Infer(_)));
+        if !self.local_row_open(gr) || self.local_row_open(wr) || row_var {
+            return None;
+        }
+        let mut same = pool.get(got);
+        if let TyData::Fn { row, .. } = &mut same {
+            *row = wr;
+        }
+        let (same, want) = (self.norm_ty(pool.intern_ty(&same)), self.norm_ty(want));
+        if !self.unify_now(same, want) {
+            return None;
+        }
+        let own = self.closure_type(r, want, read_only)?;
+        self.defer_fit(gr, wr, e, "argument");
+        Some(own)
     }
 
     /// The own type of closure literal `r`, written for a bare type
@@ -3799,10 +3840,7 @@ impl Ck<'_, '_> {
             self.fill_method_defaults(&m.sig, &m.vars, &inst, want)?;
             Vec::new()
         };
-        if let Some((impl_def, args)) = m.impl_owner() {
-            self.row_argument_vars(impl_def, args, n);
-        }
-        self.open_call_params(def, &m.vars, &refs, n);
+        self.open_call_params(&m.vars, &refs, n);
         let pending_start = self.spec.deferred.len();
         match form {
             // `h.fact::[D]()` on a structure handle reads a typed fact
@@ -4791,13 +4829,11 @@ impl Ck<'_, '_> {
                 match name.as_str() {
                     "Some" | "None" => {
                         let t = self.infer.fresh(pool, VarKind::General);
-                        self.row_argument_vars(self.cx.names.known.option, &[t], v);
                         self.optional(t)
                     }
                     _ => {
                         let a = self.infer.fresh(pool, VarKind::General);
                         let b = self.infer.fresh(pool, VarKind::General);
-                        self.row_argument_vars(self.cx.names.known.result, &[a, b], v);
                         pool.intern_ty(&TyData::Adt(
                             AdtId::Declared(self.cx.names.known.result),
                             pool.list(&[a, b]),
@@ -7489,10 +7525,6 @@ impl Ck<'_, '_> {
             choice: recv.map(|r| r.1).filter(|&c| c != PENDING_CHOICE),
         };
         let m = self.instantiate(method, sig, &explicit, owner, n)?;
-        if let crate::fnref::Owner::Trait { args, .. } = &m.owner {
-            self.row_argument_vars(trait_, args, n);
-        }
-        self.row_argument_self(trait_, self_ty, n);
         let name = self
             .cx
             .lookup

@@ -57,19 +57,12 @@ fn check_local_row_work(source: &str, bodies: usize) {
         .collect();
     assert_eq!(counts.len(), bodies);
     for c in &counts {
-        assert!(
-            c.checks <= 2,
-            "{} {:?}: {} body checks",
-            c.owner,
-            c.at,
-            c.checks
-        );
+        assert_eq!(c.checks, 1, "{} {:?}: body checks", c.owner, c.at);
     }
-    assert_eq!(counts.iter().map(|c| c.checks).sum::<usize>(), 2 * bodies);
 }
 
 #[test]
-fn nested_recursive_bodies_are_checked_twice_independent_of_depth() {
+fn nested_recursive_bodies_are_checked_once_independent_of_depth() {
     for depth in [5, 20, 80] {
         check_local_row_work(&nested(depth), depth);
     }

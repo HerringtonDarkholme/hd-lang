@@ -746,22 +746,16 @@ impl Ck<'_, '_> {
     /// Records the reference's type variables, decided at the end of the
     /// statement (`fn.type.generic.default`, `fn.type.generic.unsolved`).
     fn open_ref_params(&mut self, m: &Member, n: NodeRef<'_>) {
-        self.row_argument_vars(m.def, &m.vars, n);
         let pool = self.pool();
         let empty_row = pool.intern_ty(&TyData::Row(RowId::EMPTY));
         match &m.owner {
             Owner::Item => {}
-            Owner::Impl { def, args } => {
-                self.row_argument_vars(*def, args, n);
+            Owner::Impl { args, .. } => {
                 for a in args {
                     self.defer(Deferred::RefParam(*a, None, n.index()));
                 }
             }
-            Owner::Trait {
-                def, self_ty, args, ..
-            } => {
-                self.row_argument_vars(*def, args, n);
-                self.row_argument_self(*def, *self_ty, n);
+            Owner::Trait { self_ty, args, .. } => {
                 self.defer(Deferred::RefParam(*self_ty, None, n.index()));
                 for a in args {
                     self.defer(Deferred::RefParam(*a, None, n.index()));

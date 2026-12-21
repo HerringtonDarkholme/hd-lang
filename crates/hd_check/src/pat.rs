@@ -658,7 +658,6 @@ impl Ck<'_, '_> {
                                 pool.list(&[elem]),
                             ))
                         });
-                        self.row_argument_vars(hd_base::DefId::NONE, &vs, p);
                         let tt = pool.product(pool.list(&vs), rest);
                         self.expect_ty(tt, t, p, "pattern", ExpectPosition::General);
                         (vs, rest)

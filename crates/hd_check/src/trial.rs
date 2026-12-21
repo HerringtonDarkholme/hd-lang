@@ -106,8 +106,7 @@ outlives_plain!(
     Ref,
     NotImplemented,
     Outcome,
-    hd_base::NodeIdx,
-    crate::local_rows::CaptureSource
+    hd_base::NodeIdx
 );
 
 impl Outlives for hd_types::RowId {

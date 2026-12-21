@@ -1,0 +1,15 @@
+# @dump: diagnostics
+# expected: the closure's row is decided by the group; its pure `Fn` bound waits for that and holds
+use std.ops.{Fn}
+
+fn apply[F < Fn() -> string](value: F) -> string:
+    value()
+
+fn show[U < Display & 'static & Copy](extra: U) -> string:
+    fn both[V < Display & 'static & Copy](v: V, u: U) -> string:
+        g := fn(): "($v)"
+        apply(g)
+    both("q", extra)
+
+pub fn main() -> void $ Console:
+    println(show(1))
