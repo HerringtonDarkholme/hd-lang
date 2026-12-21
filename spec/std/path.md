@@ -144,13 +144,11 @@ The tables below show the POSIX results.
 | `Path("a")` and `"/b"` | `Path("/b")` |
 | `Path("")` and `"b"` | `Path("b")` |
 
-> **Why.** The explicit POSIX methods and their edge cases are Rust's `Path::join`,
-> `parent`, `file_name`, `extension`, `file_stem`, and `with_extension` on
-> Unix, so the dotfile,
-> trailing-slash, and root rows match there. Go's `filepath.Join` also
-> cleans the result, which Rust and this chapter do not. `part` is a
-> `string`, since hd has no `AsRef`; a `Path` argument is written
-> `string(path)`.
+> **Why.** The POSIX methods follow Rust's Unix `Path::join`, `parent`, `file_name`, `extension`, `file_stem` and `with_extension`.
+> This includes dotfiles, trailing slashes and roots.
+> Go's `filepath.Join` also cleans the result. hd and Rust preserve it.
+>
+> Since hd has no `AsRef`, `part` is a `string`. Pass a `Path` as `string(path)`.
 
 
 ## Absolute Paths
@@ -212,11 +210,27 @@ Each module declares the following functions:
 
 ### POSIX Dialect
 
+```hd complete
+use std.path.Path
+use std.path.posix
+
+fn rooted() -> bool:
+    posix.is_absolute(Path("/tmp"))
+```
+
 1. r[std-path.posix.separator] The POSIX dialect uses `/` as its only separator and treats a path starting with `/` as rooted and absolute.
 2. r[std-path.posix.file-operations] Its `join`, `parent`, `file_name`, `extension`, `file_stem`, and `with_extension` functions follow [Path Operations](#path-operations), taking the receiver as their first argument.
 3. r[std-path.posix.other-text] Backslashes, colons, and drive-looking text have no special meaning in this dialect.
 
 ### Windows Dialect
+
+```hd complete
+use std.path.Path
+use std.path.windows
+
+fn drive_relative() -> bool:
+    windows.is_absolute(Path("C:notes"))  # false
+```
 
 1. r[std-path.windows.separator] The Windows dialect recognizes both `/` and `\` as separators, except after a verbatim prefix, where only `\` separates components.
 2. r[std-path.windows.drive] A drive prefix is an ASCII letter followed by `:`, and a drive path is rooted only when a separator follows that prefix.
@@ -227,15 +241,22 @@ Each module declares the following functions:
 7. r[std-path.windows.join.prefix] A `part` with a prefix replaces the whole path, and an empty base path returns `Path(part)`.
 8. r[std-path.windows.join.root] A rooted `part` without a prefix replaces the base's components while retaining its prefix.
 9. r[std-path.windows.join.relative] A relative `part` follows the base with a `\` unless the base ends in a separator or is a bare nonverbatim drive prefix.
-10. r[std-path.windows.join.verbatim] Appending nonempty prefix-free text to a verbatim base interprets the appended text's own components, skips its `.`, and lets its `..` remove a preceding ordinary component without crossing the root.
+10. r[std-path.windows.join.verbatim] When appending nonempty prefix-free text to a verbatim base, interpret the appended components. Skip each `.` and let each `..` remove a preceding ordinary component without crossing the root.
 11. r[std-path.windows.parent] `parent` removes the last component and joins the others with `\`, retaining the prefix text and a `\` root separator when rooted.
 12. r[std-path.windows.parent.none] A path with no component has no parent, including a bare prefix or root.
 13. r[std-path.windows.file-name] `file_name` returns the last component unless none exists or it is `.` or `..`, including after a verbatim prefix.
 14. r[std-path.windows.file-parts] `extension` and `file_stem` split this file name at its last noninitial `.`, with the same dotfile and empty-extension results as [Path Operations](#path-operations).
-15. r[std-path.windows.with-extension] `with_extension` preserves text through the end of this file stem, then adds `.` and `value` unless `value` is empty, and returns paths without a file name unchanged.
+15. r[std-path.windows.with-extension] `with_extension` leaves paths without a file name unchanged. Otherwise it preserves text through the file stem and appends `.` and `value` unless `value` is empty.
 16. r[std-path.windows.prefix-equality] Prefix comparison ignores ASCII drive-letter case and ordinary separator spelling, compares other prefix text exactly, and distinguishes verbatim prefixes from ordinary ones.
 
 ### Lexical Operations
+
+```hd complete
+use std.path.Path
+
+fn cleaned() -> Path:
+    Path("old/../new").normalize()  # Path("new")
+```
 
 1. r[std-path.lexical.normalize] `normalize` removes empty and `.` components and cancels a `..` with the preceding ordinary component, retaining unresolved relative `..` and discarding parents above a root.
 2. r[std-path.lexical.normalize.root] It retains the path's prefix and root, joins remaining components with the dialect's separator, and uses `.` when an unrooted component list is empty.
@@ -245,7 +266,7 @@ Each module declares the following functions:
 6. r[std-path.lexical.strip-prefix] `strip_prefix` matches whole components without cancelling `..`, requiring compatible roots and, on Windows, equal prefixes.
 7. r[std-path.lexical.strip-prefix.result] It returns `.None` for a mismatch, `Path("")` in `.Some` on equality, and otherwise the original suffix text between its first and last remaining component.
 8. r[std-path.lexical.strip-prefix.empty] An empty `base` returns the original path in `.Some`.
-9. r[std-path.lexical.relative-to] `relative_to` compares lexically cleaned components with compatible roots and prefixes, removes their common beginning, and emits one `..` per unmatched base component followed by unmatched target components.
+9. r[std-path.lexical.relative-to] `relative_to` compares lexically cleaned components with compatible roots and prefixes. It removes their common beginning and emits one `..` per unmatched base component, then the unmatched target components.
 10. r[std-path.lexical.relative-to.none] It returns `.None` for incompatible roots or prefixes, or an unmatched unresolved `..` in the cleaned base.
 11. r[std-path.lexical.relative-to.result] An empty relative result is `Path(".")`, and a Windows result retains a leading dot component when its first component contains `:`.
 12. r[std-path.lexical.cost] These operations take work linear in input and output bytes, with an explicit component stack for cleanup and no input-controlled native recursion.
@@ -297,6 +318,13 @@ fn parents(path: Path) -> List[Path]:
 
 ## Component Comparisons And File-name Helpers
 
+```hd complete
+use std.path.Path
+
+fn partial_name() -> bool:
+    Path("abc/file").starts_with(Path("ab"))  # false
+```
+
 1. r[std-path.prefix-suffix.components] Prefix and suffix comparisons match complete components, never partial names such as `b` within `bc`.
 2. r[std-path.prefix-suffix.windows] Windows prefix identities retain the existing verbatim and prefix-key rules; ordinary component text remains case-sensitive.
 3. r[std-path.prefix-suffix.empty] An empty prefix or suffix matches every path.
@@ -313,6 +341,13 @@ fn parents(path: Path) -> List[Path]:
 ## Glob Matching
 
 `Path.matches` tests a path against a [`glob!`](fs.md#walking-and-globbing) pattern without reading the file system.
+
+```hd complete
+use std.path.Path
+
+fn source_file() -> bool:
+    Path("src/app/main.hd").matches("src/**/*.hd").unwrap()
+```
 
 | Call | Result |
 | --- | --- |
@@ -335,9 +370,13 @@ fn parents(path: Path) -> List[Path]:
 11. r[std-path.glob-error.message] `message` is `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`, the reasons `glob!` reports.
 12. r[std-path.glob-error.display] A `GlobError` displays as `invalid glob pattern at byte POS: MESSAGE`.
 
-> **Why.** A path matches exactly when `glob!` would list it, given the entries it names, so one pattern serves both; `glob!` and `matches` share one parser and one matcher.
-> It is the single-backtrack-point wildcard scan of Go's `path.Match` and the `glob` crate, run over characters and again over components: polynomial time, never exponential.
-> A malformed pattern is an error, not a quiet `false` that hides a typo, as Go's `ErrBadPattern` and the `glob` crate's `PatternError { pos, msg }` are.
+> **Why.** A path matches exactly when `glob!` would list it given the entries it names.
+> Both operations share a parser and matcher.
+> Like Go's `path.Match` and the `glob` crate, the wildcard scan keeps one backtrack point.
+> Scanning characters and then components takes polynomial time.
+>
+> Reporting malformed patterns avoids hiding typos behind `false`.
+> Go's `ErrBadPattern` and the `glob` crate's `PatternError { pos, msg }` serve the same purpose.
 
 ## Separators
 
