@@ -44,27 +44,6 @@ function header(sym: Sym): [string, [number, number, string][]] {
   return [text.slice(lo, hi), runs];
 }
 
-/** Lifecycle messages share the summary's HTML and link base. */
-function notices(card: HTMLElement, sym: Sym): void {
-  for (const [title, message] of [
-    ["Deprecated", sym.dep],
-    ["Experimental", sym.exp],
-  ] as const) {
-    if (message === undefined) {
-      continue;
-    }
-    const row = document.createElement("p");
-    row.className = "notice";
-    const label = document.createElement("b");
-    label.textContent = title;
-    row.append(label);
-    if (message) {
-      row.append(" ", fragment(message));
-    }
-    card.append(row);
-  }
-}
-
 /**
  * The preview body. A hover panel shows the kind's icon, the declaration's
  * header and the summary on one line; the trigger is already a link to the
@@ -88,7 +67,6 @@ export function previewCard(sym: Sym, full: boolean): HTMLElement {
       head.append(pre);
       card.append(head);
     }
-    notices(card, sym);
     if (sym.s) {
       const summary = document.createElement("div");
       summary.className = "summary";
@@ -112,7 +90,6 @@ export function previewCard(sym: Sym, full: boolean): HTMLElement {
     pre.append(code);
     card.append(pre);
   }
-  notices(card, sym);
   if (sym.s) {
     const summary = document.createElement("div");
     summary.className = "summary";
@@ -197,12 +174,7 @@ async function open(trigger: HTMLElement): Promise<void> {
   const sym = await describe(trigger);
   // A preview must add facts the trigger does not show (HD_DOC.md S5): a
   // record with neither a declaration nor a summary would repeat the name.
-  if (
-    !sym ||
-    !(sym.d || sym.s || sym.dep !== undefined || sym.exp !== undefined) ||
-    !trigger.isConnected ||
-    anchor !== trigger
-  ) {
+  if (!sym || !(sym.d || sym.s) || !trigger.isConnected || anchor !== trigger) {
     return;
   }
   const box = panel();

@@ -32,16 +32,6 @@ pub fn hover(found: &Found, text: &str, encoding: Encoding) -> Hover {
             (_, None, None) => r.name.clone(),
         }),
     };
-    let mut value = value;
-    if r.kind == Kind::Module
-        && let Some(file) = &found.declared_in
-    {
-        let notices = hd_doc::module_notices(&file.text);
-        if !notices.is_empty() {
-            value.push_str("\n\n");
-            value.push_str(notices.trim_end());
-        }
-    }
     let lines = Lines::new(text);
     Hover {
         contents: HoverContents::Markup(MarkupContent {
