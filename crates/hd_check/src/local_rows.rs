@@ -157,17 +157,6 @@ struct CaptureNode {
     own: Option<LocalId>,
 }
 
-/// [`Ck::check_row`] of a callee's row that a written row decides once
-/// the group is solved: the row frames from `base` up, as they stood at
-/// the call.
-#[derive(Clone, PartialEq)]
-struct Deferred {
-    row: RowId,
-    at: NodeIdx,
-    base: usize,
-    frames: Vec<RowFrame>,
-}
-
 /// A use of a generic local function inside the group: its captures cross
 /// each closure open there that started after they were declared. Each
 /// open closure is kept with the body's locals before it and the number
@@ -181,8 +170,6 @@ struct GenericUse {
 pub(crate) struct LocalRows {
     /// The first of the group's proxies ([`Proxies`]).
     first: usize,
-    /// The row frames around the group, which outlive it.
-    frames: usize,
     /// The diagnostics before the group, which its own reports follow.
     diag_base: usize,
     equations: Vec<(usize, RowId)>,
@@ -190,7 +177,6 @@ pub(crate) struct LocalRows {
     capture_indices: HashMap<u32, usize>,
     capture_facts: Vec<(usize, LocalId)>,
     capture_edges: Vec<(usize, usize)>,
-    deferred: Vec<Deferred>,
     uses: Vec<GenericUse>,
 }
 
@@ -202,7 +188,6 @@ pub(crate) struct Mark {
     captures: usize,
     capture_facts: usize,
     capture_edges: usize,
-    deferred: usize,
     uses: usize,
 }
 
@@ -222,17 +207,15 @@ enum Fact {
 }
 
 impl LocalRows {
-    pub(crate) fn new(first: usize, (frames, diag_base): (usize, usize)) -> Self {
+    pub(crate) fn new(first: usize, diag_base: usize) -> Self {
         Self {
             first,
-            frames,
             diag_base,
             equations: Vec::new(),
             captures: Vec::new(),
             capture_indices: HashMap::default(),
             capture_facts: Vec::new(),
             capture_edges: Vec::new(),
-            deferred: Vec::new(),
             uses: Vec::new(),
         }
     }
@@ -243,7 +226,6 @@ impl LocalRows {
             captures: self.captures.len(),
             capture_facts: self.capture_facts.len(),
             capture_edges: self.capture_edges.len(),
-            deferred: self.deferred.len(),
             uses: self.uses.len(),
         }
     }
@@ -255,7 +237,6 @@ impl LocalRows {
         }
         self.capture_facts.truncate(mark.capture_facts);
         self.capture_edges.truncate(mark.capture_edges);
-        self.deferred.truncate(mark.deferred);
         self.uses.truncate(mark.uses);
     }
 
@@ -430,10 +411,7 @@ impl Ck<'_, '_> {
         if self.spec.local_rows.is_some() {
             return false;
         }
-        let rows = LocalRows::new(
-            self.proxies.nodes.len(),
-            (self.rows.len(), self.diags.code.len()),
-        );
+        let rows = LocalRows::new(self.proxies.nodes.len(), self.diags.code.len());
         *self.spec.local_rows_mut() = Some(rows);
         true
     }
@@ -585,47 +563,11 @@ impl Ck<'_, '_> {
         });
     }
 
-    /// Records [`Ck::check_row`] of `row` at `n` when it names a row of the
-    /// open group and a written row, a test case's or the top level
-    /// decides it: whether it waits for the group's solution. An omitted
-    /// row around the call takes the group's rows symbolically instead
-    /// ([`Ck::local_row_requirement`]).
-    pub(crate) fn defer_row(&mut self, row: RowId, n: NodeRef<'_>) -> bool {
-        if !self.local_row_open(row) {
-            return false;
-        }
-        let Some(i) = (0..self.rows.len())
-            .rev()
-            .find(|&i| !matches!(self.rows[i], RowFrame::With(_)))
-        else {
-            return false;
-        };
-        if matches!(
-            self.rows[i],
-            RowFrame::Closure { written: None, .. } | RowFrame::Inferred { .. }
-        ) {
-            return false;
-        }
-        let Some(d) = self.spec.local_rows_mut() else {
-            return false;
-        };
-        // A frame around the group stays, and takes what the check adds
-        // to it; one inside the group is gone by then, so it is kept.
-        let base = if i < d.frames { i + 1 } else { i };
-        d.deferred.push(Deferred {
-            row,
-            at: n.index(),
-            base,
-            frames: self.rows[base..].to_vec(),
-        });
-        true
-    }
-
     /// A requirement of the proxy `p` at `n`: the omitted row around it
     /// takes `p` less the keys of the `$.with` blocks between, a proxy of
-    /// its own. A written row decides an open read once its callee is
-    /// solved (`Wait::Call`), or now if it is solved by then; one around
-    /// a local row decides it after the group ([`Ck::defer_row`]).
+    /// its own. A written row entails that proxy's row once it is solved
+    /// (`Wait::Entail`), or an open read's now if its callee is solved by
+    /// then.
     pub(crate) fn proxy_requirement(&mut self, p: RowParamRef, n: NodeRef<'_>) -> bool {
         let Some(&i) = self.proxies.indices.get(&p) else {
             return false;
@@ -653,9 +595,6 @@ impl Ck<'_, '_> {
                 }
                 RowFrame::Any => return true,
                 RowFrame::Inferred { .. } | RowFrame::Closure { written: None, .. } => None,
-                // ruled out for a local row: a written row decides it
-                // after the group ([`Ck::defer_row`]), before this asks.
-                _ if matches!(origin, Origin::Node(_)) => return true,
                 RowFrame::Declared(r)
                 | RowFrame::Profile { row: r, .. }
                 | RowFrame::Closure {
@@ -670,26 +609,13 @@ impl Ck<'_, '_> {
                 minus: pool.row(&minus),
             };
             if let Origin::Callee(callee) = origin
-                && !matches!(self.rows[f], RowFrame::Inferred { .. })
+                && let RowFrame::Closure { .. } | RowFrame::Profile { .. } = self.rows[f]
+                && let Some(solved) = crate::results::row_now(self.cx, callee, RowId::EMPTY)
             {
-                let now = (!matches!(self.rows[f], RowFrame::Declared(_)))
-                    .then(|| crate::results::row_now(self.cx, callee, RowId::EMPTY))
-                    .flatten();
-                if let Some(solved) = now {
-                    // The frames around the call apply their own keys.
-                    let row = own.apply(self.cx, pool, &pool.row_data(solved), own.minus);
-                    self.check_row(self.infer.resolve_row(pool, pool.row(&row)), n);
-                    return true;
-                }
-                if let Some(written) = written {
-                    // ruled out for a test case: no body calls it, so no
-                    // row it reads waits on the bodies being checked.
-                    let at = n.index();
-                    let edge = crate::results::RowEdge { callee, via, at };
-                    let wait = crate::results::Wait::Call { edge, written };
-                    self.spec.row_waits_mut().push(wait);
-                    return true;
-                }
+                // The frames around the call apply their own keys.
+                let row = own.apply(self.cx, pool, &pool.row_data(solved), own.minus);
+                self.check_row(self.infer.resolve_row(pool, pool.row(&row)), n);
+                return true;
             }
             // An open read here is its own, with this call's site.
             let param = if matches!(origin, Origin::Node(_))
@@ -701,7 +627,18 @@ impl Ck<'_, '_> {
                 let item = self.b.body().item;
                 (self.proxies).make(self.cx, item, n.index(), Some((origin, via)))
             };
-            if let RowFrame::Closure { used, .. } | RowFrame::Inferred { used, .. } =
+            if let Some(written) = written {
+                // ruled out for a test case: no body calls it, so no row it
+                // reads waits on the bodies being checked, and no group is
+                // open in it outside a member.
+                let need = pool.row(&RowData {
+                    keys: Vec::new(),
+                    params: vec![param],
+                });
+                let at = n.index();
+                let wait = crate::results::Wait::Entail { need, written, at };
+                self.spec.row_waits_mut().push(wait);
+            } else if let RowFrame::Closure { used, .. } | RowFrame::Inferred { used, .. } =
                 &mut self.rows[f]
             {
                 used.params.push(param);
@@ -755,9 +692,6 @@ impl Ck<'_, '_> {
             self.spec.solved_rows_mut().insert(p, row);
         }
         self.local_generic_captures(&d, &captures);
-        for deferred in d.deferred {
-            self.run_deferred(deferred);
-        }
         if errors.is_empty() {
             return Ok(());
         }
@@ -830,18 +764,6 @@ impl Ck<'_, '_> {
         for (mark, ls) in late {
             self.capture_late(mark, &ls);
         }
-    }
-
-    /// Runs a check the group's rows decided, on the solved rows.
-    fn run_deferred(&mut self, d: Deferred) {
-        let n = self.cx.src.parse.tree.node(d.at);
-        let row = self.settle_row(d.row);
-        let at = d.base.min(self.rows.len());
-        let around = self.rows.split_off(at);
-        self.rows.extend(d.frames);
-        self.check_row(row, n);
-        self.rows.truncate(at);
-        self.rows.extend(around);
     }
 
     /// Instantiate unknown rows lazily: substituting a generic type now

@@ -910,9 +910,6 @@ impl Ck<'_, '_> {
     pub(crate) fn check_row(&mut self, row: RowId, n: NodeRef<'_>) {
         let pool = self.pool();
         let row = self.settle_row(self.infer.resolve_row(pool, row));
-        if self.defer_row(row, n) {
-            return;
-        }
         let mut d = pool.row_data(row);
         // Diagnostics in content order (`crates/hd_sched/DESIGN.md` §6.5), not by the
         // order this run interned the keys.
@@ -1221,9 +1218,10 @@ impl Ck<'_, '_> {
         let waits = waits
             .into_iter()
             .map(|w| match w {
-                Wait::Call { edge, written } => Wait::Call {
-                    edge: self.zonk_edge(edge),
+                Wait::Entail { need, written, at } => Wait::Entail {
+                    need: self.zonk_row(need),
                     written,
+                    at,
                 },
                 Wait::Fit {
                     got,

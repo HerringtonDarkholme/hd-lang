@@ -611,11 +611,8 @@ impl Results {
         let pool = cx.names.pool.types();
         for w in self.waits.remove(&owner).unwrap_or_default() {
             let (at, code, msgs): (NodeIdx, Code, Vec<String>) = match w {
-                Wait::Call { edge, written } => {
-                    let Some(RowState::Solved(r)) = self.rows.get(&edge.callee) else {
-                        continue;
-                    };
-                    let need = (edge.via).apply(cx, pool, &pool.row_data(*r), edge.via.minus);
+                Wait::Entail { need, written, at } => {
+                    let need = pool.row_data(self.settle_row(cx, need));
                     let (keys, params) = missing_from(cx, pool, &need, &pool.row_data(written));
                     let shown = keys.iter().map(|k| format!("`$ {k}`"));
                     let shown = shown.chain(params.iter().map(|p| format!("the row `$ {p}`")));
@@ -624,7 +621,7 @@ impl Results {
                             format!("this needs {shown}, which the enclosing function's row does not name")
                         })
                         .collect();
-                    (edge.at, Code::MissingRequirement, msgs)
+                    (at, Code::MissingRequirement, msgs)
                 }
                 Wait::Fit {
                     got,
@@ -684,8 +681,12 @@ impl Results {
 /// A check the solved rows decide ([`Results::check_waits`]).
 #[derive(Clone, PartialEq)]
 pub(crate) enum Wait {
-    /// A call, under a written row, of an open row.
-    Call { edge: RowEdge, written: RowId },
+    /// A written row entails a row known once a group is solved.
+    Entail {
+        need: RowId,
+        written: RowId,
+        at: NodeIdx,
+    },
     /// A function value's row against the expected row.
     Fit {
         got: RowId,

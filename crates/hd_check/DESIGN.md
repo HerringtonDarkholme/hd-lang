@@ -1051,9 +1051,10 @@ is the reference. In short:
    ([`req.row.omitted.cycle`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.cycle)).
 3. A key nested past the instantiation depth limit (32) is
    `instantiation-too-deep` at the call.
-4. Deferred checks run once their rows are solved: an entailment under
-   a written row (`missing-requirement` at the call), a function value's
-   row and an invariant row equality (`type-mismatch`).
+4. Deferred checks run when the body stage takes their body, every row
+   solved by then: an entailment under a written row
+   (`missing-requirement` at the call), a function value's row and an
+   invariant row equality (`type-mismatch`).
 5. Codegen picks providers from the callee's signature row.
 
 The solve never rechecks a body (TC-4). A closure call or function value
