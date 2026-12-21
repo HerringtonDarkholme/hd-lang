@@ -511,9 +511,8 @@ writes an empty summary, since the build stops before collection.
 
 TIR is the one typed IR of a body. The checker emits it directly while it
 checks, as Zig's Sema emits AIR and Carbon's checker emits SemIR. D2
-consumes it: collection reads it, and emission walks it under a type
-substitution to write Wasm. There is no other tree between the syntax
-tree and Wasm. The checker builds TIR only through the builder API below,
+consumes it: collection reads it, and emission writes Wasm from each
+instance's TIR body. There is no other tree between the syntax tree and Wasm. The checker builds TIR only through the builder API below,
 and D2 relies only on the invariants below.
 
 A **body** is a function or method, an init group's statements, a test

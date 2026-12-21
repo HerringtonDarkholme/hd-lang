@@ -32,8 +32,8 @@ Section 1.6 states the interface between the two.
 1. **One typed IR per body: TIR.** The checker emits TIR while it checks,
    as Zig (Sema to AIR) and Carbon (SemIR) do. TIR holds types,
    desugaring, explicit coercions, match decisions, cleanup scopes,
-   suspension points and structured control flow. No monomorphized IR is
-   built: emission instantiates as it writes Wasm. The instruction
+   suspension points and structured control flow. A generic instance is a TIR body with concrete types,
+   which `hd_mono::instantiate` makes from the checked one. The instruction
    catalog, builder and invariants are
    [crates/hd_tir/DESIGN.md §4.13.11](../hd_tir/DESIGN.md#41311-the-typed-ir-tir).
 2. **Data-oriented storage.** Types live in an InternPool; TIR is
@@ -144,9 +144,12 @@ pub enum TyData {              // the decoded view; owned
     Adt(AdtId, TyList),        // a declared struct/enum (Option and Result
                                // included), or an anonymous product (tuple,
                                // with its rest flag) or sum (union)
-    Fn { params: TyList, result: Ty, row: RowId, suspends: bool, inputs: Inputs },
+    Fn { params: TyList, result: Ty, row: RowId, suspends: bool, inputs: Inputs, deps: FnDeps },
     TraitValue { def: DefId, args: TyList, bindings: Vec<(DefId, Ty)> },
     Param(ParamRef),           // declared, rigid; never inferred
+    Ref { inner: Ty, mutable: bool, counted: bool }, // `&T`, `&mut T`, `*T`, `*mut T`
+    Opaque { .. },             // an opaque result's hidden type
+    Closure { .. },            // a closure's own type
     Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }, // a projection
     Infer(InferVar),           // body-local only
     Canon(u8),                 // a solver placeholder
@@ -156,9 +159,8 @@ pub enum TyData {              // the decoded view; owned
 }
 ```
 
-- **`Mut` is internal.** No type starts with `mut`
-  (`grammar.type.no-mut`). The checker gives a list literal a `Mut`
-  type and marks `&mut` with an inner `Mut` (section 8.1).
+- **No `mut` type.** No type starts with `mut` (`grammar.type.no-mut`); a
+  reference's permission is part of `Ref` (section 8.1).
 - **Projections name their item.** `Assoc` holds the associated type's
   own `DefId` and the trait reference, so `<S as Add[i32]>::Out` and
   `<S as Add[i64]>::Out` are different types.
@@ -194,8 +196,8 @@ The checker is the builder's only caller. It writes through
 **A call decided later.** A trait method call whose impl waits on
 inference is emitted with a pending choice; the checker patches the
 callee record when the goal settles, at the end of the statement or of
-the body. `reserve` and `fill` exist in the builder, but the checker
-does not use them.
+the body. A join reserves a slot after each arm's value and fills it once the
+joined type is known (section 4.3).
 
 **Constants have no span in TIR, and the checker needs none.** The
 checker keeps each literal's node itself (`lit_nodes`), so literal
@@ -443,17 +445,16 @@ literals nested inside that expression stay operands of the expression.
 **Identity `is`** ([Allocation Identity](../../spec/lang/05-expressions.md#allocation-identity)).
 After inferring both operands, the checker:
 
-1. Strips `mut` at every level of both types.
-2. Asks `AnyRef` of each operand type; one that does not implement it is
+1. Asks `AnyRef` of each operand type; one that does not implement it is
    `identity-requires-references`. That covers primitives, strings,
    tuples, structs, lists, maps, every enum (optionals and `Result`
    included) and function types
    ([`expr.is.value-operand`](../../spec/lang/05-expressions.md#r-expr.is.value-operand),
    [`types.value.anyval`](../../spec/lang/04-type-system.md#r-types.value.anyval),
    [`types.coll.no-identity`](../../spec/lang/04-type-system.md#r-types.coll.no-identity)).
-3. Requires compatible types: equal, or one a trait value or `Any` that
+2. Requires compatible types: equal, or one a trait value or `Any` that
    the other converts to. Otherwise `incompatible-identity-operands`.
-4. Emits `Is` with two operands of reference types.
+3. Emits `Is` with two operands of reference types.
 
 ### 2.3 Statements And Blocks
 
@@ -516,8 +517,7 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    rolled-back `solved_by_later` trial. It then checks and emits every
    argument in source order. Contextual variants and collections are not
    postponed by this path.
-5. **Join several arguments.** Arguments that solve one bare parameter
-   may differ only in outer permission
+5. **Join several arguments.** Arguments that solve one bare parameter may differ only by permission weakening
    ([`types.generic.infer.join`](../../spec/lang/04-type-system.md#r-types.generic.infer.join)).
    Section 3.4 gives the mechanism.
 6. **Bounds.** Each instantiated bound becomes an `Implements` goal.
@@ -723,11 +723,9 @@ list.
   every path is at most log2(n) links long. The root holds the binding.
 - `unify(a, b)` resolves both sides shallowly, then:
   - two unbound roots: union; merge kinds (section 3.6);
-  - a root and a type: occurs check, kind check, bind; a general
-    variable binds to the whole type, `mut` included, as in
-    `T = mut Suspend[X]`;
-  - `mut` against a plain type: compare the inner types (mutability is
-    checked separately);
+  - a root and a type: occurs check, kind check, bind;
+  - references: the same mutability and kind, then unify the referents;
+    a `&mut T` or a `*T` reaches `&T` only by coercion;
   - two constructors: same head and arity, then unify children;
   - `Poison` on either side: succeed silently (section 10.1);
   - `Never` against anything: handled by coercion, not here.
@@ -751,16 +749,11 @@ So the unifier has **no levels** and no generalization step. A generic
 function used as a value is instantiated with fresh variables at the
 use, as a call is.
 
-**Permission join.** Several arguments solving one bare parameter may
-differ only in outer `mut`
+**Permission join.** Several arguments solving one bare parameter convert
+only by permission weakening
 ([`types.generic.infer.join`](../../spec/lang/04-type-system.md#r-types.generic.infer.join)).
-This is not unification, so it is handled at the call (`call::join_arg`):
-the first argument binds the variable; a later argument that equals it up
-to the outermost `mut` lowers the binding to the readonly form
-(`InferTable::rebind`, trailed); anything else unifies as usual. An
-expected result that fixed the parameter as writable makes a readonly
-argument `mutable-upgrade`
-([`types.mut.no-upgrade.inference`](../../spec/lang/04-type-system.md#r-types.mut.no-upgrade.inference)).
+This is not unification, so the call checks it (`call::join_arg`), and
+reports any other conflict between the arguments' types.
 
 ### 3.5 The Trail And The One Rollback Contract
 
@@ -868,7 +861,8 @@ in a fixed order, and at most one applies:
 2. `found` is `never`: a `Never` coercion
    ([`types.assign.never`](../../spec/lang/04-type-system.md#r-types.assign.never)).
 3. Identical, or unifiable (variables bind): no node.
-4. An internal `Mut` type to its plain type: `Weaken`.
+4. A permission weakening of a reference, `&mut T` to `&T` or `*mut T`
+   to `*T`: `Weaken`.
 5. A declared variance conversion on a readonly outer type: `Variance`.
 6. `T` to `T?`, one layer: `WrapSome`
    ([`types.assign.optional`](../../spec/lang/04-type-system.md#r-types.assign.optional)).
@@ -1890,8 +1884,7 @@ TyData::Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }
   `I < NamedSupplier` names `Supplier`'s `Item` item and the `Supplier`
   reference
   ([`trait.binding.name-reach`](../../spec/lang/09-traits.md#r-trait.binding.name-reach)).
-- `self_ty` may keep an internal outer `Mut`; impl matching
-  strips it.
+
 - Types reach the solver with aliases expanded. Newtypes stay nominal.
 - Trait argument defaults are filled before the goal is formed
   (`hd_resolve::fill_trait_args`), so `impl Add for Money` and the goal
