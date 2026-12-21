@@ -199,6 +199,16 @@ pub(super) struct ColdSignature {
 /// ([`Env::promoted_copy`]).
 type PromotedKey = (DefId, TyList, bool, u64, u64);
 
+/// What [`Env::own_passes`] gives: the body after the passes, its
+/// summary and parameter fields when asked, and the parameters it relies
+/// on staying exclusive.
+pub(super) struct Passed {
+    pub(super) body: Body,
+    pub(super) summary: Option<Summary>,
+    pub(super) relies: u64,
+    pub(super) fields: Option<hd_tir::own::ParamFields>,
+}
+
 /// An exclusive copy: the parameters it relies on, and the body after the
 /// passes ([`Summaries::exclusive`]).
 pub(super) type Exclusive = (u64, std::sync::Arc<Body>);
@@ -2341,15 +2351,13 @@ impl Env<'_> {
     /// Runs the ownership passes over `body`, then, in checked and debug
     /// builds, verifies their output and the elaborated form's contract; with
     /// `summarize`, also returns the body's summary
-    /// (`hd_tir::own::summary`). A build that does not verify pays one
-    /// flag test for each.
-    pub(super) fn own_passes(
-        &self,
-        mut body: Body,
-        summarize: bool,
-    ) -> StageResult<(Body, Option<Summary>, u64)> {
+    /// (`hd_tir::own::summary`) and its parameter fields. A build that
+    /// does not verify pays one flag test for each.
+    pub(super) fn own_passes(&self, mut body: Body, summarize: bool) -> StageResult<Passed> {
         // A body's passes never run another's; the tables are taken out
-        // anyway, so a nested run would only start from empty ones.
+        // anyway, so a nested run would only start from empty ones. They
+        // are only reused allocations: what a caller needs of them is
+        // read here, before they go back (#3303).
         let mut scratch = SCRATCH.with(RefCell::take);
         // Each instruction names itself until the passes renumber the
         // body, the inliner's copies their call: the line table's anchors
@@ -2390,6 +2398,7 @@ impl Env<'_> {
         });
         let relies = scratch.relies();
         let uncopied = scratch.uncopied().to_vec();
+        let fields = summarize.then(|| scratch.param_fields());
         SCRATCH.with(|s| *s.borrow_mut() = scratch);
         let path = || self.run.names().path(body.item);
         if let Err(what) = refused {
@@ -2449,7 +2458,12 @@ impl Env<'_> {
         if let Some(elaborated) = &elaborated {
             self.removes_only(&body, "vector legalization and tail calls", elaborated)?;
         }
-        Ok((body, summary, relies))
+        Ok(Passed {
+            body,
+            summary,
+            relies,
+            fields,
+        })
     }
 
     /// The build's internal error when `body` holds a count statement of
@@ -2651,7 +2665,7 @@ impl Env<'_> {
         // receiver here, as `fold_and_inline` chooses a plain body's.
         hd_tir::inline::rechoose(&mut body, &|t, s, a| OptEnv::select_choice(self, t, s, a));
         Self::root(&mut body, None);
-        let body = self.own_passes(body, false)?.0;
+        let body = self.own_passes(body, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         Ok(body)
     }
@@ -3896,7 +3910,7 @@ impl Env<'_> {
             return Ok(None);
         };
         self.mark_instance(&mut body, args);
-        let (body, _, _) = self.own_passes(body, false)?;
+        let body = self.own_passes(body, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         Ok(Some(self.folded_lookup_body(body, None)))
     }
@@ -4144,7 +4158,7 @@ impl Env<'_> {
         }
         // Keep the base summary/lend mask; re-own before replaying its existing
         // argument promotion, so counted promoted inputs still arrive lent.
-        let (body, _, _) = self.own_passes(body, false)?;
+        let body = self.own_passes(body, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         let body = if promoted != 0 {
             hd_tir::own::promote::promote(&body, promoted, |ty| match self.run.pool.get(ty) {
@@ -5099,11 +5113,15 @@ impl Env<'_> {
         let plain = (self.run.summarizes()
             && (0..n).any(|k| self.local_ref_param(body.item, k, n)))
         .then(|| body.clone());
-        let (body, summary, relies) = self.own_passes(body, self.run.summarizes())?;
-        if let Some(all) = &self.run.summaries
+        let Passed {
+            body,
+            summary,
+            relies,
+            fields,
+        } = self.own_passes(body, self.run.summarizes())?;
+        if let (Some(all), Some(fields)) = (&self.run.summaries, fields)
             && !lock(&all.cycle).contains_key(&node)
         {
-            let fields = SCRATCH.with(|s| s.borrow().param_fields());
             all.recorded.set_fields(node, fields);
         }
         let relies = relies | self.forwarded_relies(&body);
@@ -5111,7 +5129,9 @@ impl Env<'_> {
             && relies != 0
         {
             plain.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
-            let (excl, _, relies) = self.own_passes(plain, false)?;
+            let Passed {
+                body: excl, relies, ..
+            } = self.own_passes(plain, false)?;
             lock(&self.run.counters).uncached_owned += 1;
             let relies = relies | self.forwarded_relies(&excl);
             if relies != 0 {
