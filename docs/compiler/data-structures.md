@@ -67,11 +67,10 @@ path equality is one compare. Columns are `AppendVec`s: `parent`, `seg`
 (the segment text), `kind` (`Package | Module | Item | Member | Variant
 | Impl | Hidden`), `hash` and `def_module`. Each package has its own
 dedup index of 64 locked shards, mapping `(parent, kind, segment)` to
-the node, as rustc keeps one `DefPathTable` per crate; appends take one
-lock. A key's shard and read-through slot come from its content (the
+the node, as rustc keeps one `DefPathTable` per crate; appends take one lock. A key's shard and read-through slot come from its content (the
 parent's stable hash, the kind, the segment's text hash), never from run
 IDs, so one package's index work is the same whatever other packages
-the run holds (#2852).
+the run holds.
 
 - **The path hash is incremental.** `hash(node) = H("path", hash(parent),
   kind, segment)`, computed once at intern time, so every `DefId` has its
@@ -118,8 +117,7 @@ Iteration is allowed; determinism tests vary the seed through
 
 The string and path interners lock one shard per lookup. Per-thread
 columns with owner bits in the ID, a compiled table of pre-seeded names
-and a read-through table are not used: interning is off the hottest
-path, and their saving was never measured.
+and a read-through table are not used: interning is off the hottest path.
 
 An ID's value depends on which thread interned first, and on what else
 the run interned first. That is harmless because no ID is printed,
@@ -138,8 +136,10 @@ and, inside a body, the body's local pool.
 declared struct or enum (`Option` and `Result` included) or an anonymous
 product (a tuple, with its rest flag) or sum (a union), `Fn { params, result,
 row, suspends, inputs }`, `TraitValue { def, args, bindings }`, `Param`,
-`Assoc { assoc, trait_, self_ty, args }`, `Mut`, `Infer`, `Canon` (a
-solver placeholder), `Row` (a row in a row-argument slot) and `Context`.
+`Assoc { assoc, trait_, self_ty, args }`, `Ref { inner, mutable, counted }`,
+`Opaque`, `Closure` (a closure's own type), `Const` (an evaluated const
+argument), `Infer`, `Canon` (a solver placeholder), `Row` (a row in a
+row-argument slot) and `Context`.
 `void` is the empty anonymous product.
 
 - **Projections name their item.** `Assoc` holds the associated type's
@@ -187,8 +187,7 @@ body tasks read shared data with no locks. The only shared mutable
 structures are the append-only interners and the solver memo, whose
 answers are pure functions of frozen inputs.
 
-Each body's columns are built fresh. Reusing per-worker columns is not
-done: the allocation it would save was never measured to matter.
+Each body's columns are built fresh, not reused per worker.
 
 ### 3.6 The Poison Type
 
@@ -237,8 +236,7 @@ fix-its.
 `severity`, `primary` span, `message`, `fixes` and
 `root: Option<RootKey>`, plus pooled fix-it and edit columns and
 one `text` buffer. A `RootKey` is `(item DefId, cause, value)`.
-`FixSafety::Exact` marks a fix-it that passed the re-parse check, which
-the applicable `--fix` mode applies.
+`FixSafety::Exact` marks a fix-it that a `--fix` mode may try.
 
 - **Checkpoint.** `DiagMark` holds the column lengths; rollback
   truncates them, as a trial needs (TC-5).
@@ -274,12 +272,12 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
 ```
 
 - **TIR** is one typed IR per body, emitted directly by the checker.
-  There is no checked tree that is later lowered to a mid-level IR. hd
-  has no borrow checker, so it has no reason for rustc's THIR and MIR
-  split.
-- **No monomorphized IR.** Optimization plans rewrite TIR bodies;
-  emission walks TIR under a type substitution and writes each
-  instance's Wasm at once. TIR is cached per module; Wasm per instance.
+  There is no checked tree that is later lowered to a mid-level IR: the
+  checker's region and exclusivity passes and the ownership passes read
+  TIR itself, so hd has no THIR and MIR split.
+- **No second IR for instances.** A generic instance is a TIR body with
+  concrete types (`hd_mono::instantiate`), on which the folds, the
+  inliner and the ownership passes run. Checked TIR is cached per module.
 
 | IR | Consumers | Encoding |
 | --- | --- | --- |
@@ -404,21 +402,15 @@ a release store; readers acquire `len` and read only slots below it.
   column written once: the final type sweep rewrites `ty`; `finish`
   writes the capture modes; closing a loop writes its label row; a
   **reserved slot** is filled once. None moves an instruction.
-- **Reserved slots.** The checker does not always check in evaluation
-  order. A block's list is evaluation order, so the builder appends a
-  placeholder instruction (`reserve`, tag `Hole`) and the checker fills
-  it later (`fill`), once. The TIR verifier rejects an unfilled slot.
+- **Reserved slots.** A join decides an arm's coercion after the arm closed. A block's list is
+  evaluation order, so the builder appends a placeholder instruction
+  (`reserve`, tag `Hole`) and the checker fills it later (`fill`), once. The TIR verifier rejects an unfilled slot.
 
-`Providers` has `None`, `Pairs` and `Context` variants. Omitted rows
-are solved through `hd_check::results`; there is no pending-provider
-variant to patch in `ModuleFinish`.
 
-#### 3.9.6 One Schema, Generated Accessors
 
-TIR instructions are listed in the `macro_rules!` table in
-`hd_tir/src/ir.rs` (§3.25).
 
-#### 3.9.7 Byte Budgets And Linear Passes
+
+#### 3.9.6 Byte Budgets And Linear Passes
 
 | Item | Size | Fields |
 | --- | --- | --- |
@@ -434,7 +426,7 @@ scan of `tags`); TIR serialization (column copies plus a remap of ID
 words, §3.20.2). Emission walks block lists in order with a stack of
 open blocks.
 
-#### 3.9.8 What It Buys: Locality And Memory
+#### 3.9.7 What It Buys: Locality And Memory
 
 - **Locality.** A pass touches only the columns it reads. The final type
   sweep reads `ty` and the local pool; the call scan reads `tags`. A
@@ -464,7 +456,7 @@ its output.
 Everything in TIR's right column is decided during emission, per
 instance and per tier. Nothing in it needs a second IR.
 
-#### 3.10.3 Invariants And Verifiers
+#### 3.10.2 Invariants And Verifiers
 
 A verifier failure is an internal error naming the item, never a user
 diagnostic.
@@ -565,8 +557,7 @@ changes only its private names, which `names_hash` covers and no check
 key holds. Or the manifest changes the unit's use roots, say a new
 dependency no module uses yet. Both are rare edits.
 
-A header-only build is not done: it adds a pass (0.52 ms against the
-full parse's 0.92 ms on a 200-function file) that pays only once a
+A header-only build is not done: it adds a pass that pays only when a
 check key often hits while its unit's interface misses.
 
 ### 3.15 Name-Resolution Tables
@@ -604,9 +595,10 @@ export name, blob bytes, API/heads/deep hashes and diagnostic metadata.
 `Items` retains decoded records for a newly built interface and lazy
 slots for an interface read from cache.
 
-**A unit's interface row** (`hd_driver::rows`) has nine sections: the
+**A unit's interface row** (`hd_driver::rows`) has ten sections: the
 blob, header diagnostics, anchors, private names, loop names, REPL module
-uses, API hash, mentioned-unit hashes and documentation. The blob holds
+uses, API hash, mentioned-unit hashes, documentation and the transitive
+section ([crates/hd_resolve/DESIGN.md §4.11](../../crates/hd_resolve/DESIGN.md#411-the-interface-blob)). The blob holds
 entry-local tables (§3.20.2), the item index and records, then exports.
 
 - `private_names` lets cross-unit lookup tell `private-import` from
@@ -677,7 +669,7 @@ The full encoding, instruction catalog and builder are in
 | `ty` | `Ty` | the type sweep, emission |
 | `syn` | `NodeIdx` | diagnostics |
 | `extra` | `u32` | operand lists, callee and coercion records |
-| locals: `local_ty`, `local_name`, `local_syn`, `local_flags` | | emission, the checker |
+| locals: `local_ty`, `local_name`, `local_syn`, `local_flags` | `local_flags` is a `u16` | emission, the checker |
 | subs: `sub_root`, `sub_params`, `sub_flags` (nesting comes from `Topology`) | | emission of closures |
 | captures: `cap_local`, `cap_mode` | | emission of closures |
 | `label_inst` | | emission |
@@ -685,7 +677,9 @@ The full encoding, instruction catalog and builder are in
 | `fallback` | | panic reports for defaulted literals |
 | `exit_drops` | `(SubId, LocalId)` | emission after the ownership passes, which write it; carried by the wire's owned section |
 | `exit_tree`, `exits`, `exit_empty` | `[u32; 3]`, `(u32, u32)`, `(u32, LocalId)` | the exit chains and their ways in, which drop elaboration writes from known-null's `exit_empty` (per way out, the exit-set locals empty there); emission; carried by the wire's owned section |
-| `regions` | `(u32, u32)` | tier 2 only (reserved): empty |
+
+
+The full column list is in §4.13.11.
 
 **Identity.** Instruction, local, sub-body, capture and label indices are
 body-local `u32`s. A `Ref` is an instruction below 2^31, or, with bit 31
@@ -749,7 +743,7 @@ checksum serve all of them (`hd_cache::store`).
 - **Header**, 64 bytes, little-endian: magic `HDCE`, kind (`u16`),
   layout (`u16`), key and toolchain key (`Hash128` each), payload length
   (`u64`), checksum (the low 64 bits of xxh3-128 over everything after
-  the header), section count and flags (`HAS_DIAGNOSTICS`, `HAS_TIR`).
+  the header), section count and flags.
 - **Section table**: 16 bytes per section, `kind u16, flags u16, rows
   u32, offset u64`. Each payload starts with its `u32` length.
 - **Validation on load:** magic, kind, length, checksum and section
@@ -786,9 +780,9 @@ renumber its rows. Shared rows are repeated once per body on purpose.
 
 #### 3.20.3 The Stat Manifest
 
-Built as the last-run record of each source set, a `depfiles` entry in
-the cache rather than a file in `build/` (`hd check` writes nothing into
-the package): per file its path, change stamp (size, modification and
+The last-run record of each source set is a `depfiles` entry in the
+cache rather than a file in `build/` (`hd check` writes nothing into
+the package). It holds, per file, its path, change stamp (size, modification and
 change times, inode, device) and `FileSkim`, read whole at start, so a
 warm run reads and hashes only files whose stamp changed
 ([crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
@@ -804,7 +798,11 @@ The keys are recomputed from the skims, not stored.
 | `depfiles` | a source set's last-run record (§3.20.3) |
 | `parse` | empty: the source parses cleanly |
 | `link` | the linked module |
-| `owned` | one std body after the ownership passes, in a dev build |
+| `owned` | one body after the ownership passes |
+| `unit` | one instance's emitted unit in a dev link |
+| `finish` | one function's finish in a release link |
+| `lint` | a root module's lint findings |
+| `uses` | a module's uses index, which references read |
 | `clpack` | one module's Cranelift machine code: per function, Cranelift's key and its serialized code |
 
 Positions in `check` entries are relative to code lines (§3.7), so
@@ -863,8 +861,7 @@ one task. Emission state (`hd_wasm::emit::Em`) is made per
 instance: the assembler buffer, value and local maps, the control stack,
 cleanup scopes and suspension state.
 
-State is per instance. Reused per-worker buffers are not used: their
-saving was never measured.
+State is per instance; buffers are not reused per worker.
 
 **Determinism.** Wasm locals are numbered in TIR order.
 

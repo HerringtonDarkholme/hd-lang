@@ -25,6 +25,9 @@ says.
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
+| `lint` | a root module's lint findings, under its `check_key`; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
+| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | references (`hd_lsp`) |
+| `finish` | one function's finish in a release link: its segments' summaries and answers, and the finished function | `Link` (`hd_wasm::module::memo`) | `Link` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
@@ -36,9 +39,8 @@ says.
 `EntryKind` names only the kinds above; a kind's discriminant is part of
 the entry layout.
 
-**Sections, not files.** A file costs hundreds of µs to publish and tens
-to over a hundred to open on macOS, more than the work inside most small
-entries. So the unit of an entry is the unit of invalidation, never a
+**Sections, not entries.** An entry's lookup and publication cost more
+than the work inside most small entries. So the unit of an entry is the unit of invalidation, never a
 smaller one: a module's diagnostics, items and TIR are sections of one
 `check` entry, all functions of `check_key(m)`. A reader takes only the
 sections it needs.
@@ -46,8 +48,8 @@ sections it needs.
 - **Graph parts.** Coherence and init order are parts of one `graph`
   entry per package run, keyed by the sorted keys of their parts. A part
   whose result is empty stores nothing; its key in the list is enough.
-  Header findings are the exception: one `graph` entry per unit, keyed
-  by `hdr_key`. The parts are coherence's (the coarse key over
+  Header findings are not a part: they live in the unit's row (§5.5),
+  under `hdr_key`. The parts are coherence's (the coarse key over
   every built interface) and each built unit's init order
   (`init_key`). `PackageResult` computes their keys and looks up the
   one entry. A hit runs neither task. On a miss it adds both tasks, and
@@ -57,9 +59,8 @@ sections it needs.
   `Coherence` then checks again only the traits whose `coh_key` changed
   (§5.3). `Coherence` runs after `PackageResult`, so the key can hold
   both kinds of part.
-- **Init order stays a part.** Computing the parts' keys and reading the
-  runs costs about 4.5 µs per unit, and running `InitOrder` instead about
-  8.4 µs.
+- **Init order stays a part.** Computing a unit's part key and reading
+  its run costs less than running `InitOrder` again.
 
 ### 5.3 Key Composition
 
@@ -90,7 +91,7 @@ hdr_key(F)    = H("hdr", toolchain_key, package key, unit path,
                   check_reads(F), tuple-template text hashes)
 coh_key(T)    = H("coh", toolchain_key, stable path of T, sorted head hashes of T's impls)
 init_key(F)   = H("init", toolchain_key, unit path, [(module path, init summary hash)])
-depfiles_key  = H("depfiles", toolchain_key, "std")
+depfiles_key  = H("depfiles", toolchain_key, identity of a source set whose files cannot change)
 prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, content hash)])
 ```
 
@@ -123,14 +124,14 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   blank-line edit rechecks nothing.
 - **Dependency closures.** `closure(m)` is m's own unit (a strongly
   connected group of modules, `crates/hd_resolve/DESIGN.md` §4.8) plus every
-  unit reachable from it through the module graph's dependency edges,
-  walked on demand. A
-  role-`test` `check_key` uses `test_closure(m)`, which adds every unit
-  that test code reaches, dev dependencies included. So each key lists
+  unit reachable from it through the module graph's dependency edges, a
+  memoized fold over the unit graph (`Run::module_units`). A
+  role-`test` `check_key` folds the test role's closure, which adds every
+  unit that test code reaches, dev dependencies included. So each key lists
   every unit whose impls its check can see. A `tests:` block's uses,
   of the same package or another, make no unit edge
   (`module.cycle.test-code`), so they never widen `closure(m)`.
-- **Early cutoff at an unchanged interface (#2986).** A check reads
+- **Early cutoff at an unchanged interface.** A check reads
   interfaces in two ways. By name, it reads its own unit's and those of
   the units its unit uses: their signatures, fields and default flags.
   Without a name, it reads two things from any unit of `closure(m)`.
@@ -228,10 +229,8 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
     stands in for the item index. The rows keep each unit's head
     hashes, one per trait it implements, under a key over its
     `heads_hash`, its impls' anchors and its REPL input numbers. So
-    only an edited unit's impls are encoded again. One impl edit in
-    the 24-unit package of "Init order stays a part": `Coherence`
-    about 0.41 ms, against 0.90 ms checking every trait. A cold run
-    encodes every impl: about 2.3 ms in all.
+    only an edited unit's impls are encoded again; a cold run encodes
+    every impl.
   - **Numeric families.** A trait's key also holds the head hashes of
     each family bound its heads expand over
     (`Universe::family_traits`), since the expansion reads that trait's
@@ -255,12 +254,12 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   unit F's uses reach, which `iface_key` does not list, and F's own
   uses, which a body-only use edit changes without changing F's
   interface. So `hdr_key`'s own part adds `reads_key(F)` and the names
-  hash of every closure unit. They are a second section of the `graph`
-  entry, as anchors. No body waits for them: a module's `ModulePrep`
+  hash of every closure unit. They are a second section of the unit's
+  header row, as anchors. No body waits for them: a module's `ModulePrep`
   notes whether a use of the module reported an error, which is what its
   `Body` and `ModuleFinish` ask. `re-export-loop` stays in the interface entry: it reads only F's
   own source, and is reported once per loop.
-- **Template text hashes.** No interface carries a template body yet
+- **Template text hashes.** No interface carries a template body
   ([crates/hd_resolve/DESIGN.md §4.10](../hd_resolve/DESIGN.md#410-unit-interface-construction)),
   so a `check` key takes the template text hash of each user template
   module whose template the module may instantiate: every tuple
@@ -351,7 +350,7 @@ obj/
   replaces that key's index location; keys are not assumed insert-only.
 - **One pack per crowded run.** Beside other runs a store publishes each
   claimed entry as it is put, so packs per batch would leave a pack per
-  entry: 106 packs for eight checks of one package (#2842). Instead a
+  entry. Instead a
   crowded run keeps one leased pack open and appends each publication's
   frames to it, as Bitcask appends to its one active file. Each
   publication writes its frames past the pack's end, then commits its
@@ -465,9 +464,8 @@ obj/
   holds at most a quarter of the process's open-file limit (64 when the
   limit is unknown) and closes the least recently used file to open
   another, as git's pack window does (`close_one_pack`). A REPL holds a
-  store for its session and one for Tab's completion; before the window,
-  their caches of 64 packs each, with segments beside them, ran out of
-  macOS's default 256 descriptors. A concurrent replacement or eviction leaves an older
+  store for its session and one for Tab's completion, so a window per
+  store could run out of macOS's default 256 descriptors. A concurrent replacement or eviction leaves an older
   reader whole frame bytes or a miss, never a partial publication. A merge
   or GC deletes a pack only after committing an index that no longer names
   it, so a pack a reader's pages name but it cannot find means another
@@ -538,19 +536,16 @@ obj/
   changes cost, never correctness, and breaks the holder/waiter cycle.
   Price: waiting longer than computing the entry only pays
   when the holder is about to finish, so the deadline is the largest
-  entry's time with headroom for a loaded machine. A whole cold
-  `hd check` of a std-using program takes 65 ms, of the race programs
-  0.3 s, and one entry is a part of that. 1 s is 19 polls; a free lock is
-  seen within 100 ms of release.
+  entry's time with headroom for a loaded machine. 1 s is 19 polls; a
+  free lock is seen within 100 ms of release.
   Beside other runs, a miss of
-  `parse`, `iface`, `check`, `check-test` or `graph` locks
+  `parse`, `iface`, `check` or `graph` locks
   `claims/<kind><key>`. A holder removes the file as it lets the claim
   go, as Nix's `PathLocks` do (`deleteLockFile`): it unlinks the file,
   writes one byte to it, then unlocks. A waiter that locks a file holding
   a byte opened it before the unlink, so it reads the index again, and
   opens the name anew at most three times before it computes without a
-  claim. So a claim file lives only while its entry is computed (#2842:
-  eight checks of one package had left 105).
+  claim. So a claim file lives only while its entry is computed.
   - If the lock is free, the store reads the key's shard again: its
     snapshot may predate another run's publication. If the entry is still
     missing, the run computes it. At its put, `DeferredStore` publishes it
@@ -807,7 +802,7 @@ It works as follows.
   written again only when a row was made that it lacked, or a file it
   holds is gone; a module not checked keeps its row; a partial listing
   keeps the rows of the files it does not list.
-- **Unit rows** (`hd_driver::rows::UnitRows`). Beside the module
+- **Unit rows** (`hd_driver::rows`, its `Iface` and `Header` rows). Beside the module
   rows, under their own kind, one `depfiles` entry holds per unit, by
   its path: its `reads_key`, its interface key, the read list and the
   interface's sections, then its last header key and the header
@@ -818,8 +813,7 @@ It works as follows.
   session up to that input, so the later inputs' rows stay. A unit whose `reads_key` matches and whose read
   answers give the row's interface key takes its interface from the row;
   a header check whose key matches takes the findings. So a warm run
-  reads no entry for an unchanged unit, as with folders it read one
-  unit's. The keys hash each unit's closure through a digest folded once
+  reads no entry for an unchanged unit. The keys hash each unit's closure through a digest folded once
   per unit (`Run::digest`), not its closure's units one by one.
 - **Texts on demand.** Module texts are read on first use
   (`hd_driver::Texts`): by a check that misses its entry, a parse whose
@@ -909,7 +903,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
 - **Physical accounting.** Final pack files, including dead/unindexed
   records, and the index count toward the compiled-data cap. Pending leased
   writes and the 32-byte lock are not
-  committed entries, as with the old temporary publish files. Unindexed
+  committed entries. Unindexed
   final packs and dead pending files are reclaimed by lease-aware GC.
 - **Running total.** Each shard's log header records that shard's
   physical share (its folded index files and the packs whose home it is),
@@ -956,7 +950,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   10 GiB.
 - **A command evicts what it must.** The collection runs at most once
   an hour, and a hundred edits' checks take seconds, so a cap held only
-  by it was passed 2.7 times (#2842). A command's settlement therefore
+  by it could be passed many times over. A command's settlement therefore
   holds the cap itself. Over the cap, it removes whole packs, least
   recently used first, until the total fits 90% of it, as CacheLib's
   flash cache evicts whole regions in LRU order and ccache cleans down to
@@ -1025,6 +1019,8 @@ pub trait CacheStore: Sync {
     fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
         for (kind, key, bytes) in entries { self.put(*kind, key, bytes); }
     }
+    // The claim hooks of §5.4, defaulted for a store that claims nothing:
+    // wanted, flush_requested, get_claimed, abandon, claims.
 }
 pub struct MemoryStore { entries: Mutex<HashMap<(EntryKind, Hash128), Arc<[u8]>>>, new: Mutex<Vec<..>> }
 pub struct OverlayStore<'a> { inner: &'a dyn CacheStore, memory: MemoryStore }  // a REPL session's
@@ -1045,12 +1041,3 @@ pub struct OverlayStore<'a> { inner: &'a dyn CacheStore, memory: MemoryStore }  
   it, unless waiting would close a cycle. A dropped run lets go of the
   keys it never wrote. A kind fits when a build writes its entry soon
   after the miss, so `depfiles`, written when the build ends, stays out.
-
-### 5.9 What Cache I/O Costs
-
-On macOS a publish costs about 340 µs and an open and read 60 to 120 µs
-(under load), and a Linux runner is likely 5 to 20 times cheaper. With
-one file per entry, a warm one-function edit opens one `check` entry per
-module, publishes the edited module's `check`, and on a build misses the
-program's `link` entry. The stat manifest (§5.5) keeps
-source reads to the changed files.

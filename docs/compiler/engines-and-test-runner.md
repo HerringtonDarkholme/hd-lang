@@ -27,7 +27,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
 | compiler | Cranelift `OptLevel::None`, backtracking allocator | Cranelift `OptLevel::Speed`, backtracking allocator |
 | memory | linear memory, reference counts and the cycle collector of crates/hd_wasm/DESIGN.md §23 | same |
 | `epoch_interruption` | on | on |
-| `consume_fuel` | off (fuel is for simulation, Later) | off |
+| `consume_fuel` | off | off |
 | `max_wasm_stack` | 16 MiB, on a thread with 8 MiB more native stack | same |
 | allocation strategy | pooling for `hd test` (§18.3); on-demand otherwise | same |
 | parallel compilation | caller-selected, within `--jobs` | caller-selected, within `--jobs` |
@@ -51,8 +51,7 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
 - **Native release artifacts.** Wasmtime builds and installs emit `.cwasm`
   through `Engine::precompile_module`, with speed optimization and without
   Wasmtime's inliner: the inliner holds every function's CLIF and
-  compiler context until the module links, 3.6 GB for a 6 MB module, and
-  without it a precompile holds the output and one function per thread.
+  compiler context until the module links, and without it a precompile holds the output and one function per thread.
   Dev, Node, and explicit `--format wasm` builds retain portable Wasm.
   Native execution maps the open image through `Module::deserialize_open_file`,
   the open-handle form of `deserialize_file`, without translating Wasm.
@@ -142,13 +141,7 @@ the next run loads a fresh run worker. A module that imports a trait the
 browser does not provide is refused before it starts.
 
 
-### 18.6 Measured Choices
-
-The dev pipeline uses Cranelift `OptLevel::None`; the optimized pipeline
-uses `OptLevel::Speed` (`hd_run_wasmtime::EngineConfig::pipeline`).
-Neither overrides Wasmtime's register allocator.
-
-### 18.7 The wasmtime Host
+### 18.5 The wasmtime Host
 
 - **Host traits.** wasmtime runs the default profile's `Console`,
   `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`, `FsWrite`, `Process`,
@@ -210,8 +203,7 @@ Neither overrides Wasmtime's register allocator.
      cases' instances cost more than another program is split into
      chunks (below); a small suite stays one program.
    - **Integration test files join it.** A program per file would
-     collect, link and compile the shared code once per file: 1,200 cases
-     in 30 files build in 1.45 s cold that way and 0.42 s as one program. Each file
+     collect, link and compile the shared code once per file. Each file
      is still checked as its own module and sees only the package's
      public interfaces. The environment is a case's, not a program's
      ([Test Environments](../../spec/cli/command-line.md#test-environments)):
@@ -243,13 +235,11 @@ growing with K, costs K × F: quadratic in the suite. wasmtime's
 the package's test program as chunks: programs whose defined functions
 are close to what their own cases reach.
 
-- **The price** (measured on Node 26.13.1, Apple arm64, in the runner).
-  A case costs b × F, with b ≈ 4 ns per defined function per instance
-  (1.9 ns instantiate, 2.1 ns garbage collection). One more chunk costs
-  c ≈ 80 ms: about 25 ms to collect and link it cold, 50 ms for its
-  worker thread, 1 ms of V8 compile, since V8 compiles lazily. It links
-  its own copy of the code its cases share, from the run's cached `owned`
-  bodies, at ℓ ≈ 30 µs per shared function. A chunk of k cases that reach
+- **The price.** A case costs b × F, for a cost b per defined function
+  per instance (instantiation and garbage collection). One more chunk
+  costs a fixed c (collect, link and a worker thread), and links its own
+  copy of the code its cases share, from the run's cached `owned` bodies,
+  at ℓ per shared function. A chunk of k cases that reach
   F functions, of which its first case alone reaches S, costs each case
   b × F + (c + ℓ × S) / k. `hd_driver::ChunkPrice::MEASURED` holds c / b
   and ℓ / b in function-instances.
@@ -280,9 +270,7 @@ are close to what their own cases reach.
   worker. wasmtime makes one `InstancePre` per chunk. Results go through
   the one release cursor in content order. Output, case order and
   `repro:` lines are those of one program.
-- **Measured.** Chunks take a generated suite of 20,000 cases from 6.6 s
-  to 4.6 s on Node (warm, one job); Wasmtime is unchanged. Each
-  instance's work is pinned by count:
+- **Cost test.** Each instance's work is pinned by count:
   `per_instance_work_is_the_same_at_ten_times_the_cases`
   (`hd_driver` tests, `test_plan.rs`).
 - **Prior art.** Bazel's `shard_count`, nextest's `--partition` and Jest's
@@ -290,7 +278,7 @@ are close to what their own cases reach.
   index or hash across processes or machines. Jest splits by test file,
   and each file gets its own module registry. hd differs in three ways.
   A chunk changes what is built: it links only what its cases reach.
-  The count comes from the measured price, not a user setting. Chunks
+  The count comes from the price, not a user setting. Chunks
   are contiguous in content order and cut at modules, so reports need no
   reordering and a module's init runs in one program. Every immutable
   constant global of a chunk is still built per instance. The dispatch
@@ -341,11 +329,8 @@ grants, arguments, seed, snapshot paths and temporary directory.
 - **`temp_dir()`** makes the case's directory on first call, and the
   runner removes it when the run ends
   ([`cli.test.env.temp-dir`](../../spec/cli/command-line.md#r-cli.test.env.temp-dir)).
-- **Budget.** At most 1 ms of overhead per test, and 1,000 unit tests in
-  at most 1 s warm (`unit-test-perf`). The estimate is about 0.1 ms per
-  case before the test's own work, if each case's init is small; a fresh
-  instance repeats all reachable initialization. Not established by
-  measurement.
+- **Budget.** At most 1 ms of overhead per test, and 1,000 unit tests in at most 1 s warm (`unit-test-perf`). A fresh instance
+  repeats all reachable initialization.
 
 ### 19.4 Property Tests, Panics And Timeouts
 
@@ -401,15 +386,14 @@ grants, arguments, seed, snapshot paths and temporary directory.
   a new file renamed over the old one.
 
 **Not doing.** Owner choices for the engine:
-- No caught panics: a caught panic leaves loan flags, tasks, scopes and half-changed objects with no recovery contract. In-instance reuse after a failure is parked with #2562.
+- No caught panics: a caught panic leaves loan flags, tasks, scopes and half-changed objects with no recovery contract. An instance is not reused
+  after a failure.
 - No serialized engine continuation per attempt, and no rebuilding a dead engine from a host-side log after a Node timeout; shrinking stops instead.
 - No migration of old regression files; an entry without a version header is ignored with a notice.
 - No BigInt or two-half integer encoding: one `u64` index covers every range. No single length draw per collection, since it blocks element deletion.
 - No drops on unwind, no region reset in `std.rt.alloc`, no memory snapshot restore on Node, and no libhegel or host-side engine: the engine is hd.
 
-**`expect_panic`.** The panic's category is read from the instance's
-globals, and a matching category passes the case. Implementation
-differs: the emitter exports no category or message globals. A panic
+**`expect_panic`.** A matching category passes the case. The emitter exports no category or message globals. A panic
 stub calls the `hd:rt` `panic` import before it writes its report, and
 the host records the report's text from that call to the trap; a host
 panic (`time-limit`, `heap-exhausted`, a deadlock) records its own. A

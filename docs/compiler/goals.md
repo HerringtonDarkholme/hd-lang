@@ -127,7 +127,6 @@ here.
 | `startup` | `hd --version` and checking an empty file: wall time, CPU, RSS | ≤ 20 ms, ≤ 10 MB |
 | `concurrency` | N = 1, 4, 16, 64 concurrent `hd check` processes; p95 latency vs N = 1, total CPU vs N | ≤ 1.5x at N = cores; total CPU sublinear in N with a shared cache |
 | `disk` | artifacts per worktree; the toolchain's size, installed once per machine, is recorded apart | ≤ 10 MB of artifacts |
-| `suite-cpu` | total CPU of the conformance suite | ≤ 60 s |
 | `parallel-speedup` | checking a 50k-line package on 1 thread vs all hardware threads (one process) | ≥ 0.6 × physical cores speedup, up to 8 cores |
 | `cache-contention` | N processes writing the same cache entries at once | no corruption; each entry computed once |
 | `cache-growth` | cache size after a scripted day of edits; eviction | bounded by a configured cap |
@@ -283,9 +282,9 @@ For the open literal variables of
 6. Bodies are independent: an edit re-checks only its body.
 7. Codegen sees only concrete types.
 
-### Host Capabilities Still To Deliver
+### Host Capability Limits
 
-- Streaming HTTP bodies: not built; `std.http` reads a whole `Body`
+- HTTP bodies do not stream: `std.http` reads a whole `Body`
   ([spec/std/http.md](../../spec/std/http.md)). The HTTP server is the
   server SDK package ([package host capabilities](package-host-capabilities.md)).
 - The Wasmtime host resolves file operations relative to granted directory

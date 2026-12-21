@@ -1,10 +1,7 @@
 # Type Checking
 
-Notes marked "Implementation differs" say where the code does less than
-this design.
-
 This document details the body checker of the new compiler. It refines
-these sections of [COMPILER_DESIGN.md](../../docs/compiler/design-overview.md):
+these sections of the [compiler design overview](../../docs/compiler/design-overview.md):
 
 - [§3 Core Data Structures](../../docs/compiler/data-structures.md#3-core-data-structures):
   IDs, interners, types, arenas, the poison type, diagnostics;
@@ -35,8 +32,8 @@ Section 1.6 states the interface between the two.
 1. **One typed IR per body: TIR.** The checker emits TIR while it checks,
    as Zig (Sema to AIR) and Carbon (SemIR) do. TIR holds types,
    desugaring, explicit coercions, match decisions, cleanup scopes,
-   suspension points and structured control flow. No monomorphized IR is
-   built: emission instantiates as it writes Wasm. The instruction
+   suspension points and structured control flow. A generic instance is a TIR body with concrete types,
+   which `hd_mono::instantiate` makes from the checked one. The instruction
    catalog, builder and invariants are
    [crates/hd_tir/DESIGN.md §4.13.11](../hd_tir/DESIGN.md#41311-the-typed-ir-tir).
 2. **Data-oriented storage.** Types live in an InternPool; TIR is
@@ -147,9 +144,12 @@ pub enum TyData {              // the decoded view; owned
     Adt(AdtId, TyList),        // a declared struct/enum (Option and Result
                                // included), or an anonymous product (tuple,
                                // with its rest flag) or sum (union)
-    Fn { params: TyList, result: Ty, row: RowId, suspends: bool, inputs: Inputs },
+    Fn { params: TyList, result: Ty, row: RowId, suspends: bool, inputs: Inputs, deps: FnDeps },
     TraitValue { def: DefId, args: TyList, bindings: Vec<(DefId, Ty)> },
     Param(ParamRef),           // declared, rigid; never inferred
+    Ref { inner: Ty, mutable: bool, counted: bool }, // `&T`, `&mut T`, `*T`, `*mut T`
+    Opaque { .. },             // an opaque result's hidden type
+    Closure { .. },            // a closure's own type
     Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }, // a projection
     Infer(InferVar),           // body-local only
     Canon(u8),                 // a solver placeholder
@@ -159,9 +159,8 @@ pub enum TyData {              // the decoded view; owned
 }
 ```
 
-- **`Mut` is internal.** No type starts with `mut`
-  (`grammar.type.no-mut`). The checker gives a list literal a `Mut`
-  type and marks `&mut` with an inner `Mut` (section 8.1).
+- **No `mut` type.** No type starts with `mut` (`grammar.type.no-mut`); a
+  reference's permission is part of `Ref` (section 8.1).
 - **Projections name their item.** `Assoc` holds the associated type's
   own `DefId` and the trait reference, so `<S as Add[i32]>::Out` and
   `<S as Add[i64]>::Out` are different types.
@@ -197,8 +196,8 @@ The checker is the builder's only caller. It writes through
 **A call decided later.** A trait method call whose impl waits on
 inference is emitted with a pending choice; the checker patches the
 callee record when the goal settles, at the end of the statement or of
-the body. `reserve` and `fill` exist in the builder, but the checker
-does not use them.
+the body. A join reserves a slot after each arm's value and fills it once the
+joined type is known (section 4.3).
 
 **Constants have no span in TIR, and the checker needs none.** The
 checker keeps each literal's node itself (`lit_nodes`), so literal
@@ -256,10 +255,10 @@ pub enum Goal {
 }
 
 pub enum Answer {
-    Holds { evidence: Evidence, learned: Vec<(InferVar, Ty)> },
+    Holds { obligations: RegionObligations, evidence: Evidence, learned: Vec<(InferVar, Ty)> },
     Candidates(Vec<Candidate>),            // Instantiations, Methods
     Fails(Box<FailInfo>),
-    Stalled { on: Vec<InferVar> },
+    Stalled { on: Vec<InferVar>, learned: Vec<(InferVar, Ty)> },
     Overflow,                              // trait-resolution-depth
     OutOfFuel,
 }
@@ -292,7 +291,7 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
 - **No `Coinductive` evidence.** A derive instance's member goals reach
   the derived head as an ordinary `Impl` (trait solver §3.10).
 - **Tuples are templates.** Tuple `Eq`, `Ord`, `Hash` and `Debug` are
-  `Impl` evidence of std's tuple templates (section 6.2).
+  `Impl` evidence of std's tuple templates (section 6).
 - **Elaboration is the checker's.** `body::add_bound` builds an item's
   `ParamEnv` once per body: each declared bound, its defaulted arguments
   filled, then its supertraits depth first, each trait reference once.
@@ -368,7 +367,7 @@ checked.
 **A body result is a function of the body and the module's frozen
 inputs.** A body reads only its own syntax, the module scope, the private
 signatures (M1 results included) and the frozen interfaces (rule TC-9).
-The first release still rechecks the whole module on any edit
+The whole module is rechecked on any edit
 ([crates/hd_cache/DESIGN.md](../hd_cache/DESIGN.md)).
 
 **Template target premise.** While checking a method body from a
@@ -446,17 +445,16 @@ literals nested inside that expression stay operands of the expression.
 **Identity `is`** ([Allocation Identity](../../spec/lang/05-expressions.md#allocation-identity)).
 After inferring both operands, the checker:
 
-1. Strips `mut` at every level of both types.
-2. Asks `AnyRef` of each operand type; one that does not implement it is
+1. Asks `AnyRef` of each operand type; one that does not implement it is
    `identity-requires-references`. That covers primitives, strings,
    tuples, structs, lists, maps, every enum (optionals and `Result`
    included) and function types
    ([`expr.is.value-operand`](../../spec/lang/05-expressions.md#r-expr.is.value-operand),
    [`types.value.anyval`](../../spec/lang/04-type-system.md#r-types.value.anyval),
    [`types.coll.no-identity`](../../spec/lang/04-type-system.md#r-types.coll.no-identity)).
-3. Requires compatible types: equal, or one a trait value or `Any` that
+2. Requires compatible types: equal, or one a trait value or `Any` that
    the other converts to. Otherwise `incompatible-identity-operands`.
-4. Emits `Is` with two operands of reference types.
+3. Emits `Is` with two operands of reference types.
 
 ### 2.3 Statements And Blocks
 
@@ -519,8 +517,7 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    rolled-back `solved_by_later` trial. It then checks and emits every
    argument in source order. Contextual variants and collections are not
    postponed by this path.
-5. **Join several arguments.** Arguments that solve one bare parameter
-   may differ only in outer permission
+5. **Join several arguments.** Arguments that solve one bare parameter may differ only by permission weakening
    ([`types.generic.infer.join`](../../spec/lang/04-type-system.md#r-types.generic.infer.join)).
    Section 3.4 gives the mechanism.
 6. **Bounds.** Each instantiated bound becomes an `Implements` goal.
@@ -625,9 +622,7 @@ checks.
 
 **Nested trials.** Nested instantiation choices whose outer candidates
 repeat the inner context cost sites × candidates per level, and fuel ends
-the worst cases. A per-site trial memo, keyed by the call's node, the
-candidate's index and the canonical expected and argument types, is
-parked with perf work (owner).
+the worst cases. 
 
 **Operators.** `a op b` follows
 [Operator Traits](../../spec/lang/05-expressions.md#operator-traits):
@@ -728,11 +723,9 @@ list.
   every path is at most log2(n) links long. The root holds the binding.
 - `unify(a, b)` resolves both sides shallowly, then:
   - two unbound roots: union; merge kinds (section 3.6);
-  - a root and a type: occurs check, kind check, bind; a general
-    variable binds to the whole type, `mut` included, as in
-    `T = mut Suspend[X]`;
-  - `mut` against a plain type: compare the inner types (mutability is
-    checked separately);
+  - a root and a type: occurs check, kind check, bind;
+  - references: the same mutability and kind, then unify the referents;
+    a `&mut T` or a `*T` reaches `&T` only by coercion;
   - two constructors: same head and arity, then unify children;
   - `Poison` on either side: succeed silently (section 10.1);
   - `Never` against anything: handled by coercion, not here.
@@ -756,16 +749,11 @@ So the unifier has **no levels** and no generalization step. A generic
 function used as a value is instantiated with fresh variables at the
 use, as a call is.
 
-**Permission join.** Several arguments solving one bare parameter may
-differ only in outer `mut`
+**Permission join.** Several arguments solving one bare parameter convert
+only by permission weakening
 ([`types.generic.infer.join`](../../spec/lang/04-type-system.md#r-types.generic.infer.join)).
-This is not unification, so it is handled at the call (`call::join_arg`):
-the first argument binds the variable; a later argument that equals it up
-to the outermost `mut` lowers the binding to the readonly form
-(`InferTable::rebind`, trailed); anything else unifies as usual. An
-expected result that fixed the parameter as writable makes a readonly
-argument `mutable-upgrade`
-([`types.mut.no-upgrade.inference`](../../spec/lang/04-type-system.md#r-types.mut.no-upgrade.inference)).
+This is not unification, so the call checks it (`call::join_arg`), and
+reports any other conflict between the arguments' types.
 
 ### 3.5 The Trail And The One Rollback Contract
 
@@ -873,7 +861,8 @@ in a fixed order, and at most one applies:
 2. `found` is `never`: a `Never` coercion
    ([`types.assign.never`](../../spec/lang/04-type-system.md#r-types.assign.never)).
 3. Identical, or unifiable (variables bind): no node.
-4. An internal `Mut` type to its plain type: `Weaken`.
+4. A permission weakening of a reference, `&mut T` to `&T` or `*mut T`
+   to `*T`: `Weaken`.
 5. A declared variance conversion on a readonly outer type: `Variance`.
 6. `T` to `T?`, one layer: `WrapSome`
    ([`types.assign.optional`](../../spec/lang/04-type-system.md#r-types.assign.optional)).
@@ -1051,7 +1040,7 @@ inferred row
 ([`req.row.omitted.inferred-private`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.inferred-private)).
 Rows are solved during M1, before the module's items are
 written, with no pending rows in types or TIR:
-[crates/hd_tir/DESIGN.md §4.13.1 "M3: inferred rows"](../hd_tir/DESIGN.md#4131-task-structure-per-module)
+[crates/hd_tir/DESIGN.md §4.13.1 "M3: inferred rows"](../hd_tir/DESIGN.md#4131-stages-per-module)
 is the reference. In short:
 
 1. The body's `Inferred` frame collects its own keys. A call of a
@@ -1116,14 +1105,7 @@ The check reads the resolved callee at the call (`check_forbidden_call`).
 It never looks into another body, so it needs no summary. An indirect
 call reaches the run-time check codegen emits.
 
-## 6. GADT Refinement And Tuples
-
-### 6.1 Arm-Local Equalities
-
-None: hd has no pattern refinement and no existential variant
-parameters. A `match` arm is checked like any other block.
-
-### 6.2 Tuples, Varargs And Spreads
+## 6. Tuples, Varargs And Spreads
 
 There are no variadic generics
 ([chapter 12](../../spec/lang/12-variadic-generics.md)).
@@ -1281,10 +1263,9 @@ Nested permissions convert only by declared variance, else
 
 ### 8.3 Local Flags
 
-Each local has a flags byte in the builder's local table
+Each local has a `u16` of flags in the builder's local table
 (`hd_tir::ir::local_flags`): `READ`, `ASSIGNED`, `MUTATED`, `CAPTURED`,
-`CAPTURED_ASSIGNED`, plus `PARAM`, `SHORT` (a `:=` binding) and
-`NOT_YET` (a later parameter seen from a default). With no extra pass
+`CAPTURED_ASSIGNED`, plus `PARAM`, `SHORT` (a `:=` binding), `NOT_YET` (a later parameter seen from a default), `VIEW`, `COPY_CAPTURE` and `UNREAD_SLOT`. With no extra pass
 they give:
 
 - `unused-local-binding` at the end of the body;
@@ -1424,10 +1405,7 @@ not checked yet, at most once more than the distinct pending callables
 it reads, so twice in a chain or a cycle. The reference
 graph costs one scan of the registered bodies' tokens per module.
 `callees_first` walks only pending callables, each of which it then
-checks, so its walks add up to the references of the bodies it checks. The cost is lost
-parallelism inside one module: a module made only of private functions
-with omitted results checks serially. The remedy would be a lint that
-suggests result types, not a design change.
+checks, so its walks add up to the references of the bodies it checks. The cost is lost parallelism inside one module: a module made only of private functions with omitted results checks serially.
 
 ## 10. Error Recovery And Diagnostics
 
@@ -1481,14 +1459,7 @@ Propagation rules:
 ([`expr.pipe.placeholder-outside`](../../spec/lang/05-expressions.md#r-expr.pipe.placeholder-outside)),
 and the hole's type is poison.
 
-### 10.5 Fix-Its For Common Mistakes
-
-The writing log (`docs/audit/hd-writing-log.md`) gives the checker's most
-frequent codes: `type-mismatch`, `mixed-signedness`,
-`unsatisfied-trait-bound`, `unknown-method`, `unknown-name`,
-`missing-requirement`, `missing-contextual-enum-type`,
-`not-writable`, `cannot-infer-type`, `mutable-upgrade` and
-`mut-on-primitive`.
+### 10.5 Fix-Its
 
 Fix-its carry explicit edits and safety in `DiagBuf`. Type checking
 inserts `$` for a trait key in a row slot (`ty.rs`); writable checks
@@ -1511,8 +1482,7 @@ invalidate it.
 2. **The right file.** A problem in std code is reported in the std
    file, or not at all, never at the user's `use` line.
 3. **One hint line.** The compact form keeps at most one `hint:` line.
-4. **Fix-its are exact edits.** Each fix-it passes the re-parse check
-   before it is marked `Exact`.
+4. **Fix-its are exact edits.** `hd check --fix` keeps an `Exact` one only if the check adds no diagnostic (§4.14).
 
 ## 11. Limits And Budgets
 
@@ -1770,9 +1740,6 @@ no table.
 
 # The Trait Solver
 
-Notes marked "Implementation differs" say where the code does less than
-this design.
-
 This document details the trait solver of the new compiler. It implements
 the interface that [crates/hd_check/DESIGN.md (type checking) §1.6](#16-the-trait-solver-interface)
 fixes, and it refines these sections:
@@ -1917,8 +1884,7 @@ TyData::Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }
   `I < NamedSupplier` names `Supplier`'s `Item` item and the `Supplier`
   reference
   ([`trait.binding.name-reach`](../../spec/lang/09-traits.md#r-trait.binding.name-reach)).
-- `self_ty` may keep an internal outer `Mut`; impl matching
-  strips it.
+
 - Types reach the solver with aliases expanded. Newtypes stay nominal.
 - Trait argument defaults are filled before the goal is formed
   (`hd_resolve::fill_trait_args`), so `impl Add for Money` and the goal
@@ -1983,11 +1949,12 @@ pub struct ParamEnv {            // columns, appended only through `push`
     clause_trait: Vec<DefId>,
     clause_args: Vec<TyList>,
     clause_bindings: Vec<Vec<(DefId, Ty)>>,
-    clause_mut: Vec<bool>,
     by_self: HashMap<Ty, Vec<u32>>,         // the clauses on each self type
-    present: HashSet<(Ty, DefId, TyList)>,  // the duplicate check
+    first_trait: HashMap<(Ty, DefId), u32>, // the first clause of each self type and trait
+    present: HashMap<(Ty, DefId, TyList), u32>, // the duplicate check
     elaborated: Vec<(Ty, u32)>,             // projections elaborated, with the clause count after
     elaborated_set: HashSet<Ty>,
+    projection_walk: WalkMemo<..>,
 }
 ```
 
@@ -2260,6 +2227,10 @@ not special cases scattered through matching.
 | Trait | Holds for | Subgoals | Evidence |
 | --- | --- | --- | --- |
 | `Any` | every value type, `never`, optionals | none | `Builtin(Any)` |
+| `Marker`, `Remote` | every type, so each constrains only the traits that extend it | none | `Builtin(Marker)` |
+| `'static` | by the type's parts ([`ref.generic.static`](../../spec/lang/13-values-and-references.md#r-ref.generic.static)) | the parts' | `Builtin(Static)` |
+| `Copy` | by the type's parts; a parameter or opaque type only by its own bound | the parts' | `Builtin(Copy)` |
+| `Union` | every anonymous union | none | `Builtin(Union)` |
 | `AnyVal` | `bool`, `char`, integers, floats, `string`, tuples, enums (optionals included), structs, `List`, `Map`, function types; a newtype over one of them ([`types.sealed.anyval-members`](../../spec/lang/04-type-system.md#r-types.sealed.anyval-members)) | the newtype's base | `Builtin(AnyVal)` |
 | `AnyRef` | counted references `*T` and `*mut T` (`*dyn Tr` included), suspensions, handles ([`types.sealed.anyref-members.counted`](../../spec/lang/04-type-system.md#r-types.sealed.anyref-members.counted)) | the newtype's base | `Builtin(AnyRef)` |
 | `Inspectable` | [inspectable types](../../spec/lang/09-traits.md#inspectable-types): primitives, `string`, module-level declarations with inspectable arguments, `List`, `Map`, tuples, `Inspectable` trait values; trait values and `Any` as arguments only | one per type argument, one level deeper | `Builtin(Inspectable)` |
@@ -2267,8 +2238,7 @@ not special cases scattered through matching.
 | `Num`, `Integer`, `Float` | the fixed primitive lists of [Numeric Traits](../../spec/lang/09-traits.md#numeric-traits): std writes one impl per type (`lib/std/num.hd`), so the impl tables answer them | the impl's | `Impl` |
 | `Structure` | the target of a template instance, through that instance's environment; and every concrete tuple type, since the compiler generates a tuple's `Structure` while it instantiates a tuple template (`annot.tuple.structure`) | none | `Bound` in a template; `Builtin(Structure)` at a tuple (crates/hd_mono/DESIGN.md §13.6) |
 
-For a parameter or a rigid projection, every row but `Any` answers
-through the environment only
+For a parameter or a rigid projection, every row but `Any`, `Marker`, `Remote` and `'static` answers through the environment only
 ([`types.sealed.type-parameter`](../../spec/lang/04-type-system.md#r-types.sealed.type-parameter)).
 `never` implements neither `AnyVal` nor `AnyRef`, and is not inspectable.
 A row on an inference variable stalls, except `Any`, which holds.
@@ -2281,10 +2251,7 @@ read declarations through `SolveCx::decls` (the sealed traits' ids, a
 type's declaration kind, a trait's supertraits), the same in every
 context of a run. `select` returns `Selection::Builtin` for them.
 
-There is no `Suspend` row (std declares no such trait); block-local
-declarations, which `trait.inspectable.not.local` excludes, do not exist
-in the compiler; `Inspectable`'s compiler-supplied `runtime_type` body is
-a panicking vtable slot (crates/hd_mono/DESIGN.md §13.6).
+The table has no `Suspend` row. `Send`, `Sync` and `Wire` are answered beside their explicit impls, as library markers. The `Fn`, `FnMut`, `Clone` and member-wise clone rows are in `hd_types::solver`. `Inspectable`'s compiler-supplied `runtime_type` body is a panicking vtable slot (crates/hd_mono/DESIGN.md §13.6).
 
 **Written impls that act like built-ins.** Two kinds live in std's tables
 as ordinary rows with special head keys:
@@ -2770,8 +2737,7 @@ pub struct MemoEntry { answer: u32, height: u8, kind: MemoKind, heads: u16 } // 
   into append-only arenas with no lookup.
 - **Repeats take no lock.** The body table remembers each global slot
   the body used, so only a body's first ask of a global goal takes a
-  shard lock. No per-worker read-through table sits in front of the
-  shards: no measurement shows the shard locks costing.
+  shard lock. No per-worker read-through table sits in front of the shards.
 - **Not persisted.** A warm check rechecks only edited modules.
 
 ### 7.2 Depth Is Charged From The Use
@@ -2867,7 +2833,7 @@ input it is linear in:
 | elaboration | once per item, one clause per trait reference | the supertrait closure |
 | canonicalization | one walk of the goal | goal size |
 | instantiation choice | prefilter candidates by the head of each known argument type before any trial; one trial per surviving candidate | surviving candidates |
-| nested trial chains | none; fuel bounds them (the per-site trial memo is parked) | sites × candidates per level |
+| nested trial chains | no per-site trial memo; fuel bounds them | sites × candidates per level |
 
 ## 8. Evidence
 
@@ -2878,7 +2844,7 @@ pub enum Evidence {
     Impl { row: ImplRef, args: TyList },   // written, derived, delegated, generated, numeric family, tuple template
     Bound { param: ParamRef, index: u16 }, // clause index in the elaborated environment
     TraitValue { trait_: DefId },          // the self type is a trait value of this trait or a subtrait
-    Builtin(BuiltinImpl),                  // Any, AnyVal, AnyRef, Inspectable, Tuple, Structure, ...
+    Builtin(BuiltinImpl),                  // Any, AnyVal, AnyRef, Inspectable, Tuple, Copy, Marker, ...
     Poison,
 }
 ```
@@ -2989,10 +2955,11 @@ it (rule TS-1).
 ### 10.1 `FailInfo`
 
 ```rust
-pub struct FailInfo {
+pub struct FailInfo<V = InferVar> {
     pub leaf: CanonGoal,        // the deepest failing goal on the committed path: the root cause
     pub chain: Vec<ChainStep>,  // the committed impls from the asked goal down to the leaf
-    pub reason: FailReason,    // NoImpl, NotInspectable, WrongCategory
+    pub reason: FailReason,     // NoImpl, NotInspectable, WrongCategory, TypeTooLarge
+    pub learned: Vec<(V, Ty)>,  // fixed by a uniquely committed head
 }
 pub struct ChainStep { pub impl_row: ImplRef, pub step: u16, pub origin: ImplOrigin }
 ```
@@ -3000,8 +2967,7 @@ pub struct ChainStep { pub impl_row: ImplRef, pub step: u16, pub origin: ImplOri
 Because of rule TS-2, the failing path is unique: one chain from the
 asked goal to one leaf.
 
-The payload contains only information the solver produces; it stores no
-reserved near-miss vector.
+
 
 ### 10.2 Which Code
 
@@ -3027,7 +2993,7 @@ app.hd:12:9: unsatisfied-trait-bound: `Box[Handle]` does not implement `Eq`, bec
 hint: add `@derive(Eq)` to `struct Handle` (app.hd:3)
 ```
 
-### 10.4 One Diagnostic Per Root Cause
+### 10.4 Failed And Stalled Goals
 
 Each use of a failed solver goal reports its diagnostic.
 
@@ -3067,18 +3033,9 @@ and environments are frozen and read through `&`.
 | `MemoEntry` (8 B) and `MemoRecord` | global or body memo | global: the run; body: the body |
 | tuple-template plans | per template, cached by the driver | the run |
 
-## 13. Performance Targets And Pathological Cases
+## 13. Pathological Cases
 
-**Targets** (not measured or gated yet):
-
-| Measure | Target |
-| --- | --- |
-| memo hit, global or body | under 100 ns |
-| a computed goal on the fast path (section 3.3) | under 1 µs |
-| a computed goal with three bound steps | under 5 µs |
-| solver share of check time on std and the generated packages | under 10% |
-
-**Pathological cases** and what bounds them:
+What bounds each case:
 
 | Case | Danger | What bounds it |
 | --- | --- | --- |

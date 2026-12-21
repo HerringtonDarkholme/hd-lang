@@ -35,7 +35,7 @@ pub struct EngineConfig {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OptLevel {
     /// The dev pipeline: no optimization, backtracking register allocator
-    /// (spike T1 has not chosen the single-pass allocator; §18.6).
+    /// (§18.1).
     None,
     /// The optimized pipeline, `--release`.
     Speed,
