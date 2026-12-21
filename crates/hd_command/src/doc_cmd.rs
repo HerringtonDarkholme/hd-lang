@@ -133,6 +133,73 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
     }
 }
 
+/// Where std's source is published: its top bar's repository link
+/// (`cli.doc.top-bar.std`).
+const STD_REPOSITORY: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/tree/HEAD/lib/std");
+
+/// The package's own top bar facts (`cli.doc.top-bar`): its version from
+/// git, and its repository and links from its `hd.toml`, whose values
+/// loading the package already checked.
+#[derive(Default)]
+struct BarFacts {
+    version: Option<String>,
+    repository: Option<String>,
+    links: Vec<(String, String)>,
+}
+
+impl BarFacts {
+    fn of(root: &Path) -> BarFacts {
+        // A version git cannot tell leaves the bar without one.
+        let version = hd_deps::git::Git::new()
+            .package_version(root)
+            .ok()
+            .flatten()
+            .map(|v| v.to_string());
+        let Some(m) = std::fs::read_to_string(root.join("hd.toml"))
+            .ok()
+            .and_then(|text| hd_project::parse_manifest(&text).ok())
+        else {
+            return BarFacts {
+                version,
+                ..BarFacts::default()
+            };
+        };
+        BarFacts {
+            version,
+            repository: m
+                .repository
+                .and_then(|(path, _)| hd_project::host_path(&path?).ok())
+                .map(|h| repository_url(&h)),
+            links: m
+                .doc_links
+                .into_iter()
+                .filter_map(|l| Some((l.name?, l.url?)))
+                .collect(),
+        }
+    }
+
+    fn bar<'a>(&'a self, site_nav: Option<&'a str>) -> hd_doc::Bar<'a> {
+        hd_doc::Bar {
+            site_nav,
+            version: self.version.as_deref(),
+            repository: self.repository.as_deref(),
+            links: &self.links,
+        }
+    }
+}
+
+/// The web address of a package's host path (`cli.manifest.repository`):
+/// `https://` and its repository part, and on GitHub the package's
+/// directory in the repository's default branch.
+fn repository_url(h: &hd_project::HostPath) -> String {
+    let base = format!("https://{}", h.repository);
+    if h.subdirectory.is_empty() || !h.repository.starts_with("github.com/") {
+        base
+    } else {
+        format!("{base}/tree/HEAD/{}", h.subdirectory)
+    }
+}
+
 /// Checks the package (`cli.doc.check`), then writes its pages.
 fn document(
     root: &Path,
@@ -159,13 +226,15 @@ fn document(
     // The examples' facts for the data files (#3318): one more check,
     // of the doc tests with the annotate query.
     let examples = crate::doc_facts::package(&program);
+    let facts = BarFacts::of(root);
+    let bar = facts.bar(o.site_nav.as_deref());
     let rendered = with_package(&program, &out, o.private, |p| {
         hd_doc::render(
             &hd_doc::Package {
                 examples: Some(&examples),
                 ..*p
             },
-            o.site_nav.as_deref(),
+            &bar,
         )
     })
     .map_err(|errors| include_errors(rep, &errors))?;
@@ -276,7 +345,12 @@ fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<hd_doc::Rend
             std_documentation: Some(&crate::stdlib::documentation),
             examples: Some(&examples),
         },
-        site_nav,
+        &hd_doc::Bar {
+            site_nav,
+            version: Some(env!("CARGO_PKG_VERSION")),
+            repository: Some(STD_REPOSITORY),
+            links: &[],
+        },
     );
     if !pages.export_errors.is_empty() {
         return Err(rep.fail(&pages.export_errors.join("\n")));
@@ -392,7 +466,9 @@ pub(crate) fn lint_broken_links(
     policy: hd_lint::Policy,
     reached: Option<&[bool]>,
 ) -> Vec<Diag> {
-    let rendered = match with_package(program, out, false, |p| hd_doc::render(p, None)) {
+    let rendered = match with_package(program, out, false, |p| {
+        hd_doc::render(p, &hd_doc::Bar::default())
+    }) {
         Ok(rendered) => rendered,
         Err(errors) => return errors,
     };
