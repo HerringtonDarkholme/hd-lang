@@ -380,14 +380,6 @@ default fills a missing variable. Tests supply `ScriptedEnv`. Example:
 
 A bad value is an error that names the variable, as in `invalid value for APP_PORT: invalid digit at position 0`.
 
-## Processes
-
-`use std.process.{Command, Process}`, `$ Process`. `command.status!()` and `std.process.status!(command)` inherit stdin, stdout, and stderr, ignore `Command.stdin`, and return `Result[i32, ProcessError]`; nonzero status remains `.Ok`. `Command::new("git")` takes `.arg(x)`, `.args(list)`,
-`.env(name, value)`, `.current_dir(Path)` and `.stdin(text)`, each returning the command. `.run!()` gives
-`Result[ProcessOutput, ProcessError]` with `stdout`, `stderr` and `status`. A non-zero exit is still `.Ok`;
-`output.ok()` turns it into `.Err(.Exited(output))`. There is no shell. `ExitCode(n)` is a `main` return
-value. Tests use `ScriptedProcess`. See [scenarios/run-commands.md](scenarios/run-commands.md).
-
 ## Time and durations
 
 `use std.time.{...}`. `Timestamp` is a point in UTC, `Duration` a length, `Instant` a reading for measuring,
@@ -584,7 +576,7 @@ tests:
 ## Testing, errors, contracts and the rest
 
 - `std.testing`: `it_each`, `it_prop` with `Arbitrary`, `snapshot`, `snapshot_file`, `temp_dir`, `hd_run!`.
-  Fakes (`MemoryConsole`, `ScriptedInput`, `MemoryFs`, `ScriptedEnv`, `ManualClock`, `ScriptedProcess`,
+  Fakes (`MemoryConsole`, `ScriptedInput`, `MemoryFs`, `ScriptedEnv`, `ManualClock`,
   `ScriptedHttp`, `ScriptedNet`) are in [design/testing.md](design/testing.md).
 - `std.error`: the `Error` trait, `message(text)` for an ad-hoc error, `report_of(&error)`; `std.option` and
   `std.result`: `unwrap`, `expect`, `unwrap_or`, `map`, `and_then`, `ok`, `map_err` ([design/errors.md](design/errors.md)).

@@ -119,14 +119,15 @@ pub fn matching_sources!(
 ## The std modules `hd doc` documents, by the file-to-module rule
 ## (`text.hd` is `std.text`, `collections/mod.hd` is `std.collections`),
 ## sorted. The root `mod.hd` and the std-only runtime `std.rt`
-## (`module.rt.std-only`) get no page.
+## (`module.rt.std-only`) get no page, and neither does `std.process`:
+## the skill leaves running other programs out (owner, 2026-12-21).
 pub fn modules(tree: &Map[string, string]) -> List[string]:
     let mut result: List[string] = []
     # cost: one pass over the file names; no file text is read.
     for file in tree.keys():
         stem := file.replace("\\", "/").strip_suffix(".hd").unwrap_or(*file)
         name := stem.strip_suffix("/mod").unwrap_or(stem).replace("/", ".")
-        if name != "mod" && name != "rt" && !name.starts_with("rt."):
+        if name != "mod" && name != "rt" && name != "process" && !name.starts_with("rt."):
             result.push("std.$name")
     result.sort()
     result
@@ -337,9 +338,10 @@ tests:
             assert(generate!(root, compiler).is_err())
             assert_equal(process.received().len(), 1)
 
-    it("std api: the module set follows the std files, without the root and std.rt"):
+    it("std api: the module set follows the std files, without the root, std.rt and std.process"):
         let tree: Map[string, string] = {
             "text.hd": "",
+            "process.hd": "",
             "mod.hd": "",
             "collections/mod.hd": "",
             "collections/uniq_list.hd": "",

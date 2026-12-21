@@ -113,7 +113,6 @@ pitfalls.
 | parse a text or CSV file into typed records | [text-records.md](scenarios/text-records.md) |
 | load configuration from JSON and the environment, and validate it | [configuration.md](scenarios/configuration.md) |
 | call an HTTP API and decode JSON | [http-api.md](scenarios/http-api.md) |
-| run another program and read its output | [run-commands.md](scenarios/run-commands.md) |
 | do several waits at once, with timeouts and retries | [concurrent-work.md](scenarios/concurrent-work.md) |
 | share and update state: `&mut`, `box`, or a provider | [shared-state.md](scenarios/shared-state.md) |
 | model states, transitions and rules | [domain-model.md](scenarios/domain-model.md) |

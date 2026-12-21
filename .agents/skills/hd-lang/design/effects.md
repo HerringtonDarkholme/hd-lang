@@ -129,7 +129,6 @@ them. A package must also grant each one
 | `Clock` | `std.time` | `now`, `sleep!` |
 | `Random` | `std.random` | random numbers |
 | `FsRead`, `FsWrite` | `std.fs` | reading and writing files |
-| `Process` | `std.process` | running other programs |
 | `Http`, `Net` | `std.http`, `std.net` | requests and sockets |
 | `Workers` | `std.remote` | running code on a worker |
 

@@ -235,6 +235,5 @@ interpolation, `Option`, derives, `main`) are in
 | `sys.argv`, `process.argv`, `os.Args` | `args()` from `std.cli`, with `$ Args` |
 | `os.environ`, `process.env`, `envconfig` | `env_decode::[Settings](prefix="APP_")` from `std.host`, with `$ Env`; one variable is `env("NAME")` |
 | `open(path).read()`, `fs.readFile` | `read_text!(Path(path))?`, with `$ FsRead` |
-| `subprocess.run`, `exec.Command` | `Command::new("git").args([...]).run!()`, with `$ Process` ([run-commands](run-commands.md)) |
 | `pytest`, `#[test]`, `describe` / `it`, `proptest` | a `tests:` block with `it`, `it_each`, `it_prop` ([testing](../design/testing.md)) |
 | reading a large input as a stream | `BufReader::new(stdin()).lines()` from `std.io`, with `$ ConsoleInput`; a file opens with `open!(Path(path))?` from `std.fs` |
