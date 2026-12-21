@@ -68,14 +68,18 @@ pub fn spec_overlap(a: &[Proj], b: &[Proj]) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct PathId(u32);
+/// A projection prefix in one body's [`Paths`]. Only `ROOT` is portable
+/// across tables.
+pub struct PathId(u32);
 
 impl PathId {
-    pub(crate) const ROOT: Self = Self(0);
+    pub const ROOT: Self = Self(0);
 }
 
 #[derive(Default)]
-pub(crate) struct Paths {
+/// Interned projections for one body. The root identity is stored by
+/// the caller, so unrelated locals may share the same projection ID.
+pub struct Paths {
     edges: HashMap<(PathId, Proj), PathId>,
     nodes: Vec<Node>,
 }
@@ -104,7 +108,8 @@ impl Paths {
         }
     }
 
-    pub(crate) fn push(&mut self, parent: PathId, step: Proj) -> PathId {
+    /// Extend a prefix of this table by a single normalized projection.
+    pub fn push(&mut self, parent: PathId, step: Proj) -> PathId {
         let depth = self.depth(parent) + 1;
         *self.edges.entry((parent, step)).or_insert_with(|| {
             self.nodes.push(Node {
@@ -156,7 +161,9 @@ impl Paths {
         (node.parent == prefix).then_some(node.step)
     }
 
-    pub(crate) fn may_alias_storage(&self, mut a: PathId, mut b: PathId) -> bool {
+    /// Compare paths interned in this table under an already matched root.
+    #[must_use]
+    pub fn may_alias_storage(&self, mut a: PathId, mut b: PathId) -> bool {
         if a == b {
             return true;
         }
