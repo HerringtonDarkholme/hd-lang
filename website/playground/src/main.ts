@@ -424,8 +424,6 @@ function openRepl(shared?: string): ReplPanel {
   const fresh = repl === undefined;
   repl ??= new ReplPanel(byId("repl"), {
     files: () => project().files,
-    // One saved session per project, named by its files.
-    storageKey: `playground:${Object.keys(project(false).files).sort().join(",")}`,
     onSharedFiles: (files) => {
       const shared = asProject({ files, main: DEFAULT_MAIN });
       if (shared) {

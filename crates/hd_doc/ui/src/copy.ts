@@ -3,7 +3,10 @@ import { exampleInput, runnable, type Example } from "./examples.ts";
 // Copy exactly the code on screen, without UI labels: an example's omitted
 // lines only while Show all code shows them (owner, 2026-12-20).
 const COPY =
-  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h12v12H9zM5 15H3V3h12v2"/></svg>';
+  '<svg class="idle" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h12v12H9zM5 15H3V3h12v2"/></svg>';
+// Shown with a "Copied" label while a copy has just succeeded (owner, 2026-12-21).
+const DONE =
+  '<svg class="done" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 function source(pre: HTMLElement): string {
   // A declaration holds one code element per signature; copy them all.
@@ -55,7 +58,13 @@ function copyButton(pre: HTMLElement): HTMLButtonElement {
   button.type = "button";
   button.className = "copy";
   button.setAttribute("aria-label", name);
-  button.innerHTML = COPY;
+  button.title = name;
+  button.innerHTML = COPY + DONE;
+  const said = document.createElement("span");
+  said.className = "said";
+  said.setAttribute("aria-hidden", "true");
+  button.append(said);
+  let timer: number | undefined;
   button.addEventListener("click", async () => {
     let label = "Copied";
     try {
@@ -65,10 +74,12 @@ function copyButton(pre: HTMLElement): HTMLButtonElement {
     }
     button.setAttribute("aria-label", label);
     button.dataset.state = label === "Copied" ? "done" : "failed";
-    setTimeout(() => {
+    said.textContent = label;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => {
       button.setAttribute("aria-label", name);
       delete button.dataset.state;
-    }, 1200);
+    }, 1500);
   });
   return button;
 }

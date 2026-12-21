@@ -152,12 +152,13 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.id = "density";
-  button.title = "Show method descriptions, or signatures only";
+  // An icon beside the filter, named by its tooltip (owner, 2026-12-21).
+  button.setAttribute("aria-label", "Signatures only");
+  button.title = "Signatures only";
   const render = (): void => {
     const compact = body.classList.contains("compact");
     button.setAttribute("aria-pressed", String(compact));
     button.innerHTML = compact ? CODE_ICON : LIST_ICON;
-    button.append(compact ? "Signatures only" : "Full");
   };
   button.addEventListener("click", () => {
     // Keep the method being read at the same place on screen.
