@@ -64,38 +64,6 @@ async function running(page: Page, number: number): Promise<void> {
   await page.locator("#repl-stop").waitFor({ state: "visible" });
 }
 
-/** Waits until the page has saved a session with at least `count` inputs. */
-async function saved(page: Page, count: number): Promise<void> {
-  const inputs = (): Promise<number> =>
-    page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          const open = indexedDB.open("hd-repl", 1);
-          open.onupgradeneeded = () => open.result.createObjectStore("sessions");
-          open.onerror = () => resolve(0);
-          open.onsuccess = () => {
-            const db = open.result;
-            const all = db.transaction("sessions").objectStore("sessions").getAll();
-            all.onerror = () => resolve(0);
-            all.onsuccess = () => {
-              db.close();
-              resolve(
-                Math.max(
-                  0,
-                  ...(all.result as { inputs: unknown[] }[]).map((item) => item.inputs.length),
-                ),
-              );
-            };
-          };
-        }),
-    );
-  const deadline = Date.now() + FIRST_REPLY_MS;
-  while ((await inputs()) < count) {
-    assert.ok(Date.now() < deadline, `the session with ${count} inputs was never saved`);
-    await page.waitForTimeout(100);
-  }
-}
-
 /** Waits until the transcript shows `count` output lines that read `text`. */
 async function showsTimes(repl: Locator, text: string, count: number): Promise<void> {
   const lines = repl.locator(".repl-out", { hasText: new RegExp(`^${text}$`) });
@@ -136,11 +104,11 @@ export async function replSteps(options: ReplE2e): Promise<void> {
     await enter(repl, "total + 2");
     await shows(repl, "out", "42 : usize");
     // Each input is echoed with its number, as diagnostics name it.
-    assert.deepEqual(await repl.locator(".repl-number").allTextContents(), [
-      "repl#1",
-      "repl#2",
-      "repl#3",
-    ]);
+    const numbers = repl.locator(".repl-number");
+    assert.deepEqual(
+      await numbers.evaluateAll((tags) => tags.map((tag) => tag.getAttribute("data-number"))),
+      ["repl#1", "repl#2", "repl#3"],
+    );
     await enter(repl, "nope + 1");
     await shows(repl, "error", "error: repl#4:1:1: unknown-name: `nope` is not defined");
   });
@@ -231,73 +199,46 @@ export async function replSteps(options: ReplE2e): Promise<void> {
 
   const DRAW = /^\d+ : u64$/;
 
-  await step("a reload restores the session: its transcript and bindings", async () => {
+  // Nothing persists across a reload, and Clear ends the session, so a name
+  // can be declared again in each (owner, 2026-12-21).
+  await step("a reload and Clear each start a fresh session", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const first = await context.newPage();
-    first.on("pageerror", (error) => console.error("page error:", error.message));
-    await first.goto(`${origin}${base}`);
-    await first.locator("#view-repl").click();
-    const panel = first.locator("#repl");
-    await enter(panel, "use std.random.rng");
-    await enter(panel, "let draw = rng().next_u64()");
-    await enter(panel, "draw");
-    await shows(panel, "out", DRAW);
-    const drawn = await lastLine(panel, "out");
-    await saved(first, 3);
-    await first.reload();
-    await first.locator("#view-repl").click();
-    await shows(panel, "note", "restored: 3 inputs replayed");
-    // The earlier output is on screen, and the binding reads the same draw.
-    assert.equal(await lastLine(panel, "out"), drawn);
-    await enter(panel, "draw");
-    await showsTimes(panel, drawn, 2);
-    // Up recalls an input of the saved session.
-    await panel.locator(".repl-input").press("ArrowUp");
-    assert.equal(await panel.locator(".repl-input").inputValue(), "draw");
-    await context.close();
-  });
-
-  await step("the site panel restores its session after a reload", async () => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const site = await context.newPage();
-    site.on("pageerror", (error) => console.error("page error:", error.message));
-    const url = `${origin}${siteBase}guide/learn-in-10-minutes.html`;
-    await site.goto(url);
-    await site.locator("#repl-toggle").click();
-    const panel = site.locator("#repl-panel");
-    await enter(panel, "let kept = 7 * 6");
-    await saved(site, 1);
-    // Running an API example must leave the guide session untouched.
-    await site.goto(`${origin}${siteBase}std/cmp/fn.min.html`);
-    await site.getByRole("button", { name: "Run in REPL" }).first().click();
-    await panel.locator(".repl-echo", { hasText: "use std.cmp.min" }).waitFor();
-    await panel.locator(".repl-status", { hasText: "REPL ready" }).waitFor();
-    await site.goto(url);
-    await site.reload();
-    await site.locator("#repl-toggle").click();
-    await shows(panel, "note", "restored: 1 input replayed");
-    await enter(panel, "kept");
-    await shows(panel, "out", "42 : usize");
-    await context.close();
-  });
-
-  await step("blocked storage starts a fresh session", async () => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    await context.addInitScript(() => {
-      Object.defineProperty(window, "indexedDB", {
-        get() {
-          throw new DOMException("blocked", "SecurityError");
-        },
-      });
-    });
     const page = await context.newPage();
     page.on("pageerror", (error) => console.error("page error:", error.message));
     await page.goto(`${origin}${base}`);
     await page.locator("#view-repl").click();
     const panel = page.locator("#repl");
-    await enter(panel, "let one = 1");
-    await enter(panel, "one + 1");
+    await enter(panel, "let a = 1");
+    await enter(panel, "a");
+    await shows(panel, "out", "1 : usize");
+    await page.reload();
+    await page.locator("#view-repl").click();
+    assert.equal(await panel.locator(".repl-echo").count(), 0, "a reload restored a transcript");
+    await enter(panel, "let a = 2");
+    await enter(panel, "a");
     await shows(panel, "out", "2 : usize");
+    await panel.locator(".repl-input").press("Control+l");
+    assert.equal(await panel.locator(".repl-echo").count(), 0, "Clear kept the transcript");
+    await enter(panel, "let a = 3");
+    await enter(panel, "a");
+    await shows(panel, "out", "3 : usize");
+    assert.equal(await panel.locator(".repl-error").count(), 0);
+    await context.close();
+  });
+
+  await step("a copied input leaves out its prompt and number", async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+    const page = await context.newPage();
+    page.on("pageerror", (error) => console.error("page error:", error.message));
+    await page.goto(`${origin}${base}`);
+    await page.locator("#view-repl").click();
+    const panel = page.locator("#repl");
+    await enter(panel, "let b = 4");
+    await panel.locator(".repl-echo").last().selectText();
+    await page.keyboard.press("ControlOrMeta+c");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(copied.trim(), "let b = 4", "the copy kept a prompt or the input number");
     await context.close();
   });
 

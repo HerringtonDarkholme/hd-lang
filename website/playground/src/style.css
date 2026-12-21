@@ -565,12 +565,22 @@ button.quiet {
   margin-top: 6px;
 }
 
-.repl-echo-prompt,
+.repl-echo-line::before,
 .repl-prompt,
 .repl-number,
 .repl-note,
 .repl-debug {
   color: var(--muted);
+}
+
+/* The prompts and input numbers are drawn here, not written in the text, so
+   a copy of the transcript is the code alone (owner, 2026-12-21). */
+.repl-echo-line::before {
+  content: attr(data-prompt);
+}
+
+.repl-number::before {
+  content: attr(data-number);
 }
 
 .repl-number {

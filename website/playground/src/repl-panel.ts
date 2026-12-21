@@ -8,9 +8,6 @@ import { classify } from "../../src/highlight.ts";
 import { ReplClient, type ReplStopped } from "./repl-client.ts";
 import type { ReplFiles, ReplRan, ReplRebuilt } from "./repl-host.ts";
 import {
-  forgetState,
-  loadState,
-  saveState,
   type SessionState,
   sessionFromHash,
   shareLink,
@@ -31,11 +28,6 @@ export interface ReplPanelOptions {
   readonly files?: () => ReplFiles;
   /** What `:reload` does here, for `:help`. */
   readonly reloadHelp?: string;
-  /**
-   * Where the session is saved across reloads (IndexedDB): one key per
-   * playground project, one for the site. No key, no saving.
-   */
-  readonly storageKey?: string;
   /** Called with the files of a shared session before it is rebuilt, so the host can show them. */
   readonly onSharedFiles?: (files: ReplFiles) => void;
   /** The CSS class of a highlighted token of `kind`. */
@@ -104,13 +96,8 @@ export class ReplPanel {
   /** Inputs run one after another, in the order they were entered. */
   private queue: Promise<void> = Promise.resolve();
   private waiting = 0;
-  /** The transcript as saved and shared: every line the panel shows. */
+  /** The transcript as shared: every line the panel shows. */
   private transcript: TranscriptEntry[] = [];
-  /** The saved session, read when the panel is built; undefined without one. */
-  private stored: Promise<SessionState | undefined> = Promise.resolve(undefined);
-  private resumed = false;
-  private saving: Promise<unknown> = Promise.resolve();
-  private tooBigNoted = false;
 
   constructor(parent: HTMLElement, options: ReplPanelOptions) {
     this.options = options;
@@ -139,32 +126,18 @@ export class ReplPanel {
     parent.append(this.element);
     this.note(WELCOME);
     this.render();
-    if (options.storageKey) {
-      this.stored = loadState(options.storageKey);
-    }
   }
 
   /**
    * Loads the worker, so the first input does not wait for the compiler.
-   * The first time, a session saved for this page is rebuilt from its journal.
+   * A page load always starts a fresh session: nothing is saved across
+   * reloads (owner, 2026-12-21).
    */
   load(): void {
     if (!this.client.started) {
       this.status("Loading the compiler…");
     }
     this.client.load();
-    if (this.resumed || !this.options.storageKey) {
-      return;
-    }
-    this.resumed = true;
-    this.enqueue(async () => {
-      const saved = await this.stored;
-      if (saved && !this.client.started) {
-        await this.resume(saved, "restored");
-      } else {
-        this.status("REPL ready");
-      }
-    });
   }
 
   /** Runs `body` after the inputs before it; a failure is reported like an input's. */
@@ -198,7 +171,6 @@ export class ReplPanel {
     this.status("Restoring the session…");
     this.rebuilt(await this.client.rebuild(), done);
     this.status("REPL ready");
-    this.persist();
   }
 
   /**
@@ -207,7 +179,6 @@ export class ReplPanel {
    * inputs only runs them live.
    */
   openShared(hash: string): void {
-    this.resumed = true;
     this.load();
     void this.enqueue(async () => {
       this.status("Opening the shared session…");
@@ -246,32 +217,13 @@ export class ReplPanel {
     });
   }
 
-  /** The session as it is now, for saving and sharing; undefined when none runs. */
+  /** The session as it is now, for sharing; undefined when none runs. */
   private snapshot(): SessionState | undefined {
     const state = this.client.state();
     if (!state || this.client.needsRebuild) {
       return undefined;
     }
     return { ...state, transcript: this.transcript };
-  }
-
-  /** Saves the session after an input; one line says when it is too big. */
-  private persist(): void {
-    const key = this.options.storageKey;
-    if (!key) {
-      return;
-    }
-    const state = this.snapshot();
-    this.saving = this.saving.then(async () => {
-      if (!state) {
-        await forgetState(key);
-        return;
-      }
-      if ((await saveState(key, state)) === "too-big" && !this.tooBigNoted) {
-        this.tooBigNoted = true;
-        this.note("note: the session is too big to save, so a reload starts a new one");
-      }
-    });
   }
 
   /** Copies a link to the session and says what it carries. */
@@ -304,10 +256,18 @@ export class ReplPanel {
     this.input.focus();
   }
 
-  /** The Clear button: empties the transcript, and the saved one with it. */
+  /**
+   * The Clear button and Ctrl+L: empty the transcript and end the session,
+   * so the next input starts a new one from repl#1 with no earlier bindings
+   * (owner, 2026-12-21). An input still running finishes first.
+   */
   clear(): void {
     this.wipe();
-    this.persist();
+    void this.enqueue(async () => {
+      if (this.client.started) {
+        await this.client.quit();
+      }
+    });
   }
 
   private wipe(): void {
@@ -490,20 +450,26 @@ export class ReplPanel {
   private echo(text: string, number?: number): void {
     const node = element("pre", "repl-echo");
     const command = text.trimStart().startsWith(":");
+    // The prompts and the input's number are drawn by CSS (`::before`), so a
+    // copy of the transcript is the code alone (owner, 2026-12-21).
+    if (number !== undefined) {
+      const tag = element("span", "repl-number");
+      tag.dataset.number = `repl#${number}`;
+      node.append(tag);
+    }
     text.split("\n").forEach((line, index) => {
       if (index > 0) {
         node.append("\n");
       }
-      node.append(element("span", "repl-echo-prompt", index === 0 ? PROMPT : CONTINUE));
+      const row = element("span", "repl-echo-line");
+      row.dataset.prompt = index === 0 ? PROMPT : CONTINUE;
       if (command) {
-        node.append(line);
+        row.append(line);
       } else {
-        this.highlighted(node, line);
+        this.highlighted(row, line);
       }
+      node.append(row);
     });
-    if (number !== undefined) {
-      node.append(element("span", "repl-number", `repl#${number}`));
-    }
     this.log.append(node);
     this.transcript.push(
       number === undefined ? { c: "repl-echo", t: text } : { c: "repl-echo", t: text, n: number },
@@ -583,7 +549,6 @@ export class ReplPanel {
       case ":q":
       case ":exit":
         await this.client.quit();
-        this.persist();
         this.note("session ended; the next input starts a new one");
         this.options.onQuit?.();
         return;
@@ -595,7 +560,6 @@ export class ReplPanel {
         this.status("Rebuilding the session…");
         this.rebuilt(await this.client.rebuild(this.options.files?.() ?? {}), "reloaded");
         this.status("REPL ready");
-        this.persist();
         return;
       default:
         this.line("repl-error", `error: unknown command \`${command}\`; :help lists the commands`);
@@ -668,7 +632,6 @@ export class ReplPanel {
       this.status("Restoring the session…");
       this.rebuilt(await this.client.rebuild(), "restored");
       this.status("REPL ready");
-      this.persist();
       return;
     }
     for (const line of answer.diagnostics) {
@@ -683,7 +646,6 @@ export class ReplPanel {
       );
     }
     this.status(this.waiting > 1 ? "Running…" : "REPL ready");
-    this.persist();
   }
 
   /** Reports a rebuild as `hd` reports `:reload`. */

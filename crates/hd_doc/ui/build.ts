@@ -20,6 +20,8 @@ export const OPTIONS: BuildOptions = {
   minify: true,
   target: "es2023",
   legalComments: "none",
+  // The kind icons come from the page templates (src/icons.ts).
+  loader: { ".html": "text" },
   outfile: BUNDLE,
 };
 

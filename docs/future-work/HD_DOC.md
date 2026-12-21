@@ -45,6 +45,7 @@ Use a stable top navigation bar, a module tree on the left, a central reading co
 - Limit that column to **85ch** (owner, 2026-12-20), so documentation introductions never run wider. This is a maximum, never a minimum. On smaller screens use the available width with side padding.
 - Use excess space as balanced margins. Keep paragraphs, code blocks and tables aligned even when the display is very wide.
 - Scale type with the available content container. Keep navigation stable. The reference range for body copy is 15–17px at the default browser text size. Preserve zoom and user font settings.
+- The right rail stays in place to the bottom of the page, however short the content (owner, 2026-12-21).
 - At narrower widths, remove the right rail first, then move the module tree behind an accessible navigation control. Keep the parent link and all documentation available. Wrap long names and signatures without horizontal page scrolling.
 
 Reference CSS from the adaptive mockup, with the container outside the element whose size it controls.
@@ -201,7 +202,7 @@ Allow a bare `@experimental`. Support modules, declarations, methods, fields and
 - Provide a compact section-jump row. Methods share the row with their local filter. Module links jump to declaration kinds. Keep implementation headings sticky while their content is in view. A later heading replaces the previous one.
 - Generate permanent anchors for declarations, implementation blocks, methods, fields, variants, associated items and documentation headings. Preserve existing public fragments where possible, including `#List.push`.
 - Generate anchors from symbol identity. Distinguish multiple implementations with the same display text. Prefer a stable compiler ID or explicit authored ID. Positional numbers alone are unsuitable. Stability for indistinguishable repeated blocks is an open generator decision.
-- Reveal permalink icons on hover and keyboard focus. Use scroll offsets that account for sticky controls. Highlight only the target signature with a thin pink left edge and a fading tint. The remainder of its prose stays neutral.
+- Reveal permalink icons on hover and keyboard focus. Use scroll offsets that account for sticky controls. Highlight only the target signature with a thin pink left edge and a fading tint, without moving its text (owner, 2026-12-21). The remainder of its prose stays neutral.
 - When repository metadata is available, provide a muted **Source ↗** link to the file and declaration line range, preferably pinned to the documented revision. Omit unreliable links.
 - Render native section links and a readable default outline. The interactive behaviors in I6 enhance this structure.
 
@@ -224,7 +225,7 @@ Allow a bare `@experimental`. Support modules, declarations, methods, fields and
 Use one preview component for linked symbols, compact index entries, eligible example bindings and search results. The preview supplements the existing link. Clicking the symbol continues to open its canonical destination.
 
 - Show the preview after approximately 300ms of pointer dwell on the symbol's name, never on the rest of its row. Also support keyboard focus. Do not require hover to navigate.
-- A hover or focus preview shows only the syntax-highlighted declaration header: no qualified name, kind, summary, fields, variants or "open declaration" link, since the trigger already links to the declaration (owner, 2026-12-20). A local keeps its borrow source. A search result's preview adds the qualified name, kind and first documentation paragraph. Limit the code preview to roughly six lines.
+- A hover or focus preview shows three things: the kind's icon (the same icon as the index rows), the syntax-highlighted declaration header, and the summary's first paragraph on one line. No qualified name, fields, variants or "open declaration" link, since the trigger already links to the declaration (owner, 2026-12-21). A search result's preview adds the qualified name, the kind and up to six lines of declaration.
 - Keep the preview open while the pointer or focus moves into its links. Dismiss on Escape, focus departure or pointer exit. Do not recursively open another preview from inside it.
 - Keep the panel within the viewport. Avoid covering the trigger or shifting the document. On touch devices, preserve normal link activation.
 - Never rewrite the original signature in place. Show resolved facts inside the preview. When information is incomplete, fall back to the declaration or omit the unavailable detail.
@@ -310,7 +311,7 @@ A single uppercase letter stands for a query variable unless a public type has t
 
 ## I4. Method density · I-G1
 
-Provide one small two-state control next to the method filter. Default to **Full**.
+Provide one small two-state control next to the method filter: an icon button named **Signatures only** by its tooltip, pressed while on (owner, 2026-12-21). Default to **Full**.
 
 | Mode | Visible method content |
 |---|---|
@@ -321,9 +322,9 @@ Changing density must preserve the current query, section structure, target and 
 
 ## I5. Example actions · I-H1, I-H2
 
-**Toolbar.** An example's actions are icon buttons at the block's top right: Show all code, Run and Copy (owner, 2026-12-20). Without JavaScript, Show all code is a labelled checkbox under the block. Showing all code animates: the block grows, the code on screen slides to its new place and the omitted lines fade in.
+**Toolbar.** An example's actions are icon buttons at the block's top right: Show all code, Run and Copy (owner, 2026-12-20). Without JavaScript, Show all code is a labelled checkbox under the block. Showing all code animates line by line (owner, 2026-12-21): each omitted line grows from nothing and fades in, so the lines below slide down, and the lines on screen slide sideways as omitted indentation appears. They never jump. Hiding runs the same steps backwards.
 
-**Copy.** Provide a keyboard-accessible copy action on example blocks. Copy exactly the code on screen: the omitted lines only while Show all code shows them, with no separate "copy with imports" action (owner, 2026-12-20). Preserve code indentation and exclude UI text. Give brief success or failure feedback.
+**Copy.** Provide a keyboard-accessible copy action on example blocks. Copy exactly the code on screen: the omitted lines only while Show all code shows them, with no separate "copy with imports" action (owner, 2026-12-20). Preserve code indentation and exclude UI text. The button's tooltip names it. On success its icon becomes a check mark and a "Copied" label shows beside it for 1.5 seconds; a failure shows "Copy failed" (owner, 2026-12-21).
 
 **Run in REPL.** Use the existing browser REPL. Pass the complete source, including imports and supporting declarations, and a compatible compiler version when known. Eligibility depends on the target, dependencies and required host capabilities. Expose the action only when the example can run in that REPL. A successful native compilation alone is insufficient. Keep code readable and copyable when execution is unavailable.
 
@@ -362,7 +363,7 @@ Show small shortcut hints in the applicable input fields. Ignore single-key shor
 | Search `impl Display` and `fn!` | Only indexed implementors or correctly flagged callables appear. Conditional bounds remain available. |
 | Filter `List` by `push` | In the review fixture, `push`, `push_byte` and `literal_push` remain. No empty impl headings. Clearing restores all 138 entries. |
 | Visit `Iterator` and jump to Provided methods | The review fixture retains one required and 45 provided methods in a continuous document. `Ord` has no empty provided section. |
-| Select Signatures only, then Full | Method prose disappears and returns. No change to authored page introductions or the active filter. |
+| Press Signatures only twice | Method prose disappears and returns. No change to authored page introductions or the active filter. |
 | Follow a deep link into a collapsed impl | Target becomes visible below fixed controls. Only its signature receives the target tint. |
 | Navigate with `j`, `k`, `/` and `.` | Filter and disclosure state are respected. Typing in search boxes never activates unrelated shortcuts. |
 | Copy and run examples | Copy takes the code on screen. Run passes the complete source with its imports. Unsupported or unknown host capabilities suppress the REPL action. |
