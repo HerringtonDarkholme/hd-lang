@@ -501,17 +501,14 @@ impl Results {
         // An edge to a callee outside the group adds its solved row once.
         let mut inner = Vec::new();
         for (k, &(f, e)) in edges.iter().enumerate() {
-            match (index.get(&e.callee), self.rows.get(&e.callee)) {
-                (Some(&c), _) => inner.push((c, f, k)),
-                (None, Some(RowState::Solved(r))) => {
-                    seeds.push((
-                        f,
-                        Some(k),
-                        e.via.apply(cx, pool, &pool.row_data(*r), e.via.minus),
-                    ));
-                }
-                _ => {}
+            if let Some(&c) = index.get(&e.callee) {
+                inner.push((c, f, k));
+            } else if let Some(RowState::Solved(r)) = self.rows.get(&e.callee) {
+                let row = e.via.apply(cx, pool, &pool.row_data(*r), e.via.minus);
+                seeds.push((f, Some(k), row));
             }
+            // ruled out: another edge; a group is solved once every edge
+            // leaving it reaches a solved row.
         }
         let mut deep: Vec<(DefId, NodeIdx)> = Vec::new();
         let rows = crate::local_rows::least_rows(
