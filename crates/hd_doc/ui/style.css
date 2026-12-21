@@ -650,7 +650,7 @@ header .search ~ .row { margin-left: 0; }
 #density[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 
 /* I4: signatures only keeps each signature, its labels and anchor. */
-#bodyMethods.compact article > :not(.signature) { display: none; }
+#bodyMethods.compact article:not(.leaving) > :not(.signature) { display: none; }
 #bodyMethods.compact article { padding: 10px 0; }
 
 .note { margin: 16px 0; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--bg-soft); font-size: 14px; }

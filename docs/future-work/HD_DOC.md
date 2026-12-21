@@ -311,7 +311,7 @@ A single uppercase letter stands for a query variable unless a public type has t
 
 ## I4. Method density · I-G1
 
-Provide one small two-state control next to the method filter: an icon button named **Signatures only** by its tooltip, pressed while on (owner, 2026-12-21). Default to **Full**.
+Provide one small two-state control next to the method filter: an icon button named **Signatures only** by its tooltip, pressed while on (owner, 2026-12-21). Default to **Full**. Switching moves: each method on screen grows or shrinks to its new height while its prose fades, and the method being read keeps its place (owner, 2026-12-21).
 
 | Mode | Visible method content |
 |---|---|
