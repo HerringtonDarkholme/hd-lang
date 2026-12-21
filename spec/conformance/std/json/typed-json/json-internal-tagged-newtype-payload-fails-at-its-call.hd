@@ -1,0 +1,110 @@
+# test: an internally tagged newtype's payload object takes the tag as its first member, and any other payload fails at the call that starts it, in to_json, encode and encode_pretty alike
+# Rule: std-json.derive.internal.payload-object-error, std-json.derive.internal.write, std-json.derive.internal.dynamic-tag-duplicate-error, std-json.write-error.equivalence, std-json.derive.tagged.order.
+use std.encoding.json.{encode, encode_pretty, to_json, JsonWriteError}
+use std.encoding.{Serialize, Serializer, tag, untagged}
+use std.testing.assert_equal
+
+# A list whose second item repeats a key: the list is already the error.
+struct ListPayload:
+    size: i64
+
+impl Serialize for ListPayload:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.begin_list(2)?
+        out.int(self.size)?
+        out.begin_map(2)?
+        out.key("a")?
+        out.int(1)?
+        out.key("a")?
+        out.int(2)?
+        out.end_map()?
+        out.end_list()
+
+# A map that writes the tag's own key.
+struct TagKeyPayload:
+    value: i64
+
+impl Serialize for TagKeyPayload:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.begin_map(1)?
+        out.key("kind")?
+        out.int(self.value)?
+        out.end_map()
+
+@derive(Serialize)
+enum External:
+    Bare
+    Labeled(value: i32)
+
+@derive(Serialize)
+@tag("inner")
+enum Inner:
+    Entries(Map[string, i32])
+
+@derive(Serialize)
+@untagged
+enum Loose:
+    Nothing
+    Through(Inner)
+
+@derive(Serialize)
+@tag("t", content="c")
+enum Adjacent:
+    Pair(i32, i32)
+
+# A struct payload whose own serializer writes an enum, which a derived
+# internally tagged newtype could not wrap directly.
+struct Writes[T]:
+    value: T
+
+impl[T < Serialize] Serialize for Writes[T]:
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        self.value.serialize(out)
+
+@derive(Serialize)
+@tag("kind")
+enum Message:
+    Items(ListPayload)
+    Keyed(TagKeyPayload)
+    Outside(Writes[External])
+    Loosely(Writes[Loose])
+    Adjacently(Writes[Adjacent])
+
+fn fails_with(value: &Message, expected: JsonWriteError) -> void:
+    assert_equal(to_json(value).err(), .Some(expected), reason="tree error")
+    assert_equal(encode(value).err(), .Some(expected), reason="compact error")
+    assert_equal(encode_pretty(value).err(), .Some(expected), reason="pretty error")
+
+fn writes(value: &Message, expected: string) -> void:
+    tree := to_json(value).expect("JSON value is writable")
+    assert_equal("$tree", expected, reason="tree text")
+    assert_equal(encode(value).expect("JSON value is writable"), expected, reason="compact")
+    assert_equal(
+        encode_pretty(value).expect("JSON value is writable"),
+        tree.pretty(),
+        reason="pretty",
+    )
+
+tests:
+    it("fails at the call that starts a payload other than an object"):
+        fails_with(&Message.Items(ListPayload { size: 1 }), .InvalidTaggedPayload("\$"))
+        fails_with(&Message.Outside(Writes { value: External.Bare }), .InvalidTaggedPayload("\$"))
+        fails_with(&Message.Loosely(Writes { value: Loose.Nothing }), .InvalidTaggedPayload("\$"))
+
+    it("finds the tag's key written again by the payload"):
+        fails_with(&Message.Keyed(TagKeyPayload { value: 1 }), .DuplicateKey("\$.kind"))
+
+    it("puts the tag first in the payload's object"):
+        writes(
+            &Message.Outside(Writes { value: External.Labeled(value=1) }),
+            "{\"kind\":\"Outside\",\"Labeled\":{\"value\":1}}",
+        )
+        let entries: Map[string, i32] = { "a": 1 }
+        writes(
+            &Message.Loosely(Writes { value: Loose.Through(Inner.Entries(entries)) }),
+            "{\"kind\":\"Loosely\",\"inner\":\"Entries\",\"a\":1}",
+        )
+        writes(
+            &Message.Adjacently(Writes { value: Adjacent.Pair(1, 2) }),
+            "{\"kind\":\"Adjacently\",\"t\":\"Pair\",\"c\":[1,2]}",
+        )

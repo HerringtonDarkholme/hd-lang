@@ -1,8 +1,8 @@
 //! #3334: a derived record with one field whose hand-written `Serialize`
 //! keeps the default `regular() == false` writes through the checking JSON
-//! writer. That writer checks each call as `JsonWriter` does and builds a
-//! tree only for a tagged variant, so it costs a fixed amount over the
-//! trusted writer: no re-walk through `to_json`, and no `Json` renderer.
+//! writer. That writer checks each call as `JsonWriter` does and streams
+//! tagged variants, so it costs a fixed amount over the trusted writer: no
+//! re-walk through `to_json`, no tree and no `Json` renderer.
 //! Before, the two programs below differed by 78.6 KB of release Wasm.
 
 use hd_driver::{EngineTarget, Goal, Packages, build_packages};
@@ -53,9 +53,9 @@ fn release_bytes(source: &str) -> usize {
 }
 
 /// The checking writer's whole cost over the trusted one: its per-call
-/// checks, the error paths, the wide-object key index and the forwarding
-/// to a tagged variant's tree: 15.4 KB here when this test was written
-/// (49,995 bytes against 34,561), 78.6 KB before.
+/// checks, the error paths, the wide-object key index and the streamed
+/// tagged forms. 12.6 KB here when this test was written (47,496 bytes
+/// against 34,868), 78.6 KB before.
 #[test]
 fn a_hand_written_irregular_field_costs_the_checking_writer_only() {
     let worker = std::thread::Builder::new()
@@ -66,7 +66,7 @@ fn a_hand_written_irregular_field_costs_the_checking_writer_only() {
             eprintln!("json regular size: checked {checked}, trusted {trusted}");
             assert!(trusted > 0 && checked >= trusted);
             assert!(
-                checked - trusted <= 17 * 1024,
+                checked - trusted <= 13 * 1024 + 512,
                 "checked {checked}, trusted {trusted}"
             );
         });

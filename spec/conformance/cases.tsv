@@ -39,6 +39,7 @@ std/arena/a-top-level-arena-outlives-a-programs-thread.hd	runtime	accept	std/are
 std/cli/typed-records/cli-positional-after-rest.hd	runtime	panic	std/cli.md#r-std-cli.positional.rest-last
 std/cli/typed-records/cli-short-duplicate.hd	runtime	panic	std/cli.md#r-std-cli.short.duplicates
 std/cli/typed-records/cli-short-positional-conflict.hd	runtime	panic	std/cli.md#r-std-cli.positional.value-short-conflict
+std/json/typed-json/json-internal-tagged-newtype-payload-fails-at-its-call.hd	runtime	accept	std/json.md#r-std-json.derive.internal.payload-object-error
 std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	accept	std/json.md#r-std-json.derive.internal.payload-object-error
 std/console/custom-providers/println-line-error.hd	runtime	panic	std/console.md#r-std-console.println.error-category
 lang/expressions/postfix-expressions/indexing/slicing-a-string-slice-inside-a-scalar-panics.hd	runtime	panic	lang/05-expressions.md#slicing
