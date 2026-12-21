@@ -1,23 +1,27 @@
 # Module `std.remote`
 
-Calls across a boundary: remote objects served by a home, workers, and the
-HTTP adapters that carry them.
+Call remote objects over a transport or run work in another program instance.
 
-A trait that extends [`Remote`] can be called from another place. A [`Home`]
-serves objects of this program; [`remote`] returns a stub for a trait at the
-far end of a [`Transport`], and each call crosses as one frame and returns
-`Result[T, E | CrossError]`. [`Workers`] run a closure in another instance of
-the program, with its captures and result moved across (they must be
-[`Wire`]). [`http_transport`] and [`http_handler`] carry frames as the body of an
-HTTP POST, so a server can serve a home and a client can call it.
-[`CrossError`] says how a crossing failed, and whether the call may have run.
+## Calling a remote object
 
-Most programs need `Workers.run!` to run work elsewhere, or [`home`],
-`http_handler` and `remote` for a client and server.
+A trait that extends [`Remote`] can be called from another place.
 
-A program run by `hd` gets the real workers. In a test, install
-[`LoopbackWorkers`], which answers in this instance but still encodes each
-crossing.
+1. Create a [`Home`] with [`home`] to serve objects in this program.
+2. For HTTP, use [`http_handler`] on the server and [`http_transport`] on
+   the client. Each frame travels in the body of an HTTP POST.
+3. Call [`remote`] to get a stub for the trait at the far end of a [`Transport`].
+
+Each call crosses as one frame and returns `Result[T, E | CrossError]`.
+[`CrossError`] describes the failure and whether the call may have run.
+
+## Running work elsewhere
+
+Use `Workers.run!` to run a closure in another instance of the program.
+Its captures and result move between instances and must implement [`Wire`].
+
+A program run by `hd` gets real [`Workers`]. In a test, install
+[`LoopbackWorkers`] to run in the same instance while still encoding
+each crossing.
 
 ## Examples
 
