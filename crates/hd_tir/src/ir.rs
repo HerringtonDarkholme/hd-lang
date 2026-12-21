@@ -40,6 +40,7 @@ mod lift;
 pub mod marks;
 mod nest;
 mod owned;
+pub mod paths;
 mod repeat;
 mod root;
 mod slots;

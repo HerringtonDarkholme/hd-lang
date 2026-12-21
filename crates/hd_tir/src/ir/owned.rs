@@ -56,6 +56,7 @@
 //! dense instruction tables and bitsets sized to that sub-body's moves,
 //! borrows, values, locals and parts, including imported borrow dependencies.
 
+use super::paths::same_root;
 use super::{
     Body, Callee, ChoiceKind, NONE, Op, Phase, Place, PlaceRoot, Proj, ReadMode, Ref, Root, Tag,
     Topology, TypeWord, VerifyError, local_flags, place, record_type_words, ref_word, sub_flags,
@@ -557,45 +558,6 @@ impl Cx<'_> {
         origin.proj.extend_from_slice(rest);
         Some(origin)
     }
-
-    /// Whether places `p` and `q` may name overlapping storage
-    /// (`docs/compiler/tir-v2.md`, "Places"). With one root, one's
-    /// projections are a prefix of the other's, element indices ignored.
-    /// With two roots, one goes behind a reference and the other is where a reference can reach: behind one too, a
-    /// top-level binding, or a local shared with a closure or addressed by
-    /// a reference that outlives its one call. A value root alone is a
-    /// temporary that nothing else reaches.
-    fn overlap(&self, p: &Place, q: &Place) -> bool {
-        if same_root(p.root, q.root) {
-            return p.proj.iter().zip(&q.proj).all(|(x, y)| match (x, y) {
-                (Proj::Field(a), Proj::Field(c)) | (Proj::Variant(a), Proj::Variant(c)) => a == c,
-                (Proj::Deref, Proj::Deref) => true,
-                // Steps of two kinds at one position: assume the worst.
-                _ => true,
-            });
-        }
-        (Self::behind(p) || Self::behind(q)) && self.reachable(p) && self.reachable(q)
-    }
-
-    fn behind(p: &Place) -> bool {
-        matches!(p.root, PlaceRoot::Ptr(_)) || p.proj.contains(&Proj::Deref)
-    }
-
-    fn reachable(&self, p: &Place) -> bool {
-        Self::behind(p)
-            || match p.root {
-                PlaceRoot::Global(..) => true,
-                PlaceRoot::Local(l) => self.addressed.get(l.idx()).copied().unwrap_or(true),
-                PlaceRoot::Value(_) | PlaceRoot::Ptr(_) => false,
-            }
-    }
-}
-
-fn same_root(a: PlaceRoot, c: PlaceRoot) -> bool {
-    match (a, c) {
-        (PlaceRoot::Global(x, _), PlaceRoot::Global(y, _)) => x == y,
-        _ => a == c,
-    }
 }
 
 /// Whether a `Store` into `q` refills all of the emptied place `p`: one
@@ -797,10 +759,11 @@ impl<'a> Empties<'a> {
                     && place.proj.first() == Some(&Proj::Deref);
                 let whole_local =
                     matches!(place.root, PlaceRoot::Local(_)) && place.proj.is_empty();
-                if !(whole_local || referent || tracked.contains(&u32_of(k))) && cx.reachable(place)
+                if !(whole_local || referent || tracked.contains(&u32_of(k)))
+                    && place.reachable(cx.addressed)
                 {
                     add_alias(&mut reachable, k);
-                    if Cx::behind(place) {
+                    if place.behind() {
                         add_alias(&mut behind, k);
                     }
                 }
@@ -900,7 +863,7 @@ impl<'a> Empties<'a> {
         // a parameter no store replaces lies outside every local the
         // body's own storage holds (`[*$stub .transport]` is apart from
         // `[$out .bytes]`, whatever borrows `$out` lent).
-        if !Cx::behind(p)
+        if !p.behind()
             && let PlaceRoot::Local(l) = p.root
             && self.cx.b.local_flags[l.idx()] & local_flags::PARAM == 0
             && behind_param(self.cx, q).is_some_and(|k| {
@@ -911,9 +874,9 @@ impl<'a> Empties<'a> {
             return false;
         }
         if let (Some(p), Some(q)) = (self.cx.local_place(p), self.cx.local_place(q)) {
-            return self.cx.overlap(&p, &q);
+            return p.may_alias_storage(&q, self.cx.addressed);
         }
-        self.cx.overlap(p, q)
+        p.may_alias_storage(q, self.cx.addressed)
     }
 
     /// A read of `x`'s place must not overlap a place emptied before it.
@@ -963,8 +926,8 @@ impl<'a> Empties<'a> {
         // Unknown cross-root aliases retain the conservative predicate,
         // but only live alias paths are visited. Sparse word masks skip
         // private roots and preserve the original earliest-error order.
-        if self.cx.reachable(q) {
-            let rows = if Cx::behind(q) {
+        if q.reachable(self.cx.addressed) {
+            let rows = if q.behind() {
                 &self.reachable[self.domain]
             } else {
                 &self.behind[self.domain]
@@ -1888,9 +1851,9 @@ impl Backward for Live<'_> {
                             root: p.root,
                             proj: p.proj[..p.proj.len() - 1].to_vec(),
                         };
-                        self.cx.overlap(&held, q)
+                        held.may_alias_storage(q,self.cx.addressed)
                     } else {
-                        self.cx.overlap(p, q)
+                        p.may_alias_storage(q,self.cx.addressed)
                     }
             });
             self.words = words;

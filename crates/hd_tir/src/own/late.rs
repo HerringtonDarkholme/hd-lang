@@ -33,6 +33,7 @@
 //! shares the local, may change it.
 
 use super::{Loc, Operand, OwnCx, Role, operands, splice, tracked};
+use crate::ir::paths::may_alias_storage;
 use crate::ir::{
     Body, CaptureMode, IntrinsicOp, NONE, ReadMode, Root, Tag, Topology, place, ref_word, u32_of,
 };
@@ -207,13 +208,20 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, tables: &mut Tables) -> b
         tables.roots = b.read_roots();
     }
     let roots = &tables.roots;
+    let source = b.view(b.data[v][0]);
     let mut reads = false;
     let mut writes = false;
     for x in v + 1..i {
         match b.tags[x] {
-            Tag::Read => reads |= overlaps(b, roots, b.data[v][0], b.data[x][0], l),
-            Tag::Ref if b.data[x][1] & ref_word::MUT == 0 => {
-                reads |= overlaps(b, roots, b.data[v][0], b.data[x][0], l);
+            Tag::Read | Tag::Ref if b.tags[x] == Tag::Read || b.data[x][1] & ref_word::MUT == 0 => {
+                let word = b.data[x][0];
+                let other = b.view(word);
+                // A read rooted through another value may reach the whole local.
+                reads |= if other.local() == Some(l) {
+                    may_alias_storage(source.steps(b), other.steps(b))
+                } else {
+                    b.root_local(roots, word) == Some(l)
+                };
             }
             Tag::Store | Tag::Ref => {
                 if b.root_local(roots, b.data[x][0]) == Some(l) {
@@ -253,20 +261,6 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, tables: &mut Tables) -> b
         count_reach(b, &tables.roots, &mut tables.reach);
     }
     !writes || tables.reach[l as usize] == u32::from(mut_ref(b, v))
-}
-
-/// Whether place word `w` reads part of the place `p` of local `l` names
-/// or contains it: one's field path is a prefix of the other's. A place
-/// rooted at `l` through a chain of reads counts as overlapping.
-fn overlaps(b: &Body, roots: &[Root], p: u32, w: u32, l: u32) -> bool {
-    let (pv, wv) = (b.view(p), b.view(w));
-    if wv.local() != Some(l) {
-        return b.root_local(roots, w) == Some(l);
-    }
-    let a = &b.extra[pv.from as usize..pv.to as usize];
-    let c = &b.extra[wv.from as usize..wv.to as usize];
-    let k = a.len().min(c.len());
-    a[..k] == c[..k]
 }
 
 /// Whether instruction `x` is a `&mut` reference.

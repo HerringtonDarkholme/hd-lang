@@ -62,7 +62,7 @@ impl Places {
     }
 
     /// Prefixes and descendants may overlap. Unlike projection kinds are
-    /// conservative matches, as in `Cx::overlap`; equal kinds select one edge.
+    /// conservative matches, as in `Place::may_alias_storage`; equal kinds select one edge.
     /// Cost: query projections + visited candidate paths and facts, never
     /// a scan of sibling fields or unrelated roots. No native recursion.
     pub(super) fn query(
@@ -104,28 +104,12 @@ impl Places {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Cx, same_root};
+    use super::super::same_root;
     use super::*;
-    use crate::ir::{Body, BodyKind, Topology};
     use hd_base::{DefId, LocalId, SliceSort as _};
 
     #[test]
     fn candidates_agree_with_the_existing_overlap_predicate_for_all_step_kinds() {
-        let body = Body::new(DefId::from_raw(0), BodyKind::Fn);
-        let topo = Topology::new(&body);
-        let cx = Cx {
-            b: &body,
-            topo: &topo,
-            places: &[],
-            addressed: &[true, true],
-            reference_calls: &[],
-            reference_values: &[],
-            reference_sources: &[],
-            rooms: &[],
-            reference_roots: &[],
-            frame_lends: &[],
-            neutral_stores: &[],
-        };
         let projections = [
             vec![],
             vec![Proj::Field(0)],
@@ -162,7 +146,10 @@ mod tests {
             let expected: Vec<_> = places
                 .iter()
                 .enumerate()
-                .filter(|(_, place)| same_root(place.root, query.root) && cx.overlap(place, query))
+                .filter(|(_, place)| {
+                    same_root(place.root, query.root)
+                        && place.may_alias_storage(query, &[true, true])
+                })
                 .map(|(fact, _)| fact)
                 .collect();
             assert_eq!(found, expected, "{query:?}");

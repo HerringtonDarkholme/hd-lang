@@ -1039,6 +1039,7 @@ pub struct OwnScratch {
     pub(crate) known: known::Tables,
     pub(crate) late: late::Tables,
     pub(crate) moves: moves::Tables,
+    paths: crate::ir::paths::Paths,
     lent_moves: flow::Flow,
     place_moves: place_moves::Tables,
     pub(crate) splice: splice::Tables,
@@ -1353,7 +1354,8 @@ pub fn copy_captures(b: &mut Body, cx: &dyn OwnCx) {
 /// Malformed insertion or splice inputs return their structural error.
 pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
     copy_borrows(b, cx)?;
-    lent_moves::run(b, cx, &mut scratch.lent_moves);
+    scratch.paths.clear();
+    lent_moves::run(b, cx, &mut scratch.lent_moves, &mut scratch.paths);
     lend_places(b);
     copy_captures(b, cx);
     scopes::lower(b)?;
@@ -1397,6 +1399,7 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
         &scratch.topo,
         cx,
         &mut scratch.place_moves,
+        &mut scratch.paths,
         &mut scratch.splice,
     ) {
         splice::apply(b, &scratch.topo, &mut scratch.splice)?;

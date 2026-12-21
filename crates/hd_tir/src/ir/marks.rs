@@ -21,6 +21,7 @@ use hd_base::SliceSort as _;
 use hd_base::{HashMap, LocalId};
 use hd_types::Ty;
 
+use super::paths::{PathId, Paths};
 use super::{Body, CaptureMode, NONE, PlaceRoot, Proj, ReadMode, Tag, Topology, VerifyError};
 use crate::ir::flow::{BitArena, Flow, Forward, Suites, forward};
 use crate::own::{Operand, operands};
@@ -28,50 +29,31 @@ use crate::own::{Operand, operands};
 /// The invariant [`verify_marks`] reports.
 pub const MARKS_INVARIANT: u8 = 26;
 
-/// A variant step in a path, beside its index.
-const VARIANT: u32 = 1 << 31;
-
 /// The local and field path a place names, and whether the place is that
 /// path itself rather than behind a dereference in it.
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct Access {
     local: LocalId,
-    path: Vec<u32>,
+    path: PathId,
     exact: bool,
 }
 
-fn access(b: &Body, i: usize, acc: &[Option<Access>]) -> Option<Access> {
+fn access(b: &Body, i: usize, acc: &[Option<Access>], table: &mut Paths) -> Option<Access> {
     if !matches!(b.tags[i], Tag::Read | Tag::Ref | Tag::Store) {
         return None;
     }
     let p = b.decode_place(b.data[i][0])?;
-    let (local, mut path) = match p.root {
-        PlaceRoot::Local(l) => (l, Vec::new()),
+    let (local, path) = match p.root {
+        PlaceRoot::Local(l) => (l, PathId::ROOT),
         // A place rooted at an exact read of a local's path is that path's.
         PlaceRoot::Value(r) => match r.as_inst().and_then(|v| acc.get(v.0 as usize)) {
-            Some(Some(a)) if a.exact && b.tags[r.0 as usize] == Tag::Read => {
-                (a.local, a.path.clone())
-            }
+            Some(Some(a)) if a.exact && b.tags[r.0 as usize] == Tag::Read => (a.local, a.path),
             _ => return None,
         },
         _ => return None,
     };
-    let mut exact = true;
-    for step in &p.proj {
-        match *step {
-            Proj::Field(k) => path.push(k),
-            Proj::Variant(k) => path.push(k | VARIANT),
-            Proj::Deref => {
-                exact = false;
-                break;
-            }
-        }
-    }
+    let (path, exact) = table.in_place(path, p.proj);
     Some(Access { local, path, exact })
-}
-
-fn overlaps(a: &[u32], c: &[u32]) -> bool {
-    a.starts_with(c) || c.starts_with(a)
 }
 
 /// Verifies the checker's marks on `b` (invariants 26, [the module](self));
@@ -95,9 +77,10 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
             }
         }
     }
+    let mut table = Paths::default();
     let mut acc: Vec<Option<Access>> = Vec::with_capacity(n);
     for i in 0..n {
-        let a = access(b, i, &acc);
+        let a = access(b, i, &acc, &mut table);
         acc.push(a);
     }
     // A read whose every use is a place rooted at it is no use of its own;
@@ -151,15 +134,15 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
         link[i] = b.tags[i] == Tag::Read && acc[i].is_some() && used[i] && rooted[i];
     }
     // The move paths, then the borrows, each a bit.
-    let mut paths: Vec<(LocalId, Vec<u32>)> = Vec::new();
-    let mut path_of: HashMap<(LocalId, Vec<u32>), u32> = HashMap::default();
+    let mut paths: Vec<(LocalId, PathId)> = Vec::new();
+    let mut path_of: HashMap<(LocalId, PathId), u32> = HashMap::default();
     let mut move_bit = vec![NONE; n];
     let mut borrow_bit = vec![NONE; n];
-    let mut borrows: Vec<(LocalId, Vec<u32>)> = Vec::new();
+    let mut borrows: Vec<(LocalId, PathId)> = Vec::new();
     let mut kept_out: Vec<Vec<u32>> = Vec::new();
-    let mut bit = |paths: &mut Vec<(LocalId, Vec<u32>)>, key: (LocalId, Vec<u32>)| {
+    let mut bit = |paths: &mut Vec<(LocalId, PathId)>, key: (LocalId, PathId)| {
         *path_of.entry(key).or_insert_with_key(|key| {
-            paths.push(key.clone());
+            paths.push(*key);
             super::u32_of(paths.len() - 1)
         })
     };
@@ -172,11 +155,11 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
                 };
                 match mode(i) {
                     Some(ReadMode::Move) => {
-                        move_bit[i] = bit(&mut paths, (a.local, a.path.clone()));
+                        move_bit[i] = bit(&mut paths, (a.local, a.path));
                     }
                     Some(ReadMode::Borrow) => {
                         borrow_bit[i] = super::u32_of(borrows.len());
-                        borrows.push((a.local, a.path.clone()));
+                        borrows.push((a.local, a.path));
                         let left = replaced[i].take().filter(|_| base_only[i]);
                         kept_out.push(left.unwrap_or_default());
                     }
@@ -191,7 +174,7 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
                         else {
                             continue;
                         };
-                        let k = bit(&mut paths, (l, Vec::new()));
+                        let k = bit(&mut paths, (l, PathId::ROOT));
                         closure_moves.entry(super::u32_of(i)).or_default().push(k);
                     }
                 }
@@ -218,6 +201,7 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
     let mut flow = Flow::default();
     flow.arena.words = (paths.len() + borrows.len()).div_ceil(64);
     let mut walk = Walk {
+        table: &table,
         acc: &acc,
         link: &link,
         move_bit: &move_bit,
@@ -251,14 +235,15 @@ pub fn verify_marks(b: &Body, copies: &mut dyn FnMut(Ty) -> bool) -> Vec<VerifyE
 /// The mark walk's transfer: a move path's bit is set while the path may
 /// have moved, a borrow's while its place may have changed since the read.
 struct Walk<'x> {
+    table: &'x Paths,
     acc: &'x [Option<Access>],
     link: &'x [bool],
     move_bit: &'x [u32],
     borrow_bit: &'x [u32],
     /// The first borrow bit, past the move paths'.
     base: u32,
-    paths: &'x [(LocalId, Vec<u32>)],
-    borrows: &'x [(LocalId, Vec<u32>)],
+    paths: &'x [(LocalId, PathId)],
+    borrows: &'x [(LocalId, PathId)],
     /// Per borrow, the fields of its place its uses do not take: a copy
     /// update's replaced fields.
     kept_out: &'x [Vec<u32>],
@@ -281,16 +266,16 @@ impl Walk<'_> {
     /// A use of `path` of `l` after a move of a path that holds it or lies
     /// in it; with `strict`, one that holds it, as a `Store` into a part
     /// of a moved value is.
-    fn use_of(&mut self, l: LocalId, path: &[u32], strict: bool, x: u32, s: &BitArena, st: usize) {
+    fn use_of(&mut self, l: LocalId, path: PathId, strict: bool, x: u32, s: &BitArena, st: usize) {
         let Some((moves, _)) = self.of_local.get(&l) else {
             return;
         };
         for &k in moves {
-            let p = &self.paths[k as usize].1;
+            let p = self.paths[k as usize].1;
             let hit = if strict {
-                p.len() < path.len() && path.starts_with(p)
+                p != path && self.table.covers(p, path)
             } else {
-                overlaps(p, path)
+                self.table.may_alias_storage(p, path)
             };
             if hit && s.get(st, k) {
                 self.find(
@@ -309,17 +294,16 @@ impl Walk<'_> {
     /// takes its fields from its base (`Request { ...r, body }`), leaves
     /// that value's other parts for its later uses; so does a change of a
     /// field a copy update replaces, which it never takes from its base.
-    fn change(&self, l: LocalId, path: &[u32], through: u32, s: &mut BitArena, st: usize) {
+    fn change(&self, l: LocalId, path: PathId, through: u32, s: &mut BitArena, st: usize) {
         let Some((_, borrows)) = self.of_local.get(&l) else {
             return;
         };
         for &k in borrows {
             let at = (k - self.base) as usize;
-            let place = &self.borrows[at].1;
-            let untaken = path.len() > place.len()
-                && path.starts_with(place)
-                && self.kept_out[at].contains(&path[place.len()]);
-            if k != through && !untaken && overlaps(place, path) {
+            let place = self.borrows[at].1;
+            let untaken = !self.kept_out[at].is_empty()
+                && matches!(self.table.after(place,path),Some(Proj::Field(f)) if self.kept_out[at].contains(&f));
+            if k != through && !untaken && self.table.may_alias_storage(place, path) {
                 s.set(st, k, true);
             }
         }
@@ -361,25 +345,25 @@ impl Forward for Walk<'_> {
         self.operands(b, x, s, st);
         match b.tags[i] {
             tag @ (Tag::Read | Tag::Ref | Tag::Store) => {
-                let Some(a) = self.acc[i].clone() else {
+                let Some(a) = self.acc[i] else {
                     return;
                 };
                 if self.link[i] {
                     return;
                 }
                 if tag == Tag::Store && a.exact {
-                    self.use_of(a.local, &a.path, true, x, s, st);
-                    self.change(a.local, &a.path, NONE, s, st);
+                    self.use_of(a.local, a.path, true, x, s, st);
+                    self.change(a.local, a.path, NONE, s, st);
                     if let Some((moves, _)) = self.of_local.get(&a.local) {
                         for &k in moves {
-                            if self.paths[k as usize].1.starts_with(&a.path) {
+                            if self.table.covers(a.path, self.paths[k as usize].1) {
                                 s.set(st, k, false);
                             }
                         }
                     }
                     return;
                 }
-                self.use_of(a.local, &a.path, false, x, s, st);
+                self.use_of(a.local, a.path, false, x, s, st);
                 if self.move_bit[i] != NONE {
                     let through = match b.decode_place(b.data[i][0]).map(|p| p.root) {
                         Some(PlaceRoot::Value(r)) => match self.borrow_bit.get(r.0 as usize) {
@@ -388,7 +372,7 @@ impl Forward for Walk<'_> {
                         },
                         _ => NONE,
                     };
-                    self.change(a.local, &a.path, through, s, st);
+                    self.change(a.local, a.path, through, s, st);
                     s.set(st, self.move_bit[i], true);
                 }
                 if self.borrow_bit[i] != NONE {
@@ -399,13 +383,13 @@ impl Forward for Walk<'_> {
                 if let [start, len, ..] = *b.record(b.data[i][1]) {
                     for c in start..start.saturating_add(len) {
                         if let Some(&l) = b.cap_local.get(c as usize) {
-                            self.use_of(l, &[], false, x, s, st);
+                            self.use_of(l, PathId::ROOT, false, x, s, st);
                         }
                     }
                 }
                 for &k in self.closure_moves.get(&x).into_iter().flatten() {
                     let l = self.paths[k as usize].0;
-                    self.change(l, &[], NONE, s, st);
+                    self.change(l, PathId::ROOT, NONE, s, st);
                     s.set(st, k, true);
                 }
             }
