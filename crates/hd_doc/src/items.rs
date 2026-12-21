@@ -770,10 +770,12 @@ pub(super) fn written(text: &str, parse: &Parse, module: &str) -> Vec<(String, S
 }
 
 /// What a fact type's `@annotate` line says, as Markdown: the kinds of
-/// target its values attach to (`annot.annotate.kinds`), and how a target's
-/// type is checked (`annot.typed-fact.pattern`, `.trivial`, `.concrete`,
-/// `.untyped`). `decl` is the fact type's declaration, for its type
-/// parameters.
+/// target its values attach to (`annot.target.limit`), and how a target's
+/// type is checked: an inferred parameter (`annot.typed-fact.pattern.trivial`),
+/// a pattern (`annot.typed-fact.pattern`), a concrete type
+/// (`annot.typed-fact.pattern.concrete`), or not at all
+/// (`annot.typed-fact.untyped.reference-values`). `decl` is the fact type's
+/// declaration, for its type parameters.
 pub(crate) fn fact_note(fact: &Signature, decl: &Signature) -> String {
     let text = fact.text.trim();
     let rest = text.split_once("annotate").map_or("", |(_, r)| r);
