@@ -86,6 +86,7 @@ use std.cmp.{Ord, Ordering, PartialOrd}
 ## assert_equal(Countdown { left: 3 }.collect::[List[i32]](), [3, 2, 1])
 ## ```
 pub trait Iterator[T]:
+    ## Advances the iterator and returns the next item, or `.None` if exhausted.
     fn next(&mut self) -> T?
 
     ## Returns bounds on how many items remain: a lower bound and an upper
@@ -319,6 +320,24 @@ pub trait Iterator[T]:
     fn chain[J < Iterable[T]](self, other: J) -> Chain[Self, T, J]:
         Chain { source: self, rest: other.into_iter(), first: true, last: true }
 
+    ## Transforms each item into an iterable and yields its items in order.
+    ##
+    ## Each call to `next` draws from the current iterable until it runs out.
+    ## Empty iterables are skipped. The next source item is transformed only
+    ## when another result is needed.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## use std.iter.{Iterable, Iterator}
+    ##
+    ## assert_equal(
+    ##     [[1, 2], [], [3]].into_iter()
+    ##         .flat_map(fn(row: List[usize]) -> List[usize]: row)
+    ##         .collect::[List[usize]](),
+    ##     [1, 2, 3],
+    ## )
+    ## ```
     fn flat_map[U, J < Iterable[U], F < FnMut(T) -> J](
         self,
         transform: F,

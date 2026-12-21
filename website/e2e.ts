@@ -880,6 +880,17 @@ try {
     );
     await page.context().close();
   });
+  await step("Iterator explains how flat_map handles empty inputs", async () => {
+    const { page } = await openPage("std/iter/trait.Iterator.html");
+    const method = page.locator('article[id="Iterator.flat_map"]');
+    assert.match(await method.innerText(), /empty iterables/i);
+    assert.match(await method.locator(".example").innerText(), /assert_equal/);
+    await method.getByRole("button", { name: "Run in REPL" }).press("Enter");
+    await page.locator("#repl-panel .repl-echo", { hasText: "flat_map" }).waitFor();
+    await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
+    assert.equal(await page.locator("#repl-panel .repl-error").count(), 0);
+    await page.context().close();
+  });
   await step(
     "an item page has one heavy element, its title, and highlighted inline code",
     async () => {
