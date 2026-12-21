@@ -1,0 +1,14 @@
+use pkg.m1.Pair
+use pkg.m1.poke
+use std.meta.inline
+
+@inline(.Never)
+fn around(p: &mut Pair) -> string:
+    s := p.a
+    n := poke(p)
+    "${s}${n}"
+
+pub fn main() -> void $ Console:
+    let mut p = Pair { a: "${1}a", b: "${2}b" }
+    t := around(&mut p)
+    println("${t} ${p.a} ${p.b}")

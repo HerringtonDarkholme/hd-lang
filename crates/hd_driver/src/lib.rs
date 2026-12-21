@@ -15058,6 +15058,8 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
+    /// What the owner of a component keeps while its passes run.
+    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
@@ -15546,7 +15548,10 @@ impl ProgramEnv for Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
     fn exclusive_body(&self, def: DefId, args: TyList) -> Option<(u64, Arc<Body>)> {
-        self.run.summaries.as_ref()?.exclusive(self.node(def, args))
+        self.run
+            .summaries
+            .as_ref()?
+            .exclusive(self.run, self.node(def, args))
     }
     fn promoted_body(
         &self,

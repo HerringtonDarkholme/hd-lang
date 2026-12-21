@@ -1,0 +1,10 @@
+use std.meta.inline
+
+pub struct Pair:
+    pub a: string
+    pub b: string
+
+@inline(.Never)
+pub fn poke(p: &mut Pair) -> i64:
+    p.b = "x"
+    1

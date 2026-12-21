@@ -29,6 +29,7 @@ mod entry_point;
 mod exit;
 mod fixture_roots;
 mod fixture_views;
+mod forgotten_reads;
 mod function_reference_lowered;
 mod function_references;
 mod function_value_loan_work;
