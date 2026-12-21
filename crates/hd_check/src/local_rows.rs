@@ -49,33 +49,15 @@ struct CaptureNode {
     own: Option<LocalId>,
 }
 
-/// A check a row of the group decides, run once the group is solved.
+/// [`Ck::check_row`] of a callee's row that a written row decides once
+/// the group is solved: the row frames from `base` up, as they stood at
+/// the call.
 #[derive(Clone, PartialEq)]
-enum Deferred {
-    /// [`Ck::fit_row`] of a function value's row `got` against `want`.
-    Fit {
-        got: RowId,
-        want: RowId,
-        at: NodeIdx,
-        what: String,
-    },
-    /// [`Ck::check_row`] of a callee's row that a written row decides: the
-    /// row frames from `base` up, as they stood at the call.
-    Row {
-        row: RowId,
-        at: NodeIdx,
-        base: usize,
-        frames: Vec<RowFrame>,
-    },
-    /// The rows invariant positions of the conversion `at` of `got` to
-    /// `want`, for `what`, compare ([`Ck::rows_equal`]).
-    Equal {
-        pairs: Vec<(RowId, RowId)>,
-        got: Ty,
-        want: Ty,
-        at: NodeIdx,
-        what: String,
-    },
+struct Deferred {
+    row: RowId,
+    at: NodeIdx,
+    base: usize,
+    frames: Vec<RowFrame>,
 }
 
 /// A use of a generic local function inside the group: its captures cross
@@ -489,8 +471,10 @@ impl Ck<'_, '_> {
             .is_some_and(|d| d.names(self.pool(), row))
     }
 
-    /// Records [`Ck::fit_row`] of `got` against `want` when a row of the
-    /// open group decides it: whether it waits for the group's solution.
+    /// Records [`Ck::fit_row`] of `got` against `want` when a row known
+    /// once a group is solved decides it: whether it waits for the
+    /// solution, checked when the body's rows are all solved
+    /// ([`crate::results::Wait`]).
     pub(crate) fn defer_fit(
         &mut self,
         got: RowId,
@@ -498,33 +482,21 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         what: &str,
     ) -> bool {
-        let (at, what) = (n.index(), what.to_owned());
-        if self.local_row_open(got) || self.local_row_open(want) {
-            if let Some(d) = self.spec.local_rows_mut() {
-                d.deferred.push(Deferred::Fit {
-                    got,
-                    want,
-                    at,
-                    what,
-                });
-            }
-            return true;
-        }
-        if !self.names_open_read(got) && !self.names_open_read(want) {
+        if !self.row_later(got) && !self.row_later(want) {
             return false;
         }
         (self.spec.row_waits_mut()).push(crate::results::Wait::Fit {
             got,
             want,
-            at,
-            what,
+            at: n.index(),
+            what: what.to_owned(),
         });
         true
     }
 
-    /// Records the row comparisons ([`Ck::rows_equal`]) a row of the open
-    /// group decides for the conversion of `got` to `want` at `n`, which
-    /// fits if they hold.
+    /// Records the row comparisons ([`Ck::rows_equal`]) a group's
+    /// solution decides for the conversion of `got` to `want` at `n`,
+    /// which fits if they hold.
     pub(crate) fn defer_equal(
         &mut self,
         pairs: Vec<(RowId, RowId)>,
@@ -532,23 +504,13 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         what: &str,
     ) {
-        let (at, what) = (n.index(), what.to_owned());
-        match self.spec.local_rows_mut() {
-            Some(d) => d.deferred.push(Deferred::Equal {
-                pairs,
-                got,
-                want,
-                at,
-                what,
-            }),
-            None => self.spec.row_waits_mut().push(crate::results::Wait::Equal {
-                pairs,
-                got,
-                want,
-                at,
-                what,
-            }),
-        }
+        self.spec.row_waits_mut().push(crate::results::Wait::Equal {
+            pairs,
+            got,
+            want,
+            at: n.index(),
+            what: what.to_owned(),
+        });
     }
 
     /// Records [`Ck::check_row`] of `row` at `n` when it names a row of the
@@ -578,7 +540,7 @@ impl Ck<'_, '_> {
         // A frame around the group stays, and takes what the check adds
         // to it; one inside the group is gone by then, so it is kept.
         let base = if i < d.frames { i + 1 } else { i };
-        d.deferred.push(Deferred::Row {
+        d.deferred.push(Deferred {
             row,
             at: n.index(),
             base,
@@ -633,23 +595,10 @@ impl Ck<'_, '_> {
     /// their row parameters.
     pub(crate) fn settle_row(&self, row: RowId) -> RowId {
         let solved = &self.spec.solved_rows;
-        let pool = self.pool();
-        if solved.is_empty()
-            || !pool
-                .row_data(row)
-                .params
-                .iter()
-                .any(|p| solved.contains_key(p))
-        {
+        if solved.is_empty() {
             return row;
         }
-        pool.subst_row(row, &|p| {
-            let r = solved.get(&RowParamRef {
-                owner: p.owner,
-                index: p.index,
-            })?;
-            Some(pool.intern_ty(&TyData::Row(*r)))
-        })
+        settle_row(self.pool(), row, &|p| solved.get(&p).copied())
     }
 
     /// `t` with the solved rows of the body's closed groups in place of
@@ -658,17 +607,10 @@ impl Ck<'_, '_> {
     pub(crate) fn settle_ty(&self, t: Ty) -> Ty {
         let solved = &self.spec.solved_rows;
         let pool = self.pool();
-        let t = if solved.is_empty() || !pool.has_param(t) {
-            t
-        } else {
-            pool.subst(t, &|p| {
-                let r = solved.get(&RowParamRef {
-                    owner: p.owner,
-                    index: p.index,
-                })?;
-                Some(pool.intern_ty(&TyData::Row(*r)))
-            })
-        };
+        if solved.is_empty() && self.spec.solved_captures.is_empty() {
+            return t;
+        }
+        let t = settle_ty(pool, t, &|p| solved.get(&p).copied());
         if self.spec.solved_captures.is_empty() || !pool.has_fn(t) {
             return t;
         }
@@ -785,60 +727,15 @@ impl Ck<'_, '_> {
     }
 
     /// Runs a check the group's rows decided, on the solved rows.
-    fn run_deferred(&mut self, deferred: Deferred) {
-        match deferred {
-            Deferred::Fit {
-                got,
-                want,
-                at,
-                what,
-            } => {
-                let n = self.cx.src.parse.tree.node(at);
-                let (got, want) = (self.settle_row(got), self.settle_row(want));
-                self.fit_row(got, want, n, &what);
-            }
-            Deferred::Row {
-                row,
-                at,
-                base,
-                frames,
-            } => {
-                let n = self.cx.src.parse.tree.node(at);
-                let row = self.settle_row(row);
-                let at = base.min(self.rows.len());
-                let around = self.rows.split_off(at);
-                self.rows.extend(frames);
-                self.check_row(row, n);
-                self.rows.truncate(at);
-                self.rows.extend(around);
-            }
-            Deferred::Equal {
-                pairs,
-                got,
-                want,
-                at,
-                what,
-            } => {
-                let n = self.cx.src.parse.tree.node(at);
-                let (got, want) = (self.settle_ty(got), self.settle_ty(want));
-                self.row_pairs.get_mut().clear();
-                let equal = (pairs.iter())
-                    .all(|&(a, b)| self.rows_equal(self.settle_row(a), self.settle_row(b)));
-                // Rows the recursive group decides compare once it is solved.
-                let later = std::mem::take(self.row_pairs.get_mut());
-                if equal && !later.is_empty() {
-                    self.defer_equal(later, (got, want), n, &what);
-                }
-                if equal {
-                    return;
-                }
-                let (want_s, got_s) = self.show_pair(want, got);
-                let msg = format!(
-                    "in {what}: expected {want_s}, found {got_s}; convert the value explicitly"
-                );
-                self.err(hd_diag::Code::TypeMismatch, n, &msg);
-            }
-        }
+    fn run_deferred(&mut self, d: Deferred) {
+        let n = self.cx.src.parse.tree.node(d.at);
+        let row = self.settle_row(d.row);
+        let at = d.base.min(self.rows.len());
+        let around = self.rows.split_off(at);
+        self.rows.extend(d.frames);
+        self.check_row(row, n);
+        self.rows.truncate(at);
+        self.rows.extend(around);
     }
 
     /// Instantiate unknown rows lazily: substituting a generic type now
@@ -917,4 +814,46 @@ impl hd_types::TyMap for SettleCaptures<'_, '_, '_> {
     fn keeps_deps(&self) -> bool {
         true
     }
+}
+
+/// `row` with each row parameter `solved` knows in place: a group's
+/// solution, or an open read's ([`crate::results::take`]).
+pub(crate) fn settle_row(
+    pool: hd_types::Types<'_>,
+    row: RowId,
+    solved: &dyn Fn(RowParamRef) -> Option<RowId>,
+) -> RowId {
+    if !pool
+        .row_data(row)
+        .params
+        .iter()
+        .any(|p| solved(*p).is_some())
+    {
+        return row;
+    }
+    pool.subst_row(row, &|p| row_of(pool, p, solved))
+}
+
+/// `t` with [`settle_row`] applied to each row in it.
+pub(crate) fn settle_ty(
+    pool: hd_types::Types<'_>,
+    t: Ty,
+    solved: &dyn Fn(RowParamRef) -> Option<RowId>,
+) -> Ty {
+    if !pool.has_param(t) {
+        return t;
+    }
+    pool.subst(t, &|p| row_of(pool, p, solved))
+}
+
+fn row_of(
+    pool: hd_types::Types<'_>,
+    p: hd_types::ParamRef,
+    solved: &dyn Fn(RowParamRef) -> Option<RowId>,
+) -> Option<Ty> {
+    let r = solved(RowParamRef {
+        owner: p.owner,
+        index: p.index,
+    })?;
+    Some(pool.intern_ty(&TyData::Row(r)))
 }

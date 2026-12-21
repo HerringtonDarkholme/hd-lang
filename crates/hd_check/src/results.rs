@@ -572,35 +572,18 @@ impl Results {
     /// `row` with each open read whose callee's row is solved in place:
     /// the row its edge adds (`req.row.omitted.cycle`).
     fn settle_row(&self, cx: &BodyCx<'_>, row: RowId) -> RowId {
-        let pool = cx.names.pool.types();
-        let reads = pool.row_data(row).params;
-        if !reads.iter().any(|p| self.open_reads.contains_key(p)) {
-            return row;
-        }
-        pool.subst_row(row, &|p| {
-            self.read_row(cx, p)
-                .map(|r| pool.intern_ty(&TyData::Row(r)))
-        })
+        crate::local_rows::settle_row(cx.names.pool.types(), row, &|p| self.read_row(cx, p))
     }
 
-    /// `t` with [`Results::settle_row`] applied to each row in it.
     fn settle_ty(&self, cx: &BodyCx<'_>, t: Ty) -> Ty {
-        let pool = cx.names.pool.types();
-        if self.open_reads.is_empty() || !pool.has_param(t) {
+        if self.open_reads.is_empty() {
             return t;
         }
-        pool.subst(t, &|p| {
-            self.read_row(cx, p)
-                .map(|r| pool.intern_ty(&TyData::Row(r)))
-        })
+        crate::local_rows::settle_ty(cx.names.pool.types(), t, &|p| self.read_row(cx, p))
     }
 
     /// The row the open read `p` stands for, once its callee is solved.
-    fn read_row(&self, cx: &BodyCx<'_>, p: ParamRef) -> Option<RowId> {
-        let p = hd_types::RowParamRef {
-            owner: p.owner,
-            index: p.index,
-        };
+    fn read_row(&self, cx: &BodyCx<'_>, p: RowParamRef) -> Option<RowId> {
         let e = self.open_reads.get(&p)?;
         let Some(RowState::Solved(r)) = self.rows.get(&e.callee) else {
             return None;
