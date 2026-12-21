@@ -14,6 +14,8 @@
 
 use hd_base::{BuildProfile, Hash128, StableHasher};
 
+pub mod phases;
+
 use crate::passes::{Knobs, Pipeline, flags};
 
 /// A build input a step's gate or its output reads, besides its body.
@@ -241,11 +243,9 @@ steps! {
     ArgPromote: Collect, gate [Flag(flags::ARG_PROMOTE)], reads [], Always;
     /// Emission, with its optimized forms and its arithmetic.
     Emit: Link, gate [],
-        reads [Flag(flags::EMIT_OPTIMIZED), Flag(flags::MUL_DIVIDE), Flag(flags::DOUBLE_ADD),
+        reads [Flag(flags::EMIT_OPTIMIZED), Flag(flags::MUL_DIVIDE),
             Release, Checked],
         Always;
-    /// The count fast paths inlined.
-    InlineCounts: Link, gate [Flag(flags::INLINE_COUNTS)], reads [], Always;
 }
 
 impl Step {
@@ -313,6 +313,25 @@ impl Gates {
         self.verify
     }
 
+    /// Whether link phase `phase` runs in this build.
+    #[must_use]
+    pub fn runs_phase(&self, phase: phases::Phase) -> bool {
+        phase.info().gate.iter().all(|&i| self.input(i))
+    }
+
+    /// Input `i`, which link phase `phase` declares among its gate or its
+    /// reads.
+    #[must_use]
+    pub fn phase_reads(&self, phase: phases::Phase, i: Input) -> bool {
+        let info = phase.info();
+        debug_assert!(
+            info.gate.contains(&i) || info.reads.contains(&i),
+            "phase {} reads {i:?}, which its row does not declare",
+            info.name
+        );
+        self.input(i)
+    }
+
     /// Whether `step` runs in this build.
     #[must_use]
     pub fn runs(&self, step: Step) -> bool {
@@ -365,14 +384,7 @@ impl Gates {
             for list in [s.gate, s.reads] {
                 h.len(list.len());
                 for &i in list {
-                    let (tag, word) = match i {
-                        Input::Flag(f) => (0, f),
-                        Input::Release => (1, 0),
-                        Input::Checked => (2, 0),
-                        Input::Verify => (3, 0),
-                    };
-                    h.u8(tag);
-                    h.u32(word);
+                    hash_input(&mut h, i);
                 }
             }
             let (tag, mask) = match s.dirty {
@@ -382,6 +394,23 @@ impl Gates {
             };
             h.u8(tag);
             h.u16(mask);
+        }
+        for p in phases::PHASES {
+            h.str(p.name);
+            h.u8(p.segment as u8);
+            for list in [p.gate, p.reads] {
+                h.len(list.len());
+                for &i in list {
+                    hash_input(&mut h, i);
+                }
+            }
+            h.len(p.then.len());
+            for &t in p.then {
+                h.u8(t as u8);
+            }
+            for word in [p.rounds, p.requires, p.forbids, p.establishes, p.clears] {
+                h.u8(word);
+            }
         }
         let Self {
             flags,
@@ -403,6 +432,25 @@ impl Gates {
         h.u8(u8::from(checked));
         h.u8(u8::from(verify));
         h.finish()
+    }
+}
+
+fn hash_input(h: &mut StableHasher, i: Input) {
+    let (tag, word) = match i {
+        Input::Flag(f) => (0, f),
+        Input::Release => (1, 0),
+        Input::Checked => (2, 0),
+        Input::Verify => (3, 0),
+    };
+    h.u8(tag);
+    h.u32(word);
+}
+
+impl Default for Gates {
+    /// The dev pipeline's gates, in a checked profile that is no checked
+    /// build and does not verify.
+    fn default() -> Self {
+        Self::new(&crate::passes::DEV, BuildProfile::Checked, false, false)
     }
 }
 
@@ -458,12 +506,50 @@ mod tests {
             if OPTIMIZED_WASMTIME.flags & f == 0 {
                 continue;
             }
+            let named = |gate: &[Input], reads: &[Input]| {
+                gate.contains(&Input::Flag(f)) || reads.contains(&Input::Flag(f))
+            };
             assert!(
-                STEPS
-                    .iter()
-                    .any(|s| s.gate.contains(&Input::Flag(f)) || s.reads.contains(&Input::Flag(f))),
+                STEPS.iter().any(|s| named(s.gate, s.reads))
+                    || phases::PHASES.iter().any(|p| named(p.gate, p.reads)),
                 "flag {f} is no step's input"
             );
         }
+    }
+
+    /// Every pipeline's gates, checked and not, meet each phase's
+    /// requirements in the table's order.
+    #[test]
+    fn the_phase_order_meets_every_requirement() {
+        use crate::passes::{DEV, DEV_WASMTIME, OPTIMIZED};
+        for p in [&DEV, &DEV_WASMTIME, &OPTIMIZED, &OPTIMIZED_WASMTIME] {
+            for profile in [BuildProfile::Checked, BuildProfile::Release] {
+                for checked in [false, true] {
+                    let gates = Gates::new(p, profile, checked, true);
+                    if let Err(e) = phases::order(&gates) {
+                        panic!("{}: {e}", p.name);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The properties follow the order: wide lowering before the fills
+    /// it adds, and the tail calls last.
+    #[test]
+    fn properties_follow_the_order() {
+        use phases::{Phase, prop};
+        let gates = Gates::new(&DEV, BuildProfile::Checked, false, true);
+        let order = phases::order(&gates);
+        let Ok(order) = order else {
+            panic!("the dev order: {order:?}")
+        };
+        assert_eq!(
+            order.before(Phase::BulkLowerFill) & prop::WIDE_LOWERED,
+            prop::WIDE_LOWERED
+        );
+        assert_eq!(order.before(Phase::WideLower) & prop::WIDE_LOWERED, 0);
+        assert_eq!(order.after(Phase::WideLower) & prop::BULK_LOWERED, 0);
+        assert_eq!(order.after(Phase::TailCalls) & prop::FINAL, prop::FINAL);
     }
 }

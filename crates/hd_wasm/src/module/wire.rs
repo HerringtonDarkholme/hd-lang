@@ -76,7 +76,8 @@ macro_rules! wire_struct {
 
 /// The codec of an enum: each variant by its tag, then its fields.
 macro_rules! wire_enum {
-    ($t:ty { $( $tag:literal => $v:ident $( ( $($a:ident),+ ) )? $( { $($f:ident),+ } )? ),+ $(,)? }) => {
+    ($t:ty { $( $tag:literal => $v:ident $( ( $($a:ident),+ ) )? $( { $($f:ident),+ } )? ),+ $(,)? }
+        $( unstored { $($u:ident),+ } )?) => {
         impl Wire for $t {
             fn put(&self, o: &mut Out) {
                 match self {
@@ -85,6 +86,12 @@ macro_rules! wire_enum {
                         $( $( $a.put(o); )+ )?
                         $( $( $f.put(o); )+ )?
                     } )+
+                    // A form no stored entry holds: unstorable, under the
+                    // tag no reader takes, so an entry with one is a miss.
+                    $( $( Self::$u )|+ => {
+                        o.unstorable = true;
+                        o.w.u8(u8::MAX);
+                    } )?
                 }
             }
             fn get(i: &mut In<'_>) -> Option<Self> {
@@ -624,10 +631,11 @@ wire_enum!(Ins {
     8 => Descriptor(a, b),
     9 => CallIndirect(a, b),
     10 => VTable(a),
-    11 => LoadAll,
-    12 => SpillBase,
     13 => Static64(a),
-});
+}
+// Emission expands them before `Module::define`, which the verifier
+// checks (`crate::verify`): no stored function or unit holds one.
+unstored { LoadAll, SpillBase });
 
 use crate::boundary::{
     CallRes, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LNamed, LObject, LSeq, LTable, LTy,

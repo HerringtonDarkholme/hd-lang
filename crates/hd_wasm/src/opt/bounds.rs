@@ -499,7 +499,7 @@ fn plan(f: &Func, s: &Structure, loop_at: usize, visit: &mut impl FnMut()) -> Op
         visit();
         quiet &= !writes_memory(&body[at]) || matches!(op(body, at + 1), Some(I::Unreachable));
         let inner = s.depth[at] - s.depth[start];
-        if !labels_fit(f, &body[at], inner, visit) || matches!(body[at], Ins::LoadAll) {
+        if !labels_fit(f, &body[at], inner, visit) {
             return None;
         }
         if let Ins::Op(I::LocalSet(local) | I::LocalTee(local)) = body[at] {

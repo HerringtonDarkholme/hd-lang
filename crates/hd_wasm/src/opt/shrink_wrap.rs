@@ -170,7 +170,6 @@ impl Frame {
                 uses = Some((first, at));
             } else if matches!(ins, Ins::Op(I::LocalSet(l) | I::LocalTee(l)) if *l == base)
                 || matches!(ins, Ins::GlobalGet(g) | Ins::GlobalSet(g) if stack(*g))
-                || matches!(ins, Ins::LoadAll | Ins::SpillBase)
             {
                 return None;
             }

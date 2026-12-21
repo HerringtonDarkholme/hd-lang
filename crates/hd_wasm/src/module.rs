@@ -15,7 +15,13 @@ use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock, RwLock};
 
+use crate::Reads as _;
 use hd_base::{Hash128, NotImplemented, Stage, StageResult};
+use hd_opt::steps::Gates;
+use hd_opt::steps::{
+    Input::Flag,
+    phases::{Phase, Segment},
+};
 use hd_types::Ty;
 use wasm_encoder::{
     CodeSection, ConstExpr, DataSection, ElementSection, Elements, EntityType, ExportKind,
@@ -1967,11 +1973,8 @@ pub struct Facts {
     pub objects: hd_base::HashSet<Hash128>,
     /// New REPL bindings own these slots in this module's static segment.
     pub binding_slots: hd_base::HashMap<Hash128, DataAddr>,
-    /// A release build: its function names go in `hd.names`, not `name`
-    /// (`crates/hd_wasm/DESIGN.md` §15.9).
-    pub release: bool,
-    /// The optimized pipeline, including checked optimized builds.
-    pub optimized: bool,
+    /// The build's gates ([`crate::Input::gates`]).
+    pub gates: Gates,
     /// The instances of `std.rt.cycle`, whose module init an acyclic
     /// program does not run.
     pub cycle_insts: BTreeSet<Hash128>,
@@ -1985,12 +1988,6 @@ pub struct Facts {
     /// The instances of `@inline(.Never)` and `@cold` functions, whose
     /// calls [`Module::inline_leaves`] keeps (`annot.inline.never`).
     pub never_insts: BTreeSet<Hash128>,
-    /// Whether [`Module::finish`] inlines the count fast paths
-    /// ([`crate::Input::inline_counts`]).
-    pub inline_counts: bool,
-    /// Whether [`Module::finish`] writes a float times 2.0 of a local's
-    /// value as an add ([`crate::Input::double_add`]).
-    pub double_add: bool,
     /// A reachable `thread_spawn`, which exports `hd.thread`: the heap is
     /// then a shared memory the host gives (`module.rt.thread.heap`).
     pub threads: bool,
@@ -2039,6 +2036,10 @@ pub struct Module {
     /// [`Module::finish`] finds a body naming it.
     pub symbols: Symbols,
     funcs: Vec<Option<Func>>,
+    /// Each function placed with an emission marker or a stack its code
+    /// does not keep, in a build that verifies ([`crate::verify`]); the
+    /// link reports those it still has once it reaches from its roots.
+    misdefined: Vec<(SymId, String)>,
     /// What the instance being emitted adds to the shared tables
     /// ([`Module::merge`]).
     unit: Unit,
@@ -2196,14 +2197,11 @@ impl Module {
                 addressed: hd_base::HashMap::default(),
                 objects: hd_base::HashSet::default(),
                 binding_slots: hd_base::HashMap::default(),
-                release: Default::default(),
-                optimized: Default::default(),
+                gates: Gates::default(),
                 cycle_insts: BTreeSet::default(),
                 rt_insts: BTreeSet::default(),
                 cold_insts: BTreeSet::default(),
                 never_insts: BTreeSet::default(),
-                inline_counts: Default::default(),
-                double_add: false,
                 threads: false,
                 lent: hd_base::HashMap::default(),
                 kept: hd_base::HashSet::default(),
@@ -2221,6 +2219,7 @@ impl Module {
             null_release_work: (0, 0),
             symbols: Symbols::default(),
             funcs: Vec::default(),
+            misdefined: Vec::new(),
             unit: Unit::default(),
             inst_order: Vec::default(),
             data: Vec::default(),
@@ -2360,6 +2359,12 @@ impl Facts {
     }
 }
 
+impl crate::Reads for Facts {
+    fn gates(&self) -> &Gates {
+        &self.gates
+    }
+}
+
 impl std::ops::Deref for Module {
     type Target = Facts;
     fn deref(&self) -> &Facts {
@@ -2439,6 +2444,18 @@ impl Module {
             self.inst_order.push(id);
         }
         f.rebuild_callees();
+        self.misdefined.retain(|(s, _)| *s != id);
+        if self.gates.verifies() {
+            let funcs = |s: SymId| {
+                let g = self.funcs.get(s.idx())?.as_ref()?;
+                Some((g.params.len(), g.results.len()))
+            };
+            let at = hd_opt::steps::phases::prop::MARKERS_EXPANDED;
+            if let Err(e) = crate::verify::body(&f, at, &funcs) {
+                self.misdefined
+                    .push((id, format!("function {} as emitted: {e}", f.name)));
+            }
+        }
         self.funcs
             .resize_with(self.funcs.len().max(id.idx() + 1), || None);
         self.funcs[id.idx()] = Some(f);
@@ -2474,7 +2491,7 @@ impl Module {
         // the link drops the leaf-ABI wrapper that only tables call
         // (`emit/indirect.rs`), and sharing every wrapper cost
         // struct-chain-values quadratic work.
-        if share_locals && !facts.optimized && !unit.unit.serial {
+        if share_locals && !facts.optimized() && !unit.unit.serial {
             let symbols = &unit.symbols;
             let mut worker = false;
             for (id, g) in &mut unit.unit.defines {
@@ -3838,8 +3855,8 @@ impl Module {
         session: bool,
         folded: bool,
         arity: &crate::opt::Arity,
-        store: Option<&dyn crate::UnitStore>,
-    ) {
+        (store, check): (Option<&dyn crate::UnitStore>, &crate::verify::Check),
+    ) -> StageResult<()> {
         if !session && !self.open_world {
             // An init's release of its binding's old value reads the
             // constant the fold just gave it. Dropping a release of a
@@ -3876,8 +3893,10 @@ impl Module {
         let closed = !session && !self.open_world;
         let r = self.runtime;
         // Checked mode keeps every count a call, so its runtime audits them.
-        let inline = self.inline_counts && r.checked.is_none();
+        let inline = self.gates.runs_phase(Phase::InlineCounts) && r.checked.is_none();
         let mut p = memo::Pipeline {
+            gates: self.gates,
+            check,
             arity,
             counts: crate::count_tests::Counts {
                 retain: r.retain,
@@ -3886,7 +3905,9 @@ impl Module {
                 skipped: r.checked.map(|c| c.skipped_test),
             },
             inline,
-            double: self.double_add,
+            double: self
+                .gates
+                .phase_reads(Phase::FoldLocals, Flag(hd_opt::passes::flags::DOUBLE_ADD)),
             params: Vec::new(),
             free: Vec::new(),
             any_inlined: false,
@@ -3894,6 +3915,7 @@ impl Module {
         let mut memo = memo::Memo::start(self, &p, store.filter(|_| closed));
         memo.enter(self, &p, memo::Seg::Locals);
         memo.run(self, &p, memo::Seg::Locals);
+        check.result()?;
         // Retained fixture roots are entered by the harness, and a suspending
         // body can resume with frame-loaded arguments that no direct call site
         // supplies. Neither is closed-world input to the static-value proof.
@@ -3922,10 +3944,12 @@ impl Module {
         drop(values);
         memo.enter(self, &p, memo::Seg::Counts);
         memo.run(self, &p, memo::Seg::Counts);
+        check.result()?;
         // A helper the folds above emptied leaves calls that do nothing.
         p.free = crate::opt::quiet_functions(&memo.quiet(self));
         memo.enter(self, &p, memo::Seg::Quiet);
         p.any_inlined = memo.run(self, &p, memo::Seg::Quiet);
+        check.result()?;
         if p.any_inlined {
             for f in self.funcs.iter_mut().flatten() {
                 f.rebuild_callees();
@@ -3938,11 +3962,14 @@ impl Module {
         let _ = self.symbols.intern_global(Global::HeapFloor);
         memo.enter(self, &p, memo::Seg::Tests);
         memo.run(self, &p, memo::Seg::Tests);
+        check.result()?;
         memo.callees(self, memo::Seg::Tests);
         self.reach();
         memo.enter(self, &p, memo::Seg::Rules);
         memo.run(self, &p, memo::Seg::Rules);
+        check.result()?;
         memo.finish(self, &p, closed);
+        check.result()
     }
 
     fn finish_link(
@@ -4088,6 +4115,13 @@ impl Module {
             }
         }
         self.reach();
+        // A body as emitted, of a function the program reaches.
+        let misdefined = std::mem::take(&mut self.misdefined);
+        if let Some((_, e)) = (misdefined.into_iter())
+            .find(|(id, _)| self.funcs.get(id.idx()).is_some_and(Option::is_some))
+        {
+            return Err(NotImplemented::bug(Stage::Link, e));
+        }
         // A direct call of a `@cold` function goes through the function
         // table, at the callee's own signature (`annot.inline.cold`), for
         // the reason [`Func::cold_helper`] gives.
@@ -4157,8 +4191,9 @@ impl Module {
         // The fold moved each literal's address into the reads of its
         // binding; one no code pushes now gets no static data.
         self.place_literals(false);
-        if self.optimized {
-            self.optimize(session, folded, &arity, store);
+        let check = crate::verify::Check::new(&self.gates)?;
+        if self.optimized() {
+            self.optimize(session, folded, &arity, (store, &check))?;
         } else {
             // An init the fold emptied is never called, in dev as in
             // release: a module that holds only constants costs a program
@@ -4173,13 +4208,16 @@ impl Module {
                 .filter(|f| !f.coalesced)
                 .map(|f| f.name.clone())
                 .collect();
-            hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-                if let Some(f) = f
-                    && !f.coalesced
-                {
-                    crate::opt::coalesce(f);
-                }
-            });
+            let cx = LinkCx::new(&arity);
+            for phase in Phase::of(Segment::Share) {
+                hd_sched::par_each_mut(&mut self.funcs, |k, f| {
+                    if let Some(f) = f {
+                        link_step(phase, k, f, &cx);
+                        check.after(phase, f, &arity);
+                    }
+                });
+            }
+            check.result()?;
             if let Some(store) = store.filter(|_| !session) {
                 let reused = self.funcs.iter().flatten().count() - ran.len();
                 drop(hd_base::trace::span("phase", || {
@@ -4196,20 +4234,31 @@ impl Module {
                 crate::static_data::read(data, at, len)
             }
         };
-        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-            if let Some(f) = f {
-                crate::bulk::lower(f, static_bytes);
-            }
-        });
-        crate::wide::lower(&mut self.funcs, &self.exports, &self.symbols)?;
         // Wide storage introduces a frame fill after the ordinary lowering.
         // Its only new scalar scratch is bounded; all earlier scratch locals
         // participate in wide lowering with the body's other locals.
-        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-            if let Some(f) = f {
-                crate::bulk::lower(f, static_bytes);
+        for phase in Phase::of(Segment::Lower) {
+            if phase == Phase::WideLower {
+                crate::wide::lower(&mut self.funcs, &self.exports, &self.symbols)?;
+            } else {
+                let cx = LinkCx {
+                    static_bytes: &static_bytes,
+                    ..LinkCx::new(&arity)
+                };
+                hd_sched::par_each_mut(&mut self.funcs, |k, f| {
+                    if let Some(f) = f {
+                        link_step(phase, k, f, &cx);
+                    }
+                });
             }
-        });
+            if check.on() {
+                let arity = self.symbols.call_arities(&self.funcs);
+                for f in self.funcs.iter().flatten() {
+                    check.after(phase, f, &arity);
+                }
+                check.result()?;
+            }
+        }
         if self.runtime.checked.is_none() && !session {
             self.call_retains_directly();
         }
@@ -4237,43 +4286,55 @@ impl Module {
         }
         // Wide lowering can change signatures and add helpers: read the
         // final ones for the stack heights of rule 18, an optional rewrite.
-        if self.optimized {
-            let arity = self.symbols.call_arities(&self.funcs);
-            hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-                if let Some(f) = f {
-                    crate::opt::loop_bases(f, &arity);
-                    crate::opt::final_blocks_with(f, &arity, || {});
-                    crate::opt::fill::run(f, &mut || {});
-                    crate::opt::rotate::run(f, &mut || {});
-                    crate::opt::minmax::run(f, &mut || {});
-                }
-            });
-        }
+        let finals = Phase::of(Segment::Final).any(|p| self.gates.runs_phase(p));
+        let arity = if finals || check.on() {
+            self.symbols.call_arities(&self.funcs)
+        } else {
+            Vec::new()
+        };
         // The calls the IR marked become tail calls where nothing follows
         // them, after the last pass that edits code (`crate::tail`).
-        if self.funcs.iter().flatten().any(|f| {
+        let marked = self.funcs.iter().flatten().any(|f| {
             f.body
                 .iter()
                 .any(|i| matches!(i, Ins::Call(_, s) | Ins::CallIndirect(_, s) if s.tail))
-        }) {
-            let results: Vec<Option<Vec<Val>>> = (self.funcs.iter())
+        });
+        let results: Vec<Option<Vec<Val>>> = if marked {
+            (self.funcs.iter())
                 .map(|f| f.as_ref().map(|f| f.results.clone()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let symbols = &self.symbols;
+        let results = |ins: &Ins| match *ins {
+            Ins::Call(id, _) => match &*symbols.get(id) {
+                Sym::Import(im) => Some(im.results.clone()),
+                _ => results.get(id.idx()).cloned().flatten(),
+            },
+            Ins::CallIndirect(sig, _) => Some(symbols.signature(sig).1.clone()),
+            _ => None,
+        };
+        let cx = LinkCx {
+            results: &results,
+            ..LinkCx::new(&arity)
+        };
+        for seg in [Segment::Final, Segment::Tail] {
+            let phases: Vec<Phase> = Phase::of(seg)
+                .filter(|&p| self.gates.runs_phase(p) && (p != Phase::TailCalls || marked))
                 .collect();
-            let symbols = &self.symbols;
-            let results = |ins: &Ins| match *ins {
-                Ins::Call(id, _) => match &*symbols.get(id) {
-                    Sym::Import(im) => Some(im.results.clone()),
-                    _ => results.get(id.idx()).cloned().flatten(),
-                },
-                Ins::CallIndirect(sig, _) => Some(symbols.signature(sig).1.clone()),
-                _ => None,
-            };
+            if phases.is_empty() {
+                continue;
+            }
             hd_sched::par_each_mut(&mut self.funcs, |k, f| {
                 if let Some(f) = f {
-                    let me = SymId(u32::try_from(k).unwrap_or(u32::MAX));
-                    crate::tail::lower(f, me, &results);
+                    for &phase in &phases {
+                        link_step(phase, k, f, &cx);
+                        check.after(phase, f, &arity);
+                    }
                 }
             });
+            check.result()?;
         }
         // Wide lowering rebuilds each body's callees from its final code.
         // Calls removed by local/count optimization no longer keep helpers.
@@ -4760,7 +4821,7 @@ impl Module {
                         // store plus a slow-path call. They are one source
                         // operation and share the same count-site token.
                         Ins::Op(Instruction::I32Store(m))
-                            if self.inline_counts && m.offset == 0 =>
+                            if self.inline_counts() && m.offset == 0 =>
                         {
                             note.map(|n| n.action)
                         }
@@ -5078,7 +5139,7 @@ impl Module {
                 *index.get(*s).ok_or_else(|| undefined(s))?,
             );
         }
-        if !self.release
+        if !self.release()
             && let Some(index) = gindex.get(&Global::AllPolls)
         {
             exports.export("hd.all_polls", ExportKind::Global, *index);
@@ -5190,7 +5251,7 @@ impl Module {
         let mut module = wasm_encoder::Module::new();
         module.section(&wasm_encoder::CustomSection {
             name: hd_host_abi::schema::BUILD_SECTION.into(),
-            data: std::borrow::Cow::Borrowed(if self.optimized { &[1, 1] } else { &[1, 0] }),
+            data: std::borrow::Cow::Borrowed(if self.optimized() { &[1, 1] } else { &[1, 0] }),
         });
         if !self.package_contract.interfaces.is_empty() {
             self.package_contract
@@ -5265,7 +5326,7 @@ impl Module {
         if !lines.is_empty() {
             module.section(&line_table(&lines));
         }
-        if self.release {
+        if self.release() {
             module.section(&compact_names(&own));
         } else {
             for (f, name) in &own {
@@ -5627,4 +5688,76 @@ pub fn descriptor_slot(
     slots.push(f);
     ids.insert(pair, k);
     Ok(k)
+}
+
+/// What a link phase reads besides its function ([`link_step`]).
+struct LinkCx<'a> {
+    arity: &'a crate::opt::Arity,
+    static_bytes: &'a (dyn Fn(DataAddr, u32) -> Option<crate::static_data::Read<'a>> + Sync),
+    results: &'a (dyn Fn(&Ins) -> Option<Vec<Val>> + Sync),
+}
+
+impl<'a> LinkCx<'a> {
+    /// A context of `arity`, which reads no static data and knows no
+    /// callee's results.
+    fn new(arity: &'a crate::opt::Arity) -> Self {
+        Self {
+            arity,
+            static_bytes: &|_, _| None,
+            results: &|_| None,
+        }
+    }
+}
+
+/// One step of the link's own phase `phase` on function `k`, `f`
+/// (`hd_opt::steps::phases`).
+fn link_step(phase: Phase, k: usize, f: &mut Func, cx: &LinkCx<'_>) {
+    match phase {
+        Phase::ShareLocals => {
+            if !f.coalesced {
+                crate::opt::coalesce(f);
+            }
+        }
+        Phase::BulkLower | Phase::BulkLowerFill => {
+            crate::bulk::lower(f, cx.static_bytes);
+        }
+        Phase::LoopBases => {
+            crate::opt::loop_bases(f, cx.arity);
+        }
+        Phase::FinalBlocks => {
+            crate::opt::final_blocks_with(f, cx.arity, || {});
+        }
+        Phase::Fill => {
+            crate::opt::fill::run(f, &mut || {});
+        }
+        Phase::Rotate => {
+            crate::opt::rotate::run(f, &mut || {});
+        }
+        Phase::MinMax => {
+            crate::opt::minmax::run(f, &mut || {});
+        }
+        Phase::TailCalls => {
+            let me = SymId(u32::try_from(k).unwrap_or(u32::MAX));
+            crate::tail::lower(f, me, cx.results);
+        }
+        // The segments' own (`memo::Pipeline::step`), and wide lowering,
+        // which is the module's (`crate::wide::lower`).
+        Phase::FoldLocals
+        | Phase::Locals
+        | Phase::StaticCounts
+        | Phase::DropQuietCalls
+        | Phase::InlineCounts
+        | Phase::CountTests
+        | Phase::Blocks
+        | Phase::FoldStatic
+        | Phase::DeleteEmptyLoops
+        | Phase::ByteSearches
+        | Phase::ShrinkFrame
+        | Phase::Coalesce
+        | Phase::VersionBounds
+        | Phase::BuriedDrops
+        | Phase::Tables
+        | Phase::Callees
+        | Phase::WideLower => {}
+    }
 }

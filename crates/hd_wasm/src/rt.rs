@@ -3,6 +3,7 @@
 //! fallback, integer text and host provider stubs. Each is a [`Helper`],
 //! built once on its first request.
 
+use crate::Reads as _;
 use crate::op::Op as Instruction;
 use hd_base::{DefId, Hash128, HashSet, StageResult};
 use hd_types::AdtId;
@@ -3445,7 +3446,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             }
             // A dynamic call the IR marked reaches its target in one frame
             // where the slot counts nothing after it (`crate::tail`).
-            if m.optimized {
+            if m.optimized() {
                 crate::tail::mark_last(&mut f);
             }
             retain_slot_result(&mut f, m, results, retained_result);

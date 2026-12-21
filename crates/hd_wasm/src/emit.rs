@@ -10,6 +10,7 @@
 //! around a loop. Integer arithmetic follows §13.15 of
 //! `crates/hd_mono/DESIGN.md`, including its panic checks.
 
+use crate::Reads as _;
 use hd_base::BuiltinOp;
 use hd_base::SliceSort as _;
 use hd_types::AdtId;
@@ -1721,7 +1722,7 @@ impl Em<'_, '_, '_> {
     /// and which only std may use (`module.rt.std-only`).
     fn wraps(&self) -> bool {
         let p = (self.input.path)(self.item);
-        self.input.release || p.starts_with("std/rt.") || p.starts_with("std/rt/")
+        self.input.release() || p.starts_with("std/rt.") || p.starts_with("std/rt/")
     }
 
     fn vals(&self, t: Ty) -> StageResult<Vec<Val>> {
@@ -5743,7 +5744,7 @@ impl Em<'_, '_, '_> {
             return Ok(());
         }
         if small
-            && self.input.mul_divide
+            && self.input.mul_divide()
             && let Some((m, shift)) = magic31(low_u32(c))
         {
             let x = self.f.local(Val::I32);

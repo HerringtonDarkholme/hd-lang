@@ -3,6 +3,7 @@
 //! read of its place, of the referent's type, and its local needs no
 //! memory for it.
 
+use crate::Reads as _;
 use hd_base::{HashMap, InstId};
 use hd_mono::{Sub, Target, TargetKind};
 use hd_tir::ir::{Body, Ref, Tag, u32_of};
@@ -186,7 +187,7 @@ fn settle_group(
                     .map(|(_, &w)| (sub, w)),
             );
         } else if b.tags[i] == Tag::Call
-            && let Some(ct) = target.filter(|_| input.promote_args && sub == 0 && plain)
+            && let Some(ct) = target.filter(|_| input.promote_args() && sub == 0 && plain)
         {
             // A list change through a local's `&mut` (`Em::list_ref_change`).
             if let TargetKind::Intrinsic(k) = &ct.kind

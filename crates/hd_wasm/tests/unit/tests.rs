@@ -152,7 +152,7 @@ fn unaligned_vtable_words_stay_loads_while_aligned_slots_fold() {
     use hd_wasm::testing::module::{HEAP, Ins, mem};
     use hd_wasm::testing::op::Op;
     let mut module = Module::default();
-    module.facts_mut().optimized = true;
+    module.facts_mut().gates = hd_wasm::testing::optimized_gates();
     let target = Sym::Inst(Hash128(200));
     let mut function = module.func("target", vec![], vec![Val::I32]);
     function.i32(7);
@@ -891,7 +891,7 @@ fn collected_init_constants_cross_temporaries_only_in_closed_programs()
 -> Result<(), Box<dyn std::error::Error>> {
     for session in [false, true] {
         let mut m = Module::default();
-        m.facts_mut().optimized = true;
+        m.facts_mut().gates = hd_wasm::testing::optimized_gates();
         let init = Hash128(1388);
         let field = hd_wasm::testing::module::Global::Storage(Hash128(1389), 0, Val::I32);
         let length = hd_wasm::testing::module::Global::Storage(Hash128(1389), 1, Val::I32);
@@ -2099,7 +2099,7 @@ fn null_release_compaction_preserves_checked_observations() {
 fn the_linker_folds_null_releases_for_both_initializer_names() -> Result<(), String> {
     for name in ["user/init.init", "std/fixture/init.init"] {
         let mut m = Module::default();
-        m.facts_mut().optimized = true;
+        m.facts_mut().gates = hd_wasm::testing::optimized_gates();
         let key = Hash128(30_007);
         let mut f = m.func(name, vec![], vec![]);
         for helper in [Helper::ReleaseRef, Helper::ReleaseKnown] {

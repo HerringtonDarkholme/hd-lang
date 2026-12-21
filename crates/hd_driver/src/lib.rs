@@ -17,8 +17,7 @@
 
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
-use hd_opt::passes::flags;
-use hd_opt::steps::{Input::Flag, Step};
+use hd_opt::steps::Step;
 use hd_types::AdtId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -14138,13 +14137,8 @@ impl Run<'_> {
                 float_ops,
                 result: self.known.result,
                 entry,
-                release: self.gates.reads(Step::Emit, hd_opt::steps::Input::Release),
-                optimized: self.gates.reads(Step::Emit, Flag(flags::EMIT_OPTIMIZED)),
-                promote_args: self.gates.runs(Step::ArgPromote),
+                gates: self.gates,
                 runtime,
-                inline_counts: self.gates.runs(Step::InlineCounts),
-                mul_divide: self.gates.reads(Step::Emit, Flag(flags::MUL_DIVIDE)),
-                double_add: self.gates.reads(Step::Emit, Flag(flags::DOUBLE_ADD)),
                 features,
                 host_refs: &c.host_refs,
                 own_cx: env,

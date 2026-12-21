@@ -8,6 +8,7 @@
 //! `br_table` on `pc`, and a branch that holds the resumed state is taken
 //! whatever its condition was.
 
+use crate::Reads as _;
 use crate::op::Op as I;
 use hd_base::SliceSort as _;
 use hd_base::{Hash128, HashMap, StageResult};
@@ -1290,7 +1291,7 @@ impl Em<'_, '_, '_> {
             self.f.global_set(Global::Waker);
             self.f.i32(bit);
             self.f.global_set(Global::WakeBit);
-            if !self.input.release {
+            if !self.input.release() {
                 self.f.global_get(Global::AllPolls);
                 self.f.i32(1);
                 self.f.op(I::I32Add);
