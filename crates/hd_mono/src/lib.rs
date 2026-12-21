@@ -14,7 +14,7 @@ pub mod facts;
 pub mod instance;
 pub mod lanes;
 pub mod layout;
-pub mod opaque;
+pub use hd_tir::opaque;
 pub mod plan;
 pub mod rows;
 pub mod scalar;

@@ -33,6 +33,7 @@ use hd_cache::{
 };
 use hd_check::BodyCx;
 use hd_check::init::InputBinding;
+use hd_check::opt_ins::{self, Derived, HeadIndex, declaration_bodies, traitless, traitless_for};
 use hd_check::structure::FactBodies;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_intern::{PathTable, ShardedInterner};
@@ -890,23 +891,6 @@ type BodyOut = (
 /// binding it stores once is given (`hd_opt::static_data::stored_globals`).
 type InitSource = (Arc<Body>, Hash128, HashMap<DefId, u32>);
 
-/// What a module's derivations add to its `check` entry: the derived
-/// implementations' methods and their bodies (`crates/hd_mono/DESIGN.md` §12.3).
-#[derive(Default)]
-struct Derived {
-    items: Vec<Item>,
-    bodies: Vec<Body>,
-    /// First successful opt-in order, independent of task scheduling.
-    structures: Vec<(DefId, hd_structure::Target)>,
-    owners: HashSet<DefId>,
-    requested: HashSet<(DefId, DefId)>,
-}
-
-/// One derivation opt-in of a module: its item's index, the opt-in, and
-/// the facts bodies of the `Structure` it sees, or `None` when they are
-/// not generated (its `Structure` then gets no bodies).
-type OptInEntry = (usize, hd_check::derive::OptIn, Option<FactBodies>);
-
 /// One cached body's diagnostic-only closure location query.
 struct ClosureLocations {
     at: std::ops::Range<usize>,
@@ -939,9 +923,8 @@ struct CheckOut {
     has_opaque: bool,
     /// The module has an init body, known without reading the entry's bodies.
     has_init: bool,
-    /// The module declares an `@inline(.Always)` item, known without
-    /// decoding the entry's items: `check_inline_always` decodes no other.
-    has_inline_always: bool,
+    /// Offset of the promise locations in check metadata, zero if absent.
+    inline_offset: usize,
     /// The hash of the module's checked items (the entry's items section,
     /// inferred results and rows written in), hashed once when the module
     /// is checked and read back from the entry's meta on a hit: what
@@ -2184,22 +2167,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Package metadata needed to validate paired host declarations and form
-/// nominal provider identities. It neither installs nor grants a provider.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HostPackage {
-    /// The root is 0; dependency i is i + 1, as in `Packages::requires`.
-    pub package: u16,
-    /// A fetched package's language identity (`module.dep.identity`), or
-    /// a local package's directory relative to the root package's, which
-    /// no build directory changes (`module.host.package.local-identity`).
-    pub identity: String,
-    /// Exact `HOST_PATH@VERSION` from dependency selection, not its compatibility line.
-    pub versioned_source: Option<String>,
-    pub declarations: Option<hd_project::HostDeclarations>,
-    /// Manifest path for diagnostics alongside the source declaration.
-    pub manifest: String,
-}
+pub use hd_check::host::HostPackage;
 
 /// All declared `[host]` paths and the C providers indexed for [`Run`]'s
 /// C-bound queries: each one's library by (package, trait path), and each
@@ -2242,26 +2210,6 @@ impl HostIndex {
             }
         }
         index
-    }
-}
-
-impl HostPackage {
-    /// The ABI identity of an owned trait at the selected package version.
-    #[must_use]
-    pub fn trait_identity(&self, trait_path: &str) -> Option<hd_host_abi::schema::Identity> {
-        let (package, version) = if let Some(source) = &self.versioned_source {
-            let (host, version) = source.rsplit_once('@')?;
-            (host.to_owned(), version.to_owned())
-        } else {
-            let mut key = hd_base::StableHasher::new("local-host-package-v1");
-            key.str(&self.identity);
-            (format!("local:{:032x}", key.finish().0), String::new())
-        };
-        Some(hd_host_abi::schema::Identity {
-            package,
-            version,
-            trait_path: trait_path.to_owned(),
-        })
     }
 }
 
@@ -2320,239 +2268,6 @@ fn c_table_of_items(
         },
         handles,
     ))
-}
-
-/// Check source/manifest agreement on every build, including cache hits.
-/// Only a file containing a possible marker or a listed trait is parsed;
-/// unused executable bodies are never checked as a side effect.
-fn check_host_declarations(
-    table: &ModuleTable,
-    texts: &Texts<'_>,
-    host_marker: &dyn Fn(usize) -> bool,
-    parsed: &[OnceLock<Parse>],
-    packages: &[HostPackage],
-    declaration_sources: &[&dyn SourceSet],
-    diags: &mut DiagBuf,
-) {
-    use hd_syntax::{SyntaxKind, TokenKind};
-    let packages = hd_base::btree_map(packages.iter().map(|p| (p.package, p)));
-    let mut found = BTreeSet::new();
-    let mut declared = BTreeMap::new();
-    for (m, module) in table.modules.iter().enumerate() {
-        // The compiler-owned standard library has no package manifest input.
-        if table.identities[usize::from(module.package)] == "std" {
-            continue;
-        }
-        let package = packages.get(&module.package).copied();
-        let listed = package
-            .and_then(|p| p.declarations.as_ref())
-            .map_or_default(|d| d.trait_paths().collect::<Vec<_>>());
-        let root = &table.roots[usize::from(module.package)];
-        let relative = module
-            .path
-            .strip_prefix(root)
-            .unwrap_or("")
-            .trim_start_matches('.');
-        let lists_module = listed
-            .iter()
-            .any(|t| t.rsplit_once('.').map_or("", |(p, _)| p) == relative);
-        if !(lists_module || host_marker(m)) {
-            continue;
-        }
-        let fresh;
-        let parse = if let Some(p) = parsed[m].get() {
-            p
-        } else {
-            fresh = hd_syntax::parse(texts[m].as_bytes());
-            &fresh
-        };
-        let src = Src {
-            parse,
-            text: &texts[m],
-            file: module.file,
-        };
-        for node in src
-            .root()
-            .children()
-            .filter(|n| n.kind() == SyntaxKind::TraitDecl)
-        {
-            let Some(name) = src.name_after(node, TokenKind::KwTrait) else {
-                continue;
-            };
-            let name_span = src.token_span(name);
-            let name = src.text(name);
-            let path = if relative.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{relative}.{name}")
-            };
-            declared.insert((module.package, path.clone()), name_span);
-            let markers: Vec<_> = node
-                .children()
-                .filter(|n| n.kind() == SyntaxKind::Decorator)
-                .filter(|d| {
-                    let Some(mut callee) = d.children().next() else {
-                        return false;
-                    };
-                    for kind in [SyntaxKind::CallExpr, SyntaxKind::TypeArgsExpr] {
-                        if callee.kind() == kind {
-                            let Some(inner) = callee.children().next() else {
-                                return false;
-                            };
-                            callee = inner;
-                        }
-                    }
-                    callee.kind() == SyntaxKind::NameExpr
-                        && src
-                            .first_ident(callee)
-                            .is_some_and(|t| src.text(t) == "host")
-                })
-                .collect();
-            if markers.is_empty() {
-                continue;
-            }
-            found.insert((module.package, path.clone()));
-            let span = src.span(markers[0]);
-            let manifest = package.map_or("hd.toml", |p| p.manifest.as_str());
-            let line = package
-                .and_then(|p| p.declarations.as_ref())
-                .map_or(1, |d| d.line);
-            let bare = markers[0]
-                .children()
-                .next()
-                .is_some_and(|e| e.kind() == SyntaxKind::NameExpr);
-            let why = if !src.is_pub(node) {
-                Some("`@host` precedes only a package-owned `pub trait`")
-            } else if !bare {
-                Some("write bare `@host`, without arguments or type arguments")
-            } else {
-                None
-            };
-            // A generic host trait is an error at its parameters
-            // (`module.host.package.not-generic`), so no listing helps.
-            let generic = Src::child(node, SyntaxKind::GenericParameterList).is_some();
-            if why.is_none() && !generic && !listed.contains(&path.as_str()) {
-                diags.error(Code::InvalidManifest, span, &format!(
-                    "host trait `{path}` is marked `@host` here but is missing from `[host]` at {manifest}:{line}; list `{path}` in its owning package's manifest"
-                ));
-            }
-            if let Some(why) = why
-                && !diags
-                    .primary
-                    .iter()
-                    .zip(&diags.code)
-                    .any(|(s, c)| *s == span && *c == Code::DecoratorTargetKind)
-            {
-                diags.error(Code::DecoratorTargetKind, span, why);
-            }
-        }
-    }
-    for package in packages.values() {
-        let Some(declarations) = &package.declarations else {
-            continue;
-        };
-        let Some(sources) = declaration_sources.get(usize::from(package.package)) else {
-            continue;
-        };
-        for entry in declarations.providers.iter().flatten() {
-            let key = (package.package, entry.trait_path.clone());
-            if found.contains(&key) {
-                continue;
-            }
-            let (module, name) = entry
-                .trait_path
-                .rsplit_once('.')
-                .map_or(("", entry.trait_path.as_str()), |(module, name)| {
-                    (module, name)
-                });
-            if source_tree_declares_host_trait(*sources, module, name) {
-                found.insert(key);
-            }
-        }
-    }
-    for package in packages.values() {
-        let Some(declarations) = &package.declarations else {
-            continue;
-        };
-        for entry in declarations.providers.iter().flatten() {
-            let path = &entry.trait_path;
-            if found.contains(&(package.package, path.clone())) {
-                continue;
-            }
-            let module_path = path.rsplit_once('.').map_or("", |(p, _)| p);
-            let target = if module_path.is_empty() {
-                table.roots[usize::from(package.package)].clone()
-            } else {
-                format!(
-                    "{}.{module_path}",
-                    table.roots[usize::from(package.package)]
-                )
-            };
-            let module = table
-                .modules
-                .iter()
-                .find(|m| m.package == package.package && m.path == target);
-            let span = declared
-                .get(&(package.package, path.clone()))
-                .copied()
-                .unwrap_or_else(|| {
-                    module.map_or(
-                        Span {
-                            file: FileId::NONE,
-                            lo: 0,
-                            hi: 0,
-                        },
-                        |m| Span {
-                            file: m.file,
-                            lo: 0,
-                            hi: 0,
-                        },
-                    )
-                });
-            let source = module.map_or(target, |m| table.files[m.file.idx()].clone());
-            diags.error(Code::InvalidManifest, span, &format!(
-                "host trait `{path}` is listed at {}:{} but has no package-owned `@host pub trait` declaration in {source}; mark the owning trait or remove the manifest entry",
-                package.manifest, entry.line,
-            ));
-        }
-    }
-}
-
-fn source_tree_declares_host_trait(sources: &dyn SourceSet, module: &str, name: &str) -> bool {
-    use hd_syntax::{SyntaxKind, TokenKind};
-
-    sources
-        .list()
-        .into_iter()
-        .filter(|entry| hd_project::module_below(&entry.path) == module)
-        .filter_map(|entry| sources.read(&entry.path))
-        .any(|bytes| {
-            let text = String::from_utf8_lossy(&bytes);
-            let parse = hd_syntax::parse(text.as_bytes());
-            let src = Src {
-                parse: &parse,
-                text: &text,
-                file: FileId::NONE,
-            };
-            src.root()
-                .children()
-                .filter(|node| node.kind() == SyntaxKind::TraitDecl && src.is_pub(*node))
-                .any(|node| {
-                    src.name_after(node, TokenKind::KwTrait)
-                        .is_some_and(|token| src.text(token) == name)
-                        && node
-                            .children()
-                            .filter(|child| child.kind() == SyntaxKind::Decorator)
-                            .any(|decorator| {
-                                decorator.children().next().is_some_and(|callee| {
-                                    callee.kind() == SyntaxKind::NameExpr
-                                        && src
-                                            .first_ident(callee)
-                                            .is_some_and(|token| src.text(token) == "host")
-                                })
-                            })
-                })
-        })
 }
 
 /// A package the root package reaches through its requirements (§4.7).
@@ -4006,7 +3721,7 @@ fn run_output(
             });
         }
     }
-    check_host_declarations(
+    hd_check::host::check_host_declarations(
         &run.table,
         &run.texts,
         &|m| run.skim_of(m).file.host_marker,
@@ -4736,23 +4451,6 @@ fn spans_of(
     rows.iter()
         .filter_map(|(i, m, slot, a)| Some(((*items.defs().get(*i as usize)?, *slot), (*m, *a))))
         .collect()
-}
-
-/// A failing member of a derivation opt-in.
-struct OptInFinding {
-    /// The opt-in's index among its module's own items.
-    item: usize,
-    /// The struct or enum the member belongs to, and the member's
-    /// written type position in it.
-    data: DefId,
-    slot: u32,
-    /// Whether the opt-in derives `Eq`, `PartialOrd`, `Ord` or `Hash`, whose
-    /// failing member is `derive-field-missing-trait`.
-    compare: bool,
-    /// A member that a skip fact omits but that declares no default for
-    /// `build` (`annot.impl-fact.skips.no-default`).
-    no_default: bool,
-    message: String,
 }
 
 impl Run<'_> {
@@ -8348,7 +8046,7 @@ impl Run<'_> {
         let t1 = self.host.clock.now_ns();
         // Publish under the key we looked up. Its inputs are frozen
         // before ModulePrep, so avoid walking the module's uses twice.
-        self.module_finish(mi, key, lowered.items, use_errors);
+        self.module_finish(mi, key, lowered.items, &lowered.inline_sites, use_errors);
         let t2 = self.host.clock.now_ns();
         let body_ns = t1.saturating_sub(t0);
         let finish_ns = t2.saturating_sub(t1);
@@ -9292,7 +8990,7 @@ impl Run<'_> {
             return;
         }
         if failed.is_none() {
-            derived = self.opt_ins(m, &cx, &heads, &impls, &mut diags);
+            derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut diags);
         }
         if self.probing(m)
             && let Some(facts) = &cx.source_facts
@@ -9708,218 +9406,43 @@ impl Run<'_> {
         }
     }
 
-    /// The derivation opt-ins of module `m`, its derived implementations
-    /// and derivation blocks, each checked as an instance of its trait's
-    /// template, in the template's module scope (`crates/hd_tir/DESIGN.md`
-    /// §4.13.9 "Derive instances"). A failing member is one
-    /// `member-not-derivable` at the opt-in (spec 14
-    /// `annot.walker.obligation.error`). `cx` and `impls` are the module's
-    /// own body context and impl view.
-    fn opt_ins(
+    /// Supply cross-module facts and check each group in its template scope.
+    fn derive_in_scopes<'t>(
         &self,
         m: usize,
-        cx: &BodyCx<'_>,
-        heads: &[hd_resolve::Head<'_>],
+        cx: &BodyCx<'t>,
+        heads: &[hd_resolve::Head<'t>],
         impls: &ImplView<'_>,
         diags: &mut DiagBuf,
     ) -> Derived {
-        let names = self.names();
-        // Per template module, in module order: the opt-ins it checks.
-        let mut groups: std::collections::BTreeMap<usize, Vec<OptInEntry>> =
-            std::collections::BTreeMap::new();
-        // Per struct or enum, its declaration facts bodies, built once.
-        let mut decl: HashMap<DefId, Option<FactBodies>> = HashMap::default();
-        let mut decl_types: HashMap<DefId, Option<hd_check::SlotTypes>> = HashMap::default();
-        let mut derived = Derived::default();
-        let hx = HeadIndex::new(heads);
-        for (i, it) in cx.lookup.own.iter().enumerate() {
-            let ItemData::Impl { trait_, kind, .. } = &it.data else {
-                continue;
-            };
-            if !matches!(
-                kind,
-                hd_resolve::ImplKind::Derived | hd_resolve::ImplKind::Derivation
-            ) || *trait_ == DefId::NONE
-            {
-                continue;
-            }
-            // A rejected block (`misplaced-derivation`) derives nothing.
-            if hd_resolve::lower::misplaced_block(&names, cx.session, cx.lookup, it).is_some() {
-                continue;
-            }
-            let template = hd_resolve::lower::template_of(cx.lookup, *trait_);
-            // A derivation block needs a template, and a comparison trait or
-            // `Hash` is derived only with `@derive` (`annot.block.template`,
-            // `trait.derive.cmp-every-member`). An unimported `Structure` is
-            // already `unknown-trait`.
-            let comparison = [
-                names.known.eq,
-                names.known.partial_ord,
-                names.known.ord,
-                names.known.hash,
-            ]
-            .contains(trait_);
-            if *kind == hd_resolve::ImplKind::Derivation && (template.is_none() || comparison) {
-                if hd_resolve::lower::names_std_structure(&names, cx.scope)
-                    && let Some(h) = hx.first(it.def)
-                {
-                    let name = names.display_name(*trait_);
-                    let why = if comparison {
-                        "is derived only with `@derive`"
-                    } else {
-                        "has no template"
-                    };
-                    diags.error(
-                        Code::UnderivableTrait,
-                        cx.src.span(h.node),
-                        &format!("`{name}` {why}, so a derivation block cannot derive it"),
-                    );
-                }
-                continue;
-            }
-            let Some(template) = template else {
-                // `@derive` of a trait with no template derives nothing
-                // (`annot.derive.other`, `annot.derive.error-trait`).
-                // A newtype derives through its base type instead, with
-                // no template (`trait.derive.newtype.*`).
-                if *kind == hd_resolve::ImplKind::Derived
-                    && let ItemData::Impl { self_ty, .. } = &it.data
-                    && let Some((def, _)) = names.pool.adt(*self_ty)
-                    && !cx
-                        .lookup
-                        .own_index
-                        .get(&def)
-                        .is_some_and(|&i| matches!(cx.lookup.own[i].data, ItemData::Newtype(..)))
-                    && let Some(span) = hd_resolve::lower::derive_span(
-                        &names,
-                        cx.scope,
-                        &cx.src,
-                        hx.of(def),
-                        *trait_,
-                    )
-                {
-                    let name = names.display_name(*trait_);
-                    diags.error(
-                        Code::UnderivableTrait,
-                        span,
-                        &format!("`{name}` has no template and cannot be derived"),
-                    );
-                }
-                continue;
-            };
-            let Some(tm) = self.item_module(template) else {
-                continue;
-            };
-            let block = hx.first(it.def).map(|h| h.node);
-            let omitted = block.map_or_default(|b| hd_check::derive::omitted_members(&cx.src, b));
-            if let Some(b) = block {
-                hd_check::derive::check_omitted_defaults(
-                    &names,
-                    cx.lookup,
-                    &cx.src,
-                    (it, b),
-                    diags,
-                );
-            }
-            if let Some(mut opt) =
-                hd_check::derive::OptIn::new(&names, cx.lookup, it, template, &omitted)
-            {
-                let lines = block.map_or_default(|b| hd_check::derive::member_lines(&cx.src, b));
-                // REPL inputs keep the facts visible when their derivation
-                // was built. A later input's traitless block must not reuse
-                // an earlier derivation's declaration Structure owner.
-                opt.lines = !lines.is_empty() || self.repl_number(m).is_some();
-                if hx.first(opt.data).is_some()
-                    && let Some(types) =
-                        derivation_fact_types(cx, &hx, (&opt, &lines), &mut decl_types)
-                {
-                    opt.set_fact_types(&types);
-                }
-                let facts = if hx.first(opt.data).is_some() {
-                    derivation_facts(cx, &hx, (&opt, &lines), &mut decl, &mut derived)
-                } else {
-                    self.foreign_facts(
-                        m,
-                        (cx, heads, impls),
-                        &opt,
-                        &lines,
-                        (&mut decl, &mut derived),
-                    )
-                };
-                groups.entry(tm.idx()).or_default().push((i, opt, facts));
-            }
-        }
-        let mut found: Vec<OptInFinding> = Vec::new();
+        let (mut derived, groups) = opt_ins::opt_ins(
+            cx,
+            heads,
+            self.repl_number(m).is_some(),
+            |template| self.item_module(template),
+            |opt, lines, state| self.foreign_facts(m, (cx, heads, impls), opt, lines, state),
+            diags,
+        );
+        let mut found = Vec::new();
         for (tm, opts) in groups {
             if tm == m {
-                found.extend(self.check_opt_ins(cx, heads, &opts, &mut derived));
+                found.extend(opt_ins::check_opt_ins(cx, heads, &opts, &mut derived));
                 continue;
             }
             let own = cx.lookup.own;
             if let Some(f) = self.in_module(m, tm, (own, impls.own), |tcx, theads| {
-                self.check_opt_ins(tcx, theads, &opts, &mut derived)
+                opt_ins::check_opt_ins(tcx, theads, &opts, &mut derived)
             }) {
                 found.extend(f);
             }
         }
-        // As in rustc's lazy mono collection, start at actual calls. The
-        // owner is shared across template modules unless its facts differ.
-        // cost: One probe per rewritten call and per protocol method per owner,
-        // then only the requested bodies and their transitive helpers.
-        let gcx = hd_structure::Cx {
-            names: &cx.names,
-            items: cx.lookup,
-            stage: Stage::Body,
-        };
-        for (owner, target) in derived.structures.drain(..) {
-            if let Ok(g) = hd_structure::derivation(&gcx, &target, owner, &derived.requested) {
-                derived.items.extend(g.items);
-                derived.bodies.extend(g.bodies);
-            }
-        }
-        // A derived newtype's base type must implement the trait.
-        let hcx = hd_check::header::HeaderCx {
-            names: cx.names,
-            lookup: cx.lookup,
-            impls: cx.impls,
-            global: cx.global,
-            solver: cx.solver,
-            session: cx.session,
-            fuel: cx.fuel,
-        };
-        if let Ok(fs) = hd_check::header::derived_newtypes(&hcx, cx.lookup.own) {
-            for f in fs {
-                diags.error(f.code, self.item_span(f.item, f.slot), &f.message);
-            }
-        }
-        found.sort_stable_by_key(|f| (f.item, f.slot));
-        // A field that misses several derived comparison traits is one
-        // error at the field, for the first trait (spec 09
-        // `trait.derive.field-missing-trait`).
-        let mut seen: Vec<(DefId, u32)> = Vec::new();
-        for f in found {
-            if f.compare {
-                if seen.contains(&(f.data, f.slot)) {
-                    continue;
-                }
-                seen.push((f.data, f.slot));
-                let def = cx.lookup.own[f.item].def;
-                diags.error(
-                    Code::DeriveFieldMissingTrait,
-                    self.item_span(def, f.slot),
-                    &f.message,
-                );
-            } else {
-                let def = cx.lookup.own[f.item].def;
-                let code = if f.no_default {
-                    Code::OmittedMemberWithoutDefault
-                } else {
-                    Code::MemberNotDerivable
-                };
-                diags.error(code, self.item_span(def, 0), &f.message);
-            }
-        }
-        derived
+        opt_ins::finish(
+            cx,
+            derived,
+            found,
+            |def, slot| self.item_span(def, slot),
+            diags,
+        )
     }
 
     /// The facts bodies of a derivation whose target `opt.data` another
@@ -10291,78 +9814,6 @@ impl Run<'_> {
         Some(Arc::from(steps))
     }
 
-    /// Checks opt-ins whose template module `tcx` sees: each checks the
-    /// template methods its block does not write (`annot.block.methods`).
-    /// A clean opt-in adds its derive instances and, once per owner, the
-    /// bodies of the `Structure` it sees to `derived` (`crates/hd_mono/DESIGN.md` §12.3);
-    /// a `Structure` the generator does not carry yet adds no body, so a
-    /// call of it stops at collection.
-    fn check_opt_ins(
-        &self,
-        tcx: &BodyCx<'_>,
-        theads: &[hd_resolve::Head<'_>],
-        opts: &[OptInEntry],
-        derived: &mut Derived,
-    ) -> Vec<OptInFinding> {
-        let names = self.names();
-        let k = &self.known;
-        let bodies = hd_resolve::body_nodes(&names, &tcx.src, theads);
-        let mut out = Vec::new();
-        for (i, opt, facts) in opts {
-            let methods_of = |d: DefId| match tcx.lookup.item(d).map(|it| &it.data) {
-                Some(ItemData::Impl { methods, .. }) => methods.clone(),
-                _ => Vec::new(),
-            };
-            let written: Vec<_> = methods_of(opt.impl_).into_iter().map(|w| w.0).collect();
-            let methods: Vec<_> = methods_of(opt.template)
-                .into_iter()
-                .filter(|(n, _)| !written.contains(n))
-                .filter_map(|(_, d)| bodies.iter().find(|b| b.0 == d).copied())
-                .filter(|(_, n)| hd_resolve::Src::child(*n, hd_syntax::SyntaxKind::Block).is_some())
-                .collect();
-            // A template the checker cannot carry yet decides nothing.
-            if let Ok(checked) = hd_check::derive::check_opt_in(tcx, opt, &methods) {
-                let compare = [k.eq, k.partial_ord, k.ord, k.hash].contains(&opt.trait_);
-                if checked.failures.is_empty() && checked.bodies.len() == methods.len() {
-                    for template in checked.bodies {
-                        if let Ok((it, b)) =
-                            hd_check::derive::instance(tcx, opt, template, &mut derived.requested)
-                        {
-                            derived.items.push(it);
-                            derived.bodies.push(b);
-                        }
-                    }
-                    // The `Structure` this derivation sees, generated once
-                    // per owner (`annot.structure.per-derivation`).
-                    let owner = opt.structure_owner();
-                    if let Some(facts) = facts
-                        && !derived.owners.contains(&owner)
-                        && let Ok(target) = hd_check::structure::structure_target(tcx, opt, facts)
-                    {
-                        derived.owners.insert(owner);
-                        derived.structures.push((owner, target));
-                    }
-                }
-                out.extend(
-                    checked
-                        .failures
-                        .into_iter()
-                        .map(|(member, message)| (member, message, false))
-                        .chain(checked.no_default.into_iter().map(|(m, s)| (m, s, true)))
-                        .map(|(member, message, no_default)| OptInFinding {
-                            item: *i,
-                            data: opt.data,
-                            slot: opt.members[member].slot,
-                            compare: compare && !no_default,
-                            no_default,
-                            message,
-                        }),
-                );
-            }
-        }
-        out
-    }
-
     /// `ModuleFinish(m)`: writes the `check` entry and, for an analysis
     /// run, the module's separate policy-free `lint` entry. Check sections: diagnostics;
     /// meta (the module's content hash, which `prog_key` reads); the
@@ -10370,7 +9821,14 @@ impl Run<'_> {
     /// registrations; the init summary, which `InitOrder` reads; the `dbg`
     /// references; each body's frame name (`positions`); and the fixed-callee
     /// generic call edges the unit join reads without decoding TIR.
-    fn module_finish(&self, m: usize, key: Hash128, mut all_items: Vec<Item>, use_errors: bool) {
+    fn module_finish(
+        &self,
+        m: usize,
+        key: Hash128,
+        mut all_items: Vec<Item>,
+        inline_sites: &HashMap<DefId, Span>,
+        use_errors: bool,
+    ) {
         let Some(Some((
             bodies,
             cfg_bodies,
@@ -10512,11 +9970,21 @@ impl Run<'_> {
         );
         meta.u8(u8::from(keep.iter().any(|b| b.item == init)));
         meta.hash(items_hash);
-        meta.u8(u8::from(
-            all_items
-                .iter()
-                .any(|i| i.inline() == hd_resolve::iface::INLINE_ALWAYS),
-        ));
+        // cost: one location per promise in item wire order. Positions
+        // are outside the content hash like dbg references below.
+        let mut promises = all_items
+            .iter()
+            .filter(|i| i.inline() == hd_resolve::iface::INLINE_ALWAYS)
+            .peekable();
+        meta.u8(u8::from(promises.peek().is_some()));
+        for item in promises {
+            let span = inline_sites
+                .get(&item.def)
+                .copied()
+                .unwrap_or_else(|| self.item_span(item.def, 0));
+            lines.write(&mut meta, span.lo);
+            lines.write(&mut meta, span.hi);
+        }
         // The references to `dbg`, whichever the profile: a release build
         // reads them (`module.dbg.release`), so they stay out of the TIR
         // content hash and the entry holds one answer for every profile.
@@ -10854,7 +10322,11 @@ impl Run<'_> {
             reach,
             has_opaque,
             has_init,
-            has_inline_always,
+            inline_offset: if has_inline_always {
+                meta_reader.pos()
+            } else {
+                0
+            },
             items,
         }));
     }
@@ -10935,39 +10407,11 @@ impl Run<'_> {
                 || regs.iter().any(|r| r.body.is_some()))
     }
 
-    /// The written `@inline(.Always)` on `def`, including private items
-    /// whose declarations are not part of a unit interface.
-    fn inline_always_span(&self, def: DefId) -> Span {
-        let Some(module) = self.item_module(def) else {
-            return self.item_span(def, 0);
-        };
-        let src = self.src(module.idx());
-        let names = self.names();
-        let module_text = &self.table.modules[module.idx()].path;
-        let heads = hd_resolve::heads(&names, &src, module_text, self.role(module.idx()) == "test");
-        let Some(head) = heads.iter().find(|head| head.def == def) else {
-            return self.item_span(def, 0);
-        };
-        head.node
-            .children()
-            .filter(|child| child.kind() == hd_syntax::SyntaxKind::Decorator)
-            .find(|decorator| {
-                let mut inline = false;
-                let mut always = false;
-                for token in src.tokens(*decorator) {
-                    inline |= src.text(token) == "inline";
-                    always |= src.text(token) == "Always";
-                }
-                inline && always
-            })
-            .map_or_else(|| src.span(head.node), |decorator| src.span(decorator))
-    }
-
     /// Checks the promises of `@inline(.Always)` after every module body is
     /// available, including cache hits. Local body restrictions and cycles
     /// are package facts rather than inputs to a module's cached check.
-    fn check_inline_always(&self) {
-        let mut items: HashMap<DefId, Item> = HashMap::default();
+    fn inline_inputs(&self) {
+        let mut items = HashMap::default();
         let mut bodies: HashMap<DefId, Body> = HashMap::default();
         let mut configured: HashMap<Hash128, Option<DefId>> = HashMap::default();
         for (m, checked) in self.check.iter().enumerate() {
@@ -10980,7 +10424,7 @@ impl Run<'_> {
             let Some(Some(checked)) = checked.get() else {
                 continue;
             };
-            if checked.has_errors || !checked.has_inline_always {
+            if checked.has_errors || checked.inline_offset == 0 {
                 continue;
             }
             let Some((entry, sections)) = checked.entry.as_deref().and_then(entry_sections) else {
@@ -11002,6 +10446,8 @@ impl Run<'_> {
                         (self.build_profile == BuildProfile::Release).then_some(item.def),
                     );
                 }
+                let mut sites = Reader::new(&sections[1][checked.inline_offset..]);
+                let lines = self.lines(m);
                 for item in decoded
                     .0
                     .into_iter()
@@ -11013,7 +10459,17 @@ impl Run<'_> {
                         wanted.insert(cfg_body_key(canonical, BuildProfile::Checked));
                         wanted.insert(cfg_body_key(canonical, BuildProfile::Release));
                     }
-                    items.insert(item.def, item);
+                    let span = if sites.at_end() {
+                        // Older cache entries lack the decorator location.
+                        self.item_span(item.def, 0)
+                    } else {
+                        Span {
+                            file: self.table.modules[m].file,
+                            lo: lines.read(&mut sites),
+                            hi: lines.read(&mut sites),
+                        }
+                    };
+                    items.insert(item.def, (item, span));
                 }
             }
             if wanted.is_empty() {
@@ -11040,108 +10496,12 @@ impl Run<'_> {
             }
         }
 
-        let mut defs: Vec<DefId> = items.keys().copied().collect();
-        defs.sort_stable_by_key(|def| def.raw());
-        let mut findings: Vec<(DefId, String)> = Vec::new();
-        let mut bad: HashSet<DefId> = HashSet::default();
-        for &def in &defs {
-            let Some(item) = items.get(&def) else {
-                continue;
-            };
-            let Some(sig) = item.sig() else {
-                continue;
-            };
-            let body = bodies.get(&def);
-            let reason = if sig.suspends {
-                Some("it suspends")
-            } else if sig.row != hd_types::RowId::EMPTY {
-                Some("it has a requirement row")
-            } else if body.is_some_and(|body| body.tags.contains(&hd_tir::Tag::Defer)) {
-                Some("it contains `defer`")
-            } else if body.is_some_and(|body| body.tags.contains(&hd_tir::Tag::Closure)) {
-                Some("it makes a closure")
-            } else if body.is_some_and(|body| body.tags.contains(&hd_tir::Tag::With)) {
-                Some("it contains `with`")
-            } else {
-                None
-            };
-            if let Some(reason) = reason {
-                bad.insert(def);
-                findings.push((
-                    def,
-                    format!("`@inline(.Always)` cannot copy this function because {reason}"),
-                ));
-            }
-        }
-
-        let always: HashSet<DefId> = defs.iter().copied().collect();
-        let mut edges: HashMap<DefId, Vec<DefId>> = HashMap::default();
-        for &def in &defs {
-            let Some(body) = bodies.get(&def) else {
-                continue;
-            };
-            let mut out = Vec::new();
-            for i in 0..body.len() {
-                let callee = hd_tir::inline::known_call(body, i).and_then(|callee| match callee {
-                    hd_tir::Callee::Item { def, .. } => Some(def),
-                    hd_tir::Callee::TraitMethod {
-                        choice: (hd_tir::ChoiceKind::Impl, def),
-                        ..
-                    } => Some(DefId::from_raw(def)),
-                    hd_tir::Callee::TraitMethod { .. } => None,
-                });
-                if let Some(callee) = callee.filter(|callee| always.contains(callee)) {
-                    out.push(callee);
-                }
-            }
-            out.sort_stable_by_key(|callee| callee.raw());
-            out.dedup();
-            edges.insert(def, out);
-        }
-        // Each function is its own body's instance, keyed as the release
-        // summaries key one (`own::Node`).
-        let done = std::cell::RefCell::new(HashSet::default());
-        for &root in &defs {
-            hd_opt::inline::bottom_up(
-                (root, TyList::EMPTY),
-                &|(def, _)| done.borrow().contains(&def),
-                &mut |(def, _)| {
-                    (edges.get(&def).into_iter().flatten())
-                        .map(|&callee| (callee, TyList::EMPTY))
-                        .collect()
-                },
-                &mut |members, recursive| {
-                    done.borrow_mut()
-                        .extend(members.iter().map(|&(def, _)| def));
-                    // `findings` is sorted below, so members go in any order.
-                    if recursive {
-                        for &(def, _) in members.iter().filter(|(def, _)| !bad.contains(def)) {
-                            findings.push((
-                                def,
-                                "`@inline(.Always)` functions cannot form a call cycle".into(),
-                            ));
-                        }
-                    }
-                },
-            );
-        }
-        findings.sort_stable_by_key(|(def, _)| {
-            let span = self.inline_always_span(*def);
-            (span.file.raw(), span.lo, def.raw())
-        });
-        let mut diags = lock(&self.diags);
-        for (def, message) in findings {
-            diags.error(
-                Code::InlineAlwaysUncopyable,
-                self.inline_always_span(def),
-                &message,
-            );
-        }
+        hd_check::package::check_inline_always(&items, &bodies, &mut lock(&self.diags));
     }
 
     /// Recompute hidden-type equations after module checks, including cache
     /// hits, without adding body dependencies to any caller's check key.
-    fn check_opaque_cycles(&self) {
+    fn opaque_inputs(&self) {
         let mut facts = HashMap::default();
         for (m, checked) in self.check.iter().enumerate() {
             let Some(Some(checked)) = checked.get() else {
@@ -11183,43 +10543,7 @@ impl Run<'_> {
                 }
             }
         }
-        let hidden = |owner, site| {
-            let (f, _) = facts.get(&(owner, site))?;
-            let TyData::Opaque { args, .. } = self.pool.get(f.opaque) else {
-                return None;
-            };
-            Some((args, f.hidden))
-        };
-        let mut reported = hd_base::HashSet::default();
-        let mut ordered: Vec<_> = facts.iter().collect();
-        ordered.sort_stable_by_key(|(_, (_, span))| (span.file.raw(), span.lo));
-        for (_, (fact, fallback)) in ordered {
-            let result = hd_mono::opaque::reveal(&self.pool, fact.opaque, &hidden);
-            if matches!(result, Err(hd_mono::opaque::Error::TooComplex(_))) {
-                lock(&self.diags).error(
-                    Code::ItemTooComplex,
-                    *fallback,
-                    "resolving this hidden result exceeds the implementation's complexity limit",
-                );
-                continue;
-            }
-            if let Err(hd_mono::opaque::Error::Recursive(cycle)) = result {
-                if cycle.iter().any(|key| reported.contains(key)) {
-                    continue;
-                }
-                let span = cycle
-                    .iter()
-                    .filter_map(|key| facts.get(key).map(|(_, span)| *span))
-                    .min_by_key(|span| (span.file.raw(), span.lo))
-                    .unwrap_or(*fallback);
-                reported.extend(cycle);
-                lock(&self.diags).error(
-                    Code::RecursiveValueType,
-                    span,
-                    "the hidden result type recursively contains itself",
-                );
-            }
-        }
+        hd_check::package::check_opaque_cycles(&self.pool, &facts, &mut lock(&self.diags));
     }
 
     #[inline(never)]
@@ -11228,8 +10552,8 @@ impl Run<'_> {
         if self.metadata_only {
             return;
         }
-        self.check_inline_always();
-        self.check_opaque_cycles();
+        self.inline_inputs();
+        self.opaque_inputs();
         // Recompute the unit graph from current module summaries, including
         // cache hits. Its verdict is never cached under one module's key.
         let mut unit_edges: BTreeMap<usize, Vec<&hd_check::inst_cycles::Edge>> = BTreeMap::new();
@@ -16911,189 +16235,6 @@ fn add_derived_methods(names: &Names<'_>, items: &mut Vec<Item>, derived: &[Item
         }
     }
     items.extend(derived.iter().cloned());
-}
-
-/// The facts bodies of the `Structure` that `opt` sees (annotations,
-/// "Facts"), checked in the target's module `cx`: the declaration facts
-/// of its struct or enum, built once per type into `decl` by
-/// [`declaration_bodies`]; and when the derivation's member `lines` edit
-/// them, the edited slots' own bodies. New bodies join `derived`. `None`
-/// when a fact is not generated yet.
-fn derivation_facts<'t>(
-    cx: &BodyCx<'t>,
-    heads: &HeadIndex<'_, 't>,
-    (opt, lines): (
-        &hd_check::derive::OptIn,
-        &[hd_check::derive::MemberLine<'t>],
-    ),
-    decl: &mut HashMap<DefId, Option<FactBodies>>,
-    derived: &mut Derived,
-) -> Option<FactBodies> {
-    let pool = cx.names.pool;
-    let data = opt.data;
-    let base = decl
-        .entry(data)
-        .or_insert_with(|| declaration_bodies(cx, heads, data, derived))
-        .clone()?;
-    if !opt.lines {
-        return Some(base);
-    }
-    let item = cx.lookup.item(data)?;
-    let node = heads.first(data)?.node;
-    let mut view =
-        hd_check::structure::declaration_facts(cx, item, node, traitless(cx, heads, data));
-    let edited = hd_check::structure::edit_facts(cx, item, &mut view, lines);
-    // The derivation's bodies are in its own scope, where the target is
-    // the struct or enum at the derivation's arguments.
-    if let TyData::Adt(_, args) = pool.get(opt.target) {
-        view.retarget(cx, data, pool.list_items(args));
-    }
-    let (own, bodies) = hd_check::structure::fact_bodies(
-        cx,
-        (opt.impl_, ""),
-        (&view, node),
-        Some((&edited, &base)),
-    )?;
-    derived.bodies.extend(bodies);
-    Some(own)
-}
-
-/// The known fact types of each slot that the derivation `opt` sees
-/// (`annot.impl-fact.skips.known`): its target's declaration facts, edited
-/// by its member `lines`, typed in module `cx`, which declares the target.
-/// A derivation without lines sees the declaration's, typed once per type
-/// into `cache`.
-fn derivation_fact_types<'t>(
-    cx: &BodyCx<'t>,
-    heads: &HeadIndex<'_, 't>,
-    (opt, lines): (
-        &hd_check::derive::OptIn,
-        &[hd_check::derive::MemberLine<'t>],
-    ),
-    cache: &mut HashMap<DefId, Option<hd_check::SlotTypes>>,
-) -> Option<hd_check::SlotTypes> {
-    let data = opt.data;
-    let typed = || {
-        let item = cx.lookup.item(data)?;
-        let node = heads.first(data)?.node;
-        let mut view =
-            hd_check::structure::declaration_facts(cx, item, node, traitless(cx, heads, data));
-        hd_check::structure::edit_facts(cx, item, &mut view, lines);
-        Some(hd_check::declaration_types(cx, data, &view))
-    };
-    if lines.is_empty() {
-        cache.entry(data).or_insert_with(typed).clone()
-    } else {
-        typed()
-    }
-}
-
-/// The node of the derivation block with no trait for `data` among the
-/// items of module `cx`, if it has one.
-fn traitless<'t>(
-    cx: &BodyCx<'t>,
-    heads: &HeadIndex<'_, 't>,
-    data: DefId,
-) -> Option<hd_syntax::NodeRef<'t>> {
-    let block = *heads
-        .traitless
-        .get_or_init(|| {
-            let mut by_data: HashMap<DefId, DefId> = HashMap::default();
-            hd_resolve::work::derive_work(cx.lookup.own.len());
-            for it in cx.lookup.own {
-                if let Some(def) = traitless_target(cx.names.pool, it) {
-                    by_data.entry(def).or_insert(it.def);
-                }
-            }
-            by_data
-        })
-        .get(&data)?;
-    heads.first(block).map(|h| h.node)
-}
-
-/// A module's heads by item, and its derivation blocks with no trait by
-/// target, indexed once for the module's derivations (#1928): a
-/// derivation asks each by one probe, not a scan of the heads or items.
-struct HeadIndex<'h, 't> {
-    heads: &'h [hd_resolve::Head<'t>],
-    /// Each item's heads, in order.
-    by_def: HashMap<DefId, Vec<usize>>,
-    /// The first block with no trait of each target among the items
-    /// ([`traitless`]), made on the first derivation that asks.
-    traitless: std::cell::OnceCell<HashMap<DefId, DefId>>,
-}
-
-impl<'h, 't> HeadIndex<'h, 't> {
-    fn new(heads: &'h [hd_resolve::Head<'t>]) -> Self {
-        hd_resolve::work::derive_work(heads.len());
-        let mut by_def: HashMap<DefId, Vec<usize>> = HashMap::default();
-        for (i, h) in heads.iter().enumerate() {
-            by_def.entry(h.def).or_default().push(i);
-        }
-        HeadIndex {
-            heads,
-            by_def,
-            traitless: std::cell::OnceCell::new(),
-        }
-    }
-
-    /// The heads of `def`, in order.
-    fn of(&self, def: DefId) -> impl Iterator<Item = &'h hd_resolve::Head<'t>> + '_ {
-        hd_resolve::work::derive_work(1);
-        let heads = self.heads;
-        self.by_def
-            .get(&def)
-            .into_iter()
-            .flatten()
-            .map(move |&i| &heads[i])
-    }
-
-    /// The first head of `def`.
-    fn first(&self, def: DefId) -> Option<&'h hd_resolve::Head<'t>> {
-        hd_resolve::work::derive_work(1);
-        let &i = self.by_def.get(&def)?.first()?;
-        self.heads.get(i)
-    }
-}
-
-/// Whether `it` is a derivation block with no trait for `data`.
-fn traitless_for(pool: &InternPool, it: &Item, data: DefId) -> bool {
-    traitless_target(pool, it) == Some(data)
-}
-
-/// The struct or enum that `it` targets, when it is a derivation block
-/// with no trait.
-fn traitless_target(pool: &InternPool, it: &Item) -> Option<DefId> {
-    match &it.data {
-        ItemData::Impl {
-            trait_,
-            by: Some(_),
-            self_ty,
-            ..
-        } if *trait_ == DefId::NONE => match pool.get(*self_ty) {
-            TyData::Adt(AdtId::Declared(def), _) => Some(def),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// The declaration facts bodies of the struct or enum `data`, which
-/// module `cx` declares (`annot.fact.shared`): its decorators, edited by
-/// its block with no trait when `cx` holds that block. New bodies join
-/// `derived`. `None` when a fact is not generated yet.
-fn declaration_bodies<'t>(
-    cx: &BodyCx<'t>,
-    heads: &HeadIndex<'_, 't>,
-    data: DefId,
-    derived: &mut Derived,
-) -> Option<FactBodies> {
-    let item = cx.lookup.item(data)?;
-    let node = heads.first(data)?.node;
-    let facts = hd_check::structure::declaration_facts(cx, item, node, traitless(cx, heads, data));
-    let (b, bodies) = hd_check::structure::fact_bodies(cx, (data, ""), (&facts, node), None)?;
-    derived.bodies.extend(bodies);
-    Some(b)
 }
 
 /// Constant-time policy; captured once and passed through every checking context.

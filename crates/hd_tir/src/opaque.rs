@@ -1,7 +1,7 @@
 //! Resolves opaque results from body facts, outside head-only checking.
 
+use crate::ir::{Body, Tag};
 use hd_base::{DefId, HashMap, HashSet, NodeIdx};
-use hd_tir::ir::{Body, Tag};
 use hd_types::{InternPool, ParamRef, RowId, Ty, TyData, TyList, TyMap, Types};
 
 /// The declared argument templates and the concrete result of one body.
@@ -225,7 +225,7 @@ impl Reveal<'_> {
         if let Some(&done) = self.memo.get(&ty) {
             return Ok(done);
         }
-        if self.depth >= crate::layout::MAX_CHAIN {
+        if self.depth >= crate::MAX_CHAIN {
             return Err(Error::TooComplex(
                 self.stack.last().map_or(DefId::NONE, |frame| frame.owner),
             ));
@@ -450,7 +450,7 @@ mod tests {
         });
         assert_eq!(
             out,
-            Err(Error::TooComplex(DefId::from_raw(crate::layout::MAX_CHAIN)))
+            Err(Error::TooComplex(DefId::from_raw(crate::MAX_CHAIN)))
         );
     }
 

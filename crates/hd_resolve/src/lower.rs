@@ -1424,6 +1424,8 @@ pub struct ModOut {
     pub kinds: Kinds,
     /// Declaration-relative positions of the items (`anchor`).
     pub anchors: crate::anchor::Anchors,
+    /// Resolved always-inline attributes, including private methods.
+    pub inline_sites: HashMap<DefId, Span>,
     /// The syntax nodes of the module's derivation blocks.
     pub blocks: Vec<hd_base::NodeIdx>,
     /// Each declaration a written type or trait in its headers names, at
@@ -1538,6 +1540,7 @@ struct Resolver<'a, 'b> {
     not_copy: RefCell<HashSet<DefId>>,
     /// Preserve the opt-out site for conflicts with Copy or a written Clone.
     not_clone: RefCell<HashMap<DefId, (DefId, Span)>>,
+    inline_sites: RefCell<HashMap<DefId, Span>>,
     /// The supertraits of the traits of the modules being lowered, as
     /// trait-value types over each trait's `Self`, recorded with
     /// `own_traits`, so a projection or a binding finds the trait that
@@ -5984,7 +5987,7 @@ impl Lower<'_, '_, '_> {
                             (owner == self.names.known.inspectable)
                                 .then_some(crate::iface::BuiltinOp::RuntimeType)
                         }),
-                        inline: self.inline_hint(f),
+                        inline: self.inline_hint(f, def),
                         alloc: self.alloc_kind(f),
                         configured: false,
                         step: self.step_function(f),
@@ -7411,7 +7414,7 @@ impl Lower<'_, '_, '_> {
                     call: CallAttrs {
                         intrinsic,
                         builtin,
-                        inline: self.inline_hint(n),
+                        inline: self.inline_hint(n, h.def),
                         alloc: self.alloc_kind(n),
                         configured: false,
                         step: self.step_function(n),
@@ -9237,6 +9240,7 @@ fn resolver<'a, 'b>(
         own_types: RefCell::new(HashMap::default()),
         not_copy: RefCell::new(HashSet::default()),
         not_clone: RefCell::new(HashMap::default()),
+        inline_sites: RefCell::default(),
         own_supers: RefCell::new(HashMap::default()),
         cut_supers: HashMap::default(),
         inputs: mods
@@ -9717,6 +9721,7 @@ pub fn build_unit(
             test_diags,
             kinds,
             anchors,
+            inline_sites: r.inline_sites.take(),
             blocks,
             uses: Vec::new(),
             imports: Vec::new(),
