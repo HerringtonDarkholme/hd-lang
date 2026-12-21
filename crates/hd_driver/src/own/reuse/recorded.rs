@@ -184,6 +184,24 @@ impl Recorded {
             .or_else(|| lock(&self.lent).get(&node).copied())
     }
 
+    /// What `node`'s summary lends, as its component left it, read
+    /// after collection with no record (a checked build's comparison).
+    pub(in crate::own) fn summary_lent(&self, node: Node) -> Option<u64> {
+        debug_assert!(!super::recording_now(), "a recording reads lent masks");
+        lock(&self.lent).get(&node).copied()
+    }
+
+    /// Of the parameters in `of`, those a first reader read as owned
+    /// ([`Recorded::lends`]), read after collection with no record.
+    pub(in crate::own) fn read_owned(&self, run: &Run<'_>, node: Node, of: u64) -> u64 {
+        debug_assert!(!super::recording_now(), "a recording reads first answers");
+        let id = run.stable_id(node);
+        let read = lock(&self.read);
+        (0..64)
+            .filter(|&k| of & (1 << k) != 0 && read.get(&(id, k)) == Some(&false))
+            .fold(0, |m, k| m | 1 << k)
+    }
+
     /// The parameters `node`'s exclusive copy relies on, for the `own`
     /// view, which no recording reads.
     pub(in crate::own) fn view_relies(&self, node: Node) -> Option<u64> {

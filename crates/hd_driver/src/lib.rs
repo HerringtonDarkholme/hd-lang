@@ -11815,7 +11815,7 @@ impl Run<'_> {
                 )?;
                 // The whole program's pass ran over the full collection.
                 c.collected
-                    .decide_lending(&|item, args| env.program_lent_mask(env.node(item, args)));
+                    .decide_lending(&|item, args| env.decided_lent_mask(env.node(item, args)));
                 Some(c)
             })
         });
@@ -13135,7 +13135,7 @@ impl Run<'_> {
             });
         }
         out.collected
-            .decide_lending(&|item, args| env.program_lent_mask(env.node(item, args)));
+            .decide_lending(&|item, args| env.decided_lent_mask(env.node(item, args)));
     }
 
     /// `link`: one linear-memory module

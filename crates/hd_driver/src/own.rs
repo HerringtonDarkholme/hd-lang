@@ -4806,18 +4806,40 @@ impl Env<'_> {
                 .unwrap_or(0)
     }
 
-    /// [`Env::lent_mask`] as the whole-program pass leaves it
-    /// (`Env::own_program`), which collection puts on each call once
-    /// (`hd_mono::Collected::decide_lending`).
-    pub(super) fn program_lent_mask(&self, node: Node) -> u64 {
-        let returned = self
+    /// What `node` receives lent, decided once after the whole-program
+    /// pass (`Env::own_program`); collection puts it on each call
+    /// (`hd_mono::Collected::decide_lending`). The decision only turns a
+    /// lend into an owned pass, never the reverse: every answer read
+    /// before it lends at least what it lends. Those answers are the
+    /// summary's mask ([`Env::lent_mask`], which `keeps` and the inliner
+    /// read) and each first reader's ([`Env::summary_lends`], which the
+    /// passes read). A summary drops each parameter a first reader read as
+    /// owned, and `own_program` only clears bits. A call compiled to lend
+    /// an argument the decision passes owned gives it a count of its own
+    /// at emission (`Em::arg_src`). The inliner's answers end the same way:
+    /// a copy it admitted replaces the call, and a call it keeps is such a
+    /// call. The reverse would move a value the callee only borrows. A
+    /// checked build asserts the rule.
+    pub(super) fn decided_lent_mask(&self, node: Node) -> u64 {
+        let fixed = self
             .return_loan_layout(node.0, node.1)
-            .map_or(0, |p| 1u64 << p);
-        returned
-            | self.default_borrows(node)
-            | (self.run.summaries.as_ref())
-                .and_then(|all| all.recorded.program_lent(node))
-                .unwrap_or(0)
+            .map_or(0, |p| 1u64 << p)
+            | self.default_borrows(node);
+        let Some(all) = &self.run.summaries else {
+            return fixed;
+        };
+        let program = all.recorded.program_lent(node).unwrap_or(0);
+        if self.run.checked() {
+            let summary = fixed | all.recorded.summary_lent(node).unwrap_or(0);
+            let read_owned = all.recorded.read_owned(self.run, node, program);
+            assert!(
+                program & !summary == 0 && read_owned == 0,
+                "{}: lending decided after collection lends {program:#x}, more than \
+                 read before it: summary {summary:#x}, first read as owned {read_owned:#x}",
+                self.run.names().path(node.0)
+            );
+        }
+        fixed | program
     }
 
     /// A default body's earlier arguments that do not copy, which it
