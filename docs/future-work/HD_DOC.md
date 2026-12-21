@@ -126,7 +126,7 @@ Use a compact two-column name and summary layout on desktop. Stack each entry on
 
 | Kind | Default name column | Hover or focus preview |
 |---|---|---|
-| Struct, enum, trait | Name only (owner, 2026-12-20) | Declaration with its generic and lifetime parameters, and summary |
+| Struct, enum, trait | Name only (owner, 2026-12-20) | Declaration header with its generic and lifetime parameters; no fields, variants or summary |
 | Type alias | Alias name only | Full definition including alias target |
 | Function | Function name only | Full signature, including bounds, parameters and return type |
 | Constant | Constant name only | Type and initializer when publicly available |
@@ -223,8 +223,8 @@ Allow a bare `@experimental`. Support modules, declarations, methods, fields and
 
 Use one preview component for linked symbols, compact index entries, eligible example bindings and search results. The preview supplements the existing link. Clicking the symbol continues to open its canonical destination.
 
-- Show the preview after approximately 300ms of pointer dwell. Also support keyboard focus. Do not require hover to navigate.
-- Include the qualified name, syntax-highlighted declaration and first documentation paragraph when available. Limit the code preview to roughly six lines. Preserve access to the complete declaration.
+- Show the preview after approximately 300ms of pointer dwell on the symbol's name, never on the rest of its row. Also support keyboard focus. Do not require hover to navigate.
+- A hover or focus preview shows only the syntax-highlighted declaration header: no qualified name, kind, summary, fields, variants or "open declaration" link, since the trigger already links to the declaration (owner, 2026-12-20). A local keeps its borrow source. A search result's preview adds the qualified name, kind and first documentation paragraph. Limit the code preview to roughly six lines.
 - Keep the preview open while the pointer or focus moves into its links. Dismiss on Escape, focus departure or pointer exit. Do not recursively open another preview from inside it.
 - Keep the panel within the viewport. Avoid covering the trigger or shifting the document. On touch devices, preserve normal link activation.
 - Never rewrite the original signature in place. Show resolved facts inside the preview. When information is incomplete, fall back to the declaration or omit the unavailable detail.
@@ -319,7 +319,9 @@ Changing density must preserve the current query, section structure, target and 
 
 ## I5. Example actions · I-H1, I-H2
 
-**Copy.** Provide a keyboard-accessible copy action on example blocks. Preserve code indentation and exclude UI text. When the reader copies the complete example, include required imports and supporting declarations. Expose the complete source even when imports were omitted from the displayed snippet. Give brief success or failure feedback.
+**Toolbar.** An example's actions are icon buttons at the block's top right: Show all code, Run and Copy (owner, 2026-12-20). Without JavaScript, Show all code is a labelled checkbox under the block. Showing all code animates: the block grows, the code on screen slides to its new place and the omitted lines fade in.
+
+**Copy.** Provide a keyboard-accessible copy action on example blocks. Copy exactly the code on screen: the omitted lines only while Show all code shows them, with no separate "copy with imports" action (owner, 2026-12-20). Preserve code indentation and exclude UI text. Give brief success or failure feedback.
 
 **Run in REPL.** Use the existing browser REPL. Pass the complete source, including imports and supporting declarations, and a compatible compiler version when known. Eligibility depends on the target, dependencies and required host capabilities. Expose the action only when the example can run in that REPL. A successful native compilation alone is insufficient. Keep code readable and copyable when execution is unavailable.
 
@@ -361,7 +363,7 @@ Show small shortcut hints in the applicable input fields. Ignore single-key shor
 | Select Signatures only, then Full | Method prose disappears and returns. No change to authored page introductions or the active filter. |
 | Follow a deep link into a collapsed impl | Target becomes visible below fixed controls. Only its signature receives the target tint. |
 | Navigate with `j`, `k`, `/` and `.` | Filter and disclosure state are respected. Typing in search boxes never activates unrelated shortcuts. |
-| Copy and run examples | Complete source includes imports. Unsupported or unknown host capabilities suppress the REPL action. |
+| Copy and run examples | Copy takes the code on screen. Run passes the complete source with its imports. Unsupported or unknown host capabilities suppress the REPL action. |
 | Navigate between modules with a scrolled sidebar | Manual expansion survives. Visible active module causes no unnecessary jump. |
 
 ## I8. Delivery boundaries and unresolved choices

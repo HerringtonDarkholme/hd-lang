@@ -292,8 +292,8 @@ pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 .reading p a code { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 42%, transparent); }
 
 /* Show all code (S7): only supplemental source hides behind it. */
-.example:not(:has(> .allcode input:checked)) .omitted { display: none; }
-.allcode, .copy-full { display: inline-flex; gap: 5px; align-items: center; color: var(--accent); font: 13px var(--font-body); cursor: pointer; margin: 0 14px 12px 0; }
+.example:not(:has(.allcode input:checked)) .omitted { display: none; }
+.allcode { display: inline-flex; gap: 5px; align-items: center; color: var(--accent); font: 13px var(--font-body); cursor: pointer; margin: 0 14px 12px 0; }
 .run-example { display: block; width: fit-content; margin: -6px 0 12px auto; color: var(--accent); font-size: 13px; }
 .allcode input { margin: 0; accent-color: var(--accent); }
 
@@ -685,7 +685,12 @@ header .search ~ .row { margin-left: 0; }
 .preview small { color: var(--text-soft); }
 .preview pre { margin: 9px 0; padding: 10px; font-size: 13px; background: var(--decl-wash); }
 .preview .summary p { margin-top: 7px; }
-.preview .openDef { display: inline-block; margin-top: 10px; color: var(--accent); font-size: 12px; text-decoration: underline; }
+/* A hover panel: the declaration's header alone (owner, 2026-12-20). */
+#tip:has(> .compact) { width: max-content; max-width: min(560px, 93vw); border-radius: 9px; }
+.preview.compact { padding: 0; }
+.preview.compact pre { margin: 0; padding: 9px 12px; border: 0; background: none; }
+.preview.compact .summary { padding: 0 12px 9px; }
+.preview.compact .summary p { margin-top: 0; }
 
 /* I3: search. */
 dialog {
@@ -714,10 +719,21 @@ dialog footer { padding-top: 10px; border-top: 1px solid var(--border); color: v
 #guideBox label { display: flex; gap: 8px; align-items: center; margin-top: 18px; }
 
 /* I5: copy. */
-.copy { position: absolute; top: 14px; right: 14px; color: var(--text-soft); }
+/* A code block's icon buttons, top right: Show all code, Run, Copy. */
+pre > .tools { position: absolute; top: 9px; right: 9px; display: flex; gap: 2px; }
+.tools > button, .tools > .allcode { display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border-radius: 6px; color: var(--text-soft); background: none; cursor: pointer; }
+.tools > button:hover, .tools > .allcode:hover { color: var(--text); background-color: var(--accent-soft); }
+.tools > .allcode:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tools .allcode input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.tools .allcode .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tools .allcode .fold, .tools .allcode:has(input:checked) .unfold { display: none; }
+.tools .allcode:has(input:checked) .fold { display: block; }
+.tools .allcode:has(input:checked) { color: var(--accent); }
+.copy { color: var(--text-soft); }
 .copy[data-state="done"] { color: var(--accent); }
 .copy[data-state="failed"] { color: var(--hl-async); }
-pre:has(> .copy) { padding-right: 48px; }
+pre:has(> .tools) { padding-right: 48px; }
+pre:has(> .tools .allcode) { padding-right: 80px; }
 
 @media (max-width: 800px) {
   header .search { width: auto; padding: 4px; border: 0; background: none; }

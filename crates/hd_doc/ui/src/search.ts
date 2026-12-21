@@ -96,7 +96,7 @@ function build(): HTMLDialogElement {
     list.querySelector(".peek")?.remove();
     const peek = document.createElement("div");
     peek.className = "peek";
-    peek.append(previewCard(shown[i]!, false));
+    peek.append(previewCard(shown[i]!, true));
     hits[i]!.after(peek);
     input.setAttribute("aria-activedescendant", hits[i]!.id);
     if (scroll) {

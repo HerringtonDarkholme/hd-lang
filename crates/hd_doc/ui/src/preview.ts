@@ -1,9 +1,9 @@
 // The one preview component (HD_DOC.md I1). Linked symbols, index rows, rail
 // entries, generic parameters and search results all render through
-// `previewCard`. The floating panel opens after a 300 ms pointer dwell or on
-// keyboard focus, stays open while the pointer or focus moves into it, and
-// closes on Escape, scroll, focus departure or pointer exit. A link still
-// navigates on click; touch input gets no panel.
+// `previewCard`. The floating panel opens after a 300 ms pointer dwell on a
+// name, or on keyboard focus, stays open while the pointer or focus moves into
+// it, and closes on Escape, scroll, focus departure or pointer exit. A link
+// still navigates on click; touch input gets no panel.
 
 import { clearLights, describeGeneric, describeLocal, lightUp } from "./bind.ts";
 import { fragment, groupOf, highlighted, resolve, symbol, type Sym } from "./data.ts";
@@ -13,10 +13,63 @@ const FOCUS_MS = 50;
 const GRACE_MS = 160;
 const TRIGGER = "[data-sym], [data-bind]";
 
-/** The preview body: name and kind, up to six lines of declaration, summary. */
-export function previewCard(sym: Sym, withOpenLink: boolean): HTMLElement {
+/**
+ * The declaration's header: from its first line that is not a decorator
+ * through the line that opens its body, without the `:`. Fields, variants and
+ * members stay on the declaration's page (owner, 2026-12-20).
+ */
+function header(sym: Sym): [string, [number, number, string][]] {
+  const text = sym.d ?? "";
+  let lo = 0;
+  while (text.startsWith("@", lo) && text.includes("\n", lo)) {
+    lo = text.indexOf("\n", lo) + 1;
+  }
+  let hi = text.length;
+  for (let at = lo; at < text.length;) {
+    const end = text.includes("\n", at) ? text.indexOf("\n", at) : text.length;
+    if (text.slice(at, end).trimEnd().endsWith(":")) {
+      hi = text.lastIndexOf(":", end);
+      break;
+    }
+    at = end + 1;
+  }
+  const runs = (sym.h ?? [])
+    .filter(([from, to]) => to > lo && from < hi)
+    .map(([from, to, cls]): [number, number, string] => [
+      Math.max(from, lo) - lo,
+      Math.min(to, hi) - lo,
+      cls,
+    ]);
+  return [text.slice(lo, hi), runs];
+}
+
+/**
+ * The preview body. A hover panel shows only the declaration's header, since
+ * the trigger is already a link to it (owner, 2026-12-20). With no
+ * declaration, or for a local, it shows the summary too. A search result
+ * adds the qualified name, the kind and the summary.
+ */
+export function previewCard(sym: Sym, full: boolean): HTMLElement {
   const card = document.createElement("div");
-  card.className = "preview";
+  card.className = full ? "preview" : "preview compact";
+  if (!full) {
+    if (sym.d) {
+      const [text, runs] = header(sym);
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.append(highlighted(text, runs));
+      pre.append(code);
+      card.append(pre);
+    }
+    // A local's borrow source is shown nowhere else; keep it.
+    if (sym.s && (!sym.d || sym.k === "local")) {
+      const summary = document.createElement("div");
+      summary.className = "summary";
+      summary.append(fragment(sym.s.startsWith("<p>") ? sym.s : `<p>${sym.s}</p>`));
+      card.append(summary);
+    }
+    return card;
+  }
   const bar = document.createElement("div");
   bar.className = "bar";
   const name = document.createElement("strong");
@@ -37,13 +90,6 @@ export function previewCard(sym: Sym, withOpenLink: boolean): HTMLElement {
     summary.className = "summary";
     summary.append(fragment(sym.s.startsWith("<p>") ? sym.s : `<p>${sym.s}</p>`));
     card.append(summary);
-  }
-  if (withOpenLink && sym.u) {
-    const open = document.createElement("a");
-    open.className = "openDef";
-    open.href = resolve(sym.u);
-    open.textContent = "Open declaration →";
-    card.append(open);
   }
   return card;
 }
@@ -127,17 +173,26 @@ async function open(trigger: HTMLElement): Promise<void> {
     return;
   }
   const box = panel();
-  box.replaceChildren(previewCard(sym, true));
+  box.replaceChildren(previewCard(sym, false));
   box.hidden = false;
   trigger.setAttribute("aria-describedby", box.id);
   place(trigger, box);
 }
 
-function triggerOf(target: EventTarget | null): HTMLElement | null {
+// The part of a trigger the pointer opens it from: an index row's name, not
+// the summary beside it (owner, 2026-12-20); any other trigger whole.
+function region(trigger: HTMLElement): HTMLElement {
+  return (
+    (trigger.matches("a.symbol") && trigger.querySelector<HTMLElement>(":scope > span")) || trigger
+  );
+}
+
+function triggerOf(target: EventTarget | null, pointer = false): HTMLElement | null {
   if (!(target instanceof Element) || tip?.contains(target) || target.closest(".preview")) {
     return null;
   }
-  return target.closest<HTMLElement>(TRIGGER);
+  const trigger = target.closest<HTMLElement>(TRIGGER);
+  return trigger && pointer && !region(trigger).contains(target) ? null : trigger;
 }
 
 function start(trigger: HTMLElement, delay: number): void {
@@ -152,16 +207,16 @@ function start(trigger: HTMLElement, delay: number): void {
 
 export function initPreview(): void {
   document.addEventListener("pointerover", (event) => {
-    const trigger = triggerOf(event.target);
+    const trigger = triggerOf(event.target, true);
     if (trigger && event.pointerType !== "touch") {
       start(trigger, DWELL_MS);
     }
   });
   document.addEventListener("pointerout", (event) => {
-    const trigger = triggerOf(event.target);
+    const trigger = triggerOf(event.target, true);
     if (
       !trigger ||
-      trigger.contains(event.relatedTarget as Node | null) ||
+      region(trigger).contains(event.relatedTarget as Node | null) ||
       tip?.contains(event.relatedTarget as Node | null)
     ) {
       return;
