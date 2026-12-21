@@ -70,6 +70,7 @@ doc-index-module	cli.doc.index-module,cli.doc.files,cli.doc.llms.modules
 doc-example-hidden	cli.doc.example.hidden,cli.doc.example,cli.test.doc.default,cli.exit.success
 doc-site-nav	cli.doc.site-nav,cli.doc.site-nav.std,cli.doc.item-page
 doc-lifecycle	cli.doc.lifecycle.markdown,cli.doc.lifecycle.member,cli.doc.name,cli.doc.name.module
+doc-annotations	cli.doc.annotations,cli.doc.annotations.link
 json-file-single	cli.diagnostic.file,cli.file.check-test
 file-diagnostic-written-path	cli.diagnostic.file,cli.file.run,cli.file.check-test
 release-wraps	cli.profile.release,cli.profile.test,cli.exit.test-failure,cli.profile.default,cli.profile.pipeline.release,cli.profile.pipeline.unobservable,cli.profile.pipeline.limits,cli.profile.pipeline.one

@@ -620,6 +620,7 @@ fn traits(heads: &[(ImplHead, Vec<Section>)], owner: &str, cx: &Cx<'_, '_>, out:
                     "member",
                     id = escape(&anchor),
                     name = escape(name),
+                    annotations = "",
                     signature =
                         signature::render_in(binding, &w.module, cx, binding.text.len(), &outer),
                     tag = "",

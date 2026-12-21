@@ -1,0 +1,6 @@
+# Interface annotations stand above their declarations; build directives
+# and derives do not; a fact's name links to its declaration.
+run: hd doc --out site
+same-text: site/pkg.md want/pkg.md.txt
+same-text: site/pkg/enum.Failure.html want/enum.Failure.html.txt
+same-text: site/pkg/fn.home.html want/fn.home.html.txt

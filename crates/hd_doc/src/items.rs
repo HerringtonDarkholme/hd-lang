@@ -69,12 +69,15 @@ pub(crate) fn lifecycle_marks(text: &str, parse: &Parse, node: NodeRef<'_>) -> V
         .collect()
 }
 
-/// Decorators that only direct the build: they change no caller's code, so
-/// a page leaves them out (owner, 2026-12-21). The lifecycle marks show as
-/// labels and notices instead. Every other line is part of the interface:
-/// `@derive`, `@error`, `@from`, `@must_use`, `@host`, `@step`, a value
-/// decorator that `facts_of` reads.
-const BUILD_DIRECTIVES: &[&str] = &[
+/// Decorators a page leaves out of the annotation lines (owner,
+/// 2026-12-21). Build directives change no caller's code. A derive shows as
+/// its implementations, each marked derived, and the lifecycle marks as
+/// labels and notices. Every other line is part of the interface and shows
+/// as written: an attached fact that `facts_of` reads, linked to its
+/// declaration, a fact type's `@annotate` targets, and `@error`, `@from`,
+/// `@must_use`, `@host`.
+const OMITTED: &[&str] = &[
+    "derive",
     "inline",
     "cold",
     "intrinsic",
@@ -208,9 +211,24 @@ impl Src<'_> {
                 let name = hd_resolve::facts::callee_of(d.children().next().unwrap_or(*d))
                     .map(|c| hd_resolve::facts::name_path(&src, c))
                     .and_then(|path| path.last().copied());
-                !name.is_some_and(|n| BUILD_DIRECTIVES.contains(&n))
+                !name.is_some_and(|n| OMITTED.contains(&n))
             })
-            .map(|d| self.slice(self.start(d.first_token()), self.end(d.last_token())))
+            .map(|d| {
+                let lo = self.start(d.first_token());
+                let mut line = self.slice(lo, self.end(d.last_token()));
+                // The fact's own name links to its declaration, as a type
+                // in a signature does; a compiler-known name has no page.
+                let callee = d.children().next().and_then(hd_resolve::facts::callee_of);
+                if let Some(c) = callee
+                    && !line.text.contains('\n')
+                {
+                    let name = self.start(c.first_token()) - lo..self.end(c.last_token()) - lo;
+                    if line.types.first().is_none_or(|t| t.start >= name.end) {
+                        line.types.insert(0, name);
+                    }
+                }
+                line
+            })
             .collect()
     }
     fn start(&self, t: TokenIdx) -> usize {

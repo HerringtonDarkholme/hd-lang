@@ -336,38 +336,39 @@ impl Page {
             self.md_heading(level, &s.anchor)
         };
         let sig = &s.signature;
-        let mut md = String::new();
-        let mut at = 0;
-        for range in &sig.types {
-            let path = &sig.text[range.clone()];
-            if let Some((href, _)) = cx
-                .links
-                .and_then(|l| l.signature(path, &cx.site("md"), &cx.site("html")))
-            {
-                let _ = write!(
-                    md,
-                    "{}<a href=\"{}\">{}</a>",
-                    markup::escape(&sig.text[at..range.start]),
-                    markup::escape(&href),
-                    markup::escape(path)
-                );
-                at = range.end;
-            }
+        let (md, links) = linked(sig, cx);
+        // Interface annotations stand above the declaration, as written,
+        // their names linked as a signature's types are (`cli.doc.annotations`).
+        let notes: Vec<_> = s.annotations.iter().map(|n| linked(n, cx)).collect();
+        let note_links = notes.iter().any(|(_, l)| *l);
+        let mut html_notes = String::new();
+        let mut plain_notes = String::new();
+        for ((html, _), note) in notes.iter().zip(&s.annotations) {
+            let _ = writeln!(html_notes, "{html}");
+            let _ = writeln!(plain_notes, "{}", note.text);
         }
-        md.push_str(&markup::escape(&sig.text[at..]));
         if compact {
+            if note_links {
+                let _ = writeln!(
+                    self.md,
+                    "<pre><code class=\"language-hd\">{}</code></pre>\n",
+                    html_notes.trim_end()
+                );
+            } else if !plain_notes.is_empty() {
+                let _ = writeln!(self.md, "```hd\n{plain_notes}```\n");
+            }
             let _ = writeln!(
                 self.md,
                 "<h3 id=\"{}\"><code>{md}</code></h3>\n",
                 markup::escape(&s.anchor)
             );
-        } else if at > 0 {
+        } else if links || note_links {
             let _ = writeln!(
                 self.md,
-                "<pre><code class=\"language-hd\">{md}</code></pre>\n"
+                "<pre><code class=\"language-hd\">{html_notes}{md}</code></pre>\n"
             );
         } else {
-            let _ = writeln!(self.md, "```hd\n{}\n```\n", sig.text);
+            let _ = writeln!(self.md, "```hd\n{plain_notes}{}\n```\n", sig.text);
         }
         self.mark_lines(&s.marks, cx);
         self.text(&cx.both(&with_examples(&s.doc)).0);
@@ -1067,3 +1068,28 @@ use lookup::rank;
 
 #[cfg(test)]
 mod tests;
+
+/// `sig`'s text as escaped HTML with each type name that resolves in the
+/// page's scope linked (`cli.doc.signature.format`), and whether one did.
+fn linked(sig: &items::Signature, cx: &Cx<'_, '_>) -> (String, bool) {
+    let mut md = String::new();
+    let mut at = 0;
+    for range in &sig.types {
+        let path = &sig.text[range.clone()];
+        if let Some((href, _)) = cx
+            .links
+            .and_then(|l| l.signature(path, &cx.site("md"), &cx.site("html")))
+        {
+            let _ = write!(
+                md,
+                "{}<a href=\"{}\">{}</a>",
+                markup::escape(&sig.text[at..range.start]),
+                markup::escape(&href),
+                markup::escape(path)
+            );
+            at = range.end;
+        }
+    }
+    md.push_str(&markup::escape(&sig.text[at..]));
+    (md, at > 0)
+}

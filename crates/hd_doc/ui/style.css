@@ -260,6 +260,9 @@ h1 .ns a:hover { color: var(--accent); }
 .reading pre code { font-size: inherit; }
 
 pre.decl { background: var(--decl-wash); }
+/* Interface annotations stand above their declaration, as written
+   (owner, 2026-12-21). */
+pre.annots { margin: 0 0 2px; padding: 0; border: 0; background: none; font-size: 13px; white-space: pre-wrap; }
 pre.decl .fold > summary { padding-left: 4ch; color: var(--text-soft); font-family: var(--font-body); font-size: 13px; cursor: pointer; list-style: none; }
 pre.decl .fold > summary::before { content: "›"; display: inline-block; width: 2ch; }
 pre.decl .fold[open] > summary::before { transform: rotate(90deg); }

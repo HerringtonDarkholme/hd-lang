@@ -1359,6 +1359,8 @@ build/doc/llms.txt        # the index for agents
 19. r[cli.doc.lifecycle.message] In HTML, a mark's message follows the opening paragraph, which holds the summary. A bare mark shows only its label.
 20. r[cli.doc.lifecycle.markdown] In Markdown, a line `**Deprecated:** MESSAGE` or `**Experimental:** MESSAGE` follows the signature, or a module's title, and a bare mark writes `**Deprecated.**` or `**Experimental.**`.
 21. r[cli.doc.lifecycle.member] A marked member has an entry of its own, even without documentation.
+22. r[cli.doc.annotations] A declaration's interface annotations stand above it as written, one per line, and a member's above the member: in the HTML declaration, on a member's entry, and in the Markdown signature block. They are its decorator lines except the build directives `inline`, `cold`, `intrinsic`, `track_caller` and `cfg`, a `derive`, which shows as its [derived implementations](#r-cli.doc.impls.blocks), and a [lifecycle mark](#r-cli.doc.lifecycle). A decorator is named by the last segment of its path.
+23. r[cli.doc.annotations.link] An annotation's name links to its declaration as a type name of a [signature](#r-cli.doc.signature.format) does, so `@num_suffix` links to `std.ops.num_suffix`. A compiler-known name has no page and stays plain.
 
 Here `Cart` comes from a dependency.
 
