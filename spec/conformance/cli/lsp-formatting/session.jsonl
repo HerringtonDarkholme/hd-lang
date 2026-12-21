@@ -1,0 +1,12 @@
+{"jsonrpc":"2.0","method":"initialize","params":{"capabilities":{}},"id":1}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"${ROOT}/buffer.hd","languageId":"hd","version":1,"text":"fn main():\n    println( \"🐢\" )"}}}
+{"jsonrpc":"2.0","method":"textDocument/formatting","params":{"textDocument":{"uri":"${ROOT}/buffer.hd"},"options":{"tabSize":2,"insertSpaces":false}},"id":2}
+{"jsonrpc":"2.0","method":"textDocument/formatting","params":{"textDocument":{"uri":"${ROOT}/buffer.hd"},"options":{"tabSize":2,"insertSpaces":false}},"id":3}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"${ROOT}/buffer.hd","version":2},"contentChanges":[{"text":"fn main():\n    println(\"🐢\")\n"}]}}
+{"jsonrpc":"2.0","method":"textDocument/formatting","params":{"textDocument":{"uri":"${ROOT}/buffer.hd"},"options":{"tabSize":2,"insertSpaces":false}},"id":4}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"${ROOT}/buffer.hd","version":3},"contentChanges":[{"text":"fn main(:"}]}}
+{"jsonrpc":"2.0","method":"textDocument/formatting","params":{"textDocument":{"uri":"${ROOT}/buffer.hd"},"options":{"tabSize":2,"insertSpaces":false}},"id":5}
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"${ROOT}/buffer.hd"}}}
+{"jsonrpc":"2.0","method":"textDocument/formatting","params":{"textDocument":{"uri":"${ROOT}/buffer.hd"},"options":{"tabSize":2,"insertSpaces":false}},"id":6}
+{"jsonrpc":"2.0","method":"shutdown","id":7}
+{"jsonrpc":"2.0","method":"exit"}

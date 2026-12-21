@@ -19,9 +19,9 @@ use hd_driver::Host;
 use hd_lsp::handlers::completion::ItemKey;
 use hd_lsp::types::{
     CompletionItem, CompletionParams, CompletionResponse, DidChangeTextDocumentParams,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverParams, InitializeParams, InitializeResult,
-    InitializedParams, Location as Place, ReferenceParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DocumentFormattingParams,
+    GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams, InitializeParams,
+    InitializeResult, InitializedParams, Location as Place, ReferenceParams, TextEdit,
 };
 use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
@@ -131,6 +131,10 @@ impl LanguageServer for Backend {
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         lock(&self.core).did_close(&params);
+    }
+
+    async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
+        self.analyze(move |core, _| core.formatting(&params)).await
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {

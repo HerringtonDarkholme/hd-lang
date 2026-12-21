@@ -23,7 +23,7 @@ pub fn encoding(params: &InitializeParams) -> Encoding {
 }
 
 /// The server's capabilities for a session in `encoding`: incremental text
-/// sync, hover and definition.
+/// sync, hover, definition, references, completion and formatting.
 #[must_use]
 pub fn server_capabilities(encoding: Encoding) -> ServerCapabilities {
     ServerCapabilities {
@@ -35,6 +35,7 @@ pub fn server_capabilities(encoding: Encoding) -> ServerCapabilities {
                 ..TextDocumentSyncOptions::default()
             },
         )),
+        document_formatting_provider: Some(OneOf::Left(true)),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
         references_provider: Some(OneOf::Left(true)),
