@@ -2,13 +2,7 @@
 // first needs it. A page never depends on it: a failed fetch leaves the page
 // as it is, and the behaviors that need it do nothing.
 
-interface Marks {
-  /** Compiler-rendered inline HTML. A bare mark has an empty message. */
-  dep?: string;
-  exp?: string;
-}
-
-export interface Sym extends Marks {
+export interface Sym {
   /** Kind, as the preview names it: struct, method, module... */
   k: string;
   /** Qualified name. */
@@ -29,6 +23,8 @@ export interface Sym extends Marks {
   trait?: string;
   /** Declared type parameters and their resolved bounds, null if unbounded. */
   g?: Record<string, string | null>;
+  dep?: string;
+  exp?: string;
   /** 1 for a suspending callable: its declaration has the `fn!` token. */
   x?: 1;
   /** A callable's input types, receiver first, `Self` replaced by the owner. */
@@ -67,7 +63,6 @@ export interface BlockFacts {
 }
 
 export interface PageData {
-  marks?: Record<string, Marks>;
   examples?: import("./examples.ts").Example[];
   v: 1;
   /** The symbol id of the page's item or module; the package name on the entry page. */
@@ -184,7 +179,6 @@ export function symbols(): Promise<Record<string, Sym>> {
         trait: trait + (args ?? ""),
         q: type ?? header,
         dep: owner?.dep,
-        exp: owner?.exp,
         d: header,
         b: header,
         ...(owner?.u ? { u: owner.u } : {}),

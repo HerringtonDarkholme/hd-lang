@@ -132,13 +132,10 @@ function build(): HTMLDialogElement {
       if (hit instanceof HTMLAnchorElement && sym.u) {
         hit.href = resolve(sym.u);
       }
-      const name = document.createElement(sym.dep === undefined ? "span" : "s");
+      const name = document.createElement("span");
       name.textContent = sym.b && sym.k === "implementation" ? sym.b : sym.q;
       const kind = document.createElement("small");
-      kind.textContent =
-        groupOf(sym) +
-        (sym.dep !== undefined ? " · Deprecated" : "") +
-        (sym.exp !== undefined ? " · Experimental" : "");
+      kind.textContent = groupOf(sym) + (sym.dep !== undefined ? " · Deprecated" : "");
       if (sym.trait) {
         kind.textContent += " · " + sym.trait.split("[")[0];
       }

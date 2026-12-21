@@ -376,7 +376,17 @@ impl Page {
     /// One line for each lifecycle mark, with its message
     /// (`cli.doc.lifecycle`).
     fn mark_lines(&mut self, marks: &[items::Lifecycle], cx: &Cx<'_, '_>) {
-        write_marks(&mut self.md, marks, |message| cx.both(message).0);
+        for m in marks {
+            match &m.message {
+                Some(message) => {
+                    let message = cx.both(message).0;
+                    let _ = writeln!(self.md, "**{}:** {message}\n", m.title());
+                }
+                None => {
+                    let _ = writeln!(self.md, "**{}.**\n", m.title());
+                }
+            }
+        }
     }
     /// The module's index of items by kind (`cli.doc.page.index`). The
     /// Markdown page lists the re-exports `re`, whose declarations are on
@@ -1048,21 +1058,7 @@ pub fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>> {
     lookup::lookup(p, name)
 }
 
-pub use entry::{ItemEntry, entry_at, module_notices};
-
-fn write_marks(out: &mut String, marks: &[items::Lifecycle], render: impl Fn(&str) -> String) {
-    for m in marks {
-        match &m.message {
-            Some(message) => {
-                let message = render(message);
-                let _ = writeln!(out, "**{}:** {message}\n", m.title());
-            }
-            None => {
-                let _ = writeln!(out, "**{}.**\n", m.title());
-            }
-        }
-    }
-}
+pub use entry::{ItemEntry, entry_at};
 use lookup::rank;
 
 #[cfg(test)]

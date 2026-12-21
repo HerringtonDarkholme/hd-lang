@@ -538,20 +538,14 @@ pub(crate) struct Declared {
 /// page does, members included. Private declarations count. Cost: a walk
 /// of the top level and of one item's members, and for a top-level item
 /// [`items`] once.
-pub(crate) fn declared_at(
-    text: &str,
-    parse: &Parse,
-    offset: usize,
-) -> Option<(String, String, Vec<Lifecycle>)> {
+pub(crate) fn declared_at(text: &str, parse: &Parse, offset: usize) -> Option<(String, String)> {
     let s = Src {
         text,
         parse,
         toks: &parse.tokens,
         types: Vec::new(),
     };
-    // A completion anchor can start at the declaration's first decorator.
-    let holds =
-        |n: NodeRef<'_>| s.start(n.first_token()) <= offset && offset < s.end(n.last_token());
+    let holds = |n: NodeRef<'_>| s.start(Src::head(n)) <= offset && offset < s.end(n.last_token());
     let node = parse.tree.root().children().find(|&n| holds(n))?;
     if let Some(m) = members(node).into_iter().find(|&m| holds(m)) {
         let signature = if m.kind() == SyntaxKind::FnDecl {
@@ -559,7 +553,7 @@ pub(crate) fn declared_at(
         } else {
             s.whole(m)
         };
-        return Some((signature.text, s.doc(m), s.marks(m)));
+        return Some((signature.text, s.doc(m)));
     }
     let shown = s.item_name(node).and_then(|name| {
         items(text, parse, true, false)
@@ -567,8 +561,8 @@ pub(crate) fn declared_at(
             .find(|it| it.section.anchor == name)
     });
     Some(match shown {
-        Some(it) => (it.section.signature.text, it.section.doc, it.section.marks),
-        None => (s.signature(node, false).text, s.doc(node), s.marks(node)),
+        Some(it) => (it.section.signature.text, it.section.doc),
+        None => (s.signature(node, false).text, s.doc(node)),
     })
 }
 

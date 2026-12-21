@@ -688,8 +688,7 @@ header .search ~ .row { margin-left: 0; }
 #tip:has(> .compact) { width: max-content; max-width: min(560px, 93vw); border-radius: 9px; }
 .preview.compact { padding: 0; }
 .preview.compact pre { margin: 0; padding: 9px 12px; border: 0; background: none; }
-.preview .notice b { margin-right: 4px; }
-.preview.compact .notice, .preview.compact .summary { padding: 0 12px 9px; }
+.preview.compact .summary { padding: 0 12px 9px; }
 .preview.compact .summary p { margin-top: 0; }
 
 /* I3: search. */
