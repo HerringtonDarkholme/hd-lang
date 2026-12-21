@@ -23,6 +23,9 @@ pub(crate) struct Section {
     pub block: Option<usize>,
     /// Its `@deprecated` and `@experimental` lines, in source order.
     pub marks: Vec<Lifecycle>,
+    /// Its other interface annotations as written, one per line
+    /// (`Src::annotations`).
+    pub annotations: Vec<Signature>,
 }
 
 /// A lifecycle mark as written (`annot.lifecycle.targets`): its kind
@@ -65,6 +68,24 @@ pub(crate) fn lifecycle_marks(text: &str, parse: &Parse, node: NodeRef<'_>) -> V
         .map(|(kind, message)| Lifecycle { kind, message })
         .collect()
 }
+
+/// Decorators a page leaves out of the annotation lines (owner,
+/// 2026-12-21). Build directives change no caller's code. A derive shows as
+/// its implementations, each marked derived, and the lifecycle marks as
+/// labels and notices. Every other line is part of the interface and shows
+/// as written: an attached fact that `facts_of` reads, linked to its
+/// declaration, a fact type's `@annotate` targets, and `@error`, `@from`,
+/// `@must_use`, `@host`.
+const OMITTED: &[&str] = &[
+    "derive",
+    "inline",
+    "cold",
+    "intrinsic",
+    "track_caller",
+    "cfg",
+    "deprecated",
+    "experimental",
+];
 
 /// An item with its member sections.
 #[derive(Clone)]
@@ -174,6 +195,41 @@ struct Src<'a> {
 impl Src<'_> {
     fn marks(&self, node: NodeRef<'_>) -> Vec<Lifecycle> {
         lifecycle_marks(self.text, self.parse, node)
+    }
+    /// The node's decorator lines that a reader relies on, as written,
+    /// each with its named types. A decorator is named by the last segment
+    /// of its path, as `@std.meta.inline` is `inline`.
+    fn annotations(&self, node: NodeRef<'_>) -> Vec<Signature> {
+        let src = hd_resolve::Src {
+            parse: self.parse,
+            text: self.text,
+            file: FileId::from_raw(0),
+        };
+        node.children()
+            .filter(|d| d.kind() == SyntaxKind::Decorator)
+            .filter(|d| {
+                let name = hd_resolve::facts::callee_of(d.children().next().unwrap_or(*d))
+                    .map(|c| hd_resolve::facts::name_path(&src, c))
+                    .and_then(|path| path.last().copied());
+                !name.is_some_and(|n| OMITTED.contains(&n))
+            })
+            .map(|d| {
+                let lo = self.start(d.first_token());
+                let mut line = self.slice(lo, self.end(d.last_token()));
+                // The fact's own name links to its declaration, as a type
+                // in a signature does; a compiler-known name has no page.
+                let callee = d.children().next().and_then(hd_resolve::facts::callee_of);
+                if let Some(c) = callee
+                    && !line.text.contains('\n')
+                {
+                    let name = self.start(c.first_token()) - lo..self.end(c.last_token()) - lo;
+                    if line.types.first().is_none_or(|t| t.start >= name.end) {
+                        line.types.insert(0, name);
+                    }
+                }
+                line
+            })
+            .collect()
     }
     fn start(&self, t: TokenIdx) -> usize {
         self.toks.start[t.idx()] as usize
@@ -357,6 +413,7 @@ fn collect(
                         block: None,
                         method: false,
                         marks: Vec::new(),
+                        annotations: Vec::new(),
                     },
                     type_name: Some(owner),
                     members: Vec::new(),
@@ -429,6 +486,10 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             };
             sig.members.push((sig.text.len(), kind));
         }
+        let annotations = s.annotations(m);
+        for note in &annotations {
+            sig.member(note);
+        }
         let start = sig.text.len();
         sig.member(&text);
         let doc = s.doc(m);
@@ -447,6 +508,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
                 block: None,
                 method: m.kind() == SyntaxKind::FnDecl,
                 marks,
+                annotations,
             });
         } else {
             sig.inline.push((start..sig.text.len(), member));
@@ -482,6 +544,7 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
             block: None,
             method: false,
             marks: s.marks(node),
+            annotations: s.annotations(node),
         },
         type_name: is_type.then_some(name),
         members: member_sections,
@@ -515,6 +578,7 @@ fn inherent_methods(
                 method: true,
                 block: None,
                 marks: s.marks(m),
+                annotations: s.annotations(m),
             })
         })
         .collect();

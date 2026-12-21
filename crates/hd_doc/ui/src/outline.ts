@@ -5,6 +5,7 @@
 // opened by default. A deep link opens a collapsed impl block and lands below the
 // visible sticky stack.
 
+import { MOVE_MS, still } from "./motion.ts";
 import { page } from "./page.ts";
 
 const root = document.documentElement;
@@ -36,7 +37,6 @@ function stackHeight(target: Element): number {
 }
 
 /** Whether the reader asked the system for less motion. */
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 /**
  * Scrolls `id` into view below the sticky stack, opening what hides it. A
@@ -132,6 +132,45 @@ function initTracking(): void {
     details.querySelector("summary")?.addEventListener("click", () => delete details.dataset.auto);
   }
   let link: HTMLAnchorElement | null = null;
+  // One highlight slides from the last current method to the next (owner,
+  // 2026-12-21); it follows its link while a group opens or closes.
+  const marker = document.createElement("div");
+  marker.className = "marker";
+  marker.setAttribute("aria-hidden", "true");
+  rail.prepend(marker);
+  const placeMarker = (slide: boolean): void => {
+    const box = link?.getBoundingClientRect();
+    const shown = link !== null && box !== undefined && box.height > 0;
+    marker.classList.toggle("slide", slide && marker.classList.contains("on"));
+    marker.classList.toggle("on", shown);
+    if (!shown) {
+      return;
+    }
+    const frame = rail.getBoundingClientRect();
+    const top = box.top - frame.top + rail.scrollTop;
+    const left = box.left - frame.left - rail.clientLeft;
+    marker.style.transform = `translate(${left}px, ${top - rail.clientTop}px)`;
+    marker.style.width = `${box.width}px`;
+    marker.style.height = `${box.height}px`;
+  };
+  // While a group opens or closes, the links move under the marker: it
+  // follows them frame by frame, then settles when the height ends.
+  let following = 0;
+  const follow = (): void => {
+    const until = performance.now() + MOVE_MS;
+    cancelAnimationFrame(following);
+    const step = (): void => {
+      placeMarker(false);
+      following = performance.now() < until ? requestAnimationFrame(step) : 0;
+    };
+    step();
+  };
+  rail.addEventListener("transitionend", (event) => {
+    if (event.propertyName === "block-size") {
+      placeMarker(false);
+    }
+  });
+  addEventListener("resize", () => placeMarker(false));
   const markSection = (line: number): void => {
     const sections = [...body.querySelectorAll<HTMLElement>(".methodgroup:not([hidden])")];
     const section =
@@ -153,23 +192,32 @@ function initTracking(): void {
     link?.classList.remove("current");
     link = next;
     if (!link) {
+      placeMarker(false);
       return;
     }
     link.classList.add("current");
     // Only the reader's group stays open: one the page opened by default
     // closes like one the script opened, and a reader's own toggle stays.
     const group = link.closest("details");
+    let moved = false;
     for (const other of rail.querySelectorAll<HTMLDetailsElement>("details[data-auto][open]")) {
       if (other !== group) {
         other.open = false;
+        moved = true;
       }
     }
-    if (group && "auto" in group.dataset) {
+    if (group && "auto" in group.dataset && !group.open) {
       group.open = true;
+      moved = true;
     }
     const top = link.offsetTop - rail.offsetTop;
     if (top < rail.scrollTop || top > rail.scrollTop + rail.clientHeight - 32) {
       rail.scrollTop = Math.max(0, top - 120);
+    }
+    if (moved && !still.matches) {
+      follow();
+    } else {
+      placeMarker(true);
     }
   };
   let frame = 0;

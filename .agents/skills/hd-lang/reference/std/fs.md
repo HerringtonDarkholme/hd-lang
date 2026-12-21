@@ -559,14 +559,23 @@ $.with(FsRead=fs, FsWrite=fs):
 ## `FsError`
 
 ```hd
+@error
 pub enum FsError:
+    @error("not found: ${path}")
     NotFound(path: Path)
+    @error("permission denied: ${path}")
     PermissionDenied(path: Path)
+    @error("access to ${path} is not granted")
     NotGranted(path: Path)
+    @error("already exists: ${path}")
     AlreadyExists(path: Path)
+    @error("not a directory: ${path}")
     NotADirectory(path: Path)
+    @error("is a directory: ${path}")
     IsADirectory(path: Path)
+    @error("invalid UTF-8: ${path}")
     InvalidUtf8(path: Path)
+    @error("$message")
     Other(message: string)
 ```
 
@@ -641,8 +650,11 @@ $.with(FsRead=fs, FsWrite=fs):
 ## `CopyTreeError`
 
 ```hd
+@error
 pub enum CopyTreeError:
+    @error(transparent)
     Fs(@from error: FsError)
+    @error("destination $to is inside source $from")
     DestinationInsideSource(from: Path, to: Path)
 ```
 

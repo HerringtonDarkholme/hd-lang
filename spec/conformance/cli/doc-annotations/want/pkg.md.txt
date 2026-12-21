@@ -1,0 +1,75 @@
+# Module `pkg`
+
+<a id="Route"></a>
+## `Route`
+
+```hd
+pub struct Route:
+    pub path: string
+```
+
+Where a handler answers.
+
+<a id="Route.path"></a>
+### `Route.path`
+
+```hd
+pub path: string
+```
+
+The path it answers.
+
+<a id="Failure"></a>
+## `Failure`
+
+```hd
+@error
+pub enum Failure:
+    @error("missing ${path}")
+    Missing(path: string)
+    @error("busy")
+    Busy
+```
+
+Why a read failed.
+
+<a id="Failure.Missing"></a>
+### `Failure.Missing`
+
+```hd
+@error("missing ${path}")
+Missing(path: string)
+```
+
+Nothing is at the path.
+
+- `impl Display for Failure`
+- `impl Error for Failure`
+- `impl Eq for Failure` (derived)
+- `impl Debug for Failure` (derived)
+
+<a id="read"></a>
+## `read`
+
+```hd
+@must_use("the number is the point")
+pub fn read() -> i32
+```
+
+Reads a number.
+
+<a id="route"></a>
+## `route`
+
+<pre><code class="language-hd">pub fn route(path: string) -&gt; <a href="#Route">Route</a></code></pre>
+
+Makes a route.
+
+<a id="home"></a>
+## `home`
+
+<pre><code class="language-hd">@<a href="#route">route</a>(&quot;/&quot;)
+pub fn home() -&gt; string</code></pre>
+
+Answers the home page.
+

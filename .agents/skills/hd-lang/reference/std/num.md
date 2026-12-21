@@ -61,6 +61,7 @@ assert_equal((3.0 + 2i).imag, 2.0)
 ## `TryFromIntError`
 
 ```hd
+@error("out of range integral type conversion attempted")
 pub struct TryFromIntError
 ```
 
@@ -179,9 +180,13 @@ assert_equal(p.imag, 0.0)
 ## `ParseNumberError`
 
 ```hd
+@error
 pub enum ParseNumberError:
+    @error("cannot parse a number from empty text")
     Empty
+    @error("invalid digit at position $position")
     InvalidDigit(position: usize)
+    @error("number out of range for its type")
     OutOfRange
 ```
 
@@ -394,6 +399,7 @@ This value as f64, exactly for both floating-point widths.
 ## `i`
 
 ```hd
+@num_suffix
 pub fn i[N < Num](value: N) -> Complex[f64]
 ```
 

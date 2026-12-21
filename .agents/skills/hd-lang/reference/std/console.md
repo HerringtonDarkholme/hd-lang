@@ -261,9 +261,13 @@ assert(ConsoleStream.Stdout != ConsoleStream.Stderr)
 ## `ConsoleError`
 
 ```hd
+@error
 pub enum ConsoleError:
+    @error("console closed")
     Closed
+    @error("console access to ${stream} is not granted")
     NotGranted(stream: ConsoleStream)
+    @error("console error ${code}")
     Other(code: i32)
 ```
 

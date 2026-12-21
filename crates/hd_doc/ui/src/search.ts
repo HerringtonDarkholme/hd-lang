@@ -1,6 +1,8 @@
 // Global API search (HD_DOC.md I3). The header button opens a dialog over
 // the symbol table. Results show name, kind and owning path; the selected
-// result shows the shared preview directly below it. Arrow keys move the
+// result's declaration and summary show in a pane beside the list (below it
+// on a narrow screen), so moving the selection never moves a row (owner,
+// 2026-12-21). One highlight slides between rows. Arrow keys move the
 // selection, Enter opens it, Escape closes and returns focus.
 
 import { groupOf, resolve, searchIndex, symbols, type Sym } from "./data.ts";
@@ -66,28 +68,37 @@ function build(): HTMLDialogElement {
   const list = document.createElement("div");
   list.id = "results";
   list.setAttribute("role", "listbox");
+  const peek = document.createElement("div");
+  peek.className = "peek";
+  const body = document.createElement("div");
+  body.className = "body";
+  body.append(list, peek);
+  const marker = document.createElement("div");
+  marker.className = "marker";
+  marker.setAttribute("aria-hidden", "true");
   const foot = document.createElement("footer");
   foot.textContent = "↑ ↓ Navigate · Enter Open · Esc Close";
-  box.append(row, list, foot);
+  box.append(row, body, foot);
 
   let shown: Sym[] = [];
   let selected = 0;
-  const select = (i: number, scroll: boolean): void => {
+  // `slide` moves the highlight from the last row; a new result list places
+  // it at once.
+  const select = (i: number, scroll: boolean, slide: boolean): void => {
     const hits = list.querySelectorAll<HTMLElement>(".hit");
-    if (!hits[i]) {
+    const hit = hits[i];
+    if (!hit) {
       return;
     }
     selected = i;
-    hits.forEach((hit, j) => hit.setAttribute("aria-selected", String(i === j)));
-    list.querySelector(".peek")?.remove();
-    const peek = document.createElement("div");
-    peek.className = "peek";
-    peek.append(previewCard(shown[i]!, true));
-    hits[i]!.after(peek);
-    input.setAttribute("aria-activedescendant", hits[i]!.id);
+    hits.forEach((other, j) => other.setAttribute("aria-selected", String(i === j)));
+    marker.classList.toggle("slide", slide);
+    marker.style.transform = `translateY(${hit.offsetTop}px)`;
+    marker.style.height = `${hit.offsetHeight}px`;
+    peek.replaceChildren(previewCard(shown[i]!));
+    input.setAttribute("aria-activedescendant", hit.id);
     if (scroll) {
-      peek.scrollIntoView({ block: "nearest" });
-      hits[i]!.scrollIntoView({ block: "nearest" });
+      hit.scrollIntoView({ block: "nearest" });
     }
   };
   let local: Record<string, Sym> | undefined;
@@ -98,6 +109,7 @@ function build(): HTMLDialogElement {
     const text = input.value.trim();
     const query = parseQuery(text, index?.letters);
     list.replaceChildren();
+    peek.replaceChildren();
     if (query.kind === "empty") {
       shown = [];
       return;
@@ -151,8 +163,9 @@ function build(): HTMLDialogElement {
       hit.append(icon, name, kind);
       list.append(hit);
     });
+    list.prepend(marker);
     list.scrollTop = 0;
-    select(0, false);
+    select(0, false, false);
   };
   input.addEventListener("input", () => void run());
   input.addEventListener("keydown", (event) => {
@@ -171,7 +184,8 @@ function build(): HTMLDialogElement {
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      select((selected + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length, true);
+      const next = (selected + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+      select(next, true, true);
     } else if (event.key === "Enter") {
       event.preventDefault();
       list.querySelectorAll<HTMLElement>(".hit")[selected]?.click();
@@ -181,7 +195,7 @@ function build(): HTMLDialogElement {
     const hit = (event.target as Element).closest<HTMLElement>(".hit");
     const i = hit ? Number(hit.id.slice("result-".length)) : -1;
     if (i >= 0 && i !== selected) {
-      select(i, false);
+      select(i, false, true);
     }
   });
   list.addEventListener("click", (event) => {

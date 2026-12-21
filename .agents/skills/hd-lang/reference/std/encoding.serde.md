@@ -31,6 +31,7 @@ assert_equal(decode::[Map[string, List[i32]]]("{\"a\": [1, 2]}"), .Ok({"a": [1, 
 ## `Rename`
 
 ```hd
+@annotate(.Field, .Variant)
 pub struct Rename:
     pub name: string
 ```
@@ -44,6 +45,7 @@ Use it when the document's name is not a valid or pleasant hd name, such as
 ## `SkipNone`
 
 ```hd
+@annotate::[F](.Field)
 pub struct SkipNone[F]
 ```
 
@@ -53,6 +55,7 @@ The attribute value `@skip_none()` makes: leave an optional field out of the out
 ## `Skip`
 
 ```hd
+@annotate(.Field)
 pub struct Skip
 ```
 
@@ -62,6 +65,7 @@ The attribute value `@skip()` makes: leave a field out of the written form.
 ## `Flatten`
 
 ```hd
+@annotate(.Field)
 pub struct Flatten
 ```
 
@@ -71,6 +75,7 @@ The attribute value `@flatten()` makes: write the fields of a nested record or m
 ## `Rest`
 
 ```hd
+@annotate(.Field)
 pub struct Rest
 ```
 
@@ -80,6 +85,7 @@ The attribute value `@rest()` makes: collect the keys no field claims into this 
 ## `UnixSeconds`
 
 ```hd
+@annotate::[Timestamp](.Field)
 pub struct UnixSeconds
 ```
 
@@ -89,6 +95,7 @@ The attribute value `@unix_seconds()` makes: write a timestamp field as whole se
 ## `RenameAll`
 
 ```hd
+@annotate(.Data, .Enum)
 pub struct RenameAll:
     pub style: RenameCase
 ```
@@ -126,6 +133,7 @@ assert(RenameCase.CamelCase != RenameCase.SnakeCase)
 ## `EnumTagging`
 
 ```hd
+@annotate(.Enum)
 pub enum EnumTagging:
     Internal(tag: string)
     Adjacent(tag: string, content: string)

@@ -233,9 +233,13 @@ assert_equal("$url", "https://example.com/search?q=a%20b&page=3")
 ## `UrlError`
 
 ```hd
+@error
 pub enum UrlError:
+    @error("${url_invalid_message(&text)}")
     Invalid(text: string)
+    @error("relative URL without a base: ${text}")
     RelativeWithoutBase(text: string)
+    @error("invalid URL encoding at byte ${offset}")
     InvalidEncoding(text: string, offset: usize)
 ```
 

@@ -524,17 +524,29 @@ writer.write!([7]).unwrap()
 ## `IoError`
 
 ```hd
+@error
 pub enum IoError:
+    @error("the reader is closed")
     Closed
+    @error("access to ${subject} is not granted")
     NotGranted(subject: string)
+    @error("invalid UTF-8")
     InvalidUtf8
+    @error("$message")
     Other(message: string)
+    @error("invalid data: $message")
     InvalidData(message: string)
+    @error("unexpected end of input")
     UnexpectedEof
+    @error("$message")
     NotFound(message: string)
+    @error("$message")
     PermissionDenied(message: string)
+    @error("$message")
     Interrupted(message: string)
+    @error("$message")
     WouldBlock(message: string)
+    @error("$message")
     TimedOut(message: string)
 ```
 

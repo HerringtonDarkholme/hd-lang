@@ -434,20 +434,35 @@ The iterator that [`Regex.split`] returns, of the pieces between matches.
 ## `RegexError`
 
 ```hd
+@error
 pub enum RegexError:
+    @error("missing closing ) at byte $position")
     MissingParen(position: usize)
+    @error("unexpected ) at byte $position")
     UnmatchedParen(position: usize)
+    @error("missing closing ] at byte $position")
     MissingBracket(position: usize)
+    @error("invalid escape at byte $position")
     BadEscape(position: usize)
+    @error("invalid character class range at byte $position")
     BadRange(position: usize)
+    @error("missing argument to repetition operator at byte $position")
     NothingToRepeat(position: usize)
+    @error("invalid repeat count at byte $position")
     BadRepeat(position: usize)
+    @error("unsupported group at byte $position")
     UnsupportedGroup(position: usize)
+    @error("invalid named capture at byte $position")
     BadGroupName(position: usize)
+    @error("duplicate capture group name at byte $position")
     DuplicateGroupName(position: usize)
+    @error("expression too large at byte $position")
     TooLarge(position: usize)
+    @error("the regex did not match")
     NoMatch
+    @error("missing regex group $name")
     MissingGroup(name: string)
+    @error("cannot decode regex group $group as $expected")
     WrongType(group: string, expected: string)
 ```
 

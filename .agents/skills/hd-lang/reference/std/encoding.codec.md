@@ -18,9 +18,13 @@ assert_equal(hex_decode("zz"), .Err(DecodeError.InvalidCharacter(0)))
 ## `DecodeError`
 
 ```hd
+@error
 pub enum DecodeError:
+    @error("invalid character at position $position")
     InvalidCharacter(position: usize)
+    @error("invalid length: the text ends at position $position")
     InvalidLength(position: usize)
+    @error("invalid padding at position $position")
     InvalidPadding(position: usize)
 ```
 

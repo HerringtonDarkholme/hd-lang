@@ -1,0 +1,31 @@
+use std.meta.{inline}
+
+## Why a read failed.
+@error
+@derive(Eq, Debug)
+pub enum Failure:
+    ## Nothing is at the path.
+    @error("missing ${path}")
+    Missing(path: string)
+    @error("busy")
+    Busy
+
+## Reads a number.
+@inline
+@must_use("the number is the point")
+pub fn read() -> i32:
+    1
+
+## Where a handler answers.
+pub struct Route:
+    ## The path it answers.
+    pub path: string
+
+## Makes a route.
+pub fn route(path: string) -> Route:
+    Route { path: path }
+
+## Answers the home page.
+@route("/")
+pub fn home() -> string:
+    "home"

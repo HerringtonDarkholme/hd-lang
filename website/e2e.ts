@@ -649,10 +649,13 @@ try {
   await step("site and std docs share the selected theme in both directions", async () => {
     const { page } = await openPage("", { colorScheme: "light", width: 1280 });
     await page.click(".theme-toggle");
+    // The themes cross-fade, so the new one applies a frame after the click.
+    await page.locator('html[data-theme="dark"]').waitFor({ state: "attached" });
     const dark = await assertBackgroundToken(page.locator("body"), "--bg", "dark");
     await page.goto(`${origin}${PAGES_BASE}std/path.html`);
     assert.equal(await assertBackgroundToken(page.locator("body"), "--bg", "dark"), dark);
     await page.getByRole("button", { name: "Switch to the light theme" }).click();
+    await page.locator('html[data-theme="light"]').waitFor({ state: "attached" });
     const light = await assertBackgroundToken(page.locator("body"), "--bg", "light");
     await page.goto(`${origin}${PAGES_BASE}`);
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
@@ -819,7 +822,7 @@ try {
     const body = page.locator("body");
     const light = await assertBackgroundToken(body, "--bg", "light");
     await page.click(".theme-toggle");
-    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    await page.locator('html[data-theme="dark"]').waitFor({ state: "attached" });
     const dark = await assertBackgroundToken(body, "--bg", "dark");
     assert.notEqual(light, dark, "the toggle changes the background");
     assert.equal(await page.evaluate(() => localStorage.getItem("hd-theme")), "dark");

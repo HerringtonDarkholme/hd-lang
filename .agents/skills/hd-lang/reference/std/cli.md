@@ -353,6 +353,7 @@ assert(parser.parse(["--count", "x"]).unwrap().value_as::[i32]("count").is_err()
 ## `Short`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Short[F < Cli]:
     pub letter: char
 ```
@@ -363,6 +364,7 @@ A field's short option spelling; its long name stays unchanged.
 ## `Positional`
 
 ```hd
+@annotate::[F](.Field)
 pub struct Positional[F < Cli]
 ```
 
@@ -432,14 +434,23 @@ assert(flag.kind == ArgKind.Flag)
 ## `CliError`
 
 ```hd
+@error
 pub enum CliError:
+    @error("unknown option ${text}")
     UnknownOption(text: string)
+    @error("option --${name} needs a value")
     MissingValue(name: string)
+    @error("flag --${name} takes no value")
     UnexpectedValue(name: string)
+    @error("missing argument ${name}")
     MissingArgument(name: string)
+    @error("invalid value for --${name}: ${reason}")
     InvalidValue(name: string, reason: string)
+    @error("unknown command $text")
     UnknownCommand(text: string)
+    @error("missing command")
     MissingCommand
+    @error("$usage")
     Help(usage: string)
 ```
 

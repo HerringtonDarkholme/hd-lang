@@ -5,15 +5,12 @@
 // the lines below it slide down, and the lines on screen slide sideways as
 // their omitted indentation appears. Hiding runs the same steps backwards.
 
+import { MOVE, moving as animates } from "./motion.ts";
+
 // Unfold (arrows apart) while closed, fold (arrows together) while open.
 const ICONS =
   '<svg class="unfold" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg>' +
   '<svg class="fold" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4l5 5 5-5M7 20l5-5 5 5"/></svg>';
-
-const TIMING: KeyframeAnimationOptions = {
-  duration: 260,
-  easing: "cubic-bezier(0.2, 0, 0, 1)",
-};
 
 /** The text node and offset at character `at` of `root`'s text. */
 function point(root: Node, at: number): [Node, number] {
@@ -109,12 +106,12 @@ function reveal(code: HTMLElement, input: HTMLInputElement, open: boolean): Prom
       { height: "0px", opacity: 0 },
       { height: `${heights[index]}px`, opacity: 1 },
     ];
-    moves.push(line.animate(open ? frames : frames.reverse(), { ...TIMING, fill: "both" }));
+    moves.push(line.animate(open ? frames : frames.reverse(), { ...MOVE, fill: "both" }));
   }
   if (shift !== 0) {
     const frames = [{ transform: `translateX(${shift}px)` }, { transform: "none" }];
     for (const line of shown) {
-      moves.push(line.animate(open ? frames : [...frames].reverse(), { ...TIMING, fill: "both" }));
+      moves.push(line.animate(open ? frames : [...frames].reverse(), { ...MOVE, fill: "both" }));
     }
   }
   return Promise.allSettled(moves.map((move) => move.finished)).then(() => {
@@ -130,7 +127,6 @@ function reveal(code: HTMLElement, input: HTMLInputElement, open: boolean): Prom
 }
 
 export function initAllCode(): void {
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
   for (const label of document.querySelectorAll<HTMLLabelElement>(".reading .example > .allcode")) {
     const pre = label.parentElement?.querySelector<HTMLElement>(":scope > pre");
     const code = pre?.querySelector<HTMLElement>(":scope > code");
@@ -154,7 +150,7 @@ export function initAllCode(): void {
     tools.prepend(label);
     let moving = false;
     input.addEventListener("click", (event) => {
-      if (still.matches || typeof pre.animate !== "function") {
+      if (!animates(pre)) {
         return;
       }
       // The browser has flipped the box; undo that and animate to it.

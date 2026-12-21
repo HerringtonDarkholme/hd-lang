@@ -54,6 +54,7 @@ You do not create one directly. Call `ensure`.
 ## `ensure`
 
 ```hd
+@auto_closing
 pub fn ensure[F < Fn() -> bool & 'a, 'a](message: string, condition: F) -> EnsureGuard[F, 'a]
 ```
 

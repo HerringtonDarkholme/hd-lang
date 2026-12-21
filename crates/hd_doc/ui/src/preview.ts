@@ -6,7 +6,7 @@
 // still navigates on click; touch input gets no panel.
 
 import { clearLights, describeGeneric, describeLocal, lightUp } from "./bind.ts";
-import { fragment, groupOf, highlighted, resolve, symbol, type Sym } from "./data.ts";
+import { fragment, highlighted, resolve, symbol, type Sym } from "./data.ts";
 import { kindIcon } from "./icons.ts";
 
 const DWELL_MS = 300;
@@ -68,10 +68,10 @@ function notices(card: HTMLElement, sym: Sym): void {
 /**
  * The preview body. A hover panel shows the kind's icon, the declaration's
  * header and the summary on one line; the trigger is already a link to the
- * declaration (owner, 2026-12-21). A search result shows the qualified name,
- * the kind, up to six lines of declaration and the summary.
+ * declaration (owner, 2026-12-21). A search result's pane shows the
+ * declaration, its notices and the summary; the row beside it names the item.
  */
-export function previewCard(sym: Sym, full: boolean): HTMLElement {
+export function previewCard(sym: Sym, full = true): HTMLElement {
   const card = document.createElement("div");
   card.className = full ? "preview" : "preview compact";
   if (!full) {
@@ -97,14 +97,8 @@ export function previewCard(sym: Sym, full: boolean): HTMLElement {
     }
     return card;
   }
-  const bar = document.createElement("div");
-  bar.className = "bar";
-  const name = document.createElement("strong");
-  name.textContent = sym.q;
-  const kind = document.createElement("small");
-  kind.textContent = groupOf(sym);
-  bar.append(name, kind);
-  card.append(bar);
+  // The full card sits beside the search row that names the item and its
+  // kind, so it starts at the declaration (owner, 2026-12-21).
   if (sym.d) {
     const pre = document.createElement("pre");
     const code = document.createElement("code");
@@ -126,6 +120,10 @@ let tip: HTMLElement | undefined;
 let anchor: HTMLElement | null = null;
 let openTimer: number | undefined;
 let closeTimer: number | undefined;
+// Where the pointer is over the open or opening trigger; null when the
+// keyboard opened it.
+let pointer: { x: number; y: number } | null = null;
+let following = 0;
 
 function panel(): HTMLElement {
   if (!tip) {
@@ -150,9 +148,9 @@ export function closePreview(): boolean {
   clearTimeout(closeTimer);
   clearLights();
   const wasOpen = tip !== undefined && !tip.hidden;
+  // The panel keeps its content while it fades out; the next open replaces it.
   if (tip) {
     tip.hidden = true;
-    tip.replaceChildren();
   }
   anchor?.removeAttribute("aria-describedby");
   anchor = null;
@@ -164,11 +162,22 @@ function scheduleClose(): void {
   closeTimer = window.setTimeout(closePreview, GRACE_MS);
 }
 
-/** Below the trigger when it fits, else above; always inside the viewport. */
+/**
+ * Below the trigger's line when it fits, else above; always inside the
+ * viewport. Opened by the pointer, it starts at the pointer and sits under
+ * the line the pointer is on, so it follows the pointer along a wide row
+ * or a wrapped name (owner, 2026-12-21); opened by the keyboard, it starts
+ * at the trigger.
+ */
 function place(trigger: HTMLElement, box: HTMLElement): void {
-  const rect = trigger.getBoundingClientRect();
+  const at = pointer;
+  const lines = at ? [...trigger.getClientRects()] : [];
+  const rect =
+    lines.find((line) => at!.y >= line.top - 1 && at!.y <= line.bottom + 1) ??
+    trigger.getBoundingClientRect();
   const height = box.offsetHeight;
-  const left = Math.max(10, Math.min(innerWidth - box.offsetWidth - 12, rect.left));
+  const from = at ? at.x - 16 : rect.left;
+  const left = Math.max(10, Math.min(innerWidth - box.offsetWidth - 12, from));
   const below = rect.bottom + 7;
   const top = below + height < innerHeight - 6 ? below : rect.top - height - 7;
   box.style.left = `${Math.round(left)}px`;
@@ -242,9 +251,32 @@ export function initPreview(): void {
   document.addEventListener("pointerover", (event) => {
     const trigger = triggerOf(event.target, true);
     if (trigger && event.pointerType !== "touch") {
+      pointer = { x: event.clientX, y: event.clientY };
       start(trigger, DWELL_MS);
     }
   });
+  // The panel follows the pointer while it moves over its trigger, once a
+  // frame; past the trigger it stays, so the pointer can reach it.
+  document.addEventListener(
+    "pointermove",
+    (event) => {
+      if (
+        !anchor ||
+        event.pointerType === "touch" ||
+        !region(anchor).contains(event.target as Node)
+      ) {
+        return;
+      }
+      pointer = { x: event.clientX, y: event.clientY };
+      following ||= requestAnimationFrame(() => {
+        following = 0;
+        if (anchor && tip && !tip.hidden) {
+          place(anchor, tip);
+        }
+      });
+    },
+    { passive: true },
+  );
   document.addEventListener("pointerout", (event) => {
     const trigger = triggerOf(event.target, true);
     if (
@@ -260,6 +292,9 @@ export function initPreview(): void {
   document.addEventListener("focusin", (event) => {
     const trigger = triggerOf(event.target);
     if (trigger) {
+      if (trigger !== anchor) {
+        pointer = null;
+      }
       start(trigger, FOCUS_MS);
     }
   });
