@@ -1,0 +1,5 @@
+# A repository is a host path, not a URL; a link has a string name and an
+# http or https url; `[doc]` has no other key.
+run: hd check --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"invalid-manifest","severity":"error","message":null,"file":"hd.toml","line":3,"column":null},{"kind":"diagnostic","code":"invalid-manifest","severity":"error","message":null,"file":"hd.toml","line":5,"column":null},{"kind":"diagnostic","code":"invalid-manifest","severity":"error","message":null,"file":"hd.toml","line":9,"column":null},{"kind":"diagnostic","code":"unknown-manifest-key","severity":"error","message":null,"file":"hd.toml","line":13,"column":null},{"kind":"summary","errors":4,"warnings":0,"status":101}]

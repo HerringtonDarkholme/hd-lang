@@ -24,6 +24,12 @@ pub struct Manifest {
     pub hd: Option<(String, u32)>,
     /// `[toolchain] pin` (`module.toolchain.pin`) and its line.
     pub pin: Option<(String, u32)>,
+    /// `[package] repository`, the package's host path
+    /// (`cli.manifest.repository`): the value, `None` when it is not a
+    /// string, and its line.
+    pub repository: Option<(Option<String>, u32)>,
+    /// The `[[doc.link]]` tables, in order (`cli.manifest.doc-link`).
+    pub doc_links: Vec<DocLink>,
     /// `[source] root`, the source root when it is not `src`
     /// (`module.manifest.source-root`), and its line.
     pub source_root: Option<(String, u32)>,
@@ -48,6 +54,15 @@ pub struct Manifest {
     /// Each table or key that no rule gives a meaning, by its dotted path,
     /// and its line (`cli.manifest.unknown-key.error`).
     pub unknown: Vec<(String, u32)>,
+}
+
+/// One `[[doc.link]]` table: the label and target of a link in the
+/// documentation's top bar (`cli.manifest.doc-link`), and its line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocLink {
+    pub name: Option<String>,
+    pub url: Option<String>,
+    pub line: u32,
 }
 
 /// The syntactic contents of a `[lint]` table.
@@ -471,7 +486,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
         match (section.as_str(), value) {
             ("package", toml::Value::Table(p)) => {
                 m.declares_package = true;
-                only(&mut unknowns, "package", p, &["name", "hd"]);
+                only(&mut unknowns, "package", p, &["name", "hd", "repository"]);
                 if let Some(toml::Value::String(n)) = p.get("name") {
                     n.clone_into(&mut m.name);
                     m.name_line = at("package.name");
@@ -479,6 +494,9 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
                 if let Some(toml::Value::String(v)) = p.get("hd") {
                     m.hd = Some((v.clone(), at("package.hd")));
                 }
+                m.repository = p
+                    .get("repository")
+                    .map(|v| (v.as_str().map(str::to_owned), at("package.repository")));
             }
             ("toolchain", toml::Value::Table(t)) => {
                 only(&mut unknowns, "toolchain", t, &["pin"]);
@@ -579,6 +597,35 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
                         module: field("module"),
                         line: at(&path),
                     });
+                }
+            }
+            ("doc", toml::Value::Table(t)) => {
+                only(&mut unknowns, "doc", t, &["link"]);
+                match t.get("link") {
+                    Some(toml::Value::Array(items)) => {
+                        for (i, item) in items.iter().enumerate() {
+                            let path = format!("doc.link.{i}");
+                            let field = |name: &str| {
+                                item.get(name)
+                                    .and_then(toml::Value::as_str)
+                                    .map(str::to_owned)
+                            };
+                            if let Some(t) = item.as_table() {
+                                only(&mut unknowns, &path, t, &["name", "url"]);
+                            }
+                            m.doc_links.push(DocLink {
+                                name: field("name"),
+                                url: field("url"),
+                                line: at(&path),
+                            });
+                        }
+                    }
+                    Some(_) => m.doc_links.push(DocLink {
+                        name: None,
+                        url: None,
+                        line: at("doc.link"),
+                    }),
+                    None => {}
                 }
             }
             ("source", toml::Value::Table(t)) => {
@@ -1084,6 +1131,7 @@ pub fn problems(m: &Manifest, toolchain: &str) -> Vec<Problem> {
             });
         }
     }
+    out.extend(doc_problems(m));
     for (path, line) in &m.unknown {
         out.push(Problem {
             code: Some(Code::UnknownManifestKey),
@@ -1093,6 +1141,44 @@ pub fn problems(m: &Manifest, toolchain: &str) -> Vec<Problem> {
         });
     }
     out.sort_stable_by_key(|p| p.line);
+    out
+}
+
+/// What the documentation keys break: a `[package] repository` that is no
+/// host path, and a `[[doc.link]]` without a string `name` and an `http`
+/// or `https` `url` (`cli.manifest.repository`, `cli.manifest.doc-link`).
+fn doc_problems(m: &Manifest) -> Vec<Problem> {
+    let problem = |line: u32, message: String| Problem {
+        code: Some(Code::InvalidManifest),
+        severity: Severity::Error,
+        line: Some(line),
+        message,
+    };
+    let mut out = Vec::new();
+    if let Some((text, line)) = &m.repository {
+        let why = match text {
+            Some(path) => host_path(path).err(),
+            None => Some("it is a string".to_owned()),
+        };
+        if let Some(why) = why {
+            out.push(problem(
+                *line,
+                format!(
+                    "`[package] repository` is the package's host path, as \"github.com/acme/tools\": {why}"
+                ),
+            ));
+        }
+    }
+    for link in &m.doc_links {
+        let web = |url: &String| url.starts_with("https://") || url.starts_with("http://");
+        if link.name.is_none() || !link.url.as_ref().is_some_and(web) {
+            out.push(problem(
+                link.line,
+                "a `[[doc.link]]` table has a string `name` and a `url` that starts with `https://` or `http://`"
+                    .to_owned(),
+            ));
+        }
+    }
     out
 }
 

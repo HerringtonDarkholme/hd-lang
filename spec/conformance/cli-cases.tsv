@@ -69,6 +69,8 @@ doc-broken-link	cli.doc.link.broken.lint,cli.doc.link.form,cli.doc.link.scope
 doc-index-module	cli.doc.index-module,cli.doc.files,cli.doc.llms.modules
 doc-example-hidden	cli.doc.example.hidden,cli.doc.example,cli.test.doc.default,cli.exit.success
 doc-site-nav	cli.doc.site-nav,cli.doc.site-nav.std,cli.doc.item-page
+doc-top-bar	cli.doc.top-bar,cli.doc.top-bar.version,cli.doc.top-bar.repository,cli.doc.top-bar.links,cli.manifest.repository,cli.manifest.doc-link,cli.release.tag
+doc-top-bar-invalid	cli.manifest.repository,cli.manifest.doc-link,cli.manifest.invalid,cli.manifest.unknown-key.error
 doc-lifecycle	cli.doc.lifecycle.markdown,cli.doc.lifecycle.member,cli.doc.name,cli.doc.name.module
 json-file-single	cli.diagnostic.file,cli.file.check-test
 file-diagnostic-written-path	cli.diagnostic.file,cli.file.run,cli.file.check-test

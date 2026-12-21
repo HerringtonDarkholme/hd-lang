@@ -60,6 +60,9 @@ async function checkStdPages() {
   assert.match(index, /<nav class="site-nav" aria-label="Site">/);
   assert.ok(index.includes('href="/hd-lang/guide/learn-in-10-minutes.html">Learn</a>'));
   assert.ok(index.includes('href="/hd-lang/std/">Stdlib</a>'));
+  // GitHub is the bar's icon on the right, not a site link.
+  assert.ok(!index.includes(">GitHub</a>"));
+  assert.match(index, /<div class="row" data-tools>.*aria-label="GitHub"/);
   // The landing page's top bar reaches the std reference too.
   const home = await readFile(join(dir, "index.html"), "utf8");
   assert.match(home, /<a href="\/hd-lang\/std\/">Stdlib<\/a>/);

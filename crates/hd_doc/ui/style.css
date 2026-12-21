@@ -112,6 +112,19 @@ header {
 #up a:hover { background: var(--rose-soft); }
 
 header .row { display: flex; align-items: center; gap: 20px; margin-left: auto; color: var(--heading); }
+/* The package's version (cli.doc.top-bar.version): a pseudo-version is long,
+   so it truncates rather than pushing the bar's tools off screen. */
+header .row .version {
+  max-width: 22ch;
+  overflow: hidden;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-soft);
+  font: 12px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .menu, .side .close { display: none; }
 
@@ -815,8 +828,10 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
 
 .site-nav { align-items: center; }
 .site-nav .site-brand { display: flex; align-items: center; gap: 8px; }
+/* A site's own brand stands for the package's; the repository icon stays
+   on the right (owner, 2026-12-21). */
 @media (width > 1100px) {
-  header:has(.site-nav) .brand, header:has(.site-nav) [aria-label="GitHub"] { display: none; }
+  header:has(.site-nav) .brand { display: none; }
 }
 
 /* Motion (owner, 2026-12-20): every disclosure opens and closes by
