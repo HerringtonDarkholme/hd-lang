@@ -31,6 +31,8 @@ pub struct DocTest {
     /// `CODE` of a `# error: CODE` line: a compile-fail doc test
     /// (`module.test.doc.compile-fail`).
     pub compile_fail: Option<String>,
+    /// How many top-level statements the test case's body has.
+    statements: usize,
 }
 
 /// One `##` block: its first line, indentation and text lines.
@@ -354,10 +356,11 @@ impl Program {
 }
 
 /// The role of each line of a doc test's block after its `use` lines
-/// (`module.test.doc.declarations`, `module.test.doc.tests-block`). The
-/// lines parse once as a module, so a declaration is what the parser
-/// reads as one at top level, decorated or not, whatever lines it spans.
-fn roles(rest: &[(String, u32)]) -> Vec<Role> {
+/// (`module.test.doc.declarations`, `module.test.doc.tests-block`), and
+/// how many top-level statements stay in the body. The lines parse once
+/// as a module, so a declaration is what the parser reads as one at top
+/// level, decorated or not, whatever lines it spans.
+fn roles(rest: &[(String, u32)]) -> (Vec<Role>, usize) {
     let blank = |l: &str| l.trim().is_empty();
     let base = rest
         .iter()
@@ -375,6 +378,7 @@ fn roles(rest: &[(String, u32)]) -> Vec<Role> {
     let toks = &parse.tokens;
     let line = |t: hd_base::TokenIdx| toks.line_of(toks.start[t.idx()]);
     let last = rest.len().saturating_sub(1);
+    let mut statements = 0;
     for node in parse.tree.root().children() {
         let kind = node.kind();
         let decorated = toks.kind[node.first_token().idx()] == hd_syntax::TokenKind::At;
@@ -390,6 +394,7 @@ fn roles(rest: &[(String, u32)]) -> Vec<Role> {
                     | SyntaxKind::TestsBlock
             );
         if !moved {
+            statements += 1;
             continue;
         }
         let (lo, hi) = (line(node.first_token()), line(node.last_token()).min(last));
@@ -407,7 +412,7 @@ fn roles(rest: &[(String, u32)]) -> Vec<Role> {
             roles[lo..=hi].fill(Role::Top(base));
         }
     }
-    roles
+    (roles, statements)
 }
 
 /// The synthetic program of one doc test: its leading `use` lines, its
@@ -434,7 +439,7 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
     }
     let rest = &body[split..];
     let marks = &marks[split..];
-    let roles = roles(rest);
+    let (roles, statements) = roles(rest);
     // cost: one parse of the block, then one pass per role.
     for (((l, at), role), mark) in rest.iter().zip(&roles).zip(marks) {
         if let Role::Top(by) = *role {
@@ -483,27 +488,60 @@ fn program(name: &str, body: &[(String, u32)]) -> DocTest {
         lines: out.lines,
         shifts: out.shifts,
         compile_fail,
+        statements,
     }
 }
 
 impl DocTest {
-    /// Use the compiler's declaration order. Remove the synthetic test
-    /// registration and its indentation, retaining original whitespace.
-    /// cost: one pass over the body and one over the assertion tokens.
+    /// The program as one REPL input, in the compiler's declaration order:
+    /// the `use` lines and top-level declarations, then the test case's
+    /// body. A REPL input checks each top-level statement as its own body
+    /// (`cli.repl.input-types`), so a body of several statements becomes
+    /// one suspending function, called once, to keep its own inference
+    /// (`types.literal.local.class.open`). One statement stays at the top
+    /// level, which keeps an expression's shown value (`cli.repl.value`).
+    /// The session keeps the uses, the declarations and that function;
+    /// the body's bindings are its locals and end with the call.
+    /// cost: one pass over the body, and one lex of the head to name the
+    /// function when the body is wrapped.
     #[must_use]
     pub fn repl_input(&self) -> String {
+        use std::fmt::Write as _;
         let head = &self.program[..self.registration.start];
         let body = &self.program[self.registration.end..];
-        let mut input = String::with_capacity(self.program.len());
+        let mut input = String::with_capacity(self.program.len() + 32);
         input.push_str(head);
-        for line in body.lines() {
-            let raw = if line.trim().is_empty() {
-                line
-            } else {
-                line.get(BODY_INDENT as usize..).unwrap_or(line)
-            };
-            input.push_str(raw);
-            input.push('\n');
+        if self.statements > 1 {
+            let lexed = hd_syntax::lex(head.as_bytes());
+            let taken = hd_syntax::top_level_names_from_tokens(head, &lexed.tokens);
+            // One of the first `taken.len() + 1` names is free.
+            let name = (0..=taken.len())
+                .map(|n| match n {
+                    0 => "example".to_owned(),
+                    n => format!("example_{n}"),
+                })
+                .find(|name| !taken.contains(name))
+                .unwrap_or_default();
+            // Without the blank lines around it, as the function's suite.
+            let first = body
+                .find(|c: char| !c.is_whitespace())
+                .map_or(0, |i| body[..i].rfind('\n').map_or(0, |n| n + 1));
+            let _ = writeln!(
+                input,
+                "fn {name}!():\n{}\n{name}!()",
+                body[first..].trim_end()
+            );
+        } else {
+            let pad = BODY_INDENT as usize;
+            for line in body.lines() {
+                let _ = writeln!(
+                    input,
+                    "{}",
+                    line.get(pad..)
+                        .filter(|_| !line.trim().is_empty())
+                        .unwrap_or(line)
+                );
+            }
         }
         let prefix = testing_import(&input);
         input.insert_str(0, prefix);
@@ -657,6 +695,42 @@ mod tests {
         );
     }
 
+    /// The local form: an example's statements stay one body in its REPL
+    /// input, so a literal's class stays open across them
+    /// (`types.literal.local.class.open`), and its declarations stay at
+    /// the top.
+    #[test]
+    fn a_repl_input_checks_the_example_body_as_one_function() {
+        let text = "## ```hd\n## fn read(n: *mut i32) -> i32: *n\n## n := box(0)\n## read(n)\n## ```\npub fn f(): pass\n";
+        let tests = doc_tests("src/lib.hd", text);
+        assert_eq!(
+            tests[0].repl_input(),
+            "fn read(n: *mut i32) -> i32: *n\nfn example!():\n    n := box(0)\n    read(n)\nexample!()\n"
+        );
+    }
+
+    /// The top-level form: declarations stay declarations, one statement
+    /// stays at the top level so an expression shows its value, and a
+    /// wrapper never takes a name the example declares.
+    #[test]
+    fn a_repl_input_keeps_top_level_declarations_and_one_statement() {
+        let repl = |text: &str| doc_tests("src/lib.hd", text)[0].repl_input();
+        assert_eq!(
+            repl("## ```hd\n## fn twice(x: i32) -> i32: x * 2\n## ```\npub fn f(): pass\n"),
+            "fn twice(x: i32) -> i32: x * 2\n"
+        );
+        assert_eq!(
+            repl("## ```hd\n## fn one() -> i32: 1\n## one()\n## ```\npub fn f(): pass\n"),
+            "fn one() -> i32: 1\none()\n"
+        );
+        assert_eq!(
+            repl(
+                "## ```hd\n## fn example() -> i32: 1\n## x := example()\n## x + 1\n## ```\npub fn f(): pass\n"
+            ),
+            "fn example() -> i32: 1\nfn example_1!():\n    x := example()\n    x + 1\nexample_1!()\n"
+        );
+    }
+
     #[test]
     fn hidden_lines_compile_without_their_marker() {
         let tests = doc_tests("src/lib.hd", include_str!("doctest_hidden.hd"));
@@ -667,7 +741,7 @@ mod tests {
         );
         assert_eq!(
             tests[0].repl_input(),
-            concat!(include_str!("doctest_hidden_repl.hd"), "\n")
+            include_str!("doctest_hidden_repl.hd")
         );
         // A hidden declaration goes to the top level like a shown one.
         let tests = doc_tests("src/lib.hd", include_str!("doctest_hidden_declaration.hd"));

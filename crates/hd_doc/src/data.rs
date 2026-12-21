@@ -863,17 +863,11 @@ fn page_files(
                 }
                 let mut entry = json!({"source":source});
                 if let Some((input, capabilities)) = facts.and_then(|f| f.repl.as_ref()) {
-                    let mut repl = json!({"capabilities":capabilities});
                     let text = input.strip_suffix('\n').unwrap_or(input);
-                    if let Some(prefix) = example_prefix(text, &source) {
-                        if !prefix.is_empty() {
-                            repl["prefix"] = json!(prefix);
-                        }
-                    } else {
-                        // Keep the literal program when declarations moved.
-                        repl["input"] = json!(text);
-                    }
-                    entry["repl"] = repl;
+                    entry["repl"] = json!({
+                        "capabilities": capabilities,
+                        "input": example_input(text, &source),
+                    });
                 }
                 inputs.push(entry);
             }
@@ -903,22 +897,67 @@ fn page_files(
         .collect()
 }
 
-/// Hoisting declarations can move the blank lines between them into
-/// the test body. Keep the author's spacing whenever the nonblank lines
-/// still have their original order and indentation.
-/// cost: one comparison over the lines after the optional import.
-fn example_prefix<'a>(input: &'a str, source: &str) -> Option<&'a str> {
-    let (prefix, body) = input.split_at_checked(input.len().checked_sub(source.len())?)?;
-    if !prefix.is_empty() && !prefix.ends_with('\n') {
-        return None;
+/// An example's REPL input as segments over the lines the page shows,
+/// so the page carries its code once: a string is literal lines, and
+/// `[from, to, pad]` is shown lines `from..to`, each nonempty one after
+/// `pad` spaces. The page joins the segments' lines with newlines
+/// (`ui/src/examples.ts`). Every run is checked against the input, so the
+/// join gives the input back whatever the doc test moved or wrapped.
+/// cost: one pass over the input's lines, plus a scan of the shown lines
+/// where a run breaks.
+fn example_input(input: &str, source: &str) -> Value {
+    let shown: Vec<&str> = source.split('\n').collect();
+    // The pad that makes shown line `s` the input line.
+    let fits = |line: &str, s: &str| {
+        let pad = line.len().checked_sub(s.len())?;
+        let padded = line.ends_with(s) && line.bytes().take(pad).all(|b| b == b' ');
+        (padded && (pad == 0 || !s.is_empty())).then_some(pad)
+    };
+    let mut out = Vec::new();
+    let mut literal: Vec<&str> = Vec::new();
+    let mut run: Option<(usize, usize, usize)> = None;
+    let flush = |out: &mut Vec<Value>, literal: &mut Vec<&str>| {
+        if !literal.is_empty() {
+            out.push(json!(literal.join("\n")));
+            literal.clear();
+        }
+    };
+    for line in input.split('\n') {
+        if let Some((from, to, pad)) = run {
+            let next = shown.get(to).copied();
+            if next.is_some_and(|s| {
+                if s.is_empty() {
+                    line.is_empty()
+                } else {
+                    fits(line, s) == Some(pad)
+                }
+            }) {
+                run = Some((from, to + 1, pad));
+                continue;
+            }
+            out.push(json!([from, to, pad]));
+            run = None;
+        }
+        let start = (!line.trim().is_empty())
+            .then(|| {
+                shown
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, s)| Some((i, fits(line, s)?)))
+            })
+            .flatten();
+        if let Some((i, pad)) = start {
+            flush(&mut out, &mut literal);
+            run = Some((i, i + 1, pad));
+        } else {
+            literal.push(line);
+        }
     }
-    let nonblank = |line: &&str| !line.trim().is_empty();
-    (body == source
-        || body
-            .lines()
-            .filter(nonblank)
-            .eq(source.lines().filter(nonblank)))
-    .then_some(prefix)
+    if let Some((from, to, pad)) = run {
+        out.push(json!([from, to, pad]));
+    }
+    flush(&mut out, &mut literal);
+    Value::Array(out)
 }
 
 /// A line of an example with its index in the example.
@@ -1028,6 +1067,25 @@ mod tests {
         // `blockKey("")` and `blockKey("a")` in ui/src/data.ts.
         assert_eq!(block_key(""), "811c9dc5");
         assert_eq!(block_key("a"), "e40c292c");
+    }
+
+    /// A REPL input names the shown lines it reuses, padded where the
+    /// doc test wraps them; a moved declaration is a run of its own, and
+    /// a blank line inside a padded run stays empty.
+    #[test]
+    fn a_repl_input_reuses_the_shown_lines_it_moves_and_pads() {
+        let source = "x := box(0)\n\nread(x)\nfn read(n: *mut i32) -> i32: *n";
+        let input = "use std.cmp.min\nfn read(n: *mut i32) -> i32: *n\nfn example!():\n    x := box(0)\n\n    read(x)\nexample!()";
+        assert_eq!(
+            example_input(input, source),
+            json!([
+                "use std.cmp.min",
+                [3, 4, 0],
+                "fn example!():",
+                [0, 3, 4],
+                "example!()"
+            ])
+        );
     }
 
     #[test]

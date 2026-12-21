@@ -4,7 +4,7 @@ export interface Example {
   source: string;
   /** Set only by the site build after a browser-target link check. */
   linked?: true;
-  repl?: { input?: string; prefix?: string; capabilities: string[] };
+  repl?: { input?: Segment[]; capabilities: string[] };
 }
 
 // See docs/compiler/live-execution.md. Http is origin-scoped and the
@@ -15,17 +15,27 @@ export function granted(keys: unknown): boolean {
   return Array.isArray(keys) && keys.every((key) => typeof key === "string" && grants.has(key));
 }
 
-// Most examples reuse the source verbatim. The compiler supplies missing
-// imports or, when declarations moved, the complete reordered input.
+/** Literal lines, or shown lines `from..to`, each nonempty one padded. */
+type Segment = string | [from: number, to: number, pad: number];
+
+// The compiler sends the REPL input as segments over the shown source
+// (`example_input` in data.rs): the source once, with the imports and the
+// wrapping that keeps the example one function around it.
 export function exampleInput(example: Example): string {
   const run = example.repl;
-  if (!run || typeof example.source !== "string") {
+  if (!run || typeof example.source !== "string" || !Array.isArray(run.input)) {
     return "";
   }
-  if (run.input !== undefined) {
-    return typeof run.input === "string" ? run.input : "";
-  }
-  return (run.prefix ?? "") + example.source;
+  const shown = example.source.split("\n");
+  return run.input
+    .flatMap((part) =>
+      typeof part === "string"
+        ? [part]
+        : shown
+            .slice(part[0], part[1])
+            .map((line) => (line === "" ? line : " ".repeat(part[2]) + line)),
+    )
+    .join("\n");
 }
 
 export function runnable(example: Example): boolean {

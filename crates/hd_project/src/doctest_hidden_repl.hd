@@ -1,5 +1,7 @@
 use std.fs.MemoryFs
 
-fs := MemoryFs::new()
-$.with(FsRead=fs):
-    go()
+fn example!():
+    fs := MemoryFs::new()
+    $.with(FsRead=fs):
+        go()
+example!()
