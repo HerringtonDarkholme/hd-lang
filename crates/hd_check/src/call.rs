@@ -1421,7 +1421,9 @@ impl Ck<'_, '_> {
         }
         self.row_argument_vars(owner, vars, n);
         for &v in vars {
-            self.defer(Deferred::CallParam(v, n.index()));
+            if self.unsolved(v) {
+                self.defer(Deferred::CallParam(v, n.index()));
+            }
         }
     }
 
@@ -3398,7 +3400,7 @@ impl Ck<'_, '_> {
         // Later arguments can fix the receiver of an earlier function
         // value. Learn its inputs, output and row before checking the
         // enclosing call's requirements.
-        self.fulfill(waiting, crate::body::Boundary::Call)?;
+        self.fulfill(waiting, &[crate::body::deferred::Phase::Early])?;
         Ok(out)
     }
 

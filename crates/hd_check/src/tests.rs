@@ -729,7 +729,7 @@ fn check_registration(
     let (r, t) = ck.expr(e, Some(ret))?;
     ck.registering = false;
     ck.close_literals(start);
-    ck.fulfill(0, crate::body::Boundary::Parameters)?;
+    ck.fulfill(0, crate::body::deferred::PARAMETERS)?;
     let r = ck.coerce(r, t, ret, e, "result", ExpectPosition::General);
     let root = ck.b.close_block(blk, Some(r), ret, e.index());
     let mut used = match ck.rows.first() {

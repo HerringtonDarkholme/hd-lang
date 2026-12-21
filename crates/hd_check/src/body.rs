@@ -13,10 +13,10 @@ use hd_base::{HashMap, HashSet};
 use hd_types::AdtId;
 use std::fmt::Write as _;
 
-mod deferred;
+pub(crate) mod deferred;
 use crate::dep_results::RunLoans;
 use crate::trial::Settle;
-pub(crate) use deferred::{Boundary, Deferred};
+pub(crate) use deferred::Deferred;
 use hd_base::{
     DefId, Fuel, InferVar, LocalId, ModuleId, NotImplemented, Span, Stage, StageResult, Symbol,
 };
@@ -3430,13 +3430,21 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         code: Code,
     ) -> StageResult<Option<hd_types::solver::Evidence>> {
-        let trait_ = tref.trait_;
         let waiting = self.spec.deferred.len();
         let ev = self.require_ref_as(tref, at, code)?;
-        if ev.is_some() || self.first_goal(waiting).is_some() {
-            self.note_impl_use(trait_, ev.as_ref());
+        Ok(self.note_requirement(tref, waiting, ev))
+    }
+
+    fn note_requirement(
+        &mut self,
+        tref: TraitRef,
+        start: usize,
+        ev: Option<Evidence>,
+    ) -> Option<Evidence> {
+        if ev.is_some() || self.first_goal(start).is_some() {
+            self.note_impl_use(tref.trait_, ev.as_ref());
         }
-        Ok(ev)
+        ev
     }
 
     /// Retype only the inference classes that actually took the unsigned
@@ -3765,10 +3773,7 @@ impl Ck<'_, '_> {
             None,
             Ref(NONE),
         )?;
-        if ev.is_some() || self.first_goal(pending).is_some() {
-            self.note_impl_use(tref.trait_, ev.as_ref());
-        }
-        Ok(ev)
+        Ok(self.note_requirement(tref, pending, ev))
     }
 
     pub(crate) fn require_value_bound(
@@ -3834,10 +3839,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<Option<Evidence>> {
         let waiting = self.spec.deferred.len();
         let ev = self.require_reported_bound(tref, at, code, report, operand)?;
-        if ev.is_some() || self.first_goal(waiting).is_some() {
-            self.note_impl_use(tref.trait_, ev.as_ref());
-        }
-        Ok(ev)
+        Ok(self.note_requirement(tref, waiting, ev))
     }
 
     /// The root-aware equivalent of `require_ref_noting`; constructor-bound
@@ -3852,10 +3854,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<Option<Evidence>> {
         let waiting = self.spec.deferred.len();
         let ev = self.require_root_bound(tref, at, code, root, kind)?;
-        if ev.is_some() || self.first_goal(waiting).is_some() {
-            self.note_impl_use(tref.trait_, ev.as_ref());
-        }
-        Ok(ev)
+        Ok(self.note_requirement(tref, waiting, ev))
     }
 
     /// Start after the arguments and link the call’s own proof rows once.
@@ -3868,7 +3867,7 @@ impl Ck<'_, '_> {
     ) {
         for i in waiting {
             crate::work::scan_work(1);
-            let Some(goal) = self.spec.deferred[i].goal() else {
+            let Deferred::Goal(goal) = &self.spec.deferred[i] else {
                 continue;
             };
             if goal.at == at
@@ -3991,7 +3990,7 @@ impl Ck<'_, '_> {
             assert!(self.defer_failed_bound(&failure, at, report, None, Ref(NONE)));
         }
         let before = self.cx.global.stats();
-        assert!(self.fulfill(0, Boundary::Body).is_ok());
+        assert!(self.fulfill(0, deferred::BODY).is_ok());
         let after = self.cx.global.stats();
         (
             after.hits + after.misses - before.hits - before.misses,
@@ -4150,13 +4149,7 @@ impl Ck<'_, '_> {
         }
         let ((), work) =
             crate::work::count_scan_work(|| self.link_pending_call(0..width, Ref(101), node));
-        assert!(
-            self.spec
-                .deferred
-                .iter()
-                .filter_map(Deferred::goal)
-                .all(|goal| goal.result == Ref(101))
-        );
+        assert!(self.goals(0).all(|goal| goal.result == Ref(101)));
         work
     }
 
@@ -4282,10 +4275,7 @@ impl Ck<'_, '_> {
                 Ref(NONE),
             ),
         )?;
-        if ev.is_some() || self.first_goal(waiting).is_some() {
-            self.note_impl_use(tref.trait_, ev.as_ref());
-        }
-        Ok(ev)
+        Ok(self.note_requirement(tref, waiting, ev))
     }
 
     /// A failed implementation may depend on arguments unrelated to its
@@ -4902,9 +4892,9 @@ impl Ck<'_, '_> {
         // (`types.literal.local.class.open`, `types.literal.local.statement`):
         // a later statement that meets a type decides it.
         let boundary = if r.is_ok() {
-            Boundary::Statement
+            deferred::STATEMENT
         } else {
-            Boundary::Parameters
+            deferred::PARAMETERS
         };
         self.fulfill(waiting, boundary).map_err(|e| e.at(span))?;
         r
@@ -5034,37 +5024,23 @@ impl Ck<'_, '_> {
     pub(crate) fn learn_waiting(&mut self, t: Ty) -> StageResult<bool> {
         let pool = self.pool();
         let root = self.infer.shallow(pool, t);
-        let fixes = |me: &Self, g: &PendingGoal| match g.kind {
-            Waiting::Bound { .. } => false,
-            Waiting::Call { .. } => pool
-                .list_items(g.tref.args)
-                .iter()
-                .any(|a| me.infer.shallow(pool, *a) == root),
-            Waiting::Project { var, .. } => me.infer.shallow(pool, var) == root,
-        };
-        let goals: Vec<PendingGoal> = self
-            .spec
-            .deferred
-            .iter()
-            .filter_map(Deferred::goal)
-            .filter(|g| fixes(self, g))
+        let goals: Vec<_> = self
+            .goals(0)
+            .filter(|g| self.goal_results(g).any(|t| t == root))
             .copied()
             .collect();
         if goals.is_empty() {
             // A type only bounds know takes its `@literal_default` now,
             // as the member needs it (`annot.literal-default.fallback`).
             self.take_literal_defaults(Some(root));
-            return Ok(!matches!(
-                pool.get(self.infer.shallow(pool, t)),
-                TyData::Infer(_)
-            ));
+        } else {
+            let here = self.at;
+            for g in goals {
+                let _ = self.zonk(g.tref.self_ty);
+                self.settle_goal(g, Defaults::None, false)?;
+            }
+            self.move_to(here);
         }
-        let here = self.at;
-        for g in goals {
-            let _ = self.zonk(g.tref.self_ty);
-            self.settle_goal(g, Defaults::None, false)?;
-        }
-        self.move_to(here);
         Ok(!matches!(
             pool.get(self.infer.shallow(pool, t)),
             TyData::Infer(_)
@@ -5085,7 +5061,7 @@ impl Ck<'_, '_> {
         // Preserve first-use order without searching all earlier roots.
         let mut positions = HashMap::<Ty, usize>::default();
         for i in 0..self.spec.deferred.len() {
-            let Some(g) = self.spec.deferred[i].goal().copied() else {
+            let Deferred::Goal(g) = self.spec.deferred[i] else {
                 continue;
             };
             let root = self.infer.shallow(pool, g.tref.self_ty);
@@ -5114,26 +5090,14 @@ impl Ck<'_, '_> {
 
     /// The types that the call and projection goals pending since
     /// `waiting` fix: the trait's arguments and the projections.
-    fn waiting_results(&self, waiting: usize) -> HashSet<Ty> {
+    fn goal_results<'b>(&'b self, g: &'b PendingGoal) -> impl Iterator<Item = Ty> + 'b {
         let pool = self.pool();
-        let mut out = HashSet::default();
-        for g in self.spec.deferred[waiting..]
-            .iter()
-            .filter_map(Deferred::goal)
-        {
-            match g.kind {
-                Waiting::Bound { .. } => {}
-                Waiting::Call { .. } => out.extend(
-                    pool.list_items(g.tref.args)
-                        .iter()
-                        .map(|a| self.infer.shallow(pool, *a)),
-                ),
-                Waiting::Project { var, .. } => {
-                    out.insert(self.infer.shallow(pool, var));
-                }
-            }
-        }
-        out
+        let vars: &[Ty] = match &g.kind {
+            Waiting::Bound { .. } => &[],
+            Waiting::Call { .. } => pool.list_items(g.tref.args),
+            Waiting::Project { var, .. } => std::slice::from_ref(var),
+        };
+        vars.iter().map(move |t| self.infer.shallow(pool, *t))
     }
 
     /// Solves a goal that waited for inference, with the local impls known
@@ -6884,7 +6848,7 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         let n = self.b.body_mut().ty.len();
-        self.fulfill(0, Boundary::Body)?;
+        self.fulfill(0, deferred::BODY)?;
         let open = self.b.body_mut().ty.clone();
         // Inferred instances are concrete only after the obligations settle.
         // This memo belongs to this finalization, never a speculative trial.
@@ -7244,7 +7208,7 @@ impl Ck<'_, '_> {
             modes
         };
         let facts = self.row_facts();
-        self.fulfill(0, Boundary::Rows)?;
+        self.fulfill(0, &[deferred::Phase::Rows])?;
         // A reported mismatch may leave a value of another type behind
         // (`crates/hd_tir/DESIGN.md` §4.13.11, invariant 4).
         // A poisoned name carries an earlier module diagnostic rather than

@@ -283,12 +283,7 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
         (
             self.ck.scopes.depth(),
             self.ck.loops.len(),
-            self.ck
-                .spec
-                .deferred
-                .iter()
-                .filter_map(crate::body::Deferred::goal)
-                .count(),
+            self.ck.goals(0).count(),
         )
     }
 
@@ -709,11 +704,25 @@ pub fn origin_metadata_sizes() -> (usize, usize) {
     )
 }
 
+// Keep queue visits separate from declaration scans. In particular an
+// inferred parameter creates a queue entry without revisiting its signature.
+thread_local! {
+    static PHASE_VISITS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn count_phase_visits<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    hd_base::work::count(&PHASE_VISITS, run)
+}
+
+pub(crate) fn phase_visit() {
+    hd_base::work::tally(&PHASE_VISITS, 1);
+}
+
 /// An outer trial rolls back an inner commit that drained interleaved
 /// parameters. Count phase visits with a large untouched prefix.
 #[must_use]
 pub fn deferred_suffix_work(prefix: usize, width: usize, depth: usize) -> u64 {
-    use crate::body::{Boundary, Deferred};
+    use crate::body::{Deferred, deferred};
     let mut work = 0;
     with_checker(|checker| {
         let ck = &mut *checker.ck;
@@ -731,8 +740,7 @@ pub fn deferred_suffix_work(prefix: usize, width: usize, depth: usize) -> u64 {
                 ck.defer(Deferred::Never(Ty::I32));
             }
             let inner = ck.spec.open(true);
-            let (result, count) =
-                crate::work::count_scan_work(|| ck.fulfill(start, Boundary::Statement));
+            let (result, count) = count_phase_visits(|| ck.fulfill(start, deferred::STATEMENT));
             assert!(result.is_ok());
             work += count;
             ck.spec.keep(inner, true);
@@ -769,7 +777,7 @@ pub fn deferred_suffix_work(prefix: usize, width: usize, depth: usize) -> u64 {
         }
         let outer = ck.spec.open(true);
         let inner = ck.spec.open(true);
-        assert!(ck.fulfill(prefix, Boundary::Statement).is_ok());
+        assert!(ck.fulfill(prefix, deferred::STATEMENT).is_ok());
         ck.spec.keep(inner, true);
         assert_eq!(ck.spec.deferred.len(), prefix + 2);
         ck.spec

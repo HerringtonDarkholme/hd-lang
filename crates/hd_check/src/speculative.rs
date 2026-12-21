@@ -40,8 +40,8 @@ pub(crate) enum VecUndo<T> {
     Pop(T),
     /// The element at this index held this value.
     Set(usize, T),
-    /// The column was replaced; this was it.
-    Replace(Vec<T>),
+    /// The suffix starting at this offset was replaced.
+    Replace(usize, Vec<T>),
 }
 
 /// The inverse of a change to a set.
@@ -186,10 +186,7 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
 
     pub(crate) fn pop(&mut self) -> Option<T> {
         let x = self.v.pop()?;
-        if self.logging() {
-            let kept = x.clone();
-            self.note(|_| VecUndo::Pop(kept));
-        }
+        self.note(|_| VecUndo::Pop(x.clone()));
         Some(x)
     }
 
@@ -212,9 +209,7 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
 
     /// Replaces the column and returns the old one.
     pub(crate) fn replace(&mut self, new: Vec<T>) -> Vec<T> {
-        if self.logging() {
-            self.note(|v| VecUndo::Replace(v.clone()));
-        }
+        self.note(|v| VecUndo::Replace(0, v.clone()));
         std::mem::replace(self.v, new)
     }
 
@@ -223,49 +218,29 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
     }
 
     pub(crate) fn retain(&mut self, f: impl FnMut(&T) -> bool) {
-        if self.logging() {
-            self.note(|v| VecUndo::Replace(v.clone()));
-        }
+        self.note(|v| VecUndo::Replace(0, v.clone()));
         self.v.retain(f);
     }
 
-    /// Stable extraction from a suffix. In a trial only this suffix
-    /// can change. Log the original slots in reverse pop order.
+    /// One stable extraction. A trial saves only the tail from the first match.
     pub(crate) fn extract_into(
         &mut self,
-        start: usize,
+        mut start: usize,
         batch: &mut Vec<T>,
         take: impl Fn(&T) -> bool,
     ) {
-        if start >= self.v.len() {
-            return;
+        let mut matched = self.logging();
+        if matched {
+            let Some(first) = self.v[start..].iter().position(&take) else {
+                return;
+            };
+            start += first;
+            self.note(|v| VecUndo::Replace(start, v[start..].to_vec()));
         }
-        if !self.logging() {
-            batch.extend(self.v.extract_if(start.., |item| take(item)));
-            return;
-        }
-        let Some(first) = self.v[start..].iter().position(&take) else {
-            return;
-        };
-        for (index, item) in self.split_off(start + first).into_iter().enumerate() {
-            if index == 0 || take(&item) {
-                batch.push(item);
-            } else {
-                self.push(item);
-            }
-        }
-    }
-
-    /// Removes and returns the elements from `at` on.
-    pub(crate) fn split_off(&mut self, at: usize) -> Vec<T> {
-        let tail = self.v.split_off(at.min(self.v.len()));
-        for x in tail.iter().rev() {
-            if self.logging() {
-                let x = x.clone();
-                self.note(|_| VecUndo::Pop(x));
-            }
-        }
-        tail
+        batch.extend(
+            self.v
+                .extract_if(start.., |item| std::mem::take(&mut matched) || take(item)),
+        );
     }
 }
 
@@ -364,7 +339,10 @@ impl<T> Reverse<Vec<T>> for VecUndo<T> {
                     *slot = x;
                 }
             }
-            Self::Replace(v) => *on = v,
+            Self::Replace(start, v) => {
+                on.truncate(start);
+                on.extend(v);
+            }
         }
     }
 }
@@ -373,7 +351,7 @@ impl Reverse<LocalSet> for VecUndo<LocalId> {
     fn reverse(self, on: &mut LocalSet) {
         match self {
             Self::Push => on.truncate(on.len().saturating_sub(1)),
-            Self::Pop(_) | Self::Set(..) | Self::Replace(_) => {
+            Self::Pop(_) | Self::Set(..) | Self::Replace(..) => {
                 debug_assert!(false, "a local set is only pushed");
             }
         }
