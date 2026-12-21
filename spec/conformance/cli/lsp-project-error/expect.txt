@@ -2,4 +2,4 @@
 run: hd lsp
 lsp-session: session.jsonl
 exit: 0
-stdout-json: [{"result":{"capabilities":{"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"definitionProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","referencesProvider":true,"textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"error":{"code":-32803,"message":null},"id":2},{"result":null,"id":3}]
+stdout-json: [{"result":{"capabilities":{"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"definitionProvider":true,"documentFormattingProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","referencesProvider":true,"textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"error":{"code":-32803,"message":null},"id":2},{"result":null,"id":3}]

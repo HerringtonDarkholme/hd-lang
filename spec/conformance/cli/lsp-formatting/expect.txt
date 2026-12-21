@@ -1,0 +1,5 @@
+# Only the client applies edits. The cursor range counts UTF-16 units.
+run: hd lsp
+lsp-session: session.jsonl
+exit: 0
+stdout-json: [{"result":{"capabilities":{"completionProvider":{"resolveProvider":true,"triggerCharacters":["."]},"definitionProvider":true,"documentFormattingProvider":true,"hoverProvider":true,"positionEncoding":"utf-16","referencesProvider":true,"textDocumentSync":{"change":2,"openClose":true}},"serverInfo":{"name":"hd","version":null}},"id":1},{"result":[{"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":19}},"newText":"fn main():\n    println(\"🐢\")\n"}],"id":2},{"result":[{"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":19}},"newText":"fn main():\n    println(\"🐢\")\n"}],"id":3},{"result":[],"id":4},{"error":{"code":-32803,"message":null},"id":5},{"result":null,"id":6},{"result":null,"id":7}]

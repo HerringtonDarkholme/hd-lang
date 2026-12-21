@@ -10,15 +10,15 @@ use std::collections::BTreeMap;
 
 use ls_types::{
     CompletionItem, CompletionParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverParams,
-    InitializeParams, InitializeResult, Location as Place, ReferenceParams,
-    TextDocumentPositionParams, Uri,
+    DidOpenTextDocumentParams, DocumentFormattingParams, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverParams, InitializeParams, InitializeResult,
+    Location as Place, ReferenceParams, TextDocumentPositionParams, TextEdit, Uri,
 };
 
 use crate::analysis::{self, Found, Location, Projects, Session};
 use crate::capabilities;
 use crate::handlers::completion::{self, ItemKey, Offered};
-use crate::handlers::{definition, hover, references};
+use crate::handlers::{definition, formatting, hover, references};
 use crate::text::{Encoding, Lines, apply_change};
 
 /// A JSON-RPC error a request answers with.
@@ -147,6 +147,23 @@ impl Server {
         {
             self.sessions.remove(&at.root);
         }
+    }
+
+    /// `textDocument/formatting` (`cli.lsp.formatting`). The formatter
+    /// reads the current document directly and never applies the edit.
+    pub fn formatting(
+        &self,
+        params: &DocumentFormattingParams,
+    ) -> Result<Option<Vec<TextEdit>>, ResponseError> {
+        let Some(document) = self.docs.get(&params.text_document.uri) else {
+            return Ok(None);
+        };
+        formatting::format(&document.text, self.encoding)
+            .map(Some)
+            .map_err(|message| ResponseError {
+                code: ls_types::error_codes::REQUEST_FAILED,
+                message,
+            })
     }
 
     /// `textDocument/hover` (`cli.lsp.hover`).

@@ -31,7 +31,7 @@ there are no code actions.
 | `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration | done |
 | `hd_lsp/src/handlers/completion.rs` | completion: candidates to items with their `ItemKey`s; resolve: a key's declaration through `hover::entry_markdown` | done |
 | `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied | done |
-| `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` | 4 |
+| `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` | done |
 | `hd_lsp/src/handlers/diagnostics.rs` | `publishDiagnostics`, optional | 5 |
 | `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` | done |
 | `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion | done |
@@ -66,6 +66,10 @@ there are no code actions.
   with a content stamp, as `DiskSources::set_text` lists a text that
   `hd check --fix` tries (gopls overlays). The base set's identity and its
   last-run record are kept, so every other file is a stamp hit.
+- **Formatting.** Format the open text directly through `hd_fmt`. A
+  changed buffer gets one whole-document edit ending at the old text's
+  end in the negotiated encoding. The client applies the edit. A syntax
+  error returns `RequestFailed` and leaves the buffer intact.
 - **References.** The first `Ask::Uses` collects each root module's
   resolved names while checking it. The checker includes unmarked
   targets and bodies with type errors. Lowering supplies headers and
@@ -194,7 +198,7 @@ there are no code actions.
   traits, which only `hd lsp` (tower-lsp-server) calls: the core and the
   playground pass them as Rust values, so the compiler Wasm links no
   serde code (`docs/compiler/design-overview.md` §2.2 rule 4).
-- `hd_doc` gives hover its entries; part 4 adds `hd_fmt`. Each must keep
+- `hd_doc` gives hover its entries; formatting uses `hd_fmt`. Each must keep
   the Wasm check passing.
 - `tower-lsp-server =0.23.0`, the latest release (0.24.0-rc.1 is a
   pre-release), only in `hd_command`, on unix and windows. It needs tokio
