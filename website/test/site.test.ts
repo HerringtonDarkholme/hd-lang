@@ -263,7 +263,6 @@ describe("website build", () => {
     assert.equal(heading.replaceAll(/<[^>]+>/g, ""), slogan);
     assert.match(heading, /<span class="hero-glow">/);
     assert.match(home, /<div class="layout layout-home">/);
-    // The top bar reaches the std reference.
     assert.match(home, /<a href="\/hd-lang\/std\/">Stdlib<\/a>/);
     assert.match(home, /<a class="button button-primary" href="\/hd-lang\/tour\/">Take the tour/);
     assert.match(home, /<a class="button" href="\/hd-lang\/playground\.html">/);
