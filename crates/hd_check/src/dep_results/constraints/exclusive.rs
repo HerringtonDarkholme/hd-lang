@@ -18,6 +18,7 @@
 //! of its elements stay apart.
 
 use hd_base::{DefId, HashMap, HashSet, NodeIdx, SliceSort as _};
+use hd_tir::ir::paths::spec_overlap;
 use hd_tir::ir::{
     Body, Callee, NONE, PlaceRoot, Proj, Ref, Role, Tag, Topology, Word, local_flags, slots,
 };
@@ -479,14 +480,6 @@ fn opaque_param(s: &Inputs<'_>, c: usize, u: u32) -> bool {
         })
 }
 
-/// Whether two paths of one local overlap: no step of the one is a field
-/// other than the other's at the same depth (`ref.excl.place`).
-fn overlap(a: &[Proj], b: &[Proj]) -> bool {
-    !a.iter()
-        .zip(b)
-        .any(|p| matches!(p, (Proj::Field(x), Proj::Field(y)) if x != y))
-}
-
 /// Marks reads/coercions used only as another place's root. Every
 /// coercion chain stops at an already marked tail: O(body + chain nodes).
 pub(super) fn terminal_bases(b: &Body) -> Vec<bool> {
@@ -869,7 +862,7 @@ impl Gen<'_, '_> {
                 } = &sites[k as usize];
                 let (i, kind) = (*i, *kind);
                 if r != root
-                    || !overlap(sp, path)
+                    || !spec_overlap(sp, path)
                     || i == wi
                     || access == Access::Use && kind != Kind::Excl
                 {
@@ -1033,7 +1026,7 @@ impl Gen<'_, '_> {
                     continue;
                 }
                 let excl = kind == Kind::Excl;
-                let hit = |q: &Path| q.0 == root && overlap(&path, &q.1);
+                let hit = |q: &Path| q.0 == root && spec_overlap(&path, &q.1);
                 let mut hits = Vec::new();
                 let cw = w(c);
                 // A `&`: a write or a move in a later argument, in the

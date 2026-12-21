@@ -545,15 +545,15 @@ pub(crate) fn values(f: &Func, arity: &Arity) -> Values {
         if let Ins::TableSlot(id) | Ins::Glue(id) = ins {
             facts.open.push(*id);
         }
-        let Ins::Call(id, _) = ins else { continue };
+        let Some(id) = ins.callee() else { continue };
         if !joins.is_empty() {
-            writes_read.insert(*id);
+            writes_read.insert(id);
         }
         let Some((n, _)) = arity.get(id.idx()).copied().flatten() else {
             continue;
         };
         let args: Vec<Produced> = (0..n).map(|k| produced(at, n - 1 - k)).collect();
-        facts.sites.push(Site { callee: *id, args });
+        facts.sites.push(Site { callee: id, args });
     }
     facts.writes_read = writes_read.into_iter().collect();
     let straight = !f.body.iter().any(|ins| {
@@ -1223,16 +1223,9 @@ fn pushes_zero_constant(ins: &Ins) -> bool {
 /// blocks from `cfg`, or makes them there, and empties `cfg` when it edits
 /// the body.
 pub fn zero_releases(f: &mut Func, cfg: &mut Option<Cfg>, visit: &mut dyn FnMut()) -> bool {
-    let symbols = f.symbols.clone();
-    let release_width = |ins: &Ins| {
-        let Ins::Call(id, _) = ins else {
-            return None;
-        };
-        match &*symbols.get(*id) {
-            Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown) => Some(1),
-            Sym::Shim(_, false, width, false) => usize::try_from(*width).ok(),
-            _ => None,
-        }
+    let release_width = |ins: &Ins| match ins {
+        Ins::Count(c, _) if !c.retain => Some(usize::from(c.width)),
+        _ => None,
     };
     // A store of zero is redundant in a local known zero, with or without a
     // release in the body.
@@ -3346,7 +3339,8 @@ fn guard_end(b: &[Ins], at: usize) -> Option<usize> {
             Ins::Op(I::Unreachable | I::I32Const(_) | I::I64Const(_))
             | Ins::Static(_)
             | Ins::Static64(_)
-            | Ins::Call(_, _) => {}
+            | Ins::Call(_, _)
+            | Ins::Count(..) => {}
             _ => return None,
         }
     }
@@ -3401,7 +3395,7 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
         if let Ins::GlobalSet(global) = p {
             global_writes.insert(global, k);
         }
-        if matches!(p, Ins::Call(_, _) | Ins::CallIndirect(_, _)) {
+        if p.is_call() {
             call = k;
         }
         if ends_run(&p) {
@@ -3999,7 +3993,7 @@ fn schedule_locals(f: &mut Func, np: u32, arity: &Arity, visit: &mut impl FnMut(
             local_write[l as usize] = Some(i);
         } else if let Ins::GlobalSet(g) = f.body[i] {
             global_write.insert(g, i);
-        } else if matches!(f.body[i], Ins::Call(_, _) | Ins::CallIndirect(_, _)) {
+        } else if f.body[i].is_call() {
             call = Some(i);
         }
         stack.advance(i, effect(&f.body[i], arity, &f.symbols), visit);
@@ -4114,10 +4108,12 @@ fn effect(i: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
         Ins::GlobalGet(_) | Ins::TableSlot(_) | Ins::Glue(_) | Ins::VTable(_) => (0, 1),
         Ins::Descriptor(..) | Ins::Static(_) | Ins::Static64(_) => (0, 1),
         Ins::GlobalSet(_) => (1, 0),
-        Ins::Call(id, _) => match &*symbols.get(*id) {
-            Sym::Import(im) => (im.params.len(), im.results.len()),
-            _ => (*arity.get(id.idx())?)?,
-        },
+        Ins::Call(id, _) | Ins::Count(crate::module::Count { to: id, .. }, _) => {
+            match &*symbols.get(*id) {
+                Sym::Import(im) => (im.params.len(), im.results.len()),
+                _ => (*arity.get(id.idx())?)?,
+            }
+        }
         Ins::CallIndirect(id, _) => {
             let signature = symbols.signature(*id);
             (signature.0.len() + 1, signature.1.len())
@@ -4960,7 +4956,7 @@ fn clobbers(p: &Ins, i: &Ins) -> bool {
     match (p, i) {
         (Ins::Op(I::LocalGet(a)), Ins::Op(I::LocalSet(b) | I::LocalTee(b))) => a == b,
         (Ins::GlobalGet(g), Ins::GlobalSet(h)) => g == h,
-        (Ins::GlobalGet(_), Ins::Call(_, _) | Ins::CallIndirect(..)) => true,
+        (Ins::GlobalGet(_), i) if i.is_call() => true,
         _ => false,
     }
 }
@@ -5058,22 +5054,13 @@ pub(crate) fn renumber(f: &mut Func) {
 /// loop counter stays unproven. A void call drops each operand; a
 /// collection copy leaves its input as its result. Gives whether
 /// anything changed.
-pub fn static_counts(f: &mut Func, retain: Hash128, arity: &Arity, static_params: &[bool]) -> bool {
+pub fn static_counts(f: &mut Func, arity: &Arity, static_params: &[bool]) -> bool {
     let rewrite = |ins: &Ins| -> Option<(usize, usize)> {
-        let Ins::Call(id, _) = ins else {
+        let Ins::Count(c, _) = ins else {
             return None;
         };
-        let (operands, results) = (*arity.get(id.idx())?)?;
-        match (&*f.symbols.get(*id), operands, results) {
-            (Sym::Inst(k), n, 0) if *k == retain => Some((n, n)),
-            (
-                Sym::Helper(Helper::ReleaseRef | Helper::RetainKnown | Helper::ReleaseKnown)
-                | Sym::Shim(_, _, _, false),
-                n,
-                0,
-            ) => Some((n, n)),
-            _ => None,
-        }
+        let n = usize::from(c.width);
+        Some((n, n))
     };
     if !f.body.iter().any(|i| rewrite(i).is_some()) {
         return false;
@@ -5323,11 +5310,11 @@ pub(crate) fn quiet(sym: &Sym, f: &Func) -> Quiet {
     let mut calls = BTreeSet::new();
     let mut only = true;
     for ins in &f.body {
-        match ins {
-            Ins::Call(id, _) => {
-                calls.insert(*id);
+        match ins.callee() {
+            Some(id) => {
+                calls.insert(id);
             }
-            ins => only &= local_only(ins),
+            None => only &= local_only(ins),
         }
     }
     Quiet {
@@ -5371,10 +5358,7 @@ pub(crate) fn quiet_functions(facts: &[Option<Quiet>]) -> Vec<Option<usize>> {
 /// Makes each call of `f` whose callee `free` gives a parameter count the
 /// `drop` of its arguments; gives whether one went.
 pub(crate) fn drop_quiet_calls(f: &mut Func, free: &dyn Fn(SymId) -> Option<usize>) -> bool {
-    let gone = |ins: &Ins| match ins {
-        Ins::Call(id, _) => free(*id),
-        _ => None,
-    };
+    let gone = |ins: &Ins| ins.callee().and_then(free);
     if f.raw.is_some() || !f.body.iter().any(|ins| gone(ins).is_some()) {
         return false;
     }
@@ -5399,9 +5383,11 @@ pub(crate) fn drop_quiet_calls(f: &mut Func, free: &dyn Fn(SymId) -> Option<usiz
 pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     use crate::module::{HEAP, Val, mem};
     use wasm_encoder::BlockType;
-    if !f.body.iter().any(|i| {
-        matches!(i, Ins::Call(id, site) if !site.fresh_release && matches!(&*f.symbol(*id), Sym::Helper(Helper::RetainKnown | Helper::ReleaseKnown)))
-    }) {
+    let known = |ins: &Ins| match ins {
+        Ins::Count(c, _) if c.of == crate::module::Of::Known => Some(c.retain),
+        _ => None,
+    };
+    if !f.body.iter().any(|i| known(i).is_some()) {
         return false;
     }
     let [t, b, c] = f.locals([Val::I32, Val::I32, Val::I32]);
@@ -5422,15 +5408,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     };
     f.replay(|f, _, ins| {
         f.at = ins.call_anchor();
-        let known = match ins {
-            Ins::Call(id, site) if !site.fresh_release => match &*f.symbol(id) {
-                Sym::Helper(Helper::RetainKnown) => Some(true),
-                Sym::Helper(Helper::ReleaseKnown) => Some(false),
-                _ => None,
-            },
-            _ => None,
-        };
-        match known {
+        match known(&ins) {
             Some(true) => {
                 header(f);
                 f.op(I::I32Eqz);
@@ -5438,7 +5416,9 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 f.get(b);
                 f.get(c);
                 f.add(1);
+                let at = f.inlined_count();
                 f.op(I::I32Store(mem(HEAP, 0, 2)));
+                f.origin_at = at;
                 f.op(I::End);
             }
             Some(false) => {
@@ -5461,7 +5441,9 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 f.get(b);
                 f.get(c);
                 f.sub(1);
+                let at = f.inlined_count();
                 f.op(I::I32Store(mem(HEAP, 0, 2)));
+                f.origin_at = at;
                 f.op(I::Else);
                 // A count of 0 is a static object's, except while the
                 // collector traces: a gray object's count may have reached
@@ -5473,7 +5455,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 }
                 f.op(I::If(BlockType::Empty));
                 f.get(t);
-                f.call(Sym::Helper(Helper::ReleaseKnown));
+                f.helper(Helper::ReleaseKnown);
                 f.op(I::End);
                 f.op(I::End);
                 f.op(I::End);

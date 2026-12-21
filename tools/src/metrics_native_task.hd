@@ -51,13 +51,14 @@ fn execute!(
             .args(
                 [
                     "run",
-                    task,
+                    "metrics-native",
                     "--release",
                     "--engine",
                     "wasmtime",
                     "--time-limit",
                     "90min",
                     "--",
+                    task,
                     string(root),
                     string(cache),
                     "$keep",
@@ -150,15 +151,12 @@ tests:
                 display: "compiler 'arg with spaces'",
             }
             let (left, right) = join!(
-                tasks.results("metrics-mistakes", &hd),
-                tasks.results("metrics-mistakes", &hd),
+                tasks.results("mistakes", &hd),
+                tasks.results("mistakes", &hd),
             )
             assert_equal(left.expect("left").len(), 1)
             assert_equal(right.expect("right").len(), 1)
-            assert_equal(
-                tasks.results!("metrics-mistakes", &hd).expect("cached")[0].metric,
-                "mistakes",
-            )
+            assert_equal(tasks.results!("mistakes", &hd).expect("cached")[0].metric, "mistakes")
         spawned := process.spawned()
         assert_equal(spawned.len(), 1)
         assert_equal(spawned[0].command.input, .Some(.Null))
@@ -167,13 +165,14 @@ tests:
             &spawned[0].command.args,
             &[
                 "run",
-                "metrics-mistakes",
+                "metrics-native",
                 "--release",
                 "--engine",
                 "wasmtime",
                 "--time-limit",
                 "90min",
                 "--",
+                "mistakes",
                 "/repo",
                 "/cache",
                 "true",

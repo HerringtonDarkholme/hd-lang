@@ -22,23 +22,23 @@ mod tests {
 
     fn retain(f: &mut Func, x: u32) {
         f.get(x);
-        f.call(Sym::Inst(RETAIN));
+        f.retain(Sym::Inst(RETAIN));
     }
 
     fn release(f: &mut Func, x: u32) {
         f.get(x);
-        f.call(Sym::Helper(Helper::ReleaseRef));
+        f.helper(Helper::ReleaseRef);
     }
 
     /// Each count call takes one operand; `OTHER` takes none.
     fn arity(f: &Func) -> Arity {
         let mut a: Arity = Vec::new();
         for ins in &f.body {
-            if let Ins::Call(id, _) = ins {
+            if let Some(id) = ins.callee() {
                 if a.len() <= id.idx() {
                     a.resize(id.idx() + 1, None);
                 }
-                let other = matches!(&*f.symbol(*id), Sym::Inst(k) if *k == OTHER);
+                let other = matches!(&*f.symbol(id), Sym::Inst(k) if *k == OTHER);
                 a[id.idx()] = Some(if other { (0, 0) } else { (1, 0) });
             }
         }
@@ -46,13 +46,16 @@ mod tests {
     }
 
     fn calls(f: &Func) -> usize {
-        f.body.iter().filter(|i| matches!(i, Ins::Call(..))).count()
+        f.body
+            .iter()
+            .filter(|i| matches!(i, Ins::Call(..) | Ins::Count(..)))
+            .count()
     }
 
     fn cancels(f: &mut Func) -> bool {
         let a = arity(f);
         let before = f.body.len();
-        let changed = run(f, RETAIN, &a);
+        let changed = run(f, &a);
         assert_eq!(f.body.len(), before, "a pair becomes drops in place");
         changed
     }
@@ -80,20 +83,20 @@ mod tests {
             f.get(0);
             f.op(I::LocalTee(2));
             if known {
-                f.call(Sym::Helper(Helper::RetainKnown));
+                f.helper(Helper::RetainKnown);
             } else {
-                f.call(Sym::Inst(RETAIN));
+                f.retain(Sym::Inst(RETAIN));
             }
             f.get(1);
             f.i32(8);
             f.op(I::I32Add);
             f.op(I::Drop);
             f.get(2);
-            f.call(Sym::Helper(if known {
+            f.helper(if known {
                 Helper::ReleaseKnown
             } else {
                 Helper::ReleaseRef
-            }));
+            });
             assert!(cancels(&mut f), "known {known}");
             assert_eq!(calls(&f), 0);
         }
@@ -108,7 +111,7 @@ mod tests {
         f.get(1);
         f.set(1);
         f.op(I::LocalTee(2));
-        f.call(Sym::Inst(RETAIN));
+        f.retain(Sym::Inst(RETAIN));
         release(&mut f, 0);
         assert!(cancels(&mut f));
         assert_eq!(calls(&f), 0);
@@ -186,7 +189,7 @@ mod tests {
             for k in 0..width {
                 f.get(0);
                 f.op(I::LocalTee(2));
-                f.call(Sym::Inst(RETAIN));
+                f.retain(Sym::Inst(RETAIN));
                 // Every other pair is split by a call.
                 if k % 2 == 1 {
                     f.call(Sym::Inst(OTHER));
@@ -203,7 +206,7 @@ mod tests {
             let a = arity(&f);
             let input = f.body.len();
             let mut visits = 0;
-            assert!(run_with(&mut f, RETAIN, &a, &mut || visits += 1));
+            assert!(run_with(&mut f, &a, &mut || visits += 1));
             assert_eq!(visits, input, "{width}");
             assert_eq!(calls(&f), 3 * width / 2, "{width}");
         }

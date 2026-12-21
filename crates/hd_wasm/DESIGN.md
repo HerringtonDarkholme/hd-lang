@@ -2219,6 +2219,17 @@ references, and open values.
 - **Physical references.** Every reference is a physical address:
   a field or payload projection adds its offset, and a
   reference's identity is its address.
+- **Counts as instructions** (`Ins::Count`, #3301). Emission writes
+  each retain and release as one instruction until the optimizer is done
+  with it, as Swift SIL keeps `strong_retain` and `strong_release`
+  through its ARC optimizer. It names its runtime function, how many
+  operands it takes, whether it retains, and what its operand is: any
+  address, a known payload start, one this body made (`Of::Fresh`), or
+  a value counted by a shim with no `Drop` hook. Every count pass reads
+  that form, not the callee's symbol. The end of the rules segment makes
+  each count the call of its runtime function; a dev link does so
+  before its own steps. One predicate says which functions keep plain
+  counts and their pairs: helpers, shims and cell glue.
 - **Counts on constants** (`opt::static_counts`). A count
   whose every operand is a constant goes at link, in every pipeline. A
   constant address is null or static data, which no runtime counts:
@@ -2241,7 +2252,7 @@ references, and open values.
   The runtime's own helpers keep plain calls:
   their fields mostly hold real counts, and the test there made binary_trees
   10% slower. It runs after `static_counts` and
-  `quiet_functions`, which see the plain calls, and before `coalesce`. A
+  `quiet_functions`, which see the untested counts, and before `coalesce`. A
   checked build reports what it skips (`hd.skipped`).
 - **Inline fast paths** (`opt::inline_counts`), for the
   wasmtime target only: its pipelines carry the link pass

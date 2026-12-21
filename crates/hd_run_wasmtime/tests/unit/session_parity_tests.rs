@@ -54,9 +54,7 @@ fn write_input(
     ran: (Outcome, String, String),
 ) {
     let (outcome, out, err) = ran;
-    let Outcome::Exit(status) = outcome else {
-        panic!("input {number} ended with {outcome:?}");
-    };
+    let status = outcome.status();
     write(dir, &format!("{number}.hd"), source.as_bytes());
     write(dir, &format!("{number}.wasm"), wasm);
     write(

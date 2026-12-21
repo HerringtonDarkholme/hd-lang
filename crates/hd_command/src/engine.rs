@@ -1,4 +1,4 @@
-//! Which engine runs a program: V8 through Node (`node::NodeEngine`, the
+//! Which engine runs a program: V8 through Node (`node::run`, the
 //! developer default) or wasmtime in-process (`hd_run_wasmtime`), chosen by
 //! `--engine NAME` or else `HD_ENGINE`. wasmtime runs the default
 //! profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use hd_driver::{EngineTarget, OptLevel};
 use hd_run::journal::End;
-use hd_run::{HostSetup, Limits, Outcome, run_program};
+use hd_run::{HostSetup, Limits, RunEnd};
 
 pub(crate) use crate::node::{CaseRun, HostCase, PanicInfo, Snapshot};
 
@@ -169,11 +169,6 @@ impl From<ProgramLimits> for Limits {
         }
     }
 }
-
-/// The exit status of a run whose entry turned out cancelled
-/// (`cli.cancel.cancelled`): 128 plus SIGINT's number, the status a POSIX
-/// shell reports for a process that SIGINT ended, on every platform alike.
-pub(crate) const CANCEL_STATUS: u8 = 130;
 
 fn scaled(value: &str, suffixes: &[(&str, u64)]) -> Option<u64> {
     let end = value
@@ -404,7 +399,7 @@ pub(crate) fn run(
     (providers, c): (&[crate::node::HostProvider], &[crate::node::CLibrary]),
     sampling: Option<&Path>,
     durable: Option<&DurableEngine>,
-) -> Result<(Outcome, Vec<(u32, u32)>), String> {
+) -> Result<RunEnd, String> {
     match kind {
         EngineKind::Node => {
             if durable.is_some() {
@@ -416,19 +411,12 @@ pub(crate) fn run(
             let hd_run::artifact::Image::Wasm(wasm) = image else {
                 return Err("a .cwasm module requires wasmtime; build `--format wasm` for a portable module".into());
             };
-            let store = crate::disk_store();
-            let node = crate::node::NodeEngine {
-                host_providers: providers.to_vec(),
-                ..crate::node::NodeEngine::default()
-            };
-            let outcome = run_program(&node, wasm, &store, host).map_err(|e| e.to_string())?;
-            let frames = node.trace.lock().map_or_default(|t| t.clone());
-            Ok((outcome, frames))
+            crate::node::run(wasm, host, providers)
         }
         EngineKind::Wasmtime => {
             // The native engine binds the C providers `c` and refuses any
             // other reachable package trait before guest start.
-            wasmtime::run_program(level, image, host, c, sampling, durable)
+            wasmtime::run(level, image, host, c, sampling, durable)
         }
     }
 }
@@ -523,7 +511,7 @@ pub(crate) struct Ran {
     pub(crate) skipped: Vec<u32>,
     pub(crate) dropped: Vec<u32>,
     pub(crate) reason: Option<String>,
-    pub(crate) live: Option<(Outcome, End)>,
+    pub(crate) live: Option<(RunEnd, End)>,
 }
 
 pub(crate) enum ReplSession {
@@ -929,8 +917,8 @@ impl NodeSession {
                     ),
                 };
                 let outcome = match status.parse::<u8>() {
-                    Ok(status) => Outcome::Exit(status),
-                    Err(_) => Outcome::Internal(match error {
+                    Ok(status) => RunEnd::Exit(status),
+                    Err(_) => RunEnd::Internal(match error {
                         "null" => "the input failed".to_owned(),
                         text => Self::text(text)?,
                     }),

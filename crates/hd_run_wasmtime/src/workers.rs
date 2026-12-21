@@ -184,7 +184,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
             );
             host.workers.port = Some((rx, None));
             if let Ok(mut inst) = engine.instantiate_worker(&module, host)
-                && inst.init() == hd_run::Outcome::Exit(0)
+                && inst.init() == hd_run::RunEnd::Exit(0)
             {
                 hd_run::drive(&mut inst, usize::MAX);
             }
@@ -262,7 +262,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: u
                     // The trapped run's end: it flushes, then waits until
                     // the output writer has given every accepted byte,
                     // the report too, to the OS before the process exits.
-                    let _ = host.control(crate::host::Control::Trap { close: true });
+                    host.finish_run(true);
                     std::process::exit(3);
                 }
                 // ruled out: a trap here leaves its waiters as they were.

@@ -43,7 +43,7 @@ pub use std.collections.{List, Map}
 pub use std.format.{Display, Debug, debug, dbg}
 pub use std.cmp.{Eq, PartialOrd, Ord, Ordering}
 pub use std.hash.{Hash}
-pub use std.iter.{Iterator, Iterable}
+pub use std.iter.{Iterator, Iterable, DoubleEndedIterator, ExactSizeIterator}
 pub use std.console.{Console, ConsoleError, println}
 pub use std.task.{Suspend}
 pub use std.ops.{Copy, Clone}

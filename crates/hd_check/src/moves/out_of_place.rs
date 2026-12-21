@@ -12,6 +12,7 @@
 use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_diag::Code;
 use hd_resolve::ItemData;
+use hd_tir::ir::paths::{PathId, Paths};
 use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, Role, Tag, Word, slots};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
@@ -234,7 +235,8 @@ impl Ck<'_, '_> {
             return;
         }
         cx.follow(self.b.body(), true);
-        let mut found = self.guard_changes(cx);
+        let mut paths = GuardPaths::default();
+        let mut found = self.guard_changes(cx, &mut paths);
         let matched = found.len();
         let views = self.spec.guard_bindings.clone();
         let mut captured: Vec<(usize, LocalId)> = Vec::new();
@@ -255,7 +257,7 @@ impl Ck<'_, '_> {
                 captured.push((i, g.twin));
             }
             let viewed = (b.tags[r] == Tag::Read)
-                .then(|| local_place(b, b.data[r][0]))
+                .then(|| paths.local(b, b.data[r][0]))
                 .flatten();
             let Some((l, viewed)) = viewed else { continue };
             for i in r + 1..=g.end as usize {
@@ -265,9 +267,9 @@ impl Ck<'_, '_> {
                     Tag::Read if !cx.copied[i] && self.moves(cx, w(i)) => "moves",
                     _ => continue,
                 };
-                if let Some((m, p)) = local_place(b, b.data[i][0])
+                if let Some((m, p)) = paths.local(b, b.data[i][0])
                     && m == l
-                    && overlaps(&p, &viewed)
+                    && paths.table.may_alias_storage(p, viewed)
                 {
                     // `flow.match.guard.borrow.matched` reported it.
                     if !found.iter().any(|f| f.0 == i) {
@@ -321,14 +323,14 @@ impl Ck<'_, '_> {
     /// itself, a tuple or a call's result, reads no place the guard can
     /// name. A move of the place is `use-of-moved-value` at the arm that
     /// reads it. Cost: per guard, its instructions.
-    fn guard_changes(&self, cx: &Uses) -> Vec<(usize, &'static str)> {
+    fn guard_changes(&self, cx: &Uses, paths: &mut GuardPaths) -> Vec<(usize, &'static str)> {
         let b = self.b.body();
         let mut found = Vec::new();
         for g in &self.spec.match_guards {
             let read = g.matched.as_inst().map(|m| m.0 as usize);
             let Some((l, matched)) = read
                 .filter(|&m| b.tags[m] == Tag::Read)
-                .and_then(|m| local_place(b, b.data[m][0]))
+                .and_then(|m| paths.local(b, b.data[m][0]))
             else {
                 continue;
             };
@@ -347,13 +349,13 @@ impl Ck<'_, '_> {
                     }
                     _ => continue,
                 };
-                if let Some((m, mut p)) = local_place(b, b.data[i][0])
+                if let Some((m, mut p)) = paths.local(b, b.data[i][0])
                     && m == l
                     && {
                         if reached {
-                            p.push(Proj::Deref);
+                            p = paths.table.push(p, Proj::Deref);
                         }
-                        overlaps(&p, &matched)
+                        paths.table.may_alias_storage(p, matched)
                     }
                 {
                     found.push((i, what));
@@ -646,32 +648,42 @@ impl Ck<'_, '_> {
     }
 }
 
-/// The local a place word reaches and its path from it, through each
-/// value that reads a place (`[%r .0]` of `%r = Read [$l .p]` is
-/// `[$l .p .0]`); `None` for a place rooted at anything else.
-fn local_place(b: &Body, word: u32) -> Option<(LocalId, Vec<Proj>)> {
-    let mut p = b.decode_place(word)?;
-    loop {
-        match p.root {
-            PlaceRoot::Local(l) => return Some((l, p.proj)),
-            PlaceRoot::Value(r)
-                if (r.0 as usize) < b.len() && b.tags[r.0 as usize] == Tag::Read =>
-            {
-                let inner = b.decode_place(b.data[r.0 as usize][0])?;
-                let mut proj = inner.proj;
-                proj.extend(p.proj);
-                p = Place {
-                    root: inner.root,
-                    proj,
-                };
-            }
-            _ => return None,
-        }
-    }
+/// Resolve just the places the guards ask about. A read of another
+/// read extends its interned prefix instead of copying the chain.
+#[derive(Default)]
+struct GuardPaths {
+    table: Paths,
+    resolved: HashMap<u32, Option<(LocalId, PathId)>>,
+    pending: Vec<u32>,
 }
 
-/// Whether two paths from one local overlap: one is a prefix of the
-/// other.
-fn overlaps(a: &[Proj], c: &[Proj]) -> bool {
-    a.iter().zip(c).all(|(x, y)| x == y)
+impl GuardPaths {
+    fn local(&mut self, b: &Body, mut word: u32) -> Option<(LocalId, PathId)> {
+        // cost: each visited word is cached, even if it has no local.
+        // An in-progress entry also cuts a malformed cycle.
+        let mut base = loop {
+            if let Some(&known) = self.resolved.get(&word) {
+                break known;
+            }
+            self.resolved.insert(word, None);
+            self.pending.push(word);
+            match b.view(word).root {
+                hd_tir::ir::Root::Local(l) => break Some((LocalId::from_raw(l), PathId::ROOT)),
+                hd_tir::ir::Root::Value(v) if b.tags[v as usize] == Tag::Read => {
+                    word = b.data[v as usize][0];
+                }
+                _ => break None,
+            }
+        };
+        // cost: each pending word contributes only its own projections.
+        while let Some(w) = self.pending.pop() {
+            if let Some((_, id)) = &mut base {
+                for step in b.view(w).steps(b) {
+                    *id = self.table.push(*id, step);
+                }
+            }
+            self.resolved.insert(w, base);
+        }
+        base
+    }
 }

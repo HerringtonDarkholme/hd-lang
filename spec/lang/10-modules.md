@@ -811,13 +811,13 @@ every module has:
 | `std.format` | `Display`, `Debug`, `debug`, `dbg` |
 | `std.cmp` | `Eq`, `PartialOrd`, `Ord`, `Ordering` |
 | `std.hash` | `Hash` |
-| `std.iter` | `Iterator`, `Iterable` |
+| `std.iter` | `Iterator`, `Iterable`, `DoubleEndedIterator`, `ExactSizeIterator` |
 | `std.console` | `Console`, `ConsoleError`, `println` |
 | `std.testing` | `it`, `assert`, `assert_equal` |
 | `std.task` | `Suspend` |
 | `std.ops` | `Copy`, `Clone` |
 
-1. r[module.prelude.iterator-trait] The prelude name `Iterator` names the cursor trait `std.iter.Iterator[T]`.
+1. r[module.prelude.iterator-trait] The prelude names `Iterator`, `DoubleEndedIterator`, and `ExactSizeIterator` name the corresponding cursor traits in `std.iter`. Their methods need no explicit trait import.
 
 1. r[module.prelude.standard-surface] Every module implicitly has the public standard-library names in the table in scope, but for the `std.testing` row.
 2. r[module.prelude.test-assertions] The names `it`, `assert`, and `assert_equal` are implicitly in scope only in [test code](#r-module.test.code): `tests:` blocks, test modules, and integration test modules.

@@ -43,26 +43,15 @@
 //   in one growing set of instances, records a journal of its host calls
 //   at the import call sites, and rebuilds itself from a journal
 //   (journal.ts), as `hd_run_wasmtime`'s session does.
+import { runStatus } from "./gen/run-status.ts";
 import * as messages from "./gen/messages.ts";
 import { millisecondsNanos, timePoint, timerMilliseconds } from "./time.ts";
 import { OperationQueue } from "./operation-queue.ts";
 import { bindPackageRuntime } from "./core-package.ts";
 import { CrossError, WireHttpError as HttpError, METHODS } from "./gen/abi.ts";
 import { Dec, decodeUtf8, Enc, Err, HostContract, Ok, str, variant } from "./wire.ts";
-export {
-  CANCEL_STATUS,
-  entryCancel,
-  factHead,
-  PROGRAM_TIME_LIMIT,
-  reportIn,
-} from "./run-support.ts";
-import {
-  CANCEL_STATUS,
-  completionDelay,
-  factHead,
-  PROGRAM_TIME_LIMIT,
-  reportIn,
-} from "./run-support.ts";
+export { entryCancel, factHead, PROGRAM_TIME_LIMIT, reportIn } from "./run-support.ts";
+import { completionDelay, factHead, PROGRAM_TIME_LIMIT, reportIn } from "./run-support.ts";
 import type { End } from "./journal.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -1891,7 +1880,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       flush();
       sink.err(`${stop}\n`);
       st.reported = true;
-      status = 3;
+      status = runStatus("Stopped");
       trapped = true;
       return true;
     };
@@ -1933,7 +1922,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       }
       flush();
       sink.err(status === CANCELLED_END ? messages.CANCELLED : messages.ABANDONED);
-      status = CANCEL_STATUS;
+      status = runStatus("Cancelled");
       cancelled = true;
     };
     const handleError = async (error: unknown): Promise<RunResult | null> => {
@@ -1964,7 +1953,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       if (!st.reported) {
         sink.err(`internal error: ${(error as Dynamic).message}\n`);
       }
-      status = 3;
+      status = runStatus("Panic");
       trapped = true;
       return null;
     };
@@ -1976,7 +1965,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       }
       const programLimit = st.timeoutMs === null;
       hostPanic(programLimit ? PROGRAM_TIME_LIMIT : timeLimitReport(st.timeoutMs!), programLimit);
-      status = 3;
+      status = runStatus("Panic");
       trapped = true;
       frames = [];
     };

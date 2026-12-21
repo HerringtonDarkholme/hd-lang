@@ -78,7 +78,7 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
         } else {
             "profile.json"
         });
-        let (outcome, _) = if native {
+        let outcome = if native {
             let code = hd_run_wasmtime::precompile(&wasm, 1, true)?;
             let bytes = hd_run::artifact::encode(code, &wasm, hd_base::Hash128(0))?;
             let artifact = dir.path().join("native.cwasm");
@@ -104,7 +104,10 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
             };
             hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &host, io(), &options)?
         };
-        assert!(matches!(outcome, Outcome::Exit(3)), "deadline: {outcome:?}");
+        assert!(
+            matches!(outcome, Outcome::Panic { .. }),
+            "deadline: {outcome:?}"
+        );
         let text = std::fs::read_to_string(&output)?;
         let profile: serde_json::Value = serde_json::from_str(&text)?;
         assert!(
@@ -201,8 +204,8 @@ fn sampling_never_truncates_a_mapped_input_when_it_is_the_output()
     }
     #[cfg(not(windows))]
     {
-        let (outcome, _) = result?;
-        assert!(matches!(outcome, Outcome::Exit(3)));
+        let outcome = result?;
+        assert!(matches!(outcome, Outcome::Panic { .. }));
         let profile: serde_json::Value = serde_json::from_slice(&std::fs::read(&output)?)?;
         assert!(
             profile["threads"][0]["samples"]["length"]

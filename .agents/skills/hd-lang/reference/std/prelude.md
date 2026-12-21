@@ -22,6 +22,8 @@ The prelude: the names every module has without a `use`.
 - [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Hash.html): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
 - [`Iterator`](https://herringtondarkholme.github.io/hd-lang/std/iter/trait.Iterator.html): A source of items, produced one at a time by [`Iterator.next`].
 - [`Iterable`](https://herringtondarkholme.github.io/hd-lang/std/iter/trait.Iterable.html): What `for` iterates: a type whose [`Iterable.into_iter`] returns its cursor type `IntoIter`, an iterator of its items.
+- [`DoubleEndedIterator`](https://herringtondarkholme.github.io/hd-lang/std/iter/trait.DoubleEndedIterator.html): A cursor whose front and back share the same remaining sequence.
+- [`ExactSizeIterator`](https://herringtondarkholme.github.io/hd-lang/std/iter/trait.ExactSizeIterator.html): A cursor with a constant-time exact remaining item count.
 - [`Console`](https://herringtondarkholme.github.io/hd-lang/std/console/trait.Console.html): The capability to write standard output and standard error.
 - [`Copy`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Copy.html): Marks a type whose values copy.
 - [`Clone`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Clone.html): A type whose values `clone` duplicates.

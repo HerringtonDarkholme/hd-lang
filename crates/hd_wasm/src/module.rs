@@ -396,6 +396,7 @@ impl Remap {
             | Ins::Glue(s)
             | Ins::DrainGlue(s)
             | Ins::Descriptor(s, _) => *s = self.sym(*s),
+            Ins::Count(c, _) => c.to = self.sym(c.to),
             Ins::GlobalGet(g) | Ins::GlobalSet(g) => *g = remapped(&self.globals, g.0, *g),
             Ins::CallIndirect(sig, _) => *sig = remapped(&self.signatures, sig.0, *sig),
             Ins::Static(at) => *at = self.addr(*at),
@@ -984,6 +985,9 @@ pub enum Ins {
     Static64([DataAddr; 2]),
     /// Target and site; optimization ignores the site.
     Call(SymId, Site),
+    /// A reference count on the one operand, a call of its runtime
+    /// function until one late step lowers it (#3301, [`Count`]).
+    Count(Count, Site),
     GlobalGet(GlobalId),
     GlobalSet(GlobalId),
     /// `i32.const` of the function's slot in the function table.
@@ -1018,9 +1022,38 @@ impl Ins {
     #[must_use]
     pub fn call_anchor(self) -> Option<u32> {
         match self {
-            Self::Call(_, site) | Self::CallIndirect(_, site) => site.at,
+            Self::Call(_, site) | Self::Count(_, site) | Self::CallIndirect(_, site) => site.at,
             _ => None,
         }
+    }
+
+    /// The function a direct call or a count calls.
+    #[must_use]
+    pub fn callee(self) -> Option<SymId> {
+        match self {
+            Self::Call(id, _) | Self::Count(Count { to: id, .. }, _) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The call of its runtime function a count makes; any other
+    /// instruction, itself.
+    #[must_use]
+    pub const fn lowered(self) -> Self {
+        match self {
+            Self::Count(c, site) => Self::Call(c.to, site),
+            ins => ins,
+        }
+    }
+
+    /// Whether this calls a function, directly, as a count or through
+    /// the table.
+    #[must_use]
+    pub const fn is_call(self) -> bool {
+        matches!(
+            self,
+            Self::Call(..) | Self::Count(..) | Self::CallIndirect(..)
+        )
     }
 }
 
@@ -1034,20 +1067,43 @@ impl Ins {
 pub struct Site {
     pub at: Option<u32>,
     pub tail: bool,
-    /// A release sourced from a local allocation usually takes the last
-    /// count. Keep the call compact instead of inlining the shared path.
-    pub fresh_release: bool,
+}
+
+/// A retain or a release (#3301), of what [`Of`] says its operands are,
+/// by its runtime function or count shim `to`, which the body's edges
+/// list. It stays one instruction through the count passes, as Swift SIL
+/// keeps `strong_retain` and `strong_release` through its ARC optimizer,
+/// until a late step makes it a call ([`Func::lower_counts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Count {
+    pub to: SymId,
+    /// Its operands: 1 but for a shim's value.
+    pub width: u16,
+    pub retain: bool,
+    pub of: Of,
+}
+
+/// What a count's operands are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Of {
+    /// Any address, which std's `retain` and [`Helper::ReleaseRef`] look
+    /// up in the page table.
+    Address,
+    /// A payload start ([`Helper::RetainKnown`], [`Helper::ReleaseKnown`]).
+    Known,
+    /// A payload start of an object this body made, whose last count the
+    /// release usually takes ([`Helper::ReleaseKnown`]).
+    Fresh,
+    /// A value, or the address it lies at, by a count shim that runs no
+    /// `Drop` hook; as many operands as the shim has parameters.
+    Value,
 }
 
 impl Site {
     /// An unmarked call at `at`.
     #[must_use]
     pub const fn at(at: Option<u32>) -> Self {
-        Self {
-            at,
-            tail: false,
-            fresh_release: false,
-        }
+        Self { at, tail: false }
     }
 }
 
@@ -1204,6 +1260,7 @@ impl Func {
             Ins::Call(s, _) | Ins::TableSlot(s) | Ins::Glue(s) | Ins::DrainGlue(s) => {
                 Some(Edge::Function(s))
             }
+            Ins::Count(c, _) => Some(Edge::Function(c.to)),
             Ins::Descriptor(s, _) => Some(Edge::Function(s)),
             Ins::VTable(k) => Some(Edge::VTable(k)),
             _ => None,
@@ -1301,6 +1358,26 @@ impl Func {
         self.note_count_site(start, Some(source_len), action, subject, reason);
     }
 
+    /// Labels what is pushed next as the count whose code is being
+    /// pushed, inlined ([`crate::views::CountOrigin::inlined`]); gives
+    /// the origin to restore after it.
+    pub(crate) fn inlined_count(&mut self) -> Option<u32> {
+        let at = self.origin_at;
+        let note = at.and_then(|o| self.count_origin(o)).cloned();
+        if let (Some(note), Some(base)) = (note, self.count_origin_base)
+            && let Some(token) = u32::try_from(self.count_origins.len())
+                .ok()
+                .and_then(|k| base.checked_add(k))
+        {
+            self.count_origins.push(crate::views::CountOrigin {
+                inlined: true,
+                ..note
+            });
+            self.origin_at = Some(token);
+        }
+        at
+    }
+
     /// Annotates generated runtime count code. Its named ownership cause
     /// travels through existing remappers with an absent TIR source origin.
     pub fn note_runtime_count(
@@ -1359,6 +1436,7 @@ impl Func {
                     action,
                     subject: subject.to_owned(),
                     reason: reason.expect("a count op with no TIR statement or named site"),
+                    inlined: false,
                 });
                 token
             });
@@ -1440,18 +1518,16 @@ impl Func {
             assert_eq!(origins.len(), self.body.len());
             origins.push(self.origin_at);
         }
-        if cfg!(not(target_arch = "wasm32"))
-            && self.names_counts
-            && let Ins::Call(s, _) = &ins
-            && crate::views::helper_count_action(&self.symbols.get(*s)).is_some()
-        {
+        let action = |f: &Self| match &ins {
+            Ins::Call(s, _) => crate::views::helper_count_action(&f.symbols.get(*s)),
+            Ins::Count(c, _) => crate::views::helper_count_action(&f.symbols.get(c.to)),
+            _ => None,
+        };
+        if cfg!(not(target_arch = "wasm32")) && self.names_counts && action(self).is_some() {
             self.assert_named();
         }
         let action = if self.origins.is_some() {
-            match &ins {
-                Ins::Call(s, _) => crate::views::helper_count_action(&self.symbols.get(*s)),
-                _ => None,
-            }
+            action(self)
         } else {
             None
         };
@@ -1481,7 +1557,14 @@ impl Func {
         self.push(Ins::Op(i));
     }
 
+    /// A call of `s`; of a count shim that runs no `Drop` hook, a count
+    /// of its operands.
     pub fn call(&mut self, s: Sym) {
+        if let Sym::Shim(_, retain, width, false) = s
+            && let Ok(width) = u16::try_from(width)
+        {
+            return self.count(retain, (Of::Value, width), s);
+        }
         let id = self.intern(s);
         self.push(Ins::Call(id, Site::at(self.at)));
     }
@@ -1492,6 +1575,31 @@ impl Func {
         self.push(Ins::CallIndirect(id, Site::at(self.at)));
     }
 
+    /// A count by `to` of `width` operands of form `of` ([`Count`]).
+    pub fn count(&mut self, retain: bool, (of, width): (Of, u16), to: Sym) {
+        let to = self.intern(to);
+        let count = Count {
+            to,
+            width,
+            retain,
+            of,
+        };
+        self.push(Ins::Count(count, Site::at(self.at)));
+    }
+
+    /// A retain of the address on the stack by std's `retain`.
+    pub fn retain(&mut self, retain: Sym) {
+        self.count(true, (Of::Address, 1), retain);
+    }
+
+    /// Makes each count a call of its runtime function
+    /// ([`Ins::lowered`]).
+    pub fn lower_counts(&mut self) {
+        for ins in &mut self.body {
+            *ins = ins.lowered();
+        }
+    }
+
     /// A call of runtime count function `s`, labeled as [`Func::push`]
     /// labels a count helper's.
     pub fn count_call(&mut self, s: Sym, action: crate::views::CountAction) {
@@ -1499,7 +1607,10 @@ impl Func {
             self.assert_named();
         }
         let start = self.body.len();
-        self.call(s);
+        match (action, s) {
+            (crate::views::CountAction::Retain, s @ Sym::Inst(_)) => self.retain(s),
+            (_, s) => self.call(s),
+        }
         if let (Some(base), Some(origin)) = (self.count_origin_base, self.origin_at)
             && self.count_origin(origin).is_none()
         {
@@ -1526,6 +1637,9 @@ impl Func {
         match h {
             Helper::PanicStr => self.cold_helper(h, vec![Val::I32; 2], vec![]),
             Helper::PanicWith => self.cold_helper(h, vec![Val::I32; 4], vec![]),
+            Helper::RetainKnown => self.count(true, (Of::Known, 1), Sym::Helper(h)),
+            Helper::ReleaseRef => self.count(false, (Of::Address, 1), Sym::Helper(h)),
+            Helper::ReleaseKnown => self.count(false, (Of::Known, 1), Sym::Helper(h)),
             h => self.call(Sym::Helper(h)),
         }
         if diverges {
@@ -2126,6 +2240,10 @@ pub struct Module {
     /// without collector hooks and never collect, so `std.rt.cycle` is not
     /// linked (§23.28).
     pub acyclic: bool,
+    /// Set once the link has made each count a call
+    /// ([`Module::lower_counts`]): a function defined after that is
+    /// lowered as it is defined.
+    counts_lowered: bool,
     /// The inits whose calls do nothing once [`crate::opt::constants`]
     /// took their constant stores: the entry helpers leave them out
     /// (#1423, #1719), such as `std.time`'s list of waiting clocks in a
@@ -2251,6 +2369,7 @@ impl Module {
             frame_spills: hd_base::HashMap::default(),
             stored: BTreeMap::default(),
             acyclic: Default::default(),
+            counts_lowered: false,
             quiet_inits: BTreeSet::default(),
             const_inits: BTreeMap::default(),
             const_folded: BTreeSet::default(),
@@ -2423,7 +2542,10 @@ impl Module {
         key
     }
 
-    pub fn define(&mut self, s: Sym, f: Func) {
+    pub fn define(&mut self, s: Sym, mut f: Func) {
+        if self.counts_lowered {
+            f.lower_counts();
+        }
         let id = self.symbols.intern(s);
         assert!(
             Arc::ptr_eq(&self.symbols.0, &f.symbols.0),
@@ -3206,6 +3328,7 @@ impl Module {
                     Ins::Call(id, _) | Ins::TableSlot(id) | Ins::Glue(id) | Ins::DrainGlue(id) => {
                         rewrite(id);
                     }
+                    Ins::Count(c, _) => rewrite(&mut c.to),
                     Ins::Descriptor(id, _) => rewrite(id),
                     Ins::Op(_)
                     | Ins::Static(_)
@@ -3651,14 +3774,9 @@ impl Module {
                 self.null_release_work.1 += 1;
             }
             let nothing = matches!(ins, Ins::Op(Instruction::I32Const(0)))
-                && f.body.get(read + 1).is_some_and(|next| match next {
-                    Ins::Call(callee, _) => matches!(
-                        &*self.symbols.get(*callee),
-                        Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown)
-                            | Sym::Shim(_, false, 1, false)
-                    ),
-                    _ => false,
-                });
+                && f.body.get(read + 1).is_some_and(
+                    |next| matches!(next, Ins::Count(c, _) if !c.retain && c.width == 1),
+                );
             if nothing {
                 read += 2;
                 #[cfg(feature = "testing")]
@@ -3784,6 +3902,17 @@ impl Module {
         }
     }
 
+    /// Makes each count of each function a call of its runtime function
+    /// ([`Func::lower_counts`]), and each function defined from here on.
+    fn lower_counts(&mut self) {
+        self.counts_lowered = true;
+        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
+            if let Some(f) = f {
+                f.lower_counts();
+            }
+        });
+    }
+
     /// The arity of each function, by symbol.
     fn arities(&self) -> crate::opt::Arity {
         let mut arity = vec![None; self.symbols.len()];
@@ -3902,7 +4031,6 @@ impl Module {
             check,
             arity,
             counts: crate::count_tests::Counts {
-                retain: r.retain,
                 acyclic: self.acyclic,
                 known_inlined: inline,
                 skipped: r.checked.map(|c| c.skipped_test),
@@ -3971,6 +4099,8 @@ impl Module {
         memo.enter(self, &p, memo::Seg::Rules);
         memo.run(self, &p, memo::Seg::Rules);
         check.result()?;
+        // The segment lowered each function's counts.
+        self.counts_lowered = true;
         memo.finish(self, &p, closed);
         check.result()
     }
@@ -4198,6 +4328,7 @@ impl Module {
         if self.optimized() {
             self.optimize(session, folded, &arity, (store, &check))?;
         } else {
+            self.lower_counts();
             // An init the fold emptied is never called, in dev as in
             // release: a module that holds only constants costs a program
             // that imports it no call. The optimized pipeline skips them
@@ -4359,6 +4490,7 @@ impl Module {
             for i in &f.body {
                 match i {
                     Ins::Call(id, _)
+                    | Ins::Count(Count { to: id, .. }, _)
                     | Ins::TableSlot(id)
                     | Ins::Glue(id)
                     | Ins::DrainGlue(id)
@@ -4821,13 +4953,9 @@ impl Module {
                                 })
                         }
                         // A Wasmtime count fast path expands into a header
-                        // store plus a slow-path call. They are one source
-                        // operation and share the same count-site token.
-                        Ins::Op(Instruction::I32Store(m))
-                            if self.inline_counts() && m.offset == 0 =>
-                        {
-                            note.map(|n| n.action)
-                        }
+                        // store plus a slow-path call: one source operation,
+                        // of one count site, which its store stands for.
+                        Ins::Op(_) if note.is_some_and(|n| n.inlined) => note.map(|n| n.action),
                         _ => None,
                     };
                     if let Some(action) = action
@@ -4908,7 +5036,7 @@ impl Module {
                             body.instruction(&WasmInstruction::I32Const(at.cast_signed()))
                         }
                     }
-                    Ins::Call(c, site) => {
+                    Ins::Call(c, site) | Ins::Count(Count { to: c, .. }, site) => {
                         let callee = *index.get(*c).ok_or_else(|| undefined(c))?;
                         body.instruction(&if site.tail {
                             WasmInstruction::ReturnCall(callee)
@@ -5486,6 +5614,7 @@ fn function_origin(
             | Ins::Static(_)
             | Ins::Static64(_)
             | Ins::Call(..)
+            | Ins::Count(..)
             | Ins::TableSlot(_)
             | Ins::Glue(_)
             | Ins::DrainGlue(_)

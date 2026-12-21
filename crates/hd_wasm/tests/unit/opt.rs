@@ -18,7 +18,7 @@ mod origin_tests {
     use hd_wasm::testing::opt::*;
 
     use hd_base::Hash128;
-    use hd_wasm::testing::module::{Func, Global, Ins, Site, Sym, SymId, Symbols};
+    use hd_wasm::testing::module::{Count, Func, Global, Ins, Of, Site, Sym, SymId, Symbols};
     use hd_wasm::testing::op::{LabelListId, Op as I};
 
     use hd_wasm::testing::module::{HEAP, Val, mem};
@@ -97,6 +97,26 @@ mod origin_tests {
         Ins::Call(symbols.intern(symbol), Site::default())
     }
 
+    /// A count of one address by `to`: std's retain, or a count helper.
+    fn count(symbols: &Symbols, to: Sym) -> Ins {
+        let (retain, of) = match to {
+            Sym::Inst(_) => (true, Of::Address),
+            Sym::Helper(Helper::RetainKnown) => (true, Of::Known),
+            Sym::Helper(Helper::ReleaseKnown) => (false, Of::Known),
+            _ => (false, Of::Address),
+        };
+        let to = symbols.intern(to);
+        Ins::Count(
+            Count {
+                to,
+                width: 1,
+                retain,
+                of,
+            },
+            Site::default(),
+        )
+    }
+
     fn tracked(symbols: &Symbols, params: usize, locals: usize, body: Vec<Ins>) -> Func {
         let mut f = hd_wasm::testing::module::Module::default().func(
             "origins",
@@ -145,7 +165,7 @@ mod origin_tests {
         f.helper(Helper::ReleaseRef);
         let mut plain = f.clone();
         for ins in &mut plain.body {
-            if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
+            if let Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) = ins {
                 site.at = None;
             }
         }
@@ -162,7 +182,7 @@ mod origin_tests {
         assert_eq!(f.body.len(), 2);
         assert!(f.body.iter().any(|ins| ins.call_anchor() == Some(99)));
         for ins in &mut f.body {
-            if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
+            if let Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) = ins {
                 site.at = None;
             }
         }
@@ -183,7 +203,9 @@ mod origin_tests {
             .body
             .iter()
             .filter_map(|ins| match ins {
-                Ins::Call(_, site) | Ins::CallIndirect(_, site) => Some(site.at),
+                Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) => {
+                    Some(site.at)
+                }
                 _ => None,
             })
             .collect();
@@ -201,18 +223,20 @@ mod origin_tests {
         assert!(hd_wasm::testing::count_tests::lower(
             &mut f,
             hd_wasm::testing::count_tests::Counts {
-                retain: Hash128(1),
                 acyclic: false,
                 known_inlined: false,
                 skipped: Some(Hash128(2)),
-            }
+            },
+            true
         ));
         assert_eq!(f.at, Some(85));
         let calls: Vec<_> = f
             .body
             .iter()
             .filter_map(|ins| match ins {
-                Ins::Call(_, site) | Ins::CallIndirect(_, site) => Some(site.at),
+                Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) => {
+                    Some(site.at)
+                }
                 _ => None,
             })
             .collect();
@@ -2005,7 +2029,7 @@ mod origin_tests {
         for (dynamic, exit) in [(false, false), (true, false), (false, true)] {
             let symbols = Symbols::default();
             let retain = Hash128(7);
-            let count = call(&symbols, Sym::Inst(retain));
+            let count = count(&symbols, Sym::Inst(retain));
             let arity = vec![Some((1, 0)); symbols.len()];
             let mut body = vec![
                 Ins::Op(I::LocalGet(0)),
@@ -2028,15 +2052,12 @@ mod origin_tests {
                 count,
             ]);
             let f = run(tracked(&symbols, 2, 1, body), |f| {
-                assert_eq!(
-                    static_counts(f, retain, &arity, &[false, false]),
-                    !dynamic && !exit
-                );
+                assert_eq!(static_counts(f, &arity, &[false, false]), !dynamic && !exit);
             });
             assert_eq!(
                 f.body
                     .iter()
-                    .filter(|i| matches!(i, Ins::Call(_, _)))
+                    .filter(|i| matches!(i, Ins::Count(..)))
                     .count(),
                 usize::from(dynamic || exit)
             );
@@ -2048,14 +2069,13 @@ mod origin_tests {
         let symbols = Symbols::default();
         let retain = Hash128(7);
         let counts = [
-            call(&symbols, Sym::Inst(retain)),
-            call(&symbols, Sym::Helper(Helper::RetainKnown)),
-            call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+            count(&symbols, Sym::Inst(retain)),
+            count(&symbols, Sym::Helper(Helper::RetainKnown)),
+            count(&symbols, Sym::Helper(Helper::ReleaseRef)),
         ];
         let mut arity = vec![None; symbols.len()];
         for c in &counts {
-            let Ins::Call(id, _) = c else { unreachable!() };
-            arity[id.idx()] = Some((1, 0));
+            arity[c.callee().map_or(0, SymId::idx)] = Some((1, 0));
         }
         let op = Ins::Op;
         // Local 1 holds only constants, through a tee and a copy; local 2
@@ -2083,13 +2103,13 @@ mod origin_tests {
                 ],
             ),
             |f| {
-                assert!(static_counts(f, retain, &arity, &[false]));
+                assert!(static_counts(f, &arity, &[false]));
             },
         );
         let left: Vec<String> = f
             .body
             .iter()
-            .filter(|i| matches!(i, Ins::Call(_, _)))
+            .filter(|i| matches!(i, Ins::Count(..)))
             .map(|i| format!("{i:?}"))
             .collect();
         assert_eq!(
@@ -2290,10 +2310,7 @@ mod origin_tests {
     fn releases(f: &Func) -> usize {
         f.body
             .iter()
-            .filter(|i| {
-                matches!(i, Ins::Call(id, _) if matches!(&*f.symbol(*id),
-            Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown)))
-            })
+            .filter(|i| matches!(i, Ins::Count(c, _) if !c.retain))
             .count()
     }
 
@@ -2324,19 +2341,19 @@ mod origin_tests {
             2,
             vec![
                 Ins::Op(I::LocalGet(1)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 Ins::Op(I::I32Const(0)),
-                call(&symbols, Sym::Helper(Helper::ReleaseKnown)),
+                count(&symbols, Sym::Helper(Helper::ReleaseKnown)),
                 Ins::Op(I::LocalGet(0)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 Ins::Op(I::I32Const(7)),
                 Ins::Op(I::LocalSet(2)),
                 Ins::Op(I::LocalGet(2)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 Ins::Op(I::I32Const(0)),
                 Ins::Op(I::LocalSet(2)),
                 Ins::Op(I::LocalGet(2)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 Ins::Op(I::I32Const(0)),
                 Ins::Op(I::LocalSet(2)),
             ],
@@ -2372,7 +2389,7 @@ mod origin_tests {
                     Ins::Op(I::LocalSet(2)),
                     Ins::Op(I::End),
                     Ins::Op(I::LocalGet(2)),
-                    call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                    count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 ],
             )
         };
@@ -2406,7 +2423,7 @@ mod origin_tests {
             let mut body = vec![
                 Ins::Op(I::Loop(BlockType::Empty)),
                 Ins::Op(I::LocalGet(1)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 Ins::Op(I::LocalGet(0)),
                 Ins::Op(I::LocalSet(1)),
             ];
@@ -2446,7 +2463,7 @@ mod origin_tests {
                 Ins::Op(I::LocalSet(1)),
                 Ins::Op(I::End),
                 Ins::Op(I::LocalGet(1)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
             ],
         );
         table.labels.push(vec![0]);
@@ -2462,7 +2479,7 @@ mod origin_tests {
     fn dead_stores_go_unless_a_release_reads_them_on_some_path() {
         let symbols = Symbols::default();
         let op = Ins::Op;
-        let release = call(&symbols, Sym::Helper(Helper::ReleaseRef));
+        let release = count(&symbols, Sym::Helper(Helper::ReleaseRef));
         let zeros = |f: &Func| {
             f.body
                 .windows(2)
@@ -2528,7 +2545,7 @@ mod origin_tests {
         let op = Ins::Op;
         let guard = [
             op(I::If(BlockType::Empty)),
-            call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+            count(&symbols, Sym::Helper(Helper::ReleaseRef)),
             op(I::Unreachable),
             op(I::End),
         ];
@@ -3579,7 +3596,7 @@ mod origin_tests {
     fn a_copy_joined_by_a_branch_around_it_keeps_its_own_local() {
         let symbols = Symbols::default();
         let op = Ins::Op;
-        let release = call(&symbols, Sym::Helper(Helper::ReleaseRef));
+        let release = count(&symbols, Sym::Helper(Helper::ReleaseRef));
         for branch in [true, false] {
             let mut body = vec![
                 op(I::I32Const(7)),
@@ -3758,7 +3775,7 @@ mod origin_tests {
     fn coalescing_keeps_apart_locals_live_over_a_backedge_or_from_entry() {
         let symbols = Symbols::default();
         let op = Ins::Op;
-        let release = call(&symbols, Sym::Helper(Helper::ReleaseRef));
+        let release = count(&symbols, Sym::Helper(Helper::ReleaseRef));
         let locals = |f: &Func| f.locals.len();
         // Local 1 is read in the loop before local 2 is written there, but
         // the backedge reads 1 again: they never share.
@@ -3871,7 +3888,7 @@ mod origin_tests {
     fn coalesced_locals_never_hold_two_live_values() {
         let symbols = Symbols::default();
         let op = Ins::Op;
-        let release = call(&symbols, Sym::Helper(Helper::ReleaseRef));
+        let release = count(&symbols, Sym::Helper(Helper::ReleaseRef));
         // Locals 1 and 2 live one after the other: one local. Local 3
         // overlaps local 4, and local 5 is read before any write, so it
         // keeps its own zero while 4 is live.
@@ -3969,10 +3986,10 @@ mod origin_tests {
                 0,
                 vec![
                     Ins::Op(I::I32Const(0)),
-                    call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                    count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                     Ins::Op(I::Return),
                     Ins::Op(I::I32Const(0)),
-                    call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                    count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 ],
             ),
             |f| {
@@ -3981,7 +3998,7 @@ mod origin_tests {
         );
         assert!(matches!(
             f.body.as_slice(),
-            [Ins::Op(I::Return), Ins::Op(I::I32Const(0)), Ins::Call(_, _)]
+            [Ins::Op(I::Return), Ins::Op(I::I32Const(0)), Ins::Count(..)]
         ));
         assert_eq!(releases(&f), 1);
     }
@@ -4004,9 +4021,9 @@ mod origin_tests {
                     Ins::Op(I::LocalSet(65)),
                     Ins::Op(I::End),
                     Ins::Op(I::LocalGet(65)),
-                    call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                    count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                     Ins::Op(I::LocalGet(129)),
-                    call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                    count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 ],
             ),
             |f| {
@@ -4031,9 +4048,9 @@ mod origin_tests {
             0,
             vec![
                 Ins::Op(I::I32Const(0)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
                 Ins::Op(I::LocalGet(0)),
-                call(&symbols, Sym::Helper(Helper::ReleaseRef)),
+                count(&symbols, Sym::Helper(Helper::ReleaseRef)),
             ],
         );
         let f = run(f, |f| {

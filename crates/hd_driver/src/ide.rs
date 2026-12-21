@@ -7,12 +7,12 @@
 //! type or `use` path does. A hover
 //! checks nothing again; the queried module reads its whole `check` entry
 //! instead of the compact row a warm check takes. A references query
-//! checks again each root module that may name the target, recording what
-//! each name so spelled resolves to.
+//! reuses the resolutions of each root module under its check key.
 //!
 //! [`Packages::query`]: crate::Packages::query
 
 use hd_base::SliceSort as _;
+use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx};
 use hd_intern::PathKind;
 use hd_resolve::facts::WrittenUse;
@@ -20,6 +20,7 @@ use hd_resolve::show_ty_full;
 use hd_syntax::TokenKind;
 use hd_tir::ir::{Callee, PlaceRoot, Proj};
 use hd_types::Ty;
+use hd_types::wire::{TableWriter, Tables};
 
 use crate::{Run, body_index};
 
@@ -41,9 +42,8 @@ pub enum Ask {
     /// before the offset probed.
     Complete,
     /// What the name there refers to, and every place the root package
-    /// names it ([`crate::Output::name_uses`]). Each root module whose
-    /// text holds the name as a word is checked again, recording what
-    /// each name so spelled resolves to (`Run::records_uses`).
+    /// names it ([`crate::Output::name_uses`]). Each root module records
+    /// its resolved names once per check key (`Run::records_uses`).
     Uses,
     /// What every identifier of every module whose file starts with the
     /// query's `file` refers to, with each local's borrow source where the
@@ -199,13 +199,13 @@ pub struct Reference {
     pub declaration: Option<(usize, u32, u32)>,
 }
 
-/// Whether `text` holds `name` as a whole word, not inside a longer
-/// identifier. Cost: one substring search of the text.
-fn holds_word(text: &str, name: &str) -> bool {
-    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
-    text.match_indices(name).any(|(at, _)| {
-        !word(text[..at].chars().next_back()) && !word(text[at + name.len()..].chars().next())
-    })
+/// A written name and its resolved declaration in this run.
+#[derive(PartialEq, Eq)]
+pub(crate) struct ResolvedUse {
+    lo: u32,
+    hi: u32,
+    def: DefId,
+    kind: Kind,
 }
 
 /// What one place in the queried module names, before it is shown.
@@ -889,7 +889,7 @@ impl Run<'_> {
         let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
         let (name, (lo, hi)) = self.name_at(m, q.offset)?;
         let hit = if q.ask == Ask::Uses {
-            // What the module's fresh check or lowering resolved there,
+            // What the module's check or lowering resolved there,
             // else a declaration's own name, else a local, which no record
             // names, else what the scope binds, as a module's name.
             self.written_at(m, (lo, hi))
@@ -911,11 +911,10 @@ impl Run<'_> {
     /// ([`Self::keep_written`]); a module answers `None`, as it has no
     /// declaration to find uses of.
     fn written_at(&self, m: usize, (lo, hi): (u32, u32)) -> Option<Hit> {
-        let (def, kind) = self.written[m]
+        let &ResolvedUse { def, kind, .. } = self.written[m]
             .get()?
             .iter()
-            .filter(|u| (u.span.lo, u.span.hi) == (lo, hi))
-            .find_map(|u| self.written_def(u))?;
+            .find(|u| (u.lo, u.hi) == (lo, hi))?;
         Some(Hit {
             kind,
             ty: None,
@@ -1061,81 +1060,95 @@ impl Run<'_> {
         Some((src.text.get(lo as usize..hi as usize)?.to_owned(), (lo, hi)))
     }
 
-    /// For a uses query, the name at its offset. Cost: one search of the
-    /// queried module, once per run.
-    pub(crate) fn uses_name(&self) -> Option<&str> {
-        self.uses_name
-            .get_or_init(|| {
-                let q = self.query.as_ref().filter(|q| q.ask == Ask::Uses)?;
-                let m = (0..self.table.modules.len()).find(|&m| self.queried(m))?;
-                Some(self.name_at(m, q.offset)?.0)
-            })
-            .as_deref()
-    }
-
-    /// Whether module `m` is checked and lowered again for a uses query,
-    /// recording each target resolved at a written name spelled as the
-    /// query's ([`hd_check::comparison::SourceFacts::named`],
-    /// [`hd_resolve::ModIn::uses`], [`hd_resolve::ModIn::imports`]): each
-    /// module that may name it ([`Self::reads_entry`]). Cost: one check of
-    /// each such module, and one text comparison per resolved name.
+    /// Collect all resolved names only on a root module's first references
+    /// request for this check key. This includes imports and erroneous bodies.
     pub(crate) fn records_uses(&self, m: usize) -> bool {
-        self.uses_name().is_some() && self.reads_entry(m)
+        !self.written.is_empty()
+            && self.table.modules[m].package == 0
+            && self.written[m].get().is_none()
     }
 
-    /// Keeps module `m`'s records for the uses query: its checked bodies'
-    /// `uses`, its headers' and its imports, each at a name spelled as
-    /// the query's.
+    /// Cost: one pass over checker and lowering facts, up to two member
+    /// lookups per record. Keep source order within each set of facts.
     pub(crate) fn keep_written(
         &self,
         m: usize,
-        uses: &mut Vec<WrittenUse>,
+        uses: &[WrittenUse],
         lowered: &hd_resolve::lower::ModOut,
     ) {
-        let Some(name) = self.uses_name() else {
-            return;
-        };
-        let text = &self.texts[m];
-        let spelled =
-            |u: &&WrittenUse| text.get(u.span.lo as usize..u.span.hi as usize) == Some(name);
-        let mut all: Vec<WrittenUse> = std::mem::take(uses)
-            .into_iter()
-            .filter(|u| spelled(&u))
+        let mut index: Vec<_> = uses
+            .iter()
+            .chain(&lowered.uses)
+            .chain(&lowered.imports)
+            .filter_map(|u| {
+                let (def, kind) = self.written_def(u)?;
+                Some(ResolvedUse {
+                    lo: u.span.lo,
+                    hi: u.span.hi,
+                    def,
+                    kind,
+                })
+            })
             .collect();
-        all.extend(
-            lowered
-                .uses
-                .iter()
-                .chain(&lowered.imports)
-                .filter(spelled)
-                .cloned(),
-        );
-        let _ = self.written[m].set(all);
+        // Resolution and emission often report a callee twice in succession.
+        index.dedup();
+        let _ = self.written[m].set(index);
     }
 
-    /// Whether module `m` reads its whole `check` entry, not the compact
-    /// row a warm check takes: the queried module, and for a uses query
-    /// each root module whose text holds the name as a word, which may
-    /// name it.
-    pub(crate) fn reads_entry(&self, m: usize) -> bool {
-        self.queried(m)
-            || (self.table.modules[m].package == 0
-                && self
-                    .uses_name()
-                    .is_some_and(|name| holds_word(&self.texts[m], name)))
+    /// Use the same stable path table and code-line anchors as Check.
+    /// Cost: one row per resolved name and one per distinct path segment.
+    pub(crate) fn write_uses(&self, m: usize, index: &[ResolvedUse]) -> Vec<u8> {
+        let lines = self.lines(m);
+        let mut paths = TableWriter::new(&self.pool, &self.paths, &self.syms);
+        let mut rows = Writer::default();
+        rows.len_of(index);
+        for u in index {
+            rows.u32(paths.def(u.def));
+            rows.u8(match u.kind {
+                Kind::Item => 0,
+                Kind::Method => 1,
+                Kind::Field => 2,
+                Kind::Local => 3,
+                Kind::Module => 4,
+            });
+            lines.write(&mut rows, u.lo);
+            lines.write(&mut rows, u.hi);
+        }
+        let mut w = Writer::default();
+        paths.write(&mut w);
+        w.bytes.extend(rows.bytes);
+        w.bytes
     }
 
-    /// Every place the root package names what the query's name refers
-    /// to, its declaration among them: an output file index and a byte
-    /// span each, in file and offset order. An item's, method's, field's
-    /// or variant's are the records of each root module whose text holds
-    /// the name as a word ([`Self::records_uses`]): the exact name the
-    /// checker or lowering resolved to it. A local's are in its module,
-    /// read from its body's bindings and reads, which name no declaration.
-    ///
-    /// Cost: one path lookup or two per kept record; for a local, one
-    /// pass over the module's identifiers, one decode of its bodies and a
-    /// pass over their instructions.
+    pub(crate) fn read_uses(&self, m: usize, bytes: &[u8]) -> Option<Vec<ResolvedUse>> {
+        let lines = self.lines(m);
+        let mut r = Reader::new(bytes);
+        let paths = Tables::read(&mut r, &self.pool, &self.paths, &self.syms)?;
+        let count = r.count();
+        let mut index = Vec::with_capacity(count);
+        for _ in 0..count {
+            let def = paths.def(r.u32())?;
+            let kind = match r.u8() {
+                0 => Kind::Item,
+                1 => Kind::Method,
+                2 => Kind::Field,
+                3 => Kind::Local,
+                4 => Kind::Module,
+                _ => return None,
+            };
+            index.push(ResolvedUse {
+                def,
+                kind,
+                lo: lines.read(&mut r),
+                hi: lines.read(&mut r),
+            });
+        }
+        (r.ok() && r.at_end()).then_some(index)
+    }
+
+    /// Every use of the declaration, in file and offset order. One pass
+    /// over the resolved rows and a sort of the matches. Only a local
+    /// reads its own module's identifiers and checked bodies.
     pub(crate) fn uses(&self) -> Option<Vec<(usize, u32, u32)>> {
         self.query.as_ref().filter(|q| q.ask == Ask::Uses)?;
         let (m, name, _, target) = self.target()?;
@@ -1164,8 +1177,8 @@ impl Run<'_> {
             for (mi, written) in self.written.iter().enumerate() {
                 let file = self.table.modules[mi].file.idx();
                 for u in written.get().into_iter().flatten() {
-                    if self.written_def(u).map(|(d, _)| d) == target.def {
-                        out.push((file, u.span.lo, u.span.hi));
+                    if Some(u.def) == target.def {
+                        out.push((file, u.lo, u.hi));
                     }
                 }
             }

@@ -1,0 +1,4 @@
+use pkg.api.{current, old}
+
+pub fn both() -> i64:
+    old() + current()

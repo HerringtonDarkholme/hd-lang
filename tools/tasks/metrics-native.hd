@@ -1,0 +1,134 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_native_task.Reply
+use pkg.metrics_process.HdCommand
+use pkg.metrics_allocations
+use pkg.metrics_cache_contention
+use pkg.metrics_cache_growth
+use pkg.metrics_check_cost
+use pkg.metrics_cold_check
+use pkg.metrics_concurrency
+use pkg.metrics_determinism
+use pkg.metrics_dev_speed
+use pkg.metrics_disk
+use pkg.metrics_edit_latency
+use pkg.metrics_fetch_dedup
+use pkg.metrics_fmt
+use pkg.metrics_incremental
+use pkg.metrics_io
+use pkg.metrics_long_memory
+use pkg.metrics_long_session
+use pkg.metrics_parallel_speedup
+use pkg.metrics_pathological
+use pkg.metrics_program_perf
+use pkg.metrics_recheck_precision
+use pkg.metrics_resources
+use pkg.metrics_runtime
+use pkg.metrics_scale
+use pkg.metrics_size_heap
+use pkg.metrics_startup
+use pkg.metrics_test_latency
+use pkg.metrics_test_perf
+use pkg.metrics_model.Target
+use pkg.metrics_mistake_run.Corpus
+use pkg.metrics_mistakes.judge
+use std.cli.{Args, args}
+use std.encoding.json.encode
+use std.fs.{FsRead, FsWrite}
+use std.path.Path
+use std.process.{Process, ExitCode}
+use std.time.Clock
+use std.host.{Signals, Signal, Env, Sys}
+use std.task.race
+
+fn mistakes!(
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ Console + FsRead + FsWrite + Process + Clock:
+    corpus := Corpus::new(root, cache, keep)
+    outcomes := corpus.outcomes!(hd)?
+    let mut results = []
+    # cost: judge three fixed groups over one shared corpus run.
+    for name in ["mistakes", "diag-location", "fixit-safety"]:
+        results.extend(judge(name, &*outcomes)?)
+    .Ok(results)
+
+fn measure!(
+    name: string,
+    root: Path,
+    hd: &HdCommand,
+    cache: Path,
+    memo: Path,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ Console + FsRead + FsWrite + Process + Clock + Env + Sys:
+    match name:
+        "allocations" => metrics_allocations.run!(root, hd, cache, keep)
+        "cache-contention" => metrics_cache_contention.run!(root, hd, cache, memo, keep)
+        "cache-growth" =>
+            metrics_cache_growth.run!(root, hd, memo, keep, [("HD_CACHE", .Some(string(cache)))])
+        "check-cost" => metrics_check_cost.run!(root, hd, cache, memo, keep)
+        "cold-check" => metrics_cold_check.run!(root, hd, cache, memo, keep)
+        "concurrency" => metrics_concurrency.run!(root, hd, cache, keep)
+        "determinism" => metrics_determinism.run!(root, hd, cache, keep)
+        "dev-speed" => metrics_dev_speed.run!(root, hd, cache, keep)
+        "disk" => metrics_disk.run!(root, hd, keep)
+        "edit-latency" => metrics_edit_latency.run!(root, hd, cache, memo, keep)
+        "fetch-dedup" => metrics_fetch_dedup.run!(root, hd, cache, memo, keep)
+        "fmt" => metrics_fmt.run!(root, hd, cache, keep)
+        "host-call-overhead" => metrics_program_perf.run!(name, root, hd, cache, keep)
+        "incremental-soundness" => metrics_incremental.run!(root, hd, cache, keep)
+        "integration-test-perf" => metrics_test_perf.run!(name, root, hd, cache, keep)
+        "io-per-check" => metrics_io.run!(root, hd, cache, keep)
+        "long-run-memory" => metrics_long_memory.run!(root, hd, cache, keep)
+        "long-session" => metrics_long_session.run!(root, hd, cache, memo, keep)
+        "mistakes" => mistakes!(root, hd, cache, keep)
+        "parallel-speedup" => metrics_parallel_speedup.run!(root, hd, cache, memo, keep)
+        "pathological" => metrics_pathological.run!(root, hd, cache, keep)
+        "proptest-perf" => metrics_test_perf.run!(name, root, hd, cache, keep)
+        "recheck-precision" => metrics_recheck_precision.run!(root, hd, cache, memo, keep)
+        "resources" => metrics_resources.run!(root, hd, cache, keep)
+        "runtime" => metrics_runtime.run!(root, hd, cache, keep)
+        "scale" => metrics_scale.run!(root, hd, cache, keep)
+        "serde-throughput" => metrics_program_perf.run!(name, root, hd, cache, keep)
+        "size-startup-heap" => metrics_size_heap.run!(root, hd, cache, keep)
+        "startup" => metrics_startup.run!(root, hd, cache, memo, keep)
+        "suspension-overhead" => metrics_program_perf.run!(name, root, hd, cache, keep)
+        "test-latency" => metrics_test_latency.run!(root, hd, cache, memo, keep)
+        "text-throughput" => metrics_program_perf.run!(name, root, hd, cache, keep)
+        "unit-test-perf" => metrics_test_perf.run!(name, root, hd, cache, keep)
+        _ => .Err(.Host("unknown native metric: $name"))
+
+fn run!(
+) -> Result[void, ToolError] $ Args + Console + FsRead + FsWrite + Process + Clock + Env + Sys:
+    values := args()
+    if values.len() < 7:
+        return .Err(
+            .Host("metrics-native needs NAME ROOT CACHE KEEP DISPLAY MEMO COMMAND [ARGS...]"),
+        )
+    hd := HdCommand { display: values[4], argv: values.slice(6, values.len()) }
+    results := measure!(
+        values[0],
+        Path(values[1]),
+        &hd,
+        Path(values[2]),
+        Path(values[5]),
+        values[3] == "true",
+    )?
+    println(encode(Reply { result: results }).map_err(fn(error): ToolError.Host("$error"))?)
+    .Ok(())
+
+fn interrupted!(kind: Signal) -> Result[void, ToolError] $ Signals:
+    $.use(Signals).wait!(kind)
+    .Err(.Host("metrics-native interrupted"))
+
+pub fn main!(
+) -> ExitCode $ Args + Console + Signals + FsRead + FsWrite + Process + Clock + Env + Sys:
+    match race!(run(), interrupted(.Interrupt), interrupted(.Terminate)):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            println(
+                encode(Reply { error: .Some("$error") })
+                    .expect("error reply contains only strings"),
+            )
+            ExitCode(0)

@@ -733,7 +733,7 @@ fn body_func<'i>(
         if let Some((base, size)) = em.stack_frame {
             crate::wide::locals_frame(&mut em.f, base, size);
         }
-        payload::specialize(&mut em.f, input.runtime.retain, &mut || {});
+        payload::specialize(&mut em.f, &mut || {});
         return Ok(em.f);
     };
     let held = if sub == 0 {
@@ -3138,14 +3138,17 @@ impl Em<'_, '_, '_> {
         if self.susp.is_some() || self.b.tail_calls.binary_search(&i).is_err() {
             return;
         }
-        let Some(k) = (start..self.f.body.len())
-            .rev()
-            .find(|&k| matches!(self.f.body[k], Ins::Call(..) | Ins::CallIndirect(..)))
-        else {
+        let Some(k) = (start..self.f.body.len()).rev().find(|&k| {
+            matches!(
+                self.f.body[k],
+                Ins::Call(..) | Ins::Count(..) | Ins::CallIndirect(..)
+            )
+        }) else {
             return;
         };
         let instance = match self.f.body[k] {
             Ins::Call(id, _) => matches!(&*self.f.symbol(id), Sym::Inst(_)),
+            Ins::Count(..) => false,
             _ => true,
         };
         if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = &mut self.f.body[k]

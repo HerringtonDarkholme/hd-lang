@@ -5,20 +5,14 @@ use std::task::Poll;
 use std::time::Instant;
 
 use hd_run::journal::End;
-use hd_run::{Instance, Outcome, StartError};
+use hd_run::{Instance, RunEnd, StartError};
 const CANCELLED_END: i32 = -2;
 use wasmtime::{Store, Trap, TypedFunc, WasmBacktrace};
 
 use crate::cancel::{CancelStep, HostCancel};
 use crate::host::boundary::with_engine;
-use crate::host::{Control, Host, Stop, complete, deadlock, deliver_batch};
+use crate::host::{Host, Stop, complete, deadlock, deliver_batch};
 use crate::limits;
-
-/// The status of a run whose root ended cancelled, or that a request
-/// stopped while Wasm ran (`req.entry.cancelled.status`,
-/// `cli.cancel.cancelled`), as the Node host's
-/// `CANCEL_STATUS`.
-pub(crate) const CANCEL_STATUS: i32 = 130;
 
 /// A running program.
 pub struct WasmtimeInstance {
@@ -60,14 +54,10 @@ pub struct WasmtimeInstance {
     /// A scenario's `hd.scenario.cleanup`, when the module links it.
     cleanup: Option<TypedFunc<(), i32>>,
     /// How the run ended, once it has.
-    pub(crate) done: Option<Outcome>,
+    pub(crate) done: Option<RunEnd>,
     /// A property keeps successful instances and their host state between bodies.
     pub(crate) close_on_end: bool,
     pub(crate) last_trapped: bool,
-    /// The last Wasm trap's frames, innermost first: function index and
-    /// module byte offset, which a test report symbolizes
-    /// (`crates/hd_wasm/DESIGN.md` §15.9).
-    pub(crate) last_frames: Vec<(u32, u32)>,
     /// Whether a session's stop ended the run: `Stopped` while Wasm ran,
     /// `Cancelled` while it waited. For the input's `End` row.
     pub(crate) halt: Option<End>,
@@ -103,7 +93,6 @@ impl WasmtimeInstance {
             done: None,
             close_on_end: true,
             last_trapped: false,
-            last_frames: Vec::new(),
             halt: None,
             linker: None,
         }
@@ -200,7 +189,6 @@ impl WasmtimeInstance {
         self.cancelled = None;
         self.done = None;
         self.last_trapped = false;
-        self.last_frames.clear();
         self.halt = None;
         Ok(())
     }
@@ -376,29 +364,20 @@ impl WasmtimeInstance {
     ///
     /// # Errors
     /// The engine could not write it.
-    pub fn end_durable(&mut self, outcome: &Outcome) -> Result<(), String> {
+    pub fn end_durable(&mut self, outcome: &RunEnd) -> Result<(), String> {
         let host = self.store.data();
-        let end = match (outcome, host.panic_report()) {
-            (Outcome::Internal(_), _) => return Ok(()),
-            (Outcome::Panic(p), _) if p.category == messages::TIME_LIMIT_CATEGORY => return Ok(()),
-            (Outcome::Exit(_), Some(report))
-                if crate::testing::PanicInfo::from_report(report).category
-                    == messages::TIME_LIMIT_CATEGORY =>
-            {
+        let end = match outcome {
+            RunEnd::Internal(_) | RunEnd::Diverged => return Ok(()),
+            RunEnd::Panic { category, .. } if category == messages::TIME_LIMIT_CATEGORY => {
                 return Ok(());
             }
-            (Outcome::Panic(p), _) => hd_run::durable::End::Panic(hd_run::durable::Panic {
-                category: p.category.clone(),
-                message: p.message.clone(),
+            RunEnd::Panic {
+                category, message, ..
+            } => hd_run::durable::End::Panic(hd_run::durable::Panic {
+                category: category.clone(),
+                message: message.clone(),
             }),
-            (Outcome::Exit(_), Some(report)) => {
-                let info = crate::testing::PanicInfo::from_report(report);
-                hd_run::durable::End::Panic(hd_run::durable::Panic {
-                    category: info.category,
-                    message: info.message,
-                })
-            }
-            (Outcome::Exit(status), None) => hd_run::durable::End::Exit(*status),
+            other => hd_run::durable::End::Exit(other.status()),
         };
         with_engine(host, |engine| engine.end(&end))
             .map(drop)
@@ -451,19 +430,16 @@ impl WasmtimeInstance {
     /// written, and the run ends with status 1. The engine keeps the
     /// message (`Tier1::diverged`), and the embedder reports it as its
     /// refusal of the resume (`cli.resume.diverged`), in its own format.
-    fn diverged(&mut self) -> Outcome {
+    fn diverged(&mut self) -> RunEnd {
         let host = self.store.data_mut();
         host.end_replay();
         host.flush();
-        self.finish(Control::Exit {
-            status: 1,
-            close: self.close_on_end,
-        })
+        self.finish(RunEnd::Diverged)
     }
 
     /// The program ended as `how` says while a durable resume still
     /// replayed: the divergence's end of the run.
-    fn ended_early(&mut self, how: &str) -> Option<Outcome> {
+    fn ended_early(&mut self, how: &str) -> Option<RunEnd> {
         let engine = self.store.data().durable.clone()?;
         engine
             .lock()
@@ -475,28 +451,21 @@ impl WasmtimeInstance {
     /// Ends the run with status `status`, writing the held output; a
     /// durable resume that ends before its journal does diverged, and
     /// ends with status 1.
-    fn end(&mut self, status: i32) -> Outcome {
+    fn end(&mut self, status: i32) -> RunEnd {
         if let Some(outcome) = self.ended_early(&format!("ended with status {status}")) {
             return outcome;
         }
-        self.finish(Control::Exit {
-            status,
-            close: self.close_on_end,
-        })
+        self.finish(RunEnd::Exit(status.to_le_bytes()[0]))
     }
 
-    fn finish(&mut self, event: Control) -> Outcome {
+    fn finish(&mut self, o: RunEnd) -> RunEnd {
         if let Some(report) = &self.report
             && let Some(instance) = self.instance
             && let Some(text) = report.summary(instance, &mut self.store, &mut self.count_pairs)
         {
             self.store.data_mut().err(&text);
         }
-        let o = self
-            .store
-            .data_mut()
-            .control(event)
-            .expect("a run termination returns its outcome");
+        self.store.data_mut().finish_run(self.close_on_end);
         self.done = Some(o.clone());
         o
     }
@@ -504,7 +473,7 @@ impl WasmtimeInstance {
     /// Reports a trap as the Node host does and ends the run with status 3,
     /// or with 130 for a run the host may cancel that a request stopped
     /// while Wasm ran (`cancel.rs`).
-    pub(crate) fn trapped(&mut self, e: &wasmtime::Error) -> Outcome {
+    pub(crate) fn trapped(&mut self, e: &wasmtime::Error) -> RunEnd {
         if matches!(e.downcast_ref::<Stop>(), Some(Stop::EndCase)) {
             return self.end(0);
         }
@@ -521,7 +490,7 @@ impl WasmtimeInstance {
         // contract, an exhausted heap) has none, as on the Node host.
         // A step's panic has the step instance's frames, in the same
         // module.
-        self.last_frames = match (e.downcast_ref::<Trap>(), e.downcast_ref::<WasmBacktrace>()) {
+        let frames = match (e.downcast_ref::<Trap>(), e.downcast_ref::<WasmBacktrace>()) {
             _ if let Some(Stop::Step(_, frames)) = e.downcast_ref::<Stop>() => frames.clone(),
             (Some(_), Some(trace)) if !limits::is_heap_exhausted(e) => trace
                 .frames()
@@ -536,12 +505,19 @@ impl WasmtimeInstance {
         if report_stop(host, e) {
             self.halt = Some(End::Stopped);
         }
-        let close = self.close_on_end;
-        self.finish(if stopped {
-            Control::Stop { close }
+        let end = if stopped {
+            RunEnd::Cancelled
+        } else if let Some(info) = host.take_panic() {
+            RunEnd::Panic {
+                category: info.category,
+                message: info.message,
+                frames,
+                reported: true,
+            }
         } else {
-            Control::Trap { close }
-        })
+            RunEnd::Stopped
+        };
+        self.finish(end)
     }
 
     /// Ends the run after `error` from the host wait, where the root
@@ -550,7 +526,7 @@ impl WasmtimeInstance {
     /// run, and the input ends as a panicking input does, reported as
     /// `cancelled`. Any other error, or a stop of a module without
     /// `hd.cancel`, is a trap.
-    fn interrupted(&mut self, error: &wasmtime::Error) -> Outcome {
+    fn interrupted(&mut self, error: &wasmtime::Error) -> RunEnd {
         let Some(cancel) = self
             .cancel
             .clone()
@@ -574,11 +550,8 @@ impl WasmtimeInstance {
             return self.trapped(&error);
         }
         self.last_trapped = true;
-        self.last_frames.clear();
         self.store.data_mut().err(messages::CANCELLED);
-        self.finish(Control::Trap {
-            close: self.close_on_end,
-        })
+        self.finish(RunEnd::Stopped)
     }
 
     /// The wake a replayed input's record holds where it waits now; a
@@ -673,7 +646,7 @@ impl WasmtimeInstance {
     /// pending, or the end of a trap. A root that ended cancelled ends the
     /// run with `cancelled` on standard error and status 130
     /// (`cli.cancel.cancelled`).
-    fn step(&mut self) -> Poll<Outcome> {
+    fn step(&mut self) -> Poll<RunEnd> {
         if let Err(error) = self.host_cancel_step() {
             return Poll::Ready(self.trapped(&error));
         }
@@ -737,7 +710,13 @@ impl WasmtimeInstance {
                     } else {
                         messages::CANCELLED
                     });
-                    return Poll::Ready(self.end(CANCEL_STATUS));
+                    let end = RunEnd::Cancelled;
+                    if let Some(diverged) =
+                        self.ended_early(&format!("ended with status {}", end.status()))
+                    {
+                        return Poll::Ready(diverged);
+                    }
+                    return Poll::Ready(self.finish(end));
                 }
                 Poll::Ready(self.end(status))
             }
@@ -747,7 +726,7 @@ impl WasmtimeInstance {
 }
 
 impl Instance for WasmtimeInstance {
-    fn init(&mut self) -> Outcome {
+    fn init(&mut self) -> RunEnd {
         if let Some(outcome) = &self.done {
             return outcome.clone();
         }
@@ -761,13 +740,13 @@ impl Instance for WasmtimeInstance {
             .call(&mut self.store)
         {
             Ok(()) => match self.store.data().check_deadline() {
-                Ok(()) => Outcome::Exit(0),
+                Ok(()) => RunEnd::Exit(0),
                 Err(error) => self.trapped(&error),
             },
             Err(e) => self.trapped(&e),
         }
     }
-    fn poll(&mut self) -> Poll<Outcome> {
+    fn poll(&mut self) -> Poll<RunEnd> {
         if let Some(o) = &self.done {
             return Poll::Ready(o.clone());
         }

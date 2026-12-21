@@ -20,7 +20,7 @@ fn s<T: Sample>(seed: u32) -> T {
 macro_rules! integer_samples { ($($t:ty),*) => {$(impl Sample for $t {
     fn sample(seed: u32) -> Self { Self::try_from(seed % 97 + 1).unwrap() }
 })*}; }
-integer_samples!(u8, u32, u64, usize, i32, i64);
+integer_samples!(u8, u16, u32, u64, usize, i32, i64);
 impl Sample for bool {
     fn sample(seed: u32) -> Self {
         seed.is_multiple_of(2)
@@ -185,7 +185,16 @@ impl Sample for crate::module::Site {
         Self {
             at: s(seed),
             tail: s(seed + 1),
-            fresh_release: s(seed + 2),
+        }
+    }
+}
+impl Sample for crate::module::Count {
+    fn sample(seed: u32) -> Self {
+        Self {
+            to: s(seed),
+            width: s(seed + 1),
+            retain: s(seed + 2),
+            of: crate::module::Of::Fresh,
         }
     }
 }
@@ -346,6 +355,7 @@ impl Sample for CountOrigin {
             action: s(seed + 2),
             subject: s(seed + 3),
             reason: s(seed + 4),
+            inlined: s(seed + 5),
         }
     }
 }
@@ -1100,6 +1110,15 @@ pub fn round_trip_records() {
     check(&Ins::Static(s(11)));
     check(&Ins::Static64(s(11)));
     check(&Ins::Call(s(11), s(12)));
+    check(&Ins::Count(s(11), s(12)));
+    for of in [
+        crate::module::Of::Address,
+        crate::module::Of::Known,
+        crate::module::Of::Fresh,
+        crate::module::Of::Value,
+    ] {
+        check(&of);
+    }
     check(&Ins::GlobalGet(s(11)));
     check(&Ins::GlobalSet(s(11)));
     check(&Ins::TableSlot(s(11)));

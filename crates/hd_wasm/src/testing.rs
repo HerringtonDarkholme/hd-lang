@@ -179,9 +179,9 @@ pub mod module {
         module.drop_null_releases(id)
     }
     pub use crate::module::{
-        Address, BUF, CYCLIC, DataAddr, DataId, DescriptorKey, Func, Global, HEADER, HEAP, Import,
-        Ins, Module, Numbers, Reached, STATIC_BASE, Site, Sym, SymId, Symbols, Val, WasmVal, Word,
-        descriptor_slot, mem,
+        Address, BUF, CYCLIC, Count, DataAddr, DataId, DescriptorKey, Func, Global, HEADER, HEAP,
+        Import, Ins, Module, Numbers, Of, Reached, STATIC_BASE, Site, Sym, SymId, Symbols, Val,
+        WasmVal, Word, descriptor_slot, mem,
     };
 }
 pub mod op {

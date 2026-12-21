@@ -478,17 +478,33 @@ pub(crate) struct Formals<'a> {
     pub defaults: &'a [bool],
     /// Whether the final parameter is a vararg (`fn.vararg.form`).
     pub variadic: bool,
-    /// Per parameter: the inferred type parameters it names, by generic
-    /// index, so the inference join checks arguments that share one
-    /// (`types.generic.infer.join.other-conflict`).
-    pub inferred: &'a [Vec<usize>],
+    /// The uninstantiated signature and number of written type arguments
+    /// (including placeholders) for the inference join.
+    member: Option<(&'a crate::fnref::Member, usize)>,
     /// A concrete function-type view of a bare generic parameter's one
     /// `Fn` or `FnMut` bound. It supplies closure parameter types without
     /// fixing the parameter to the dynamic `fn` representation.
-    pub closure_wants: Option<&'a [Option<FnWant>]>,
+    pub closure_wants: &'a [Option<FnWant>],
     /// The callee's crossing parameters (`fn.crossing.parameter`), by
     /// index among `params`.
     pub crossing: &'a [hd_resolve::Crossing],
+}
+
+impl<'a> Formals<'a> {
+    // Optional per-parameter facts use empty slices when the call has
+    // no declaration. Local defaults come from LocalDefaults.
+    fn new(params: &'a [(Symbol, Ty)], destination: ArgumentDestination) -> Self {
+        Formals {
+            params,
+            destination,
+            hints: &[],
+            defaults: &[],
+            variadic: false,
+            member: None,
+            closure_wants: &[],
+            crossing: &[],
+        }
+    }
 }
 
 /// Whether a closure written for parameter `j` may capture local
@@ -498,8 +514,8 @@ pub(crate) struct Formals<'a> {
 /// one for a crossing parameter whose bound names a lifetime
 /// (`ref.frozen.lifetime`). Any other `fn(..)` value holds no local
 /// reference (`ref.local.fn-static`).
-fn lends(formals: &Formals<'_>, j: usize, want: Option<FnWant>) -> bool {
-    match formals.crossing.iter().find(|c| usize::from(c.param) == j) {
+fn lends(crossing: &[hd_resolve::Crossing], j: usize, want: Option<FnWant>) -> bool {
+    match crossing.iter().find(|c| usize::from(c.param) == j) {
         Some(c) => c.lifetime != 0,
         None => want.is_some_and(|f| f.scoped),
     }
@@ -520,66 +536,30 @@ pub(crate) struct FnWant {
     pub scoped: bool,
 }
 
-/// Whether a pre-instantiation formal type is a bare occurrence of type
-/// parameter `i` of `owner`, with at most an outer permission on it.
-/// Wrapped occurrences (`Tree[T]`) unify through the parameter instead and
-/// never join here.
-fn bare_param(pool: hd_types::Types<'_>, t: Ty, owner: DefId, i: usize) -> bool {
-    matches!(
-        pool.get(t),
-        TyData::Param(p) if p.owner == owner && p.index as usize == i
-    )
+/// A bare formal names at most one generic. Wrapped occurrences unify
+/// through the parameter instead of joining. Cost: one indexed lookup,
+/// independent of the number of generics.
+fn bare_param(pool: hd_types::Types<'_>, m: &crate::fnref::Member, j: usize) -> Option<usize> {
+    let TyData::Param(p) = pool.get(m.sig.params.get(j)?.1) else {
+        return None;
+    };
+    let index = usize::from(p.index);
+    (p.owner == m.def && index < m.sig.generics.len()).then_some(index)
 }
 
-/// Per-formal inferred generic indices for the join check: a formal joins
-/// every group for a type parameter of `owner` it names bare, unless an
-/// explicit argument was written for it. `sig` must align with `formals`;
-/// any extra formal joins nothing. `_` placeholders count as explicit and
-/// keep today's behavior.
-fn inferred_formals(
-    ck: &Ck,
-    owner: DefId,
-    sig: &FnSig,
-    explicit: &[Ty],
-    formals: &[(Symbol, Ty)],
-) -> Vec<Vec<usize>> {
+/// Closure inputs from a bare generic's function bound, before the
+/// argument fixes the concrete function type.
+fn fn_bound_formals(ck: &Ck, m: &crate::fnref::Member) -> Vec<Option<FnWant>> {
     let pool = ck.pool();
-    formals
-        .iter()
-        .zip(sig.params.iter())
-        .map(|(_, (_, s))| {
-            (0..sig.generics.len())
-                .filter(|&i| explicit.get(i).is_none() && bare_param(pool, *s, owner, i))
-                .collect()
-        })
-        .chain(std::iter::repeat_with(Vec::new))
-        .take(formals.len())
-        .collect()
-}
-
-/// Per-formal expected function types supplied by a bare generic
-/// parameter's `Fn` or `FnMut` bound. The argument still infers the
-/// concrete `F`; this view only gives an unannotated closure its input
-/// types, and marks an `Fn` bound read-only.
-fn fn_bound_formals(
-    ck: &Ck,
-    owner: DefId,
-    sig: &FnSig,
-    formals: &[(Symbol, Ty)],
-    inst: &dyn Fn(Ty) -> Ty,
-) -> Vec<Option<FnWant>> {
-    let pool = ck.pool();
-    formals
-        .iter()
-        .zip(&sig.params)
-        .map(|(_, (_, raw))| {
-            let index = (0..sig.generics.len()).find(|&i| bare_param(pool, *raw, owner, i))?;
-            let mut want = fn_bound_want(ck, &sig.generics[index], inst)?;
+    (0..m.sig.params.len())
+        .map(|j| {
+            let index = bare_param(pool, m, j)?;
+            let mut want = fn_bound_want(ck, &m.sig.generics[index], &|ty| m.inst(pool, ty))?;
             want.scoped = crate::local_refs::scoped_fn_generic(
                 pool,
                 ck.cx.names.known.static_bound,
-                owner,
-                sig,
+                m.def,
+                &m.sig,
                 index,
             );
             Some(want)
@@ -716,18 +696,19 @@ pub(crate) fn takes_arguments(name: &str, count: usize) -> String {
     }
 }
 
-/// Records this argument's type for each inferred generic its formal names
+/// Records this argument's type for the inferred generic its formal names
 /// and reports whether it conflicts with an earlier one for the same
 /// generic (`types.generic.infer.join.other-conflict`).
 fn join_arg(
     ck: &mut Ck,
-    groups: Option<&[usize]>,
+    group: Option<usize>,
     first: &mut HashMap<usize, Ty>,
     mark: hd_diag::DiagMark,
     t: Ty,
     e: NodeRef<'_>,
     what: &str,
 ) -> bool {
+    let Some(g) = group else { return false };
     // Literals take the solved type (`types.generic.infer.join.literal`,
     // and string injection): they never constrain the join either way.
     // Parentheses do not change the value.
@@ -749,18 +730,10 @@ fn join_arg(
     if ck.diags.errors_since(mark) > 0 {
         return false;
     }
-    let Some(gs) = groups else {
-        return false;
-    };
-    for g in gs {
-        if let Some(&prev) = first.get(g) {
-            if ck.infer_other_conflict(prev, t, e, what) {
-                return true;
-            }
-        } else {
-            first.insert(*g, t);
-        }
+    if let Some(&prev) = first.get(&g) {
+        return ck.infer_other_conflict(prev, t, e, what);
     }
+    first.insert(g, t);
     false
 }
 
@@ -2551,20 +2524,9 @@ impl Ck<'_, '_> {
             let form = call.form;
             let formals: Vec<(Symbol, Ty)> =
                 form.names.iter().copied().zip(ps.iter().copied()).collect();
-            let defaults: Vec<bool> = form.defaults.iter().map(Option::is_some).collect();
-            // Local parameters use the instantiated function type.
-            let inferred: Vec<Vec<usize>> = vec![Vec::new(); formals.len()];
             let parameter_hints = self.parameter_hints(result, &formals, call.want)?;
-            let formals = Formals {
-                hints: &parameter_hints,
-                params: &formals,
-                defaults: &defaults,
-                variadic: false,
-                inferred: &inferred,
-                closure_wants: None,
-                destination: ArgumentDestination::Call,
-                crossing: &[],
-            };
+            let mut formals = Formals::new(&formals, ArgumentDestination::Call);
+            formals.hints = &parameter_hints;
             self.local_defaults = Some(crate::local::LocalDefaults {
                 defaults: form.defaults.clone(),
                 vars: call.vars.clone(),
@@ -2583,20 +2545,8 @@ impl Ck<'_, '_> {
                 .enumerate()
                 .map(|(i, t)| (self.cx.names.syms.intern(&format!("${i}")), *t))
                 .collect();
-            let defaults = vec![false; ps.len()];
-            // Function values keep today's behavior: without a declaration
-            // there is no explicit/inferred split to read.
-            let inferred: Vec<Vec<usize>> = vec![Vec::new(); formals.len()];
-            let formals = Formals {
-                hints: &[],
-                params: &formals,
-                defaults: &defaults,
-                variadic: inputs == Inputs::Rest,
-                inferred: &inferred,
-                closure_wants: None,
-                destination: ArgumentDestination::Call,
-                crossing: &[],
-            };
+            let mut formals = Formals::new(&formals, ArgumentDestination::Call);
+            formals.variadic = inputs == Inputs::Rest;
             self.check_args(&formals, 0, args, n, "the function value")?
         };
         if let Some(call) = &form
@@ -2724,7 +2674,7 @@ impl Ck<'_, '_> {
     fn trailing_want(&self, formals: &Formals<'_>, skip: usize, rest_len: usize) -> Option<FnWant> {
         let pool = self.pool();
         let f = formals
-            .closure_wants?
+            .closure_wants
             .get((skip + rest_len).checked_sub(1)?)
             .copied()
             .flatten()?;
@@ -2798,16 +2748,8 @@ impl Ck<'_, '_> {
                 }
             }
         }
-        let formals = Formals {
-            hints: &[],
-            params,
-            defaults: &[],
-            variadic: false,
-            inferred: &[],
-            closure_wants: Some(&closure_wants),
-            destination,
-            crossing: &[],
-        };
+        let mut formals = Formals::new(params, destination);
+        formals.closure_wants = &closure_wants;
         self.check_args(&formals, 0, args, n, name)
     }
 
@@ -3150,6 +3092,104 @@ impl Ck<'_, '_> {
                     && matches!(pool.get(self.infer.shallow(pool, p.1)), TyData::Infer(_))
             })
             .collect();
+        let mut read_only_named = Vec::new();
+        // Both written forms check a fixed slot in source order. A named
+        // argument's source position can differ from its parameter index.
+        let mut fixed_arg =
+            |ck: &mut Self, i: usize, e, named_at: Option<usize>| -> StageResult<Ref> {
+                let w = match rest.get(i) {
+                    Some(p) => Some(ck.argument_want(p.1, e)?),
+                    None => None,
+                };
+                // An earlier argument solved this bare parameter: the two join
+                // (types.generic.infer.join).
+                let rejoin = open.get(i).copied().unwrap_or(false)
+                    && w.is_some_and(|w| {
+                        !matches!(pool.get(ck.infer.shallow(pool, w)), TyData::Infer(_))
+                    });
+                // A closure whose parameter types a later argument solves is
+                // checked against them (§2.4 step 4).
+                let fn_want = formals.closure_wants.get(skip + i).copied().flatten();
+                let expect = match w {
+                    Some(want) if e.kind() == SyntaxKind::ClosureExpr => {
+                        if let Some(f) = fn_want {
+                            Some(f.ty)
+                        } else if ck.open_inputs(want) {
+                            let (pos, named) =
+                                named_at.map_or((i + 1, 0), |k| (args.positional.len(), k + 1));
+                            let later: Vec<_> = args.positional[pos..]
+                                .iter()
+                                .zip(rest.get(pos..nfixed).unwrap_or_default())
+                                .map(|(a, p)| (*a, p.1))
+                                .chain(ck.named_params(rest, &args.named[named..]))
+                                .collect();
+                            ck.solved_by_later(want, &later).or(w)
+                        } else {
+                            w
+                        }
+                    }
+                    _ => w,
+                };
+                let scoped_capture = (e.kind() == SyntaxKind::ClosureExpr || ck.bound_local_ref(e))
+                    && lends(formals.crossing, skip + i, fn_want);
+                let crossing = ck.crossing_arg(formals, skip + i, e, false);
+                let expectation = ck.argument_expectation(formals, skip + i, expect);
+                let (r, t) = ck.placed_arg(e, expectation, scoped_capture, formals.destination)?;
+                let r = ck.crossing_captures(crossing, (r, t), e);
+                let (r, t, fixed) = ck.contextual_function_arg((r, t), expectation, e);
+                let open_w = !fixed && w.is_some_and(|w| ck.open_param(w));
+                let (r, t) = ck.bounded_closure(r, t, fn_want, e, open_w);
+                if let Some(p) = rest.get(i)
+                    && open.get(i).copied().unwrap_or(false)
+                    && ck.infer.resolve(pool, t) == Ty::NEVER
+                    && !ck.diags.has_errors()
+                {
+                    ck.spec.never_args_mut().push(p.1);
+                }
+                let what = if rest
+                    .get(i)
+                    .is_some_and(|p| matches!(pool.get(p.1), TyData::Infer(_)))
+                {
+                    "inferred argument"
+                } else {
+                    "argument"
+                };
+                let r = match w {
+                    Some(w) if rejoin && ck.infer_join_conflict(w, t, e) => r,
+                    Some(w) => {
+                        if (ck.diags.errors_since(join_mark) == 0
+                            && fn_want.is_some()
+                            && ck.closure_mismatch_error(w, t, e, fn_want.map(|f| f.generic)))
+                            || join_arg(
+                                ck,
+                                formals.member.and_then(|(m, written)| {
+                                    bare_param(pool, m, skip + i).filter(|&g| g >= written)
+                                }),
+                                &mut join_first,
+                                join_mark,
+                                t,
+                                e,
+                                what,
+                            )
+                        {
+                            r
+                        } else {
+                            ck.unwrap_constructor_arg(r, t, formals.destination, e)?
+                                .unwrap_or_else(|| ck.coerce_argument(r, t, w, e, what))
+                        }
+                    }
+                    None => r,
+                };
+                if fn_want.is_some_and(|f| f.read_only) {
+                    // Named arguments check the stored value after all named slots are filled.
+                    if named_at.is_some() {
+                        read_only_named.push((i, e));
+                    } else {
+                        ck.check_read_only_fn(r, t, e);
+                    }
+                }
+                Ok(r)
+            };
         // The separate arguments a vararg collects, with the types each
         // contributes to a tuple (`fn.vararg.collect`).
         let mut items: Vec<(Ref, Ty)> = Vec::new();
@@ -3171,93 +3211,7 @@ impl Ck<'_, '_> {
                 items.push((r, w.unwrap_or(t)));
                 continue;
             }
-            let w = match rest.get(i) {
-                Some(p) => Some(self.argument_want(p.1, *e)?),
-                None => None,
-            };
-            // An earlier argument solved this bare parameter: the two join
-            // (types.generic.infer.join).
-            let rejoin = open.get(i).copied().unwrap_or(false)
-                && w.is_some_and(|w| {
-                    !matches!(pool.get(self.infer.shallow(pool, w)), TyData::Infer(_))
-                });
-            // A closure whose parameter types a later argument solves is
-            // checked against them (§2.4 step 4).
-            let fn_want = formals
-                .closure_wants
-                .and_then(|xs| xs.get(skip + i))
-                .copied()
-                .flatten();
-            let expect = match w {
-                Some(want) if e.kind() == SyntaxKind::ClosureExpr => {
-                    let later: Vec<(NodeRef<'_>, Ty)> = args.positional[i + 1..]
-                        .iter()
-                        .zip(rest.get(i + 1..nfixed).unwrap_or(&[]))
-                        .map(|(a, p)| (*a, p.1))
-                        .chain(self.named_params(rest, &args.named))
-                        .collect();
-                    fn_want
-                        .map(|f| f.ty)
-                        .or_else(|| {
-                            self.open_inputs(want)
-                                .then(|| self.solved_by_later(want, &later))
-                                .flatten()
-                        })
-                        .or(w)
-                }
-                _ => w,
-            };
-            let scoped_capture = (e.kind() == SyntaxKind::ClosureExpr || self.bound_local_ref(*e))
-                && lends(formals, skip + i, fn_want);
-            let crossing = self.crossing_arg(formals, skip + i, *e, false);
-            let expectation = self.argument_expectation(formals, skip + i, expect);
-            let (r, t) = self.placed_arg(*e, expectation, scoped_capture, formals.destination)?;
-            let r = self.crossing_captures(crossing, (r, t), *e);
-            let (r, t, fixed) = self.contextual_function_arg((r, t), expectation, *e);
-            let open_w = !fixed && w.is_some_and(|w| self.open_param(w));
-            let (r, t) = self.bounded_closure(r, t, fn_want, *e, open_w);
-            if let Some(p) = rest.get(i)
-                && open.get(i).copied().unwrap_or(false)
-                && self.infer.resolve(pool, t) == Ty::NEVER
-                && !self.diags.has_errors()
-            {
-                self.spec.never_args_mut().push(p.1);
-            }
-            let what = if rest
-                .get(i)
-                .is_some_and(|p| matches!(pool.get(p.1), TyData::Infer(_)))
-            {
-                "inferred argument"
-            } else {
-                "argument"
-            };
-            let r = match w {
-                Some(w) if rejoin && self.infer_join_conflict(w, t, *e) => r,
-                Some(w) => {
-                    if (self.diags.errors_since(join_mark) == 0
-                        && fn_want.is_some()
-                        && self.closure_mismatch_error(w, t, *e, fn_want.map(|f| f.generic)))
-                        || join_arg(
-                            self,
-                            formals.inferred.get(skip + i).map(Vec::as_slice),
-                            &mut join_first,
-                            join_mark,
-                            t,
-                            *e,
-                            what,
-                        )
-                    {
-                        r
-                    } else {
-                        self.unwrap_constructor_arg(r, t, formals.destination, *e)?
-                            .unwrap_or_else(|| self.coerce_argument(r, t, w, *e, what))
-                    }
-                }
-                None => r,
-            };
-            if fn_want.is_some_and(|f| f.read_only) {
-                self.check_read_only_fn(r, t, *e);
-            }
+            let r = fixed_arg(self, i, *e, None)?;
             if i < room
                 && let Some(s) = slots.get_mut(i)
             {
@@ -3294,7 +3248,6 @@ impl Ck<'_, '_> {
         // A bad named argument already put the call in error, so a slot
         // it was meant to fill is not also an arity error.
         let mut named_bad = false;
-        let mut read_only_named = Vec::new();
         for (k, (pname, e)) in args.named.iter().enumerate() {
             let Some(i) = rest
                 .iter()
@@ -3320,71 +3273,7 @@ impl Ck<'_, '_> {
                 named_bad = true;
                 continue;
             }
-            let w = self.argument_want(rest[i].1, *e)?;
-            let rejoin =
-                open[i] && !matches!(pool.get(self.infer.shallow(pool, w)), TyData::Infer(_));
-            let fn_want = formals
-                .closure_wants
-                .and_then(|xs| xs.get(skip + i))
-                .copied()
-                .flatten();
-            if fn_want.is_some_and(|f| f.read_only) {
-                read_only_named.push((i, *e));
-            }
-            let expect = if e.kind() == SyntaxKind::ClosureExpr {
-                let later = self.named_params(rest, &args.named[k + 1..]);
-                fn_want
-                    .map(|f| f.ty)
-                    .or_else(|| {
-                        self.open_inputs(w)
-                            .then(|| self.solved_by_later(w, &later))
-                            .flatten()
-                    })
-                    .unwrap_or(w)
-            } else {
-                w
-            };
-            let scoped_capture = (e.kind() == SyntaxKind::ClosureExpr || self.bound_local_ref(*e))
-                && lends(formals, skip + i, fn_want);
-            let crossing = self.crossing_arg(formals, skip + i, *e, false);
-            let expectation = self.argument_expectation(formals, skip + i, Some(expect));
-            let (r, t) = self.placed_arg(*e, expectation, scoped_capture, formals.destination)?;
-            let r = self.crossing_captures(crossing, (r, t), *e);
-            let (r, t, fixed) = self.contextual_function_arg((r, t), expectation, *e);
-            let open_w = !fixed && self.open_param(w);
-            let (r, t) = self.bounded_closure(r, t, fn_want, *e, open_w);
-            if open[i] && self.infer.resolve(pool, t) == Ty::NEVER && !self.diags.has_errors() {
-                self.spec.never_args_mut().push(rest[i].1);
-            }
-            if rejoin && self.infer_join_conflict(w, t, *e) {
-                slots[i] = Some(r);
-                continue;
-            }
-            let what2 = if matches!(pool.get(rest[i].1), TyData::Infer(_)) {
-                "inferred argument"
-            } else {
-                "argument"
-            };
-            if (self.diags.errors_since(join_mark) == 0
-                && fn_want.is_some()
-                && self.closure_mismatch_error(w, t, *e, fn_want.map(|f| f.generic)))
-                || join_arg(
-                    self,
-                    formals.inferred.get(skip + i).map(Vec::as_slice),
-                    &mut join_first,
-                    join_mark,
-                    t,
-                    *e,
-                    what2,
-                )
-            {
-                slots[i] = Some(r);
-                continue;
-            }
-            slots[i] = Some(
-                self.unwrap_constructor_arg(r, t, formals.destination, *e)?
-                    .unwrap_or_else(|| self.coerce_argument(r, t, w, *e, what2)),
-            );
+            slots[i] = Some(fixed_arg(self, i, *e, Some(k))?);
         }
         for (i, e) in read_only_named {
             if let Some(r) = slots[i] {
@@ -3420,7 +3309,7 @@ impl Ck<'_, '_> {
                         block,
                         last_want.map_or(w, |f| f.ty),
                         formals.destination.storage().is_none()
-                            && lends(formals, skip + last, last_want),
+                            && lends(formals.crossing, skip + last, last_want),
                     )?;
                     let r = self.crossing_captures(crossing, (r, t), block);
                     if let Some(place) = formals.destination.storage()
@@ -3796,8 +3685,7 @@ impl Ck<'_, '_> {
             // The result first, so an expected type guides literals.
             item_ret = Some(self.normalize_deep(inst(m.sig.ret))?);
         }
-        let inferred = inferred_formals(self, def, &m.sig, explicit, &params);
-        let closure_wants = fn_bound_formals(self, def, &m.sig, &params, &inst);
+        let closure_wants = fn_bound_formals(self, &m);
         // A method's result first where it fixes what an argument would
         // otherwise solve: a union constructor's member, and a closure's
         // bare `F`, which then takes that type and not its own
@@ -3850,16 +3738,13 @@ impl Ck<'_, '_> {
         let mut refs: Vec<Ref> = recv.into_iter().collect();
         self.default_owner = Some((def, pool.list(&m.owner_args(true)), refs.clone()));
         let parameter_hints = self.parameter_hints(inst(m.sig.ret), &params, want)?;
-        let formals = Formals {
-            hints: &parameter_hints,
-            params: &params,
-            defaults: &m.sig.defaults,
-            variadic: m.sig.variadic,
-            inferred: &inferred,
-            closure_wants: Some(&closure_wants),
-            destination: ArgumentDestination::Call,
-            crossing: &m.sig.crossing,
-        };
+        let mut formals = Formals::new(&params, ArgumentDestination::Call);
+        formals.hints = &parameter_hints;
+        formals.defaults = &m.sig.defaults;
+        formals.variadic = m.sig.variadic;
+        formals.member = Some((&m, explicit.len()));
+        formals.closure_wants = &closure_wants;
+        formals.crossing = &m.sig.crossing;
         let before = self.diags.len();
         // `step_do!`'s body is a step's own code, a step function's body
         // among them (`annot.step.body`).
@@ -7541,7 +7426,7 @@ impl Ck<'_, '_> {
         let inst = |x: Ty| m.inst(pool, x);
         let sig = &m.sig;
         let params: Vec<(Symbol, Ty)> = sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
-        let wants = fn_bound_formals(self, method, sig, &params, &inst);
+        let wants = fn_bound_formals(self, &m);
         let skip = usize::from(sig.receiver && has_recv);
         let fixed = params.len() - usize::from(sig.variadic);
         let named = args.named.iter().filter_map(|(name, e)| {
@@ -7560,10 +7445,7 @@ impl Ck<'_, '_> {
                 Some(f) => f.ty,
                 None => self.argument_want(params[j].1, e)?,
             };
-            let scoped = match sig.crossing.iter().find(|c| usize::from(c.param) == j) {
-                Some(c) => c.lifetime != 0,
-                None => wants[j].is_some_and(|f| f.scoped),
-            };
+            let scoped = lends(&sig.crossing, j, wants[j]);
             let (r, t) = self.arg_value(e, Some(want), scoped)?;
             self.spec.pre_args_mut().push((e.index(), r, t));
         }
