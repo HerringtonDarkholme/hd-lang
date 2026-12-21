@@ -2,10 +2,10 @@
 
 Status: standard library specification draft.
 
-This chapter defines `std.simd`: `Simd[T, N]`, `N` lanes of `T` operated
-on together, and `Mask[T, N]`, one `bool` per lane, with the traits that
-name their lane types. The types themselves, their lane count and their
-memory form are language rules ([SIMD Types](../lang/04-type-system.md#simd-types)).
+In `std.simd`, `Simd[T, N]` operates on `N` lanes of `T` together.
+`Mask[T, N]` holds one `bool` per lane. Traits identify the lane types.
+The language defines both types, their lane count and their memory form
+([SIMD Types](../lang/04-type-system.md#simd-types)).
 Every operation is specified below; the compiler's side is the
 [lowering catalog](../../docs/compiler/lowering-catalog.md#simdt-n-and-maskt-n).
 
@@ -26,6 +26,13 @@ fn total[T < IntLane, N < const usize](v: Simd[T, N]) -> T:
 
 ### Lane Traits
 
+```hd complete
+use std.simd.Lane
+
+fn bits[T < Lane](value: T) -> u64:
+    value.to_lane_bits()
+```
+
 | Rule | Trait | Implemented for | Bounds |
 | --- | --- | --- | --- |
 | r[std-simd.lane] Lane | `Lane < Num` | the integer types except `usize`, `f32` and `f64` | every vector's lane type |
@@ -36,7 +43,14 @@ fn total[T < IntLane, N < const usize](v: Simd[T, N]) -> T:
 
 ## Lane Values
 
-1. r[std-simd.lane.bits] `Lane` has `to_lane_bits(self) -> u64`, the lane's value as 64 bits, an integer sign- or zero-extended by its type, and `from_lane_bits(bits: u64) -> Self`, the lane whose bits are the low bits of `bits`.
+```hd complete
+use std.simd.Lane
+
+fn low_byte(bits: u64) -> u8:
+    u8::from_lane_bits(bits)
+```
+
+1. r[std-simd.lane.bits] `Lane` provides `to_lane_bits(self) -> u64` for the lane's 64-bit representation. Integer lanes use sign or zero extension according to type. The inverse `from_lane_bits(bits: u64) -> Self` takes the low bits of `bits`.
 2. r[std-simd.lane.integer] [`IntLane`](#r-std-simd.int-lane) is also `Integer`, so an integer lane has the integer operators and methods of [Numbers](num.md).
 3. r[std-simd.lane.float] Every operation below applies to float lanes too, unless it needs an [`IntLane`](#r-std-simd.int-lane). [Float Lanes](#float-lanes) gives the rules that differ.
 
@@ -55,29 +69,50 @@ pub fn main() -> void $ Console:
 1. r[std-simd.splat] `Simd::splat(value)` is the vector whose every lane is `value`.
 2. r[std-simd.from-fn] `Simd::from_fn(make)` is the vector whose lane `i` is `make(i)`, with `make` called once per lane in lane order.
 3. r[std-simd.from-fn.constant] Some `from_fn` calls are evaluated when the program is built, in every build profile: the vector is a constant, and no lane loop runs. Such a call has a lane type and count known where it is written. Its argument is a closure literal that captures nothing. The closure computes its result from its parameter with literals, integer operators, conversions and `if`.
-4. r[std-simd.from-fn.constant-panic] When evaluating such a closure for some lane would panic in a debug build, the call is not evaluated when building, and runs as [`std-simd.from-fn`](#r-std-simd.from-fn) says.
+4. r[std-simd.from-fn.constant-panic] If evaluating the closure for any lane would panic in debug mode, evaluation waits until runtime. The call then follows [`std-simd.from-fn`](#r-std-simd.from-fn).
 5. r[std-simd.from-list] `Simd::from_list(values)` is the vector whose lane `i` is `values[i]`. A list whose length is not `N` panics.
 6. r[std-simd.from-list.constant] A `from_list` call with a list literal of `N` build-time constant lane values is evaluated when building, in every build profile. It produces a vector constant, with no list allocation or lane loop.
 7. r[std-simd.lanes] `Simd::lanes()` is `N`.
 
 ## Lanes
 
+```hd complete
+use std.simd.Simd
+
+fn replace_first(v: Simd[i32, 4]) -> Simd[i32, 4]:
+    v.with_lane(0, 42)
+```
+
 1. r[std-simd.lane.read] `v.lane(i)` is lane `i` of `v`. An `i` of `N` or more panics. Panic: `index-out-of-bounds`.
-2. r[std-simd.lane.write] `v.with_lane(i, value)` is a copy of `v` whose lane `i` is `value`. An `i` of `N` or more panics. Panic: `index-out-of-bounds`.
+2. r[std-simd.lane.write] `v.with_lane(i, value)` copies `v` with lane `i` set to `value`. Writing a lane at index `N` or above panics. Panic: `index-out-of-bounds`.
 3. r[std-simd.lane.layout] Lane `i` of a vector is at byte `i * size_of(T)` of its memory form, little-endian ([`types.simd.layout.bytes`](../lang/04-type-system.md#r-types.simd.layout.bytes)).
 
 ## Memory
 
 The memory operations read a `List` or a string, and write a `List`.
 
+```hd complete
+use std.simd.Simd
+
+fn padded() -> Simd[u8, 4]:
+    Simd::[u8, 4]::load_str_or("hi", 0, 0)  # Two bytes and two zeros
+```
+
 1. r[std-simd.load] `Simd::load(items, at)` is the vector of `items[at]` to `items[at + N - 1]`, for `items: &List[T]`. Unless `at <= items.len()` and `N <= items.len() - at`, it panics. Panic: `index-out-of-bounds`.
 2. r[std-simd.load-or] `Simd::load_or(items, at, fill)` is the vector whose lane `i` is `items[at + i]` when that index is inside the list, else `fill`. It never panics, for any `at`.
 3. r[std-simd.store] `v.store(items, at)` writes lane `i` of `v` to `items[at + i]` for every lane, for `items: &mut List[T]`, after the bounds check of [`std-simd.load`](#r-std-simd.load). Panic: `index-out-of-bounds`.
-4. r[std-simd.store-select] `v.store_select(items, at, enable)` writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list, and changes no other item. It never panics, for any `at`.
+4. r[std-simd.store-select] `v.store_select(items, at, enable)` writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list. It changes no other item. No starting offset makes `store_select` panic.
 5. r[std-simd.load-str] `Simd::[u8, N]::load_str(text, at)` is the vector of the bytes of `text` from byte `at`, with the bounds check of [`std-simd.load`](#r-std-simd.load) on the byte length. Panic: `index-out-of-bounds`.
-6. r[std-simd.load-str-or] `Simd::[u8, N]::load_str_or(text, at, fill)` is the bytes of `text` from byte `at`, with `fill` in each lane past the end. It never panics, for any `at`.
+6. r[std-simd.load-str-or] `Simd::[u8, N]::load_str_or(text, at, fill)` reads bytes of `text` from byte `at`, using `fill` in lanes past the end. This string load accepts every `at` without panicking.
 
 ## Lane-Wise Operations
+
+```hd complete
+use std.simd.Simd
+
+fn double(v: Simd[i32, 4]) -> Simd[i32, 4]:
+    v + v
+```
 
 Each of these computes lane `i` of its result from lane `i` of its
 operands alone.
@@ -85,7 +120,7 @@ operands alone.
 1. r[std-simd.arith.wrap] On integer lanes, `+`, `-`, `*` and, for a [`SignedLane`](#r-std-simd.signed-lane), unary `-` wrap to the lane type in every build profile.
 2. r[std-simd.arith.divide] On integer lanes, `/` truncates toward zero, and `MIN / -1` wraps to `MIN`. A zero lane in the divisor panics. Panic: `integer-division-by-zero`.
 3. r[std-simd.bits] For an [`IntLane`](#r-std-simd.int-lane), `&`, `|`, `^` and `~` are the lane type's bitwise operators.
-4. r[std-simd.shift] For an `IntLane`, `v << n` and `v >> n` shift every lane as the lane type's `<<` and `>>` do, by `n` modulo the lane's bit width, so no count is an invalid shift.
+4. r[std-simd.shift] For `IntLane`, `v << n` and `v >> n` apply the lane type's shift operators to every lane. The shift count is `n` modulo the lane's bit width, so every count is valid.
 5. r[std-simd.saturating] For an `IntLane`, `saturating_add` and `saturating_sub` are the lane type's saturating operations ([`std-num.saturating.add`](num.md#r-std-num.saturating.add)).
 6. r[std-simd.min-max] On integer lanes, `simd_min` and `simd_max` give the smaller and the larger lane, by the lane type's order.
 7. r[std-simd.compare] `simd_eq`, `simd_ne`, `simd_lt`, `simd_le`, `simd_gt` and `simd_ge` give the `Mask[T, N]` of the lane type's comparison; an unsigned lane compares unsigned.
@@ -114,10 +149,10 @@ pub fn main() -> void $ Console:
 
 1. r[std-simd.float.arith] On float lanes, `+`, `-`, `*` and `/` are the lane type's IEEE 754 operations, each rounded once to nearest, ties to even. No two are fused into one rounding or reordered, and subnormal inputs and results are kept. A zero divisor gives an infinity or NaN and never panics.
 2. r[std-simd.float.neg] Unary `-` on a float lane flips its sign bit, a zero's and a NaN's included.
-3. r[std-simd.float.compare] The compares on float lanes are IEEE 754's: a NaN lane equals nothing, itself included, so `simd_ne` is true there and the other five are false. `-0.0` equals `0.0`.
+3. r[std-simd.float.compare] Float comparisons follow IEEE 754. A NaN lane equals nothing, including itself. Only `simd_ne` is true there, and the other five comparisons are false. `-0.0` equals `0.0`.
 4. r[std-simd.float.min-max] `simd_min` on float lanes is IEEE 754-2019 `minimumNumber`. If exactly one lane of a pair is NaN, the result is the other, unchanged; two NaN lanes give `self`'s. `-0.0` is below `0.0`, in either order. `simd_max` is `maximumNumber`, with `0.0` above `-0.0`. Each result lane is one of its inputs, bit for bit.
 5. r[std-simd.float.reduce] `reduce_sum` on float lanes adds in the order of [`std-simd.reduce`](#r-std-simd.reduce), so its rounding is the same on every target. `reduce_min` and `reduce_max` combine by [`std-simd.float.min-max`](#r-std-simd.float.min-max): a NaN lane never wins, wherever it is, and the result is NaN only when every lane is.
-6. r[std-simd.float.nan-bits] A NaN that `+`, `-`, `*`, `/` or a cast between float types produces has an unspecified payload, as a scalar's does ([`expr.float.basic`](../lang/05-expressions.md#r-expr.float.basic)). Every other operation keeps a NaN lane's bits exactly, unary `-` flipping only the sign: the lane and memory operations, `select`, `bitcast`, `reverse`, `interleave`, the swizzles, `simd_min` and `simd_max`.
+6. r[std-simd.float.nan-bits] A NaN produced by `+`, `-`, `*`, `/` or a float-to-float cast has an unspecified payload, as for scalars ([`expr.float.basic`](../lang/05-expressions.md#r-expr.float.basic)). Unary `-` flips only the sign. Every other operation preserves NaN bits exactly. This includes lane and memory operations, `select`, `bitcast`, `reverse`, `interleave`, swizzles, `simd_min` and `simd_max`.
 
 ## Across Lanes
 
@@ -134,7 +169,7 @@ pub fn main() -> void $ Console:
     println(lookup16(digits, Simd::[u8, 4]::from_list([1, 2, 16, 0])).lane(1))   # 50
 ```
 
-1. r[std-simd.reduce] `reduce_sum`, `reduce_min` and `reduce_max` combine every lane in the halves order: each step combines lane `i + h` into lane `i` for every `i` below `h`, with `h` from `N / 2` down to 1. Integer sums wrap.
+1. r[std-simd.reduce] `reduce_sum`, `reduce_min` and `reduce_max` combine all lanes in halves order. Each step combines lane `i + h` into lane `i` for every `i` below `h`. The half-width `h` starts at `N / 2` and decreases by halves to 1. Integer sums wrap.
 2. r[std-simd.reverse] `v.reverse()` has lane `N - 1 - i` of `v` in lane `i`.
 3. r[std-simd.interleave] `a.interleave(b)` alternates the lanes of `a` and `b`: lane 0 of `a`, lane 0 of `b`, lane 1 of `a`, and so on. It is the pair of the first `N` of those `2N` lanes and the last `N`.
 4. r[std-simd.swizzle-dyn] `v.swizzle_dyn(indices)` has lane `k = indices.lane(i)` of `v` in lane `i`, or zero when `k` is `N` or more.
@@ -145,9 +180,16 @@ pub fn main() -> void $ Console:
 
 ## Masks
 
+```hd complete
+use std.simd.Mask
+
+fn enabled() -> bool:
+    Mask::[i32, 4]::splat(true).test(2)
+```
+
 1. r[std-simd.mask.splat] `Mask::splat(value)` has `value` in every lane.
 2. r[std-simd.mask.first-n] `Mask::first_n(count)` has lanes `0` to `count - 1` true and the rest false; every lane is true when `count >= N`.
-3. r[std-simd.mask.test] `m.test(i)` is lane `i` of `m`. An `i` of `N` or more panics. Panic: `index-out-of-bounds`.
+3. r[std-simd.mask.test] `m.test(i)` returns lane `i` of `m`. Testing a mask lane with `i >= N` panics. Panic: `index-out-of-bounds`.
 4. r[std-simd.mask.any-all] `any()` is true when some lane is true; `all()` when every lane is.
 5. r[std-simd.mask.count] `count()` is the number of true lanes.
 6. r[std-simd.mask.first-set] `first_set()` is `.Some` of the lowest true lane, or `.None` when no lane is true.
@@ -157,6 +199,13 @@ pub fn main() -> void $ Console:
 10. r[std-simd.mask.ops] On masks, `&`, `|` and `~` are lane-wise `&&`, `||` and `!`.
 
 ## The 128-Bit Shapes
+
+```hd complete
+use std.simd.Simd
+
+fn pairs(v: Simd[u8, 16]) -> Simd[u16, 8]:
+    v.sum_pairs()
+```
 
 1. r[std-simd.sum-pairs] `sum_pairs()` on `Simd[u8, 16]` gives `Simd[u16, 8]`, and on `Simd[u16, 8]` gives `Simd[u32, 4]`, whose lane `i` is lane `2i` plus lane `2i + 1`, widened, with no overflow.
 2. r[std-simd.widen] `widen()` on `Simd[u8, 16]` is the pair of its low and its high eight lanes, each zero-extended to `i16`.
