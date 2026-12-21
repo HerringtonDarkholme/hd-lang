@@ -35,10 +35,10 @@ fn settle() -> i64:
 2. r[std-arena.new] `Arena::new()` returns an empty arena.
 3. r[std-arena.alloc] `arena.alloc(val)` moves `val` into the arena and returns a `&mut T` to it, where `T` is `val`'s type. The value stays at that place until the arena drops it.
 4. r[std-arena.alloc.disjoint] Each `alloc` returns a value that no other result of the same arena refers to, so several results may be live and written at once.
-5. r[std-arena.alloc.lent] An `alloc` result holds the arena shared ([`ref.excl.call`](../lang/13-values-and-references.md#r-ref.excl.call)): while it is used, the arena is not reset, moved or dropped, and the result never outlives it. Error: `conflicting-access`, or `local-reference-escapes` where it would outlive the arena.
+5. r[std-arena.alloc.lent] An `alloc` result holds the arena shared ([`ref.excl.call`](../lang/13-values-and-references.md#r-ref.excl.call)). While the result is in use, the arena cannot be reset, moved or dropped. The result cannot outlive the arena. Error: `conflicting-access`, or `local-reference-escapes` where it would outlive the arena.
 6. r[std-arena.reset] `arena.reset()` drops every value in the arena, newest first, and keeps its newest chunk of memory for later values.
 7. r[std-arena.drop] Dropping an arena drops every value in it, newest first, and frees its memory.
-8. r[std-arena.no-count] An `alloc` result counts nothing: the arena keeps no count of a value, and a value's own counted parts are released when the arena drops it.
+8. r[std-arena.no-count] An `alloc` result counts nothing. The arena keeps no count of a value. It releases the value's own counted parts when it drops the value.
 
 > **Why.** This is bumpalo's API: `alloc(&self, val: T) -> &mut T` and
 > `reset(&mut self)`. A result keeps the arena shared, so many are live at
