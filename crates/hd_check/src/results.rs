@@ -1630,8 +1630,7 @@ impl Results {
     }
 }
 
-/// A lexical result scope unwinds even when checking stops early or retries
-/// the existing local-row discovery traversal.
+/// A lexical result scope unwinds even when checking stops early.
 pub(crate) struct ResultScope<'a, 'cx> {
     cx: &'a BodyCx<'cx>,
     mark: usize,

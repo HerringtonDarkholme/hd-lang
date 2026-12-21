@@ -66,6 +66,8 @@ classified! {
         // An index of the environment's clauses that rebuilds itself when
         // a truncation drops clauses (`ParamEnv::epoch`).
         bound_methods,
+        // Scratch a conversion fills and empties within one call.
+        row_pairs,
     },
     checked: {
         scopes, loops, annotation_origin, initializer_origin, report_site, receiver_cause,

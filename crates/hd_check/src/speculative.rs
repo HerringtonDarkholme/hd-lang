@@ -28,9 +28,7 @@ use hd_tir::ir::Ref;
 use hd_types::solver::ParamEnv;
 use hd_types::{RowId, Ty};
 
-use crate::body::{
-    FailedBoundKey, GuardView, LocalSet, MatchGuard, NodeRefIdx, PendingGoal, RegionUse,
-};
+use crate::body::{FailedBoundKey, GuardView, LocalSet, MatchGuard, NodeRefIdx, RegionUse};
 
 /// The inverse of a change to a column.
 pub(crate) enum VecUndo<T> {
@@ -40,8 +38,8 @@ pub(crate) enum VecUndo<T> {
     Pop(T),
     /// The element at this index held this value.
     Set(usize, T),
-    /// The column was replaced; this was it.
-    Replace(Vec<T>),
+    /// The suffix starting at this offset was replaced.
+    Replace(usize, Vec<T>),
 }
 
 /// The inverse of a change to a set.
@@ -137,8 +135,8 @@ impl Marked for crate::comparison::SourceFacts {
     }
 }
 
-/// A local function group's rows: the phase it is in rolls back to its
-/// mark. A speculation inside a group leaves the group in its phase.
+/// A local function group's rows roll back to their mark. A speculation
+/// inside a group leaves the group open.
 impl Marked for Option<crate::local_rows::LocalRows> {
     type Mark = Option<crate::local_rows::Mark>;
     fn mark(&self) -> Self::Mark {
@@ -177,15 +175,6 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
         self.note(|_| VecUndo::Push);
     }
 
-    pub(crate) fn pop(&mut self) -> Option<T> {
-        let x = self.v.pop()?;
-        if self.logging() {
-            let kept = x.clone();
-            self.note(|_| VecUndo::Pop(kept));
-        }
-        Some(x)
-    }
-
     /// Drops the elements from `len` on.
     pub(crate) fn truncate(&mut self, len: usize) {
         while self.v.len() > len {
@@ -205,9 +194,7 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
 
     /// Replaces the column and returns the old one.
     pub(crate) fn replace(&mut self, new: Vec<T>) -> Vec<T> {
-        if self.logging() {
-            self.note(|v| VecUndo::Replace(v.clone()));
-        }
+        self.note(|v| VecUndo::Replace(0, v.clone()));
         std::mem::replace(self.v, new)
     }
 
@@ -216,22 +203,29 @@ impl<'a, T: Clone> Logged<'a, Vec<T>, VecUndo<T>> {
     }
 
     pub(crate) fn retain(&mut self, f: impl FnMut(&T) -> bool) {
-        if self.logging() {
-            self.note(|v| VecUndo::Replace(v.clone()));
-        }
+        self.note(|v| VecUndo::Replace(0, v.clone()));
         self.v.retain(f);
     }
 
-    /// Removes and returns the elements from `at` on.
-    pub(crate) fn split_off(&mut self, at: usize) -> Vec<T> {
-        let tail = self.v.split_off(at.min(self.v.len()));
-        for x in tail.iter().rev() {
-            if self.logging() {
-                let x = x.clone();
-                self.note(|_| VecUndo::Pop(x));
-            }
+    /// One stable extraction. A trial saves only the tail from the first match.
+    pub(crate) fn extract_into(
+        &mut self,
+        mut start: usize,
+        batch: &mut Vec<T>,
+        take: impl Fn(&T) -> bool,
+    ) {
+        let mut matched = self.logging();
+        if matched {
+            let Some(first) = self.v[start..].iter().position(&take) else {
+                return;
+            };
+            start += first;
+            self.note(|v| VecUndo::Replace(start, v[start..].to_vec()));
         }
-        tail
+        batch.extend(
+            self.v
+                .extract_if(start.., |item| std::mem::take(&mut matched) || take(item)),
+        );
     }
 }
 
@@ -314,7 +308,10 @@ impl<T> Reverse<Vec<T>> for VecUndo<T> {
                     *slot = x;
                 }
             }
-            Self::Replace(v) => *on = v,
+            Self::Replace(start, v) => {
+                on.truncate(start);
+                on.extend(v);
+            }
         }
     }
 }
@@ -323,7 +320,7 @@ impl Reverse<LocalSet> for VecUndo<LocalId> {
     fn reverse(self, on: &mut LocalSet) {
         match self {
             Self::Push => on.truncate(on.len().saturating_sub(1)),
-            Self::Pop(_) | Self::Set(..) | Self::Replace(_) => {
+            Self::Pop(_) | Self::Set(..) | Self::Replace(..) => {
                 debug_assert!(false, "a local set is only pushed");
             }
         }
@@ -386,7 +383,6 @@ macro_rules! speculative {
             $($mf(MapUndo<$mk, $mv>),)*
             $($cf(CellUndo<$ct>),)*
             Fact(Fact, DefId),
-            RowBank(usize, crate::rows::RowOrigin),
             Outer(Outer),
         }
 
@@ -455,11 +451,6 @@ macro_rules! speculative {
                     Undo::Fact(which, d) => {
                         self.fact_set(which).remove(&d);
                     }
-                    Undo::RowBank(i, origin) => {
-                        if let Some(bank) = self.v.row_banks.get_mut(i) {
-                            bank.remove(&origin);
-                        }
-                    }
                     Undo::Outer(o) => outer(o),
                 }
             }
@@ -470,36 +461,26 @@ macro_rules! speculative {
 speculative! {
     vec {
         comparison_tys / comparison_tys_mut: (Ty, Ty),
-        open_integer_writes / open_integer_writes_mut: (Ty, Ref, Option<DefId>),
-        open_coercions / open_coercions_mut: (Ref, Ty, Ty),
         strict_rets / strict_rets_mut: Ty,
         opaque_rets / opaque_rets_mut: (Ty, Ty, Ty),
         recursive_returns / recursive_returns_mut: Ty,
         edges / edges_mut: crate::binding_effects::Edge,
         mut_params / mut_params_mut: (LocalId, NodeIdx),
-        pending / pending_mut: PendingGoal,
+        deferred / deferred_mut: crate::body::Deferred,
         region_uses / region_uses_mut: RegionUse,
         marker_uses / marker_uses_mut: (RegionUse, String),
-        never_args / never_args_mut: Ty,
         lit_nodes / lit_nodes_mut: (Ref, NodeIdx, bool),
         overflow_lits / overflow_lits_mut: Ref,
         neg_nodes / neg_nodes_mut: (Ty, NodeIdx),
         global_values / global_values_mut: Ref,
         local_ref_call_targs / local_ref_call_targs_mut: (NodeIdx, Vec<Ty>, usize),
-        row_banks / row_banks_mut: HashMap<crate::rows::RowOrigin, Ty>,
-        row_sources / row_sources_mut: (Ty, crate::rows::RowOrigin),
         crossing_closures / crossing_closures_mut: (u32, DefId),
         guard_bindings / guard_bindings_mut: GuardView,
         match_guards / match_guards_mut: MatchGuard,
         user_locals / user_locals_mut: (LocalId, NodeIdx),
         absorbed / absorbed_mut: Span,
         pre_args / pre_args_mut: (NodeRefIdx, Ref, Ty),
-        open_params / open_params_mut: (Ty, NodeRefIdx, bool),
-        ref_params / ref_params_mut: (Ty, Option<Ty>, NodeRefIdx),
-        call_params / call_params_mut: (Ty, NodeRefIdx),
-        assoc_self / assoc_self_mut: (Ty, NodeRefIdx),
         structure_calls / structure_calls_mut: (DefId, Ty),
-        row_waits / row_waits_mut: (crate::results::RowEdge, RowId),
     }
     locals {
         using_locals / using_locals_mut,
@@ -525,6 +506,8 @@ speculative! {
         fn_bounds / fn_bounds_mut: Ty => Ty,
         ref_bound / ref_bound_mut: LocalId => bool,
         local_generics / local_generics_mut: LocalId => crate::local::LocalGeneric,
+        solved_rows / solved_rows_mut: hd_types::RowParamRef => RowId,
+        solved_captures / solved_captures_mut: u32 => hd_types::TyList,
     }
     cell {
         receiver_cause_used / receiver_cause_used_mut: bool,
@@ -651,16 +634,6 @@ impl Speculative {
     pub(crate) fn add_fact(&mut self, which: Fact, d: DefId) {
         if self.fact_set(which).insert(d) && self.open > 0 {
             self.log.push(Undo::Fact(which, d));
-        }
-    }
-
-    /// Records a row variable in bank `i`.
-    pub(crate) fn bank_row(&mut self, i: usize, origin: crate::rows::RowOrigin, v: Ty) {
-        let Some(bank) = self.v.row_banks.get_mut(i) else {
-            return;
-        };
-        if bank.insert(origin.clone(), v).is_none() && self.open > 0 {
-            self.log.push(Undo::RowBank(i, origin));
         }
     }
 

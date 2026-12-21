@@ -111,7 +111,7 @@ impl Ck<'_, '_> {
                 args: TyList::EMPTY,
             };
             self.note_impl_use(wire, None);
-            self.spec.pending_mut().push(PendingGoal {
+            self.defer_goal(PendingGoal {
                 operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                 result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                 region_source: None,

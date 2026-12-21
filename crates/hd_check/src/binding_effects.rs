@@ -42,6 +42,7 @@ impl Sets {
         Set(self.0.len() + 1)
     }
     fn interval(&mut self, start: usize, end: usize, lo: usize, hi: usize) -> Set {
+        crate::work::local_probes(1);
         if start >= end || end <= lo || start >= hi {
             return Set(0);
         }
@@ -54,6 +55,7 @@ impl Sets {
         self.pair(a, b)
     }
     fn union(&mut self, a: Set, b: Set) -> Set {
+        crate::work::local_probes(1);
         if a == b || a.0 == 1 || b.0 == 0 {
             return a;
         }
@@ -73,7 +75,9 @@ impl Sets {
         }
     }
     fn contains(&self, mut set: Set, local: usize, mut width: usize) -> bool {
+        crate::work::local_probes(1);
         while set.0 >= 2 {
+            crate::work::local_probes(1);
             width /= 2;
             set = self.0[set.0 - 2][usize::from(local & width != 0)];
         }
@@ -90,6 +94,7 @@ struct Paths {
 }
 impl Paths {
     fn split(&mut self, at: NodeIdx) -> (Set, Set) {
+        crate::work::local_probes(1);
         if let Some((node, t, f)) = self.condition.take()
             && node == at
         {
@@ -101,6 +106,7 @@ impl Paths {
 
 impl Ck<'_, '_> {
     pub(crate) fn declared_mut(&self, l: LocalId) -> bool {
+        crate::work::local_probes(1);
         self.b.body().local_flags[l.idx()] & DECLARED != 0
     }
     pub(crate) fn edge(&mut self, edge: Edge) {

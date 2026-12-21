@@ -1,0 +1,12 @@
+# @dump: diagnostics
+# expected: a generic recursive local function reached through its own closure, which captures outer locals, checks clean
+fn outer(base: i32, extra: i32) -> i32:
+    fn rec[T](x: T, k: i32) -> i32:
+        if k == 0:
+            return base
+        g := fn() -> i32: rec(k, k - 1) + extra
+        g()
+    rec(1, 3)
+
+pub fn main() -> void $ Console:
+    println("${outer(10, 1)}")

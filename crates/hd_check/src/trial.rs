@@ -5,6 +5,7 @@
 //! candidates of an `Instantiations` goal; and call inference through a
 //! bound.
 
+use crate::body::Deferred;
 use hd_base::{DefId, LocalId, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, DiagMark};
 use hd_resolve::FnSig;
@@ -105,8 +106,7 @@ outlives_plain!(
     Ref,
     NotImplemented,
     Outcome,
-    hd_base::NodeIdx,
-    crate::local_rows::CaptureSource
+    hd_base::NodeIdx
 );
 
 impl Outlives for hd_types::RowId {
@@ -915,7 +915,7 @@ impl Ck<'_, '_> {
         // These residual obligations belong to this selected receiver impl,
         // not to arbitrary argument expressions. Preserve that explicit value
         // link if its producer's definite failure settles later.
-        let pending_start = self.spec.pending.len();
+        let pending_start = self.spec.deferred.len();
         for g in residual {
             // Fresh candidate parameters were not fixed by the receiver.
             // Their failures may belong to independent call arguments, so
@@ -936,7 +936,7 @@ impl Ck<'_, '_> {
                 self.require_ref(g, n)?;
             }
         }
-        let pending_end = self.spec.pending.len();
+        let pending_end = self.spec.deferred.len();
         self.link_pending_call(pending_start..pending_end, r, n.index());
         Ok((r, t))
     }
@@ -1131,9 +1131,7 @@ impl Ck<'_, '_> {
         let mut open = Vec::new();
         for (k, &i) in only.iter().enumerate() {
             if self.unsolved(vars[i]) && !none[k] {
-                self.spec
-                    .open_params_mut()
-                    .push((vars[i], n.index(), several[k]));
+                self.defer(Deferred::BoundParam(vars[i], n.index(), several[k]));
                 open.push(i);
             }
         }
@@ -1369,39 +1367,6 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         matches!(pool.get(self.infer.shallow(pool, t)), TyData::Infer(_))
             && self.infer.kind_of(pool, t) == Some(VarKind::General)
-    }
-
-    /// Step 9 of §2.4 for the parameters recorded since `start`: one
-    /// still unsolved is `ambiguous-type` when a bound allowed several
-    /// instantiations (`types.generic.infer.bound.no-default.ambiguous`),
-    /// else `cannot-infer-type`. It then stands for poison, so its
-    /// waiting bounds add nothing.
-    pub(crate) fn close_open_params(&mut self, start: usize) {
-        if self.spec.open_params.len() <= start {
-            return;
-        }
-        let pool = self.pool();
-        for (v, at, several) in self.spec.open_params_mut().split_off(start) {
-            if !self.unsolved(v) {
-                continue;
-            }
-            let node = self.cx.src.parse.tree.node(at);
-            if several {
-                self.err(
-                    Code::AmbiguousType,
-                    node,
-                    "a type argument has several instantiations through its bound; write it explicitly",
-                );
-            } else {
-                self.err(
-                    Code::CannotInferType,
-                    node,
-                    "a type argument named only in bounds has no solution; write it explicitly",
-                );
-            }
-            self.infer
-                .rebind(pool, self.infer.shallow(pool, v), Ty::POISON);
-        }
     }
 }
 

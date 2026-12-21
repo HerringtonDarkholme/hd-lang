@@ -3,6 +3,7 @@
 //! trait methods, static members, conversions, function values, bang calls
 //! and the row check of a callee's requirements.
 
+use crate::body::Deferred;
 use crate::join::Expectation;
 use crate::trial::Settle;
 use hd_base::SliceSort as _;
@@ -1401,13 +1402,7 @@ impl Ck<'_, '_> {
     /// A call with an argument that is already an error, or has type
     /// `never` because of one, reports nothing more: that error stands
     /// for the whole call.
-    pub(crate) fn open_call_params(
-        &mut self,
-        owner: DefId,
-        vars: &[Ty],
-        refs: &[Ref],
-        n: NodeRef<'_>,
-    ) {
+    pub(crate) fn open_call_params(&mut self, vars: &[Ty], refs: &[Ref], n: NodeRef<'_>) {
         let pool = self.pool();
         let poisoned = refs.iter().any(|r| {
             r.as_inst().is_none_or(|i| {
@@ -1418,9 +1413,10 @@ impl Ck<'_, '_> {
         if poisoned {
             return;
         }
-        self.row_argument_vars(owner, vars, n);
         for &v in vars {
-            self.spec.call_params_mut().push((v, n.index()));
+            if self.unsolved(v) {
+                self.defer(Deferred::CallParam(v, n.index()));
+            }
         }
     }
 
@@ -2082,6 +2078,15 @@ impl Ck<'_, '_> {
             _ => want,
         };
         let before = self.diags.len();
+        // A closure whose row the open local function group decides takes
+        // its own type when that row is the only difference: the group's
+        // solution must then fit the bound's row (`req.row.subsume`).
+        if open
+            && e.kind() == SyntaxKind::ClosureExpr
+            && let Some(own) = self.closure_type_open_row(r, t, want, e, read_only)
+        {
+            return (r, own);
+        }
         let r = self.coerce(r, t, want, e, "argument", ExpectPosition::General);
         if self.diags.len() > before {
             (r, Ty::POISON)
@@ -2096,6 +2101,45 @@ impl Ck<'_, '_> {
             // (`req.row.subsume`).
             (r, want)
         }
+    }
+
+    /// The own type of closure literal `r` of type `got`, for the bound
+    /// signature `want`, when the two unify but for a function row the
+    /// open local function group decides, against a known row. The row
+    /// fit waits for the group's solution.
+    fn closure_type_open_row(
+        &mut self,
+        r: Ref,
+        got: Ty,
+        want: Ty,
+        e: NodeRef<'_>,
+        read_only: bool,
+    ) -> Option<Ty> {
+        let pool = self.pool();
+        let got = self.resolved(self.infer.resolve(pool, got));
+        let want = self.resolved(self.infer.resolve(pool, want));
+        let (TyData::Fn { row: gr, .. }, TyData::Fn { row: wr, .. }) =
+            (pool.get(got), pool.get(want))
+        else {
+            return None;
+        };
+        let wr = self.infer.resolve_row(pool, wr);
+        let row_var =
+            (pool.row_data(wr).keys.iter()).any(|k| matches!(pool.get(*k), TyData::Infer(_)));
+        if !self.local_row_open(gr) || self.local_row_open(wr) || row_var {
+            return None;
+        }
+        let mut same = pool.get(got);
+        if let TyData::Fn { row, .. } = &mut same {
+            *row = wr;
+        }
+        let (same, want) = (self.norm_ty(pool.intern_ty(&same)), self.norm_ty(want));
+        if !self.unify_now(same, want) {
+            return None;
+        }
+        let own = self.closure_type(r, want, read_only)?;
+        self.defer_fit(gr, wr, e, "argument");
+        Some(own)
     }
 
     /// The own type of closure literal `r`, written for a bare type
@@ -3027,7 +3071,7 @@ impl Ck<'_, '_> {
                 args: TyList::EMPTY,
             };
             self.note_impl_use(marker, None);
-            self.spec.pending_mut().push(crate::body::PendingGoal {
+            self.defer_goal(crate::body::PendingGoal {
                 operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                 result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                 report: None,
@@ -3054,7 +3098,7 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         name: &str,
     ) -> StageResult<Vec<Ref>> {
-        let waiting = self.spec.pending.len();
+        let waiting = self.spec.deferred.len();
         // The callee's default bodies, taken before any argument is checked.
         let owner = self.default_owner.take();
         let local = self.local_defaults.take();
@@ -3144,7 +3188,7 @@ impl Ck<'_, '_> {
                     && ck.infer.resolve(pool, t) == Ty::NEVER
                     && !ck.diags.has_errors()
                 {
-                    ck.spec.never_args_mut().push(p.1);
+                    ck.defer(Deferred::Never(p.1));
                 }
                 let what = if rest
                     .get(i)
@@ -3397,7 +3441,7 @@ impl Ck<'_, '_> {
         // Later arguments can fix the receiver of an earlier function
         // value. Learn its inputs, output and row before checking the
         // enclosing call's requirements.
-        self.settle_waiting(waiting)?;
+        self.fulfill(waiting, &[crate::body::deferred::Phase::Early])?;
         Ok(out)
     }
 
@@ -3796,11 +3840,8 @@ impl Ck<'_, '_> {
             self.fill_method_defaults(&m.sig, &m.vars, &inst, want)?;
             Vec::new()
         };
-        if let Some((impl_def, args)) = m.impl_owner() {
-            self.row_argument_vars(impl_def, args, n);
-        }
-        self.open_call_params(def, &m.vars, &refs, n);
-        let pending_start = self.spec.pending.len();
+        self.open_call_params(&m.vars, &refs, n);
+        let pending_start = self.spec.deferred.len();
         match form {
             // `h.fact::[D]()` on a structure handle reads a typed fact
             // (annot.handle.fact.typed): `D` is matched against the
@@ -3869,7 +3910,7 @@ impl Ck<'_, '_> {
                 choice = Some(self.call_choice(tref, def, n, recv)?);
             }
         }
-        let pending_end = self.spec.pending.len();
+        let pending_end = self.spec.deferred.len();
         // The arguments fixed the parameters a projection waited on.
         let item_ret = item_ret.map(|r| self.norm_ty(r));
         // The callee's row under the call's type arguments, the owner's
@@ -4696,7 +4737,7 @@ impl Ck<'_, '_> {
                                 av.push(self.infer.fresh(pool, VarKind::General));
                             }
                             let var = self.infer.fresh(pool, VarKind::General);
-                            self.spec.pending_mut().push(crate::body::PendingGoal {
+                            self.defer_goal(crate::body::PendingGoal {
                                 operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                 result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                 report: None,
@@ -4788,13 +4829,11 @@ impl Ck<'_, '_> {
                 match name.as_str() {
                     "Some" | "None" => {
                         let t = self.infer.fresh(pool, VarKind::General);
-                        self.row_argument_vars(self.cx.names.known.option, &[t], v);
                         self.optional(t)
                     }
                     _ => {
                         let a = self.infer.fresh(pool, VarKind::General);
                         let b = self.infer.fresh(pool, VarKind::General);
-                        self.row_argument_vars(self.cx.names.known.result, &[a, b], v);
                         pool.intern_ty(&TyData::Adt(
                             AdtId::Declared(self.cx.names.known.result),
                             pool.list(&[a, b]),
@@ -5020,7 +5059,7 @@ impl Ck<'_, '_> {
             _ => vec![],
         };
         for a in targs {
-            self.spec.ref_params_mut().push((a, None, n.index()));
+            self.defer(Deferred::RefParam(a, None, n.index()));
         }
         let syn = n.index();
         let sym = self.cx.names.syms.intern("$0");
@@ -5502,7 +5541,7 @@ impl Ck<'_, '_> {
         // once the arguments and the expected type had their chance
         // (`trait.assoc-call.trait.undetermined`).
         if track_self {
-            self.spec.assoc_self_mut().push((self_ty, n.index()));
+            self.defer(Deferred::AssocSelf(self_ty, n.index()));
         }
         out
     }
@@ -5556,7 +5595,7 @@ impl Ck<'_, '_> {
                     continue;
                 }
                 self.note_impl_use(tr, None);
-                self.spec.pending_mut().push(crate::body::PendingGoal {
+                self.defer_goal(crate::body::PendingGoal {
                     operand: Ref(NONE),
                     result: Ref(NONE),
                     report: None,
@@ -7486,10 +7525,6 @@ impl Ck<'_, '_> {
             choice: recv.map(|r| r.1).filter(|&c| c != PENDING_CHOICE),
         };
         let m = self.instantiate(method, sig, &explicit, owner, n)?;
-        if let crate::fnref::Owner::Trait { args, .. } = &m.owner {
-            self.row_argument_vars(trait_, args, n);
-        }
-        self.row_argument_self(trait_, self_ty, n);
         let name = self
             .cx
             .lookup
@@ -7582,7 +7617,7 @@ impl Ck<'_, '_> {
         } else {
             Code::UnsatisfiedTraitBound
         };
-        let pending_start = self.spec.pending.len();
+        let pending_start = self.spec.deferred.len();
         let ev = self.require_reported_bound_noting(
             tref,
             n,
@@ -7594,7 +7629,7 @@ impl Ck<'_, '_> {
             },
             recv,
         )?;
-        let pending_end = self.spec.pending.len();
+        let pending_end = self.spec.deferred.len();
         let choice = Some(self.choice_of(ev.as_ref()));
         // The trait's member under the operands' arguments; an operator
         // method has no type parameters of its own.
@@ -7679,7 +7714,7 @@ impl Ck<'_, '_> {
             // from the `T` a later expected type gives
             // (`types.generic.default.unsolved`).
             if matches!(pool.get(st), TyData::Infer(_)) {
-                self.spec.pending_mut().push(crate::body::PendingGoal {
+                self.defer_goal(crate::body::PendingGoal {
                     operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                     result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                     report: None,
@@ -8270,12 +8305,14 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         value: Option<Ref>,
     ) -> StageResult<(ChoiceKind, u32)> {
-        let before = self.spec.pending.len();
+        let before = self.spec.deferred.len();
         let ev = match value {
             Some(value) => self.require_value_bound(tref, n, Code::UnsatisfiedTraitBound, value)?,
             None => self.require_ref(tref, n)?,
         };
-        if let Some(p) = self.spec.pending_mut().at(before) {
+        if let Some(index) = self.first_goal(before)
+            && let Some(Deferred::Goal(p)) = self.spec.deferred_mut().at(index)
+        {
             p.kind = crate::body::Waiting::Call { method };
             return Ok(PENDING_CHOICE);
         }
