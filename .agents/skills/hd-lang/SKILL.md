@@ -11,13 +11,6 @@ from either language does not check. Every hd example in this skill is
 checked against the compiler. When the skill and `hd` disagree, `hd` is
 right.
 
-## Setup
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/HerringtonDarkholme/hd-lang/main/install.sh | sh
-hd help                  # the commands; `hd help COMMAND` for one command's flags
-```
-
 ## Steps
 
 1. **Read [language.md](language.md)** before writing hd. It is one page
