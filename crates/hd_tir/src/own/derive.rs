@@ -27,6 +27,7 @@ use hd_base::SliceSort as _;
 
 use super::{CallMemory, Loc, OwnCx, Pass, Role, Tri, fill, moves_value, operands, splice};
 use crate::ir::flow::{Backward, BitArena, Flow, backward};
+use crate::ir::paths::may_alias_storage;
 use crate::ir::{
     Body, BodyKind, DEREF, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode, Ref, Root, Tag,
     Topology, local_flags, ref_word, sub_flags, u32_of,
@@ -674,8 +675,8 @@ impl Tables {
                 let own = &self.paths[at..at + link.own as usize];
                 let below = &self.paths[at..at + link.len as usize];
                 let path = &self.wpaths[w.start as usize..(w.start + w.len) as usize];
-                let direct = w.direct && overlap(own, path);
-                let reaches = overlap(below, path);
+                let direct = w.direct && may_alias_storage(steps(own), steps(path));
+                let reaches = may_alias_storage(steps(below), steps(path));
                 // A child's place goes on below this one's, so it is reached
                 // wherever this one is, behind the last cut or not.
                 let kids = (direct || reaches)
@@ -2047,8 +2048,13 @@ fn owned_origin(
     false
 }
 
-fn overlap(a: &[u32], c: &[u32]) -> bool {
-    a.iter().zip(c).all(|(x, y)| x == y)
+/// The compact, already normalized steps from `PlaceView::push_steps`.
+fn steps(words: &[u32]) -> impl Iterator<Item = Proj> + '_ {
+    words.iter().map(|&word| match word {
+        DEREF => Proj::Deref,
+        _ if word & crate::ir::VARIANT != 0 => Proj::Variant(word & !crate::ir::VARIANT),
+        _ => Proj::Field(word),
+    })
 }
 
 impl Backward for Tables {
