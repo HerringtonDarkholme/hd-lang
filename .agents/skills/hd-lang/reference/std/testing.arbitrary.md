@@ -6,12 +6,19 @@ The fact that a derived `Arbitrary` reads.
 ## `With`
 
 ```hd
-@annotate::[F](.Field)
 pub struct With[F]:
     pub gen: fn(&mut Choices) -> F
 ```
 
 The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
+
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
 <a id="With.gen"></a>
 ### `With.gen`

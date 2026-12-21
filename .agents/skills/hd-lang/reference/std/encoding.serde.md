@@ -31,7 +31,6 @@ assert_equal(decode::[Map[string, List[i32]]]("{\"a\": [1, 2]}"), .Ok({"a": [1, 
 ## `Rename`
 
 ```hd
-@annotate(.Field, .Variant)
 pub struct Rename:
     pub name: string
 ```
@@ -41,66 +40,116 @@ The attribute value `@rename("name")` makes: the name a field or enum variant ha
 Use it when the document's name is not a valid or pleasant hd name, such as
 `totalCents` for a field written `total_cents`. It wins over [`rename_all`].
 
+**Fact type.**
+
+```hd
+@annotate(.Field, .Variant)
+```
+
+A value of this type is a fact: it annotates fields and variants, written as a decorator on the target. Its values are not checked against the target's type.
+
 <a id="SkipNone"></a>
 ## `SkipNone`
 
 ```hd
-@annotate::[F](.Field)
 pub struct SkipNone[F]
 ```
 
 The attribute value `@skip_none()` makes: leave an optional field out of the output when it is `.None`.
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Skip"></a>
 ## `Skip`
 
 ```hd
-@annotate(.Field)
 pub struct Skip
 ```
 
 The attribute value `@skip()` makes: leave a field out of the written form.
 
+**Fact type.**
+
+```hd
+@annotate(.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. Its values are not checked against the target's type.
+
 <a id="Flatten"></a>
 ## `Flatten`
 
 ```hd
-@annotate(.Field)
 pub struct Flatten
 ```
 
 The attribute value `@flatten()` makes: write the fields of a nested record or map directly inside its parent.
 
+**Fact type.**
+
+```hd
+@annotate(.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. Its values are not checked against the target's type.
+
 <a id="Rest"></a>
 ## `Rest`
 
 ```hd
-@annotate(.Field)
 pub struct Rest
 ```
 
 The attribute value `@rest()` makes: collect the keys no field claims into this map field.
 
+**Fact type.**
+
+```hd
+@annotate(.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. Its values are not checked against the target's type.
+
 <a id="UnixSeconds"></a>
 ## `UnixSeconds`
 
 ```hd
-@annotate::[Timestamp](.Field)
 pub struct UnixSeconds
 ```
 
 The attribute value `@unix_seconds()` makes: write a timestamp field as whole seconds since 1970.
 
+**Fact type.**
+
+```hd
+@annotate::[Timestamp](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. A target's type must be `Timestamp`.
+
 <a id="RenameAll"></a>
 ## `RenameAll`
 
 ```hd
-@annotate(.Data, .Enum)
 pub struct RenameAll:
     pub style: RenameCase
 ```
 
 The attribute value `@rename_all(style)` makes: the naming style for all fields, or all variants, of a type.
+
+**Fact type.**
+
+```hd
+@annotate(.Data, .Enum)
+```
+
+A value of this type is a fact: it annotates structs and enums, written as a decorator on the target. Its values are not checked against the target's type.
 
 <a id="RenameCase"></a>
 ## `RenameCase`
@@ -133,7 +182,6 @@ assert(RenameCase.CamelCase != RenameCase.SnakeCase)
 ## `EnumTagging`
 
 ```hd
-@annotate(.Enum)
 pub enum EnumTagging:
     Internal(tag: string)
     Adjacent(tag: string, content: string)
@@ -143,6 +191,14 @@ pub enum EnumTagging:
 How an enum is written: with its variant name inside the object (`Internal`), next to its payload (`Adjacent`), or not at all (`Untagged`).
 
 Pick one with [`tag`] or [`untagged`].
+
+**Fact type.**
+
+```hd
+@annotate(.Enum)
+```
+
+A value of this type is a fact: it annotates enums, written as a decorator on the target. Its values are not checked against the target's type.
 
 <a id="MapKeyValue"></a>
 ## `MapKeyValue`

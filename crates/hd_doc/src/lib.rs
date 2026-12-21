@@ -372,6 +372,21 @@ impl Page {
         }
         self.mark_lines(&s.marks, cx);
         self.text(&cx.both(&with_examples(&s.doc)).0);
+        // A fact type's `@annotate` line follows its text, under its own
+        // label, not above the declaration (`cli.doc.annotations.fact`).
+        if let Some(fact) = &s.fact {
+            let (line, links) = linked(fact, cx);
+            let _ = writeln!(self.md, "**Fact type.**\n");
+            if links {
+                let _ = writeln!(
+                    self.md,
+                    "<pre><code class=\"language-hd\">{line}</code></pre>\n"
+                );
+            } else {
+                let _ = writeln!(self.md, "```hd\n{}\n```\n", fact.text);
+            }
+            self.text(&cx.both(&items::fact_note(fact, sig)).0);
+        }
         start
     }
     /// One line for each lifecycle mark, with its message
