@@ -58,6 +58,10 @@ export function reveal(id: string, motion: "smooth" | "instant" = "smooth"): voi
   if (!target) {
     return;
   }
+  // A filter hiding the target gives way to it (filter.ts listens).
+  if (target.closest("[hidden]")) {
+    document.dispatchEvent(new CustomEvent(UNHIDE));
+  }
   for (
     let details = target.closest("details");
     details;
@@ -75,6 +79,40 @@ export function reveal(id: string, motion: "smooth" | "instant" = "smooth"): voi
   }
 }
 
+/** The event `reveal` sends when a filter hides its target. */
+export const UNHIDE = "hd:unhide";
+
+/** A method and where its top stands on screen. */
+export interface Anchor {
+  article: HTMLElement;
+  top: number;
+}
+
+/**
+ * The method being read, for a layout change to keep in place: the first
+ * shown method with more than a line below the sticky stack (header,
+ * toolbar and impl heading). A method whose top has passed under the stack
+ * counts as standing just below it, so a change that shortens it brings
+ * its signature back rather than leaving the reader further down.
+ */
+export function readingAnchor(): Anchor | undefined {
+  for (const article of visibleMethods()) {
+    const box = article.getBoundingClientRect();
+    const line = stackHeight(article);
+    if (box.bottom > line + 24) {
+      return { article, top: Math.max(box.top, line) };
+    }
+  }
+  return undefined;
+}
+
+/** Scrolls so `anchor`'s method stands where it stood, if it is shown. */
+export function keepAnchor(anchor: Anchor | undefined): void {
+  if (anchor?.article.isConnected && anchor.article.offsetHeight > 0) {
+    scrollBy({ top: anchor.article.getBoundingClientRect().top - anchor.top, behavior: "instant" });
+  }
+}
+
 export function visibleMethods(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>("#bodyMethods article")].filter(
     (article) => article.offsetHeight > 0,
@@ -82,6 +120,8 @@ export function visibleMethods(): HTMLElement[] {
 }
 
 let current: HTMLElement | undefined;
+/** The next hashchange came from a link outside the reading column. */
+let held = false;
 
 /** The method being read: the last one whose top has passed the stack. */
 export function currentMethod(): HTMLElement | undefined {
@@ -232,42 +272,70 @@ function initTracking(): void {
   update();
 }
 
+/**
+ * The fragment a plain primary click follows within this document, from a
+ * rail jump or a search result's full URL, when it names an element.
+ */
+function inPageHash(event: MouseEvent): string | undefined {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return undefined;
+  }
+  const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href]");
+  const url = link ? new URL(link.href) : undefined;
+  const here =
+    url?.origin === location.origin &&
+    url.pathname === location.pathname &&
+    url.search === location.search;
+  return here && url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)))
+    ? url.hash
+    : undefined;
+}
+
 export function initOutline(): void {
   initToolbar();
   initTracking();
   if (location.hash.length > 1) {
     requestAnimationFrame(() => reveal(decodeURIComponent(location.hash.slice(1)), "instant"));
   }
-  addEventListener("hashchange", () => reveal(decodeURIComponent(location.hash.slice(1))), {
-    signal: page(),
-  });
+  addEventListener(
+    "hashchange",
+    () => {
+      if (held) {
+        held = false;
+        return;
+      }
+      reveal(decodeURIComponent(location.hash.slice(1)));
+    },
+    { signal: page() },
+  );
   // A link within the page glides there (reveal) instead of the browser's
-  // own jump, and still goes into history. Following the link already in
-  // the address bar fires no hashchange, so it reveals directly.
+  // own jump. It still navigates, so history and `:target` (the mobile
+  // module drawer, a linked member's highlight) follow it: the jump is
+  // undone in the same task, before any paint, and the hashchange glides.
+  // A target outside the reading column (the drawer, its Close link to
+  // `main`) only changes `:target`. Following the link already in the
+  // address bar fires no hashchange, so it reveals directly.
   document.addEventListener(
     "click",
     (event) => {
-      const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href^='#']");
-      const id = link?.hash ? decodeURIComponent(link.hash.slice(1)) : "";
-      if (
-        !link ||
-        !document.getElementById(id) ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
+      const hash = inPageHash(event);
+      if (hash === undefined) {
         return;
       }
+      const id = decodeURIComponent(hash.slice(1));
       event.preventDefault();
-      if (link.hash === location.hash) {
-        reveal(id);
+      const target = document.getElementById(id)!;
+      const content = target.tagName !== "MAIN" && target.closest("main") !== null;
+      if (hash === location.hash) {
+        if (content) {
+          reveal(id);
+        }
         return;
       }
-      const oldURL = location.href;
-      history.pushState(null, "", link.hash);
-      dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: location.href }));
+      const top = scrollY;
+      held = !content;
+      location.hash = hash;
+      scrollTo({ top, behavior: "instant" });
     },
     { signal: page() },
   );
