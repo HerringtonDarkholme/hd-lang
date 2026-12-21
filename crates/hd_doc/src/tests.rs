@@ -716,7 +716,9 @@ fn a_link_to_an_item_of_the_same_module_is_its_anchor() {
         "{html}"
     );
     assert!(
-        html.contains("<a href=\"cart/struct.Cart.html#Cart.add\"><code>Cart.add</code></a>"),
+        html.contains(
+            "<a href=\"cart/struct.Cart.html#Cart.add\"><code><span class=\"tok ty\">Cart</span>.add</code></a>"
+        ),
         "{html}"
     );
 }

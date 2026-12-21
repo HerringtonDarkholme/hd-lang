@@ -682,6 +682,38 @@ try {
     assert.match(dock, /translate/);
     await site.page.context().close();
   });
+  await step(
+    "an item page has one heavy element, its title, and highlighted inline code",
+    async () => {
+      const { page } = await openPage("std/ops/fn.num_suffix.html", { ready: ".reading h1" });
+      const scale = await page.evaluate(() => {
+        const at = (selector: string): string => {
+          const style = getComputedStyle(document.querySelector(selector)!);
+          return `${style.fontSize} ${style.fontWeight}`;
+        };
+        return {
+          title: at(".reading h1"),
+          prefix: at(".reading h1 .ns"),
+          summary: at(".reading h1 + p"),
+          body: at(".reading > p:last-of-type"),
+          code: at(".reading li code"),
+          signature: at("pre.decl.signature"),
+          lineHeight: getComputedStyle(document.querySelector(".reading")!).lineHeight,
+        };
+      });
+      assert.deepEqual(scale, {
+        title: "32px 650",
+        prefix: "32px 400",
+        summary: "17.2px 400",
+        body: "16px 400",
+        code: "14.4px 450",
+        signature: "15.2px 400",
+        lineHeight: "28px",
+      });
+      assert.ok((await page.locator(".reading p code .tok.ty").count()) > 0);
+      await page.context().close();
+    },
+  );
   await step("an old module anchor opens the item's page", async () => {
     const { page } = await openPage("std/collections.html#List.push");
     await page.waitForURL("**/collections/struct.List.html#List.push");
