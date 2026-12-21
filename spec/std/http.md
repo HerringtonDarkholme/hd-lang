@@ -24,6 +24,16 @@ tier ([Host Capabilities](../cli/command-line.md#host-capabilities)).
 
 A `Body` is a value whose copies share private consumption state.
 
+```hd complete
+use std.http.Body
+
+fn second_read() -> bool:
+    body := Body::from_bytes([42u8])
+    copy := body
+    _ := body.bytes().unwrap()
+    copy.bytes().is_err()  # Already consumed
+```
+
 1. r[std-http.body.declaration] `std.http` declares `Body` with private shared state.
 2. r[std-http.body.from-bytes] `Body::from_bytes(bytes: List[u8]) -> Body` creates a fresh unread body holding those bytes.
 3. r[std-http.body.shared-state] Copying a `Body` shares its bytes and read state with the original.
@@ -81,10 +91,9 @@ fn events!(_request: Request) -> Response $ Clock + RequestInfo:
 15. r[std-http.body.write-stall-end] A failed pipe ends its request `Failed`, and is no error of `serve!`.
 16. r[std-http.body.cancelled-pipe] When a request is cancelled during its response, its pipe fails, and a `write!` returns `.Err(IoError.Closed)`.
 
-> **Why.** Go's `http.Flusher` and Node's `res.write` push bytes from the
-> handler; here a suspension binds its providers when it is made, so the
-> producer is `wait_until` work. A stalled write reuses `deadline`, so a
-> client that never reads cannot hold a request forever.
+> **Why.** Go's `http.Flusher` and Node's `res.write` push bytes from the handler.
+> Here a suspension binds providers at creation, so the producer runs as `wait_until` work.
+> A stalled write reuses `deadline`, preventing a client that never reads from holding a request forever.
 
 A named-event stream can be checked with the deterministic server:
 
@@ -189,6 +198,18 @@ pub fn run_files!() -> Result[void, ServerError] $ HttpServer + FsRead:
 
 Query pairs and URL-encoded bodies share one serde codec.
 
+```hd complete
+use std.encoding.Deserialize
+use std.http.Request
+
+@derive(Deserialize)
+struct Query:
+    page: u32
+
+fn page(request: &Request) -> u32:
+    request.query_as::[Query]().unwrap().page
+```
+
 2. r[std-http.form-codec.parameter-record] The root value is a struct whose fields are parameters named by their serde wire names.
 3. r[std-http.form-codec.scalar] Scalar values use the existing serde textual conversions.
 4. r[std-http.form-codec.deep-object] A struct-valued parameter uses one bracket level, `parameter[property]`, whose properties are scalars or optional scalars.
@@ -213,6 +234,13 @@ Query pairs and URL-encoded bodies share one serde codec.
 23. r[std-http.form-codec.strict-input] Invalid percent-encoding or invalid UTF-8 returns `FormError`, including in unknown pairs.
 
 ## Named Status Codes
+
+```hd complete
+use std.http.HttpStatus
+
+fn created() -> u16:
+    HttpStatus.Created.code()  # 201
+```
 
 1. r[std-http.status.declaration] `std.http` declares `HttpStatus` with the variants and numeric codes below, and `Other(code: u16)`.
 
@@ -256,6 +284,13 @@ Query pairs and URL-encoded bodies share one serde codec.
 7. r[std-http.status.debug] `HttpStatus` implements structural `Debug`.
 
 ## Header Names
+
+```hd complete
+use std.http.HeaderName
+
+fn content_type() -> string:
+    HeaderName.ContentType.wire_name()  # content-type
+```
 
 1. r[std-http.header-name.declaration] `std.http` declares `HeaderName` with the variants and wire names below, and `Other(name: string)`.
 
@@ -323,6 +358,13 @@ Query pairs and URL-encoded bodies share one serde codec.
 
 ## Header Collections
 
+```hd complete
+use std.http.Headers
+
+fn accepted(headers: &Headers) -> string?:
+    headers.get(.Accept)  # Joins multiple values in order
+```
+
 1. r[std-http.header-collection.declaration] `Headers` is an ordered collection of `(HeaderName, string)` pairs with private storage.
 2. r[std-http.header-collection.new] `Headers::new() -> Headers` returns an empty collection.
 3. r[std-http.header-collection.from-pairs] `From[List[(string, string)]]` retains every pair in input order, parsing valid names as `HeaderName` and retaining invalid names as `Other` for wire validation.
@@ -338,6 +380,13 @@ Query pairs and URL-encoded bodies share one serde codec.
 13. r[std-http.request-cookies.set] `set_request_cookie(&mut self, name: string, value: string) -> void` replaces that name's cookies while retaining other cookies in one `Cookie` header.
 
 ## Response Cookies
+
+```hd complete
+use std.http.Cookie
+
+fn remove_theme() -> Cookie:
+    Cookie::expired("theme")
+```
 
 1. r[std-http.cookie.same-site] `SameSite` has the variants `Strict`, `Lax` and `None`, and implements `Eq` and `Debug`.
 2. r[std-http.cookie.declaration] `Cookie` has public fields `name: string`, `value: string`, `path: string?`, `domain: string?`, `max_age: Duration?`, `expires: Timestamp?`, `secure: bool`, `http_only: bool` and `same_site: SameSite`.
@@ -355,6 +404,13 @@ Query pairs and URL-encoded bodies share one serde codec.
 
 ## Writing Response Cookies
 
+```hd complete
+use std.http.{Cookie, Headers}
+
+fn expire_theme(headers: &mut Headers) -> void:
+    headers.set_response_cookie(Cookie::expired("theme"))
+```
+
 1. r[std-http.response-cookies.set] `Headers.set_response_cookie(&mut self, cookie: Cookie) -> void` writes one `Set-Cookie` line, replacing earlier cookies with that case-sensitive name.
 2. r[std-http.response-cookies.set-unrelated] Setting a response cookie retains unrelated headers and cookies in their order.
 3. r[std-http.response-cookies.wire-pair] A written cookie begins with its name and value joined by `=`, without encoding them.
@@ -366,6 +422,13 @@ Query pairs and URL-encoded bodies share one serde codec.
 9. r[std-http.request-cookies.set-components] Request cookie setters retain the supplied name and value without interpreting delimiters inside either component.
 
 ## Message Conversion Errors
+
+```hd complete
+use std.http.{Body, BodyError}
+
+fn read(body: &Body) -> Result[List[u8], BodyError]:
+    body.bytes()  # Propagate Used if another reader claimed the body
+```
 
 1. r[std-http.body-error.declaration.json-write] `BodyError` is an error enum with `Used`, `Json(error: JsonError)`, `JsonWrite(error: JsonWriteError)`, `Form(error: FormError)`, `TooLarge(limit: usize)` and `Streamed`.
 2. r[std-http.body-error.display-used] `BodyError.Used` displays `the body was already read`.
@@ -385,6 +448,13 @@ Query pairs and URL-encoded bodies share one serde codec.
 ## Parsed URLs
 
 Parsed URI references are specified in [std.url](url.md#parsed-urls).
+
+```hd complete
+use std.url.Url
+
+fn target() -> Url:
+    Url::parse("https://example.com/notes").unwrap()
+```
 1. r[std-http.url.absolute-target] HTTP requests require an absolute HTTP or HTTPS URI with a nonempty host and no user-info.
 
 ## Requests And Responses
@@ -440,7 +510,15 @@ pub struct Response:
 
 ## Request Builder
 
-Message writers return changed values for chaining; readers borrow locally.
+Message writers return changed values for chaining. Readers borrow locally.
+
+```hd complete
+use std.http.Request
+use std.url.Url
+
+fn request(url: Url) -> Request:
+    Request::get(url).set_header(.Accept, "application/json")
+```
 
 1. r[std-http.request.new-value] `Request::new(method: Method, url: Url) -> Request` returns a value with those fields and the other defaults.
 2. r[std-http.request.get-value] `Request::get(url: Url) -> Request` returns `Request::new(.Get, url)`.
@@ -577,7 +655,14 @@ match request.multipart():
 
 ## Client
 
-A client owns a serializable cookie jar and follows redirects through its
+A client owns a serializable cookie jar and follows redirects through its covering provider.
+
+```hd complete
+use std.http.{Client, CookieJar}
+
+fn resume(jar: CookieJar) -> Client:
+    Client::with_jar(jar)
+```
 covering provider.
 
 1. r[std-http.client.jar-value] `std.http` exports the value struct `Client`.
@@ -609,6 +694,15 @@ covering provider.
 > Plain `Request.send!` needs only `Http`; a cookie-aware client also declares clock authority.
 
 ### Cookie Jar
+
+```hd complete
+use std.http.CookieJar
+use std.time.Timestamp
+use std.url.Url
+
+fn eligible(jar: &CookieJar, url: &Url, now: Timestamp) -> List[(string, string)]:
+    jar.cookies_for(url, now)
+```
 
 `CookieJar` is plain data; each time-dependent operation takes its timestamp
 explicitly, following [RFC 6265 sections 5.1–5.4](https://www.rfc-editor.org/rfc/rfc6265#section-5.1).
@@ -1099,6 +1193,15 @@ See also: [Capability Grants](../cli/command-line.md#capability-grants),
 
 ## Timeout Conversion
 
+```hd complete
+use std.convert.From
+use std.http.HttpError
+use std.task.TimedOut
+
+fn deadline_error(error: TimedOut) -> HttpError:
+    HttpError::from(error)  # .Timeout
+```
+
 1. r[std-http.error.from-timed-out] `HttpError` implements `std.convert.From[std.task.TimedOut]`, converting every deadline error to `.Timeout`.
 
 ## Wire Host Contract
@@ -1151,10 +1254,10 @@ See also: [Wire Messages And Conversion](#wire-messages-and-conversion),
 
 ## Wire Messages And Conversion
 
-`std.http` exchanges these byte messages with its host in both directions:
-the client sends a `WireRequest` and receives a `WireResponse`, and a server
-source receives an incoming `WireRequest` and replies with a `WireResponse`.
-Conversions use the public `std.http` message types.
+`std.http` exchanges byte messages with its host in both directions.
+The client sends a `WireRequest` and receives a `WireResponse`.
+A server source receives a `WireRequest` and replies with a `WireResponse`.
+Conversions use public `std.http` message types.
 
 ```hd complete
 use std.http.{Response, request_from_wire, response_to_wire}
@@ -1205,10 +1308,8 @@ The conversion functions are in `std.http`, with these signatures.
 5. r[std-http.wire.response-to] `response_to_wire` validates headers before reading the shared body once, returning any header or body error.
 6. r[std-http.wire.response-to.values] A successful conversion preserves the status code, header pairs, and body bytes, with the response URL's text or `""` when absent.
 
-> **Why.** A server package outside std, such as
-> [hd-server-sdk](https://github.com/HerringtonDarkholme/hd-server-sdk), uses the
-> same module visibility rules as an application, so these values and
-> conversions are public APIs.
+> **Why.** A server package outside std follows the same module visibility rules as an application.
+> These public values and conversions let packages such as [hd-server-sdk](https://github.com/HerringtonDarkholme/hd-server-sdk) implement servers.
 
 ## Serving
 
@@ -1240,14 +1341,13 @@ pub fn run!() -> Result[void, ServerError] $ HttpServer:
 12. r[std-http.serve.cancelled] When `cancelled!(id)` completes before the handler returns, the handler is cancelled with the same cleanup bound, and `serve!` sends no response.
 13. r[std-http.serve.respond-error] A `respond!` error other than `Expired` ends the request `Failed`, ends its worker, and is returned by `serve!` as an `accept!` error is.
 14. r[std-http.serve.expired] A `respond!` error `Expired` is not an error of `serve!`: its worker accepts the next request.
-15. r[std-http.serve.request-end] The end passed to `finish` is `Failed` when a response began and was not sent whole, else `Abandoned` when a cleanup was cut short, else `Completed`.
+15. r[std-http.serve.request-end] Pass `Failed` to `finish` if a response began but was not sent whole. Otherwise pass `Abandoned` for interrupted cleanup or `Completed` for every remaining case.
 16. r[std-http.serve.clock] The deadline, cleanup and `after` bounds run on the clock `clock(id)` returns for the request.
 17. r[std-http.serve.provider-calls] `serve!` calls the provider through its installed `HttpServer`, so calls from several workers wait at once without a borrow conflict.
 
-> **Why.** The request handling is hd-server-sdk's lease: the timeout owns
-> the handler, a race with `cancelled!` stops it early, and the lease
-> releases the request last. A provider answers a cancelled request
-> itself, since only it knows whether the client is still there.
+> **Why.** Under hd-server-sdk's lease, the timeout owns the handler.
+> Racing `cancelled!` can stop the handler early. The lease releases the request last.
+> The provider answers cancelled requests because only it knows whether the client remains connected.
 
 A server entry point can report a listen failure separately from other
 errors:
@@ -1446,6 +1546,13 @@ pub fn run_quotes!() -> Result[void, ServerError] $ HttpServer + Clock:
 
 ### Server Limits
 
+```hd complete
+use std.http.ServerLimits
+
+fn serial() -> ServerLimits:
+    ServerLimits { concurrency: 1 }
+```
+
 `ServerLimits` holds the bounds a provider enforces before or around the
 handler. A provider's `with_limits` derives a provider with other limits.
 
@@ -1468,6 +1575,13 @@ handler. A provider's `with_limits` derives a provider with other limits.
 6. r[std-http.limits.headers] A request whose head is longer than `headers` bytes gets 431, and no handler runs.
 
 ### The Server Capability
+
+```hd complete
+use std.http.{HttpServer, ServerError, ServerLimits}
+
+fn start!() -> Result[ServerLimits, ServerError] $ HttpServer:
+    $.use(HttpServer).start!()
+```
 
 `HttpServer` is the capability `serve!` drives. Node and Wasmtime provide
 it; `ScriptedServer` is its deterministic fake, and any hd value that
@@ -1700,9 +1814,8 @@ pub fn check_disconnect!(host: *mut dyn WireServer) -> Result[void, string]:
 16. r[std-http.wire-server.adapter-with-limits] The adapter's `with_limits` returns an adapter over the same host that starts it with other limits.
 17. r[std-http.wire-server.whole-length] Node and Wasmtime send a response that `respond!` gives with `more` unset with a `Content-Length` of its body, except where HTTP forbids a body. So an HTTP/1.0 keep-alive client keeps its connection.
 
-> **Why.** hd-server-sdk's Vercel and Cloudflare adapters implement the same
-> trait, so the request loop, the limits and the pipes are hd code that
-> every host shares.
+> **Why.** hd-server-sdk's Vercel and Cloudflare adapters implement the same trait.
+> Every host therefore shares the hd request loop, limits and pipes.
 
 ### Scripted Server
 
