@@ -110,8 +110,7 @@ pub fn instance(input: &Input<'_>, m: &mut Module, id: InstId) -> StageResult<Fu
         key: t.key[id.idx()],
         cold: None,
         // A promoted copy borrows what it takes by value (§23.40).
-        lends: input.env.lends(item, args)
-            | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]),
+        lends: t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]),
         indirect: indirect::params(m, id),
     };
     let Some(abi) = own.indirect.clone() else {
@@ -150,8 +149,8 @@ struct Own {
     sub: Sub,
     key: Hash128,
     cold: Option<Ty>,
-    /// The parameters the item's release summary lends
-    /// (`ProgramEnv::lends`): none for a body that only calls the item.
+    /// The parameters the instance receives lent (`InstanceTable::lent`):
+    /// none for a body that only calls the item.
     lends: u64,
     /// What this body, an instance's worker, takes or gives by address
     /// (`indirect.rs`): none for every other body.
@@ -195,6 +194,7 @@ pub(crate) fn shims(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
                     args: targs,
                     ret: Ty::VOID,
                     kind: hd_mono::TargetKind::Instance,
+                    lends: table.lent(id),
                 };
                 Some((u32::try_from(i).ok()?, Target::Call(call)))
             })
@@ -950,7 +950,7 @@ fn adapter(input: &Input<'_>, m: &mut Module, id: InstId) -> StageResult<Func> {
                 ct.ret,
                 Sym::Inst(ct.key),
                 (
-                    input.env.lends(ct.item, ct.args),
+                    ct.lends,
                     input.env.return_loan_parameter(ct.item, ct.args).is_some(),
                 ),
             )
@@ -1016,8 +1016,8 @@ fn call_func(
 /// parameters and its row's providers, read from the caller's context,
 /// to one call of `sym`, a function of `callee` at its arguments, of
 /// result type `ret`. The value's caller passes each parameter as the
-/// function type says; `sym` borrows those in `lends`
-/// (`ProgramEnv::lends`), which the adapter releases after the call.
+/// function type says; `sym` borrows those in `lends` (the call's
+/// `CallTarget::lends`), which the adapter releases after the call.
 fn forward(
     input: &Input<'_>,
     m: &mut Module,
@@ -3286,8 +3286,8 @@ impl Em<'_, '_, '_> {
         Some(callee_params(self.input, self.m, key, item, args))
     }
 
-    /// How an instance whose release summary lends the parameters in
-    /// `lends` (`ProgramEnv::lends`) takes its parameter `k`, of type `t`:
+    /// How an instance that receives the parameters in `lends` lent (a
+    /// call's `CallTarget::lends`) takes its parameter `k`, of type `t`:
     /// [`Em::pass`], but borrowed where it is lent.
     pub(super) fn pass_at(&self, lends: u64, k: usize, t: Ty) -> Pass {
         let mode = self.env().parameter_mode(t, false).with_lends(lends, k);
@@ -3459,8 +3459,7 @@ impl Em<'_, '_, '_> {
             self.push_cold_args(i, args, ct.item, ct.args, None)?;
         } else {
             let params = self.param_tys(ct.key, ct.item, ct.args);
-            let lends = self.env().lends(ct.item, ct.args)
-                | promote::promoted_params(self.input, self.m, ct.key);
+            let lends = ct.lends | promote::promoted_params(self.input, self.m, ct.key);
             let abi = self.worker_abi(ct.key, args.len(), params.as_deref());
             if let (Some(abi), Some(params)) = (abi, params.as_deref()) {
                 // The result's block, reserved before the arguments' so
@@ -3855,8 +3854,7 @@ impl Em<'_, '_, '_> {
         let (call, bracket, owned) = target.as_slice()[0].clone();
         let args = self.b.call_args(i as usize).to_vec();
         let params = self.param_tys(call.key, call.item, call.args);
-        let lends = self.env().lends(call.item, call.args);
-        self.push_args(i, &args, params.as_deref(), Some(lends), None)?;
+        self.push_args(i, &args, params.as_deref(), Some(call.lends), None)?;
         let c = self.push_call_providers(i, call.item, call.args)?;
         if bracket {
             self.forbid_by(1);

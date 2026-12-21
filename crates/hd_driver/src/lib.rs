@@ -11371,7 +11371,8 @@ impl Run<'_> {
             return;
         }
         self.with_env(p, |env| {
-            let Some(out) = self.collect_roots(p, env, &entry_key, &roots, (script, root), pkey)
+            let Some(mut out) =
+                self.collect_roots(p, env, &entry_key, &roots, (script, root), pkey)
             else {
                 return;
             };
@@ -11382,6 +11383,7 @@ impl Run<'_> {
                 let _ = self.chunk_cases.set(cases);
                 let _ = self.chunk_collects.set(chunks);
             } else {
+                self.own_program(p, env, &mut out);
                 let _ = self.collect.set(out);
             }
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
@@ -11803,7 +11805,18 @@ impl Run<'_> {
         let collected = hd_sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
                 let roots = &roots[lo..hi];
-                self.collect_roots(p, env, entry_key, roots, (false, roots[0].0), full.prog_key)
+                let mut c = self.collect_roots(
+                    p,
+                    env,
+                    entry_key,
+                    roots,
+                    (false, roots[0].0),
+                    full.prog_key,
+                )?;
+                // The whole program's pass ran over the full collection.
+                c.collected
+                    .decide_lending(&|item, args| env.program_lent_mask(env.node(item, args)));
+                Some(c)
             })
         });
         let collected: Vec<CollectOut> = collected.into_iter().collect::<Option<_>>()?;
@@ -11997,13 +12010,15 @@ impl Run<'_> {
                 .map(|(i, _)| collected.table.key[i])
                 .collect();
             let order = collected.table.content_order();
-            let _ = self.collect.set(CollectOut {
+            let mut out = CollectOut {
                 collected,
                 order,
                 prog_key: pkey,
                 roots: Roots::Fixture(keep),
                 host_refs: Vec::new(),
-            });
+            };
+            self.own_program(p, env, &mut out);
+            let _ = self.collect.set(out);
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
         });
     }
@@ -13097,6 +13112,32 @@ impl Run<'_> {
         index.get(&def).cloned().unwrap_or_default()
     }
 
+    /// The whole-program ownership pass over collection's output `out`
+    /// (`Env::own_program`), then how each call passes its arguments,
+    /// decided once and put on the call
+    /// (`hd_mono::Collected::decide_lending`): the link reads nothing else.
+    fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) {
+        {
+            let c = &out.collected;
+            let body = |id: hd_base::InstId| {
+                let item = c.table.item[id.idx()];
+                c.instance_bodies
+                    .get(&id)
+                    .map(AsRef::as_ref)
+                    .or_else(|| c.supplied_body(&self.pool, item, c.table.args[id.idx()]))
+                    .or_else(|| self.body_of(p, item).map(|b| &b.0))
+            };
+            let _span = phase("link: own program");
+            env.own_program(&hd_opt::whole::Instances {
+                table: &c.table,
+                order: &out.order,
+                body: &body,
+            });
+        }
+        out.collected
+            .decide_lending(&|item, args| env.program_lent_mask(env.node(item, args)));
+    }
+
     /// `link`: one linear-memory module
     /// from collection's output and every instance's TIR body.
     fn link(&self) {
@@ -13110,7 +13151,7 @@ impl Run<'_> {
         if let Some(chunks) = self.chunk_collects.get() {
             // Each chunk links its own copy of the code its cases share, from
             // the owned bodies the run holds once; the chunks link at once.
-            let built = hd_sched::par_map(chunks, |c| self.link_program(p, c, false));
+            let built = hd_sched::par_map(chunks, |c| self.link_program(p, c));
             let Some(wasm) = built.into_iter().collect::<Option<Vec<Vec<u8>>>>() else {
                 return;
             };
@@ -13127,7 +13168,7 @@ impl Run<'_> {
         let Some(c) = self.collect.get() else {
             return;
         };
-        let Some(wasm) = self.link_program(p, c, true) else {
+        let Some(wasm) = self.link_program(p, c) else {
             return;
         };
         if stored {
@@ -13179,7 +13220,7 @@ impl Run<'_> {
     /// The program `c` links to, or `None` once a stop is reported. `whole`
     /// runs the whole-program ownership pass over its instances first; a
     /// chunk's ran over the whole test program's ([`Self::split_tests`]).
-    fn link_program(&self, p: &ProgramTables, c: &CollectOut, whole: bool) -> Option<Vec<u8>> {
+    fn link_program(&self, p: &ProgramTables, c: &CollectOut) -> Option<Vec<u8>> {
         self.with_env(p, |env| {
             let names = self.names();
             let path = |d: DefId| names.path(d);
@@ -13450,10 +13491,6 @@ impl Run<'_> {
                 order: &c.order,
                 body: &body,
             };
-            if whole {
-                let _span = phase("link: own program");
-                env.own_program(&instances);
-            }
             let mutation_targets = || hd_opt::whole::mutation_targets(&self.pool, env, &instances);
             let coinductive_flags =
                 hd_opt::whole::coinductive_flags(env, &instances, &c.collected.calls);

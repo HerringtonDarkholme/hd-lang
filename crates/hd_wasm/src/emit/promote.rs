@@ -225,8 +225,7 @@ fn settle_group(
         .map(std::sync::Arc::new);
     let body = changed.as_deref().unwrap_or(b);
     let lends = insts.first().copied().flatten().map_or(0, |id| {
-        input.env.lends(item, t.args[id.idx()])
-            | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
+        t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
     });
     let inputs = boundary_inputs(input, body, calls, item, false, lends);
     let mut boundary = hd_tir::own::boundary::plan(

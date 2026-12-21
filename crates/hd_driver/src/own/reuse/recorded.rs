@@ -4,7 +4,7 @@
 //! entry only through an accessor here, so a read that is not recorded
 //! does not compile. Only [`super`], which stores and replays a
 //! component's own entries, reads them unrecorded ([`Recorded::wrote`]),
-//! and the program's last pass over `lent` runs outside every recording
+//! and the program's last pass reads `lent` outside every recording
 //! ([`Recorded::lent_after_collection`]).
 //!
 //! An accessor hashes the answer from the value it returns, so a recorded
@@ -39,9 +39,11 @@ pub(in crate::own) struct Recorded {
     exclusive: Mutex<HashMap<Node, Exclusive>>,
     /// Per summarized instance, the value parameters its summary lends
     /// (`Env::lent_mask`), once recorded; a recursive component's
-    /// member's are its fixed point. After collection, what each receives
-    /// lent (`Env::own_program`).
+    /// member's are its fixed point. Fixed once its component finishes.
     lent: Mutex<HashMap<Node, u64>>,
+    /// After collection, what each instance of `lent` receives lent as
+    /// the whole-program pass leaves it (`Env::own_program`).
+    program: Mutex<HashMap<Node, u64>>,
     /// Per instance, by its [`Run::stable_id`], and parameter, the answer
     /// the passes first read (`Env::summary_lends`), which stays: a body
     /// and its emission read the same one, and a bit read as kept before
@@ -150,12 +152,36 @@ impl Recorded {
         lock(&self.lent).insert(node, m);
     }
 
-    /// Runs `f` on each instance's `lent` mask, once collection is done:
-    /// no component is recording then, so nothing reads the masks for a
-    /// stored answer.
+    /// Runs `f` on a copy of each instance's `lent` mask, once collection
+    /// is done, and keeps the result as what it receives lent in the
+    /// program ([`Recorded::program_lent`]); `lent` stays as its component
+    /// left it. No component is recording then, so nothing reads the
+    /// masks for a stored answer.
     pub(in crate::own) fn lent_after_collection(&self, mut f: impl FnMut(&Node, &mut u64)) {
         debug_assert!(!super::recording_now(), "a recording reads lent masks");
-        lock(&self.lent).iter_mut().for_each(|(n, m)| f(n, m));
+        let program = lock(&self.lent)
+            .iter()
+            .map(|(n, &m)| {
+                let mut m = m;
+                f(n, &mut m);
+                (*n, m)
+            })
+            .collect();
+        *lock(&self.program) = program;
+    }
+
+    /// What `node` receives lent once the whole-program pass ran, else
+    /// what its summary lends. Read after collection, outside every
+    /// recording.
+    pub(in crate::own) fn program_lent(&self, node: Node) -> Option<u64> {
+        debug_assert!(
+            !super::recording_now(),
+            "a recording reads program lent masks"
+        );
+        lock(&self.program)
+            .get(&node)
+            .copied()
+            .or_else(|| lock(&self.lent).get(&node).copied())
     }
 
     /// The parameters `node`'s exclusive copy relies on, for the `own`

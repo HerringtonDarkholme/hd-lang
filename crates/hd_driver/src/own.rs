@@ -4806,6 +4806,20 @@ impl Env<'_> {
                 .unwrap_or(0)
     }
 
+    /// [`Env::lent_mask`] as the whole-program pass leaves it
+    /// (`Env::own_program`), which collection puts on each call once
+    /// (`hd_mono::Collected::decide_lending`).
+    pub(super) fn program_lent_mask(&self, node: Node) -> u64 {
+        let returned = self
+            .return_loan_layout(node.0, node.1)
+            .map_or(0, |p| 1u64 << p);
+        returned
+            | self.default_borrows(node)
+            | (self.run.summaries.as_ref())
+                .and_then(|all| all.recorded.program_lent(node))
+                .unwrap_or(0)
+    }
+
     /// A default body's earlier arguments that do not copy, which it
     /// borrows from its call (`crates/hd_tir/DESIGN.md` invariant 15): the
     /// call passes them lent in every build, and the body moves none.

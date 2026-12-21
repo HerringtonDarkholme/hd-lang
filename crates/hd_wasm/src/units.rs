@@ -301,7 +301,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             let mut tys = input.pool.list_items(t.args[id.idx()]).to_vec();
             h.str(&format!("{:?}", t.sub[id.idx()]));
             h.u64(hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]));
-            h.u64(env.lends(item, t.args[id.idx()]));
+            h.u64(t.lent(id));
             h.u8(u8::from(self.roots.contains(&item)));
             h.str(&format!("{:?}", input.entry.held(item)));
             let mut canon = |t: Ty| {
@@ -505,6 +505,7 @@ fn call_target_hash(
     h.hash(ct.key);
     h.hash(env.path_hash(ct.item));
     h.hash(canon(ct.ret));
+    h.u64(ct.lends);
     match &ct.kind {
         hd_mono::TargetKind::Instance => h.u8(0),
         hd_mono::TargetKind::Intrinsic(name) => {

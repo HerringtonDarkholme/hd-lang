@@ -73,7 +73,7 @@ pub trait ProgramEnv: LayoutEnv {
     /// rechosen, its facts folded, then, in release, inlined; and owned.
     /// Collection and emission both use it in place of the ordinary body,
     /// and in release its summary decides how the instance takes its
-    /// parameters ([`ProgramEnv::lends`]). `None` keeps the ordinary body.
+    /// parameters ([`Collected::decide_lending`]). `None` keeps the ordinary body.
     fn instance_body(&self, _def: DefId, _args: TyList) -> StageResult<Option<Arc<Body>>>;
     /// A direct known-slot Facts.find body, owned using the ordinary
     /// instance's parameter convention: `promoted` is its
@@ -358,9 +358,9 @@ pub trait ProgramEnv: LayoutEnv {
     /// runs them over every body it supplies.
     fn own_generated(&self, body: Body) -> StageResult<Body>;
     /// Bit k: `item`'s instance at `args` receives its value parameter k
-    /// (the receiver first) lent, so a call passes it with no count and
-    /// glue that calls the instance counts none for it. Only the optimized
-    /// pipeline's release summaries set one
+    /// (the receiver first) lent, as its release summary said when its
+    /// component finished, which the inliner reads before collection.
+    /// Only the optimized pipeline's release summaries set one
     /// (`crates/hd_opt/DESIGN.md` §9).
     fn lends(&self, _item: DefId, _args: TyList) -> u64;
     /// The checked body forwards only this parameter to its result. A
@@ -514,6 +514,10 @@ pub struct CallTarget {
     pub args: TyList,
     pub ret: Ty,
     pub kind: TargetKind,
+    /// Bit k: the call passes its value argument k lent, with no count,
+    /// as Swift SIL's `@guaranteed` apply operand. Decided once, after the
+    /// whole-program pass ([`Collected::decide_lending`]); zero until then.
+    pub lends: u64,
 }
 
 /// A row's requirement keys in key order (`crates/hd_mono/DESIGN.md` §12.4, §13.18): the
@@ -884,6 +888,59 @@ impl Collected {
         let mut methods = slot_methods(env, trait_);
         methods.retain(|&m| slot_kept(env, self.all_slots, &self.dyn_methods, trait_, m));
         methods
+    }
+
+    /// Decides once how each call passes its arguments and what each
+    /// instance receives lent, after the whole-program pass: `lent` gives
+    /// what an item's instance at its arguments receives lent, every
+    /// [`CallTarget`] collection recorded gets its callee's mask, and
+    /// [`InstanceTable::lent`] each instance's own. Swift SIL fixes
+    /// `@owned` and `@guaranteed` on each apply operand before `IRGen` the
+    /// same way; emission reads only these. Cost: one query per instance
+    /// and per recorded target.
+    pub fn decide_lending(&mut self, lent: &dyn Fn(DefId, TyList) -> u64) {
+        let t = &mut self.table;
+        t.lent = (0..t.item.len())
+            .map(|k| lent(t.item[k], t.args[k]))
+            .collect();
+        self.each_target(&mut |ct| ct.lends = lent(ct.item, ct.args));
+    }
+
+    /// Runs `f` on every call target collection recorded.
+    fn each_target(&mut self, f: &mut dyn FnMut(&mut CallTarget)) {
+        for calls in &mut self.calls {
+            for target in calls.values_mut() {
+                match target {
+                    Target::Call(ct)
+                    | Target::CrossingNumber { call: ct, .. }
+                    | Target::Default { call: ct, .. } => f(ct),
+                    Target::ConstDefault(_)
+                    | Target::VTable(_)
+                    | Target::Dyn
+                    | Target::Closure(_)
+                    | Target::KnownClosure(_)
+                    | Target::Dead => {}
+                }
+            }
+        }
+        for v in &mut self.vtables {
+            v.slots.iter_mut().flatten().for_each(&mut *f);
+        }
+        self.host_defaults.values_mut().for_each(&mut *f);
+        for codecs in self.boundary.values_mut() {
+            if let Some(seq) = &mut codecs.seq {
+                seq.span.iter_mut().flatten().for_each(&mut *f);
+                seq.build.iter_mut().flatten().for_each(&mut *f);
+            }
+            if let Some(table) = &mut codecs.table {
+                table
+                    .walk
+                    .iter_mut()
+                    .flat_map(|w| &mut w.2)
+                    .for_each(&mut *f);
+                table.build.iter_mut().flatten().for_each(&mut *f);
+            }
+        }
     }
 }
 
@@ -2127,6 +2184,7 @@ impl Cx<'_> {
             args,
             ret: subst(self.pool, self.env, def, args, ret),
             kind: TargetKind::Instance,
+            lends: 0,
         }
     }
 
@@ -2346,6 +2404,7 @@ impl Cx<'_> {
                 args: TyList::EMPTY,
                 ret,
                 kind: TargetKind::Instance,
+                lends: 0,
             });
         }
         // Every other intrinsic goes through the backend's lowering table,
@@ -2374,6 +2433,7 @@ impl Cx<'_> {
                 args,
                 ret: subst(self.pool, self.env, def, args, ret),
                 kind: TargetKind::Intrinsic(key),
+                lends: 0,
             });
         }
         // A supplied tuple traversal calls its cached factory directly. Its
@@ -2411,6 +2471,7 @@ impl Cx<'_> {
                     self_ty: subst(self.pool, self.env, def, args, head),
                     op: self.env.builtin(def),
                 },
+                lends: 0,
             });
         }
         if !self.env.has_body(def) {
@@ -3057,6 +3118,7 @@ impl Cx<'_> {
                 self_ty,
                 op: self.env.builtin(method),
             },
+            lends: 0,
         }
     }
 
@@ -3601,6 +3663,7 @@ impl Cx<'_> {
             args: cargs,
             ret: subst(pool, env, def, cargs, ret),
             kind: TargetKind::Instance,
+            lends: 0,
         }))
     }
 
@@ -4091,6 +4154,7 @@ impl Cx<'_> {
                                     args: pool.list(&[&[self_ty], &targs[..]].concat()),
                                     ret: ty,
                                     kind: TargetKind::Intrinsic(key),
+                                    lends: 0,
                                 };
                                 self.hash_target(&t, &mut reps);
                                 calls.insert(ix, Target::Call(t));
@@ -4198,6 +4262,7 @@ impl Cx<'_> {
                                                     self_ty,
                                                     op: env.builtin(method),
                                                 },
+                                                lends: 0,
                                             }),
                                         );
                                         continue;
@@ -5074,6 +5139,89 @@ impl Cx<'_> {
         self.crossing_numbers.insert(key, number);
         self.crossings.push((number, key, f));
         Ok(number)
+    }
+}
+
+#[cfg(test)]
+mod lending_tests {
+    use super::*;
+
+    fn target(item: u32) -> CallTarget {
+        CallTarget {
+            key: Hash128(u128::from(item)),
+            item: DefId::from_raw(item),
+            args: TyList::EMPTY,
+            ret: Ty::VOID,
+            kind: TargetKind::Instance,
+            lends: 0,
+        }
+    }
+
+    /// Every call target collection records, in each place it keeps one,
+    /// and every instance get the mask decided for their item, so no
+    /// reader of the call sees an undecided one (#3309).
+    #[test]
+    fn every_recorded_call_carries_its_decided_lending() {
+        let mut c = Collected::default();
+        c.table.item = vec![DefId::from_raw(1), DefId::from_raw(2)];
+        c.table.args = vec![TyList::EMPTY; 2];
+        c.calls = vec![HashMap::from_iter([
+            (0, Target::Call(target(3))),
+            (
+                1,
+                Target::Default {
+                    call: target(4),
+                    bracket: false,
+                    owned: false,
+                },
+            ),
+            (
+                2,
+                Target::CrossingNumber {
+                    call: target(5),
+                    number: 0,
+                },
+            ),
+            (3, Target::Dyn),
+        ])];
+        c.vtables = vec![VTable {
+            trait_: DefId::from_raw(0),
+            slots: vec![Some(target(6)), None],
+            recv: vec![SlotRecv::Payload; 2],
+            parents: Vec::new(),
+            digest: Hash128(0),
+        }];
+        c.host_defaults
+            .insert((DefId::from_raw(0), Ty::VOID), target(7));
+        c.boundary.insert(
+            Ty::VOID,
+            BoundaryCodecs {
+                package_encode: None,
+                package_decode: None,
+                encode: None,
+                decode: None,
+                handle_ref: None,
+                seq: Some(SeqCodec {
+                    elem: Ty::VOID,
+                    span: Some([target(8), target(9)]),
+                    build: Some([target(10), target(11), target(12), target(13)]),
+                }),
+                table: Some(TableCodec {
+                    key: Ty::VOID,
+                    value: Ty::VOID,
+                    walk: Some((Ty::VOID, Ty::VOID, [target(14), target(15), target(16)])),
+                    build: Some([target(17), target(18)]),
+                }),
+            },
+        );
+        // Each item's instance receives the parameter its number names.
+        c.decide_lending(&|item, _| 1 << item.raw());
+        assert_eq!(c.table.lent, vec![1 << 1, 1 << 2]);
+        let mut seen = Vec::new();
+        c.each_target(&mut |ct| seen.push((ct.item.raw(), ct.lends)));
+        hd_base::SliceSort::sort_stable(&mut seen[..]);
+        let want: Vec<(u32, u64)> = (3..=18).map(|k| (k, 1 << k)).collect();
+        assert_eq!(seen, want);
     }
 }
 

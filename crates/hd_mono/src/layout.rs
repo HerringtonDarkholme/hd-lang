@@ -561,6 +561,10 @@ pub struct InstanceTable {
     #[cfg(test)]
     request_work: std::cell::Cell<usize>,
     pub key: Vec<Hash128>,
+    /// Per instance, bit k: it receives its value parameter k lent, decided
+    /// once after the whole-program pass ([`crate::Collected::decide_lending`]);
+    /// empty until then.
+    pub lent: Vec<u64>,
     index: hd_base::HashMap<(DefId, Sub, TyList, Hash128), InstId>,
 }
 
@@ -573,6 +577,13 @@ pub const MAX_DEPTH: u8 = 32;
 pub use hd_tir::MAX_CHAIN;
 
 impl InstanceTable {
+    /// What instance `id` receives lent ([`InstanceTable::lent`]); none
+    /// before lending is decided.
+    #[must_use]
+    pub fn lent(&self, id: InstId) -> u64 {
+        self.lent.get(id.idx()).copied().unwrap_or(0)
+    }
+
     /// The instance of `item`'s code `sub` at `args`, if collected.
     #[must_use]
     pub fn get(&self, item: DefId, sub: Sub, args: TyList) -> Option<InstId> {
