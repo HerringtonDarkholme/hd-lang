@@ -32,11 +32,9 @@
 //! instruction starts a new block by bumping one epoch, not by clearing
 //! the table.
 
-use crate::module::{Func, Ins, Sym};
+use crate::module::{Func, Ins, Of};
 use crate::op::Op as I;
 use crate::opt::Arity;
-use crate::rt::Helper;
-use hd_base::Hash128;
 
 /// What an instruction is to an open retain.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,17 +50,11 @@ enum Kind {
     Barrier,
 }
 
-fn kind(f: &Func, ins: &Ins, retain: Hash128, arity: &Arity) -> Kind {
+/// A count of an address pairs; a shim's count of a value does not.
+fn kind(ins: &Ins) -> Kind {
     match ins {
-        Ins::Call(id, _) => {
-            let one = arity.get(id.idx()).copied().flatten() == Some((1, 0));
-            match &*f.symbol(*id) {
-                Sym::Inst(k) if *k == retain && one => Kind::Retain,
-                Sym::Helper(Helper::RetainKnown) if one => Kind::Retain,
-                Sym::Helper(Helper::ReleaseRef | Helper::ReleaseKnown) if one => Kind::Release,
-                _ => Kind::Barrier,
-            }
-        }
+        Ins::Count(c, _) if c.of != Of::Value && c.retain => Kind::Retain,
+        Ins::Count(c, _) if c.of != Of::Value => Kind::Release,
         Ins::Op(I::LocalGet(_) | I::LocalSet(_) | I::LocalTee(_) | I::Drop) => Kind::Pure,
         Ins::Op(op) if super::pure_operands(op).is_some() && !super::is_load(op) => Kind::Pure,
         Ins::Static(_)
@@ -127,12 +119,12 @@ impl Numbers {
 
 /// Turns each cancelling pair of `f` into two `drop`s. Gives whether any
 /// changed; the caller runs the local rules after.
-pub fn run(f: &mut Func, retain: Hash128, arity: &Arity) -> bool {
-    run_with(f, retain, arity, &mut || {})
+pub fn run(f: &mut Func, arity: &Arity) -> bool {
+    run_with(f, arity, &mut || {})
 }
 
 /// [`run`], calling `visit` once for each instruction it reads.
-pub fn run_with(f: &mut Func, retain: Hash128, arity: &Arity, visit: &mut impl FnMut()) -> bool {
+pub fn run_with(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> bool {
     let locals = f.params.len() + f.locals.len();
     let mut n = Numbers {
         value: vec![0; locals],
@@ -148,7 +140,7 @@ pub fn run_with(f: &mut Func, retain: Hash128, arity: &Arity, visit: &mut impl F
     for k in 0..f.body.len() {
         visit();
         let ins = f.body[k];
-        let what = kind(f, &ins, retain, arity);
+        let what = kind(&ins);
         match ins {
             Ins::Op(I::LocalGet(x)) => {
                 let v = n.local(x);

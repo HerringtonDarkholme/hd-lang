@@ -268,6 +268,9 @@ pub struct CountOrigin {
     pub action: CountAction,
     pub subject: String,
     pub reason: hd_tir::own::Reason,
+    /// The instruction is the count, inlined: the store of its fast path
+    /// (`opt::inline_counts`).
+    pub inlined: bool,
 }
 
 /// Name the counted parts through the same value paths used by WAT locals.

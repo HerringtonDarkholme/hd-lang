@@ -286,6 +286,7 @@ mod dynamic_receiver_counts {
                     .iter()
                     .filter_map(|ins| match ins {
                         Ins::Call(id, _) => Some((*f.symbol(*id)).clone()),
+                        Ins::Count(c, _) => Some((*f.symbol(c.to)).clone()),
                         _ => None,
                     })
                     .collect();
@@ -337,8 +338,8 @@ mod dynamic_receiver_counts {
                 .body
                 .windows(2)
                 .filter_map(|pair| match pair {
-                    [Ins::Op(Op::LocalGet(local)), Ins::Call(id, _)]
-                        if *f.symbol(*id) == Sym::Helper(Helper::ReleaseKnown) =>
+                    [Ins::Op(Op::LocalGet(local)), Ins::Count(c, _)]
+                        if *f.symbol(c.to) == Sym::Helper(Helper::ReleaseKnown) =>
                     {
                         Some(*local)
                     }

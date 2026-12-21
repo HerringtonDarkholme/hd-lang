@@ -1,6 +1,6 @@
 use hd_base::Hash128;
 use hd_wasm::testing::emit::specialize;
-use hd_wasm::testing::module::{Func, Ins, Module, STATIC_BASE, Sym, Val};
+use hd_wasm::testing::module::{Func, Ins, Module, Of, STATIC_BASE, Sym, Val};
 use hd_wasm::testing::op::Op as I;
 use hd_wasm::testing::rt::Helper;
 use wasm_encoder::{BlockType, ValType};
@@ -14,28 +14,32 @@ fn fresh(f: &mut Func) {
 
 fn check_pair(f: &mut Func, local: u32, known: bool) {
     f.get(local);
-    f.call(Sym::Inst(RETAIN));
+    f.retain(Sym::Inst(RETAIN));
     f.get(local);
     f.helper(Helper::ReleaseRef);
     let mut work = 0;
-    specialize(f, RETAIN, &mut || work += 1);
+    specialize(f, &mut || work += 1);
     assert!(work <= 6 * (f.body.len() + f.locals.len() + 1));
     let n = f.body.len();
-    let calls = |ins: Ins, expected: Sym, compact: bool| matches!(ins, Ins::Call(id, site) if *f.symbol(id) == expected && site.fresh_release == compact);
+    let counts = |ins: Ins, expected: Sym, of: Of| matches!(ins, Ins::Count(c, _) if *f.symbol(c.to) == expected && c.of == of);
     if known {
-        assert!(calls(
+        assert!(counts(
             f.body[n - 3],
             Sym::Helper(Helper::RetainKnown),
-            false
+            Of::Known
         ));
-        assert!(calls(
+        assert!(counts(
             f.body[n - 1],
             Sym::Helper(Helper::ReleaseKnown),
-            true
+            Of::Fresh
         ));
     } else {
-        assert!(calls(f.body[n - 3], Sym::Inst(RETAIN), false));
-        assert!(calls(f.body[n - 1], Sym::Helper(Helper::ReleaseRef), false));
+        assert!(counts(f.body[n - 3], Sym::Inst(RETAIN), Of::Address));
+        assert!(counts(
+            f.body[n - 1],
+            Sym::Helper(Helper::ReleaseRef),
+            Of::Address
+        ));
     }
 }
 

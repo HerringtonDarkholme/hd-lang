@@ -2,14 +2,13 @@ mod tests {
     use hd_base::Hash128;
     use hd_wasm::testing::count_tests::*;
     use hd_wasm::testing::module::Module;
-    use hd_wasm::testing::module::{Func, Global, Ins, Site, Sym, Val};
+    use hd_wasm::testing::module::{Func, Global, Ins, Of, Site, Sym, Val};
     use hd_wasm::testing::op::Op as I;
     use hd_wasm::testing::rt::Helper;
     use wasm_encoder::BlockType;
 
     fn config() -> Counts {
         Counts {
-            retain: Hash128(7),
             acyclic: false,
             known_inlined: false,
             skipped: Some(Hash128(8)),
@@ -34,13 +33,7 @@ mod tests {
             let id = f.intern(Sym::Helper(Helper::ReleaseKnown));
             let release = |f: &mut Func| {
                 f.get(0);
-                f.push(Ins::Call(
-                    id,
-                    Site {
-                        fresh_release: true,
-                        ..Site::at(None)
-                    },
-                ));
+                f.count(false, (Of::Fresh, 1), Sym::Helper(Helper::ReleaseKnown));
             };
             release(&mut f);
             f.op(I::Loop(BlockType::Empty));
@@ -55,12 +48,12 @@ mod tests {
                 skipped: (!known_inlined).then_some(Hash128(8)),
                 ..config()
             };
-            assert!(lower(&mut f, c));
+            assert!(lower(&mut f, c, true));
             assert_eq!(guards(&f), if known_inlined { 2 } else { 4 });
             assert_eq!(
                 f.body
                     .iter()
-                    .filter(|i| matches!(i, Ins::Call(target, _) if *target == id))
+                    .filter(|i| matches!(i, Ins::Count(c, _) if c.to == id))
                     .count(),
                 4
             );
@@ -79,7 +72,7 @@ mod tests {
             let dependency = f.intern(Sym::Helper(Helper::ReleaseRef));
             f.push(Ins::DrainGlue(dependency));
             f.at = Some(17);
-            f.call(Sym::Helper(Helper::ReleaseKnown));
+            f.helper(Helper::ReleaseKnown);
             f.origins = Some(
                 (0..f.body.len())
                     .map(|i| Some(u32::try_from(i).unwrap()))
@@ -89,7 +82,7 @@ mod tests {
             f.at = Some(117);
             let original_locals = f.locals.len();
             let call_origin = f.origins.as_ref().unwrap().last().copied().unwrap();
-            assert!(lower(&mut f, config()));
+            assert!(lower(&mut f, config(), true));
             assert_eq!(f.locals.len(), original_locals);
             assert_eq!(guards(&f), 2);
             assert_eq!(
@@ -102,8 +95,8 @@ mod tests {
             assert!(
                 f.body
                     .iter()
-                    .any(|i| matches!(i, Ins::Call(id, Site { at: Some(17), .. })
-                if matches!(&*f.symbol(*id), Sym::Helper(Helper::ReleaseKnown))))
+                    .any(|i| matches!(i, Ins::Count(c, Site { at: Some(17), .. })
+                if matches!(&*f.symbol(c.to), Sym::Helper(Helper::ReleaseKnown))))
             );
             assert!(
                 f.body
@@ -140,9 +133,9 @@ mod tests {
             f.get(0);
             f.i32(offset);
             f.op(I::I32Add);
-            f.call(Sym::Helper(Helper::ReleaseRef));
+            f.helper(Helper::ReleaseRef);
         }
-        assert!(lower(&mut f, config()));
+        assert!(lower(&mut f, config(), true));
         let temps: Vec<_> = f
             .body
             .iter()
@@ -170,18 +163,19 @@ mod tests {
         // static data immediately below the actual heap start.
         let data = module.static_bytes(&[7; 4128], 1);
         let mut run = module.func("check", vec![Val::I32], vec![]);
-        let retain = Sym::Inst(config().retain);
+        let retain = Sym::Inst(Hash128(7));
         let release = Sym::Helper(Helper::ReleaseRef);
         run.get(0);
-        run.call(retain.clone());
+        run.retain(retain.clone());
         run.get(0);
-        run.call(release.clone());
+        run.helper(Helper::ReleaseRef);
         assert!(lower(
             &mut run,
             Counts {
                 skipped: None,
                 ..config()
-            }
+            },
+            true
         ));
         // Observe the actual guarded calls without running the allocator
         // on synthetic addresses. Only replace their targets after lowering.
@@ -189,10 +183,10 @@ mod tests {
             let original = run.intern(target);
             let observer = run.intern(Sym::Import(Import::new("counts", name, &[Val::I32], &[])));
             for ins in &mut run.body {
-                if let Ins::Call(id, _) = ins
-                    && *id == original
+                if let Ins::Count(c, _) = ins
+                    && c.to == original
                 {
-                    *id = observer;
+                    c.to = observer;
                 }
             }
         }
@@ -266,15 +260,17 @@ mod tests {
                         Sym::Inst(Hash128(7)),
                     ] {
                         f.get(0);
-                        f.call(symbol);
+                        match symbol {
+                            Sym::Helper(h) => f.helper(h),
+                            symbol => f.retain(symbol),
+                        }
                     }
                     let c = Counts {
                         acyclic,
                         known_inlined,
                         skipped: checked.then_some(Hash128(8)),
-                        ..config()
                     };
-                    assert!(lower(&mut f, c));
+                    assert!(lower(&mut f, c, true));
                     assert!(f.locals.is_empty());
                     let known = usize::from(!known_inlined);
                     assert_eq!(guards(&f), 2 + 4 * known);
@@ -298,7 +294,7 @@ mod tests {
         let mut f = function();
         f.get(0);
         f.call(Sym::Inst(Hash128(99)));
-        assert!(!lower(&mut f, config()));
+        assert!(!lower(&mut f, config(), true));
         assert!(f.locals.is_empty());
     }
 
@@ -316,14 +312,14 @@ mod tests {
                         f.i32(8);
                         f.op(I::I32Add);
                     }
-                    f.call(Sym::Helper(Helper::ReleaseKnown));
+                    f.helper(Helper::ReleaseKnown);
                 }
                 for _ in 0..20 {
                     f.op(I::End);
                 }
                 let input = f.body.len();
                 let mut visits = 0;
-                assert!(lower_with_work(&mut f, config(), &mut || visits += 1));
+                assert!(lower_with_work(&mut f, config(), true, &mut || visits += 1));
                 assert!(visits <= 2 * input, "{width}/{computed}: {visits}/{input}");
                 assert!(f.body.len() <= input + 18 * width);
                 assert_eq!(f.locals.len(), if computed { width } else { 0 });

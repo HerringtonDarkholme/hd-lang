@@ -139,6 +139,14 @@ impl Wire for u32 {
         Some(i.r.u32())
     }
 }
+impl Wire for u16 {
+    fn put(&self, o: &mut Out) {
+        o.w.u32(u32::from(*self));
+    }
+    fn get(i: &mut In<'_>) -> Option<Self> {
+        u16::try_from(i.r.u32()).ok()
+    }
+}
 impl Wire for i32 {
     fn put(&self, o: &mut Out) {
         o.w.u32(self.cast_unsigned());
@@ -573,11 +581,19 @@ wire_struct!(Import {
     results
 });
 wire_struct!(super::DescriptorKey { kind });
-wire_struct!(super::Site {
-    at,
-    tail,
-    fresh_release
+wire_struct!(super::Count {
+    to,
+    width,
+    retain,
+    of
 });
+wire_enum!(super::Of {
+    0 => Address,
+    1 => Known,
+    2 => Fresh,
+    3 => Value,
+});
+wire_struct!(super::Site { at, tail });
 wire_enum!(Global {
     0 => Forbid,
     1 => HeapTop,
@@ -632,6 +648,7 @@ wire_enum!(Ins {
     9 => CallIndirect(a, b),
     10 => VTable(a),
     13 => Static64(a),
+    14 => Count(a, b),
 }
 // Emission expands them before `Module::define`, which the verifier
 // checks (`crate::verify`): no stored function or unit holds one.
@@ -724,7 +741,8 @@ wire_struct!(CountOrigin {
     site,
     action,
     subject,
-    reason
+    reason,
+    inlined
 });
 wire_struct!(Stored {
     vals,
@@ -1090,7 +1108,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 28;
+const VERSION: u32 = 29;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

@@ -527,6 +527,49 @@ fn count_labels_skip_instructions_with_no_source() {
     );
 }
 
+/// An inlined count is its header store (#3301): `inline_counts` labels
+/// that store, and only it, as the count inlined, so the source map
+/// places the count there and not at the slow path's call or the test
+/// before it.
+#[test]
+fn an_inlined_count_labels_its_store() {
+    use hd_wasm::testing::module::Ins;
+    use hd_wasm::testing::op::Op as I;
+    for retain in [false, true] {
+        let m = Module::default();
+        let mut f = m.func("counted", vec![Val::I32], vec![]);
+        f.origins = Some(Vec::new());
+        f.set_origin_source_len(3);
+        let start = f.body.len();
+        f.origin_at = Some(1);
+        f.reason = Some(hd_tir::own::Reason::Stored);
+        f.get(0);
+        f.helper(if retain {
+            Helper::RetainKnown
+        } else {
+            Helper::ReleaseKnown
+        });
+
+        assert!(hd_wasm::testing::opt::inline_counts(&mut f, false));
+        let origins = f.origins.clone().unwrap_or_default();
+        let inlined: Vec<_> = (f.body.iter().zip(&origins))
+            .filter(|(_, o)| o.and_then(|o| f.count_origin(o)).is_some_and(|n| n.inlined))
+            .map(|(ins, _)| *ins)
+            .collect();
+        assert!(
+            matches!(inlined.as_slice(), [Ins::Op(I::I32Store(m))] if m.offset == 0),
+            "retain {retain}: {inlined:?}"
+        );
+        // Every instruction of the expansion stays the count's.
+        assert!(
+            origins
+                .iter()
+                .skip(start)
+                .all(|o| f.source_origin(*o) == Some(1))
+        );
+    }
+}
+
 /// The cold paths are calls through the table (`Func::cold_helper`): from
 /// a function that panics with a formatted message, direct calls reach
 /// none of the formatting or allocation helpers, and the direct calls

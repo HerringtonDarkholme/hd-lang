@@ -2256,7 +2256,7 @@ pub fn root_context(
             entry(f, *key, path);
             if p.wrap.is_some() {
                 f.get(d);
-                f.call(Sym::Inst(m.runtime.retain));
+                f.retain(Sym::Inst(m.runtime.retain));
             }
         }
     }
@@ -3534,7 +3534,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             {
                 let r = m.runtime;
                 f.get(0);
-                f.call(Sym::Inst(r.retain));
+                f.retain(Sym::Inst(r.retain));
             }
             f
         }
@@ -3864,7 +3864,7 @@ pub(crate) fn retain_call(m: &Module) -> impl Fn(&mut Func, Addr) {
     let retain = m.runtime.retain;
     move |f: &mut Func, addr: Addr| match addr {
         Addr::Known => f.helper(Helper::RetainKnown),
-        Addr::Ref => f.call(Sym::Inst(retain)),
+        Addr::Ref => f.retain(Sym::Inst(retain)),
     }
 }
 

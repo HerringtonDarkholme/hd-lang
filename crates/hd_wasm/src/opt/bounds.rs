@@ -772,7 +772,7 @@ fn guard_term(out: &mut Vec<Ins>, limit: Limit, t: Term) {
 /// call.
 pub(super) fn writes_memory(ins: &Ins) -> bool {
     let Ins::Op(op) = ins else {
-        return matches!(ins, Ins::Call(..) | Ins::CallIndirect(..));
+        return ins.is_call();
     };
     match *op {
         I::SimdMem(code, _) => matches!(

@@ -174,7 +174,7 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
                     f.op(I::I32Store(mem(HEAP, CTX_VTABLE + off, 2)));
                     f.get(at);
                     f.op(I::I32Load(mem(HEAP, CTX_DATA, 2)));
-                    f.call(Sym::Inst(m.runtime.retain));
+                    f.retain(Sym::Inst(m.runtime.retain));
                 }
                 f.op(I::End);
                 f.op(I::Else);
