@@ -30,13 +30,18 @@ explicit list names it, with `_` for what inference fills, as `List[_]`.
 
 ## Iterator Size Hints
 
+```hd complete
+fn remaining() -> (usize, usize?):
+    (1..4).into_iter().size_hint()  # (3, .Some(3))
+```
+
 1. r[std-iter.size-hint.method] `Iterator[T]` declares `fn size_hint(&self) -> (usize, usize?)` with default result `(0, .None)`.
 2. r[std-iter.size-hint.lower] The first component is a lower bound on the number of remaining items, which may underestimate but must not exceed that number.
 3. r[std-iter.size-hint.upper] The second component is `.None` when no finite `usize` upper bound is reported, or `.Some(n)` with `n` at least the number of remaining items.
 4. r[std-iter.size-hint.advice] A consumer may use a hint only to reserve capacity. It must still advance the iterator to determine the number of items, check bounds and account for each initialized element. An incorrect hint is an iterator bug that can waste or miss a reservation and must never compromise memory safety.
 5. r[std-iter.size-hint.exact-contract] For an `ExactSizeIterator`, `len()` agrees with both bounds of `size_hint()`, whose upper bound is `.Some` of its lower bound.
 6. r[std-iter.size-hint.exact-default] The default `ExactSizeIterator.len` returns the hint's lower bound and, in a debug build, checks that its upper bound is `.Some` of that lower bound.
-7. r[std-iter.size-hint.range] A bounded `RangeIter[T]` at every integer width, exclusive or inclusive, reports its remaining count saturated at `usize::max_value()` as its lower bound and reports `.Some` of that count as its upper bound when it fits in `usize`, otherwise `.None`.
+7. r[std-iter.size-hint.range] For a bounded `RangeIter[T]`, the lower bound is the remaining count saturated at `usize::max_value()`. The upper bound is `.Some` of that count if it fits in `usize`, otherwise `.None`. This applies to inclusive and exclusive ranges at every integer width.
 8. r[std-iter.size-hint.range-exhausted] An exhausted bounded range reports `(0, .Some(0))`.
 9. r[std-iter.size-hint.adapter-observation] A standard adapter's `size_hint` does not advance its source or invoke its item callback.
 10. r[std-iter.size-hint.shared] The bounds describe the items remaining at the time of the call, assuming nothing else advances the source. A shared cursor, an alias or a callback can invalidate the hint. A wrapper may forward the bounds it observes without detecting sharing.
@@ -85,6 +90,11 @@ fn evens(values: List[i32]) -> List[i32]:
 
 Option iterates without building a list for its payload.
 
+```hd complete
+fn as_list(value: i32?) -> List[i32]:
+    value.into_iter().collect::[List[i32]]()  # Empty for .None
+```
+
 1. r[std-iter.option.iterable-cursor] `Option[T]` implements `Iterable[T]`, with `std.option.OptionIter[T]` as its `IntoIter`.
 2. r[std-iter.option.cursor.some] A `.Some(value)` cursor yields `value` once, then `.None` on every later call.
 3. r[std-iter.option.cursor.none] A `.None` cursor yields `.None` on every call.
@@ -94,6 +104,14 @@ Option iterates without building a list for its payload.
 
 `from_fn` wraps a step closure in a concrete cursor whose callback type is
 kept for static dispatch.
+
+```hd complete
+use std.iter.from_fn
+
+fn first() -> i32?:
+    let mut source = from_fn(fn() -> i32?: .Some(7))
+    source.next()
+```
 
 1. r[std-iter.from-fn.fn-mut-noncopy] `std.iter.from_fn[T, F < FnMut() -> T?](step: F) -> FromFn[T, F]` returns a cursor storing `F`; `FromFn[T, F < FnMut() -> T? = fn() -> T?]` defaults `F` so `FromFn[T]` remains the concrete dynamic-function spelling.
 2. r[std-iter.from-fn.every-next] Each `next` call on `FromFn[T]` calls its stored closure, including calls after `.None`.
@@ -139,7 +157,7 @@ fn first_evens(values: List[i32]) -> List[(usize, i32)]:
 10. r[std-iter.adapter.named-layout] Each adapter is a named generic struct holding its source and its callback or traversal state.
 11. r[std-iter.adapter.dyn-bridge] `DynIterator[T]` is an ordinary concrete cursor storing an erased mutable iterator reference and forwarding `next` to it.
 12. r[std-iter.adapter.dyn-forwarding] Inherent adapter and draining methods on `dyn Iterator[T]` take `&mut self` and delegate to a `DynIterator[T]` holding that reference.
-13. r[std-iter.adapter.callback-row] The `keep` callback has the empty row. A function value whose row lists a requirement key does not fit it. Error: `type-mismatch`.
+13. r[std-iter.adapter.callback-row] `keep` requires a callback with an empty row. Passing a function whose row lists any requirement key to `keep` is an error. Error: `type-mismatch`.
 14. r[std-iter.adapter.callback-row.map] The `transform` callback of `map` has the empty row too.
 15. r[std-iter.adapter.fold.row] The `step` callback of `fold` may have a requirement row `R`, and `fold` then requires `R`.
 16. r[std-iter.adapter.callback-row.capture] A `keep` or `transform` closure whose body uses a requirement key has that key in its row, even inside a `$.with` block. So it does not fit. Error: `type-mismatch`.
@@ -232,7 +250,7 @@ fn has_blank(lines: List[string]) -> bool:
 16. r[std-iter.adapter.flat-map.open-once] `flat_map` calls `into_iter()` once on each transformed result, only when that result is reached.
 17. r[std-iter.adapter.flat-map.drain-inner] It drains that cursor before transforming the next source item, skipping empty results.
 18. r[std-iter.adapter.min-max.bound] `min` and `max` bound the item type with a method `where` clause ([`trait.where.clause`](../lang/09-traits.md#r-trait.where.clause)). An iterator over items that do not implement `Ord` still implements `Iterator[T]`, and calling `min` or `max` on it is an error at the call. Error: `unsatisfied-trait-bound`.
-19. r[std-iter.adapter.min-max.tie] Of several equal items by `Ord`, `min` returns the first and `max` the last, as Rust's `Iterator::min` and `Iterator::max` do, and as [`std-cmp.min-max.tie.v2`](cmp.md#r-std-cmp.min-max.tie.v2) and [`std-collections.helper.min-max.copy-ties`](collections.md#r-std-collections.helper.min-max.copy-ties) do.
+19. r[std-iter.adapter.min-max.tie] For items equal under `Ord`, `min` returns the first and `max` the last. Rust's `Iterator::min` and `Iterator::max` follow this convention. See [`std-cmp.min-max.tie.v2`](cmp.md#r-std-cmp.min-max.tie.v2) and [`std-collections.helper.min-max.copy-ties`](collections.md#r-std-collections.helper.min-max.copy-ties).
 20. r[std-iter.adapter.min-max.drain] `min` and `max` advance `self` until `next` returns `.None`, which exhausts the owned cursor. On an exhausted iterator both are `.None`.
 ```text mixed std/iter/iterator-adapters/iterator-chain-iterator-arg.hd
 fn joined(first: List[i32], rest: &mut dyn Iterator[i32]) -> List[i32]:
@@ -668,7 +686,7 @@ fn first_error(values: List[i32]) -> Result[i32, string]:
 
 1. r[std-iter.stops-early] `nth`, `try_fold`, and `find_map` take `&mut self` and stop at the item that decides the answer, so the items after it stay unread. `eq`, `cmp`, and `is_sorted` also stop at the first item that decides it.
 2. r[std-iter.min-by.order] `min_by` and `max_by` call `compare(&best, &item)`, with the best item so far first, as Rust's do.
-3. r[std-iter.collect-targets] `partition` and `unzip` build each target as [`collect`](#what-collect-builds) does, from an expected type or type arguments. hd has no `Extend` trait, so each side gathers in one growing buffer that then moves into its target.
+3. r[std-iter.collect-targets] `partition` and `unzip` build each target like [`collect`](#what-collect-builds), using an expected type or type arguments. hd has no `Extend` trait. Each side gathers items in one growing buffer that moves into its target.
 4. r[std-iter.cmp.prefix] `cmp` orders a proper prefix before the longer sequence.
 5. r[std-iter.is-sorted.unordered] `is_sorted` is `false` when some adjacent pair is unordered, as a NaN is. It is `true` for no items or one.
 6. r[std-iter.search.row] Each method with a callback propagates that callback's requirement row and does not suspend.
@@ -681,6 +699,11 @@ fn first_error(values: List[i32]) -> Result[i32, string]:
 > `where` bound; `flat_map` with the identity function does the same work.
 
 ## Copying And Cloning Borrowed Items
+
+```hd complete
+fn copy_items(values: &List[i32]) -> List[i32]:
+    values.iter().copied().collect::[List[i32]]()
+```
 
 1. r[std-iter.copied.value] For a cursor of shared references to `Copy` values, `copied()` consumes the cursor and returns a lazy `Copied` cursor yielding owned copies.
 2. r[std-iter.cloned.value] For a cursor of shared references to `Clone` values, `cloned()` consumes the cursor and returns a lazy `Cloned` cursor yielding owned clones, including non-Copy values.

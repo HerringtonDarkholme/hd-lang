@@ -210,20 +210,20 @@ tests:
 3. r[std-io.cursor.position-u64] `position(&self) -> u64` returns the current byte position, including a position past the end.
 4. r[std-io.cursor.write-positioned] Each `write!(bytes)` overwrites or extends the buffer at the position, then advances the position by the written length.
 5. r[std-io.cursor.into-inner] `into_inner(self) -> List[u8]` returns the bytes, those written included.
-6. r[std-io.cursor.read-at] `Cursor` implements `ReadAt`: `read_at!(offset, max)` returns the bytes from `offset`, at most `max`, and an empty list from the end on; `size!` returns the number of bytes. Neither moves the position.
+6. r[std-io.cursor.read-at] `Cursor` implements `ReadAt`. Its `read_at!(offset, max)` returns up to `max` bytes from `offset`, or an empty list at or beyond the end. Its `size!` returns the byte count. Neither changes the position.
 7. r[std-io.cursor.set-position] `set_position(&mut self, position: u64)` sets the position without changing the buffer; every u64 position is permitted.
 8. r[std-io.cursor.read-past-end] Reading at or past the end returns an empty list without changing the position.
 9. r[std-io.cursor.write-gap] A write past the end first extends the buffer to the position with zero bytes, even for an empty write.
-10. r[std-io.cursor.write-overflow] A write whose position or resulting length cannot fit the target's byte-list index, or whose u64 addition overflows, returns `IoError.Other` before changing the buffer or position.
-11. r[std-io.cursor.position-cost] Reading or setting the position takes constant work; a write takes linear work in its zero-filled gap and payload, plus any copy required by value semantics.
+10. r[std-io.cursor.write-overflow] A write fails if its position or resulting length exceeds the target's byte-list index or its u64 addition overflows. It returns `IoError.Other` before changing the buffer or position.
+11. r[std-io.cursor.position-cost] Reading or setting the position takes constant work. Writing takes work linear in the zero-filled gap and payload, plus any copy required by value semantics.
 12. r[std-io.cursor.clone] `Cursor` implements `Clone`. A clone owns an independent copy of the byte buffer and starts at the same position.
 
 
 ## Reading At An Offset
 
-`ReadAt` is a source read at any offset, as Go's `io.ReaderAt`: a read
-keeps no position, so readers that share one source never wait on each
-other. A zip archive reads its directory and one entry through it.
+Like Go's `io.ReaderAt`, `ReadAt` reads a source at any offset.
+Reads keep no position, so readers sharing a source never wait on each other.
+A zip archive uses it to read the directory and an entry.
 
 ```text complete std/io/reading-at-an-offset/cursor-reads-at-any-offset.hd
 use std.io.{Cursor, IoError, ReadAt}
@@ -235,7 +235,7 @@ fn trailer!(source: &Cursor, length: usize) -> Result[List[u8], IoError]:
 ```
 
 1. r[std-io.read-at.decl] `std.io` declares `pub trait ReadAt` with `fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]` and `fn size!(&self) -> Result[u64, IoError]`.
-2. r[std-io.read-at.bytes] `read_at!(offset, max)` returns the source's bytes from `offset`, at most `max` of them and fewer only when the source ends first, and an empty list for an offset at or past the end. It changes no position the source keeps for `Read`.
+2. r[std-io.read-at.bytes] `read_at!(offset, max)` returns `max` bytes starting at `offset`, or fewer only if the source ends first. At or beyond the end it returns an empty list. It preserves any position the source keeps for `Read`.
 3. r[std-io.read-at.size] `size!` returns the number of bytes the source holds.
 
 ## Buffered Reading
@@ -272,12 +272,12 @@ pub struct Lines[R < Read]
 8. r[std-io.buf-reader.cost] A line costs O(its length): each byte is read from `inner` once, scanned once, and copied once.
 9. r[std-io.buf-reader.dispose] A `BufReader` does not dispose its source. The binding that opened the source disposes it, as `using! file = open!(path)?` does, and a reader made from `file` holds a copy of the same handle.
 
-> **Why.** Line endings stay, as Rust's `read_line` and Go's
-> `ReadString('\n')` keep them, so a filter writes back exactly the bytes
-> it read. `Lines` is a cursor with a bang `next!`, not an `Iterator`,
-> because reading suspends. As Go's `bufio.Reader` has no `Close`, one
-> binding owns each handle's disposal, so a wrapper never closes a source
-> that the code which opened it still uses.
+> **Why.** Keeping line endings lets a filter reproduce the input bytes exactly.
+> Rust's `read_line` and Go's `ReadString('\n')` also preserve them.
+> Since reading suspends, `Lines` provides `next!` instead of implementing `Iterator`.
+>
+> One binding owns disposal of each handle, much as Go's `bufio.Reader` omits `Close`.
+> A wrapper therefore never closes a source its opener still uses.
 
 See also: [Reading Files In Chunks](fs.md#reading-files-in-chunks),
 [Standard Input Bytes](console.md#standard-input-bytes).
@@ -376,12 +376,18 @@ fn write_message![W < Write](sink: W) -> Result[void, IoError]:
 15. r[std-io.write-fmt.decl] `write_fmt!(sink: &mut W, value: T) -> Result[void, IoError]`, for `W < Write` and `T < Display`, writes its display text.
 16. r[std-io.write-fmt.error] Formatted writing returns the sink's write error unchanged, without an implicit flush.
 
-> **Why.** Rust's buffer-or-bypass algorithm batches small writes without copying
-> large chunks. hd's all-or-error `Write` gives no partial count, so retrying a
-> failed chunk could duplicate output. `using!` permits asynchronous cleanup;
-> an explicit flush is how a caller observes its error.
+> **Why.** Rust's buffer-or-bypass algorithm batches small writes without copying large chunks.
+> Retrying a failed chunk could duplicate output because hd's all-or-error `Write` gives no partial count.
+> `using!` permits asynchronous cleanup. An explicit flush lets callers observe errors.
 
 ## Standard Output Writers
+
+```hd complete
+use std.io.{stderr, Write}
+
+fn warn!() -> void $ Console:
+    stderr().write!([33u8, 10u8]).expect("write warning")
+```
 
 1. r[std-io.stdout.decl] `std.io` declares `pub fn stdout() -> *mut dyn Write $ Console`, returning the covering provider's `stdout()`.
 2. r[std-io.stderr.decl] `std.io` declares `pub fn stderr() -> *mut dyn Write $ Console`, returning the covering provider's `stderr()`.
