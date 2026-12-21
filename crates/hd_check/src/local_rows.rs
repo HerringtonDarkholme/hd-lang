@@ -24,21 +24,130 @@ use hd_types::{RowData, RowId, RowParamRef, Ty, TyData, TyList};
 
 use crate::body::{Ck, RowFrame};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Transform {
-    Subst {
-        owner: DefId,
-        first: u16,
-        args: TyList,
-    },
-    Mask(RowId),
+/// How a row reaches another: each owner's type arguments, from its
+/// parameter `first` on, in place of its row parameters, then less what
+/// the `$.with` blocks around the use supply (`minus`).
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Via {
+    pub args: Vec<(DefId, u16, TyList)>,
+    pub minus: RowId,
 }
 
-#[derive(Clone, PartialEq)]
-struct Node {
+impl Via {
+    /// `row` through this, less `minus` (this one's, resolved): poison
+    /// keys are dropped.
+    pub(crate) fn apply(
+        &self,
+        cx: &crate::body::BodyCx<'_>,
+        pool: hd_types::Types<'_>,
+        row: &RowData,
+        minus: RowId,
+    ) -> RowData {
+        let mut d = pool.row_data(pool.subst_row(pool.row(row), &|p| {
+            let (_, first, args) = self.args.iter().find(|a| a.0 == p.owner)?;
+            pool.list_items(*args)
+                .get(usize::from(p.index.checked_sub(*first)?))
+                .copied()
+        }));
+        let minus = pool.row_data(minus);
+        let masked = crate::rows::KeyIndex::new(cx, pool, &minus.keys);
+        d.keys
+            .retain(|&k| !pool.has_poison(k) && !masked.supplies(pool, k));
+        d.params.retain(|p| !minus.params.contains(p));
+        d
+    }
+}
+
+/// What a proxy row parameter stands for ([`Proxies`]).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Origin {
+    /// A local function group's row parameter, seen through a [`Via`].
+    Node(usize),
+    /// The row of a callable in the body's own recursive group, read
+    /// while open: it is solved with the module's rows.
+    Callee(DefId),
+}
+
+struct Proxy {
     param: RowParamRef,
     at: NodeIdx,
-    source: Option<(usize, Transform)>,
+    source: Option<(Origin, Via)>,
+}
+
+/// The body's row parameters that stand for a row known once a group is
+/// solved: a local function group's rows and the rows a body reads open
+/// in its own recursive group, in one registry. A trial's proxy stands
+/// for the same row, so the registry outlives trials.
+#[derive(Default)]
+pub(crate) struct Proxies {
+    nodes: Vec<Proxy>,
+    indices: HashMap<RowParamRef, usize>,
+    made: HashMap<(usize, Via), usize>,
+    reads: usize,
+}
+
+impl Proxies {
+    /// A row parameter of `item`'s body for `source`. A local row's view
+    /// is made once; each open read is its own, with its call's site.
+    fn make(
+        &mut self,
+        cx: &crate::body::BodyCx<'_>,
+        item: DefId,
+        at: NodeIdx,
+        source: Option<(Origin, Via)>,
+    ) -> RowParamRef {
+        let key = match &source {
+            Some((Origin::Node(i), via)) => Some((*i, via.clone())),
+            _ => None,
+        };
+        if let Some(&i) = key.as_ref().and_then(|k| self.made.get(k)) {
+            return self.nodes[i].param;
+        }
+        let i = self.nodes.len();
+        // More than 65536 use another owner, rather than truncating an
+        // index or imposing a limit on source programs.
+        let owner = cx.names.member(
+            item,
+            hd_intern::PathKind::Hidden,
+            &format!("$row-{}", i >> 16),
+        );
+        let param = RowParamRef {
+            owner,
+            // ruled out: `i & 0xFFFF` fits a u16.
+            index: u16::try_from(i & 0xFFFF).unwrap_or(u16::MAX),
+        };
+        match key {
+            Some(key) => drop(self.made.insert(key, i)),
+            None => self.reads += usize::from(source.is_some()),
+        }
+        self.nodes.push(Proxy { param, at, source });
+        self.indices.insert(param, i);
+        param
+    }
+
+    /// The open reads, for the module's solve ([`crate::results::add_waits`]).
+    pub(crate) fn reads(&self) -> impl Iterator<Item = (RowParamRef, crate::results::RowEdge)> {
+        self.nodes.iter().filter_map(|n| match &n.source {
+            Some((Origin::Callee(callee), via)) => Some((
+                n.param,
+                crate::results::RowEdge {
+                    callee: *callee,
+                    via: via.clone(),
+                    at: n.at,
+                },
+            )),
+            _ => None,
+        })
+    }
+
+    fn read(&self, i: usize) -> bool {
+        matches!(self.nodes[i].source, Some((Origin::Callee(_), _)))
+    }
+
+    /// Whether the body read a row open.
+    pub(crate) fn has_reads(&self) -> bool {
+        self.reads > 0
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -70,8 +179,8 @@ struct GenericUse {
 }
 
 pub(crate) struct LocalRows {
-    root: NodeIdx,
-    owner: DefId,
+    /// The first of the group's proxies ([`Proxies`]).
+    first: usize,
     /// The row frames around the group, which outlive it.
     frames: usize,
     /// The diagnostics before the group, which its own reports follow.
@@ -79,9 +188,6 @@ pub(crate) struct LocalRows {
     /// The inference trail before the group: the solutions it made since
     /// may name its rows.
     infer: hd_types::unify::Snapshot,
-    nodes: Vec<Node>,
-    indices: HashMap<RowParamRef, usize>,
-    proxies: HashMap<(usize, Transform), usize>,
     equations: Vec<(usize, RowId)>,
     captures: Vec<CaptureNode>,
     capture_indices: HashMap<u32, usize>,
@@ -95,7 +201,6 @@ pub(crate) struct LocalRows {
 /// back to.
 #[derive(Clone, Copy)]
 pub(crate) struct Mark {
-    nodes: usize,
     equations: usize,
     captures: usize,
     capture_facts: usize,
@@ -121,20 +226,15 @@ enum Fact {
 
 impl LocalRows {
     pub(crate) fn new(
-        root: NodeIdx,
-        owner: DefId,
+        first: usize,
         (frames, diag_base): (usize, usize),
         infer: hd_types::unify::Snapshot,
     ) -> Self {
         Self {
-            root,
-            owner,
+            first,
             frames,
             diag_base,
             infer,
-            nodes: Vec::new(),
-            indices: HashMap::default(),
-            proxies: HashMap::default(),
             equations: Vec::new(),
             captures: Vec::new(),
             capture_indices: HashMap::default(),
@@ -147,7 +247,6 @@ impl LocalRows {
 
     pub(crate) fn mark(&self) -> Mark {
         Mark {
-            nodes: self.nodes.len(),
             equations: self.equations.len(),
             captures: self.captures.len(),
             capture_facts: self.capture_facts.len(),
@@ -158,12 +257,6 @@ impl LocalRows {
     }
 
     pub(crate) fn rollback(&mut self, mark: Mark) {
-        for node in self.nodes.drain(mark.nodes..) {
-            self.indices.remove(&node.param);
-            if let Some(source) = node.source {
-                self.proxies.remove(&source);
-            }
-        }
         self.equations.truncate(mark.equations);
         for node in self.captures.drain(mark.captures..) {
             self.capture_indices.remove(&node.sub);
@@ -172,55 +265,6 @@ impl LocalRows {
         self.capture_edges.truncate(mark.capture_edges);
         self.deferred.truncate(mark.deferred);
         self.uses.truncate(mark.uses);
-    }
-
-    fn node(
-        &mut self,
-        cx: &crate::body::BodyCx<'_>,
-        at: NodeIdx,
-        source: Option<(usize, Transform)>,
-    ) -> usize {
-        let i = self.nodes.len();
-        // More than 65536 equations use another owner, rather than
-        // truncating an index or imposing a limit on source programs.
-        let owner = cx.names.member(
-            self.owner,
-            hd_intern::PathKind::Hidden,
-            &format!("$local-row-{}-{}", self.root.raw(), i >> 16),
-        );
-        let param = RowParamRef {
-            owner,
-            index: self
-                .nodes
-                .last()
-                .map_or(0, |n| n.param.index.wrapping_add(1)),
-        };
-        self.nodes.push(Node { param, at, source });
-        self.indices.insert(param, i);
-        i
-    }
-
-    fn proxy(
-        &mut self,
-        cx: &crate::body::BodyCx<'_>,
-        source: usize,
-        transform: Transform,
-        at: NodeIdx,
-    ) -> RowParamRef {
-        if let Some(&i) = self.proxies.get(&(source, transform)) {
-            return self.nodes[i].param;
-        }
-        let i = self.node(cx, at, Some((source, transform)));
-        self.proxies.insert((source, transform), i);
-        self.nodes[i].param
-    }
-
-    /// Whether `row` names one of the group's rows.
-    fn names(&self, pool: hd_types::Types<'_>, row: RowId) -> bool {
-        pool.row_data(row)
-            .params
-            .iter()
-            .any(|p| self.indices.contains_key(p))
     }
 
     /// Captures are another finite union problem. A local predating the
@@ -262,52 +306,42 @@ impl LocalRows {
     }
 
     /// The group's least rows ([`least_rows`]), and the sites where a key
-    /// grew past the instantiation depth limit.
+    /// grew past the instantiation depth limit. The open reads among its
+    /// proxies are the module's.
     fn solve(&self, ck: &mut Ck<'_, '_>) -> StageResult<Solution> {
         let captures = self.solve_captures(ck)?;
         let pool = ck.pool();
-        let edges = (self.nodes.iter().enumerate())
-            .filter_map(|(i, node)| node.source.map(|(source, t)| (source, i, t)));
+        let (cx, infer, fuel, proxies) = (ck.cx, &ck.infer, &mut ck.fuel, &ck.proxies);
+        let first = self.first;
+        let nodes = &proxies.nodes[first..];
+        let edges = (nodes.iter().enumerate()).filter_map(|(i, node)| match node.source {
+            Some((Origin::Node(source), _)) => Some((source - first, i, i)),
+            _ => None,
+        });
         let seeds = (self.equations.iter())
-            .map(|&(i, row)| (i, None, pool.row_data(ck.infer.resolve_row(pool, row))));
+            .map(|&(i, row)| (i - first, None, pool.row_data(infer.resolve_row(pool, row))));
         let mut errors = HashSet::default();
-        let (cx, infer, fuel) = (ck.cx, &ck.infer, &mut ck.fuel);
-        let apply = |t: Transform, row: RowData| {
-            let mut row = match t {
-                Transform::Subst { owner, first, args } => {
-                    pool.row_data(pool.subst_row(pool.row(&row), &|p| {
-                        if p.owner != owner {
-                            return None;
-                        }
-                        pool.list_items(args)
-                            .get(usize::from(p.index.checked_sub(first)?))
-                            .copied()
-                    }))
-                }
-                Transform::Mask(_) => row,
-            };
-            if let Transform::Mask(mask) = t {
-                let mask = pool.row_data(infer.resolve_row(pool, mask));
-                let masked = crate::rows::KeyIndex::new(cx, pool, &mask.keys);
-                row.keys.retain(|&k| !masked.supplies(pool, k));
-                row.params.retain(|p| !mask.params.contains(p));
-            }
-            row.keys = row
-                .keys
-                .into_iter()
-                .map(|k| infer.resolve(pool, k))
-                .collect();
-            row
-        };
         let rows = least_rows(
             pool,
-            self.nodes.len(),
+            nodes.len(),
             seeds,
             edges,
-            &|p| self.indices.get(&p).copied(),
-            apply,
-            |target, _| {
-                errors.insert(self.nodes[target].at);
+            &|p| {
+                let i = *proxies.indices.get(&p)?;
+                (i >= first && !proxies.read(i)).then(|| i - first)
+            },
+            |i, row| {
+                let Some((_, via)) = &nodes[i].source else {
+                    return row;
+                };
+                let mut row = via.apply(cx, pool, &row, infer.resolve_row(pool, via.minus));
+                row.keys = (row.keys.into_iter())
+                    .map(|k| infer.resolve(pool, k))
+                    .collect();
+                row
+            },
+            |i, _| {
+                errors.insert(nodes[i].at);
             },
             || {
                 if fuel.charge(1) {
@@ -317,7 +351,8 @@ impl LocalRows {
                 }
             },
         )?;
-        let rows = (self.nodes.iter().zip(rows))
+        let rows = (nodes.iter().zip(rows))
+            .filter(|(node, _)| !matches!(node.source, Some((Origin::Callee(_), _))))
             .map(|(node, row)| (node.param, pool.row(&row)))
             .collect();
         let mut errors: Vec<_> = errors.into_iter().collect();
@@ -397,15 +432,14 @@ pub(crate) fn least_rows<T: Copy + Eq + std::hash::Hash>(
 }
 
 impl Ck<'_, '_> {
-    /// Opens a group at the named local function `at` when none is open:
+    /// Opens a group at a named local function when none is open:
     /// whether this declaration is the group's root.
-    pub(crate) fn local_rows_open(&mut self, at: NodeIdx) -> bool {
+    pub(crate) fn local_rows_open(&mut self) -> bool {
         if self.spec.local_rows.is_some() {
             return false;
         }
         let rows = LocalRows::new(
-            at,
-            self.gen_owner,
+            self.proxies.nodes.len(),
             (self.rows.len(), self.diags.code.len()),
             self.infer.snapshot(),
         );
@@ -460,31 +494,51 @@ impl Ck<'_, '_> {
     /// The group row parameter a header without a `$` clause stands for.
     /// A lexical group includes every nested omitted row.
     pub(crate) fn local_row_header(&mut self, at: NodeIdx) -> Option<RowId> {
-        let pool = self.pool();
-        let d = self.spec.local_rows_mut().as_mut()?;
-        let i = d.node(self.cx, at, None);
-        Some(pool.row(&RowData {
+        self.spec.local_rows.as_ref()?;
+        Some(self.proxy_row(at, None))
+    }
+
+    /// A new proxy row parameter for `source` ([`Proxies`]), as a row.
+    pub(crate) fn proxy_row(&mut self, at: NodeIdx, source: Option<(Origin, Via)>) -> RowId {
+        let item = self.b.body().item;
+        let param = self.proxies.make(self.cx, item, at, source);
+        self.pool().row(&RowData {
             keys: Vec::new(),
-            params: vec![d.nodes[i].param],
-        }))
+            params: vec![param],
+        })
     }
 
     pub(crate) fn local_row_equation(&mut self, header: RowId, row: RowId) {
         let params = self.pool().row_data(header).params;
-        if let Some(d) = self.spec.local_rows_mut() {
-            for p in params {
-                if let Some(&i) = d.indices.get(&p) {
-                    d.equations.push((i, row));
-                }
+        for p in params {
+            if let Some(i) = self.local_proxy(p)
+                && let Some(d) = self.spec.local_rows_mut()
+            {
+                d.equations.push((i, row));
             }
         }
     }
 
+    /// The proxy `p` is when it is a row of the open group.
+    fn local_proxy(&self, p: RowParamRef) -> Option<usize> {
+        let d = self.spec.local_rows.as_ref()?;
+        let i = *self.proxies.indices.get(&p)?;
+        (i >= d.first && !self.proxies.read(i)).then_some(i)
+    }
+
     pub(crate) fn local_row_open(&self, row: RowId) -> bool {
-        self.spec
-            .local_rows
-            .as_ref()
-            .is_some_and(|d| d.names(self.pool(), row))
+        let params = self.pool().row_data(row).params;
+        params.iter().any(|p| self.local_proxy(*p).is_some())
+    }
+
+    /// Whether `row` is known only once a group is solved: the open local
+    /// function group's, or this body's recursive group's.
+    pub(crate) fn row_later(&self, row: RowId) -> bool {
+        let params = self.pool().row_data(row).params;
+        params.iter().any(|p| {
+            self.local_proxy(*p).is_some()
+                || (self.proxies.indices.get(p)).is_some_and(|&i| self.proxies.read(i))
+        })
     }
 
     /// Records [`Ck::fit_row`] of `got` against `want` when a row known
@@ -565,44 +619,93 @@ impl Ck<'_, '_> {
         true
     }
 
-    /// A symbolic requirement under providers is a dependency with a
-    /// mask, taken by the omitted row around it.
-    pub(crate) fn local_row_requirement(&mut self, p: RowParamRef, n: NodeRef<'_>) -> bool {
-        let Some(d) = &self.spec.local_rows else {
+    /// A requirement of the proxy `p` at `n`: the omitted row around it
+    /// takes `p` less the keys of the `$.with` blocks between, a proxy of
+    /// its own. A written row decides an open read once its callee is
+    /// solved (`Wait::Call`), or now if it is solved by then; one around
+    /// a local row decides it after the group ([`Ck::defer_row`]).
+    pub(crate) fn proxy_requirement(&mut self, p: RowParamRef, n: NodeRef<'_>) -> bool {
+        let Some(&i) = self.proxies.indices.get(&p) else {
             return false;
         };
-        let Some(&source) = d.indices.get(&p) else {
-            return false;
+        let (origin, own) = match &self.proxies.nodes[i].source {
+            Some((Origin::Callee(c), via)) => (Origin::Callee(*c), via.clone()),
+            _ if self.local_proxy(p).is_some() => (
+                Origin::Node(i),
+                Via {
+                    args: Vec::new(),
+                    minus: RowId::EMPTY,
+                },
+            ),
+            _ => return false,
         };
         let pool = self.pool();
         let mut mask = RowData::default();
-        for i in (0..self.rows.len()).rev() {
-            match &self.rows[i] {
+        for f in (0..self.rows.len()).rev() {
+            let written = match &self.rows[f] {
                 RowFrame::With(row) => {
                     let row = pool.row_data(*row);
                     mask.keys.extend(row.keys);
                     mask.params.extend(row.params);
+                    continue;
                 }
-                RowFrame::Closure { written: None, .. } | RowFrame::Inferred { .. } => {
-                    let param = if mask.keys.is_empty() && mask.params.is_empty() {
-                        p
-                    } else if let Some(d) = self.spec.local_rows_mut() {
-                        d.proxy(self.cx, source, Transform::Mask(pool.row(&mask)), n.index())
-                    } else {
-                        p
-                    };
-                    if let RowFrame::Closure { used, .. } | RowFrame::Inferred { used, .. } =
-                        &mut self.rows[i]
-                    {
-                        used.params.push(param);
-                        self.spec.log_outer(crate::speculative::Outer::RowParam(i));
-                    }
+                RowFrame::Any => return true,
+                RowFrame::Inferred { .. } | RowFrame::Closure { written: None, .. } => None,
+                // ruled out for a local row: a written row decides it
+                // after the group ([`Ck::defer_row`]), before this asks.
+                _ if matches!(origin, Origin::Node(_)) => return true,
+                RowFrame::Declared(r)
+                | RowFrame::Profile { row: r, .. }
+                | RowFrame::Closure {
+                    written: Some(r), ..
+                } => Some(*r),
+            };
+            let mut minus = pool.row_data(own.minus);
+            minus.keys.extend(&mask.keys);
+            minus.params.extend(&mask.params);
+            let via = Via {
+                args: own.args.clone(),
+                minus: pool.row(&minus),
+            };
+            if let Origin::Callee(callee) = origin
+                && !matches!(self.rows[f], RowFrame::Inferred { .. })
+            {
+                let now = (!matches!(self.rows[f], RowFrame::Declared(_)))
+                    .then(|| crate::results::row_now(self.cx, callee, RowId::EMPTY))
+                    .flatten();
+                if let Some(solved) = now {
+                    // The frames around the call apply their own keys.
+                    let row = own.apply(self.cx, pool, &pool.row_data(solved), own.minus);
+                    self.check_row(self.infer.resolve_row(pool, pool.row(&row)), n);
                     return true;
                 }
-                // ruled out: a written row decides it after the group is
-                // solved ([`Ck::defer_row`]), before this is asked.
-                _ => return true,
+                if let Some(written) = written {
+                    // ruled out for a test case: no body calls it, so no
+                    // row it reads waits on the bodies being checked.
+                    let at = n.index();
+                    let edge = crate::results::RowEdge { callee, via, at };
+                    let wait = crate::results::Wait::Call { edge, written };
+                    self.spec.row_waits_mut().push(wait);
+                    return true;
+                }
             }
+            // An open read here is its own, with this call's site.
+            let param = if matches!(origin, Origin::Node(_))
+                && mask.keys.is_empty()
+                && mask.params.is_empty()
+            {
+                p
+            } else {
+                let item = self.b.body().item;
+                (self.proxies).make(self.cx, item, n.index(), Some((origin, via)))
+            };
+            if let RowFrame::Closure { used, .. } | RowFrame::Inferred { used, .. } =
+                &mut self.rows[f]
+            {
+                used.params.push(param);
+                self.spec.log_outer(crate::speculative::Outer::RowParam(f));
+            }
+            return true;
         }
         true
     }
@@ -767,15 +870,23 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let args = pool.list(args);
         let ty = self.settle_ty(ty);
-        let group = std::cell::RefCell::new(self.spec.local_rows_mut());
+        let item = self.b.body().item;
+        let (cx, proxies) = (self.cx, std::cell::RefCell::new(&mut self.proxies));
+        let open = self.spec.local_rows.as_ref().map(|d| d.first);
         pool.subst(ty, &|p| {
-            if let Some(d) = &mut **group.borrow_mut()
-                && let Some(&source) = d.indices.get(&RowParamRef {
-                    owner: p.owner,
-                    index: p.index,
-                })
+            let p_ref = RowParamRef {
+                owner: p.owner,
+                index: p.index,
+            };
+            let mut proxies = proxies.borrow_mut();
+            if let Some(&i) = proxies.indices.get(&p_ref)
+                && open.is_some_and(|first| i >= first && !proxies.read(i))
             {
-                let param = d.proxy(self.cx, source, Transform::Subst { owner, first, args }, at);
+                let via = Via {
+                    args: vec![(owner, first, args)],
+                    minus: RowId::EMPTY,
+                };
+                let param = proxies.make(cx, item, at, Some((Origin::Node(i), via)));
                 return Some(pool.intern_ty(&TyData::Row(pool.row(&RowData {
                     keys: Vec::new(),
                     params: vec![param],

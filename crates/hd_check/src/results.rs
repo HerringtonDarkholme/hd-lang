@@ -32,7 +32,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_resolve::{FnSig, ImplKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
-use hd_types::{ParamRef, RowData, RowId, RowParamRef, Ty, TyData, Types};
+use hd_types::{RowData, RowId, RowParamRef, Ty, TyData, Types};
 
 use crate::body::{BodyCx, Ck, Infer, check_fn_body};
 
@@ -77,8 +77,7 @@ struct Omits {
 #[derive(Clone, PartialEq)]
 pub(crate) struct RowEdge {
     pub callee: DefId,
-    pub args: Vec<(DefId, Vec<Ty>)>,
-    pub minus: Vec<Ty>,
+    pub via: crate::local_rows::Via,
     pub at: NodeIdx,
 }
 
@@ -87,7 +86,6 @@ pub(crate) struct RowEdge {
 #[derive(Default)]
 pub(crate) struct RowFacts {
     pub used: RowData,
-    pub edges: Vec<RowEdge>,
     pub fuel_left: Option<u64>,
 }
 
@@ -507,7 +505,11 @@ impl Results {
             match (index.get(&e.callee), self.rows.get(&e.callee)) {
                 (Some(&c), _) => inner.push((c, f, k)),
                 (None, Some(RowState::Solved(r))) => {
-                    seeds.push((f, Some(k), edge_row(cx, pool, &pool.row_data(*r), e)));
+                    seeds.push((
+                        f,
+                        Some(k),
+                        e.via.apply(cx, pool, &pool.row_data(*r), e.via.minus),
+                    ));
                 }
                 _ => {}
             }
@@ -519,7 +521,7 @@ impl Results {
             seeds,
             inner,
             &|_| None,
-            |k, row| edge_row(cx, pool, &row, edges[k].1),
+            |k, row| (edges[k].1.via).apply(cx, pool, &row, edges[k].1.via.minus),
             |f, k| {
                 let at = (group[f], k.map_or(NodeIdx::NONE, |k| edges[k].1.at));
                 if !deep.contains(&at) {
@@ -572,7 +574,7 @@ impl Results {
         Some(
             cx.names
                 .pool
-                .row(&edge_row(cx, pool, &pool.row_data(*r), e)),
+                .row(&e.via.apply(cx, pool, &pool.row_data(*r), e.via.minus)),
         )
     }
 
@@ -640,7 +642,7 @@ impl Results {
                     let Some(RowState::Solved(r)) = self.rows.get(&edge.callee) else {
                         continue;
                     };
-                    let need = edge_row(cx, pool, &pool.row_data(*r), &edge);
+                    let need = (edge.via).apply(cx, pool, &pool.row_data(*r), edge.via.minus);
                     let (keys, params) = missing_from(cx, pool, &need, &pool.row_data(written));
                     let shown = keys.iter().map(|k| format!("`$ {k}`"));
                     let shown = shown.chain(params.iter().map(|p| format!("the row `$ {p}`")));
@@ -777,23 +779,6 @@ fn row_param_name(cx: &BodyCx<'_>, p: hd_types::RowParamRef) -> String {
             None => i.generics.get(usize::from(p.index)).map(|g| g.name),
         })
         .map_or_else(|| "R".to_owned(), |n| cx.names.text(n).to_owned())
-}
-
-/// What an edge adds to its caller's row: the callee's row with the call's
-/// type arguments, less the keys of the `$.with` blocks around the call.
-fn edge_row(cx: &BodyCx<'_>, pool: Types<'_>, callee: &RowData, e: &RowEdge) -> RowData {
-    let f = |p: ParamRef| {
-        e.args
-            .iter()
-            .find(|(o, _)| *o == p.owner)
-            .and_then(|(_, a)| a.get(p.index as usize).copied())
-    };
-    let row = pool.subst_row(pool.row(callee), &f);
-    let mut d = pool.row_data(row);
-    let minus = crate::rows::KeyIndex::new(cx, pool, &e.minus);
-    d.keys
-        .retain(|k| !pool.has_poison(*k) && !minus.supplies(pool, *k));
-    d
 }
 
 /// The nesting depth of a row key's type, counted to just past
@@ -1398,13 +1383,18 @@ fn check(cx: &BodyCx<'_>, def: DefId, node: NodeIdx, omits: Omits) -> Vec<DefId>
     r.settled_since.push(def);
     r.bodies.insert(def, Box::new((checked, diags)));
     if omits.row {
-        let state = if facts.edges.is_empty() {
-            RowState::Solved(cx.names.pool.row(&facts.used))
+        // Its open reads are its edges.
+        let mut used = facts.used;
+        let (reads, params) = (used.params.into_iter()).partition(|p| r.open_reads.contains_key(p));
+        used.params = params;
+        let edges: Vec<RowEdge> = reads
+            .iter()
+            .map(|p: &RowParamRef| r.open_reads[p].clone())
+            .collect();
+        let state = if edges.is_empty() {
+            RowState::Solved(cx.names.pool.row(&used))
         } else {
-            RowState::Waiting {
-                used: facts.used,
-                edges: facts.edges,
-            }
+            RowState::Waiting { used, edges }
         };
         if let RowState::Waiting { edges, .. } = &state {
             let callees: Vec<DefId> = edges.iter().map(|e| e.callee).collect();

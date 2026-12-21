@@ -641,11 +641,7 @@ impl Ck<'_, '_> {
         } else {
             let mut args = vec![(m.def, m.vars.clone())];
             args.extend(m.impl_owner().map(|(d, a)| (d, a.to_vec())));
-            let param = self.open_read(m.def, args, Vec::new());
-            pool.row(&hd_types::RowData {
-                keys: Vec::new(),
-                params: vec![param],
-            })
+            self.read_row(m.def, args, hd_base::NodeIdx::NONE)
         };
         let mut params = Vec::with_capacity(m.sig.params.len());
         for p in m.sig.params.iter().skip(skip) {

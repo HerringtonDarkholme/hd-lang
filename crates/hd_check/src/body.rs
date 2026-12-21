@@ -279,10 +279,7 @@ pub(crate) enum RowFrame {
     /// the keys its body uses so far outside its own `$.with` blocks, and
     /// its calls of rows still open (`crates/hd_tir/DESIGN.md` "M3: inferred
     /// rows").
-    Inferred {
-        used: hd_types::RowData,
-        edges: Vec<crate::results::RowEdge>,
-    },
+    Inferred { used: hd_types::RowData },
     /// The keys a `$.with` block binds.
     With(RowId),
     /// A test case's body: the keys the runner binds for it, and those of
@@ -571,7 +568,7 @@ pub(crate) struct Ck<'a, 'c> {
     pub row_pairs: std::cell::RefCell<Vec<(RowId, RowId)>>,
     /// The rows this body read open in its own recursive group
     /// ([`Ck::open_read`]).
-    pub open_reads: Vec<(hd_types::RowParamRef, crate::results::RowEdge)>,
+    pub proxies: crate::local_rows::Proxies,
     /// The open conversions whose kind those reads decide, settled when
     /// the body is taken ([`crate::results::take`]).
     pub late_conversions: Vec<(u32, Ty, Ty)>,
@@ -996,7 +993,7 @@ pub(crate) fn new_ck<'a, 'c>(
         run_loans: None,
         local_capture_argument: None,
         row_pairs: std::cell::RefCell::default(),
-        open_reads: Vec::new(),
+        proxies: crate::local_rows::Proxies::default(),
         late_conversions: Vec::new(),
         closure_lifetimes: HashMap::default(),
         static_values: Vec::new(),
@@ -1658,7 +1655,6 @@ fn fn_body_steps(
     if infer.row {
         ck.rows[0] = RowFrame::Inferred {
             used: hd_types::RowData::default(),
-            edges: Vec::new(),
         };
     }
     // A local impl's method, or a local trait's default, sees what is in
@@ -6777,7 +6773,7 @@ impl Ck<'_, '_> {
             if got == want || pool.has_poison(got) || pool.has_poison(want) {
                 continue;
             }
-            if !self.open_reads.is_empty() && (pool.has_param(got) || pool.has_param(want)) {
+            if self.proxies.has_reads() && (pool.has_param(got) || pool.has_param(want)) {
                 self.late_conversions.push((c.0, got, want));
                 continue;
             }
