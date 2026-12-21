@@ -491,72 +491,52 @@ impl Results {
     fn solve_group(&mut self, cx: &BodyCx<'_>, mut group: Vec<DefId>) {
         group.sort_stable_by_key(|def| self.omits[def].position);
         let pool = cx.names.pool.types();
-        let mut cur: HashMap<DefId, RowData> = HashMap::default();
-        let mut edges: Vec<(DefId, RowEdge)> = Vec::new();
-        for d in &group {
+        let index: HashMap<DefId, usize> =
+            (group.iter().enumerate()).map(|(i, d)| (*d, i)).collect();
+        let mut seeds = Vec::new();
+        let mut edges: Vec<(usize, &RowEdge)> = Vec::new();
+        for (i, d) in group.iter().enumerate() {
             if let Some(RowState::Waiting { used, edges: es }) = self.rows.get(d) {
-                cur.insert(*d, used.clone());
-                edges.extend(es.iter().map(|e| (*d, e.clone())));
+                seeds.push((i, None, used.clone()));
+                edges.extend(es.iter().map(|e| (i, e)));
+            }
+        }
+        // An edge to a callee outside the group adds its solved row once.
+        let mut inner = Vec::new();
+        for (k, &(f, e)) in edges.iter().enumerate() {
+            match (index.get(&e.callee), self.rows.get(&e.callee)) {
+                (Some(&c), _) => inner.push((c, f, k)),
+                (None, Some(RowState::Solved(r))) => {
+                    seeds.push((f, Some(k), edge_row(cx, pool, &pool.row_data(*r), e)));
+                }
+                _ => {}
             }
         }
         let mut deep: Vec<(DefId, NodeIdx)> = Vec::new();
-        // A worklist, as a dataflow solver keeps one (rustc's
-        // `rustc_mir_dataflow` engine, LLVM's `SCCP`): an edge is revisited
-        // only when its callee's row grew, so each edge runs once plus once
-        // per growth of its callee. The first pass is in source order.
-        let mut callers: HashMap<DefId, Vec<usize>> = HashMap::default();
-        for (k, (_, e)) in edges.iter().enumerate() {
-            if cur.contains_key(&e.callee) {
-                callers.entry(e.callee).or_default().push(k);
-            }
-        }
-        let mut queued = vec![true; edges.len()];
-        let mut work: std::collections::VecDeque<usize> = (0..edges.len()).collect();
-        let empty = RowData::default();
-        while let Some(k) = work.pop_front() {
-            queued[k] = false;
-            crate::work::solve_work(1);
-            let (f, e) = &edges[k];
-            let add = match (cur.get(&e.callee), self.rows.get(&e.callee)) {
-                (Some(r), _) => edge_row(cx, pool, r, e),
-                (None, Some(RowState::Solved(r))) => edge_row(cx, pool, &pool.row_data(*r), e),
-                _ => edge_row(cx, pool, &empty, e),
-            };
-            let row = cur.entry(*f).or_default();
-            let mut grew = false;
-            for key in add.keys {
-                if row.keys.contains(&key) {
-                    continue;
+        let rows = crate::local_rows::least_rows(
+            pool,
+            group.len(),
+            seeds,
+            inner,
+            &|_| None,
+            |k, row| edge_row(cx, pool, &row, edges[k].1),
+            |f, k| {
+                let at = (group[f], k.map_or(NodeIdx::NONE, |k| edges[k].1.at));
+                if !deep.contains(&at) {
+                    deep.push(at);
                 }
-                if depth(pool, key, 0) > MAX_KEY_DEPTH {
-                    if !deep.iter().any(|x| x.0 == *f && x.1 == e.at) {
-                        deep.push((*f, e.at));
-                    }
-                    continue;
-                }
-                row.keys.push(key);
-                grew = true;
-            }
-            for p in add.params {
-                if !row.params.contains(&p) {
-                    row.params.push(p);
-                    grew = true;
-                }
-            }
-            if grew && let Some(dependents) = callers.get(f) {
-                for &j in dependents {
-                    if !queued[j] {
-                        queued[j] = true;
-                        work.push_back(j);
-                    }
-                }
-            }
-        }
+            },
+            || {
+                crate::work::solve_work(1);
+                Ok(())
+            },
+        );
+        // ruled out: this solve charges no fuel, so it does not stop.
         // Interned in source order, so the run's ids do not depend on the
         // map's.
-        for d in group {
-            let row = cx.names.pool.row(&cur.remove(&d).unwrap_or_default());
-            self.rows.insert(d, RowState::Solved(row));
+        for (d, row) in group.into_iter().zip(rows.unwrap_or_default()) {
+            self.rows
+                .insert(d, RowState::Solved(cx.names.pool.row(&row)));
             self.waiting.remove(&d);
             self.wait_callees.remove(&d);
             self.undone_hint.remove(&d);

@@ -26,7 +26,6 @@ use crate::body::{Ck, RowFrame};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Transform {
-    Identity,
     Subst {
         owner: DefId,
         first: u16,
@@ -262,113 +261,64 @@ impl LocalRows {
             .collect())
     }
 
-    /// Finite-height union propagation. Each distinct fact is queued once
-    /// per node, and only that node's readers see it. K is bounded by the
-    /// produced row keys (and the existing generic-key depth limit), not
-    /// by a retry count. Cost O((nodes + edges) * K), space O(nodes * K).
+    /// The group's least rows ([`least_rows`]), and the sites where a key
+    /// grew past the instantiation depth limit.
     fn solve(&self, ck: &mut Ck<'_, '_>) -> StageResult<Solution> {
         let captures = self.solve_captures(ck)?;
         let pool = ck.pool();
-        let mut facts = vec![HashSet::default(); self.nodes.len()];
-        let mut edges = vec![HashSet::default(); self.nodes.len()];
-        let mut queue = VecDeque::new();
+        let edges = (self.nodes.iter().enumerate())
+            .filter_map(|(i, node)| node.source.map(|(source, t)| (source, i, t)));
+        let seeds = (self.equations.iter())
+            .map(|&(i, row)| (i, None, pool.row_data(ck.infer.resolve_row(pool, row))));
         let mut errors = HashSet::default();
-        let push = |i: usize,
-                    fact: Fact,
-                    facts: &mut Vec<HashSet<Fact>>,
-                    queue: &mut VecDeque<(usize, Fact)>| {
-            if facts[i].insert(fact) {
-                queue.push_back((i, fact));
-            }
-        };
-        for (i, node) in self.nodes.iter().enumerate() {
-            if let Some((source, transform)) = node.source {
-                edges[source].insert((i, transform));
-            }
-        }
-        for &(i, row) in &self.equations {
-            let row = pool.row_data(ck.infer.resolve_row(pool, row));
-            for k in row.keys {
-                push(i, Fact::Key(k), &mut facts, &mut queue);
-            }
-            for p in row.params {
-                if let Some(&source) = self.indices.get(&p) {
-                    edges[source].insert((i, Transform::Identity));
-                } else {
-                    push(i, Fact::Param(p), &mut facts, &mut queue);
-                }
-            }
-        }
-        while let Some((source, fact)) = queue.pop_front() {
-            // Substitution of a row argument can add an edge while
-            // propagating. Copy this node's adjacency, never the graph.
-            let readers: Vec<_> = edges[source].iter().copied().collect();
-            for (target, transform) in readers {
-                ck.charge()?;
-                let row = match fact {
-                    Fact::Key(k) => RowData {
-                        keys: vec![k],
-                        params: Vec::new(),
-                    },
-                    Fact::Param(p) => RowData {
-                        keys: Vec::new(),
-                        params: vec![p],
-                    },
-                };
-                let mut row = match transform {
-                    Transform::Subst { owner, first, args } => {
-                        pool.row_data(pool.subst_row(pool.row(&row), &|p| {
-                            if p.owner != owner {
-                                return None;
-                            }
-                            pool.list_items(args)
-                                .get(usize::from(p.index.checked_sub(first)?))
-                                .copied()
-                        }))
-                    }
-                    _ => row,
-                };
-                if let Transform::Mask(mask) = transform {
-                    let mask = pool.row_data(ck.infer.resolve_row(pool, mask));
-                    let masked = crate::rows::KeyIndex::new(ck.cx, pool, &mask.keys);
-                    row.keys.retain(|&k| !masked.supplies(pool, k));
-                    row.params.retain(|p| !mask.params.contains(p));
-                }
-                for k in row.keys {
-                    let k = ck.infer.resolve(pool, k);
-                    if crate::results::depth(pool, k, 0) > crate::results::MAX_KEY_DEPTH {
-                        errors.insert(self.nodes[target].at);
-                    } else {
-                        push(target, Fact::Key(k), &mut facts, &mut queue);
-                    }
-                }
-                for p in row.params {
-                    if let Some(&dependency) = self.indices.get(&p) {
-                        if edges[dependency].insert((target, Transform::Identity)) {
-                            for fact in facts[dependency].clone() {
-                                push(target, fact, &mut facts, &mut queue);
-                            }
+        let (cx, infer, fuel) = (ck.cx, &ck.infer, &mut ck.fuel);
+        let apply = |t: Transform, row: RowData| {
+            let mut row = match t {
+                Transform::Subst { owner, first, args } => {
+                    pool.row_data(pool.subst_row(pool.row(&row), &|p| {
+                        if p.owner != owner {
+                            return None;
                         }
-                    } else {
-                        push(target, Fact::Param(p), &mut facts, &mut queue);
-                    }
+                        pool.list_items(args)
+                            .get(usize::from(p.index.checked_sub(first)?))
+                            .copied()
+                    }))
                 }
+                Transform::Mask(_) => row,
+            };
+            if let Transform::Mask(mask) = t {
+                let mask = pool.row_data(infer.resolve_row(pool, mask));
+                let masked = crate::rows::KeyIndex::new(cx, pool, &mask.keys);
+                row.keys.retain(|&k| !masked.supplies(pool, k));
+                row.params.retain(|p| !mask.params.contains(p));
             }
-        }
-        let rows = self
-            .nodes
-            .iter()
-            .zip(&facts)
-            .map(|(node, facts)| {
-                let mut row = RowData::default();
-                for fact in facts {
-                    match fact {
-                        Fact::Key(k) => row.keys.push(*k),
-                        Fact::Param(p) => row.params.push(*p),
-                    }
+            row.keys = row
+                .keys
+                .into_iter()
+                .map(|k| infer.resolve(pool, k))
+                .collect();
+            row
+        };
+        let rows = least_rows(
+            pool,
+            self.nodes.len(),
+            seeds,
+            edges,
+            &|p| self.indices.get(&p).copied(),
+            apply,
+            |target, _| {
+                errors.insert(self.nodes[target].at);
+            },
+            || {
+                if fuel.charge(1) {
+                    Ok(())
+                } else {
+                    crate::body::out_of_fuel()
                 }
-                (node.param, pool.row(&row))
-            })
+            },
+        )?;
+        let rows = (self.nodes.iter().zip(rows))
+            .map(|(node, row)| (node.param, pool.row(&row)))
             .collect();
         let mut errors: Vec<_> = errors.into_iter().collect();
         errors.sort_stable_by_key(|n| n.raw());
@@ -378,6 +328,72 @@ impl LocalRows {
             captures,
         })
     }
+}
+
+/// The least rows of a system of row equations, local or the module's
+/// (`req.row.omitted.cycle`): each node's row holds its `seeds`, and each
+/// edge `(source, target, t)` adds `apply(t, row(source))` to the
+/// target's row. A row parameter `node_of` maps is that node's row,
+/// joined by an identity edge when it appears. A key an edge adds (a
+/// seed's own keys are the body's) nested past the instantiation depth
+/// limit is not added: `deep` gets the node and edge.
+/// A semi-naive worklist, as a dataflow solver keeps one (rustc's
+/// `rustc_mir_dataflow`, LLVM's SCCP): only a node's new facts cross its
+/// edges. Cost O((nodes + edges) * K) for K distinct facts, one `charge`
+/// per delta an edge carries.
+pub(crate) fn least_rows<T: Copy + Eq + std::hash::Hash>(
+    pool: hd_types::Types<'_>,
+    nodes: usize,
+    seeds: impl IntoIterator<Item = (usize, Option<T>, RowData)>,
+    edges: impl IntoIterator<Item = (usize, usize, T)>,
+    node_of: &dyn Fn(RowParamRef) -> Option<usize>,
+    mut apply: impl FnMut(T, RowData) -> RowData,
+    mut deep: impl FnMut(usize, Option<T>),
+    mut charge: impl FnMut() -> StageResult<()>,
+) -> StageResult<Vec<RowData>> {
+    let mut rows = vec![RowData::default(); nodes];
+    let mut seen: Vec<HashSet<Fact>> = vec![HashSet::default(); nodes];
+    let mut readers: Vec<Vec<(usize, Option<T>)>> = vec![Vec::new(); nodes];
+    for (source, target, t) in edges {
+        readers[source].push((target, Some(t)));
+    }
+    // A delta for a node, from an edge or a seed: what it adds is sent on
+    // to the node's readers.
+    let mut queue: VecDeque<_> = (seeds.into_iter())
+        .map(|(i, via, row)| (i, via, via.is_some(), row))
+        .collect();
+    while let Some((i, via, checked, delta)) = queue.pop_front() {
+        let mut new = RowData::default();
+        for k in delta.keys {
+            if checked && crate::results::depth(pool, k, 0) > crate::results::MAX_KEY_DEPTH {
+                deep(i, via);
+            } else if seen[i].insert(Fact::Key(k)) {
+                new.keys.push(k);
+            }
+        }
+        for p in delta.params {
+            match node_of(p) {
+                Some(source) if !readers[source].contains(&(i, None)) => {
+                    readers[source].push((i, None));
+                    queue.push_back((i, None, true, rows[source].clone()));
+                }
+                Some(_) => {}
+                None if seen[i].insert(Fact::Param(p)) => new.params.push(p),
+                None => {}
+            }
+        }
+        if new.keys.is_empty() && new.params.is_empty() {
+            continue;
+        }
+        rows[i].keys.extend_from_slice(&new.keys);
+        rows[i].params.extend_from_slice(&new.params);
+        for &(target, t) in &readers[i] {
+            charge()?;
+            let add = t.map_or_else(|| new.clone(), |t| apply(t, new.clone()));
+            queue.push_back((target, t, true, add));
+        }
+    }
+    Ok(rows)
 }
 
 impl Ck<'_, '_> {
