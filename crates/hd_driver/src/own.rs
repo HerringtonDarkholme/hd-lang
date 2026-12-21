@@ -30,6 +30,8 @@ use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_mono::layout::LayoutEnv as _;
 use hd_opt::inline::{InlineHint, OptEnv};
+use hd_opt::passes::flags;
+use hd_opt::steps::{Input::Flag, Input::Release, Step, fact};
 use hd_opt::structure_specialize::GeneratedHandle;
 use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
@@ -1001,7 +1003,7 @@ impl OwnCx for Env<'_> {
         // Release: a parameter the callee's summary lends, unless the
         // compiler supplies the code of the call (an intrinsic), whose
         // declared body is no summary of it.
-        if self.run.summaries.is_some()
+        if self.run.summarizes()
             && let Some(node) = self.callee_node(callee)
             && self.intrinsic(node.0).is_none()
             && self.summary_lends(node, k)
@@ -1147,7 +1149,7 @@ impl OwnCx for Env<'_> {
         // stores, captures or returns, unless the compiler supplies the
         // call's code (an intrinsic) or the callee suspends, whose frame
         // keeps every parameter. Read-only: no summary read is recorded.
-        if self.run.summaries.is_some()
+        if self.run.summarizes()
             && let Some(node) = self.callee_node(callee)
             && self.intrinsic(node.0).is_none()
             && !ProgramEnv::suspends(self, node.0)
@@ -1380,7 +1382,7 @@ impl OwnCx for Env<'_> {
     }
 
     fn summarizes(&self) -> bool {
-        self.run.summaries.is_some()
+        self.run.summarizes()
     }
 
     fn holds_coll(&self, _: Ty) -> bool {
@@ -1441,12 +1443,7 @@ impl Env<'_> {
     /// User Drop and a counted access are separate effects. Cache each packed
     /// place once: O(rows + distinct projection words), with existing cached
     /// field-type queries and no recursive type/provenance search.
-    fn discard_dead(
-        &self,
-        b: &mut Body,
-        quiet: &dyn Fn(&Body, usize) -> bool,
-        drops: &dyn Fn(Ty) -> bool,
-    ) {
+    fn discard_dead(&self, b: &mut Body) {
         let places = std::cell::RefCell::new(hd_base::HashMap::default());
         let access = |body: &Body, i: usize| {
             if !matches!(body.tags[i], hd_tir::Tag::Read | hd_tir::Tag::Ref) {
@@ -1458,7 +1455,37 @@ impl Env<'_> {
                 .entry(word)
                 .or_insert_with(|| self.checked_dead_access(body, word))
         };
-        hd_opt::dead::run(b, quiet, drops, &access);
+        hd_opt::dead::run(
+            b,
+            &|b, i| self.quiet_call(b, i),
+            &|t| self.drops(t),
+            &access,
+        );
+    }
+
+    /// Whether a dead value of type `t` drops something: a local
+    /// reference drops nothing, whatever it refers to.
+    fn drops(&self, t: Ty) -> bool {
+        !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
+            && self.holds_drop(t) != Tri::No
+    }
+
+    /// Whether the call at `i` writes nothing, so its unread result goes.
+    /// A facts factory builds a record of type facts and runs no user
+    /// code. A handle factory's record evaluates its fields' annotations,
+    /// which may write (`@stamp()`); only `drop_unread_records` drops one,
+    /// once `inert_handle` proves it runs nothing and keys the body on
+    /// that proof.
+    fn quiet_call(&self, b: &Body, i: usize) -> bool {
+        b.tags[i] == hd_tir::Tag::Call
+            && matches!(
+                b.callee(i),
+                Some(hd_tir::ir::Callee::Item { def, .. })
+                    if matches!(
+                        hd_structure::generated_body(&self.run.names(), def),
+                        Some(hd_structure::GeneratedBody::Facts)
+                    )
+            )
     }
 
     fn checked_dead_access(&self, b: &Body, word: u32) -> bool {
@@ -2367,7 +2394,8 @@ impl Env<'_> {
         // Each type's layout once per run on this thread, not once per
         // body or per query of it; in the ownership view, even for a body
         // a link generates ([`Env::owning`]).
-        let census = self.run.verifies_own();
+        let gates = self.run.gates;
+        let census = gates.runs(Step::Census);
         let mut decided = None;
         let (refused, summary) = self.owning(|| {
             let refused = hd_tir::own::run(&mut body, self, &mut scratch);
@@ -2377,13 +2405,12 @@ impl Env<'_> {
             let summary = (summarize && refused.is_ok())
                 .then(|| hd_tir::own::summary(&body, self, &scratch, returns))
                 .flatten();
-            let release = self.run.level == hd_base::OptLevel::Optimized;
+            let release = gates.reads(Step::Prove, Flag(flags::RELEASE_PROOFS));
             let refused = refused.and_then(|()| hd_opt::prove::run(&mut body, self, release));
             // After the proofs, which read a conditional step as written.
-            let wraps = self.run.build_profile == hd_base::BuildProfile::Release;
             let refused = refused.and_then(|()| {
-                if self.run.select {
-                    hd_opt::select::run(&mut body, wraps)?;
+                if gates.runs(Step::Select) {
+                    hd_opt::select::run(&mut body, gates.reads(Step::Select, Release))?;
                 }
                 Ok(())
             });
@@ -2402,7 +2429,7 @@ impl Env<'_> {
         if !uncopied.is_empty() {
             self.uncopied(&body, &uncopied)?;
         }
-        if self.run.verifies_own() {
+        if gates.runs(Step::VerifyOwned) {
             let errs = hd_tir::ir::verify_owned(&body, self);
             self.verified(&body, "the ownership passes' output", &errs)?;
         }
@@ -2420,9 +2447,9 @@ impl Env<'_> {
         let elaborated = census.then(|| hd_tir::own::census::Census::of(&body));
         // The Wasm table's vector legalization (`hd_layout::simd_legalize`):
         // a body with no vector pays one scan, a type test per `Prim`.
-        if (0..body.len())
-            .any(|i| hd_layout::simd_legalize::vector_at(&body, &self.run.pool, self, i))
-        {
+        let vectors = (0..body.len())
+            .any(|i| hd_layout::simd_legalize::vector_at(&body, &self.run.pool, self, i));
+        if gates.runs_on(Step::SimdLegalize, if vectors { fact::VECTORS } else { 0 }) {
             let known = &self.run.names().known;
             let target = hd_layout::simd_legalize::Target {
                 pool: &self.run.pool,
@@ -2434,16 +2461,15 @@ impl Env<'_> {
         }
         // The calls a release build may lower as tail calls, last: every
         // statement after a call is final (`hd_tir::own::tail`, #2422).
-        if self.run.level == hd_base::OptLevel::Optimized {
-            let wraps = self.run.build_profile == hd_base::BuildProfile::Release;
-            hd_tir::own::tail::mark(&mut body, self, wraps);
+        if gates.runs(Step::TailCalls) {
+            hd_tir::own::tail::mark(&mut body, self, gates.reads(Step::TailCalls, Release));
         }
         // The form a backend emits and the store keeps, held to the owned
         // verifier as the passes' output is, with the elaborated phase's
         // own contract, invariant 25: a lowering that breaks either fails
         // the cold build, not only a warm one that takes the body from the
         // store (#2860, #2861).
-        if self.run.verifies_own() {
+        if gates.runs(Step::VerifyElaborated) {
             let errs = hd_tir::ir::verify_owned(&body, self);
             self.verified(&body, "the elaborated form", &errs)?;
             lock(&self.run.counters).elaborated_verified += 1;
@@ -2990,7 +3016,7 @@ impl OptEnv for Env<'_> {
         if self.call_reads(callee).is_some() {
             return false;
         }
-        if self.run.summaries.is_none() {
+        if !self.run.summarizes() {
             return self.declared_may_write(callee);
         }
         // Never the walk's `memory` table, which a body's entry may come
@@ -3018,7 +3044,7 @@ impl OptEnv for Env<'_> {
 
     fn clean_copy(&self, copy: &mut Body) {
         // A copy the pass refuses stays as it was: it is only priced.
-        if self.run.sroa {
+        if self.run.gates.runs(Step::SiteSroa) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let _ = hd_opt::sroa::run(
                 copy,
@@ -3031,37 +3057,24 @@ impl OptEnv for Env<'_> {
     }
 
     fn thread_copy(&self, copy: &mut Body) -> Option<()> {
-        if self.run.known_ctor {
+        if self.run.gates.runs(Step::SiteKnownCtor) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
             let mapped = hd_opt::known_ctor::map_returns(copy, &copies, &|t| {
                 !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
             });
             let threaded = hd_opt::known_ctor::run(copy, &copies, payload).ok()? || mapped;
-            if threaded && self.run.const_fold {
+            if self
+                .run
+                .gates
+                .runs_on(Step::SiteFold, if threaded { fact::THREADED } else { 0 })
+            {
                 // The site's first fold precedes threading. Normalize the
                 // newly exposed landings once before pricing what will splice.
                 if let Some(folded) = hd_mono::defaults::fold(copy, &|_| None, true) {
                     *copy = folded;
                 }
-                let drops = |t: Ty| {
-                    !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
-                        && self.holds_drop(t) != Tri::No
-                };
-                // Use the same conservative policy as ordinary copy cleanup:
-                // facts factories run no user annotations; handles may do so.
-                let quiet = |b: &Body, i: usize| {
-                    b.tags[i] == hd_tir::Tag::Call
-                        && matches!(
-                            b.callee(i),
-                            Some(hd_tir::ir::Callee::Item { def, .. })
-                                if matches!(
-                                    hd_structure::generated_body(&self.run.names(), def),
-                                    Some(hd_structure::GeneratedBody::Facts)
-                                )
-                        )
-                };
-                self.discard_dead(copy, &quiet, &drops);
+                self.discard_dead(copy);
             }
             hd_opt::control::run(copy).ok()?;
         }
@@ -3145,7 +3158,7 @@ impl OptEnv for Env<'_> {
     }
 
     fn const_fold(&self) -> bool {
-        self.run.const_fold
+        self.run.gates.reads(Step::Inline, Flag(flags::CONST_FOLD))
     }
 
     fn derived_method(&self, def: DefId) -> bool {
@@ -3169,7 +3182,9 @@ impl OptEnv for Env<'_> {
     }
 
     fn local_readers(&self) -> bool {
-        self.run.local_readers
+        self.run
+            .gates
+            .reads(Step::Inline, Flag(flags::LOCAL_READERS))
     }
 
     fn fresh_allocator(&self, def: DefId) -> bool {
@@ -3884,7 +3899,7 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
 
 impl Env<'_> {
     pub(super) fn fact_origin_source(&self, def: DefId, args: TyList) -> Option<Body> {
-        if self.run.level != hd_base::OptLevel::Optimized {
+        if !self.run.gates.runs(Step::FactProofs) {
             return None;
         }
         let (raw, _) = self.checked_body(def)?;
@@ -4247,7 +4262,7 @@ impl Env<'_> {
         // (`ref.clone.copy`). Before the inliner, so a copied callee has
         // its reads too.
         let clone_read = hd_opt::clone_copy::run(body, self.run.known.clone);
-        let streamed_hash = if self.run.const_fold {
+        let streamed_hash = if self.run.gates.runs(Step::StreamPieces) {
             self.stream_pieces(body, hash)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
         } else {
@@ -4264,8 +4279,11 @@ impl Env<'_> {
         let walk_copied = structure != hash;
         // A selected hook can expose new builtin copies. Visit the
         // resulting body once, before ordinary call inlining.
-        let clone_read =
-            (walk_copied && hd_opt::clone_copy::run(body, self.run.known.clone)) || clone_read;
+        let clone_read = (self.run.gates.runs_on(
+            Step::CloneCopyWalk,
+            fact::of(&[(walk_copied, fact::WALK_COPIED)]),
+        ) && hd_opt::clone_copy::run(body, self.run.known.clone))
+            || clone_read;
         let hash = hd_opt::inline::inline_calls(self, body, args, facts);
         let inlined = streamed || walk_copied || hash != facts;
         let cleanup = Cleanup::Instance {
@@ -4447,10 +4465,24 @@ impl Env<'_> {
             } => (inlined, decided, true, clone_read),
             Cleanup::Copy { inlined } => (inlined, false, false, false),
         };
+        let gates = self.run.gates;
+        let folding = gates.runs(Step::Fold);
+        let at = |pairs: &[(bool, u16)]| {
+            fact::of(pairs)
+                | fact::of(&[
+                    (instance, fact::INSTANCE),
+                    (inlined, fact::INLINED),
+                    (decided, fact::DECIDED),
+                    (clone_read, fact::CLONE_READ),
+                    (folding, fact::FOLDING),
+                    (inlined && folding, fact::FOLDED_INLINE),
+                ])
+        };
         let hash = self.prune_result_guards(body, hash)?;
-        if self.run.sroa && inlined && instance {
+        if gates.runs_on(Step::Sroa, at(&[])) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill, &|def| {
+            let spill = gates.knobs(Step::Sroa).cold_spill;
+            hd_opt::sroa::run(body, &self.run.pool, &copies, spill, &|def| {
                 self.p
                     .items
                     .get(def)
@@ -4459,7 +4491,7 @@ impl Env<'_> {
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // A match on an inlined body's constructors jumps to its arms.
-        if self.run.known_ctor && inlined {
+        if gates.runs_on(Step::KnownCtor, at(&[])) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
             hd_opt::known_ctor::map_returns(body, &copies, &|t| {
@@ -4481,10 +4513,10 @@ impl Env<'_> {
         let mut hash = hash;
         let mut known = false;
         let mut expanded = false;
-        let folded = if self.run.const_fold {
+        let folded = if folding {
             // Only the final instance grows. Priced callee copies cannot
             // expand again in each parent.
-            expanded = instance
+            expanded = gates.runs_on(Step::Unroll, at(&[]))
                 && hd_opt::unroll::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
             // A tag test a dominating test on the same place decides goes
             // to its known arm (#2993), before the folder settles what that
@@ -4502,11 +4534,11 @@ impl Env<'_> {
                     _ => None,
                 }
             };
-            known = instance
+            known = gates.runs_on(Step::KnownVariant, at(&[]))
                 && hd_opt::known_variant::run(body, &|c| self.declared_may_write(c), &access);
             known |= expanded;
             hd_mono::defaults::fold(body, &shapes, known)
-        } else if decided {
+        } else if gates.runs_on(Step::Specialize, at(&[])) {
             hd_mono::defaults::specialize(body, &[])
         } else {
             None
@@ -4518,46 +4550,26 @@ impl Env<'_> {
         // What the decided tests read, and the loans and locals that
         // carried it, go (`hd_opt::dead`).
         // So does the loan a builtin `clone`'s receiver took.
-        if known || clone_read || (inlined && self.run.const_fold) {
-            // A local reference drops nothing, whatever it refers to.
-            let drops = |t: Ty| {
-                !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
-                    && self.holds_drop(t) != Tri::No
-            };
-            // A facts factory builds a record of type facts and runs no
-            // user code. A handle factory's record evaluates its fields'
-            // annotations, which may write (`@stamp()`); only
-            // `drop_unread_records` drops one, once `inert_handle` proves
-            // it runs nothing and keys the body on that proof.
-            let quiet = |b: &Body, i: usize| {
-                b.tags[i] == hd_tir::Tag::Call
-                    && matches!(
-                        b.callee(i),
-                        Some(hd_tir::ir::Callee::Item { def, .. })
-                            if matches!(
-                                hd_structure::generated_body(&self.run.names(), def),
-                                Some(hd_structure::GeneratedBody::Facts)
-                            )
-                    )
-            };
-            self.discard_dead(body, &quiet, &drops);
-            if expanded {
+        let facts = at(&[
+            (known, fact::KNOWN),
+            (expanded, fact::EXPANDED),
+            (changed, fact::CHANGED),
+        ]);
+        if gates.runs_on(Step::DiscardDead, facts) {
+            self.discard_dead(body);
+            if gates.runs_on(Step::FoldInitializers, facts) {
                 let next = hd_opt::inline::fold_initializers(self, body, hash);
                 if next != hash {
                     hash = next;
                     if let Some(folded) = hd_mono::defaults::fold(body, &shapes, true) {
                         *body = folded;
                     }
-                    self.discard_dead(body, &quiet, &drops);
+                    self.discard_dead(body);
                 }
             }
             // Sinking arithmetic past a reservation must never delay an
             // overflow panic. Optimization and overflow mode are independent.
-            if inlined
-                && instance
-                && self.run.const_fold
-                && self.run.build_profile == hd_base::BuildProfile::Release
-            {
+            if gates.runs_on(Step::ForwardCopies, facts) {
                 use hd_tir::own::full_copy::{self, Memory};
                 let memory = |callee: &Callee| {
                     let Callee::Item { def, .. } = *callee else {
@@ -4579,7 +4591,7 @@ impl Env<'_> {
                 if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
                     .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
                 {
-                    self.discard_dead(body, &quiet, &drops);
+                    self.discard_dead(body);
                 }
                 // Only ordinary writes to fresh storage and its
                 // deallocator can go. Atomics and copies may observe
@@ -4595,32 +4607,38 @@ impl Env<'_> {
                         op
                     }
                 };
-                if hd_opt::dead::allocations(body, &plain, &drops) {
-                    self.discard_dead(body, &quiet, &drops);
+                if hd_opt::dead::allocations(body, &plain, &|t| self.drops(t)) {
+                    self.discard_dead(body);
                 }
             }
         }
         // Copies, folds and sweeps leave capture facts behind the closures
         // and references they removed: recompute them from what is left
         // (`hd_tir::inline::settle_captures`), once, for every later pass.
-        if inlined || known || changed || clone_read {
+        if gates.runs_on(Step::SettleCaptures, facts) {
             hd_tir::inline::settle_captures(body);
         }
         // Those folds can decide what read a copied walk's handle record.
-        let hash = if inlined || (instance && body.tags.contains(&Tag::NewVariant)) {
+        let variants = instance && body.tags.contains(&Tag::NewVariant);
+        let hash = if gates.runs_on(
+            Step::DropUnreadRecords,
+            facts | fact::of(&[(variants, fact::VARIANTS)]),
+        ) {
             hd_opt::structure_specialize::drop_unread_records(self, body, hash)
         } else {
             hash
         };
         // Inlining can leave constant assignments behind the calls it
         // erased. Fold them before judging this copy at its caller.
-        if instance || self.run.const_fold {
+        if gates.runs_on(Step::TagMap, facts) {
             hd_opt::tag_map::run(body, &|ty| self.logical_variants(ty))
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // Price the same void continuation graph that will be spliced.
         // This keeps lexical scopes and explicit cleanup operations intact.
-        hd_opt::control::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        if gates.runs_on(Step::Control, facts) {
+            hd_opt::control::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        }
         Ok(hash)
     }
 
@@ -5122,10 +5140,10 @@ impl Env<'_> {
         // Release: a body with a `&T` or `&mut T` parameter is kept as it
         // is before the passes, for an exclusive copy (#1118).
         let n = hd_tir::own::params(&body).len();
-        let plain = (self.run.summaries.is_some()
+        let plain = (self.run.summarizes()
             && (0..n).any(|k| self.local_ref_param(body.item, k, n)))
         .then(|| body.clone());
-        let (body, summary, relies) = self.own_passes(body, self.run.summaries.is_some())?;
+        let (body, summary, relies) = self.own_passes(body, self.run.summarizes())?;
         if let Some(all) = &self.run.summaries
             && !lock(&all.cycle).contains_key(&node)
         {
@@ -5323,7 +5341,7 @@ impl Env<'_> {
     /// Read the original checked body once, without entering an ownership
     /// once-cell. Recursive callers therefore observe the same contract.
     pub(super) fn return_loan_shape(&self, item: DefId) -> Option<u8> {
-        if self.run.summaries.is_none()
+        if !self.run.summarizes()
             || self.called_by_glue(item)
             || ProgramEnv::suspends(self, item)
             || self.intrinsic(item).is_some()
@@ -5452,7 +5470,7 @@ impl Env<'_> {
             .run
             .summaries
             .as_ref()
-            .filter(|_| self.run.promote_args)?;
+            .filter(|_| self.run.gates.runs(Step::ArgPromote))?;
         let at = (def, args, exclusive, want, held);
         if let Some(hit) = lock(&all.promoted).get(&at) {
             return hit.clone();
@@ -5904,7 +5922,7 @@ impl Run<'_> {
     ///   (`OwnCx::entry_root`, the program's `main` or test cases). std is
     ///   never a fetched package (`Run::fetched`) or a host package.
     pub(super) fn owned_std_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
-        if self.summaries.is_some() {
+        if self.summarizes() {
             return None;
         }
         self.std_key_any(def, b)
@@ -5923,12 +5941,9 @@ impl Run<'_> {
         {
             return None;
         }
-        let mut k = StableHasher::new("owned-std-body-v2");
+        let mut k = StableHasher::new("owned-std-body-v3");
         k.hash(self.toolchain);
-        k.hash(self.pipeline);
-        k.u8(self.build_profile as u8);
-        k.u8(u8::from(self.checked()));
-        k.u8(u8::from(self.verifies_own()));
+        k.hash(self.gates.key());
         k.hash(b.tir_hash()?);
         Some(k.finish())
     }
@@ -5954,7 +5969,7 @@ impl Run<'_> {
     /// callees' summaries, and a build that promotes arguments, which
     /// reads callees' owned bodies.
     pub(super) fn package_owned_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
-        if self.summaries.is_some() || self.promote_args {
+        if self.summarizes() || self.gates.runs(Step::ArgPromote) {
             return None;
         }
         self.package_key_any(def, b)
@@ -5994,10 +6009,7 @@ impl Run<'_> {
     /// reaches (`unit_decls`).
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
-        k.hash(self.pipeline);
-        k.u8(self.build_profile as u8);
-        k.u8(u8::from(self.checked()));
-        k.u8(u8::from(self.verifies_own()));
+        k.hash(self.gates.key());
         k.hash(self.package_key);
         k.hash(self.root_settings);
     }
@@ -6101,7 +6113,7 @@ impl Run<'_> {
         (def, args): Node,
         supplied: Option<(Hash128, usize)>,
     ) -> Option<Hash128> {
-        if self.summaries.is_some() || self.promote_args {
+        if self.summarizes() || self.gates.runs(Step::ArgPromote) {
             return None;
         }
         self.instance_key_any(p, (def, args), supplied)
@@ -6117,7 +6129,8 @@ impl Run<'_> {
         if args == TyList::EMPTY {
             return None;
         }
-        let std = if supplied.is_none() && self.summaries.is_none() && !self.promote_args {
+        let std = if supplied.is_none() && !self.summarizes() && !self.gates.runs(Step::ArgPromote)
+        {
             self.lazy_body(p, def)
                 .and_then(|b| self.std_key_any(def, b))
                 .filter(|_| self.std_arguments(args))
@@ -6607,7 +6620,7 @@ impl Run<'_> {
             // thread ([`OWNING`]). Dev passes read neither summaries nor,
             // without argument promotion, a callee's owned body: all its
             // components are one level.
-            if self.summaries.is_none() && !self.promote_args {
+            if !self.summarizes() && !self.gates.runs(Step::ArgPromote) {
                 levels = vec![levels.into_iter().flatten().collect()];
             }
             for level in &levels {

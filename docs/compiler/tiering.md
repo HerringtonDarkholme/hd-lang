@@ -263,12 +263,13 @@ field) one place to live.
 
 ### 6.4 Keys And Determinism
 
-- **The pipeline key** (`Pipeline::key`) is part of every back-half
-  key: `passes::VERSION`, the flags and the knobs. The pipeline's name
-  and its target are not hashed, so two rows with equal content share
-  cache entries. A `VERSION` bump misses every optimized pipeline; a
-  flag or knob change misses only the pipelines that hold it. The
-  profile stays a separate key part.
+- **The gate key** (`hd_opt::steps::Gates::key`) is part of every
+  back-half key: the table of body steps, the flags, the knobs, the
+  profile, a checked build and the owned verifier
+  ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §3.2). The
+  pipeline's name, its target and its level are not hashed, so two rows
+  with equal content share cache entries. A flag or knob change misses
+  only the pipelines that hold it.
 - **Deterministic output.** Passes iterate in instruction order, never
   over hash maps, and read no time, thread count or address.
 

@@ -17,6 +17,8 @@
 
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
+use hd_opt::passes::flags;
+use hd_opt::steps::{Input::Flag, Step};
 use hd_types::AdtId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -1926,41 +1928,14 @@ struct Run<'a> {
     /// flags and knobs of its instance and link passes.
     planner: &'static hd_opt::passes::Pipeline,
     features: HostTargets<WasmFeatures>,
-    /// Whether the pipeline's link inlines the count fast paths
-    /// (`inline_counts`, the wasmtime target's).
-    inline_counts: bool,
-    /// Whether the pipeline promotes small read-only reference arguments
-    /// to values (`arg_promote`, `hd_tir::own::promote`).
-    promote_args: bool,
-    /// Whether the pipeline folds the decisions an instance's own values
-    /// decide after inlining (`const_fold`, `hd_mono::defaults::specialize`).
-    const_fold: bool,
-    /// Whether the inliner admits counted readers of lent local places
-    /// (`local_readers`, the wasmtime target's, `hd_opt::inline`).
-    local_readers: bool,
-    /// Whether the pipeline replaces inlined references to local storage
-    /// by the storage (`sroa`, `hd_opt::sroa`).
-    sroa: bool,
-    /// Whether `sroa` spills a local around a cold call that takes its
-    /// address (its `cold_spill` knob).
-    sroa_spill: hd_opt::sroa::ColdSpill,
-    /// Whether the pipeline sends an inlined body's known constructors to
-    /// the arms of the match on them (`known_ctor`, `hd_opt::known_ctor`).
-    known_ctor: bool,
-    /// Whether the pipeline rewrites conditional updates and two-way
-    /// values of owned bodies as selects (`select`, `hd_opt::select`).
-    select: bool,
+    /// Every gate input of the build, read by step
+    /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
+    /// unit's key.
+    gates: hd_opt::steps::Gates,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
-    /// The selected optimization pipeline, separate from arithmetic semantics.
-    level: OptLevel,
-    /// Whether allocation/count auditing is enabled.
-    checked: bool,
     /// Whether a checked build links the report's hooks ([`Packages::report`]).
     checked_report: bool,
-    /// Whether the ownership passes' output is verified without debug
-    /// assertions or `checked` ([`Packages::verify_own`]).
-    verify_own: bool,
     /// Whether validated cache hits are audited again in this build.
     cache_verification: CacheVerification,
     /// Checked-body verification policy captured for this run.
@@ -2723,6 +2698,9 @@ pub struct Packages<'a> {
     /// and `hd test --release` for a test run, whose build profile stays
     /// checked.
     pub level: OptLevel,
+    /// The pipeline, when not `target` and `level`'s
+    /// ([`hd_opt::passes::pipeline`]): a test's one-flag pipeline.
+    pub pipeline: Option<&'static hd_opt::passes::Pipeline>,
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
@@ -2795,6 +2773,13 @@ pub struct Packages<'a> {
 }
 
 impl Packages<'_> {
+    /// The pipeline this build runs.
+    #[must_use]
+    pub fn planner(&self) -> &'static hd_opt::passes::Pipeline {
+        self.pipeline
+            .unwrap_or_else(|| hd_opt::passes::pipeline(self.target, self.level))
+    }
+
     /// A native build and a run of that build name the same artifact
     /// whenever no package provider can change the selected engine.
     fn wasm_features(&self) -> HostTargets<WasmFeatures> {
@@ -3638,7 +3623,7 @@ fn build_packages_inner(
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    let planner = hd_opt::passes::pipeline(packages.target, packages.level);
+    let planner = packages.planner();
     let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
@@ -3732,6 +3717,26 @@ fn build_packages_inner(
         k.finish()
     };
     let rows = rows::Rows::new(host.store, toolchain, &identities, kind, &table);
+    let build_profile = match goal {
+        // The engine keeps its state across `step`s, which a checked
+        // case's end would reinitialize, so its caller picks a profile.
+        Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
+            packages.build_profile
+        }
+        Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
+            BuildProfile::Checked
+        }
+    };
+    // Whether the ownership passes' output is verified
+    // ([`Packages::verify_own`]): always in a debug build, otherwise in a
+    // checked or verifying build with the `checked-builds` feature.
+    let gates = hd_opt::steps::Gates::new(
+        planner,
+        build_profile,
+        cfg!(feature = "checked-builds") && packages.checked,
+        cfg!(debug_assertions)
+            || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own)),
+    );
     // A `Run` is 10 KiB.
     let run = hd_base::stack::on_heap(|| Run {
         lint: analysis::Lint::new(analysis, n),
@@ -3761,22 +3766,10 @@ fn build_packages_inner(
         features: packages.wasm_features(),
         pipeline,
         planner,
-        inline_counts: planner.has(hd_opt::passes::flags::INLINE_COUNTS),
-        build_profile: match goal {
-            // The engine keeps its state across `step`s, which a checked
-            // case's end would reinitialize, so its caller picks a profile.
-            Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
-                packages.build_profile
-            }
-            Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
-                BuildProfile::Checked
-            }
-        },
-        level: packages.level,
+        gates,
+        build_profile,
         body_fuel: packages.body_fuel,
-        checked: packages.checked,
         checked_report: packages.report,
-        verify_own: packages.verify_own,
         cache_verification: packages.cache_verification,
         verify_tir: verifies_tir(
             cfg!(debug_assertions),
@@ -3796,9 +3789,7 @@ fn build_packages_inner(
         own_cold: Mutex::new(HashMap::default()),
         own_return_shapes: Mutex::new(HashMap::default()),
         own_return_layouts: Mutex::new(HashMap::default()),
-        summaries: planner
-            .has(hd_opt::passes::flags::SUMMARIES)
-            .then(own::Summaries::default),
+        summaries: gates.runs(Step::Summarize).then(own::Summaries::default),
         instances: Mutex::new(HashMap::default()),
         lifted: Mutex::new(HashMap::default()),
         liftings: Mutex::new(HashMap::default()),
@@ -3807,13 +3798,6 @@ fn build_packages_inner(
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
         std_arguments: Mutex::default(),
         fact_forwards: OnceLock::new(),
-        promote_args: planner.has(hd_opt::passes::flags::ARG_PROMOTE),
-        const_fold: planner.has(hd_opt::passes::flags::CONST_FOLD),
-        local_readers: planner.has(hd_opt::passes::flags::LOCAL_READERS),
-        sroa: planner.has(hd_opt::passes::flags::SROA),
-        known_ctor: planner.has(hd_opt::passes::flags::KNOWN_CTOR),
-        select: planner.has(hd_opt::passes::flags::SELECT),
-        sroa_spill: planner.knobs.cold_spill,
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -4400,7 +4384,7 @@ fn stored_output(
         level: packages.level,
         checked: packages.checked,
         toolchain,
-        pipeline: hd_opt::passes::pipeline(packages.target, packages.level).key(),
+        pipeline: packages.planner().key(),
     }
 }
 
@@ -4759,7 +4743,7 @@ impl Run<'_> {
     /// Whether the build links the linear backend's checked runtime
     /// (the internal allocation/count audit setting).
     fn checked(&self) -> bool {
-        cfg!(feature = "checked-builds") && self.checked
+        self.gates.checked()
     }
 
     /// Whether this checked build links the checked report's hooks.
@@ -4782,12 +4766,15 @@ impl Run<'_> {
         }
     }
 
-    /// Whether the ownership passes' output is verified
-    /// ([`Packages::verify_own`]): always in a debug build, otherwise in a
-    /// checked or verifying build with the `checked-builds` feature.
+    /// Whether the ownership passes' output is verified.
     fn verifies_own(&self) -> bool {
-        cfg!(debug_assertions)
-            || (cfg!(feature = "checked-builds") && (self.checked || self.verify_own))
+        self.gates.verifies()
+    }
+
+    /// Whether the ownership summaries are made and read: the summary
+    /// step's gate.
+    fn summarizes(&self) -> bool {
+        self.summaries.is_some()
     }
 
     /// Cache hits share the fresh artifact's key; the audit selection
@@ -11898,7 +11885,7 @@ impl Run<'_> {
         };
         let pkey = prog_key(
             self.toolchain,
-            self.features.key(self.pipeline),
+            self.features.key(self.gates.key()),
             self.build_profile,
             &keyed_entry,
             &modules,
@@ -14151,13 +14138,13 @@ impl Run<'_> {
                 float_ops,
                 result: self.known.result,
                 entry,
-                release: self.build_profile == BuildProfile::Release,
-                optimized: self.level == OptLevel::Optimized,
-                promote_args: self.promote_args,
+                release: self.gates.reads(Step::Emit, hd_opt::steps::Input::Release),
+                optimized: self.gates.reads(Step::Emit, Flag(flags::EMIT_OPTIMIZED)),
+                promote_args: self.gates.runs(Step::ArgPromote),
                 runtime,
-                inline_counts: self.inline_counts,
-                mul_divide: self.planner.has(hd_opt::passes::flags::MUL_DIVIDE),
-                double_add: self.planner.has(hd_opt::passes::flags::DOUBLE_ADD),
+                inline_counts: self.gates.runs(Step::InlineCounts),
+                mul_divide: self.gates.reads(Step::Emit, Flag(flags::MUL_DIVIDE)),
+                double_add: self.gates.reads(Step::Emit, Flag(flags::DOUBLE_ADD)),
                 features,
                 host_refs: &c.host_refs,
                 own_cx: env,
@@ -16204,10 +16191,10 @@ impl ProgramEnv for Env<'_> {
         self.owned_instance(node)
     }
     fn is_fact_find(&self, def: DefId) -> bool {
-        self.run.level == hd_base::OptLevel::Optimized && self.run.known.is_fact_lookup(def)
+        self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
     }
     fn fact_proof_env(&self) -> Option<&dyn hd_mono::facts::SourceEnv> {
-        (self.run.level == hd_base::OptLevel::Optimized).then_some(self)
+        self.run.gates.runs(Step::FactProofs).then_some(self)
     }
     fn fact_find_body(
         &self,
