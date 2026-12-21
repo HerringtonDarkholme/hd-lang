@@ -1,0 +1,10 @@
+# test: a doc block with a decorator on both sides documents no parameter
+# Spec 01 Documentation Comments: lex.doc.unattached, lex.doc.attach.
+
+fn fetch(
+    @label("who")
+    ## Between two decorators.  # diagnostic: doc-comment-without-target
+    @other(1)
+    id: i32,
+) -> i32:
+    id

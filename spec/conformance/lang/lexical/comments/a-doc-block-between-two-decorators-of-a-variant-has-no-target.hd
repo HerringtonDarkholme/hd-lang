@@ -1,0 +1,8 @@
+# test: a doc block with a decorator on both sides documents no enum variant
+# Spec 01 Documentation Comments: lex.doc.unattached, lex.doc.attach.
+
+enum Event:
+    @tag("a")
+    ## Between two decorators.  # diagnostic: doc-comment-without-target
+    @tag("b")
+    Started

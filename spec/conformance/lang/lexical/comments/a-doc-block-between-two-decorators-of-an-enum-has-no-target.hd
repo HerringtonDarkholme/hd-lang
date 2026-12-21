@@ -1,0 +1,9 @@
+# test: a doc block with a decorator on both sides documents no enum
+# Spec 01 Documentation Comments: lex.doc.unattached, lex.doc.attach.
+
+@derive(Debug)
+## Between two decorators.  # diagnostic: doc-comment-without-target
+@derive(Eq)
+enum Color:
+    Red
+    Green

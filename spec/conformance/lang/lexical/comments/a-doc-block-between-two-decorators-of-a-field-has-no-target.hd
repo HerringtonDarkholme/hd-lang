@@ -1,0 +1,8 @@
+# test: a doc block with a decorator on both sides documents no field
+# Spec 01 Documentation Comments: lex.doc.unattached, lex.doc.attach.
+
+struct Key:
+    @max_len(8)
+    ## Between two decorators.  # diagnostic: doc-comment-without-target
+    @rename("id")
+    code: string

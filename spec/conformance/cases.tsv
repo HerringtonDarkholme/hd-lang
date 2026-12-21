@@ -9681,3 +9681,11 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-call.hd
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-method.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
 lang/references/pointer-loans/same-root/pointer-loan-same-root-observer-notify.hd	type	reject	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlives-root.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-struct-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-an-enum-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-function-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-trait-method-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-field-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-variant-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-between-two-decorators-of-a-parameter-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
+lang/lexical/comments/a-doc-block-before-or-after-the-decorators-attaches.hd	parse	accept	lang/01-lexical-structure.md#r-lex.doc.attach
