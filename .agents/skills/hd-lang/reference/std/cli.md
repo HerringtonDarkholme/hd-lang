@@ -1,22 +1,33 @@
 # Module `std.cli`
 
-Read the command line: declare the options and flags, parse the arguments,
-and show usage.
+Parse command-line options, flags and positional arguments and show usage.
 
-Use it for a program that takes arguments: `tool --verbose -n 3 input.txt`.
-Describe each argument with an [`Arg`], add it to an [`ArgParser`], and call
-`parse_args` to read the real command line, or `parse` with a list in a
-test. The result, a [`Parsed`], answers [`Parsed.flag`], [`Parsed.value`], [`Parsed.positionals`] and
-typed reads with [`Parsed.value_as`]. A bad command line gives a [`CliError`], and
-`--help` gives usage text; [`CliError.exit`] prints the right thing and
-returns the status to exit with. A subcommand is a nested parser added with
-`command`. For a typed interface, derive [`Cli`] on a struct and call
-`parse_args` on it, so the fields are the options.
+## Choosing a parser
 
-Most programs need `ArgParser::new`, [`ArgParser.arg`] and `Parsed.value`.
+For a command such as `tool --verbose -n 3 input.txt`, choose how to
+describe the arguments.
 
-A function that reads the arguments declares `$ Args`. A program run by `hd`
-gets the real arguments. In a test, install [`ScriptedArgs`].
+- For a typed interface, derive [`Cli`] on a struct and call `parse_args`
+  on it. The fields define the options.
+- To build an [`ArgParser`], start with `ArgParser::new` and add each
+  [`Arg`] with [`ArgParser.arg`]. Add a nested parser with `command`
+  for each subcommand.
+
+## Reading the result
+
+Call `parse_args` for the real command line. On the returned [`Parsed`],
+use [`Parsed.flag`] for flags, [`Parsed.value`] for option values,
+[`Parsed.value_as`] for typed reads and [`Parsed.positionals`] for
+positional arguments.
+
+A bad command line gives a [`CliError`]. The `--help` flag requests usage
+text. [`CliError.exit`] prints the error or help and returns the exit status.
+
+## Arguments in tests
+
+A function that reads arguments declares `$ Args`. A program run by `hd`
+gets real arguments. In a test, install [`ScriptedArgs`] or call `parse`
+with a list.
 
 ## Examples
 

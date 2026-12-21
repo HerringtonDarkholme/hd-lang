@@ -22,7 +22,7 @@ For a body or an edge case, read the std source
 | [`std.archive.tar`](archive.tar.md) | Tar streams, read and written in order. |
 | [`std.archive.zip`](archive.zip.md) | Zip archives, read through their central directory and written one entry at a time. |
 | [`std.arena`](arena.md) | Arenas: values of any type that live and die together. |
-| [`std.cli`](cli.md) | Read the command line: declare the options and flags, parse the arguments, and show usage. |
+| [`std.cli`](cli.md) | Parse command-line options, flags and positional arguments and show usage. |
 | [`std.cmp`](cmp.md) | Comparing and ordering values: [`Eq`], [`PartialOrd`], [`Ord`] and [`Ordering`]. |
 | [`std.collections`](collections.md) | The collection types: [`List`], [`Map`], [`Set`], [`Deque`], [`Heap`], and the views [`Span`] and [`SpanMut`]. |
 | [`std.collections.deque`](collections.deque.md) | A queue with fast access to both ends. |
@@ -86,17 +86,17 @@ For a body or an edge case, read the std source
 | [`std.random`](random.md) | Random numbers: a seeded generator for simulations and tests, and random bytes from the system. |
 | [`std.regex`](regex.md) | Regular expressions that match in linear time. |
 | [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables behind `\p{...}` classes and `(?i)` matching in `std.regex`. |
-| [`std.remote`](remote.md) | Calls across a boundary: remote objects served by a home, workers, and the HTTP adapters that carry them. |
+| [`std.remote`](remote.md) | Call remote objects over a transport or run work in another program instance. |
 | [`std.result`](result.md) | Methods for `Result[T, E]`: a success value, or an error. |
 | [`std.simd`](simd.md) | SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together. |
 | [`std.sync`](sync.md) | Sharing data between threads: [`Arc`], atomics, locks, condition variables and one-time cells. |
 | [`std.task`](task.md) | Run waits together, with deadlines, retries and channels. |
-| [`std.testing`](testing.md) | Testing: assertions, table tests, property tests, snapshots and test helpers. |
+| [`std.testing`](testing.md) | Write assertions, table tests, property tests and snapshots. |
 | [`std.testing.arbitrary`](testing.arbitrary.md) | The fact that a derived `Arbitrary` reads. |
 | [`std.testing.engine`](testing.engine.md) | The property-test engine that `hd test` runs beside the test module. |
 | [`std.text`](text.md) | Work with text: search, split, trim, convert and build `string` values. |
 | [`std.thread`](thread.md) | Threads that share one heap: [`scope`] for parallel work that borrows, [`background!`] for work off the main thread. |
-| [`std.time`](time.md) | Lengths of time, points in time, the clock that reads them, and calendar dates. |
+| [`std.time`](time.md) | Measure elapsed time, read the clock and work with calendar dates. |
 | [`std.url`](url.md) | Parse, build and compare URLs, and percent-encode text for them. |
 | [`std.url_internal`](url_internal.md) | The URI and form implementation that `std.url` and `std.http` share. |
 | [`std.validate`](validate.md) | Validation of a value after it is decoded or built: ranges, lengths, formats and your own checks. |
