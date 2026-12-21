@@ -54,11 +54,22 @@ async function copy(text: string): Promise<void> {
 
 function copyButton(pre: HTMLElement): HTMLButtonElement {
   const button = document.createElement("button");
-  const name = "Copy code";
+  const toggle = pre.closest(".example")?.querySelector<HTMLInputElement>(".allcode input");
+  const name = (): string => {
+    if (!toggle) {
+      return "Copy code";
+    }
+    return toggle.checked ? "Copy code with setup" : "Copy visible code";
+  };
   button.type = "button";
   button.className = "copy";
-  button.setAttribute("aria-label", name);
-  button.title = name;
+  const reset = (): void => {
+    button.title = name();
+    button.setAttribute("aria-label", button.title);
+    delete button.dataset.state;
+  };
+  toggle?.addEventListener("change", reset);
+  reset();
   button.innerHTML = COPY + DONE;
   const said = document.createElement("span");
   said.className = "said";
@@ -76,10 +87,7 @@ function copyButton(pre: HTMLElement): HTMLButtonElement {
     button.dataset.state = label === "Copied" ? "done" : "failed";
     said.textContent = label;
     clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      button.setAttribute("aria-label", name);
-      delete button.dataset.state;
-    }, 1500);
+    timer = window.setTimeout(reset, 1500);
   });
   return button;
 }

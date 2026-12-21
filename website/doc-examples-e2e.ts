@@ -89,4 +89,28 @@ export async function docExampleSteps(
       await page.context().close();
     },
   );
+  await step("copy labels distinguish visible code from full setup", async () => {
+    const { page } = await openPage("std/archive/zip.html");
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const example = page.locator(".example").first();
+    const toggle = example.getByRole("checkbox");
+    for (const expanded of [false, true, false]) {
+      if ((await toggle.isChecked()) !== expanded) {
+        await toggle.press("Space");
+      }
+      const label = expanded ? "Copy code with setup" : "Copy visible code";
+      const button = example.getByRole("button", { name: label, exact: true });
+      await button.waitFor();
+      assert.equal(await button.getAttribute("title"), label);
+      assert.equal(
+        await example.locator(".allcode").getAttribute("title"),
+        expanded ? "Hide setup" : "Show all code",
+      );
+      await button.press("Enter");
+      await example.locator('.copy[data-state="done"]').waitFor();
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert.equal(copied.startsWith("use std.archive.zip"), expanded);
+    }
+    await page.context().close();
+  });
 }

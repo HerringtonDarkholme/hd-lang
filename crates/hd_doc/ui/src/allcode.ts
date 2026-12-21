@@ -88,7 +88,11 @@ export function initAllCode(): void {
       name.className = "name";
       name.textContent = text.textContent?.trim() ?? "";
       text.replaceWith(name);
-      label.title = name.textContent;
+      const title = (): void => {
+        label.title = input.checked ? "Hide setup" : (name.textContent ?? "");
+      };
+      input.addEventListener("change", title);
+      title();
     }
     label.insertAdjacentHTML("beforeend", ICONS);
     tools.prepend(label);
@@ -107,6 +111,8 @@ export function initAllCode(): void {
       requestAnimationFrame(() => {
         void reveal(code, input, open).finally(() => {
           moving = false;
+          // The animated click canceled the native change event.
+          input.dispatchEvent(new Event("change", { bubbles: true }));
         });
       });
     });

@@ -121,7 +121,7 @@ try {
       // Copy takes the code on screen, so the imports come with Show all code.
       await example.getByRole("checkbox", { name: "Show all code" }).press("Space");
       await example.locator(".allcode input:checked").waitFor({ state: "attached" });
-      await example.getByRole("button", { name: "Copy code" }).press("Enter");
+      await example.getByRole("button", { name: "Copy code with setup" }).press("Enter");
       await example.getByRole("button", { name: "Copied" }).waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full);
       const run = example.getByRole("button", { name: "Run in REPL" });
@@ -271,7 +271,10 @@ try {
           if (!javaScriptEnabled) {
             return;
           }
-          const button = example.getByRole("button", { name: "Copy code", exact: true });
+          const button = example.getByRole("button", {
+            name: expected === full ? "Copy code with setup" : "Copy visible code",
+            exact: true,
+          });
           const copy = await button.elementHandle();
           await button.press("Enter");
           await page.waitForFunction((el) => el?.getAttribute("data-state") === "done", copy);
@@ -436,7 +439,12 @@ try {
       );
       assert.equal(await pure.locator("pre code").textContent(), facts.examples[1].source);
       assert.equal(await examples.first().locator(".run-example").count(), 0);
-      assert.ok(await examples.first().getByRole("button", { name: "Copy code" }).isVisible());
+      assert.ok(
+        await examples
+          .first()
+          .getByRole("button", { name: /^Copy (visible )?code/ })
+          .isVisible(),
+      );
       const runButton = examples.nth(2).getByRole("button", { name: "Run in REPL" });
       const panel = page.locator("#repl-panel");
       const echo = panel.locator(".repl-echo");
@@ -454,7 +462,12 @@ try {
         assert.equal(await panel.locator(".repl-error").count(), 0);
       }
       assert.equal(await examples.last().locator(".run-example").count(), 0);
-      assert.ok(await examples.last().getByRole("button", { name: "Copy code" }).isVisible());
+      assert.ok(
+        await examples
+          .last()
+          .getByRole("button", { name: /^Copy (visible )?code/ })
+          .isVisible(),
+      );
     } finally {
       await page.close();
       await rm(scratch, { recursive: true, force: true });
