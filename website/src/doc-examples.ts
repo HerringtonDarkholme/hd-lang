@@ -18,13 +18,16 @@ import {
   type CompilerExports,
 } from "../playground/src/compiler-wire.ts";
 
-function links(compiler: CompilerExports, input: string): boolean {
+type LinkResult = boolean | { diagnostic: string };
+
+function links(compiler: CompilerExports, input: string): LinkResult {
   if (compileRequest(compiler, encodeReplStart({})).status !== STATUS.ok) {
     return false;
   }
   const built = compileRequest(compiler, encodeReplInput(input));
   if (built.status !== STATUS.ok || !built.wasm.length) {
-    return false;
+    const code = built.json.diagnostics?.find((item) => item.severity === "error")?.code;
+    return code ? { diagnostic: code } : false;
   }
   const imports = WebAssembly.Module.imports(
     new WebAssembly.Module(built.wasm as Uint8Array<ArrayBuffer>),
@@ -39,7 +42,7 @@ function links(compiler: CompilerExports, input: string): boolean {
 
 // The dev server rebuilds on every edit. Keep only the last build's
 // results, keyed by the complete input and the actual compiler assets.
-let previous: { wasm: Buffer; std: string; results: Map<string, boolean> } | undefined;
+let previous: { wasm: Buffer; std: string; results: Map<string, LinkResult> } | undefined;
 
 export async function exampleChecker(assets: string) {
   if (!existsSync(assets)) {
@@ -53,10 +56,11 @@ export async function exampleChecker(assets: string) {
   }
   const wasm = await readFile(join(assets, "hd_web.wasm"));
   const prior = previous?.std === std && previous.wasm.equals(wasm) ? previous.results : undefined;
-  const cache = new Map<string, boolean>();
+  const cache = new Map<string, LinkResult>();
   previous = { wasm, std, results: cache };
   const { instance } = await instantiateCompiler(wasm, await readFile(join(assets, std)));
   return (example: Example): boolean => {
+    delete example.diagnostic;
     if (!runnable(example)) {
       return false;
     }
@@ -65,6 +69,10 @@ export async function exampleChecker(assets: string) {
     if (ok === undefined) {
       ok = prior?.get(input) ?? links(instance.exports as unknown as CompilerExports, input);
       cache.set(input, ok);
+    }
+    if (typeof ok === "object") {
+      example.diagnostic = ok.diagnostic;
+      return false;
     }
     return ok;
   };

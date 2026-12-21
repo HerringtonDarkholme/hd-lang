@@ -4,6 +4,8 @@ export interface Example {
   source: string;
   /** Set only by the site build after a browser-target link check. */
   linked?: true;
+  /** First error code from the site's browser-target check, when known. */
+  diagnostic?: string;
   repl?: { input?: Segment[]; capabilities: string[] };
 }
 
@@ -13,6 +15,15 @@ const grants = new Set(["Args", "Clock", "Console", "Random"]);
 
 export function granted(keys: unknown): boolean {
   return Array.isArray(keys) && keys.every((key) => typeof key === "string" && grants.has(key));
+}
+
+/** Only name requirements present in the compiler's example metadata. */
+export function missingGrants(example: Example): string[] {
+  const keys = example.repl?.capabilities;
+  if (!Array.isArray(keys)) {
+    return [];
+  }
+  return keys.filter((key) => typeof key === "string" && key !== "" && !grants.has(key));
 }
 
 /** Literal lines, or shown lines `from..to`, each nonempty one padded. */

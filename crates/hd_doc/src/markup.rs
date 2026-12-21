@@ -188,33 +188,38 @@ pub(crate) fn example(code: &str) -> String {
     let mut body = String::new();
     for (i, (hidden, line)) in lines.into_iter().enumerate() {
         let newline = if i == 0 { "" } else { "\n" };
-        if !toggle {
+        let omitted = toggle && (hidden || Some(i) < first || Some(i) > last);
+        let first_shown = toggle && Some(i) == first;
+        let width = line.len() - line.trim_start().len();
+        let pad = if toggle && !omitted && line.is_char_boundary(indent) {
+            indent.min(width)
+        } else {
+            0
+        };
+        if omitted {
+            body.push_str("<span class=\"omitted\">");
+        }
+        if first_shown && i > 0 {
+            body.push_str("<span class=\"omitted\">\n</span>");
+        } else {
             body.push_str(newline);
-            body.push_str(&highlight(line));
-        } else if hidden || Some(i) < first || Some(i) > last {
+        }
+        let _ = write!(
+            body,
+            "<span class=\"line\" style=\"--i:{width}ch;--short:{}ch\">",
+            width - pad
+        );
+        if pad > 0 {
             let _ = write!(
                 body,
-                "<span class=\"omitted\">{newline}{}</span>",
-                highlight(line)
+                "<span class=\"omitted\">{}</span>",
+                escape(&line[..pad])
             );
-        } else {
-            // Keep the newline before the first visible line with the
-            // omitted header. Subsequent visible lines own their newline.
-            let (before, prefix) = if Some(i) == first {
-                ("", newline)
-            } else {
-                (newline, "")
-            };
-            body.push_str(before);
-            let (pad, rest) = line.split_at_checked(indent).unwrap_or((line, ""));
-            if !prefix.is_empty() || !pad.is_empty() {
-                let _ = write!(
-                    body,
-                    "<span class=\"omitted\">{prefix}{}</span>",
-                    escape(pad)
-                );
-            }
-            body.push_str(&highlight(rest));
+        }
+        body.push_str(&highlight(&line[pad..]));
+        body.push_str("</span>");
+        if omitted {
+            body.push_str("</span>");
         }
     }
     let more = if toggle {
@@ -292,11 +297,29 @@ pub(crate) fn highlight(code: &str) -> String {
             out.push('\n');
         }
         let mut at = 0;
-        for (lo, hi, c) in hd_syntax::highlight::spans(line) {
+        let mut operators = Vec::new();
+        let spans =
+            hd_syntax::highlight::spans_with_operators(line, |lo, hi| operators.push((lo, hi)));
+        let mut operators = operators.into_iter().peekable();
+        // Both streams are ordered and disjoint. Emit the operators in
+        // each uncolored gap, including the tail, in one forward pass.
+        let mut plain = |out: &mut String, mut from: usize, to: usize| {
+            while let Some((lo, hi)) = operators.next_if(|&(lo, _)| lo < to) {
+                out.push_str(&escape(&line[from..lo]));
+                let _ = write!(
+                    out,
+                    "<span class=\"tok op\">{}</span>",
+                    escape(&line[lo..hi])
+                );
+                from = hi;
+            }
+            out.push_str(&escape(&line[from..to]));
+        };
+        for (lo, hi, c) in spans {
             if lo < at || hi <= lo {
                 continue;
             }
-            out.push_str(&escape(&line[at..lo]));
+            plain(&mut out, at, lo);
             let _ = write!(
                 out,
                 "<span class=\"tok {}\">{}</span>",
@@ -313,7 +336,7 @@ pub(crate) fn highlight(code: &str) -> String {
             );
             at = hi;
         }
-        out.push_str(&escape(&line[at..]));
+        plain(&mut out, at, line.len());
     }
     out
 }
@@ -349,8 +372,19 @@ mod tests {
         );
         assert_eq!(
             blocks("One\ntwo.\n\n- a\n- b\n\n```hd\nf(1)\n```"),
-            "<p>One\ntwo.</p>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<div class=\"example\"><pre><code><span class=\"tok call\">f</span>(<span class=\"tok num\">1</span>)</code></pre></div>"
+            "<p>One\ntwo.</p>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n<div class=\"example\"><pre><code><span class=\"line\" style=\"--i:0ch;--short:0ch\"><span class=\"tok call\">f</span>(<span class=\"tok num\">1</span>)</span></code></pre></div>"
         );
+    }
+
+    #[test]
+    fn compound_operators_stay_whole_in_uncolored_gaps() {
+        let html = super::highlight("x:=a..=b -> T::Item == y # ->");
+        let operators: Vec<_> = html
+            .split("<span class=\"tok op\">")
+            .skip(1)
+            .map(|part| part.split_once("</span>").unwrap().0)
+            .collect();
+        assert_eq!(operators, [":=", "..=", "-&gt;", "::", "=="]);
     }
 
     #[test]

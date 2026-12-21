@@ -12,58 +12,6 @@ const ICONS =
   '<svg class="unfold" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg>' +
   '<svg class="fold" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4l5 5 5-5M7 20l5-5 5 5"/></svg>';
 
-/** The text node and offset at character `at` of `root`'s text. */
-function point(root: Node, at: number): [Node, number] {
-  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let seen = 0;
-  let last: Node = root;
-  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
-    const length = node.textContent?.length ?? 0;
-    if (at <= seen + length) {
-      return [node, at - seen];
-    }
-    seen += length;
-    last = node;
-  }
-  return [last, last.textContent?.length ?? 0];
-}
-
-/**
- * Puts each source line of `code` in its own block, newline included, so the
- * text stays the same for copying, the page's facts and the REPL. A line
- * whose text is all omitted is marked `hid`.
- * cost: one walk of the block's text per line; examples are short.
- */
-function splitLines(code: HTMLElement): HTMLElement[] {
-  const text = code.textContent ?? "";
-  const ends: number[] = [];
-  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
-    ends.push(at + 1);
-  }
-  if (ends.at(-1) !== text.length) {
-    ends.push(text.length);
-  }
-  const lines: HTMLElement[] = [];
-  // From the last line back, so the earlier offsets stay where they were.
-  for (let index = ends.length - 1; index >= 0; index -= 1) {
-    const range = document.createRange();
-    range.setStart(...point(code, index > 0 ? ends[index - 1]! : 0));
-    range.setEnd(...point(code, ends[index]!));
-    const line = document.createElement("span");
-    line.className = "line";
-    line.append(range.extractContents());
-    const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-    let shown = false;
-    for (let node = walk.nextNode(); node && !shown; node = walk.nextNode()) {
-      shown = Boolean(node.textContent) && !node.parentElement?.closest(".omitted");
-    }
-    line.classList.toggle("hid", !shown);
-    lines.unshift(line);
-  }
-  code.replaceChildren(...lines);
-  return lines;
-}
-
 /** The left edge of the first character on screen. */
 function left(code: HTMLElement): number {
   const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
@@ -82,16 +30,13 @@ function left(code: HTMLElement): number {
 /**
  * Sets the toggle to `open`, moving each line between its two places. Both
  * layouts are measured before anything paints; the omitted lines stay
- * rendered while they move, and the final state applies at the end. The
- * line blocks last only while the lines move: a block boundary is a line
- * break of its own to `innerText` and to a selection's copy, so the code
- * goes back to plain text once they settle.
+ * rendered while they move, and the final state applies at the end.
  * cost: two layouts and one animation per line of this one block.
  */
 function reveal(code: HTMLElement, input: HTMLInputElement, open: boolean): Promise<void> {
-  const lines = splitLines(code);
-  const hidden = lines.filter((line) => line.classList.contains("hid"));
-  const shown = lines.filter((line) => !line.classList.contains("hid"));
+  const lines = [...code.querySelectorAll<HTMLElement>(".line")];
+  const hidden = lines.filter((line) => line.closest(".omitted"));
+  const shown = lines.filter((line) => !line.closest(".omitted"));
   input.checked = false;
   const closedLeft = left(code);
   input.checked = true;
@@ -119,10 +64,9 @@ function reveal(code: HTMLElement, input: HTMLInputElement, open: boolean): Prom
     for (const move of moves) {
       move.cancel();
     }
-    for (const line of lines) {
-      line.replaceWith(...line.childNodes);
+    for (const line of hidden) {
+      line.style.removeProperty("overflow");
     }
-    code.normalize();
   });
 }
 
@@ -144,7 +88,11 @@ export function initAllCode(): void {
       name.className = "name";
       name.textContent = text.textContent?.trim() ?? "";
       text.replaceWith(name);
-      label.title = name.textContent;
+      const title = (): void => {
+        label.title = input.checked ? "Hide setup" : (name.textContent ?? "");
+      };
+      input.addEventListener("change", title);
+      title();
     }
     label.insertAdjacentHTML("beforeend", ICONS);
     tools.prepend(label);
@@ -163,6 +111,8 @@ export function initAllCode(): void {
       requestAnimationFrame(() => {
         void reveal(code, input, open).finally(() => {
           moving = false;
+          // The animated click canceled the native change event.
+          input.dispatchEvent(new Event("change", { bubbles: true }));
         });
       });
     });
