@@ -296,7 +296,9 @@ Use one query parser and two search scopes. The header searches indexed public d
 6. Use the public implementor index for `impl Trait`. Use the suspension flag for `fn!`. Do not derive suspension from the function's name or result type.
 7. Preserve useful feedback for incomplete queries. A query under construction must not crash the page or overwrite the source listing.
 
-**Proposed parser details.** Recognize top-level arrows outside nested generic arguments and callable types. Resolve known type names before treating unbound identifiers as query variables. Agree on qualification, escaping and ambiguous-name rules before freezing the syntax.
+**Query syntax.** Split at the first arrow outside brackets and parentheses. Group a callable input as `(fn(A) -> B) -> B`. In a type or trait pattern, match complete trailing path segments. `Map` matches both `a.Map` and `b.Map` and excludes `HashMap`. Show qualified results for all matching paths. Use a longer path to narrow the search. Repeated variables compare the complete resolved identities.
+
+A single uppercase letter stands for a query variable unless a public type has that name. A qualified path or a name in backticks is literal. Backticks around a whole name query escape syntax such as `fn!`. Incomplete structural input shows a hint and keeps the full local listing visible.
 
 ### Results and filtering
 
