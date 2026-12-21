@@ -1004,8 +1004,11 @@ pub enum Ins {
     VTable(usize),
     /// The frame loads for the current suspension state (or initial
     /// constructor slots at state zero), expanded once locals are known.
+    /// Emission expands it before [`Module::define`], which a verifying
+    /// build checks (`crate::verify`): no defined body holds one.
     LoadAll,
-    /// Add the final scalar spill-region offset to a frame address.
+    /// Add the final scalar spill-region offset to a frame address; a
+    /// marker emission expands before [`Module::define`], as `LoadAll`.
     SpillBase,
 }
 

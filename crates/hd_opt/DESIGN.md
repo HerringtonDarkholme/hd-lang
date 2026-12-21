@@ -201,8 +201,34 @@ recorded as it runs, and validate them one by one. Here each row
 declares its reads instead, and the key holds every input of every step,
 not only the steps that ran: one key per build, no per-step recording.
 The table orders the steps and gates them; the control flow between
-them stays in code, and nothing validates an order or schedules from
-declared dependencies (docs/compiler/tiering.md §6.2).
+them stays in code (docs/compiler/tiering.md §6.2).
+
+The link's cleanup of emitted Wasm bodies is a sub-table,
+`steps::phases::PHASES` (#3299), hashed into the same key. Each phase
+names its segment (the per-function segments of the link's memo, then
+sharing locals, lowering, the final rewrites and tail calls), its gate,
+the phases its change triggers and how many rounds it runs. It also
+names the body properties it requires, forbids, establishes and clears:
+`MARKERS_EXPANDED`, `COALESCED`, `WIDE_LOWERED`, `BULK_LOWERED` and
+`FINAL`, after LLVM's MachineFunctionProperties. `phases::order`
+simulates a build's gated rows and refuses an order that runs a phase
+without what it requires. The segments run their phases from the table.
+In a debug or checked build (`Gates::verifies`), `hd_wasm::verify`
+checks each body at `Module::define` and after every phase. It checks
+stack heights by the Wasm validation algorithm, that no emission marker
+is left, local indices, and the properties established so far.
+
+Binaryen's `--validate` and Cranelift's `enable_verifier` run a full
+typed validator after each pass. The verifier here differs in three
+ways:
+
+- Its properties come from the table's order, computed once per build,
+  not from flags each pass sets.
+- It checks heights, not value types.
+- A call of a function not yet defined leaves the rest of its frame
+  unchecked, as code after an unconditional branch is.
+
+A release build runs no verifier.
 
 ## 4. Shared Code Generation
 
