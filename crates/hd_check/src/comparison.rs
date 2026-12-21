@@ -127,13 +127,10 @@ pub struct SourceFacts {
     /// The calls, by name, of a step function or `step_do!` written in a
     /// step's own body (`cli.lint.nested-step`).
     pub nested_steps: Vec<NodeIdx>,
-    /// The written names of items and members that carry a lifecycle
-    /// mark (`cli.lint.deprecated`), and of any target spelled
-    /// [`Self::named`].
+    /// Written targets carrying a lifecycle mark, or all targets for references.
     pub uses: Vec<hd_resolve::facts::WrittenUse>,
-    /// For a references query, the name it asks about: every written name
-    /// so spelled is recorded in [`Self::uses`], marked or not.
-    pub named: Option<std::sync::Arc<str>>,
+    /// Only a references index needs unmarked names too.
+    pub all_uses: bool,
 }
 
 /// The lengths of each fact column at a trial's start.
@@ -218,25 +215,21 @@ impl SourceFacts {
 impl crate::body::Ck<'_, '_> {
     /// Records the written name at `span` of `def`, or of its member
     /// `member`, when a tool asked for facts and that target carries a
-    /// lifecycle mark (`cli.lint.deprecated`), or the name is spelled as a
-    /// references query's ([`SourceFacts::named`]). A derive instance's
-    /// names are its template's, which the template's own body records.
-    /// cost: one text comparison, or one item lookup and a scan of its few
-    /// marks, per written name, only while facts are collected.
+    /// lifecycle mark (`cli.lint.deprecated`), or for every target while indexing
+    /// references. A derive instance's template records its names.
+    /// Cost: a flag per written name. Only a selective collector looks
+    /// up the item's marks. Each member path has at most two components.
     pub(crate) fn note_use_at(&mut self, def: DefId, member: &[&str], span: hd_base::Span) {
-        if self.cx.source_facts.is_none()
-            || self.b.body().kind == hd_tir::ir::BodyKind::DeriveInstance
-        {
+        let Some(facts) = &self.cx.source_facts else {
+            return;
+        };
+        if self.b.body().kind == hd_tir::ir::BodyKind::DeriveInstance {
             return;
         }
-        let spelled = self.cx.source_facts.as_ref().is_some_and(|f| {
-            f.borrow().named.as_deref().is_some_and(|name| {
-                self.cx.src.text.get(span.lo as usize..span.hi as usize) == Some(name)
-            })
-        });
+        let all = facts.borrow().all_uses;
         let syms = &self.cx.names.syms;
         let member: Vec<_> = member.iter().map(|m| syms.intern(m)).collect();
-        if spelled || self.cx.lookup.marks_of(def).any(|m| m.member == member) {
+        if all || self.cx.lookup.marks_of(def).any(|m| m.member == member) {
             let owner = self.b.body().item;
             self.spec
                 .tool_facts_mut()

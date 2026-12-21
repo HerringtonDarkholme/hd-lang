@@ -984,3 +984,64 @@ fn marks_follow_the_declared_name_in_hover_and_completion() {
         "{point}"
     );
 }
+
+#[test]
+fn references_reuse_other_names_and_only_reindex_an_edited_module() {
+    use hd_cache::{CacheStore, EntryKind};
+    for width in [2, 20] {
+        let names: Vec<_> = (0..width).map(|i| format!("src/user{i}.hd")).collect();
+        let mut files = vec![("src/lib.hd", LIB), ("src/shapes.hd", SHAPES)];
+        files.extend(names.iter().map(|name| (name.as_str(), AREA_USER)));
+        let disk = Memory::new(&files);
+        let session = Session::default();
+        let run = |name: &str, text: &str| {
+            let mut result = None;
+            disk.load("app", &mut |p| {
+                result = analysis::references(
+                    &session,
+                    p.expect("project"),
+                    &[("src/user0.hd", text)],
+                    "src/lib.hd",
+                    u32::try_from(LIB.find(name).expect("name")).expect("fixture offset"),
+                )
+                .expect("query");
+            });
+            result.expect("uses")
+        };
+        let cold = run("area", AREA_USER);
+        assert_eq!(cold.places.len(), 2 + 3 * width);
+        assert_eq!(cold.counters.miss("uses"), width + 2);
+        let sizes: Vec<_> = disk
+            .store
+            .drain_new()
+            .into_iter()
+            .filter(|(k, _)| *k == EntryKind::Uses)
+            .map(|(k, key)| disk.store.get(k, &key).expect("index").len())
+            .collect();
+        assert_eq!(sizes.len(), width + 2);
+        assert!(sizes.iter().all(|&size| size < 512), "{sizes:?}");
+        let other = run("total", AREA_USER);
+        assert_eq!(other.places.len(), 1);
+        assert_eq!(other.counters.hit("uses"), width + 2);
+        assert!(other.counters.modules_checked.is_empty());
+        // Same check key, new offsets. Every cached span follows the edit.
+        let shifted = run("area", &format!("\n{AREA_USER}"));
+        assert_eq!(shifted.counters.miss("uses"), 0);
+        let positions = |uses: &analysis::Uses| {
+            uses.places
+                .iter()
+                .filter(|p| p.file.file == "src/user0.hd")
+                .map(|p| p.span.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            positions(&shifted),
+            positions(&cold).iter().map(|i| i + 1).collect::<Vec<_>>()
+        );
+        let changed = run("area", &AREA_USER.replace(" * area(3)", ""));
+        assert_eq!(changed.places.len(), cold.places.len() - 1);
+        assert_eq!(changed.counters.modules_checked, ["app.user0"]);
+        assert_eq!(changed.counters.miss("uses"), 1);
+        assert_eq!(changed.counters.hit("uses"), width + 1);
+    }
+}

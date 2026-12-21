@@ -178,10 +178,8 @@ pub fn complete(
 /// [`resolve`]. `Ok(None)` when no name there resolves, or it names a
 /// module.
 ///
-/// Cost: one driver run over the whole package, not narrowed to the open
-/// files: a use may be in any module. On a warm store each unchanged
-/// module is a cache hit; one whose text holds the name is checked again,
-/// recording what each name so spelled resolves to
+/// Cost: a package run reads the uses index of every root module.
+/// Each miss collects all names as part of that module's check
 /// ([`hd_driver::ide::Ask::Uses`]).
 pub fn references(
     session: &Session,

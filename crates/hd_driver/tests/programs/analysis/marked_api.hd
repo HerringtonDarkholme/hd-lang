@@ -1,0 +1,6 @@
+pub fn current() -> i64:
+    2
+
+@deprecated("use current")
+pub fn old() -> i64:
+    1
