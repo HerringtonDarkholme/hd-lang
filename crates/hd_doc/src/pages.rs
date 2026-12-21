@@ -122,8 +122,6 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
     let mut crumb = link(&home, "API reference");
     let sep = view!("separator");
     let mut ns = String::new();
-    let mut parent = home.clone();
-    let mut label = shell.package.to_string();
     let mut leaf = package.clone();
     if let Some(name) = path {
         let item = shell.here != Some(shell.path);
@@ -144,37 +142,20 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
         if item {
             leaf = escape(shell.path.rsplit('.').next().unwrap_or(shell.path));
             if name == "pkg" {
-                parent = format!("{root}pkg.html");
-                trail[0].1.clone_from(&parent);
+                trail[0].1 = format!("{root}pkg.html");
             }
         } else if let Some((last, _)) = trail.pop() {
             leaf = escape(&last);
         }
-        for (i, (part, url)) in trail.iter().enumerate() {
+        for (part, url) in &trail {
             let anchor = link(url, part);
             crumb.push_str(&sep);
             crumb.push_str(&anchor);
             ns.push_str(&anchor);
             ns.push('.');
-            if name != "pkg" {
-                parent.clone_from(url);
-            }
-            if i > 0 {
-                label.push('.');
-                label.push_str(part);
-            }
         }
     }
     let _ = write!(crumb, "{sep}<b aria-current=\"page\">{leaf}</b>");
-    let up = if path.is_some() {
-        format!(
-            "<a href=\"{}\">← <span>Back to</span> {}</a>",
-            escape(&parent),
-            escape(&label)
-        )
-    } else {
-        String::new()
-    };
     let header = if let Some(kind) = shell.kind {
         let label = match kind {
             "fn" => "Function",
@@ -247,7 +228,6 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
         nav = nav,
         site = bar.site_nav.unwrap_or(""),
         tools = tools,
-        up = up,
         content = content
     )
 }

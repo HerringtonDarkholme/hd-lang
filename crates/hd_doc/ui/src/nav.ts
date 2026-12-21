@@ -96,12 +96,6 @@ async function go(url: URL, push: boolean, top: number, start: () => void): Prom
     resetPage();
     document.title = next.title;
     old.replaceWith(document.adoptNode(main));
-    const up = document.getElementById("up");
-    const nextUp = next.getElementById("up");
-    if (up && nextUp) {
-      up.innerHTML = nextUp.innerHTML;
-      absolute(up);
-    }
     markActive(next, url);
     start();
     if (!url.hash) {

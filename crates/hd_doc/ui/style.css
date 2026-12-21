@@ -107,17 +107,6 @@ header {
   background: linear-gradient(90deg, var(--mint-deep), var(--logo-rose)) bottom / 100% 2px no-repeat;
 }
 
-#up a {
-  padding: 7px 11px;
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-#up a:hover { background: var(--rose-soft); }
-
 header .row { display: flex; align-items: center; gap: 20px; margin-left: auto; color: var(--heading); }
 /* The package's version (cli.doc.top-bar.version): a pseudo-version is long,
    so it truncates rather than pushing the bar's tools off screen. */
@@ -140,13 +129,21 @@ header .row .version {
 .layout {
   display: grid;
   grid-template-columns: 238px minmax(0, 1fr);
-  max-width: 1660px;
-  margin: auto;
 }
 
 /* --main-end: the space below the content. The detail split reaches through
-   it, so the sticky rail stays put to the bottom of the page (owner). */
-main { --main-end: 100px; min-width: 0; padding: 0 4.2% var(--main-end); }
+   it, so the sticky rail stays put to the bottom of the page (owner). The
+   tree stays at the window's left edge on any width; only the content is
+   capped, centered in the space beside the tree (owner). */
+main {
+  --main-end: 100px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 1422px;
+  justify-self: center;
+  min-width: 0;
+  padding: 0 4.2% var(--main-end);
+}
 
 .split {
   display: grid;
@@ -276,6 +273,9 @@ pre.decl { background: var(--decl-wash); }
 /* Interface annotations stand above their declaration, as written
    (owner, 2026-12-21). */
 pre.annots { margin: 0 0 2px; padding: 0; border: 0; background: none; font-size: 13px; white-space: pre-wrap; }
+/* A wrapped declaration is a flex row; its annotations each take a row above it. */
+pre.decl.signature:has(> .annot) { flex-wrap: wrap; row-gap: 0; }
+pre.decl.signature > .annot { flex: 0 0 100%; }
 pre.decl .fold > summary { padding-left: 4ch; color: var(--text-soft); font-family: var(--font-body); font-size: 13px; cursor: pointer; list-style: none; }
 pre.decl .fold > summary::before { content: "›"; display: inline-block; width: 2ch; }
 pre.decl .fold[open] > summary::before { transform: rotate(90deg); }
@@ -563,9 +563,8 @@ a.symbol:hover > span, a.symbol:hover > svg { color: var(--accent); }
 @media (max-width: 800px) {
   header { gap: 9px; padding: 0 4%; }
   .menu { display: flex; color: var(--heading); }
-  .brand span, #up span { display: none; }
+  .brand span { display: none; }
   .brand svg { width: 34px; }
-  #up a { padding: 5px 7px; font-size: 12px; }
   .layout { display: block; }
   main { --main-end: 70px; padding: 0 5% var(--main-end); }
   .side { display: none; }
