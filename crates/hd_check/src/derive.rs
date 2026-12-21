@@ -897,7 +897,7 @@ impl<'c> Ck<'_, 'c> {
         let Some(opt) = self.opt_in else {
             return Ok(());
         };
-        let calls = std::mem::take(&mut self.structure_calls);
+        let calls = self.spec.structure_calls_mut().take();
         let pool = self.pool();
         let mut found = Vec::new();
         for call in calls {
@@ -999,7 +999,7 @@ impl<'c> Ck<'_, 'c> {
         else {
             return Ok(());
         };
-        let calls = std::mem::take(&mut self.structure_calls);
+        let calls = self.spec.structure_calls_mut().take();
         let pool = self.pool();
         let step = |on: MemberOn, (m, b): (DefId, Ty)| {
             let b = pool.subst(b, &|p: ParamRef| {

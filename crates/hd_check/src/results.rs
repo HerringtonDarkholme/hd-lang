@@ -1679,7 +1679,7 @@ impl Ck<'_, '_> {
         if self.b.body().local_flags[l.idx()] & hd_tir::ir::local_flags::PARAM != 0
             || node.kind() != SyntaxKind::FnDecl
             || Src::type_child(node).is_some()
-            || !self.local_forms.contains_key(&l)
+            || !self.spec.local_forms.contains_key(&l)
         {
             return false;
         }
@@ -1690,7 +1690,7 @@ impl Ck<'_, '_> {
             .cycles
             .read(at, self.cx.src.span(node).lo as usize);
         if matches!(unfinished, crate::result_cycles::Read::Poison) {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
             true
         } else {
             false

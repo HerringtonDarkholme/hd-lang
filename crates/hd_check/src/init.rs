@@ -742,7 +742,7 @@ fn init_steps(
             first_inst,
             lo: span.lo,
             hi: span.hi,
-            facts: std::mem::take(&mut ck.facts),
+            facts: ck.spec.take_facts(),
         });
         // The statement's bindings as another body reads them: a body M1
         // checks for a call further down sees the types decided so far.
@@ -825,9 +825,9 @@ impl Ck<'_, '_> {
     /// after it is false; one state for both when `cond` is not a
     /// short-circuit chain.
     pub(crate) fn take_cond_flow(&mut self, cond: NodeRef<'_>) -> (Set, Set) {
-        match self.cond_flow.take() {
+        match self.spec.cond_flow_mut().take() {
             Some(f) if f.node == cond.index() => (f.on_true, f.on_false),
-            _ => (self.uninit.clone(), self.uninit.clone()),
+            _ => (self.spec.uninit.clone(), self.spec.uninit.clone()),
         }
     }
 
@@ -843,11 +843,13 @@ impl Ck<'_, '_> {
         check_rhs: impl FnOnce(&mut Self) -> StageResult<()>,
     ) -> StageResult<()> {
         let (lt, lf) = self.take_cond_flow(l);
-        self.set_uninit(if and { lt.clone() } else { lf.clone() });
-        let (mark, depth) = (self.bound.len(), self.scopes.len());
+        self.spec
+            .uninit_mut()
+            .replace(if and { lt.clone() } else { lf.clone() });
+        let (mark, depth) = (self.spec.bound.len(), self.scopes.len());
         check_rhs(self)?;
         let (rt, rf) = self.take_cond_flow(r);
-        let skipped: Set = self.bound[mark..]
+        let skipped: Set = self.spec.bound[mark..]
             .iter()
             .filter(|(_, d)| d + 1 == depth)
             .map(|(l, _)| *l)
@@ -858,12 +860,14 @@ impl Ck<'_, '_> {
         } else {
             (union([&lt, &skipped, &rt]), rf)
         };
-        self.set_uninit(on_true.union(&on_false).copied().collect());
-        self.cond_flow = Some(CondFlow {
+        self.spec
+            .uninit_mut()
+            .replace(on_true.union(&on_false).copied().collect());
+        self.spec.cond_flow_mut().set(Some(CondFlow {
             node: n.index(),
             on_true,
             on_false,
-        });
+        }));
         Ok(())
     }
 
@@ -1020,11 +1024,11 @@ impl Ck<'_, '_> {
         // The names are the init body's locals while the pattern is
         // checked, in a scope of their own; the statement hands each to
         // its global, and later statements read the global.
-        let users = self.user_locals.len();
+        let users = self.spec.user_locals.len();
         self.scopes.push(HashMap::default());
         let checked = self.let_pattern(pat, ty_node, rhs, els, at);
         let scope = self.scopes.pop().unwrap_or_default();
-        self.user_locals.truncate(users);
+        self.spec.user_locals_mut().truncate(users);
         checked?;
         let mut bound: Vec<(Symbol, hd_base::LocalId)> = scope.into_iter().collect();
         bound.sort_stable_by_key(|(_, l)| l.idx());
@@ -1049,11 +1053,11 @@ impl Ck<'_, '_> {
                     stmt: self.init_stmt,
                     at: self.cx.src.span(s).lo,
                     short: s.kind() == SyntaxKind::ExprStmt,
-                    mutable: self.mut_locals.contains(l),
+                    mutable: self.spec.mut_locals.contains(l),
                 },
             );
             if ty_node.is_none() {
-                self.note_global_value(v);
+                self.spec.global_values_mut().push(v);
             }
             self.store_global(def, t, v, s.index());
         }
@@ -1094,10 +1098,10 @@ impl Ck<'_, '_> {
         let (annot, statics, payload) = match ty_node {
             Some(n) => {
                 let outer = self.annotation_origin.replace((n.index(), s.index()));
-                let outer_payload = self.annotation_payload.replace(n.index());
+                let outer_payload = self.spec.annotation_payload_mut().set(Some(n.index()));
                 let checked = self.binding_type(n);
-                let payload = self.annotation_payload;
-                self.annotation_payload = outer_payload;
+                let payload = self.spec.annotation_payload;
+                self.spec.annotation_payload_mut().set(outer_payload);
                 self.annotation_origin = outer;
                 let (ty, slots) = checked?;
                 (Some(ty), slots, payload)
@@ -1112,14 +1116,14 @@ impl Ck<'_, '_> {
         // statement runs, so its statement computes nothing.
         let mark = (
             self.b.checkpoint(),
-            self.lit_nodes.len(),
-            self.overflow_lits.len(),
-            self.neg_nodes.len(),
+            self.spec.lit_nodes.len(),
+            self.spec.overflow_lits.len(),
+            self.spec.neg_nodes.len(),
         );
         // `grammar.stmt.chain`: `a := b := e` binds `b` to `e`, then `a` to
         // the value of that binding, in order.
         let outer_origin = self.initializer_origin.replace((rhs.index(), s.index()));
-        let outer_type = std::mem::replace(&mut self.initializer_type, payload);
+        let outer_type = self.spec.initializer_type_mut().set(payload);
         let checked_initializer = (|| {
             Ok::<_, hd_base::NotImplemented>(match chain {
                 Some((inner_pat, inner_rhs)) => {
@@ -1130,7 +1134,7 @@ impl Ck<'_, '_> {
             })
         })();
         self.initializer_origin = outer_origin;
-        self.initializer_type = outer_type;
+        self.spec.initializer_type_mut().set(outer_type);
         let (r, t) = checked_initializer?;
         let (r, t) = match annot {
             Some(a) => (
@@ -1166,12 +1170,12 @@ impl Ck<'_, '_> {
         if outer && !has_statics && self.const_init(def, t, rhs) {
             // Every literal of it is in range, as its evaluation found.
             self.b.rollback(mark.0);
-            self.lit_nodes.truncate(mark.1);
-            self.overflow_lits.truncate(mark.2);
-            self.neg_nodes.truncate(mark.3);
+            self.spec.lit_nodes_mut().truncate(mark.1);
+            self.spec.overflow_lits_mut().truncate(mark.2);
+            self.spec.neg_nodes_mut().truncate(mark.3);
         } else {
             if ty_node.is_none() {
-                self.note_global_value(r);
+                self.spec.global_values_mut().push(r);
             }
             self.store_global(def, t, r, s.index());
         }
@@ -1769,7 +1773,7 @@ impl Ck<'_, '_> {
         // poison type; reading it reports nothing further, as reading a
         // poisoned local does.
         if self.pool().has_poison(g.ty) {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
         }
         GlobalRead::Binding(g.def, g.ty)
     }

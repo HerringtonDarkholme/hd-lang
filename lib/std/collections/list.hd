@@ -1,17 +1,23 @@
 ## A growable list of values, in order.
 ##
-## `List[T]` is the everyday collection: build it with a literal such as
-## `[1, 2, 3]`, add with [`List.push`], read by index with `xs[i]`, and loop with
-## `for x in &xs`. Use it when order matters or you mostly walk through all the
-## elements. Look things up by key in a `Map`, test membership in a [`Set`], and
-## use a `Deque` to take from the front as often as from the back. Reading a
-## position that is not there with `xs[i]` panics; use [`List.get`] for an `Option`.
-## Methods that change the list need `let mut`. Passing a list moves it, so
-## pass `&xs` to read it and `&mut xs` to change it, or call `clone` for a
-## copy.
+## # Choosing a collection
 ##
-## Most code needs [`List.push`], [`List.get`], [`List.map`] and [`List.sort`]. For
-## lookup by key use `Map`, and for membership use [`Set`].
+## Use `List[T]` when order matters or you usually visit every element.
+## Choose `Map` for lookup by key, [`Set`] for membership tests and `Deque`
+## when you take from the front as often as the back.
+##
+## # Working with a list
+##
+## - Start with a literal such as `[1, 2, 3]` and append with [`List.push`].
+## - Read a position with `xs[i]`. An out-of-bounds index panics.
+##   Use [`List.get`] for an `Option` when the element may be missing.
+## - Loop with `for x in &xs`, transform elements with [`List.map`] or
+##   put them in order with [`List.sort`].
+##
+## # Ownership
+##
+## Passing a list moves it. Pass `&xs` to read it or `&mut xs` to change it.
+## Methods that change the list need `let mut`. Call `clone` for a copy.
 ##
 ## # Examples
 ##

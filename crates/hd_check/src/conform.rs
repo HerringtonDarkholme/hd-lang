@@ -387,21 +387,19 @@ impl Ck<'_, '_> {
             self.err(Code::TraitMethodSignature, node, &msg);
         } else if pool.has_opaque(tsig.ret) && !omitted {
             let declared = inst(tsig.ret);
-            let before = self.opaque_rets.len();
+            let before = self.spec.opaque_rets.len();
             let opened = self.open_opaque_return(declared);
             let got = self.norm_ty(sig.ret);
             let opened = self.norm_ty(opened);
-            let snapshot = self.infer.snapshot();
-            if self.infer.unify(pool, got, opened).is_err() {
-                self.infer.rollback(snapshot);
+            if self.unify_now(got, opened) {
+                self.add_opaque_bounds(got);
+                self.check_opaque_occurrences(before..self.spec.opaque_rets.len(), node)?;
+            } else {
                 self.err(
                     Code::TraitMethodSignature,
                     node,
                     "the result type differs from the trait's opaque result shape",
                 );
-            } else {
-                self.add_opaque_bounds(got);
-                self.check_opaque_occurrences(before..self.opaque_rets.len(), node)?;
             }
         }
         Ok(())

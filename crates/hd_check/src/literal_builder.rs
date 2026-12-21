@@ -25,6 +25,7 @@ use hd_types::{Prim, Ty, TyData, VarKind};
 
 use crate::body::{Ck, ExpectPosition};
 use crate::refs::{Place, Root};
+use crate::trial::Settle;
 
 /// The type a literal builds, with its trait arguments when the literal
 /// default's implementation gives them.
@@ -138,14 +139,12 @@ impl Ck<'_, '_> {
         let mut args: Vec<Ty> = (0..n)
             .map(|_| self.infer.fresh(pool, VarKind::General))
             .collect();
-        let snap = self.infer.snapshot();
         let tref = TraitRef {
             trait_,
             self_ty: c,
             args: pool.list(&args),
         };
-        let answer = self.solve(tref)?;
-        self.infer.rollback(snap);
+        let answer = self.probe(|ck| ck.solve(tref))?;
         // A committed implementation still establishes the target and its
         // item types when a nested bound fails. Only absence of a selected
         // implementation permits the existing literal-default fallback.
@@ -273,8 +272,7 @@ impl Ck<'_, '_> {
             choice: bd.choice,
         };
         let (v, _) = self.emit_call(&empty, &[capacity], bd.ty, false, false, n);
-        self.report_origins
-            .set_value(v, Some(bd.cause), self.open_trials != 0);
+        self.spec.origins().set_value(v, Some(bd.cause));
         self.set_local(bd.local, v, n.index());
     }
 
@@ -324,9 +322,8 @@ impl Ck<'_, '_> {
     /// The value `bd` built.
     pub(crate) fn builder_value(&mut self, bd: &Builder, n: NodeRef<'_>) -> Ref {
         let value = self.b.get(bd.local, ReadMode::Use, bd.ty, n.index());
-        let cause = self.report_origins.local(bd.local);
-        self.report_origins
-            .set_value(value, cause, self.open_trials != 0);
+        let cause = self.spec.report_origins.local(bd.local);
+        self.spec.origins().set_value(value, cause);
         value
     }
 
@@ -500,7 +497,7 @@ impl Ck<'_, '_> {
         c: Ty,
     ) -> StageResult<Option<Spread>> {
         let pool = self.pool();
-        let site = self.joins.is_site(elem);
+        let site = self.spec.joins.is_site(elem);
         let (r, t) = self.expr(operand, (!site).then_some(c))?;
         let resolved = self.resolved(self.infer.resolve(pool, t));
         if resolved == Ty::NEVER || pool.has_poison(resolved) {
@@ -533,20 +530,22 @@ impl Ck<'_, '_> {
     /// The item type of `Iterable` value type `ty`, when it has one.
     fn iterable_item(&mut self, ty: Ty) -> StageResult<Option<Ty>> {
         let pool = self.pool();
-        let snap = self.infer.snapshot();
-        let item = self.infer.fresh(pool, VarKind::General);
-        let goal = TraitRef {
-            trait_: self.cx.names.known.iterable,
-            self_ty: ty,
-            args: pool.list(&[item]),
-        };
-        if let Answer::Holds { learned, .. } = self.solve(goal)? {
-            let _ = self.infer.unify_batch(pool, &learned);
-            Ok(Some(self.infer.resolve(pool, item)))
-        } else {
-            self.infer.rollback(snap);
-            Ok(None)
-        }
+        self.probe_keep(|ck| {
+            let item = ck.infer.fresh(pool, VarKind::General);
+            let goal = TraitRef {
+                trait_: ck.cx.names.known.iterable,
+                self_ty: ty,
+                args: pool.list(&[item]),
+            };
+            match ck.solve(goal) {
+                Ok(Answer::Holds { learned, .. }) => {
+                    let _ = ck.infer.unify_batch(pool, &learned);
+                    Settle::Keep(Ok(Some(ck.infer.resolve(pool, item))))
+                }
+                Ok(_) => Settle::Undo(Ok(None)),
+                Err(e) => Settle::Undo(Err(e)),
+            }
+        })
     }
 
     /// Adds `spread`'s items to `bd`'s value, its item type now final. Items

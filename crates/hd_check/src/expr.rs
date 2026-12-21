@@ -17,6 +17,7 @@ use hd_types::solver::{Answer, TraitRef};
 use hd_types::{Prim, Ty, TyData, VarKind, holds};
 
 use crate::body::{Ck, ExpectPosition, OpenSub};
+use crate::trial::Settle;
 
 /// What the base of a `**` is (`expr.power.*`).
 #[derive(Clone, Copy)]
@@ -207,7 +208,7 @@ impl Ck<'_, '_> {
             && self.pool().has_poison(self.infer.resolve(self.pool(), w))
             && !matches!(n.kind(), SyntaxKind::Block)
         {
-            self.note_absorbed(span);
+            self.spec.absorbed_mut().push(span);
         }
         let outer_initializer = self.initializer_origin;
         if n.kind() == SyntaxKind::ParenExpr
@@ -250,8 +251,7 @@ impl Ck<'_, '_> {
             )
         }) {
             let cause = self.construction_cause(n.index(), t);
-            self.report_origins
-                .set_value(r, Some(cause), self.open_trials != 0);
+            self.spec.origins().set_value(r, Some(cause));
         }
         Ok((r, t))
     }
@@ -370,12 +370,12 @@ impl Ck<'_, '_> {
         ) {
             want
         } else {
-            want.and_then(|w| self.joins.hint(w)).or(want)
+            want.and_then(|w| self.spec.joins.hint(w)).or(want)
         };
-        if let Some((at, v)) = self.place_root
+        if let Some((at, v)) = self.spec.place_root
             && at == n.index()
         {
-            self.place_root = None;
+            self.spec.place_root_mut().set(None);
             return Ok(v);
         }
         if !self.place_operands.is_empty()
@@ -419,8 +419,12 @@ impl Ck<'_, '_> {
                 // `!c` swaps the paths of `c`.
                 let negation = self.cx.src.tkind(self.cx.src.first(n)) == Some(TokenKind::Bang);
                 if negation
-                    && let Some(f) = self.cond_flow.as_mut()
-                    && f.node == e.index()
+                    && self
+                        .spec
+                        .cond_flow
+                        .as_ref()
+                        .is_some_and(|f| f.node == e.index())
+                    && let Some(f) = self.spec.cond_flow_mut().at().as_mut()
                 {
                     f.node = n.index();
                     std::mem::swap(&mut f.on_true, &mut f.on_false);
@@ -431,8 +435,12 @@ impl Ck<'_, '_> {
             (SyntaxKind::DerefExpr, _) => self.deref_expr(n)?,
             (SyntaxKind::ParenExpr, &[e]) => {
                 let v = self.expr(e, want)?;
-                if let Some(f) = self.cond_flow.as_mut()
-                    && f.node == e.index()
+                if self
+                    .spec
+                    .cond_flow
+                    .as_ref()
+                    .is_some_and(|f| f.node == e.index())
+                    && let Some(f) = self.spec.cond_flow_mut().at().as_mut()
                 {
                     f.node = n.index();
                 }
@@ -489,7 +497,7 @@ impl Ck<'_, '_> {
                 }
                 self.let_pattern(*pat, None, *rhs, None, n)?;
                 if let Some((l, depth)) = name.and_then(|name| self.find_local(name)) {
-                    self.bound.push((l, depth));
+                    self.spec.bound_mut().push((l, depth));
                 }
                 // `expr.bind.one-name`: the binding is not reassignable,
                 // and the expression's value is the initializer's.
@@ -569,7 +577,7 @@ impl Ck<'_, '_> {
             t = fixed;
         }
         if self.b.const_of(r).is_some() {
-            self.lit_nodes.push((r, n.index(), false));
+            self.spec.lit_nodes_mut().push((r, n.index(), false));
         }
         Ok((r, t))
     }
@@ -619,7 +627,7 @@ impl Ck<'_, '_> {
                     // (`types.literal.int-range`).
                     let lt = self.infer.fresh(pool, VarKind::IntLit);
                     let r = self.b.const_value(lt, u64::MAX);
-                    self.overflow_lits.push(r);
+                    self.spec.overflow_lits_mut().push(r);
                     (r, lt)
                 } else if let Ok(f) = text.parse::<f64>() {
                     let ft = self.infer.fresh(pool, VarKind::FloatLit);
@@ -714,7 +722,9 @@ impl Ck<'_, '_> {
                     let write = self.interpolation_internal("room_signed", &args, void, n)?;
                     self.b.mark_piece(write, OutputPiece::Scalar);
                     let unsigned = self.unsigned_form("room_unsigned")?;
-                    self.open_integer_writes.push((ty, write, Some(unsigned)));
+                    self.spec
+                        .open_integer_writes_mut()
+                        .push((ty, write, Some(unsigned)));
                 }
                 InterpolationPiece::Char(value) => {
                     self.interpolation_internal("room_char", &[at, offset, value], void, n)?;
@@ -861,7 +871,7 @@ impl Ck<'_, '_> {
     /// Whether the local `l`, interpolated by name, passes its address to
     /// `Display.write` (`expr.interp.display.ref`).
     fn display_local(&self, l: hd_base::LocalId) -> bool {
-        !self.local_generics.contains_key(&l) && self.displayed_by_ref(self.b.local_ty(l))
+        !self.spec.local_generics.contains_key(&l) && self.displayed_by_ref(self.b.local_ty(l))
     }
 
     /// Whether a place of type `t` is lent to `Display.write`: its
@@ -921,7 +931,7 @@ impl Ck<'_, '_> {
         let name = self.cx.names.syms.intern("$interpolation");
         let local = self.b.local(ty, name, local_flags::ASSIGNED, n.index());
         self.set_local(local, value, n.index());
-        self.mut_locals.push(local);
+        self.spec.mut_locals_mut().push(local);
         Ok(local)
     }
 
@@ -1031,8 +1041,10 @@ impl Ck<'_, '_> {
             let width = self.interpolation_helper("signed_width", &[wide], n)?;
             self.b.mark_piece(width, OutputPiece::Width);
             let unsigned = self.unsigned_form("unsigned_width")?;
-            self.open_integer_writes.push((ty, wide, None));
-            self.open_integer_writes.push((ty, width, Some(unsigned)));
+            self.spec.open_integer_writes_mut().push((ty, wide, None));
+            self.spec
+                .open_integer_writes_mut()
+                .push((ty, width, Some(unsigned)));
             out.pieces
                 .push((InterpolationPiece::OpenInteger(wide, ty, width), width));
             return Ok(());
@@ -1264,18 +1276,18 @@ impl Ck<'_, '_> {
             Some(TokenKind::Plus) => (r, t),
             Some(TokenKind::Minus) => {
                 if let Some((ct, bits)) = self.b.const_of(r) {
-                    let overflowed = self.overflow_lits.contains(&r);
-                    self.lit_nodes.retain(|x| x.0 != r);
-                    self.overflow_lits.retain(|x| *x != r);
+                    let overflowed = self.spec.overflow_lits.contains(&r);
+                    self.spec.lit_nodes_mut().retain(|x| x.0 != r);
+                    self.spec.overflow_lits_mut().retain(|x| *x != r);
                     let v = self.negated_bits(ct, bits);
                     let nr = self.b.const_value(ct, v);
-                    self.lit_nodes.push((nr, n.index(), true));
+                    self.spec.lit_nodes_mut().push((nr, n.index(), true));
                     if overflowed {
-                        self.overflow_lits.push(nr);
+                        self.spec.overflow_lits_mut().push(nr);
                     }
                     (nr, t)
                 } else {
-                    self.neg_nodes.push((t, n.index()));
+                    self.spec.neg_nodes_mut().push((t, n.index()));
                     (self.b.prim(PrimOp::Neg as u32, &[r], t, n.index()), t)
                 }
             }
@@ -1304,7 +1316,7 @@ impl Ck<'_, '_> {
                 let known = self.cx.names.known;
                 [known.num, known.integer, known.float]
                     .iter()
-                    .any(|&bound| self.env.first_clause(t, bound).is_some())
+                    .any(|&bound| self.spec.env.first_clause(t, bound).is_some())
             }
             TyData::Never | TyData::Poison => true,
             _ => false,
@@ -1754,8 +1766,8 @@ impl Ck<'_, '_> {
             left: primitive(at),
             right: primitive(ct),
         };
-        self.tool_facts.comparisons.push(fact);
-        self.comparison_tys.push((at, ct));
+        self.spec.tool_facts_mut().comparisons.push(fact);
+        self.spec.comparison_tys_mut().push((at, ct));
     }
 
     /// Applies a binary operator to two checked operands.
@@ -2138,7 +2150,7 @@ impl Ck<'_, '_> {
             TyData::TraitValue { .. } => return Some(Vec::new()),
             _ => return None,
         }
-        let env = &self.env;
+        let env = &self.spec.env;
         Some(
             env.clauses_of(t)
                 .iter()
@@ -2235,13 +2247,13 @@ impl Ck<'_, '_> {
             .collect();
         let mut fits = Vec::new();
         for &i in which {
-            let mark = self.infer.trial_mark();
-            let fit = self.infer.unify(pool, keys[i], key).is_ok()
-                && signed.iter().all(|&l| {
-                    let t = self.infer.resolve(pool, l);
-                    !matches!(pool.get(t), TyData::Prim(p) if p.is_unsigned())
-                });
-            self.infer.rollback_trial(mark);
+            let fit = self.probe(|ck| {
+                ck.infer.unify(pool, keys[i], key).is_ok()
+                    && signed.iter().all(|&l| {
+                        let t = ck.infer.resolve(pool, l);
+                        !matches!(pool.get(t), TyData::Prim(p) if p.is_unsigned())
+                    })
+            });
             if fit {
                 fits.push(i);
             }
@@ -2416,11 +2428,11 @@ impl Ck<'_, '_> {
         match pool.get(t) {
             TyData::Prim(p) => p.is_integer(),
             TyData::Infer(_) => !matches!(self.infer.kind_of(pool, t), Some(VarKind::FloatLit)),
-            TyData::Param(_) => self
-                .env
-                .clauses_of(t)
-                .iter()
-                .any(|&i| self.env.clause_trait()[i as usize] == self.cx.names.known.integer),
+            TyData::Param(_) => {
+                self.spec.env.clauses_of(t).iter().any(|&i| {
+                    self.spec.env.clause_trait()[i as usize] == self.cx.names.known.integer
+                })
+            }
             TyData::Never | TyData::Poison => true,
             _ => false,
         }
@@ -2435,10 +2447,11 @@ impl Ck<'_, '_> {
             || self.float_like(t)
             || matches!(pool.get(t), TyData::Param(_))
                 && self
+                    .spec
                     .env
                     .clauses_of(t)
                     .iter()
-                    .any(|&i| self.env.clause_trait()[i as usize] == self.cx.names.known.float)
+                    .any(|&i| self.spec.env.clause_trait()[i as usize] == self.cx.names.known.float)
     }
 
     /// Whether a type is floating-point, or a floating literal's variable.
@@ -2494,10 +2507,11 @@ impl Ck<'_, '_> {
             TyData::Param(_) => {
                 let known = self.cx.names.known;
                 let bound = |tr: DefId| {
-                    self.env
+                    self.spec
+                        .env
                         .clauses_of(t)
                         .iter()
-                        .any(|&i| self.env.clause_trait()[i as usize] == tr)
+                        .any(|&i| self.spec.env.clause_trait()[i as usize] == tr)
                 };
                 if bound(known.integer) {
                     PowerBase::Int
@@ -3401,6 +3415,7 @@ impl Ck<'_, '_> {
         // of the same shape. Pair inside this existing element traversal;
         // rest/spread and indirect expected types stay unknown.
         let source = self
+            .spec
             .initializer_type
             .filter(|_| {
                 self.initializer_origin
@@ -3430,7 +3445,7 @@ impl Ck<'_, '_> {
         {
             let w = wants.get(i).copied().flatten().or(rest_item);
             let outer_origin = self.initializer_origin;
-            let outer_type = self.initializer_type;
+            let outer_type = self.spec.initializer_type;
             if paired && let Some(mut source) = source {
                 // Each component's transparent wrappers belong to that
                 // component, and are peeled once without native recursion.
@@ -3444,14 +3459,14 @@ impl Ck<'_, '_> {
                     source = child;
                 }
                 self.initializer_origin = Some((e.index(), source.index()));
-                self.initializer_type = Some(source.index());
+                self.spec.initializer_type_mut().set(Some(source.index()));
             } else {
                 self.initializer_origin = None;
-                self.initializer_type = None;
+                self.spec.initializer_type_mut().set(None);
             }
             let checked = self.stored_expr(*e, w, "in this tuple");
             self.initializer_origin = outer_origin;
-            self.initializer_type = outer_type;
+            self.spec.initializer_type_mut().set(outer_type);
             let (r, t) = checked?;
             let r = match w {
                 Some(w) => self.coerce(r, t, w, *e, "tuple element", ExpectPosition::General),
@@ -3941,7 +3956,7 @@ impl Ck<'_, '_> {
         // `flow.if.value.else`: an `if` used where a value is required
         // must have an `else`. A function-body tail is exempt: there the
         // fallthrough is `missing-return-value`.
-        let statement = want.map(|w| self.joins.hint(w).unwrap_or(w)) == Some(Ty::VOID);
+        let statement = want.map(|w| self.spec.joins.hint(w).unwrap_or(w)) == Some(Ty::VOID);
         let missing_else =
             last_else.is_none() && !statement && self.fn_body_tail != Some(e.index());
         if missing_else {
@@ -3983,10 +3998,10 @@ impl Ck<'_, '_> {
                 // Each branch starts from the condition's `when_true` or
                 // `when_false`.
                 let tb = this.b.open_block();
-                this.set_uninit(when_true);
+                this.spec.uninit_mut().replace(when_true);
                 let (tt, tty) = this.block_value(then_node, Some(site))?;
                 let then = this.b.close_block(tb, tt, tty, then_node.index());
-                let after_then = this.replace_uninit(when_false);
+                let after_then = this.spec.uninit_mut().replace(when_false);
                 let els = (k < last || last_else.is_some()).then(|| this.b.open_block());
                 frames.push(Frame {
                     node: node.index(),
@@ -4012,12 +4027,12 @@ impl Ck<'_, '_> {
                 let both_never = f.tty == Ty::NEVER && ety == Ty::NEVER;
                 // `names.definite.merge`, `names.definite.diverging`: a
                 // branch that diverges is not an incoming path.
-                let merged = [(f.tty, &f.after_then), (ety, &this.uninit)]
+                let merged = [(f.tty, &f.after_then), (ety, &this.spec.uninit)]
                     .into_iter()
                     .filter(|(t, _)| *t != Ty::NEVER)
                     .flat_map(|(_, s)| s.iter().copied())
                     .collect();
-                this.set_uninit(merged);
+                this.spec.uninit_mut().replace(merged);
                 let ty = if both_never { Ty::NEVER } else { site };
                 let rec = this.b.refs_record(&[f.then, els]);
                 let r = this.b.emit(Tag::If, f.c.0, rec, ty, f.node);
@@ -4070,10 +4085,10 @@ impl Ck<'_, '_> {
         let (when_true, when_false) = self.take_cond_flow(cond);
         self.loops.push((lp, result));
         let tb = self.b.open_block();
-        self.set_uninit(when_true);
+        self.spec.uninit_mut().replace(when_true);
         self.block_value(body, Some(Ty::VOID))?;
         for l in when_false {
-            self.uninit_insert(l);
+            self.spec.uninit_mut().insert(l);
         }
         let then = self.b.close_block(tb, None, Ty::VOID, body.index());
         self.loops.pop();
@@ -4471,18 +4486,15 @@ impl Ck<'_, '_> {
             return Ok(found);
         }
         if found == CursorItem::NoCursor {
-            let snap = self.infer.snapshot();
-            for &v in &lits {
-                let d = self
-                    .infer
-                    .kind_of(pool, v)
-                    .and_then(VarKind::literal_default);
-                if let Some(d) = d {
-                    let _ = self.infer.unify(pool, v, d);
+            let fits = self.probe(|ck| {
+                for &v in &lits {
+                    let d = ck.infer.kind_of(pool, v).and_then(VarKind::literal_default);
+                    if let Some(d) = d {
+                        let _ = ck.infer.unify(pool, v, d);
+                    }
                 }
-            }
-            let fits = matches!(self.iterator_item(ty)?, CursorItem::Item(_));
-            self.infer.rollback(snap);
+                Ok(matches!(ck.iterator_item(ty)?, CursorItem::Item(_)))
+            })?;
             if !fits {
                 return Ok(found);
             }
@@ -4504,16 +4516,16 @@ impl Ck<'_, '_> {
         if lits.is_empty() {
             return Ok(false);
         }
-        let snap = self.infer.snapshot();
-        let item = self.infer.fresh(pool, VarKind::General);
-        let goal = TraitRef {
-            trait_: self.cx.names.known.iterable,
-            self_ty: ty,
-            args: pool.list(&[item]),
-        };
-        let answer = self.solve(goal)?;
-        self.infer.rollback(snap);
-        Ok(!matches!(answer, Answer::Holds { .. } | Answer::Fails(_)))
+        self.probe(|ck| {
+            let item = ck.infer.fresh(pool, VarKind::General);
+            let goal = TraitRef {
+                trait_: ck.cx.names.known.iterable,
+                self_ty: ty,
+                args: pool.list(&[item]),
+            };
+            let answer = ck.solve(goal)?;
+            Ok(!matches!(answer, Answer::Holds { .. } | Answer::Fails(_)))
+        })
     }
 
     /// Probes the cursor trait without reporting when the source is an
@@ -4535,27 +4547,23 @@ impl Ck<'_, '_> {
                 .first()
                 .map_or(CursorItem::NoCursor, |&t| CursorItem::Item(t)));
         }
-        let snap = self.infer.snapshot();
-        let item = self.infer.fresh(pool, VarKind::General);
-        let goal = TraitRef {
-            trait_: self.cx.names.known.iterator,
-            self_ty: ty,
-            args: pool.list(&[item]),
-        };
-        match self.solve(goal)? {
-            Answer::Holds { learned, .. } => {
-                let _ = self.infer.unify_batch(pool, &learned);
-                Ok(CursorItem::Item(self.infer.resolve(pool, item)))
+        self.probe_keep(|ck| {
+            let item = ck.infer.fresh(pool, VarKind::General);
+            let goal = TraitRef {
+                trait_: ck.cx.names.known.iterator,
+                self_ty: ty,
+                args: pool.list(&[item]),
+            };
+            match ck.solve(goal) {
+                Ok(Answer::Holds { learned, .. }) => {
+                    let _ = ck.infer.unify_batch(pool, &learned);
+                    Settle::Keep(Ok(CursorItem::Item(ck.infer.resolve(pool, item))))
+                }
+                Ok(Answer::Fails(_)) => Settle::Undo(Ok(CursorItem::NoCursor)),
+                Ok(_) => Settle::Undo(Ok(CursorItem::Waits)),
+                Err(e) => Settle::Undo(Err(e)),
             }
-            Answer::Fails(_) => {
-                self.infer.rollback(snap);
-                Ok(CursorItem::NoCursor)
-            }
-            _ => {
-                self.infer.rollback(snap);
-                Ok(CursorItem::Waits)
-            }
-        }
+        })
     }
 
     /// `_` in a pipe step: the piped value.
@@ -4882,7 +4890,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty, Option<hd_base::LocalId>)> {
         // Checking an unexecuted closure cannot mutate caller provenance.
         // Reuse the journal, not a clone/scan of every caller local.
-        let mark = self.report_origins.begin_scope();
+        let mark = self.spec.origins().begin_scope();
         let outer_floor = self
             .origin_scope_floor
             .replace(u32::try_from(self.b.body().len()).unwrap_or(u32::MAX));
@@ -4890,15 +4898,15 @@ impl Ck<'_, '_> {
         let outer_receiver = self.receiver_cause.take();
         let outer_value = self.receiver_cause_value.take();
         let outer_site = std::mem::replace(&mut self.receiver_call_site, hd_base::NodeIdx::NONE);
-        let outer_used = std::mem::replace(&mut self.receiver_cause_used, false);
+        let outer_used = self.spec.receiver_cause_used_mut().set(false);
         let checked = self.closure_with_origins(n, parts, want);
-        self.report_origins.end_scope(mark, self.open_trials != 0);
+        self.spec.origins().end_scope(mark);
         self.origin_scope_floor = outer_floor;
         self.origin_conditional_floor = outer_conditional;
         self.receiver_cause = outer_receiver;
         self.receiver_cause_value = outer_value;
         self.receiver_call_site = outer_site;
-        self.receiver_cause_used = outer_used;
+        self.spec.receiver_cause_used_mut().set(outer_used);
         checked
     }
 
@@ -5158,8 +5166,8 @@ impl Ck<'_, '_> {
                 if p.direct_token(&self.cx.src.parse.tokens, TokenKind::KwMut)
                     .is_some()
                 {
-                    self.mut_params.push((l, p.index()));
-                    self.mut_locals.push(l);
+                    self.spec.mut_params_mut().push((l, p.index()));
+                    self.spec.mut_locals_mut().push(l);
                 }
                 params.push(l);
                 ptys.push(t);
@@ -5185,8 +5193,8 @@ impl Ck<'_, '_> {
             None
         };
         let opaque = written_ret.filter(|&ty| pool.has_opaque(ty));
-        let strict_before = self.strict_rets.len();
-        let occurrences_before = self.opaque_rets.len();
+        let strict_before = self.spec.strict_rets.len();
+        let occurrences_before = self.spec.opaque_rets.len();
         let ret = if let Some(opaque) = opaque {
             self.open_opaque_return(opaque)
         } else {
@@ -5197,7 +5205,7 @@ impl Ck<'_, '_> {
                 (None, None, None) => self.join_target(None),
             }
         };
-        let occurrences = occurrences_before..self.opaque_rets.len();
+        let occurrences = occurrences_before..self.spec.opaque_rets.len();
         let public_ret = opaque.unwrap_or(ret);
         // A written row, or the least row of the keys the body uses
         // (`req.row.omitted.closure-row`); the expected row is matched
@@ -5222,19 +5230,19 @@ impl Ck<'_, '_> {
             };
             let l = self.b.local(t, name, flags, n.index());
             if let Some(f) = &parts.form {
-                self.local_forms.insert(l, f.clone());
+                self.spec.local_forms_mut().insert(l, f.clone());
             }
             // The scope around the parameters' is the declaration's.
             self.scopes.at_mut(declaring).insert(name, l);
             l
         });
         let infer_recursive_row = own.is_some() && written.is_none();
-        let source_base = self.row_sources.len();
-        let bank = self.row_banks.len();
-        let group_root = own.is_some() && self.local_rows.is_none();
+        let source_base = self.spec.row_sources.len();
+        let bank = self.spec.row_banks.len();
+        let group_root = own.is_some() && self.spec.local_rows.is_none();
         if group_root {
-            self.row_banks.push(HashMap::default());
-            self.local_rows = Some(crate::local_rows::LocalRows::Discover(
+            self.spec.row_banks_mut().push(HashMap::default());
+            *self.spec.local_rows_mut() = Some(crate::local_rows::LocalRows::Discover(
                 crate::local_rows::Discovery::new(n.index(), self.gen_owner),
             ));
         }
@@ -5253,165 +5261,182 @@ impl Ck<'_, '_> {
                     .intern();
                 self.b.body_mut().local_ty[l.idx()] = t;
             }
-            let cp = (group_root
+            let discovering = group_root
                 && matches!(
-                    self.local_rows,
+                    self.spec.local_rows,
                     Some(crate::local_rows::LocalRows::Discover(_))
-                ))
-            .then(|| self.checkpoint());
+                );
             let _result_scope = (n.kind() == SyntaxKind::FnDecl || parts.ret.is_some())
                 .then(|| crate::results::local_scope(self.cx, n, parts.ret.is_none(), ret));
-            crate::work::local_body(self, n.index());
-            let first = self.b.body().len();
-            let mark = self.b.open_sub(&params);
-            self.local_capture_open(mark.sub().raw(), n.index(), local_base, own);
-            // A generic local function's name: what its uses instantiate, over
-            // its type so far (the written result and row), for a recursive
-            // call in its body.
-            if let (Some(l), Some(g)) = (own, &parts.generic) {
-                let mut g = g.clone();
-                g.sub = mark.sub().raw();
-                g.fn_ty = self.b.local_ty(l);
-                if let Some(caps) = self.local_capture_header(n.index()) {
-                    g.caps = Some(caps);
+            // One traversal of the body: the discovery's, or the final one.
+            let pass = |ck: &mut Self| -> StageResult<(Ref, Ty)> {
+                crate::work::local_body(ck, n.index());
+                let first = ck.b.body().len();
+                let mark = ck.b.open_sub(&params);
+                ck.local_capture_open(mark.sub().raw(), n.index(), local_base, own);
+                // A generic local function's name: what its uses instantiate, over
+                // its type so far (the written result and row), for a recursive
+                // call in its body.
+                if let (Some(l), Some(g)) = (own, &parts.generic) {
+                    let mut g = g.clone();
+                    g.sub = mark.sub().raw();
+                    g.fn_ty = ck.b.local_ty(l);
+                    if let Some(caps) = ck.local_capture_header(n.index()) {
+                        g.caps = Some(caps);
+                    }
+                    ck.spec.local_generics_mut().insert(l, g);
                 }
-                self.set_local_generic(l, g);
-            }
-            self.subs.push(OpenSub {
-                mark,
-                depth: self.scopes.depth(),
-                writes: None,
-            });
-            self.rets.push(ret);
-            self.rows.push(crate::body::RowFrame::Closure {
-                written,
-                used: hd_types::RowData::default(),
-            });
-            self.suspends.push(suspends);
-            let saved_loops = std::mem::take(&mut self.loops);
-            let blk = self.b.open_block();
-            let e = parts.body;
-            let (tail, _) = if e.kind() == SyntaxKind::Block {
-                self.block_value(e, Some(ret))?
-            } else {
-                let (r, t) = self.expr(e, Some(ret))?;
-                (
-                    Some(self.coerce(r, t, ret, e, "result", ExpectPosition::General)),
-                    ret,
-                )
-            };
-            self.finish_tries(ret)?;
-            if opaque.is_some() {
-                self.check_opaque_occurrences(occurrences.clone(), n)?;
-            }
-            let root = self.b.close_block(blk, tail, ret, n.index());
-            self.loops = saved_loops;
-            let row = match self.rows.pop() {
-                Some(crate::body::RowFrame::Closure {
-                    written: Some(r), ..
-                }) => r,
-                Some(crate::body::RowFrame::Closure { used, .. }) => pool.row(&used),
-                _ => hd_types::RowId::EMPTY,
-            };
-            self.rets.pop();
-            self.suspends.pop();
-            if let Some(l) = self.subs.pop().and_then(|s| s.writes) {
-                self.note_closure_write(n.index(), l);
-            }
-            // An inferred result is known only now.
-            let deps = if deps == hd_types::FnDeps::NONE {
-                self.closure_deps(&ptys, public_ret, (wparams, wret, wdeps), n)
-            } else {
-                deps
-            };
-            if let Some(header) = header {
-                if let Some(wrow) = wrow {
-                    let mark = self.diags.mark();
-                    self.fit_row(row, wrow, n, "closure");
-                    self.diags.truncate(mark);
+                ck.subs.push(OpenSub {
+                    mark,
+                    depth: ck.scopes.depth(),
+                    writes: None,
+                });
+                ck.rets.push(ret);
+                ck.rows.push(crate::body::RowFrame::Closure {
+                    written,
+                    used: hd_types::RowData::default(),
+                });
+                ck.suspends.push(suspends);
+                let saved_loops = std::mem::take(&mut ck.loops);
+                let blk = ck.b.open_block();
+                let e = parts.body;
+                let (tail, _) = if e.kind() == SyntaxKind::Block {
+                    ck.block_value(e, Some(ret))?
+                } else {
+                    let (r, t) = ck.expr(e, Some(ret))?;
+                    (
+                        Some(ck.coerce(r, t, ret, e, "result", ExpectPosition::General)),
+                        ret,
+                    )
+                };
+                ck.finish_tries(ret)?;
+                if opaque.is_some() {
+                    ck.check_opaque_occurrences(occurrences.clone(), n)?;
                 }
-                self.local_row_equation(header, row);
-            }
-            let exported_row = if matches!(
-                self.local_rows,
-                Some(crate::local_rows::LocalRows::Discover(_))
-            ) {
-                header.unwrap_or(row)
-            } else {
-                row
+                let root = ck.b.close_block(blk, tail, ret, n.index());
+                ck.loops = saved_loops;
+                let row = match ck.rows.pop() {
+                    Some(crate::body::RowFrame::Closure {
+                        written: Some(r), ..
+                    }) => r,
+                    Some(crate::body::RowFrame::Closure { used, .. }) => pool.row(&used),
+                    _ => hd_types::RowId::EMPTY,
+                };
+                ck.rets.pop();
+                ck.suspends.pop();
+                if let Some(l) = ck.subs.pop().and_then(|s| s.writes) {
+                    ck.spec.closure_writes_mut().insert(n.index(), l);
+                }
+                // An inferred result is known only now.
+                let deps = if deps == hd_types::FnDeps::NONE {
+                    ck.closure_deps(&ptys, public_ret, (wparams, wret, wdeps), n)
+                } else {
+                    deps
+                };
+                if let Some(header) = header {
+                    if let Some(wrow) = wrow {
+                        let mark = ck.diags.mark();
+                        ck.fit_row(row, wrow, n, "closure");
+                        ck.diags.truncate(mark);
+                    }
+                    ck.local_row_equation(header, row);
+                }
+                let exported_row = if matches!(
+                    ck.spec.local_rows,
+                    Some(crate::local_rows::LocalRows::Discover(_))
+                ) {
+                    header.unwrap_or(row)
+                } else {
+                    row
+                };
+                let ft = pool
+                    .fn_ty(pool.list(&ptys), public_ret, exported_row)
+                    .suspends(suspends)
+                    .deps(deps)
+                    .intern();
+                // A local function that calls itself captures its own name: the
+                // name is declared, a fresh shared cell, before the closure exists,
+                // and set once it does (`fn.local.capture-rules`).
+                if let Some(l) = own
+                    && ck.b.body_mut().local_flags[l.idx()] & local_flags::CAPTURED != 0
+                {
+                    ck.set_local(l, Ref(NONE), n.index());
+                    ck.add_flags(l, local_flags::CAPTURED_ASSIGNED);
+                }
+                let scoped = ck.local_capture_argument == Some(n.index());
+                if scoped {
+                    ck.spec.scoped_closures_mut().insert(n.index());
+                }
+                ck.local_ref_captures(mark, n, scoped);
+                ck.send_unique(mark, first, n);
+                let lifted = ck.wire_lift(mark, first, ft, n).unwrap_or(ft);
+                let r = ck.b.close_sub(mark, root, lifted, n.index());
+                if matches!(
+                    ck.spec.local_rows,
+                    Some(crate::local_rows::LocalRows::Discover(_))
+                ) {
+                    let caps = ck.closure_caps(r);
+                    ck.local_capture_close(mark.sub().raw(), &caps);
+                }
+                Ok((r, ft))
             };
-            let ft = pool
-                .fn_ty(pool.list(&ptys), public_ret, exported_row)
-                .suspends(suspends)
-                .deps(deps)
-                .intern();
-            // A local function that calls itself captures its own name: the
-            // name is declared, a fresh shared cell, before the closure exists,
-            // and set once it does (`fn.local.capture-rules`).
-            if let Some(l) = own
-                && self.b.body_mut().local_flags[l.idx()] & local_flags::CAPTURED != 0
-            {
-                self.set_local(l, Ref(NONE), n.index());
-                self.add_flags(l, local_flags::CAPTURED_ASSIGNED);
-            }
-            let scoped = self.local_capture_argument == Some(n.index());
-            if scoped && self.scoped_closures.insert(n.index()) {
-                self.log_undo(crate::trial::BodyUndo::ScopedClosure(n.index()));
-            }
-            self.local_ref_captures(mark, n, scoped);
-            self.send_unique(mark, first, n);
-            let lifted = self.wire_lift(mark, first, ft, n).unwrap_or(ft);
-            let r = self.b.close_sub(mark, root, lifted, n.index());
-            if matches!(
-                self.local_rows,
-                Some(crate::local_rows::LocalRows::Discover(_))
-            ) {
-                let caps = self.closure_caps(r);
-                self.local_capture_close(mark.sub().raw(), &caps);
-            }
-            if let Some(cp) = cp {
-                let discovery = self.local_rows.take();
-                if let Some(crate::local_rows::LocalRows::Discover(discovery)) = discovery {
+            let (r, ft) = if discovering {
+                // The discovery runs as a trial whose rollback undoes its
+                // growth; its solution goes on in the final traversal.
+                let found = self.trial(|ck| {
+                    let (r, ft) = pass(ck)?;
+                    let Some(crate::local_rows::LocalRows::Discover(discovery)) =
+                        ck.spec.local_rows_mut().take()
+                    else {
+                        return Ok(Settle::Keep(Err((r, ft))));
+                    };
                     let crate::local_rows::Solution {
                         rows: settled,
                         errors,
                         captures,
-                    } = discovery.solve(self)?;
+                    } = discovery.solve(ck)?;
                     // All rows share one variable/origin index for this
                     // group; no per-body scan of accumulated sources.
                     let rows: Vec<_> = settled.iter().map(|(_, row)| *row).collect();
                     let mut roots = ptys.clone();
                     roots.extend([public_ret, ret]);
                     roots.extend(wrow.map(|row| pool.intern_ty(&TyData::Row(row))));
-                    roots.extend(self.closure_caps(r).into_iter().map(|l| self.b.local_ty(l)));
-                    let seed = self.recursive_row_seeds(&rows, &roots, source_base);
-                    // The rollback undoes the discovery's growth; its
-                    // solution goes on in the final traversal.
-                    self.local_rows = Some(crate::local_rows::LocalRows::Discover(discovery));
-                    self.rollback(cp);
-                    let rows = self.restore_row_seeds(seed, bank);
-                    let rows: HashMap<_, _> =
-                        settled.into_iter().map(|(at, _)| at).zip(rows).collect();
-                    own_row = rows.get(&n.index()).copied().unwrap_or(own_row);
-                    self.local_rows = Some(crate::local_rows::LocalRows::Final {
-                        rows,
-                        errors,
-                        diag_base: self.diags.code.len(),
-                        captures,
-                        replay: crate::local_rows::CaptureReplay::new(self.b.body().local_ty.len()),
-                    });
-                    continue;
+                    roots.extend(ck.closure_caps(r).into_iter().map(|l| ck.b.local_ty(l)));
+                    let seed = ck.recursive_row_seeds(&rows, &roots, source_base);
+                    *ck.spec.local_rows_mut() =
+                        Some(crate::local_rows::LocalRows::Discover(discovery));
+                    let at: Vec<_> = settled.into_iter().map(|(at, _)| at).collect();
+                    Ok(Settle::Undo(Ok((seed, at, errors, captures))))
+                })?;
+                match found {
+                    Ok((seed, at, errors, captures)) => {
+                        let rows = self.restore_row_seeds(seed, bank);
+                        let rows: HashMap<_, _> = at.into_iter().zip(rows).collect();
+                        own_row = rows.get(&n.index()).copied().unwrap_or(own_row);
+                        *self.spec.local_rows_mut() = Some(crate::local_rows::LocalRows::Final {
+                            rows,
+                            errors,
+                            diag_base: self.diags.code.len(),
+                            captures,
+                            replay: crate::local_rows::CaptureReplay::new(
+                                self.b.body().local_ty.len(),
+                            ),
+                        });
+                        continue;
+                    }
+                    Err(done) => done,
                 }
-                self.commit(cp);
-            }
+            } else {
+                pass(self)?
+            };
             if opaque.is_some() {
-                self.strict_rets.truncate(strict_before);
+                self.spec.strict_rets_mut().truncate(strict_before);
             }
             if group_root {
                 self.finish_local_rows();
-                self.row_banks.pop();
-                if self.row_banks.is_empty() {
-                    self.row_sources.truncate(source_base);
+                self.spec.row_banks_mut().pop();
+                if self.spec.row_banks.is_empty() {
+                    self.spec.row_sources_mut().truncate(source_base);
                 }
             }
             self.scopes.pop();
@@ -5518,7 +5543,7 @@ impl Ck<'_, '_> {
             }
             _ => None,
         };
-        let expectation = match (want.and_then(|w| self.joins.hint(w)), hint) {
+        let expectation = match (want.and_then(|w| self.spec.joins.hint(w)), hint) {
             (Some(soft), Some(hint)) => {
                 // The result kind comes from the enclosing function; only
                 // the success payload is a soft constructor expectation.
@@ -5553,7 +5578,7 @@ impl Ck<'_, '_> {
         // operand's variable and payload context until that body closes.
         if self.infer.kind_of(pool, ret) == Some(VarKind::General)
             && self.infer.kind_of(pool, t) == Some(VarKind::General)
-            && self.joins.is_site(target)
+            && self.spec.joins.is_site(target)
         {
             let value = self.defer_try(target, (r, t), success, n, e);
             return Ok((value, success));
@@ -5567,15 +5592,15 @@ impl Ck<'_, '_> {
     pub(crate) fn try_return(&mut self, target: Ty, t: Ty, ret: Ty, n: NodeRef<'_>) -> Ty {
         let pool = self.pool();
         let result = self.cx.names.known.result;
-        if self.joins.is_site(target) {
+        if self.spec.joins.is_site(target) {
             match pool.get(t) {
                 TyData::Adt(AdtId::Declared(def), _) if def == self.cx.names.known.option => {
-                    self.joins.propagate(target, true, n.index());
+                    self.spec.joins_mut().propagate(target, true, n.index());
                     let value = self.infer.fresh(pool, VarKind::General);
                     self.optional(value)
                 }
                 TyData::Adt(AdtId::Declared(def), args) if def == result => {
-                    self.joins.propagate(target, false, n.index());
+                    self.spec.joins_mut().propagate(target, false, n.index());
                     let value = self.infer.fresh(pool, VarKind::General);
                     let error = pool.list_items(args)[1];
                     pool.intern_ty(&TyData::Adt(
@@ -5956,7 +5981,10 @@ impl Ck<'_, '_> {
         let keys: Vec<NodeRef<'_>> = n.children().filter(|c| c.kind().is_type()).collect();
         // `req.use.value.counted`: a provider is counted where a counted
         // reference is expected, for one key or for its tuple element.
-        let want = want.map(|w| self.infer.resolve(pool, self.joins.hint(w).unwrap_or(w)));
+        let want = want.map(|w| {
+            self.infer
+                .resolve(pool, self.spec.joins.hint(w).unwrap_or(w))
+        });
         let counted_at = |me: &Self, i: usize| -> bool {
             let Some(w) = want else { return false };
             let w = if keys.len() == 1 {
@@ -6068,4 +6096,10 @@ enum CursorItem {
     Waits,
     /// No `Iterator` impl matches the source, which may be an iterable.
     NoCursor,
+}
+
+impl crate::trial::Outlives for CursorItem {
+    fn names_var_from(&self, pool: hd_types::Types<'_>, first: usize) -> bool {
+        matches!(self, Self::Item(t) if t.names_var_from(pool, first))
+    }
 }

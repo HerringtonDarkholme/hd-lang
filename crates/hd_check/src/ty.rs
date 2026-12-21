@@ -147,7 +147,7 @@ impl Ck<'_, '_> {
 
     /// The value of a reference to a poisoned name.
     pub(crate) fn poison_value(&mut self, n: NodeRef<'_>) -> (Ref, Ty) {
-        self.note_poison_read();
+        self.spec.read_poison_name_mut().set(true);
         (
             self.b.emit(Tag::Poison, NONE, NONE, Ty::POISON, n.index()),
             Ty::POISON,
@@ -198,7 +198,7 @@ impl Ck<'_, '_> {
             .iter()
             .any(|f| f.broken_names.contains(&(path.clone(), sym)))
         {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
             return;
         }
         if self
@@ -767,7 +767,7 @@ impl Ck<'_, '_> {
         let t = self.ty_node_as(n, NameRole::Type)?;
         // A written type reports its local references itself
         // (`local_refs::declarations`).
-        self.note_declared_ty(t);
+        self.spec.declared_tys_mut().insert(t);
         Ok(t)
     }
 
@@ -997,9 +997,9 @@ impl Ck<'_, '_> {
                 if matches!(
                     root.kind(),
                     SyntaxKind::OptionalType | SyntaxKind::ParenType | SyntaxKind::RefType
-                ) && self.annotation_payload == Some(root.index())
+                ) && self.spec.annotation_payload == Some(root.index())
                 {
-                    self.annotation_payload = Some(n.index());
+                    self.spec.annotation_payload_mut().set(Some(n.index()));
                 }
                 let checked = if root.kind() == SyntaxKind::DynType {
                     self.named_ty_as(n, NameRole::Trait)
@@ -1079,7 +1079,7 @@ impl Ck<'_, '_> {
                         // selects none either.
                         // A bound that names no trait was reported, and
                         // left a clause on no trait.
-                        let env = &self.env;
+                        let env = &self.spec.env;
                         let clauses = || env.clauses_of(base).iter().map(|&i| i as usize);
                         if base == Ty::POISON
                             || clauses().any(|i| env.clause_trait()[i] == DefId::NONE)
@@ -1163,7 +1163,7 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
     fn poisoned(&mut self, sym: hd_base::Symbol) -> bool {
         let poisoned = self.is_poison_name(self.cx.names.text(sym));
         if poisoned {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
         }
         poisoned
     }
@@ -1229,10 +1229,11 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
 
     fn tuple_bounded(&self, t: Ty) -> bool {
         let tuple = self.cx.names.known.tuple;
-        self.env
+        self.spec
+            .env
             .clauses_of(t)
             .iter()
-            .any(|&i| self.env.clause_trait()[i as usize] == tuple)
+            .any(|&i| self.spec.env.clause_trait()[i as usize] == tuple)
     }
 
     /// The enclosing trait's `Self` a local type takes is a parameter
@@ -1305,7 +1306,7 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
                 }
             }
             Some(Named::Poison) => {
-                self.note_poison_read();
+                self.spec.read_poison_name_mut().set(true);
                 ConstName::Poison
             }
             _ => ConstName::Unknown,

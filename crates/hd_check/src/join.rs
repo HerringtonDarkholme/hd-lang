@@ -24,6 +24,7 @@ use hd_tir::ir::{Coercion, NONE, Ref, Slot, Tag};
 use hd_types::{Ty, TyData, VarKind};
 
 use crate::body::{Ck, ExpectPosition};
+use crate::trial::Settle;
 
 /// A required type constrains the result; a hint supplies context without
 /// requiring that result (rustc's `Expectation`, `types.newtype.construct`).
@@ -220,13 +221,13 @@ impl Ck<'_, '_> {
             Expectation::Required(want) => run(self, want),
             Expectation::Hint(hint) => {
                 let var = self.infer.fresh(self.pool(), VarKind::General);
-                self.joins.open_hint(var, hint);
+                self.spec.joins_mut().open_hint(var, hint);
                 let out = run(self, Some(var))?;
                 // Once all actual values are known, a compatible hint may
                 // resolve remaining literal classes before their slots fill.
                 self.finish_result_hint(var, Some(var));
                 self.fill_join(var);
-                self.joins.close(var);
+                self.spec.joins_mut().close(var);
                 Ok(out)
             }
         }
@@ -245,7 +246,7 @@ impl Ck<'_, '_> {
         let slot = self.b.reserve();
         let r = slot.as_ref();
         self.b.body_mut().ty[r.0 as usize] = payload;
-        self.joins.defer(
+        self.spec.joins_mut().defer(
             target,
             DeferredTry {
                 operand,
@@ -261,7 +262,7 @@ impl Ck<'_, '_> {
     /// block closes, so their child blocks stay in that function.
     pub(crate) fn finish_tries(&mut self, target: Ty) -> StageResult<()> {
         let pool = self.pool();
-        let deferred = self.joins.deferred(target).to_vec();
+        let deferred = self.spec.joins.deferred(target).to_vec();
         for d in deferred {
             let ret = self.infer.resolve(pool, target);
             self.charge()?;
@@ -333,12 +334,12 @@ impl Ck<'_, '_> {
         if let Some(w) = want
             && (self.strict_opaque_slot(w)
                 || !matches!(pool.get(self.infer.shallow(pool, w)), TyData::Infer(_))
-                || self.joins.is_site(w))
+                || self.spec.joins.is_site(w))
         {
             return w;
         }
         let v = self.infer.fresh(pool, VarKind::General);
-        self.joins.open(v);
+        self.spec.joins_mut().open(v);
         v
     }
 
@@ -355,12 +356,12 @@ impl Ck<'_, '_> {
     ) -> StageResult<T> {
         let result = self.join_target(want);
         // A site the caller's own site passed on is filled by that site.
-        if !self.joins.is_site(result) || want == Some(result) {
+        if !self.spec.joins.is_site(result) || want == Some(result) {
             return run(self, result);
         }
         let out = run(self, result)?;
         self.fill_join(result);
-        self.joins.close(result);
+        self.spec.joins_mut().close(result);
         Ok(out)
     }
 
@@ -371,10 +372,11 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let site = self.infer.resolve(pool, var);
         let propagation = self
+            .spec
             .joins
             .sites
             .get(&var)
-            .filter(|_| !self.joins.failed(var))
+            .filter(|_| !self.spec.joins.failed(var))
             .map_or_else(Vec::new, |s| s.propagation.clone());
         for (optional, at) in propagation {
             let valid = match pool.get(site) {
@@ -396,7 +398,7 @@ impl Ck<'_, '_> {
                 );
             }
         }
-        let values = self.joins.values(var).to_vec();
+        let values = self.spec.joins.values(var).to_vec();
         for v in values {
             let g = self.infer.resolve(pool, v.ty);
             let kind = if self.option_layers(self.resolved(g)) < self.option_layers(site) {
@@ -422,7 +424,7 @@ impl Ck<'_, '_> {
     /// (`req.row.union.literal.direct`) rather than checking `orders`
     /// against the first list's element type.
     pub(crate) fn literal_want(&self, want: Option<Ty>) -> Option<Ty> {
-        want.filter(|w| !self.joins.is_site(*w))
+        want.filter(|w| !self.spec.joins.is_site(*w))
     }
 
     /// A value of type `got` at the site whose join variable is `var`.
@@ -442,29 +444,29 @@ impl Ck<'_, '_> {
         // no different nominal newtype can join it (types.newtype.no-implicit).
         // Keep that value directly, as a required context would, rather than
         // inserting an identity slot which hides constants from lowering.
-        if self.joins.values(var).is_empty()
-            && let Some(hint) = self.joins.hint(var)
+        if self.spec.joins.values(var).is_empty()
+            && let Some(hint) = self.spec.joins.hint(var)
             && !self.pool().has_infer(hint)
             && (self.infer.resolve(self.pool(), got) == hint
                 || self
                     .infer
                     .kind_of(self.pool(), got)
                     .is_some_and(|k| k.literal_default().is_some()))
+            && self.probe_keep(|ck| {
+                Settle::keep_if(
+                    ck.infer.unify(ck.pool(), got, hint).is_ok()
+                        && ck.infer.unify(ck.pool(), var, hint).is_ok(),
+                )
+            })
         {
-            let snap = self.infer.snapshot();
-            if self.infer.unify(self.pool(), got, hint).is_ok()
-                && self.infer.unify(self.pool(), var, hint).is_ok()
-            {
-                return r;
-            }
-            self.infer.rollback(snap);
+            return r;
         }
         if self.join_type(got, var, n, what) {
             // The value's conversion, known when the site closes.
             let slot = self.b.reserve();
             let s = slot.as_ref();
             self.b.body_mut().ty[s.0 as usize] = got;
-            self.joins.push(var, got, (slot, r, n.index()));
+            self.spec.joins_mut().push(var, got, (slot, r, n.index()));
             return s;
         }
         r
@@ -491,7 +493,7 @@ impl Ck<'_, '_> {
         }
         // A site reports once: after a value that does not join, the
         // others are not compared.
-        if self.joins.failed(var) {
+        if self.spec.joins.failed(var) {
             return false;
         }
         // The first value solves the site; an open literal class has solved
@@ -527,11 +529,11 @@ impl Ck<'_, '_> {
             && self.option_layers(gs) < self.option_layers(cur)
             && !(open(gs) && self.infer.kind_of(pool, gs) == Some(VarKind::General))
         {
-            let snap = self.infer.snapshot();
-            if self.unify_join(inner, got) && self.lct_converts(got, inner, true) {
+            if self.probe_keep(|ck| {
+                Settle::keep_if(ck.unify_join(inner, got) && ck.lct_converts(got, inner, true))
+            }) {
                 return true;
             }
-            self.infer.rollback(snap);
             self.no_common_type(var, got, n, what);
             return false;
         }
@@ -541,22 +543,23 @@ impl Ck<'_, '_> {
         if let Some(inner) = self.option_arg(gs)
             && self.option_layers(cur) < self.option_layers(gs)
         {
-            let snap = self.infer.snapshot();
-            if self.unify_join(inner, cur) {
-                let full = self.infer.resolve(pool, gs);
-                let earlier = self.joined_types(var);
-                if !pool.has_infer(full) && earlier.iter().all(|v| self.lct_reaches(*v, full)) {
-                    self.infer.rebind(pool, var, full);
-                    return true;
+            if self.probe_keep(|ck| {
+                if ck.unify_join(inner, cur) {
+                    let full = ck.infer.resolve(pool, gs);
+                    let earlier = ck.joined_types(var);
+                    if !pool.has_infer(full) && earlier.iter().all(|v| ck.lct_reaches(*v, full)) {
+                        ck.infer.rebind(pool, var, full);
+                        return Settle::Keep(true);
+                    }
                 }
+                Settle::Undo(false)
+            }) {
+                return true;
             }
-            self.infer.rollback(snap);
             self.no_common_type(var, got, n, what);
             return false;
         }
-        let snap = self.infer.snapshot();
-        if !self.unify_join(var, got) {
-            self.infer.rollback(snap);
+        if !self.probe_keep(|ck| Settle::keep_if(ck.unify_join(var, got))) {
             self.no_common_type(var, got, n, what);
             return false;
         }
@@ -601,7 +604,7 @@ impl Ck<'_, '_> {
 
     fn joined_types(&self, var: Ty) -> Vec<Ty> {
         let pool = self.pool();
-        let values = self.joins.values(var);
+        let values = self.spec.joins.values(var);
         crate::work::join_work(values.len());
         values
             .iter()
@@ -629,7 +632,7 @@ impl Ck<'_, '_> {
                 "in {what}: two different closures have distinct types, so they have no common type; declare the function type both coerce to, `{signature}`, where the value's type is written"
             );
             self.err(Code::NoCommonType, n, &msg);
-            self.joins.fail(var);
+            self.spec.joins_mut().fail(var);
             return;
         }
         let (shown_cur, shown_got) = (self.show(cur), self.show(g));
@@ -646,7 +649,7 @@ impl Ck<'_, '_> {
             "in {what}: {shown_cur} and {shown_got} have no common type; write the type you mean, as in `let x: T = ...`"
         );
         self.err(Code::NoCommonType, n, &msg);
-        self.joins.fail(var);
+        self.spec.joins_mut().fail(var);
     }
 
     /// The least type that two types meet at by the least common type's

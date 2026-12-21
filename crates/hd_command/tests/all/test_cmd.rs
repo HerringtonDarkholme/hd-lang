@@ -162,6 +162,34 @@ fn json_lists_test_objects_then_the_summary() {
     );
 }
 
+/// `cli.exit.hd-failure`: a report that cannot reach standard output
+/// fails `hd test` with an error on standard error, in text and JSON
+/// alike. Status 1 with nothing on standard error would name no failing
+/// case and no reason (#3269).
+#[test]
+fn a_report_standard_output_refuses_fails_with_its_reason() {
+    let dir = cache("hd-cache-test-unwritten");
+    for format in ["text", "json"] {
+        // A pipe with no reader: every write to it fails.
+        let (reader, stdout) = std::io::pipe().expect("pipe");
+        drop(reader);
+        let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
+            .env("HD_CACHE", crate::shared_objects(&dir))
+            .env_remove("HD_JOBS")
+            .current_dir(package())
+            .args(["test", "--format", format])
+            .stdout(stdout)
+            .output()
+            .expect("run hd test");
+        let stderr = text(&out.stderr);
+        assert_eq!(out.status.code(), Some(101), "{format}: {stderr}");
+        assert!(
+            stderr.starts_with("error: `hd test` could not write its report to standard output: "),
+            "{format}: {stderr}"
+        );
+    }
+}
+
 /// A package of 5,000 cases, 20 in each of 250 modules that each have five
 /// functions of their own, with a failing case in the first module and in
 /// the last (#2035's generator).

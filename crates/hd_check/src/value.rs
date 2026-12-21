@@ -452,8 +452,8 @@ impl Ck<'_, '_> {
             let Some(&l) = self.scopes.base().get(&sym) else {
                 continue;
             };
-            self.mut_params.push((l, parameter));
-            self.mut_locals.push(l);
+            self.spec.mut_params_mut().push((l, parameter));
+            self.spec.mut_locals_mut().push(l);
         }
     }
 }

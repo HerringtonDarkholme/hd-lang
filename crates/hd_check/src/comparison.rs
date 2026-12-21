@@ -238,12 +238,15 @@ impl crate::body::Ck<'_, '_> {
         let member: Vec<_> = member.iter().map(|m| syms.intern(m)).collect();
         if spelled || self.cx.lookup.marks_of(def).any(|m| m.member == member) {
             let owner = self.b.body().item;
-            self.tool_facts.uses.push(hd_resolve::facts::WrittenUse {
-                owner,
-                def,
-                member,
-                span,
-            });
+            self.spec
+                .tool_facts_mut()
+                .uses
+                .push(hd_resolve::facts::WrittenUse {
+                    owner,
+                    def,
+                    member,
+                    span,
+                });
         }
     }
 
