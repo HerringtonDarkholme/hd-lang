@@ -3,7 +3,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use hd_run_wasmtime::internals::host::{Control, Host};
+    use hd_run_wasmtime::internals::host::Host;
     use hd_run_wasmtime::internals::runtime::reactor::{Done, Reactor, Work};
 
     /// Waits until `due` completes something, and returns it.
@@ -243,7 +243,7 @@ mod tests {
         let mut host = Host::placeholder();
         let (work, dropped) = pending_task();
         let h = host.reactor.offload(work).expect("offloads");
-        assert!(host.control(Control::Abort(h)).is_none());
+        host.abort(h);
         assert!(eventually(&dropped), "the task is aborted");
         assert!(!host.waiting(), "nothing pending");
     }

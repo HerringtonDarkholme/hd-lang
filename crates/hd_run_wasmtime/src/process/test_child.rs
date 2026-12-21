@@ -34,7 +34,7 @@ use crate::runtime::reactor::Done;
 use crate::test_engine::TestEnvironment;
 use crate::test_engine::engine::NamedCode;
 use hd_run::stdio::Destination;
-use hd_run::{Grants, Instance, Outcome};
+use hd_run::{Grants, Instance, RunEnd};
 
 /// `Process.run!` of a named test child: refused at once, or running.
 pub enum Start {
@@ -715,21 +715,20 @@ fn run(
             .instantiate_host(&child.module, host)
             .map_err(|error| format!("{error:?}"))
         {
-            Ok(mut instance) => Ok(match instance.init() {
-                Outcome::Exit(0) => hd_run::drive(&mut instance, usize::MAX),
-                other => other,
-            }),
+            Ok(mut instance) => {
+                let end = match instance.init() {
+                    RunEnd::Exit(0) => hd_run::drive(&mut instance, usize::MAX),
+                    other => other,
+                };
+                end.report(|text| instance.store.data_mut().err(text))
+            }
             Err(message) => Err(message),
         }
     };
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return None;
     }
-    Some(match result {
-        Ok(Outcome::Exit(status)) => Ok((i32::from(status), None)),
-        Ok(Outcome::Panic(_)) => Ok((3, None)),
-        Ok(Outcome::Internal(message)) | Err(message) => Err(message),
-    })
+    Some(result.map(|status| (i32::from(status), None)))
 }
 
 impl Named {

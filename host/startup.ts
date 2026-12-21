@@ -1,8 +1,9 @@
 // The Node startup selector. Programs whose only host imports are the two
 // panic-reporting leaves run without loading the provider host; every other
 // program gets node.ts unchanged.
+import { runStatus } from "./gen/run-status.ts";
 import * as messages from "./gen/messages.ts";
-import { CANCEL_STATUS, HostContract, PROGRAM_TIME_LIMIT } from "./run-support.ts";
+import { HostContract, PROGRAM_TIME_LIMIT } from "./run-support.ts";
 import type { RunResult, Sink } from "./core.ts";
 import type { HostEnv } from "./node.ts";
 
@@ -31,7 +32,7 @@ const wasmFrames = (error: Error): [number, number][] =>
     String(error.stack ?? "").matchAll(/wasm-function\[(\d+)\]:0x([0-9a-f]+)/g),
     (match) => [Number(match[1]), parseInt(match[2], 16)] as [number, number],
   );
-const panicOfReport = (report: string): { category: string; message: string } => {
+export const panicOfReport = (report: string): { category: string; message: string } => {
   const text = report.endsWith("\n") ? report.slice(0, -1) : report;
   const colon = text.indexOf(": ");
   return colon < 0
@@ -114,22 +115,24 @@ function createStartupOnlyHost(sink: Sink, deadline: number | null): StartupHost
         // req.entry.deadlock: the spec's category, as every host reports it.
         panic = `${messages.DEADLOCK_CATEGORY}: ${messages.DEADLOCK}\n`;
         sink.err(`panic: ${panic}`);
-        status = 3;
+        status = runStatus("Panic");
         trapped = true;
       } else if (status === -2 || status === -3) {
         sink.err(status === -2 ? messages.CANCELLED : messages.ABANDONED);
-        status = CANCEL_STATUS;
+        status = runStatus("Cancelled");
         cancelled = true;
       }
     } catch (error) {
-      ({ panic, frames } = startupFailure(error, sink, reported));
-      status = 3;
+      const failure = startupFailure(error, sink, reported);
+      panic = failure.panic ?? panic;
+      frames = failure.frames;
+      status = runStatus("Panic");
       trapped = true;
     }
     if (deadline !== null && performance.timeOrigin + performance.now() > deadline) {
       sink.err(PROGRAM_TIME_LIMIT);
       panic = PROGRAM_TIME_LIMIT.slice("panic: ".length);
-      status = 3;
+      status = runStatus("Panic");
       trapped = true;
       frames = [];
     }

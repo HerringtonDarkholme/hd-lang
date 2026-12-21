@@ -3,10 +3,10 @@ use hd_host_abi::messages;
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 
-use hd_run::{Grants, Outcome};
+use hd_run::Grants;
 use wasmtime::Memory;
 
-use super::{Control, Stop};
+use super::Stop;
 use crate::net;
 use crate::runtime::reactor::{Done, Reactor, Stream, Work};
 
@@ -362,11 +362,6 @@ impl Host {
         }
     }
 
-    /// The panic report written, if one was: `CATEGORY: MESSAGE`.
-    pub(crate) fn panic_report(&self) -> Option<&str> {
-        self.panic.as_deref()
-    }
-
     /// Takes `report`, which a step instance wrote, as this instance's
     /// panic, without writing it again (`cli.durable.step.panic`).
     pub(crate) fn adopt_panic(&mut self, report: &str) {
@@ -429,41 +424,23 @@ impl Host {
         Ok(())
     }
 
-    /// The one boundary for operation abort and completed-run cleanup.
-    /// Reusable test instances retain providers only when close is false.
-    pub fn control(&mut self, event: Control) -> Option<Outcome> {
-        let (status, close) = match event {
-            Control::Abort(handle) => {
-                if let Some(Work::Offloaded(Some(Done::Net(done)))) =
-                    self.reactor.remove(handle).map(|op| op.work)
-                {
-                    self.net.unread(done);
-                }
-                return None;
-            }
-            Control::Exit { status, close } => {
-                self.drop_pending();
-                (status, close)
-            }
-            // A trapped run's pending operations can never finish: end
-            // them, so a child it started is killed before the run ends.
-            Control::Trap { close } => {
-                self.drop_pending();
-                (3, close)
-            }
-            // A stopped run's are ended the same way; its status is a
-            // cancelled run's (`cancel.rs`).
-            Control::Stop { close } => {
-                self.drop_pending();
-                (crate::instance::CANCEL_STATUS, close)
-            }
-        };
+    pub fn abort(&mut self, handle: i32) {
+        if let Some(Work::Offloaded(Some(Done::Net(done)))) =
+            self.reactor.remove(handle).map(|op| op.work)
+        {
+            self.net.unread(done);
+        }
+    }
+
+    /// No pending operation can finish after termination. Only reusable
+    /// test instances keep their providers for another run.
+    pub fn finish_run(&mut self, close: bool) {
+        self.drop_pending();
         self.flush();
         if close {
             self.close();
         }
         self.output.drain();
-        Some(Outcome::Exit(u8::try_from(status & 0xff).unwrap_or(1)))
     }
 
     /// Ends every pending operation (`Reactor::drop_all`). What completed

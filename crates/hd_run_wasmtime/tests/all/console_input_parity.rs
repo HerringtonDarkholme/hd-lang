@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use hd_run::{Grants, HostSetup, Limits, Outcome};
+use hd_run::{Grants, HostSetup, Limits};
 use hd_run_wasmtime::{EngineConfig, HostIo};
 use support::{MEM, Program, scratch};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
@@ -212,9 +212,8 @@ fn native_child(file: &Path, status: u8) -> ! {
         HostIo::process(),
         &hd_run_wasmtime::RunOptions::default(),
     )
-    .unwrap()
-    .0;
-    assert_eq!(outcome, Outcome::Exit(status));
+    .unwrap();
+    assert_eq!(outcome.status(), status);
     std::process::exit(i32::from(status));
 }
 

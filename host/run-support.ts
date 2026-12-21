@@ -26,7 +26,6 @@ interface WorkerLike {
 }
 
 export const PROGRAM_TIME_LIMIT = `panic: ${messages.TIME_LIMIT_CATEGORY}: ${messages.TIME_LIMIT}\n`;
-export const CANCEL_STATUS = 130;
 
 // Infinite waits have no timer. A Promise completion cancels a finite
 // deadline rather than leaving one timer behind for each completed call.
@@ -100,20 +99,13 @@ export const reportIn = (fact: string | null | undefined, report: string): strin
 
 const EXIT_GRACE_MS = 500;
 
-export function exitPast(
-  workers: readonly WorkerLike[],
-  status = 0,
-  statusFile: string | null = null,
-): void {
+export function exitPast(workers: readonly WorkerLike[]): void {
   const running = workers.filter((worker) => worker.threadId !== -1);
   if (!running.length) {
     return;
   }
   let left = running.length;
   const timer = setTimeout(() => {
-    if (statusFile) {
-      process.getBuiltinModule("node:fs").writeFileSync(statusFile, `${status}\n`);
-    }
     process.kill(process.pid, "SIGKILL");
   }, EXIT_GRACE_MS);
   for (const worker of running) {

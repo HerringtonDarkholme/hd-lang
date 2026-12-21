@@ -121,25 +121,6 @@ impl std::fmt::Display for Stop {
 
 impl std::error::Error for Stop {}
 
-/// Existing host control events, distinct from reply and wake delivery.
-/// Deadlines become traps through import dispatch or the engine driver;
-/// this boundary owns their final flush and bounded provider cleanup.
-#[derive(Clone, Copy)]
-pub enum Control {
-    Abort(i32),
-    Exit {
-        status: i32,
-        close: bool,
-    },
-    Trap {
-        close: bool,
-    },
-    /// A run the host may cancel that a stop request ended while Wasm ran.
-    Stop {
-        close: bool,
-    },
-}
-
 /// Starts the monotonic clock, so it counts from the process's start.
 pub fn start_clock() {
     now_ns();

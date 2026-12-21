@@ -13,9 +13,7 @@ use std::time::Duration;
 
 use hd_cache::MemoryStore;
 use hd_host_abi::schema::{Contract, Identity, Interface, Method, Value};
-use hd_run::{
-    Consent, Engine, GrantValue, Grants, HostSetup, Instance, Limits, Outcome, StartError,
-};
+use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance, Limits, Outcome, StartError};
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
     Instruction as I, MemorySection, MemoryType, Module as Wasm, StartSection, TypeSection,
@@ -647,7 +645,7 @@ fn a_provider_failure_is_a_host_contract_panic_naming_the_method() {
         &[I::Call(0), I::Drop],
         Some("sensor offline"),
     );
-    assert_eq!(outcome, Outcome::Exit(3));
+    assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with(&format!(
             "panic: host-contract: {SERVER}.read: provider threw sensor offline"
@@ -666,7 +664,7 @@ fn a_provider_returning_from_a_never_method_is_a_host_contract_panic() {
         &[I::Call(0)],
         None,
     );
-    assert_eq!(outcome, Outcome::Exit(3));
+    assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with(&format!(
             "panic: host-contract: {SERVER}.read: package host: the method never returns, but its provider returned"
@@ -999,7 +997,7 @@ fn a_failed_completion_is_a_host_contract_panic_naming_the_method() {
             .unwrap()
             .complete(Err(HostError("sensor offline".into())));
     });
-    assert_eq!(run.outcome, Outcome::Exit(3));
+    assert!(matches!(run.outcome, Outcome::Panic { .. }));
     let error = run.error();
     assert!(
         error.starts_with(&format!(
@@ -1041,7 +1039,7 @@ fn a_pending_call_out_of_place_is_a_host_contract_panic() {
     ];
     for (body, mode, pending_read, message) in cases {
         let run = waited(body, mode, pending_read, drop);
-        assert_eq!(run.outcome, Outcome::Exit(3));
+        assert!(matches!(run.outcome, Outcome::Panic { .. }));
         let error = run.error();
         assert!(
             error.starts_with(&format!("panic: host-contract: {SERVER}.{message}")),
@@ -1382,7 +1380,11 @@ fn a_forged_released_foreign_or_other_trait_handle_calls_no_method() {
     ];
     for (case, body, message) in cases {
         let run = opened(&engine, body);
-        assert_eq!(run.outcome, Outcome::Exit(3), "{case}: {}", run.error);
+        assert!(
+            matches!(run.outcome, Outcome::Panic { .. }),
+            "{case}: {}",
+            run.error
+        );
         assert!(
             run.error
                 .starts_with(&format!("panic: host-contract: {message}")),
@@ -1396,7 +1398,7 @@ fn a_forged_released_foreign_or_other_trait_handle_calls_no_method() {
     let owner = opened(&engine, &[I::Call(0), I::Drop]);
     assert_eq!(owner.outcome, Outcome::Exit(0), "{}", owner.error);
     let foreign = opened(&engine, &[I::I32Const(1), I::Call(4), I::Drop]);
-    assert_eq!(foreign.outcome, Outcome::Exit(3));
+    assert!(matches!(foreign.outcome, Outcome::Panic { .. }));
     assert!(
         foreign
             .error

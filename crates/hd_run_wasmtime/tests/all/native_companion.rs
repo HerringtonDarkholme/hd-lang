@@ -13,9 +13,7 @@ use std::rc::Rc;
 
 use hd_cache::MemoryStore;
 use hd_host_abi::schema::{Contract, Field, Identity, Interface, Method, Value, Variant};
-use hd_run::{
-    Consent, Engine, GrantValue, Grants, HostSetup, Instance, Limits, Outcome, StartError,
-};
+use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance, Limits, Outcome, StartError};
 use hd_run_wasmtime::native::{
     self, CallContext, Completion, HostError, HostResult, NativeCall, Serde,
 };
@@ -1363,7 +1361,7 @@ fn a_generated_companion_answers_the_guest_through_the_engine() {
 fn a_provider_value_failing_its_codec_is_a_host_contract_panic_naming_the_method() {
     use wasm_encoder::Instruction as I;
     let (outcome, error, _) = run_values(&[I::Call(4), I::Drop], made(false));
-    assert_eq!(outcome, Outcome::Exit(3));
+    assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with(
             "panic: host-contract: example.org/ui-tui@0.3.0/values.Values.bad: package host: invalid private object key"
@@ -1514,7 +1512,7 @@ fn a_generated_companion_keeps_returned_handles_until_their_last_release() {
 fn a_handle_in_a_result_that_fails_its_codec_is_released_at_once() {
     use wasm_encoder::Instruction as I;
     let (outcome, error, seen) = run_handles(&[I::Call(6), I::Drop]);
-    assert_eq!(outcome, Outcome::Exit(3));
+    assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with(
             "panic: host-contract: example.org/ui-tui@0.3.0/files.Files.bad: package host: invalid private object key"

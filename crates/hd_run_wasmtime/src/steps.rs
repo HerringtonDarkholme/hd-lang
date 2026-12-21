@@ -170,31 +170,34 @@ fn run(
     inst: &mut crate::instance::WasmtimeInstance,
     mut replied: oneshot::Receiver<Vec<u8>>,
 ) -> Stepped {
-    use hd_run::{Instance as _, Outcome};
+    use hd_run::{Instance as _, RunEnd};
     let outcome = match inst.init() {
-        Outcome::Exit(0) => hd_run::drive(inst, usize::MAX),
+        RunEnd::Exit(0) => hd_run::drive(inst, usize::MAX),
         other => other,
     };
     let host = inst.store.data_mut();
-    // The driver's own panic, a deadlock, has no report yet: the step
-    // writes it, as the caller would.
-    if let Outcome::Panic(p) = &outcome {
-        host.flush();
-        host.report_panic(&p.category, &p.message);
-    }
-    if let Some(report) = host.panic_report() {
-        return Err(Ended::Panic(report.to_owned(), inst.last_frames.clone()));
-    }
+    outcome
+        .report(|text| {
+            host.flush();
+            host.err(text);
+        })
+        .map_err(|e| Ended::Failed(format!("failed: {e}")))?;
     match (outcome, replied.try_recv()) {
-        (Outcome::Exit(0), Ok(reply)) => ran(&reply),
-        (Outcome::Exit(0), Err(_)) => Err(Ended::Failed("ended without a reply".into())),
-        (Outcome::Exit(status), _) => Err(Ended::Failed(format!("exited with status {status}"))),
-        (Outcome::Internal(e), _) => Err(Ended::Failed(format!("failed: {e}"))),
-        // ruled out: reported above.
-        (Outcome::Panic(p), _) => Err(Ended::Panic(
-            format!("{}: {}\n", p.category, p.message),
-            Vec::new(),
-        )),
+        (RunEnd::Exit(0), Ok(reply)) => ran(&reply),
+        (RunEnd::Exit(0), Err(_)) => Err(Ended::Failed("ended without a reply".into())),
+        (
+            RunEnd::Panic {
+                category,
+                message,
+                frames,
+                ..
+            },
+            _,
+        ) => Err(Ended::Panic(format!("{category}: {message}\n"), frames)),
+        (other, _) => Err(Ended::Failed(format!(
+            "exited with status {}",
+            other.status()
+        ))),
     }
 }
 

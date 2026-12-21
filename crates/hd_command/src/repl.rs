@@ -40,7 +40,7 @@ use std::time::Instant;
 
 use crate::engine::{EngineKind, HostIo, Ran, ReplSession, SessionStopper};
 use hd_driver::{EngineTarget, Goal, Host, OptLevel};
-use hd_run::Outcome;
+use hd_run::RunEnd;
 use hd_run::journal::End;
 
 use crate::{HD_FAILURE, Wall, disk, report};
@@ -789,16 +789,8 @@ impl Repl {
             self.program.sources.remove_synthetic(&file);
             return;
         };
-        match outcome {
-            // A panic, a stop or a cancel, reported by the session, or a
-            // program's own exit status.
-            Outcome::Exit(_) => {}
-            Outcome::Panic(p) => {
-                let _ = writeln!(diags, "panic: {}: {}", p.category, p.message);
-            }
-            Outcome::Internal(e) => {
-                let _ = writeln!(diags, "error: {file}: {e}");
-            }
+        if let RunEnd::Internal(e) = outcome {
+            let _ = writeln!(diags, "error: {file}: {e}");
         }
         match end {
             // A stopped input ended partway, so no rebuild repeats it

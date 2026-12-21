@@ -3,7 +3,7 @@
 //! name is read (`UNAVAILABLE`), so nothing below runs. Each item still
 //! says the same thing, in case a caller gets past the check.
 
-use hd_run::{HostSetup, Outcome};
+use hd_run::{HostSetup, RunEnd};
 
 use super::{CaseRun, HostCase, ProgramLimits, TestEnv, TestPrograms};
 
@@ -66,14 +66,14 @@ impl Session {
     }
 }
 
-pub(crate) fn run_program(
+pub(crate) fn run(
     _level: hd_driver::OptLevel,
     _image: hd_run::artifact::Image<'_>,
     _host: &HostSetup,
     _c: &[crate::node::CLibrary],
     _sampling: Option<&std::path::Path>,
     _durable: Option<&super::DurableEngine>,
-) -> Result<(Outcome, Vec<(u32, u32)>), String> {
+) -> Result<RunEnd, String> {
     missing()
 }
 

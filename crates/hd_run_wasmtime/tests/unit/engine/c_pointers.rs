@@ -204,9 +204,8 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         c: std::slice::from_ref(library),
         ..Default::default()
     };
-    let (outcome, _) =
-        hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &setup, io, &options)
-            .expect("the run");
+    let outcome = hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &setup, io, &options)
+        .expect("the run");
     (outcome, String::from_utf8(err.take()).unwrap())
 }
 
@@ -224,7 +223,7 @@ fn a_misaligned_pointer_argument_fails_the_call_and_runs_no_slot() {
     ];
     for (case, body) in cases {
         let (outcome, error) = run(&library, body);
-        assert_eq!(outcome, Outcome::Exit(3), "{case}: {error}");
+        assert!(matches!(outcome, Outcome::Panic { .. }), "{case}: {error}");
         assert!(error.starts_with(message), "{case}: {error}");
     }
     assert_eq!(calls(&held), 0, "no slot ran");
@@ -320,7 +319,7 @@ fn run_wrapped(
         engine: Some(engine),
         ..Default::default()
     };
-    let (outcome, _) =
+    let outcome =
         hd_run_wasmtime::run_wasm(EngineConfig::default(), &module(init), &setup, io, &options)
             .expect("the run");
     (outcome, String::from_utf8(err.take()).unwrap())
@@ -376,7 +375,7 @@ fn a_c_calls_references_are_its_request_and_its_out_buffer_its_reply() {
     // A changed in-buffer is another request.
     replay.lock().unwrap().serving = Some(0);
     let (outcome, error) = run_wrapped(&library, &bump_then_sum(40), &engine);
-    assert_eq!(outcome, Outcome::Exit(3));
+    assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with("panic: durable-unsupported: diverged at `bump`"),
         "{error}"

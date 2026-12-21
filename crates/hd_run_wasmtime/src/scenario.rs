@@ -2,7 +2,7 @@
 //! steps the Node worker drives, over the same scenario exports, so both
 //! engines judge a scenario fixture alike.
 
-use hd_run::{Engine, HostSetup, Instance, Outcome};
+use hd_run::{HostSetup, Instance, RunEnd};
 
 use crate::engine::{WasmtimeEngine, thread_stack};
 use crate::{EngineConfig, RuntimeProfile};
@@ -106,7 +106,7 @@ fn drive(
     let mut inst = started.map_err(|e| match e {
         StartError::Refused(m) | StartError::Engine(m) => m,
     })?;
-    if !matches!(inst.init(), Outcome::Exit(0)) {
+    if !matches!(inst.init(), RunEnd::Exit(0)) {
         return Ok(1);
     }
     match scenario {
@@ -119,8 +119,7 @@ fn drive(
             // The host's cancel, as a Ctrl-C makes it, and its drive of
             // the cleanup: the run must end cancelled.
             interrupt.request();
-            if hd_run::drive(&mut inst, usize::MAX) != Outcome::Exit(130)
-                || inst.cancelled.is_none()
+            if hd_run::drive(&mut inst, usize::MAX) != RunEnd::Cancelled || inst.cancelled.is_none()
             {
                 return Ok(1);
             }
@@ -159,7 +158,7 @@ fn drive(
 /// already on standard error, and the status is 3.
 fn trapped(inst: &mut crate::WasmtimeInstance, e: &wasmtime::Error) -> i32 {
     match inst.trapped(e) {
-        Outcome::Exit(status) => i32::from(status),
+        RunEnd::Exit(status) => i32::from(status),
         _ => 1,
     }
 }

@@ -5,7 +5,7 @@ use super::engine::{EngineConfig, WasmtimeEngine, thread_stack};
 use crate::cancel::HostInterrupt;
 use crate::host::HostIo;
 use crate::profiles::RuntimeProfile;
-use hd_run::{Engine, HostSetup, Instance, LoadError, Outcome, StartError};
+use hd_run::{HostSetup, Instance, LoadError, RunEnd, StartError};
 
 /// The streams and status of a run whose output a caller keeps.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -95,21 +95,18 @@ fn capture(
         read,
         ..RunOptions::default()
     };
-    let (outcome, _, value) = run_image(
+    let (outcome, value) = run_image(
         config,
         hd_run::artifact::Image::Wasm(wasm),
         setup,
         io,
         &options,
     )?;
-    let status = match outcome {
-        Outcome::Exit(code) => code,
-        Outcome::Panic(p) => return Err(format!("panic: {}: {}", p.category, p.message)),
-        Outcome::Internal(e) => return Err(e),
-    };
+    let mut stderr = err.take();
+    let status = outcome.report(|text| stderr.extend_from_slice(text.as_bytes()))?;
     let captured = Captured {
         stdout: out.take(),
-        stderr: err.take(),
+        stderr,
         status,
     };
     Ok((captured, value))
@@ -139,8 +136,8 @@ pub struct RunOptions<'a> {
     pub engine: Option<&'a crate::host::Wrapped>,
 }
 
-/// How a run ended, the trap's frames, and the global it was asked to read.
-type Ran = (Outcome, Vec<(u32, u32)>, Option<i32>);
+/// How a run ended, and the global it was asked to read.
+type Ran = (RunEnd, Option<i32>);
 
 /// Runs `wasm` to its end on a thread with the stack it needs, its
 /// standard streams on `io`. Returns the outcome and the Wasm frames of
@@ -153,7 +150,7 @@ pub fn run_wasm(
     setup: &HostSetup,
     io: HostIo,
     options: &RunOptions<'_>,
-) -> Result<(Outcome, Vec<(u32, u32)>), String> {
+) -> Result<RunEnd, String> {
     run_image(
         config,
         hd_run::artifact::Image::Wasm(wasm),
@@ -161,7 +158,7 @@ pub fn run_wasm(
         io,
         options,
     )
-    .map(|(outcome, frames, _)| (outcome, frames))
+    .map(|(outcome, _)| outcome)
 }
 
 /// [`run_wasm`] for an explicitly selected native image, through the
@@ -178,7 +175,7 @@ pub unsafe fn run_native(
     setup: &HostSetup,
     io: HostIo,
     options: &RunOptions<'_>,
-) -> Result<(Outcome, Vec<(u32, u32)>), String> {
+) -> Result<RunEnd, String> {
     run_image(
         EngineConfig::pipeline(hd_base::OptLevel::Optimized),
         hd_run::artifact::Image::Native(native),
@@ -186,7 +183,7 @@ pub unsafe fn run_native(
         io,
         options,
     )
-    .map(|(outcome, frames, _)| (outcome, frames))
+    .map(|(outcome, _)| outcome)
 }
 
 #[allow(unsafe_code)]
@@ -253,7 +250,7 @@ fn run_image(
                     inst.resume_durable()?;
                 }
                 let outcome = match inst.init() {
-                    Outcome::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
+                    RunEnd::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
                     other => other,
                 };
                 if options.engine.is_some() {
@@ -263,7 +260,7 @@ fn run_image(
                     sampling.finish()?;
                 }
                 let value = options.read.and_then(|name| inst.global_i32(name));
-                Ok((outcome, std::mem::take(&mut inst.last_frames), value))
+                Ok((outcome, value))
             })
             .map_err(|e| e.to_string())?
             .join()

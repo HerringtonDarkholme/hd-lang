@@ -1,5 +1,5 @@
 use hd_cache::MemoryStore;
-use hd_run::{Engine, Grants, HostSetup, Limits};
+use hd_run::{Grants, HostSetup, Limits};
 use hd_run_wasmtime::internals::process::test_child;
 use hd_run_wasmtime::internals::runtime::reactor::{Reactor, Work};
 use hd_run_wasmtime::internals::test_engine::{
