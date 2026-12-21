@@ -74,8 +74,9 @@ the rule text, so the report marks it "heuristic":
 ## Auditing Style
 
 `audit` checks the chapters against [STYLE.md](../spec/STYLE.md) and prints a
-summary by chapter. Its findings are warnings; `--strict` makes any warning
-exit 1, and `--list` prints each one.
+summary by chapter. With `--strict`, any warning causes exit status 1.
+Use `--list` to print each finding. The `check-spec` task runs the same
+audit in strict mode and lists findings on failure.
 
 | Kind | Finding |
 | --- | --- |
