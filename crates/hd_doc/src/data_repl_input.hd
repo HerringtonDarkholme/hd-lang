@@ -1,0 +1,7 @@
+use std.cmp.min
+fn read(n: *mut i32) -> i32: *n
+fn example!():
+    x := box(0)
+
+    read(x)
+example!()

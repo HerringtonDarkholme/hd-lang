@@ -228,11 +228,20 @@ test("doc layout takes colors, syntax and fonts from the site theme", async () =
   assert.doesNotMatch(layout, /#[\da-f]{3,8}\b|(?:rgb|hsl|light-dark)\(|@font-face|color-scheme:/i);
 });
 
-test("Run needs a known browser grant and preserves a complete input", () => {
+test("Run needs a known browser grant and rebuilds the input from the shown lines", () => {
   const source = "use std.cmp.min\n\nassert_equal(min(3, 5), 3)";
-  const input = "use std.testing.assert_equal\n" + source;
+  const input: (string | [number, number, number])[] = [
+    "use std.testing.assert_equal",
+    [0, 2, 0],
+    "fn example!():",
+    [2, 3, 4],
+    "example!()",
+  ];
   const example = { source, repl: { input, capabilities: [] } };
-  assert.equal(exampleInput(example), input);
+  assert.equal(
+    exampleInput(example),
+    "use std.testing.assert_equal\nuse std.cmp.min\n\nfn example!():\n    assert_equal(min(3, 5), 3)\nexample!()",
+  );
   assert.ok(runnable(example));
   assert.equal(runnable({ source }), false);
   assert.ok(granted(["Console", "Clock", "Random", "Args"]));
@@ -242,13 +251,18 @@ test("Run needs a known browser grant and preserves a complete input", () => {
   assert.equal(runnable({ source, repl: { input, capabilities: ["FsWrite"] } }), false);
 });
 
-test("Run keeps top-level suspension, indentation and blank lines", () => {
-  const source = "fn echo!():\n    pass\n\necho!()";
+test("Run keeps a padded body's blank lines empty and follows moved lines", () => {
+  const source = "x := 1\n\nassert(x == 1)\nfn one() -> i32: 1";
   const repl = { capabilities: [] };
-  assert.equal(exampleInput({ source, repl }), source);
-  const prefix = "use std.testing.assert\n";
-  const checked = source + "\nassert(true)";
-  assert.equal(exampleInput({ source: checked, repl: { ...repl, prefix } }), prefix + checked);
-  const input = "fn echo!():\n    pass\necho!()";
-  assert.equal(exampleInput({ source, repl: { ...repl, input } }), input);
+  const input: (string | [number, number, number])[] = [
+    [3, 4, 0],
+    "fn example!():",
+    [0, 3, 4],
+    "example!()",
+  ];
+  assert.equal(
+    exampleInput({ source, repl: { ...repl, input } }),
+    "fn one() -> i32: 1\nfn example!():\n    x := 1\n\n    assert(x == 1)\nexample!()",
+  );
+  assert.equal(exampleInput({ source, repl }), "");
 });
