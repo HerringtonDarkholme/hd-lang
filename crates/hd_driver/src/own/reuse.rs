@@ -50,6 +50,9 @@ use hd_types::TyList;
 use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
 use super::{Env, Inlined, Node, Summaries, keep_wire, named, walk};
 
+mod recorded;
+pub(super) use recorded::Recorded;
+
 /// What a recorded summary query asked: one map's entry of a node, by
 /// [`Run::stable_id`], and a parameter where the answer is per parameter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -127,25 +130,28 @@ thread_local! {
     static LOGS: RefCell<Vec<Log>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Records query `kind` of `node` (`id`) and parameter `k` for the
-/// innermost component being recorded, with its answer now.
-pub(super) fn note(all: &Summaries, kind: Kind, node: Node, id: Hash128, k: u32) {
-    record(kind, node, id, k, || all.answer(kind, Some(node), id, k));
-}
-
-/// [`note`] of a query the summaries do not hold, with its `answer`.
-pub(super) fn note_answer(kind: Kind, node: Node, id: Hash128, answer: Hash128) {
+/// Records query `kind` of `node` (`id`), which the summaries do not
+/// hold, with its `answer`.
+fn note_answer(kind: Kind, node: Node, id: Hash128, answer: Hash128) {
     record(kind, node, id, 0, || answer);
 }
 
 /// Records query `kind` of the program, not of a node's summary
 /// ([`Kind::Constants`]), with its `answer`.
-pub(super) fn note_program(kind: Kind, id: Hash128, answer: Hash128) {
+fn note_program(kind: Kind, id: Hash128, answer: Hash128) {
     record_in(kind, None, id, 0, || answer);
 }
 
+/// Records query `kind` of `node` (`id`) and parameter `k` for the
+/// innermost component being recorded, with `answer`, computed only when
+/// one is ([`Recorded`]'s accessors).
 fn record(kind: Kind, node: Node, id: Hash128, k: u32, answer: impl FnOnce() -> Hash128) {
     record_in(kind, Some(node), id, k, answer);
+}
+
+/// Whether a recording is open on this thread.
+fn recording_now() -> bool {
+    LOGS.with_borrow(|logs| !logs.is_empty())
 }
 
 fn record_in(
@@ -228,6 +234,8 @@ fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
     r.ok().then_some(asks)
 }
 
+/// The program-wide answers the passes and the walk read besides the
+/// summaries, each recorded with its answer in the call that gives it.
 impl Env<'_> {
     /// [`hd_opt::inline::OptEnv::sole_caller`], noted in the run's reads.
     pub(super) fn noted_sole_caller(&self, def: hd_base::DefId) -> Option<hd_base::DefId> {
@@ -235,6 +243,46 @@ impl Env<'_> {
         let (caller, answer) = self.caller_answer(id);
         note_program(Kind::Caller, id, answer);
         caller
+    }
+
+    /// The top-level bindings of module `m`, whose init body is `init`,
+    /// that only their statement stores ([`Run::module_constants`]).
+    /// Whether a binding is constant depends on every body of its module,
+    /// which may reassign it, so each asker records the set's digest,
+    /// whatever its answer, and a release build reuses a fold through one
+    /// only while it holds ([`Kind::Constants`]). A std module changes
+    /// only with the toolchain, which keys the store.
+    pub(super) fn module_constants(
+        &self,
+        m: usize,
+        init: hd_base::DefId,
+    ) -> Option<&HashSet<hd_base::DefId>> {
+        let run = self.run;
+        let (constants, digest) = run.module_constants(m)?;
+        if usize::from(run.table.modules[m].package) + 1 != run.table.packages.len() {
+            note_program(Kind::Constants, run.names().path_hash(init), *digest);
+        }
+        Some(constants)
+    }
+
+    /// The selected signature's concrete layout, not the generic source
+    /// signature, decides Copy/Drop eligibility.
+    pub(crate) fn return_loan_layout(&self, item: hd_base::DefId, args: TyList) -> Option<u8> {
+        let node = self.node(item, args);
+        // The memos below read `item`'s checked body once per run, for
+        // whichever body asks first, so a recording reads the answer of a
+        // summarized node, which a later build can ask again
+        // ([`Kind::ReturnLoan`]), and the body of any other.
+        let (answer, _) = super::reading(|| self.memo_return_loan(node, args));
+        if let Some(all) = &self.run.summaries {
+            let id = self.run.stable_id(node);
+            if lock(&all.nodes).contains_key(&id) {
+                note_answer(Kind::ReturnLoan, node, id, loan_answer(answer));
+            } else {
+                super::note_reads(&[item]);
+            }
+        }
+        answer
     }
 }
 
@@ -362,7 +410,7 @@ fn unchanged(
 }
 
 /// A `return_loan_layout` answer.
-pub(super) fn loan_answer(p: Option<u8>) -> Hash128 {
+fn loan_answer(p: Option<u8>) -> Hash128 {
     optional(p.map(u64::from))
 }
 
@@ -419,43 +467,7 @@ impl Summaries {
     fn answer(&self, kind: Kind, node: Option<Node>, id: Hash128, k: u32) -> Hash128 {
         // A node no map holds an entry of answers as absent.
         let node = node.or_else(|| lock(&self.nodes).get(&id).copied());
-        match kind {
-            Kind::Memory => memory_answer(node.and_then(|n| lock(&self.memory).get(&n).copied())),
-            Kind::Fields => {
-                let row = node.and_then(|n| {
-                    let rows = lock(&self.fields);
-                    let row = rows.get(&n)?.iter().find(|r| r.0 == k)?;
-                    Some(row.1.clone())
-                });
-                let mut h = StableHasher::new("summary-fields");
-                match row {
-                    None => h.u8(0),
-                    Some(None) => h.u8(1),
-                    Some(Some(fields)) => {
-                        h.u8(2);
-                        h.len(fields.len());
-                        for &f in &fields {
-                            h.u32(f);
-                        }
-                    }
-                }
-                h.finish()
-            }
-            Kind::Exclusive => {
-                optional(node.and_then(|n| lock(&self.exclusive).get(&n).map(|e| e.0)))
-            }
-            Kind::Lent => optional(node.and_then(|n| lock(&self.lent).get(&n).copied())),
-            Kind::Read => optional(lock(&self.read).get(&(id, k)).map(|&b| u64::from(b))),
-            Kind::Lends => {
-                let read = lock(&self.read).get(&(id, k)).copied();
-                let lent = || node.and_then(|n| lock(&self.lent).get(&n).copied());
-                optional(Some(u64::from(
-                    read.unwrap_or_else(|| lent().is_some_and(|m| lends(m, k))),
-                )))
-            }
-            // Asked of the environment and the program ([`unchanged`]).
-            Kind::ReturnLoan | Kind::Body | Kind::Constants | Kind::Caller => Hash128::default(),
-        }
+        self.recorded.answer(kind, node, id, k)
     }
 }
 
@@ -633,22 +645,22 @@ impl Run<'_> {
                 lock(&all.by_item).insert(m, s);
             }
             if let Some(fields) = wrote.fields {
-                lock(&all.fields).insert(m, fields);
+                all.recorded.set_fields(m, fields);
             }
             if let (Some(relies), Some(copy)) = (wrote.exclusive, exclusive) {
-                lock(&all.exclusive).insert(m, (relies, std::sync::Arc::new(copy)));
+                all.recorded
+                    .set_exclusive(m, (relies, std::sync::Arc::new(copy)));
             }
             if let Some(lent) = wrote.lent {
-                lock(&all.lent).insert(m, lent);
+                all.recorded.set_lent(m, lent);
             }
             let (body, named) = body;
             out.push((m, body, wrote.hash, named));
         }
         // The readers' first answers, as the passes inserted them.
-        let mut read = lock(&all.read);
         for (ask, answer) in asks {
             if ask.kind == Kind::Lends {
-                read.entry((ask.id, ask.k)).or_insert(answer.0 & 1 != 0);
+                all.recorded.replay_read(ask.id, ask.k, answer.0 & 1 != 0);
             }
         }
         Some(out)
@@ -892,13 +904,13 @@ impl Run<'_> {
             let Some((hash, wire)) = wires.remove(m) else {
                 return;
             };
-            let exclusive = lock(&all.exclusive).get(m).cloned();
+            let (fields, exclusive, lent) = all.recorded.wrote(*m);
             let wrote = Wrote {
                 hash,
                 summary: lock(&all.by_item).get(m).copied(),
-                fields: lock(&all.fields).get(m).cloned(),
+                fields,
                 exclusive: exclusive.as_ref().map(|e| e.0),
-                lent: lock(&all.lent).get(m).copied(),
+                lent,
             };
             wrote.write(&mut meta);
             sections.push(wire);
