@@ -1,4 +1,4 @@
-# New Compiler Design: Runtime And Host Interface
+# Compiler Design: Runtime And Host Interface
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
@@ -84,7 +84,9 @@ pub struct HostMethod {
 }
 pub static TABLE: &[HostTrait];         // capability traits
 pub static RUNNERS: &[HostTrait];       // WorkerPort, TestRunner, TestExecution, TestEngine
-pub static HANDLES: &[HostTrait];       // Net's TcpStream, TcpListener, UdpSocket
+pub static HANDLES: &[HostTrait];       // handle traits: Net's sockets, files, child processes,
+                                        // standard input, a served request's Http, Clock and Console
+pub static PROVIDER_BRIDGES: &[ProviderBridge];  // a public capability over a wire trait (std.http)
 pub const PRIMITIVES: &[&str];          // the hd:prim imports
 ```
 
@@ -92,7 +94,7 @@ pub const PRIMITIVES: &[&str];          // the hd:prim imports
 `is_known_import` reads the table's import names. Std's capability traits
 remain declared in `lib/std`; tests check the table against them.
 Wasmtime and JS codecs and method descriptors come from the ABI
-model, `host/gen/abi.json`, lists every method of the three tables with
+model: `host/gen/abi.json` lists every method of the three tables with
 the std types its values cross as, and each struct, enum and newtype
 those types reach, read from `lib/std`'s declarations. From it:
 
@@ -131,7 +133,7 @@ wasmtime, never enabled by the default host.
 | scalars only, never waits | one function with Wasm parameters and results | `hd:Clock` `now() -> i64` |
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
-| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64` | |
+| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish` (`hd_host_abi::RUNTIME_IMPORTS`) | |
 | host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 An `i32` argument is unsigned on both hosts: a length, an address, a
@@ -270,8 +272,8 @@ the codecs generated from the ABI model (`host/gen/abi.ts`), built on
   its range; a failure is the `host-contract` panic.
 - **Host handles.** A handle trait (`hd_host_abi::HANDLES`) becomes a
   trait value whose payload is a struct of the number and whose vtable's
-  slots (`Helper::HandleSlot`) call `hd:Net` `<Trait>.<method>` with the
-  number first. The host keeps a closed handle's number, so every later
+  slots (`Helper::HandleSlot`) call `<Trait>.<method>` in the import
+  module of the capability that made the handle, with the number first. The host keeps a closed handle's number, so every later
   call on it is `NetError.Closed`
   ([`std-net.handles.closed`](../../spec/std/net.md#r-std-net.handles.closed)).
   A supertrait's vtable, as `std.ops.AsyncDisposable`'s, is built the same
@@ -299,32 +301,12 @@ the codecs generated from the ABI model (`host/gen/abi.ts`), built on
   ([`module.boundary.cycle.tracked`](../../spec/lang/10-modules.md#r-module.boundary.cycle.tracked)).
   A package schema writes the type as a `Rec(id, body)` binder whose
   recurrences are `Ref(id)`.
-  Maps, functions and other trait values do not cross yet; a host method
+  Maps, functions and other trait values do not cross; a host method
   over one stops at Link as unsupported.
 
-The structured values of the ABI table, byte by byte:
-
-| Value | Bytes |
-| --- | --- |
-| `string`, `Path` | length, then the UTF-8 bytes |
-| `List[u8]` | length, then the bytes |
-| `string?` | `0`, or `1` and the string |
-| `List[string]` | count, then each string |
-| `Entry` | its path, its kind's index (`File` 0, `Directory` 1, `Symlink` 2), its size |
-| `Entry?` | `0`, or `1` and the entry |
-| `List[Entry]` | count, then each entry |
-| `Result[T, E]` | `0` and the `T`, or `1` and the `E` |
-| `FsError` | the variant index (`NotFound` 0, `PermissionDenied` 1, `NotGranted` 2, `AlreadyExists` 3, `NotADirectory` 4, `IsADirectory` 5, `InvalidUtf8` 6, `Other` 7), then its path, or `Other`'s message |
-| `ConsoleStream` | `0` (`Stdout`), `1` (`Stderr`) or `2` (`Stdin`) |
-| `ConsoleError` | `0` (`Closed`), `1` then a `ConsoleStream` (`NotGranted`), or `2` then a signed error code (`Other`) |
-| `ProcessOutput` | stdout, stderr, the status (zigzag), then the program name |
-| `ProcessError` | the variant index (`NotFound` 0, `PermissionDenied` 1, `NotGranted` 2, `Other` 3), then the program of `NotFound` and `PermissionDenied`, or `Other`'s message |
-| `HostError` | the variant index (`NotGranted` 0, `Unsupported` 1), then its name |
-| `Request` | its method's index (`Get` 0 to `Options` 6, then `Other` 7 and its name), its URL, query pairs and header pairs (each a count, then each name and value), its body, and its `usize` redirect limit |
-| `Response` | its status, its header pairs, its body |
-| `NetError` | the variant index (`NotGranted` 0, `InvalidAddress` 1, `Dns` 2, `Refused` 3, `Timeout` 4, `Closed` 5, `Other` 6), then its text, except `Timeout` and `Closed`, which have none; a handle's method returns it too |
-| `Datagram` | its bytes, its host, its port |
-| `HttpError` | the variant index (`NotGranted` 0, `InvalidUrl` 1, `Dns` 2, `Connect` 3, `Tls` 4, `Timeout` 5, `TooManyRedirects` 6, `Other` 7), then its text, which `Timeout` lacks |
+Every type of the ABI table crosses by these rules. `host/gen/abi.json`
+lists each one with its fields and variants in declaration order, which
+is the byte order.
 
 So `Result[string?, ConsoleError]` is `0 0` at the end of input, `0 1`
 and the line for a line, `1 0` for `Closed`, or `1 2` and a zigzag code
@@ -356,8 +338,8 @@ the variant index and the path.
   trait's provider, so a method the model adds does not compile until a
   provider handles it. Each provider is one module with one `call` entry
   (`console`, `sys` for `Clock`, `Sys`, `Random`, `Args` and `Env`, `fs`,
-  `process`, `http`, `net`, `testing::provider`, and `profiles` for the
-  fixtures); the plumbing they share is `runtime/` (the reactor and its
+  `process`, `http`, `net`, `server::provider` for `HttpServer`,
+  `workers`, `testing::provider`, and `profiles` for the fixtures); the plumbing they share is `runtime/` (the reactor and its
   handles, the `hd-io` runtime, the epoch ticker) and `host/offload.rs`
   (a `.start` that offloads, and its `.finish`). A provider decodes its arguments and encodes its result with the
   generated std types. It decodes every argument before any grant or
@@ -450,10 +432,9 @@ JSPI or `WebAssembly.promising` wrappers.
 | --- | --- | --- |
 | time (`--time-limit`, a test's `timeout`) | epoch interruption: one `hd-epochs` thread per process, started only when a store has a deadline, increments every registered engine's epoch every 10 ms; the store's epoch callback checks the wall clock, which stays authoritative. Only code compiled for it has the checks (`EngineConfig::epochs`): a run with a time limit or guest sampling, a test, a REPL session. A plain run's code, and its release image, have none; a release image is keyed by the choice, and a plain one refuses a run that needs them | `time-limit`; a pending host wait is cut at the same deadline |
 | an embedder's cancel (`HostInterrupt`) | `cancel.rs`: the request sets a flag and wakes the reactor. A request found in a host wait becomes a repoll that calls `hd.cancel`, then `hd.abandon` at the next request or at the cleanup deadline, which the wait honors as a timer; a request found in Wasm stops it through the epoch callback, so the store needs epochs. `hd run` sets none: an unhandled Ctrl-C ends `hd` by the signal, after its handler kills the children's process groups (`hd_run::groups`, `cli.cancel.kill`) | the run ends cancelled or stopped, status 130 |
-| initial GC heap size | 64 MiB for `hd run`; 0 for `hd test`'s heaps, which start empty and grow on demand, so a pooled store reserves nothing before its case allocates. wasmtime's copying collector otherwise re-copies a moderate long-lived set on every collection without growing the heap | none; it only sets where growth starts |
-| GC heap and the exchange buffer | no limit of the host's own: the engine's memory reservations and the machine. A failed linear-memory growth makes `memory.grow` return `-1`, which the writer turns into `heap-exhausted` (§17.3); a GC allocation that fails after a collection traps | `heap-exhausted` |
+| linear memory and the exchange buffer | no limit of the host's own: the engine's memory reservations and the machine. A failed growth makes `memory.grow` return `-1`, which the writer turns into `heap-exhausted` (§17.3) | `heap-exhausted` |
 | stack | `Config::max_wasm_stack`, 16 MiB by default | `stack-exhausted` |
-| instances, tables, memories, GC heaps in `hd test` | the pooling allocator's totals, one slot per worker plus shrink spares. The runner never runs more stores at once than the pool has slots, so exhaustion means a bug | an internal error naming the limit |
+| instances, tables, memories in `hd test` | the pooling allocator's totals, one slot per worker plus shrink spares. The runner never runs more stores at once than the pool has slots, so exhaustion means a bug | an internal error naming the limit |
 
 **Test timeouts on Node.** A test case's `timeout` is evaluated first in
 its instance and reported with `TestRunner.report_timeout`

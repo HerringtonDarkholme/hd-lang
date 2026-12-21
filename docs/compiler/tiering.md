@@ -2,16 +2,11 @@
 
 Part of the [compiler design](ARCHITECTURE.md). The pipelines are
 in `crates/hd_opt` ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md));
-this file gives the model behind it and the two pipelines. Numbers marked
-"estimate" are not measurements.
+this file gives the model behind it and the two pipelines.
 
-The owner's direction:
-
-> "we need very fast dev time compilation that crappy output is allowed,
-> and blazingly fast/lean artifact for release build, which can be slow."
->
-> "preferably each optimization can be a single pass, and we can compose
-> them."
+The owner asks for very fast dev compilation, where poor output is
+allowed, and fast and lean release artifacts, which may compile slowly.
+Each optimization is preferably a single pass, so that passes compose.
 
 ## Summary
 
@@ -32,9 +27,8 @@ The owner's direction:
   collection applies. The inliner and the structure and fact folds copy
   callee bodies into their callers (`hd_opt::inline`), and the ownership
   passes splice statements into each body (`hd_tir::own`, `splice`).
-- **Pass count is not where compile time goes; machine code is.** One
-  linear pass over the 10k-line application costs an estimated 1 to 5 ms;
-  Cranelift costs an estimated 640 ms on the same program.
+- **Pass count is not where compile time goes; machine code is.** A
+  linear pass over TIR is far cheaper than Cranelift on the same program.
 
 ## 1. Pass Architecture: What Passes Cost
 
@@ -96,8 +90,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   module-level cleanup (`Module::optimize`: `constants`, branch folds,
   `static_values`, `quiet_functions`, `count_tests::lower`, the
   `locals` fixpoints, `tables::lower`) runs only in optimized builds.
-  On md-reader this took a cold dev build from about 1.78 to 1.36 s of
-  CPU at one job, for a dev `.wasm` about 40% larger and slower.
+  A dev build trades a larger, slower `.wasm` for less compile time.
 - Cranelift `OptLevel::None` with the backtracking register allocator
   (`hd_run_wasmtime::EngineConfig::pipeline`). On V8, Liftoff and tier-up
   already give a fast first tier.
@@ -114,9 +107,7 @@ turns GC off (`wasm_gc(false)`, `hd_run_wasmtime/src/engine.rs`). Release
 output lowers marked calls to `return_call`, so Winch could take dev
 modules only.
 
-Winch compiles hd's dev output: on a generated 200k-line package it takes
-0.23 s CPU against Cranelift's 0.83 s at opt level 0. `hd_run_wasmtime`
-has no Winch setting; whether Winch becomes the dev tier is open.
+`hd_run_wasmtime` has no Winch setting.
 
 ### 2.4 Lazy Compilation
 
@@ -151,17 +142,13 @@ Release builds write `hd.names` instead of `name`.
 
 ### 3.2 Binaryen
 
-Binaryen is absent from the emitted-program pipeline. Separately, the
-web compiler asset build applies its pinned Binaryen passes
+Binaryen is not part of the emitted-program pipeline. The web compiler asset build applies its pinned Binaryen passes
 (`tools/src/web_build.hd`); that changes the compiler download, not hd
 program compilation.
 
 ### 3.4 Cranelift In Release
 
-Cranelift `OptLevel::Speed` with the backtracking allocator. wasmtime's
-own inliner (off by default, cross-module first) is not used; hd inlines
-with hd types in view. Turned on, it ran binary_trees 29% slower and
-raised related_post_gen's compile peak from 462 to 796 MB.
+Cranelift `OptLevel::Speed` with the backtracking allocator. wasmtime's own inliner (off by default, cross-module first) is not used; hd inlines with hd types in view.
 
 ## 4. Divergence Between Tiers
 
@@ -174,7 +161,7 @@ raised related_post_gen's compile peak from 462 to 796 MB.
 | the depth at which `stack-exhausted` fires | yes, by pipeline | inlining and specialization change frame sizes |
 | the point at which `heap-exhausted` fires | yes, by pipeline | scalar replacement removes allocations |
 | timing, and so `time-limit` | yes | always |
-| backtrace frame lists | yes, by pipeline | inlined frames vanish unless `hd.lines` records inline call sites |
+| backtrace frame lists | yes, by pipeline | inlining changes which calls have frames; `hd.inlined` records inlined ones beside `hd.lines` |
 | program output, panic category, panic site, effect order | **never** | every release pass must preserve them |
 | `is`, `TypeId`, `Debug` of a type | **never** | layouts are the same in both pipelines |
 | `MIN / -1`, division by zero, bounds checks | **never** | [`types.arith.always`](../../spec/lang/04-type-system.md#r-types.arith.always) |
@@ -203,8 +190,6 @@ raised related_post_gen's compile peak from 462 to 796 MB.
   through the optimized pipeline; CI runs the driver tier once per
   pipeline, the optimized run on both Node and wasmtime.
 ## 5. Tests And Tiers
-
-### 5.3 Recommendation
 
 - `hd test` runs in the dev pipeline with the test profile, as the spec
   says ([`cli.profile.test`](../../spec/cli/command-line.md#r-cli.profile.test)).
@@ -257,7 +242,8 @@ engine target (`V8`, `Wasmtime`, `Browser`) and the level (`Dev`,
 measurements found one best value for both engines
 ([crates/hd_opt/DESIGN.md](../../crates/hd_opt/DESIGN.md) §8); wasmtime's
 rows add `INLINE_COUNTS` and drop `cold_spill`, and its optimized row
-adds `MUL_DIVIDE` and `LOCAL_READERS`. Keying by target, not by
+adds `MUL_DIVIDE`, `LOCAL_READERS`
+and `DOUBLE_ADD`. Keying by target, not by
 level alone, gives lowering that depends on the engine (the closure code
 field) one place to live.
 
@@ -283,9 +269,7 @@ callees of at most 64 TIR instructions (`max_insts`), and a specialized
 instance requested inside a specialized instance is the last
 (`max_depth` 2).
 
-## 7. Pipelines
-
-### 7.1 The Pipelines
+## 7. The Pipelines
 
 | | Dev (`hd run`, `hd test`, REPL) | Optimized (`--release`, including `hd test --release`) |
 | --- | --- | --- |

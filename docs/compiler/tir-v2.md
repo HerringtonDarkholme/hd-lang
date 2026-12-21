@@ -67,7 +67,7 @@ from types and use sites. The ownership passes keep those marks
   order. A generic local function is lifted to its own instance
   (`hd_tir/src/ir/lift.rs`), so no instance body holds a generic
   sub-body.
-- **`OwnCx` has about 45 methods.** They include release summaries of
+- **`OwnCx` has about 70 methods.** They include release summaries of
   callees, promoted arguments and exclusive copies, so the passes read
   facts of other bodies.
 - **Cross-function and whole-program work.** The inliner copies callees
@@ -453,18 +453,12 @@ one `value_new` allocates the result and `room_text`, `room_signed`,
 `Ck::string_expr`). A constant interpolation is a string constant. There
 is no `Interp` instruction.
 
-`b.push("w${i * 7} $name")` makes no string: it measures the pieces up
-to the last value that is not a name or a field path, and the names and
-field paths after it, writing a custom `Display` before that value into
-text of its own. Then `b.room` makes room for their total once, the
-same `room_*` calls write them there, copying a string rather than
-moving it, and `b.room_end` keeps them; a custom `Display` after that
-value writes to `b` directly (`expr.interp.builder.push`;
-`Ck::push_interpolation`). This is Go's `append` with a precomputed
-length, and Rust's `write!`, which evaluates its arguments before
-writing to a `fmt::Write`. A
-`x.to_string()` value, or `b.push(x.to_string())`, of a primitive or
-string writes `x` (`expr.interp.to-string`; `Ck::display_sink_expr`).
+`b.push("x $y")` is checked as a string build and an ordinary push. In
+the optimized pipeline, `hd_opt::cleanup` moves a closed byte producer
+into the builder's own room where it can
+(`hd_tir::own::full_copy`), as LLVM's `MemCpyOpt` call-slot
+optimization does
+([`expr.interp.builder.push`](../../spec/lang/05-expressions.md#r-expr.interp.builder.push)).
 
 ## The ownership passes
 
@@ -511,9 +505,8 @@ the walk meets from the store when it is current, without inlining it,
 owning it or walking its callees.
 
 - **Why after decoding, not in `ModuleFinish`.** At decode the program's
-  layout facts are at hand (whether a type has counted leaves), and the
-  passes run only on the bodies a program reaches: 231 of json's 2,335
-  checked bodies when this was chosen. In `ModuleFinish` they would run
+  layout facts are at hand (whether a type has counted leaves), and the passes run only on the bodies a program reaches, a small share
+  of the checked ones. In `ModuleFinish` they would run
   on every body of every checked module.
 - **Fixtures.** The `tir` view shows checker output, and the `own` view
   (`hd_testkit`'s stage views) shows a body after the passes, so every
@@ -547,8 +540,8 @@ The passes follow the body's own layout: flat columns indexed by `u32`
 instruction and local numbers, no pointers between nodes.
 
 - **Dense tables, reused.** Per-instruction and per-local facts are
-  `Vec`s indexed by `Inst` or `LocalId`, owned by one `OwnScratch` that
-  the driver keeps for the whole run and clears per body. A pass
+  `Vec`s indexed by `Inst` or `LocalId`, owned by one `OwnScratch` per
+  thread that the driver clears per body. A pass
   allocates nothing per instruction and uses no hash map: every key it
   has is a dense index.
 - **Bit sets for dataflow.** Liveness, "moved" and "borrowed" are bit
@@ -781,8 +774,8 @@ passes keep its holder alive until the reference's last use.
 
 ## Lowered TIR: what a backend reads
 
-Owner direction: "push TIR to the end, this is what swift is
-doing". A backend lowers TIR knowing no hd rule; the test for each
+The owner asks for TIR to carry the program to the end, as Swift's SIL
+does. A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
 - **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
@@ -957,10 +950,9 @@ The limit applies to a callee with its own calls copied, and a callee
 over it with them is copied as written. In a release build the caller
 then judges each call that copy brought and that stands in a loop as its
 own, for up to four rounds, so `xs[i]` on a `List` in a loop copies
-`index`, then its `len` and `Buffer.at`. Those two calls per element took
-matmul from 25 to 64 ms on wasmtime and from 70 to 180 ms on V8. Outside
-a loop the rounds saved little and cost binary_trees 10% on V8's default
-tier: copies in the allocator's helpers changed what V8 inlines itself.
+`index`, then its `len` and `Buffer.at`. Left as calls, they cost a loop over elements most of its speed. Outside
+a loop the rounds are not run: copies there change what V8 inlines
+itself.
 
 A copy binds a reference parameter whose argument is a fresh local `Ref`
 at the parameter's local reference type, as `let r: &mut T = &mut x` does.

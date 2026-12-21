@@ -43,7 +43,7 @@ interfaces and does not reach around them:
    in-process module cache, clpack entries          program worker: WebAssembly.compile
    InstancePre + pooling allocator                  imports from the JS host
    Store per run / per test case                    poll/wake loop on the worker's event loop
-   poll/wake driver + host reactor                  JSPI or sync XHR for block_on
+   poll/wake driver + host reactor                  sync XHR for block_on        
 ```
 
 `═══►` marks a cache boundary. Every boundary goes through `CacheStore`,
@@ -77,7 +77,7 @@ pub enum ExtTask {   // hd_sched
 }
 ```
 
-- `Collect` starts only after the `tir` entries of every module that the
+- `Collect` starts only after the `check` entries of every module that the
   program's roots reach in the module use graph exist, and after the
   `HeaderCheck` task of every unit they reach (crates/hd_sched/DESIGN.md §6.1). That set comes
   from the manifest's use lists, so it is known before any check runs.
@@ -241,7 +241,7 @@ Panics run no suite: a panic is a trap
   edit reuses the declaration's body. `VariantInfo.shared` reads the
   variant's shared-data globals. The bodies are in the module's TIR, so
   a field edit changes the module's content hash and the program key (`hd_driver/tests/all/structure_run.rs`).
-  Not carried yet, each a structured "not implemented" that stops a call
+  Not carried, each a structured "not implemented" that stops a call
   at collection: a typed fact (`annot.typed-fact.check` needs the fact
   type's pattern), a member line whose list is not a list literal (a
   `List[dyn Any]` value has no conversion to `Facts`' `dyn Inspectable`
@@ -327,7 +327,7 @@ emission to interpret.
 | use of a closed handle | panics with the use site | not emitted; the host provider still refuses a closed handle |
 
 `i64` multiplication has no wide multiply in core Wasm, so its check
-divides back, which costs about 20 cycles. The `check-cost` metric
+divides back. The `check-cost` metric
 (the optimized pipeline, checks on against off) watches it.
 
 ### 12.6 Tiers And Optimizations
@@ -410,8 +410,8 @@ pipeline runs the passes (§12.6).
 2. **Speed where it is hot, size everywhere else.** Specialize and inline
    inside loops and for closure literals; everything else is a shared,
    folded call.
-3. **Fold always.** Folding costs no speed, and A1 makes it work for
-   reference element types.
+3. **Fold always.** Folding costs no speed, and every reference element
+   type has one Wasm layout, so instances over them fold.
 4. **Budgets are per function**, local to the caller, so one hot spot
    cannot blow up a module and one function's bytes never depend on
    another's (§12.6).
@@ -463,7 +463,8 @@ representation hashes.
 A worklist walk, as rustc's collector does:
 
 1. Push the roots with no type arguments.
-2. Pop an instance. Map its module's `tir` entry. Scan the body's `tags`
+2. Pop an instance. Map its module's TIR (a section of its `check`
+   entry). Scan the body's `tags`
    column for calls, closures, coercions and host calls, substituting the
    instance's type arguments into each one's types.
 3. For each `Item` callee, push the callee with the substituted
@@ -526,13 +527,13 @@ code — the instances fold with the base type's — only the impl
 identity in the selection table.
 
 
-**A1 at collection.** Each generic item carries a **representation summary** per type
+**Representation classes at collection.** Each generic item carries a **representation summary** per type
 parameter, computed at check time and stored with its TIR, so the item's
 TIR hash covers it. The summary says whether instances need the
 parameter's exact representation. An own type parameter stays exact
 when a struct, tuple, function type, trait value or projection in
 the item's signature or body holds it: those change their Wasm type
-with it, and erasing one cast a `Box[Point]` to `Box[REF]`. Only a
+with it, and erasing one would cast a `Box[Point]` to `Box[REF]`. Only a
 value of the parameter itself, `mut`, an optional, and the erased
 storage of a `List`, `Map` or enum payload keep it movable. (Reading
 only the body's own trait calls on `T` is not enough: `relay[T < Shape]`
@@ -547,10 +548,9 @@ argument. Move-only boxed types can still share one instance, emitted,
 cached and compiled once. The callees of a class instance see the class
 as their argument too. The rule reads only the item's signature, its own
 body and the argument's layout, so it is type-only. With bounds decided
-by the signature, only closure types still read the body. At 10k lines the compile study
-models 12 percent fewer instances, 43 percent fewer Wasm types and 9
-percent less code. Erasing reference parameters of function types as
-well (A2) is not adopted: it puts a cast in every closure entry.
+by the signature, only closure types still read the body. Reference
+parameters of function types are not erased: that would put a cast in
+every closure entry.
 
 **`select`.** At an instance every type is concrete. General trait
 selection calls the solver on the concrete reference, including the
@@ -566,7 +566,7 @@ never share a key.
 
 The order of the walk never reaches output: the result is sorted by
 instance key before anything is emitted. Collection is serial per
-program and takes milliseconds; many programs (a test plan) collect in
+program; many programs (a test plan) collect in
 parallel.
 
 ### 13.3 Instance Keys
@@ -779,7 +779,7 @@ There are no variadic generics. Tuples are ordinary types:
   emission reads them there. A rest member is read as the last element and
   passed to `w.rest` (`annot.walk.rest`); std's default `rest` panics
   instead of calling `member` (`annot.walk.rest.default`), and the checker
-  builds no rest tuple value yet.
+  builds no rest tuple value.
 - `join!` is one intrinsic frame instance per tuple of child result types
   (§14.5). `race!` is an ordinary generic intrinsic over `T`.
 
@@ -811,13 +811,12 @@ that location is program output. Statement lines are not in the key.
 the call graph, so a function's key is computed after its callees' keys.
 `List[u32].push` and `List[i32].push` fold once their `Array` callees
 have folded, with no rounds. Self-recursive twins fold. Mutually
-recursive copies never fold, the pessimistic side; optimistic partition
-refinement comes only if a measurement shows real bytes left.
+recursive copies never fold, the pessimistic side.
 
 **The representative** of a class is the member `Link` numbers first, so
 it keeps its place and its name. The others get no body and take its
-index. No `hd.folds` section lists the aliases yet: a backtrace names
-the representative.
+index. No section lists the aliases: a backtrace names the
+representative.
 
 A REPL session, which links against earlier inputs' numbering, and a
 checked count audit, which reports each instance's counts by itself,
@@ -825,10 +824,7 @@ fold nothing. Every other build folds, in both pipelines (§12.6), with
 or without origins, so both write the same bytes. The keys are content
 hashes, so the result does not depend on threads.
 
-Cost: one walk of every body and one map entry per function. On
-`bench/compile/json-decode` the release module drops from 731 functions and
-218,930 bytes to 515 functions and 198,344 bytes, and Link takes 1.5 ms
-more (57.0 to 58.5 ms); wall time is unchanged.
+Cost: one walk of every body and one map entry per function.
 
 ### 13.8 Layout Hashes And Positions
 
@@ -839,7 +835,7 @@ the group and a member index.
 **Stable numbering.** An emitted body holds no
 program-wide dense number that changes when something is added
 elsewhere, apart from function indices in `call`, which wasmtime's
-per-function cache abstracts, and the measured exceptions of
+per-function cache abstracts, and the exceptions of
 [docs/compiler/lowering-catalog.md](../../docs/compiler/lowering-catalog.md#numbering) (type immediates,
 direct constant globals, `ref.func`). Context key ids are content hashes written as
 constants. An index space that leaves fewer than 95 percent of functions
@@ -889,18 +885,8 @@ distinct type is hashed once however deep a nest of them is.
 | type section size | structural canonicalization and dedup at link (§15.3) |
 | Cranelift time | wasmtime's per-function cache |
 
-A per-item instance budget stays a fallback, as the research says. Add it
-only if the `dead-code` metric fails after folding.
-
-**A compile model** puts a
-10k-line application at about 4,800 instances, 4,700 emitted functions
-and 640 KB under exact types, and about 3,600 functions and 530 KB with
-A1, the boxing bound and closure specialization. Derived code is the
-largest source (27 percent of instances), then iterator chains (14
-percent), then `List` and `Map` methods (17 percent together). Skipping
-always-inlined callees (§13.2) and the compact `hd.names` section
-(about 120 KB at 10k lines) are the largest levers for bytes; stable
-numbering and filtered test programs are the largest for latency.
+No per-item instance budget exists: reachability and folding bound the
+count.
 
 
 ### 13.10 The Link Step
@@ -934,7 +920,7 @@ program and linear in output size.
 ### 13.11 Function References Become Adapters
 
 Check builds an `ItemRef` node for a function used as a value
-(`hd_check/src/call.rs`, `item_value`: the item plus its instantiated
+(`hd_check/src/fnref.rs`, `item_value`: the item plus its instantiated
 type arguments). Emission turns every `ItemRef` into a value by
 generating one adapter per instance, reusing the closure representation
 (crates/hd_wasm/DESIGN.md §23.19); no new runtime form.
@@ -1062,9 +1048,7 @@ checker writes their bodies directly (`hd_check/src/error.rs`) rather
 than instantiating a std template: a message needs its variant's scope
 (named, `_N` and shared members, not `self`) and its source spans for
 diagnostics, which the `@derive` template path cannot give. An error
-type with no cause omits `cause` and takes the trait default. A
-three-variant error measured within 15 bytes of the same impls written
-by hand.
+type with no cause omits `cause` and takes the trait default.
 
 ### 13.15 Integer Widths
 
@@ -1088,7 +1072,7 @@ Per operation and width, with `w` the bit width and `m` the mask:
 | `leading_zeros` → `u32` | `i32.clz` | mask, `clz`, subtract `32 - w` (zero gives `w`) |
 | `rotate_left`/`right` | native `rotl`/`rotr` | `((x << n) \| (x >> (w - n))) & m`; shift counts masked to `w` in release, `invalid-shift` panic in debug unless valid |
 | `<<`, `>>` | `shl`, `shr_s`/`shr_u`; count validated in debug (`invalid-shift`), masked to the width in release | same, on extended values, result masked and re-extended |
-| `/`, `%`, `MIN / -1` | native traps (identical in every build, `types.arith.always`) | same |
+| `/`, `%` (every build, `types.arith.always`) | a zero divisor panics `integer-division-by-zero`; `MIN / -1` panics `integer-overflow` (`types.arith.min-division`), tested before `i64.div_s`, which would trap; `MIN % -1` is 0 (`types.arith.min-remainder`) | same, range-checked |
 
 The checked/wrapping choice is selected by the build profile for the
 operator forms (`types.arith.checked` vs `types.arith.release`) and
@@ -1102,8 +1086,6 @@ end canonical; a 64-bit `*` is checked by dividing the product back,
 and a 64-bit `MIN / -1` is tested before `i64.div_s`. The `std.num`
 methods stay ordinary hd over those operators, as
 `spec/std/num.md` says, so they get no dedicated sequences above.
-Native sequences would need spec-named intrinsics, a later speed
-item.
 
 `PrimOp::Pow` is one `Prim`. An integer base runs
 square-and-multiply over the exponent widened to 64 bits, with each
@@ -1149,8 +1131,8 @@ a `dyn` child widen implicitly to a supertrait value
 (`trait.dyn.widen`, bindings kept per `trait.dyn.binding.widen.reference-values`).
 
 A child vtable holds its own methods' slots plus one vtable field
-per direct supertrait (the `Supertrait` coercion already reads "the
-parent's vtable field from the child's vtable"). A supertrait method
+per direct supertrait (the `Supertrait` coercion reads the parent's
+vtable field from the child's vtable). A supertrait method
 call through a `dyn Sub` value is two loads — parent vtable, then
 slot — and one `call_indirect`, reusing the ordinary trait-method call shape. No flattening: parent
 method code is referenced once per (type, declaring trait), not once
@@ -1206,21 +1188,21 @@ arguments (and bindings), compared as interned `Ty` values — pointer
 comparison, no hashing cost. It is compared in three places, all by
 the full key:
 
-- **Check** (`require_key`, row entailment): unchanged, already
-  exact. Duplicate keys in one row stay a Check error, so lookup
+- **Check** (`require_key`, row entailment): exact. Duplicate keys in one row stay a Check error, so lookup
   never faces an ambiguous key.
-- **Collect**: callee-record `(key, provider)` pairs already carry
+- **Collect**: callee-record `(key, provider)` pairs carry
   full keys; matching a call's providers into a callee instance —
   including one provider per instantiation of a generic
   `fn f[T](... $ Repo[T])` — compares full keys, which falls out of
   instance keys carrying the type arguments. A type parameter named by
   a requirement key (the item's own row, a function type's row, a
-  `$.with` key) is exact under A1 (§13.2), or the key would be erased.
+  `$.with` key) is exact in the representation summary (§13.2), or the
+  key would be erased.
 - **Emission**: the provider list keys by full key,
   so `ProviderGet` for `Repo[User]` never matches `Repo[Post]`.
 - **Host**: host capabilities are never generic — a generic key
   cannot come from the host (`nonhost-entry-requirement`) — so the
-  host lookup path stays trait-keyed and untouched. A function
+  host lookup path is trait-keyed. A function
   value's context ids are the low bits of the key's content hash
   (`canon` of the whole key, as a row's content order uses), so
   they include the arguments.
@@ -1240,7 +1222,7 @@ and ordinary closure instructions collect their sub-bodies.
 There is no executable entry in this mode. In particular, the collector
 does not discover host-boundary codecs from the roots' requirement rows:
 those rows are ordinary declared parameters, not capabilities installed by
-a host. `collect` keeps its executable root, boundary discovery and joined
-REPL behavior unchanged. The driver selects the fixture's source-defined
+a host. Only `collect` has the executable root, boundary discovery and
+joined REPL behavior. The driver selects the fixture's source-defined
 functions and methods and reports uninstantiated generic definitions; the
 collector does not know the fixture file format.

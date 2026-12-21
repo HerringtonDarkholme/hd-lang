@@ -1,7 +1,4 @@
-# New Compiler Design: Front-Half Syntax Stages
-
-"Implementation differs" notes mark where the code does less than this
-design.
+# Compiler Design: Front-Half Syntax Stages
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
@@ -18,6 +15,7 @@ pub struct TokenBuf {
     pub kind: Vec<TokenKind>,       // u8; significant tokens only
     pub start: Vec<u32>,            // byte offsets
     pub end: Vec<u32>,
+    pub symbols: Vec<Symbol>,       // per token once a run interns identifiers, else empty
     pub line_first: Vec<u32>,       // bit set: the token is first on its physical line
     pub line_start: Vec<u32>,       // per physical line
     pub line_tok: Vec<TokenIdx>,    // first token of the line, or NONE
@@ -26,11 +24,13 @@ pub struct TokenBuf {
     pub com_start: Vec<u32>,        // comments, a side list
     pub com_end: Vec<u32>,
     pub com_kind: Vec<CommentKind>, // Plain, Doc, ModuleDoc
+    pub resync: Vec<u32>,           // column-0 item starts that ended unclosed brackets
 }
 ```
 
 Indentation is a per-line column, and the layout cursor tracks bracket
-depth itself, so a token is 9 bytes.
+depth itself, so a token is 9 bytes, and 13 once a compiler run interns
+its identifiers (`TokenBuf::intern_symbols`).
 
 - **Lossless without trivia tokens.** Whitespace is the gap between
   tokens. Comments are a side list. Tokens, gaps and the original text
@@ -56,8 +56,8 @@ depth itself, so a token is 9 bytes.
   text has no later errors worth reporting.
 - **No early decoding.** Identifier and literal tokens are spans. Escapes
   and numeric values are decoded later, when a value is needed.
-- **Complexity.** O(n) time, 9 bytes per significant token plus 11 per
-  line. `examples/throughput.rs` times lexing, parsing and skimming
+- **Complexity.** O(n) time, 9 bytes per significant token (13 with
+  symbols) plus 11 per line. `examples/throughput.rs` times lexing, parsing and skimming
   separately, so a regression points at its phase.
 
 ### 4.2 Layout
@@ -186,7 +186,7 @@ pass. `precede` wraps a finished node through `forward_parent`;
   `hd_sched::pool::WORKER_STACK`, which `hd` gives its command thread
   too. The browser build (`target_family = "wasm"`) limits a chain to
   500 links: its frames live on the engine's fixed stack, about 1 MiB
-  in V8, and the worst measured shape fails past 1,200. A type's `?`
+  in V8. A type's `?`
   suffix builds the same left-deep tree in a loop, so `ty` counts its
   marks against the same limit and skips the rest of a longer suffix.
   A prefix operator (`*`, `-`, `+`, `!`, `~`, `&`, `&mut`) and a
@@ -215,15 +215,14 @@ pub struct NodeRef<'t> { tree: &'t GreenTree, index: NodeIdx }
 - Preorder with subtree sizes: a child walk is a loop, and skipping a
   subtree is one addition. `parent_links` builds parent links on demand;
   `parent` keeps them, built on its first question.
-- **Typed views.** Three remain: `Decl` (any named declaration, with
-  `name` and `body`), and `Block` and `ImplDecl` (`header_types`), the
-  ones hd_doc names. The resolver, checker and lints read children by
+- **Typed views.** Two: `Decl` (any named declaration) and `ImplDecl`
+  (`header_types`). The resolver, checker and lints read children by
   kind (`NodeRef::part`, `Src::child`).
 - **No red tree and no incremental reparse.** A whole file reparses
-  quickly. An editor tier can add them later.
+  quickly.
 - About 14 bytes per node.
 - **`dyn` types.** `dyn` followed by a trait path, its arguments and
-  bindings is a `DYN_TYPE` node, as in `dyn Supplier[Item = i32]`. A bare
+  bindings is a `DynType` node, as in `dyn Supplier[Item = i32]`. A bare
   trait name in type position parses as a named type: only resolution
   knows the name is a trait, so resolution reports it, with a fix-it
   that inserts `dyn`.

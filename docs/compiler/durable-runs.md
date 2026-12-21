@@ -277,7 +277,3 @@ resume's replay, so a resume gets the limit afresh.
 - A checked `Fs` call in flight at the stop returns what the original call
   returned. When another writer changed its paths, it returns
   `FsError.Other`; it never infers success.
-
-Not built: a workflow host that keeps the journal in a database, unloads
-runs that wait on timers, injects idempotency keys, takes outside signals
-and runs on several machines.

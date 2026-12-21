@@ -1,12 +1,13 @@
-# New Compiler: The Playground on Wasm
+# Compiler: The Playground on Wasm
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 How the website playground compiles and runs hd with the Rust compiler
 in the browser. The general design is in
 [docs/compiler/design-overview.md §2.1-§2.2](../../docs/compiler/design-overview.md),
-[crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md) (stepping) and
-[crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md) (browser store).
+[crates/hd_sched/DESIGN.md §6.2](../hd_sched/DESIGN.md) (the serial
+executor) and [crates/hd_cache/DESIGN.md §5.8](../hd_cache/DESIGN.md)
+(browser store).
 
 ## 1. Building For wasm32
 
@@ -108,7 +109,7 @@ interface CompileResult {
   playground paths pass through unchanged.
 - Diagnostics use `hd_driver::diagnostics::from_output`, the shape the
   CLI's JSON output uses, with end positions.
-- `MemoryStore` never evicts, and no host writes its entries back yet.
+- `MemoryStore` never evicts, and no host writes its entries back.
   So the session drains the new-entry list after each call and drops the
   store once its entries pass 64 MiB (`STORE_CAP_BYTES`); the next
   compile is then cold.
@@ -116,12 +117,14 @@ interface CompileResult {
 **Wire format** (`hd_web::wire`, which documents each goal's fields and
 answers). Requests are LEB128 length-prefixed UTF-8: the file count,
 then path and text pairs, then the entry, then a goal byte (0 run,
-1 check, 2 test, 3 wat, 4 repl start, 5 repl input, 6 repl outcome,
-7 repl rebuild input, 8 hover, 9 completion),
+1 check, 2 test, 4 repl start, 5 repl input, 6 repl outcome,
+7 repl rebuild input, 8 hover, 9 completion, 10 completion resolve),
 then the goal's own fields. A response is JSON text, written by hand
 (rule 2.2.4: no serde), plus the program bytes in a second buffer. The
 exports are `hd_input(len) -> ptr`, `hd_std() -> status`, `hd_compile() -> status`,
-`hd_output(kind) -> ptr` and `hd_output_len(kind) -> len`. They work over
+`hd_engine() -> status` (the property engine's module for the held std,
+built once by the web build), `hd_output(kind) -> ptr` and
+`hd_output_len(kind) -> len`. They work over
 buffers the crate owns, so Rust needs no raw-pointer `unsafe` blocks
 (§6).
 
@@ -130,7 +133,8 @@ entry, then its 0-based line and UTF-16 character, and answers
 `{"hover":M}`: `hd lsp`'s hover Markdown, or `null` at no name
 (`src/lsp.rs`, `crates/hd_lsp/DESIGN.md` §3). **Completion** (goal 9)
 takes the same fields and answers `{"completion":[{"label","kind","detail"}]}`,
-sorted by label.
+sorted by label. **Resolve** (goal 10) takes an item's label and the
+seven numbers of its key, and answers its documentation.
 
 **REPL goals** drive one REPL session per worker through
 `Session::repl_start`, `repl_input`, `repl_rebuild_input_as` and
@@ -190,8 +194,8 @@ The JS host is split, not forked:
 - `host/node.ts` adds `Fs*`, `Process`, `Net`, `Http`, `Env`, `Sys` and
   `ConsoleInput`; `hd_command/src/node.rs` embeds it.
 - `host/web.ts` adds the playground's `Http`, a synchronous
-  `XMLHttpRequest` limited to the page's own origin, and
-  `TestRunner.temp_dir`. The program runs in a dedicated worker, which
+  `XMLHttpRequest` limited to the page's own origin, `Workers` on a
+  browser `Worker`, and `TestRunner.temp_dir`. The program runs in a dedicated worker, which
   still allows a synchronous request.
 - `host/cases.ts` holds the test case loop (a fresh instance per case
   and per row, the property runner and shrinking), shared by
@@ -211,13 +215,10 @@ browser must support the emitted multi-memory and multi-value features.
 - **Size.** The compiler wasm is gated by
   `website/test/web-compiler-smoke.ts` (a gzip ceiling and a raw floor);
   that script records each raise and its cause. The build is all-z with fat LTO
-  plus pinned Binaryen 132.0.0 `-O1 --duplicate-function-elimination`; the
-  owner accepts the slower compilation for the smaller download. With the
-  std extracted, the compiler is about 2.4 MB gzip and the std bundle
-  about 270 KB. The owner treats 2 MB as good to have, not a
-  blocker, and no size change may slow or grow the native compiler.
-- **Build work.** Binaryen adds about 21 seconds on a changed compiler.
-  Its output is cached by the linked bytes, tool version, features and
+  plus pinned Binaryen 132.0.0 `-O1 --duplicate-function-elimination`,
+  which trades slower compilation for a smaller download. No size change
+  may slow or grow the native compiler.
+- **Build work.** Binaryen's output is cached by the linked bytes, tool version, features and
   passes, following [ccache's input-and-options key](https://ccache.dev/manual/latest.html#_how_ccache_works).
   A hit hashes and copies the current module, O(B) for B bytes, with one
   direct cache lookup and no scan of earlier builds. Cache files live
@@ -225,14 +226,12 @@ browser must support the emitted multi-memory and multi-value features.
 - **Attribution.** LLD's map and per-crate/function bytes describe the
   linked module before Binaryen. The artifact labels that stage and records
   final download raw/gzip bytes separately; merging changes function indices.
-- **Granularity:** one compile is one call. A playground program
-  compiles in a few hundred ms cold, which the page's 15 s run limit
-  covers, so the stepping scheduler (crates/hd_sched/DESIGN.md §6.2) can
-  wait.
+- **Granularity:** one compile is one call, within the page's 15 s run
+  limit; no stepping scheduler splits it.
 - **Incremental work** comes from the kept `MemoryStore`: Run after
   Check, or an edit, reuses every entry that did not change.
-- **I/O:** IndexedDB persistence (crates/hd_cache/DESIGN.md §5.8) would
-  save only the cold compile after a page reload, so it is a later job.
+- **I/O:** none; the store lives in the worker, so a page reload
+  compiles cold.
 - **Restart:** a Stop or a request over 15 s terminates the worker
   (`compiler-client.ts`). The fresh worker costs a compile from the HTTP
   cache plus one cold compile, cheap enough to keep one worker.
@@ -244,19 +243,18 @@ browser must support the emitted multi-memory and multi-value features.
    expression echoes nothing (unlike the REPL panel).
 2. **Panic source lines.** Diagnostics keep their positions, but a
    runtime panic's report has no source position: its frames need
-   `Output::positions`, which the session does not expose yet.
+   `Output::positions`, which the session does not expose.
 3. **Per-case test `timeout` for busy loops.** A case past its `timeout`
    while it waits is cut at its deadline; a body that never yields is
    cut only by the 15 s run limit. Snapshot and regression files live in
    memory for one run (`memoryFiles`).
-4. **Formatting.** The playground has no Format button. `hd_fmt` builds
-   for wasm32, so one is cheap later.
+4. **Formatting.** The playground has no Format button.
 
-## 6. Owner Decisions
+## 6. Exports
 
-- **Q1. Exports use `#[unsafe(no_mangle)]`.** Four hand-written exports
-  in one `exports` module of `hd_web`, with `#[allow(unsafe_code)]` on
-  that module only and no unsafe blocks. No wasm-bindgen.
+The six hand-written exports carry `#[unsafe(no_mangle)]` in one
+`exports` module of `hd_web`, the only module with
+`#[allow(unsafe_code)]`; it has no unsafe blocks. No wasm-bindgen.
 
 ## Web Unicode Normalization
 

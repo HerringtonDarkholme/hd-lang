@@ -1,7 +1,7 @@
 # hd_lsp: The Language Server
 
-Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md). Issue
-#3265; the rules are [`cli.lsp.*`](../../spec/cli/command-line.md#language-server).
+Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md). The
+rules are [`cli.lsp.*`](../../spec/cli/command-line.md#language-server).
 
 `hd lsp` answers an editor from the compiler's own analysis: the driver's
 check goal over the warm cache, with the open documents' unsaved text laid
@@ -11,34 +11,32 @@ same core runs in three places: `hd lsp` over stdio, the playground's
 worker inside the compiler Wasm the page already loads, and the REPL, in
 process.
 
-What it serves, in order (owner): hover and go-to-definition,
-then completion, in `hd lsp`, the REPL and the playground worker; then
-find-references; then formatting. Diagnostics come last and stay optional: `hd check` reports
-them, and the server publishes none. There is no document outline and
-there are no code actions.
+`hd lsp` serves hover, go-to-definition, completion, find-references and
+formatting; the playground worker serves hover and completion, and the
+REPL completion. The server publishes no diagnostics (`hd check` reports
+them), and there is no document outline and there are no code actions.
 
 ## 1. Module Map
 
-| Path | Holds | Part |
-| --- | --- | --- |
-| `hd_lsp/src/lib.rs` | re-exports, `types` (= `ls_types`) | done |
-| `hd_lsp/src/analysis.rs` | the analysis API: `Projects`, `Project`, `Location`, `Session`, `resolve`, `Found`, `complete`, `references` | done |
-| `hd_lsp/src/overlay.rs` | `Overlay`: open texts over a `SourceSet` | done |
-| `hd_lsp/src/text.rs` | position encodings, protocol positions to and from offsets, `apply_change` | done |
-| `hd_lsp/src/server.rs` | `Server`: documents, sessions, one typed method per message | done, grows per part |
-| `hd_lsp/src/capabilities.rs` | the `initialize` result and position encoding choice | done, grows per part |
-| `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `hd_doc::entry_at` at its declaration | done |
-| `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration | done |
-| `hd_lsp/src/handlers/completion.rs` | completion: candidates to items with their `ItemKey`s; resolve: a key's declaration through `hover::entry_markdown` | done |
-| `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied | done |
-| `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` | done |
-| `hd_lsp/src/handlers/diagnostics.rs` | `publishDiagnostics`, optional | 5 |
-| `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` | done |
-| `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion | done |
-| `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 to 10 | done |
-| `website/playground/src/lsp-host.ts` | the compiler worker's hover and completion requests, for the editor | done |
-| `hd_driver/src/ide.rs` | the driver's query: `Query`, `Ask`, `Reference`, `Run::reference`, `Candidate`, `Run::completion`, `Run::uses` | done |
-| `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset | done |
+| Path | Holds |
+| --- | --- |
+| `hd_lsp/src/lib.rs` | re-exports, `types` (= `ls_types`) |
+| `hd_lsp/src/analysis.rs` | the analysis API: `Projects`, `Project`, `Location`, `Session`, `resolve`, `Found`, `complete`, `references` |
+| `hd_lsp/src/overlay.rs` | `Overlay`: open texts over a `SourceSet` |
+| `hd_lsp/src/text.rs` | position encodings, protocol positions to and from offsets, `apply_change` |
+| `hd_lsp/src/server.rs` | `Server`: documents, sessions, one typed method per message |
+| `hd_lsp/src/capabilities.rs` | the `initialize` result and position encoding choice |
+| `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `hd_doc::entry_at` at its declaration |
+| `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration |
+| `hd_lsp/src/handlers/completion.rs` | completion: candidates to items with their `ItemKey`s; resolve: a key's declaration through `hover::entry_markdown` |
+| `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied |
+| `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` |
+| `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` |
+| `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion |
+| `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 to 10 |
+| `website/playground/src/lsp-host.ts` | the compiler worker's hover and completion requests, for the editor |
+| `hd_driver/src/ide.rs` | the driver's query: `Query`, `Ask`, `Reference`, `Run::reference`, `Candidate`, `Run::completion`, `Run::uses` |
+| `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset |
 
 ## 2. Data Flow
 
@@ -175,8 +173,8 @@ there are no code actions.
   editor's tooltip asks the compiler worker, which sends the files and
   the position as one wire request (goal 8); the hovered file is the one
   open document, with the request's text. The `Server` is called with
-  typed params, not JSON-RPC text: the protocol's JSON would add 113 KB
-  to the compiler's 4 MB gzip cap. A hover waits behind a compile
+  typed params, not JSON-RPC text, so the compiler Wasm carries no JSON
+  library. A hover waits behind a compile
   instead of stopping one. Completion is goal 9, over the same `Worker`,
   and resolve goal 10: an item's label and the seven numbers of its key,
   which CodeMirror's `info` asks for when the item is selected.
@@ -203,28 +201,8 @@ there are no code actions.
   serde code (`docs/compiler/design-overview.md` §2.2 rule 4).
 - `hd_doc` gives hover its entries; formatting uses `hd_fmt`. Each must keep
   the Wasm check passing.
-- `tower-lsp-server =0.23.0`, the latest release (0.24.0-rc.1 is a
-  pre-release), only in `hd_command`, on unix and windows. It needs tokio
-  1 with an `io-std` runtime for stdio; `hd_command` already has tokio
-  1.53.2 for its process helper, and adds the `io-std` feature. Its
+- `tower-lsp-server =0.23.0`, only in `hd_command`, on unix and windows.
+  It runs on `hd_command`'s tokio 1.53.2, the process helper's, with the
+  `io-std` feature for stdio. Its
   `runtime-tokio` feature brings `tokio-util`'s codec. tower-lsp-server
   and tokio stay out of `hd_lsp` and `hd_web`.
-
-## 5. Parts
-
-Done: lifecycle, document sync, `analysis::resolve`, the driver's
-reference query, hover, definition, completion and references in
-`hd lsp`, the REPL's Tab completion (part 2), the playground's hover
-and completion (part 3), with
-`cli.lsp.*` and its sessions (`spec/conformance/cli/lsp-*`). Each part
-below is one branch with its own done check; a part that needs a new
-driver answer adds a query kind to `hd_driver::ide` beside `Reference`.
-
-| Part | Files | Interface | Done check |
-| --- | --- | --- | --- |
-| 1. Hover gaps | `hd_driver/src/ide.rs` | `Run::reference` | a field through more than one projection, a variant, and a method's doc resolve; sessions pin each |
-| 4. Formatting | `handlers/formatting.rs` | `format` | a session formats a document as `hd fmt` does |
-| 5. Diagnostics (optional) | `handlers/diagnostics.rs` | `publishDiagnostics` after a request's run | a session publishes what `hd check FILE` prints for the open files |
-
-Every part keeps a warm request after an edit in the 50k-line package at
-or under 50 ms, and `hd --version` and `hd check` startup unchanged.
