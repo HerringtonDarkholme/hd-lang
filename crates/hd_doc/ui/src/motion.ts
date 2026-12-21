@@ -24,19 +24,20 @@ export function moving(element: Element): boolean {
   return !still.matches && typeof element.animate === "function";
 }
 
-/** EASE at time `t` in [0, 1]: Newton's method on the curve's x, then its y. */
-function eased(t: number): number {
-  const at = (a: number, b: number, s: number): number =>
-    3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3;
-  let s = t;
-  for (let i = 0; i < 8; i++) {
-    const slope = 3 * X1 * (1 - s) ** 2 + 6 * (X2 - X1) * s * (1 - s) + 3 * (1 - X2) * s * s;
+/** EASE at `time` in [0, 1]: Newton's method on the curve's x, then its y. */
+function eased(time: number): number {
+  const point = (first: number, second: number, along: number): number =>
+    3 * first * along * (1 - along) ** 2 + 3 * second * along ** 2 * (1 - along) + along ** 3;
+  let along = time;
+  for (let round = 0; round < 8; round++) {
+    const slope =
+      3 * X1 * (1 - along) ** 2 + 6 * (X2 - X1) * along * (1 - along) + 3 * (1 - X2) * along ** 2;
     if (Math.abs(slope) < 1e-6) {
       break;
     }
-    s = Math.min(1, Math.max(0, s - (at(X1, X2, s) - t) / slope));
+    along = Math.min(1, Math.max(0, along - (point(X1, X2, along) - time) / slope));
   }
-  return at(Y1, Y2, s);
+  return point(Y1, Y2, along);
 }
 
 let gliding = 0;
@@ -58,9 +59,9 @@ export function glide(top: number): number {
   }
   const start = performance.now();
   const step = (now: number): void => {
-    const t = Math.min(1, (now - start) / duration);
-    scrollTo({ top: from + distance * eased(t), behavior: "instant" });
-    gliding = t < 1 ? requestAnimationFrame(step) : 0;
+    const time = Math.min(1, (now - start) / duration);
+    scrollTo({ top: from + distance * eased(time), behavior: "instant" });
+    gliding = time < 1 ? requestAnimationFrame(step) : 0;
   };
   gliding = requestAnimationFrame(step);
   return duration;
