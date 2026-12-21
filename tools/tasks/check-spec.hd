@@ -1,3 +1,4 @@
+use pkg.spec_audit.{load as load_audit, report as audit_report}
 use pkg.std_api_files.{available as available_std_api, stale as stale_std_api}
 use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
@@ -80,6 +81,13 @@ fn run!(
                 println("std pages current (${reference_output.len() - 1} modules)")
     if report(opening!(root.join("spec"))?):
         return .Ok(ExitCode(1))
+    # Run spec audit --strict in process. Format individual warnings only on failure.
+    warnings := load_audit!(root.join("spec"))?
+    if !warnings.is_empty():
+        print(audit_report(&warnings, true))
+        eprintln("spec check failed: pnpm run spec audit --strict")
+        return .Ok(ExitCode(1))
+    println("spec audit passed (0 warnings)")
     fixtures := check_fixtures!(root.join("spec"))?
     if !fixtures.failures.is_empty():
         for problem in fixtures.failures:

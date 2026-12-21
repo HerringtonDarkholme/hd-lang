@@ -165,7 +165,7 @@ pub fn invalid() -> void:
 8. r[req.row.entail.concrete.parameter] An unknown row parameter listed in the row never entails `K`.
 9. r[req.row.entail.parameter] An unknown row parameter `R` is entailed by a row exactly when that row lists `R` itself.
 10. r[req.row.entail.parameter.concrete] No set of concrete keys entails `R`.
-11. r[req.row.entail.generic] A generic key such as `Repo[T]` is entailed only by a key that is identical to it after alias expansion, or that supplies it through its supertraits.
+11. r[req.row.entail.generic] Only two kinds of keys entail a generic key such as `Repo[T]`. They match it exactly after alias expansion or supply it through supertraits.
 
 ```text mixed lang/requirements/requirement-rows/call-missing-requirement.hd
 trait Clock
@@ -579,7 +579,7 @@ See also: [Transparent Aliases And Newtypes](04-type-system.md#transparent-alias
 1. r[req.key.traits] Requirement keys are traits, including interfaces such as `Database` and host capabilities such as `Clock` or `Network`.
 2. r[req.key.no-effect-syntax] The language does not introduce a separate effect-declaration syntax.
 3. r[req.key.in-scope] A requirement key is an ordinary trait name, so its trait must be [in scope](03-names-and-scopes.md#r-names.module.scope) where the key is written, as in `$.with(Mailer=mailer)`. Error: `unknown-trait`.
-4. r[req.key.in-scope.only-error] A row key that names no trait is that error alone: the row stands as though it named every key, so no use of the row in the body reports a missing requirement.
+4. r[req.key.in-scope.only-error] A row key that names no trait is that error alone. The row stands as though it named every key, so no use of the row in the body reports a missing requirement.
 5. r[req.key.inspectable] A trait that is `std.meta.Inspectable` or has it as a direct or transitive supertrait is never a requirement key.
 6. r[req.key.inspectable.error] Writing one as a key is an error reported on the key. That covers a requirement clause, a provider scope, and any other place a key is named. Error: `inspectable-requirement`.
 7. r[req.key.inspectable.bound] Such a trait remains valid as a bound and as a value type.
@@ -635,10 +635,10 @@ fn wrong(id: string) -> User $ Store[Item = Post]:
 ```
 
 1. r[req.key.binding] A requirement key may bind associated types after its positional arguments, as in `$ Store[Item = User]`.
-2. r[req.key.binding.names] The rules of [Binding Names](09-traits.md#binding-names) apply to a key's bindings. So a binding may name a supertrait's associated type. An unknown name is an error. Error: `unknown-associated-type`. An ambiguous name is an error. Error: `ambiguous-associated-type`.
+2. r[req.key.binding.names] The rules of [Binding Names](09-traits.md#binding-names) apply to a key's bindings. So a binding may name a supertrait's associated type. An unknown key binding name is an error. Error: `unknown-associated-type`. An ambiguous key binding name is an error. Error: `ambiguous-associated-type`.
 3. r[req.key.binding.identity] Two keys are the same key when they name the same trait instantiation and bind the same associated types to the same types. Order does not matter.
 4. r[req.key.binding.identity.example] So `Store[Item = User]` and `Store[Item = Post]` are two keys, as `Repo[User]` and `Repo[Post]` are.
-5. r[req.key.binding.identity.super] A binding that the key's trait fixes through its supertrait list counts as written, as for a trait value ([`trait.dyn.binding.identity`](09-traits.md#r-trait.dyn.binding.identity)). So under `trait PriceFeed < Feed[Item = i32]`, `$ PriceFeed` and `$ PriceFeed[Item = i32]` are one key: a provider given for one covers a function that names the other, and `$.use` of either has the same provider value type.
+5. r[req.key.binding.identity.super] A binding that the key's trait fixes through its supertrait list counts as written, as for a trait value ([`trait.dyn.binding.identity`](09-traits.md#r-trait.dyn.binding.identity)). So under `trait PriceFeed < Feed[Item = i32]`, `$ PriceFeed` and `$ PriceFeed[Item = i32]` are one key. A provider given for one covers a function that names the other, and `$.use` of either has the same provider value type.
 6. r[req.key.binding.rows] Row sets, entailment, least row solutions, and row subsumption compare keys by that identity. A row that lists `Store[Item = Post]` therefore does not entail `Store[Item = User]`.
 7. r[req.key.binding.value.reference-values] The provider value of a bound key has the bound trait value type, so `$.use(Store[Item = User])` has type `&dyn Store[Item = User]` and its `load` returns `User`.
 8. r[req.key.binding.complete] A requirement key must bind every associated type of its trait, including those that its supertraits declare.
@@ -1106,11 +1106,11 @@ fn demo() -> i32:
 
 1. r[req.ref.key.reference-values] Every requirement provider is a [trait value reference](09-traits.md#trait-value-references).
 2. r[req.ref.use.reference-values] `$.use(K)` yields `&mut dyn K` for a mutable requirement trait, and `&dyn K` otherwise.
-3. r[req.ref.install-counted] The expression of a binding `K=expression` for the key of a mutable requirement trait converts to that type as any value does, by [Trait Value References](09-traits.md#trait-value-references). So `*S` and `*mut S` share the object they refer to.
+3. r[req.ref.install-counted] For a mutable requirement trait, `K=expression` converts the expression to that type by [Trait Value References](09-traits.md#trait-value-references), like any value. So `*S` and `*mut S` share the object they refer to.
 4. r[req.ref.install-value] A value of `S` in such a binding is an error. Error: `type-mismatch`.
-5. r[req.ref.install-value.fix] The fix-it writes `box(...)` around the value at its declaration: around the initializer of the local binding the expression names, or else around the expression itself.
+5. r[req.ref.install-value.fix] The fix-it writes `box(...)` around the value at its declaration. It wraps the initializer of the local binding the expression names, or else around the expression itself.
 6. r[req.ref.same-place] Every `$.use(K)` that reaches one provider refers to the place that provider refers to. So `is` between two of them is true, and so is `is` with a reference converted from the one installed.
-7. r[req.ref.host.reference-values] A host provider is a trait value reference to a new object holding the host implementation; every `$.use(K)` below that entry refers to the same place.
+7. r[req.ref.host.reference-values] A host provider is a trait value reference to a new object holding the host implementation. Every `$.use(K)` below that entry refers to the same place.
 
 ```text mixed lang/requirements/mutable-providers/provider-ref-shared-for-mutable.hd
 trait Counter:
@@ -1236,7 +1236,7 @@ A bang call ends in the `suspension_call_suffix` of
 
 1. r[req.bang.suffix] This suffix is part of `postfix_suffix` at ordinary call precedence.
 2. r[req.bang.not-negation] It follows a completed operand, so it never collides with prefix logical `!` at the start of an operand. `!fetch!(id)` is a legal negation of a bang call's `bool` result.
-3. r[req.bang.driver-forms] A bang call is valid only in a **driver context**. A driver context is exactly one of: a suspending function or closure body, the host executor driving `main!`, or the top level of a [script](10-modules.md#r-module.init.script-driver) or of a [REPL input](../cli/command-line.md#r-cli.repl.input.driver). A test body is a suspending closure.
+3. r[req.bang.driver-forms] A bang call is valid only in a **driver context**. The driver contexts are suspending function and closure bodies and the host executor driving `main!`. Two more are the top level of a [script](10-modules.md#r-module.init.script-driver) or of a [REPL input](../cli/command-line.md#r-cli.repl.input.driver). A test body is a suspending closure.
 4. r[req.bang.top-level-module] The top level of any other module is not a driver context. A bang call outside a driver context is an error. Error: `bang-call-outside-suspension`.
 5. r[req.bang.active] A driver is **active** while its executor is evaluating or polling that driver context on the current program-instance call stack.
 6. r[req.bang.pending-not-active] A pending invocation retained by the host between polls is unfinished but not active.
@@ -1256,7 +1256,7 @@ fn main() -> i32: work!()  # error: bang-call-outside-suspension
 4. r[req.drive.block-on.signature] Non-suspending code imports `use std.task.block_on` and calls the standard function `block_on[T](s: Suspend[T]) -> BlockOn[T]`, which owns the driver loop until the drive ends or panics. [`BlockOn`](../std/task.md#block-on) is an enum of `std.task`.
 5. r[req.drive.block-on.completed] When the suspension completes, `block_on` returns `.Completed` with its value. That holds also when a dispose was cut short after an ordinary exit, by [`req.abandon.dependency.completed`](#r-req.abandon.dependency.completed).
 6. r[req.drive.block-on.cancelled] When the suspension turns out cancelled, `block_on` goes on driving its cleanup until the cleanup has ended. It then returns `.Cancelled` when the cleanup ran to its end, and `.Abandoned` when a part of it was cut short.
-7. r[req.drive.block-on.cancelled.when] That holds for a suspension cancelled before the call, and for one that code inside the drive cancels, as an await of a suspension cancelled elsewhere does by [`req.cancel.await`](#r-req.cancel.await).
+7. r[req.drive.block-on.cancelled.when] That holds for a suspension cancelled before the call, and for one that code inside the drive cancels. An await of a suspension cancelled elsewhere behaves the same way by [`req.cancel.await`](#r-req.cancel.await).
 8. r[req.drive.block-on.forbidden-contexts.v2] `block_on` is forbidden while a synchronous registered cleanup runs, and directly in a default expression or non-entry module initialization; those contexts cannot start suspension work.
 9. r[req.drive.block-on.fact-contexts] `block_on` is also forbidden in a fact or metadata expression of [typed derivation](14-annotations.md#r-annot.fact.block-on.direct-call).
 10. r[req.drive.block-on.direct] A `block_on` call written directly in a forbidden context is an error. A call inside a closure or local function declared there is not direct. Error: `suspension-forbidden-context`.
@@ -1343,7 +1343,7 @@ pub fn main!() -> void $ Clock:
 > **Why.** A cancel asks a program to stop, not to drop its cleanup, so
 > the host waits as Kotlin's `cancelAndJoin` does. A bound keeps a close
 > that never ends from holding the program, as Trio's shielded deadline
-> does, and only the host's own `abandon()` cuts the cleanup short.
+> does. Only the host's own `abandon()` cuts the cleanup short.
 
 > **Note.** The default profile's host is `hd`, which never cancels the
 > entry: a Ctrl-C ends it at once, by
@@ -1380,7 +1380,7 @@ impl[T] Suspend[T]:
     fn abandon(self) -> void
 ```
 
-1. r[req.protocol.builtin] `Suspend[T]` is a built-in type that no package implements; code writes it without `dyn`, as `Suspend[i32]`. Its values come only from compiler-generated frames and from `std.task`. Ordinary packages may consume them, but an `impl` of `Suspend[T]` outside the standard library is an error, because `Suspend` names a built-in type and no trait. Error: `unknown-trait`.
+1. r[req.protocol.builtin] `Suspend[T]` is a built-in type that no package implements; code writes it without `dyn`, as `Suspend[i32]`. Its values come only from compiler-generated frames and from `std.task`. Ordinary packages may consume them, but an `impl` of `Suspend[T]` outside the standard library is an error. The name `Suspend` names a built-in type and no trait. Error: `unknown-trait`.
 2. r[req.protocol.no-other] There is no separate `Pollable` or public `Continuation[T]` abstraction.
 
 > **Why.** A built-in type makes the one-shot runtime checks part of the
@@ -1569,9 +1569,7 @@ pub fn rejected_construction() -> void:
 
 ## Cancellation
 
-This section defines `cancel!`, which stops a suspension and waits until
-its cleanup has ended, `abandon`, which stops it and cuts its cleanup
-short, and how the standard combinators cancel their children.
+Both `cancel!` and `abandon` stop a suspension. The former waits for cleanup to finish. The latter cuts cleanup short. This section also explains how standard combinators cancel their children.
 
 ```text complete lang/requirements/cancellation/cancel-waits-for-dispose.hd
 use std.ops.AsyncDisposable
@@ -1722,12 +1720,12 @@ pub fn main!() -> void $ Console + Clock:
 
 > **Why.** asyncpg pairs a graceful `close()` with a synchronous
 > `terminate()`; `cancel!()` and `abandon()` are that pair. A killed wait
-> closes nothing, because a dispose may wait on a handle it only borrows;
-> a dispose that owns a handle registers synchronous cleanup that closes it.
+> closes nothing, because a dispose may wait on a handle it only borrows.
+> A dispose that owns a handle registers synchronous cleanup that closes it.
 
 > **Note.** A `dispose!` is shielded from the cancellation of its task,
 > but no shield can produce the value of a suspension that was cancelled
-> elsewhere, so that one await ends its dispose early.
+> elsewhere. That one await ends its dispose early.
 
 ### Standard Combinators
 
@@ -1743,7 +1741,7 @@ pub fn main!() -> void $ Console + Clock:
 10. r[req.combinator.race-empty-literal] A `race!` call that passes an empty list literal by name, as `race!::[i32](tasks=[])`, is the same error. Error: `argument-count`.
 11. r[req.combinator.race-empty-run] A `race!` call whose task list is empty at run time, passed by a spread or as a list value, panics when it is called. Panic: `explicit-panic`.
 12. r[req.combinator.library-rest] The other concrete signatures, and the complete intrinsic set, remain standard-library API design.
-13. r[req.combinator.wait-cell] `std.task` also has one wait that hd code wakes: a compiler-supplied frame over a wait cell, which completes once another suspension of the same instance signals the cell. It is no host wait and creates no `HostWait`, so [`req.host-wait.source`](#r-req.host-wait.source) still holds, and a program whose only pending waits are on cells is a deadlock by [`req.entry.deadlock`](#r-req.entry.deadlock).
+13. r[req.combinator.wait-cell] `std.task` also has one wait that hd code wakes: a compiler-supplied frame over a wait cell. The frame completes once another suspension of the same instance signals the cell. It is no host wait and creates no `HostWait`, so [`req.host-wait.source`](#r-req.host-wait.source) still holds. A program whose only pending waits are on cells is a deadlock by [`req.entry.deadlock`](#r-req.entry.deadlock).
 14. r[req.combinator.wait-cell.private] The wait cell, its frame, and its signal are private to `std.task`; code reaches them only through its channels.
 
 > **Note.** The channels are in [std task, Channels](../std/task.md#channels).

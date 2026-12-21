@@ -355,3 +355,7 @@ r[flow.continuation] Not a block opening.
 
 pub fn ascii_boundary_before(bytes: &List[u8], at: usize) -> bool:
     at == 0 || !ascii_word_byte(bytes[at - 1])
+
+## Match the same single rule line as the host ABI catalogue test.
+pub fn panic_categories_pattern() -> Result[Regex, ToolError]:
+    pattern(r"(?m)^[0-9]+\. r\[flow\.panic\.known-categories\] ([^\n]+)")

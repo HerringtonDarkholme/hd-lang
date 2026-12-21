@@ -43,10 +43,10 @@ top_level_statement = suite_statement
 6. r[grammar.suite.methods] Methods occur inside trait and implementation declarations through their dedicated grammar productions.
 7. r[grammar.limit.nesting] An implementation may limit how deeply brackets, suites, closures, and string interpolations nest within one another. The limit is implementation-defined.
 8. r[grammar.limit.nesting.error] Source that nests deeper than that limit is an error, reported on the first construct past it. Error: `nesting-too-deep`.
-9. r[grammar.limit.chain] An implementation may limit how many binary operators, prefix operators and postfix operations lie on one path from an expression down to an operand, brackets included. A prefix operator such as `*`, `-` or `&mut` is one link, and so is `**`, a binary operator. A call of a member or a path is one operation with its name.
+9. r[grammar.limit.chain] An implementation may limit binary operators, prefix operators and postfix operations along any path from an expression to an operand, including brackets. Each prefix operator such as `*`, `-` or `&mut` counts as one link. Binary `**` also counts as one. A member or path call counts as one operation with its name.
 
    The same limit applies to the `?` marks after one type. The limit is implementation-defined: `hd` allows 10,000, and the browser build of the compiler allows 500, because its engine's stack is fixed.
-10. r[grammar.limit.chain.error] An expression or a type suffix past that limit is an error, reported on the first operator, postfix operation or `?` past it, the 10,001st in `hd` and the 501st in the browser build. Error: `nesting-too-deep`.
+10. r[grammar.limit.chain.error] Exceeding that limit in an expression or type suffix is an error at the first excess operator, postfix operation or `?`. That is the 10,001st in `hd` and the 501st in the browser build. Error: `nesting-too-deep`.
 
 ### Error Recovery
 
@@ -428,7 +428,7 @@ See also: [Physical And Logical Lines](01-lexical-structure.md#physical-and-logi
 
 1. r[grammar.stmt.semantic] Whether a statement may appear in a particular value-producing block is a semantic rule.
 2. r[grammar.stmt.break] In particular, `break` is valid only inside a loop, and `break` with a value is valid only in a loop with an `else` suite.
-3. r[grammar.stmt.assign-place] The left side of an assignment must resolve to a reassignable local, a field or element of a writable place, a [call place](05-expressions.md#callable-values), or a [tuple of places](05-expressions.md#tuple-assignment). Other postfix expressions are errors. Error: `invalid-assignment-target`.
+3. r[grammar.stmt.assign-place] An assignment target must resolve to a reassignable local, a writable place's field or element, a [call place](05-expressions.md#callable-values), or a [tuple of places](05-expressions.md#tuple-assignment). Other postfix expressions are errors. Error: `invalid-assignment-target`.
 4. r[grammar.stmt.compound-assign] A compound assignment `place op= value` takes the same left side as an assignment, and its right side follows the same forms as `=`. [Compound Assignment](05-expressions.md#compound-assignment) defines it.
 5. r[grammar.stmt.no-copy-assignment] A statement `place ...= value` is a syntax error. Error: `syntax-error`.
 
@@ -518,8 +518,8 @@ receiver_parameter = "self" | "mut", "self"
 10. r[grammar.fn.impl-parameter] A named function's complete value-parameter annotation may be `impl` followed by one bound trait type and, optionally, `&` followed by one lifetime.
 11. r[grammar.fn.impl-type.positions] Outside a named-function result annotation or the complete annotation of one of its value parameters, `impl` is invalid. In particular, it is invalid in fields, bindings, closure annotations, function types, requirement rows and nested parameter types. Error: `syntax-error`.
 12. r[grammar.fn.opaque-bound.no-nesting] An `impl` type must not appear inside another `impl` bound. Error: `syntax-error`.
-13. r[grammar.fn.crossing-parameter] A named function's or a method's complete value-parameter annotation may be a function type whose result is followed by `+`, one marker, optionally `&` and one lifetime, and then its row. [Crossing Closures](07-functions.md#crossing-closures) gives its meaning.
-14. r[grammar.fn.crossing-parameter.positions] A marker bound anywhere else is an error: in a field, a binding, a closure annotation, a result, a type argument, or a nested parameter type. Error: `syntax-error`.
+13. r[grammar.fn.crossing-parameter] A named function or method may use a crossing function type as a complete value-parameter annotation. Its result precedes `+`, one marker, optionally `&` with one lifetime, then the row. [Crossing Closures](07-functions.md#crossing-closures) gives its meaning.
+14. r[grammar.fn.crossing-parameter.positions] A marker bound anywhere else is an error. This excludes fields, bindings, closure annotations, results, type arguments and nested parameter types. Error: `syntax-error`.
 
 ```text mixed lang/functions/parameters/nonfinal-vararg-declaration.hd
 fn scaled(values...: List[i32], factor: i32) -> i32: factor  # error: nonfinal-vararg
@@ -656,7 +656,7 @@ associated_type_decl = "type", identifier, [ "<", supertrait_bounds ],
 11. r[grammar.trait.method-receiver] A function member whose first parameter is a receiver (`self`, `mut self`, `&self`, or `&mut self`) is a method; a receiverless member is an associated function.
 12. r[grammar.trait.associated-type] Associated type declarations omit `=` in a trait requirement and provide `= type` in an implementation.
 13. r[grammar.trait.associated-type.bound] Only a trait's associated type declaration may name bounds after `<`. Bounds in an implementation's declaration are an error. Error: `syntax-error`.
-14. r[grammar.impl.inline-bounds.v2] Generic implementations state every bound of their own parameters inline in their generic parameter list. The one separate bound clause is a method's `method_where_clause`, which bounds the parameters of the trait or implementation around the method ([Method Bounds On Enclosing Parameters](09-traits.md#method-bounds-on-enclosing-parameters)).
+14. r[grammar.impl.inline-bounds.v2] Generic implementations state every bound on their own parameters inline in the generic parameter list. Only a method can have a separate `method_where_clause`. It bounds the enclosing trait's or implementation's parameters ([Method Bounds On Enclosing Parameters](09-traits.md#method-bounds-on-enclosing-parameters)).
 15. r[grammar.impl.by-structure] `impl Trait for T by Structure` declares a derivation template or a derivation block, as [Typed Derivation](14-annotations.md#typed-derivation) defines.
 16. r[grammar.impl.by-no-trait] `impl T by Structure`, without a trait, declares a derivation block with no trait, as [Derivation Blocks With No Trait](14-annotations.md#derivation-blocks-with-no-trait) defines.
 17. r[grammar.impl.by-no-trait.other] In a header without a trait, `by` followed by any other name is a semantic error, not a grammar error, as [`trait.by.no-trait`](09-traits.md#r-trait.by.no-trait) defines.
@@ -946,6 +946,11 @@ requirement_key = bound_trait_type ;
 
 ### Union Type Syntax
 
+```hd complete
+fn keep(value: i32 | string) -> i32 | string:
+    value
+```
+
 1. r[grammar.type.union] A type may join two or more member types with `|`.
 2. r[grammar.type.union.only-type] This use of `|` belongs to the type grammar; expression `|` remains the bitwise-or operator.
 
@@ -975,6 +980,14 @@ fn run(callback: fn() -> void $ Clock, Logger) -> void: pass  # error: syntax-er
 ### Lifetime Arguments
 
 A lifetime may stand among a named type's arguments, as in `Parser[string, 'a]`.
+
+```hd complete
+struct Parser[T, 'src]:
+    src: &'src T
+
+fn source['a](parser: &Parser[string, 'a]) -> &'a string:
+    parser.src
+```
 
 1. r[grammar.type.lifetime-argument] A named type's or a bound's argument list may hold lifetimes beside its type arguments. [Lifetime Structs](13-values-and-references.md#lifetime-structs) gives their meaning.
 2. r[grammar.type.lifetime-argument.expression] An expression's type argument list, as in `pick::[i32]`, holds no lifetime, so `pick::['a]` is an error ([`types.lifetime.arguments.type-const`](04-type-system.md#r-types.lifetime.arguments.type-const)). Error: `syntax-error`.
@@ -1228,7 +1241,7 @@ suspension_call_suffix = "!", [ "::", function_type_arguments ],
 4. r[grammar.expr.power.unary] The right operand of `**` may therefore begin with a unary operator.
 5. r[grammar.expr.pipe] `|>` is left-associative and binds more tightly than comparison and more loosely than `|`.
 6. r[grammar.expr.pipe.step] Each pipe step is a `bitwise_or_expression`, so a step with a comparison, `&&`, `||`, or a control-flow expression needs parentheses.
-7. r[grammar.expr.prefix-operand] A `&` or `&mut` at the start of an operand is a prefix operator of `unary_expression`, and a `*` there starts a `dereference_expression`, which `**` takes whole as its base. [Reference Expressions](13-values-and-references.md#reference-expressions) states their rules.
+7. r[grammar.expr.prefix-operand] At the start of an operand, `&` or `&mut` is a prefix operator of `unary_expression`. A leading `*` starts a `dereference_expression`, which `**` takes whole as its base. [Reference Expressions](13-values-and-references.md#reference-expressions) states their rules.
 
 ```text mixed lang/grammar/expressions/chained-comparison.hd
 inside := 0 < value < 10  # error: comparison-chaining
@@ -1257,7 +1270,7 @@ fn parts(n: usize) -> usize:
 3. r[grammar.expr.range.open-end] After `..`, an end bound is present exactly when the next token can begin an operand. So `text[1..]`, `for i in 0..:`, and `f(1.., x)` have no end bound.
 4. r[grammar.expr.range.open-start] A `..` at the start of an operand begins a range with no start bound, as in `text[..2]`.
 5. r[grammar.expr.range.full] A `..` with neither bound, as in `text[..]`, is a range expression, the full range.
-6. r[grammar.expr.range.inclusive-to] A `..=` at the start of an operand begins a range with no start bound, as in `text[..=2]`.
+6. r[grammar.expr.range.inclusive-to] An operand starting with `..=` denotes a range with no start bound and an inclusive end, as in `text[..=2]`.
 7. r[grammar.expr.range.inclusive-needs-end] A `..=` must have an end bound. A `..=` with no end bound, as in `1..=` or a bare `..=`, is an error. Error: `syntax-error`.
 8. r[grammar.expr.range.pipe-step] A pipe step is a `bitwise_or_expression`, so a range in a pipe step needs parentheses.
 
@@ -1596,7 +1609,7 @@ See also: [Prefixed Strings](01-lexical-structure.md#prefixed-strings).
 
 1. r[grammar.primary.resolution] Name resolution distinguishes a data expression from a map expression and an enum variant selection from ordinary field access.
 2. r[grammar.primary.function-type-argument] Each function type argument is a type or the inference placeholder `_`.
-3. r[grammar.primary.placeholder] Inside a body, the placeholder may also be a type argument at any depth of a `let` annotation or of a function type argument, as in `let names: List[_] = ...` and `collect::[Map[_, _]]()`. Anywhere else it is a syntax error ([`types.generic.placeholder.local`](04-type-system.md#r-types.generic.placeholder.local)).
+3. r[grammar.primary.placeholder] Inside a body, the placeholder may also appear as a type argument at any depth within two contexts. These are `let` annotations (`let names: List[_] = ...`) and function type arguments (`collect::[Map[_, _]]()`). Anywhere else it is a syntax error ([`types.generic.placeholder.local`](04-type-system.md#r-types.generic.placeholder.local)).
 4. r[grammar.primary.qualified-type-arguments] In a qualified call such as `Type::name::[T](...)`, `Trait::name::[T](...)`, or `Type::name!::[T](...)`, type arguments of the qualifying type or trait stay before the member's `::`. One example is `Add::[Money]::add`.
 5. r[grammar.primary.member-type-arguments] Method-level type arguments follow the member name, as in the dot call `parser.parse::[User](text)`.
 6. r[grammar.primary.member-type-arguments.rules] That list is valid only when the selected member is generic, and it follows the explicit-list rules of [Generic Functions](07-functions.md#generic-functions).
@@ -2043,7 +2056,7 @@ derive_decorator = "derive", "(", qualified_name,
 2. r[grammar.annot.member-targets] Decorator lines may also precede a struct field, an enum variant, and a method of a trait or implementation. The `data_member`, `enum_variant`, `trait_member`, and `impl_member` productions show this.
 3. r[grammar.annot.alias-lines] Only `lifecycle_line`s may precede a transparent alias. Any other decorator line before one is an error. Error: `syntax-error`.
 4. r[grammar.annot.derive-traits] The names in a `derive_decorator` are traits. [Opting In](14-annotations.md#opting-in) defines which traits it accepts.
-5. r[grammar.annot.binding-lines] Only `lifecycle_line`s may precede a top-level `let` binding. Any other decorator line before one is an error. Error: `syntax-error`.
+5. r[grammar.annot.binding-lines] Only `lifecycle_line`s may precede a top-level `let` binding. Placing another decorator before the binding is an error. Error: `syntax-error`.
 6. r[grammar.annot.module-line] A `lifecycle_line` on the first line of a source file is the [module's](14-annotations.md#r-annot.lifecycle.module), not the next declaration's.
 
 Member metadata written away from a declaration uses a derivation block

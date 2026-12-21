@@ -58,6 +58,11 @@ impl Cart:
 
 ### Opaque Results
 
+```hd complete
+fn coordinates() -> (impl Display, impl Display):
+    (+1, "east")
+```
+
 1. r[fn.opaque.named-function] Any named function, including a trait declaration or implementation method, may declare an [opaque result](04-type-system.md#opaque-result-types).
 2. r[fn.opaque.nested] A return annotation may contain multiple opaque type occurrences, including nested type arguments, tuples and optional types.
 3. r[fn.opaque.occurrence-same-type] For each opaque occurrence, every value supplied at that occurrence must have the same hidden concrete type. Error: `type-mismatch`.
@@ -157,11 +162,11 @@ fn rename(user: &mut User, name: string) -> void:
 4. r[fn.param.by-value] Every other parameter that is not a reference passes by value too. The callee gets its own copy of an argument whose type is `Copy`, and takes any other argument, which moves ([`ref.copy.moves`](13-values-and-references.md#r-ref.copy.moves)). A list or a map argument moves.
 5. r[fn.param.reference] A `&T` parameter passes a reference, through which the callee reads the caller's place or object. Through a `&mut T` parameter it may also write.
 6. r[fn.param.mut] `mut` before a parameter name, as in `mut a: S`, marks the callee's own value of the argument, which may change.
-7. r[fn.param.mut.by-value] A `mut` parameter takes its argument as [`fn.param.by-value`](#r-fn.param.by-value) states. A `Copy` argument moves in at the caller's last use of it and is copied otherwise, and the caller's value is then unchanged unless the callee returns the copy and the caller keeps it.
+7. r[fn.param.mut.by-value] A `mut` parameter takes its argument as [`fn.param.by-value`](#r-fn.param.by-value) states. A `Copy` argument moves in at the caller's last use of it and is copied otherwise. In the copy case the caller's value is then unchanged unless the callee returns the copy and the caller keeps it.
 8. r[fn.param.mut.reassign] A `mut` parameter may be reassigned as a whole, and a struct field of one is a [writable place](04-type-system.md#writable-places).
 9. r[fn.param.mut.binding] `mut a: T` marks the binding, not the type, so `mut a: S` with a struct `S` is valid and `a: mut S` is the syntax error of [`grammar.type.no-mut`](02-grammar.md#r-grammar.type.no-mut).
 10. r[fn.param.mut.closure] A closure parameter may be `mut` in the same way.
-11. r[fn.limit.parameters] A function, a method, a local function, or a closure declares at most 32 value parameters, and a function type such as `fn(i32) -> i32` has at most 32 inputs, so every function type has values. A method's receiver counts as a parameter, and so does a vararg parameter.
+11. r[fn.limit.parameters] A function, a method, a local function, or a closure declares at most 32 value parameters. A function type such as `fn(i32) -> i32` has at most 32 inputs, so every function type has values. A method's receiver counts as a parameter, and so does a vararg parameter.
 12. r[fn.limit.parameters.error] A declaration or function type with more is an error, reported on its 33rd parameter or input. Error: `too-many-parameters`.
 
 ```text mixed lang/functions/parameters/reassign-parameter.hd
@@ -219,12 +224,12 @@ fn connect(host: string, port: i32 = 443, tls: bool = true) -> Connection:
 ```
 
 1. r[fn.default.allowed] A parameter may declare a default.
-2. r[fn.default.order-final-function] After the first parameter with a default, every following non-vararg parameter must also have a default. The one exception is a final parameter whose type is a function type, or a type parameter bounded by a zero-argument `Fn` or `FnMut` as in [`fn.trailing.fn-bound`](#r-fn.trailing.fn-bound). A later parameter without one is an error. Error: `default-order`.
+2. r[fn.default.order-final-function] After the first default, each subsequent non-vararg parameter requires a default, with one exception. The final parameter may omit it for a function type or a type parameter bounded by zero-argument `Fn` or `FnMut` ([`fn.trailing.fn-bound`](#r-fn.trailing.fn-bound)). Any other missing default in that sequence is an error. Error: `default-order`.
 3. r[fn.default.omit] Calls may omit only parameters that have defaults.
 4. r[fn.default.eval] Defaults are evaluated for each call, in parameter declaration order, after all explicit argument expressions have been evaluated.
 5. r[fn.default.scope] A default may refer to earlier parameters but not later parameters.
 6. r[fn.default.later-parameter] A default that names a later parameter is an error. Error: `binding-not-yet-visible`.
-7. r[fn.default.earlier-borrows] A default reads an earlier parameter as a shared borrow of that parameter's argument. A `Copy` parameter reads as its value. A use that moves a parameter that is not `Copy` out of the default is an error, and the call still consumes its arguments after its defaults run. Error: `move-out-of-place`.
+7. r[fn.default.earlier-borrows] A default reads an earlier parameter as a shared borrow of that parameter's argument. A `Copy` parameter reads as its value. A use that moves a parameter that is not `Copy` out of the default is an error. The call still consumes its arguments after its defaults run. Error: `move-out-of-place`.
 8. r[fn.default.final-function] A call may supply such a final function-typed parameter by a [trailing block](#trailing-callback-blocks) or a named argument, and omit the defaulted parameters before it.
 9. r[fn.default.observable-effects] The observable effects of a default must occur on every call that omits its argument, even when its result is constant.
 
@@ -448,17 +453,24 @@ fn unbounded[Args, O](callback: Fn[Args, O, $()]) -> void: pass  # error: generi
 
 #### Static Fn Bounds
 
+```hd complete
+use std.ops.Fn
+
+fn twice[F < Fn(i32) -> i32](f: F, x: i32) -> i32:
+    f(f(x))
+```
+
 The `Fn` trait describes the exact plain function type that a generic value
 may hold and call.
 
 1. r[fn.trait.decl] `std.ops` declares `trait Fn[I < Tuple, O, $R = $()]` with `fn call(&self, args: I) -> O $R`.
-2. r[fn.trait.function-values-read-only] A plain function value implements `Fn` for its exact inputs tuple, output type, and requirement row, except where [`fn.trait.read-only`](#r-fn.trait.read-only) and the rules after it make it implement only `FnMut`.
+2. r[fn.trait.function-values-read-only] A plain function value implements `Fn` for its exact inputs tuple, output type, and requirement row. The exceptions in [`fn.trait.read-only`](#r-fn.trait.read-only) and the rules after it make it implement only `FnMut`.
 3. r[fn.trait.bound-sugar] In a bound, `Fn(A, B) -> O $R` denotes `Fn[(A, B), O, $R]`, and an omitted row is `$()`.
 4. r[fn.trait.bound-tuple] The tuple form `Fn[(A, B), O, $R]` remains valid in a bound.
 5. r[fn.trait.call] A value of type parameter `F < Fn(A, B) -> O $R` may be called as `f(a, b)` and requires `$R`.
 6. r[fn.trait.suspend-weaken] A suspending function value `fn!(A, B) -> O $R` satisfies `F < Fn(A, B) -> Suspend[O] $R` through the same weakening as an expected concrete plain function type.
-7. r[fn.trait.bound.infer-instantiation] Call inference solves an `Fn` bound's input tuple, output and requirement-row arguments from a concrete function value's one `Fn` instantiation, including a suspending function's weakened instantiation.
-8. r[fn.trait.bound.closure-inputs] An unannotated closure passed to a bare parameter `F` takes its parameter types from `F`'s `Fn` bound when those input types are known; the closure's concrete type still solves `F`.
+7. r[fn.trait.bound.infer-instantiation] Call inference solves an `Fn` bound's input tuple, output and requirement-row arguments from a concrete function value's one `Fn` instantiation. This includes a suspending function's weakened instantiation.
+8. r[fn.trait.bound.closure-inputs] An unannotated closure passed to a bare parameter `F` takes its parameter types from `F`'s `Fn` bound when those input types are known. The closure's concrete type still solves `F`.
 9. r[fn.trait.bound-closure] A closure or a concrete function value passed to a bare parameter `F` has the signature of `F`'s `Fn` or `FnMut` bound, its row included. Another signature is an argument error, and the bound itself reports nothing more. Error: `type-mismatch`.
 10. r[fn.trait.bound-sugar.next-bound] In a bound list, `&` after the sugar's result type starts the next bound. So `F < Fn() -> void & 'a` is `Fn() -> void` and `'a` ([Lifetime Bounds](13-values-and-references.md#lifetime-bounds)).
 11. r[fn.trait.no-dyn] `Fn` and `FnMut` are the two traits with no `dyn` type, as [`ref.type.dyn.no-fn`](13-values-and-references.md#r-ref.type.dyn.no-fn) states. Error: `invalid-dyn-type`.
@@ -528,12 +540,12 @@ fn demo(test: fn() -> bool) -> void:
 ```
 
 1. r[fn.trait.read-only] A closure that changes a captured local implements `FnMut` but not `Fn`. Writing one where a type parameter bounded by `Fn` is expected is an error. Error: `not-writable`.
-2. r[fn.trait.read-only.changes] A closure changes a captured local when its body assigns the local or one of its fields, takes `&mut` of it, changes it as a collection, or calls it as an `FnMut` value. A closure nested in the body counts too.
+2. r[fn.trait.read-only.changes] Assigning to a captured local or one of its fields in the body counts as changing that local. So do taking `&mut` of it, changing it as a collection and calling it as an `FnMut` value. Changes in nested closures count too.
 3. r[fn.trait.read-only.through] A store through a captured local `&mut` reference changes that capture too. A store through a captured counted `*mut T` does not.
 4. r[fn.trait.read-only.items] A function name, a variant constructor, an unbound method reference, and a closure that changes no capture implement `Fn`.
 5. r[fn.trait.read-only.bound-ref] A bound method reference implements `Fn` unless it changes its receiver: a `&mut self` method, or a list's `push` or a map's `remove`. Such a reference for an `Fn` bound is an error. Error: `not-writable`.
 6. r[fn.trait.read-only.values] Any other value of a concrete `fn(...)` type implements only `FnMut`, since its body may change its captures. Passing one for an `Fn` bound is an error. Error: `unsatisfied-trait-bound`.
-7. r[fn.trait.read-only.positions] These rules apply to a positional or named call argument for a bare type parameter, and to a struct literal field whose type is a bare type parameter.
+7. r[fn.trait.read-only.positions] These rules apply to a positional or named call argument for a bare type parameter. They also apply to a struct literal field whose type is a bare type parameter.
 8. r[fn.trait.read-only.concrete] A concrete `fn(...)` parameter takes either kind of value, so a closure passed for one may change its captures.
 
 #### Closure Types
@@ -567,7 +579,7 @@ fn demo(k: i32) -> i32:
 ```
 
 1. r[fn.closure.own-type] A closure literal has a type of its own, distinct from every other type. It keeps that type wherever it goes: a `let` binding, a type parameter it solves, a generic result and a generic struct's field.
-2. r[fn.closure.type.fixed] Where an explicit type argument, an earlier argument or the call's expected type has fixed the parameter, the closure is checked against that type as any other value is. The expected type reaches the parameter through the callee's result: a declared result, a tuple element, a field, a `let` annotation, or a generic type's default.
+2. r[fn.closure.type.fixed] An explicit type argument, an earlier argument or the call's expected type may already fix the parameter. Check the closure against that type like any other value. The expected type reaches the parameter through the callee's result. It can come from a declared result, tuple element, field, `let` annotation or generic type's default.
 3. r[fn.closure.type.recursive] A closure that a `let` binds and that calls its own name has its signature's `fn(...)` type instead.
 4. r[fn.closure.type.distinct] Two closure literals for one type parameter, or a closure where another closure's type is expected, is an error. Error: `type-mismatch`.
 5. r[fn.closure.type.distinct.fix] When the first closure initializes a binding, the diagnostic offers to annotate the binding with the signature both closures coerce to.
@@ -699,13 +711,15 @@ fn demo(a: &User, b: &User) -> usize:
 10. r[fn.type.lifetime.subtype.error] A result that depends on an input position the expected result does not permit is an error. Error: `type-mismatch`.
 11. r[fn.type.lifetime.value] A named function's or method's value has the dependencies of its signature, after elision, with an unbound method's receiver as its first input.
 12. r[fn.type.lifetime.call] A call through a function value depends on what its arguments in each result position's lifetime depend on, as [`ref.lifetime.call`](13-values-and-references.md#r-ref.lifetime.call) states for a named call.
-13. r[fn.type.lifetime.call.written] A call through a function value passes the argument for an input position that writes a lifetime variable at that lifetime, which the argument must outlive, whatever the result holds. The written lifetime goes with the value through bindings, fields, captures and a call's result, and passing the value for a parameter whose type writes a lifetime there makes that lifetime the value's.
+13. r[fn.type.lifetime.call.written] When calling a function value, pass each argument at the lifetime variable written at its input position, if any. The argument must outlive that lifetime regardless of the result. The written lifetime follows the value through bindings, fields, captures and call results. Passing the value to a parameter that specifies a lifetime there makes that lifetime the value's.
 
     A call through a field is checked against the field's type: the function value stored in it never widens what that type allows. A call's lifetime is at least each lifetime of the arguments the call passes at it. With `f: fn(&'a Point) -> T`, `f(&q)` and `g := f; g(&q)` of a local `q` are errors. So is `(relay(Holder { f: x_of }, p).f)(&q)` with `relay['a, T](h: Holder['a, T], p: &'a Point) -> Holder['a, T]`, though `x_of` writes no lifetime. Error: `local-reference-escapes`.
 14. r[fn.type.lifetime.call.written.closure] A closure parameter's type may write a lifetime of the enclosing function. The closure's value then writes it at that input position, and the parameter has that lifetime in the closure's body. So `(fn(x: &'a Point): x.x)(&q)` of a local `q` is an error. Error: `local-reference-escapes`.
-15. r[fn.type.lifetime.result.param] A type parameter in a function type's result may hold the lifetimes of its input positions. An instance whose result holds a reference may depend on each input position that writes a lifetime and on those that [`fn.type.lifetime.result.param.position`](#r-fn.type.lifetime.result.param.position) and [`fn.type.lifetime.result.param.position.shared`](#r-fn.type.lifetime.result.param.position.shared) name, and on no other. A call passing a function value for that type depends on what its arguments at those lifetimes depend on. With `good['a, T](f: fn(&'a Point) -> T, p: &'a Point) -> T`, `good(ident, p)` with `ident(x: &Point) -> &Point` is a `&Point` that depends on `p`.
-16. r[fn.type.lifetime.result.param.position] A reference position that a type argument adds has the caller's lifetime at that position of the type argument, as a Rust type parameter's instance does. A result position that a type parameter fills depends on the input positions that the same parameter fills at the same position of its type argument. With `T = (&'a A, &'b B)`, `fn(T) -> T` is `fn((&'a A, &'b B)) -> (&'a A, &'b B)`: its result's first element depends on its input's first element, and its second on its second. With `app[T](f: fn(T) -> T, x: T) -> T`, `app(ident, p)` is a `&Point` that depends on `p`.
-17. r[fn.type.lifetime.result.param.position.shared] Where a function type's inputs hold a type parameter other than one its result holds, or write a lifetime, the positions type arguments add and the inputs that write a lifetime all have one lifetime, the call's. A result position that a type parameter fills then depends on each of them, as Rust's region inference relates them for a function value that needs it. So `Option::and_then`'s `fn(T) -> U?`, at `&Node` for both, takes the closure `fn(v): v.first_child()` and the method `Node::first_child`, whose results borrow from their input. With `fn(T, U) -> T` at `&Point` for both, a function returning its second input fits too.
+15. r[fn.type.lifetime.result.param] A type parameter in a function type's result may hold the lifetimes of its input positions. An instance with a reference in its result may depend on every input position with a written lifetime. The only other possible dependencies are the positions that [`fn.type.lifetime.result.param.position`](#r-fn.type.lifetime.result.param.position) and [`fn.type.lifetime.result.param.position.shared`](#r-fn.type.lifetime.result.param.position.shared) name. A call passing a function value for that type depends on what its arguments at those lifetimes depend on. With `good['a, T](f: fn(&'a Point) -> T, p: &'a Point) -> T`, `good(ident, p)` with `ident(x: &Point) -> &Point` is a `&Point` that depends on `p`.
+16. r[fn.type.lifetime.result.param.position] A reference position that a type argument adds has the caller's lifetime at that position. Rust instantiates type parameters the same way. Each position in a type argument links result and input occurrences of that parameter. The result depends on the corresponding input positions. With `T = (&'a A, &'b B)`, `fn(T) -> T` is `fn((&'a A, &'b B)) -> (&'a A, &'b B)`. Its result's first element depends on its input's first element, and its second on its second. With `app[T](f: fn(T) -> T, x: T) -> T`, `app(ident, p)` is a `&Point` that depends on `p`.
+17. r[fn.type.lifetime.result.param.position.shared] Suppose an input contains a type parameter absent from the result or explicitly names a lifetime. Then all positions added by type arguments and all inputs with written lifetimes share the call's lifetime. Each result position filled by a type parameter depends on all of them, as in Rust's region inference.
+
+    For example, take `Option::and_then`'s `fn(T) -> U?` with both parameters set to `&Node`. It accepts `fn(v): v.first_child()` and `Node::first_child`, both borrowing from their input. With `fn(T, U) -> T` at `&Point` for both, a function returning its second input fits too.
 18. r[fn.type.lifetime.input] A function value fits a function type only when each input position's lifetime in that type outlives what the value needs there. A named function needs `'static` where its parameter writes `&'static`. A value from a parameter, a field or a call needs the lifetime its declared type writes, through bindings, copies and captures. An input position that writes no lifetime takes a reference of any lifetime.
 
     So `inspect(value: &'static i32)` is no `fn(&'a i32) -> void` result, and no argument or field of type `fn(&i32) -> void`. A `fn(&'b i32) -> void` parameter is no `fn(&'a i32) -> void` result either. Error: `type-mismatch`.
@@ -744,11 +758,11 @@ fn make(f: fn() -> &User) -> void:  # error: reference-result-without-source
 > satisfies every lifetime promise of one that may borrow from more.
 >
 > A type parameter is replaced position for position, as Rust substitutes
-> it, so filling `T` with a tuple of references gives each element its own
+> it. Filling `T` with a tuple of references gives each element its own
 > lifetime instead of one lifetime for all of `T`.
 >
-> Inputs are contravariant (`fn.type.declared-variance`). As in Rust, where
-> `fn(&'static i32)` is no `for<'a> fn(&'a i32)`, a caller of the weaker
+> Inputs are contravariant (`fn.type.declared-variance`). In Rust,
+> `fn(&'static i32)` is no `for<'a> fn(&'a i32)`. A caller of the weaker
 > type could pass a reference that dies before the function is done.
 
 See also: [Lifetime Variables](13-values-and-references.md#lifetime-variables),
@@ -972,17 +986,17 @@ doubled := apply_all(counts, fn(count): count * 2)
 1. r[fn.closure.annotations-omitted] When an expected function type is available, an inline closure may omit parameter and result annotations.
 2. r[fn.closure.needs-annotation] Without a sufficient expected type, parameters must be annotated. An unannotated parameter is then an error. Error: `closure-parameter-needs-annotation`.
 3. r[fn.closure.result-inferred] A nonrecursive closure may infer its result type from its body.
-4. r[fn.closure.result-inferred.common] The inferred result is the [least common type](04-type-system.md#least-common-type) of the body's final value and every `return` operand. When they have no common type, the closure is an error. Error: `no-common-type`.
+4. r[fn.closure.result-inferred.common] A closure infers its result as the [least common type](04-type-system.md#least-common-type) of the body's final value and every `return` operand. Incompatible closure results are an error. Error: `no-common-type`.
 5. r[fn.closure.result-expected] An expected function type may instead supply the result type.
 6. r[fn.closure.recursive-result] A recursive local closure must always write its result type explicitly, even if an expected function type could supply it. Error: `recursive-function-needs-result-type`.
-7. r[fn.closure.lifetime] A closure's result position depends on the expected function type's input positions, or without one, on what its parameters' types elide as a [function type](#lifetimes-in-function-types) would.
+7. r[fn.closure.lifetime] A closure's result position depends on the expected function type's input positions. Without an expected type, it depends on what its parameters' types elide as a [function type](#lifetimes-in-function-types) would.
 8. r[fn.closure.lifetime.return] Each value a closure returns may depend only on the closure's parameter positions of each result position's lifetime. Error: `local-reference-escapes`.
 9. r[fn.closure.lifetime.return.scoped] A closure that [`ref.generic.outlives.argument`](13-values-and-references.md#r-ref.generic.outlives.argument) lets capture local references is an exception. At a result position whose lifetime its bound does not write, it may also return what its captures hold.
 10. r[fn.closure.lifetime.return.scoped.own] A captured binding is not what it holds. Returning a reference to one, as `&local` for a captured `local`, is an error. Error: `local-reference-escapes`.
 11. r[fn.closure.lifetime.return.scoped.open] A position of a type parameter in its bound's result, as `R` of `F < Fn(T) -> R`, depends on the inputs [`fn.type.lifetime.result.param`](#r-fn.type.lifetime.result.param) names. The closure needs no reference parameter as its source.
-12. r[fn.closure.lifetime.call] A closure literal written as a call's argument, for a parameter whose function type writes a lifetime of the callee at an input position, gives its parameter there the call's lifetime. What the closure stores there through a `&mut` may hold the references it captured, which outlive the call, but no place or temporary of its own body. Error: `local-reference-escapes`.
-13. r[fn.closure.lifetime.call.loan] A loan the closure stores there lasts until the call returns: for the rest of the closure's body, a write to its place is an error. Error: `conflicting-access`.
-14. r[fn.closure.lifetime.call.bound] A closure literal written for a bare type parameter takes the lifetimes that its `Fn` or `FnMut` bound writes at its inputs, as one for a function type does.
+12. r[fn.closure.lifetime.call] Consider a closure literal passed directly to a parameter whose function type names a callee lifetime at an input position. The corresponding closure parameter gets the call's lifetime. Through a `&mut` there, the closure may store captured references that outlive the call. It cannot store places or temporaries from its own body. Error: `local-reference-escapes`.
+13. r[fn.closure.lifetime.call.loan] A loan the closure stores there lasts until the call returns. For the rest of the closure's body, a write to its place is an error. Error: `conflicting-access`.
+14. r[fn.closure.lifetime.call.bound] A closure literal written for a bare type parameter takes the lifetimes that its `Fn` or `FnMut` bound writes at its inputs. The same holds for a function type.
 
 ```text mixed lang/functions/closures/closure-parameter-without-type.hd|lang/functions/closures/lifetime-closure-other-source.hd
 struct User:
@@ -1028,7 +1042,9 @@ fn demo(start: Point) -> i32:
 ```
 
 > **Why.** Rust gives such a parameter a lifetime of the closure's own,
-> as in `thread::scope`'s `for<'scope>`. hd writes no lifetime binder on
+> as in `thread::scope`'s `for<'scope>`.
+>
+> hd writes no lifetime binder on
 > a function type, so the call's lifetime stands for it. The closure runs
 > during the call, and everything it captured outlives the call.
 
@@ -1070,7 +1086,7 @@ fn demo() -> i32:
 ```
 
 1. r[fn.capture.copy.using-split] A captured immutable binding is copied into the closure when the closure is created. The immutable bindings are `:=`, `using`, and `using!` bindings and the parameters that are not `mut`.
-2. r[fn.capture.copy.value] The copy is the one `copy := binding` makes: a struct or a collection becomes the closure's own value, and a reference stays a reference to the same place.
+2. r[fn.capture.copy.value] The copy is the one `copy := binding` makes. A struct or a collection becomes the closure's own value, and a reference stays a reference to the same place.
 3. r[fn.capture.copy.shadow] A binding in an inner scope that reuses the captured name is a new binding. The closure keeps the one it captured.
 4. r[fn.capture.cell] A captured variable is shared with its scope through a **cell**. The variables are `let` and `let mut` bindings, `mut` parameters, and the bindings of a `for`, `match`, or `let` pattern.
 5. r[fn.capture.cell.writes] Each side sees the other's writes: assignments, in-place field writes, and collection changes such as `p.x = 1` and `xs.push(1)`.
@@ -1188,22 +1204,40 @@ fn demo(photo: Image) -> u32:
 
 ### Crossing Parameters
 
+```hd complete
+use std.meta.Wire
+
+fn compute(code: fn() -> i32 + Wire) -> i32:
+    code()
+```
+
 1. r[fn.crossing.parameter] A value parameter's function type may follow its result with `+` and a marker, its **marker bound**, as in `code: fn!() -> T + Wire`. Such a parameter is a crossing parameter.
 2. r[fn.crossing.parameter.lifetime] A marker bound may end with `&` and a lifetime of the enclosing declaration, as in `fn() -> T + Send & 's`. [Frozen Loans](13-values-and-references.md#frozen-loans) gives its meaning.
 3. r[fn.crossing.parameter.row] The function type's row follows the marker bound, as in `fn!() -> T + Wire $ Log`.
 4. r[fn.crossing.parameter.marker] A marker bound that names a trait that does not extend `Marker` is an error. Error: `invalid-marker-trait`.
 5. r[fn.crossing.call] A function or method with a crossing parameter is a crossing. A call that passes it a closure runs that closure in the domain the callee chooses.
-6. r[fn.crossing.literal] The argument for a crossing parameter must be a closure literal written at the call, or the callee's own crossing parameter of the same marker, passed on whole. Error: `crossing-closure-not-literal`.
+6. r[fn.crossing.literal] A crossing parameter accepts a closure literal written at the call. The callee may also pass on its own crossing parameter whole if the markers match. Other arguments are errors. Error: `crossing-closure-not-literal`.
 7. r[fn.crossing.parameter.uses] Inside the callee, a crossing parameter may be called or passed on whole. Any other use, such as a binding, a field, a capture or a return, is an error. Error: `crossing-closure-not-literal`.
 8. r[fn.crossing.once] A crossing parameter is called at most once on each path: a call moves it. Error: `use-of-moved-value`.
 9. r[fn.crossing.captures] Each capture of a crossing closure must have the parameter's marker. Error: `unsatisfied-trait-bound`.
 10. r[fn.crossing.no-value] A function or method with a crossing parameter is only called. Naming it as a function value, unbound or bound, is an error, since a call through the value would pass a closure no call checked. Error: `crossing-closure-not-literal`.
-11. r[fn.crossing.lift] A closure literal passed for a crossing parameter whose marker is `Wire` is lifted to a function of its captures, with a number that every instance of the same build gives it. So a domain of separate memory runs it from that number and its encoded captures.
+11. r[fn.crossing.lift] A closure literal passed for a crossing parameter whose marker is `Wire` is lifted to a function of its captures. Every instance of the same build gives that function the same number. So a domain of separate memory runs it from that number and its encoded captures.
 
 See also: [`grammar.fn.crossing-parameter`](02-grammar.md#r-grammar.fn.crossing-parameter),
 [Markers](10-modules.md#markers).
 
 ### Capture Mode
+
+```hd complete
+use std.meta.Wire
+
+fn run[T < Wire](code: fn() -> T + Wire) -> T:
+    code()
+
+fn next_plus_original(n: i32) -> i32:
+    result := run(fn() -> i32: n + 1)  # captures a copy
+    result + n
+```
 
 A crossing closure takes each capture as it is when the call evaluates
 the closure. The mode is never written:
@@ -1213,7 +1247,7 @@ the closure. The mode is never written:
 3. r[fn.crossing.mode.move] A capture whose type is not `Copy` moves into the closure, and its source binding ends there. A later use of that binding is an error. Error: `use-of-moved-value`.
 4. r[fn.crossing.mode.lend] A captured `&T` is lent as a [frozen loan](13-values-and-references.md#frozen-loans).
 5. r[fn.crossing.mode.apart] So a later write by the caller never reaches the closure, and the closure's changes never reach the caller.
-6. r[fn.crossing.mode.unique] A closure that crosses a `Send` crossing makes each counted buffer its captures hold unique as it crosses: a buffer whose count is above 1 is copied, and the buffers inside it in turn. So the other thread owns all it got, and a unique buffer crosses as it is.
+6. r[fn.crossing.mode.unique] A closure that crosses a `Send` crossing makes each counted buffer its captures hold unique as it crosses. A buffer whose count is above 1 is copied, and the buffers inside it in turn. So the other thread owns all it got, and a unique buffer crosses as it is.
 7. r[fn.crossing.no-write] A crossing closure that assigns a captured binding, or changes one in place, is an error. Error: `crossing-capture-written`.
 8. r[fn.crossing.move-out] A crossing closure runs at most once, so it may move a capture out, unlike [`ref.move.out-of-place.capture`](13-values-and-references.md#r-ref.move.out-of-place.capture).
 
@@ -1246,7 +1280,7 @@ fn demo(xs: *mut List[i32]) -> i32:
 ```
 
 > **Why.** A shared cell between two threads is a data race, and between
-> two memories it cannot exist, so a crossing copies or moves what it
+> two memories it cannot exist. A crossing copies or moves what it
 > takes, as Rust's `move` closures and Swift's `sending` do. A writing
 > child returns its part instead. A stored function value hides its
 > captures behind `fn(A) -> R`, so only a literal can be checked.
@@ -1307,7 +1341,7 @@ transaction:
 8. r[fn.trailing.return] `return` inside the block returns from the generated callback, not from the enclosing function.
 9. r[fn.trailing.suspending] When the final parameter has a suspending function type, as in `body: fn!() -> T`, the trailing block is a suspending closure. This holds for every callee.
 10. r[fn.trailing.suspending.body] Such a block is a suspending body, so it may make bang calls.
-11. r[fn.trailing.fn-bound] A final parameter whose type is a bare type parameter `F` with a zero-argument bound `F < Fn() -> T` or `F < FnMut() -> T` takes a trailing block as a function type does. The block is a closure checked against that bound, so under `Fn` it changes no capture by [`fn.trait.read-only`](#r-fn.trait.read-only).
+11. r[fn.trailing.fn-bound] Suppose the final parameter has bare type `F` with a zero-argument bound `F < Fn() -> T` or `F < FnMut() -> T`. It takes a trailing block as a function type does. The block is a closure checked against that bound, so under `Fn` it changes no capture by [`fn.trait.read-only`](#r-fn.trait.read-only).
 
 ```text mixed lang/functions/trailing-callback-blocks/two-trailing-blocks.hd
 fn transaction(body: fn() -> void) -> void:
@@ -1407,7 +1441,7 @@ user := convert::[_, User](payload)
 2. r[fn.generic.placeholder.solve] A placeholder is solved from call arguments, the expected result type, and the function's generic constraints.
 3. r[fn.generic.placeholder.default] When those constraints do not determine one type, the parameter's default applies.
 4. r[fn.generic.placeholder.unsolved] A placeholder that neither the constraints nor a default determine is an error. Error: `cannot-infer-type`.
-5. r[fn.generic.placeholder.not-type] `_` is an inference instruction, not a type: in a body it may appear at any depth of an explicit list or a `let` annotation, as `collect::[List[_]]()` does ([`types.generic.placeholder.local`](04-type-system.md#r-types.generic.placeholder.local)), and never in a declaration.
+5. r[fn.generic.placeholder.not-type] `_` is an inference instruction, not a type. In a body it may appear at any depth of an explicit list or a `let` annotation, as `collect::[List[_]]()` does ([`types.generic.placeholder.local`](04-type-system.md#r-types.generic.placeholder.local)). It cannot appear in a declaration.
 
 ```text mixed lang/functions/generic-functions/cannot-infer-type.hd
 fn make[T]() -> T:
@@ -1450,9 +1484,9 @@ impl User:
 label := user.tagged::[string]("admin")
 ```
 
-1. r[fn.method.receiver-forms] A function declared in an `impl` block is a method when its first parameter is a **receiver**, in one of the forms of the table below.
+1. r[fn.method.receiver-forms] A function declared in an `impl` block is a method when its first parameter is a **receiver** of a form listed below.
 2. r[fn.method.no-long-form] A receiver has no long form, so `self: &mut Self` is an error. Error: `syntax-error`.
-3. r[fn.method.mut-self-value] On a struct, a list or a map, `mut self` is a `mut` [parameter](#parameters) named `self`, which takes the receiver by value: a copy when its type is `Copy`, and the moved receiver otherwise. A copied receiver leaves the caller's value unchanged unless the method returns the copy and the caller keeps it.
+3. r[fn.method.mut-self-value] On a struct, a list or a map, `mut self` is a `mut` [parameter](#parameters) named `self`, which takes the receiver by value. It takes a copy when its type is `Copy`, and the moved receiver otherwise. A copied receiver leaves the caller's value unchanged unless the method returns the copy and the caller keeps it.
 4. r[fn.method.no-ownership-receiver] There is no ownership-taking receiver form.
 5. r[fn.method.associated] Receiverless members are associated functions and are called with qualified `Type::function(...)` or `Trait::function(...)` syntax.
 6. r[fn.method.eval-order] Method-call syntax evaluates the receiver first and then ordinary arguments.
@@ -1503,14 +1537,14 @@ fn demo() -> f64:
 9. r[fn.method.counted-self.temporary-error] A `*self` or `*mut self` call on a non-place temporary is an error too. Box the value first, as in `box(fresh()).handle()`. Error: `local-reference-escapes`.
 10. r[fn.method.counted-self.local-receiver] A `*self` or `*mut self` call through a local reference is an error, since a local reference never converts to a counted one. Error: `local-reference-escapes`.
 11. r[fn.method.auto-address] Calling a `&self` or `&mut self` method on a place takes the place's address. `p.shift(d)` means `(&mut p).shift(d)`, and no mark appears at the call.
-12. r[fn.method.auto-address.place] A place is what `&` refers to ([Places And New Objects](13-values-and-references.md#places-and-new-objects)): a binding, a struct field of a place, or a value reached through a reference.
+12. r[fn.method.auto-address.place] A place is what `&` refers to ([Places And New Objects](13-values-and-references.md#places-and-new-objects)). It can be a binding, a struct field of a place, or a value reached through a reference.
 13. r[fn.method.auto-address.reference] A receiver that is itself a reference is passed on, so through `r: &mut Vec2`, `r.shift(d)` changes what `r` refers to.
 14. r[fn.method.auto-address.temporary] On a non-place temporary, a `&self` or `&mut self` call refers to a new object holding its value.
 15. r[fn.method.auto-address.temporary.call] The receiver temporary is kept alive until the call returns.
 16. r[fn.method.auto-address.place-writable] When a `&mut self` call addresses a place, that place must be [writable](04-type-system.md#writable-places). Error: `not-writable`.
 17. r[fn.method.auto-address.fix] The fix-it writes `let mut` for a `let` or `:=` binding, `mut` before a parameter name, and `&mut self` for a `self` receiver.
 18. r[fn.method.auto-address.shared-reference] A `&mut self` call through a `&T` reference is an error. Error: `not-writable`.
-19. r[fn.method.auto-address.collection-element] A list element or a map value is a place for the call, as in `bodies[i].shift(d)` and `teams[name].rename(n)`, also through a reference to the collection, as in `r[i].shift(d)`. The call takes an element reference ([Element References](13-values-and-references.md#element-references)) whose access lasts from before the arguments are evaluated until the call returns. A `&mut self` call needs the collection in a writable place, as `&mut xs[i]` does.
+19. r[fn.method.auto-address.collection-element] A list element or a map value is a place for the call, as in `bodies[i].shift(d)` and `teams[name].rename(n)`. This also applies through a reference to the collection, as in `r[i].shift(d)`. The call takes an element reference ([Element References](13-values-and-references.md#element-references)) whose access lasts from before the arguments are evaluated until the call returns. A `&mut self` call needs the collection in a writable place, as `&mut xs[i]` does.
 20. r[fn.method.self-struct-write] Writing a field of `self` in a struct's `self` method is an error, with a fix-it that takes `&mut self`. Error: `non-reassignable-parameter-binding`.
 
 ```text mixed lang/functions/methods-and-receivers/struct-field-write-self.hd|lang/functions/methods-and-receivers/receiver-ref-mut-on-short-binding.hd|lang/functions/methods-and-receivers/receiver-ref-mut-on-plain-let.hd|lang/functions/methods-and-receivers/receiver-ref-mut-on-call-result.hd
@@ -1551,10 +1585,10 @@ fn invalid(shared: *mut Counter) -> void:
 ```
 
 > **Why.** A method says whether it changes its receiver, and the `let mut`
-> binding says that the value may change, so the call needs no mark, as in
+> binding says that the value may change. The call needs no mark, as in
 > Go. A temporary is a fresh writable value, so a chain needs no intermediate
 > binding. A `self` method that writes a field would change a copy nobody sees,
-> Go's lost write through a value receiver, so it does not compile. A
+> Go's lost write through a value receiver. Such a method does not compile. A
 > `*self` method may keep `self`, so its receiver must already be a box:
 > every counted reference then starts at an object.
 

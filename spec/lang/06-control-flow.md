@@ -73,7 +73,7 @@ fn save_all(values: List[i32]) -> void:
 
 1. r[flow.unused.lint] An ordinary local binding that is never read produces a lint finding. Warning: `unused-local-binding`.
 2. r[flow.unused.underscore] Names beginning with `_` suppress that warning.
-3. r[flow.unused.must-use] The exception is an unread binding of a suspension, which is an error. A suspension counts however it is bound, with `:=`, `let`, or `let mut`. Error: `discarded-must-use-value`. An unread binding of any other must-use value, such as a `Result` or a `T?`, is the ordinary `unused-local-binding` warning, because binding a value to a name counts as using it.
+3. r[flow.unused.must-use] The exception is an unread binding of a suspension, which is an error. A suspension counts however it is bound, with `:=`, `let`, or `let mut`. Error: `discarded-must-use-value`. An unread binding of any other must-use value, such as a `Result` or a `T?`, is the ordinary `unused-local-binding` warning. Binding a value to a name counts as using it.
 4. r[flow.unused.discard-forms] The two discard forms, `_ := expression` and `let _ = expression`, each explicitly discard a must-use value without binding it. No other form discards one.
 
 ```hd complete
@@ -206,7 +206,7 @@ trait Iterable[T]:
 13. r[flow.for.accepts-owned-cursor] `for` accepts an `Iterable[T]`, a value implementing `Iterator[T]`, or a mutable reference to such a cursor.
 14. r[flow.for.iterable.into-iter] When the iterable expression's type implements `Iterable[T]`, the loop calls `into_iter` once and advances the resulting cursor. A list or a map is no exception: the loop consumes it, as [Consuming And Borrowing Loops](#consuming-and-borrowing-loops) states.
 15. r[flow.for.iterable.noncopy-cursor] `Iterable[T]`, with no `Copy` supertrait, declares the associated cursor type `IntoIter`, bounded by `Iterator[T]`, and `into_iter` returns a value of it. Each implementation names its cursor type, as in `type IntoIter = ListIter[T]`.
-16. r[flow.for.iterable.static-cursor] The loop holds the `IntoIter` value `into_iter` returned as its own writable copy, as it holds an iterator source, and calls its `next` through that type's `Iterator[T]` implementation, with no trait value.
+16. r[flow.for.iterable.static-cursor] The loop holds the `IntoIter` value `into_iter` returned as its own writable copy, as it holds an iterator source. It calls its `next` through that type's `Iterator[T]` implementation, with no trait value.
 17. r[flow.for.iterator.owned-source] When the source is an iterator, the loop calls `next` on its owned binding without calling `into_iter`.
 18. r[flow.for.iterator.owned-position] Iteration starts at the copied cursor's current position and exhausts that copy unless the loop exits early.
 19. r[flow.for.iterator.shared-reference] A loop cannot advance a cursor through a shared reference. Error: `not-writable`.
@@ -221,9 +221,8 @@ trait Iterable[T]:
 27. r[flow.for.iterator.item-origins] Each item is the result of a `next` call on the loop's cursor, so it depends on what the cursor holds, as [`ref.dep.call`](13-values-and-references.md#r-ref.dep.call) states. An item that borrows a local cannot outlive it. Error: `local-reference-outlives-local`.
 
 > **Why.** The cursor type is the implementation's own, as Rust's
-> `IntoIterator::IntoIter` is. So a loop or an adapter chain over a list
-> or a range advances a concrete cursor and calls its `next` directly,
-> never through a trait value.
+> `IntoIterator::IntoIter` is. Loops and adapter chains over lists or ranges advance concrete cursors.
+> They call `next` directly, never through a trait value.
 
 > **Why.** `Iterable[T]` promises a fresh, independent traversal on every
 > `into_iter()` call. A function bounded by it may loop over its argument twice,
@@ -304,7 +303,7 @@ fn from_iterator(source: Countdown) -> i32:
 
 > **Note.** An iterator is single-pass, and there is no `clone` or `tee`
 > of an iterator. To traverse the items twice, borrow the collection for
-> the first pass and consume it in the last, as `twice` does, or collect
+> the first pass and consume it in the last, as `twice` does. Alternatively, collect
 > the iterator into a list first ([What Collect Builds](../std/iter.md#what-collect-builds)).
 
 > **Why.** `next` changes its cursor through `&mut self`. A direct loop
@@ -318,10 +317,10 @@ the iterator adapters, `collect`, and `FromIterator`.
 ### Built-In Collection Iteration
 
 1. r[flow.for.list] A loop over a `List[T]` value consumes it and yields each element as `T`. A loop over a `&List[T]` yields `&T`, and one over a `&mut List[T]` yields `&mut T` ([`flow.for.collection.reference`](#r-flow.for.collection.reference)).
-2. r[flow.for.map.entry-types] A loop over `Map[K, V]` consumes the map and moves each entry as `(K, V)`; a loop over `&Map[K, V]` borrows `(&K, &V)`, and a loop over `&mut Map[K, V]` borrows `(&K, &mut V)`, in the map's [iteration order](04-type-system.md#r-types.map.order.deterministic).
+2. r[flow.for.map.entry-types] A loop over `Map[K, V]` consumes the map and moves each entry as `(K, V)`. A loop over `&Map[K, V]` borrows `(&K, &V)`, and a loop over `&mut Map[K, V]` borrows `(&K, &mut V)`. All three follow the map's [iteration order](04-type-system.md#r-types.map.order.deterministic).
 3. r[flow.for.list.no-root-grant] A by-value list loop gives no writable access to its item, even when its source is a writable binding. Changing a field of that item is an error. Writing through an item of a `*mut U` type is valid. Error: `not-writable`.
 4. r[flow.for.library] Libraries may provide additional mutable-iteration APIs with separate aliasing rules.
-5. r[flow.for.collection.reference] A `for` over a reference to a `List` or `Map` binds a reference into the collection, whether the source is written `&xs` or `&mut xs` ([Element Reference Loops](#element-reference-loops)) or is a reference value, such as a `&mut List[T]` parameter. A list then yields `&T` or `&mut T`, and a map yields the entries of [`flow.for.map.entry-types`](#r-flow.for.map.entry-types). Changing an item through a `&T` is an error. Error: `not-writable`.
+5. r[flow.for.collection.reference] A `for` over a reference to a `List` or `Map` binds a reference into the collection. The source is written `&xs` or `&mut xs` ([Element Reference Loops](#element-reference-loops)) or supplied as a reference value, such as a `&mut List[T]` parameter. A list then yields `&T` or `&mut T`, and a map yields the entries of [`flow.for.map.entry-types`](#r-flow.for.map.entry-types). Changing an item through a `&T` is an error. Error: `not-writable`.
 
 ```hd complete
 fn total(items: List[i32]) -> i32:
@@ -347,7 +346,7 @@ fn raise_map_values(items: &mut Map[string, i32]) -> void:
         *item += 1
 ```
 
-> **Why.** A loop over a reference never copies the collection's items: a
+> **Why.** A loop over a reference never copies the collection's items. A
 > `&mut List[T]` parameter's loop changes the caller's elements in place,
 > as Rust's `IntoIterator` for `&mut Vec<T>` does.
 
@@ -367,16 +366,16 @@ fn total(values: List[i32]) -> i32:
     sum
 ```
 
-1. r[flow.for.consume] A `for` loop over a `List` or `Map` value consumes it: the loop calls `into_iter`, which takes the value, and binds each element, or each `(key, value)` entry, by value in order. The source moves, so a later use of it is an error. Error: `use-of-moved-value`.
-2. r[flow.for.consume.in-loop] A consuming loop over a binding inside another loop moves the binding in the first round, so a later round's loop over it is an error by [`ref.move.use`](13-values-and-references.md#r-ref.move.use). Error: `use-of-moved-value`.
+1. r[flow.for.consume] A `for` loop over a `List` or `Map` value consumes it. The loop calls `into_iter`, which takes the value, and binds each element, or each `(key, value)` entry, by value in order. The source moves, so a later use of it is an error. Error: `use-of-moved-value`.
+2. r[flow.for.consume.in-loop] A consuming loop over a binding inside another loop moves the binding in the first round. A later round's loop over it is an error by [`ref.move.use`](13-values-and-references.md#r-ref.move.use). Error: `use-of-moved-value`.
 3. r[flow.for.borrow] `for x in &xs` and `for x in &mut xs` borrow `xs` for the loop and bind references to its elements, as [Element Reference Loops](#element-reference-loops) states. `xs` stays usable after the loop.
 
-> **Note.** To walk a list while the body changes it, loop over a clone:
+> **Note.** To walk a list while the body changes it, loop over a clone.
 > `for value in values.clone():` visits the elements the list held when the
 > loop began, whatever the body pushes.
 
 > **Why.** A loop over a value owns what it walks, so nothing else can
-> change it under the loop, and a loop over a reference holds the borrow
+> change it under the loop. A loop over a reference holds the borrow
 > that keeps the source unchanged. Neither needs a hidden copy of the list.
 
 ### Element Reference Loops
@@ -392,11 +391,11 @@ fn raised(prices: List[i32]) -> List[i32]:
     out
 ```
 
-1. r[flow.for.ref] `for p in &mut xs`, where `xs` is a list, binds the pattern to a `&mut T` [element reference](13-values-and-references.md#element-references) to each slot of `xs` in order, and `for p in &xs` to a `&T` one.
+1. r[flow.for.ref] `for p in &mut xs` on a list binds the pattern to a `&mut T` [element reference](13-values-and-references.md#element-references) to each slot in order. The shared form `for p in &xs` binds a `&T` in the same order.
 2. r[flow.for.ref.slots] `xs` is evaluated once. The loop visits the slots from 0 up to the list's length when the loop began.
 3. r[flow.for.ref.access] The loop is one access to `xs`, as an element reference holds ([`ref.elem.access.live`](13-values-and-references.md#r-ref.elem.access.live)). It begins when the loop begins and ends when the loop ends or is left.
-4. r[flow.for.ref.conflict] Here `xs` counts as unaliased when it is [unaliased](13-values-and-references.md#r-ref.elem.unaliased), and when it is what a `&mut` parameter or `:=` binding refers to, since [`ref.excl.mut`](13-values-and-references.md#r-ref.excl.mut) makes that reachable through it alone. Then `for p in &xs` holds a shared access to `xs` for the body, as a live `&` element reference does ([`ref.elem.access.length`](13-values-and-references.md#r-ref.elem.access.length)). A change to `xs` in the body is an error, an element store such as `xs[0] = 3` included. `for p in &mut xs` holds an exclusive access, so any other use of `xs` in the body is an error too ([`ref.elem.access.exclusive`](13-values-and-references.md#r-ref.elem.access.exclusive)). Error: `conflicting-access`.
-5. r[flow.for.ref.binding.local] The loop binding is an element reference to its slot for one step. It is a local reference value, so the body may bind, assign, read and write through it, and pass it or use it as a dependent source; every local-reference and dependent-result rule applies.
+4. r[flow.for.ref.conflict] The [usual test](13-values-and-references.md#r-ref.elem.unaliased) determines whether `xs` is unaliased. A list reached through a `&mut` reference (parameter or `:=` binding) also counts as unaliased by [`ref.excl.mut`](13-values-and-references.md#r-ref.excl.mut). For such a list, `for p in &xs` holds shared access throughout the body ([`ref.elem.access.length`](13-values-and-references.md#r-ref.elem.access.length)). Changing `xs`, even by `xs[0] = 3`, is an error. `for p in &mut xs` holds an exclusive access, so any other use of `xs` in the body is an error too ([`ref.elem.access.exclusive`](13-values-and-references.md#r-ref.elem.access.exclusive)). Error: `conflicting-access`.
+5. r[flow.for.ref.binding.local] The loop binding is an element reference to its slot for one step. It is a local reference value. The body may bind, assign, read and write through it, and pass it or use it as a dependent source. Every local-reference and dependent-result rule applies.
 6. r[flow.for.ref.writable] `for p in &mut xs` needs `xs` in a writable place, as `&mut xs[i]` does. Error: `not-writable`.
 7. r[flow.for.ref.map.entries] `for (k, v) in &mut m`, where `m` is a map, binds `k: &K` and `v: &mut V` to its entry slots.
 8. r[flow.for.ref.map.borrowed] `for (k, v) in &m` binds `k: &K` and `v: &V` to the map's entry slots. The loop holds one shared access to `m` for its body, so a change to `m` in the body is an error. Error: `conflicting-access`.
@@ -405,7 +404,7 @@ fn raised(prices: List[i32]) -> List[i32]:
 11. r[flow.for.ref.map.exclusive] A mutable map loop holds one exclusive access for its whole body, including when its bindings are unused.
 12. r[flow.for.ref.map.source] The body of a mutable map loop accesses the source map only through its loop bindings. Error: `conflicting-access`.
 13. r[flow.for.ref.map.writable] A mutable map loop requires a writable map place. Error: `not-writable`.
-14. r[flow.for.ref.through] `xs` may be a reference to a list: `for p in &mut r` and `for p in &r` loop over the slots of the list `r` refers to, as if `*r` were the place. Through `&T`, `for p in &mut r` is an error. Error: `not-writable`.
+14. r[flow.for.ref.through] `xs` may be a reference to a list. Both `for p in &mut r` and `for p in &r` loop over the slots of the list `r` refers to, as if `*r` were the place. Through `&T`, `for p in &mut r` is an error. Error: `not-writable`.
 
 ```text mixed lang/control-flow/for-loops/for-element-references-mut-short-binding.hd|lang/control-flow/for-loops/for-element-references-push-conflict.hd|lang/references/local-references/for-element-references-store.hd|lang/references/element-references/a-store-in-a-shared-element-loop-conflicts.hd
 fn invalid(prices: Map[string, i32]) -> void:
@@ -425,7 +424,7 @@ fn invalid(prices: Map[string, i32]) -> void:
 
 > **Why.** A loop that changes each element in place needs a place per
 > step. Holding the list for the whole loop keeps the body from changing
-> it under the loop, as Rust's borrow of a `Vec` does, so the loop never
+> it under the loop, as Rust's borrow of a `Vec` does. The loop never
 > skips or repeats a slot and sees no element change but its own.
 
 ### Range Iteration
@@ -617,7 +616,7 @@ message := match status:
 7. r[flow.match.guard.borrow.move] A guard that moves such a binding is an error. Error: `move-out-of-place`.
 8. r[flow.match.guard.borrow.change] While the guard runs, assigning, mutably borrowing or moving a place that overlaps the value such a binding reads is an error. Error: `conflicting-access`.
 9. r[flow.match.guard.borrow.capture] A closure that the guard makes may not capture such a binding, though it may capture a reference to it. Error: `move-out-of-place`.
-10. r[flow.match.guard.borrow.matched] While any guard runs, assigning or mutably borrowing a place that overlaps the place the match reads is an error, whether or not its value is copied. Passing on a `&mut` reference to that place borrows it mutably. A value the match makes itself, such as a tuple or a call's result, is not such a place. Error: `conflicting-access`.
+10. r[flow.match.guard.borrow.matched] While any guard runs, assigning or mutably borrowing a place that overlaps the place the match reads is an error. This holds even if the value is copied. Passing on a `&mut` reference to that place borrows it mutably. A value the match makes itself, such as a tuple or a call's result, is not such a place. Error: `conflicting-access`.
 11. r[flow.match.body] Only the selected arm's body is evaluated.
 12. r[flow.match.result] All arm results must have one compatible type when the match value is used.
 13. r[flow.match.result.least-common] Without an expected type, that type is the [least common type](04-type-system.md#least-common-type) of the arm results.
@@ -720,7 +719,7 @@ fn choose(flag: Flag) -> i32:
 11. r[flow.match.optional.no-pattern] There is no optional-specific pattern: `value?` is not a pattern.
 12. r[flow.match.contextual] A `.Variant` pattern whose expected subject or nested payload type is not an enum is an error, as for `.Some(value)` against an `i32` subject. Error: `missing-contextual-enum-type`.
 13. r[flow.match.union] A union subject uses its positional `._k(payload)` cases as ordinary enum variants for payload checking, reachability, and exhaustiveness.
-14. r[flow.match.self-pattern] `Self` names a type, so a bare `Self` is no binding: `Self` alone as a pattern, in a `match` arm or a `let`, is an error. `Self.Variant` and `Self { ... }` are patterns as usual. Error: `type-used-as-value`.
+14. r[flow.match.self-pattern] `Self` names a type, so a bare `Self` is no binding. Thus `Self` alone as a pattern, in a `match` arm or a `let`, is an error. `Self.Variant` and `Self { ... }` are patterns as usual. Error: `type-used-as-value`.
 
 ```text mixed lang/control-flow/match-expressions/bare-some-call-pattern.hd|lang/control-flow/match-expressions/some-pattern-nonoptional.hd
 fn value_or_zero(value: i32?) -> i32:
@@ -824,7 +823,7 @@ match value:
 12. r[flow.match.data.nominal] A named data pattern must match the subject's nominal type. It does not structurally match a different struct type with the same fields.
 13. r[flow.match.data.bind-primitive] Primitive fields bind by value.
 14. r[flow.match.data.generic] A generic field declared `field: P` binds as substituted `P`.
-15. r[flow.match.tuple.arity] A tuple pattern without a spread pattern needs a tuple of the same arity, in a `match` arm, a `let`, and a `for` loop or comprehension clause alike. Against any other value it is an error. Error: `type-mismatch`.
+15. r[flow.match.tuple.arity] A tuple pattern without a spread pattern needs a tuple of the same arity. This applies in a `match` arm, a `let`, and a `for` loop or comprehension clause alike. Against any other value it is an error. Error: `type-mismatch`.
 
 ```text mixed lang/control-flow/match-expressions/data-pattern-unknown-field.hd|lang/control-flow/match-expressions/duplicate-pattern-field.hd
 struct User:
@@ -1108,6 +1107,21 @@ using lock = Lock { name: "a" }  # error: cleanup-outside-scope
 
 ### Panics
 
+```hd complete
+use std.ops.Disposable
+
+struct Flag:
+    closed: *mut bool
+
+impl Disposable for Flag:
+    fn dispose(&mut self) -> void:
+        *self.closed = true
+
+fn fail(closed: *mut bool) -> void:
+    using flag = Flag { closed: closed }
+    panic("stop")  # the flag stays unchanged
+```
+
 1. r[flow.cleanup.panic] A runtime panic does not run pending cleanup suites.
 2. r[flow.cleanup.cleanup-panic] If a cleanup suite itself panics, the instance is poisoned and no remaining cleanup suite is guaranteed to run.
 
@@ -1166,8 +1180,8 @@ pub trait AsyncDisposable[$ R = $()]:
 3. r[flow.using.protocol.required-row] A `using` binding's type must implement `Disposable[$R]` for some row `$R`; a `using!` binding's type must implement `AsyncDisposable[$R]` for some row `$R`. A type may implement both protocols: the binding spelling selects one, with no inferred priority. For a binding of `&mut T`, `T` must implement the selected protocol instead, or, for `&mut dyn Tr`, `Tr` must have it as a supertrait. Error: `unsatisfied-trait-bound`.
 4. r[flow.using.cleanup-row.check] The selected implementation fixes `$R`. Its disposal call is checked at the `using` or `using!` statement as a direct call would be. The active requirement scope must supply every key of `$R`. Error: `missing-requirement`.
 5. r[flow.using.access.v2] The binding has its annotation's type, or else its initializer's type.
-6. r[flow.using.place.v2] A binding that holds its value is the place that the selected disposal method changes: the registered call takes the binding's address, as a `&mut self` call on a `let mut` binding does. No other `&mut self` call may change the binding. Error: `not-writable`.
-7. r[flow.using.reference.v2] A binding of `&mut T` disposes the value it refers to: the registered call passes the reference, so every other reference to that value sees it disposed. A trait value reference `&mut dyn Tr` disposes through its trait value, by [`trait.dyn.ref.member`](09-traits.md#r-trait.dyn.ref.member).
+6. r[flow.using.place.v2] A binding that holds its value is the place that the selected disposal method changes. The registered call takes the binding's address, as a `&mut self` call on a `let mut` binding does. No other `&mut self` call may change the binding. Error: `not-writable`.
+7. r[flow.using.reference.v2] A binding of `&mut T` disposes the value it refers to. The registered call passes the reference, so every other reference to that value sees it disposed. A trait value reference `&mut dyn Tr` disposes through its trait value, by [`trait.dyn.ref.member`](09-traits.md#r-trait.dyn.ref.member).
 8. r[flow.using.reference.read-only.v2] A binding of `&T` or `&dyn Tr` is an error, since both disposal protocols change the value. Error: `not-writable`.
 9. r[flow.using.register.split] Once the initializer is evaluated and bound, `using` registers a cleanup suite that calls `name.dispose()`; `using!` registers one that calls `name.dispose!()`.
 10. r[flow.using.dispose.v2] That suite runs by the rules of [Registration And Order](#registration-and-order). So a value is disposed when its block exits normally, through `return`, `break`, or `continue`, or because postfix `?` propagates.
@@ -1218,8 +1232,8 @@ fn plain(id: i32) -> void:
 
 > **Note.** `cancel!()` on a stored suspension waits for a `dispose!`
 > that suspends, by
-> [`req.cancel.wait`](11-requirements-and-suspension.md#r-req.cancel.wait),
-> and a cancel that arrives during a dispose takes it over, by
+> [`req.cancel.wait`](11-requirements-and-suspension.md#r-req.cancel.wait).
+> A cancel that arrives during a dispose takes it over, by
 > [`req.cancel.takeover`](11-requirements-and-suspension.md#r-req.cancel.takeover).
 > `abandon()` stops a waiting dispose instead, and a handle the dispose owns
 > needs its own cleanup registration. Neither binding stops an alias of the
@@ -1253,11 +1267,41 @@ fn work(log: *mut List[string]) -> void:
 
 ### Marker And Protocol
 
+For the `Guard` above, the marker accompanies the `Disposable` implementation.
+
+```text fragment lang/control-flow/auto-closing-calls/auto-closing-lifo.hd
+impl AutoClosing for Guard:
+    pass
+```
+
 1. r[flow.auto-closing.marker] `std.ops` declares the compiler-known marker trait `AutoClosing`. Code imports the trait to name it in an implementation.
 2. r[flow.auto-closing.protocol] An `AutoClosing` implementation refines either `Disposable[$R]` or `AsyncDisposable[$R]` for some row `$R`. The target must implement the refined protocol. Error: `missing-supertrait-implementation`.
 3. r[flow.auto-closing.only-registration] An `AutoClosing` value exists only to be registered for cleanup; it cannot remain unregistered.
 
 ### Call And Registration
+
+```hd complete
+use std.ops.{AutoClosing, Disposable}
+
+struct Entry:
+    id: i32
+    log: *mut List[i32]
+
+impl Disposable for Entry:
+    fn dispose(&mut self) -> void:
+        self.log.push(self.id)
+
+impl AutoClosing for Entry:
+    pass
+
+@auto_closing
+fn record(id: i32, log: *mut List[i32]) -> Entry:
+    Entry { id: id, log: log }
+
+fn work(log: *mut List[i32]) -> void:
+    record(1, log)
+    record(2, log)  # appends 2 before 1
+```
 
 1. r[flow.auto-closing.statement] A direct call of an `@auto_closing` function is valid as an expression statement. The call evaluates its result into an unnameable local and immediately registers that local through its `AutoClosing` disposal protocol.
 2. r[flow.auto-closing.order] That registration shares one cleanup stack with `using`, `using!`, and other auto-closing calls, in last-in, first-out order.
@@ -1371,7 +1415,7 @@ tests:
 
 ### Panic Categories
 
-1. r[flow.panic.known-categories] Stable panic categories are exactly `assertion-failed`, `borrow-conflict`, `durable-unsupported`, `explicit-panic`, `fact-evaluation-failed`, `heap-exhausted`, `host-contract`, `integer-overflow`, `integer-division-by-zero`, `invalid-shift`, `index-out-of-bounds`, `iterator-invalidated`, `stack-exhausted`, `structure-variant-mismatch`, `suspension-competing-driver`, `suspension-deadlock`, `suspension-forbidden-context`, `suspension-invalid-state`, `suspension-reentrant-poll`, `thread-stopped`, and `time-limit`.
+1. r[flow.panic.known-categories] The stable panic categories form a closed set. The list begins with `assertion-failed`, `borrow-conflict`, `durable-unsupported`, `explicit-panic`, `fact-evaluation-failed`, `heap-exhausted`, `host-contract`, `integer-overflow`, `integer-division-by-zero`, `invalid-shift`, and `index-out-of-bounds`. The remaining categories are `iterator-invalidated`, `stack-exhausted`, `structure-variant-mismatch`, `suspension-competing-driver`, `suspension-deadlock`, `suspension-forbidden-context`, `suspension-invalid-state`, `suspension-reentrant-poll`, `thread-stopped`, and `time-limit`.
 2. r[flow.panic.explicit] The prelude function `panic(message: string) -> never` explicitly causes an `explicit-panic` failure.
 3. r[flow.panic.never] A panic or other abrupt expression is valid in any value-producing arm without affecting the compatible result type of reachable normal arms.
 
