@@ -66,7 +66,6 @@ pub use std.core.{Copy, Clone}
 # `let f: NumSuffix[fn(i64) -> Millis] = num_suffix()`: the signatures below
 # hold every shape constraint, and `Q` takes any requirement row
 # (r-expr.literal-fn.row).
-@annotate::[F](.Fn)
 ## The marker of a suffix function, written `@num_suffix`: with it, the
 ## literal `12px` is the call `px(12)`.
 ##
@@ -106,6 +105,7 @@ pub use std.core.{Copy, Clone}
 ## width := 12px
 ## assert_equal(width.count, 12)
 ## ```
+@annotate::[F](.Fn)
 @derive(Debug)
 pub struct NumSuffix[F]: pass
 
@@ -125,7 +125,6 @@ pub struct NumSuffix[F]: pass
 pub fn num_suffix[N < Num, R, $ Q]() -> NumSuffix[fn(N) -> R $ Q]:
     NumSuffix::[fn(N) -> R $ Q] {}
 
-@annotate::[F](.Fn)
 ## The marker of a prefix function, written `@str_prefix`: with it, the
 ## string `sql"... $id"` is the call `sql(t)`, where `t` is a [`Template`]
 ## of its text and values.
@@ -183,6 +182,7 @@ pub fn num_suffix[N < Num, R, $ Q]() -> NumSuffix[fn(N) -> R $ Q]:
 ## name := "ada"
 ## assert_equal(shout"hi $name!", "hi ADA!")
 ## ```
+@annotate::[F](.Fn)
 @derive(Debug)
 pub struct StrPrefix[F]: pass
 
@@ -1061,8 +1061,8 @@ impl[T] Default for T by Structure:
 # The `@default` variant marker's fact type and marker function
 # (r-std-ops.default.derive.marker): `@default` on a variant attaches
 # `default()`.
-@annotate(.Variant)
 ## The `@default` variant marker's fact type: `@default` on a variant attaches `default()`.
+@annotate(.Variant)
 @derive(Debug)
 pub struct DefaultVariant: pass
 
