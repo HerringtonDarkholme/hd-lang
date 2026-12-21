@@ -17,6 +17,7 @@ export function kindIcon(kind: string): string {
     case "variant":
       return ENUM;
     case "trait":
+    case "implementation":
       return TRAIT;
     case "function":
     case "method":

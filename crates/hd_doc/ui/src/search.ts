@@ -4,6 +4,7 @@
 // selection, Enter opens it, Escape closes and returns focus.
 
 import { groupOf, resolve, searchIndex, symbols, type Sym } from "./data.ts";
+import { kindIcon } from "./icons.ts";
 import { closePreview, previewCard } from "./preview.ts";
 import { candidate, matches, parseQuery } from "./query.ts";
 
@@ -142,7 +143,12 @@ function build(): HTMLDialogElement {
       if (sym.trait) {
         kind.textContent += " · " + sym.trait.split("[")[0];
       }
-      hit.append(name, kind);
+      // The kind's icon, as the index rows and hover panels show it (owner,
+      // 2026-12-21); an empty slot keeps the names aligned.
+      const icon = document.createElement("span");
+      icon.className = "kind";
+      icon.innerHTML = kindIcon(sym.k);
+      hit.append(icon, name, kind);
       list.append(hit);
     });
     list.scrollTop = 0;

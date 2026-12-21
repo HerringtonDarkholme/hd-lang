@@ -303,7 +303,7 @@ A single uppercase letter stands for a query variable unless a public type has t
 
 ### Results and filtering
 
-- Display each result's name, owning path and kind. Rank deprecated declarations lower and retain their indicator. Experimental declarations keep normal ranking.
+- Display each result's kind icon (the index rows' icon; modules a folder), name, owning path and kind (owner, 2026-12-21). Rank deprecated declarations lower and retain their indicator. Experimental declarations keep normal ranking.
 - On keyboard selection or pointer hover, display one compact preview immediately below the selected result. Reuse I1. Keep the selected row in view. Do not add a separate preview pane or recent-history list.
 - Local method filtering must support the same input, output, combined type and suspension queries. Match across both method sections. Hide empty groups and synchronize counts, section links and the right outline. Clearing restores source order and the complete listing.
 - Package and module text filters affect the indexes only. Keep the authored documentation visible. Show a clear empty state and a way to clear the query even when no rows match.
