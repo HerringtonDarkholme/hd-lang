@@ -2154,9 +2154,9 @@ hd> count = count + 1                          # a `let` binding is assigned, no
 6. r[cli.repl.checkpoint.effects] Creating or restoring a checkpoint repeats no host call.
 7. r[cli.repl.checkpoint.history] The REPL retains the recorded host results needed to rebuild checkpointed inputs by [`cli.repl.rebuild.prefix`](#r-cli.repl.rebuild.prefix).
 
-> **Note.** A browser session is rebuilt after a Stop of a busy input or
-> a page reload, and a session is rebuilt after its package's files
-> change. A stopped input stopped at an arbitrary point that no record
+> **Note.** A browser session is rebuilt after a Stop of a busy input,
+> and a session is rebuilt after its package's files change. A page reload
+> starts a fresh browser session. A stopped input stopped at an arbitrary point that no record
 > marks, so running it again could differ or never end.
 
 ### Session Scripts

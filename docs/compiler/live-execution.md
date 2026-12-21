@@ -22,7 +22,7 @@ not redeclare an earlier input's name (`cli.repl.redeclare.*`).
 | Redefinition? | None. Redeclaring a type, trait or alias is `duplicate-type`; a function or binding is `duplicate-binding` |
 | What is journaled? | Host-call results, wake batches, cancellations, and an input marker per input; nothing else is nondeterministic ([`req.determinism.depends`](../../spec/lang/11-requirements-and-suspension.md#r-req.determinism.depends)) |
 | Where is it recorded? | At the host call sites. No compiled hooks, so the same debug or release binary can be recorded and replayed |
-| When does the REPL replay? | Only to rebuild: a browser Stop of a busy input, a page reload, a share link, `:reload` after package files change, and restoring a checkpoint's active tail |
+| When does the REPL replay? | Only to rebuild: a browser Stop of a busy input, a share link, `:reload` after package files change, and restoring a checkpoint's active tail |
 | What if a rebuild diverges? | It keeps the longest prefix of inputs that check and replay identically; the first divergent input and every later one are dropped and reported. Host calls are never repeated live |
 | Later | Notebooks, simulation testing, metered stops |
 
@@ -196,7 +196,9 @@ a torn tail is cut at the last valid row.
 
 The reader, writer, recorder and replayer live in `hd_run` and
 `host/journal.ts`. The terminal REPL keeps the journal in memory for the
-session; the playground keeps it in IndexedDB, written after each input.
+session; the browser keeps it in the page's memory for the session. Nothing
+is saved across a page reload, and Clear ends the session (owner,
+2026-12-21).
 
 ### 4.6 Size And Growth
 
@@ -247,7 +249,7 @@ differ unnoticed.
 
 ### 5.3 Replay At A Different Code Version
 
-A rebuild after a Stop or a page reload runs the same modules, so a
+A rebuild after a Stop runs the same modules, so a
 divergence means a bug or a limit (7.3). `:reload` and share links from
 another toolchain changed the code on request, so replay runs with
 divergence detection and keeps the longest matching prefix. A whole-run
@@ -324,11 +326,10 @@ the fuel simulation testing needs.
 
 ## 8. Browser And Playground
 
-The playground keeps one program worker and the journal in IndexedDB.
+The playground keeps one program worker and the journal in memory.
 Stop first sends `cancel`; if no answer comes in 250 ms, the page
 terminates the worker, starts a new one, and rebuilds with the stopped
-input skipped. A page reload restores the latest session by recompiling
-(cache hits) and rebuilding. A share link carries the inputs, plus the
+input skipped. A page reload starts a fresh session. A share link carries the inputs, plus the
 journal when it compresses to 16 KiB or less; with the journal the
 receiver sees the sender's exact output, without it the receiver runs the
 inputs live. A file without `main` runs as a script, as `hd FILE` does

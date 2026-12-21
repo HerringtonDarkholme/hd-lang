@@ -1,17 +1,23 @@
-## Hashing and checksums: [`Hash`] for map keys, hashers, and CRC-32 and
-## Adler-32.
+## Hash map keys and compute CRC-32 and Adler-32 checksums.
 ##
-## A type is usable as a `Map` key or `Set` item when it implements `Eq` and
-## `Hash`; derive both with `@derive(Eq, Hash)`. A [`Hasher`] is the sink that
-## `Hash` feeds bytes to. [`DefaultHasher`] is the fast, general one, with the
-## same digest for the same bytes on one toolchain but not across toolchain
-## versions. [`Fnv1a`] has digests that never change, so use it when a hash is
-## stored or sent. [`hash_of`] hashes one value. [`crc32`] and [`adler32`] are the
-## checksums of gzip, zip, PNG and zlib. None of these are secure; use
-## `std.crypto` for that.
+## # Hashing keys
 ##
-## Most programs only derive `Hash`, and use `crc32` when a file format asks
-## for it.
+## A `Map` key or `Set` item implements `Eq` and [`Hash`]. For most types,
+## derive both with `@derive(Eq, Hash)`. Use [`hash_of`] to hash one value.
+##
+## # Choosing a hasher
+##
+## `Hash` feeds bytes to a [`Hasher`].
+##
+## - [`DefaultHasher`] is fast and general purpose. The same bytes give the
+##   same digest within a toolchain version. The digest may change between versions.
+## - [`Fnv1a`] produces stable digests. Use it when storing or sending a hash.
+##
+## # File formats
+##
+## Use [`crc32`] or [`adler32`] as required by formats such as gzip, zip,
+## PNG and zlib. None of these hashes or checksums are cryptographically
+## secure. Use `std.crypto` for cryptographic operations.
 ##
 ## # Examples
 ##

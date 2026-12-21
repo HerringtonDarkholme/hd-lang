@@ -7,6 +7,7 @@
 
 import { clearLights, describeGeneric, describeLocal, lightUp } from "./bind.ts";
 import { fragment, groupOf, highlighted, resolve, symbol, type Sym } from "./data.ts";
+import { kindIcon } from "./icons.ts";
 
 const DWELL_MS = 300;
 const FOCUS_MS = 50;
@@ -65,26 +66,30 @@ function notices(card: HTMLElement, sym: Sym): void {
 }
 
 /**
- * The preview body. A hover panel shows only the declaration's header, since
- * the trigger is already a link to it (owner, 2026-12-20). With no
- * declaration, or for a local, it shows the summary too. A search result
- * adds the qualified name, the kind and the summary.
+ * The preview body. A hover panel shows the kind's icon, the declaration's
+ * header and the summary on one line; the trigger is already a link to the
+ * declaration (owner, 2026-12-21). A search result shows the qualified name,
+ * the kind, up to six lines of declaration and the summary.
  */
 export function previewCard(sym: Sym, full: boolean): HTMLElement {
   const card = document.createElement("div");
   card.className = full ? "preview" : "preview compact";
   if (!full) {
     if (sym.d) {
+      const head = document.createElement("div");
+      head.className = "head";
+      head.insertAdjacentHTML("beforeend", kindIcon(sym.k));
+      head.lastElementChild?.setAttribute("aria-label", sym.k);
       const [text, runs] = header(sym);
       const pre = document.createElement("pre");
       const code = document.createElement("code");
       code.append(highlighted(text, runs));
       pre.append(code);
-      card.append(pre);
+      head.append(pre);
+      card.append(head);
     }
     notices(card, sym);
-    // A local's borrow source is shown nowhere else; keep it.
-    if (sym.s && (!sym.d || sym.k === "local")) {
+    if (sym.s) {
       const summary = document.createElement("div");
       summary.className = "summary";
       summary.append(fragment(sym.s.startsWith("<p>") ? sym.s : `<p>${sym.s}</p>`));

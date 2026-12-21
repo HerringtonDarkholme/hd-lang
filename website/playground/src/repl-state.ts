@@ -1,13 +1,12 @@
-// What a REPL session keeps across a page reload and in a share link
+// What a REPL session carries in a share link
 // (`f1c55020:future-work/compiler/repl-plan.md` job W6): the files it started over, each kept input's number
 // and text, the journal of its host calls, and the transcript the page
 // showed. A rebuild replays the journal without repeating a host call
 // (repl-client.ts), but it drops the output, so the transcript travels too.
 //
-// Saved sessions live in IndexedDB. Every access is wrapped: a private
-// window or blocked storage answers "unavailable" and the page starts a
-// fresh session. A share link is `#repl=<mode>.<base64url>`: mode `z` is
-// deflate-raw compressed JSON, `j` is plain JSON (a browser without
+// Nothing is saved across a page reload: a reload starts a fresh session
+// (owner, 2026-12-21). A share link is `#repl=<mode>.<base64url>`: mode `z`
+// is deflate-raw compressed JSON, `j` is plain JSON (a browser without
 // CompressionStream).
 
 /** One line of the transcript, by the CSS class the panel gave it. */
@@ -40,28 +39,12 @@ const SAVED_CLASSES = new Set([
 
 export const keepsLine = (entry: TranscriptEntry): boolean => SAVED_CLASSES.has(entry.c);
 
-/** At most this many bytes of journal, files, inputs and transcript are saved. */
-export const MAX_SAVED_BYTES = 4 * 1024 * 1024;
 /** The most transcript lines kept. */
 export const MAX_TRANSCRIPT_LINES = 2000;
 /** The longest share link, in characters of its hash; longer drops the outputs. */
 export const MAX_SHARE_HASH = 12_000;
 /** The most a link may expand to when decoded. */
 const MAX_DECODED_BYTES = 8 * 1024 * 1024;
-
-export function stateSize(state: SessionState): number {
-  let size = state.journal?.length ?? 0;
-  for (const source of Object.values(state.files)) {
-    size += source.length;
-  }
-  for (const [, text] of state.inputs) {
-    size += text.length;
-  }
-  for (const entry of state.transcript) {
-    size += entry.t.length + 16;
-  }
-  return size;
-}
 
 /** `state` with only the transcript lines worth keeping, the last few. */
 export function trimmed(state: SessionState): SessionState {
@@ -145,100 +128,6 @@ export function asState(value: unknown): SessionState | undefined {
     journal: journal as Uint8Array | null,
     transcript: lines,
   };
-}
-
-// ---- IndexedDB -------------------------------------------------------------
-
-const DATABASE = "hd-repl";
-const STORE = "sessions";
-
-export type SaveResult = "saved" | "too-big" | "unavailable";
-
-const factory = (): IDBFactory | undefined => {
-  try {
-    return globalThis.indexedDB ?? undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-function request<Result>(req: IDBRequest<Result>): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error("storage failed"));
-  });
-}
-
-/** Runs `body` on the sessions store; the database is open only for the call. */
-async function withStore<Result>(
-  idb: IDBFactory,
-  mode: IDBTransactionMode,
-  body: (store: IDBObjectStore) => Promise<Result>,
-): Promise<Result> {
-  const opening = idb.open(DATABASE, 1);
-  opening.onupgradeneeded = () => {
-    if (!opening.result.objectStoreNames.contains(STORE)) {
-      opening.result.createObjectStore(STORE);
-    }
-  };
-  const db = await request(opening);
-  try {
-    return await body(db.transaction(STORE, mode).objectStore(STORE));
-  } finally {
-    db.close();
-  }
-}
-
-/** Saves `state` under `key`. Never throws. */
-export async function saveState(
-  key: string,
-  state: SessionState,
-  idb: IDBFactory | undefined = factory(),
-): Promise<SaveResult> {
-  if (!idb) {
-    return "unavailable";
-  }
-  const kept = trimmed(state);
-  if (kept.journal === null || stateSize(kept) > MAX_SAVED_BYTES) {
-    await forgetState(key, idb);
-    return "too-big";
-  }
-  try {
-    await withStore(idb, "readwrite", (store) => request(store.put(kept, key)));
-    return "saved";
-  } catch {
-    return "unavailable";
-  }
-}
-
-/** The state saved under `key`; undefined when none is, or storage fails. */
-export async function loadState(
-  key: string,
-  idb: IDBFactory | undefined = factory(),
-): Promise<SessionState | undefined> {
-  if (!idb) {
-    return undefined;
-  }
-  try {
-    return asState(await withStore(idb, "readonly", (store) => request(store.get(key))));
-  } catch {
-    return undefined;
-  }
-}
-
-/** Deletes the state saved under `key`. Never throws. */
-export async function forgetState(
-  key: string,
-  idb: IDBFactory | undefined = factory(),
-): Promise<void> {
-  if (!idb) {
-    return;
-  }
-  try {
-    await withStore(idb, "readwrite", (store) => request(store.delete(key)));
-  } catch {
-    // Storage is a convenience; the page works without it.
-  }
 }
 
 // ---- share links -----------------------------------------------------------

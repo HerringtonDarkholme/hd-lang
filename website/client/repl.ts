@@ -34,7 +34,7 @@ class DockedRepl {
   private readonly stopButton = element("button", "repl-stop", "Stop");
   readonly repl: ReplPanel;
 
-  constructor(workerUrl: string, example = false) {
+  constructor(workerUrl: string) {
     const { toggle, panel } = this;
     toggle.type = "button";
     toggle.id = "repl-toggle";
@@ -68,19 +68,13 @@ class DockedRepl {
       button("Share", "Copy a link that reopens this session with its outputs", () => {
         void this.repl.share();
       }),
-      button("Clear", "Clear the output (Ctrl+L)", () => this.repl.clear()),
+      button("Clear", "Clear the output and start a new session (Ctrl+L)", () => this.repl.clear()),
       close,
     );
     header.append(element("strong", "repl-title", "hd REPL"), this.status, actions);
     panel.append(header);
     this.repl = new ReplPanel(panel, {
       workerUrl,
-      // An example runs in isolation. It must not overwrite a saved session.
-      storageKey:
-        example ||
-        (new URLSearchParams(location.search).has("example") && isShareHash(location.hash))
-          ? undefined
-          : "site",
       tokenClass,
       reloadHelp: "rebuild the session from its record",
       onBusy: (busy) => {
@@ -136,10 +130,10 @@ class DockedRepl {
 }
 
 // The docs import this module on demand. One dock survives soft navigation,
-// with a fresh, unsaved session for each example.
+// with a fresh session for each example.
 let examples: DockedRepl | undefined;
 export function openExample(worker: string, input?: string): void {
-  examples ??= new DockedRepl(worker, true);
+  examples ??= new DockedRepl(worker);
   if (input !== undefined) {
     examples.setOpen(true);
     examples.repl.runExample(input);
