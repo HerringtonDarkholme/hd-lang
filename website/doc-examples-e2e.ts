@@ -113,4 +113,40 @@ export async function docExampleSteps(
     }
     await page.context().close();
   });
+  await step("an unavailable example explains a known browser requirement", async () => {
+    const { page } = await openPage("std/testing/fn.skip.html", { width: 390 });
+    const example = page.locator(".reading .example").first();
+    const reason = example.locator("details");
+    await reason.locator("summary").press("Enter");
+    await reason.locator("div").waitFor();
+    assert.match(await reason.innerText(), /std\.testing\.TestRunner/);
+    assert.equal(await example.locator(".run-example").count(), 0);
+    assert.equal(await page.locator("#repl-panel").count(), 0);
+    assert.equal(page.workers().length, 0);
+    await page.context().close();
+  });
+  await step("a failed browser compilation reports the confirmed diagnostic", async () => {
+    const { page } = await openPage("std/task/fn.retry.html", { width: 390 });
+    const example = page.locator(".reading .example").first();
+    const data = await page.evaluate(
+      async () =>
+        (await (await fetch("../data/task/fn.retry.json")).json()).examples[0] as {
+          linked?: boolean;
+          diagnostic?: string;
+        },
+    );
+    // Once the REPL accepts the unmodified doc test it should offer Run.
+    if (data.linked) {
+      await example.getByRole("button", { name: "Run in REPL" }).waitFor();
+      assert.equal(await example.locator(".run-reason").count(), 0);
+    } else {
+      assert.ok(data.diagnostic);
+      const reason = example.locator(".run-reason");
+      await reason.locator("summary").press("Enter");
+      await reason.locator("div").waitFor();
+      assert.ok((await reason.innerText()).includes(data.diagnostic));
+      assert.equal(await example.locator(".run-example").count(), 0);
+    }
+    await page.context().close();
+  });
 }

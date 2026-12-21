@@ -1,4 +1,4 @@
-import { exampleInput, runnable, type Example } from "./examples.ts";
+import { exampleInput, missingGrants, runnable, type Example } from "./examples.ts";
 
 // Copy exactly the code on screen, without UI labels: an example's omitted
 // lines only while Show all code shows them (owner, 2026-12-20).
@@ -179,6 +179,17 @@ function panelAssets(): { script: URL; worker: URL } | undefined {
   return { script, worker };
 }
 
+function unavailableReason(example: Example): string | undefined {
+  const missing = missingGrants(example);
+  if (missing.length) {
+    return `The browser REPL doesn’t grant ${missing.join(", ")}.`;
+  }
+  if (example.diagnostic) {
+    return `The browser REPL couldn’t compile this example (${example.diagnostic}).`;
+  }
+  return undefined;
+}
+
 export function initRun(examples: Example[], signal: AbortSignal): void {
   const assets = panelAssets();
   if (!assets || !Array.isArray(examples)) {
@@ -197,18 +208,30 @@ export function initRun(examples: Example[], signal: AbortSignal): void {
       });
   }
   // Visible snippets may hide different imports. Match the complete source.
-  const inputs = new Map<string, string>();
-  for (const example of examples) {
-    if (example.linked === true && runnable(example)) {
-      inputs.set(example.source, exampleInput(example));
-    }
-  }
+  const bySource = new Map(examples.map((example) => [example.source, example]));
   for (const pre of document.querySelectorAll<HTMLElement>(".reading .example > pre")) {
-    const input = inputs.get(pre.querySelector("code")?.textContent ?? "");
-    if (input) {
+    const source = pre.querySelector("code")?.textContent ?? "";
+    const example = bySource.get(source);
+    if (!example) {
+      continue;
+    }
+    if (example.linked && runnable(example)) {
+      const input = exampleInput(example);
       pre
         .querySelector(":scope > .tools > .copy")
         ?.before(runButton(script, worker, input, signal));
+      continue;
+    }
+    const reason = unavailableReason(example);
+    if (reason) {
+      const details = document.createElement("details");
+      details.className = "run-reason";
+      const summary = document.createElement("summary");
+      summary.textContent = "Why can’t I run this example here?";
+      const explanation = document.createElement("div");
+      explanation.textContent = reason;
+      details.append(summary, explanation);
+      pre.after(details);
     }
   }
 }

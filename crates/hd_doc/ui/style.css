@@ -817,6 +817,8 @@ pre > .tools { width: max-content; position: absolute; top: 9px; right: 9px; dis
 pre:has(> .tools) { padding-right: 48px; }
 pre:has(> .tools :is(.allcode, .run-example)) { padding-right: 80px; }
 pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
+.example .run-reason { margin: -5px 0 14px; color: var(--text-soft); font-size: 0.875rem; overflow-wrap: anywhere; }
+.example .run-reason summary { cursor: pointer; }
 .tools .run-example:disabled { opacity: 0.5; cursor: progress; }
 
 @media (max-width: 800px) {
