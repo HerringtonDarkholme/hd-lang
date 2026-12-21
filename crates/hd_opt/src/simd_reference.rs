@@ -9,101 +9,78 @@
 //! A release build folds what inlining makes known later
 //! (`hd_mono::defaults::fold`).
 
-use hd_base::{DefId, Hash128, StableHasher};
-use hd_intern::PathKind;
+use hd_base::DefId;
 use hd_tir::ir::{Body, Callee, Place, PlaceRoot, Ref, Tag, Topology, VecOp, ref_word};
-use hd_types::{Ty, TyData};
+use hd_types::{InternPool, Ty, TyData};
 
-use crate::{ProgramItems, Run};
-
-impl Run<'_> {
-    pub(super) fn simd_reference_calls(
-        &self,
-        body: &mut Body,
-        hash: Hash128,
-        items: Option<&ProgramItems>,
-    ) -> Hash128 {
-        let names = self.names();
-        if items.is_none_or(|items| items.get(names.known.simd).is_none()) {
-            return hash;
+/// Return whether a constructor folded, so the caller can key the body.
+#[must_use]
+pub fn fold(
+    pool: &InternPool,
+    body: &mut Body,
+    from_fn: DefId,
+    from_list: DefId,
+    push: DefId,
+    with_capacity: DefId,
+) -> bool {
+    let mut changed = false;
+    let mut index = None;
+    for i in 0..body.len() {
+        if body.tags[i] != Tag::Call {
+            continue;
         }
-        let module = hd_resolve::known::SIMD_MODULE;
-        let owner = names.member(
-            DefId::from_raw(names.module(module).raw()),
-            PathKind::Impl,
-            "impl[T < Lane, N < const usize] Simd[T, N]",
-        );
-        let from_fn = names.member(owner, PathKind::Member, "from_fn");
-        let from_list = names.member(owner, PathKind::Member, "from_list");
-        let mut changed = false;
-        let mut index = None;
-        for i in 0..body.len() {
-            changed |= body.tags[i] == Tag::Call
-                && (from_fn_lanes(self, body, i, from_fn)
-                    || from_list_lanes(self, body, i, from_list, &mut index));
+        let Some(Callee::Item { def, .. }) = body.callee(i) else {
+            continue;
+        };
+        if def != from_fn && def != from_list {
+            continue;
         }
-        if !changed {
-            return hash;
+        let Some((lane, n, arg)) = vector_call(pool, body, i) else {
+            continue;
+        };
+        let lanes = if def == from_fn {
+            from_fn_lanes(body, lane, n, arg)
+        } else {
+            from_list_lanes(body, lane, n, arg, push, with_capacity, &mut index)
+        };
+        if let Some(lanes) = lanes {
+            constant_vector(body, i, lane, lanes);
+            changed = true;
         }
-        let mut digest = StableHasher::new("simd-from-fn-v1");
-        digest.hash(hash);
-        digest.hash(names.path_hash(from_fn));
-        digest.hash(names.path_hash(from_list));
-        digest.finish()
     }
+    changed
 }
 
-/// `std-simd.from-fn.constant`: call `i` of `Simd::from_fn` at a known
-/// integer lane type and count, whose argument is a closure literal that
-/// captures nothing and only computes, becomes the constant vector of its
-/// lanes, in every build. Each lane is the closure's value at its index,
-/// by the defaults fold's constant propagation (`hd_mono::defaults`); a
-/// lane it cannot know, or that would panic in a debug build, leaves the
-/// call. Cost: one copy of the closure, O(the body), then O(the closure)
-/// per lane, at most 64 lanes.
-fn from_fn_lanes(run: &Run<'_>, body: &mut Body, i: usize, from_fn: DefId) -> bool {
-    let Some((lane, n, c)) = vector_call(run, body, i, from_fn) else {
-        return false;
-    };
-    let Some(p) = hd_mono::scalar::primitive(lane) else {
-        return false;
-    };
+/// Evaluate a capture-free integer closure at each index. Cost: one
+/// extraction, then O(closure size) per lane, at most 64 lanes.
+fn from_fn_lanes(body: &Body, lane: Ty, n: u64, c: u32) -> Option<Vec<u64>> {
+    let p = hd_mono::scalar::primitive(lane)?;
     let closure = c & Ref::CONST_BIT == 0
         && body.tags[c as usize] == Tag::Closure
         && body.record(body.data[c as usize][1]).get(1) == Some(&0);
     if !p.is_integer() || !closure {
-        return false;
+        return None;
     }
     // The closure alone, whose only effects are its operators' panics.
-    let Some(closure) =
-        hd_tir::inline::function_body(body, body.data[c as usize][0] as usize, usize::MAX)
-    else {
-        return false;
-    };
+    let closure =
+        hd_tir::inline::function_body(body, body.data[c as usize][0] as usize, usize::MAX)?;
     let computes = (closure.tags.iter()).all(|t| {
         matches!(
             t,
             Tag::Read | Tag::Prim | Tag::Coerce | Tag::Block | Tag::If | Tag::And | Tag::Or
         )
     });
+    if !computes {
+        return None;
+    }
     let param = (closure.local_flags.iter()).position(|f| f & hd_tir::ir::local_flags::PARAM != 0);
-    let lanes: Option<Vec<u64>> = (0..n)
+    (0..n)
         .map(|k| hd_mono::defaults::result_given(&closure, param?, k))
-        .collect();
-    let Some(lanes) = lanes.filter(|_| computes) else {
-        return false;
-    };
-    constant_vector(body, i, lane, lanes);
-    true
+        .collect()
 }
 
-/// Call `i`'s lane type and count when it calls `def` with a known
-/// `Simd[T, N]` result, and its first argument.
-fn vector_call(run: &Run<'_>, body: &Body, i: usize, def: DefId) -> Option<(Ty, u64, u32)> {
-    let pool = &run.pool;
-    let (Some(Callee::Item { def: called, .. }), TyData::Adt(_, args)) =
-        (body.callee(i), pool.get(body.ty[i]))
-    else {
+fn vector_call(pool: &InternPool, body: &Body, i: usize) -> Option<(Ty, u64, u32)> {
+    let TyData::Adt(_, args) = pool.get(body.ty[i]) else {
         return None;
     };
     let (&[lane, count], Some(&arg)) =
@@ -114,7 +91,7 @@ fn vector_call(run: &Run<'_>, body: &Body, i: usize, def: DefId) -> Option<(Ty, 
     let TyData::Const(hd_types::ConstValue::Int { bits: n, .. }) = pool.get(count) else {
         return None;
     };
-    (called == def).then_some((lane, n, arg))
+    Some((lane, n, arg))
 }
 
 /// What [`from_list_lanes`] reads of a body, made once for the body's
@@ -144,12 +121,12 @@ impl ListIndex {
                     ..
                 }) = body.decode_place(body.data[x][0])
             {
-                places[l.idx()].push(crate::u32_of(x));
+                places[l.idx()].push(hd_tir::ir::u32_of(x));
             } else if tag == Tag::Call
                 && is_method(body, x, push)
                 && let Some(&receiver) = body.call_args(x).first()
             {
-                pushes.insert(receiver, crate::u32_of(x));
+                pushes.insert(receiver, hd_tir::ir::u32_of(x));
             }
         }
         Self {
@@ -227,46 +204,30 @@ fn literal_items(
     store.map(|_| (items, built))
 }
 
-/// `std-simd.from-list.constant`: call `i` of `Simd::from_list` whose
-/// argument is a list literal of `N` lanes ([`literal_items`]), each a
-/// constant or a value the body's constant walk knows
-/// (`hd_mono::defaults::known_scalars`, made once per body into
-/// [`ListIndex`] with each value's use count), becomes the constant vector
-/// of its lanes, in every build, and the literal, which nothing else
-/// reads, makes no list. A float lane keeps its literal's bits. Any other
-/// argument leaves the checked constructor. Cost: O(N) per call after the
-/// one walk.
+/// Consume a single-use list literal only after proving all its lanes
+/// constant. Float lanes retain their bits. Cost: O(N) after indexing.
 fn from_list_lanes(
-    run: &Run<'_>,
     body: &mut Body,
-    i: usize,
-    from_list: DefId,
+    lane: Ty,
+    n: u64,
+    list: u32,
+    push: DefId,
+    with_capacity: DefId,
     index: &mut Option<ListIndex>,
-) -> bool {
-    let Some((lane, n, list)) = vector_call(run, body, i, from_list) else {
-        return false;
-    };
-    if hd_mono::scalar::primitive(lane).is_none() {
-        return false;
-    }
-    let b = &run.names().known.boundary;
-    let index = index.get_or_insert_with(|| ListIndex::new(body, b.push));
-    let Some((items, built)) = literal_items(body, index, list, b.list_with_capacity) else {
-        return false;
-    };
+) -> Option<Vec<u64>> {
+    hd_mono::scalar::primitive(lane)?;
+    let index = index.get_or_insert_with(|| ListIndex::new(body, push));
+    let (items, built) = literal_items(body, index, list, with_capacity)?;
     if items.len() as u64 != n || index.uses[list as usize] != 1 {
-        return false;
+        return None;
     }
-    let lanes: Option<Vec<u64>> = items
+    let lanes = items
         .iter()
         .map(|&w| match Ref(w).as_inst() {
             None => body.consts.get((w & !Ref::CONST_BIT) as usize).map(|c| c.1),
             Some(at) => index.known.get(at.0 as usize).copied().flatten(),
         })
-        .collect();
-    let Some(lanes) = lanes else {
-        return false;
-    };
+        .collect::<Option<_>>()?;
     // The literal's only reader is this call: it makes no list now.
     let empty = body.push_record(&[]);
     for x in built {
@@ -274,16 +235,15 @@ fn from_list_lanes(
         body.data[x as usize] = [empty, hd_tir::ir::NONE];
         body.ty[x as usize] = Ty::VOID;
     }
-    constant_vector(body, i, lane, lanes);
-    true
+    Some(lanes)
 }
 
 /// Call `i` as the `Vector` `Const` of `lanes`, each of type `lane`.
 fn constant_vector(body: &mut Body, i: usize, lane: Ty, lanes: Vec<u64>) {
-    let at = crate::u32_of(body.consts.len());
+    let at = hd_tir::ir::u32_of(body.consts.len());
     body.consts
         .extend(lanes.into_iter().map(|bits| (lane, bits)));
-    let refs: Vec<u32> = (at..crate::u32_of(body.consts.len()))
+    let refs: Vec<u32> = (at..hd_tir::ir::u32_of(body.consts.len()))
         .map(|k| k | Ref::CONST_BIT)
         .collect();
     body.data[i] = [VecOp::Const as u32, body.push_record(&refs)];

@@ -29,6 +29,7 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_mono::layout::LayoutEnv as _;
+use hd_opt::cleanup::{Cleanup, CleanupEnv};
 use hd_opt::inline::{InlineHint, OptEnv};
 use hd_opt::structure_specialize::GeneratedHandle;
 use hd_resolve::AllocKind;
@@ -544,11 +545,7 @@ impl hd_opt::prove::Cx for Env<'_> {
         OwnCx::room_pointer(self, b, word)
     }
     fn vector_lanes(&self, t: Ty) -> Option<u32> {
-        Some(
-            hd_layout::vector_shape(&self.run.pool, self, t)?
-                .ok()?
-                .lanes,
-        )
+        Some(self.lane_shape(t)?.lanes)
     }
 }
 
@@ -1438,29 +1435,6 @@ impl OwnCx for Env<'_> {
 }
 
 impl Env<'_> {
-    /// User Drop and a counted access are separate effects. Cache each packed
-    /// place once: O(rows + distinct projection words), with existing cached
-    /// field-type queries and no recursive type/provenance search.
-    fn discard_dead(
-        &self,
-        b: &mut Body,
-        quiet: &dyn Fn(&Body, usize) -> bool,
-        drops: &dyn Fn(Ty) -> bool,
-    ) {
-        let places = std::cell::RefCell::new(hd_base::HashMap::default());
-        let access = |body: &Body, i: usize| {
-            if !matches!(body.tags[i], hd_tir::Tag::Read | hd_tir::Tag::Ref) {
-                return OwnCx::counted(self, body.ty[i]);
-            }
-            let word = body.data[i][0];
-            *places
-                .borrow_mut()
-                .entry(word)
-                .or_insert_with(|| self.checked_dead_access(body, word))
-        };
-        hd_opt::dead::run(b, quiet, drops, &access);
-    }
-
     fn checked_dead_access(&self, b: &Body, word: u32) -> bool {
         use hd_tir::ir::{Proj, Root};
         let p = b.view(word);
@@ -2657,42 +2631,6 @@ impl Env<'_> {
         lock(&self.run.counters).uncached_owned += 1;
         Ok(body)
     }
-}
-
-/// Which body [`Env::simplify_inlined`] cleans up after the inliner.
-#[derive(Clone, Copy)]
-enum Cleanup {
-    /// An instance's own body: `inlined` when the inliner copied a call (a
-    /// structure walk included), `decided` when generated structure or
-    /// facts folded, `clone_read` when a builtin `clone` became the copy it
-    /// is (`hd_opt::clone_copy`) and left its receiver's loan unused.
-    Instance {
-        inlined: bool,
-        decided: bool,
-        clone_read: bool,
-    },
-    /// A callee's copy whose own calls were copied (`inlined`), before a
-    /// caller prices it. The three passes that work on what a site gives
-    /// wait for the site, where the caller's own cleanup runs them:
-    /// - a match on a constructor stays a match: a fold after the copy
-    ///   (the caller's arguments, its dominating tests) may decide it
-    ///   whole, where `known_ctor`'s landing blocks would stay around the
-    ///   arm that runs (the derived `eq` copies of the
-    ///   `structure/a-derived-*-equality` stage cases);
-    /// - scalar replacement replaces references to the caller's storage,
-    ///   which a copy's parameters become only at the site
-    ///   (`OptEnv::clean_copy` runs it there for a derived copy). Run
-    ///   on the copy, it binds `&other` to a local (`w.other`), and the
-    ///   site then bound the caller's list for writing: `derive Ord for
-    ///   Point.cmp`'s copy made the list unique at every call
-    ///   (`inline/a-derived-cmp-inlines-under-its-own-budget`);
-    /// - a tag test a dominating test decides is the site's to decide,
-    ///   with the site's tests and constructors in view. Run on the copy,
-    ///   `known_variant` left the `match` that `<` makes of
-    ///   `PartialOrd.partial_cmp`'s result in a shape the site's folds no
-    ///   longer decide: the string sort's comparison kept a `br_table`
-    ///   on the `Ordering` (`list-sort-string`, 5.4% more instructions).
-    Copy { inlined: bool },
 }
 
 /// The inliner's view of the program (`hd_opt::inline`): the driver's
@@ -3912,7 +3850,7 @@ impl Env<'_> {
         slot: Option<usize>,
         by_value: bool,
     ) -> StageResult<Option<hd_mono::facts::Folded>> {
-        let Some(mut body) = self.fact_find_tir(def, args, slot, by_value)? else {
+        let Some(mut body) = self.fact_instance(def, args, slot, by_value)? else {
             return Ok(None);
         };
         self.mark_instance(&mut body, args);
@@ -3921,152 +3859,27 @@ impl Env<'_> {
         Ok(Some(self.folded_lookup_body(body, None)))
     }
 
-    /// The lookup `def[args]` with its fact at `slot` proven. `by_value`
-    /// when its instance's callers pass the `Facts` itself rather than a
-    /// reference to it ([`hd_mono::defaults::promoted_mask`]): the body
-    /// must take its receiver as they pass it.
-    fn fact_find_tir(
+    fn fact_instance(
         &self,
         def: DefId,
         args: TyList,
         slot: Option<usize>,
         by_value: bool,
     ) -> StageResult<Option<Body>> {
-        use hd_tir::ir::{
-            ChoiceKind, Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, TirBuilder,
-            local_flags, ref_word,
-        };
-        let known = &self.run.known;
-        if !known.is_fact_lookup(def) {
+        let k = &self.run.known;
+        if !k.is_fact_lookup(def) {
             return Ok(None);
         }
-        // `find` reads the fact out; `find_ref` returns the reference.
-        let reads = def == known.fact_find;
-        let Some((raw, hash)) = self.checked_body(def) else {
-            return Ok(None);
-        };
-        let pool = &self.run.pool;
-        let pick = |t, s, a| OptEnv::select_choice(self, t, s, a);
-        let raw = hd_mono::instantiate(pool, self, def, args, Cow::Borrowed(raw), &pick);
-        let Some(receiver_ty) = hd_tir::own::params(&raw)
-            .first()
-            .and_then(|&p| raw.local_ty.get(p as usize))
-            .copied()
+        let ids = (k.list, k.index, k.option);
+        let Some((body, hash)) =
+            hd_opt::cleanup::fact_find_tir(self, def, args, slot, by_value, ids).transpose()?
         else {
             return Ok(None);
         };
-        let Some(ret) = raw
-            .sub_root
-            .first()
-            .and_then(|&r| raw.ty.get(r as usize))
-            .copied()
-        else {
-            return Ok(None);
-        };
-        // A lookup borrows its `Facts` (`&self`); the items are reached
-        // through it.
-        let (receiver_ty, borrowed) = match pool.get(receiver_ty) {
-            TyData::Ref { inner, .. } if by_value => (inner, false),
-            TyData::Ref { .. } => (receiver_ty, true),
-            _ => (receiver_ty, false),
-        };
-        let syn = hd_base::NodeIdx::NONE;
-        let mut b = TirBuilder::new(def, raw.kind);
-        let this = b.local(
-            receiver_ty,
-            hd_base::Symbol::from_raw(0),
-            local_flags::PARAM,
-            syn,
-        );
-        let block = b.open_block();
-        let result = if let Some(slot) = slot {
-            let shape = || {
-                let (site, callee) = (0..raw.len()).filter(|&i| raw.tags[i] == Tag::Call).find_map(|i| {
-                    let callee = raw.callee(i)?;
-                    matches!(callee, Callee::Item { def, .. } if ProgramEnv::intrinsic(self, def).as_deref() == Some("downcast_ref")).then_some((i, callee))
-                })?;
-                let downcast_ty = raw.ty[site];
-                let recv_ty = raw.value_ty(*raw.call_args(site).first()?)?;
-                let field_ty = hd_mono::facts::SourceEnv::fact_items_type(self)?;
-                let elem_ty = pool.sole_arg(field_ty, known.list)?;
-                Some((callee, downcast_ty, recv_ty, field_ty, elem_ty))
-            };
-            let Some((callee, downcast_ty, recv_ty, field_ty, elem_ty)) = shape() else {
-                return Ok(None);
-            };
-            // The slot proof names the lookup argument. Only synthesize
-            // a cast to that exact type, even if the template changes.
-            let Callee::Item { targs, .. } = &callee else {
-                return Ok(None);
-            };
-            if pool.list_items(*targs).first() != pool.list_items(args).last() {
-                return Ok(None);
-            }
-            // `Index::index(&self.items, slot)`: the context proves the
-            // literal list complete and the fact in this slot; the index
-            // keeps its one bounds check.
-            let mut proj = if borrowed {
-                vec![Proj::Deref]
-            } else {
-                Vec::new()
-            };
-            // `items` is the `*List` every copy of the `Facts` shares.
-            proj.extend([Proj::Field(0), Proj::Deref]);
-            let place = b.place(&Place {
-                root: PlaceRoot::Local(this),
-                proj,
-            });
-            let items_ref = pool.reference(field_ty, false, false);
-            let items = b.emit(Tag::Ref, place, ref_word::LOCAL, items_ref, syn);
-            let usize_ty = Ty::prim(hd_types::Prim::Usize);
-            let index = b.const_value(usize_ty, slot as u64);
-            let index_call = Callee::TraitMethod {
-                trait_: known.index,
-                method: known.index_method,
-                self_ty: field_ty,
-                targs: pool.list(&[usize_ty]),
-                choice: (ChoiceKind::Bound, 0),
-            };
-            let elem_ref = pool.reference(elem_ty, false, false);
-            let at = b.call(&index_call, &[items, index], Providers::None, elem_ref, syn);
-            let place = b.place(&Place {
-                root: PlaceRoot::Value(at),
-                proj: vec![Proj::Deref],
-            });
-            let item = b.emit(Tag::Read, place, ReadMode::Borrow as u32, elem_ty, syn);
-            let receiver = b.coerce(Coercion::Weaken, NONE, item, recv_ty, syn);
-            let found = b.call(&callee, &[receiver], Providers::None, downcast_ty, syn);
-            if reads {
-                let (Some(ref_ty), Some(ty)) = (
-                    pool.sole_arg(downcast_ty, known.option),
-                    pool.sole_arg(ret, known.option),
-                ) else {
-                    return Ok(None);
-                };
-                let reference = b.payload(found, (1, 0), ReadMode::Move, ref_ty, syn);
-                let place = b.place(&Place {
-                    root: PlaceRoot::Value(reference),
-                    proj: vec![Proj::Deref],
-                });
-                let value = b.emit(Tag::Read, place, ReadMode::Copy as u32, ty, syn);
-                let values = b.refs_record(&[value]);
-                b.emit(Tag::NewVariant, 1, values, ret, syn)
-            } else {
-                found
-            }
-        } else {
-            let values = b.refs_record(&[]);
-            b.emit(Tag::NewVariant, 0, values, ret, syn)
-        };
-        let root = b.close_block(block, Some(result), ret, syn);
-        let mut body = b
-            .finish(root, &[])
-            .map_err(|e| NotImplemented::bug(Stage::Collect, format!("fact slot body: {e:?}")))?;
-        hd_tir::inline::rechoose(&mut body, &pick);
         // Collection supplies this instance after learning the literal fact
         // slot. It still needs the same passes as any instantiated body.
         let (body, _) = hd_layout::cached_for_run(self.run.layout_key, || {
-            self.finish_instance(body, args, *hash)
+            self.finish_instance(body, args, hash)
         })?;
         Ok(Some(body))
     }
@@ -4129,7 +3942,7 @@ impl Env<'_> {
             else {
                 continue;
             };
-            let Some(copy) = self.fact_find_tir(def, targs, slot, false)? else {
+            let Some(copy) = self.fact_instance(def, targs, slot, false)? else {
                 continue;
             };
             sites.push(hd_tir::inline::Site {
@@ -4274,354 +4087,6 @@ impl Env<'_> {
             clone_read,
         };
         self.simplify_inlined(body, cleanup, hash)
-    }
-
-    /// Discard the guard channel of a known callee with no transferring
-    /// exit before simplifying inlined constructors. Like LLVM function attributes this is
-    /// a one-sided proof: unknown bodies keep the conservative convention.
-    /// One pass per caller and one per distinct callee, no descent through
-    /// recursive calls. `lazy_body` records each body dependency for reuse.
-    fn prune_result_guards(&self, body: &mut Body, hash: Hash128) -> StageResult<Hash128> {
-        use hd_tir::ir::{Topology, loan_word, u32_of};
-        let mut removed = Vec::new();
-        let mut empty = hd_base::HashSet::default();
-        let mut topo = None;
-        let mut last_transfer = None;
-        for (i, &tag) in body.tags.iter().enumerate() {
-            let [site, word] = body.data[i];
-            if tag == Tag::LoanClose {
-                if empty.contains(&site) {
-                    removed.push(u32_of(i));
-                } else if word == loan_word::TRANSFER {
-                    last_transfer = Some(u32_of(i));
-                }
-                continue;
-            }
-            if tag != Tag::LoanBegin || word & loan_word::RESULT == 0 {
-                continue;
-            }
-            let call = site as usize;
-            if body.tags[call] == Tag::Scope {
-                // An inlined call is a contiguous scope. Its surviving
-                // transfers precede its result begin, so the most recent
-                // one suffices even for nested scopes.
-                let first = topo.get_or_insert_with(|| Topology::new(body)).first[call];
-                if last_transfer.is_none_or(|t| t < first) {
-                    empty.insert(u32_of(i));
-                    removed.push(u32_of(i));
-                }
-                continue;
-            }
-            if !matches!(body.tags[call], Tag::Call | Tag::Await) {
-                continue;
-            }
-            let Some(callee) = body.callee(call) else {
-                continue;
-            };
-            let def = match callee {
-                Callee::Item { def, .. } => def,
-                Callee::TraitMethod { .. } => match self.impl_target(&callee) {
-                    Some((def, _)) => def,
-                    None => continue,
-                },
-            };
-            let Some(lazy) = self.run.lazy_body(self.p, def) else {
-                continue;
-            };
-            let transfers = lazy.returns_guard.get_or_init(|| {
-                self.run.decode(lazy).is_none_or(|(b, _)| {
-                    b.tags
-                        .iter()
-                        .zip(&b.data)
-                        .any(|(&t, d)| t == Tag::LoanClose && d[1] == loan_word::TRANSFER)
-                })
-            });
-            if !transfers {
-                empty.insert(u32_of(i));
-                removed.push(u32_of(i));
-            }
-        }
-        if removed.is_empty() {
-            return Ok(hash);
-        }
-        let mut key = hd_base::StableHasher::new("empty-result-guards-v1");
-        key.hash(hash);
-        for &i in &removed {
-            key.u32(i);
-        }
-        // The position table still addresses the checked instructions.
-        // Preserve those indices before the first renumbering.
-        if body.anchors.is_empty() {
-            body.anchors = (0..u32_of(body.len())).collect();
-        }
-        let topo = topo.unwrap_or_else(|| Topology::new(body));
-        hd_tir::own::edit_batch(body, &topo, &[], &removed)
-            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        Ok(key.finish())
-    }
-
-    /// Lowering identifies only the producer. Prove the consumer and
-    /// each writer from its resolved body. Two calls in one body may
-    /// gain or lose the proof independently, so key the transformed body
-    /// on the exact answers, in instruction order.
-    fn stream_pieces(&self, body: &mut Body, hash: Hash128) -> Result<Option<Hash128>, String> {
-        use hd_tir::own::full_copy::{Piece, sink::Action, stream};
-        // A scalar-only concatenation already has a single measured
-        // extent. Keep it intact for whole-copy motion after inlining.
-        if !(0..body.len()).any(|i| body.piece(i) == Piece::Finish) {
-            return Ok(None);
-        }
-        let mut pieces = Vec::with_capacity(body.len());
-        let mut writers = vec![0u64; body.len()];
-        let mut consumers = vec![false; body.len()];
-        let mut digest = hd_base::StableHasher::new("stream-pieces-v1");
-        digest.hash(hash);
-        let mut found = false;
-        for i in 0..body.len() {
-            let piece = body.piece(i);
-            pieces.push(piece);
-            if piece != Piece::Other || body.tags[i] != hd_tir::Tag::Call {
-                continue;
-            }
-            let Some(summary) = body
-                .callee(i)
-                .and_then(|c| self.resolvable(&c))
-                .and_then(|n| self.resolved_summary(n))
-            else {
-                continue;
-            };
-            consumers[i] = summary.action == Action::Append;
-            found |= consumers[i];
-            writers[i] = summary.appends;
-            digest.len(i);
-            digest.u8(u8::from(consumers[i]));
-            digest.u64(writers[i]);
-        }
-        if !found {
-            return Ok(None);
-        }
-        let changed = stream(
-            body,
-            |i| pieces[i],
-            |i| consumers[i],
-            |i, arg| arg < 64 && writers[i] & (1u64 << arg) != 0,
-            |ty| matches!(self.run.pool.get(ty), TyData::Ref { counted: false, .. }),
-            |ty| {
-                let TyData::Ref {
-                    inner,
-                    mutable: false,
-                    counted: false,
-                } = self.run.pool.get(ty)
-                else {
-                    return false;
-                };
-                !self.is_open(inner) && !hd_layout::tracked(&self.run.pool, self, inner)
-            },
-        )?;
-        Ok(changed.then(|| digest.finish()))
-    }
-
-    /// The cleanup [`Env::fold_and_inline`] gives a body after the
-    /// inliner ([`Cleanup`]): scalar replacement and known constructors
-    /// over the copies, then, under `const_fold`, the tests a dominating
-    /// one decides and the fold, the dead code those leave, the capture
-    /// facts of what is left, and a copied walk's unread handle records.
-    /// The inliner gives a prepared callee copy the rest of the cleanup
-    /// ([`OptEnv::simplify`], [`Cleanup::Copy`]), so a caller prices
-    /// and copies the callee as its own instance simplifies. Returns the
-    /// hash, changed only by `drop_unread_records`.
-    ///
-    /// # Errors
-    /// A compiler bug: scalar replacement's splice refused the body.
-    fn simplify_inlined(
-        &self,
-        body: &mut Body,
-        cleanup: Cleanup,
-        hash: Hash128,
-    ) -> StageResult<Hash128> {
-        let (inlined, decided, instance, clone_read) = match cleanup {
-            Cleanup::Instance {
-                inlined,
-                decided,
-                clone_read,
-            } => (inlined, decided, true, clone_read),
-            Cleanup::Copy { inlined } => (inlined, false, false, false),
-        };
-        let hash = self.prune_result_guards(body, hash)?;
-        if self.run.sroa && inlined && instance {
-            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            hd_opt::sroa::run(body, &self.run.pool, &copies, self.run.sroa_spill, &|def| {
-                self.p
-                    .items
-                    .get(def)
-                    .is_some_and(|item| item.intrinsic().is_some())
-            })
-            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        }
-        // A match on an inlined body's constructors jumps to its arms.
-        if self.run.known_ctor && inlined {
-            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            let payload = self.run.syms.intern("$payload");
-            hd_opt::known_ctor::map_returns(body, &copies, &|t| {
-                !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
-            });
-            hd_opt::known_ctor::run(body, &copies, payload)
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        }
-        // In a release build, the result's integer operators and its
-        // `std.simd` operations on known operands fold too, lane by lane.
-        let shapes = |t| {
-            let s = hd_layout::vector_shape(&self.run.pool, self, t)?.ok()?;
-            Some(hd_mono::lanes::Shape {
-                lane: s.lane,
-                lanes: s.lanes,
-                mask: s.mask,
-            })
-        };
-        let mut hash = hash;
-        let mut known = false;
-        let mut expanded = false;
-        let folded = if self.run.const_fold {
-            // Only the final instance grows. Priced callee copies cannot
-            // expand again in each parent.
-            expanded = instance
-                && hd_opt::unroll::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-            // A tag test a dominating test on the same place decides goes
-            // to its known arm (#2993), before the folder settles what that
-            // decides and sweeps what it leaves unreached.
-            // So does a comparison, or a bounds check, a dominating
-            // comparison of the same operands decides (#3015).
-            let access = |c: &Callee| {
-                let Callee::Item { def, .. } = *c else {
-                    return None;
-                };
-                match self.intrinsic(def).as_deref()? {
-                    "bytes_len" => Some(hd_opt::known_variant::Check::Len),
-                    "bytes_at" => Some(hd_opt::known_variant::Check::At),
-                    "bytes_slice" => Some(hd_opt::known_variant::Check::Slice),
-                    _ => None,
-                }
-            };
-            known = instance
-                && hd_opt::known_variant::run(body, &|c| self.declared_may_write(c), &access);
-            known |= expanded;
-            hd_mono::defaults::fold(body, &shapes, known)
-        } else if decided {
-            hd_mono::defaults::specialize(body, &[])
-        } else {
-            None
-        };
-        let changed = folded.is_some();
-        if let Some(specialized) = folded {
-            *body = specialized;
-        }
-        // What the decided tests read, and the loans and locals that
-        // carried it, go (`hd_opt::dead`).
-        // So does the loan a builtin `clone`'s receiver took.
-        if known || clone_read || (inlined && self.run.const_fold) {
-            // A local reference drops nothing, whatever it refers to.
-            let drops = |t: Ty| {
-                !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
-                    && self.holds_drop(t) != Tri::No
-            };
-            // A facts factory builds a record of type facts and runs no
-            // user code. A handle factory's record evaluates its fields'
-            // annotations, which may write (`@stamp()`); only
-            // `drop_unread_records` drops one, once `inert_handle` proves
-            // it runs nothing and keys the body on that proof.
-            let quiet = |b: &Body, i: usize| {
-                b.tags[i] == hd_tir::Tag::Call
-                    && matches!(
-                        b.callee(i),
-                        Some(hd_tir::ir::Callee::Item { def, .. })
-                            if matches!(
-                                hd_structure::generated_body(&self.run.names(), def),
-                                Some(hd_structure::GeneratedBody::Facts)
-                            )
-                    )
-            };
-            self.discard_dead(body, &quiet, &drops);
-            if expanded {
-                let next = hd_opt::inline::fold_initializers(self, body, hash);
-                if next != hash {
-                    hash = next;
-                    if let Some(folded) = hd_mono::defaults::fold(body, &shapes, true) {
-                        *body = folded;
-                    }
-                    self.discard_dead(body, &quiet, &drops);
-                }
-            }
-            // Sinking arithmetic past a reservation must never delay an
-            // overflow panic. Optimization and overflow mode are independent.
-            if inlined
-                && instance
-                && self.run.const_fold
-                && self.run.build_profile == hd_base::BuildProfile::Release
-            {
-                use hd_tir::own::full_copy::{self, Memory};
-                let memory = |callee: &Callee| {
-                    let Callee::Item { def, .. } = *callee else {
-                        return Memory::Other;
-                    };
-                    match self.intrinsic(def).as_deref() {
-                        Some("mem_new_string") => Memory::Fresh,
-                        Some("ptr_offset") => Memory::Offset,
-                        Some("mem_string_bytes") => Memory::Base,
-                        Some("bytes_len") => Memory::Length,
-                        Some("mem_copy") => Memory::Copy,
-                        Some(
-                            "mem_store_u8" | "mem_store_u16" | "mem_store_u32" | "mem_store_u64"
-                            | "mem_fill",
-                        ) => Memory::Write,
-                        _ => Memory::Other,
-                    }
-                };
-                if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
-                    .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
-                {
-                    self.discard_dead(body, &quiet, &drops);
-                }
-                // Only ordinary writes to fresh storage and its
-                // deallocator can go. Atomics and copies may observe
-                // other storage even though they write argument zero.
-                let plain = |callee: &Callee| {
-                    let op = self.declared_call_memory(callee);
-                    if matches!(op, CallMemory::Write(_))
-                        && !matches!(memory(callee), Memory::Write)
-                        && !matches!(callee, Callee::Item { def, .. } if self.frees(*def))
-                    {
-                        CallMemory::None
-                    } else {
-                        op
-                    }
-                };
-                if hd_opt::dead::allocations(body, &plain, &drops) {
-                    self.discard_dead(body, &quiet, &drops);
-                }
-            }
-        }
-        // Copies, folds and sweeps leave capture facts behind the closures
-        // and references they removed: recompute them from what is left
-        // (`hd_tir::inline::settle_captures`), once, for every later pass.
-        if inlined || known || changed || clone_read {
-            hd_tir::inline::settle_captures(body);
-        }
-        // Those folds can decide what read a copied walk's handle record.
-        let hash = if inlined || (instance && body.tags.contains(&Tag::NewVariant)) {
-            hd_opt::structure_specialize::drop_unread_records(self, body, hash)
-        } else {
-            hash
-        };
-        // Inlining can leave constant assignments behind the calls it
-        // erased. Fold them before judging this copy at its caller.
-        if instance || self.run.const_fold {
-            hd_opt::tag_map::run(body, &|ty| self.logical_variants(ty))
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        }
-        // Price the same void continuation graph that will be spliced.
-        // This keeps lexical scopes and explicit cleanup operations intact.
-        hd_opt::control::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        Ok(hash)
     }
 
     /// Instance `(def, args)` as collection keys it ([`Node`]).
@@ -6884,3 +6349,62 @@ fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
 
 #[cfg(feature = "testing")]
 pub(crate) mod test_hooks;
+
+impl CleanupEnv for Env<'_> {
+    fn returns_guard(&self, def: DefId) -> bool {
+        use hd_tir::ir::loan_word;
+        let Some(lazy) = self.run.lazy_body(self.p, def) else {
+            return true;
+        };
+        let transfers = lazy.returns_guard.get_or_init(|| {
+            self.run.decode(lazy).is_none_or(|(b, _)| {
+                b.tags
+                    .iter()
+                    .zip(&b.data)
+                    .any(|(&t, d)| t == Tag::LoanClose && d[1] == loan_word::TRANSFER)
+            })
+        });
+        *transfers
+    }
+    fn stream_summary(&self, c: &Callee) -> Option<(hd_tir::own::full_copy::sink::Action, u64)> {
+        let summary = self.resolved_summary(self.resolvable(c)?)?;
+        Some((summary.action, summary.appends))
+    }
+    fn declared_write(&self, c: &Callee) -> bool {
+        self.declared_may_write(c)
+    }
+    fn has_intrinsic(&self, def: DefId) -> bool {
+        self.p
+            .items
+            .get(def)
+            .is_some_and(|item| item.intrinsic().is_some())
+    }
+    fn spill(&self) -> Option<hd_opt::sroa::ColdSpill> {
+        self.run.sroa.then_some(self.run.sroa_spill)
+    }
+    fn ctor_payload(&self) -> Option<hd_base::Symbol> {
+        self.run
+            .known_ctor
+            .then(|| self.run.syms.intern("$payload"))
+    }
+    fn release(&self) -> bool {
+        self.run.build_profile == hd_base::BuildProfile::Release
+    }
+    fn lane_shape(&self, t: Ty) -> Option<hd_mono::lanes::Shape> {
+        let s = hd_layout::vector_shape(&self.run.pool, self, t)?.ok()?;
+        Some(hd_mono::lanes::Shape {
+            lane: s.lane,
+            lanes: s.lanes,
+            mask: s.mask,
+        })
+    }
+    fn facts_factory(&self, def: DefId) -> bool {
+        matches!(
+            hd_structure::generated_body(&self.run.names(), def),
+            Some(hd_structure::GeneratedBody::Facts)
+        )
+    }
+    fn dead_access(&self, b: &Body, word: u32) -> bool {
+        self.checked_dead_access(b, word)
+    }
+}

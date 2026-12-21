@@ -7,6 +7,7 @@
 //! analyses whose result a backend consumes (`whole`). It depends on `hd_mono`, never the
 //! reverse, and never on `hd_wasm`.
 
+pub mod cleanup;
 pub mod clone_copy;
 pub mod control;
 pub mod dead;
@@ -17,6 +18,7 @@ pub mod known_variant;
 pub mod passes;
 pub mod prove;
 pub mod select;
+pub mod simd_reference;
 pub mod sroa;
 pub mod static_data;
 pub mod structure_specialize;
