@@ -872,6 +872,14 @@ try {
     }
     await page.context().close();
   });
+  await step("sleep distinguishes this task's deadline from the earliest wake-up", async () => {
+    const { page } = await openPage("std/time/fn.sleep.html");
+    assert.match(
+      await page.locator(".reading").innerText(),
+      /earliest\s+pending deadline.*own\s+deadline/s,
+    );
+    await page.context().close();
+  });
   await step(
     "an item page has one heavy element, its title, and highlighted inline code",
     async () => {
