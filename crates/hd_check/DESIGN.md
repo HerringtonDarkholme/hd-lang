@@ -690,7 +690,7 @@ The order in `body/deferred.rs` preserves the order of diagnostics.
 | Statement | Diagnose bound-only parameters, apply reference defaults, diagnose remaining references, then retry goals if the statement checked. |
 | Body before defaults | Let unique implementations constrain literals, hold goal results open, default other literals, retry goals and resolve constants. |
 | Body after defaults | Finish tail parameters, resolve never arguments, apply literal defaults and solve proofs. Diagnose call parameters and associated Self, check derived obligations, then patch integer writes and conversions. |
-| After TIR finalization | Resolve written row edges and hand them to the recursive group. |
+| After TIR finalization | Resolve the deferred row checks and open reads, and hand them to the module's rows (section 5.5). |
 
 Each phase visits its suffix in insertion order. A trial logs only the
 affected suffix and restores it on rollback. Each productive proof round
@@ -1063,15 +1063,17 @@ is the reference. In short:
    ([`req.row.omitted.cycle`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.cycle)).
 3. A key nested past the instantiation depth limit (32) is
    `instantiation-too-deep` at the call.
-4. Deferred entailment checks under written rows run once their callees
-   are solved: `missing-requirement` at the call.
-5. Codegen picks providers from the callee's signature row, so no TIR
-   is patched afterwards.
+4. Deferred checks run when the body stage takes their body, every row
+   solved by then: an entailment under a written row
+   (`missing-requirement` at the call), a function value's row and an
+   invariant row equality (`type-mismatch`).
+5. Codegen picks providers from the callee's signature row.
 
-No type or call is rewritten after its body is checked, and the solve
-never rechecks a body (TC-4). Its one gap: a closure or
-function value of a group member still being checked is a structured
-"not implemented".
+The solve never rechecks a body (TC-4). A closure call or function value
+of a group member still being checked is an open read of its row: a row
+parameter of the reading body, whose types and conversion kinds take
+the solved row once, when the body is taken
+(`crates/hd_tir/DESIGN.md` "M3: inferred rows").
 
 ### 5.6 Row Patterns And Least Solutions
 

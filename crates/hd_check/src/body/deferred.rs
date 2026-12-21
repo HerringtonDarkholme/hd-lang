@@ -2,10 +2,10 @@
 //! batch and keep stalled goals for another pass. hd also schedules type
 //! defaults and TIR edits, whose order is observable in diagnostics.
 use super::{
-    Callee, Ck, Code, DefId, Defaults, NodeRefIdx, PendingGoal, Ref, RegionSource, RowId,
-    StageResult, Ty, TyData, Waiting,
+    Callee, Ck, Code, DefId, Defaults, NodeRefIdx, PendingGoal, Ref, RegionSource, StageResult, Ty,
+    TyData, Waiting,
 };
-use crate::results::RowEdge;
+use crate::results::Wait;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Deferred {
@@ -17,7 +17,7 @@ pub(crate) enum Deferred {
     AssocSelf(Ty, NodeRefIdx),
     IntegerWrite(Ty, Ref, Option<DefId>),
     Conversion(Ref, Ty, Ty),
-    Row(RowEdge, RowId),
+    Row(Wait),
 }
 
 /// Stable order within a phase is insertion order. Only the body runs
@@ -256,12 +256,20 @@ impl Ck<'_, '_> {
                             if got == want || pool.has_poison(got) || pool.has_poison(want) {
                                 continue;
                             }
+                            // An open read's row decides it when the body
+                            // is taken.
+                            if self.proxies.has_reads()
+                                && (pool.has_param(got) || pool.has_param(want))
+                            {
+                                self.late_conversions.push((c.0, got, want));
+                                continue;
+                            }
                             let kind = Self::conversion_kind(pool, got, want);
                             let body = self.b.body_mut();
                             let at = body.data[c.0 as usize][1] as usize + 1;
                             body.extra[at] = kind as u32;
                         }
-                        Deferred::Row(edge, row) => rows.push((self.zonk_edge(edge), row)),
+                        Deferred::Row(w) => rows.push(w),
                     }
                 }
                 if defaults == Defaults::None {
@@ -287,9 +295,8 @@ impl Ck<'_, '_> {
             if target != phase {
                 self.move_to(here);
             }
-            if !rows.is_empty() {
-                let item = self.b.body().item;
-                crate::results::add_waits(self.cx, item, rows);
+            if phase == Rows {
+                self.open_rows(rows);
             }
         }
         Ok(())

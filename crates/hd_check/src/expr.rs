@@ -5214,10 +5214,8 @@ impl Ck<'_, '_> {
         let infer_recursive_row = own.is_some() && written.is_none();
         // A named local function opens a group of omitted rows, unless one
         // is open: the group is checked once and solved at its end.
-        let group_root = own.is_some() && self.local_rows_open(n.index());
-        let header = infer_recursive_row
-            .then(|| self.local_row_header(n.index()))
-            .flatten();
+        let group_root = own.is_some() && self.local_rows_open();
+        let header = infer_recursive_row.then(|| self.proxy_row(n.index(), None));
         own_row = header.unwrap_or(own_row);
         {
             if let Some(l) = own {

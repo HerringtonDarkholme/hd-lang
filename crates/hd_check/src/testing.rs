@@ -572,12 +572,6 @@ pub fn row_key_depth(pool: Types<'_>, t: Ty, at: u32) -> u32 {
     crate::results::depth(pool, t, at)
 }
 
-/// Whether solving a row from `before` to `after` changes its signature.
-#[must_use]
-pub fn row_changed(before: Option<RowId>, after: Option<RowId>) -> bool {
-    crate::results::row_changed(before, after)
-}
-
 /// Whether the implementation's type `g` is the trait's type `w` up to
 /// projections, and the pairs the comparison visited.
 pub fn same_but_projections(

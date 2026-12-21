@@ -186,7 +186,8 @@ fn declared_row(cx: &BodyCx<'_>, def: DefId) -> RowId {
         .item(def)
         .and_then(|i| i.sig())
         .map_or(RowId::EMPTY, |s| s.row);
-    crate::results::row_now(cx, def, written)
+    // ruled out: an open row once every body is checked.
+    crate::results::row_now(cx, def, written).unwrap_or(written)
 }
 
 fn item_row(cx: &BodyCx<'_>, def: DefId, targs: TyList, default: bool) -> RowId {

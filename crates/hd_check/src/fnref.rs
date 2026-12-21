@@ -635,9 +635,15 @@ impl Ck<'_, '_> {
 
     pub(crate) fn member_fn_ty(&mut self, m: &Member, skip: usize) -> StageResult<MemberFnType> {
         let pool = self.pool();
-        // A function value carries the current row. M1 records this
-        // signature read and rechecks the body if that row grows.
-        let row = crate::results::row_now(self.cx, m.def, m.sig.row);
+        // A function value carries its row: an open read of it while its
+        // recursive group is being checked.
+        let row = if let Some(row) = crate::results::row_now(self.cx, m.def, m.sig.row) {
+            row
+        } else {
+            let mut args = vec![(m.def, m.vars.clone())];
+            args.extend(m.impl_owner().map(|(d, a)| (d, a.to_vec())));
+            self.read_row(m.def, args, hd_base::NodeIdx::NONE)
+        };
         let mut params = Vec::with_capacity(m.sig.params.len());
         for p in m.sig.params.iter().skip(skip) {
             params.push(self.normalize_deep(m.inst(pool, p.1))?);

@@ -140,9 +140,11 @@ fn row_signature_rings_have_linear_body_work_and_constant_active_depth() {
                 c.max_active_depth
             );
         }
+        // Each body is checked again once after the pending callee it
+        // read; the read that closes the ring takes an open read.
         assert_eq!(
             counts.iter().map(|c| c.checks).sum::<usize>(),
-            2 * n + 1,
+            2 * n,
             "ring {n}"
         );
     }

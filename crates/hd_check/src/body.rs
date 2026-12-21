@@ -281,10 +281,7 @@ pub(crate) enum RowFrame {
     /// the keys its body uses so far outside its own `$.with` blocks, and
     /// its calls of rows still open (`crates/hd_tir/DESIGN.md` "M3: inferred
     /// rows").
-    Inferred {
-        used: hd_types::RowData,
-        edges: Vec<crate::results::RowEdge>,
-    },
+    Inferred { used: hd_types::RowData },
     /// The keys a `$.with` block binds.
     With(RowId),
     /// A test case's body: the keys the runner binds for it, and those of
@@ -571,6 +568,12 @@ pub(crate) struct Ck<'a, 'c> {
     /// open local function group decides them ([`Ck::rows_equal`]). The
     /// conversion that asked defers their check ([`Ck::defer_equal`]).
     pub row_pairs: std::cell::RefCell<Vec<(RowId, RowId)>>,
+    /// The rows this body read open in its own recursive group
+    /// ([`Ck::open_read`]).
+    pub proxies: crate::local_rows::Proxies,
+    /// The open conversions whose kind those reads decide, settled when
+    /// the body is taken ([`crate::results::take`]).
+    pub late_conversions: Vec<(u32, Ty, Ty)>,
     /// Each closure expression whose parameter annotations write a
     /// lifetime: the lifetime each local reference slot of its inputs
     /// writes, in [`hd_types::Types::ref_slots`] order, 0 where none, `k`
@@ -978,6 +981,8 @@ pub(crate) fn new_ck<'a, 'c>(
         run_loans: None,
         local_capture_argument: None,
         row_pairs: std::cell::RefCell::default(),
+        proxies: crate::local_rows::Proxies::default(),
+        late_conversions: Vec::new(),
         closure_lifetimes: HashMap::default(),
         static_values: Vec::new(),
         static_annotation: Vec::new(),
@@ -1493,7 +1498,6 @@ pub fn check_tuple_template_method(
 pub(crate) struct Infer {
     pub ret: bool,
     pub row: bool,
-    pub budget: Option<u64>,
 }
 
 /// Checks one function body and returns its TIR, its result type and its
@@ -1537,13 +1541,10 @@ fn check_fn_body_as(
         ..infer
     };
     let result = fn_body_steps(cx, def, node, diags, hooks, infer, inferred);
-    crate::work::item_body(cx, def, node.index(), || {
-        let budget = infer.budget.unwrap_or(cx.fuel);
-        match &result {
-            Ok((_, _, facts)) => budget - facts.fuel_left.unwrap_or(budget),
-            Err(e) if is_out_of_fuel(e) => budget,
-            Err(_) => 0,
-        }
+    crate::work::item_body(cx, def, node.index(), || match &result {
+        Ok((_, _, facts)) => cx.fuel - facts.fuel_left.unwrap_or(cx.fuel),
+        Err(e) if is_out_of_fuel(e) => cx.fuel,
+        Err(_) => 0,
     });
     match result {
         Err(e) if is_out_of_fuel(&e) => {
@@ -1632,9 +1633,6 @@ fn fn_body_steps(
         });
     }
     ck.auto_closing_function = item.fn_attrs().is_some_and(|a| a.auto_closing);
-    if let Some(budget) = infer.budget {
-        ck.fuel = Fuel::new(budget);
-    }
     if let Some(o) = opt_in {
         ck.enter_opt_in(o);
     }
@@ -1642,7 +1640,6 @@ fn fn_body_steps(
     if infer.row {
         ck.rows[0] = RowFrame::Inferred {
             used: hd_types::RowData::default(),
-            edges: Vec::new(),
         };
     }
     // A local impl's method, or a local trait's default, sees what is in
@@ -1912,46 +1909,14 @@ impl Ck<'_, '_> {
     }
 
     pub(crate) fn show_pair(&self, want: Ty, got: Ty) -> (String, String) {
-        let (w, g) = (self.show(want), self.show(got));
         let pool = self.pool();
-        let with_rows = w == g;
-        let (w, g) = if with_rows {
-            let rows =
-                |t| hd_resolve::show_ty_rows_in(&self.cx.names, pool, self.infer.resolve(pool, t));
-            (rows(want), rows(got))
-        } else {
-            (w, g)
-        };
-        if w.trim_start_matches("mut ") == g.trim_start_matches("mut ") {
-            let qualified = |t| {
-                hd_resolve::iface::show_ty_diagnostic_in(
-                    &self.cx.names,
-                    pool,
-                    self.infer.resolve(pool, t),
-                    with_rows,
-                )
-            };
-            let (qw, qg) = (qualified(want), qualified(got));
-            // A view of the same item still has the same qualified name.
-            if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
-                return (qw, qg);
-            }
-            // Homonymous owners/types still need distinct paths. There are
-            // exactly two qualified forms, never a retry/fixpoint over types.
-            let full = |t| {
-                hd_resolve::iface::show_ty_qualified_in(
-                    &self.cx.names,
-                    pool,
-                    self.infer.resolve(pool, t),
-                    with_rows,
-                )
-            };
-            let (qw, qg) = (full(want), full(got));
-            if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
-                return (qw, qg);
-            }
-        }
-        (w, g)
+        let r = |t| self.infer.resolve(pool, t);
+        show_pair(
+            &self.cx.names,
+            pool,
+            (self.show(want), self.show(got)),
+            (r(want), r(got)),
+        )
     }
 
     /// The current body's indexed root, or a definition-site query shared
@@ -2951,7 +2916,7 @@ impl Ck<'_, '_> {
                 pool.get(self.infer.resolve(pool, ws)),
             )
         {
-            open_rows |= self.local_row_open(gr) || self.local_row_open(wr);
+            open_rows |= self.row_later(gr) || self.row_later(wr);
             self.fit_row(gr, wr, n, what);
         }
         // An accepted conversion whose types still differ is explicit
@@ -4544,7 +4509,10 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         let t = self.fn_view(self.resolved(self.infer.shallow(pool, tref.self_ty)));
-        matches!(pool.get(t), TyData::Fn { row, .. } if self.local_row_open(row))
+        let TyData::Fn { row, .. } = pool.get(t) else {
+            return false;
+        };
+        (pool.row_data(row).params.iter()).any(|p| self.local_proxy(*p).is_some())
     }
 
     /// The unique sealed Fn/FnMut implementation learns its argument,
@@ -6644,7 +6612,7 @@ impl Ck<'_, '_> {
 
     /// The explicit conversion between two different settled types: a
     /// wider function row, else declared variance (Rule TC-6).
-    fn conversion_kind(pool: hd_types::Types<'_>, got: Ty, want: Ty) -> Coercion {
+    pub(crate) fn conversion_kind(pool: hd_types::Types<'_>, got: Ty, want: Ty) -> Coercion {
         match (pool.get(got), pool.get(want)) {
             (TyData::Fn { .. }, TyData::Fn { .. }) => Coercion::RowSubsume,
             _ => Coercion::Variance,
@@ -7448,4 +7416,38 @@ fn value_dropped(
             _ => return false,
         };
     }
+}
+
+/// Two types as a mismatch shows them, from their plain forms `shown`:
+/// with their rows when only rows differ, then qualified, then with full
+/// paths, until the two differ.
+pub(crate) fn show_pair(
+    names: &hd_resolve::Names<'_>,
+    pool: hd_types::Types<'_>,
+    (w, g): (String, String),
+    (want, got): (Ty, Ty),
+) -> (String, String) {
+    let with_rows = w == g;
+    let (w, g) = if with_rows {
+        let rows = |t| hd_resolve::show_ty_rows_in(names, pool, t);
+        (rows(want), rows(got))
+    } else {
+        (w, g)
+    };
+    if w.trim_start_matches("mut ") == g.trim_start_matches("mut ") {
+        let qualified = |t| hd_resolve::iface::show_ty_diagnostic_in(names, pool, t, with_rows);
+        let (qw, qg) = (qualified(want), qualified(got));
+        // A view of the same item still has the same qualified name.
+        if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
+            return (qw, qg);
+        }
+        // Homonymous owners/types still need distinct paths. There are
+        // exactly two qualified forms, never a retry/fixpoint over types.
+        let full = |t| hd_resolve::iface::show_ty_qualified_in(names, pool, t, with_rows);
+        let (qw, qg) = (full(want), full(got));
+        if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
+            return (qw, qg);
+        }
+    }
+    (w, g)
 }

@@ -26,14 +26,13 @@
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
 use hd_types::AdtId;
-use std::collections::VecDeque;
 
 use hd_base::{DefId, NodeIdx, StageResult};
 use hd_diag::{Code, DiagBuf};
 use hd_resolve::{FnSig, ImplKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
-use hd_types::{ParamRef, RowData, RowId, Ty, TyData, Types};
+use hd_types::{RowData, RowId, RowParamRef, Ty, TyData, Types};
 
 use crate::body::{BodyCx, Ck, Infer, check_fn_body};
 
@@ -41,6 +40,10 @@ use crate::body::{BodyCx, Ck, Infer, check_fn_body};
 /// `types.generic.instantiation-depth`; `crates/hd_tir/DESIGN.md` §4.15): a row
 /// key nested deeper comes from polymorphic recursion and stops the solve.
 pub(crate) const MAX_KEY_DEPTH: u32 = 32;
+
+/// The `instantiation-too-deep` of a call that grows an inferred row's
+/// key past [`MAX_KEY_DEPTH`].
+pub(crate) const KEY_TOO_DEEP: &str = "this recursive call grows an inferred requirement key past the instantiation depth limit; write the function's `$` clause";
 
 #[derive(Clone, Copy)]
 enum State {
@@ -74,8 +77,7 @@ struct Omits {
 #[derive(Clone, PartialEq)]
 pub(crate) struct RowEdge {
     pub callee: DefId,
-    pub args: Vec<(DefId, Vec<Ty>)>,
-    pub minus: Vec<Ty>,
+    pub via: crate::local_rows::Via,
     pub at: NodeIdx,
 }
 
@@ -84,7 +86,6 @@ pub(crate) struct RowEdge {
 #[derive(Default)]
 pub(crate) struct RowFacts {
     pub used: RowData,
-    pub edges: Vec<RowEdge>,
     pub fuel_left: Option<u64>,
 }
 
@@ -108,23 +109,14 @@ pub struct Results {
     bodies: HashMap<DefId, Box<(StageResult<Body>, DiagBuf)>>,
     omits: HashMap<DefId, Omits>,
     rows: HashMap<DefId, RowState>,
-    /// Signature dependencies recorded by checking, including reads that
-    /// materialize a function value. A solved row can still be a current
-    /// approximation when its body read another unfinished signature.
-    readers: HashMap<DefId, hd_base::HashSet<DefId>>,
-    dirty: VecDeque<DefId>,
-    queued: hd_base::HashSet<DefId>,
-    rechecking: bool,
-    /// Pending row signatures discovered by an active body. Forcing them
-    /// runs on this queue after that body returns, never on its stack.
-    deferred_rows: VecDeque<DefId>,
-    deferred_queued: hd_base::HashSet<DefId>,
-    draining_rows: bool,
-    returns: HashMap<DefId, Ty>,
-    /// Rechecking a body spends the remainder of its existing work budget.
-    remaining: HashMap<DefId, u64>,
-    /// Written rows' calls of open rows: the caller, the edge, its row.
-    waits: Vec<(DefId, RowEdge, RowId)>,
+    /// The open rows bodies read in their own group: each row parameter
+    /// stands for the row its edge adds once the callee's row is solved.
+    open_reads: HashMap<RowParamRef, RowEdge>,
+    /// Per body that read an open row: its conversions whose kind the
+    /// solved rows decide, settled when the body is taken.
+    late: HashMap<DefId, Vec<(u32, Ty, Ty)>>,
+    /// The checks solved rows decide, by body, run when it is taken.
+    waits: HashMap<DefId, Vec<Wait>>,
     /// The callables in source order.
     order: Vec<DefId>,
     /// The callable being checked: at most one, since a body never
@@ -148,8 +140,7 @@ pub struct Results {
     structure_reads: hd_base::HashSet<DefId>,
     /// A result-type cycle or a poisoned module initialization read.
     errors: bool,
-    /// Inferred-result diagnostics belong to the current body, not a
-    /// discarded row approximation. Rechecking can remove these errors.
+    /// The callables whose inferred-result body reported an error.
     body_errors: hd_base::HashSet<DefId>,
     /// The unresolved rows. Solving visits this set, without sweeping
     /// unrelated callables that have already finished.
@@ -166,13 +157,9 @@ pub struct Results {
     /// Per waiting row, the edge that last reached a callable not done:
     /// the next search for one starts there.
     undone_hint: HashMap<DefId, usize>,
-    /// Per blocked waiting row, a callable not done that it reaches and the
-    /// `edge_epoch` it was found in: the row stays blocked while that
-    /// callable is not done and no waiting row's edges were replaced.
-    witness: HashMap<DefId, (DefId, u32)>,
-    /// Bumped when a waiting row's edges are replaced by a recheck, which
-    /// may remove the path a witness relies on.
-    edge_epoch: u32,
+    /// Per blocked waiting row, a callable not done that it reaches: the
+    /// row stays blocked while that callable is not done.
+    witness: HashMap<DefId, DefId>,
     /// In a forked context: how many of `template_named` it was forked
     /// with ([`crate::fork`]).
     named_base: usize,
@@ -194,12 +181,6 @@ enum RowSeen {
     Open,
 }
 
-/// An unfinished row's approximation is empty. Solving it to empty adds
-/// no signature information and must not make its readers start over.
-pub(crate) fn row_changed(before: Option<RowId>, after: Option<RowId>) -> bool {
-    before.unwrap_or(RowId::EMPTY) != after.unwrap_or(RowId::EMPTY)
-}
-
 impl Results {
     pub(crate) fn inferring(&self) -> bool {
         !self.active.is_empty()
@@ -211,29 +192,17 @@ impl Results {
     }
 
     /// A copy for a forked context, taken after M1: every callable is
-    /// done, so no body is copied, and nothing waits.
+    /// done, so no body is copied, and no check waits for a body taken.
     pub(crate) fn fork(&self) -> Results {
-        debug_assert!(
-            self.waits.is_empty()
-                && self.active.is_empty()
-                && self.chain.is_empty()
-                && self.dirty.is_empty()
-        );
+        debug_assert!(self.active.is_empty() && self.chain.is_empty());
         Results {
             state: self.state.clone(),
             bodies: HashMap::default(),
             omits: self.omits.clone(),
             rows: self.rows.clone(),
-            readers: HashMap::default(),
-            dirty: VecDeque::new(),
-            queued: hd_base::HashSet::default(),
-            rechecking: false,
-            deferred_rows: VecDeque::new(),
-            deferred_queued: hd_base::HashSet::default(),
-            draining_rows: false,
-            returns: HashMap::default(),
-            remaining: HashMap::default(),
-            waits: Vec::new(),
+            open_reads: HashMap::default(),
+            late: HashMap::default(),
+            waits: HashMap::default(),
             order: self.order.clone(),
             active: Vec::new(),
             blocked: Vec::new(),
@@ -251,7 +220,6 @@ impl Results {
             wait_callees: self.wait_callees.clone(),
             undone_hint: HashMap::default(),
             witness: HashMap::default(),
-            edge_epoch: 0,
             named_base: self.template_named.len(),
             plan: self.plan.clone(),
         }
@@ -384,37 +352,9 @@ impl Results {
     }
 
     /// After a body is checked: solves the rows that no longer wait on a
-    /// body, then checks the written rows that waited on them.
+    /// body.
     fn settle(&mut self, cx: &BodyCx<'_>) {
         self.solve_ready(cx);
-        self.check_waits(cx);
-    }
-
-    /// Queue a signature only when its body has not been checked. Active
-    /// cycle members use their approximation; completed members already
-    /// have indexed readers for subsequent changes.
-    fn defer_row(&mut self, def: DefId) {
-        if matches!(self.state.get(&def), Some(State::Pending(_)))
-            && self.deferred_queued.insert(def)
-        {
-            self.deferred_rows.push_back(def);
-        }
-    }
-
-    /// Only bodies that read this signature may need checking again.
-    fn changed(&mut self, def: DefId) -> usize {
-        if let Some(readers) = self.readers.get(&def) {
-            let mut readers: Vec<_> = readers.iter().copied().collect();
-            readers.sort_stable_by_key(|def| self.omits[def].position);
-            let visited = readers.len();
-            for reader in readers {
-                if self.queued.insert(reader) {
-                    self.dirty.push_back(reader);
-                }
-            }
-            return visited;
-        }
-        0
     }
 
     /// Solves every waiting row whose edges reach only checked callables:
@@ -460,9 +400,8 @@ impl Results {
     /// The callable not done that waiting row `d` is known to reach, if
     /// the verdict kept from an earlier settle still holds.
     fn kept_witness(&self, d: DefId) -> Option<DefId> {
-        let &(u, epoch) = self.witness.get(&d)?;
-        (epoch == self.edge_epoch && !matches!(self.state.get(&u), Some(State::Done { .. })))
-            .then_some(u)
+        let &u = self.witness.get(&d)?;
+        (!matches!(self.state.get(&u), Some(State::Done { .. }))).then_some(u)
     }
 
     /// Whether waiting row `d` has an edge to a callable not done: the
@@ -505,7 +444,7 @@ impl Results {
                         search.blocked.insert(v, blocked);
                         if blocked {
                             let u = self.wait_callees[&v][self.undone_hint[&v]];
-                            self.witness.insert(v, (u, self.edge_epoch));
+                            self.witness.insert(v, u);
                         } else {
                             out.extend_from_slice(&self.wait_callees[&v]);
                         }
@@ -517,7 +456,7 @@ impl Results {
                             if let Some(u) = self.kept_witness(w)
                                 && self.kept_witness(v).is_none()
                             {
-                                self.witness.insert(v, (u, self.edge_epoch));
+                                self.witness.insert(v, u);
                             }
                         }
                     }
@@ -529,7 +468,7 @@ impl Results {
                             if let Some(u) = shared
                                 && self.kept_witness(m).is_none()
                             {
-                                self.witness.insert(m, (u, self.edge_epoch));
+                                self.witness.insert(m, u);
                             }
                         }
                         if !blocked {
@@ -549,131 +488,251 @@ impl Results {
     fn solve_group(&mut self, cx: &BodyCx<'_>, mut group: Vec<DefId>) {
         group.sort_stable_by_key(|def| self.omits[def].position);
         let pool = cx.names.pool.types();
-        let mut cur: HashMap<DefId, RowData> = HashMap::default();
-        let mut edges: Vec<(DefId, RowEdge)> = Vec::new();
-        for d in &group {
+        let index: HashMap<DefId, usize> =
+            (group.iter().enumerate()).map(|(i, d)| (*d, i)).collect();
+        let mut seeds = Vec::new();
+        let mut edges: Vec<(usize, &RowEdge)> = Vec::new();
+        for (i, d) in group.iter().enumerate() {
             if let Some(RowState::Waiting { used, edges: es }) = self.rows.get(d) {
-                cur.insert(*d, used.clone());
-                edges.extend(es.iter().map(|e| (*d, e.clone())));
+                seeds.push((i, None, used.clone()));
+                edges.extend(es.iter().map(|e| (i, e)));
             }
         }
-        let mut deep: Vec<(DefId, NodeIdx, Ty)> = Vec::new();
-        // A worklist, as a dataflow solver keeps one (rustc's
-        // `rustc_mir_dataflow` engine, LLVM's `SCCP`): an edge is revisited
-        // only when its callee's row grew, so each edge runs once plus once
-        // per growth of its callee. The first pass is in source order.
-        let mut callers: HashMap<DefId, Vec<usize>> = HashMap::default();
-        for (k, (_, e)) in edges.iter().enumerate() {
-            if cur.contains_key(&e.callee) {
-                callers.entry(e.callee).or_default().push(k);
+        // An edge to a callee outside the group adds its solved row once.
+        let mut inner = Vec::new();
+        for (k, &(f, e)) in edges.iter().enumerate() {
+            if let Some(&c) = index.get(&e.callee) {
+                inner.push((c, f, k));
+            } else if let Some(RowState::Solved(r)) = self.rows.get(&e.callee) {
+                let row = e.via.apply(cx, pool, &pool.row_data(*r), e.via.minus);
+                seeds.push((f, Some(k), row));
             }
+            // ruled out: another edge; a group is solved once every edge
+            // leaving it reaches a solved row.
         }
-        let mut queued = vec![true; edges.len()];
-        let mut work: std::collections::VecDeque<usize> = (0..edges.len()).collect();
-        let empty = RowData::default();
-        while let Some(k) = work.pop_front() {
-            queued[k] = false;
-            crate::work::solve_work(1);
-            let (f, e) = &edges[k];
-            let add = match (cur.get(&e.callee), self.rows.get(&e.callee)) {
-                (Some(r), _) => edge_row(cx, pool, r, e),
-                (None, Some(RowState::Solved(r))) => edge_row(cx, pool, &pool.row_data(*r), e),
-                _ => edge_row(cx, pool, &empty, e),
-            };
-            let row = cur.entry(*f).or_default();
-            let mut grew = false;
-            for key in add.keys {
-                if row.keys.contains(&key) {
-                    continue;
+        let mut deep: Vec<(DefId, NodeIdx)> = Vec::new();
+        let rows = crate::local_rows::least_rows(
+            pool,
+            group.len(),
+            seeds,
+            inner,
+            &|_| None,
+            |k, row| (edges[k].1.via).apply(cx, pool, &row, edges[k].1.via.minus),
+            |f, k| {
+                let at = (group[f], k.map_or(NodeIdx::NONE, |k| edges[k].1.at));
+                if !deep.contains(&at) {
+                    deep.push(at);
                 }
-                if depth(pool, key, 0) > MAX_KEY_DEPTH {
-                    if !deep.iter().any(|x| x.0 == *f && x.1 == e.at) {
-                        deep.push((*f, e.at, key));
-                    }
-                    continue;
-                }
-                row.keys.push(key);
-                grew = true;
-            }
-            for p in add.params {
-                if !row.params.contains(&p) {
-                    row.params.push(p);
-                    grew = true;
-                }
-            }
-            if grew && let Some(dependents) = callers.get(f) {
-                for &j in dependents {
-                    if !queued[j] {
-                        queued[j] = true;
-                        work.push_back(j);
-                    }
-                }
-            }
-        }
+            },
+            || {
+                crate::work::solve_work(1);
+                true
+            },
+        );
+        // ruled out: this solve charges no fuel, so it does not stop.
         // Interned in source order, so the run's ids do not depend on the
         // map's.
-        for d in group {
-            let row = cx.names.pool.row(&cur.remove(&d).unwrap_or_default());
-            self.rows.insert(d, RowState::Solved(row));
+        for (d, row) in group.into_iter().zip(rows.unwrap_or_default()) {
+            self.rows
+                .insert(d, RowState::Solved(cx.names.pool.row(&row)));
             self.waiting.remove(&d);
             self.wait_callees.remove(&d);
             self.undone_hint.remove(&d);
             self.witness.remove(&d);
-            if row != RowId::EMPTY {
-                self.changed(d);
-            }
         }
-        for (f, at, k) in deep {
-            let node = cx.src.parse.tree.node(at);
-            let span = cx.src.span(node);
-            let shown = hd_resolve::show_ty_in(&cx.names, pool, k);
-            let msg = format!(
-                "this call adds `$ {shown}` to the inferred row, whose type arguments nest past the limit of {MAX_KEY_DEPTH}; write the function's `$` clause"
-            );
+        for (f, at) in deep {
+            let span = cx.src.span(cx.src.parse.tree.node(at));
             self.diags_of(f)
-                .error(Code::InstantiationTooDeep, span, &msg);
+                .error(Code::InstantiationTooDeep, span, KEY_TOO_DEEP);
         }
     }
 
-    /// Each written row that called an open row entails its solved keys
-    /// and row parameters (`req.row.set.call`): `missing-requirement` at
-    /// the call otherwise.
-    fn check_waits(&mut self, cx: &BodyCx<'_>) {
+    /// `row` with each open read whose callee's row is solved in place:
+    /// the row its edge adds (`req.row.omitted.cycle`).
+    fn settle_row(&self, cx: &BodyCx<'_>, row: RowId) -> RowId {
+        crate::local_rows::settle_row(cx.names.pool.types(), row, &|p| self.read_row(cx, p))
+    }
+
+    fn settle_ty(&self, cx: &BodyCx<'_>, t: Ty) -> Ty {
+        if self.open_reads.is_empty() {
+            return t;
+        }
+        crate::local_rows::settle_ty(cx.names.pool.types(), t, &|p| self.read_row(cx, p))
+    }
+
+    /// The row the open read `p` stands for, once its callee is solved.
+    fn read_row(&self, cx: &BodyCx<'_>, p: RowParamRef) -> Option<RowId> {
+        let e = self.open_reads.get(&p)?;
+        let Some(RowState::Solved(r)) = self.rows.get(&e.callee) else {
+            return None;
+        };
         let pool = cx.names.pool.types();
-        let waits = std::mem::take(&mut self.waits);
-        for (owner, e, written) in waits {
-            let Some(RowState::Solved(r)) = self.rows.get(&e.callee) else {
-                self.waits.push((owner, e, written));
-                continue;
-            };
-            let need = edge_row(cx, pool, &pool.row_data(*r), &e);
-            let have = pool.row_data(written);
-            let held = crate::rows::KeyIndex::new(cx, pool, &have.keys);
-            let mut missing: Vec<String> = need
-                .keys
+        Some(
+            cx.names
+                .pool
+                .row(&e.via.apply(cx, pool, &pool.row_data(*r), e.via.minus)),
+        )
+    }
+
+    /// `def`'s body with its open reads settled, once every row is solved:
+    /// its types, and the kinds of the conversions they decide, as the
+    /// body's own end settles its open conversions.
+    fn settle_body(&mut self, cx: &BodyCx<'_>, def: DefId, body: &mut Body) {
+        let Some(late) = self.late.remove(&def) else {
+            return;
+        };
+        let pool = cx.names.pool.types();
+        hd_tir::ir::map_body_types(body, &|t| self.settle_ty(cx, t), &|l| {
+            let items: Vec<Ty> = pool
+                .list_items(l)
                 .iter()
-                .filter(|k| !held.supplies(pool, **k))
-                .map(|k| format!("`$ {}`", hd_resolve::show_ty_in(&cx.names, pool, *k)))
+                .map(|&t| self.settle_ty(cx, t))
                 .collect();
-            missing.sort_stable();
-            let mut params: Vec<String> = need
-                .params
-                .iter()
-                .filter(|p| !have.params.contains(p))
-                .map(|p| format!("the row `$ {}`", row_param_name(cx, *p)))
-                .collect();
-            params.sort_stable();
-            missing.extend(params);
-            let node = cx.src.parse.tree.node(e.at);
-            let span = cx.src.span(node);
-            for shown in missing {
-                let msg =
-                    format!("this needs {shown}, which the enclosing function's row does not name");
-                self.diags_of(owner)
-                    .error(Code::MissingRequirement, span, &msg);
+            pool.list(&items)
+        });
+        for (c, got, want) in late {
+            let (got, want) = (self.settle_ty(cx, got), self.settle_ty(cx, want));
+            if got != want {
+                let at = body.data[c as usize][1] as usize + 1;
+                body.extra[at] = crate::body::Ck::conversion_kind(pool, got, want) as u32;
             }
         }
     }
+
+    /// Runs `owner`'s checks on the solved rows, into its diagnostics: a
+    /// written row entails a call's solved row (`req.row.set.call`,
+    /// `missing-requirement`), a function value's row fits the expected
+    /// one (`req.row.subsume`), and invariant rows are equal, each a
+    /// `type-mismatch` otherwise.
+    fn check_waits(&mut self, cx: &BodyCx<'_>, owner: DefId) {
+        let pool = cx.names.pool.types();
+        for w in self.waits.remove(&owner).unwrap_or_default() {
+            let (at, code, msgs): (NodeIdx, Code, Vec<String>) = match w {
+                Wait::Entail { need, written, at } => {
+                    let need = pool.row_data(self.settle_row(cx, need));
+                    let (keys, params) = missing_from(cx, pool, &need, &pool.row_data(written));
+                    let shown = keys.iter().map(|k| format!("`$ {k}`"));
+                    let shown = shown.chain(params.iter().map(|p| format!("the row `$ {p}`")));
+                    let msgs = shown
+                        .map(|shown| {
+                            format!("this needs {shown}, which the enclosing function's row does not name")
+                        })
+                        .collect();
+                    (at, Code::MissingRequirement, msgs)
+                }
+                Wait::Fit {
+                    got,
+                    want,
+                    at,
+                    what,
+                } => {
+                    let (got, want) = (self.settle_row(cx, got), self.settle_row(cx, want));
+                    let (mut missing, params) =
+                        missing_from(cx, pool, &pool.row_data(got), &pool.row_data(want));
+                    missing.extend(params);
+                    missing.sort_stable();
+                    let Some(k) = missing.first() else {
+                        continue;
+                    };
+                    (
+                        at,
+                        Code::TypeMismatch,
+                        vec![crate::rows::fit_message(&what, k)],
+                    )
+                }
+                Wait::Equal {
+                    pairs,
+                    got,
+                    want,
+                    at,
+                    what,
+                } => {
+                    let settled = |r| self.settle_row(cx, r);
+                    if pairs
+                        .iter()
+                        .all(|&(a, b)| rows_equal(cx, pool, settled(a), settled(b)))
+                    {
+                        continue;
+                    }
+                    let (got, want) = (self.settle_ty(cx, got), self.settle_ty(cx, want));
+                    let show = |t| hd_resolve::show_ty_in(&cx.names, pool, t);
+                    let shown = (show(want), show(got));
+                    let (w, g) = crate::body::show_pair(&cx.names, pool, shown, (want, got));
+                    let msg =
+                        format!("in {what}: expected {w}, found {g}; convert the value explicitly");
+                    (at, Code::TypeMismatch, vec![msg])
+                }
+            };
+            let span = cx.src.span(cx.src.parse.tree.node(at));
+            for msg in msgs {
+                self.diags_of(owner).error(code, span, &msg);
+            }
+        }
+    }
+}
+
+/// A check the solved rows decide ([`Results::check_waits`]).
+#[derive(Clone, PartialEq)]
+pub(crate) enum Wait {
+    /// A written row entails a row known once a group is solved.
+    Entail {
+        need: RowId,
+        written: RowId,
+        at: NodeIdx,
+    },
+    /// A function value's row against the expected row.
+    Fit {
+        got: RowId,
+        want: RowId,
+        at: NodeIdx,
+        what: String,
+    },
+    /// The rows in invariant positions of the conversion of `got` to
+    /// `want`.
+    Equal {
+        pairs: Vec<(RowId, RowId)>,
+        got: Ty,
+        want: Ty,
+        at: NodeIdx,
+        what: String,
+    },
+}
+
+/// What `have` does not supply of `need`, shown in content order: its
+/// keys, and its row parameters' names.
+fn missing_from(
+    cx: &BodyCx<'_>,
+    pool: Types<'_>,
+    need: &RowData,
+    have: &RowData,
+) -> (Vec<String>, Vec<String>) {
+    let held = crate::rows::KeyIndex::new(cx, pool, &have.keys);
+    let mut keys: Vec<String> = need
+        .keys
+        .iter()
+        .filter(|k| !held.supplies(pool, **k))
+        .map(|k| hd_resolve::show_ty_in(&cx.names, pool, *k))
+        .collect();
+    keys.sort_stable();
+    let mut params: Vec<String> = need
+        .params
+        .iter()
+        .filter(|p| !have.params.contains(p))
+        .map(|p| row_param_name(cx, *p))
+        .collect();
+    params.sort_stable();
+    (keys, params)
+}
+
+/// Whether rows `a` and `b` are equal: the same row parameters, and each
+/// one's keys supplied by the other's (`types.variance.function`).
+pub(crate) fn rows_equal(cx: &BodyCx<'_>, pool: Types<'_>, a: RowId, b: RowId) -> bool {
+    let (da, db) = (pool.row_data(a), pool.row_data(b));
+    let within = |x: &RowData, y: &RowData| {
+        let have = crate::rows::KeyIndex::new(cx, pool, &y.keys);
+        x.keys.iter().all(|k| have.supplies(pool, *k))
+    };
+    da.params == db.params && within(&da, &db) && within(&db, &da)
 }
 
 /// One settle's persistent search and per-component blocked verdicts.
@@ -692,23 +751,6 @@ fn row_param_name(cx: &BodyCx<'_>, p: hd_types::RowParamRef) -> String {
             None => i.generics.get(usize::from(p.index)).map(|g| g.name),
         })
         .map_or_else(|| "R".to_owned(), |n| cx.names.text(n).to_owned())
-}
-
-/// What an edge adds to its caller's row: the callee's row with the call's
-/// type arguments, less the keys of the `$.with` blocks around the call.
-fn edge_row(cx: &BodyCx<'_>, pool: Types<'_>, callee: &RowData, e: &RowEdge) -> RowData {
-    let f = |p: ParamRef| {
-        e.args
-            .iter()
-            .find(|(o, _)| *o == p.owner)
-            .and_then(|(_, a)| a.get(p.index as usize).copied())
-    };
-    let row = pool.subst_row(pool.row(callee), &f);
-    let mut d = pool.row_data(row);
-    let minus = crate::rows::KeyIndex::new(cx, pool, &e.minus);
-    d.keys
-        .retain(|k| !pool.has_poison(*k) && !minus.supplies(pool, *k));
-    d
 }
 
 /// The nesting depth of a row key's type, counted to just past
@@ -1167,9 +1209,6 @@ fn seen(cx: &BodyCx<'_>, def: DefId, force: bool) -> Option<Seen> {
     loop {
         let mut r = cx.results.borrow_mut();
         let omits = *r.omits.get(&def)?;
-        if let Some(&reader) = r.active.last() {
-            r.readers.entry(def).or_default().insert(reader);
-        }
         let row = match r.rows.get(&def) {
             _ if !omits.row => RowSeen::Written,
             Some(RowState::Solved(row)) => RowSeen::Solved(*row),
@@ -1287,14 +1326,12 @@ fn drive(cx: &BodyCx<'_>, root: DefId) {
 /// [`drive`] to check first.
 fn check(cx: &BodyCx<'_>, def: DefId, node: NodeIdx, omits: Omits) -> Vec<DefId> {
     let at = node;
-    // Its own diagnostics: a caller's trial cannot roll them back, and a
-    // later row pass replaces them together with this provisional body.
+    // Its own diagnostics: a caller's trial cannot roll them back.
     let mut diags = DiagBuf::default();
     let node = cx.src.parse.tree.node(node);
     let infer = Infer {
         ret: omits.ret,
         row: omits.row,
-        budget: cx.results.borrow().remaining.get(&def).copied(),
     };
     // A body that stops with "not implemented" has the empty row.
     let (checked, ret, facts) = match check_fn_body(cx, def, node, &mut diags, (None, None), infer)
@@ -1311,60 +1348,35 @@ fn check(cx: &BodyCx<'_>, def: DefId, node: NodeIdx, omits: Omits) -> Vec<DefId>
         r.chain.push(def);
         return blocked;
     }
-    if let Some(left) = facts.fuel_left {
-        r.remaining.insert(def, left);
-    }
-    let previous_error = r.body_errors.contains(&def);
-    let has_errors = omits.ret && diags.has_errors();
-    if has_errors {
+    if omits.ret && diags.has_errors() {
         r.body_errors.insert(def);
-    } else {
-        r.body_errors.remove(&def);
     }
-    let old_ret = r.returns.insert(def, ret);
     r.state.insert(def, State::Done { ret });
     r.settled_since.push(def);
     r.bodies.insert(def, Box::new((checked, diags)));
     if omits.row {
-        let old_row = match r.rows.get(&def) {
-            Some(RowState::Solved(row)) => Some(*row),
-            _ => None,
-        };
-        let state = if facts.edges.is_empty() {
-            RowState::Solved(cx.names.pool.row(&facts.used))
+        // Its open reads are its edges.
+        let mut used = facts.used;
+        let (reads, params) = (used.params.into_iter()).partition(|p| r.open_reads.contains_key(p));
+        used.params = params;
+        let edges: Vec<RowEdge> = reads
+            .iter()
+            .map(|p: &RowParamRef| r.open_reads[p].clone())
+            .collect();
+        let state = if edges.is_empty() {
+            RowState::Solved(cx.names.pool.row(&used))
         } else {
-            RowState::Waiting {
-                used: facts.used,
-                edges: facts.edges,
-            }
+            RowState::Waiting { used, edges }
         };
         if let RowState::Waiting { edges, .. } = &state {
             let callees: Vec<DefId> = edges.iter().map(|e| e.callee).collect();
             for &c in &callees {
                 r.waiters.entry(c).or_default().push(def);
             }
-            if r.wait_callees.insert(def, callees).is_some() {
-                r.edge_epoch += 1;
-            }
-            r.undone_hint.remove(&def);
+            r.wait_callees.insert(def, callees);
             r.waiting.insert(def);
-        } else {
-            r.waiting.remove(&def);
         }
         r.rows.insert(def, state);
-        let new_row = match r.rows.get(&def) {
-            Some(RowState::Solved(row)) => Some(*row),
-            _ => None,
-        };
-        if row_changed(old_row, new_row) {
-            r.changed(def);
-        }
-    }
-    if omits.ret && old_ret.is_some_and(|old| old != ret) {
-        r.changed(def);
-    }
-    if previous_error != has_errors {
-        r.changed(def);
     }
     // Rows settle once the drive's chain is done: a row on it waits for
     // the chain's first member, so settling after each check would visit
@@ -1372,77 +1384,7 @@ fn check(cx: &BodyCx<'_>, def: DefId, node: NodeIdx, omits: Omits) -> Vec<DefId>
     if r.chain.is_empty() {
         r.settle(cx);
     }
-    drop(r);
-    drain_rows(cx);
-    recheck_readers(cx);
     Vec::new()
-}
-
-/// Force the row signatures requested by a body without nesting body
-/// checks. Requests made while draining append to the same queue. Only
-/// after it empties may the indexed reader worklist publish final bodies.
-/// Each pending declaration is forced once, independent of ring length.
-fn drain_rows(cx: &BodyCx<'_>) {
-    {
-        let mut r = cx.results.borrow_mut();
-        if r.draining_rows
-            || !r.active.is_empty()
-            || !r.chain.is_empty()
-            || r.deferred_rows.is_empty()
-        {
-            return;
-        }
-        r.draining_rows = true;
-    }
-    loop {
-        let def = {
-            let mut r = cx.results.borrow_mut();
-            let Some(def) = r.deferred_rows.pop_front() else {
-                r.draining_rows = false;
-                return;
-            };
-            r.deferred_queued.remove(&def);
-            def
-        };
-        seen(cx, def, true);
-    }
-}
-
-/// Drain the affected signature readers after the active check unwinds.
-/// Keeping the last solved row while rechecking gives recursive function
-/// values the same approximation as direct calls. Discard the old body;
-/// only a body checked against stable signatures is published by M1.
-fn recheck_readers(cx: &BodyCx<'_>) {
-    {
-        let mut r = cx.results.borrow_mut();
-        if r.rechecking
-            || r.draining_rows
-            || !r.active.is_empty()
-            || !r.chain.is_empty()
-            || r.dirty.is_empty()
-        {
-            return;
-        }
-        r.rechecking = true;
-    }
-    loop {
-        let def = {
-            let mut r = cx.results.borrow_mut();
-            let Some(def) = r.dirty.pop_front() else {
-                r.rechecking = false;
-                return;
-            };
-            r.queued.remove(&def);
-            if r.remaining.get(&def) == Some(&0) {
-                continue;
-            }
-            let at = r.omits[&def].at;
-            r.state.insert(def, State::Pending(at));
-            r.bodies.remove(&def);
-            def
-        };
-        seen(cx, def, true);
-    }
 }
 
 /// Whether `def` is a registered callable whose row is still open: a call
@@ -1451,59 +1393,74 @@ pub(crate) fn row_open(cx: &BodyCx<'_>, def: DefId) -> bool {
     cx.results.borrow().row_open(def)
 }
 
-pub(crate) fn rechecking_rows(cx: &BodyCx<'_>) -> bool {
-    cx.results.borrow().rechecking
-}
-
 /// The current row for a closure call or function value: check its body
-/// first when needed. An unfinished recursive group starts at empty;
-/// signature readers are rechecked when its rows grow. A callable outside
+/// first when needed. A body being checked that reads a callable not
+/// checked yet waits for it ([`drive`]), as for a result. `None` when the
+/// row is open in the reading body's own recursive group: the reader
+/// takes an open read of it ([`Results::open_reads`]). A callable outside
 /// inference keeps its written row.
-pub(crate) fn row_now(cx: &BodyCx<'_>, def: DefId, written: RowId) -> RowId {
+pub(crate) fn row_now(cx: &BodyCx<'_>, def: DefId, written: RowId) -> Option<RowId> {
     loop {
         let active = !cx.results.borrow().active.is_empty();
-        let Some(view) = seen(cx, def, !active) else {
-            return written;
+        let Some(view) = seen(cx, def, true) else {
+            return Some(written);
         };
         match view.row {
-            RowSeen::Solved(row) => return row,
-            RowSeen::Written => return written,
-            RowSeen::Open if active => {
-                cx.results.borrow_mut().defer_row(def);
-                return RowId::EMPTY;
-            }
+            RowSeen::Solved(row) => return Some(row),
+            RowSeen::Written => return Some(written),
             RowSeen::Open => {}
         }
-        // Its row waits on bodies not checked yet: check them too.
+        // Its row waits on bodies not checked yet: check them too. A body
+        // being checked waits for them, and is checked again after.
         let pending = cx.results.borrow().pending_reach(def);
-        if pending.is_empty() {
-            // The active recursive group has no complete row yet. Its
-            // signature readers will be rechecked when these rows grow.
-            return RowId::EMPTY;
+        let mut r = cx.results.borrow_mut();
+        if !r.blocked.is_empty() || (active && !pending.is_empty()) {
+            r.blocked.extend(pending);
+            return Some(RowId::EMPTY);
         }
+        // It waits only on the bodies being checked: its group's.
+        if pending.is_empty() {
+            return None;
+        }
+        drop(r);
         for p in pending {
             seen(cx, p, true);
         }
     }
 }
 
-/// A body's calls of open rows under its written row (`owner`'s, or the
-/// top-level statements'), each checked once its callee's row is solved.
-pub(crate) fn add_waits(cx: &BodyCx<'_>, owner: DefId, waits: Vec<(RowEdge, RowId)>) {
+/// What a body (`owner`'s, or the top-level statements') leaves to the
+/// solved rows: its open reads, the checks they decide, run when it is
+/// taken, and the conversions whose kind the reads decide.
+pub(crate) fn add_waits(
+    cx: &BodyCx<'_>,
+    owner: DefId,
+    reads: Vec<(RowParamRef, RowEdge)>,
+    waits: Vec<Wait>,
+    conversions: Vec<(u32, Ty, Ty)>,
+) {
     let mut r = cx.results.borrow_mut();
     // A check that waits for a callable is dropped, and its next check
     // adds them.
     if !r.blocked.is_empty() {
         return;
     }
-    r.waits
-        .extend(waits.into_iter().map(|(e, row)| (owner, e, row)));
-    r.check_waits(cx);
+    if !reads.is_empty() {
+        r.open_reads.extend(reads);
+        r.late.entry(owner).or_default().extend(conversions);
+    }
+    r.waits.entry(owner).or_default().extend(waits);
 }
 
 /// The body M1 checked for `def` and its diagnostics, once.
 pub fn take(cx: &BodyCx<'_>, def: DefId) -> Option<(StageResult<Body>, DiagBuf)> {
-    let (checked, diags) = *cx.results.borrow_mut().bodies.remove(&def)?;
+    let mut r = cx.results.borrow_mut();
+    r.check_waits(cx, def);
+    let (mut checked, diags) = *r.bodies.remove(&def)?;
+    if let Ok(body) = &mut checked {
+        r.settle_body(cx, def, body);
+    }
+    drop(r);
     let checked = match checked {
         Ok(mut body) if !diags.has_errors() => {
             crate::providers::finalize(cx, &mut body).map(|()| body)
@@ -1516,7 +1473,16 @@ pub fn take(cx: &BodyCx<'_>, def: DefId) -> Option<(StageResult<Body>, DiagBuf)>
 /// The module-level reports, once: the cycles, and the top-level
 /// statements' calls whose solved rows they do not entail.
 pub fn module_diags(cx: &BodyCx<'_>) -> DiagBuf {
-    std::mem::take(&mut cx.results.borrow_mut().module_diags)
+    let mut r = cx.results.borrow_mut();
+    let mut tops: Vec<DefId> = (r.waits.keys())
+        .filter(|d| !r.bodies.contains_key(*d))
+        .copied()
+        .collect();
+    tops.sort_stable_by_key(|d| d.raw());
+    for owner in tops {
+        r.check_waits(cx, owner);
+    }
+    std::mem::take(&mut r.module_diags)
 }
 
 /// One callable's inferred parts: what the module's items carry as its
@@ -1595,39 +1561,6 @@ pub(crate) fn note_structure_read(cx: &BodyCx<'_>, imp: DefId) {
 #[must_use]
 pub fn reads_structure(cx: &BodyCx<'_>, imp: DefId) -> bool {
     cx.results.borrow().structure_reads.contains(&imp)
-}
-
-/// Signature-change bookkeeping for `tests/unit` (feature `testing`).
-#[cfg(feature = "testing")]
-impl Results {
-    /// Registers `def`, whose row is omitted and solved empty, declared at
-    /// `at` in source position `position`.
-    pub fn solved_row(&mut self, def: DefId, at: NodeIdx, position: usize) {
-        let omits = Omits {
-            ret: false,
-            row: true,
-            at,
-            position,
-        };
-        self.omits.insert(def, omits);
-        self.rows.insert(def, RowState::Solved(RowId::EMPTY));
-    }
-
-    /// Records that `reader`'s body read `def`'s signature.
-    pub fn read_signature(&mut self, def: DefId, reader: DefId) {
-        self.readers.entry(def).or_default().insert(reader);
-    }
-
-    /// [`Results::changed`]: the readers visited.
-    pub fn signature_changed(&mut self, def: DefId) -> usize {
-        self.changed(def)
-    }
-
-    /// The bodies queued to check again, in order.
-    #[must_use]
-    pub fn dirty(&self) -> Vec<DefId> {
-        self.dirty.iter().copied().collect()
-    }
 }
 
 /// A lexical result scope unwinds even when checking stops early.

@@ -2126,7 +2126,7 @@ impl Ck<'_, '_> {
         let wr = self.infer.resolve_row(pool, wr);
         let row_var =
             (pool.row_data(wr).keys.iter()).any(|k| matches!(pool.get(*k), TyData::Infer(_)));
-        if !self.local_row_open(gr) || self.local_row_open(wr) || row_var {
+        if !self.row_later(gr) || self.row_later(wr) || row_var {
             return None;
         }
         let mut same = pool.get(got);

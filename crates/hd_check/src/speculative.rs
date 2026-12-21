@@ -60,8 +60,6 @@ pub(crate) enum Outer {
     RowKey(usize),
     /// A row parameter pushed to the used row of the frame at this index.
     RowParam(usize),
-    /// An edge pushed to the inferred row frame at this index.
-    RowEdge(usize),
 }
 
 /// Which of the init fact sets a fact went to.

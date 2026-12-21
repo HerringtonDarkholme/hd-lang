@@ -275,7 +275,7 @@ impl Ck<'_, '_> {
                     *x = f;
                 }
             }
-            Outer::RowKey(i) | Outer::RowParam(i) | Outer::RowEdge(i) => {
+            Outer::RowKey(i) | Outer::RowParam(i) => {
                 let Some(frame) = rows.get_mut(i) else {
                     return;
                 };
@@ -293,9 +293,6 @@ impl Ck<'_, '_> {
                         RowFrame::Closure { used, .. } | RowFrame::Inferred { used, .. },
                     ) => {
                         used.params.pop();
-                    }
-                    (Outer::RowEdge(_), RowFrame::Inferred { edges, .. }) => {
-                        edges.pop();
                     }
                     _ => debug_assert!(false, "a row undo for a frame of another kind"),
                 }
