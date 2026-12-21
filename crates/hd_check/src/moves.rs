@@ -698,7 +698,7 @@ impl Ck<'_, '_> {
                 hd_resolve::iface::trait_implies_copy(pool, &|x| lookup.item(x), copy, d)
             })
         };
-        (self.local_generics.values())
+        (self.spec.local_generics.values())
             .flat_map(|g| g.params.iter().zip(&g.generics))
             .filter(|(_, generic)| !generic.row && !generic.bounds.iter().any(copies))
             .map(|(&p, _)| p)
@@ -751,7 +751,7 @@ impl Ck<'_, '_> {
         if let Some(life) = cx.life.take() {
             return life;
         }
-        let crossing: Vec<u32> = self.crossing_closures.iter().map(|c| c.0).collect();
+        let crossing: Vec<u32> = self.spec.crossing_closures.iter().map(|c| c.0).collect();
         let shared = out_of_place::shared_of(self.b.body(), self.pool(), &crossing);
         self.capture_life(&mut cx.q, &shared)
     }
@@ -932,7 +932,7 @@ impl Ck<'_, '_> {
         // A crossing closure moves each capture that is not copied
         // (`fn.crossing.mode.move`): its source binding ends there.
         let mut closure_moves: HashMap<u32, Vec<u32>> = HashMap::default();
-        for &(i, _) in &self.crossing_closures {
+        for &(i, _) in &self.spec.crossing_closures {
             if let [start, len, ..] = *b.record(b.data[i as usize][1]) {
                 for c in start..start.saturating_add(len) {
                     let Some(&l) = b.cap_local.get(c as usize) else {

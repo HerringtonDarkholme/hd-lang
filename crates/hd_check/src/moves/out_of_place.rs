@@ -215,7 +215,7 @@ impl Ck<'_, '_> {
     /// (`flow.match.guard.borrow`).
     pub(super) fn guard_twins_of(&self, b: &Body) -> Vec<bool> {
         let mut twin = vec![false; b.local_ty.len()];
-        for g in &self.guard_bindings {
+        for g in &self.spec.guard_bindings {
             twin[g.twin.idx()] = true;
         }
         twin
@@ -230,13 +230,13 @@ impl Ck<'_, '_> {
     /// would share it in a cell (`fn.capture.cell`): `move-out-of-place`.
     /// Cost: per twin, its guard's instructions.
     pub(crate) fn check_guard_views(&mut self, cx: &mut Uses) {
-        if self.guard_bindings.is_empty() && self.match_guards.is_empty() {
+        if self.spec.guard_bindings.is_empty() && self.spec.match_guards.is_empty() {
             return;
         }
         cx.follow(self.b.body(), true);
         let mut found = self.guard_changes(cx);
         let matched = found.len();
-        let views = self.guard_bindings.clone();
+        let views = self.spec.guard_bindings.clone();
         let mut captured: Vec<(usize, LocalId)> = Vec::new();
         for g in views {
             let b = self.b.body();
@@ -324,7 +324,7 @@ impl Ck<'_, '_> {
     fn guard_changes(&self, cx: &Uses) -> Vec<(usize, &'static str)> {
         let b = self.b.body();
         let mut found = Vec::new();
-        for g in &self.match_guards {
+        for g in &self.spec.match_guards {
             let read = g.matched.as_inst().map(|m| m.0 as usize);
             let Some((l, matched)) = read
                 .filter(|&m| b.tags[m] == Tag::Read)
@@ -383,7 +383,7 @@ impl Ck<'_, '_> {
     /// `move-out-of-place`.
     pub(crate) fn check_moves_out_of_place(&mut self, cx: &mut Uses) -> StageResult<()> {
         let b = self.b.body();
-        let crossing: Vec<u32> = self.crossing_closures.iter().map(|c| c.0).collect();
+        let crossing: Vec<u32> = self.spec.crossing_closures.iter().map(|c| c.0).collect();
         let crossing = &crossing;
         let captures = captures_of(b, crossing);
         // `ref.move.out-of-place.cell`: only a binding whose closure

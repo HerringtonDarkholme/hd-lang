@@ -4,6 +4,7 @@
 //! and the row check of a callee's requirements.
 
 use crate::join::Expectation;
+use crate::trial::Settle;
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use hd_types::ANON_SUM;
@@ -355,6 +356,15 @@ pub(crate) struct FailedInherent {
     impl_def: DefId,
     head: Ty,
     impl_args: Vec<Ty>,
+}
+
+impl crate::trial::Outlives for FailedInherent {
+    fn names_var_from(&self, pool: hd_types::Types<'_>, first: usize) -> bool {
+        self.receiver.names_var_from(pool, first)
+            || self.requirement.names_var_from(pool, first)
+            || self.impl_args.names_var_from(pool, first)
+            || self.failure.learned.names_var_from(pool, first)
+    }
 }
 
 /// A resolved method.
@@ -1085,7 +1095,7 @@ impl Ck<'_, '_> {
     fn path_generics(&self, callee: NodeRef<'_>) -> Option<Vec<hd_resolve::Generic>> {
         let callee = self.named_function_callee(callee);
         if let Some(l) = self.local_generic_named(callee)
-            && let Some(g) = self.local_generics.get(&l)
+            && let Some(g) = self.spec.local_generics.get(&l)
         {
             return Some(g.generics.clone());
         }
@@ -1123,9 +1133,9 @@ impl Ck<'_, '_> {
                     .filter(|c| c.kind().is_type() || c.kind() == SyntaxKind::ConstArgument)
                     .map(|arg| {
                         let slot = self.infer.fresh(pool, VarKind::General);
-                        self.written_targs
+                        self.spec
+                            .written_targs_mut()
                             .insert(slot, (callee.index(), arg.index()));
-                        self.written_log.push(slot);
                         slot
                     })
                     .collect();
@@ -1170,7 +1180,9 @@ impl Ck<'_, '_> {
             self.cx.names.syms.intern(first)
         };
         if let Some((local, _)) = self.find_local(name) {
-            return if head.kind() == SyntaxKind::NameExpr && self.local_forms.contains_key(&local) {
+            return if head.kind() == SyntaxKind::NameExpr
+                && self.spec.local_forms.contains_key(&local)
+            {
                 core
             } else {
                 n
@@ -1197,7 +1209,7 @@ impl Ck<'_, '_> {
             return None;
         }
         let (l, _) = self.find_local(self.sym_of(e))?;
-        self.local_generics.contains_key(&l).then_some(l)
+        self.spec.local_generics.contains_key(&l).then_some(l)
     }
 
     /// The member's own type arguments: the written ones, the trailing
@@ -1249,7 +1261,7 @@ impl Ck<'_, '_> {
         let mut out = Vec::with_capacity(explicit.len());
         for (i, &t) in explicit.iter().enumerate() {
             let g = slots.next();
-            out.push(match self.written_targs.get(&t) {
+            out.push(match self.spec.written_targs.get(&t) {
                 Some(&(owner, arg)) => {
                     let tree = &src.parse.tree;
                     self.explicit_slot_arg(tree.node(owner), tree.node(arg), g, i)?
@@ -1413,7 +1425,7 @@ impl Ck<'_, '_> {
         }
         self.row_argument_vars(owner, vars, n);
         for &v in vars {
-            self.call_params.push((v, n.index()));
+            self.spec.call_params_mut().push((v, n.index()));
         }
     }
 
@@ -1534,7 +1546,7 @@ impl Ck<'_, '_> {
             SyntaxKind::NameExpr => {
                 let s = self.sym_of(callee);
                 if let Some((l, d)) = self.find_local(s) {
-                    let form = self.local_forms.get(&l).cloned();
+                    let form = self.spec.local_forms.get(&l).cloned();
                     if let Some(form) = form {
                         let vars = self.local_generic_vars(l, &[], callee, true);
                         let (f, ft) = match &vars {
@@ -1557,7 +1569,7 @@ impl Ck<'_, '_> {
                     }
                     // A call of a crossing parameter is its one use
                     // (`fn.crossing.parameter.uses`).
-                    self.note_crossing_use(callee.index());
+                    self.spec.crossing_uses_mut().insert(callee.index());
                     let (f, ft) = self.read_local(l, d, callee);
                     return self.call_value(f, ft, args, n, bang);
                 }
@@ -1625,7 +1637,7 @@ impl Ck<'_, '_> {
                         Some(v) => self.local_generic_inst(l, v, callee),
                         None => (Ref(NONE), Ty::NEVER),
                     };
-                    return match self.local_forms.get(&l).cloned() {
+                    return match self.spec.local_forms.get(&l).cloned() {
                         Some(form) => self.call_value_form(
                             f,
                             ft,
@@ -1876,8 +1888,8 @@ impl Ck<'_, '_> {
             return None;
         }
         let known = self.cx.names.known;
-        let integer = self.env.first_clause(to, known.integer).is_some();
-        let float = self.env.first_clause(to, known.float).is_some();
+        let integer = self.spec.env.first_clause(to, known.integer).is_some();
+        let float = self.spec.env.first_clause(to, known.float).is_some();
         let magnitude = match radix {
             Some((radix, digits)) => u128::from_str_radix(digits, radix).ok(),
             None => digits.parse::<u128>().ok(),
@@ -2066,11 +2078,9 @@ impl Ck<'_, '_> {
                     && !pool.has_ref(self.infer.resolve(pool, result))
                     && pool.has_ref(self.infer.resolve(pool, got)) =>
             {
-                let snap = self.infer.snapshot();
-                if self.infer.unify(pool, result, got).is_ok() {
+                if self.unify_now(result, got) {
                     self.infer.resolve(pool, want)
                 } else {
-                    self.infer.rollback(snap);
                     want
                 }
             }
@@ -2113,7 +2123,7 @@ impl Ck<'_, '_> {
         self.cx
             .closure_sources
             .record(item, sub, self.cx.src.file, syn);
-        let writes = self.closure_writes.contains_key(&syn);
+        let writes = self.spec.closure_writes.contains_key(&syn);
         if writes && read_only {
             return None;
         }
@@ -2251,7 +2261,7 @@ impl Ck<'_, '_> {
         match tag {
             Tag::ItemRef | Tag::Poison => {}
             Tag::Closure => {
-                if let Some(&l) = self.closure_writes.get(&syn) {
+                if let Some(&l) = self.spec.closure_writes.get(&syn) {
                     let name = self.cx.names.text(self.b.body_mut().local_name[l.idx()]);
                     let what = if name == "$receiver" {
                         "this method reference changes its receiver".to_owned()
@@ -2289,7 +2299,7 @@ impl Ck<'_, '_> {
         if self.is_fresh(f) || self.place_writable_quiet(f) {
             if let Some(l) = self.place_root_local(f) {
                 self.note_capture_write_of(l);
-                self.changed_locals.push(l);
+                self.spec.changed_locals_mut().push(l);
             }
             return;
         }
@@ -2299,7 +2309,7 @@ impl Ck<'_, '_> {
         let direct = f
             .as_inst()
             .and_then(|i| self.b.body_mut().local_read(i.0 as usize))
-            .filter(|l| !self.using_locals.contains(*l));
+            .filter(|l| !self.spec.using_locals.contains(*l));
         let why = direct.map_or(Unwritable::NotAPlace, Unwritable::Local);
         self.why_unwritable(why, Use::FnMutCall, n);
     }
@@ -2444,7 +2454,7 @@ impl Ck<'_, '_> {
             if only_mut {
                 self.fn_mut_callee(f, n);
             }
-            self.note_fn_bound(ft, bound);
+            self.spec.fn_bounds_mut().insert(ft, bound);
             ft = bound;
         }
         // A literal callee takes its class's default type
@@ -2498,7 +2508,8 @@ impl Ck<'_, '_> {
                 .map_or(0, |list| {
                     list.children().filter(|arg| arg.kind().is_type()).count()
                 });
-            self.local_ref_call_targs
+            self.spec
+                .local_ref_call_targs_mut()
                 .push((n.index(), vars.clone(), explicit));
         }
         let form = form.filter(|_| inputs == Inputs::Fixed);
@@ -2570,13 +2581,10 @@ impl Ck<'_, '_> {
             && let Some(vars) = &call.vars
         {
             self.finish_result_hint(result, call.want);
-            if let Some(want) = call.want.filter(|w| self.joins.hint(*w).is_none()) {
-                let mark = self.infer.snapshot();
-                if self.infer.unify(pool, result, want).is_err() {
-                    self.infer.rollback(mark);
-                } else {
-                    self.solve_nested_rows(result, want, 1);
-                }
+            if let Some(want) = call.want.filter(|w| self.spec.joins.hint(*w).is_none())
+                && self.unify_now(result, want)
+            {
+                self.solve_nested_rows(result, want, 1);
             }
             self.local_call_defaults(call.local, vars);
         }
@@ -2814,22 +2822,21 @@ impl Ck<'_, '_> {
         params: &[(Symbol, Ty)],
         want: Option<Ty>,
     ) -> StageResult<Vec<Option<Ty>>> {
-        let Some(hint) = want.and_then(|w| self.joins.hint(w)) else {
+        let Some(hint) = want.and_then(|w| self.spec.joins.hint(w)) else {
             return Ok(Vec::new());
         };
         let ret = self.normalize_deep(ret)?;
         let pool = self.pool();
-        let snap = self.infer.snapshot();
-        self.match_result_hint(ret, hint);
-        let hints = params
-            .iter()
-            .map(|p| {
-                let context = self.infer.resolve(pool, p.1);
-                (context != p.1).then_some(context)
-            })
-            .collect();
-        self.infer.rollback(snap);
-        Ok(hints)
+        Ok(self.probe(|ck| {
+            ck.match_result_hint(ret, hint);
+            params
+                .iter()
+                .map(|p| {
+                    let context = ck.infer.resolve(pool, p.1);
+                    (context != p.1).then_some(context)
+                })
+                .collect()
+        }))
     }
 
     /// Reuse the ordinary call's partial result context: `?` can convert
@@ -2838,19 +2845,14 @@ impl Ck<'_, '_> {
     /// mismatch; each uses the existing iterative, memoized type unifier.
     fn match_result_hint(&mut self, ret: Ty, hint: Ty) -> bool {
         let pool = self.pool();
-        let snap = self.infer.snapshot();
-        if self.infer.unify(pool, ret, hint).is_ok() {
+        if self.unify_now(ret, hint) {
             return true;
         }
-        self.infer.rollback(snap);
         if let (TyData::Adt(a, args), TyData::Adt(b, hints)) = (pool.get(ret), pool.get(hint))
             && a == b
         {
             for (&arg, &hint) in pool.list_items(args).iter().zip(pool.list_items(hints)) {
-                let snap = self.infer.snapshot();
-                if self.infer.unify(pool, arg, hint).is_err() {
-                    self.infer.rollback(snap);
-                }
+                self.unify_now(arg, hint);
             }
         }
         false
@@ -2897,7 +2899,7 @@ impl Ck<'_, '_> {
     }
 
     pub(crate) fn finish_result_hint(&mut self, ret: Ty, want: Option<Ty>) {
-        let Some(hint) = want.and_then(|w| self.joins.hint(w)) else {
+        let Some(hint) = want.and_then(|w| self.spec.joins.hint(w)) else {
             return;
         };
         let pool = self.pool();
@@ -2991,10 +2993,10 @@ impl Ck<'_, '_> {
             self.crossing_literals.push((e.index(), c.marker));
         }
         if forwarded {
-            self.note_crossing_use(e.index());
+            self.spec.crossing_uses_mut().insert(e.index());
         } else if !trailing && e.kind() != SyntaxKind::ClosureExpr {
             // One report: the read below is this argument's.
-            self.note_crossing_use(e.index());
+            self.spec.crossing_uses_mut().insert(e.index());
             self.err(
                 Code::CrossingClosureNotLiteral,
                 e,
@@ -3024,10 +3026,10 @@ impl Ck<'_, '_> {
             return r;
         }
         if let Some(i) = r.as_inst() {
-            self.crossing_closures.push((i.0, marker));
+            self.spec.crossing_closures_mut().push((i.0, marker));
         }
         // `fn.crossing.no-write`: the closure would change only its copy.
-        if let Some(&l) = self.closure_writes.get(&e.index()) {
+        if let Some(&l) = self.spec.closure_writes.get(&e.index()) {
             let name = self
                 .cx
                 .names
@@ -3061,7 +3063,7 @@ impl Ck<'_, '_> {
                 args: TyList::EMPTY,
             };
             self.note_impl_use(marker, None);
-            self.pending.push(crate::body::PendingGoal {
+            self.spec.pending_mut().push(crate::body::PendingGoal {
                 operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                 result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                 report: None,
@@ -3088,7 +3090,7 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         name: &str,
     ) -> StageResult<Vec<Ref>> {
-        let waiting = self.pending.len();
+        let waiting = self.spec.pending.len();
         // The callee's default bodies, taken before any argument is checked.
         let owner = self.default_owner.take();
         let local = self.local_defaults.take();
@@ -3197,7 +3199,7 @@ impl Ck<'_, '_> {
                 && self.infer.resolve(pool, t) == Ty::NEVER
                 && !self.diags.has_errors()
             {
-                self.never_args.push(p.1);
+                self.spec.never_args_mut().push(p.1);
             }
             let what = if rest
                 .get(i)
@@ -3330,7 +3332,7 @@ impl Ck<'_, '_> {
             let open_w = !fixed && self.open_param(w);
             let (r, t) = self.bounded_closure(r, t, fn_want, *e, open_w);
             if open[i] && self.infer.resolve(pool, t) == Ty::NEVER && !self.diags.has_errors() {
-                self.never_args.push(rest[i].1);
+                self.spec.never_args_mut().push(rest[i].1);
             }
             if rejoin && self.infer_join_conflict(w, t, *e) {
                 slots[i] = Some(r);
@@ -3839,27 +3841,30 @@ impl Ck<'_, '_> {
                 }
                 // The result first, so an expected type guides literals.
                 let ret = self.normalize_deep(inst(sig.ret))?;
-                if let Some(w) = want.filter(|w| self.joins.hint(*w).is_none())
+                if let Some(w) = want.filter(|w| self.spec.joins.hint(*w).is_none())
                     && !sig.suspends
                     && pool.has_infer(ret)
                     && w != Ty::VOID
                 {
-                    let snap = self.infer.snapshot();
-                    if self.match_result_hint(ret, w)
-                        && vars.iter().any(|&v| {
-                            matches!(
-                                pool.get(self.infer.resolve(pool, v)),
-                                TyData::TraitValue { .. }
-                            )
-                        })
-                    {
-                        // A trait value is no type argument
-                        // (types.trait.value.dyn-required.reference-values),
-                        // so an expected `*mut dyn Tr` leaves `box(e)`'s `T`
-                        // to its argument, and the result converts after the
-                        // call (ref.box.weaken).
-                        self.infer.rollback(snap);
-                    }
+                    // A trait value is no type argument
+                    // (types.trait.value.dyn-required.reference-values),
+                    // so an expected `*mut dyn Tr` leaves `box(e)`'s `T`
+                    // to its argument, and the result converts after the
+                    // call (ref.box.weaken).
+                    self.probe_keep(|ck| {
+                        let dyn_arg = ck.match_result_hint(ret, w)
+                            && vars.iter().any(|&v| {
+                                matches!(
+                                    pool.get(ck.infer.resolve(pool, v)),
+                                    TyData::TraitValue { .. }
+                                )
+                            });
+                        if dyn_arg {
+                            Settle::Undo(())
+                        } else {
+                            Settle::Keep(())
+                        }
+                    });
                 }
                 self.default_owner = Some((def, pool.list(&vars), vec![]));
                 let inferred = inferred_formals(self, def, &sig, explicit, &params);
@@ -3919,7 +3924,7 @@ impl Ck<'_, '_> {
                             };
                             if waiting {
                                 self.note_impl_use(tr, None);
-                                self.pending.push(crate::body::PendingGoal {
+                                self.spec.pending_mut().push(crate::body::PendingGoal {
                                     operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                     result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                     report: None,
@@ -4422,9 +4427,7 @@ impl Ck<'_, '_> {
                 };
                 let t = self.infer.resolve(pool, t);
                 let (r, rt) = self.new_object_ref(*v, t, true, n);
-                if self.boxes.insert(r.0) {
-                    self.log_undo(crate::trial::BodyUndo::Boxed(r.0));
-                }
+                self.spec.boxes_mut().insert(r.0);
                 Some((r, rt))
             }
             // `Ptr[T]`'s `read` and `write`: `emit_call` makes them a read
@@ -4506,7 +4509,7 @@ impl Ck<'_, '_> {
         if let Callee::Item { def, .. } = c {
             self.note_call(*def);
             if self.step_depth > 0 && self.cx.source_facts.is_some() && self.starts_step(*def) {
-                self.tool_facts.nested_steps.push(n.index());
+                self.spec.tool_facts_mut().nested_steps.push(n.index());
             }
             // `Ptr[T]`'s `read` and `write` (lib/std/rt/memory.hd) are a
             // read and a store of the place at the pointer's target.
@@ -4642,7 +4645,7 @@ impl Ck<'_, '_> {
                                 av.push(self.infer.fresh(pool, VarKind::General));
                             }
                             let var = self.infer.fresh(pool, VarKind::General);
-                            self.pending.push(crate::body::PendingGoal {
+                            self.spec.pending_mut().push(crate::body::PendingGoal {
                                 operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                 result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                                 report: None,
@@ -4717,7 +4720,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
         let at = call.unwrap_or(v);
-        let want = want.map(|w| self.joins.hint(w).unwrap_or(w));
+        let want = want.map(|w| self.spec.joins.hint(w).unwrap_or(w));
         let name = self.cx.src.text(self.cx.src.last(v)).to_owned();
         let w = want.map(|w| self.infer.shallow(pool, w));
         let enum_ty = match w.map(|w| pool.get(w)) {
@@ -4728,7 +4731,7 @@ impl Ck<'_, '_> {
             // `Result` from the context around the call. A join site's own
             // variable is no expectation (`types.lct.contextual.error`).
             Some(TyData::Infer(_))
-                if !want.is_some_and(|w| self.joins.is_site(w))
+                if !want.is_some_and(|w| self.spec.joins.is_site(w))
                     && matches!(name.as_str(), "Some" | "None" | "Ok" | "Err") =>
             {
                 match name.as_str() {
@@ -4966,7 +4969,7 @@ impl Ck<'_, '_> {
             _ => vec![],
         };
         for a in targs {
-            self.ref_params.push((a, None, n.index()));
+            self.spec.ref_params_mut().push((a, None, n.index()));
         }
         let syn = n.index();
         let sym = self.cx.names.syms.intern("$0");
@@ -5483,7 +5486,7 @@ impl Ck<'_, '_> {
         // once the arguments and the expected type had their chance
         // (`trait.assoc-call.trait.undetermined`).
         if track_self {
-            self.assoc_self.push((self_ty, n.index()));
+            self.spec.assoc_self_mut().push((self_ty, n.index()));
         }
         out
     }
@@ -5671,21 +5674,20 @@ impl Ck<'_, '_> {
         // of that trait, whatever they are; the bound is the one error.
         let bare = self.resolved(t);
         if self
+            .spec
             .env
             .contains(bare, DefId::NONE, hd_types::TyList::EMPTY)
         {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
             return (false, None);
         }
         // An implementation of `t` that failed to resolve or to parse may
         // have declared it; that error is the answer.
         if self.has_poisoned_impl(t) {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
             return (false, None);
         }
-        let snap = self.infer.snapshot();
-        let private = self.find_inherent_any(t, name).is_some();
-        self.infer.rollback(snap);
+        let private = self.probe(|ck| ck.find_inherent_any(t, name).is_some());
         if private {
             let msg = format!(
                 "the method `{name}` of {} is private to its module",
@@ -5698,10 +5700,9 @@ impl Ck<'_, '_> {
             let unmet = if checked_absent {
                 None
             } else {
-                let snap = self.infer.snapshot();
-                let unmet = self.unmet_inherent_bound(t, name);
-                self.infer.rollback(snap);
-                unmet
+                // The witness keeps the variables it made for its replay,
+                // so they are not made in a speculation.
+                self.unmet_inherent_bound(t, name)
             };
             if let Some(unmet) = unmet {
                 self.report_failed_inherent(&unmet, n, cause, operand);
@@ -5905,62 +5906,55 @@ impl Ck<'_, '_> {
     /// bound that offers it; [`DefId::NONE`] when it applies but names
     /// no one method (an ambiguous call). `None` when it does not apply.
     pub(crate) fn applicable_method(&mut self, bare: Ty, candidate: &str) -> Option<DefId> {
-        let checkpoint = self.checkpoint();
-        let memo = std::mem::take(&mut self.memo);
-        let fuel = std::mem::replace(&mut self.fuel, hd_base::Fuel::new(4096));
-        let inherent = self
-            .find_inherent(bare, candidate)
-            .map(|(method, _, _)| method);
-        let sym = self.cx.names.syms.intern(candidate);
-        let traits = self
-            .available_traits(sym)
-            .into_iter()
-            .map(|(tr, _)| tr)
-            .collect();
-        // A parameter, an opaque type, a projection or a trait value
-        // takes its methods from its bounds or its traits, not from
-        // impl rows: the lookup itself answers it.
-        let own_traits = matches!(
-            self.pool().get(bare),
-            TyData::Param(_)
-                | TyData::Opaque { .. }
-                | TyData::Assoc { .. }
-                | TyData::TraitValue { .. }
-        );
-        let applicable = inherent.or_else(|| {
-            if own_traits {
-                // Every hit applies; an ambiguous one names no method.
-                match self.resolve_method(bare, candidate) {
-                    Ok(Some(
-                        Hit::Inherent { method, .. }
-                        | Hit::Trait { method, .. }
-                        | Hit::Choice { method, .. },
-                    )) => Some(method),
-                    Ok(Some(_)) => Some(DefId::NONE),
-                    _ => None,
-                }
-            } else {
-                match self.solve_goal(&Goal::Methods {
-                    receiver: bare,
-                    name: sym,
-                    traits,
-                }) {
-                    Ok(Answer::Candidates(c)) => c.first().map(|c| {
-                        self.cx
-                            .impl_table(c.row.module)
-                            .map_or(DefId::NONE, |table| {
+        self.advice_probe(|ck| {
+            let inherent = ck
+                .find_inherent(bare, candidate)
+                .map(|(method, _, _)| method);
+            let sym = ck.cx.names.syms.intern(candidate);
+            let traits = ck
+                .available_traits(sym)
+                .into_iter()
+                .map(|(tr, _)| tr)
+                .collect();
+            // A parameter, an opaque type, a projection or a trait value
+            // takes its methods from its bounds or its traits, not from
+            // impl rows: the lookup itself answers it.
+            let own_traits = matches!(
+                ck.pool().get(bare),
+                TyData::Param(_)
+                    | TyData::Opaque { .. }
+                    | TyData::Assoc { .. }
+                    | TyData::TraitValue { .. }
+            );
+            inherent.or_else(|| {
+                if own_traits {
+                    // Every hit applies; an ambiguous one names no method.
+                    match ck.resolve_method(bare, candidate) {
+                        Ok(Some(
+                            Hit::Inherent { method, .. }
+                            | Hit::Trait { method, .. }
+                            | Hit::Choice { method, .. },
+                        )) => Some(method),
+                        Ok(Some(_)) => Some(DefId::NONE),
+                        _ => None,
+                    }
+                } else {
+                    match ck.solve_goal(&Goal::Methods {
+                        receiver: bare,
+                        name: sym,
+                        traits,
+                    }) {
+                        Ok(Answer::Candidates(c)) => c.first().map(|c| {
+                            ck.cx.impl_table(c.row.module).map_or(DefId::NONE, |table| {
                                 let owner = table.trait_[c.row.row as usize];
-                                self.cx.names.member(owner, PathKind::Member, candidate)
+                                ck.cx.names.member(owner, PathKind::Member, candidate)
                             })
-                    }),
-                    _ => None,
+                        }),
+                        _ => None,
+                    }
                 }
-            }
-        });
-        self.rollback(checkpoint);
-        self.memo = memo;
-        self.fuel = fuel;
-        applicable
+            })
+        })
     }
 
     /// The span of the member name `name` that the access, call or path
@@ -6071,10 +6065,7 @@ impl Ck<'_, '_> {
         {
             return None;
         }
-        let checkpoint = self.checkpoint();
-        let memo = std::mem::take(&mut self.memo);
-        let fuel = std::mem::replace(&mut self.fuel, hd_base::Fuel::new(4096));
-        let method = match self.resolve_method(bare, name) {
+        let method = self.advice_probe(|ck| match ck.resolve_method(bare, name) {
             Ok(Some(
                 Hit::Inherent { method, .. }
                 | Hit::Trait { method, .. }
@@ -6082,10 +6073,7 @@ impl Ck<'_, '_> {
                 | Hit::Pending { method, .. },
             )) => Some(method),
             _ => None,
-        };
-        self.rollback(checkpoint);
-        self.memo = memo;
-        self.fuel = fuel;
+        });
         let sig = self.declared_sig(method?)?;
         if !sig.receiver {
             return None;
@@ -6201,25 +6189,25 @@ impl Ck<'_, '_> {
         if asked.is_empty() {
             return asked;
         }
-        let snap = self.infer.snapshot();
-        let goal = Goal::Methods {
-            receiver: bare,
-            name: sym,
-            traits: asked,
-        };
-        let mut found: Vec<DefId> = Vec::new();
-        if let Ok(Answer::Candidates(cands)) = self.solve_goal(&goal) {
-            for c in cands {
-                if let Some(table) = self.cx.impl_table(c.row.module) {
-                    let tr = table.trait_[c.row.row as usize];
-                    if !found.contains(&tr) {
-                        found.push(tr);
+        self.probe(|ck| {
+            let goal = Goal::Methods {
+                receiver: bare,
+                name: sym,
+                traits: asked.clone(),
+            };
+            let mut found: Vec<DefId> = Vec::new();
+            if let Ok(Answer::Candidates(cands)) = ck.solve_goal(&goal) {
+                for c in cands {
+                    if let Some(table) = ck.cx.impl_table(c.row.module) {
+                        let tr = table.trait_[c.row.row as usize];
+                        if !found.contains(&tr) {
+                            found.push(tr);
+                        }
                     }
                 }
             }
-        }
-        self.infer.rollback(snap);
-        found
+            found
+        })
     }
 
     /// The first bound of `impl_def`'s generics, at `vars`, that fails:
@@ -6277,11 +6265,11 @@ impl Ck<'_, '_> {
         cause: Option<crate::report_origins::Cause>,
         operand: Ref,
     ) {
-        self.receiver_cause_used |= cause.is_some()
+        *self.spec.receiver_cause_used_mut().at() |= cause.is_some()
             && cause == self.active_receiver_cause()
             && n.index() == self.receiver_call_site;
         let key = self.failed_bound_key(failed.receiver, &failed.failure, cause);
-        if !key.is_some_and(|key| self.reported_bounds.contains(&key)) {
+        if !key.is_some_and(|key| self.spec.reported_bounds.contains(&key)) {
             if self.defer_failed_bound(
                 &failed.failure,
                 n,
@@ -6322,41 +6310,43 @@ impl Ck<'_, '_> {
                 .map(|_| self.infer.fresh(pool, VarKind::General))
                 .collect();
             let head = pool.subst_owner(self_ty, impl_def, &vars);
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, head, t).is_ok()
-                && let Some((ty, bound, info)) = self.unmet_impl_bound(impl_def, &vars)
-            {
-                if found.is_some() {
-                    self.infer.rollback(snap);
+            let hit = self.probe(|ck| {
+                if ck.infer.unify(pool, head, t).is_err() {
                     return None;
                 }
-                let msg = self.failed_method_message(name, t, ty, bound);
+                let (ty, bound, info) = ck.unmet_impl_bound(impl_def, &vars)?;
+                let msg = ck.failed_method_message(name, t, ty, bound);
                 // Retain the head arguments without another type walk.
                 // Their variables stay live across this snapshot; replay
                 // reconstructs the bindings only for the unique failed hit.
                 let impl_args = vars
                     .iter()
-                    .map(|&arg| self.infer.shallow_or_closed(pool, arg))
+                    .map(|&arg| ck.infer.shallow_or_closed(pool, arg))
                     .collect();
                 // The message already resolved this receiver. Keep that
                 // closed subject across rollback for the literal's key,
                 // without another type walk or candidate/proof search.
-                let receiver = self.infer.shallow_or_closed(pool, t);
-                found = Some(FailedInherent {
+                let receiver = ck.infer.shallow_or_closed(pool, t);
+                Some(FailedInherent {
                     message: msg,
                     failure: info,
                     receiver,
                     requirement: (
-                        self.infer.shallow_or_closed(pool, ty),
-                        self.infer.shallow_or_closed(pool, bound),
+                        ck.infer.shallow_or_closed(pool, ty),
+                        ck.infer.shallow_or_closed(pool, bound),
                     ),
                     method,
                     impl_def,
                     head: self_ty,
                     impl_args,
-                });
+                })
+            });
+            if let Some(hit) = hit {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(hit);
             }
-            self.infer.rollback(snap);
         }
         found
     }
@@ -6409,14 +6399,15 @@ impl Ck<'_, '_> {
                 .map(|_| self.infer.fresh(pool, VarKind::General))
                 .collect();
             let head = pool.subst_owner(*self_ty, impl_def, &vars);
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, head, t).is_ok() {
-                // The impl's bounds must hold (`impl[T < Eq] List[T]`).
-                if self.unmet_impl_bound(impl_def, &vars).is_none() {
-                    return Some((method, impl_def, vars));
-                }
+            // The impl's bounds must hold (`impl[T < Eq] List[T]`).
+            if self.probe_keep(|ck| {
+                Settle::keep_if(
+                    ck.infer.unify(pool, head, t).is_ok()
+                        && ck.unmet_impl_bound(impl_def, &vars).is_none(),
+                )
+            }) {
+                return Some((method, impl_def, vars));
             }
-            self.infer.rollback(snap);
         }
         None
     }
@@ -6499,11 +6490,11 @@ impl Ck<'_, '_> {
                 }
                 return self.blanket_method(t, sym);
             };
-            let tr = self.env.clause_trait()[i];
+            let tr = self.spec.env.clause_trait()[i];
             return Ok(self.method_index().method_of(tr, sym).map(|m| Hit::Trait {
                 trait_: tr,
                 method: m,
-                args: pool.list_items(self.env.clause_args()[i]).to_vec(),
+                args: pool.list_items(self.spec.env.clause_args()[i]).to_vec(),
                 choice: (ChoiceKind::Bound, u32::try_from(i).unwrap_or(0)),
             }));
         }
@@ -6780,7 +6771,7 @@ impl Ck<'_, '_> {
         let first = entry.by_name.get(&sym).copied();
         let more = entry.more.get(&sym).map_or(&[][..], Vec::as_slice);
         let clauses: Vec<u32> = first.into_iter().chain(more.iter().copied()).collect();
-        let traits = self.env.clause_trait();
+        let traits = self.spec.env.clause_trait();
         clauses.iter().map(|&i| traits[i as usize]).collect()
     }
 
@@ -6790,8 +6781,8 @@ impl Ck<'_, '_> {
     /// ([`ParamEnv::epoch`]) rebuilds it. Each clause is indexed once per
     /// epoch, at one step per method of its trait.
     fn bound_methods_of(&mut self, t: Ty) -> &BoundMethods {
-        let epoch = self.env.epoch();
-        let list = self.env.clauses_of(t);
+        let epoch = self.spec.env.epoch();
+        let list = self.spec.env.clauses_of(t);
         let index = &self.cx.methods;
         let entry = self.bound_methods.entry(t).or_default();
         if entry.epoch != epoch || entry.scanned > list.len() {
@@ -6801,7 +6792,7 @@ impl Ck<'_, '_> {
             };
         }
         for &i in &list[entry.scanned..] {
-            let tr = self.env.clause_trait()[i as usize];
+            let tr = self.spec.env.clause_trait()[i as usize];
             for &name in index.names_of(tr) {
                 crate::work::trait_lookup(1);
                 match entry.by_name.entry(name) {
@@ -6947,24 +6938,23 @@ impl Ck<'_, '_> {
         want: Option<Ty>,
         pick: ReceiverPick,
     ) -> StageResult<(Ref, Ty)> {
-        let cause = self.report_origins.value(recv);
+        let cause = self.spec.report_origins.value(recv);
         let outer = std::mem::replace(&mut self.receiver_cause, cause);
         let outer_value = self.receiver_cause_value.replace(recv);
         let outer_site = std::mem::replace(&mut self.receiver_call_site, n.index());
-        let outer_used = std::mem::replace(&mut self.receiver_cause_used, false);
+        let outer_used = self.spec.receiver_cause_used_mut().set(false);
         let out = self.method_on_picked_inner(recv, rt, name, args, (n, bang), want, pick);
-        let failed = self.receiver_cause_used;
+        let failed = self.spec.receiver_cause_used;
         let inherited = self.active_receiver_cause();
         self.receiver_cause = outer;
         self.receiver_cause_value = outer_value;
         self.receiver_call_site = outer_site;
-        self.receiver_cause_used = outer_used;
+        self.spec.receiver_cause_used_mut().set(outer_used);
         // A definite failed prerequisite establishes causality. A merely
         // waiting or valid arbitrary method does not establish that its
         // result shares the receiver's construction error.
         if failed && let Ok((value, _)) = &out {
-            self.report_origins
-                .set_value(*value, inherited, self.open_trials != 0);
+            self.spec.origins().set_value(*value, inherited);
         }
         out
     }
@@ -7076,9 +7066,7 @@ impl Ck<'_, '_> {
             // Replay only the unique head already matched by that probe;
             // never search candidates or re-prove the failing bound.
             let head = pool.subst_owner(failed.head, failed.impl_def, &failed.impl_args);
-            let mark = self.infer.trial_mark();
-            if self.infer.unify(pool, head, rt).is_err() {
-                self.infer.rollback_trial(mark);
+            if !self.unify_now(head, rt) {
                 // ruled out: the witness matched this same receiver type;
                 // its variables stay live across the snapshot, so receiver
                 // checking's later bindings are shared by both sides.
@@ -7203,17 +7191,14 @@ impl Ck<'_, '_> {
                 // closure's bare `F`, which then takes that type and not
                 // its own (`fn.closure.type.fixed`).
                 let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
-                if let Some(w) = want.filter(|w| self.joins.hint(*w).is_none())
+                if let Some(w) = want.filter(|w| self.spec.joins.hint(*w).is_none())
                     && !sig.suspends
                     && w != Ty::VOID
                     && (has_union_constructor || closure_wants.iter().any(Option::is_some))
                 {
                     let ret = self.normalize_deep(inst(sig.ret))?;
                     if pool.has_infer(ret) {
-                        let snap = self.infer.snapshot();
-                        if self.infer.unify(pool, ret, w).is_err() {
-                            self.infer.rollback(snap);
-                        }
+                        self.unify_now(ret, w);
                     }
                 }
                 let mut refs = vec![recv];
@@ -7246,7 +7231,7 @@ impl Ck<'_, '_> {
                 self.fill_method_defaults(&sig, &vars, &inst, want)?;
                 self.row_argument_vars(impl_def, &impl_args, n);
                 self.open_call_params(method, &vars, &refs, n);
-                let pending_start = self.pending.len();
+                let pending_start = self.spec.pending.len();
                 // `h.fact::[D]()` on a structure handle reads a typed fact
                 // (annot.handle.fact.typed): `D` is matched against the
                 // member's type, not bounded by `Inspectable`.
@@ -7272,7 +7257,7 @@ impl Ck<'_, '_> {
                         self.receiver_cause_value.unwrap_or(recv),
                     )?;
                 }
-                let pending_end = self.pending.len();
+                let pending_end = self.spec.pending.len();
                 self.inherent_row(method, &sig, (impl_def, &impl_args), &vars, n);
                 let mut targs = impl_args.clone();
                 targs.extend(&vars);
@@ -7472,7 +7457,7 @@ impl Ck<'_, '_> {
             .map(|(i, e)| (skip + i, *e))
             .filter(|(j, _)| *j < fixed)
             .chain(named)
-            .filter(|(_, e)| closure(e) && self.pre_args.iter().all(|p| p.0 != e.index()))
+            .filter(|(_, e)| closure(e) && self.spec.pre_args.iter().all(|p| p.0 != e.index()))
             .collect();
         for (j, e) in at {
             let want = match wants[j] {
@@ -7484,7 +7469,7 @@ impl Ck<'_, '_> {
                 None => wants[j].is_some_and(|f| f.scoped),
             };
             let (r, t) = self.arg_value(e, Some(want), scoped)?;
-            self.pre_args.push((e.index(), r, t));
+            self.spec.pre_args_mut().push((e.index(), r, t));
         }
         Ok(())
     }
@@ -7541,16 +7526,13 @@ impl Ck<'_, '_> {
         // The result first, as for an inherent method: an expected adapter
         // type fixes a bare `F` before its closure is checked, which then
         // takes that type, not its own (`fn.closure.own-type`).
-        if let Some(w) = want.filter(|w| self.joins.hint(*w).is_none())
+        if let Some(w) = want.filter(|w| self.spec.joins.hint(*w).is_none())
             && w != Ty::VOID
             && closure_wants.iter().any(Option::is_some)
         {
             let ret = self.normalize_deep(inst(sig.ret))?;
             if pool.has_infer(ret) {
-                let snap = self.infer.snapshot();
-                if self.infer.unify(pool, ret, w).is_err() {
-                    self.infer.rollback(snap);
-                }
+                self.unify_now(ret, w);
             }
         }
         let parameter_hints = self.parameter_hints(inst(sig.ret), &params, want)?;
@@ -7594,7 +7576,7 @@ impl Ck<'_, '_> {
         }
         self.fill_method_defaults(&sig, &vars, &inst, want)?;
         self.open_call_params(method, &vars, &refs, n);
-        let pending_start = self.pending.len();
+        let pending_start = self.spec.pending.len();
         self.bounds_of(method, &sig, &vars, &inst, n)?;
         // At an opt-in, or in a tuple template's plan, a `walk`,
         // `describe` or `build` call's walker, describer or source type
@@ -7609,7 +7591,7 @@ impl Ck<'_, '_> {
             && trait_ == self.cx.names.known.structure
             && let Some(&w) = vars.first()
         {
-            self.structure_calls.push((method, w));
+            self.spec.structure_calls_mut().push((method, w));
         }
         let row = self.call_row(method, &sig, &vars, 0);
         let row = pool.subst_row(row, &|p| {
@@ -7630,7 +7612,7 @@ impl Ck<'_, '_> {
                 self.call_choice(tref, method, n, refs.first().copied().filter(|_| has_self))?
             }
         };
-        let pending_end = self.pending.len();
+        let pending_end = self.spec.pending.len();
         self.note_method_call(method, choice);
         let ret = self.normalize_deep(inst(sig.ret))?;
         let mut all = targs.clone();
@@ -7678,21 +7660,20 @@ impl Ck<'_, '_> {
         args: &[(Ref, Ty, NodeRef<'_>)],
         n: NodeRef<'_>,
     ) -> StageResult<(Ref, Ty, TyList)> {
-        let cause = self.report_origins.value(recv);
+        let cause = self.spec.report_origins.value(recv);
         let outer = std::mem::replace(&mut self.receiver_cause, cause);
         let outer_value = self.receiver_cause_value.replace(recv);
         let outer_site = std::mem::replace(&mut self.receiver_call_site, n.index());
-        let outer_used = std::mem::replace(&mut self.receiver_cause_used, false);
+        let outer_used = self.spec.receiver_cause_used_mut().set(false);
         let out = self.trait_call_inferred_inner(trait_, name, recv, rt, args, n);
-        let failed = self.receiver_cause_used;
+        let failed = self.spec.receiver_cause_used;
         let inherited = self.active_receiver_cause();
         self.receiver_cause = outer;
         self.receiver_cause_value = outer_value;
         self.receiver_call_site = outer_site;
-        self.receiver_cause_used = outer_used;
+        self.spec.receiver_cause_used_mut().set(outer_used);
         if failed && let Ok((value, _, _)) = &out {
-            self.report_origins
-                .set_value(*value, inherited, self.open_trials != 0);
+            self.spec.origins().set_value(*value, inherited);
         }
         out
     }
@@ -7735,7 +7716,7 @@ impl Ck<'_, '_> {
         } else {
             Code::UnsatisfiedTraitBound
         };
-        let pending_start = self.pending.len();
+        let pending_start = self.spec.pending.len();
         let ev = self.require_reported_bound_noting(
             tref,
             n,
@@ -7747,7 +7728,7 @@ impl Ck<'_, '_> {
             },
             recv,
         )?;
-        let pending_end = self.pending.len();
+        let pending_end = self.spec.pending.len();
         let choice = self.choice_of(ev.as_ref());
         targs = targs
             .into_iter()
@@ -7789,7 +7770,7 @@ impl Ck<'_, '_> {
             Some(ItemData::Trait(t)) => t.assoc.iter().any(|(s, _)| *s == sym),
             _ => false,
         };
-        let env = &self.env;
+        let env = &self.spec.env;
         env.clauses_of(base)
             .iter()
             .map(|&i| i as usize)
@@ -7835,7 +7816,7 @@ impl Ck<'_, '_> {
             // from the `T` a later expected type gives
             // (`types.generic.default.unsolved`).
             if matches!(pool.get(st), TyData::Infer(_)) {
-                self.pending.push(crate::body::PendingGoal {
+                self.spec.pending_mut().push(crate::body::PendingGoal {
                     operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                     result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                     report: None,
@@ -7861,15 +7842,16 @@ impl Ck<'_, '_> {
             {
                 continue;
             }
-            let snap = self.infer.snapshot();
-            let unified = self.infer.unify(pool, got, want).is_ok();
-            if unified {
-                // An associated binding is type equality, including function
-                // rows: ordinary unification deliberately leaves rows alone.
-                self.solve_nested_rows(got, want, 1);
-            }
-            if !unified || !self.perm_fits(got, want, false, 1) {
-                self.infer.rollback(snap);
+            let fits = self.probe_keep(|ck| {
+                let unified = ck.infer.unify(pool, got, want).is_ok();
+                if unified {
+                    // An associated binding is type equality, including function
+                    // rows: ordinary unification deliberately leaves rows alone.
+                    ck.solve_nested_rows(got, want, 1);
+                }
+                Settle::keep_if(unified && ck.perm_fits(got, want, false, 1))
+            });
+            if !fits {
                 let msg = format!(
                     "{} does not satisfy {}: its `{}` is {}, not {}",
                     self.show(st),
@@ -7927,7 +7909,7 @@ impl Ck<'_, '_> {
         // A binding in error (a header's unknown binding name) is poison:
         // its poison types come from that error, as a poisoned name's do.
         if self.pool().has_poison(x) {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
         }
         // The whole failed chain is poison, from the projection it starts
         // at outward, so no frame builds a type around the poison.
@@ -7959,11 +7941,10 @@ impl Ck<'_, '_> {
     /// projection the cycle or the chain starts at, at the statement
     /// being checked.
     fn projection_error(&mut self, head: Ty, cycle: bool) {
-        self.note_poison_read();
-        if !self.norm_reported.insert(head) {
+        self.spec.read_poison_name_mut().set(true);
+        if !self.spec.norm_reported_mut().insert(head) {
             return;
         }
-        self.log_undo(crate::trial::BodyUndo::NormReported(head));
         let shown = self.show(head);
         let msg = if cycle {
             format!(
@@ -8063,9 +8044,9 @@ impl Ck<'_, '_> {
         // A clause's binding of this projection: by name, on a clause
         // that reaches it at the projection's arguments.
         let bound = |i: u32, me: &Self| {
-            by_name(&me.env.clause_bindings()[i as usize], me).filter(|_| {
+            by_name(&me.spec.env.clause_bindings()[i as usize], me).filter(|_| {
                 let cx = (me.cx.lookup, &me.cx.names, me.pool());
-                crate::body::clause_fixes(cx, &me.env, i, (trait_, args), &name)
+                crate::body::clause_fixes(cx, &me.spec.env, i, (trait_, args), &name)
             })
         };
         // A trait value's binding, behind a reference or not
@@ -8086,7 +8067,12 @@ impl Ck<'_, '_> {
         // still runs, as the projection's self type may be open.
         if let TyData::Assoc { .. } = pool.get(st) {
             self.add_projection_clauses(st);
-            let found = self.env.clauses_of(st).iter().find_map(|&i| bound(i, self));
+            let found = self
+                .spec
+                .env
+                .clauses_of(st)
+                .iter()
+                .find_map(|&i| bound(i, self));
             if let Some(b) = found {
                 return self.normalized(t, b);
             }
@@ -8094,7 +8080,12 @@ impl Ck<'_, '_> {
         if matches!(pool.get(st), TyData::Param(_) | TyData::Opaque { .. }) {
             // A binding on the parameter's bound or on a supertrait
             // clause it reaches (`trait.binding.inside`).
-            let found = self.env.clauses_of(st).iter().find_map(|&i| bound(i, self));
+            let found = self
+                .spec
+                .env
+                .clauses_of(st)
+                .iter()
+                .find_map(|&i| bound(i, self));
             if let Some(b) = found {
                 return self.normalized(t, b);
             }
@@ -8103,7 +8094,7 @@ impl Ck<'_, '_> {
             // one a call of a sibling method returns.
             let n_trait = self.cx.lookup.item(trait_).map_or(0, |i| i.generics.len());
             let args = if pool.list_items(args).len() < n_trait {
-                let env = &self.env;
+                let env = &self.spec.env;
                 env.first_clause(st, trait_)
                     .map_or(args, |i| env.clause_args()[i as usize])
             } else {
@@ -8416,12 +8407,12 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         value: Option<Ref>,
     ) -> StageResult<(ChoiceKind, u32)> {
-        let before = self.pending.len();
+        let before = self.spec.pending.len();
         let ev = match value {
             Some(value) => self.require_value_bound(tref, n, Code::UnsatisfiedTraitBound, value)?,
             None => self.require_ref(tref, n)?,
         };
-        if let Some(p) = self.pending.get_mut(before) {
+        if let Some(p) = self.spec.pending_mut().at(before) {
             p.kind = crate::body::Waiting::Call { method };
             return Ok(PENDING_CHOICE);
         }

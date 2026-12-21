@@ -369,13 +369,11 @@ impl Ck<'_, '_> {
             let body = self.b.body_mut();
             body.data[i][0] = word;
             body.ty[i] = ft;
-            self.report_origins
-                .set_value(base, None, self.open_trials != 0);
+            self.spec.origins().set_value(base, None);
             return base;
         }
         let value = self.b.field(base, idx, ReadMode::Use, ft, at);
-        self.report_origins
-            .set_value(value, None, self.open_trials != 0);
+        self.spec.origins().set_value(value, None);
         value
     }
 
@@ -420,10 +418,9 @@ impl Ck<'_, '_> {
         // Alias targets of an arbitrary reference store have no proven
         // single construction here. Invalidate earlier provenance lazily
         // by existing instruction order, without scanning maps or TIR.
-        self.report_origins.invalidate_before(
-            u32::try_from(self.b.body().len()).unwrap_or(u32::MAX),
-            self.open_trials != 0,
-        );
+        self.spec
+            .origins()
+            .invalidate_before(u32::try_from(self.b.body().len()).unwrap_or(u32::MAX));
         self.b.emit(Tag::Store, word, v.0, Ty::VOID, at);
     }
 
@@ -505,7 +502,7 @@ impl Ck<'_, '_> {
                     && self.cx.source_facts.is_some()
                     && let Root::Local(l, _) = p.root
                 {
-                    self.ref_taken.push(l);
+                    self.spec.ref_taken_mut().push(l);
                 }
                 p
             }
@@ -653,7 +650,7 @@ impl Ck<'_, '_> {
             SyntaxKind::NameExpr | SyntaxKind::BindingPattern => {
                 let s = self.sym_of(e);
                 if let Some((l, d)) = self.find_local(s)
-                    && !self.local_generics.contains_key(&l)
+                    && !self.spec.local_generics.contains_key(&l)
                 {
                     let ty = self.b.local_ty(l);
                     return Ok(Some(Operand::Place(Place {
@@ -1042,19 +1039,18 @@ impl Ck<'_, '_> {
                 Root::Local(local, depth) => {
                     if self.subs.last().is_some_and(|sub| sub.depth > depth) {
                         self.origin_scope_floor
-                            .and_then(|floor| self.report_origins.local_after(local, floor))
+                            .and_then(|floor| self.spec.report_origins.local_after(local, floor))
                     } else {
-                        self.report_origins.local(local)
+                        self.spec.report_origins.local(local)
                     }
                 }
-                Root::Deref(reference, _) => self.report_origins.value(reference),
+                Root::Deref(reference, _) => self.spec.report_origins.value(reference),
                 Root::Global(..) => None,
             }
         } else {
             None
         };
-        self.report_origins
-            .set_value(value, cause, self.open_trials != 0);
+        self.spec.origins().set_value(value, cause);
         value
     }
 
@@ -1252,7 +1248,7 @@ impl Ck<'_, '_> {
     ) -> crate::comparison::Mutability {
         crate::comparison::Mutability {
             primitive: kind == Some(LetMutKind::Primitive),
-            address_taken: self.ref_taken.contains(local),
+            address_taken: self.spec.ref_taken.contains(local),
             pattern,
         }
     }

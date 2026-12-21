@@ -185,7 +185,9 @@ impl Ck<'_, '_> {
         let root = self.b.close_block(blk, Some(chosen), r, syn);
         let passed = self.b.close_sub(m, root, g, syn);
         if let Some(c) = passed.as_inst() {
-            self.crossing_closures.push((c.0, self.cx.names.known.wire));
+            self.spec
+                .crossing_closures_mut()
+                .push((c.0, self.cx.names.known.wire));
         }
         Some((w.tys, passed))
     }

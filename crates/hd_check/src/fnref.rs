@@ -252,9 +252,7 @@ impl Ck<'_, '_> {
             && self.ref_counted(self.b.ty_of(recv)) == Some(false)
         {
             let lo = self.cx.src.span(base).lo;
-            if self.bound_escapes.insert(lo) {
-                self.log_undo(crate::trial::BodyUndo::BoundEscape(lo));
-            }
+            self.spec.bound_escapes_mut().insert(lo);
             self.local_ref_escapes(base, crate::local_refs::Escape::Capture);
         }
     }
@@ -727,7 +725,7 @@ impl Ck<'_, '_> {
             Owner::Impl { def, args } => {
                 self.row_argument_vars(*def, args, n);
                 for a in args {
-                    self.ref_params.push((*a, None, n.index()));
+                    self.spec.ref_params_mut().push((*a, None, n.index()));
                 }
             }
             Owner::Trait {
@@ -735,9 +733,9 @@ impl Ck<'_, '_> {
             } => {
                 self.row_argument_vars(*def, args, n);
                 self.row_argument_self(*def, *self_ty, n);
-                self.ref_params.push((*self_ty, None, n.index()));
+                self.spec.ref_params_mut().push((*self_ty, None, n.index()));
                 for a in args {
-                    self.ref_params.push((*a, None, n.index()));
+                    self.spec.ref_params_mut().push((*a, None, n.index()));
                 }
             }
         }
@@ -747,7 +745,9 @@ impl Ck<'_, '_> {
             } else {
                 g.default.map(|d| inst(pool, m, d))
             };
-            self.ref_params.push((m.vars[i], default, n.index()));
+            self.spec
+                .ref_params_mut()
+                .push((m.vars[i], default, n.index()));
         }
     }
 
@@ -757,11 +757,11 @@ impl Ck<'_, '_> {
     /// A use that already has an error inside it, such as a rejected
     /// argument or a mismatch with its expected type, gets no second error.
     pub(crate) fn close_ref_params(&mut self, start: usize) {
-        if self.ref_params.len() <= start {
+        if self.spec.ref_params.len() <= start {
             return;
         }
         let pool = self.pool();
-        let open = self.ref_params.split_off(start);
+        let open = self.spec.ref_params_mut().split_off(start);
         for (v, d, _) in &open {
             if let Some(d) = d
                 && self.unsolved(*v)
@@ -775,8 +775,8 @@ impl Ck<'_, '_> {
     /// Closes the variables of the call parameters recorded since
     /// `start`, once the body's waiting impls are settled.
     pub(crate) fn close_call_params(&mut self, start: usize) {
-        if self.call_params.len() > start {
-            let open = self.call_params.split_off(start);
+        if self.spec.call_params.len() > start {
+            let open = self.spec.call_params_mut().split_off(start);
             self.close_unsolved(open);
         }
     }
@@ -794,6 +794,7 @@ impl Ck<'_, '_> {
             // end of the body (`types.lct.never.all`).
             let root = self.infer.shallow(pool, v);
             if self
+                .spec
                 .never_args
                 .iter()
                 .any(|&w| self.infer.shallow(pool, w) == root)
@@ -829,7 +830,7 @@ impl Ck<'_, '_> {
     /// the qualified forms, once per call, and then poison, as for
     /// unsolved call parameters.
     pub(crate) fn close_assoc_self(&mut self) {
-        let open = std::mem::take(&mut self.assoc_self);
+        let open = self.spec.assoc_self_mut().take();
         let pool = self.pool();
         for (v, at) in open {
             if !self.unsolved(v) {
@@ -905,7 +906,7 @@ impl Ck<'_, '_> {
         }
         // A call-site record names the function (`module.dbg.value.function`).
         let span = self.cx.src.span(n);
-        self.note_named_fn((span.lo, span.hi), m.def);
+        self.spec.named_fns_mut().insert((span.lo, span.hi), m.def);
         let a = self.b.refs_record(&[Ref(m.def.raw())]);
         let l = pool.list(&targs);
         let bw = self.b.refs_record(&[Ref(l.0)]);
@@ -1199,7 +1200,7 @@ impl Ck<'_, '_> {
         // `fn.trait.read-only.bound-ref`: a `&mut self` method changes its
         // receiver, so the reference implements only `FnMut`.
         if by_ref == Some((true, false)) {
-            self.note_closure_write(syn, rl);
+            self.spec.closure_writes_mut().insert(syn, rl);
         }
         let ptys = pool.list_items(params).to_vec();
         let locals: Vec<_> = ptys

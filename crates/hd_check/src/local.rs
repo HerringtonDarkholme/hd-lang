@@ -293,7 +293,7 @@ impl Ck<'_, '_> {
         let in_rows = self.row_gens.len();
         let in_consts = self.const_gens.len();
         let in_impl = self.impl_params.len();
-        let first = self.next_gen;
+        let first = self.spec.next_gen;
         let mut params = Vec::new();
         let mut nodes = Vec::new();
         let mut generics = Vec::new();
@@ -312,13 +312,13 @@ impl Ck<'_, '_> {
             // `types.limit.generic-params.error`, on the first one past it.
             // A parameter past the limit is no parameter, costs no further
             // check, and its name binds poison (the item path's rule).
-            if usize::from(self.next_gen) >= hd_base::limits::GENERIC_PARAMS as usize {
+            if usize::from(self.spec.next_gen) >= hd_base::limits::GENERIC_PARAMS as usize {
                 if !past_limit {
                     past_limit = true;
                     let msg = format!(
                         "`{}` is generic parameter {} in scope here, past the limit of {} besides lifetimes",
                         src.text(gt),
-                        usize::from(self.next_gen) + 1,
+                        usize::from(self.spec.next_gen) + 1,
                         hd_base::limits::GENERIC_PARAMS,
                     );
                     self.err(Code::TooManyGenericParameters, g, &msg);
@@ -338,8 +338,8 @@ impl Ck<'_, '_> {
                 let msg = format!("`{}` is already a {kind} parameter in scope", src.text(gt));
                 self.err(Code::DuplicateBinding, g, &msg);
             }
-            let index = self.next_gen;
-            self.next_gen = self.next_gen.saturating_add(1);
+            let index = self.spec.next_gen;
+            self.spec.next_gen_mut().set(index.saturating_add(1));
             // Messages name it as written (`show_ty`).
             self.cx.names.paths.set_param_name(
                 hd_base::PathId::from_raw(self.gen_owner.raw()),
@@ -373,8 +373,8 @@ impl Ck<'_, '_> {
             .filter_map(|p| Src::type_child(*p))
             .filter(|t| t.kind() == SyntaxKind::ImplType)
         {
-            let index = self.next_gen;
-            self.next_gen = self.next_gen.saturating_add(1);
+            let index = self.spec.next_gen;
+            self.spec.next_gen_mut().set(index.saturating_add(1));
             self.cx.names.paths.set_param_name(
                 hd_base::PathId::from_raw(self.gen_owner.raw()),
                 index,
@@ -639,8 +639,9 @@ impl Ck<'_, '_> {
 
     /// The entry `closure_with` registers before checking a named generic body.
     pub(crate) fn local_generic_entry(&mut self, l: LocalId) -> StageResult<&mut LocalGeneric> {
-        self.local_generics
-            .get_mut(&l)
+        self.spec
+            .local_generics_mut()
+            .at(&l)
             .ok_or_else(|| invalid_local_closure_metadata("registered generic entry"))
     }
 
@@ -775,7 +776,7 @@ impl Ck<'_, '_> {
         if self.read_local_result(l) {
             return None;
         }
-        let g = self.local_generics.get(&l).cloned()?;
+        let g = self.spec.local_generics.get(&l).cloned()?;
         let pool = self.pool();
         // `types.impl-parameter.explicit`: the anonymous parameters, last,
         // take no written argument.
@@ -814,8 +815,8 @@ impl Ck<'_, '_> {
                     (self.gen_owner, g.first),
                 );
                 let named: std::sync::Arc<[bool]> = named.into();
-                if stable {
-                    self.set_const_inputs(l, std::sync::Arc::clone(&named));
+                if stable && let Some(g) = self.spec.local_generics_mut().at(&l) {
+                    g.const_inputs = Some(std::sync::Arc::clone(&named));
                 }
                 named
             };
@@ -837,7 +838,7 @@ impl Ck<'_, '_> {
                         .row
                         .then(|| pool.intern_ty(&TyData::Row(hd_types::RowId::EMPTY)))
                 });
-                self.ref_params.push((v, d, n.index()));
+                self.spec.ref_params_mut().push((v, d, n.index()));
             }
             for &b in &g.generics[i].bounds {
                 if let TyData::TraitValue {
@@ -845,7 +846,7 @@ impl Ck<'_, '_> {
                 } = pool.get(inst(b))
                 {
                     self.note_impl_use(trait_, None);
-                    self.pending.push(PendingGoal {
+                    self.spec.pending_mut().push(PendingGoal {
                         operand: hd_tir::ir::Ref(hd_tir::ir::NONE),
                         result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                         report: None,
@@ -871,7 +872,7 @@ impl Ck<'_, '_> {
     /// Fill defaults after the call's arguments and expected result have
     /// solved their variables, before checking its instantiated row.
     pub(crate) fn local_call_defaults(&mut self, l: LocalId, vars: &[Ty]) {
-        let Some(g) = self.local_generics.get(&l) else {
+        let Some(g) = self.spec.local_generics.get(&l) else {
             return;
         };
         let pool = self.pool();
@@ -905,7 +906,7 @@ impl Ck<'_, '_> {
         vars: &[Ty],
         n: NodeRef<'_>,
     ) -> (Ref, Ty) {
-        let Some(g) = self.local_generics.get(&l).cloned() else {
+        let Some(g) = self.spec.local_generics.get(&l).cloned() else {
             return (Ref(NONE), Ty::NEVER);
         };
         let pool = self.pool();

@@ -70,6 +70,7 @@ mod restored;
 mod result_cycles;
 pub mod results;
 mod rows;
+mod speculative;
 pub mod stages;
 mod step;
 pub mod structure;

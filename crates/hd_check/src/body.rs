@@ -14,6 +14,7 @@ use hd_types::AdtId;
 use std::fmt::Write as _;
 
 use crate::dep_results::RunLoans;
+use crate::trial::Settle;
 use hd_base::{
     DefId, Fuel, InferVar, LocalId, ModuleId, NotImplemented, Span, Stage, StageResult, Symbol,
 };
@@ -418,50 +419,26 @@ impl ReplValue {
 
 pub(crate) struct Ck<'a, 'c> {
     pub cx: &'c BodyCx<'a>,
-    /// Body-local append-only facts for tooling, recorded only when a tool
-    /// asked: failed trials truncate them before publication.
-    pub tool_facts: crate::comparison::SourceFacts,
-    /// The operand types of each comparison fact, by index: an open
-    /// literal class is decided only where the body settles, so the
-    /// operands' primitives are read then.
-    pub comparison_tys: Vec<(Ty, Ty)>,
-    /// The sign-dependent instructions of each interpolated integer whose
-    /// literal class was still open there, with that class: the widening
-    /// `Conv` to `i64` (no helper), and the `signed_width` and
-    /// `room_signed` calls with the unsigned helper each turns into.
-    /// Where the body settles, an unsigned class turns each into its
-    /// unsigned form (`settle_open_integer_writes`).
-    pub open_integer_writes: Vec<(Ty, Ref, Option<DefId>)>,
-    /// Each conversion accepted while a type in it was still open, as an
-    /// `Identity` coercion, with the types it converted between: where
-    /// the body settles, one whose types differ takes its explicit kind
-    /// (`settle_open_coercions`).
-    pub open_coercions: Vec<(Ref, Ty, Ty)>,
     /// The body's local pool: its types that hold inference variables.
     pub local: &'c hd_types::LocalPool,
     pub b: TirBuilder,
     pub infer: InferTable,
+    /// The body state a speculation may change, with its undo log.
+    pub(crate) spec: crate::speculative::Speculative,
     pub(crate) scopes: crate::frames::Frames<HashMap<Symbol, LocalId>>,
-    pub env: ParamEnv,
     /// Open loops: label and the type of their `break` values.
     pub loops: Vec<(LoopMark, Option<Ty>)>,
     pub diags: &'c mut DiagBuf,
     pub fuel: Fuel,
     pub memo: BodyMemo,
-    pub(crate) reported_bounds: crate::reported_bounds::Reported<FailedBoundKey>,
-    pub(crate) report_origins: crate::report_origins::Origins,
     /// Exact outer annotation/initializer nodes share their binding origin;
     /// nested constructions retain their own source nodes.
     pub(crate) annotation_origin: Option<(hd_base::NodeIdx, hd_base::NodeIdx)>,
     pub(crate) initializer_origin: Option<(hd_base::NodeIdx, hd_base::NodeIdx)>,
-    /// Direct written source context, paired only by existing tuple traversal.
-    pub(crate) annotation_payload: Option<hd_base::NodeIdx>,
-    pub(crate) initializer_type: Option<hd_base::NodeIdx>,
     pub(crate) report_site: Option<crate::report_origins::Cause>,
     pub(crate) receiver_cause: Option<crate::report_origins::Cause>,
     pub(crate) receiver_cause_value: Option<Ref>,
     pub(crate) receiver_call_site: hd_base::NodeIdx,
-    pub(crate) receiver_cause_used: bool,
     /// Locals predating a conditional traversal lose an ambiguous origin
     /// on assignment; no branch state map is copied or scanned.
     pub(crate) origin_conditional_floor: Option<usize>,
@@ -474,13 +451,7 @@ pub(crate) struct Ck<'a, 'c> {
     pub inline: crate::value::InlineDecls,
     /// The result type of the body or closure being checked.
     pub(crate) rets: crate::frames::Frames<Ty>,
-    /// Opaque result inference is invariant; it never joins or inserts coercions.
-    pub strict_rets: Vec<Ty>,
-    /// Each opaque result type met, with its bound and the variable
-    /// that stands for its hidden type.
-    pub opaque_rets: Vec<(Ty, Ty, Ty)>,
     pub opaque_annotation: Option<(u32, bool)>,
-    pub recursive_returns: Vec<Ty>,
     /// Type parameters by name: the impl's, then the function's.
     pub gens: hd_resolve::GenericScope<(Symbol, Ty)>,
     /// The const parameters among them, with their declared types
@@ -488,9 +459,6 @@ pub(crate) struct Ck<'a, 'c> {
     pub const_gens: Vec<(Symbol, ParamRef, Prim)>,
     /// The `using` binding being checked (`flow.using.access.v2`).
     pub using_bind: bool,
-    /// The locals bound with `using`, which are not reassignable
-    /// (`flow.using.binding.v2`).
-    pub using_locals: LocalSet,
     /// Whether each open lexical block has registered cleanup. A block is
     /// grouped as a TIR cleanup scope only when its own entry becomes true.
     pub cleanup_blocks: Vec<bool>,
@@ -509,27 +477,10 @@ pub(crate) struct Ck<'a, 'c> {
     /// Set while a `@track_caller` function value's body is built: its call
     /// binds the place that creates the value (`fn.caller.value`).
     pub site_value: bool,
-    /// The function each expression node that names one refers to, by the
-    /// node's span: a call-site record names it for `dbg`'s
-    /// `<fn name(..)>` (`module.dbg.value.function`).
-    pub named_fns: hd_base::HashMap<(u32, u32), DefId>,
-    /// The locals bound with `let mut`: a struct value in one changes in
-    /// place (`types.value.writable-places`).
-    pub mut_locals: LocalSet,
-    /// The locals whose collection a change reaches in place (a push, an
-    /// element or map store), which a closure capturing them shares
-    /// (`fn.capture.cell.writes`).
-    pub changed_locals: Vec<LocalId>,
-    /// The `mut` parameters (and `mut self`) whose value is the callee's own
-    /// copy, each with its `Parameter` node.
-    pub mut_params: Vec<(LocalId, hd_base::NodeIdx)>,
     /// The pattern bindings below a reference that bind a copy of their
     /// payload (`ref.match.copy`), each with its binding node and the block
     /// whose statements see it. Recorded only when a tool requested facts.
     pub copied_bindings: Vec<(LocalId, hd_base::NodeIdx, hd_base::NodeIdx)>,
-    /// Source-only mutable-address and written binding facts requested by tooling.
-    pub ref_taken: LocalSet,
-    pub mut_bindings: Vec<(LocalId, hd_base::NodeIdx, Option<LetMutKind>)>,
     pub self_ty: Option<Ty>,
     /// The available keys: the body's row, then closures and `$.with`
     /// blocks, innermost last.
@@ -547,34 +498,9 @@ pub(crate) struct Ck<'a, 'c> {
     /// `ImplType` node (`types.impl-parameter.anonymous`).
     pub impl_params: Vec<(hd_base::NodeIdx, Ty)>,
     pub subs: Vec<OpenSub>,
-    /// Goals on types not yet known at their use: bounds are solved at
-    /// the end of the body, calls and projections also at the end of
-    /// their statement.
-    pub pending: Vec<PendingGoal>,
-    pub region_uses: Vec<RegionUse>,
-    /// Conditional marker queries, diagnosed only when their regions satisfy
-    /// the retained proof; querying a marker adds no static requirement.
-    pub marker_uses: Vec<(RegionUse, String)>,
-    /// Type parameters an argument of type `never` was passed for, with no
-    /// earlier error to have left that `never`: one that nothing else
-    /// solves is `never` at the end of the body.
-    pub never_args: Vec<Ty>,
-    /// The literal classes that took the `usize` default, by class
-    /// (`InferTable::class_of`): the types `flow.panic.report.fallback`
-    /// reports.
-    pub fell_back: HashSet<u32>,
     /// A member call's explicit method type arguments (`x.f::[T]()`),
     /// taken by the method's instantiation.
     pub method_targs: Vec<Ty>,
-    /// The slots of member lists written before the member is known
-    /// (`s.f::[3]()`, `S.f::[i32]`): each slot is a fresh variable, keyed
-    /// here to its owner and argument nodes; `fresh_generics` parses it
-    /// against the generics of the member the call resolves to.
-    pub written_targs: HashMap<Ty, (hd_base::NodeIdx, hd_base::NodeIdx)>,
-    /// `written_targs`' keys in insertion order: a trial's rollback
-    /// removes the ones it added, since it frees their variables for
-    /// reuse.
-    pub written_log: Vec<Ty>,
     /// The receiver of the method call being checked is a trait value read
     /// through `&dyn` (`false`) or `&mut dyn` (`true`), written at the node
     /// (`trait.dyn.ref.member`).
@@ -592,9 +518,6 @@ pub(crate) struct Ck<'a, 'c> {
     pub default_owner: Option<(DefId, TyList, Vec<Ref>)>,
     /// The next call's defaults when the callee is a local function.
     pub local_defaults: Option<crate::local::LocalDefaults>,
-    /// The parameter names and default closures of the local functions
-    /// declared so far, by their name's local.
-    pub local_forms: HashMap<LocalId, crate::local::LocalForm>,
     /// Whether the body or closure being checked suspends (a driver
     /// context for bang calls).
     pub suspends: Vec<bool>,
@@ -609,31 +532,9 @@ pub(crate) struct Ck<'a, 'c> {
     /// While a default expression is checked against an empty row: whether
     /// its `requirement-in-default` is reported yet.
     pub default_row: Option<bool>,
-    /// The `:=` bindings that a path to this point may have skipped
-    /// (`names.definite.skipped`).
-    pub uninit: hd_base::HashSet<LocalId>,
-    /// The `:=` bindings declared so far, with their scope's depth.
-    pub bound: Vec<(LocalId, usize)>,
-    /// The statement-form `:=` binding being checked: the one `ExprStmt`
-    /// child that may grant its closure a self-name
-    /// (`fn.recursion.closure.binding`). A chain member is not it.
-    pub stmt_binding: Option<hd_base::NodeIdx>,
     /// The statement being checked, innermost: where a fix-it that needs
     /// a statement of its own inserts it.
     pub cur_stmt: Option<hd_base::NodeIdx>,
-    /// What the condition just checked leaves on its true and false paths.
-    pub cond_flow: Option<crate::init::CondFlow>,
-    /// The node of each literal constant, for range diagnostics, and
-    /// whether a `-` negated it.
-    pub lit_nodes: Vec<(Ref, hd_base::NodeIdx, bool)>,
-    /// The constants of decimal literals larger than `u64::MAX`, clamped
-    /// to the maximum where parsed: never in range
-    /// (`types.literal.int-range`).
-    pub overflow_lits: Vec<Ref>,
-    /// Each `-` applied to a number whose type was still open, with its
-    /// operand type: checked once the type is final
-    /// (`expr.arith.unary-minus`).
-    pub neg_nodes: Vec<(Ty, hd_base::NodeIdx)>,
     /// The literal node being checked as the argument of its literal
     /// function (`expr.literal-fn.ordinary-call`).
     pub lit_arg: Option<hd_base::NodeIdx>,
@@ -653,40 +554,14 @@ pub(crate) struct Ck<'a, 'c> {
     /// A REPL input that is one expression: that statement, then what
     /// shows it once checked (`cli.repl.value`).
     pub shown: Option<(hd_base::NodeIdx, Option<ReplValue>)>,
-    /// What this body reads and calls (module initialization).
-    pub facts: crate::init::InitFacts,
-    /// The undo log of the body state a trial changes in place: local
-    /// flags, init facts, the possibly-uninitialized set and the row
-    /// frames (rule TC-5). Written only while a checkpoint is open.
-    pub undo: Vec<crate::trial::BodyUndo>,
-    /// Local references (`local_refs.rs`): the `&` each binding inferred
-    /// from another local takes its type from, the locals whose capture
-    /// reported, and the types the body and its signature write.
-    pub ref_origins: HashMap<LocalId, hd_base::TokenIdx>,
-    pub ref_captured: HashSet<LocalId>,
-    /// The closure literals written for a scoped parameter
-    /// (`ref.generic.outlives.argument`), by node: the callee cannot keep
-    /// one past the call, so its captures end with what holds it
-    /// (`ref.move.capture.live`).
-    pub scoped_closures: HashSet<hd_base::NodeIdx>,
     /// The body's run-time loan sites and their holders, from its region
     /// solution, placed as statements when the body is finished
     /// (`hd_tir::own::loans`).
     pub run_loans: Option<RunLoans>,
-    /// The source starts of bound method references whose local receiver
-    /// already reported `local-reference-escapes`, so the result checks
-    /// report no second one there.
-    pub bound_escapes: HashSet<u32>,
-    /// The references `box(e)` makes, as opposed to the counted address
-    /// of a loop's cursor (`ref.generic.outlives.box`).
-    pub boxes: HashSet<u32>,
     /// The closure expression currently checked as an argument for a bare
     /// `F < Fn(..)` parameter or a type parameter field. Only that closure
     /// may capture local references (`ref.generic.outlives.argument`).
     pub local_capture_argument: Option<hd_base::NodeIdx>,
-    /// Each closure expression that changes a captured local, with the
-    /// first such local (`fn.trait.read-only`).
-    pub closure_writes: HashMap<hd_base::NodeIdx, LocalId>,
     /// Each closure expression whose parameter annotations write a
     /// lifetime: the lifetime each local reference slot of its inputs
     /// writes, in [`hd_types::Types::ref_slots`] order, 0 where none, `k`
@@ -697,9 +572,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// [`hd_types::Types::ref_slots`] order: one checked edge into
     /// `'static` per slot (`ref.static.source.error`).
     pub static_values: Vec<(Ref, Box<[u32]>)>,
-    /// Global stores without an annotation on the value, including
-    /// pattern bindings and reassignments (ref.local.escape.top-level).
-    pub global_values: Vec<Ref>,
     /// The `&'static` type nodes of the `let` annotation being lowered,
     /// sorted, when [`Self::static_slots`] places each on its slot: the
     /// body types whose `'static` is checked, by [`Self::static_values`].
@@ -716,26 +588,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// elsewhere a body's written lifetime is not checked yet
     /// (`ref.lifetime.not-yet.body`).
     pub written_lifetimes: Option<Vec<String>>,
-    /// The initializer of each unannotated binding, where a `box(...)`
-    /// fix-it boxes the value at its declaration (`req.ref.install-value.fix`).
-    pub local_inits: HashMap<LocalId, hd_base::NodeIdx>,
-    pub declared_tys: HashSet<Ty>,
-    /// A generic local function call's node, own type arguments and
-    /// written-argument count. Its call is indirect, so no `Callee`
-    /// record keeps these for the local-reference escape check.
-    pub local_ref_call_targs: Vec<(hd_base::NodeIdx, Vec<Ty>, usize)>,
-    /// The function type a callee of a type that is no function type,
-    /// as an `impl FnMut(&mut T) -> R` parameter, is called as: its `Fn`
-    /// or `FnMut` bound's (`fn_bound_type`), whose map the call's
-    /// dependent results line up (`fn.type.lifetime.call`, #3094).
-    pub fn_bounds: HashMap<Ty, Ty>,
-    /// The checkpoints taken and not yet rolled back or committed.
-    pub open_trials: u32,
-    /// The promoted variables of open recursive-row trials, keyed by
-    /// source argument or requirement use, and the current body's variables.
-    pub row_banks: Vec<HashMap<crate::rows::RowOrigin, Ty>>,
-    pub row_sources: Vec<(Ty, crate::rows::RowOrigin)>,
-    pub local_rows: Option<crate::local_rows::LocalRows>,
     /// A pipe's value while its step is checked (`_`).
     pub placeholder: Option<(Ref, Ty)>,
     /// A bare pipe step's piped value, which stands for the argument node
@@ -744,12 +596,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// A method chain's receiver call, already checked: the value its
     /// node stands for when the next link checks it (`Ck::chain_receivers`).
     pub chain_recv: Option<(hd_base::NodeIdx, (Ref, Ty))>,
-    /// The root of a method receiver's projection chain, already checked
-    /// by [`Ck::auto_address`]: the value its node stands for when the
-    /// receiver is checked, so the root is evaluated once
-    /// (`expr.place.receiver`). It lives only inside that call, and a
-    /// rolled-back trial leaves it as it found it.
-    pub place_root: Option<(hd_base::NodeIdx, (Ref, Ty))>,
     /// The type [`Ck::peek_place_ty`] gives that root's node.
     pub peek_root: Option<(hd_base::NodeIdx, Ty)>,
     /// The operands of a compound element store's place, its keys and a
@@ -779,13 +625,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// The function's crossing parameters (`fn.crossing.parameter`): each
     /// local with its marker.
     pub crossing_params: Vec<(LocalId, DefId)>,
-    /// The name nodes where reading a crossing parameter is allowed: a
-    /// call's callee, or a whole argument for another crossing parameter
-    /// (`fn.crossing.parameter.uses`).
-    pub crossing_uses: HashSet<hd_base::NodeIdx>,
-    /// The `Closure` instructions written for a crossing parameter: their
-    /// captures are copied or moved, never shared (`fn.crossing.mode`).
-    pub crossing_closures: Vec<(u32, DefId)>,
     /// The closure literals being written for a `Wire` or `Send` crossing
     /// parameter, with their markers, innermost last, and what lifting a
     /// `Wire` one left for the call (`fn.crossing.lift`).
@@ -825,20 +664,11 @@ pub(crate) struct Ck<'a, 'c> {
     /// binding mode, `Some(true)` for `&mut`, `Some(false)` once a `&`
     /// is crossed (`ref.match.borrow`).
     pub pattern_below_ref: Option<bool>,
-    /// The pattern bindings that take a reference to their payload rather
-    /// than a copy, and whether it is `&mut` (`ref.match.borrow`).
-    pub ref_bound: HashMap<LocalId, bool>,
     /// Per local function's default closure, keyed by its parameter's
     /// node and then by its hidden local: the earlier parameters its call
     /// lends (`fn.default.earlier-borrows`), bit `k` for parameter `k`.
     pub default_lends: HashMap<hd_base::NodeIdx, u32>,
     pub default_lends_local: HashMap<LocalId, u32>,
-    /// The twin each guarded arm's binding has while its guard runs
-    /// (`flow.match.guard.borrow`).
-    pub guard_bindings: Vec<GuardView>,
-    /// Each match guard and the value its match reads
-    /// (`flow.match.guard.borrow.matched`).
-    pub match_guards: Vec<MatchGuard>,
     /// The first instruction of the decision tree being built.
     pub decision_start: usize,
     /// Whether a guard of that decision views a binding
@@ -848,71 +678,29 @@ pub(crate) struct Ck<'a, 'c> {
     /// bindings read through to that place (`ref.move.pattern`), or
     /// `NONE`.
     pub decision_root: Ref,
-    /// Source bindings for unread-suspension checks and optional tooling
-    /// facts, each with the node whose first identifier names it: its
-    /// declaring node, or a recursive closure's binding pattern.
-    pub user_locals: Vec<(LocalId, hd_base::NodeIdx)>,
-    /// Whether the body read a name that a failed `use` poisoned, or a
-    /// local whose declared type is poison (a header parameter's type in
-    /// error): its poison types come from that error, not from a failed
-    /// inference.
-    pub read_poison_name: bool,
     /// Whether a value or local of the body has more origin slots than
     /// `types.limit.references` allows; the body's dependent-result
     /// checks are skipped.
     pub(crate) too_many_slots: bool,
-    /// The source spans of expressions checked against a poisoned expected
-    /// type: the error that poisoned it is already reported, so the end of
-    /// the body does not report their unsolved types again.
-    pub absorbed: Vec<hd_base::Span>,
     /// The projections being normalized, outermost first
     /// (`Ck::normalized`): one met again is a cycle of bindings.
     pub norm_stack: Vec<Ty>,
-    /// The projections whose cycle or depth limit this body reported.
-    pub norm_reported: HashSet<Ty>,
     /// The function's parameter types and written result type, which its
     /// header check walked (`trait.assoc.projection.depth`,
     /// `trait.assoc.projection.cycle`).
     pub header_tys: Vec<Ty>,
-    /// The spans, as offsets, with a `trait-resolution-depth` error
-    /// ([`Ck::depth_err`]).
-    pub depth_at: HashSet<(u32, u32)>,
     /// The stack depth a failed normalization poisons down to: each
     /// frame at or above it returns poison.
     pub norm_cut: Option<usize>,
-    /// Arguments of an instantiation choice inferred once, before its
-    /// trials (`crates/hd_check/DESIGN.md` (type checking) §2.5 "Trial cost"): node, value, type.
-    pub pre_args: Vec<(NodeRefIdx, Ref, Ty)>,
     /// Each bounded type's clauses indexed by the method names their
     /// traits declare ([`crate::call::BoundMethods`]).
     pub(crate) bound_methods: HashMap<Ty, crate::call::BoundMethods>,
-    /// Call parameters named only in bounds that call inference left
-    /// unsolved (§2.4 step 9): variable, call, and whether a bound allows
-    /// several instantiations. Decided at the end of the statement.
-    pub open_params: Vec<(Ty, NodeRefIdx, bool)>,
-    /// The type variables of function references (spec 07, Generic
-    /// Function Values): variable, its default, and the reference.
-    /// Decided at the end of the statement.
-    pub ref_params: Vec<(Ty, Option<Ty>, NodeRefIdx)>,
-    /// A call's type variables, closed at the end of the body, when the
-    /// impls and loops that wait on them are settled.
-    pub call_params: Vec<(Ty, NodeRefIdx)>,
-    /// A trait-qualified associated call's `Self`, closed at the end of
-    /// the body: inference from the arguments and the expected type may
-    /// still determine it (`trait.assoc-call.trait.undetermined`).
-    pub assoc_self: Vec<(Ty, NodeRefIdx)>,
     /// Checking a template's method at a derivation opt-in: the opt-in
     /// (`annot.template.checked`).
     pub opt_in: Option<&'c crate::derive::OptIn>,
-    /// The structure protocol calls of an opt-in's template body: the
-    /// `Structure` method and its walker, describer or source type.
-    pub structure_calls: Vec<(DefId, Ty)>,
     /// Checking a tuple template's method for its plan: where its member
     /// steps go (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
     pub plan_sink: Option<&'c std::cell::RefCell<Vec<hd_types::solver::MemberStep>>>,
-    /// The least-common-type sites being joined (`types.lct.sites`), by
-    /// join variable, with the values each has joined.
-    pub joins: crate::join::Joins,
     /// The byte of the statement being checked: the local declarations
     /// whose extent holds it are in scope (`names.local-type.name`).
     pub at: u32,
@@ -927,12 +715,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// of a registration function registers test cases instead of being
     /// misplaced (`module.testing.direct-call`).
     pub registering: bool,
-    /// Calls of open rows under a written row: each edge and that row,
-    /// checked once the open rows are solved.
-    pub row_waits: Vec<(crate::results::RowEdge, RowId)>,
-    /// The generic local functions declared so far, by their name's local
-    /// (`sub_flags::GENERIC`): a read of one instantiates it.
-    pub local_generics: HashMap<LocalId, crate::local::LocalGeneric>,
     /// The keys of each row the body asks for a key, indexed on its first
     /// question ([`crate::rows::KeyIndex`]); a row's keys never change.
     pub row_keys: std::cell::RefCell<HashMap<RowId, std::rc::Rc<crate::rows::KeyIndex>>>,
@@ -940,8 +722,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// generic local function's own parameters continue
     /// (`hd_mono::subst`).
     pub gen_owner: DefId,
-    /// The next free parameter number of `gen_owner`.
-    pub next_gen: u16,
     /// Whether the body is a `by Structure` template's, which names no
     /// top-level binding (`module.package.template-private.no-binding`).
     pub in_template: Option<DefId>,
@@ -1068,55 +848,107 @@ pub(crate) fn new_ck<'a, 'c>(
     let mut ck = hd_base::stack::on_heap(|| Ck {
         cx,
         local,
-        tool_facts: crate::comparison::SourceFacts::default(),
-        comparison_tys: Vec::new(),
-        open_integer_writes: Vec::new(),
-        open_coercions: Vec::new(),
         b: TirBuilder::new(item, kind).with_verification(cx.verify_tir),
         infer: InferTable::default(),
+        spec: crate::speculative::Speculative::new(crate::speculative::Values {
+            tool_facts: crate::comparison::SourceFacts::default(),
+            comparison_tys: Vec::new(),
+            open_integer_writes: Vec::new(),
+            open_coercions: Vec::new(),
+            env: ParamEnv::default(),
+            reported_bounds: crate::reported_bounds::Reported::default(),
+            report_origins: crate::report_origins::Origins::default(),
+            annotation_payload: None,
+            initializer_type: None,
+            receiver_cause_used: false,
+            strict_rets: vec![],
+            opaque_rets: vec![],
+            recursive_returns: vec![],
+            using_locals: LocalSet::default(),
+            named_fns: hd_base::HashMap::default(),
+            mut_locals: LocalSet::default(),
+            changed_locals: Vec::new(),
+            mut_params: Vec::new(),
+            ref_taken: LocalSet::default(),
+            mut_bindings: Vec::new(),
+            pending: Vec::new(),
+            region_uses: Vec::new(),
+            marker_uses: Vec::new(),
+            never_args: Vec::new(),
+            fell_back: HashSet::default(),
+            written_targs: HashMap::default(),
+            local_forms: HashMap::default(),
+            uninit: hd_base::HashSet::default(),
+            bound: Vec::new(),
+            stmt_binding: None,
+            cond_flow: None,
+            lit_nodes: Vec::new(),
+            overflow_lits: Vec::new(),
+            neg_nodes: Vec::new(),
+            read_poison_name: false,
+            absorbed: Vec::new(),
+            facts: crate::init::InitFacts::default(),
+            ref_origins: HashMap::default(),
+            ref_captured: HashSet::default(),
+            scoped_closures: HashSet::default(),
+            bound_escapes: HashSet::default(),
+            boxes: HashSet::default(),
+            closure_writes: HashMap::default(),
+            global_values: Vec::new(),
+            local_inits: HashMap::default(),
+            declared_tys: HashSet::default(),
+            local_ref_call_targs: Vec::new(),
+            fn_bounds: HashMap::default(),
+            row_banks: Vec::new(),
+            row_sources: Vec::new(),
+            local_rows: None,
+            place_root: None,
+            crossing_uses: HashSet::default(),
+            crossing_closures: Vec::new(),
+            ref_bound: HashMap::default(),
+            guard_bindings: Vec::new(),
+            match_guards: Vec::new(),
+            user_locals: Vec::new(),
+            norm_reported: HashSet::default(),
+            depth_at: HashSet::default(),
+            pre_args: Vec::new(),
+            open_params: Vec::new(),
+            ref_params: Vec::new(),
+            call_params: Vec::new(),
+            assoc_self: Vec::new(),
+            structure_calls: Vec::new(),
+            joins: crate::join::Joins::default(),
+            row_waits: Vec::new(),
+            local_generics: HashMap::default(),
+            next_gen: 0,
+        }),
         scopes: crate::frames::Frames::new(HashMap::default()),
-        env: ParamEnv::default(),
         loops: Vec::new(),
         diags,
         fuel: Fuel::new(cx.fuel),
         memo: BodyMemo::default(),
-        reported_bounds: crate::reported_bounds::Reported::default(),
-        report_origins: crate::report_origins::Origins::default(),
         annotation_origin: None,
         initializer_origin: None,
-        annotation_payload: None,
-        initializer_type: None,
         report_site: None,
         receiver_cause: None,
         receiver_cause_value: None,
         receiver_call_site: hd_base::NodeIdx::NONE,
-        receiver_cause_used: false,
         origin_conditional_floor: None,
         origin_scope_floor: None,
         advice_memo: BodyMemo::default(),
         inline: crate::value::InlineDecls::default(),
         rets: crate::frames::Frames::new(ret),
-        strict_rets: vec![],
-        opaque_rets: vec![],
         opaque_annotation: None,
-        recursive_returns: vec![],
         gens: hd_resolve::GenericScope::default(),
         const_gens: Vec::new(),
         using_bind: false,
-        using_locals: LocalSet::default(),
         cleanup_blocks: Vec::new(),
         auto_closing_statement: None,
         auto_closing_function: false,
         public_ret: None,
         trailing_heads: Vec::new(),
         site_value: false,
-        named_fns: hd_base::HashMap::default(),
-        mut_locals: LocalSet::default(),
-        changed_locals: Vec::new(),
-        mut_params: Vec::new(),
         copied_bindings: Vec::new(),
-        ref_taken: LocalSet::default(),
-        mut_bindings: Vec::new(),
         self_ty: None,
         rows: vec![
             if kind == BodyKind::Init && !pool.row_data(row).params.is_empty() {
@@ -1130,69 +962,34 @@ pub(crate) fn new_ck<'a, 'c>(
         generic_sources: Vec::new(),
         impl_params: Vec::new(),
         subs: Vec::new(),
-        pending: Vec::new(),
-        region_uses: Vec::new(),
-        marker_uses: Vec::new(),
-        never_args: Vec::new(),
-        fell_back: HashSet::default(),
         method_targs: Vec::new(),
-        written_targs: HashMap::default(),
-        written_log: Vec::new(),
         dyn_recv: None,
         in_explicit_targs: false,
         header_waits: None,
         default_owner: None,
         local_defaults: None,
-        local_forms: HashMap::default(),
         suspends: vec![false],
-        uninit: hd_base::HashSet::default(),
-        bound: Vec::new(),
-        stmt_binding: None,
         cur_stmt: None,
-        cond_flow: None,
         forbidden: (kind == BodyKind::Default).then_some("a default or fact expression"),
         default_depth: 1,
         default_row: None,
-        lit_nodes: Vec::new(),
-        overflow_lits: Vec::new(),
-        neg_nodes: Vec::new(),
-        read_poison_name: false,
         too_many_slots: false,
-        absorbed: Vec::new(),
         lit_arg: None,
         module_init: None,
         init_stmt: 0,
         init_vars: (0, false),
         later_names: hd_base::HashMap::default(),
         shown: None,
-        facts: crate::init::InitFacts::default(),
-        undo: Vec::new(),
-        ref_origins: HashMap::default(),
-        ref_captured: HashSet::default(),
-        scoped_closures: HashSet::default(),
         run_loans: None,
-        bound_escapes: HashSet::default(),
-        boxes: HashSet::default(),
         local_capture_argument: None,
-        closure_writes: HashMap::default(),
         closure_lifetimes: HashMap::default(),
         static_values: Vec::new(),
-        global_values: Vec::new(),
         static_annotation: Vec::new(),
         static_targs: HashMap::default(),
         written_lifetimes: None,
-        local_inits: HashMap::default(),
-        declared_tys: HashSet::default(),
-        local_ref_call_targs: Vec::new(),
-        fn_bounds: HashMap::default(),
-        open_trials: 0,
-        row_banks: Vec::new(),
-        row_sources: Vec::new(),
-        local_rows: None,
         placeholder: None,
         pipe_arg: None,
         chain_recv: None,
-        place_root: None,
         place_operands: Vec::new(),
         compound_operand: None,
         peek_root: None,
@@ -1202,8 +999,6 @@ pub(crate) fn new_ck<'a, 'c>(
         fn_body: None,
         result_omitted: false,
         crossing_params: Vec::new(),
-        crossing_uses: HashSet::default(),
-        crossing_closures: Vec::new(),
         crossing_literals: Vec::new(),
         wire_lifted: None,
         lifted_captures: HashMap::default(),
@@ -1215,39 +1010,23 @@ pub(crate) fn new_ck<'a, 'c>(
         pattern_rejected: false,
         unknown_variant_tys: None,
         pattern_below_ref: None,
-        ref_bound: HashMap::default(),
         default_lends: HashMap::default(),
         default_lends_local: HashMap::default(),
-        guard_bindings: Vec::new(),
-        match_guards: Vec::new(),
         decision_start: 0,
         decision_views: false,
         decision_root: Ref(NONE),
-        user_locals: Vec::new(),
         norm_stack: Vec::new(),
-        norm_reported: HashSet::default(),
-        depth_at: HashSet::default(),
         header_tys: Vec::new(),
         norm_cut: None,
-        pre_args: Vec::new(),
         bound_methods: HashMap::default(),
-        open_params: Vec::new(),
-        ref_params: Vec::new(),
-        call_params: Vec::new(),
-        assoc_self: Vec::new(),
         opt_in: None,
-        structure_calls: Vec::new(),
         plan_sink: None,
-        joins: crate::join::Joins::default(),
         at: 0,
         impl_stretch: 0,
         module: cx.names.module_node(item),
         registering: false,
-        row_waits: Vec::new(),
-        local_generics: HashMap::default(),
         row_keys: std::cell::RefCell::default(),
         gen_owner: env,
-        next_gen: 0,
         in_template: None,
     });
     // No local declaration holds byte 0: every local impl starts hidden.
@@ -1336,7 +1115,9 @@ pub(crate) fn new_ck<'a, 'c>(
         None => it.generics.clone(),
     };
     ck.add_generics(env, 0, &gs);
-    ck.next_gen = u16::try_from(gs.len()).unwrap_or(u16::MAX);
+    ck.spec
+        .next_gen_mut()
+        .set(u16::try_from(gs.len()).unwrap_or(u16::MAX));
     // The body relies on the method's `where` bounds (`trait.where.body`).
     for &(p, b) in it.sig().map_or(&[][..], |sig| &sig.wheres) {
         ck.add_bound(p, b);
@@ -1879,14 +1660,14 @@ fn fn_body_steps(
     // Projections in the signature normalize under the bounds, so
     // `I::Item` and `T` are one type under `I < Supplier[Item = T]`
     // (`trait.binding.interchangeable`).
-    ck.declared_tys.insert(sig.ret);
+    ck.spec.declared_tys_mut().insert(sig.ret);
     let mut parameter_nodes = Src::child(node, SyntaxKind::ParameterList)
         .into_iter()
         .flat_map(hd_syntax::NodeRef::children)
         .filter(|parameter| parameter.kind() == SyntaxKind::Parameter);
     for (k, (name, ty)) in sig.params.clone().into_iter().enumerate() {
         let ty = ck.norm_ty(ty);
-        ck.declared_tys.insert(ty);
+        ck.spec.declared_tys_mut().insert(ty);
         ck.header_tys.push(ty);
         let l = ck.b.local(ty, name, local_flags::PARAM, node.index());
         if let Some(parameter) = parameter_nodes.next() {
@@ -1917,9 +1698,9 @@ fn fn_body_steps(
     // the `return` operands, and widens in place when an optional one
     // follows plain ones (`join_site`).
     let (tail, ret) = if ck.pool().has_opaque(sig.ret) {
-        let before = ck.opaque_rets.len();
+        let before = ck.spec.opaque_rets.len();
         let ret = ck.open_opaque_return(sig.ret);
-        let occurrences = before..ck.opaque_rets.len();
+        let occurrences = before..ck.spec.opaque_rets.len();
         *ck.rets.base_mut() = ret;
         let (tail, _) = ck.fn_block(def, node, body, Some(ret))?;
         ck.check_opaque_occurrences(occurrences, node)?;
@@ -2092,8 +1873,7 @@ impl Ck<'_, '_> {
     /// bindings needs a proof n deep, so the two come together.
     /// Cost: one set lookup, on an error only.
     pub(crate) fn depth_err(&mut self, span: Span, msg: &str) {
-        if self.depth_at.insert((span.lo, span.hi)) {
-            self.log_undo(crate::trial::BodyUndo::DepthAt(span.lo, span.hi));
+        if self.spec.depth_at_mut().insert((span.lo, span.hi)) {
             self.diags.error(Code::TraitResolutionDepth, span, msg);
         }
     }
@@ -2333,9 +2113,9 @@ impl Ck<'_, '_> {
     /// Unread suspensions are errors even for underscore-prefixed names.
     /// Tooling may request neutral binding/read facts; advice lives outside checking.
     fn finish_bindings(&mut self) -> StageResult<()> {
-        let mut mutability = std::mem::take(&mut self.mut_bindings);
+        let mut mutability = self.spec.mut_bindings_mut().take();
         mutability.sort_stable_by(|a, b| a.0.raw().cmp(&b.0.raw()));
-        for (l, named) in std::mem::take(&mut self.user_locals) {
+        for (l, named) in self.spec.user_locals_mut().take() {
             let body = self.b.body_mut();
             let (item, flags, name, at) = (
                 body.item,
@@ -2363,22 +2143,26 @@ impl Ck<'_, '_> {
             }
             if self.cx.source_facts.is_some() {
                 let unbound_disposable =
-                    !self.using_locals.contains(l) && self.implements_disposal_protocol(lt)?;
-                self.tool_facts.bindings.push(crate::comparison::Binding {
-                    body: item,
-                    local: l,
-                    node: at,
-                    name: named,
-                    read,
-                    unbound_disposable,
-                    mutability: mutability
-                        .binary_search_by_key(&l.raw(), |(local, ..)| local.raw())
-                        .ok()
-                        .map(|i| {
-                            let (_, pattern, kind) = mutability[i];
-                            self.binding_mutability(l, pattern, kind)
-                        }),
-                });
+                    !self.spec.using_locals.contains(l) && self.implements_disposal_protocol(lt)?;
+                let mutability = mutability
+                    .binary_search_by_key(&l.raw(), |(local, ..)| local.raw())
+                    .ok()
+                    .map(|i| {
+                        let (_, pattern, kind) = mutability[i];
+                        self.binding_mutability(l, pattern, kind)
+                    });
+                self.spec
+                    .tool_facts_mut()
+                    .bindings
+                    .push(crate::comparison::Binding {
+                        body: item,
+                        local: l,
+                        node: at,
+                        name: named,
+                        read,
+                        unbound_disposable,
+                        mutability,
+                    });
             }
         }
         Ok(())
@@ -2391,6 +2175,7 @@ impl Ck<'_, '_> {
     fn settle_unbound_disposables(&mut self, cx: &mut crate::moves::Uses) {
         if self.cx.source_facts.is_none()
             || !self
+                .spec
                 .tool_facts
                 .bindings
                 .iter()
@@ -2399,7 +2184,7 @@ impl Ck<'_, '_> {
             return;
         }
         let registered = self.registered_locals(cx);
-        for fact in &mut self.tool_facts.bindings {
+        for fact in &mut self.spec.tool_facts_mut().bindings {
             if registered.get(fact.local.idx()).copied().unwrap_or(false) {
                 fact.unbound_disposable = false;
             }
@@ -2409,7 +2194,7 @@ impl Ck<'_, '_> {
     /// `expr.arith.unary-minus`: `-` on an operand whose type turned out
     /// unsigned once inference finished is a `type-mismatch`.
     fn check_negated_unsigned(&mut self) {
-        for (t, at) in std::mem::take(&mut self.neg_nodes) {
+        for (t, at) in self.spec.neg_nodes_mut().take() {
             let t = self.resolved(t);
             let pool = self.pool();
             if let TyData::Prim(p) = pool.get(t)
@@ -2427,7 +2212,7 @@ impl Ck<'_, '_> {
     fn check_literal_ranges(&mut self) {
         use hd_types::Prim;
         let pool = self.pool();
-        for (r, at, negated) in std::mem::take(&mut self.lit_nodes) {
+        for (r, at, negated) in self.spec.lit_nodes_mut().take() {
             let Some((t, bits)) = self.b.const_of(r) else {
                 continue;
             };
@@ -2486,7 +2271,7 @@ impl Ck<'_, '_> {
             // A decimal integer larger than u64::MAX was clamped to the
             // maximum where parsed, so it is out of range whatever its
             // type resolved to (`types.literal.int-range`).
-            if !self.overflow_lits.is_empty() && self.overflow_lits.contains(&r) {
+            if !self.spec.overflow_lits.is_empty() && self.spec.overflow_lits.contains(&r) {
                 let msg = format!("integer literal out of range for {}", p.name());
                 self.err(Code::IntegerLiteralRange, node, &msg);
                 continue;
@@ -2549,7 +2334,7 @@ impl Ck<'_, '_> {
         if matches!(pool.get(self.infer.resolve(pool, ret)), TyData::Infer(_))
             && self.infer.kind_of(pool, ret) == Some(VarKind::General)
         {
-            if self.recursive_returns.contains(&ret) {
+            if self.spec.recursive_returns.contains(&ret) {
                 self.err(
                     Code::RecursiveValueType,
                     n,
@@ -2592,7 +2377,12 @@ impl Ck<'_, '_> {
 
     /// Adds a bound and, transitively, its supertraits to the environment.
     pub(crate) fn add_bound(&mut self, self_ty: Ty, bound: Ty) {
-        add_bound(self.cx.lookup, self.pool(), &mut self.env, (self_ty, bound));
+        add_bound(
+            self.cx.lookup,
+            self.pool(),
+            self.spec.env_mut(),
+            (self_ty, bound),
+        );
     }
 
     /// A local by name, innermost first, with its scope depth.
@@ -2605,7 +2395,7 @@ impl Ck<'_, '_> {
     /// Reads a local, capturing it into every open closure it crosses.
     pub(crate) fn read_local(&mut self, l: LocalId, depth: usize, n: NodeRef<'_>) -> (Ref, Ty) {
         // A generic local function is instantiated at each use.
-        if self.local_generics.contains_key(&l) {
+        if self.spec.local_generics.contains_key(&l) {
             return self.local_generic_value(l, &[], n);
         }
         if self.read_local_result(l) || !self.note_read(l, depth, n) {
@@ -2614,7 +2404,7 @@ impl Ck<'_, '_> {
         // `fn.crossing.parameter.uses`: a crossing parameter is called or
         // passed on whole, never kept.
         if self.crossing_params.iter().any(|&(c, _)| c == l)
-            && !self.crossing_uses.contains(&n.index())
+            && !self.spec.crossing_uses.contains(&n.index())
         {
             self.err(
                 Code::CrossingClosureNotLiteral,
@@ -2624,17 +2414,16 @@ impl Ck<'_, '_> {
         }
         let t = self.b.local_ty(l);
         if self.pool().has_poison(t) {
-            self.note_poison_read();
+            self.spec.read_poison_name_mut().set(true);
         }
         let value = self.b.get(l, ReadMode::Use, t, n.index());
         let cause = if self.subs.last().is_some_and(|sub| sub.depth > depth) {
             self.origin_scope_floor
-                .and_then(|floor| self.report_origins.local_after(l, floor))
+                .and_then(|floor| self.spec.report_origins.local_after(l, floor))
         } else {
-            self.report_origins.local(l)
+            self.spec.report_origins.local(l)
         };
-        self.report_origins
-            .set_value(value, cause, self.open_trials != 0);
+        self.spec.origins().set_value(value, cause);
         (value, t)
     }
 
@@ -2654,7 +2443,7 @@ impl Ck<'_, '_> {
             return false;
         }
         // `names.definite.reject`: reported once per binding.
-        if self.uninit_remove(l) {
+        if self.spec.uninit_mut().remove(&l) {
             self.err(
                 Code::PossiblyUninitializedBinding,
                 n,
@@ -2725,7 +2514,7 @@ impl Ck<'_, '_> {
         if self.cx.source_facts.is_none() {
             return;
         }
-        let target = match self.mut_params.iter().find(|(p, _)| *p == l) {
+        let target = match self.spec.mut_params.iter().find(|(p, _)| *p == l) {
             Some(&(_, parameter)) => self.fn_body.map(|body| (body, parameter)),
             None => self
                 .copied_bindings
@@ -2734,7 +2523,8 @@ impl Ck<'_, '_> {
                 .map(|&(_, binding, scope)| (scope, binding)),
         };
         if let Some((body, parameter)) = target {
-            self.tool_facts
+            self.spec
+                .tool_facts_mut()
                 .parameter_writes
                 .push(crate::comparison::ParameterWrite {
                     body,
@@ -2802,7 +2592,7 @@ impl Ck<'_, '_> {
         self.check_prelude_shadow(name, at);
         let l = self.b.local(t, name, local_flags::ASSIGNED, at.index());
         self.scopes.top_mut().insert(name, l);
-        self.user_locals.push((l, at.index()));
+        self.spec.user_locals_mut().push((l, at.index()));
         l
     }
 
@@ -2849,10 +2639,9 @@ impl Ck<'_, '_> {
         {
             None
         } else {
-            self.report_origins.value(v)
+            self.spec.report_origins.value(v)
         };
-        self.report_origins
-            .set_local(l, cause, v.0, self.open_trials != 0);
+        self.spec.origins().set_local(l, cause, v.0);
         self.b.set(l, v, syn);
     }
 
@@ -2861,12 +2650,9 @@ impl Ck<'_, '_> {
     /// unknown. Cost: one existing parameter visit and one origin insertion.
     pub(crate) fn parameter_cause(&mut self, local: LocalId, root: Ty, node: hd_base::NodeIdx) {
         let at = hd_tir::ir::u32_of(self.b.body().len());
-        self.report_origins.set_local(
-            local,
-            Some(crate::report_origins::Cause { node, root }),
-            at,
-            self.open_trials != 0,
-        );
+        self.spec
+            .origins()
+            .set_local(local, Some(crate::report_origins::Cause { node, root }), at);
     }
 
     pub(crate) fn construction_cause(
@@ -2882,14 +2668,13 @@ impl Ck<'_, '_> {
     }
 
     pub(crate) fn active_receiver_cause(&self) -> Option<crate::report_origins::Cause> {
-        let cause = self.report_origins.value(self.receiver_cause_value?)?;
+        let cause = self.spec.report_origins.value(self.receiver_cause_value?)?;
         (Some(cause) == self.receiver_cause).then_some(cause)
     }
 
     pub(crate) fn inherit_report_cause(&mut self, to: Ref, from: Ref) {
-        let cause = self.report_origins.value(from);
-        self.report_origins
-            .set_value(to, cause, self.open_trials != 0);
+        let cause = self.spec.report_origins.value(from);
+        self.spec.origins().set_value(to, cause);
     }
 
     pub(crate) fn coerce(
@@ -2950,16 +2735,15 @@ impl Ck<'_, '_> {
             // A call of this same declaration returns its chosen hidden
             // type. It constrains neither which type that is nor its size.
             if self
+                .spec
                 .opaque_rets
                 .iter()
                 .any(|&(opaque, _, result)| opaque == got && result == target)
             {
-                self.recursive_returns.push(target);
+                self.spec.recursive_returns_mut().push(target);
                 return r;
             }
-            let snap = self.infer.snapshot();
-            if self.infer.unify(pool, got, want).is_err() {
-                self.infer.rollback(snap);
+            if !self.unify_now(got, want) {
                 let (expected, found) = self.show_pair(want, got);
                 let msg = format!(
                     "all returns of `impl Trait` need one concrete type: expected {expected}, found {found}"
@@ -3026,10 +2810,11 @@ impl Ck<'_, '_> {
         // A least-common-type site's variable is not a declared type: the
         // value joins the others instead (types.lct).
         let fixed_hint = self
+            .spec
             .joins
             .hint(target)
             .is_some_and(|hint| !pool.has_infer(hint) && hint == w);
-        if self.joins.is_site(target) && !fixed_hint {
+        if self.spec.joins.is_site(target) && !fixed_hint {
             return self.join_value(r, got, target, n, what);
         }
         // An open literal class inside a value meets the known type it
@@ -3038,12 +2823,9 @@ impl Ck<'_, '_> {
         if pool.has_infer(g)
             && !pool.has_infer(w)
             && !pool.has_infer(hd_types::TyMap::ty(&mut LiteralDefaults(self), g))
+            && self.unify_now(g, w)
         {
-            let snapshot = self.infer.snapshot();
-            if self.infer.unify(pool, g, w).is_ok() {
-                return r;
-            }
-            self.infer.rollback(snapshot);
+            return r;
         }
         // A readonly container reference may weaken reference permissions
         // in covariant container positions without changing their layout
@@ -3051,12 +2833,9 @@ impl Ck<'_, '_> {
         // invariant, especially for writable references.
         if matches!(pool.get(g), TyData::Ref { .. })
             && matches!(pool.get(w), TyData::Ref { mutable: false, .. })
+            && self.probe_keep(|ck| Settle::keep_if(ck.readonly_reference_fits(g, w)))
         {
-            let snapshot = self.infer.snapshot();
-            if self.readonly_reference_fits(g, w) {
-                return self.b.coerce(Coercion::Weaken, NONE, r, want, n.index());
-            }
-            self.infer.rollback(snapshot);
+            return self.b.coerce(Coercion::Weaken, NONE, r, want, n.index());
         }
         // `&mut T` converts to `&T` (`ref.convert.weaken`), also into an
         // optional; `&T` never converts to `&mut T` (`ref.convert.no-upgrade`).
@@ -3145,14 +2924,10 @@ impl Ck<'_, '_> {
         // Reference permissions in a function type vary by its input and
         // result positions, rather than by invariant unification (#624).
         // Keep the row fitting below: top-level function rows may widen.
-        let snapshot = self.infer.snapshot();
         let variance_view = matches!(
             (pool.get(g), pool.get(w)),
             (TyData::Fn { .. }, TyData::Fn { .. }) | (TyData::Adt(..), TyData::Adt(..))
-        ) && self.variance_fits(g, w);
-        if !variance_view {
-            self.infer.rollback(snapshot);
-        }
+        ) && self.probe_keep(|ck| Settle::keep_if(ck.variance_fits(g, w)));
         let before = self.diags.len();
         if !variance_view {
             self.expect_ty(got, want, n, what, position);
@@ -3194,7 +2969,7 @@ impl Ck<'_, '_> {
                 // (`settle_open_coercions`).
                 if [gr, wr].iter().any(|t| pool.has_infer(*t)) {
                     let c = self.b.coerce(Coercion::Identity, NONE, r, want, n.index());
-                    self.open_coercions.push((c, got, want));
+                    self.spec.open_coercions_mut().push((c, got, want));
                     return c;
                 }
                 return self.b.coerce(
@@ -3301,9 +3076,7 @@ impl Ck<'_, '_> {
             return false;
         }
         let (got, want) = (self.norm_ty(got), self.norm_ty(want));
-        let snap = self.infer.snapshot();
-        if self.infer.unify(pool, got, want).is_err() {
-            self.infer.rollback(snap);
+        if !self.unify_now(got, want) {
             // `types.num.narrowing`: a value of a wider type of the same
             // numeric family where a narrower one is expected.
             if position != ExpectPosition::Operand && self.narrows(got, want) {
@@ -3593,10 +3366,7 @@ impl Ck<'_, '_> {
     /// Whether two types can unify, with no lasting effect.
     pub(crate) fn can_unify(&mut self, a: Ty, b: Ty) -> bool {
         let (a, b) = (self.norm_ty(a), self.norm_ty(b));
-        let snap = self.infer.snapshot();
-        let ok = self.infer.unify(self.pool(), a, b).is_ok();
-        self.infer.rollback(snap);
-        ok
+        self.probe(|ck| ck.infer.unify(ck.pool(), a, b).is_ok())
     }
 
     /// A concrete value of type `got` converts to the trait value type
@@ -3667,9 +3437,9 @@ impl Ck<'_, '_> {
         code: Code,
     ) -> StageResult<Option<hd_types::solver::Evidence>> {
         let trait_ = tref.trait_;
-        let waiting = self.pending.len();
+        let waiting = self.spec.pending.len();
         let ev = self.require_ref_as(tref, at, code)?;
-        if ev.is_some() || self.pending.len() > waiting {
+        if ev.is_some() || self.spec.pending.len() > waiting {
             self.note_impl_use(trait_, ev.as_ref());
         }
         Ok(ev)
@@ -3682,7 +3452,7 @@ impl Ck<'_, '_> {
         if self
             .infer
             .class_of(pool, t)
-            .is_some_and(|c| self.fell_back.contains(&c))
+            .is_some_and(|c| self.spec.fell_back.contains(&c))
         {
             changed.set(true);
             return replacement;
@@ -3718,7 +3488,7 @@ impl Ck<'_, '_> {
     }
 
     fn integer_default_hint_helps(&mut self, origin: TraitRef) -> bool {
-        if self.fell_back.is_empty() {
+        if self.spec.fell_back.is_empty() {
             return false;
         }
         let pool = self.pool();
@@ -3751,19 +3521,14 @@ impl Ck<'_, '_> {
             }
             // Advice must not learn types or consume the body's work budget.
             // Each optional explanation has its own bounded solver query.
-            let mark = self.infer.trial_mark();
-            let memo = std::mem::take(&mut self.memo);
-            let fuel = std::mem::replace(&mut self.fuel, Fuel::new(4096));
-            let answer = self.solve(TraitRef {
+            let tref = TraitRef {
                 trait_: origin.trait_,
                 self_ty,
                 args,
-            });
-            self.fuel = fuel;
-            self.memo = memo;
-            self.infer.rollback_trial(mark);
-            if matches!(answer, Ok(Answer::Holds { evidence, .. }) if !matches!(evidence, Evidence::Poison))
-            {
+            };
+            if self.advice_probe(|ck| {
+                matches!(ck.solve(tref), Ok(Answer::Holds { evidence, .. }) if !matches!(evidence, Evidence::Poison))
+            }) {
                 return true;
             }
         }
@@ -3940,19 +3705,14 @@ impl Ck<'_, '_> {
             return;
         }
         // A proposed edit must neither learn types nor spend the body's fuel.
-        let mark = self.infer.trial_mark();
-        let memo = std::mem::take(&mut self.memo);
-        let fuel = std::mem::replace(&mut self.fuel, Fuel::new(4096));
-        let answer = self.solve(TraitRef {
+        let tref = TraitRef {
             trait_: self.cx.names.known.debug,
             self_ty: ty,
             args: pool.list(&[]),
-        });
-        self.fuel = fuel;
-        self.memo = memo;
-        self.infer.rollback_trial(mark);
-        if !matches!(answer, Ok(Answer::Holds { evidence, .. }) if !matches!(evidence, Evidence::Poison))
-        {
+        };
+        if !self.advice_probe(|ck| {
+            matches!(ck.solve(tref), Ok(Answer::Holds { evidence, .. }) if !matches!(evidence, Evidence::Poison))
+        }) {
             return;
         }
         self.diags.add_fix(
@@ -3969,15 +3729,15 @@ impl Ck<'_, '_> {
             let ItemData::Impl { self_ty, .. } = item.data else {
                 continue;
             };
-            let mark = self.infer.trial_mark();
-            let args: Vec<_> = item
-                .generics
-                .iter()
-                .map(|_| self.infer.fresh(pool, VarKind::General))
-                .collect();
-            let pattern = pool.subst_owner(self_ty, item.def, &args);
-            let found = self.infer.unify(pool, pattern, target).is_ok();
-            self.infer.rollback_trial(mark);
+            let found = self.probe(|ck| {
+                let args: Vec<_> = item
+                    .generics
+                    .iter()
+                    .map(|_| ck.infer.fresh(pool, VarKind::General))
+                    .collect();
+                let pattern = pool.subst_owner(self_ty, item.def, &args);
+                ck.infer.unify(pool, pattern, target).is_ok()
+            });
             if found {
                 return true;
             }
@@ -4002,7 +3762,7 @@ impl Ck<'_, '_> {
         param: ParamRef,
         bound: usize,
     ) -> StageResult<Option<Evidence>> {
-        let pending = self.pending.len();
+        let pending = self.spec.pending.len();
         let ev = self.require_ref_source(
             tref,
             at,
@@ -4011,7 +3771,7 @@ impl Ck<'_, '_> {
             None,
             Ref(NONE),
         )?;
-        if ev.is_some() || self.pending.len() > pending {
+        if ev.is_some() || self.spec.pending.len() > pending {
             self.note_impl_use(tref.trait_, ev.as_ref());
         }
         Ok(ev)
@@ -4028,7 +3788,7 @@ impl Ck<'_, '_> {
         let report = BoundReport {
             root: tref.self_ty,
             kind: BoundReportKind::Dependent,
-            cause: self.report_origins.value(value),
+            cause: self.spec.report_origins.value(value),
         };
         self.require_ref_source(tref, at, code, Some(source), Some(report), value)
     }
@@ -4078,9 +3838,9 @@ impl Ck<'_, '_> {
         report: BoundReport,
         operand: Ref,
     ) -> StageResult<Option<Evidence>> {
-        let waiting = self.pending.len();
+        let waiting = self.spec.pending.len();
         let ev = self.require_reported_bound(tref, at, code, report, operand)?;
-        if ev.is_some() || self.pending.len() > waiting {
+        if ev.is_some() || self.spec.pending.len() > waiting {
             self.note_impl_use(tref.trait_, ev.as_ref());
         }
         Ok(ev)
@@ -4096,9 +3856,9 @@ impl Ck<'_, '_> {
         root: Ty,
         kind: BoundReportKind,
     ) -> StageResult<Option<Evidence>> {
-        let waiting = self.pending.len();
+        let waiting = self.spec.pending.len();
         let ev = self.require_root_bound(tref, at, code, root, kind)?;
-        if ev.is_some() || self.pending.len() > waiting {
+        if ev.is_some() || self.spec.pending.len() > waiting {
             self.note_impl_use(tref.trait_, ev.as_ref());
         }
         Ok(ev)
@@ -4113,8 +3873,9 @@ impl Ck<'_, '_> {
         result: Ref,
         at: hd_base::NodeIdx,
     ) {
-        for goal in &mut self.pending[waiting] {
+        for i in waiting {
             crate::work::scan_work(1);
+            let goal = &self.spec.pending[i];
             if goal.at == at
                 && goal.operand.0 != NONE
                 && goal.report.is_some_and(|r| {
@@ -4123,6 +3884,7 @@ impl Ck<'_, '_> {
                         BoundReportKind::Dependent | BoundReportKind::ImplPrerequisite
                     )
                 })
+                && let Some(goal) = self.spec.pending_mut().at(i)
             {
                 goal.result = result;
             }
@@ -4144,7 +3906,7 @@ impl Ck<'_, '_> {
         let leaf = failure.leaf;
         // Candidate trials must see the failure immediately so their existing
         // diagnostic checkpoint still rejects the candidate.
-        if self.open_trials != 0
+        if self.spec.in_trial()
             || leaf.n_vars != 0
             || leaf.kind != hd_types::solver::GoalKind::Implements
         {
@@ -4179,7 +3941,7 @@ impl Ck<'_, '_> {
                 },
             )
         };
-        self.pending.push(PendingGoal {
+        self.spec.pending_mut().push(PendingGoal {
             operand,
             result: hd_tir::ir::Ref(hd_tir::ir::NONE),
             region_source: None,
@@ -4221,18 +3983,20 @@ impl Ck<'_, '_> {
             kind: BoundReportKind::ImplPrerequisite,
             cause: None,
         };
-        self.open_trials += 1;
-        assert!(!self.defer_failed_bound(&failure, at, report, None, Ref(NONE)));
-        self.open_trials -= 1;
+        let in_trial = self.trial(|ck| {
+            assert!(!ck.defer_failed_bound(&failure, at, report, None, Ref(NONE)));
+            Ok(Settle::Undo(()))
+        });
+        assert!(in_trial.is_ok());
         let mut unknown = failure.clone();
         unknown.leaf.n_vars = 1;
         assert!(!self.defer_failed_bound(&unknown, at, report, None, Ref(NONE)));
-        assert!(self.pending.is_empty());
+        assert!(self.spec.pending.is_empty());
         for _ in 0..width {
             assert!(self.defer_failed_bound(&failure, at, report, None, Ref(NONE)));
         }
         let before = self.cx.global.stats();
-        for goal in std::mem::take(&mut self.pending) {
+        for goal in self.spec.pending_mut().take() {
             assert!(matches!(
                 self.settle_goal(goal, Defaults::None, false),
                 Ok(true)
@@ -4241,7 +4005,7 @@ impl Ck<'_, '_> {
         let after = self.cx.global.stats();
         (
             after.hits + after.misses - before.hits - before.misses,
-            self.pending.len(),
+            self.spec.pending.len(),
         )
     }
 
@@ -4254,7 +4018,7 @@ impl Ck<'_, '_> {
         let source = Ref(100);
         let middle = Ref(101);
         let result = Ref(102);
-        self.report_origins.set_value(source, Some(cause), false);
+        self.spec.origins().set_value(source, Some(cause));
         let hash = self.cx.names.known.hash;
         let goal = |operand, result| PendingGoal {
             operand,
@@ -4298,7 +4062,7 @@ impl Ck<'_, '_> {
             Ok(true)
         ));
         assert_eq!(
-            self.report_origins.value(good_result),
+            self.spec.report_origins.value(good_result),
             None,
             "a holding producer never tags its result"
         );
@@ -4307,7 +4071,7 @@ impl Ck<'_, '_> {
             self.settle_goal(consumer, Defaults::None, true),
             Ok(true)
         ));
-        assert_eq!(self.report_origins.value(result), None);
+        assert_eq!(self.spec.report_origins.value(result), None);
         assert_eq!(
             self.diags.len(),
             before + 1,
@@ -4317,7 +4081,7 @@ impl Ck<'_, '_> {
             self.settle_goal(producer, Defaults::None, true),
             Ok(true)
         ));
-        assert_eq!(self.report_origins.value(middle), Some(cause));
+        assert_eq!(self.spec.report_origins.value(middle), Some(cause));
         assert_eq!(
             self.diags.len(),
             before + 2,
@@ -4330,12 +4094,12 @@ impl Ck<'_, '_> {
             Ok(true)
         ));
         assert_eq!(
-            self.report_origins.value(result),
+            self.spec.report_origins.value(result),
             None,
             "the earlier consumer is not revisited"
         );
         assert_eq!(
-            self.report_origins.value(later_result),
+            self.spec.report_origins.value(later_result),
             Some(cause),
             "a suppressed duplicate still tags its result"
         );
@@ -4356,7 +4120,7 @@ impl Ck<'_, '_> {
             Ok(true)
         ));
         assert_eq!(
-            self.report_origins.value(unknown_result),
+            self.spec.report_origins.value(unknown_result),
             None,
             "an unproven receiver-only head never lends a cause to its result"
         );
@@ -4372,7 +4136,7 @@ impl Ck<'_, '_> {
         let node = self.cx.src.parse.tree.root().index();
         let root = self.pool().intern_ty(&TyData::Prim(hd_types::Prim::F64));
         for _ in 0..width {
-            self.pending.push(PendingGoal {
+            self.spec.pending_mut().push(PendingGoal {
                 operand: Ref(100),
                 result: Ref(NONE),
                 region_source: None,
@@ -4396,7 +4160,7 @@ impl Ck<'_, '_> {
         }
         let ((), work) =
             crate::work::count_scan_work(|| self.link_pending_call(0..width, Ref(101), node));
-        assert!(self.pending.iter().all(|goal| goal.result == Ref(101)));
+        assert!(self.spec.pending.iter().all(|goal| goal.result == Ref(101)));
         work
     }
 
@@ -4421,7 +4185,7 @@ impl Ck<'_, '_> {
                 (span.file, span.lo, span.hi)
             },
             root,
-            env: self.env.renew_key(self.cx.global),
+            env: self.spec.env_mut().renew_key(self.cx.global),
             universe: self.cx.impls.universe,
             stretch: self.impl_stretch,
         })
@@ -4505,7 +4269,7 @@ impl Ck<'_, '_> {
         code: Code,
         root: Ty,
     ) -> StageResult<Option<Evidence>> {
-        let waiting = self.pending.len();
+        let waiting = self.spec.pending.len();
         let cause = Some(self.construction_cause(at.index(), root));
         let ev = self.consume_bound_answer(
             tref,
@@ -4522,7 +4286,7 @@ impl Ck<'_, '_> {
                 Ref(NONE),
             ),
         )?;
-        if ev.is_some() || self.pending.len() > waiting {
+        if ev.is_some() || self.spec.pending.len() > waiting {
             self.note_impl_use(tref.trait_, ev.as_ref());
         }
         Ok(ev)
@@ -4577,7 +4341,8 @@ impl Ck<'_, '_> {
         if let Answer::Holds { obligations, .. } = &answer
             && let Some(source) = source.filter(|_| !obligations.is_empty())
         {
-            self.region_uses
+            self.spec
+                .region_uses_mut()
                 .push((at.index(), source, tref, obligations.clone()));
         }
         if !self.learn_goal_arguments(&answer) {
@@ -4595,7 +4360,7 @@ impl Ck<'_, '_> {
         }) && at.index() == self.receiver_call_site
             && matches!(&answer, Answer::Fails(_))
         {
-            self.receiver_cause_used = true;
+            self.spec.receiver_cause_used_mut().set(true);
         }
         match ProofAnswer::try_from(answer)? {
             ProofAnswer::Holds { evidence, .. } => Ok(Some(evidence)),
@@ -4621,7 +4386,7 @@ impl Ck<'_, '_> {
                     self.failed_bound_key(root, &info, report.and_then(|r| r.cause))
                 });
                 if report.is_some_and(|r| r.kind != BoundReportKind::Primary)
-                    && reported.is_some_and(|key| self.reported_bounds.contains(&key))
+                    && reported.is_some_and(|key| self.spec.reported_bounds.contains(&key))
                 {
                     return Ok(Some(Evidence::Poison));
                 }
@@ -4671,7 +4436,7 @@ impl Ck<'_, '_> {
                     ) || r.cause.is_some()
                 }) && let Some(key) = reported
                 {
-                    self.reported_bounds.insert(key);
+                    self.spec.reported_bounds_mut().insert(key);
                 }
                 if code == Code::UnsatisfiedTraitBound && tref.trait_ == self.cx.names.known.display
                 {
@@ -4680,7 +4445,7 @@ impl Ck<'_, '_> {
                 Ok(None)
             }
             ProofAnswer::Stalled => {
-                self.pending.push(PendingGoal {
+                self.spec.pending_mut().push(PendingGoal {
                     operand,
                     result: hd_tir::ir::Ref(hd_tir::ir::NONE),
                     region_source: source,
@@ -4769,12 +4534,12 @@ impl Ck<'_, '_> {
             && let Some(got) = self.fn_trait_args_of(tref.self_ty)
         {
             let want = pool.list_items(tref.args);
-            let mark = self.infer.snapshot();
             let fits = got.len() == want.len()
-                && got
-                    .iter()
-                    .zip(want)
-                    .all(|(g, w)| self.infer.unify(pool, *g, *w).is_ok());
+                && self.probe_keep(|ck| {
+                    Settle::keep_if(
+                        (got.iter().zip(want)).all(|(g, w)| ck.infer.unify(pool, *g, *w).is_ok()),
+                    )
+                });
             if fits {
                 return Some(Evidence::Builtin(if fn_mut {
                     BuiltinImpl::FnMut
@@ -4782,7 +4547,6 @@ impl Ck<'_, '_> {
                     BuiltinImpl::Fn
                 }));
             }
-            self.infer.rollback(mark);
         }
         None
     }
@@ -4796,7 +4560,7 @@ impl Ck<'_, '_> {
             return;
         }
         let t = self.infer.resolve(pool, t);
-        add_projection_bounds(self.cx.lookup, pool, &mut self.env, t);
+        add_projection_bounds(self.cx.lookup, pool, self.spec.env_mut(), t);
     }
 
     /// Moves the checker to byte `at` of the module: the local declarations
@@ -4830,10 +4594,10 @@ impl Ck<'_, '_> {
         let view = self.cx.impls.hiding(self.unseen());
         let pool = self.pool();
         let decls = self.cx.decls(&mut self.inline);
-        self.env.renew_key(self.cx.global);
+        self.spec.env_mut().renew_key(self.cx.global);
         let mut scx = SolveCx {
             pool,
-            env: &self.env,
+            env: &self.spec.env,
             universe: self.cx.impls.universe,
             impls: Impls::Owned(&view),
             decls: &decls,
@@ -4933,7 +4697,7 @@ impl Ck<'_, '_> {
             let last = i + 1 == stmts.len();
             self.move_to(self.cx.src.span(s).lo);
             if dead && self.cx.source_facts.is_some() {
-                self.tool_facts.unreachable.push(s.index());
+                self.spec.tool_facts_mut().unreachable.push(s.index());
             }
             if last && value && s.kind() == SyntaxKind::ExprStmt {
                 let [e] = s.parts();
@@ -5133,9 +4897,9 @@ impl Ck<'_, '_> {
     /// One statement; its type is `never` when it cannot complete.
     pub(crate) fn stmt(&mut self, s: NodeRef<'_>, void_tail: bool) -> StageResult<Ty> {
         let span = self.cx.src.span(s);
-        let open = self.open_params.len();
-        let refs = self.ref_params.len();
-        let waiting = self.pending.len();
+        let open = self.spec.open_params.len();
+        let refs = self.spec.ref_params.len();
+        let waiting = self.spec.pending.len();
         let outer = self.cur_stmt.replace(s.index());
         let r = self.stmt_node(s, void_tail).map_err(|e| e.at(span));
         self.cur_stmt = outer;
@@ -5284,6 +5048,7 @@ impl Ck<'_, '_> {
             Waiting::Project { var, .. } => me.infer.shallow(pool, var) == root,
         };
         let goals: Vec<PendingGoal> = self
+            .spec
             .pending
             .iter()
             .filter(|g| fixes(self, g))
@@ -5321,7 +5086,7 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         // Each unknown type's default, `None` where its traits disagree.
         let mut picks: Vec<(Ty, Option<(DefId, Ty)>)> = Vec::new();
-        for g in self.pending.clone() {
+        for g in self.spec.pending.clone() {
             let root = self.infer.shallow(pool, g.tref.self_ty);
             if !matches!(pool.get(root), TyData::Infer(_)) || only.is_some_and(|o| o != root) {
                 continue;
@@ -5351,7 +5116,7 @@ impl Ck<'_, '_> {
     fn waiting_results(&self, waiting: usize) -> Vec<Ty> {
         let pool = self.pool();
         let mut out = Vec::new();
-        for g in self.pending.get(waiting..).unwrap_or_default() {
+        for g in self.spec.pending.get(waiting..).unwrap_or_default() {
             match g.kind {
                 Waiting::Bound { .. } => {}
                 Waiting::Call { .. } => out.extend(
@@ -5384,6 +5149,7 @@ impl Ck<'_, '_> {
     /// again at the end of the body (`types.literal.local.obligation`).
     pub(crate) fn settle_waiting(&mut self, waiting: usize) -> StageResult<()> {
         if !self
+            .spec
             .pending
             .get(waiting..)
             .is_some_and(|p| p.iter().any(|g| !matches!(g.kind, Waiting::Bound { .. })))
@@ -5391,12 +5157,12 @@ impl Ck<'_, '_> {
             return Ok(());
         }
         let here = self.at;
-        let goals = self.pending.split_off(waiting);
+        let goals = self.spec.pending_mut().split_off(waiting);
         for g in goals {
             if matches!(g.kind, Waiting::Bound { .. })
                 || !self.settle_goal(g, Defaults::None, true)?
             {
-                self.pending.push(g);
+                self.spec.pending_mut().push(g);
             }
         }
         self.move_to(here);
@@ -5422,7 +5188,7 @@ impl Ck<'_, '_> {
         {
             // A known cause belongs to the original use, not a later store.
             // Only a previously unknown result may learn its producer's cause.
-            report.cause = self.report_origins.value(g.operand);
+            report.cause = self.spec.report_origins.value(g.operand);
         }
         let pool = self.pool();
         let tref = if defaults == Defaults::None {
@@ -5484,7 +5250,8 @@ impl Ck<'_, '_> {
         if let Answer::Holds { obligations, .. } = &answer
             && let Some(source) = g.region_source.filter(|_| !obligations.is_empty())
         {
-            self.region_uses
+            self.spec
+                .region_uses_mut()
                 .push((node.index(), source, tref, obligations.clone()));
         }
         match ProofAnswer::try_from(answer)? {
@@ -5541,8 +5308,7 @@ impl Ck<'_, '_> {
                 if g.result.0 != NONE
                     && let Some(cause) = g.report.and_then(|r| r.cause)
                 {
-                    self.report_origins
-                        .set_value(g.result, Some(cause), self.open_trials != 0);
+                    self.spec.origins().set_value(g.result, Some(cause));
                 }
                 if report && !matches!(g.kind, Waiting::Project { .. }) {
                     let report_root = g.report.map(|r| {
@@ -5569,7 +5335,7 @@ impl Ck<'_, '_> {
                         self.failed_bound_key(root, &info, g.report.and_then(|r| r.cause))
                     });
                     if g.report.is_some_and(|r| r.kind != BoundReportKind::Primary)
-                        && key.is_some_and(|key| self.reported_bounds.contains(&key))
+                        && key.is_some_and(|key| self.spec.reported_bounds.contains(&key))
                     {
                         return Ok(true);
                     }
@@ -5620,7 +5386,7 @@ impl Ck<'_, '_> {
                         ) || r.cause.is_some()
                     }) && let Some(key) = key
                     {
-                        self.reported_bounds.insert(key);
+                        self.spec.reported_bounds_mut().insert(key);
                     }
                 }
                 Ok(true)
@@ -5697,7 +5463,7 @@ impl Ck<'_, '_> {
             let pool = self.pool();
             let root = self.infer.shallow(pool, t);
             if let Some(class) = self.infer.class_of(pool, root) {
-                self.note_fell_back(class);
+                self.spec.fell_back_mut().insert(class);
             }
         }
     }
@@ -5777,7 +5543,9 @@ impl Ck<'_, '_> {
                 let Some(e) = kids.first() else {
                     return Ok(Ty::VOID);
                 };
-                self.set_stmt_binding((e.kind() == SyntaxKind::BindingExpr).then(|| e.index()));
+                self.spec
+                    .stmt_binding_mut()
+                    .set((e.kind() == SyntaxKind::BindingExpr).then(|| e.index()));
                 // A REPL input's value is shown, not discarded. A place
                 // whose value does not copy shows through a reference to
                 // it, so the binding it names stays as it was for the
@@ -5870,20 +5638,19 @@ impl Ck<'_, '_> {
                             .next()
                             .is_some_and(|callee| callee.kind() == SyntaxKind::NameExpr);
                     let at = self.cx.src.span(*e).lo;
-                    self.tool_facts
-                        .discarded
-                        .push(crate::comparison::DiscardedExpression {
-                            node: e.index(),
-                            effect_free: !void_tail && t != Ty::VOID,
-                            rows: start..self.b.body().len(),
-                            selected,
-                            prelude_debug,
-                            unbound_disposable,
-                            standard_debug: bare_debug
-                                && self.standard_name("debug", self.cx.names.known.debug_fn, at),
-                            standard_dbg: bare_debug
-                                && self.standard_name("dbg", self.cx.names.known.dbg, at),
-                        });
+                    let fact = crate::comparison::DiscardedExpression {
+                        node: e.index(),
+                        effect_free: !void_tail && t != Ty::VOID,
+                        rows: start..self.b.body().len(),
+                        selected,
+                        prelude_debug,
+                        unbound_disposable,
+                        standard_debug: bare_debug
+                            && self.standard_name("debug", self.cx.names.known.debug_fn, at),
+                        standard_dbg: bare_debug
+                            && self.standard_name("dbg", self.cx.names.known.dbg, at),
+                    };
+                    self.spec.tool_facts_mut().discarded.push(fact);
                 }
                 return Ok(if t == Ty::NEVER { Ty::NEVER } else { Ty::VOID });
             }
@@ -5920,7 +5687,7 @@ impl Ck<'_, '_> {
                     }
                     self.coerce(r, t, ret, *e, "return", ExpectPosition::General)
                 } else {
-                    if self.strict_rets.contains(&ret) {
+                    if self.spec.strict_rets.contains(&ret) {
                         self.coerce(
                             Ref(NONE),
                             Ty::VOID,
@@ -6217,7 +5984,7 @@ impl Ck<'_, '_> {
                         }
                     };
                     self.fact_write(def);
-                    self.note_global_value(v);
+                    self.spec.global_values_mut().push(v);
                     self.store_global(def, ty, v, s.index());
                     return Ok(());
                 }
@@ -6230,7 +5997,7 @@ impl Ck<'_, '_> {
                 };
                 let flags = self.b.body_mut().local_flags[l.idx()];
                 let refused = self.diags.len();
-                if self.using_locals.contains(l) {
+                if self.spec.using_locals.contains(l) {
                     let msg = format!(
                         "`{}` is bound with `using`, so it cannot be reassigned",
                         self.cx.names.text(name)
@@ -6244,7 +6011,7 @@ impl Ck<'_, '_> {
                     self.err(Code::NonReassignableBinding, lhs, &msg);
                     self.reassignable_binding_fix(l);
                 } else if flags & local_flags::PARAM != 0
-                    && !self.mut_params.iter().any(|(p, _)| *p == l)
+                    && !self.spec.mut_params.iter().any(|(p, _)| *p == l)
                 {
                     let text = self.cx.names.text(name).to_owned();
                     let msg = format!("parameter `{text}` cannot be reassigned");
@@ -6614,7 +6381,7 @@ impl Ck<'_, '_> {
             SyntaxKind::NameExpr | SyntaxKind::BindingPattern => {
                 let sym = self.sym_of(e);
                 Ok(match self.find_local(sym) {
-                    Some((l, _)) if !self.local_generics.contains_key(&l) => {
+                    Some((l, _)) if !self.spec.local_generics.contains_key(&l) => {
                         Some(self.b.local_ty(l))
                     }
                     Some(_) => None,
@@ -6747,22 +6514,21 @@ impl Ck<'_, '_> {
         let target = self.ref_of(bt).map_or(bt, |(inner, _)| inner);
         let target = self.resolved(self.infer.resolve(pool, target));
         let kt = self.resolved(self.infer.resolve(pool, kt));
-        let snap = self.infer.snapshot();
-        let value = self.infer.fresh(pool, VarKind::General);
-        let goal = TraitRef {
-            trait_: self.cx.names.known.index_set,
-            self_ty: target,
-            args: pool.list(&[kt, value]),
-        };
-        let mut found = None;
-        if let Answer::Holds { learned, .. } = self.solve(goal)? {
-            let _ = self.infer.unify_batch(pool, &learned);
-            let t = self.resolved(self.infer.resolve(pool, value));
-            // A type with variables the solve made is undone below.
-            found = (!pool.has_infer(t)).then_some(t);
-        }
-        self.infer.rollback(snap);
-        Ok(found)
+        self.probe(|ck| {
+            let value = ck.infer.fresh(pool, VarKind::General);
+            let goal = TraitRef {
+                trait_: ck.cx.names.known.index_set,
+                self_ty: target,
+                args: pool.list(&[kt, value]),
+            };
+            let Answer::Holds { learned, .. } = ck.solve(goal)? else {
+                return Ok(None);
+            };
+            let _ = ck.infer.unify_batch(pool, &learned);
+            let t = ck.resolved(ck.infer.resolve(pool, value));
+            // A type with variables the solve made is undone.
+            Ok((!pool.has_infer(t)).then_some(t))
+        })
     }
 
     /// `cur op rhs` for a compound assignment.
@@ -6911,7 +6677,7 @@ impl Ck<'_, '_> {
     /// it was lowered with. One step per recorded instruction.
     fn settle_open_integer_writes(&mut self) {
         let pool = self.pool();
-        let writes = std::mem::take(&mut self.open_integer_writes);
+        let writes = self.spec.open_integer_writes_mut().take();
         for (class, r, unsigned) in writes {
             let class = self.zonk(class);
             if !matches!(pool.get(class), TyData::Prim(p) if p.is_unsigned()) {
@@ -6948,7 +6714,7 @@ impl Ck<'_, '_> {
     /// an identity. One zonk pair and one word write per conversion.
     fn settle_open_coercions(&mut self) {
         let pool = self.pool();
-        for (c, got, want) in std::mem::take(&mut self.open_coercions) {
+        for (c, got, want) in self.spec.open_coercions_mut().take() {
             let (got, want) = (self.zonk(got), self.zonk(want));
             if got == want || pool.has_poison(got) || pool.has_poison(want) {
                 continue;
@@ -7011,7 +6777,7 @@ impl Ck<'_, '_> {
     /// before they were resolved, which still name the classes that took
     /// the default.
     fn fallback_rows(&mut self, open: &[Ty]) {
-        if self.fell_back.is_empty() {
+        if self.spec.fell_back.is_empty() {
             return;
         }
         let pool = self.pool();
@@ -7020,7 +6786,7 @@ impl Ck<'_, '_> {
             .map(|t| {
                 self.infer
                     .class_of(pool, *t)
-                    .is_some_and(|c| self.fell_back.contains(&c))
+                    .is_some_and(|c| self.spec.fell_back.contains(&c))
             })
             .collect();
         let checked = [
@@ -7180,14 +6946,14 @@ impl Ck<'_, '_> {
         self.finish_bindings()?;
         if self.module_init.is_none() {
             let item = self.b.body_mut().item;
-            let facts = std::mem::take(&mut self.facts);
+            let facts = self.spec.take_facts();
             self.cx.init.borrow_mut().facts.insert(item, facts);
         }
-        if !self.crossing_closures.is_empty() {
+        if !self.spec.crossing_closures.is_empty() {
             let b = self.b.body();
             let topo = hd_tir::ir::Topology::new(b);
             let send = self.cx.names.known.send;
-            let roots: Vec<crate::crossing::Root> = (self.crossing_closures.iter())
+            let roots: Vec<crate::crossing::Root> = (self.spec.crossing_closures.iter())
                 .map(|&(i, marker)| crate::crossing::Root {
                     node: b.syn[i as usize],
                     send: marker == send,
@@ -7199,8 +6965,8 @@ impl Ck<'_, '_> {
         // A generic parameter's waiting call bound that one implementation alone
         // can satisfy fixes its open classes before they take their defaults
         // (`types.literal.local.obligation.single`).
-        for i in 0..self.pending.len() {
-            let g = self.pending[i];
+        for i in 0..self.spec.pending.len() {
+            let g = self.spec.pending[i];
             if matches!(g.kind, Waiting::Bound { .. })
                 && matches!(g.region_source, Some(RegionSource::Bound(..)))
             {
@@ -7221,7 +6987,7 @@ impl Ck<'_, '_> {
         self.close_ref_params(0);
         // A parameter only `never` arguments met is `never`
         // (`types.lct.never.all`); its bounds then fail like any other's.
-        for v in std::mem::take(&mut self.never_args) {
+        for v in self.spec.never_args_mut().take() {
             if matches!(pool.get(self.infer.shallow(pool, v)), TyData::Infer(_)) {
                 let _ = self.infer.unify(pool, v, Ty::NEVER);
             }
@@ -7235,13 +7001,13 @@ impl Ck<'_, '_> {
         // can decide it now.
         self.take_literal_defaults(None);
         let mut defaults = Defaults::Receiver;
-        while !self.pending.is_empty() {
+        while !self.spec.pending.is_empty() {
             let mut settled = false;
-            for g in std::mem::take(&mut self.pending) {
+            for g in self.spec.pending_mut().take() {
                 if self.settle_goal(g, defaults, true)? {
                     settled = true;
                 } else {
-                    self.pending.push(g);
+                    self.spec.pending_mut().push(g);
                 }
             }
             if !settled {
@@ -7251,7 +7017,7 @@ impl Ck<'_, '_> {
                 defaults = Defaults::All;
             }
         }
-        for g in std::mem::take(&mut self.pending) {
+        for g in self.spec.pending_mut().take() {
             if let Waiting::Call { method } = g.kind {
                 self.ambiguous_call(g, method)?;
             }
@@ -7460,7 +7226,7 @@ impl Ck<'_, '_> {
         }
         if !self.diags.has_errors()
             && !self.cx.results.borrow().has_errors()
-            && !self.read_poison_name
+            && !self.spec.read_poison_name
         {
             let mut reported = false;
             for (i, &before) in open.iter().enumerate().take(n) {
@@ -7478,6 +7244,7 @@ impl Ck<'_, '_> {
                     let node = self.cx.src.parse.tree.node(at);
                     let span = self.cx.src.span(node);
                     if self
+                        .spec
                         .absorbed
                         .iter()
                         .any(|a| a.file == span.file && a.lo <= span.lo && span.hi <= a.hi)
@@ -7561,12 +7328,12 @@ impl Ck<'_, '_> {
         // local-reference capture keeps its loan rather than another owner.
         // `Move` needs the liveness pass and is not chosen yet.
         let modes: Vec<hd_tir::ir::CaptureMode> = {
-            let changed = std::mem::take(&mut self.changed_locals);
+            let changed = self.spec.changed_locals_mut().take();
             // A crossing closure takes each capture as it is: copied, or
             // moved when it is not `Copy` (`fn.crossing.mode.copy`,
             // `fn.crossing.mode.move`).
             let mut crossing = vec![false; self.b.body().cap_local.len()];
-            for &(i, _) in &self.crossing_closures {
+            for &(i, _) in &self.spec.crossing_closures {
                 let body = self.b.body_mut();
                 // `fn.crossing.once`: its body takes its captures.
                 let sub = body.data[i as usize][0] as usize;
@@ -7637,18 +7404,20 @@ impl Ck<'_, '_> {
                 TyData::Prim(p) => Some(p),
                 _ => None,
             };
-            for i in 0..self.comparison_tys.len() {
-                let (l, r) = self.comparison_tys[i];
+            for i in 0..self.spec.comparison_tys.len() {
+                let (l, r) = self.spec.comparison_tys[i];
                 let (left, right) = (primitive(&mut self, l), primitive(&mut self, r));
-                if let Some(fact) = self.tool_facts.comparisons.get_mut(i) {
+                if let Some(fact) = self.spec.tool_facts_mut().comparisons.get_mut(i) {
                     fact.left = left;
                     fact.right = right;
                 }
             }
-            self.tool_facts.settle_discarded_effects(self.b.body());
+            self.spec
+                .tool_facts_mut()
+                .settle_discarded_effects(self.b.body());
         }
         self.wire_params_finish();
-        let errors = self.diags.has_errors() || self.read_poison_name;
+        let errors = self.diags.has_errors() || self.spec.read_poison_name;
         let tolerated: &[u8] = if errors { &[4] } else { &[] };
         // The backend reads each reference's kind as written (`refs.rs`).
         self.lower_body_refs();
@@ -7707,7 +7476,8 @@ impl Ck<'_, '_> {
         if let Some(sink) = &self.cx.source_facts
             && (!self.diags.has_errors() || sink.borrow().with_errors)
         {
-            sink.borrow_mut().extend(self.tool_facts);
+            sink.borrow_mut()
+                .extend(std::mem::take(self.spec.tool_facts_mut()));
         }
         Ok((body, ret, facts))
     }

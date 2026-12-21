@@ -19,20 +19,21 @@ impl Ck<'_, '_> {
         if pool.has_infer(ty) || pool.has_poison(ty) {
             return false;
         }
-        let mark = self.infer.trial_mark();
         // BodyMemo's canonical entries survive inference rollback. Reuse
         // a separate advice memo instead of rebuilding folds per error.
         std::mem::swap(&mut self.memo, &mut self.advice_memo);
         let fuel = self.fuel;
-        let answer = self.solve(TraitRef {
+        let tref = TraitRef {
             trait_,
             self_ty: ty,
             args: pool.list(&[]),
+        };
+        let holds = self.probe(|ck| {
+            matches!(ck.solve(tref), Ok(Answer::Holds { evidence, obligations, .. }) if obligations.is_empty() && !matches!(evidence, Evidence::Poison))
         });
         self.fuel = fuel;
         std::mem::swap(&mut self.memo, &mut self.advice_memo);
-        self.infer.rollback_trial(mark);
-        matches!(answer, Ok(Answer::Holds { evidence, obligations, .. }) if obligations.is_empty() && !matches!(evidence, Evidence::Poison))
+        holds
     }
 
     /// An existing Default name, or one cached-position import, only when

@@ -70,7 +70,7 @@ impl Ck<'_, '_> {
     /// `ref.elem.writable`).
     pub(crate) fn place_writable(&mut self, p: &Place, use_: Use<'_>, at: NodeRef<'_>) -> bool {
         let why = match p.root {
-            Root::Local(l, _) if self.mut_locals.contains(l) => {
+            Root::Local(l, _) if self.spec.mut_locals.contains(l) => {
                 // A field write notes its parameter write where it stores.
                 if matches!(use_, Use::Receiver(_)) {
                     self.note_param_write(l, at.index());
@@ -115,7 +115,7 @@ impl Ck<'_, '_> {
                 let name = self.cx.names.text(sym).to_owned();
                 let decl = Decl {
                     short: flags & local_flags::SHORT != 0,
-                    using: self.using_locals.contains(l),
+                    using: self.spec.using_locals.contains(l),
                     param: flags & local_flags::PARAM != 0,
                     syn,
                 };

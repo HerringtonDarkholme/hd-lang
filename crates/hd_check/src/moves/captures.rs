@@ -254,7 +254,7 @@ impl Ck<'_, '_> {
                 // intrinsic or a provider may keep what it is given.
                 let kept = providers
                     || matches!(tag, Tag::Intrinsic | Tag::With | Tag::ContextNew)
-                    || (tag == Tag::Closure && !self.scoped_closures.contains(&b.syn[i]));
+                    || (tag == Tag::Closure && !self.spec.scoped_closures.contains(&b.syn[i]));
                 if kept {
                     escape(&mut escaped, &scratch);
                 }
