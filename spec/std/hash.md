@@ -104,7 +104,7 @@ fn digest() -> u64:
 | r[std-hash.bytes.result] `Result[T, E]` | `.Ok(value)` or `.Err(error)` | the tag byte `0`, then the bytes of `value`, for `.Ok`; the tag byte `1`, then the bytes of `error`, for `.Err` |
 
 1. r[std-hash.bytes.exact] Each standard implementation of `Hash` writes exactly the bytes of the table above. So a value's `Fnv1a` digest is the same in every implementation.
-2. r[std-hash.bytes.typed-methods] A standard `Hash` implementation may write integer bytes or a string's bytes through the corresponding [typed `Hasher` method](../lang/09-traits.md#r-trait.hash.typed-methods), since it writes the same byte sequence as `write`.
+2. r[std-hash.bytes.typed-methods] A standard `Hash` implementation may use the corresponding [typed `Hasher` method](../lang/09-traits.md#r-trait.hash.typed-methods) for integer or string bytes. It writes the same byte sequence as `write`.
 3. r[std-hash.bytes.derive-enum] A derived `Hash` on an enum writes the variant's zero-based index as a `u32`, before the members that [`std-hash.derive.hash.enum`](#r-std-hash.derive.hash.enum) lists.
 4. r[std-hash.bytes.derive-data] A derived `Hash` on a struct writes no tag, only the bytes of its members in the order of [`std-hash.derive.hash.data`](#r-std-hash.derive.hash.data).
 
@@ -208,7 +208,7 @@ fn digest() -> u64:
 1. r[std-hash.fnv1a.declarations] `std.hash` declares `Fnv1a` with private fields, imported with `use std.hash.Fnv1a`.
 2. r[std-hash.fnv1a.algorithm] `Fnv1a` computes 64-bit FNV-1a over the bytes written to it, by the table above.
 3. r[std-hash.fnv1a.new-value] `Fnv1a::new() -> Fnv1a` returns a hasher value whose state is the offset basis.
-4. r[std-hash.fnv1a.write] `Fnv1a` implements `Hasher`. Its `write(bytes)` processes each byte in order, so two writes give the state of one write of both byte lists joined.
+4. r[std-hash.fnv1a.write] `Fnv1a` implements `Hasher`. Its `write(bytes)` processes bytes in order. Two successive writes leave `Fnv1a` in the same state as one write of the concatenated bytes.
 5. r[std-hash.fnv1a.finish] `finish(self) -> u64` returns the state and does not change it.
 6. r[std-hash.fnv1a.typed-writes] `Fnv1a` overrides every [typed `Hasher` method](../lang/09-traits.md#r-trait.hash.typed-methods) to process the specified bytes without building a list.
 7. r[std-hash.fnv1a.fixed] The algorithm has no seed and no key. So the same bytes give the same digest in every run, program, implementation, and toolchain version, and a program may persist it.
