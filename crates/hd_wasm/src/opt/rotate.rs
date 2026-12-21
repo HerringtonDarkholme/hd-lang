@@ -76,7 +76,7 @@ fn nonempty(
             let back = s.depth[i] - s.depth[head] - 1;
             continues |= *d as usize == back;
             exits |= *d as usize > back;
-        } else if matches!(ins, Op(I::BrTable(..)) | Ins::LoadAll) {
+        } else if matches!(ins, Op(I::BrTable(..))) {
             return None;
         }
     }
@@ -161,7 +161,7 @@ fn guarded(b: &[Ins], s: &Structure, head: usize, visit: &mut impl FnMut()) -> O
         visit();
         if matches!(ins, Op(I::LocalSet(x) | I::LocalTee(x)) if *x == cond.0 || *x == cond.1)
             || matches!(ins, Op(I::Br(d) | I::BrIf(d)) if *d as usize == s.depth[i] - s.depth[head] - 1)
-            || matches!(ins, Op(I::BrTable(..)) | Ins::LoadAll)
+            || matches!(ins, Op(I::BrTable(..)))
         {
             return None;
         }

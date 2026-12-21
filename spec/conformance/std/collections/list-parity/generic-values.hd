@@ -1,5 +1,4 @@
 # test: new List mutations preserve generic payloads and their snapshots
-# expect: test
 # Spec std/collections: std-collections.list.swap-remove, std-collections.list.splice-borrow, std-collections.list.dedup-key-once.
 
 use std.testing.assert_equal

@@ -1,5 +1,4 @@
 # test: require returns for a true condition that reads a capture, and evaluates it exactly once
-# expect: test
 use std.contract.require
 
 struct Calls:

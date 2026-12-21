@@ -48,15 +48,13 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
     legacy := pattern(r"^# expect-(error|warning|panic):")?
     header := pattern(r"^# [a-z][a-z-]*:")?
     accepted := pattern(
-        r"^# (test|expect|fixture-runtime-profile|fixture-runtime-scenario|fixture-runtime-pending-function|fixture-package-role|fixture-test-layout|fixture-package-tree|fixture-target|expect-stdout|expect-empty-stdout): ",
+        r"^# (test|fixture-runtime-profile|fixture-runtime-scenario|fixture-runtime-pending-function|fixture-package-role|fixture-test-layout|fixture-package-tree|fixture-target|expect-stdout|expect-empty-stdout): ",
     )?
     marker := pattern(r"# (diagnostic|warning|panic): ")?
-    expectation := pattern(r"^# expect: (parse|accept|test)\s*$")?
     let mut old: List[string] = []
     let mut unknown: List[string] = []
     let mut packages: Map[string, List[string]] = {}
     let mut targets: List[string] = []
-    let mut expectations: List[string] = []
     let mut trees: List[(string, string)] = []
     # cost: one directory walk and one line scan, with a fixed set of regexes.
     # Indexed contents from fixture validation avoid re-reading those files.
@@ -85,8 +83,6 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
                 tree_values.push(line.slice("# fixture-package-tree: ".len(), line.len()))
             if line.starts_with("# fixture-target: ") && line != "# fixture-target: wasm32":
                 targets.push(location(file, index, line))
-            if line.starts_with("# expect: ") && !expectation.is_match(line):
-                expectations.push(location(file, index, line))
         if !tree_values.is_empty():
             trees.push((path, tree_values.join("\n")))
     if !old.is_empty():
@@ -118,8 +114,6 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
             return .Ok(failed("fixture $path takes $value, which the tree already holds"))
     if !targets.is_empty():
         return .Ok(failed("fixture names a target other than wasm32", targets))
-    if !expectations.is_empty():
-        return .Ok(failed("fixture uses an undefined # expect: value", expectations))
     .Ok(.None)
 
 fn examples(text: string) -> bool:
@@ -239,14 +233,10 @@ tests:
             for (text, message) in [
                 ("# expect-error: x\n# odd: x\n", "legacy file-level fixture expectations found"),
                 (
-                    "# odd: x\n# fixture-target: native\n",
+                    "# expect: test\n# fixture-target: native\n",
                     "fixture uses a header directive not defined in conformance/README.md",
                 ),
-                (
-                    "# fixture-target: native\n# expect: nope\n",
-                    "fixture names a target other than wasm32",
-                ),
-                ("# expect: nope\n", "fixture uses an undefined # expect: value"),
+                ("# fixture-target: native\n", "fixture names a target other than wasm32"),
                 (
                     "# fixture-package-tree: missing/case.hd\n",
                     "fixture case.hd names a missing package tree missing",
@@ -262,7 +252,7 @@ tests:
             assert_equal(problem.output, ["/spec/conformance/case.hd:1:# expect-error: x"])
             write_text!(
                 Path("/spec/conformance/case.hd"),
-                "# expect-stdout:\n# expect: accept\t\n# fixture-target: wasm32\n",
+                "# expect-stdout:\n# fixture-target: wasm32\n",
             )
                 .expect("fixture")
             assert(headers!(Path("/spec"), &{}).expect("headers").is_none())

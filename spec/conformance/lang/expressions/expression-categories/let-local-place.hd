@@ -1,5 +1,4 @@
 # test: a let local is a place that assignment and compound assignment store to
-# expect: test
 # Spec 05 Places: expr.place.local.
 fn doubled(n: i32) -> i32:
     let total = +0

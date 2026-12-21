@@ -1,5 +1,4 @@
 # test: list draining borrows its receiver and preserves the unselected elements
-# expect: test
 # Spec std/collections: std-collections.list.drain, std-collections.list.drain-bounds.
 
 fn first(items: &mut List[string]) -> string:

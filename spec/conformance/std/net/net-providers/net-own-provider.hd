@@ -4,7 +4,6 @@
 # std-net.error.address, std-net.error.not-granted, std-net.error.dns,
 # std-net.error.refused, std-net.connect, std-net.listen,
 # std-net.bind-udp, std-net.mut-ref.reference-values, and std-net.handles.decl-borrowed-address.
-# expect: test
 use std.net.{Net, NetError, TcpListener, TcpStream, UdpSocket}
 struct NoNetwork: pass
 

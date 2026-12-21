@@ -1,6 +1,5 @@
 # test: user-defined iterators and generic bounds drive for without an Iterable implementation
 # Spec 06 Iteration Protocols: flow.for.iterator.owned-binding, flow.for.iterator.evaluate-once, flow.for.iterator.copy-preserves-source, flow.for.iterator.reference-progress.
-# expect: test
 struct Countdown:
     remaining: i32
 

@@ -1,5 +1,4 @@
 # test: unique list capacity, searches, bulk moves and draining preserve ownership and order
-# expect: test
 # Spec std/collections List: std-collections.list.capacity, std-collections.list.reserve, std-collections.access.extend, std-collections.helper.contains-borrowed, std-collections.helper.contains-borrowed, std-collections.list.reverse, std-collections.helper.dedup-in-place, std-collections.list.split-off, std-collections.list.append, std-collections.list.drain, std-collections.list.binary-search.
 
 struct Item:

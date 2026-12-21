@@ -3,7 +3,6 @@
 # Also covers std-net.timeout.host-time, std-net.scripted.received-connect,
 # std-net.scripted.failing, std-net.scripted.queue, and
 # std-net.scripted.closed-error.
-# expect: test
 use std.net.{
     Net,
     NetError,

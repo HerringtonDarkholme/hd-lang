@@ -1,5 +1,4 @@
 # test: a deeper line starting with '.name' continues the previous logical line
-# expect: parse
 
 enum Step:
     Add

@@ -1,6 +1,5 @@
 # test: max-by clones non-Copy collection elements independently
 # Spec std/collections: std-collections.list.max-by.clone-elements.
-# expect: test
 
 use std.cmp.Ordering
 

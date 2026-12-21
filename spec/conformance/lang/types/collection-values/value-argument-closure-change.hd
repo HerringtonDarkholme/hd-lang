@@ -1,6 +1,5 @@
 # test: a list, map or struct passed by value is the callee's own copy, so a closure the callee calls that changes the caller's list leaves the callee's value as passed
 # Spec 04 Collection Values: types.coll.move, types.coll.clone.
-# expect: test
 struct Bag:
     items: List[i32]
 

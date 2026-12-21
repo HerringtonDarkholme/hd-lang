@@ -1,7 +1,6 @@
 # test: writes through one borrowed parameter never reach another's list
 # Spec 13 References: ref.excl.params.disjoint.
 # Spec 04 Collection Values: types.coll.move.
-# expect: test
 
 struct Table:
     rows: List[List[i32]]

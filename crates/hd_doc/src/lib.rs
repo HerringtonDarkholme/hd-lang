@@ -808,11 +808,27 @@ fn from_root(links: &Links<'_>, text: &str, module: &str, ext: &str) -> String {
     )
 }
 
+/// What every HTML page's top bar shows (`cli.doc.top-bar`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bar<'a> {
+    /// `--site-nav`: the site's own links, which replace the bar's
+    /// (`cli.doc.site-nav`).
+    pub site_nav: Option<&'a str>,
+    /// The package's version, from its release tags (`cli.doc.top-bar.version`).
+    pub version: Option<&'a str>,
+    /// The web address of `[package] repository`
+    /// (`cli.manifest.repository`).
+    pub repository: Option<&'a str>,
+    /// `[[doc.link]]`: each label and web address, in order
+    /// (`cli.manifest.doc-link`).
+    pub links: &'a [(String, String)],
+}
+
 /// Every output file of `hd doc` (`cli.doc.files`): each module's pages,
 /// each item's HTML page, the entry page, `llms.txt` and `llms-full.txt`.
-/// `site_nav` is the HTML of `--site-nav` (`cli.doc.site-nav`).
+/// `bar` is what each HTML page's top bar shows.
 #[must_use]
-pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
+pub fn render(p: &Package<'_>, bar: &Bar<'_>) -> Rendered {
     let impl_lines = impls::impl_lines(p.root, p.ifaces);
     let mut all = Links::new(p);
     all.index_impls(&impl_lines);
@@ -924,7 +940,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
                     intro: &page.intro,
                     marks: &pages::marks::labels(&page.marks),
                     kind: None,
-                    site_nav,
+                    bar,
                 },
                 &page.html,
             ),
@@ -943,7 +959,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
                         intro: "",
                         marks: &item.marks,
                         kind: Some(item.kind),
-                        site_nav,
+                        bar,
                     },
                     &item.html,
                 ),
@@ -993,7 +1009,7 @@ pub fn render(p: &Package<'_>, site_nav: Option<&str>) -> Rendered {
                 intro: &index.intro,
                 marks: "",
                 kind: None,
-                site_nav,
+                bar,
             },
             &index.html,
         ),

@@ -1,5 +1,4 @@
 # test: serve! runs `concurrency` worker loops (at least one) that share the caller's providers, returns a provider failure after its workers end, and releases each request before its worker accepts the next
-# expect: test
 use std.console.{Console, MemoryConsole}
 use std.http.{
     CancelReason,

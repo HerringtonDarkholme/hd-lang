@@ -1,5 +1,4 @@
 # test: a row alias's right side is a row after $, of keys or of another alias
-# expect: test
 # Spec 11 Row Aliases: req.row.alias.dollar.
 trait Tag:
     fn name(&self) -> string

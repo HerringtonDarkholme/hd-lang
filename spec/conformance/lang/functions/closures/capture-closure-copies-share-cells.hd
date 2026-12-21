@@ -1,6 +1,5 @@
 # test: copies of a closure share its cells, whenever the copy was made
 # Spec 07 Copied And Shared Captures: fn.capture.copies, fn.capture.call.any, fn.capture.cell.fresh.
-# expect: test
 struct Handler:
     step: fn() -> i32
 

@@ -1,5 +1,4 @@
 # test: a public function without a requirement clause may use a key that a $.with block in its body provides
-# expect: test
 # Spec 11 Omitted Requirement Clauses: req.row.omitted.empty.body.
 trait Tag:
     fn name(&self) -> string

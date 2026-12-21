@@ -1,5 +1,4 @@
 # test: () against a rest-only tuple type is a tuple whose rest is empty
-# expect: test
 # Spec 05 Tuple Expressions: expr.tuple.rest.collect, expr.tuple.rest.value.
 fn count(values: (List[i32]...,)) -> usize:
     values._0.len()

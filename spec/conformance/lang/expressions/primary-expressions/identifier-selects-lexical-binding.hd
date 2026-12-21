@@ -1,5 +1,4 @@
 # test: an identifier evaluates the declaration or local binding that lexical resolution selects
-# expect: test
 # Spec 05 Names: expr.name.identifier.
 LEVEL := +1
 

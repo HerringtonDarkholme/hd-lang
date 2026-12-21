@@ -1,5 +1,4 @@
 # test: matching a mutable reference to an option lends its non-copyable payload and changes it in place
-# expect: test
 # Spec 13 Matching Through A Reference: ref.match.borrow.
 
 fn append(value: &mut Option[List[string]], item: string) -> usize:

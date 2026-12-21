@@ -2,7 +2,6 @@
 # Spec std/process Command: std-process.command.new-ref, std-process.command.arg-ref, std-process.command.args-ref,
 # std-process.command.env-set, std-process.command.current-dir-ref, std-process.command.stdin-ref, std-process.command.run,
 # std-process.command.eq-stdio, and std-process.command.debug.
-# expect: test
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutput, ScriptedProcess}
 

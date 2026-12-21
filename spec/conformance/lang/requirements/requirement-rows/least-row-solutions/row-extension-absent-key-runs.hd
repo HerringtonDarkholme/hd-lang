@@ -1,5 +1,4 @@
 # test: a callback whose row lacks the discharged key runs with its own providers
-# expect: test
 trait Logger:
     fn prefix(&self) -> string
 

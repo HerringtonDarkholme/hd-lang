@@ -1,5 +1,4 @@
 # test: a generated error enum preserves const parameters
-# expect: accept
 use std.error.Error
 @error
 enum Failure[N < const i32]:

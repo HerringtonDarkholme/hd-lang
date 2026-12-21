@@ -1,5 +1,4 @@
 # test: a row parameter is written by its name inside a row, alone or beside a key
-# expect: test
 # Spec 11 Row Parameters: req.row.param.marked.use.
 trait Tag:
     fn name(&self) -> string

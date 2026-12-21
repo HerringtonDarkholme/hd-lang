@@ -1,5 +1,4 @@
 # test: .Variant selects a variant of the enum its expected type fixes
-# expect: test
 # Spec 05 Names: expr.name.contextual.
 enum Status:
     Queued

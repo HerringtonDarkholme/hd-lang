@@ -1,0 +1,48 @@
+commit refs/heads/main
+mark :1
+author Fixture <fixture@example.com> 1790000000 +0000
+committer Fixture <fixture@example.com> 1790000000 +0000
+data <<END
+first release
+END
+M 644 inline tools/shop/hd.toml
+data <<END
+[package]
+name = "shop"
+repository = "github.com/acme/tools/shop"
+
+[[doc.link]]
+name = "Guide"
+url = "https://shop.example/guide"
+END
+M 644 inline tools/shop/src/lib.hd
+data <<END
+## Prices for the shop.
+
+## The price with tax.
+pub fn with_tax(price: i32) -> i32:
+    price + price / 10
+END
+
+commit refs/heads/main
+mark :2
+author Fixture <fixture@example.com> 1790000600 +0000
+committer Fixture <fixture@example.com> 1790000600 +0000
+data <<END
+a later change
+END
+from :1
+M 644 inline tools/shop/src/lib.hd
+data <<END
+## Prices for the shop.
+
+## The price with tax, rounded down.
+pub fn with_tax(price: i32) -> i32:
+    price + price / 10
+END
+
+reset refs/tags/tools/shop/v1.2.0
+from :1
+
+reset refs/tags/v9.0.0
+from :1

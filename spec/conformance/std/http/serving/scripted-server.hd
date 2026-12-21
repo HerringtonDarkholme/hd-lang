@@ -1,5 +1,4 @@
 # test: ScriptedServer admits queued requests in order, records whole responses in request order, answers 503 for admission and a graceful stop, and stops when its queue ends
-# expect: test
 use std.console.{Console, MemoryConsole}
 use std.encoding.{Deserialize, Serialize}
 use std.http.{HttpServer, Request, RequestInfo, Response, ScriptedServer, ServerLimits, serve}

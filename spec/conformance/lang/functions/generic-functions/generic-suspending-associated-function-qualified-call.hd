@@ -1,5 +1,4 @@
 # test: suspending associated functions preserve generic results through qualified bang calls
-# expect: test
 
 struct Identity: pass
 

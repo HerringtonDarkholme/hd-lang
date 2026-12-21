@@ -72,8 +72,7 @@ fn plan(
         }
         let blocked = match b[i] {
             Ins::Op(I::Br(n) | I::BrIf(n)) => n as usize == s.depth[i] - depth,
-            Ins::LoadAll
-            | Ins::Op(
+            Ins::Op(
                 I::BrTable(..) | I::AtomicFence | I::I32AtomicLoad(_) | I::I64AtomicLoad(_),
             ) => true,
             Ins::Op(I::LocalSet(x) | I::LocalTee(x)) => {

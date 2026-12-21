@@ -1,6 +1,5 @@
 # test: a break in a nested loop targets that loop, so the outer infinite loop still has type never
 # Spec 06 Infinite Loops: flow.while.infinite.exit, flow.break.
-# expect: test
 fn first_row_total(rows: List[List[i32]], limit: i32) -> i32:
     let row = 0
     while true:

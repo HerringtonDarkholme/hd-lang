@@ -1,7 +1,6 @@
 # test: ProcessError.Exited compares by complete output, prints its fields, and shows its text
 # Spec std/process Process Errors: std-process.error.display.exited-output, std-process.error.debug-output-fields,
 # and std-process.error.equal.
-# expect: test
 use std.process.{ProcessError, ProcessOutput}
 
 tests:

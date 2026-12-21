@@ -1,5 +1,4 @@
 # test: the spread evaluates first, then explicit fields in source order
-# expect: test
 struct Log:
     text: string
 

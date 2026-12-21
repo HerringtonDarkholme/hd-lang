@@ -1,5 +1,4 @@
 # test: data patterns label fields with ':'; payload patterns keep '='
-# expect: accept
 
 struct Point:
     x: i32

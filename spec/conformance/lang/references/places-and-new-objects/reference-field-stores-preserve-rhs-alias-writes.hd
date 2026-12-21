@@ -2,7 +2,6 @@
 # Spec 13 References: ref.place.alias, ref.write.field.
 # Spec 04 Collection Values: types.coll.move.
 # Spec 05 Compound Assignment: expr.assign.compound.meaning.
-# expect: test
 
 struct Pair:
     a: i32

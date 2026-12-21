@@ -307,6 +307,61 @@ impl Git {
         Ok(tag)
     }
 
+    /// The version of HEAD for a package in this worktree, as a dependent
+    /// would pin it (`cli.doc.top-bar.version`): the greatest of its version
+    /// tags on HEAD, else the pseudo-version of HEAD after its closest
+    /// earlier tag (`module.version.pseudo`). `None` outside a git work tree
+    /// or before its first commit.
+    /// cost: four bounded local git processes, and one pass over the tags.
+    pub fn package_version(&self, package: &Path) -> Result<Option<hd_project::Version>, GitError> {
+        let mut command = git_command();
+        command.stdin(Stdio::null()).current_dir(package).args([
+            "rev-parse",
+            "--absolute-git-dir",
+            "--show-prefix",
+            "HEAD",
+        ]);
+        let out = run_bounded(command, "rev-parse", LOCAL_LIMIT, None)?;
+        if !out.status.success() {
+            return Ok(None);
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut lines = text.lines();
+        let (Some(dir), Some(prefix), Some(head)) = (lines.next(), lines.next(), lines.next())
+        else {
+            return Ok(None);
+        };
+        let repo = Path::new(dir);
+        let directory = prefix.trim_end_matches('/');
+        let versions = |tags: Vec<String>| {
+            tags.iter()
+                .filter_map(|t| crate::version::directory_tag_version(directory, t))
+                .max()
+        };
+        let on_head = self.must(
+            "for-each-ref",
+            LOCAL_LIMIT,
+            &[
+                &git_dir(repo),
+                "for-each-ref",
+                &format!("--points-at={head}"),
+                "--format=%(refname)",
+                "refs/tags/",
+            ],
+        )?;
+        let tagged = on_head
+            .lines()
+            .filter_map(|l| l.strip_prefix("refs/tags/"))
+            .map(str::to_owned)
+            .collect();
+        if let Some(version) = versions(tagged) {
+            return Ok(Some(version));
+        }
+        let base = versions(self.merged_tags(repo, head)?);
+        let time = self.commit_time(repo, head)?;
+        Ok(crate::query::pseudo_version(base.as_ref(), &time, head))
+    }
+
     /// Makes a new bare repository at `repo` to fetch into.
     pub fn init(&self, repo: &Path) -> Result<(), GitError> {
         self.must(

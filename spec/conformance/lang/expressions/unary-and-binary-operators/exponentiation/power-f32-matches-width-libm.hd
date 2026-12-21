@@ -1,5 +1,4 @@
 # test: f32 power uses the same-width libm result, directly and through a Float bound
-# expect: test
 use std.num.Float
 
 fn power[T < Float](x: T, y: T) -> T:

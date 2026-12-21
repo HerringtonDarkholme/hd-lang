@@ -1,5 +1,4 @@
 # test: separate map seeds preserve iteration, lookup, emptying, and reuse
-# expect: test
 # Spec std/hash: std-hash.map.order-independent, std-hash.map.seed-empty.
 
 fn key(index: usize) -> string:

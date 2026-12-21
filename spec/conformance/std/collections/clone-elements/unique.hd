@@ -1,6 +1,5 @@
 # test: unique borrows non-Copy keys and clones each first element into its result
 # Spec std/collections: std-collections.list.unique.clone-elements.
-# expect: test
 
 @derive(Eq, Hash)
 struct CopyToken:

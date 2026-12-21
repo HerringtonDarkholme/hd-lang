@@ -1,5 +1,4 @@
 # test: a delegated method's inputs follow the trait method's inputs tuple, a rest element included
-# expect: test
 trait Tally:
     fn tally(self, values...: List[i32]) -> usize
 

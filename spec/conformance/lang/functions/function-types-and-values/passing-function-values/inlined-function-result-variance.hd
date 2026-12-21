@@ -1,6 +1,5 @@
 # test: inlined factories preserve function result variance
 # Spec: fn.type.declared-variance; fn.type.variance-repr.
-# expect: test
 use std.meta.cold
 
 @cold

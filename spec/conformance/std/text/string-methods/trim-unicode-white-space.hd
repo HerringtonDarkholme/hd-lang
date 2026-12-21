@@ -1,5 +1,4 @@
 # test: trim removes exactly the Unicode White_Space property at both ends
-# expect: test
 tests:
     use std.testing.assert_equal
 

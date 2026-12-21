@@ -1,5 +1,4 @@
 # test: a 13-element tuple derives Debug and Eq through tuple templates, with no size limit
-# expect: test
 # Spec 09 Derived Tuple Implementations: trait.target.tuple.templates and trait.target.tuple.no-limit;
 # Debug Trait: trait.debug.tuples (owner decision O3b, batch 36, 2026-10-01).
 tests:

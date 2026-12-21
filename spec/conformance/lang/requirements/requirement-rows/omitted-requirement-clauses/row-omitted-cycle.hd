@@ -1,5 +1,4 @@
 # test: private functions that call each other in a cycle infer the least rows that satisfy both
-# expect: test
 # Spec 11 Omitted Requirement Clauses: req.row.omitted.cycle.
 trait Tag:
     fn name(&self) -> string

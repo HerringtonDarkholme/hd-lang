@@ -1,5 +1,4 @@
 # test: map-retain preserves values and copy independence
-# expect: test
 # Spec std/collections: std-collections.map.retain.
 
 tests:

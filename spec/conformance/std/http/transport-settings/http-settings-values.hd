@@ -1,7 +1,6 @@
 # test: transport setting values validate literal DNS servers and PEM structure, and their errors display
 # Spec std/http Transport Settings: std-http.settings.dns-servers, std-http.settings.dns-servers.literal, std-http.settings.dns-servers.invalid, std-http.settings.certificate, std-http.settings.identity, std-http.settings.identity.key-labels, std-http.settings.identity.invalid, std-http.settings.pem, std-http.settings.config-error.
 # Also covers std-http.settings.value-traits, std-http.settings.config-error.traits, std-http.error.unsupported-setting, std-http.error.unsupported-setting-display, std-http.error.permanent-kinds.
-# expect: test
 use std.http.{Certificate, DnsResolver, HttpConfigError, HttpError, Identity, dns_servers}
 
 fn pem(label: string, body: string) -> string:

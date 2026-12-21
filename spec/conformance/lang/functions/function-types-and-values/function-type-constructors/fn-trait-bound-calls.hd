@@ -1,5 +1,4 @@
 # test: functions and closures call through Fn bounds
-# expect: test
 use std.ops.Fn
 
 trait Scale:

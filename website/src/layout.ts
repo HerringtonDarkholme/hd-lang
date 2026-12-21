@@ -108,6 +108,8 @@ const PRIMARY: readonly [label: string, output: string, current: (output: string
 /**
  * The site's links for the top bar of the std pages, which
  * `hd doc --std --site-nav` writes as they are (website/src/std-doc.ts).
+ * The bar's GitHub icon, on the right, is hd doc's own link to std's
+ * source (cli.doc.top-bar.std; owner, 2026-12-21).
  */
 export function siteNav(base: string, playground: boolean): string {
   // Only a site that ships the matching browser compiler offers example runs.
@@ -115,7 +117,7 @@ export function siteNav(base: string, playground: boolean): string {
     ? ` data-example-repl="${escapeHtml(base)}${REPL_SCRIPT}" data-example-worker="${escapeHtml(base)}${PLAYGROUND_APP_DIR}/assets/worker.js"`
     : "";
   const links = PRIMARY.map(([label, output]) => `<a href="${link(base, output)}">${label}</a>`);
-  return `<nav class="site-nav" aria-label="Site"><a class="site-brand" href="${base}"${repl}><img src="${base}assets/mark.svg" alt="" width="46" height="30">hd-lang</a>${links.join("")}<a href="${REPOSITORY_URL}">GitHub</a></nav>`;
+  return `<nav class="site-nav" aria-label="Site"><a class="site-brand" href="${base}"${repl}><img src="${base}assets/mark.svg" alt="" width="46" height="30">hd-lang</a>${links.join("")}</nav>`;
 }
 
 function primaryLinks(input: LayoutInput): string {

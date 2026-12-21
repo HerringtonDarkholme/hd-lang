@@ -1,5 +1,4 @@
 # test: backtick raw identifiers name fields, members, labels, parameters, and bindings
-# expect: accept
 
 struct Token:
     `type`: string

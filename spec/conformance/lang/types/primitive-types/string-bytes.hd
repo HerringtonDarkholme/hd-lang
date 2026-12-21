@@ -1,6 +1,5 @@
 # test: a string's length and index count bytes, and iteration is explicit
 # Spec 04 Strings, 05 String Indexing, 10 String Methods (Strings STR1-STR5).
-# expect: accept
 use std.text.{Bytes, CharIndices, Chars}
 
 fn initial(name: string) -> u8:

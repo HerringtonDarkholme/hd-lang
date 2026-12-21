@@ -1,5 +1,4 @@
 # test: omitted constant defaults may remove branches without changing explicit calls or default effects
-# expect: test
 
 fn choose(enabled: bool = false) -> i32:
     if enabled: +91 else: +7

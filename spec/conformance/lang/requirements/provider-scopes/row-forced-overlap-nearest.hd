@@ -1,5 +1,4 @@
 # test: when a forced row parameter lists a key the callee installs, the callback sees the callee's nearer provider
-# expect: test
 trait Tag:
     fn name(&self) -> string
 

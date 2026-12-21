@@ -1,5 +1,4 @@
 # test: system and environment reads return the same HostError
-# expect: test
 use std.error.Error
 use std.host.{Env, HostError, ScriptedEnv, ScriptedSys, Sys, env_as}
 

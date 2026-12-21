@@ -1,7 +1,6 @@
 # test: merged destinations retain value behavior and route a scripted child into one pipe
 # Spec std/process: std-process.stdio.output-destinations, std-process.stdio.merge,
 # std-process.stdio.merge-spawn, std-process.scripted.stdio-recording.
-# expect: test
 use std.io.Read
 use std.process.{Child, Command, Process, ProcessOutput, ScriptedChild, ScriptedProcess, Stdio}
 

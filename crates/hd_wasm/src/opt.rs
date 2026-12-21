@@ -4129,7 +4129,7 @@ fn effect(i: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
 
 /// What plain instruction `op` pops and pushes; `None` for control and
 /// for anything this table does not know.
-fn op_effect(op: &I) -> Option<(usize, usize)> {
+pub(crate) fn op_effect(op: &I) -> Option<(usize, usize)> {
     Some(match op {
         I::LocalGet(_) | I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_) => {
             (0, 1)

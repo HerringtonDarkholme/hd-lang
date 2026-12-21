@@ -4,7 +4,7 @@ use hd_cache::MemoryStore;
 use hd_driver::{Goal, Packages, build_packages};
 use hd_project::{MemorySources, SourceSet};
 
-use super::{DocFile, Module, Named, Package, lookup, page_stem, render, summary};
+use super::{Bar, DocFile, Module, Named, Package, lookup, page_stem, render, summary};
 
 const LIB: &str = "\
 ## Tools for the shop.
@@ -151,7 +151,7 @@ fn std_pages_match_external_imports() {
             std_documentation: None,
             examples: None,
         },
-        None,
+        &Bar::default(),
     );
     assert!(docs.export_errors.is_empty(), "{:?}", docs.export_errors);
     let mut src = MemorySources::default();
@@ -200,6 +200,10 @@ fn file<'a>(files: &'a [DocFile], path: &str) -> &'a str {
 }
 
 fn site(private: bool) -> Vec<DocFile> {
+    site_with(private, &Bar::default())
+}
+
+fn site_with(private: bool, bar: &Bar<'_>) -> Vec<DocFile> {
     let (ifaces, scopes, pages) = built(&[("src/lib.hd", LIB), ("src/text.hd", TEXT)]);
     let modules = [
         Module {
@@ -228,9 +232,79 @@ fn site(private: bool) -> Vec<DocFile> {
             std_documentation: None,
             examples: None,
         },
-        None,
+        bar,
     )
     .files
+}
+
+fn page<'a>(files: &'a [DocFile], path: &str) -> &'a str {
+    &files
+        .iter()
+        .find(|f| f.path == path)
+        .unwrap_or_else(|| panic!("no {path}"))
+        .text
+}
+
+/// `cli.doc.top-bar`: the bar names the package and links its own pages,
+/// version, repository and configured links, and nothing of hd-lang's.
+#[test]
+fn the_top_bar_shows_the_package_and_its_configured_links() {
+    let files = site(false);
+    let plain = page(&files, "pkg.html");
+    assert!(plain.contains("<span>shop</span>"), "{plain}");
+    assert!(plain.contains(">API reference</a></nav>"), "{plain}");
+    assert!(!plain.contains("hd-lang"), "{plain}");
+    assert!(!plain.contains("class=\"version\""), "{plain}");
+    assert!(!plain.contains("aria-label=\"GitHub\""), "{plain}");
+
+    let links = [(
+        "Guide".to_owned(),
+        "https://shop.example/guide?a=1&b=2".to_owned(),
+    )];
+    let files = site_with(
+        false,
+        &Bar {
+            site_nav: None,
+            version: Some("1.4.0"),
+            repository: Some("https://github.com/acme/shop"),
+            links: &links,
+        },
+    );
+    for path in ["pkg.html", "shop/text/index.html"] {
+        let Some(html) = files.iter().find(|f| f.path == path).map(|f| &f.text) else {
+            continue;
+        };
+        assert!(
+            html.contains(">API reference</a><a href=\"https://shop.example/guide?a=1&amp;b=2\">Guide</a></nav>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<span class=\"version\">v1.4.0</span>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<a href=\"https://github.com/acme/shop\" aria-label=\"GitHub\" title=\"GitHub\"><svg"),
+            "{html}"
+        );
+    }
+
+    // Another host gets the generic repository mark; a site's own links
+    // replace the bar's, and the version and repository stay.
+    let files = site_with(
+        false,
+        &Bar {
+            site_nav: Some("<nav class=\"site-nav\">S</nav>"),
+            version: Some("1.4.0"),
+            repository: Some("https://git.example.org/shop.git"),
+            links: &links,
+        },
+    );
+    let html = page(&files, "pkg.html");
+    assert!(!html.contains("id=\"topnav\""), "{html}");
+    assert!(!html.contains("Guide"), "{html}");
+    assert!(html.contains("<nav class=\"site-nav\">S</nav>"), "{html}");
+    assert!(html.contains("aria-label=\"Repository\""), "{html}");
+    assert!(html.contains("v1.4.0"), "{html}");
 }
 
 #[test]
@@ -621,7 +695,7 @@ fn link_files(private: bool) -> super::Rendered {
             std_documentation: None,
             examples: None,
         },
-        None,
+        &Bar::default(),
     )
 }
 
@@ -962,7 +1036,7 @@ fn links_and_pages_follow_reexports() {
             std_documentation: None,
             examples: None,
         },
-        None,
+        &Bar::default(),
     );
     let pkg = file(&out.files, "pkg.md");
     assert_eq!(pkg.matches("## `Thing`").count(), 1);
@@ -1128,7 +1202,7 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
             std_documentation: None,
             examples: None,
         },
-        None,
+        &Bar::default(),
     )
     .files;
     let md = file(&files, "index.md");
@@ -1185,7 +1259,7 @@ fn lifecycle_marks_show_beside_names_and_in_the_data() {
             std_documentation: None,
             examples: None,
         },
-        None,
+        &Bar::default(),
     )
     .files;
     let deprecated = "<small class=\"tag deprecated\">deprecated</small>";
@@ -1284,7 +1358,7 @@ fn interface_annotations_stand_above_their_declarations() {
             std_documentation: None,
             examples: None,
         },
-        None,
+        &Bar::default(),
     )
     .files;
     // The declaration block shows the item's and each member's annotations

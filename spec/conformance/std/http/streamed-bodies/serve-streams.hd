@@ -1,5 +1,4 @@
 # test: serve! sends a pipe written by wait_until work, ends it when the work ends, fails a write the client leaves unread for `deadline`, and hands an upload over `body` to reader()
-# expect: test
 use std.crypto.sha256.Sha256
 use std.http.{
     Body,

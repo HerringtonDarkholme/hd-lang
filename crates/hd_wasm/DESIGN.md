@@ -78,6 +78,10 @@ Unreachable functions and helpers do not enter the final module.
 
 Collection supplies concrete bodies and call targets; emission writes
 symbolic scalar functions; linking assigns function and table indices.
+Emission expands its suspension markers (`LoadAll`, `SpillBase`) before
+`Module::define`: no stored or linked body holds one. The link's cleanup
+phases, and the body checks a debug or checked build runs between them,
+are `hd_opt::steps::phases` (crates/hd_opt/DESIGN.md §3.2).
 
 ### 15.8 Deterministic Bytes
 

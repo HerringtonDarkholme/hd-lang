@@ -1,5 +1,4 @@
 # test: a copy-update reads the fields it copies when the spread is evaluated
-# expect: test
 # Spec 05 Copy-Update: expr.update.spread-first, expr.update.copy-time.
 struct Point:
     x: i32

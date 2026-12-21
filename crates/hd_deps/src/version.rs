@@ -25,11 +25,17 @@ pub fn tag_for_directory(directory: &str, version: &Version) -> String {
 /// names none of its versions.
 #[must_use]
 pub fn tag_version(host: &HostPath, tag: &str) -> Option<Version> {
-    let rest = if host.subdirectory.is_empty() {
+    directory_tag_version(&host.subdirectory, tag)
+}
+
+/// The version a tag names for the package in `directory` of its
+/// repository, or `None` when it names none of its versions.
+#[must_use]
+pub fn directory_tag_version(directory: &str, tag: &str) -> Option<Version> {
+    let rest = if directory.is_empty() {
         tag
     } else {
-        tag.strip_prefix(host.subdirectory.as_str())?
-            .strip_prefix('/')?
+        tag.strip_prefix(directory)?.strip_prefix('/')?
     };
     Version::parse(rest.strip_prefix('v')?)
 }

@@ -1,6 +1,5 @@
 # test: List.flat_map accepts optional and custom Iterable results while retaining List callers
 # Spec std/collections List Helpers: std-collections.helper.flat-map.iterable-borrow.
-# expect: test
 
 @derive(Debug, Eq)
 struct Hit:

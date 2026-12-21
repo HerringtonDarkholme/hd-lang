@@ -1,5 +1,4 @@
 # test: operands and elements straddling bang calls evaluate left to right
-# expect: test
 struct Log:
     text: string
 

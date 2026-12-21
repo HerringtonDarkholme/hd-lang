@@ -1,5 +1,4 @@
 # test: parameter defaults may use earlier parameters and are evaluated per call
-# expect: test
 fn area(width: i32, height: i32 = width) -> i32:
     width * height
 
