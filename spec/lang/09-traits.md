@@ -1544,7 +1544,7 @@ each supply the method, as with `impl Add[i32] for Money` and
 
 1. r[trait.resolve.instantiation] When the receiver implements one generic trait at several instantiations that each supply the method, the call chooses the instantiation.
 2. r[trait.resolve.instantiation.candidate] Each instantiation is a candidate.
-3. r[trait.resolve.applies] A candidate applies when the call's arguments check against its method's parameter types, with that instantiation's trait arguments substituted.
+3. r[trait.resolve.applies] A candidate applies when the call's arguments check against its method's parameter types, with that instantiation's trait arguments substituted. Whether an argument may read an uninitialized binding does not affect whether a candidate applies ([`names.definite.reject`](03-names-and-scopes.md#r-names.definite.reject)).
 4. r[trait.resolve.applies.expected] When the call has an expected type, a candidate applies only if, in addition, the method's result type is assignable to it.
 5. r[trait.resolve.applies.closure] A closure argument is checked once, against its parameter type with the trait's arguments unknown, so its body does not choose a candidate. A candidate applies when its trait arguments agree with the closure's checked type.
 6. r[trait.resolve.one-applies] Exactly one applicable candidate is selected, so `price.add(5)` calls the `Add[i32]` method.

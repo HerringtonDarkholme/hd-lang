@@ -453,7 +453,7 @@ impl Ck<'_, '_> {
                 continue;
             };
             self.spec.mut_params_mut().push((l, parameter));
-            self.spec.mut_locals_mut().push(l);
+            self.add_flags(l, crate::binding_effects::DECLARED);
         }
     }
 }

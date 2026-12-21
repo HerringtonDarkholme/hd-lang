@@ -641,12 +641,6 @@ impl Ck<'_, '_> {
                     self.read_place(&p, base);
                     return Ok(self.poison(base));
                 }
-                if mutable
-                    && self.cx.source_facts.is_some()
-                    && let Root::Local(l, _) = p.root
-                {
-                    self.spec.ref_taken_mut().push(l);
-                }
                 p
             }
             Operand::Value(v, t) => {

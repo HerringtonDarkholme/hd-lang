@@ -225,6 +225,11 @@ mod proof_answer_tests {
 }
 
 #[test]
+fn nested_skips_share_the_unchanged_prefix() {
+    hd_check::testing::nested_skips_share_the_unchanged_prefix();
+}
+
+#[test]
 fn deferred_statement_work_and_nested_undo_are_suffix_local() {
     use hd_check::testing::deferred_suffix_work;
     let visits = deferred_suffix_work(100, 32, 20);
