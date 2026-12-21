@@ -353,22 +353,36 @@ assert(parser.parse(["--count", "x"]).unwrap().value_as::[i32]("count").is_err()
 ## `Short`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Short[F < Cli]:
     pub letter: char
 ```
 
 A field's short option spelling; its long name stays unchanged.
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Positional"></a>
 ## `Positional`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Positional[F < Cli]
 ```
 
 Marks a CLI-readable field as positional.
+
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
 <a id="ScriptedArgs"></a>
 ## `ScriptedArgs`

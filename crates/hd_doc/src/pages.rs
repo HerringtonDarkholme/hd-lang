@@ -824,6 +824,34 @@ pub(super) fn item(
             &outline(title, count, &links, true),
         );
     }
+    // A fact type's `@annotate` line is its own group, after its members,
+    // so the declaration shows only the type (`cli.doc.annotations.fact`).
+    if let Some(fact) = &it.section.fact {
+        let note = items::fact_note(fact, &it.section.signature);
+        let docs = prose(
+            &cx.in_module(&note, &cx.module).1,
+            "fact.",
+            &mut String::new(),
+            cx.facts,
+        );
+        let row = view!(
+            "member",
+            id = "annotate",
+            name = "annotate",
+            annotations = "",
+            signature = signature::render(fact, &cx.module, cx, fact.text.len()),
+            tag = "",
+            width = signature::width(&fact.text),
+            docs = docs
+        );
+        out.group(
+            "fact",
+            "Fact type",
+            1,
+            &row,
+            &outline("Fact type", 1, &link("#annotate", "annotate"), true),
+        );
+    }
     inherent(it, cx, &mut out);
     traits(heads, name, cx, &mut out);
     if kind == "trait"
