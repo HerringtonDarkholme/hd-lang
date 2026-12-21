@@ -141,6 +141,22 @@ test("the Std tree opens every ancestor even when a namespace has no page", () =
   assert.ok(html.includes('<li><a href="/docs/std/other.html">other</a></li>'));
 });
 
+test("spec example metadata stays out of rendered code and playground links", () => {
+  const md = createMarkdown();
+  const env: RenderEnv = {
+    source: "spec/example.md",
+    resolveLink: (href) => href,
+    playgroundUrl: (code) => encodeURIComponent(code),
+    headings: [],
+    slugCounts: new Map(),
+  };
+  for (const language of ["hd", "text"]) {
+    const render = (suffix: string) =>
+      md.render("```" + language + suffix + "\nlet answer = 42\n```\n", env);
+    assert.equal(render(" complete lang/a.hd|lang/b.hd"), render(""));
+  }
+});
+
 describe("website build", () => {
   test("renders every spec chapter and guide file under the Pages base", async () => {
     const outDir = join(scratch, "pages");
@@ -255,22 +271,6 @@ describe("website build", () => {
       html,
       /href="#fnref-a" class="footnote-backref".*href="#fnref-a-2" class="footnote-backref"/,
     );
-  });
-
-  test("spec example metadata stays out of rendered code and playground links", () => {
-    const md = createMarkdown();
-    const env: RenderEnv = {
-      source: "spec/example.md",
-      resolveLink: (href) => href,
-      playgroundUrl: (code) => encodeURIComponent(code),
-      headings: [],
-      slugCounts: new Map(),
-    };
-    for (const language of ["hd", "text"]) {
-      const render = (suffix: string) =>
-        md.render("```" + language + suffix + "\nlet answer = 42\n```\n", env);
-      assert.equal(render(" complete lang/a.hd|lang/b.hd"), render(""));
-    }
   });
 
   test("builds the landing page from the README and the playground examples", async () => {
