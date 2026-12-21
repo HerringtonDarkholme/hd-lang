@@ -683,6 +683,104 @@ try {
     await site.page.context().close();
   });
   await step(
+    "a phone's module menu opens and closes, and a linked method is the target",
+    async () => {
+      const { page } = await openPage("std/collections/struct.List.html", { ready: ".rail" });
+      await page.setViewportSize({ width: 390, height: 800 });
+      await page.click("header .menu");
+      await page.locator("#side").waitFor({ state: "visible" });
+      await page.click("#side .close");
+      await page.locator("#side").waitFor({ state: "hidden" });
+      await page.setViewportSize({ width: 1400, height: 900 });
+      await page.locator(".rail a[href='#List.pop']").click();
+      assert.equal(await page.evaluate(() => document.querySelector(":target")?.id), "List.pop");
+      await page.context().close();
+    },
+  );
+  async function atMethod() {
+    const { page } = await openPage("std/collections/struct.List.html", {
+      width: 1440,
+      ready: "#density",
+    });
+    const method = page.locator('article[id="List.push"]');
+    const top = await method.evaluate(async (article) => {
+      await document.fonts.ready;
+      const stack = [
+        document.querySelector("header")!,
+        document.querySelector("#toolbar")!,
+        article.closest(".implBlock")!.querySelector(".grouphead")!,
+      ];
+      const line = stack.reduce((sum, el) => sum + el.getBoundingClientRect().height, 0) + 8;
+      scrollBy({ top: article.getBoundingClientRect().top - line, behavior: "instant" });
+      return line;
+    });
+    const checkPosition = async () => {
+      const position = await method.evaluate((article) => article.getBoundingClientRect().top);
+      assert.ok(Math.abs(position - top) <= 4, `push should be at ${top}, got ${position}`);
+    };
+    await checkPosition();
+    return { page, method, checkPosition };
+  }
+  await step("switching density keeps the method below the sticky impl heading", async () => {
+    const { page, checkPosition } = await atMethod();
+    for (const compact of [true, false]) {
+      // Playwright's automatic scroll into view shifts this sticky control's
+      // document before pointerdown. Click its actual viewport position.
+      const button = await page.locator("#density").boundingBox();
+      assert.ok(button);
+      await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+      assert.equal(await page.getAttribute("#density", "aria-pressed"), String(compact));
+      await page.evaluate(async () => {
+        await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+      });
+      await checkPosition();
+    }
+    await page.context().close();
+  });
+  await step("clearing an empty method filter restores the reading position", async () => {
+    const { page, method, checkPosition } = await atMethod();
+    const filter = page.getByPlaceholder("Filter methods");
+    for (const escape of [true, false]) {
+      await filter.fill("zzzzzz");
+      await method.waitFor({ state: "hidden" });
+      if (escape) {
+        await filter.press("Escape");
+      } else {
+        await page.getByRole("button", { name: "Clear the filter" }).click();
+      }
+      await method.waitFor();
+      await checkPosition();
+    }
+    await page.context().close();
+  });
+  await step("search reveals a filtered method even at the current fragment", async () => {
+    const { page, method } = await atMethod();
+    await page.locator(".rail a[href='#List.push']").click();
+    await page.waitForURL("**/struct.List.html#List.push");
+    const filter = page.getByPlaceholder("Filter methods");
+    await filter.fill("pop");
+    await method.waitFor({ state: "hidden" });
+    await page.click("button.search");
+    await page.getByRole("combobox").fill("List.push");
+    await page.locator("#results a.hit").first().waitFor();
+    await page.keyboard.press("Enter");
+    await method.waitFor({ timeout: 3000 });
+    assert.equal(await filter.inputValue(), "");
+    await page.waitForFunction(
+      () => {
+        const target = document.querySelector(":target");
+        return (
+          target?.id === "List.push" &&
+          target.getBoundingClientRect().top < innerHeight &&
+          target.getBoundingClientRect().top > 0
+        );
+      },
+      undefined,
+      { timeout: 3000 },
+    );
+    await page.context().close();
+  });
+  await step(
     "an item page has one heavy element, its title, and highlighted inline code",
     async () => {
       const { page } = await openPage("std/ops/fn.num_suffix.html", { ready: ".reading h1" });

@@ -7,6 +7,7 @@
 // restores the full listing in source order.
 
 import { MOVE, moving } from "./motion.ts";
+import { keepAnchor, readingAnchor, UNHIDE, type Anchor } from "./outline.ts";
 import { page } from "./page.ts";
 import { pageMethods, searchIndex, type Sym } from "./data.ts";
 import { candidate, matches, parseQuery, type Candidate } from "./query.ts";
@@ -145,6 +146,15 @@ function filterIndex(root: HTMLElement, text: string): number {
   return total;
 }
 
+/** Whether a method query needs the page's resolved signatures. */
+function needsIndex(query: ReturnType<typeof parseQuery>): boolean {
+  return (
+    query.kind === "type" ||
+    query.kind === "impl" ||
+    (query.kind === "name" && (query.suspending || query.text.includes(".")))
+  );
+}
+
 function densityButton(body: HTMLElement): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -169,10 +179,11 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
     root.style.overflowAnchor = "none";
     const line = document.querySelector("#toolbar")?.getBoundingClientRect().bottom ?? 0;
     const shown = [...body.querySelectorAll<HTMLElement>("article:not([hidden])")];
-    const anchor = shown.find((article) => article.getBoundingClientRect().bottom > line);
-    const before = anchor?.getBoundingClientRect().top;
+    const anchor = readingAnchor();
     // Only the methods on screen move (owner, 2026-12-21); the rest switch.
-    const seen = shown.filter((article) => {
+    // They start at the anchor: one above it that changed height would move it.
+    const first = anchor ? shown.indexOf(anchor.article) : 0;
+    const seen = shown.slice(Math.max(first, 0)).filter((article) => {
       const box = article.getBoundingClientRect();
       return box.bottom > line && box.top < innerHeight;
     });
@@ -184,12 +195,7 @@ function densityButton(body: HTMLElement): HTMLButtonElement {
     for (const article of compact ? seen : []) {
       article.classList.add("leaving");
     }
-    if (anchor && before !== undefined) {
-      scrollBy({
-        top: anchor.getBoundingClientRect().top - before,
-        behavior: "instant",
-      });
-    }
+    keepAnchor(anchor);
     if (!moving(body)) {
       for (const article of seen) {
         article.classList.remove("leaving");
@@ -260,8 +266,36 @@ export function initFilter(): void {
   let methods: Map<string, Sym> | undefined;
   let loading = false;
   let letters: string[] = [];
+  // Where the reader was when the filter started, and the page's hash then.
+  // Clearing the filter returns there, or keeps the match the reader
+  // followed in place.
+  let home: { anchor: Anchor | undefined; hash: string } | undefined;
+  const unfilter = (shown: HTMLElement): void => {
+    const back = location.hash === home?.hash ? home.anchor : readingAnchor();
+    home = undefined;
+    document.documentElement.style.overflowAnchor = "none";
+    filterMethods(shown, { kind: "empty" });
+    keepAnchor(back);
+    document.documentElement.style.removeProperty("overflow-anchor");
+    empty.hidden = true;
+  };
+  // Remembers where a filter started, and returns there when it empties.
+  const returned = (shown: HTMLElement, text: string): boolean => {
+    if (text.trim()) {
+      home ??= { anchor: readingAnchor(), hash: location.hash };
+      return false;
+    }
+    if (!home) {
+      return false;
+    }
+    unfilter(shown);
+    return true;
+  };
   const run = (): void => {
     const text = input?.value ?? "";
+    if (body && returned(body, text)) {
+      return;
+    }
     const query = parseQuery(text, letters);
     if (body && query.kind === "incomplete") {
       filterMethods(body, { kind: "empty" });
@@ -269,13 +303,7 @@ export function initFilter(): void {
       empty.hidden = false;
       return;
     }
-    if (
-      body &&
-      !methods &&
-      (query.kind === "type" ||
-        query.kind === "impl" ||
-        (query.kind === "name" && (query.suspending || query.text.includes("."))))
-    ) {
+    if (body && !methods && needsIndex(query)) {
       if (loading) {
         return;
       }
@@ -300,18 +328,9 @@ export function initFilter(): void {
     }
     run();
   };
-  window.addEventListener(
-    "hashchange",
-    () => {
-      if (
-        input?.value &&
-        document.getElementById(decodeURIComponent(location.hash.slice(1)))?.hidden
-      ) {
-        reset();
-      }
-    },
-    { signal: page() },
-  );
+  // Every jump to a method goes through `reveal`, which asks a filter hiding
+  // it to clear: a followed link, a search result, the same fragment again.
+  document.addEventListener(UNHIDE, () => input?.value && reset(), { signal: page() });
   input.addEventListener("input", run);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.isComposing) {
