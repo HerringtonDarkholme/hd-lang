@@ -1,8 +1,7 @@
 use pkg.doc_files.ToolError
 use pkg.diagnostic_text.{Patterns, codes, phases}
-use pkg.spec_rules.{group, pattern}
+use pkg.fixture_index.{marker_code, marker_pattern}
 use std.encoding.Serialize
-use std.text.r
 use std.fs.{FsRead, read_text}
 use std.path.Path
 
@@ -20,7 +19,12 @@ pub struct Audit:
     pub mismatches: List[Mismatch]
 
 ## Check every reject and panic row against diagnostic phase ownership.
-pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolError]:
+pub fn audit(
+    readme: string,
+    flow: string,
+    cases: string,
+    markers: &Map[string, string],
+) -> Result[Audit, ToolError]:
     lines := [for split_piece in cases.trim_end().split("\n") => split_piece].map(
         fn(line): line.strip_suffix("\r").unwrap_or(*line)
     )
@@ -31,49 +35,67 @@ pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolE
     let (.Some(path), .Some(phase), .Some(expectation)) = (path_at, phase_at, expectation_at) else:
         return .Err(.Host("cases.tsv lacks path, phase, or expectation"))
     patterns := Patterns::new()?
-    diagnostics := phases(readme, cases, &patterns)?
     panics := codes("", flow, &patterns)
-    expected := pattern(r"^(reject|panic):([a-z0-9-]+)$")?
-    let checked: usize = 0
+    let mut parse: Map[string, bool] = {}
+    let mut marked: List[(string, string, string, string)] = []
     let rows: usize = 0
     let mut mismatches: List[Mismatch] = []
-    # cost: one row pass; diagnostic and panic membership is indexed once.
+    # cost: one row pass indexes parser codes before assigning ownership.
     for index in 1..lines.len():
         if lines[index].is_empty():
             continue
         rows += 1
         fields := [for split_piece in lines[index].split("\t") => split_piece]
-        let .Some(found) = expected.captures(fields.get(expectation).unwrap_or("")) else:
+        kind := fields.get(expectation).unwrap_or("")
+        if kind != "reject" && kind != "panic":
             continue
-        checked += 1
-        kind := group(&found, 1)
-        code := group(&found, 2)
+        file := fields.get(path).unwrap_or("")
+        row_phase := fields.get(phase).unwrap_or("")
+        let .Some(code) = markers.get(&file).copied() else:
+            return .Err(.Host("missing $kind marker for $file"))
+        if kind == "reject" && row_phase == "parse":
+            parse[code] = true
+        marked.push((file, row_phase, kind, code))
+    diagnostics := phases(readme, &parse, &patterns)?
+    checked := marked.len()
+    for (file, row_phase, kind, code) in marked:
         let owner: string? = if kind == "panic":
             if panics.contains_key(&code): .Some("runtime") else: .None
         else:
             diagnostics.get(&code).copied()
-        row_phase := fields.get(phase).unwrap_or("")
         if owner != .Some(row_phase):
             mismatches.push(
-                Mismatch {
-                    path: fields.get(path).unwrap_or(""),
-                    code,
-                    rowPhase: row_phase,
-                    expectedPhase: owner,
-                },
+                Mismatch { path: file, code, rowPhase: row_phase, expectedPhase: owner },
             )
     .Ok(Audit { rows, checked, mismatches })
 
 fn load!(path: Path) -> Result[string, ToolError] $ FsRead:
     read_text!(path).map_err(fn(error): ToolError.Host("$error"))
 
-## Read only the three inputs phase ownership needs.
-pub fn check!(spec: Path) -> Result[Audit, ToolError] $ FsRead:
-    audit(
-        load!(spec.join("README.md"))?,
-        load!(spec.join("lang/06-control-flow.md"))?,
-        load!(spec.join("conformance/cases.tsv"))?,
-    )
+## The full gate passes its index. Standalone audits open only marked fixtures.
+pub fn check!(spec: Path, cached: Map[string, string]?) -> Result[Audit, ToolError] $ FsRead:
+    directory := spec.join("conformance")
+    cases := load!(directory.join("cases.tsv"))?
+    readme := load!(spec.join("README.md"))?
+    flow := load!(spec.join("lang/06-control-flow.md"))?
+    match cached:
+        .Some(markers) => return audit(readme, flow, cases, &markers)
+        .None => pass
+    marker := marker_pattern()?
+    let mut codes_by_path: Map[string, string] = {}
+    # cost: one read per marked row and one scan of its text.
+    for row in cases.split("\n"):
+        fields := [for field in row.split("\t") => field]
+        kind := fields.get(2).unwrap_or("")
+        if kind != "reject" && kind != "panic":
+            continue
+        path := fields[0]
+        text := load!(directory.join(path))?
+        lines := [for line in text.split("\n") => line]
+        match marker_code(&lines, &marker, kind):
+            .Some(code) => codes_by_path[path] = code
+            .None => pass
+    audit(readme, flow, cases, &codes_by_path)
 
 pub fn report(result: &Audit) -> string:
     if result.mismatches.is_empty():
@@ -95,8 +117,16 @@ tests:
     it("phase audit preserves parse precedence, unknown diagnostics and panic ownership"):
         readme := "| Error | `bad-thing` `never-named` |\n| Boundary failure | `host-contract` `bad-thing` |\n"
         flow := "Stable panic categories are exactly `explicit-panic`. \n"
-        cases := "path\tphase\texpectation\tspecification\na.hd\tparse\treject:bad-thing\tx\nb.hd\ttype\treject:bad-thing\tx\nc.hd\ttype\treject:never-named\tx\nd.hd\truntime\treject:host-contract\tx\ne.hd\ttype\tpanic:explicit-panic\tx\nf.hd\ttype\treject:not-listed\tx\ng.hd\ttype\taccept\tx\n"
-        result := audit(readme, flow, cases).expect("audit")
+        cases := "path\tphase\texpectation\tspecification\na.hd\tparse\treject\tx\nb.hd\ttype\treject\tx\nc.hd\ttype\treject\tx\nd.hd\truntime\treject\tx\ne.hd\ttype\tpanic\tx\nf.hd\ttype\treject\tx\ng.hd\ttype\taccept\tx\n"
+        markers := {
+            "a.hd": "bad-thing",
+            "b.hd": "bad-thing",
+            "c.hd": "never-named",
+            "d.hd": "host-contract",
+            "e.hd": "explicit-panic",
+            "f.hd": "not-listed",
+        }
+        result := audit(readme, flow, cases, &markers).expect("audit")
         assert_equal(result.rows, 7)
         assert_equal(result.checked, 6)
         assert_equal(
@@ -123,15 +153,15 @@ tests:
             ],
         )
         assert(report(&result).contains("bad-thing belongs to parse, row says type"))
-        crlf := audit(readme, flow, cases.replace("\n", "\r\n")).expect("CRLF")
+        crlf := audit(readme, flow, cases.replace("\n", "\r\n"), &markers).expect("CRLF")
         assert_equal(&crlf.mismatches, &result.mismatches)
 
     it("phase audit reports malformed headers and empty successful inventories"):
         assert_equal(
-            report(&audit("", "", "path\tphase\texpectation\n").expect("audit")),
+            report(&audit("", "", "path\tphase\texpectation\n", &{}).expect("audit")),
             "phase audit passed (0 diagnostic rows)\n",
         )
-        assert(audit("", "", "path\texpectation\n").is_err())
+        assert(audit("", "", "path\texpectation\n", &{}).is_err())
 
     it("phase audit JSON preserves legacy field names and unknown-owner nulls"):
         result := Audit {

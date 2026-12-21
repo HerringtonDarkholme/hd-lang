@@ -871,13 +871,6 @@ fn profile(fixture: &Fixture) -> Option<Vec<String>> {
     )
 }
 
-fn marker_line(text: &str, kind: &str) -> Option<usize> {
-    let marker = format!("# {kind}: ");
-    text.lines()
-        .position(|line| line.contains(&marker))
-        .map(|line| line + 1)
-}
-
 #[allow(clippy::naive_bytecount)]
 fn byte_line(text: &str, byte: u32) -> usize {
     let at = usize::try_from(byte).unwrap_or(text.len()).min(text.len());
@@ -893,17 +886,18 @@ fn parse_case(case: &Case, text: &str) -> Verdict {
     match case.expectation.as_str() {
         "accept" if parsed.diagnostics.is_empty() => Verdict::Pass,
         "accept" => Verdict::Fail(parsed.diagnostics[0].code.as_str().to_owned()),
-        expectation if expectation.starts_with("reject:") => {
-            let expected = expectation.trim_start_matches("reject:");
+        "reject" => {
+            let Some((line, expected)) = hd_testkit::fixture_marker(text, "# diagnostic: ") else {
+                return Verdict::Fail("missing-diagnostic-marker".to_owned());
+            };
             let errors: Vec<_> = parsed
                 .diagnostics
                 .iter()
                 .filter(|diagnostic| diagnostic.severity == Severity::Error)
                 .collect();
-            let line = marker_line(text, "diagnostic");
             if errors.len() == 1
                 && errors[0].code.as_str() == expected
-                && line.is_none_or(|line| byte_line(text, errors[0].primary.lo) == line)
+                && byte_line(text, errors[0].primary.lo) == line
             {
                 Verdict::Pass
             } else {
@@ -950,20 +944,16 @@ fn diagnostic_verdict(case: &Case, fixture: &Fixture, output: &Output) -> Option
             .first()
             .map(|index| Verdict::Fail(output.diags.code[*index].as_str().to_owned()));
     }
-    let expected = case
-        .expectation
-        .split_once(':')
-        .map_or("", |(_, code)| code);
-    let on_marker = |index: usize| {
-        fixture.tree
-            || marker_line(&fixture.text, "diagnostic").is_none_or(|line| {
-                let span = output.diags.primary[index];
-                output.files.get(span.file.idx()) == Some(&fixture.primary)
-                    && byte_line(&fixture.text, span.lo) == line
-            })
+    let Some((line, expected)) = hd_testkit::fixture_marker(&fixture.text, "# diagnostic: ") else {
+        return Some(Verdict::Fail("missing-diagnostic-marker".to_owned()));
     };
-    // `reject:CODE`: one error, `CODE`, on the marker line; warnings
-    // never fail a case.
+    let on_marker = |index: usize| {
+        let span = output.diags.primary[index];
+        fixture.tree
+            || (output.files.get(span.file.idx()) == Some(&fixture.primary)
+                && byte_line(&fixture.text, span.lo) == line)
+    };
+    // A rejection needs one error with the marked code and location.
     let code_ok = errors
         .first()
         .is_some_and(|index| output.diags.code[*index].as_str() == expected);
@@ -1978,11 +1968,14 @@ fn run_tests(
     Ok(())
 }
 
-/// The case's verdict from what its test programs did: `panic:CODE` needs
+/// The case's verdict from what its test programs did: a panic needs
 /// a case that panicked with `CODE`; any other expectation needs every
 /// case to pass.
-fn judge_tests(case: &Case, run: &TestRun) -> Verdict {
-    if let Some(code) = case.expectation.strip_prefix("panic:") {
+fn judge_tests(case: &Case, fixture: &Fixture, run: &TestRun) -> Verdict {
+    if case.expectation == "panic" {
+        let Some((_, code)) = hd_testkit::fixture_marker(&fixture.text, "# panic: ") else {
+            return Verdict::Fail("missing-panic-marker".to_owned());
+        };
         if run.panicked.iter().any(|line| reports_panic(line, code)) {
             Verdict::Pass
         } else {
@@ -2015,7 +2008,7 @@ fn tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize) -> V
     );
     let mut run = TestRun::default();
     match run_tests(case, &built, "tests", serial, &mut run) {
-        Ok(()) => judge_tests(case, &run),
+        Ok(()) => judge_tests(case, fixture, &run),
         Err(verdict) => verdict,
     }
 }
@@ -2046,7 +2039,7 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
     if let Err(verdict) = run_doc_tests(case, fixture, docs, store, serial, &mut run) {
         return verdict;
     }
-    judge_tests(case, &run)
+    judge_tests(case, fixture, &run)
 }
 
 /// Builds each of `docs` as an integration-view module at
@@ -2266,7 +2259,10 @@ fn judge_run(case: &Case, fixture: &Fixture, run: &Ran) -> Verdict {
     if !run.success() {
         note_exit(case, &stderr);
     }
-    if let Some(expected) = case.expectation.strip_prefix("panic:") {
+    if case.expectation == "panic" {
+        let Some((_, expected)) = hd_testkit::fixture_marker(&fixture.text, "# panic: ") else {
+            return Verdict::Fail("missing-panic-marker".to_owned());
+        };
         if !run.success() && stderr.contains(&format!("panic: {expected}:")) {
             Verdict::Pass
         } else {
@@ -2546,7 +2542,7 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
         let built = build_runnable(&fixture, &fixture.sources, &store, &goal);
         let mut run = TestRun::default();
         let verdict = run_tests(&case, &built, "tests", (1 << 41) + serial, &mut run)
-            .map_or_else(|verdict| verdict, |()| judge_tests(&case, &run));
+            .map_or_else(|verdict| verdict, |()| judge_tests(&case, &fixture, &run));
         assert_eq!(
             verdict,
             Verdict::Pass,
@@ -2647,7 +2643,7 @@ fn std_documentation_examples_pass_as_doc_tests() {
         };
         let mut run = TestRun::default();
         let verdict = run_doc_tests(&case, &fixture, docs, &store, (1 << 42) + serial, &mut run)
-            .map_or_else(|verdict| verdict, |()| judge_tests(&case, &run));
+            .map_or_else(|verdict| verdict, |()| judge_tests(&case, &fixture, &run));
         assert_eq!(
             verdict,
             Verdict::Pass,
@@ -2764,7 +2760,7 @@ fn checked_rooms_reject_leaks_and_double_frees() {
             package: "std",
             ..unit_fixture(text)
         };
-        let case = unit_case("panic:count-audit", 900 + i);
+        let case = unit_case("panic", 900 + i);
         let runnable = build_runnable(
             &fixture,
             &fixture.sources,
@@ -3770,7 +3766,7 @@ fn no_typing_invalid_fixture_reaches_an_internal_error() {
     };
     let cases: Vec<Case> = cases
         .into_iter()
-        .filter(|case| case.phase == Phase::Type && case.expectation.starts_with("reject:"))
+        .filter(|case| case.phase == Phase::Type && case.expectation == "reject")
         .collect();
     assert!(!cases.is_empty(), "no type-phase reject cases");
     let store = new_store();

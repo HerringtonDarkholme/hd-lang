@@ -36,40 +36,18 @@ fn corpus() -> Vec<PathBuf> {
     files
 }
 
-/// Conformance cases whose expected diagnostic comes from the parser,
-/// errors and warnings alike: a lexer or grammar warning is a diagnostic
-/// too, so its fixture cannot parse clean.
+/// The phase audit assigns every parser error to the parse phase.
 fn parse_reported() -> BTreeSet<String> {
     let root = repository_root();
     let cases = fs::read_to_string(root.join("spec/conformance/cases.tsv")).expect("cases.tsv");
-    // cost: two index passes, with O(log P) membership in P parse codes;
-    // no generated production phase map is needed by this corpus test.
-    let parse_codes: BTreeSet<&str> = cases
-        .lines()
-        .skip(1)
-        .filter_map(|row| {
-            let mut columns = row.split('\t');
-            columns.next()?;
-            if columns.next()? != "parse" {
-                return None;
-            }
-            columns.next()?.strip_prefix("reject:")
-        })
-        .collect();
+    // cost: one index scan and O(log P) insertion per parse rejection.
     cases
         .lines()
         .skip(1)
         .filter_map(|row| {
-            let columns: Vec<&str> = row.split('\t').collect();
-            let syntax = columns
-                .get(2)
-                .and_then(|expected| {
-                    expected
-                        .strip_prefix("reject:")
-                        .or_else(|| expected.strip_prefix("warn:"))
-                })
-                .is_some_and(|code| parse_codes.contains(code));
-            syntax.then(|| columns[0].to_owned())
+            let mut columns = row.split('\t');
+            let path = columns.next()?;
+            (columns.next()? == "parse" && columns.next()? == "reject").then(|| path.to_owned())
         })
         .collect()
 }
@@ -493,7 +471,12 @@ fn parse_phase_conformance() {
             .collect();
         let failure = if columns[2] == "accept" {
             (!actual.is_empty()).then(|| format!("expected accept, got {actual:?}"))
-        } else if let Some(expected) = columns[2].strip_prefix("reject:") {
+        } else if columns[2] == "reject" {
+            let (_, expected) = hd_testkit::fixture_marker(
+                std::str::from_utf8(&source).expect("fixture UTF-8"),
+                "# diagnostic: ",
+            )
+            .expect("missing diagnostic marker");
             (!actual.contains(&expected)).then(|| format!("expected {expected}, got {actual:?}"))
         } else {
             None

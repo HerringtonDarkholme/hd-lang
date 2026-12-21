@@ -113,7 +113,7 @@ fn run!(
         eprintln("unresolved specification links:\n${rows.join("\n")}")
         return .Ok(ExitCode(1))
     println("specification links and anchors passed")
-    citation_failures := check_citations!(root.join("spec"))?
+    citation_failures := check_citations!(root.join("spec"), &fixtures.codes)?
     if !citation_failures.is_empty():
         for problem in citation_failures:
             eprintln("spec check failed: $problem")
@@ -154,7 +154,7 @@ fn run!(
         )
         eprintln("spec check failed: compiler diagnostic codes are stale")
         return .Ok(ExitCode(1))
-    phases := audit_phases!(root.join("spec"))?
+    phases := audit_phases!(root.join("spec"), .Some(fixtures.codes))?
     print(phase_report(&phases))
     if !phases.mismatches.is_empty():
         eprintln("spec check failed: a fixture's phase disagrees with its diagnostic code")
