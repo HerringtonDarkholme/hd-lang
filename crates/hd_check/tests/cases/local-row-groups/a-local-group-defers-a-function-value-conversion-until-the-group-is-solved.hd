@@ -1,0 +1,25 @@
+# @dump: diagnostics
+# expected: a closure calling the group passes as a pure `fn` only if the solved row is empty; here it needs Tag, so the argument is a type mismatch
+trait Tag:
+    fn name(&self) -> string
+
+struct FixedTag:
+    value: string
+
+impl Tag for FixedTag:
+    fn name(&self) -> string:
+        self.value
+
+fn run(job: fn() -> string) -> string:
+    job()
+
+fn outer() -> string $ Tag:
+    fn walk(k: i32) -> string:
+        if k == 0:
+            return $.use(Tag).name()
+        run(fn() -> string: walk(k - 1))
+    walk(2)
+
+pub fn main() -> void $ Console:
+    $.with(Tag=FixedTag { value: "t" }):
+        println(outer())

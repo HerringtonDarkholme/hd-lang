@@ -1,0 +1,46 @@
+# @dump: diagnostics
+# expected: a closure written `$ Tag` inside the group fits; one written `$ Other` reports the missing Tag at the recursive call, and a `$.with(Tag=...)` inside it covers the call
+trait Tag:
+    fn name(&self) -> string
+
+trait Other:
+    fn id(&self) -> i32
+
+struct FixedTag:
+    value: string
+
+impl Tag for FixedTag:
+    fn name(&self) -> string:
+        self.value
+
+fn fits(n: i32) -> string $ Tag:
+    fn walk(k: i32) -> string:
+        if k == 0:
+            return $.use(Tag).name()
+        step := fn() -> string $ Tag: walk(k - 1)
+        step()
+    walk(n)
+
+fn misses(n: i32) -> string $ Tag:
+    fn walk(k: i32) -> string:
+        if k == 0:
+            return $.use(Tag).name()
+        step := fn() -> string $ Other: walk(k - 1)
+        "x"
+    walk(n)
+
+fn masked(n: i32) -> string $ Tag:
+    fn walk(k: i32) -> string:
+        if k == 0:
+            return $.use(Tag).name()
+        step := fn() -> string $ Other:
+            $.with(Tag=FixedTag { value: "m" }):
+                walk(k - 1)
+        "y"
+    walk(n)
+
+pub fn main() -> void $ Console:
+    $.with(Tag=FixedTag { value: "t" }):
+        println(fits(2))
+        println(misses(2))
+        println(masked(2))

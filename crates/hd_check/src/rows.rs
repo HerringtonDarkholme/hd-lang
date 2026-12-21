@@ -12,45 +12,6 @@ use crate::body::{BodyCx, Ck, RowFrame};
 use crate::results::{RowEdge, RowFacts};
 use crate::speculative::Outer;
 
-/// A source type argument's identity across checks of the same local
-/// body. Keeping its variable in the closure header also permits context
-/// after the declaration to solve it.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) enum RowOrigin {
-    Argument {
-        at: hd_base::NodeIdx,
-        owner: hd_base::DefId,
-        index: Option<usize>,
-    },
-    Requirement {
-        at: hd_base::NodeIdx,
-        key: usize,
-        path: Vec<usize>,
-    },
-    Inherited(Ty),
-}
-
-pub(crate) struct RowSeed {
-    encoded: Vec<RowId>,
-    vars: Vec<RowSeedVar>,
-    scopes: hd_base::HashMap<hd_base::DefId, usize>,
-}
-
-enum RowSeedVar {
-    Persistent(Ty),
-    Body(RowOrigin, hd_types::VarKind),
-}
-
-/// A seed outlives the rollback it is made for: its rows are encoded and
-/// its persistent variables are older than the speculation.
-impl crate::trial::Outlives for RowSeed {
-    fn names_var_from(&self, pool: hd_types::Types<'_>, first: usize) -> bool {
-        self.encoded.names_var_from(pool, first)
-            || (self.vars.iter())
-                .any(|v| matches!(v, RowSeedVar::Persistent(t) if t.names_var_from(pool, first)))
-    }
-}
-
 /// The strict supertrait keys requirement key `have` supplies beside
 /// itself (`req.row.entail.super`): each supertrait instance its trait
 /// reaches, with the arguments the supertrait lists bind along the path
@@ -389,51 +350,6 @@ enum Need {
 }
 
 impl Ck<'_, '_> {
-    /// Reuse just the body variables that escaped into a recursive row.
-    /// Ordinary checking, with no row trial open, adds no bookkeeping.
-    pub(crate) fn row_argument_vars(&mut self, owner: hd_base::DefId, vars: &[Ty], n: NodeRef<'_>) {
-        if self.spec.row_banks.is_empty() {
-            return;
-        }
-        for (index, &v) in vars.iter().enumerate() {
-            self.row_argument_var(owner, Some(index), v, n);
-        }
-    }
-
-    pub(crate) fn row_argument_self(&mut self, owner: hd_base::DefId, v: Ty, n: NodeRef<'_>) {
-        self.row_argument_var(owner, None, v, n);
-    }
-
-    fn row_argument_var(
-        &mut self,
-        owner: hd_base::DefId,
-        index: Option<usize>,
-        v: Ty,
-        n: NodeRef<'_>,
-    ) {
-        if self.spec.row_banks.is_empty() {
-            return;
-        }
-        let origin = RowOrigin::Argument {
-            at: n.index(),
-            owner,
-            index,
-        };
-        self.row_source(v, origin);
-    }
-
-    fn row_source(&mut self, v: Ty, origin: RowOrigin) {
-        if let Some(&persistent) = self
-            .spec
-            .row_banks
-            .iter()
-            .rev()
-            .find_map(|bank| bank.get(&origin))
-        {
-            self.unify_now(persistent, v);
-        }
-        self.spec.row_sources_mut().push((v, origin));
-    }
     /// Whether the listed key `have` supplies the needed key `want`.
     fn key_supplies(&self, have: Ty, want: Ty) -> bool {
         key_supplies(self.cx, self.pool(), have, want)
@@ -500,130 +416,6 @@ impl Ck<'_, '_> {
         children
     }
 
-    /// A row carried across a recursive closure body's rollback must
-    /// retain variables from its header, captures and requirement uses.
-    /// Union-find may have chosen a newer variable as their representative.
-    /// Encode those representatives as parameters, resolve the
-    /// row, then restore the original, persistent variables with subst.
-    pub(crate) fn recursive_row_seeds(
-        &mut self,
-        rows: &[RowId],
-        roots: &[Ty],
-        sources: usize,
-    ) -> RowSeed {
-        let pool = self.pool();
-        let rows: Vec<_> = rows
-            .iter()
-            .map(|&r| self.infer.resolve_row(pool, r))
-            .collect();
-        let vars = self.collect_infer(rows.iter().flat_map(|&r| pool.row_data(r).keys));
-        if vars.is_empty() {
-            return RowSeed {
-                encoded: rows,
-                vars: Vec::new(),
-                scopes: hd_base::HashMap::default(),
-            };
-        }
-        let persistent = self.collect_infer(roots.iter().copied());
-        let mut anchors = hd_base::HashMap::default();
-        for v in persistent {
-            if let Some(class) = self.infer.class_of(pool, v) {
-                anchors.entry(class).or_insert(v);
-            }
-        }
-        let mut origins = hd_base::HashMap::default();
-        for (v, origin) in &self.spec.row_sources[sources..] {
-            if let Some(class) = self.infer.class_of(pool, *v) {
-                origins.entry(class).or_insert_with(|| origin.clone());
-            }
-        }
-        let originals: Vec<RowSeedVar> = vars
-            .iter()
-            .map(|&v| {
-                let class = self.infer.class_of(pool, v);
-                if let Some(&anchor) = class.and_then(|class| anchors.get(&class)) {
-                    RowSeedVar::Persistent(anchor)
-                } else if let Some(kind) = self.infer.kind_of(pool, v) {
-                    let origin = class
-                        .and_then(|class| origins.get(&class))
-                        .cloned()
-                        .unwrap_or(RowOrigin::Inherited(v));
-                    RowSeedVar::Body(origin, kind)
-                } else {
-                    RowSeedVar::Persistent(self.infer.resolve(pool, v))
-                }
-            })
-            .collect();
-        let (encoded, scopes) = self.probe(|ck| {
-            let mut owner = hd_base::DefId::NONE;
-            let mut scopes = hd_base::HashMap::default();
-            for ((i, &v), index) in vars.iter().enumerate().zip((0..=u16::MAX).cycle()) {
-                // A parameter index is u16; additional parameter owners keep
-                // that representation from limiting the number of row keys.
-                if i > 0 && index == 0 {
-                    owner = ck.cx.names.member(
-                        ck.gen_owner,
-                        hd_intern::PathKind::Hidden,
-                        &format!("$row-proxy-{}", scopes.len()),
-                    );
-                    scopes.insert(owner, i);
-                }
-                let p = hd_types::ParamRef { owner, index };
-                ck.infer.rebind(pool, v, pool.intern_ty(&TyData::Param(p)));
-            }
-            let encoded: Vec<RowId> = (rows.iter())
-                .map(|&r| ck.infer.resolve_row(pool, r))
-                .collect();
-            (encoded, scopes)
-        });
-        RowSeed {
-            encoded,
-            vars: originals,
-            scopes,
-        }
-    }
-
-    /// Allocate promoted variables after rollback, before the next body
-    /// checkpoint. Their source arguments meet the same variables on the
-    /// next pass, even when no surrounding context has solved them yet.
-    pub(crate) fn restore_row_seeds(&mut self, seed: RowSeed, bank: usize) -> Vec<RowId> {
-        let pool = self.pool();
-        let originals: Vec<_> = seed
-            .vars
-            .into_iter()
-            .map(|v| match v {
-                RowSeedVar::Persistent(t) => t,
-                RowSeedVar::Body(origin, kind) => {
-                    if let Some(&v) = self
-                        .spec
-                        .row_banks
-                        .iter()
-                        .rev()
-                        .find_map(|bank| bank.get(&origin))
-                    {
-                        return v;
-                    }
-                    let v = self.infer.fresh(pool, kind);
-                    self.spec.bank_row(bank, origin, v);
-                    v
-                }
-            })
-            .collect();
-        seed.encoded
-            .into_iter()
-            .map(|row| {
-                pool.subst_row(row, &|p| {
-                    let base = if p.owner == hd_base::DefId::NONE {
-                        0
-                    } else {
-                        *seed.scopes.get(&p.owner)?
-                    };
-                    originals.get(base + usize::from(p.index)).copied()
-                })
-            })
-            .collect()
-    }
-
     /// Counts distinct solutions for matching `got[index..]` against the
     /// unused `want` keys, stopping at two.
     fn count_row_matchings(
@@ -674,10 +466,16 @@ impl Ck<'_, '_> {
     pub(crate) fn rows_equal(&self, a: RowId, b: RowId) -> bool {
         let pool = self.pool();
         let (a, b) = (
-            self.infer.resolve_row(pool, a),
-            self.infer.resolve_row(pool, b),
+            self.settle_row(self.infer.resolve_row(pool, a)),
+            self.settle_row(self.infer.resolve_row(pool, b)),
         );
-        if a == b || self.local_row_open(a) || self.local_row_open(b) {
+        if a == b {
+            return true;
+        }
+        // A row of the open local function group is known once the group
+        // is solved: the conversion asking defers the comparison.
+        if self.local_row_open(a) || self.local_row_open(b) {
+            self.row_pairs.borrow_mut().push((a, b));
             return true;
         }
         let (da, db) = (pool.row_data(a), pool.row_data(b));
@@ -965,7 +763,7 @@ impl Ck<'_, '_> {
                 } => self.row_supplies(*r, need),
                 RowFrame::Closure { written: None, .. } | RowFrame::Inferred { .. } => {
                     if let Need::Key(k) = need
-                        && (!self.spec.row_banks.is_empty()
+                        && (self.spec.local_rows.is_some()
                             || crate::results::rechecking_rows(self.cx))
                         && crate::results::depth(self.pool(), k, 0) > crate::results::MAX_KEY_DEPTH
                     {
@@ -1041,41 +839,15 @@ impl Ck<'_, '_> {
 
     /// A key the body uses must be available (`req.row.set.call`):
     /// `missing-requirement` otherwise.
-    pub(crate) fn require_key(&mut self, key: Ty, n: NodeRef<'_>, source: NodeRef<'_>) {
-        self.require_key_at(key, n, source, 0);
+    pub(crate) fn require_key(&mut self, key: Ty, n: NodeRef<'_>) {
+        self.require_key_at(key, n);
     }
 
-    fn require_key_at(&mut self, key: Ty, n: NodeRef<'_>, source: NodeRef<'_>, slot: usize) {
+    fn require_key_at(&mut self, key: Ty, n: NodeRef<'_>) {
         // A key is known where it is required: an open literal class in it
         // takes its default type here, as a method receiver's does
         // (`types.literal.local.method`).
         let key = self.settle_literals_in(key);
-        if !self.spec.row_banks.is_empty() {
-            let pool = self.pool();
-            let mut work = vec![(self.infer.resolve(pool, key), Vec::new())];
-            let mut seen = hd_base::HashSet::default();
-            while let Some((t, path)) = work.pop() {
-                if !pool.has_infer(t) || !seen.insert(t) {
-                    continue;
-                }
-                if matches!(pool.get(t), TyData::Infer(_)) {
-                    self.row_source(
-                        t,
-                        RowOrigin::Requirement {
-                            at: source.index(),
-                            key: slot,
-                            path,
-                        },
-                    );
-                } else {
-                    for (index, child) in self.row_type_children(t).into_iter().enumerate().rev() {
-                        let mut path = path.clone();
-                        path.push(index);
-                        work.push((child, path));
-                    }
-                }
-            }
-        }
         if !self.available(Need::Key(key), n) {
             let shown = hd_resolve::show_ty_in(&self.cx.names, self.pool(), key);
             // `module.testing.unit-row.test-runner`,
@@ -1147,7 +919,10 @@ impl Ck<'_, '_> {
     /// call, must be available here.
     pub(crate) fn check_row(&mut self, row: RowId, n: NodeRef<'_>) {
         let pool = self.pool();
-        let row = self.infer.resolve_row(pool, row);
+        let row = self.settle_row(self.infer.resolve_row(pool, row));
+        if self.defer_row(row, n) {
+            return;
+        }
         let mut d = pool.row_data(row);
         // Diagnostics in content order (`crates/hd_sched/DESIGN.md` §6.5), not by the
         // order this run interned the keys.
@@ -1163,8 +938,8 @@ impl Ck<'_, '_> {
             })
             .collect();
         keys.sort_stable_by(|a, b| a.0.cmp(&b.0));
-        for (slot, (_, k)) in keys.into_iter().enumerate() {
-            self.require_key_at(k, n, n, slot);
+        for (_, k) in keys {
+            self.require_key_at(k, n);
         }
         let gens = self.row_gens.clone();
         let name_of = |p: &RowParamRef| {
@@ -1202,8 +977,8 @@ impl Ck<'_, '_> {
     /// entail every part of `got` (`req.row.subsume`), else `type-mismatch`.
     pub(crate) fn fit_row(&mut self, got: RowId, want: RowId, n: NodeRef<'_>, what: &str) {
         let pool = self.pool();
-        let got = self.infer.resolve_row(pool, got);
-        let want = self.infer.resolve_row(pool, want);
+        let got = self.settle_row(self.infer.resolve_row(pool, got));
+        let want = self.settle_row(self.infer.resolve_row(pool, want));
         if got == want {
             return;
         }
@@ -1245,9 +1020,9 @@ impl Ck<'_, '_> {
             }
             return;
         }
-        // Discovery records the unknown part as an equation. Concrete
-        // row subsumption is checked on the group's final traversal.
-        if self.local_row_open(got) || self.local_row_open(want) {
+        // A row of an open local function group is known once the group
+        // is solved, which checks the subsumption then.
+        if self.defer_fit(got, want, n, what) {
             return;
         }
         let mut missing = Vec::new();
@@ -1453,6 +1228,9 @@ impl Ck<'_, '_> {
             }
             _ => Default::default(),
         };
+        // A local function group's rows, solved, in place of its row
+        // parameters.
+        let used = pool.row_data(self.settle_row(pool.row(&used)));
         let mut keys = Vec::new();
         for k in used.keys {
             let k = self.zonk(k);

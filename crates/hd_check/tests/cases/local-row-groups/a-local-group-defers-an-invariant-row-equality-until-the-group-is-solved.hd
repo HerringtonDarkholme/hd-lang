@@ -1,0 +1,27 @@
+# @dump: diagnostics
+# expected: a group member inside an Option compares its row invariantly after the group is solved; the Tag row does not equal the empty row
+trait Tag:
+    fn name(&self) -> string
+
+struct FixedTag:
+    value: string
+
+impl Tag for FixedTag:
+    fn name(&self) -> string:
+        self.value
+
+fn outer(n: i32) -> i32 $ Tag:
+    fn walk(k: i32) -> i32:
+        if k == 0:
+            let _ = $.use(Tag).name()
+            return 0
+        h := Option.Some(walk)
+        let f: Option[fn(i32) -> i32] = h
+        match f:
+            .Some(g) => g(k - 1)
+            .None => 0
+    walk(n)
+
+pub fn main() -> void $ Console:
+    $.with(Tag=FixedTag { value: "t" }):
+        println("${outer(2)}")
