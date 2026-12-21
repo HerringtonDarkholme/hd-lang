@@ -157,8 +157,5 @@ fn drive(
 /// Ends a trapped drive as a trapped run ends: the guest's report is
 /// already on standard error, and the status is 3.
 fn trapped(inst: &mut crate::WasmtimeInstance, e: &wasmtime::Error) -> i32 {
-    match inst.trapped(e) {
-        RunEnd::Exit(status) => i32::from(status),
-        _ => 1,
-    }
+    i32::from(inst.trapped(e).status())
 }

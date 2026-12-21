@@ -25,7 +25,7 @@ use std::path::Path;
 use crate::hd;
 use hd_base::SliceSort as _;
 use hd_host_abi::schema::Contract;
-use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance as _, Limits, Outcome};
+use hd_run::{Consent, GrantValue, Grants, HostSetup, Instance as _, Limits, RunEnd};
 use hd_run_wasmtime::native::{self, CallContext, HostError, HostResult, NativeCall};
 use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine};
 use hd_testkit::Scratch;
@@ -239,17 +239,18 @@ fn wasmtime(built: &Built, providers: Vec<Provider>) -> Run {
         .instantiate_with_bindings(&module, &setup, io, bindings(&built.contract, providers))
         .expect("the registered providers load");
     let outcome = match instance.init() {
-        Outcome::Exit(0) => hd_run::drive(&mut instance, 1 << 16),
+        RunEnd::Exit(0) => hd_run::drive(&mut instance, 1 << 16),
         other => other,
     };
     drop(instance);
-    let Outcome::Exit(status) = outcome else {
-        panic!("{}: {outcome:?}", built.stem)
-    };
+    let mut diagnostic = stderr.text();
+    let status = outcome
+        .report(|message| diagnostic.push_str(message))
+        .unwrap_or_else(|error| panic!("{}: {error}", built.stem));
     Run {
         status: i32::from(status),
         stdout: stdout.text(),
-        stderr: first_line(&stderr.text()),
+        stderr: first_line(&diagnostic),
     }
 }
 
