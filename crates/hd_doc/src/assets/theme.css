@@ -83,11 +83,12 @@
   --hl-generic: light-dark(#995d11, #edb871);
   --hl-async: light-dark(#ba4b83, #ffb1d6);
   --backdrop: #0a202b55;
+  /* A hint of the brand behind a declaration, quieter than the text on it. */
   --decl-wash: linear-gradient(
     108deg,
-    color-mix(in srgb, var(--glow) 56%, var(--bg-soft)),
+    color-mix(in srgb, var(--glow) 22%, var(--bg-soft)),
     var(--bg-soft) 47%,
-    color-mix(in srgb, var(--rose-soft) 65%, var(--bg-soft))
+    color-mix(in srgb, var(--rose-soft) 28%, var(--bg-soft))
   );
 }
 

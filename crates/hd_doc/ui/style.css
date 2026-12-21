@@ -22,6 +22,9 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 15px/1.6 var(--font-body);
+  /* Grayscale smoothing keeps light-on-dark text from thickening. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 a { color: inherit; text-decoration: none; }
@@ -158,8 +161,8 @@ main {
 .reading {
   max-inline-size: 85ch;
   margin-inline: auto;
-  font-size: clamp(0.9375rem, 0.6875rem + 0.65cqi, 1.0625rem);
-  line-height: 1.65;
+  font-size: 1rem;
+  line-height: 1.75;
   overflow-wrap: anywhere;
 }
 
@@ -244,17 +247,22 @@ main {
   text-transform: uppercase;
 }
 
-.detail h1 {
+/* Type scale (owner, 2026-12-21): the title is the one heavy element; the
+   summary, body, signature and inline code all sit at regular weight. */
+.reading h1 {
   margin: 6px 0 10px;
-  font-size: 2.35em;
+  font-size: 2rem;
+  font-weight: 650;
   line-height: 1.2;
-  letter-spacing: -0.055em;
+  letter-spacing: -0.03em;
 }
 
 h1 .ns { color: var(--text-soft); font-weight: 400; }
 h1 .ns a:hover { color: var(--accent); }
 
 .detail .reading > p { margin-bottom: 16px; }
+/* Prose blocks stand apart, on item pages as on module pages. */
+.reading :is(p, ul, ol, table) + :is(p, ul, ol, table) { margin-top: 1em; }
 
 .reading > h2, .reading > h3, .docIntro h2, .docIntro h3 {
   margin: 28px 0 10px;
@@ -262,8 +270,11 @@ h1 .ns a:hover { color: var(--accent); }
   letter-spacing: -0.4px;
 }
 
-.reading pre, .reading code { font-size: 0.94em; line-height: 1.65; }
+.reading h1 + p { font-size: 1.075rem; font-weight: 400; }
+.reading pre { font-size: 0.95rem; font-weight: 400; line-height: 1.65; }
 .reading pre code { font-size: inherit; }
+/* Inline code reads at the prose's own brightness; its tokens carry the color. */
+.reading :not(pre) > code { font-size: 0.9em; font-weight: 450; color: inherit; }
 
 pre.decl { background: var(--decl-wash); }
 /* Interface annotations stand above their declaration, as written
@@ -277,14 +288,9 @@ pre.decl .fold > summary::before { content: "›"; display: inline-block; width:
 pre.decl .fold[open] > summary::before { transform: rotate(90deg); }
 pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 
-.docIntro h1 {
-  margin: 2px 0 0;
-  font-size: 1.85em;
-  line-height: 1.25;
-  letter-spacing: -1px;
-}
+.docIntro h1 { margin: 2px 0 0; }
 
-.docIntro h1 + p { margin-top: 10px; color: var(--heading); }
+.docIntro h1 + p { margin-top: 10px; }
 .docIntro p { margin: 14px 0 0; }
 
 /* Module and item docs read as sections: a heading, short paragraphs,
@@ -313,6 +319,7 @@ pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 
 /* A documented name in prose reads as a name: accent, underlined when linked. */
 .reading p a code, .reading li a code, .reading td a code, .reading .inlineType { color: var(--accent); }
+.reading a code .tok { color: inherit; }
 .reading p a code { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 42%, transparent); }
 
 /* Show all code (S7): only supplemental source hides behind it. */
@@ -407,7 +414,7 @@ article {
   flex: 1;
   min-width: 0;
   container-type: inline-size;
-  font-size: 0.94em;
+  font-size: 0.95rem;
   line-height: 1.65;
 }
 
@@ -578,7 +585,7 @@ a.symbol:hover > span, a.symbol:hover > svg { color: var(--accent); }
 
   .side .close { display: block; margin: 0 13px 12px; color: var(--accent); font-weight: 700; }
   .crumb { min-height: 55px; font-size: 12px; }
-  .detail h1 { font-size: 1.75em; letter-spacing: -1px; }
+  .reading h1 { font-size: 1.75rem; }
   .symbol { grid-template-columns: 1fr 14px; gap: 4px; }
   .symbol > div { grid-row: 2; }
   .symbol > svg { grid-column: 2; grid-row: 1; }

@@ -34,7 +34,7 @@ fn inline_text(text: &str, links: bool) -> String {
             let fence = &rest[..ticks];
             if let Some(end) = rest[ticks..].find(fence) {
                 let code = rest[ticks..ticks + end].trim();
-                let _ = write!(out, "<code>{}</code>", escape(code));
+                let _ = write!(out, "<code>{}</code>", highlight(code));
                 rest = &rest[ticks + end + ticks..];
                 continue;
             }
@@ -158,7 +158,15 @@ pub(super) fn prose(
         }
     }
     let mut out = String::with_capacity(md.len() * 3 / 2);
-    pulldown_cmark::html::push_html(&mut out, events.into_iter());
+    // Inline code is highlighted like a block (owner, 2026-12-21); its text,
+    // and so its facts key, is unchanged.
+    let events = events.into_iter().map(|event| match event {
+        Event::Code(text) => {
+            Event::InlineHtml(CowStr::from(format!("<code>{}</code>", highlight(&text))))
+        }
+        event => event,
+    });
+    pulldown_cmark::html::push_html(&mut out, events);
     out
 }
 
@@ -333,6 +341,11 @@ mod tests {
         assert_eq!(
             inline("a `x < y` [b](c.md) [`d`]"),
             "a <code>x &lt; y</code> <a href=\"c.md\">b</a> [<code>d</code>]"
+        );
+        // Inline code is highlighted like a block, so a type name is a type.
+        assert_eq!(
+            inline("`Pixels` and `fn px(count: i32)`"),
+            "<code><span class=\"tok ty\">Pixels</span></code> and <code><span class=\"tok kw\">fn</span> <span class=\"tok call\">px</span>(count: <span class=\"tok ty\">i32</span>)</code>"
         );
         assert_eq!(
             blocks("One\ntwo.\n\n- a\n- b\n\n```hd\nf(1)\n```"),
