@@ -681,13 +681,18 @@ impl Results {
                     let equal = pairs.iter().all(|&(a, b)| {
                         rows_equal(cx, pool, self.settle_row(cx, a), self.settle_row(cx, b))
                     });
-                    let show = |t| hd_resolve::show_ty_in(&cx.names, pool, self.settle_ty(cx, t));
+                    let (got, want) = (self.settle_ty(cx, got), self.settle_ty(cx, want));
+                    let show = |t| hd_resolve::show_ty_in(&cx.names, pool, t);
+                    let (want_s, got_s) = crate::body::show_pair(
+                        &cx.names,
+                        pool,
+                        (show(want), show(got)),
+                        (want, got),
+                    );
                     let msgs = (!equal)
                         .then(|| {
                             format!(
-                                "in {what}: expected {}, found {}; convert the value explicitly",
-                                show(want),
-                                show(got)
+                                "in {what}: expected {want_s}, found {got_s}; convert the value explicitly"
                             )
                         })
                         .into_iter()

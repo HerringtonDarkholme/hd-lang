@@ -1924,46 +1924,13 @@ impl Ck<'_, '_> {
     }
 
     pub(crate) fn show_pair(&self, want: Ty, got: Ty) -> (String, String) {
-        let (w, g) = (self.show(want), self.show(got));
         let pool = self.pool();
-        let with_rows = w == g;
-        let (w, g) = if with_rows {
-            let rows =
-                |t| hd_resolve::show_ty_rows_in(&self.cx.names, pool, self.infer.resolve(pool, t));
-            (rows(want), rows(got))
-        } else {
-            (w, g)
-        };
-        if w.trim_start_matches("mut ") == g.trim_start_matches("mut ") {
-            let qualified = |t| {
-                hd_resolve::iface::show_ty_diagnostic_in(
-                    &self.cx.names,
-                    pool,
-                    self.infer.resolve(pool, t),
-                    with_rows,
-                )
-            };
-            let (qw, qg) = (qualified(want), qualified(got));
-            // A view of the same item still has the same qualified name.
-            if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
-                return (qw, qg);
-            }
-            // Homonymous owners/types still need distinct paths. There are
-            // exactly two qualified forms, never a retry/fixpoint over types.
-            let full = |t| {
-                hd_resolve::iface::show_ty_qualified_in(
-                    &self.cx.names,
-                    pool,
-                    self.infer.resolve(pool, t),
-                    with_rows,
-                )
-            };
-            let (qw, qg) = (full(want), full(got));
-            if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
-                return (qw, qg);
-            }
-        }
-        (w, g)
+        let shown = (self.show(want), self.show(got));
+        let resolved = (
+            self.infer.resolve(pool, want),
+            self.infer.resolve(pool, got),
+        );
+        show_pair(&self.cx.names, pool, shown, resolved)
     }
 
     /// The current body's indexed root, or a definition-site query shared
@@ -7644,4 +7611,38 @@ fn value_dropped(
             _ => return false,
         };
     }
+}
+
+/// Two types as a mismatch shows them, from their plain forms `shown`:
+/// with their rows when only rows differ, then qualified, then with full
+/// paths, until the two differ.
+pub(crate) fn show_pair(
+    names: &hd_resolve::Names<'_>,
+    pool: hd_types::Types<'_>,
+    (w, g): (String, String),
+    (want, got): (Ty, Ty),
+) -> (String, String) {
+    let with_rows = w == g;
+    let (w, g) = if with_rows {
+        let rows = |t| hd_resolve::show_ty_rows_in(names, pool, t);
+        (rows(want), rows(got))
+    } else {
+        (w, g)
+    };
+    if w.trim_start_matches("mut ") == g.trim_start_matches("mut ") {
+        let qualified = |t| hd_resolve::iface::show_ty_diagnostic_in(names, pool, t, with_rows);
+        let (qw, qg) = (qualified(want), qualified(got));
+        // A view of the same item still has the same qualified name.
+        if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
+            return (qw, qg);
+        }
+        // Homonymous owners/types still need distinct paths. There are
+        // exactly two qualified forms, never a retry/fixpoint over types.
+        let full = |t| hd_resolve::iface::show_ty_qualified_in(names, pool, t, with_rows);
+        let (qw, qg) = (full(want), full(got));
+        if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
+            return (qw, qg);
+        }
+    }
+    (w, g)
 }

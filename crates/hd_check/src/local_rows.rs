@@ -185,9 +185,6 @@ pub(crate) struct LocalRows {
     frames: usize,
     /// The diagnostics before the group, which its own reports follow.
     diag_base: usize,
-    /// The inference trail before the group: the solutions it made since
-    /// may name its rows.
-    infer: hd_types::unify::Snapshot,
     equations: Vec<(usize, RowId)>,
     captures: Vec<CaptureNode>,
     capture_indices: HashMap<u32, usize>,
@@ -225,16 +222,11 @@ enum Fact {
 }
 
 impl LocalRows {
-    pub(crate) fn new(
-        first: usize,
-        (frames, diag_base): (usize, usize),
-        infer: hd_types::unify::Snapshot,
-    ) -> Self {
+    pub(crate) fn new(first: usize, (frames, diag_base): (usize, usize)) -> Self {
         Self {
             first,
             frames,
             diag_base,
-            infer,
             equations: Vec::new(),
             captures: Vec::new(),
             capture_indices: HashMap::default(),
@@ -441,7 +433,6 @@ impl Ck<'_, '_> {
         let rows = LocalRows::new(
             self.proxies.nodes.len(),
             (self.rows.len(), self.diags.code.len()),
-            self.infer.snapshot(),
         );
         *self.spec.local_rows_mut() = Some(rows);
         true
@@ -555,6 +546,12 @@ impl Ck<'_, '_> {
         if !self.row_later(got) && !self.row_later(want) {
             return false;
         }
+        // Its types as they stand here; the solve decides only the rows.
+        let pool = self.pool();
+        let (got, want) = (
+            self.infer.resolve_row(pool, got),
+            self.infer.resolve_row(pool, want),
+        );
         (self.spec.row_waits_mut()).push(crate::results::Wait::Fit {
             got,
             want,
@@ -574,6 +571,11 @@ impl Ck<'_, '_> {
         n: NodeRef<'_>,
         what: &str,
     ) {
+        let pool = self.pool();
+        let (got, want) = (
+            self.infer.resolve(pool, got),
+            self.infer.resolve(pool, want),
+        );
         self.spec.row_waits_mut().push(crate::results::Wait::Equal {
             pairs,
             got,
@@ -752,7 +754,6 @@ impl Ck<'_, '_> {
         for (p, row) in rows {
             self.spec.solved_rows_mut().insert(p, row);
         }
-        self.settle_bindings(d.infer);
         self.local_generic_captures(&d, &captures);
         for deferred in d.deferred {
             self.run_deferred(deferred);
@@ -779,20 +780,6 @@ impl Ck<'_, '_> {
             }
         }
         Ok(())
-    }
-
-    /// Each inference variable the group bound to a type naming one of its
-    /// rows is rebound to the type with the solved row in its place, so
-    /// what the body reads after the group sees concrete rows.
-    fn settle_bindings(&mut self, since: hd_types::unify::Snapshot) {
-        let pool = self.pool();
-        for (v, t) in self.infer.bound_since(since) {
-            let s = self.settle_ty(t);
-            if s != t {
-                self.infer
-                    .rebind(pool, pool.intern_ty(&TyData::Infer(v)), s);
-            }
-        }
     }
 
     /// The group's generic local functions take their solved captures,
