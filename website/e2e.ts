@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright-core";
 
 import { PAGES_BASE as DEFAULT_BASE } from "./build.ts";
+import { exampleChecker } from "./src/doc-examples.ts";
 import { siteNav } from "./src/layout.ts";
 import { docGolden } from "./doc-golden.ts";
 import { compilerCommand } from "./src/learn-check.ts";
@@ -108,27 +109,63 @@ try {
   await step("generated std matches the approved static pages at five widths", () =>
     docGolden(browser, origin + PAGES_BASE + "std/"),
   );
-  await step("std examples copy what Show all code shows and open the browser REPL", async () => {
-    const { page } = await openPage("std/cmp/fn.min.html");
-    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    const example = page.locator(".reading .example").first();
-    const full = await example.locator(":scope > pre code").textContent();
-    assert.match(full ?? "", /^use std\.cmp\.min/);
-    // Copy takes the code on screen, so the imports come with Show all code.
-    await example.getByRole("checkbox", { name: "Show all code" }).press("Space");
-    await example.locator(".allcode input:checked").waitFor({ state: "attached" });
-    await example.getByRole("button", { name: "Copy code" }).press("Enter");
-    await example.getByRole("button", { name: "Copied" }).waitFor();
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full);
-    await example.getByRole("link", { name: "Run in REPL" }).press("Enter");
-    await page.locator("#repl-panel .repl-echo").waitFor();
-    await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
-    const echo = await page.locator("#repl-panel .repl-echo").innerText();
-    assert.match(echo, /use std\.cmp\.min/);
-    assert.match(echo, /assert_equal\(min\(3, 5\), 3\)/);
-    assert.equal(await page.locator("#repl-panel .repl-error").count(), 0);
-    await page.context().close();
-  });
+  await step(
+    "std examples copy imports and lazy-load a docked REPL without navigating",
+    async () => {
+      const { page } = await openPage("std/cmp/fn.min.html");
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      const example = page.locator(".reading .example").first();
+      const full = await example.locator(":scope > pre code").textContent();
+      assert.match(full ?? "", /^use std\.cmp\.min/);
+      // Copy takes the code on screen, so the imports come with Show all code.
+      await example.getByRole("checkbox", { name: "Show all code" }).press("Space");
+      await example.locator(".allcode input:checked").waitFor({ state: "attached" });
+      await example.getByRole("button", { name: "Copy code" }).press("Enter");
+      await example.getByRole("button", { name: "Copied" }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), full);
+      const run = example.getByRole("button", { name: "Run in REPL" });
+      await run.waitFor();
+      assert.equal(
+        await example.locator("pre > .tools > .run-example:has(svg) + .copy").count(),
+        1,
+      );
+      const url = page.url();
+      const resources = () =>
+        page.evaluate(() =>
+          performance
+            .getEntriesByType("resource")
+            .map((entry) => new URL(entry.name).pathname)
+            .filter((path) =>
+              /\/(?:repl\.(?:css|js)|worker\.js|hd_web\.wasm|hd-std-.*\.bundle)$/.test(path),
+            ),
+        );
+      assert.deepEqual(await resources(), []);
+      assert.equal(page.workers().length, 0);
+      assert.equal(await page.locator("#repl-panel").count(), 0);
+      await run.press("Enter");
+      await page.locator("#repl-panel .repl-echo").waitFor();
+      await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
+      const echo = await page.locator("#repl-panel .repl-echo").innerText();
+      assert.equal(page.url(), url);
+      assert.ok(await run.isVisible());
+      assert.equal(
+        await page.locator("#repl-panel").evaluate((node) => getComputedStyle(node).position),
+        "fixed",
+      );
+      assert.equal(page.workers().length, 1);
+      assert.match(echo, /use std\.cmp\.min/);
+      assert.match(echo, /assert_equal\(min\(3, 5\), 3\)/);
+      assert.equal(await page.locator("#repl-panel .repl-error").count(), 0);
+      await page.locator("#repl-panel .repl-input").press("Escape");
+      assert.ok(await page.locator("#repl-panel").isHidden());
+      await run.click();
+      await page.locator("#repl-panel .repl-status", { hasText: "REPL ready" }).waitFor();
+      assert.equal(await page.locator("#repl-panel").count(), 1);
+      assert.equal((await resources()).filter((path) => path.endsWith("/repl.js")).length, 1);
+      assert.equal(page.url(), url);
+      await page.context().close();
+    },
+  );
   await step("std previews use the current page and load search shards on demand", async () => {
     const { page } = await openPage("std/cmp/fn.min.html");
     const declaration = page.locator("pre.decl").first();
@@ -347,6 +384,15 @@ try {
         [[], [], ["FsWrite"]],
       );
       assert.match(facts.examples[1].source, /use std\.cmp\.min\n\nn := 42/);
+      const check = await exampleChecker(join(DIST, PLAYGROUND_APP_DIR, "assets"));
+      assert.ok(check);
+      for (const example of facts.examples) {
+        example.linked = check(example);
+      }
+      assert.deepEqual(
+        facts.examples.map((example: { linked: boolean }) => example.linked),
+        [false, true, false],
+      );
       const html = await readFile(join(root, "site/a/b.html"), "utf8");
       await page.route("**/std/a/b.html", (route) =>
         route.fulfill({
@@ -358,12 +404,13 @@ try {
       await page.goto(origin + PAGES_BASE + "std/a/b.html");
       const examples = page.locator(".reading .example");
       const pure = examples.nth(1);
-      await pure.getByRole("link", { name: "Run in REPL" }).waitFor();
+      await pure.getByRole("button", { name: "Run in REPL" }).waitFor();
       const local = pure.locator('code [data-name="n"][data-bind]');
       assert.equal(await local.count(), 2);
       assert.equal(await local.first().isVisible(), false);
       assert.ok(await local.last().isVisible());
-      await pure.getByRole("checkbox").check();
+      await pure.getByRole("checkbox").press("Space");
+      await local.first().waitFor();
       assert.ok(await local.first().isVisible());
       assert.equal(
         await local.first().getAttribute("data-bind"),

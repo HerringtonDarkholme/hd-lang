@@ -34,7 +34,7 @@ class DockedRepl {
   private readonly stopButton = element("button", "repl-stop", "Stop");
   readonly repl: ReplPanel;
 
-  constructor(workerUrl: string) {
+  constructor(workerUrl: string, example = false) {
     const { toggle, panel } = this;
     toggle.type = "button";
     toggle.id = "repl-toggle";
@@ -47,7 +47,7 @@ class DockedRepl {
     panel.id = "repl-panel";
     panel.hidden = true;
     panel.setAttribute("aria-label", "hd REPL");
-    const header = element("header", "repl-header");
+    const header = element("div", "repl-header");
     this.status.setAttribute("role", "status");
     const actions = element("div", "repl-actions");
     const button = (label: string, title: string, action: () => void): HTMLButtonElement => {
@@ -77,7 +77,8 @@ class DockedRepl {
       workerUrl,
       // An example runs in isolation. It must not overwrite a saved session.
       storageKey:
-        new URLSearchParams(location.search).has("example") && isShareHash(location.hash)
+        example ||
+        (new URLSearchParams(location.search).has("example") && isShareHash(location.hash))
           ? undefined
           : "site",
       tokenClass,
@@ -131,6 +132,17 @@ class DockedRepl {
     }
     this.repl.load();
     this.repl.focus();
+  }
+}
+
+// The docs import this module on demand. One dock survives soft navigation,
+// with a fresh, unsaved session for each example.
+let examples: DockedRepl | undefined;
+export function openExample(worker: string, input?: string): void {
+  examples ??= new DockedRepl(worker, true);
+  if (input !== undefined) {
+    examples.setOpen(true);
+    examples.repl.runExample(input);
   }
 }
 

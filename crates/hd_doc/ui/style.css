@@ -294,7 +294,6 @@ pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 /* Show all code (S7): only supplemental source hides behind it. */
 .example:not(:has(.allcode input:checked)) .omitted { display: none; }
 .allcode { display: inline-flex; gap: 5px; align-items: center; color: var(--accent); font: 13px var(--font-body); cursor: pointer; margin: 0 14px 12px 0; }
-.run-example { display: block; width: fit-content; margin: -6px 0 12px auto; color: var(--accent); font-size: 13px; }
 .allcode input { margin: 0; accent-color: var(--accent); }
 
 /* ---- section row and method groups (S6) ------------------------------------------ */
@@ -720,7 +719,7 @@ dialog footer { padding-top: 10px; border-top: 1px solid var(--border); color: v
 
 /* I5: copy. */
 /* A code block's icon buttons, top right: Show all code, Run, Copy. */
-pre > .tools { position: absolute; top: 9px; right: 9px; display: flex; gap: 2px; }
+pre > .tools { width: max-content; position: absolute; top: 9px; right: 9px; display: flex; gap: 2px; }
 .tools > button, .tools > .allcode { display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border-radius: 6px; color: var(--text-soft); background: none; cursor: pointer; }
 .tools > button:hover, .tools > .allcode:hover { color: var(--text); background-color: var(--accent-soft); }
 .tools > .allcode:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -733,7 +732,9 @@ pre > .tools { position: absolute; top: 9px; right: 9px; display: flex; gap: 2px
 .copy[data-state="done"] { color: var(--accent); }
 .copy[data-state="failed"] { color: var(--hl-async); }
 pre:has(> .tools) { padding-right: 48px; }
-pre:has(> .tools .allcode) { padding-right: 80px; }
+pre:has(> .tools :is(.allcode, .run-example)) { padding-right: 80px; }
+pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
+.tools .run-example:disabled { opacity: 0.5; cursor: progress; }
 
 @media (max-width: 800px) {
   header .search { width: auto; padding: 4px; border: 0; background: none; }

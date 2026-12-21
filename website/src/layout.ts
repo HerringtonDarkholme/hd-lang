@@ -73,6 +73,7 @@ function assetVersion(name: string, base = "../assets/"): string {
 const DOC_ASSETS = "../../crates/hd_doc/src/assets/";
 const THEME_VERSION = assetVersion("theme.css", DOC_ASSETS);
 const OUTLINE_VERSION = assetVersion("doc.js", DOC_ASSETS);
+const REPL_STYLE_VERSION = assetVersion("repl.css");
 const STYLE_VERSION = assetVersion("style.css");
 const SCRIPT_VERSION = assetVersion("site.js") + assetVersion("theme.ts", "../client/");
 
@@ -109,7 +110,7 @@ const PRIMARY: readonly [label: string, output: string, current: (output: string
 export function siteNav(base: string, playground: boolean): string {
   // Only a site that ships the matching browser compiler offers example runs.
   const repl = playground
-    ? ` data-example-repl="${escapeHtml(base)}?example" data-example-worker="${escapeHtml(base)}${PLAYGROUND_APP_DIR}/assets/worker.js"`
+    ? ` data-example-repl="${escapeHtml(base)}${REPL_SCRIPT}" data-example-worker="${escapeHtml(base)}${PLAYGROUND_APP_DIR}/assets/worker.js"`
     : "";
   const links = PRIMARY.map(([label, output]) => `<a href="${link(base, output)}">${label}</a>`);
   return `<nav class="site-nav" aria-label="Site"><a class="site-brand" href="${base}"${repl}><img src="${base}assets/mark.svg" alt="" width="46" height="30">hd-lang</a>${links.join("")}<a href="${REPOSITORY_URL}">GitHub</a></nav>`;
@@ -320,6 +321,7 @@ export function renderLayout(input: LayoutInput): string {
 <script>try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="${base}assets/theme.css?v=${THEME_VERSION}">
 <link rel="stylesheet" href="${base}assets/style.css?v=${STYLE_VERSION}">
+${input.repl ? `<link rel="stylesheet" href="${base}assets/repl.css?v=${REPL_STYLE_VERSION}">` : ""}
 <script src="${base}assets/doc.js?v=${OUTLINE_VERSION}" defer></script>
 <link rel="icon" href="${base}assets/favicon.svg" type="image/svg+xml">
 <script src="${base}assets/site.js?v=${SCRIPT_VERSION}" defer></script>${[

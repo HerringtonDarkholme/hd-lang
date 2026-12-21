@@ -420,7 +420,7 @@ describe("website build", () => {
     assert.equal(result.playground, true);
     assert.match(
       await readFile(join(outDir, "std/index.html"), "utf8"),
-      /data-example-repl="\/\?example"/,
+      /data-example-repl="\/assets\/repl\.js"/,
     );
     assert.ok(existsSync(join(outDir, "playground/index.html")));
     assert.ok(existsSync(join(outDir, "playground/assets/app.js")));

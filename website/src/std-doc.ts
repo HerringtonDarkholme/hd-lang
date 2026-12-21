@@ -3,6 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { checkDocExamples } from "./doc-examples.ts";
+import { PLAYGROUND_APP_DIR } from "./pages.ts";
 import { compilerCommand } from "./learn-check.ts";
 import type { PageSource } from "./pages.ts";
 
@@ -52,6 +54,7 @@ export async function stdPages(base: string, outDir: string, nav: string): Promi
     execFileSync(binary!, [...args, "doc", "--std", "--site-nav", navFile, "--out", out], {
       timeout: 120000,
     });
+    await checkDocExamples(join(out, "data"), join(outDir, PLAYGROUND_APP_DIR, "assets"));
     // cost: use the compiler's own module index once.
     const index = await readFile(join(out, "llms.txt"), "utf8");
     const modules = [...index.matchAll(/^- \[([^\]]+)\]\(([^)]+)\.md\)/gm)];

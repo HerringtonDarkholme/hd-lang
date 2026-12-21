@@ -341,14 +341,14 @@ The JS host's session keeps one module per input.
 imports and supporting declarations. A checked doc test also supplies its
 inferred host requirements and a REPL input. The input imports the test
 assertions and gives the body a local scope, so its borrows stay local.
-`Copy code` takes the visible lines. `Copy with imports` takes the complete
-example, even when the imports are hidden.
+`Copy code` takes the visible lines. Turn on `Show all code` to copy
+the complete example. Run always uses the complete input.
 
-The site offers Run in REPL only with its own compiler and standard
-library. Before showing the action, a separate compiler worker builds
-the input in a fresh, package-free browser session without running it.
-This checks target restrictions and dependencies. Both the checked row
-and the linked module's host imports must fit the following grant.
+The site build checks each distinct input with its browser compiler and
+standard library in a fresh, package-free REPL session. It links the input
+without running it and marks the example as linked in the page data only
+when the target and dependencies work. Both the checked row and the
+linked module's host imports must fit the following grant.
 
 | Requirement | Browser REPL contract |
 | --- | --- |
@@ -359,9 +359,11 @@ and the linked module's host imports must fit the following grant.
 | Unknown requirements, failed checks or missing metadata | Copy only |
 
 The runtime imports `hd:rt` and `hd:prim` are compiler support. Every other
-import must name an allowed host capability. The action uses the site's
-input-only share link and an isolated session, leaving the reader's saved
-session intact. The browser host still enforces its own grants.
+import must name an allowed host capability. Run in REPL opens the docked panel on the current documentation
+page. The site loads the panel, its styles and its compiler worker only
+on request, including when opening a shared session link. Each example
+starts a fresh session and leaves the saved guide session intact. The
+browser host still enforces its own grants.
 
 ## 9. Performance
 
