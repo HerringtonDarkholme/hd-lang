@@ -165,7 +165,7 @@ mod origin_tests {
         f.helper(Helper::ReleaseRef);
         let mut plain = f.clone();
         for ins in &mut plain.body {
-            if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
+            if let Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) = ins {
                 site.at = None;
             }
         }
@@ -182,7 +182,7 @@ mod origin_tests {
         assert_eq!(f.body.len(), 2);
         assert!(f.body.iter().any(|ins| ins.call_anchor() == Some(99)));
         for ins in &mut f.body {
-            if let Ins::Call(_, site) | Ins::CallIndirect(_, site) = ins {
+            if let Ins::Call(_, site) | Ins::Count(_, site) | Ins::CallIndirect(_, site) = ins {
                 site.at = None;
             }
         }

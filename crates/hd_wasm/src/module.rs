@@ -1358,6 +1358,26 @@ impl Func {
         self.note_count_site(start, Some(source_len), action, subject, reason);
     }
 
+    /// Labels what is pushed next as the count whose code is being
+    /// pushed, inlined ([`crate::views::CountOrigin::inlined`]); gives
+    /// the origin to restore after it.
+    pub(crate) fn inlined_count(&mut self) -> Option<u32> {
+        let at = self.origin_at;
+        let note = at.and_then(|o| self.count_origin(o)).cloned();
+        if let (Some(note), Some(base)) = (note, self.count_origin_base)
+            && let Some(token) = u32::try_from(self.count_origins.len())
+                .ok()
+                .and_then(|k| base.checked_add(k))
+        {
+            self.count_origins.push(crate::views::CountOrigin {
+                inlined: true,
+                ..note
+            });
+            self.origin_at = Some(token);
+        }
+        at
+    }
+
     /// Annotates generated runtime count code. Its named ownership cause
     /// travels through existing remappers with an absent TIR source origin.
     pub fn note_runtime_count(
@@ -1416,6 +1436,7 @@ impl Func {
                     action,
                     subject: subject.to_owned(),
                     reason: reason.expect("a count op with no TIR statement or named site"),
+                    inlined: false,
                 });
                 token
             });
@@ -4932,13 +4953,9 @@ impl Module {
                                 })
                         }
                         // A Wasmtime count fast path expands into a header
-                        // store plus a slow-path call. They are one source
-                        // operation and share the same count-site token.
-                        Ins::Op(Instruction::I32Store(m))
-                            if self.inline_counts() && m.offset == 0 =>
-                        {
-                            note.map(|n| n.action)
-                        }
+                        // store plus a slow-path call: one source operation,
+                        // of one count site, which its store stands for.
+                        Ins::Op(_) if note.is_some_and(|n| n.inlined) => note.map(|n| n.action),
                         _ => None,
                     };
                     if let Some(action) = action

@@ -5416,7 +5416,9 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 f.get(b);
                 f.get(c);
                 f.add(1);
+                let at = f.inlined_count();
                 f.op(I::I32Store(mem(HEAP, 0, 2)));
+                f.origin_at = at;
                 f.op(I::End);
             }
             Some(false) => {
@@ -5439,7 +5441,9 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 f.get(b);
                 f.get(c);
                 f.sub(1);
+                let at = f.inlined_count();
                 f.op(I::I32Store(mem(HEAP, 0, 2)));
+                f.origin_at = at;
                 f.op(I::Else);
                 // A count of 0 is a static object's, except while the
                 // collector traces: a gray object's count may have reached

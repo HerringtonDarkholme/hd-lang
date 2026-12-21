@@ -741,7 +741,8 @@ wire_struct!(CountOrigin {
     site,
     action,
     subject,
-    reason
+    reason,
+    inlined
 });
 wire_struct!(Stored {
     vals,

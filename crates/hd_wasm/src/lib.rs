@@ -312,16 +312,6 @@ pub(crate) trait Reads {
         self.gates()
             .reads(Step::Emit, Input::Flag(hd_opt::passes::flags::MUL_DIVIDE))
     }
-
-    /// Whether the pipeline inlines the count fast paths
-    /// (`opt::inline_counts`), the flag its phase reads.
-    fn inline_counts(&self) -> bool {
-        use hd_opt::steps::{Input, phases::Phase};
-        self.gates().phase_reads(
-            Phase::InlineCounts,
-            Input::Flag(hd_opt::passes::flags::INLINE_COUNTS),
-        )
-    }
 }
 
 impl Reads for Input<'_> {

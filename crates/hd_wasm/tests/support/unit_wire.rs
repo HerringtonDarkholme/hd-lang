@@ -355,6 +355,7 @@ impl Sample for CountOrigin {
             action: s(seed + 2),
             subject: s(seed + 3),
             reason: s(seed + 4),
+            inlined: s(seed + 5),
         }
     }
 }
