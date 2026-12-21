@@ -33,6 +33,7 @@ mod function_reference_lowered;
 mod function_references;
 mod function_value_loan_work;
 mod function_value_native_drop;
+mod gate_flip;
 mod generics_determinism;
 mod header_goals;
 mod hooked_drops;

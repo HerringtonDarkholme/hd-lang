@@ -19,6 +19,7 @@ pub mod prove;
 pub mod select;
 pub mod sroa;
 pub mod static_data;
+pub mod steps;
 pub mod structure_specialize;
 pub mod tag_map;
 pub mod unroll;
