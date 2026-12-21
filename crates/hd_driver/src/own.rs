@@ -5172,7 +5172,7 @@ impl Env<'_> {
             if glue {
                 lent = 0;
             }
-            if let Some(fixed) = assumed(node) {
+            if let Some(fixed) = self.task.assumed(node) {
                 // The fixed point holds of the passes' last run.
                 assert!(
                     fixed & s.kept == 0,
@@ -5207,7 +5207,7 @@ impl Env<'_> {
         let lends = |m| {
             hd_tir::own::ParameterMode::Owned.with_lends(m, k) == hd_tir::own::ParameterMode::Lent
         };
-        if let Some(m) = assumed(node) {
+        if let Some(m) = self.task.assumed(node) {
             return lends(m);
         }
         all.recorded.lends(self.run, node, hd_tir::ir::u32_of(k))
@@ -5259,7 +5259,7 @@ impl Env<'_> {
             }
             assume.insert(m, mask);
         }
-        ASSUME.with_borrow_mut(|a| a.clone_from(&assume));
+        self.task.assume(assume.clone());
         let mut fell = true;
         while fell {
             fell = false;
@@ -5274,12 +5274,12 @@ impl Env<'_> {
                     .unwrap_or(u64::MAX);
                 if a & kept != 0 {
                     assume.insert(m, a & !kept);
-                    ASSUME.with_borrow_mut(|assumed| assumed.insert(m, a & !kept));
+                    self.task.assume_member(m, a & !kept);
                     fell = true;
                 }
             }
         }
-        ASSUME.with_borrow_mut(HashMap::clear);
+        self.task.assume(HashMap::default());
         assume
     }
 
@@ -5514,12 +5514,6 @@ impl Env<'_> {
 thread_local! {
     /// The bodies each running [`reading`] call has read, innermost last.
     static READS: RefCell<Vec<Vec<DefId>>> = const { RefCell::new(Vec::new()) };
-    /// While this thread owns a recursive component, each member's borrows,
-    /// which [`Env::summary_lends`] answers without recording: assumed
-    /// while its fixed point runs ([`Env::component_borrows`]), then the
-    /// fixed point while the passes run over the members. A component is
-    /// owned on one thread, so each thread holds its own.
-    static ASSUME: RefCell<HashMap<Node, u64>> = RefCell::new(HashMap::default());
     /// Whether this thread is owning a component: a nested
     /// [`Run::owned_bottom_up`] then stays on it, so no other component's
     /// job runs inside this one.
@@ -5555,29 +5549,59 @@ impl Drop for OwnWork {
     }
 }
 
-/// This thread owns one component until dropped, panic or not: `OWNING`
-/// is set and the enclosing component's `ASSUME` is set aside, then both
-/// are put back. A component owned inside another, by a nested walk on
-/// this thread, so leaves the outer recursive component's assumptions in
-/// place for its remaining members. Cost: two moves of the map.
-struct Owning {
+/// What the owner of a component keeps while its passes run (#3303), on
+/// the [`Env`] they run with rather than on the thread: while a recursive
+/// component is owned, each member's borrows, which
+/// [`Env::summary_lends`] answers without recording; assumed while its
+/// fixed point runs ([`Env::component_borrows`]), then the fixed point
+/// while the passes run over the members. Each `Env` has its own, so a
+/// component a nested walk owns, on an `Env` of its own, starts with
+/// none, and the outer component's stay for its remaining members.
+#[derive(Default)]
+pub(super) struct OwnTask {
+    assume: std::sync::Mutex<HashMap<Node, u64>>,
+}
+
+impl OwnTask {
+    /// Member `node`'s assumed borrows, while its component is owned.
+    fn assumed(&self, node: Node) -> Option<u64> {
+        lock(&self.assume).get(&node).copied()
+    }
+
+    /// Sets each member's assumed borrows, the map before given back.
+    fn assume(&self, borrows: HashMap<Node, u64>) -> HashMap<Node, u64> {
+        std::mem::replace(&mut *lock(&self.assume), borrows)
+    }
+
+    /// Lowers member `node`'s assumed borrows to `m`.
+    fn assume_member(&self, node: Node, m: u64) {
+        lock(&self.assume).insert(node, m);
+    }
+}
+
+/// A component is owned until dropped, panic or not: this thread's
+/// `OWNING` is set and the task's assumptions from before are set aside,
+/// then both are put back. Cost: two moves of the map.
+pub(super) struct Owning<'t> {
+    task: &'t OwnTask,
     outer: bool,
     assumed: HashMap<Node, u64>,
 }
 
-impl Owning {
-    fn enter() -> Self {
+impl<'t> Owning<'t> {
+    pub(super) fn enter(task: &'t OwnTask) -> Self {
         Self {
+            task,
             outer: OWNING.replace(true),
-            assumed: ASSUME.take(),
+            assumed: task.assume(HashMap::default()),
         }
     }
 }
 
-impl Drop for Owning {
+impl Drop for Owning<'_> {
     fn drop(&mut self) {
         OWNING.set(self.outer);
-        ASSUME.set(std::mem::take(&mut self.assumed));
+        self.task.assume(std::mem::take(&mut self.assumed));
     }
 }
 
@@ -5636,11 +5660,6 @@ fn known_facts(run: u64, t: Ty) -> Option<TypeFacts> {
 /// Keeps a copy of type `t`'s facts in run `run` for this thread.
 fn keep_facts(run: u64, t: Ty, entry: TypeFacts) {
     thread_facts(run, |f| f.types.insert(t, entry));
-}
-
-/// Member `node`'s borrows while its recursive component is owned here.
-fn assumed(node: Node) -> Option<u64> {
-    ASSUME.with_borrow(|a| a.get(&node).copied())
 }
 
 /// Records reads of `defs` for the innermost [`reading`] call running.
@@ -5724,11 +5743,13 @@ impl Run<'_> {
             hidden: hd_types::lookup::Unseen::default(),
             plans: Some(self),
         };
+        let task = OwnTask::default();
         f(&Env {
             run: self,
             p,
             impls: hd_types::solver::Impls::Owned(&view),
             sealed: self.known.sealed(),
+            task: &task,
         })
     }
 
@@ -6669,7 +6690,7 @@ impl Run<'_> {
         let Some((members, recursive, bodies)) = lock(c).take() else {
             return;
         };
-        let _owning = Owning::enter();
+        let _owning = Owning::enter(env.task);
         let _work = OwnWork::enter();
         // Release: the component from the store while every summary its
         // passes read answers the same (`reuse`).
@@ -6699,7 +6720,7 @@ impl Run<'_> {
         self.own_recorded(p, key, &members, |keep| {
             if recursive {
                 let borrows = env.component_borrows(&members, &bodies);
-                ASSUME.set(borrows);
+                env.task.assume(borrows);
             }
             for &m in &members {
                 let (owned, named) = match bodies.remove(&m) {

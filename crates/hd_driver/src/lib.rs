@@ -15695,6 +15695,8 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
+    /// What the owner of a component keeps while its passes run.
+    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
