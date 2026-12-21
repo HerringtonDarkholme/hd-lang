@@ -817,6 +817,17 @@ pre > .tools { width: max-content; position: absolute; top: 9px; right: 9px; dis
 pre:has(> .tools) { padding-right: 48px; }
 pre:has(> .tools :is(.allcode, .run-example)) { padding-right: 80px; }
 pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
+/* In narrow columns a permanent button gutter can cost a third of the
+   code width. Give the tools their own row and wrap between short tokens. */
+@container column (max-width: 540px) {
+  .reading .example pre:has(> .tools) { padding: 43px 14px 15px; }
+  .example .line :is(.tok.ty, .tok.call, .tok.kw, .tok.str) {
+    display: inline-block;
+    max-width: 100%;
+    text-indent: 0;
+    vertical-align: top;
+  }
+}
 .example .run-reason { margin: -5px 0 14px; color: var(--text-soft); font-size: 0.875rem; overflow-wrap: anywhere; }
 .example .run-reason summary { cursor: pointer; }
 .tools .run-example:disabled { opacity: 0.5; cursor: progress; }

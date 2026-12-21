@@ -4,7 +4,10 @@ import type { Page } from "playwright-core";
 
 export async function docExampleSteps(
   step: (name: string, body: () => Promise<void>) => Promise<void>,
-  openPage: (path: string, options?: { width?: number }) => Promise<{ page: Page }>,
+  openPage: (
+    path: string,
+    options?: { width?: number; colorScheme?: "dark" | "light" },
+  ) => Promise<{ page: Page }>,
 ): Promise<void> {
   await step(
     "wrapped example lines hang without splitting operators or changing copied source",
@@ -89,6 +92,25 @@ export async function docExampleSteps(
       await page.context().close();
     },
   );
+  await step("phone example actions leave the whole reading width for code", async () => {
+    const { page } = await openPage("std/archive/zip.html", { width: 390, colorScheme: "dark" });
+    const example = page.locator(".reading .example").first();
+    await example.locator(".run-example").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const layout = await example.locator("pre").evaluate((pre) => {
+      const code = pre.querySelector("code")!.getBoundingClientRect();
+      const tools = pre.querySelector(".tools")!.getBoundingClientRect();
+      return {
+        clear: code.top >= tools.bottom,
+        overflow: pre.scrollWidth > pre.clientWidth,
+        broken: [...pre.querySelectorAll(".tok.ty, .tok.call")]
+          .filter((token) => token.getClientRects().length > 1)
+          .map((token) => token.textContent),
+      };
+    });
+    assert.deepEqual(layout, { clear: true, overflow: false, broken: [] });
+    await page.context().close();
+  });
   await step("copy labels distinguish visible code from full setup", async () => {
     const { page } = await openPage("std/archive/zip.html");
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
