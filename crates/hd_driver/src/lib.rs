@@ -74,7 +74,6 @@ pub mod ide;
 mod import_hints;
 mod own;
 mod package_result;
-mod simd_reference;
 pub use own::copy_report_label;
 mod positions;
 mod remote;
@@ -4454,6 +4453,46 @@ fn spans_of(
     rows.iter()
         .filter_map(|(i, m, slot, a)| Some(((*items.defs().get(*i as usize)?, *slot), (*m, *a))))
         .collect()
+}
+
+impl Run<'_> {
+    fn simd_reference_calls(
+        &self,
+        body: &mut Body,
+        hash: Hash128,
+        items: Option<&ProgramItems>,
+    ) -> Hash128 {
+        use hd_intern::PathKind;
+        let names = self.names();
+        if items.is_none_or(|items| items.get(names.known.simd).is_none()) {
+            return hash;
+        }
+        let module = hd_resolve::known::SIMD_MODULE;
+        let owner = names.member(
+            DefId::from_raw(names.module(module).raw()),
+            PathKind::Impl,
+            "impl[T < Lane, N < const usize] Simd[T, N]",
+        );
+        let from_fn = names.member(owner, PathKind::Member, "from_fn");
+        let from_list = names.member(owner, PathKind::Member, "from_list");
+        let b = &names.known.boundary;
+        let changed = hd_opt::simd_reference::fold(
+            &self.pool,
+            body,
+            from_fn,
+            from_list,
+            b.push,
+            b.list_with_capacity,
+        );
+        if !changed {
+            return hash;
+        }
+        let mut digest = hd_base::StableHasher::new("simd-from-fn-v1");
+        digest.hash(hash);
+        digest.hash(names.path_hash(from_fn));
+        digest.hash(names.path_hash(from_list));
+        digest.finish()
+    }
 }
 
 impl Run<'_> {

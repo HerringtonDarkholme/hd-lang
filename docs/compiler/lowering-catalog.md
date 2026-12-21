@@ -275,7 +275,7 @@ name. Producing it allocates nothing. See
   intrinsic has an hd reference body, a lane loop, in
   [simd.hd](../../lib/std/simd.hd). `from_fn` of the lane index and
   `from_list` of constants become constant vectors at decode
-  ([simd_reference.rs](../../crates/hd_driver/src/simd_reference.rs)).
+  ([simd_reference.rs](../../crates/hd_opt/src/simd_reference.rs)).
 - **Legalization** is one TIR pass per instance,
   [simd_legalize.rs](../../crates/hd_layout/src/simd_legalize.rs), run
   by the driver after the ownership passes. It makes hd's rules explicit

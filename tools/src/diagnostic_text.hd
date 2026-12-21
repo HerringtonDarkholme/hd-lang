@@ -39,22 +39,9 @@ pub fn codes(readme: string, flow: string, patterns: &Patterns) -> Map[string, b
 ## Keep parse ownership ahead of boundary/runtime ownership, then default to type.
 pub fn phases(
     readme: string,
-    cases: string,
+    parse: &Map[string, bool],
     patterns: &Patterns,
 ) -> Result[Map[string, string], ToolError]:
-    lines := [for split_piece in cases.trim_end().split("\n") => split_piece]
-    header := [for split_piece in lines.get(0).unwrap_or("").split("\t") => split_piece]
-    phase_at := header.iter().position(fn(field): field == "phase")
-    expectation_at := header.iter().position(fn(field): field == "expectation")
-    let (.Some(phase), .Some(expectation)) = (phase_at, expectation_at) else:
-        return .Err(.Host("cases.tsv lacks phase or expectation"))
-    let mut parse: Map[string, bool] = {}
-    for index in 1..lines.len():
-        fields := [for split_piece in lines[index].split("\t") => split_piece]
-        if fields.get(phase) == .Some("parse"):
-            match fields.get(expectation).unwrap_or("").strip_prefix("reject:"):
-                .Some(code) => parse[code] = true
-                .None => pass
     boundary := pattern(r"^\| Boundary failure \| (.*) \|$")?
     let mut runtime: Map[string, bool] = {}
     for line in readme.split("\n"):
@@ -65,7 +52,6 @@ pub fn phases(
             .None => pass
     let mut found: Map[string, string] = {}
     # cost: two table scans, one index pass, then constant-time phase lookups.
-    # This retains the original TS pass structure for the matched-work comparison.
     for code in codes(readme, "", patterns).keys():
         found[*code] = if parse.contains_key(code):
             "parse"

@@ -63,7 +63,10 @@ struct Chapter:
 
 ## A reject or panic case that cites a heading must cite one whose section names
 ## its code.
-pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
+pub fn check!(
+    specification: Path,
+    markers: &Map[string, string],
+) -> Result[List[string], ToolError] $ FsRead:
     directory := specification.join("conformance")
     patterns := Patterns::new()?
     let mut failures: List[string] = []
@@ -73,7 +76,7 @@ pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
     # pair is searched once, however many cases share it.
     for row in tsv!(directory, "cases.tsv", "path\tphase\texpectation\tspecification")?:
         path := row[0]
-        let .Some((_, code)) = row[2].split_once(":") else:
+        let .Some(code) = markers.get(&path).copied() else:
             continue
         let (file, fragment) = row[3].split_once("#").unwrap_or((row[3], ""))
         if fragment.starts_with("r-"):
@@ -132,12 +135,22 @@ tests:
             assert(
                 write_text!(
                     Path("/spec/conformance/cases.tsv"),
-                    "path\tphase\texpectation\tspecification\nnamed.hd\ttype\treject:type-mismatch\tlang.md#named\nfenced.hd\ttype\treject:unknown-name\tlang.md#silent\nsilent.hd\ttype\treject:type-mismatch\tlang.md#silent\nrule.hd\ttype\treject:type-mismatch\tlang.md#r-a.rule\naccept.hd\ttype\taccept\tlang.md#silent\nwhole.hd\ttype\treject:type-mismatch\tlang.md\n",
+                    "path\tphase\texpectation\tspecification\nnamed.hd\ttype\treject\tlang.md#named\nfenced.hd\ttype\treject\tlang.md#silent\nsilent.hd\ttype\treject\tlang.md#silent\nrule.hd\ttype\treject\tlang.md#r-a.rule\naccept.hd\ttype\taccept\tlang.md#silent\nwhole.hd\ttype\treject\tlang.md\n",
                 )
                     .is_ok(),
             )
             assert_equal(
-                check!(Path("/spec")).expect("check"),
+                check!(
+                    Path("/spec"),
+                    &{
+                        "named.hd": "type-mismatch",
+                        "fenced.hd": "unknown-name",
+                        "silent.hd": "type-mismatch",
+                        "rule.hd": "type-mismatch",
+                        "whole.hd": "type-mismatch",
+                    },
+                )
+                    .expect("check"),
                 [
                     "fixture silent.hd cites lang.md#silent, whose section never names type-mismatch; cite the rule that states the code (pnpm run spec refs ID)",
                 ],
