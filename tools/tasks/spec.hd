@@ -299,7 +299,7 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
         .Err(message) =>
             eprintln("$message\n$USAGE")
             return .Ok(ExitCode(2))
-    result := check!(root.join("spec"))?
+    result := check!(root.join("spec"), .None)?
     print(
         if json:
             encode_pretty(&result).map_err(fn(error): ToolError.Host("$error"))? + "\n"

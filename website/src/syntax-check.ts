@@ -34,6 +34,7 @@ function load(): { exports: CompilerExports; syntax: ReadonlySet<string> } {
     syntaxCodes = syntaxDiagnosticCodes(
       readFileSync(join(REPO_DIR, "spec/README.md"), "utf8"),
       readFileSync(join(REPO_DIR, "spec/conformance/cases.tsv"), "utf8"),
+      (path) => readFileSync(join(REPO_DIR, "spec/conformance", path), "utf8"),
     );
   }
   return { exports: compiler, syntax: syntaxCodes! };

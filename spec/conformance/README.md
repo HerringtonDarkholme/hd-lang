@@ -196,9 +196,9 @@ tab-separated fields:
 
 - `path`: the fixture path relative to this directory;
 - `phase`: `parse`, `type`, or `runtime`;
-- `expectation`: `accept`, `reject:CODE`, or `panic:CODE`. For a
-  marked fixture, it equals the marker kind (`diagnostic` is written
-  `reject`) and code;
+- `expectation` records `accept`, `reject`, or `panic`. For `reject`, read
+  `CODE` from the fixture's single `# diagnostic: CODE` marker. For
+  `panic`, read it from the single `# panic: CODE` marker.
 - `specification`: the one primary section, as `lang/NN-chapter.md#anchor`, or
   as `std/MODULE.md#anchor` for a stdlib chapter. The anchor may instead
   name one rule, as `r-` followed by its [rule ID](../STYLE.md#rule-ids).
@@ -286,14 +286,14 @@ fixture's directives select, and `check` always receives `--tests` (see
 | Phase     | Expectation   | Steps                          | Passes when |
 | --------- | ------------- | ------------------------------ | ----------- |
 | `parse`   | `accept`      | `parse FILE`                   | exit 0 |
-| `parse`   | `reject:CODE` | `parse FILE`                   | exit 101, a located `CODE` on the marker line, and no other located error |
+| `parse`   | `reject`      | `parse FILE`                   | exit 101, a located `CODE` on the marker line, and no other located error |
 | `type`    | `accept`      | `check FILE`                   | exit 0 (warnings allowed) |
-| `type`    | `reject:CODE` | `check FILE`                   | exit 101, a located error `CODE` on the marker line, and no other located error |
+| `type`    | `reject`      | `check FILE`                   | exit 101, a located error `CODE` on the marker line, and no other located error |
 | `runtime` | `accept`      | `check FILE`, then `test FILE` or the entry run | both exit 0 |
 | `runtime` | `accept` with `# expect-stdout:` | `check FILE`, `test FILE`, then `FILE` | all exit 0, and the stdout of the last equals the expected text |
 | `runtime` | `accept` with `# expect-empty-stdout:` | `check FILE`, `test FILE`, then `FILE` | all exit 0, and the last writes no standard output |
 | `runtime` | `accept` with the `pending-first-poll` scenario | `check FILE`, `test FILE`, then `test FILE` with the `pending-first-poll` scenario | all exit 0 |
-| `runtime` | `panic:CODE`  | `check FILE`, then `test FILE` or the entry run | `check` exits 0; `test` exits 1, or the entry run exits nonzero but not 101, and it reports panic category `CODE` |
+| `runtime` | `panic`       | `check FILE`, then `test FILE` or the entry run | `check` exits 0; `test` exits 1, or the entry run exits nonzero but not 101, and it reports panic category `CODE` |
 
 Rules that apply to every case:
 
@@ -373,7 +373,7 @@ or when a [test layout](#test-layouts) or a [package tree](#package-trees)
 whose package path starts with `tests/` or ends in `_test.hd` places it as a
 test module. Otherwise the runner runs only the entry, as `IMPL FILE` with the
 fixture's [runner options](#runner-options): step 1 above, with no step 2. The
-case passes when that run exits 0. For `panic:CODE`, the entry run must exit
+case passes when that run exits 0. For `panic`, the entry run must exit
 nonzero but not 101, because [`module.entry.panic`](../lang/10-modules.md#r-module.entry.panic)
 leaves the status to the runtime profile, and it must report panic category
 `CODE`.
