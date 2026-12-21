@@ -172,6 +172,12 @@ pub struct Counters {
     /// and per use edge, for each closure digest folded and each unit's
     /// check reads hashed, once a run (#2986).
     pub key_steps: usize,
+    /// Total sort calls across the emitted and finished lists.
+    #[cfg(feature = "testing")]
+    pub link_sorts: usize,
+    /// Linked payload bytes returned in a different allocation.
+    #[cfg(feature = "testing")]
+    pub copied_output_bytes: usize,
 }
 
 impl Counters {
@@ -198,5 +204,14 @@ impl Counters {
         self.instances_owned.sort_stable();
         self.bodies_inlined.sort_stable();
         self.inlined_decoded.sort_stable();
+        // A split test link appends these lists one chunk at a time.
+        // Sort the complete lists once, after all chunks have joined.
+        for names in [&mut self.units_emitted, &mut self.finish_ran] {
+            names.sort_stable();
+            #[cfg(feature = "testing")]
+            {
+                self.link_sorts += 1;
+            }
+        }
     }
 }

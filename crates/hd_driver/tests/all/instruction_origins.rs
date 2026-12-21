@@ -65,6 +65,7 @@ fn instruction_origins_survive_nbody_advance_and_leave_bytes_unchanged() {
                 .expect("advance mapping");
             assert_eq!(advance.item.as_deref(), Some("app/main/advance"));
             assert!(!advance.before_opt.is_empty() && !advance.instructions.is_empty());
+            assert_eq!(mapped.counters.copied_output_bytes, 0);
             let before: BTreeSet<_> = advance.before_opt.iter().copied().flatten().collect();
             let after: BTreeSet<_> = advance
                 .instructions
