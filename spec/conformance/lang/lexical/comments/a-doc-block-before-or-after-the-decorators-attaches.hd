@@ -1,0 +1,46 @@
+# test: a doc block before every decorator, or after the last one, documents its declaration or member
+# Spec 01 Documentation Comments: lex.doc.attach, lex.doc.members.
+
+## Before the decorators.
+@annotate::[F](.Fn)
+@derive(Debug)
+## After the last decorator.
+pub struct NumSuffix[F]: pass
+
+## Before the decorators.
+@derive(Debug)
+@derive(Eq)
+## After the last decorator.
+enum Event:
+    ## Before the decorators.
+    @tag("a")
+    @tag("b")
+    ## After the last decorator.
+    Started
+
+struct Key:
+    ## Before the decorators.
+    @max_len(8)
+    @rename("id")
+    ## After the last decorator.
+    code: string
+
+trait Handler:
+    ## Before the decorators.
+    @route("handle")
+    @helper
+    ## After the last decorator.
+    fn handle(self) -> i32
+
+## Before the decorators.
+@inline
+@Tool
+## After the last decorator.
+fn fetch(
+    ## Before the decorators.
+    @label("who")
+    @other(1)
+    ## After the last decorator.
+    id: i32,
+) -> i32:
+    id

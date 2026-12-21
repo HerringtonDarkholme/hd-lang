@@ -289,8 +289,10 @@ impl Parser<'_> {
                 );
             }
             self.decorator_line();
-            self.attach_docs();
         }
+        // `lex.doc.attach`: a block after the last decorator documents the
+        // declaration; one between two decorators attaches to nothing.
+        self.attach_docs();
         decorated
     }
 
@@ -661,8 +663,8 @@ impl Parser<'_> {
             self.bump();
             self.expr(Ctx::Continued);
             self.complete(decorator, SyntaxKind::Decorator);
-            self.attach_docs();
         }
+        self.attach_docs();
         match mode {
             Params::Function => {
                 // grammar.fn.param-mut: `mut` before the name marks the
@@ -822,7 +824,6 @@ impl Parser<'_> {
         self.attach_docs();
         let marker = self.start();
         self.decorators(false);
-        self.attach_docs();
         self.expect_name("an enum variant name");
         if self.at(TokenKind::LParen) {
             self.param_list(Params::Variant);

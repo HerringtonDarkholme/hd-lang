@@ -1,0 +1,8 @@
+# test: a doc block with a decorator on both sides documents no function
+# Spec 01 Documentation Comments: lex.doc.unattached, lex.doc.attach.
+
+@inline
+## Between two decorators.  # diagnostic: doc-comment-without-target
+@Tool
+fn run() -> i32:
+    1

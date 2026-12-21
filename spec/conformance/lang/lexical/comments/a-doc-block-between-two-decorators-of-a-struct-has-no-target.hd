@@ -1,0 +1,7 @@
+# test: a doc block with a decorator on both sides documents no struct
+# Spec 01 Documentation Comments: lex.doc.unattached, lex.doc.attach.
+
+@annotate::[F](.Fn)
+## Between two decorators.  # diagnostic: doc-comment-without-target
+@derive(Debug)
+pub struct NumSuffix[F]: pass

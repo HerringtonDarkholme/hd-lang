@@ -1,0 +1,8 @@
+# test: a doc block with a decorator on both sides documents no trait method
+# Spec 01 Documentation Comments: lex.doc.unattached, lex.doc.attach.
+
+trait Handler:
+    @route("handle")
+    ## Between two decorators.  # diagnostic: doc-comment-without-target
+    @helper
+    fn handle(self) -> i32
