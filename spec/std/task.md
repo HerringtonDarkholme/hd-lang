@@ -312,15 +312,15 @@ calls are in flight:
 pub fn map_join![T < 'static, U < 'static, F < Fn(T) -> Suspend[U] $ R, $R](items: List[T], limit: usize, work: F) -> List[U] $ R
 ```
 
-1. r[std-task.map-all.generic] `std.task` declares `map_join!` with the signature above, storing `F` in its worker suspension frames and calling it statically; a suspending function value satisfies the bound through [`fn.type.suspend.weaken`](../lang/07-functions.md#r-fn.type.suspend.weaken). It is an ordinary `fn!` function, not an intrinsic, and code imports it with `use std.task.map_join`.
+1. r[std-task.map-all.generic] `std.task` declares `map_join!` with the signature above. It stores `F` in worker suspension frames and calls it statically. A suspending function value satisfies the bound through [`fn.type.suspend.weaken`](../lang/07-functions.md#r-fn.type.suspend.weaken). Code imports this ordinary `fn!` function with `use std.task.map_join`. It is not an intrinsic.
 2. r[std-task.map-all.static] `T` and `U` are bounded by `'static`: the workers keep the items, and a counted list keeps the values ([Generic Locality](../lang/13-values-and-references.md#generic-locality)).
 3. r[std-task.map-all.order] The result holds `work(item)` for each item at the item's index in `items`, whatever order the calls complete in.
 4. r[std-task.map-all.start-order] `work` is called once for each item. Calls start in item order: no call starts before the call for every earlier item has started.
 5. r[std-task.map-all.limit] At most `limit` calls of `work` are in flight at once. A call is in flight from its start until it completes.
-6. r[std-task.map-all.window] When one call completes and an item has not started, the next item in order starts, so the number in flight stays at `limit` until the items run out.
+6. r[std-task.map-all.window] As each call completes, the next unstarted item begins in order. This keeps `limit` calls in flight until the items run out.
 7. r[std-task.map-all.zero-limit] A `limit` of zero counts as one, so calls run one after another.
 8. r[std-task.map-all.empty] An empty `items` gives an empty list and calls `work` never.
-9. r[std-task.map-all.like-all] Scheduling, cancellation, failure, and panics follow the rules of `join!`: a panic in one call propagates, and cancelling `map_join!` cancels every call in flight and starts no more ([`req.combinator.cancel-children`](../lang/11-requirements-and-suspension.md#r-req.combinator.cancel-children)).
+9. r[std-task.map-all.like-all] Scheduling, cancellation, failure and panics follow `join!`. A panic in one call propagates. Cancelling `map_join!` cancels all calls in flight and starts no more ([`req.combinator.cancel-children`](../lang/11-requirements-and-suspension.md#r-req.combinator.cancel-children)).
 
 ```text complete std/task/map-join/task-map-all.hd
 use std.task.map_join
@@ -334,9 +334,9 @@ fn fetch_all!() -> List[string] $ Clock:
     map_join!([1, 2, 3, 4, 5], 2, fn!(id: i32) -> string $ Clock: fetch!(id))
 ```
 
-`fetch_all!` returns `["item 1", ..., "item 5"]` in that order. On a real clock
-it runs two calls at a time, so it takes about 300 milliseconds; the third call
-starts as soon as the first completes.
+`fetch_all!` returns `["item 1", ..., "item 5"]` in that order.
+On a real clock it takes about 300 milliseconds with two calls running at a time.
+The third call starts as soon as the first completes.
 
 > **Why.** Effect's `forEach` with `concurrency` and Go's `errgroup.SetLimit`
 > bound fan-out the same way. Setting `limit` to `items.len()` starts every
@@ -383,7 +383,7 @@ fn run!() -> i32:
 
 1. r[std-task.channel.make] `channel::[T](capacity=N)` returns a `Sender[T]` and a `Receiver[T]` for one new channel that holds at most `N` items.
 2. r[std-task.channel.capacity] A capacity of zero counts as one.
-3. r[std-task.channel.handles] `Sender[T]` and `Receiver[T]` are copied, and every copy is a handle to the same channel, so several suspensions may send to it or receive from it.
+3. r[std-task.channel.handles] `Sender[T]` and `Receiver[T]` are copied. All copies refer to one channel, allowing several suspensions to send or receive on it.
 4. r[std-task.channel.send] `send!(value)` puts `value` at the back of the channel. While the channel holds `capacity` items it waits, and it puts the value once a receive has made room.
 5. r[std-task.channel.send-closed] `send!` on a closed channel panics, and so does a `send!` still waiting when the channel closes. Panic: `explicit-panic`.
 6. r[std-task.channel.recv] `recv!()` returns `.Some` of the item at the front of the channel and removes it. While the channel is empty and open it waits. Once the channel is closed and empty it returns `.None`.
@@ -521,11 +521,25 @@ pub fn answer!() -> usize:
 
 ### Layer
 
+```hd complete
+use std.task.Layer
+
+fn wrap[L < Layer[i32]](layer: L) -> L::Wrapped:
+    layer.wrap(42)
+```
+
 1. r[std-task.layer.decl] `std.task` declares the public trait `Layer[W]`.
 2. r[std-task.layer.wrapped] `Layer[W]` declares the associated type `Wrapped`.
 3. r[std-task.layer.wrap] Its ordinary method is `wrap(self, work: W) -> Self::Wrapped`.
 
 ### Unit Layer
+
+```hd complete
+use std.task.Layer
+
+fn unchanged() -> string:
+    ().wrap("kept")
+```
 
 1. r[std-task.layer.unit.impl] `()` implements `Layer[W]` for every work type `W`, with `Wrapped = W`.
 2. r[std-task.layer.unit.identity] The unit implementation's `wrap` returns its `work` argument unchanged.
@@ -555,6 +569,14 @@ pub fn wrapped() -> string:
 the second component.
 
 ### Apply
+
+```hd complete
+use std.task.apply
+
+fn answer!() -> i32:
+    apply!(()):
+        42
+```
 
 1. r[std-task.apply.decl] `std.task` declares the public function `apply![T, U, $R, $S, P < Layer[fn!() -> T $ R, Wrapped = fn!() -> U $ S]](policy: P, work: fn!() -> T $ R) -> U $ S`.
 2. r[std-task.apply.wrap-once] When executed, `apply!` calls `policy.wrap(work)` exactly once.
