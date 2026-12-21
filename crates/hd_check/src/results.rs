@@ -634,12 +634,14 @@ impl Results {
                         missing_from(cx, pool, &pool.row_data(got), &pool.row_data(want));
                     missing.extend(params);
                     missing.sort_stable();
-                    let msgs = missing
-                        .first()
-                        .map(|k| crate::rows::fit_message(&what, k))
-                        .into_iter()
-                        .collect();
-                    (at, Code::TypeMismatch, msgs)
+                    let Some(k) = missing.first() else {
+                        continue;
+                    };
+                    (
+                        at,
+                        Code::TypeMismatch,
+                        vec![crate::rows::fit_message(&what, k)],
+                    )
                 }
                 Wait::Equal {
                     pairs,
@@ -648,26 +650,20 @@ impl Results {
                     at,
                     what,
                 } => {
-                    let equal = pairs.iter().all(|&(a, b)| {
-                        rows_equal(cx, pool, self.settle_row(cx, a), self.settle_row(cx, b))
-                    });
+                    let settled = |r| self.settle_row(cx, r);
+                    if pairs
+                        .iter()
+                        .all(|&(a, b)| rows_equal(cx, pool, settled(a), settled(b)))
+                    {
+                        continue;
+                    }
                     let (got, want) = (self.settle_ty(cx, got), self.settle_ty(cx, want));
                     let show = |t| hd_resolve::show_ty_in(&cx.names, pool, t);
-                    let (want_s, got_s) = crate::body::show_pair(
-                        &cx.names,
-                        pool,
-                        (show(want), show(got)),
-                        (want, got),
-                    );
-                    let msgs = (!equal)
-                        .then(|| {
-                            format!(
-                                "in {what}: expected {want_s}, found {got_s}; convert the value explicitly"
-                            )
-                        })
-                        .into_iter()
-                        .collect();
-                    (at, Code::TypeMismatch, msgs)
+                    let shown = (show(want), show(got));
+                    let (w, g) = crate::body::show_pair(&cx.names, pool, shown, (want, got));
+                    let msg =
+                        format!("in {what}: expected {w}, found {g}; convert the value explicitly");
+                    (at, Code::TypeMismatch, vec![msg])
                 }
             };
             let span = cx.src.span(cx.src.parse.tree.node(at));
@@ -1437,20 +1433,26 @@ pub(crate) fn row_now(cx: &BodyCx<'_>, def: DefId, written: RowId) -> Option<Row
 }
 
 /// What a body (`owner`'s, or the top-level statements') leaves to the
-/// solved rows: its open reads, the checks they decide, each run once
-/// its rows are solved, and the conversions whose kind they decide.
-pub(crate) fn add_waits(cx: &BodyCx<'_>, owner: DefId, open: crate::rows::Open) {
+/// solved rows: its open reads, the checks they decide, run when it is
+/// taken, and the conversions whose kind the reads decide.
+pub(crate) fn add_waits(
+    cx: &BodyCx<'_>,
+    owner: DefId,
+    reads: Vec<(RowParamRef, RowEdge)>,
+    waits: Vec<Wait>,
+    conversions: Vec<(u32, Ty, Ty)>,
+) {
     let mut r = cx.results.borrow_mut();
     // A check that waits for a callable is dropped, and its next check
     // adds them.
     if !r.blocked.is_empty() {
         return;
     }
-    if !open.reads.is_empty() {
-        r.open_reads.extend(open.reads);
-        r.late.entry(owner).or_default().extend(open.conversions);
+    if !reads.is_empty() {
+        r.open_reads.extend(reads);
+        r.late.entry(owner).or_default().extend(conversions);
     }
-    r.waits.entry(owner).or_default().extend(open.waits);
+    r.waits.entry(owner).or_default().extend(waits);
 }
 
 /// The body M1 checked for `def` and its diagnostics, once.

@@ -457,13 +457,6 @@ impl Ck<'_, '_> {
         true
     }
 
-    /// The group row parameter a header without a `$` clause stands for.
-    /// A lexical group includes every nested omitted row.
-    pub(crate) fn local_row_header(&mut self, at: NodeIdx) -> Option<RowId> {
-        self.spec.local_rows.as_ref()?;
-        Some(self.proxy_row(at, None))
-    }
-
     /// A new proxy row parameter for `source` ([`Proxies`]), as a row.
     pub(crate) fn proxy_row(&mut self, at: NodeIdx, source: Option<(Origin, Via)>) -> RowId {
         let item = self.b.body().item;
@@ -486,24 +479,23 @@ impl Ck<'_, '_> {
     }
 
     /// The proxy `p` is when it is a row of the open group.
-    fn local_proxy(&self, p: RowParamRef) -> Option<usize> {
+    pub(crate) fn local_proxy(&self, p: RowParamRef) -> Option<usize> {
         let d = self.spec.local_rows.as_ref()?;
         let i = *self.proxies.indices.get(&p)?;
         (i >= d.first && !self.proxies.read(i)).then_some(i)
     }
 
-    pub(crate) fn local_row_open(&self, row: RowId) -> bool {
-        let params = self.pool().row_data(row).params;
-        params.iter().any(|p| self.local_proxy(*p).is_some())
-    }
-
     /// Whether `row` is known only once a group is solved: the open local
     /// function group's, or this body's recursive group's.
     pub(crate) fn row_later(&self, row: RowId) -> bool {
+        let first = self
+            .spec
+            .local_rows
+            .as_ref()
+            .map_or(usize::MAX, |d| d.first);
         let params = self.pool().row_data(row).params;
-        params.iter().any(|p| {
-            self.local_proxy(*p).is_some()
-                || (self.proxies.indices.get(p)).is_some_and(|&i| self.proxies.read(i))
+        (params.iter()).any(|p| {
+            (self.proxies.indices.get(p)).is_some_and(|&i| i >= first || self.proxies.read(i))
         })
     }
 

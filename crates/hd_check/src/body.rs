@@ -4522,7 +4522,10 @@ impl Ck<'_, '_> {
         }
         let pool = self.pool();
         let t = self.fn_view(self.resolved(self.infer.shallow(pool, tref.self_ty)));
-        matches!(pool.get(t), TyData::Fn { row, .. } if self.local_row_open(row))
+        let TyData::Fn { row, .. } = pool.get(t) else {
+            return false;
+        };
+        (pool.row_data(row).params.iter()).any(|p| self.local_proxy(*p).is_some())
     }
 
     /// The unique sealed Fn/FnMut implementation learns its argument,

@@ -9,7 +9,7 @@ use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::{RowData, RowId, RowParamRef, Ty, TyData};
 
 use crate::body::{BodyCx, Ck, RowFrame};
-use crate::results::{RowEdge, RowFacts, Wait};
+use crate::results::{RowFacts, Wait};
 use crate::speculative::Outer;
 
 /// The strict supertrait keys requirement key `have` supplies beside
@@ -1206,14 +1206,20 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// What the body leaves to the solved rows at its end, with its types
-    /// resolved ([`crate::results::add_waits`]).
-    pub(crate) fn open_rows(&mut self, mut waits: Vec<Wait>) -> Open {
-        let reads: Vec<_> = self.proxies.reads().collect();
-        let reads = reads
-            .into_iter()
-            .map(|(p, e)| (p, self.zonk_edge(e)))
-            .collect();
+    /// Hands what the body leaves to the solved rows at its end, with its
+    /// types resolved, to the module ([`crate::results::add_waits`]): its
+    /// open reads, its checks `waits`, and the conversions whose kind the
+    /// reads decide.
+    pub(crate) fn open_rows(&mut self, mut waits: Vec<Wait>) {
+        let pool = self.pool();
+        let mut reads: Vec<_> = self.proxies.reads().collect();
+        for (_, e) in &mut reads {
+            for (_, _, a) in &mut e.via.args {
+                let items: Vec<Ty> = pool.list_items(*a).iter().map(|t| self.zonk(*t)).collect();
+                *a = pool.list(&items);
+            }
+            e.via.minus = self.zonk_row(e.via.minus);
+        }
         for w in &mut waits {
             match w {
                 Wait::Entail { need, .. } => *need = self.zonk_row(*need),
@@ -1230,30 +1236,9 @@ impl Ck<'_, '_> {
                 }
             }
         }
-        Open {
-            reads,
-            waits,
-            conversions: std::mem::take(&mut self.late_conversions),
-        }
+        let late = std::mem::take(&mut self.late_conversions);
+        crate::results::add_waits(self.cx, self.b.body().item, reads, waits, late);
     }
-
-    fn zonk_edge(&mut self, mut e: RowEdge) -> RowEdge {
-        let pool = self.pool();
-        for (_, _, a) in &mut e.via.args {
-            let items: Vec<Ty> = pool.list_items(*a).iter().map(|t| self.zonk(*t)).collect();
-            *a = pool.list(&items);
-        }
-        e.via.minus = self.zonk_row(e.via.minus);
-        e
-    }
-}
-
-/// What a body leaves to the solved rows: its open reads, the checks they
-/// decide, and the conversions whose kind they decide.
-pub(crate) struct Open {
-    pub reads: Vec<(RowParamRef, RowEdge)>,
-    pub waits: Vec<Wait>,
-    pub conversions: Vec<(u32, Ty, Ty)>,
 }
 
 /// The `type-mismatch` of a function value whose row lists `k`, which the

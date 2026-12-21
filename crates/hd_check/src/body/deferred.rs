@@ -296,9 +296,7 @@ impl Ck<'_, '_> {
                 self.move_to(here);
             }
             if phase == Rows {
-                let open = self.open_rows(rows);
-                let item = self.b.body().item;
-                crate::results::add_waits(self.cx, item, open);
+                self.open_rows(rows);
             }
         }
         Ok(())
