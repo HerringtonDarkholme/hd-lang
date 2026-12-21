@@ -170,9 +170,8 @@ tests:
 
 > **Note.** A caller needing only the high word writes
 > `a.widening_mul(b)._1`. Use `._0` for the low word.
-> The implementation uses one multiply at the next wider width for narrow
-> integers and a native full-width multiply where available for `u64`,
-> otherwise four half-width products with carries.
+> Narrow integers use one multiplication at the next wider width.
+> For `u64`, the implementation uses a native full-width multiply where available, otherwise four half-width products with carries.
 
 ## Saturating Arithmetic
 
@@ -246,7 +245,7 @@ fn narrow[N < Integer](n: u64) -> N:
 | r[std-num.u64.to] `to_u64` | `fn to_u64(self) -> u64` | the value as a `u64` |
 | r[std-num.u64.from] `from_u64` | `fn from_u64(n: u64) -> Self` | `n` as the integer type |
 
-1. r[std-num.u64.members] `to_u64` and `from_u64` are members of the sealed `Integer` trait, implemented for every integer type, so `n.to_u64()` and `N::from_u64(n)` work on a bound `N < Integer` and on each concrete integer type.
+1. r[std-num.u64.members] The sealed `Integer` trait declares `to_u64` and `from_u64`. Every integer type implements it. Thus `n.to_u64()` and `N::from_u64(n)` work with `N < Integer` and with concrete integer types.
 2. r[std-num.u64.checked] Both are checked in every build, as [`trait.num.from-i64-checked`](../lang/09-traits.md#r-trait.num.from-i64-checked) is for `from_i64`. `to_u64` panics on a negative value, and `from_u64` panics when the integer type cannot hold `n`. Panic: `integer-overflow`.
 3. r[std-num.u64.exact] A conversion that does not panic is exact: the result is the same number, never a wrapped one. A [numeric cast](../lang/04-type-system.md#numeric-casts) `u64(n)` stays the way to wrap.
 4. r[std-num.u64.same-type] On `u64`, both conversions return their argument.
@@ -288,7 +287,7 @@ fn at[T, I < Unsigned](items: &List[T], i: I) -> &T:
 | r[std-num.unsigned.to-index] `to_index` | `fn to_index(self) -> usize` | the value as a list index |
 
 1. r[std-num.unsigned.trait] `std.num` declares `trait Unsigned < Integer`. It is sealed: `u8`, `u16`, `u32`, `u64`, and `usize` implement it, and only the standard library does.
-2. r[std-num.unsigned.exact] `to_index` returns the value itself on `usize` and the widened value on `u8`, `u16`, and `u32`. On `u64`, a value past `usize`'s range gives `usize`'s greatest value, which no list length reaches, so the index is out of bounds rather than an overflow.
+2. r[std-num.unsigned.exact] `to_index` preserves `usize` and widens `u8`, `u16` and `u32`. A `u64` exceeding the `usize` range gives the largest `usize`. No list reaches that length, so this gives an out-of-bounds index without overflow.
 3. r[std-num.unsigned.index] `List[T]` implements `Index[I]`, `IndexMut[I]`, and `IndexSet[I, T]` for every `I < Unsigned`, with one bounds check on `key.to_index()` ([`expr.index.list.unsigned`](../lang/05-expressions.md#r-expr.index.list.unsigned)).
 
 ## Bit Counts
@@ -400,7 +399,7 @@ fn sorted(times: List[f64]) -> List[f64]:
 In this section, `F` is `f32` or `f64`.
 
 1. r[std-num.float-total-cmp.widths] `total_cmp` exists on `f32` and on `f64`, and takes `other` of the receiver's type.
-2. r[std-num.float-total-cmp.sequence] The order is, from least to greatest: a negative NaN, negative infinity, the negative finite values, `-0.0`, `0.0`, the positive finite values, positive infinity, a positive NaN. A NaN's sign is the sign bit of its [bit pattern](#r-std-num.float-bits.to).
+2. r[std-num.float-total-cmp.sequence] Negative NaNs come first, followed by negative infinity, negative finite values, `-0.0` and `0.0`. Positive finite values follow, then positive infinity and positive NaNs. A NaN's sign is the sign bit of its [bit pattern](#r-std-num.float-bits.to).
 3. r[std-num.float-total-cmp.nan-payload] Among NaNs of one sign, the order follows the payload bits read as an unsigned integer, reversed for a negative NaN. So two NaNs with the same bits are `.Equal`.
 4. r[std-num.float-total-cmp.equal] `a.total_cmp(b)` is `.Equal` exactly when `a` and `b` have the same bit pattern. So `-0.0` and `0.0` are not equal here, although `==` finds them equal.
 5. r[std-num.float-total-cmp.no-panic] `total_cmp` never panics.
@@ -657,16 +656,16 @@ fn latency(ms: f64) -> string:
 | --- | --- |
 | r[std-num.to-precision.decl] `to_precision` | `pub fn to_precision(self, digits: u32) -> string`, on `f32` and `f64` |
 
-1. r[std-num.to-precision.value] For a finite nonzero `self`, `to_precision(digits)` writes the value `n` times 10 to the power `e - digits + 1` nearest the exact magnitude of `self`, where the integer `n` has exactly `digits` digits.
+1. r[std-num.to-precision.value] For finite nonzero `self`, `to_precision(digits)` selects an integer `n` with exactly `digits` digits and an exponent `e`. It writes the value `n × 10^(e - digits + 1)` nearest the exact magnitude of `self`.
 2. r[std-num.to-precision.ties] When two such pairs are equally near, it picks the one with the larger magnitude, so `9.5.to_precision(1)` is `"1e+1"`.
 3. r[std-num.to-precision.zero] A zero of either sign has an `n` of `digits` zeros and an `e` of 0.
-4. r[std-num.to-precision.exponent-form] When `e` is below -6, or is `digits` or more, the text is the first digit of `n`, then `.` and the other digits when `digits` is above 1.
-5. r[std-num.to-precision.exponent-text] In that form the exponent follows: the letter `e`, then `+` for an `e` above 0 or else `-`, then the magnitude of `e` in decimal with no leading zero.
-6. r[std-num.to-precision.fixed-form] Otherwise the text is every digit of `n`, with `.` after the first `e + 1` of them when `e` is 0 or more, and none when `e` is `digits - 1`.
+4. r[std-num.to-precision.exponent-form] Use exponent form when `e` is below -6 or at least `digits`. Write the first digit of `n`. If `digits` exceeds 1, append `.` and the remaining digits.
+5. r[std-num.to-precision.exponent-text] Append the letter `e` followed by `+` for positive `e` and `-` otherwise. Then append the decimal magnitude of `e` without leading zeros.
+6. r[std-num.to-precision.fixed-form] Otherwise write every digit of `n`. For nonnegative `e`, insert `.` after the first `e + 1` digits unless `e` equals `digits - 1`. In that case omit the point.
 7. r[std-num.to-precision.fixed-below-one] When `e` is below 0, `0.` and `-e - 1` zeros come before the digits of `n`.
 8. r[std-num.to-precision.sign] The text starts with `-` exactly when `self` is below 0, so `(-0.0).to_precision(2)` is `"0.0"`.
 9. r[std-num.to-precision.f32] On `f32`, the text is that of `f64.to_precision` on the same value, which `f64` holds exactly.
-10. r[std-num.to-precision.special] A NaN gives `NaN`, and the infinities give `inf` and `-inf`, the text that [`types.display.special`](../lang/04-type-system.md#r-types.display.special) gives.
+10. r[std-num.to-precision.special] For `to_precision`, NaN and positive and negative infinity give `NaN`, `inf` and `-inf` respectively, following [`types.display.special`](../lang/04-type-system.md#r-types.display.special).
 11. r[std-num.to-precision.digits-range] A `digits` of 0 or above 100 panics. Panic: `explicit-panic`.
 
 | Call | Result |
@@ -682,12 +681,10 @@ fn latency(ms: f64) -> string:
 | `(-2.5).to_precision(1)` | `"-3"` |
 | `0.0.to_precision(3)` | `"0.00"` |
 
-> **Why.** Ports of JavaScript reports need its exact output. So the
-> rules are ECMA-262's `Number.prototype.toPrecision`: one rounding of
-> the exact binary value, a tie to the larger `n` (its step 10), and no
-> sign for a negative zero. Only the special values differ: they
-> keep hd's `Display` text, as `to_fixed` does, not JavaScript's
-> `Infinity`.
+> **Why.** Ports of JavaScript reports need its exact output.
+> ECMA-262's `Number.prototype.toPrecision` rounds the exact binary value once and chooses the larger `n` for ties (step 10).
+> Negative zero has no sign in the output.
+> Only special values differ because hd retains its `Display` spelling, as `to_fixed` does.
 
 See also: [Fixed-Point Text](#fixed-point-text), [Numeric Display](../lang/04-type-system.md#numeric-display).
 
@@ -882,9 +879,9 @@ fn read_length(prefix: List[u8]) -> u32:
 | the `u16` value `0x1234`, `to_le_bytes()` | `[0x34, 0x12]` |
 | the `i8` value `-128`, `reverse_bits()` | `1` |
 
-> **Why.** The names are Rust's. Rust's byte arrays have a fixed length in
-> their type; hd has no such type, so the bytes are a `List[u8]`, as in
-> [Encoding](encoding.md), and `from_*` checks the length.
+> **Why.** Rust gives byte arrays a fixed length in their type.
+> hd uses Rust's method names but represents bytes as `List[u8]`, as in [Encoding](encoding.md).
+> Each `from_*` method checks the length.
 
 ## Integer Logarithms And Roots
 
@@ -929,7 +926,7 @@ fn page_count(items: u32, per_page: u32) -> u32:
 | r[std-num.division.rem-euclid] `rem_euclid` | `fn rem_euclid(self, other: N) -> N` | the remainder `r` of that equation |
 | r[std-num.division.div-ceil] `div_ceil` | `fn div_ceil(self, other: N) -> N` | the exact quotient rounded toward positive infinity |
 
-1. r[std-num.division.widths] All three exist on every integer type.
+1. r[std-num.division.widths] Every integer type provides `div_euclid`, `rem_euclid` and `div_ceil`.
 2. r[std-num.division.examples] So `(-7).div_euclid(2)` is `-4`, `(-7).rem_euclid(2)` is `1`, and `(-7).div_ceil(2)` is `-3`.
 3. r[std-num.division.unsigned] On an unsigned type, `div_euclid` and `rem_euclid` equal `/` and `%`.
 4. r[std-num.division.zero] A zero divisor panics, as `/` and `%` do. Panic: `integer-division-by-zero`.
@@ -1070,10 +1067,9 @@ In this section, `F` is `f32` or `f64`.
 | `(-0.0).sqrt()` | `-0.0` |
 | `(-1.0).sqrt()` | a NaN |
 
-> **Why.** The method and its edge cases are Rust's `f64::sqrt`. One Wasm
-> instruction, `f64.sqrt` or `f32.sqrt`, computes the correctly rounded
-> root, while an hd body built from `+`, `*`, and `/` would be slower and
-> could round the last bit wrong.
+> **Why.** The method follows Rust's `f64::sqrt`, including its edge cases.
+> A single Wasm instruction (`f64.sqrt` or `f32.sqrt`) computes the correctly rounded root.
+> An hd implementation using `+`, `*` and `/` would be slower and could round the last bit incorrectly.
 
 ## Floating-Point Minimum And Maximum
 
@@ -1227,9 +1223,9 @@ The signs below are the sign of `y`, including the sign of zero:
 
 > **Note.** [`abs`](#r-std-num.float-abs) already provides floating-point
 > absolute values at both widths. [`powf`](#r-std-num.float-math.powf-musl)
-> retains the language's floating-power accuracy guarantee. musl's `atanf`
-> and `acosf` give `0x3fc90fda` for π/2, one ulp below the nearest
-> `f32`, and its `atan2f` with `x` equal to `1.0` is `atanf(y)`.
+> retains the language's floating-power accuracy guarantee.
+> For π/2, musl's `atanf` and `acosf` give `0x3fc90fda`, one ulp below the nearest `f32`.
+> Its `atan2f` with `x` equal to `1.0` gives `atanf(y)`.
 
 > **Why.** These are Rust's names, domains, signed-zero conventions, and
 > argument order. Rust leaves the last bits of its
@@ -1244,6 +1240,13 @@ The signs below are the sign of `y`, including the sign of zero:
 
 `TryFrom` provides checked narrowing and changes of signedness without
 panicking on an out-of-range value.
+
+```hd complete
+use std.convert.TryFrom
+
+fn too_large() -> bool:
+    u8::try_from(256i32).is_err()
+```
 
 1. r[std-num.try-from.all-pairs] Every pair among `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `usize`, and `u64` implements `std.convert.TryFrom[Source]` for its destination type.
 2. r[std-num.try-from.exact] If the source value is within the destination type's range, `try_from` returns `.Ok` with the same integer value.
