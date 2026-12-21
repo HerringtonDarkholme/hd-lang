@@ -6699,19 +6699,13 @@ impl Lower<'_, '_, '_> {
             })
     }
 
-    /// Whether every type parameter is bounded by exactly one of `Num`,
-    /// `Integer` and `Float`: the standard library's numeric families
+    /// Whether every type parameter has exactly one sealed number bound
     /// (`trait.target.numeric-family`).
     fn numeric_family(&self, generics: &[Generic]) -> bool {
-        let numeric = [
-            self.names.known.num,
-            self.names.known.integer,
-            self.names.known.float,
-        ];
-        generics.iter().filter(|g| !g.row).all(|g| {
-            g.sealed_bound(&self.names)
-                .is_some_and(|(b, ..)| numeric.contains(&b))
-        })
+        generics
+            .iter()
+            .filter(|g| !g.row)
+            .all(|g| g.numeric_family(&self.names).is_some())
     }
 
     /// Whether the target of an inherent implementation is a tuple or a

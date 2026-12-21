@@ -5661,6 +5661,23 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
+    /// A numeric family declares a method on each member, so a primitive
+    /// outside that set has no such candidate, even for bound diagnostics.
+    fn outside_numeric_family(&self, item: &Item, target: Ty, receiver: &TyData) -> bool {
+        let TyData::Prim(prim) = receiver else {
+            return false;
+        };
+        let TyData::Param(p) = self.pool().get(target) else {
+            return false;
+        };
+        p.owner == item.def
+            && item
+                .generics
+                .get(usize::from(p.index))
+                .and_then(|g| g.numeric_family(&self.cx.names))
+                .is_some_and(|member| !member(*prim))
+    }
+
     /// An inherent method (`names.method-lookup.inherent`): method, impl and arguments.
     pub(crate) fn find_inherent(&mut self, t: Ty, name: &str) -> Option<(DefId, DefId, Vec<Ty>)> {
         self.inherent_where(t, name, true)
@@ -6344,6 +6361,9 @@ impl Ck<'_, '_> {
             let ItemData::Impl { self_ty, .. } = &item.data else {
                 continue;
             };
+            if self.outside_numeric_family(item, *self_ty, &head) {
+                continue;
+            }
             let self_ty = *self_ty;
             let n = item.generics.len();
             let vars: Vec<Ty> = (0..n)
@@ -6434,6 +6454,9 @@ impl Ck<'_, '_> {
             let ItemData::Impl { self_ty, .. } = &item.data else {
                 continue;
             };
+            if self.outside_numeric_family(item, *self_ty, &head) {
+                continue;
+            }
             let n = item.generics.len();
             let vars: Vec<Ty> = (0..n)
                 .map(|_| self.infer.fresh(pool, VarKind::General))

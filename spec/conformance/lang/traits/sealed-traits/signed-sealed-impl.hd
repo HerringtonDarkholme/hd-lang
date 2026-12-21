@@ -1,0 +1,7 @@
+# test: only the standard library implements Signed
+use std.num.Signed
+
+type Count(i64)
+
+impl Signed for Count: # diagnostic: sealed-trait-implementation
+    type Unsigned = u64

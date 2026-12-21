@@ -1,0 +1,9 @@
+# test: each family supplies inherent methods without a trait import
+tests:
+    use std.testing.assert_equal
+
+    it("signed and unsigned methods work at multiple widths"):
+        assert_equal((-3i16).unsigned_abs(), 3u16)
+        assert_equal((-7i32).checked_abs(), .Some(7i32))
+        assert_equal(3u8.next_power_of_two(), 4u8)
+        assert_equal(8u64.is_power_of_two(), true)

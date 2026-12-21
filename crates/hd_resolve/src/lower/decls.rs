@@ -414,20 +414,13 @@ impl Unit<'_, '_> {
             .get(&def)
             .filter(|_| p.owner == def)
             .and_then(|imp| imp.generics.get(usize::from(p.index)))
-            .and_then(|g| g.sealed_bound(&self.names))
-            .map(|(b, ..)| b);
-        let Some(bound) = bound else {
+            .and_then(|g| g.numeric_family(&self.names));
+        let Some(member) = bound else {
             return vec![self_ty];
         };
-        let known = self.names.known;
-        let integers = bound == known.integer || bound == known.num;
-        let floats = bound == known.float || bound == known.num;
-        if !integers && !floats {
-            return vec![self_ty];
-        }
         hd_types::Prim::ALL
             .into_iter()
-            .filter(|p| (integers && p.is_integer()) || (floats && p.is_float()))
+            .filter(|p| member(*p))
             .map(hd_types::Ty::prim)
             .collect()
     }

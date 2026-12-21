@@ -1146,6 +1146,7 @@ std/time/clock/resident-frame-migration-keeps-addressable-values-and-results.hd	
 lang/functions/closures/provider-capturing-closure.hd	type	accept	lang/07-functions.md#r-fn.capture.provider-value
 lang/requirements/requirement-rows/row-extension-unsound.hd	type	reject	lang/11-requirements-and-suspension.md#requirement-rows
 lang/requirements/requirement-rows/row-extension-entailment.hd	type	accept	lang/11-requirements-and-suspension.md#requirement-rows
+lang/traits/trait-implementations/implementation-targets/signed-family-user.hd	type	reject	lang/09-traits.md#r-trait.target.numeric-family
 lang/traits/trait-implementations/implementation-targets/bare-parameter-impl-target.hd	type	reject	lang/09-traits.md#implementation-targets
 lang/traits/trait-implementations/overlap/rest-head-a-rest-tail-parameter-unifies-with-a-concrete-element.hd	type	reject	lang/09-traits.md#r-trait.overlap.unify
 lang/traits/trait-implementations/overlap/rest-head-a-shared-prefix-and-rest-parameter-must-agree.hd	type	accept	lang/09-traits.md#r-trait.overlap.unify
@@ -2770,6 +2771,7 @@ lang/traits/sealed-traits/num-traits.hd	type	accept	lang/09-traits.md#numeric-tr
 lang/traits/sealed-traits/num-traits-run.hd	runtime	accept	lang/09-traits.md#r-trait.num.from-i64-checked
 lang/traits/sealed-traits/num-families.hd	type	accept	lang/09-traits.md#r-trait.num.integer
 lang/traits/sealed-traits/num-bound-newtype.hd	type	reject	lang/09-traits.md#r-trait.num.not-newtypes
+lang/traits/sealed-traits/signed-sealed-impl.hd	type	reject	lang/09-traits.md#r-trait.num.sealed
 lang/traits/sealed-traits/num-sealed-impl.hd	type	reject	lang/09-traits.md#r-trait.num.sealed
 lang/traits/sealed-traits/num-sealed-user-number.hd	type	reject	lang/09-traits.md#r-trait.num.sealed
 std/iter/iterator-adapters/iterator-adapters.hd	type	accept	std/iter.md#iterator-adapters
@@ -3547,6 +3549,8 @@ std/num/absolute-difference/num-abs-diff.hd	runtime	accept	std/num.md#r-std-num.
 std/num/absolute-difference/num-abs-diff-unsigned.hd	type	reject	std/num.md#r-std-num.abs-diff.unsigned
 std/num/conversion-to-and-from-u64/num-integer-u64.hd	runtime	accept	std/num.md#r-std-num.u64.exact
 std/num/conversion-to-and-from-u64/num-u64-from-overflow.hd	runtime	panic	std/num.md#r-std-num.u64.checked
+std/num/signed-integers/num-family-methods.hd	runtime	accept	std/num.md#r-std-num.signed.trait
+std/num/signed-integers/num-signed.hd	runtime	accept	std/num.md#r-std-num.signed.width
 std/num/unsigned-integers/num-unsigned-index.hd	runtime	accept	std/num.md#r-std-num.unsigned.index
 std/num/conversion-to-and-from-u64/num-u64-from-overflow-i64.hd	runtime	panic	std/num.md#r-std-num.u64.checked
 std/num/conversion-to-and-from-u64/num-u64-to-negative.hd	runtime	panic	std/num.md#r-std-num.u64.checked

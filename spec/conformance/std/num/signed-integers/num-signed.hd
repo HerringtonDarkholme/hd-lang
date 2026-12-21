@@ -1,0 +1,18 @@
+# test: generic magnitudes preserve the unsigned width at the signed minimum
+use std.num.Signed
+
+fn magnitude[N < Signed](n: N) -> N::Unsigned:
+    n.unsigned_abs()
+
+tests:
+    use std.testing.assert_equal
+
+    it("each minimum fits its unsigned counterpart"):
+        assert_equal(magnitude(-128i8), 128u8)
+        assert_equal(magnitude(-32768i16), 32768u16)
+        assert_equal(magnitude(-2147483648i32), 2147483648u32)
+        assert_equal(magnitude(-9223372036854775808i64), 9223372036854775808u64)
+
+    it("casting preserves the sign bit"):
+        assert_equal((-1i8).cast_unsigned(), 255u8)
+        assert_equal((-1i64).cast_unsigned(), 18446744073709551615u64)

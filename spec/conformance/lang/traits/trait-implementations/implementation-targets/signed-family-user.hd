@@ -1,0 +1,6 @@
+# test: a sealed numeric bound does not allow a user inherent family
+use std.num.Signed
+
+impl[N < Signed] N: # diagnostic: bare-parameter-impl-target
+    fn identity(self) -> N:
+        self
