@@ -1,5 +1,4 @@
 # test: when two shortest strings are equally close to a float, Display writes the one with an even last digit
-# expect: test
 # Spec 04 Display: types.display.float.
 tests:
     use std.testing.assert_equal

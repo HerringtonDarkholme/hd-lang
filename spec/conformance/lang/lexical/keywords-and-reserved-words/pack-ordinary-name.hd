@@ -1,5 +1,4 @@
 # test: pack and map are ordinary names, so pack.map(5) on a local is a method call
-# expect: accept
 
 struct Packer:
     count: i32

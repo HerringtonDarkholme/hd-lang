@@ -1,5 +1,4 @@
 # test: a nested provider scope overrides a key and the outer provider returns after it
-# expect: test
 trait Tag:
     fn name(&self) -> string
 

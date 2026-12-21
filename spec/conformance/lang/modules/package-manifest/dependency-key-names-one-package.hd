@@ -1,6 +1,5 @@
 # fixture-package-role: root-application
 # test: each dependency key names one package, and source reaches it only through dep.KEY
-# expect: test
 # Spec 10 Package Manifest: module.manifest.dependency; Dependency Requirements: module.dep.path-manifest-only.
 use dep.models.{User}
 use dep.members.{make_outer}

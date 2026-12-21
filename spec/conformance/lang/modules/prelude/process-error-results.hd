@@ -1,6 +1,5 @@
 # test: run! reports a refused start as .Err, and a non-zero exit status as an ordinary .Ok
 # Spec Modules, Processes: module.process.nonzero-ok, module.process.denied, module.process.other, module.process.error-traits.
-# expect: test
 use std.process.{ChildProcess, Command, Process, ProcessError, ProcessOutput}
 struct RefusingProcess: pass
 

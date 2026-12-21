@@ -1,5 +1,4 @@
 # test: local constant folding preserves fixed-width arithmetic, branches and effects
-# expect: test
 use std.testing.{assert, assert_equal}
 
 fn check_values() -> void:

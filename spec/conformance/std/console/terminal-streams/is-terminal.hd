@@ -1,5 +1,4 @@
 # test: terminal queries use the covering console and independent per-stream flags
-# expect: test
 use std.io as console_io
 use std.console.{ConsoleStream, MemoryConsole, is_terminal}
 

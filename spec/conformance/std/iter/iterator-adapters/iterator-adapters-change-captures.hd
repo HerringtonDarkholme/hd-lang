@@ -1,5 +1,4 @@
 # test: iterator adapters, from_fn and a retry predicate take FnMut callbacks that change their captures
-# expect: test
 use std.iter.from_fn
 use std.task.{Backoff, retry, apply}
 use std.time.{Clock, ManualClock, Timestamp, ms}

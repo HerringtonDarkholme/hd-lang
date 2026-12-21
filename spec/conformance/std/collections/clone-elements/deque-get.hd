@@ -1,6 +1,5 @@
 # test: deque-get clones non-Copy collection elements independently
 # Spec std/collections: std-collections.deque.get-copy.clone-elements.
-# expect: test
 
 use std.collections.Deque
 

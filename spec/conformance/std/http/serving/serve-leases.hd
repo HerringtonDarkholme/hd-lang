@@ -1,5 +1,4 @@
 # test: each request is a lease: a disconnect, a cut-short cleanup or an expired response stays local to its request, and every lease is finished once
-# expect: test
 use std.http.{
     CancelReason,
     HttpServer,

@@ -1,5 +1,4 @@
 # test: a List grows, shifts, swaps, truncates, and returns non-copyable elements without copying them
-# expect: test
 # Spec std/collections List: std-collections.list.type, std-collections.list.bulk-moves, std-collections.list.get-ref, std-collections.helper.sort.
 use std.console.MemoryConsole
 use std.hash.hash_of

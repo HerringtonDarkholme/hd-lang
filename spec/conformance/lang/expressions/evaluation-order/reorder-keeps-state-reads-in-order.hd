@@ -1,5 +1,4 @@
 # test: a read of module state is not moved across a call that changes that state
-# expect: test
 # Spec 05 Evaluation Order: expr.order.reorder.
 let count = +0
 

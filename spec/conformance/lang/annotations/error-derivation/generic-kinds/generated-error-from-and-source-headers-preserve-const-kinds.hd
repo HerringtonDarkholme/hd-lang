@@ -1,5 +1,4 @@
 # test: generated error from and source headers preserve const kinds
-# expect: accept
 use std.convert.From
 use std.error.Error
 @error("inner")

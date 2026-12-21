@@ -1,5 +1,4 @@
 # test: tuple Debug covers a rest tuple, writing the rest element's items inline after the fixed elements
-# expect: test
 # Spec 09 Debug Trait: trait.debug.tuples.rest (owner decision Q5, batch 34; tuple templates, batch 36).
 fn show(t: &(i32, i32, List[i32]...)) -> string:
     debug(t)

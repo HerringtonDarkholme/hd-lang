@@ -1,5 +1,4 @@
 # test: a provider removed by row extension is visible to the callback only, then the outer one returns
-# expect: test
 trait Tag:
     fn name(&self) -> string
 

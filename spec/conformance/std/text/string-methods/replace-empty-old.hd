@@ -1,6 +1,5 @@
 # test: replace with an empty old string inserts the replacement at every scalar boundary
 # Spec 10 Prelude: "an empty `old` inserts the replacement at scalar boundaries".
-# expect: test
 tests:
     use std.testing.assert_equal
 

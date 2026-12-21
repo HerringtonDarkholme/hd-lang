@@ -1,6 +1,5 @@
 # test: the else suite of an infinite loop never runs, but still joins the loop result type
 # Spec 06 Infinite Loops: flow.while.infinite.never, flow.while.infinite.else.
-# expect: test
 fn find_slot(slots: List[bool]) -> usize:
     let index = 0
     while true:

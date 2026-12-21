@@ -1,5 +1,4 @@
 # test: inherited status has independent scripted replies, recording, and ordinary nonzero results
-# expect: test
 use std.process.{Command, Process, ProcessError, ProcessOutput, ScriptedProcess, status}
 
 tests:

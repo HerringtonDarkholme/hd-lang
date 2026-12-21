@@ -1,5 +1,4 @@
 # test: map draining empties only its receiver and yields every live entry once
-# expect: test
 # Spec std/collections: std-collections.map.drain.
 
 fn first(items: &mut Map[string, List[string]]) -> string:

@@ -1,5 +1,4 @@
 # test: values of spelled function types call like values of the sugar
-# expect: test
 use std.ops.Fn
 trait Scale:
     fn factor(&self) -> i32

@@ -1,5 +1,4 @@
 # test: List binary search returns valid matches or sorted insertion positions
-# expect: test
 # Spec std/collections: std-collections.list.binary-search-by, std-collections.list.binary-search-by-key, std-collections.list.search-probe-order, std-collections.list.search-duplicates, std-collections.list.partition-point, std-collections.list.search-precondition.
 
 tests:

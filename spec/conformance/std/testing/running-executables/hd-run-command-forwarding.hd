@@ -1,6 +1,5 @@
 # fixture-test-layout: integration
 # test: hd_run! forwards every Command field and returns ProcessOutput unchanged
-# expect: test
 use std.path.Path
 use std.process.{Command, Process, ProcessOutput, ScriptedProcess}
 use std.testing.{assert_equal, hd_run, snapshot}

@@ -1,7 +1,6 @@
 # test: a Command literal names only the program, and a ProcessOutput literal names only the fields it sets
 # Spec 10 Processes: module.process.decl-struct, module.process.named-output-defaults, module.process.args-no-shell,
 # module.process.environment-base, module.process.environment-edits, module.process.current-dir, module.process.stdin, module.process.names.
-# expect: test
 use std.process.{Command, ProcessOutput}
 
 tests:

@@ -1,5 +1,4 @@
 # test: closures mutate captured storage and captured mutable objects; readers observe later writes
-# expect: test
 struct User:
     name: string
 

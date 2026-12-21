@@ -1,5 +1,4 @@
 # test: race! has the plain vararg signature fn race![T](tasks...: List[Suspend[T]]) -> T
-# expect: accept
 use std.task.race
 
 fn fast!() -> i32:

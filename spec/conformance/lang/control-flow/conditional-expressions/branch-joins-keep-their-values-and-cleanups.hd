@@ -1,6 +1,5 @@
 # test: if, match and loop joins keep their values and release what each path holds
 # Spec 06 If Expressions: flow.if.value.branches, flow.if.statement; spec 06 Blocks: flow.block.value.
-# expect: test
 enum Shape:
     Dot
     Named(label: string)

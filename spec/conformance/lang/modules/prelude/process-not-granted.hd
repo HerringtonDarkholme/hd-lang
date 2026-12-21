@@ -1,6 +1,5 @@
 # test: run! reports a program outside the run-time grant as NotGranted, apart from the operating system's PermissionDenied
 # Spec Modules, Processes: module.process.not-granted, module.process.denied.
-# expect: test
 use std.process.{ChildProcess, Command, Process, ProcessError, ProcessOutput}
 struct GrantedProcess: pass
 

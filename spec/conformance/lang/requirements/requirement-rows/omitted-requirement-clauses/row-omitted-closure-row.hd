@@ -1,5 +1,4 @@
 # test: a closure without a requirement clause infers the least row its body uses
-# expect: test
 # Spec 11 Omitted Requirement Clauses: req.row.omitted.closure-row.
 trait Tag:
     fn name(&self) -> string

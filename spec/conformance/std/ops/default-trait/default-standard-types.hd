@@ -1,5 +1,4 @@
 # test: std implements Default for the numbers, bool, string, List, Map, optionals, and tuples up to 12 elements
-# expect: test
 # Spec std/ops Standard Implementations: std-ops.default.std.integer and the other rows (owner decision Q6-default, batch 35, 2026-10-01).
 use std.ops.Default
 fn fresh[T < Default]() -> T:

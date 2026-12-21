@@ -1,5 +1,4 @@
 # test: a rest tuple's default gives each fixed element its default and an empty rest
-# expect: test
 # Spec std/ops Standard Implementations: std-ops.default.std.tuple.rest-empty (owner decision Q6-default, batch 35; tuple templates, batch 36).
 use std.ops.Default
 struct Secret:

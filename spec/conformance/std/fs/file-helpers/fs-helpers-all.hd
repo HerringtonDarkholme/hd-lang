@@ -3,7 +3,6 @@
 # std-fs.helper.stat, std-fs.helper.write-bytes,
 # std-fs.helper.append-text, std-fs.helper.create-dir-all,
 # std-fs.helper.remove, std-fs.helper.rename, and std-fs.helper.row.
-# expect: test
 use std.fs.{Entry, EntryKind, FsError, FsRead, FsWrite, MemoryFs}
 use std.fs.{
     append_text,

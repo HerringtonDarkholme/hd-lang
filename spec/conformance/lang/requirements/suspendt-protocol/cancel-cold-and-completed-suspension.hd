@@ -1,5 +1,4 @@
 # test: cancelling a cold or completed suspension performs no cleanup
-# expect: test
 use std.ops.defer
 
 struct Log:

@@ -5,7 +5,6 @@ use std.path.posix
 # std-fs.glob.deep-last, std-fs.glob.directories, std-fs.glob.relative,
 # std-fs.glob.absolute, std-fs.glob.result, std-fs.glob.none,
 # std-fs.glob.symlinks, std-fs.glob.row, and std-fs.memory.dialect-root-directories.
-# expect: test
 use std.fs.{Entry, EntryKind, FsError, FsRead, FsWrite, MemoryFs, glob, walk}
 use std.path.Path
 

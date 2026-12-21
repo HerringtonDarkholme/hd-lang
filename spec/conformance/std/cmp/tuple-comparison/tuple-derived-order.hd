@@ -1,5 +1,4 @@
 # test: derived tuple equality, order, and hashing work element by element
-# expect: test
 tests:
     use std.testing.assert_equal
 

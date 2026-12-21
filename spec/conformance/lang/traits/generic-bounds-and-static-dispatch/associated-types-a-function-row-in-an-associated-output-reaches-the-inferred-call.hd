@@ -1,5 +1,4 @@
 # test: associated types a function row in an associated output reaches the inferred call
-# expect: test
 trait Tag:
     fn read(&self) -> string
 

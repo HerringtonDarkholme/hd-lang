@@ -1,6 +1,5 @@
 # test: closures keep owned list and map loop values when the collection changes after the loop
 # Spec 04 Collection Values: types.coll.clone. Spec 06 For Loops: flow.for.binding.fresh.
-# expect: test
 fn row_counters(rows: List[List[i32]]) -> List[fn() -> usize]:
     let mut out: List[fn() -> usize] = []
     for row in rows:

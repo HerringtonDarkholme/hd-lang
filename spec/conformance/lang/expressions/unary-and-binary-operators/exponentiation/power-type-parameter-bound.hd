@@ -1,5 +1,4 @@
 # test: a type parameter base takes the integer rules under Integer and the float rules under Float
-# expect: test
 # Spec 05 Exponentiation: expr.power.type-parameter, expr.power.int.literal,
 # expr.power.float.same-type.
 use std.num.{Float, Integer}

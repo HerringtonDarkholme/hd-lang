@@ -1,5 +1,4 @@
 # test: two files declare the same name, and each module keeps its own, named by its source path
-# expect: test
 # Spec 10 Modules: module.kind.module.
 # fixture-package-tree: same-name-items/src/report.hd
 use pkg.left

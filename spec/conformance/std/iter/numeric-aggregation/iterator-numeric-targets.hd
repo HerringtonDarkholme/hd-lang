@@ -1,6 +1,5 @@
 # test: numeric iterator methods use inferred or explicit aggregate targets and by_ref preserves progress
 # Spec std/iter Numeric Aggregation: numeric target traits and borrowed cursors.
-# expect: test
 use std.iter.{Product, Sum}
 use std.num.Num
 

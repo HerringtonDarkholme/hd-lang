@@ -1,5 +1,4 @@
 # test: length counts bytes; ordering, split, and replace keep Unicode scalars whole
-# expect: test
 tests:
     use std.testing.{assert, assert_equal}
 
