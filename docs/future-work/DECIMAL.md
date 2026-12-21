@@ -19,15 +19,15 @@ fn due(unit_price: Decimal, quantity: i64, tax_rate: Decimal) -> Decimal:
 
 ## Open questions
 
-1. Fixed 128-bit storage rather than arbitrary precision? **Recommendation: yes**; `BigInt` and big decimals stay packages. The ceiling is 28 digits in all: at 18 decimals, as for an ERC-20 token amount, the largest value is about 79.2 billion units.
+1. Fixed 128-bit storage rather than arbitrary precision? **Recommendation: yes**; `BigInt` and big decimals stay packages. The ceiling is 28 digits in all: at 18 decimals, as for an ERC-20 token amount, the largest value is about 79.2 billion units, while `new` and `to_units`, which use `i64`, stop at about 9.22 units.
 2. JSON: write a string, as RFC 7493 advises for high-precision numbers; read a string or a JSON integer; reject a JSON fraction such as `12.5` with an error that says to send a string? **Recommendation: yes**. `from_json` and `@flatten` hold numbers as `i64`, `u64` or `f64`, so a fraction read there is already rounded. Exact fractions need `Json` numbers to keep their source text (appendix C).
 3. Should `round(2)` always give two digits, padding as well as rounding? **Recommendation: yes**, since `${x:.2}` does not apply to a user type.
 4. Should overflow panic in release builds too, where integer operators wrap? **Recommendation: yes**, as `std.time.Duration` constructors and C# `decimal` do.
 5. Reuse the panic categories `integer-overflow` and `integer-division-by-zero`? **Recommendation: yes**, rather than add two.
 6. Ship without a literal such as `dec"0.0825"`? **Recommendation: yes**; `Decimal::new(825, 4)` is exact and cannot fail at run time.
-7. Accept a budget of 12 KiB of release Wasm for a program that uses it? **Recommendation: decide after phase 6** re-measures with Algorithm D and `allocate`; the prototype's largest program already uses 11,666 bytes.
+7. Accept a budget of 12 KiB of release Wasm for a program that uses it? **Recommendation: decide after phase 6** re-measures with Algorithm D and `allocate`; the prototype's largest program adds 7,356 bytes.
 8. Keep C#'s fixed-point range (28 digits, scale 0 to 28) rather than IEEE 754 `decimal128` (34 digits, a floating exponent, NaN and infinities), which the TC39 Decimal draft builds on? **Recommendation: yes**. Both fit in 16 bytes. `decimal128` adds NaN, infinities and a floating exponent that money code does not need.
-9. Add `allocate(ratios, scale)`, which splits a value into parts that sum exactly, as Fowler's Money pattern, Dinero.js and moneyphp do? **Recommendation: yes**, with the largest remainder method below, so the result does not depend on where a ratio sits.
+9. Add `allocate(ratios, scale)`, which splits a value into parts that sum exactly, as Fowler's Money pattern, Dinero.js and moneyphp do? **Recommendation: yes**, with the largest remainder method below, ties to the larger ratio, so only equal ratios' order matters.
 
 ## Problems it solves
 
@@ -97,10 +97,12 @@ So `1.00 / 1` is `1.00`, `1 / 2` is `0.5`, and `1 / 3` has 28 digits.
 
 `allocate(ratios, scale)` uses the largest remainder method.
 Each part starts as its share rounded toward zero at `scale`.
-The units left over, fewer than the number of nonzero ratios, go one each to the parts with the largest dropped remainder, the earlier part on a tie.
+The units left over, fewer than the number of nonzero ratios, go one each to the parts with the largest dropped remainder.
+A tie goes to the larger ratio, then the earlier part, so swapping two different ratios never moves a unit: `0.05` split `[70, 30]` is `0.04`, `0.01`, and split `[30, 70]` is `0.01`, `0.04`.
 A zero ratio gets zero, a negative value splits its magnitude and negates each part, and the parts always sum to the value.
-Two `require` contracts make the rest a bug, not a rounding choice: at least one ratio is positive, and the value has no digits past `scale`, so `100.005` at 2 panics and the caller rounds first.
-moneyphp and Dinero.js give leftover units to the first parts in order, so swapping two ratios can move a cent; this rule does not.
+Two checks panic in every profile, as overflow does: at least one ratio is positive, and the value is a whole number of units at `scale`, so `100.005` at 2 panics and the caller rounds first.
+They are plain `panic` calls, not `require`, which `--release` compiles out.
+moneyphp uses the same largest remainder method but breaks ties by the earliest key, so swapping two different ratios can move a unit there.
 
 ### Text and serde
 
@@ -110,8 +112,9 @@ It never rounds: a 29th fraction digit or a too-large coefficient is `OutOfRange
 `Display` writes plain decimal text with the stored scale, never an exponent.
 
 `Serialize` writes that text as a string.
-`Deserialize` reads a string, with `parse`'s grammar, or a JSON integer.
+`Deserialize` reads a string, with `parse`'s grammar, or a JSON integer in the `i64` or `u64` range.
 A JSON fraction or exponent, such as `12.5` or `1e3`, is an error asking for a string: on the `from_json` and `@flatten` paths it already went through `f64`.
+A number the JSON reader itself cannot hold, such as `18446744073709551616` or `1e20000000`, is the reader's `NumberOutOfRange`.
 So no exponent is ever expanded, which also closes the slow-conversion attack that inputs like `1e20000000` make on `BigDecimal` readers (a reported denial of service in Apache Johnzon).
 The impl declares `regular()`; without it a derived record holding it links the slow JSON walk (appendix A).
 
@@ -139,7 +142,7 @@ Measured with `hd` 0.0.12, `hd build --release --format wasm`, on a scratch prot
 | program that does not import it | 0 bytes: the module with and without the file is byte-identical |
 | invoice with `new`, `*`, `+`, `round`, display | +3,495 bytes (+1,452 gzip) |
 | the same with `parse` | +4,310 bytes (+1,650 gzip) |
-| the same, adding `divide`, `/`, `%`, `>` (cumulative: 11,666 bytes in all) | +7,356 bytes (+2,972 gzip) |
+| the same, adding `divide`, `/`, `%`, `>` | +7,356 bytes (+2,972 gzip) |
 | JSON record, against the same record with `i64` | +4,544 bytes (+2,088 gzip) |
 | code removed | none |
 | code added | one std module, about 550 lines and docs; no change to existing std |
@@ -186,7 +189,8 @@ The prototype ran the package's examples and the cases below.
 | `""`, `-`, `.5`, `5.`, `+.5`, ` 5`, `1_000`, `1,5`, `1e3` | errors with a byte position |
 | `007`, `-0` | `7`, `0` |
 | 29 fraction digits, even all zeros | `OutOfRange` |
-| JSON `12.5`, `1e-3`, `1e20000000` | an error asking for a string; nothing is expanded |
+| JSON `12.5`, `1e-3` | an error asking for a string |
+| JSON `1e20000000`, `18446744073709551616` | the reader's `NumberOutOfRange`; nothing is expanded |
 
 What broke: fixed-digit formatting, silent loss at the limits, the `regular()` size cost (#3334), exact JSON fractions (question 2), and a rate-first interest formula that was a cent off.
 
@@ -267,7 +271,8 @@ hd takes strings on the wire and explicit division scale, and rejects a global p
 | `i128`-style coefficient | hd has no `i128`; 38 digits would need a larger value |
 | IEEE `decimal128` (TC39 Decimal, Swift-style floating exponent) | NaN, infinities and cohorts that `==` and `Hash` must define; money needs a fixed scale (question 8) |
 | read JSON fractions exactly | `Json` numbers would have to keep their source text, as serde_json's `arbitrary_precision` does; every JSON user pays for it, so it waits for an API that needs it |
-| leftover units to the first parts (moneyphp, Dinero.js) | swapping two ratios moves a cent |
+| ties to the earliest part (moneyphp) | swapping two different ratios can move a unit |
+| `require` for the guards | `--release` compiles it out, and the parts would stop summing to the value |
 | `round` that only reduces, plus `rescale` | two methods for one need |
 | a literal suffix | a suffix takes `i64` or `f64`, and `f64` is inexact |
 | an error enum for arithmetic | hd integers panic or return an option |

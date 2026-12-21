@@ -91,6 +91,8 @@ pub enum LedgerError:
     Amount(cause: ParseDecimalError)
     TooPrecise(digits: u8)
     Overflow
+    DivideByZero
+    NotWholeCents
     Insufficient
 
 pub fn read_amount(text: string) -> Result[Decimal, LedgerError]:
@@ -126,7 +128,7 @@ pub fn on_tick(price: Decimal, tick: Decimal) -> bool:
 
 ## How far an untrusted order price is from the tick below it.
 pub fn tick_offset(price: Decimal, tick: Decimal) -> Result[Decimal, LedgerError]:
-    price.checked_rem(tick).ok_or(LedgerError.Overflow)
+    price.checked_rem(tick).ok_or(LedgerError.DivideByZero)
 
 ## Settles an untrusted amount to cents without a panic.
 pub fn settle_untrusted(amount: Decimal) -> Result[Decimal, LedgerError]:
@@ -134,12 +136,15 @@ pub fn settle_untrusted(amount: Decimal) -> Result[Decimal, LedgerError]:
 
 ## Cost per unit to four places, from untrusted totals.
 pub fn unit_cost(total: Decimal, units: Decimal) -> Result[Decimal, LedgerError]:
+    if units == Decimal::default():
+        return .Err(.DivideByZero)
     total.checked_divide(units, 4).ok_or(LedgerError.Overflow)
 
 # Payment APIs take integer minor units.
 
+## `.None` means a fraction of a cent, or more cents than an `i64` holds.
 pub fn charge_cents(amount: Decimal) -> Result[i64, LedgerError]:
-    amount.to_units(2).ok_or(LedgerError.TooPrecise(amount.scale()))
+    amount.to_units(2).ok_or(LedgerError.NotWholeCents)
 
 ## A rate as people write it: `1.50 * 2.00` is `3.0000`, shown as `3`.
 pub fn show_rate(rate: Decimal) -> string:

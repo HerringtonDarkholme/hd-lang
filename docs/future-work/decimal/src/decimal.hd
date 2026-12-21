@@ -1,6 +1,5 @@
 ## The proposed `std.decimal`: signatures only, so every body panics.
 
-use std.contract.require
 use std.convert.From
 use std.encoding.{Serialize, Serializer, Deserialize, Deserializer}
 use std.format.DebugWriter
@@ -101,8 +100,8 @@ impl Decimal:
         panic("todo")
 
     ## The value as a whole count of `10^-scale` units, as payment APIs take cents:
-    ## `12.34.to_units(2)` is `.Some(1234)`. `.None` when the value has more than
-    ## `scale` digits after the point, or the count does not fit an `i64`.
+    ## `12.34.to_units(2)` and `12.3400.to_units(2)` are `.Some(1234)`. `.None` when
+    ## the value is not a whole number of units, or the count does not fit an `i64`.
     pub fn to_units(self, scale: u8) -> i64?:
         panic("todo")
 
@@ -110,15 +109,18 @@ impl Decimal:
     ## exactly to the value.
     ##
     ## Each part starts as its share rounded toward zero. The units left over go one
-    ## each to the parts with the largest dropped remainder, the earlier part on a
-    ## tie (the largest remainder method), so the result does not depend on where a
-    ## ratio sits. A zero ratio gets zero. A negative value splits its magnitude, and
-    ## every part is negative.
+    ## each to the parts with the largest dropped remainder (the largest remainder
+    ## method); a tie goes to the larger ratio, then the earlier part. So two equal
+    ## ratios are the only ones whose order matters. A zero ratio gets zero. A
+    ## negative value splits its magnitude, and every part is negative.
+    ##
+    ## Panics in every profile when no ratio is positive, or when the value is not a
+    ## whole number of units at `scale`.
     pub fn allocate(self, ratios: &List[u32], scale: u8) -> List[Decimal]:
-        require("allocate needs a positive ratio"):
-            ratios.iter().any(fn(ratio): *ratio > 0)
-        require("allocate splits whole units at the asked scale"):
-            self.checked_round(scale) == .Some(self)
+        if !ratios.iter().any(fn(ratio): *ratio > 0):
+            panic("allocate needs a positive ratio")
+        if self.checked_round(scale) != .Some(self):
+            panic("allocate splits whole units at the asked scale")
         panic("todo")
 
 impl Default for Decimal:
