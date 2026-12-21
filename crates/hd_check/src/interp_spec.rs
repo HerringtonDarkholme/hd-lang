@@ -8,6 +8,7 @@
 //! `format_args!`, every check is at compile time; unlike it, there is no
 //! run-time template interpreter.
 
+use crate::body::Deferred;
 use hd_base::Span;
 use hd_base::StageResult;
 use hd_diag::Code;
@@ -245,7 +246,7 @@ impl Ck<'_, '_> {
                     let wide = Ty::prim(if signed { Prim::I64 } else { Prim::U64 });
                     let r = self.b.prim(PrimOp::Conv as u32, &[value], wide, n.index());
                     if open {
-                        self.spec.open_integer_writes_mut().push((ty, r, None));
+                        self.defer(Deferred::IntegerWrite(ty, r, None));
                     }
                     (r, signed)
                 };
@@ -260,9 +261,7 @@ impl Ck<'_, '_> {
                 )?;
                 if let Some(ty) = open {
                     let unsigned = self.unsigned_form("uint_len")?;
-                    self.spec
-                        .open_integer_writes_mut()
-                        .push((ty, len, Some(unsigned)));
+                    self.defer(Deferred::IntegerWrite(ty, len, Some(unsigned)));
                 }
                 let piece = InterpolationPiece::Spec(SpecWrite::Int {
                     value,
@@ -397,9 +396,7 @@ impl Ck<'_, '_> {
         let call = self.interpolation_internal(&format!("room_{form}"), &args, Ty::VOID, n)?;
         if let Some(ty) = open {
             let unsigned = self.unsigned_form("room_uint")?;
-            self.spec
-                .open_integer_writes_mut()
-                .push((ty, call, Some(unsigned)));
+            self.defer(Deferred::IntegerWrite(ty, call, Some(unsigned)));
         }
         Ok(())
     }
