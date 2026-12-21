@@ -125,33 +125,7 @@ impl Exits {
     fn new(f: &Func) -> Self {
         let n = f.body.len();
         crate::work::tail_loops(2 * n);
-        // Forward: each `block`, `loop`, `if` and `else` with its `end`,
-        // and each `br`'s target opener (`NONE`: the function's label).
-        let mut end = vec![NONE; n];
-        let mut target = vec![NONE; n];
-        let mut open: Vec<usize> = Vec::new();
-        for (k, ins) in f.body.iter().enumerate() {
-            match ins {
-                Ins::Op(I::Block(_) | I::Loop(_) | I::If(_) | I::Else) => open.push(k),
-                Ins::Op(I::End) => {
-                    // An `else` closes with its `if`.
-                    while let Some(o) = open.pop() {
-                        end[o] = u32::try_from(k).unwrap_or(NONE);
-                        if !matches!(f.body[o], Ins::Op(I::Else)) {
-                            break;
-                        }
-                    }
-                }
-                Ins::Op(I::Br(d)) => {
-                    let d = *d as usize;
-                    if d < open.len() {
-                        // Labels count `if`s, not `else`s.
-                        target[k] = label(f, &open, d);
-                    }
-                }
-                _ => {}
-            }
-        }
+        let structure = crate::opt::Structure::of(f);
         let mut exit = vec![false; n + 1];
         let mut restore = vec![NONE; n + 1];
         let mut len = vec![0u8; n + 1];
@@ -168,14 +142,14 @@ impl Exits {
                     continue;
                 }
                 Ins::Op(I::End) => k + 1,
-                Ins::Op(I::Else) => after(&end, k),
-                Ins::Op(I::Br(_)) => match target[k] {
+                Ins::Op(I::Else) => structure.end[k].saturating_add(1),
+                Ins::Op(I::Br(_)) => match structure.of[k] {
                     NONE => {
                         exit[k] = true;
                         continue;
                     }
                     t if matches!(f.body[t as usize], Ins::Op(I::Loop(_))) => continue,
-                    t => after(&end, t as usize),
+                    t => structure.end[t as usize].saturating_add(1),
                 },
                 _ => match (
                     stack_restore(f, k),
@@ -237,31 +211,6 @@ impl Exits {
             at = self.restore[k + l];
         }
         out
-    }
-}
-
-/// The opener of label `d` from the innermost of `open`, which lists
-/// `else`s after their `if`s; `NONE` past the outermost: the function.
-fn label(f: &Func, open: &[usize], d: usize) -> u32 {
-    let mut depth = 0;
-    for &o in open.iter().rev() {
-        if matches!(f.body[o], Ins::Op(I::Else)) {
-            continue;
-        }
-        if depth == d {
-            // An `if`'s label is reached from its `else` arm too.
-            return u32::try_from(o).unwrap_or(NONE);
-        }
-        depth += 1;
-    }
-    NONE
-}
-
-/// The position after the `end` of opener or `else` `k`.
-fn after(end: &[u32], k: usize) -> usize {
-    match end[k] {
-        NONE => usize::MAX,
-        e => e as usize + 1,
     }
 }
 

@@ -5,7 +5,7 @@
 //! Run on final blocks, when locals and the store address are explicit.
 //! <https://github.com/llvm/llvm-project/blob/main/llvm/lib/Transforms/Scalar/LoopIdiomRecognize.cpp>
 
-use super::{Func, I, Ins, Remap, bounds::Structure};
+use super::{Func, I, Ins, Remap, Structure};
 use crate::module::HEAP;
 use wasm_encoder::BlockType::Empty;
 
@@ -79,7 +79,7 @@ fn plan(
         .get_or_init(|| Structure::new(body, visit))
         .as_ref()?;
     let guard = body.len() - rest.len() - 1;
-    if s.has_else[guard] {
+    if s.otherwise(guard).is_some() {
         return None;
     }
     let [Op(LocalGet(base)), Op(LocalGet(slot)), tail @ ..] = &body[s.end[guard] + 1..] else {
