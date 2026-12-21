@@ -8,7 +8,7 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
-use hd_types::BoundaryItems;
+use hd_types::{BoundaryItems, Prim};
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -41,6 +41,9 @@ pub const OPTION_MODULE: &str = "std.option";
 pub const RESULT_MODULE: &str = "std.result";
 pub const TEXT_MODULE: &str = "std.text";
 pub const NUM_MODULE: &str = "std.num";
+
+/// Primitive membership predicate for one sealed numeric family.
+pub type NumericFamily = fn(Prim) -> bool;
 /// `std.simd`, whose `Simd` and `Mask` are compiler-known types
 /// (`types.simd.known`). No language rule needs it, so it is no
 /// prerequisite of every program ([`item_modules`] leaves it out): a
@@ -165,6 +168,7 @@ pub struct KnownItems {
     // std.num
     pub num: DefId,
     pub integer: DefId,
+    numeric: [(DefId, NumericFamily); 5],
     pub float: DefId,
     // std.ops
     pub default: DefId,
@@ -394,7 +398,7 @@ pub struct KnownItems {
     pub test_execution: DefId,
     /// The sealed traits, in the order of the table in spec/lang/09-traits.md
     /// "Sealed Traits" (`trait.sealed.list`).
-    sealed: [DefId; 20],
+    sealed: [DefId; 21],
 }
 
 impl KnownItems {
@@ -519,9 +523,11 @@ impl KnownItems {
         let fn_mut_trait = item(OPS_MODULE, "FnMut");
         let suspend = item(TASK_MODULE, "Suspend");
         let inspectable = item(META_MODULE, "Inspectable");
-        let num = item("std.num", "Num");
-        let integer = item("std.num", "Integer");
-        let float = item("std.num", "Float");
+        let num = item(NUM_MODULE, "Num");
+        let integer = item(NUM_MODULE, "Integer");
+        let signed = item(NUM_MODULE, "Signed");
+        let unsigned = item(NUM_MODULE, "Unsigned");
+        let float = item(NUM_MODULE, "Float");
         let copy = item(CORE_MODULE, "Copy");
         let marker = item(META_MODULE, "Marker");
         let send = item(META_MODULE, "Send");
@@ -706,6 +712,13 @@ impl KnownItems {
             prop_with_case: item(TESTING_MODULE, "prop_with_case"),
             test_runner: item(TESTING_MODULE, "TestRunner"),
             test_execution: item(TESTING_MODULE, "TestExecution"),
+            numeric: [
+                (num, |p| p.is_integer() || p.is_float()),
+                (integer, Prim::is_integer),
+                (float, Prim::is_float),
+                (signed, |p| p.is_integer() && !p.is_unsigned()),
+                (unsigned, Prim::is_unsigned),
+            ],
             sealed: [
                 any,
                 any_val,
@@ -716,6 +729,7 @@ impl KnownItems {
                 union_type,
                 num,
                 integer,
+                signed,
                 float,
                 tuple,
                 fn_trait,
@@ -818,7 +832,6 @@ impl KnownItems {
 /// comparison per `impl` of a trait, and `std.sync` stays unbuilt in a
 /// program that does not use it.
 pub const SEALED_BY_PATH: &[(&str, &str)] = &[
-    ("std.num", "Unsigned"),
     ("std.sync", "AtomicValue"),
     ("std.sync", "AtomicInt"),
     (SIMD_MODULE, "Lane"),
@@ -859,11 +872,23 @@ impl KnownItems {
         }
     }
 
+    /// The sealed families admitted for std numeric implementations
+    /// (trait.target.numeric-family). Membership is independent of which
+    /// modules have already been lowered.
+    #[must_use]
+    pub(crate) fn numeric_family(&self, d: DefId) -> Option<NumericFamily> {
+        self.numeric
+            .iter()
+            .find(|(id, _)| *id == d)
+            .map(|(_, test)| *test)
+    }
+
     /// Whether `d` is sealed: a known sealed trait, or one of
     /// [`SEALED_BY_PATH`].
     #[must_use]
     pub fn is_sealed_trait(&self, paths: &PathTable, d: DefId) -> bool {
         self.is_sealed(d)
+            || self.numeric_family(d).is_some()
             || SEALED_BY_PATH.iter().any(|&(m, n)| {
                 let mut segs = m.split('.');
                 let mut at = paths.find(PathId::NONE, PathKind::Package, segs.next().unwrap_or(""));

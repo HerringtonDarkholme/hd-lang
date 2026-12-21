@@ -38,7 +38,7 @@ The language tier keeps what the compiler knows by name:
 
 | Item | Why it stays in the language tier |
 | --- | --- |
-| `Num`, `Integer`, and `Float` | sealed traits that only the standard library implements ([Numeric Traits](../lang/09-traits.md#numeric-traits)) |
+| `Num`, `Integer`, `Signed`, `Unsigned`, and `Float` | sealed traits that only the standard library implements ([Numeric Traits](../lang/09-traits.md#numeric-traits)) |
 | the numeric families and casts | [Numeric Conversions](../lang/04-type-system.md#numeric-conversions) and [Numeric Casts](../lang/04-type-system.md#numeric-casts) |
 | checked operators and their panics | [Integer Arithmetic](../lang/04-type-system.md#integer-arithmetic) |
 
@@ -255,6 +255,21 @@ fn narrow[N < Integer](n: u64) -> N:
 > **Why.** `from_i64` is already checked, so the new members match it.
 > A wrapping conversion would turn a bad range bound into a silent wrong
 > number.
+
+## Signed Integers
+
+A signed integer's magnitude fits in the unsigned type of the same width.
+
+```text complete std/num/signed-integers/num-signed.hd
+use std.num.Signed
+
+fn magnitude[N < Signed](n: N) -> N::Unsigned:
+    n.unsigned_abs()
+```
+
+1. r[std-num.signed.trait] `std.num` declares `trait Signed < Integer` with `type Unsigned < Unsigned`. Only the standard library implements it, for `i8`, `i16`, `i32`, and `i64`.
+2. r[std-num.signed.width] For each of these types, `N::Unsigned` is the unsigned integer type of the same width, respectively `u8`, `u16`, `u32`, and `u64`.
+3. r[std-num.signed.cast] The member `fn cast_unsigned(self) -> Self::Unsigned` preserves the bits of its receiver, as an integer cast to that type does ([`types.cast.wrap`](../lang/04-type-system.md#r-types.cast.wrap)).
 
 ## Unsigned Integers
 

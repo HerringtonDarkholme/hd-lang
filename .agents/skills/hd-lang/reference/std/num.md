@@ -26,7 +26,7 @@ to subtraction, multiplication and other operations.
 
 ## Generic code
 
-Choose [`Num`], [`Integer`], [`Unsigned`] or [`Float`] to describe the numbers
+Choose [`Num`], [`Integer`], [`Signed`], [`Unsigned`] or [`Float`] to describe the numbers
 a generic function accepts.
 
 ## Examples
@@ -290,6 +290,41 @@ The least value this integer type can hold.
 <h3 id="Integer.to_u64"><code>fn to_u64(self) -&gt; u64</code></h3>
 
 <h3 id="Integer.from_u64"><code>fn from_u64(n: u64) -&gt; Self</code></h3>
+
+<a id="Signed"></a>
+## `Signed`
+
+```hd
+pub trait Signed < Integer:
+    type Unsigned < Unsigned
+    fn cast_unsigned(self) -> Self::Unsigned
+```
+
+The signed integer types and their same-width unsigned counterparts.
+
+### Examples
+
+```hd
+use std.num.Signed
+
+fn magnitude[N < Signed](n: N) -> N::Unsigned:
+    n.unsigned_abs()
+
+assert_equal(magnitude(-128i8), 128u8)
+```
+
+<a id="Signed.Unsigned"></a>
+### `Signed.Unsigned`
+
+```hd
+type Unsigned < Unsigned
+```
+
+The unsigned integer type with the same number of bits.
+
+<h3 id="Signed.cast_unsigned"><code>fn cast_unsigned(self) -&gt; Self::Unsigned</code></h3>
+
+Reads the same bits as an unsigned integer of the same width.
 
 <a id="Unsigned"></a>
 ## `Unsigned`
@@ -987,6 +1022,103 @@ assert_equal(i32::parse_radix("ff", 16), .Ok(255))
 assert(i32::parse_radix("zz", 10).is_err())
 ```
 
+`impl[N < Signed] N`
+
+<h3 id="N.checked_abs"><code>pub fn checked_abs(self) -&gt; N?</code></h3>
+
+Returns the absolute value, or `.None` for the least value, which has no
+positive form.
+
+#### Examples
+
+```hd
+use std.num.Integer
+
+assert_equal(i8::min_value().checked_abs(), .None)
+assert_equal((-5i32).checked_abs(), .Some(5))
+```
+
+<h3 id="N.overflowing_abs"><code>pub fn overflowing_abs(self) -&gt; (N, bool)</code></h3>
+
+Returns the absolute value, wrapped, and whether it overflowed.
+
+#### Examples
+
+```hd
+use std.num.Integer
+
+assert_equal(i8::min_value().overflowing_abs(), (-128, true))
+```
+
+<h3 id="N.signum"><code>pub fn signum(self) -&gt; N</code></h3>
+
+Returns -1, 0 or 1 by the sign.
+
+#### Examples
+
+```hd
+assert_equal((-3i32).signum(), -1)
+assert_equal(0i32.signum(), 0)
+```
+
+<h3 id="N.is_negative"><code>pub fn is_negative(self) -&gt; bool</code></h3>
+
+Tells whether the number is below zero.
+
+#### Examples
+
+```hd
+assert((-1i32).is_negative())
+```
+
+<h3 id="N.is_positive"><code>pub fn is_positive(self) -&gt; bool</code></h3>
+
+Tells whether the number is above zero.
+
+#### Examples
+
+```hd
+assert(1i32.is_positive())
+```
+
+<h3 id="N.unsigned_abs"><code>pub fn unsigned_abs(self) -&gt; N::Unsigned</code></h3>
+
+Returns the absolute value as the unsigned type, so the least value does
+not overflow.
+
+#### Examples
+
+```hd
+assert_equal((-3i32).unsigned_abs(), 3u32)
+```
+
+`impl[N < Unsigned] N`
+
+<h3 id="N.is_power_of_two"><code>pub fn is_power_of_two(self) -&gt; bool</code></h3>
+
+Tells whether exactly one bit is set.
+
+#### Examples
+
+```hd
+assert(8u32.is_power_of_two())
+assert(!6u32.is_power_of_two())
+```
+
+<h3 id="N.next_power_of_two"><code>pub fn next_power_of_two(self) -&gt; N</code></h3>
+
+Returns the smallest power of two that is at least the number.
+
+#### Panics
+
+Panics when it would overflow the type.
+
+#### Examples
+
+```hd
+assert_equal(5u8.next_power_of_two(), 8)
+```
+
 <a id="i8"></a>
 ## `i8`
 
@@ -1023,74 +1155,6 @@ use [`i8.checked_abs`] or [`i8.unsigned_abs`] there.
 
 ```hd
 assert_equal((-5i32).abs(), 5)
-```
-
-<h3 id="i8.checked_abs"><code>pub fn checked_abs(self) -&gt; i8?</code></h3>
-
-Returns the absolute value, or `.None` for the least value, which has no
-positive form.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().checked_abs(), .None)
-assert_equal((-5i32).checked_abs(), .Some(5))
-```
-
-<h3 id="i8.overflowing_abs"><code>pub fn overflowing_abs(self) -&gt; (i8, bool)</code></h3>
-
-Returns the absolute value, wrapped, and whether it overflowed.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().overflowing_abs(), (-128, true))
-```
-
-<h3 id="i8.signum"><code>pub fn signum(self) -&gt; i8</code></h3>
-
-Returns -1, 0 or 1 by the sign.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).signum(), -1)
-assert_equal(0i32.signum(), 0)
-```
-
-<h3 id="i8.is_negative"><code>pub fn is_negative(self) -&gt; bool</code></h3>
-
-Tells whether the number is below zero.
-
-#### Examples
-
-```hd
-assert((-1i32).is_negative())
-```
-
-<h3 id="i8.is_positive"><code>pub fn is_positive(self) -&gt; bool</code></h3>
-
-Tells whether the number is above zero.
-
-#### Examples
-
-```hd
-assert(1i32.is_positive())
-```
-
-<h3 id="i8.unsigned_abs"><code>pub fn unsigned_abs(self) -&gt; u8</code></h3>
-
-Returns the absolute value as the unsigned type, so the least value does
-not overflow.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).unsigned_abs(), 3u32)
 ```
 
 <a id="i16"></a>
@@ -1131,74 +1195,6 @@ use [`i16.checked_abs`] or [`i16.unsigned_abs`] there.
 assert_equal((-5i32).abs(), 5)
 ```
 
-<h3 id="i16.checked_abs"><code>pub fn checked_abs(self) -&gt; i16?</code></h3>
-
-Returns the absolute value, or `.None` for the least value, which has no
-positive form.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().checked_abs(), .None)
-assert_equal((-5i32).checked_abs(), .Some(5))
-```
-
-<h3 id="i16.overflowing_abs"><code>pub fn overflowing_abs(self) -&gt; (i16, bool)</code></h3>
-
-Returns the absolute value, wrapped, and whether it overflowed.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().overflowing_abs(), (-128, true))
-```
-
-<h3 id="i16.signum"><code>pub fn signum(self) -&gt; i16</code></h3>
-
-Returns -1, 0 or 1 by the sign.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).signum(), -1)
-assert_equal(0i32.signum(), 0)
-```
-
-<h3 id="i16.is_negative"><code>pub fn is_negative(self) -&gt; bool</code></h3>
-
-Tells whether the number is below zero.
-
-#### Examples
-
-```hd
-assert((-1i32).is_negative())
-```
-
-<h3 id="i16.is_positive"><code>pub fn is_positive(self) -&gt; bool</code></h3>
-
-Tells whether the number is above zero.
-
-#### Examples
-
-```hd
-assert(1i32.is_positive())
-```
-
-<h3 id="i16.unsigned_abs"><code>pub fn unsigned_abs(self) -&gt; u16</code></h3>
-
-Returns the absolute value as the unsigned type, so the least value does
-not overflow.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).unsigned_abs(), 3u32)
-```
-
 <a id="i32"></a>
 ## `i32`
 
@@ -1235,74 +1231,6 @@ use [`i32.checked_abs`] or [`i32.unsigned_abs`] there.
 
 ```hd
 assert_equal((-5i32).abs(), 5)
-```
-
-<h3 id="i32.checked_abs"><code>pub fn checked_abs(self) -&gt; i32?</code></h3>
-
-Returns the absolute value, or `.None` for the least value, which has no
-positive form.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().checked_abs(), .None)
-assert_equal((-5i32).checked_abs(), .Some(5))
-```
-
-<h3 id="i32.overflowing_abs"><code>pub fn overflowing_abs(self) -&gt; (i32, bool)</code></h3>
-
-Returns the absolute value, wrapped, and whether it overflowed.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().overflowing_abs(), (-128, true))
-```
-
-<h3 id="i32.signum"><code>pub fn signum(self) -&gt; i32</code></h3>
-
-Returns -1, 0 or 1 by the sign.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).signum(), -1)
-assert_equal(0i32.signum(), 0)
-```
-
-<h3 id="i32.is_negative"><code>pub fn is_negative(self) -&gt; bool</code></h3>
-
-Tells whether the number is below zero.
-
-#### Examples
-
-```hd
-assert((-1i32).is_negative())
-```
-
-<h3 id="i32.is_positive"><code>pub fn is_positive(self) -&gt; bool</code></h3>
-
-Tells whether the number is above zero.
-
-#### Examples
-
-```hd
-assert(1i32.is_positive())
-```
-
-<h3 id="i32.unsigned_abs"><code>pub fn unsigned_abs(self) -&gt; u32</code></h3>
-
-Returns the absolute value as the unsigned type, so the least value does
-not overflow.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).unsigned_abs(), 3u32)
 ```
 
 <a id="i64"></a>
@@ -1343,74 +1271,6 @@ use [`i64.checked_abs`] or [`i64.unsigned_abs`] there.
 assert_equal((-5i32).abs(), 5)
 ```
 
-<h3 id="i64.checked_abs"><code>pub fn checked_abs(self) -&gt; i64?</code></h3>
-
-Returns the absolute value, or `.None` for the least value, which has no
-positive form.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().checked_abs(), .None)
-assert_equal((-5i32).checked_abs(), .Some(5))
-```
-
-<h3 id="i64.overflowing_abs"><code>pub fn overflowing_abs(self) -&gt; (i64, bool)</code></h3>
-
-Returns the absolute value, wrapped, and whether it overflowed.
-
-#### Examples
-
-```hd
-use std.num.Integer
-
-assert_equal(i8::min_value().overflowing_abs(), (-128, true))
-```
-
-<h3 id="i64.signum"><code>pub fn signum(self) -&gt; i64</code></h3>
-
-Returns -1, 0 or 1 by the sign.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).signum(), -1)
-assert_equal(0i32.signum(), 0)
-```
-
-<h3 id="i64.is_negative"><code>pub fn is_negative(self) -&gt; bool</code></h3>
-
-Tells whether the number is below zero.
-
-#### Examples
-
-```hd
-assert((-1i32).is_negative())
-```
-
-<h3 id="i64.is_positive"><code>pub fn is_positive(self) -&gt; bool</code></h3>
-
-Tells whether the number is above zero.
-
-#### Examples
-
-```hd
-assert(1i32.is_positive())
-```
-
-<h3 id="i64.unsigned_abs"><code>pub fn unsigned_abs(self) -&gt; u64</code></h3>
-
-Returns the absolute value as the unsigned type, so the least value does
-not overflow.
-
-#### Examples
-
-```hd
-assert_equal((-3i32).unsigned_abs(), 3u32)
-```
-
 <a id="u8"></a>
 ## `u8`
 
@@ -1440,31 +1300,6 @@ use std.num.Integer
 
 assert_equal(3i32.abs_diff(10), 7u32)
 assert_equal(i8::min_value().abs_diff(127), 255u8)
-```
-
-<h3 id="u8.is_power_of_two"><code>pub fn is_power_of_two(self) -&gt; bool</code></h3>
-
-Tells whether exactly one bit is set.
-
-#### Examples
-
-```hd
-assert(8u32.is_power_of_two())
-assert(!6u32.is_power_of_two())
-```
-
-<h3 id="u8.next_power_of_two"><code>pub fn next_power_of_two(self) -&gt; u8</code></h3>
-
-Returns the smallest power of two that is at least the number.
-
-#### Panics
-
-Panics when it would overflow the type.
-
-#### Examples
-
-```hd
-assert_equal(5u8.next_power_of_two(), 8)
 ```
 
 <a id="u16"></a>
@@ -1498,31 +1333,6 @@ assert_equal(3i32.abs_diff(10), 7u32)
 assert_equal(i8::min_value().abs_diff(127), 255u8)
 ```
 
-<h3 id="u16.is_power_of_two"><code>pub fn is_power_of_two(self) -&gt; bool</code></h3>
-
-Tells whether exactly one bit is set.
-
-#### Examples
-
-```hd
-assert(8u32.is_power_of_two())
-assert(!6u32.is_power_of_two())
-```
-
-<h3 id="u16.next_power_of_two"><code>pub fn next_power_of_two(self) -&gt; u16</code></h3>
-
-Returns the smallest power of two that is at least the number.
-
-#### Panics
-
-Panics when it would overflow the type.
-
-#### Examples
-
-```hd
-assert_equal(5u8.next_power_of_two(), 8)
-```
-
 <a id="u32"></a>
 ## `u32`
 
@@ -1552,31 +1362,6 @@ use std.num.Integer
 
 assert_equal(3i32.abs_diff(10), 7u32)
 assert_equal(i8::min_value().abs_diff(127), 255u8)
-```
-
-<h3 id="u32.is_power_of_two"><code>pub fn is_power_of_two(self) -&gt; bool</code></h3>
-
-Tells whether exactly one bit is set.
-
-#### Examples
-
-```hd
-assert(8u32.is_power_of_two())
-assert(!6u32.is_power_of_two())
-```
-
-<h3 id="u32.next_power_of_two"><code>pub fn next_power_of_two(self) -&gt; u32</code></h3>
-
-Returns the smallest power of two that is at least the number.
-
-#### Panics
-
-Panics when it would overflow the type.
-
-#### Examples
-
-```hd
-assert_equal(5u8.next_power_of_two(), 8)
 ```
 
 <a id="usize"></a>
@@ -1610,31 +1395,6 @@ assert_equal(3i32.abs_diff(10), 7u32)
 assert_equal(i8::min_value().abs_diff(127), 255u8)
 ```
 
-<h3 id="usize.is_power_of_two"><code>pub fn is_power_of_two(self) -&gt; bool</code></h3>
-
-Tells whether exactly one bit is set.
-
-#### Examples
-
-```hd
-assert(8u32.is_power_of_two())
-assert(!6u32.is_power_of_two())
-```
-
-<h3 id="usize.next_power_of_two"><code>pub fn next_power_of_two(self) -&gt; usize</code></h3>
-
-Returns the smallest power of two that is at least the number.
-
-#### Panics
-
-Panics when it would overflow the type.
-
-#### Examples
-
-```hd
-assert_equal(5u8.next_power_of_two(), 8)
-```
-
 <a id="u64"></a>
 ## `u64`
 
@@ -1664,31 +1424,6 @@ use std.num.Integer
 
 assert_equal(3i32.abs_diff(10), 7u32)
 assert_equal(i8::min_value().abs_diff(127), 255u8)
-```
-
-<h3 id="u64.is_power_of_two"><code>pub fn is_power_of_two(self) -&gt; bool</code></h3>
-
-Tells whether exactly one bit is set.
-
-#### Examples
-
-```hd
-assert(8u32.is_power_of_two())
-assert(!6u32.is_power_of_two())
-```
-
-<h3 id="u64.next_power_of_two"><code>pub fn next_power_of_two(self) -&gt; u64</code></h3>
-
-Returns the smallest power of two that is at least the number.
-
-#### Panics
-
-Panics when it would overflow the type.
-
-#### Examples
-
-```hd
-assert_equal(5u8.next_power_of_two(), 8)
 ```
 
 <a id="f64"></a>

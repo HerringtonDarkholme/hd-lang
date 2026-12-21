@@ -908,9 +908,9 @@ constructor.
 7. r[trait.target.option] An optional target is the prelude enum `Option` applied to its contained type. `impl Validate for string?` targets `Option[string]`, and by [Overlap](#overlap) it does not overlap an implementation for `i32?`.
 8. r[trait.target.arguments] The constructor's arguments may be any types, including implementation parameters, as in `impl[T < Display] Printable for Box[T]`.
 9. r[trait.target.bare-parameter] A target that is a bare type parameter, as in `impl[T] Describe for T`, is an error. Error: `bare-parameter-impl-target`.
-10. r[trait.target.numeric-family] One exception is a standard-library implementation in which every type parameter is bounded by exactly one of `Num`, `Integer`, and `Float`, as in `impl[N < Num] Add for N`.
+10. r[trait.target.numeric-family] One exception is a standard-library implementation in which every type parameter is bounded by exactly one [sealed number trait](#r-trait.num.sealed), as in `impl[N < Num] Add for N`.
 11. r[trait.target.numeric-family.each] Such an implementation stands for one implementation per way of replacing each parameter with a type that [Sealed Traits](#sealed-traits) lists for its bound.
-12. r[trait.target.numeric-family.per-type] So `impl[N < Integer] Shl[u32] for N` stands for 9 implementations, one per integer type.
+12. r[trait.target.numeric-family.per-type] So `impl[N < Integer] Shl[u32] for N` stands for 9 implementations, one per integer type. An inherent `impl[N < Signed] N` stands for 4 implementations, and `impl[N < Unsigned] N` for 5.
 13. r[trait.target.no-blanket] hd-lang has no blanket implementations over every type.
 14. r[trait.target.sealed-blanket] A trait implementation may target a bare type parameter bounded by `Fn`, `FnMut`, or a sealed trait whose types [Sealed Traits](#sealed-traits) names one by one. Those are `Num`, `Integer`, `Float`, `Lane`, `IntLane`, `FloatLane`, `SignedLane`, `AtomicValue` and `AtomicInt`. Such an implementation is a **sealed blanket**, as in `impl[F < FnMut(&Caps) -> string] Replace for F`.
 15. r[trait.target.sealed-blanket.types] A sealed blanket implements its trait for each type that meets every bound of its parameter.
@@ -2529,7 +2529,7 @@ pub trait Num < AnyVal & PartialOrd & Display & Add[Out = Self] & Sub[Out = Self
 | r[trait.num.float] Float | `Float` | `Num`, `PartialOrd`, and `Neg[Out = Self]` |
 
 1. r[trait.num.module] `std.num` declares `Num`, `Integer`, and `Float`, with the supertraits in the table above.
-2. r[trait.num.sealed] The three traits are sealed. They stand for the built-in primitive number types only, and only the standard library implements them. So is `std.num`'s `Unsigned < Integer`, of the unsigned integer types ([`std-num.unsigned.trait`](../std/num.md#r-std-num.unsigned.trait)).
+2. r[trait.num.sealed] The sealed number traits are `Num`, `Integer`, `Float`, `Signed`, and `Unsigned` in `std.num`. Only the standard library implements them. The last two extend `Integer` and apply to the signed and unsigned integer types respectively.
 3. r[trait.num.not-newtypes] A newtype over a number, such as `type Meters(i64)`, and a library number type, such as a `BigInt`, are not `Num`. They implement the operator traits they need by hand.
 4. r[trait.num.members.core] `Num` declares `zero`, `one`, and `from_i64`.
 5. r[trait.num.zero-one] `T::zero()` and `T::one()` are the values 0 and 1 of `T`. A numeric literal never has a type parameter's type, so generic code builds constants from these functions.

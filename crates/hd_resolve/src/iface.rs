@@ -249,6 +249,19 @@ pub struct Generic {
 }
 
 impl Generic {
+    /// A std numeric family has exactly one numeric bound. Other bounds
+    /// such as Copy do not change the primitive set.
+    #[must_use]
+    pub fn numeric_family(&self, names: &Names<'_>) -> Option<crate::known::NumericFamily> {
+        // cost: one scan of the parameter bounds against a fixed set.
+        let mut families = self
+            .bounds
+            .iter()
+            .filter_map(|&b| names.known.numeric_family(names.pool.trait_value(b)?.0));
+        let family = families.next()?;
+        families.next().is_none().then_some(family)
+    }
+
     /// The sealed bound a blanket implementation's parameter ranges over
     /// (`trait.target.sealed-blanket`): its first bound whose trait is a
     /// [`crate::known::BlanketSet`], with that bound's trait arguments.
