@@ -68,26 +68,123 @@ pub use std.core.{Copy, Clone}
 # hold every shape constraint, and `Q` takes any requirement row
 # (r-expr.literal-fn.row).
 @annotate::[F](.Fn)
-## The marker a suffix function carries, written `@num_suffix`.
+## The marker of a suffix function, written `@num_suffix`: with it, the
+## literal `12px` is the call `px(12)`.
+##
+## A suffix lets a number carry its unit, so `12px` is a `Pixels` and
+## `250ms` a `Duration`, with no new syntax. The suffix function takes one
+## number and may return any type. It never suspends, because a literal
+## has no place for a `!`. It may need a requirement row, and then each of
+## its literals needs that row where it is written.
+##
+## A literal is exactly the call, checked and evaluated where it is
+## written, so it infers type arguments and reports argument errors as any
+## call does. A `use` of the suffix function alone makes its literals
+## valid; neither the marker nor this type needs an import. A minus sign
+## is not part of the literal: `-5px` is `-(5px)`, which needs `Neg` on the
+## result. `std.time`'s `ms`, `s`, `minutes` and `h` are suffix functions.
+##
+## # Examples
+##
+## ```hd
+## use std.ops.{num_suffix}
+##
+## struct Pixels:
+##     count: i32
+##
+## @num_suffix
+## fn px(count: i32) -> Pixels:
+##     Pixels { count: count }
+##
+## width := 12px
+## assert_equal(width.count, 12)
+## ```
 @derive(Debug)
 pub struct NumSuffix[F]: pass
 
 ## Returns the `@num_suffix` marker for a suffix function of that signature.
+##
+## Write it as `@num_suffix` before the function. The marker checks like a
+## typed value: `@num_suffix` before `fn px(count: i32) -> Pixels` checks
+## like `let f: NumSuffix[fn(i32) -> Pixels] = num_suffix()`. So a suffix
+## function has exactly one parameter, of a [`Num`] type, and does not
+## suspend; any other shape is an error at the decorator. The one
+## parameter may have a default, which a literal never uses.
 pub fn num_suffix[N < Num, R, $ Q]() -> NumSuffix[fn(N) -> R $ Q]:
     NumSuffix::[fn(N) -> R $ Q] {}
 
 @annotate::[F](.Fn)
-## The marker a prefix function carries, written `@str_prefix`.
+## The marker of a prefix function, written `@str_prefix`: with it, the
+## string `sql"... $id"` is the call `sql(t)`, where `t` is a [`Template`]
+## of its text and values.
+##
+## The prefix function receives the literal's text pieces and its
+## interpolated values apart, and nothing joins them first, so it decides
+## what each value becomes: a query parameter, an escaped shell word, a
+## markup-safe string. The pieces are the text as written, with every
+## backslash kept. The values are evaluated from left to right before the
+## call. As with [`NumSuffix`], the function never suspends, may need a
+## requirement row, and is enough to `use` alone. `std.text`'s `r` is the
+## standard prefix for raw text.
+##
+## # Examples
+##
+## ```hd
+## use std.ops.{Template, str_prefix}
+##
+## struct Query:
+##     text: List[string]
+##     params: List[i64]
+##
+## @str_prefix
+## fn sql(t: Template[i64]) -> Query:
+##     Query { text: t.raw_parts, params: t.values }
+##
+## let id: i64 = 7
+## query := sql"select * from users where id = $id"
+## assert_equal(query.text, ["select * from users where id = ", ""])
+## assert_equal(query.params, [7])
+## ```
+##
+## A prefix that transforms each value as it joins the pieces:
+##
+## ```hd
+## use std.ops.{Template, str_prefix}
+##
+## @str_prefix
+## fn shout(t: Template[string]) -> string:
+##     let mut out = t.raw_parts[0]
+##     for i in 0..t.values.len():
+##         out = out + t.values[i].upper() + t.raw_parts[i + 1]
+##     out
+##
+## name := "ada"
+## assert_equal(shout"hi $name!", "hi ADA!")
+## ```
 @derive(Debug)
 pub struct StrPrefix[F]: pass
 
 ## Returns the `@str_prefix` marker for a prefix function of that signature.
+##
+## Write it as `@str_prefix` before the function. The marker checks like a
+## typed value: `@str_prefix` before `fn sql(t: Template[i64]) -> Query`
+## checks like `let f: StrPrefix[fn(Template[i64]) -> Query] = str_prefix()`.
+## So a prefix function has exactly one parameter, a [`Template`], and does
+## not suspend; any other shape is an error at the decorator.
 pub fn str_prefix[T, R, $ Q]() -> StrPrefix[fn(Template[T]) -> R $ Q]:
     StrPrefix::[fn(Template[T]) -> R $ Q] {}
 
 # The argument of a prefix function: the `n + 1` raw text pieces around the
 # `n` interpolated values (r-expr.prefix.template).
-## The pieces of a string prefix's literal: the raw parts and the values between them, which the compiler recognizes by its qualified name.
+## The argument of a prefix function: a prefixed string's text pieces and
+## the values interpolated between them.
+##
+## `raw_parts` always has one more piece than `values`. The first piece is
+## the text before the first value and the last the text after the last
+## value; a piece is `""` where two values touch or where one starts or
+## ends the string. So `x"a $b c"` passes the pieces `["a ", " c"]` and the
+## values `[b]`, and `x"text"` passes `["text"]` and no values. See
+## [`StrPrefix`] for how to write a prefix function.
 @derive(Debug)
 pub struct Template[T]:
     ## The literal's raw text pieces, in order.
