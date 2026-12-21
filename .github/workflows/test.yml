@@ -359,6 +359,7 @@ jobs:
       # unreasoned shortcut, a stated cost, a test with each fix, a .wat for new programs.
       # The base is the push's `before` on main, else the merge base with main.
       - name: Change quality
+        id: change
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -374,6 +375,11 @@ jobs:
             base="$BEFORE"
           else
             base="$(git merge-base HEAD origin/main)"
+          fi
+          # Use the whole branch diff, including doc comments removed from std.
+          if ! git diff --quiet "$base" HEAD -- website/ crates/hd_doc/ ||
+             ! git diff --quiet -G '^[[:space:]]*##' "$base" HEAD -- lib/std/; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
           fi
           bash scripts/hd-tools.sh check-change "$base" HEAD
 
@@ -444,6 +450,16 @@ jobs:
           HD_WEB_SIZE_REPORT: target/web-size
         run: |
           pnpm run -s test:web-compiler
+
+      # Reuse the native SDK from Build and the web compiler from the smoke test.
+      - name: Build and test the website in Chrome
+        if: ${{ !cancelled() && steps.change.outputs.site == 'true' }}
+        timeout-minutes: 15
+        env:
+          HD_TEST_COMMAND: hd
+        run: |
+          pnpm run website:build
+          pnpm run website:e2e
 
       # The same link emits a map; no second compiler build or unstripped download.
       - name: Store web compiler size attribution
