@@ -109,7 +109,6 @@ Use it inside [`Validate.record`].
 ## `Range`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Range[F]:
     # private fields omitted
 ```
@@ -117,11 +116,18 @@ pub struct Range[F]:
 The rule that [`range`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Min"></a>
 ## `Min`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Min[F]:
     # private fields omitted
 ```
@@ -129,11 +135,18 @@ pub struct Min[F]:
 The rule that [`at_least`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Max"></a>
 ## `Max`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Max[F]:
     # private fields omitted
 ```
@@ -141,11 +154,18 @@ pub struct Max[F]:
 The rule that [`max`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Length"></a>
 ## `Length`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Length[F]:
     # private fields omitted
 ```
@@ -153,11 +173,18 @@ pub struct Length[F]:
 The rule that [`length`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="MinLength"></a>
 ## `MinLength`
 
 ```hd
-@annotate::[F](.Field)
 pub struct MinLength[F]:
     # private fields omitted
 ```
@@ -165,11 +192,18 @@ pub struct MinLength[F]:
 The rule that [`min_length`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="MaxLength"></a>
 ## `MaxLength`
 
 ```hd
-@annotate::[F](.Field)
 pub struct MaxLength[F]:
     # private fields omitted
 ```
@@ -177,11 +211,18 @@ pub struct MaxLength[F]:
 The rule that [`max_length`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="ByteLength"></a>
 ## `ByteLength`
 
 ```hd
-@annotate::[F](.Field)
 pub struct ByteLength[F]:
     # private fields omitted
 ```
@@ -189,11 +230,18 @@ pub struct ByteLength[F]:
 The rule that [`byte_length`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Pattern"></a>
 ## `Pattern`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Pattern[F]:
     # private fields omitted
 ```
@@ -201,11 +249,18 @@ pub struct Pattern[F]:
 The rule that [`pattern`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Email"></a>
 ## `Email`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Email[F]:
     # private fields omitted
 ```
@@ -213,11 +268,18 @@ pub struct Email[F]:
 The rule that [`email`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Url"></a>
 ## `Url`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Url[F]:
     # private fields omitted
 ```
@@ -225,11 +287,18 @@ pub struct Url[F]:
 The rule that [`url`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Uuid"></a>
 ## `Uuid`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Uuid[F]:
     # private fields omitted
 ```
@@ -237,11 +306,18 @@ pub struct Uuid[F]:
 The rule that [`uuid`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="OneOf"></a>
 ## `OneOf`
 
 ```hd
-@annotate::[F](.Field)
 pub struct OneOf[F]:
     # private fields omitted
 ```
@@ -249,11 +325,18 @@ pub struct OneOf[F]:
 The rule that [`one_of`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Unique"></a>
 ## `Unique`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Unique[F]:
     # private fields omitted
 ```
@@ -261,17 +344,32 @@ pub struct Unique[F]:
 The rule that [`unique`] builds.
 
 
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
+
 <a id="Check"></a>
 ## `Check`
 
 ```hd
-@annotate::[F](.Field)
 pub struct Check[F]:
     # private fields omitted
 ```
 
 The rule that [`check`] builds.
 
+
+**Fact type.**
+
+```hd
+@annotate::[F](.Field)
+```
+
+A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
 <a id="PathStep"></a>
 ## `PathStep`

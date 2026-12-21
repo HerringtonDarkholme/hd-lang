@@ -26,12 +26,19 @@ assert_equal(total, 5)
 ## `Step`
 
 ```hd
-@annotate(.Fn, .Method)
 pub struct Step
 ```
 
 The fact that `@step` attaches to a step function.
 
+
+**Fact type.**
+
+```hd
+@annotate(.Fn, .Method)
+```
+
+A value of this type is a fact: it annotates functions and methods, written as a decorator on the target. Its values are not checked against the target's type.
 
 <a id="step"></a>
 ## `step`

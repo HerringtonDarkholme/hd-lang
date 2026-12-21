@@ -105,8 +105,8 @@ pub enum Target:
 # A fact on a fact type that limits its values to the listed kinds
 # (r-annot.target.limit). The compiler recognizes this type by its qualified
 # name, and it limits itself to data types and enums (r-annot.target.bootstrap).
-@annotate(.Data, .Enum)
 ## The fact that limits a fact type's values to targets of the listed kinds.
+@annotate(.Data, .Enum)
 @derive(Debug)
 pub struct Annotate:
     ## The target kinds the fact type allows.

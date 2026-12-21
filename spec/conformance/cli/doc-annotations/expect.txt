@@ -1,6 +1,8 @@
 # Interface annotations stand above their declarations; build directives
-# and derives do not; a fact's name links to its declaration.
+# and derives do not; a fact's name links to its declaration. A fact
+# type's @annotate line is a section of its own, not above the type.
 run: hd doc --out site
 same-text: site/pkg.md want/pkg.md.txt
 same-text: site/pkg/enum.Failure.html want/enum.Failure.html.txt
 same-text: site/pkg/fn.home.html want/fn.home.html.txt
+same-text: site/pkg/struct.Label.html want/struct.Label.html.txt
