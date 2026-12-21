@@ -415,7 +415,7 @@ impl Ck<'_, '_> {
         locals: usize,
         own: Option<LocalId>,
     ) {
-        if let Some(LocalRows::Discover(d)) = &mut self.local_rows {
+        if let Some(LocalRows::Discover(d)) = self.spec.local_rows_mut() {
             let i = d.captures.len();
             if let Some(parent) = self
                 .subs
@@ -435,7 +435,7 @@ impl Ck<'_, '_> {
     }
 
     pub(crate) fn local_capture_close(&mut self, sub: u32, caps: &[LocalId]) {
-        if let Some(LocalRows::Discover(d)) = &mut self.local_rows
+        if let Some(LocalRows::Discover(d)) = self.spec.local_rows_mut()
             && let Some(&i) = d.capture_indices.get(&sub)
         {
             d.capture_facts.extend(caps.iter().map(|&l| (i, l)));
@@ -445,7 +445,7 @@ impl Ck<'_, '_> {
     /// Record a generic closure's capture dependency, even when its row
     /// is pure. Known direct captures are still marked by ordinary reads.
     pub(crate) fn local_capture_use(&mut self, sub: u32) {
-        if let Some(LocalRows::Discover(d)) = &mut self.local_rows
+        if let Some(LocalRows::Discover(d)) = self.spec.local_rows_mut()
             && let Some(&source) = d.capture_indices.get(&sub)
             && let Some(&target) = self
                 .subs
@@ -462,7 +462,7 @@ impl Ck<'_, '_> {
     pub(crate) fn local_capture_header(&mut self, at: NodeIdx) -> Option<Vec<LocalId>> {
         let Some(LocalRows::Final {
             captures, replay, ..
-        }) = &mut self.local_rows
+        }) = self.spec.local_rows_mut()
         else {
             return None;
         };
@@ -495,7 +495,7 @@ impl Ck<'_, '_> {
     /// traversal. A lexical group includes every nested omitted row.
     pub(crate) fn local_row_header(&mut self, at: NodeIdx) -> Option<RowId> {
         let pool = self.pool();
-        match self.local_rows.as_mut()? {
+        match self.spec.local_rows_mut().as_mut()? {
             LocalRows::Discover(d) => {
                 let i = d.node(self.cx, at, None);
                 d.bodies.push((at, i));
@@ -510,7 +510,7 @@ impl Ck<'_, '_> {
 
     pub(crate) fn local_row_equation(&mut self, header: RowId, row: RowId) {
         let params = self.pool().row_data(header).params;
-        if let Some(LocalRows::Discover(d)) = &mut self.local_rows {
+        if let Some(LocalRows::Discover(d)) = self.spec.local_rows_mut() {
             for p in params {
                 if let Some(&i) = d.indices.get(&p) {
                     d.equations.push((i, row));
@@ -520,7 +520,7 @@ impl Ck<'_, '_> {
     }
 
     pub(crate) fn local_row_open(&self, row: RowId) -> bool {
-        let Some(LocalRows::Discover(d)) = &self.local_rows else {
+        let Some(LocalRows::Discover(d)) = &self.spec.local_rows else {
             return false;
         };
         self.pool()
@@ -533,7 +533,7 @@ impl Ck<'_, '_> {
     /// A symbolic requirement under providers is a dependency with a
     /// mask. Declared frames are validated on the final traversal.
     pub(crate) fn local_row_requirement(&mut self, p: RowParamRef, n: NodeRef<'_>) -> bool {
-        let Some(LocalRows::Discover(d)) = &self.local_rows else {
+        let Some(LocalRows::Discover(d)) = &self.spec.local_rows else {
             return false;
         };
         let Some(&source) = d.indices.get(&p) else {
@@ -551,7 +551,7 @@ impl Ck<'_, '_> {
                 RowFrame::Closure { written: None, .. } | RowFrame::Inferred { .. } => {
                     let param = if mask.keys.is_empty() && mask.params.is_empty() {
                         p
-                    } else if let Some(LocalRows::Discover(d)) = &mut self.local_rows {
+                    } else if let Some(LocalRows::Discover(d)) = self.spec.local_rows_mut() {
                         d.proxy(self.cx, source, Transform::Mask(pool.row(&mask)), n.index())
                     } else {
                         p
@@ -560,7 +560,7 @@ impl Ck<'_, '_> {
                         &mut self.rows[i]
                     {
                         used.params.push(param);
-                        self.log_undo(crate::trial::BodyUndo::RowParam(i));
+                        self.spec.log_outer(crate::speculative::Outer::RowParam(i));
                     }
                     return true;
                 }
@@ -576,7 +576,7 @@ impl Ck<'_, '_> {
     pub(crate) fn finish_local_rows(&mut self) {
         let Some(LocalRows::Final {
             errors, diag_base, ..
-        }) = self.local_rows.take()
+        }) = self.spec.local_rows_mut().take()
         else {
             return;
         };
@@ -612,7 +612,7 @@ impl Ck<'_, '_> {
     ) -> Ty {
         let pool = self.pool();
         let args = pool.list(args);
-        let discovery = std::cell::RefCell::new(&mut self.local_rows);
+        let discovery = std::cell::RefCell::new(self.spec.local_rows_mut());
         pool.subst(ty, &|p| {
             if let Some(LocalRows::Discover(d)) = &mut **discovery.borrow_mut()
                 && let Some(&source) = d.indices.get(&RowParamRef {

@@ -263,17 +263,17 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
 
     #[inline(never)]
     pub fn env(&mut self) -> &mut ParamEnv {
-        &mut self.ck.env
+        self.ck.spec.env_mut()
     }
 
     #[inline(never)]
     pub fn strict_rets(&mut self) -> &mut Vec<Ty> {
-        &mut self.ck.strict_rets
+        &mut self.ck.spec.unlogged().strict_rets
     }
 
     #[inline(never)]
     pub fn local_generics(&mut self) -> &mut HashMap<LocalId, LocalGeneric> {
-        &mut self.ck.local_generics
+        &mut self.ck.spec.unlogged().local_generics
     }
 
     /// Open lexical scopes, open loops and pending goals.
@@ -283,7 +283,7 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
         (
             self.ck.scopes.depth(),
             self.ck.loops.len(),
-            self.ck.pending.len(),
+            self.ck.spec.pending.len(),
         )
     }
 
@@ -314,7 +314,7 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
     /// environment; whether any was added.
     pub fn add_projection_bounds(&mut self, t: Ty) -> bool {
         let cx = self.ck.cx;
-        crate::body::add_projection_bounds(cx.lookup, self.ck.pool(), &mut self.ck.env, t)
+        crate::body::add_projection_bounds(cx.lookup, self.ck.pool(), self.ck.spec.env_mut(), t)
     }
 
     pub fn unify_join(&mut self, a: Ty, b: Ty) -> bool {

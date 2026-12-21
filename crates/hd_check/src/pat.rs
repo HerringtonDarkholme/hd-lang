@@ -606,7 +606,7 @@ impl Ck<'_, '_> {
                 // `types.literal.int-range`.
                 if self.b.const_of(r).is_some() && p.children().next().is_none() {
                     let neg = self.cx.src.tkind(self.cx.src.first(p)) == Some(TokenKind::Minus);
-                    self.lit_nodes.push((r, p.index(), neg));
+                    self.spec.lit_nodes_mut().push((r, p.index(), neg));
                 }
             }
             SyntaxKind::RangePattern => {
@@ -621,7 +621,7 @@ impl Ck<'_, '_> {
                     }
                     // `flow.match.range.bound-type`.
                     if self.b.const_of(r).is_some() {
-                        self.lit_nodes.push((r, p.index(), b.neg));
+                        self.spec.lit_nodes_mut().push((r, p.index(), b.neg));
                     }
                 }
             }
@@ -840,14 +840,13 @@ impl Ck<'_, '_> {
                 }
                 // Preserve resolved field positions for tooling.
                 if self.cx.source_facts.is_some() {
-                    self.tool_facts
-                        .patterns
-                        .push(crate::comparison::VariantPattern {
-                            node: p.index(),
-                            variant: name.clone(),
-                            fields: self.variant_field_names(t, &name),
-                            subs: subs.iter().map(|sub| sub.map(NodeRef::index)).collect(),
-                        });
+                    let fact = crate::comparison::VariantPattern {
+                        node: p.index(),
+                        variant: name.clone(),
+                        fields: self.variant_field_names(t, &name),
+                        subs: subs.iter().map(|sub| sub.map(NodeRef::index)).collect(),
+                    };
+                    self.spec.tool_facts_mut().patterns.push(fact);
                 }
                 for (s, ft) in subs.iter().zip(fields) {
                     if let Some(s) = s {
@@ -986,7 +985,7 @@ impl Ck<'_, '_> {
         };
         let l = self.bind_local(name, t, p);
         if let Some(mutable) = borrow {
-            self.ref_bound.insert(l, mutable);
+            self.spec.ref_bound_mut().insert(l, mutable);
         } else if self.pattern_below_ref.is_some()
             && self.cx.source_facts.is_some()
             && let Some(scope) = self.binding_scope(p.index())
@@ -999,7 +998,7 @@ impl Ck<'_, '_> {
             && p.direct_tokens()
                 .any(|t| self.cx.src.tkind(t) == Some(TokenKind::KwMut))
         {
-            self.mut_locals.push(l);
+            self.spec.mut_locals_mut().push(l);
         }
         binds.push((p.index(), l));
     }
@@ -1246,10 +1245,10 @@ impl Ck<'_, '_> {
         let (annot, statics, payload) = match ty_node {
             Some(t) => {
                 let outer = self.annotation_origin.replace((t.index(), at.index()));
-                let outer_payload = self.annotation_payload.replace(t.index());
+                let outer_payload = self.spec.annotation_payload_mut().set(Some(t.index()));
                 let checked = self.binding_type(t);
-                let payload = self.annotation_payload;
-                self.annotation_payload = outer_payload;
+                let payload = self.spec.annotation_payload;
+                self.spec.annotation_payload_mut().set(outer_payload);
                 self.annotation_origin = outer;
                 let (ty, slots) = checked?;
                 (Some(ty), slots, payload)
@@ -1271,7 +1270,7 @@ impl Ck<'_, '_> {
         // `names.scope.recursive-closure`: a closure initializer's body may
         // call the name being bound, which is a local before the body.
         let outer_origin = self.initializer_origin.replace((rhs.index(), at.index()));
-        let outer_type = std::mem::replace(&mut self.initializer_type, payload);
+        let outer_type = self.spec.initializer_type_mut().set(payload);
         let checked_initializer = (|| {
             let (r, t, own) = match name {
                 // `fn.recursion.closure.binding`: only a statement-form binding
@@ -1279,7 +1278,7 @@ impl Ck<'_, '_> {
                 Some(name)
                     if rhs.kind() == SyntaxKind::ClosureExpr
                         && (at.kind() == SyntaxKind::LetStmt
-                            || self.stmt_binding == Some(at.index())) =>
+                            || self.spec.stmt_binding == Some(at.index())) =>
                 {
                     self.check_local_name(name, pat);
                     self.check_prelude_shadow(name, pat);
@@ -1322,7 +1321,7 @@ impl Ck<'_, '_> {
             Ok::<_, hd_base::NotImplemented>((r, t, own))
         })();
         self.initializer_origin = outer_origin;
-        self.initializer_type = outer_type;
+        self.spec.initializer_type_mut().set(outer_type);
         let (r, t, own) = checked_initializer?;
         let initializer_failed = self.diags.errors_since(initializer_diags) != 0;
         if !using && !initializer_failed {
@@ -1374,20 +1373,22 @@ impl Ck<'_, '_> {
             let l = match own {
                 Some(l) => {
                     self.b.body_mut().local_ty[l.idx()] = t;
-                    self.user_locals.push((l, pat.index()));
+                    self.spec.user_locals_mut().push((l, pat.index()));
                     l
                 }
                 None => self.bind_local(name, t, pat),
             };
             if let_mut {
-                self.mut_locals.push(l);
+                self.spec.mut_locals_mut().push(l);
             }
             if let_mut && self.cx.source_facts.is_some() {
-                self.mut_bindings.push((l, pat.index(), deferred));
+                self.spec
+                    .mut_bindings_mut()
+                    .push((l, pat.index(), deferred));
             }
             self.note_ref_origin(l, at, rhs);
             if annot.is_none() {
-                self.local_inits.insert(l, rhs.index());
+                self.spec.local_inits_mut().insert(l, rhs.index());
             }
             self.set_local(l, r, at.index());
             return Ok(());
@@ -1524,7 +1525,7 @@ impl Ck<'_, '_> {
                     this.expect_ty(gt, Ty::BOOL, ge, "guard", ExpectPosition::General);
                     let g = this.b.close_block(gb, Some(gr), Ty::BOOL, second.index());
                     this.end_guard_twins(&twins, g);
-                    this.note_match_guard(crate::body::MatchGuard {
+                    this.spec.match_guards_mut().push(crate::body::MatchGuard {
                         matched: sr,
                         start,
                         end: g.0,
@@ -1656,7 +1657,9 @@ impl Ck<'_, '_> {
             !r.wrap_some
                 && r.pat
                     .is_some_and(|p| p.kind() == SyntaxKind::BindingPattern)
-                && r.binds.iter().any(|(_, l)| !self.ref_bound.contains_key(l))
+                && r.binds
+                    .iter()
+                    .any(|(_, l)| !self.spec.ref_bound.contains_key(l))
         })
     }
 
@@ -1877,7 +1880,7 @@ impl Ck<'_, '_> {
         let row = &rows[first.row];
         let twin = |l: LocalId| row.twins.iter().find(|t| t.bind == l).copied();
         for &(l, o, at) in &first.sets {
-            let v = match (self.ref_bound.get(&l), twin(l)) {
+            let v = match (self.spec.ref_bound.get(&l), twin(l)) {
                 (Some(&mutable), _) => self.payload_ref(l, o, mutable, at).unwrap_or(o.v),
                 // The binding takes its value once the guard holds.
                 (None, Some(t)) => {
@@ -1896,7 +1899,7 @@ impl Ck<'_, '_> {
         };
         let to = self.b.open_block();
         for &(l, o, at) in &first.sets {
-            if twin(l).is_some() && !self.ref_bound.contains_key(&l) {
+            if twin(l).is_some() && !self.spec.ref_bound.contains_key(&l) {
                 let v = self.reread(o, at);
                 self.set_local(l, v, at);
             }
@@ -2000,7 +2003,7 @@ impl Ck<'_, '_> {
         let mut scope = HashMap::default();
         for &(at, l) in binds {
             let t = self.b.local_ty(l);
-            if self.ref_bound.contains_key(&l) || self.copies(t) {
+            if self.spec.ref_bound.contains_key(&l) || self.copies(t) {
                 continue;
             }
             let name = self.b.body().local_name[l.idx()];
@@ -2027,7 +2030,7 @@ impl Ck<'_, '_> {
         for t in twins {
             let read = self.b.body().local_flags[t.view.idx()] & local_flags::READ;
             self.add_flags(t.bind, read);
-            self.note_guard_binding(crate::body::GuardView {
+            self.spec.guard_bindings_mut().push(crate::body::GuardView {
                 twin: t.view,
                 read: t.read.as_ref(),
                 end: g.0,
@@ -2138,7 +2141,7 @@ impl Ck<'_, '_> {
                 .binds
                 .iter()
                 .find(|(node, _)| *node == pattern.index())?;
-            let mutable = *self.ref_bound.get(&local)?;
+            let mutable = *self.spec.ref_bound.get(&local)?;
             let kind = (self.b.local_ty(local), mutable);
             if found.is_some_and(|previous| previous != kind) {
                 return None;

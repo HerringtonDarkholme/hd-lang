@@ -99,7 +99,7 @@ impl Ck<'_, '_> {
         let n = b.len();
         let nodes = n + b.local_ty.len();
         let mut registration = vec![false; nodes];
-        for l in self.using_locals.iter() {
+        for l in self.spec.using_locals.iter() {
             if let Some(r) = registration.get_mut(n + l.idx()) {
                 *r = true;
             }
