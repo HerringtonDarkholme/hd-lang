@@ -435,14 +435,22 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     });
     // The instances of each source body: one that is its source's only
     // instance meets no copy of its accesses.
-    let mut copies: HashMap<(DefId, TyList, u16), u32> = HashMap::default();
-    for id in order {
-        if cx.body(*id).is_some()
-            && let Some(source) = cx.source(*id)
-        {
-            *copies.entry(source).or_default() += 1;
-        }
-    }
+    // One table probe per instance: each instance keeps its source's
+    // number, which the fold reads back without a second probe.
+    let mut numbers: HashMap<(DefId, TyList, u16), usize> = HashMap::default();
+    let mut copies: Vec<u32> = Vec::new();
+    let source_of: Vec<usize> = (order.iter())
+        .map(|id| {
+            let source = cx.body(*id).and(cx.source(*id))?;
+            let k = *numbers.entry(source).or_insert_with(|| {
+                copies.push(0);
+                copies.len() - 1
+            });
+            copies[k] += 1;
+            Some(k)
+        })
+        .map(|k| k.unwrap_or(usize::MAX))
+        .collect();
     let mut out = Decisions {
         dyn_types,
         ..Decisions::default()
@@ -462,13 +470,13 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let mut seen: HashSet<(Ty, bool, Source)> = HashSet::default();
     let mut count_w: HashMap<Ty, u32> = HashMap::default();
     let mut count_r: HashMap<Ty, u32> = HashMap::default();
-    for (id, fact) in order.iter().zip(facts) {
+    for ((id, fact), &number) in order.iter().zip(facts).zip(&source_of) {
         let (Some(b), Some((item, args, sub_body)), Some((r, a, at, borrows))) =
             (cx.body(*id), cx.source(*id), fact)
         else {
             continue;
         };
-        let only = copies.get(&(item, args, sub_body)) == Some(&1);
+        let only = copies.get(number) == Some(&1);
         let mut rank: HashMap<hd_base::NodeIdx, u32> = HashMap::default();
         for j in at {
             let acc = &a[&j];

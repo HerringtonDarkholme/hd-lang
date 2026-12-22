@@ -32,14 +32,17 @@ pub(super) fn decide(input: &Input<'_>, module: &Module, layouts: u64) -> pointe
     // instruction groups are built once, shared by all its instances.
     // Each distinct body, numbered in first-use order, whose groups are
     // built on the link's threads.
+    // Each instance keeps its body's number, so the rows below take its
+    // groups with no second table probe.
     let mut at: HashMap<*const Body, usize> = HashMap::default();
     let mut distinct: Vec<&Body> = Vec::new();
+    let mut number = vec![usize::MAX; input.collected.table.item.len()];
     for &id in input.order {
         let Some(b) = (input.body)(id) else {
             continue;
         };
         bodies[id.idx()] = Some(b);
-        at.entry(std::ptr::from_ref(b)).or_insert_with(|| {
+        number[id.idx()] = *at.entry(std::ptr::from_ref(b)).or_insert_with(|| {
             distinct.push(b);
             distinct.len() - 1
         });
@@ -56,11 +59,11 @@ pub(super) fn decide(input: &Input<'_>, module: &Module, layouts: u64) -> pointe
     }
     let mut rows: Vec<Arc<[usize]>> = vec![Arc::from([]); input.collected.table.item.len()];
     for &id in input.order {
-        let (Some(b), Sub::Body(scope)) = (bodies[id.idx()], input.collected.table.sub[id.idx()])
+        let (Some(_), Sub::Body(scope)) = (bodies[id.idx()], input.collected.table.sub[id.idx()])
         else {
             continue;
         };
-        let groups = &grouped[at[&std::ptr::from_ref(b)]];
+        let groups = &grouped[number[id.idx()]];
         rows[id.idx()] = Arc::clone(&groups[usize::from(scope)]);
     }
     let facts = Facts {
