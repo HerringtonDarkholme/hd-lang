@@ -86,6 +86,19 @@ fn read_component(text: string) -> Result[string, UrlError]:
 
 Typed query values use the [shared query and form codec](http.md#typed-query-and-form-values) and its `std.http.FormError`.
 
+```hd complete
+use std.encoding.Deserialize
+use std.url.Url
+
+@derive(Deserialize)
+struct Search:
+    q: string
+
+fn term() -> string:
+    url := Url::parse("https://example.com/?q=tea").unwrap()
+    url.query_as::[Search]().unwrap().q
+```
+
 1. r[std-url.form-codec.query-reader] `Url.query_as[T < Deserialize](&self) -> Result[T, FormError]` decodes its query pairs into `T`.
 2. r[std-url.form-codec.query-writer] `Url.set_query_as[T < Serialize](&mut self, value: T) -> void` replaces the query using the same serde codec.
 3. r[std-url.form-codec.query-write-order] Writing retains member declaration order and list or tuple item order as decoded query pairs.
@@ -98,6 +111,13 @@ Typed query values use the [shared query and form codec](http.md#typed-query-and
 10. r[std-url.form-codec.query-resolve-replace] A reference replacing the query clears its pending error, including an explicit query, new path, authority or scheme.
 
 ## URL Errors
+
+```hd complete
+use std.url.Url
+
+fn malformed_host() -> bool:
+    Url::parse("http://[::1").is_err()
+```
 
 1. r[std-url.url-error.declaration] `UrlError` is an error enum with `Invalid(text: string)`, `RelativeWithoutBase(text: string)` and `InvalidEncoding(text: string, offset: usize)`.
 2. r[std-url.url-error.display-invalid-text] `UrlError.Invalid(text)` normally displays `invalid URL: TEXT`.

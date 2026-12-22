@@ -28,13 +28,15 @@ Both providers add the compiler's virtual `rt/entry/mod.hd` from
 
 | Origin | Names every ordinary module sees | Source |
 | --- | --- | --- |
-| `std.core` | `never`, `bool`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `usize`, `f32`, `f64`, `char`, `string`, `void`, `List`, `Map`, `Any`, `AnyVal`, `AnyRef`, `Option`, `Result`, `panic` | `hd_resolve::seed`, in `core/mod.hd`; `Option` and `Result` also have methods in `option.hd` and `result.hd` |
+| `std.core` | `never`, `bool`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `usize`, `f32`, `f64`, `char`, `string`, `void`, `Any`, `AnyVal`, `AnyRef`, `Option`, `Result`, `panic`, `box` | `hd_resolve::seed` and `core/mod.hd`; `Option` and `Result` also have methods in `option.hd` and `result.hd` |
+| `std.collections` | `List`, `Map` | `collections/` |
 | `std.format` | `Display`, `Debug`, `debug`, `dbg` | `format.hd`; `dbg` is `@track_caller` hd over `debug_texts` |
 | `std.cmp` | `Eq`, `PartialOrd`, `Ord`, `Ordering` | `cmp.hd`; `Eq` is declared in `core/mod.hd` and re-exported; primitive impls use intrinsic methods |
-| `std.hash` | `Hash`, `Hasher` | declared in `core/mod.hd`, re-exported by `hash.hd` |
-| `std.iter` | `Iterator`, `Iterable` | `iter.hd` |
+| `std.hash` | `Hash` | declared in `core/mod.hd`, re-exported by `hash.hd` |
+| `std.iter` | `Iterator`, `Iterable`, `DoubleEndedIterator`, `ExactSizeIterator` | `iter.hd` |
 | `std.console` | `Console`, `ConsoleError`, `println` | `console.hd`; `println` calls `Console.write_sync` |
-| `std.task` | `Suspend`, `Poll`, `PollContext`, `Waker` | `hd_resolve::seed` |
+| `std.task` | `Suspend` | `hd_resolve::seed` |
+| `std.ops` | `Copy`, `Clone` | `ops.hd` |
 | `std.testing` | `it`, test code only | `hd_resolve::seed` |
 
 Built-in inherent methods use the fixed homes in `hd_resolve::known::BUILTIN_HOMES`.
@@ -88,7 +90,6 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `bytes_index` | `(text: string, from: usize, byte: u8) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index` | compiler |
 | `bytes_mismatch` | `(left: string, right: string) -> usize`, in `core/mod.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_mismatch` | compiler |
 | `bytes_index_pair` | `(text: string, from: usize, first: u8, last: u8, gap: usize) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_pair` | compiler |
-| `string_to_bytes` | the intrinsic method `string.to_utf8(self) -> List[u8]`, in `core/mod.hd`, which `Hasher.write_str` calls | compiler |
 | `char_scalar` | `(value: char) -> u32`, in `core/mod.hd` | compiler |
 | `char_from_scalar` | `(point: u32) -> char?`, in `rt/bytes.hd` | compiler |
 | `f64_to_bits`, `f64_from_bits`, `f32_to_bits`, `f32_from_bits` | `(value: f64) -> u64` and its inverse, the same for `f32` and `u32`, in `num.hd` | compiler |
@@ -96,7 +97,7 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `int_wrapping_add`, `int_wrapping_sub`, `int_wrapping_mul` | the methods `wrapping_add`, `wrapping_sub`, `wrapping_mul` of `impl[N < Integer] N`, in `num.hd` | compiler |
 | `int_count_ones`, `int_leading_zeros`, `int_trailing_zeros` | the methods `count_ones`, `leading_zeros`, `trailing_zeros` of `impl[N < Integer] N`, in `num.hd` | compiler |
 | `int_rotate_left`, `int_rotate_right` | the methods `rotate_left`, `rotate_right` of `impl[N < Integer] N`, in `num.hd` | compiler |
-| `format_int` | `[N < Integer](value: N) -> string`, in `format.hd`; the runtime's `FmtInt` helper | compiler |
+| `format_int` | `format_int_into[N < Integer](value: N, destination: Ptr[u8]) -> (usize, usize)`, in `format.hd`; `rt/bytes.hd` declares the key too | compiler |
 | `map_hash_seed` | `() -> u64`, in `rt/mod.hd`; the compiler mixes the `hd:rt` `hash_seed` import with a per-run counter | compiler |
 | `fn_call`, `fn_mut_call` | the bodies of `Fn.call` and `FnMut.call_mut`, in `ops.hd` | compiler |
 | `ref_identity` | `identity_of[T](target: &T) -> RefIdentity`, in `cmp.hd` | compiler |
@@ -135,10 +136,11 @@ calls a method compile none of its code.
 ## Host Capabilities
 
 `hd_host_abi::TABLE` mirrors std's capability traits (`Console`,
-`ConsoleInput`, `Clock`, `FsRead`, `FsWrite`, `Random`, `Http`, `Net`,
-`Process`, `Sys`, `Env`, `Args`) with every host method; `RUNNERS` holds
-`TestRunner` and `TestExecution`, and `HANDLES` the `std.net` handle
-traits. A test checks the table against std. It is not an intrinsic
+`ConsoleInput`, `Clock`, `FsRead`, `FsWrite`, `Random`, `Http`,
+`HttpServer`, `Workers`, `Net`, `Process`, `Sys`, `Signals`, `Env`,
+`Args`, `WorkerPort`) with every host method; `RUNNERS` holds the test
+runner traits, and `HANDLES` the traits of the handles those capabilities
+give. A test checks the table against std. It is not an intrinsic
 registry.
 
 ## Annotations And Derivation
@@ -147,24 +149,21 @@ registry.
 | --- | --- |
 | `@annotate::[F](.Fn)` | `std.ops.NumSuffix[F]`, `std.ops.StrPrefix[F]` |
 | `@annotate(.Variant)` | `std.ops.DefaultVariant` |
-| `@annotate::[F](.Field)` | `std.testing.arbitrary.With[F]` |
+| `@annotate::[F](.Field)` | `std.testing.arbitrary.With[F]` and the field rules of `std.validate` |
+| `@annotate(.Fn, .Method)` | `std.durable.Step` |
 | `@annotate(.Data, .Enum)` | `std.meta.Annotate` itself (the spec's self-bootstrap rule) |
 | `@str_prefix` | `std.text.r` |
-| `@num_suffix` | `std.time.ms`, `s`, `min`, `h` |
+| `@num_suffix` | `std.time.ms`, `s`, `min`, `h`, and one in `num.hd` |
 
-No std declaration uses `@derive`, `@error`, `@from` or `@source`: std
-types write their `Debug` builder calls and error impls by hand, so std
-needs no self-derivation.
+std also uses `@derive` and `@error`, which it derives itself as any
+package does.
 
-| `by Structure` template | Location | Instance family |
-| --- | --- | --- |
-| `Arbitrary` | `testing.hd` | struct and enum values |
-| `Hash` | `hash.hd` | struct and enum values; tuples |
-| `Default` | `ops.hd` | tuples; struct and enum values |
-| `Eq`, `PartialOrd`, `Ord` | `cmp.hd` | struct and enum values; tuples |
-| `Serialize`, `Deserialize` | `serde.hd` | struct and enum values |
-| `Debug` | `format.hd` | struct and enum values; tuples |
-| `Display` | `format.hd` | tuples |
+`by Structure` templates are in `cmp.hd` (`Eq`, `PartialOrd`, `Ord`,
+`DeepEq`), `format.hd` (`Debug`, `Display`, `DbgStructural`), `ops.hd`
+(`Default`), `hash.hd` (`Hash`), `encoding/serde.hd` (`Serialize`,
+`Deserialize`, `MapKey`), `testing.hd` (`Arbitrary`), `validate.hd` (`Validate`),
+`cli.hd` (`Cli`), `error.hd` (`Error` of a union) and `remote.hd`
+(`WireStructural`).
 
 ## Layers
 
@@ -172,7 +171,7 @@ needs no self-derivation.
 | --- | --- | --- |
 | `std.core` (`lib/std/core`) | `std.core` from `core/mod.hd`: the seeded names, and `Copy`, `Eq`, `Hash`, `Hasher` | ordinary module imports |
 | `std` (`lib/std`) | the root files other than `prelude.hd` and `testing.hd` | `std.core`, `std.rt` (`std.rt.bytes`) |
-| `std.rt` (`lib/std/rt`) | `std.rt.bytes`, `std.rt.memory`, `std.rt.alloc`, `std.rt.cycle` | `std.core` |
+| `std.rt` (`lib/std/rt`) | the runtime modules, such as `std.rt.bytes`, `std.rt.memory`, `std.rt.alloc` and `std.rt.cycle` | `std.core` |
 | `std.rt.entry` (virtual `rt/entry/mod.hd`) | `std.rt.entry` | `std`, `std.core` |
 | `std.rt.checked` (`lib/std/rt/checked`) | `std.rt.checked` | `std`, `std.rt`, `std.core` |
 | `std.rt.checked_report` (`lib/std/rt/checked_report`) | `std.rt.checked_report` | `std.rt.checked`, `std.rt`, `std.core` |

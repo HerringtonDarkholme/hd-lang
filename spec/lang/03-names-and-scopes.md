@@ -22,7 +22,7 @@ resolve. It does not define type compatibility or which places are writable.
 4. r[names.type.qualified] A type may be named through a module in scope, as `types.User` after `use pkg.user.types`, by the rules of [`expr.name.qualified`](05-expressions.md#r-expr.name.qualified). A missing declaration is an error. Error: `unknown-import`. A private one is an error. Error: `private-import`.
 5. r[names.type-as-value] A name resolved as a value that names a type, a trait, or a type alias and no value is an error. Examples are `let x = User` and `field.metadata(MaxLen)`. Error: `type-used-as-value`.
 6. r[names.module.unique] A module cannot contain two declarations with the same module name, even if they are different kinds of declaration. Error: `duplicate-module-name`.
-7. r[names.module.unique.use] A name a `use` binds is a module name. A `use` that binds a name the module declares, or that an earlier `use` binds to another item or module, is an error on that `use`. Error: `duplicate-module-name`. Importing one item twice binds one name.
+7. r[names.module.unique.use] A name bound by `use` is a module name. A `use` cannot bind a name the module declares or an earlier `use` binds to another item or module. The conflicting `use` is an error. Error: `duplicate-module-name`. Importing one item twice binds one name.
 8. r[names.module.no-overloading] Function overloading is therefore not permitted.
 
 ```text mixed lang/names/name-categories/overload.hd
@@ -264,7 +264,7 @@ fn check_flag(ok: bool) -> void:
 3. r[names.tests.inside-only] A name that an item of the block declares or uses is visible only inside the block. Naming it outside the block is an error. Error: `unknown-name`.
 4. r[names.tests.unique] Because they are module items, a name declared in the block must not repeat a module name declared outside it. Error: `duplicate-module-name`.
 5. r[names.tests.no-pub] An item inside a `tests:` block must not be marked `pub`. Error: `public-test-item`.
-6. r[names.tests.shadow] A `use` inside the block may introduce a name the module declares or uses outside the block; inside the block (its cases and helpers) the block's import wins, as a nested scope. Outside the block nothing changes.
+6. r[names.tests.shadow] A `use` inside the block may introduce a name the module declares or uses outside it. The block's import wins in its cases and helpers, as in a nested scope. Outside the block nothing changes.
 
 > **Why.** Module items, rather than local declarations, let the block hold
 > implementations and derivation blocks, as Rust's `mod tests` can. Nothing
@@ -629,7 +629,7 @@ for item in items:
 ```
 
 1. r[names.loop.for-local] A `for` binding is local to the loop body.
-2. r[names.loop.for-else] A `for` binding is not visible in the loop's `else` suite or after the loop. A use there is an error. Error: `unknown-name`.
+2. r[names.loop.for-else] Using a `for` binding in the loop's `else` suite or after the loop is an error because the binding is out of scope. Error: `unknown-name`.
 3. r[names.loop.separate] The loop body and `else` suite are separate child scopes.
 4. r[names.loop.per-iteration] Each iteration creates the body bindings for that iteration; a closure that escapes an iteration captures that iteration's binding rather than one shared loop variable.
 5. r[names.loop.while] A `while` body and its `else` suite likewise have separate child scopes.
@@ -683,7 +683,7 @@ sizes := [for user in users
           => size]
 ```
 
-1. r[names.comp.no-leak] The names `user` and `size` are not visible after the comprehension. A use there is an error. Error: `unknown-name`.
+1. r[names.comp.no-leak] The names `user` and `size` go out of scope when the comprehension ends. Using either comprehension binding afterward is an error. Error: `unknown-name`.
 
 ```text mixed lang/names/control-flow-binding-scopes/comprehension-binding-does-not-leak.hd
 fn doubled(values: List[i32]) -> i32:
@@ -892,7 +892,7 @@ method, then the candidates, and reports an error when neither applies.
 
 1. r[names.method-lookup.inherent] If `S` has a visible inherent method named `name`, it is selected; it wins over every trait method.
 2. r[names.method-lookup.inherent.by-name] Selection is by name alone, whatever the method's arity or parameter types. A visible inherent method with the wrong signature is still selected, and the call is then checked against it.
-3. r[names.method-lookup.inherent.bounds] The bounds of the implementation that declares the selected method hold for the receiver's type arguments, including an argument that inference decides after the call, as in `[1.5, 0.5].sorted()` from `impl[T < Ord] List[T]`, whose element type is `f64`. The same holds for an associated function such as `Heap::new()` and for a method reference. Error: `unsatisfied-trait-bound`.
+3. r[names.method-lookup.inherent.bounds] The receiver's type arguments must satisfy the bounds of the implementation declaring the selected method. This includes arguments inferred after the call. For example, `[1.5, 0.5].sorted()` selects `impl[T < Ord] List[T]` with element type `f64`. The same holds for an associated function such as `Heap::new()` and for a method reference. Error: `unsatisfied-trait-bound`.
 
 ```hd complete
 struct Counter:

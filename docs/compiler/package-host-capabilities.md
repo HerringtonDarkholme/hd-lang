@@ -9,7 +9,7 @@ in its package. The app's root manifest grants consent to load that
 provider. The provider default-exports plain methods; generated app glue
 handles the Wasm ABI.
 
-General exported-function embedding is deferred with no design. Loading
+There is no general embedding of exported functions. Loading
 a package's C provider library is the [native FFI](native-ffi.md)
 design. Native provider registration on Wasmtime is specified in
 [Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
@@ -280,9 +280,9 @@ Those cannot be inferred from a successful local Request/Response call.
 | Run a required package capability on Wasmtime | Refusal before guest initialization names the capability and JavaScript-host requirement. |
 | Run prebuilt Wasm without an app manifest above it | Precise startup refusal; retain the artifact inside its app package. |
 
-## The Decided Surface
+## The Surface
 
-The decided surface is `[host] "server.HttpServer" = "providers/http.mjs"`, paired exactly with bare `@host` on an owned public trait.
+The surface is `[host] "server.HttpServer" = "providers/http.mjs"`, paired exactly with bare `@host` on an owned public trait.
 An entry may instead be a table naming a C library, a JavaScript file or both, `{ c = "hd_sqlite", js = "providers/sqlite.mjs" }`; a `c` entry holds the trait to the [C value table](../../spec/lang/10-modules.md#c-value-table) ([native FFI](native-ffi.md)).
 Library manifests never grant root consent.
 An app continues using ordinary rows, `$.use` and `$.with` fakes.
@@ -353,19 +353,19 @@ The builtin hosts keep their own boundary codecs.
 A handle's final HD release removes its instance-local registry binding through `$release`.
 Resource cleanup remains an explicit operation, such as `dispose!`; release does not call arbitrary resource methods.
 
-## Wasmtime Refusal And Deferred Native Loading
+## Wasmtime Refusal
 
 The native host refuses a required package capability with no registered native provider and no C provider before entering the guest.
 The `hd` command registers no Rust provider; it binds a trait's C provider from its package's `native/<target-triple>/` folder ([C Providers](../../spec/cli/command-line.md#c-providers)).
 Without `--engine`, `hd run` and `hd FILE.wasm` choose Wasmtime for a module whose every root trait has a C provider, and Node for any other module with one, whatever `HD_ENGINE` says: `engine::Choice::for_module` reads the contract and the C tables that `execute` decodes for the run, after the capability refusal and before the module loads, so there is still no engine fallback mid-run ([`cli.host.package.native-cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.native-cli-choice)).
 [Native Package Providers](../../spec/cli/command-line.md#native-package-providers) specifies embedder registration.
-General exported functions remain deferred.
+
 
 ## A GUI-Shaped Fixture
 
 The focused event-handle fixture supplies a Surface with rendering and an explicitly disposable event handle.
 It exercises returned handles and suspension without introducing GUI or DOM behavior into std.
-GUI application design remains parked.
+
 
 ## Data Flow, Budget And Tests
 

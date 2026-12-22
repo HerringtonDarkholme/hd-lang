@@ -173,7 +173,7 @@ its own issue, and its row names that engine.
 CI runs the runtime conformance cases on Node and Wasmtime. It does not
 run that suite in Firefox or a browser JSPI configuration.
 
-### 21.4 Codegen-Cache Soundness
+### 21.3 Module Checks
 
 `wasmparser` reads linked modules in the driver's tests
 (`crates/hd_driver/tests/all/map_seed_runtime.rs`). A stage case that

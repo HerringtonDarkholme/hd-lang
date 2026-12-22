@@ -123,6 +123,17 @@ fn no_payload(body: &Body, i: usize) -> bool {
     })
 }
 
+/// Whether decision `i` may finish: its settled arm may, and an unsettled
+/// one may unless its type is `never`. The other half of the forward pass's
+/// reachability (Wegman and Zadeck's SCCP marks a block's later code
+/// unreachable after a branch it decides always leaves it).
+fn finishes_by(body: &Body, finishes: &[bool], i: usize, chosen: Option<u32>) -> bool {
+    match chosen {
+        Some(k) => k == NONE || finishes.get(k as usize).copied().unwrap_or(true),
+        None => body.ty[i] != Ty::NEVER,
+    }
+}
+
 fn transparent(body: &Body, i: usize) -> bool {
     matches!(body.record(body.data[i][1]).first().copied(),
         Some(k) if k == Coercion::Identity as u32 || k == Coercion::Weaken as u32)
@@ -294,6 +305,9 @@ impl Values {
         };
         let fields = arithmetic.then(|| hd_tir::ir::FieldStores::new(body));
         let mut arms = Arms::new(body);
+        // Whether each instruction may finish, so control reaches what
+        // follows it (`Finishes`).
+        let mut finishes = vec![true; n];
         for i in 0..n {
             visit();
             let [a, b] = body.data[i];
@@ -301,15 +315,34 @@ impl Values {
                 Tag::Block => {
                     out.decision[i] = out.block_arm(body, i, visit);
                     let breaks = &breaks[from[i] as usize..from[i + 1] as usize];
-                    let tail = (b != NONE).then_some(b);
-                    // A `Break` in an arm a decision rules out never runs.
-                    let live = breaks
+                    // The first member that surely never finishes: the
+                    // members after it and the tail never run, and nor do
+                    // the `Break`s in them, which come after it in TIR's
+                    // order. A `?` on a known `.Err` is such a member.
+                    let stop = body
+                        .record(a)
                         .iter()
-                        .filter(|&&k| arms.live(k, index(i)))
-                        .map(|&k| body.data[k as usize][1]);
+                        .copied()
+                        .find(|&m| body.tags[m as usize] != Tag::Block && !finishes[m as usize])
+                        .unwrap_or(NONE);
+                    let tail = (b != NONE && stop == NONE).then_some(b);
+                    let tail_finishes = Ref(b).as_inst().is_none_or(|v| finishes[v.0 as usize]);
+                    // A `Break` in an arm a decision rules out never runs.
+                    let mut live = breaks
+                        .iter()
+                        .copied()
+                        .filter(|&k| k <= stop && arms.live(k, index(i)))
+                        .peekable();
+                    // A block finishes when control falls out of it or a
+                    // `Break` to it runs.
+                    finishes[i] = live.peek().is_some() || (stop == NONE && tail_finishes);
+                    let live = live.map(|k| body.data[k as usize][1]);
                     out.agree(body, tail.into_iter().chain(live))
                 }
-                Tag::Scope => out.word(body, a),
+                Tag::Scope => {
+                    finishes[i] = Ref(a).as_inst().is_none_or(|v| finishes[v.0 as usize]);
+                    out.word(body, a)
+                }
                 Tag::Call => calls(i),
                 Tag::Read if let Some(word) = fields.as_ref().and_then(|rows| rows.reaching(i)) => {
                     out.word(body, word)
@@ -419,6 +452,7 @@ impl Values {
                 Tag::If | Tag::Match => {
                     let chosen = out.chosen(body, i);
                     arms.decide(i, chosen);
+                    finishes[i] = finishes_by(body, &finishes, i, chosen);
                     if let Some(k) = chosen {
                         // A scalar-pattern decision can be an If chain as
                         // well as a switch. Its selected block may end in
@@ -444,6 +478,7 @@ impl Values {
                 Tag::SwitchTag | Tag::SwitchInt => {
                     let selected = out.switched_with(body, i, visit);
                     arms.decide(i, selected);
+                    finishes[i] = finishes_by(body, &finishes, i, selected);
                     if let Some(block) = selected {
                         out.decision[i] = out.decision[block as usize];
                     }
@@ -451,6 +486,17 @@ impl Values {
                 }
                 _ => None,
             };
+            match body.tags[i] {
+                Tag::Block
+                | Tag::Scope
+                | Tag::If
+                | Tag::Match
+                | Tag::SwitchTag
+                | Tag::SwitchInt => {}
+                // A match arm's marker continues after its match.
+                Tag::ToArm => finishes[i] = true,
+                _ => finishes[i] = body.ty[i] != Ty::NEVER,
+            }
             let mut v = v;
             if let Some(shapes) = shapes
                 && v.is_none()
@@ -1995,16 +2041,66 @@ mod tests {
         assert!(errors.is_empty(), "specialized TIR: {errors:?}");
     }
 
-    /// A block's value is the one its tail and every `Break` to it agree
-    /// on: an early `return false` before a final `true` decides nothing.
+    /// An inlined block whose first member is `if <cond>: break false`,
+    /// then `break true` and the tail `true`: a `?` on a result whose
+    /// variant `cond` gives, then the rest of the callee.
+    fn early_return(b: &mut TirBuilder, cond: Ref) -> Ref {
+        let n = NodeIdx::NONE;
+        let label = b.open_loop();
+        let inner = b.open_block();
+        let yes = b.open_block();
+        let zero = b.const_value(Ty::BOOL, 0);
+        b.emit(Tag::Break, label.0.raw(), zero.0, Ty::NEVER, n);
+        let yes = b.close_block(yes, None, Ty::NEVER, n);
+        let no = b.open_block();
+        let no = b.close_block(no, None, Ty::VOID, n);
+        let arms = b.refs_record(&[yes, no]);
+        b.emit(Tag::If, cond.0, arms, Ty::VOID, n);
+        let one = b.const_value(Ty::BOOL, 1);
+        b.emit(Tag::Break, label.0.raw(), one.0, Ty::NEVER, n);
+        let tail = b.const_value(Ty::BOOL, 1);
+        let inner = b.close_block(inner, Some(tail), Ty::BOOL, n);
+        b.body_mut().label_inst[label.0.idx()] = inner.0;
+        let scope = b.open_scope();
+        b.close_scope(scope, inner, Ty::BOOL, n)
+    }
+
+    /// A block's value is the one its tail and every `Break` to it that
+    /// can run agree on. Code after a member that never finishes is dead,
+    /// as SCCP finds it: an early `return false` that always runs decides
+    /// the block, and so does a `?` on a known `.Err` (#3334); one behind
+    /// an unknown condition decides nothing.
     #[test]
-    fn breaks_that_disagree_with_the_tail_decide_nothing() {
-        let (body, ..) = decide(|b| inlined(b, &[0], Some(1)));
-        assert!(specialize(&body, &[]).is_none());
+    fn breaks_after_a_member_that_never_finishes_never_run() {
+        let n = NodeIdx::NONE;
+        let (body, two, three) = decide(|b| inlined(b, &[0], Some(1)));
+        let out = specialize(&body, &[]).expect("the first break always runs");
+        assert!(gone(&out, two));
+        assert_eq!(out.tags[three.0 as usize], Tag::Call);
         let (body, two, three) = decide(|b| inlined(b, &[0, 0], Some(0)));
         let out = specialize(&body, &[]).expect("every way out agrees");
         assert!(gone(&out, two));
         assert_eq!(out.tags[three.0 as usize], Tag::Call);
+        let (body, two, three) = decide(|b| {
+            let known = b.const_value(Ty::BOOL, 1);
+            early_return(b, known)
+        });
+        let out = specialize(&body, &[]).expect("the known arm always returns");
+        assert!(gone(&out, two));
+        assert_eq!(out.tags[three.0 as usize], Tag::Call);
+        let (body, two, three) = decide(|b| {
+            let known = b.const_value(Ty::BOOL, 0);
+            early_return(b, known)
+        });
+        let out = specialize(&body, &[]).expect("the later break always runs");
+        assert_eq!(out.tags[two.0 as usize], Tag::Call);
+        assert!(gone(&out, three));
+        let (body, ..) = decide(|b| {
+            let flag = b.local(Ty::BOOL, Symbol::from_raw(0), local_flags::PARAM, n);
+            let unknown = b.get(flag, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n);
+            early_return(b, unknown)
+        });
+        assert!(specialize(&body, &[]).is_none());
     }
 
     #[test]

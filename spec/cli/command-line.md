@@ -269,7 +269,7 @@ modules that tasks share:
 
 1. r[cli.task.file] Each file `tasks/NAME.hd` in the package directory is a task named `NAME`, and it is an entry module.
 2. r[cli.task.program] Each task is its own program, compiled separately from the package's other tasks.
-2. r[cli.task.no-path] Tasks and shared task modules are not modules of the package: they have no module path, so a library module such as `src/tasks/zip.hd` never clashes with `tasks/zip.hd`.
+2. r[cli.task.no-path] Tasks and shared task modules are not modules of the package. They have no module path, so a library module such as `src/tasks/zip.hd` never clashes with `tasks/zip.hd`.
 3. r[cli.task.shared] A module in a subdirectory of `tasks`, such as `tasks/shared/zip.hd`, is a **shared task module**. Every task of the package may use it where its folder's `mod.hd` re-exports it, as [`module.vis.parent`](../lang/10-modules.md#r-module.vis.parent) requires of every module.
 4. r[cli.task.beside-directory] A file directly under `tasks` beside a directory of the same name, such as `tasks/shared.hd` beside `tasks/shared/`, is an error. It has no fix-it, and its message names the file's target, `tasks/shared/mod.hd`. Error: `duplicate-module-name`.
 5. r[cli.task.relative] In a task or a shared task module, relative lookup works as it does under `src`, with `tasks` in place of the package root.
@@ -336,7 +336,7 @@ hd notes.hd -- a b       # notes.hd gets the arguments a and b
 
 ## Host Capabilities
 
-1. r[cli.host.entry-binding] When `hd` runs an executable, a task, or a single file that has a `main`, it binds each host capability trait that the row of `main` or `main!` names.
+1. r[cli.host.entry-binding] Consider an executable, task or single file with a `main`. When running it, `hd` binds each host capability trait that the row of `main` or `main!` names.
 
 `hd FILE`, `hd run`, a task, and the [REPL](../cli/command-line.md#repl) use the **default
 profile**, which binds these traits:
@@ -359,8 +359,8 @@ profile**, which binds these traits:
 | `Workers` | `std.remote` | runs each crossing in a worker, a second instance of the program's module on a thread of its own |
 
 2. r[cli.host.default-profile] `hd FILE`, `hd run`, and a task run their program under the default profile, which binds the host capability traits in the table above.
-3. r[cli.host.script-binding] When `hd` runs a script, it binds every trait of the default profile, as the [REPL](#repl) does, so the script's top level may use each of them. The script's [capability grant](#capability-grants) still limits the resources they touch.
-4. r[cli.host.default-profile.main-row] The row of `main` or `main!` still limits what the program gets: `hd` binds only the traits of the default profile that the row names, by [`cli.host.entry-binding`](#r-cli.host.entry-binding).
+3. r[cli.host.script-binding] When `hd` runs a script, it binds every trait of the default profile, as the [REPL](#repl) does. The script's top level may use each of them. The script's [capability grant](#capability-grants) still limits the resources they touch.
+4. r[cli.host.default-profile.main-row] The row of `main` or `main!` still limits what the program gets. The command `hd` binds only the traits of the default profile that the row names, by [`cli.host.entry-binding`](#r-cli.host.entry-binding).
 5. r[cli.host.default-profile.other.with-package-host] A row key outside the built-in profile and package-declared host traits is an error. Error: `nonhost-entry-requirement`.
 6. r[cli.host.default-profile.console-write-closed] Under the default profile, `write_sync` and `write_error_sync` return `.Err(ConsoleError.Closed)` when the host cannot write the text. One such case is a pipe whose reader has closed it.
 7. r[cli.host.default-profile.input-closed] `read_line!` returns `.Err(ConsoleError.Closed)` when standard input is not attached or a read fails. The end of input is `.Ok(.None)`, and every later call returns `.Ok(.None)` again.
@@ -389,7 +389,7 @@ hd run        # the default profile binds Console: prints hello
 
 > **Why.** The operating system closes a process's descriptors when it
 > exits, and programs rely on that. A note on standard error for each
-> handle left open would add noise to every such program, so `hd run`
+> handle left open would add noise to every such program. Thus `hd run`
 > closes them silently, and `hd test` reports them.
 
 > **Note.** A program that `Process` starts runs with the operating
@@ -538,7 +538,7 @@ Sys = ["os", "arch"]
 6. r[cli.cap.scope.rename] `rename!` needs an `FsWrite` entry that covers each of its two paths.
 7. r[cli.cap.scope.host] An `Http` entry covers a request whose URL host matches the entry's host, and whose port equals the entry's port when the entry gives one.
 8. r[cli.cap.scope.host.forms] An entry's host is a name, an IPv4 address, or a bracketed IPv6 address. The entry `*.example.com` matches every name that ends in `.example.com`.
-9. r[cli.cap.scope.host.case] A name matches an entry's host when the two are equal once ASCII letters are lowercased, and `*.example.com` matches a name whose ending is `.example.com` in that sense. No other character changes case, so the Kelvin sign (U+212A) never matches `k`.
+9. r[cli.cap.scope.host.case] A name matches an entry's host when the two are equal once ASCII letters are lowercased. The pattern `*.example.com` matches a name whose ending is `.example.com` in that sense. No other character changes case, so the Kelvin sign (U+212A) never matches `k`.
 10. r[cli.cap.scope.host.port] An `Http`, `Net` or `HttpServer` entry's port is decimal digits that name a port from 0 to 65535. An entry with other text after the host's colon, as `db:99999` or `db:+80`, covers nothing.
 11. r[cli.cap.scope.redirect] `hd` checks each redirect target of an `Http` request as a new request.
 12. r[cli.cap.scope.net] A `Net` entry covers the address of a connect, listen, bind, or send by the host match of an `Http` entry. An entry without a port covers every port.
@@ -577,8 +577,8 @@ HD_SERVER_PORT=3000 hd run --cap HttpServer=0.0.0.0:8080   # NotGranted(0.0.0.0:
 ```
 
 1. r[cli.cap.scope.server.default] When `HttpServer` has no limit, a server listens on `127.0.0.1`, at the port that `HD_SERVER_PORT` names, or at 8080 when the variable is unset.
-2. r[cli.cap.scope.server.entry] Under a list, a server listens on the first entry's address when `HD_SERVER_PORT` is unset, at the entry's port, or at 8080 when the entry gives none.
-3. r[cli.cap.scope.server.port] Under a list, when `HD_SERVER_PORT` is set, a server listens at that port on the first entry that covers it. An entry without a port covers every port.
+2. r[cli.cap.scope.server.entry] Under a list, a server listens on the first entry's address when `HD_SERVER_PORT` is unset. It uses the entry's port or defaults to 8080.
+3. r[cli.cap.scope.server.port] Under a list, when `HD_SERVER_PORT` is set, a server listens at that port on the first entry that covers it. Port coverage follows [`cli.cap.scope.net`](#r-cli.cap.scope.net).
 4. r[cli.cap.scope.server.refuse] When no entry covers the port, as under an empty list, `start!` returns `.Err(ServerError.NotGranted(address))` and listens nowhere. `address` is the first entry's host, or `127.0.0.1`, at the port.
 5. r[cli.cap.scope.server.ip] An entry's host is an IPv4 address or a bracketed IPv6 address. When the chosen entry's host is not, `start!` returns `.Err(ServerError.Listen(address, message))`.
 6. r[cli.cap.scope.server.port-text] `HD_SERVER_PORT` is decimal digits that name a port from 0 to 65535, where 0 lets the operating system pick a free port. Other text makes `start!` return `.Err(ServerError.Listen(address, message))`.
@@ -794,14 +794,14 @@ hd test --seed 42                 # every property test starts from seed 42
 17. r[cli.test.doc.name.root] For a block in `src/lib.hd`, `<module>` is `pkg`, which names the package root module by [`module.path.lib-file`](../lang/10-modules.md#r-module.path.lib-file).
 18. r[cli.test.doc.name.member] For a block on a member, `<item>` is `Type.member`, so the first block on `new` of `Slug` in `src/text.hd` is `doc text.Slug.new[0]`.
 19. r[cli.test.doc.name.module] A block in a module's [module documentation](../lang/01-lexical-structure.md#r-lex.doc.module.v2) has no `<item>` and no dot. The first such block in `src/text.hd` is `doc text[0]`.
-20. r[cli.test.doc.update-prefix] An update run, as `hd test --update` makes, rewrites a failing doc test `snapshot`'s expected text in place, inside its block's `##` lines, keeping each line's `##` prefix and indentation. The `cli.test.snapshot.update.*` rules apply to it as to a call in code.
-21. r[cli.test.snapshot.update] An update run rewrites the `expect` literal of a failing [`snapshot`](../lang/10-modules.md#snapshots) call in place, to the text that the call compared, as [`cli.test.doc.update-prefix`](#r-cli.test.doc.update-prefix) does for a doc test.
+20. r[cli.test.doc.update-prefix] An update run, as `hd test --update` makes, rewrites a failing doc test `snapshot`'s expected text in place, inside its block's `##` lines. It keeps each line's `##` prefix and indentation. The `cli.test.snapshot.update.*` rules apply to it as to a call in code.
+21. r[cli.test.snapshot.update] An update run rewrites the `expect` literal of a failing [`snapshot`](../lang/10-modules.md#snapshots) call in place, to the text that the call compared. This matches what [`cli.test.doc.update-prefix`](#r-cli.test.doc.update-prefix) does for a doc test.
 22. r[cli.test.snapshot.update.passing] An update run leaves a passing `snapshot` call as it is, and writes no file that holds no rewritten literal.
 23. r[cli.test.snapshot.update.form] The new literal is a single-line string literal in the form of [`std-format.debug.source.string`](../std/format.md#r-std-format.debug.source.string), whatever form the old literal had.
 24. r[cli.test.snapshot.update.omitted] A failing `snapshot` call with no `expect` argument gets `expect=` and the new literal, after its last argument.
-25. r[cli.test.snapshot.update.rows] An update run does not rewrite a `snapshot` call that fails in an `it_each`, `it_prop`, or `it_prop_with` test case, since the rows or inputs of one call share its literal. Those test cases fail as they do without `--update`.
-26. r[cli.test.snapshot.update.conflict] When failing test cases of one update run want different texts at one `snapshot` call, the call is left as it is, and those test cases fail.
-27. r[cli.test.snapshot.update.continue] In an update run, a failing `snapshot` call of an `it` test case records its new text, as [`std-testing.snapshot.update`](../std/testing.md#r-std-testing.snapshot.update) says, and the test case goes on. So one update run rewrites every failing `snapshot` call of the test case.
+25. r[cli.test.snapshot.update.rows] An update run does not rewrite a `snapshot` call that fails in an `it_each`, `it_prop`, or `it_prop_with` test case. The rows or inputs of one call share its literal. Those test cases fail as they do without `--update`.
+26. r[cli.test.snapshot.update.conflict] When failing test cases of one update run want different texts at one `snapshot` call, the call is left as it is. Those test cases fail.
+27. r[cli.test.snapshot.update.continue] In an update run, a failing `snapshot` call of an `it` test case records its new text, as [`std-testing.snapshot.update`](../std/testing.md#r-std-testing.snapshot.update) says. The test case goes on. So one update run rewrites every failing `snapshot` call of the test case.
 28. r[cli.test.snapshot.update.accepted] A `snapshot` call that an update run rewrites is no failure of its test case. The run's counts and exit status include only its other failures, so a run whose only failures were rewritten snapshots exits 0. The run prints the file and line of each rewritten call.
 29. r[cli.test.snapshot.update.non-literal] An update run does not rewrite a failing `snapshot` call whose `expect` argument is not one string literal. It reports the call's file and line, and that its `expect` is not a string literal, and leaves the file as it is.
 30. r[cli.test.snapshot.update.unfixable] A failing `snapshot` call that an update run cannot rewrite fails its test case. That is a call the run cannot find in its file, and a call in a file that changed during the run.
@@ -833,7 +833,7 @@ The first block on `slugify` in `src/lib.hd` would be `doc pkg.slugify[0]`.
 > FILE is most often a typo, so it does not pass silently.
 
 > **Why.** A handle left open is reported from the host's own table of
-> handles, never by a finalizer, so the test case that opened it fails,
+> handles, never by a finalizer. Thus the test case that opened it fails,
 > next to its cause. A `using` binding or an explicit close fixes it.
 
 #### Text Report
@@ -874,8 +874,8 @@ hd test               # every test passes, so each test program's fingerprint is
 hd test --affected    # after an edit to src/billing.hd: only the programs that reach it
 ```
 
-1. r[cli.test.program] A **test program** is a program that `hd test` builds to run test cases: one per module with unit tests or doc tests, and one per integration test module.
-2. r[cli.test.fingerprint] A test program's **fingerprint** changes whenever a change could change its outcome: a source file it reads, a dependency, a manifest setting, the `hd` version, or a test option such as `--seed`.
+1. r[cli.test.program] A **test program** is a program that `hd test` builds to run test cases. It builds one per module with unit tests or doc tests, and one per integration test module.
+2. r[cli.test.fingerprint] A test program's **fingerprint** changes whenever a change could change its outcome. Examples include a source file it reads, a dependency, a manifest setting, the `hd` version, or a test option such as `--seed`.
 3. r[cli.test.affected] `hd test --affected` runs only the test programs whose fingerprint differs from the one recorded when they last passed, or that have no record.
 4. r[cli.test.affected.record] `hd test` records a test program's fingerprint only when every test case of the program ran and passed. A filtered run, or one in which a test case of the program fails, records nothing for it.
 5. r[cli.test.affected.failed] When a test case of a test program fails, `hd test` removes the program's record. So `--affected` runs that program until it passes in full.
@@ -987,7 +987,7 @@ hd lint --all --allow unused-local-binding
 16. r[cli.lint.standalone] A standalone file uses registered defaults and explicit CLI levels.
 17. r[cli.lint.dependency-policy] A dependency cannot impose lint policy on its caller.
 18. r[cli.lint.site-allow] A full-line `# lint-allow: CODE` immediately before a statement suppresses that code for calls directly owned by that statement.
-19. r[cli.lint.site-allow-reachability] A site suppression that names a registered lint which cannot report a directly owned call is a configuration error; it tells the user to set that code in `[lint]` instead.
+19. r[cli.lint.site-allow-reachability] A site suppression that names a registered lint which cannot report a directly owned call is a configuration error. It tells the user to set that code in `[lint]` instead.
 20. r[cli.lint.site-scope] A declaration’s site suppression never extends into its nested function or closure body.
 21. r[cli.lint.site-precedence] A site suppression overrides manifest and CLI deny for its code.
 22. r[cli.lint.errors-unsuppressible] Lint levels and suppressions never suppress compiler errors or make invalid code valid.
@@ -998,8 +998,8 @@ hd lint --all --allow unused-local-binding
 27. r[cli.lint.status-warning] A successful lint run with only warning-level findings exits with status 0.
 28. r[cli.lint.status-error] A lint run with a compiler error, denied finding, invocation error, or configuration error exits with status 101.
 29. r[cli.lint.stable-messages] Moving an existing warning into lint preserves its stable diagnostic code, message, source span and fix-it information.
-30. r[cli.lint.lost-write] A change to a `mut` parameter or `mut self` copy, or to a pattern binding that holds a copy of a payload or field below a reference ([`ref.match.copy`](../lang/13-values-and-references.md#r-ref.match.copy)), produces `lost-write` when the changed copy is never read afterwards, returned, stored, passed on, or captured. A change is a whole reassignment, a struct field write, a list or map element store, or a call of an `&mut self` method such as `push`. For a parameter the message suggests a mutable reference; for a binding it says to assign the whole value through the reference. Warning: `lost-write`.
-31. r[cli.lint.lost-write.scope] `lost-write` judges changes in the direct statements of the block that sees the copy: a function body for a parameter, a match arm's body for an arm's binding, and the enclosing block for a `let` pattern's binding. It stays silent when a later statement names the copy, when a loop around the change names it, or when a closure or `defer` in that block captures it.
+30. r[cli.lint.lost-write] The `lost-write` lint checks changes to `mut` parameter and `mut self` copies. It also checks pattern bindings holding copies of payloads or fields below references ([`ref.match.copy`](../lang/13-values-and-references.md#r-ref.match.copy)). It warns if nobody subsequently reads, returns, stores, passes on or captures the changed copy. Changes include whole reassignment, struct field writes, list or map element stores and `&mut self` calls such as `push`. For parameters the message suggests a mutable reference. For bindings it suggests assigning the whole value through the reference. Warning: `lost-write`.
+31. r[cli.lint.lost-write.scope] `lost-write` checks direct statements of the block that sees the copy. Use the function body for a parameter, the arm body for a match binding and the enclosing block for a `let` binding. A later statement or enclosing loop naming the copy suppresses the warning. So does a closure or `defer` in that block capturing it.
 32. r[cli.lint.fix.behavior-preserving] `hd lint --fix` applies a lint fix only when the rule proves that the edit preserves program behavior. Passing a check after the edit is necessary but not sufficient.
 33. r[cli.lint.fix.redundant-mut] Removing the `mut` token reported by `redundant-let-mut` is behavior-preserving and is applied by `hd lint --fix`.
 34. r[cli.lint.fix.report-only] A lint rule whose edit can change behavior may still report its diagnostic and suggestion, but `hd lint --fix` does not apply that edit.
@@ -1091,7 +1091,7 @@ hd test --release     # the test profile; optimized code, the same results
 
 1. r[cli.profile.pipeline.release] `--release` selects the implementation's optimized pipeline on every command that takes it. Without the flag, a command may use a pipeline that builds faster and runs slower.
 2. r[cli.profile.pipeline.unobservable] The pipeline is unobservable. In one profile, two pipelines give the same output, exit status, panic categories, and panic sites.
-3. r[cli.profile.pipeline.limits] Only speed, memory use, the depth at which the stack runs out, the point at which the heap runs out, and backtrace frames may differ between pipelines.
+3. r[cli.profile.pipeline.limits] Only speed, memory use, stack exhaustion depth, the point of heap exhaustion and backtrace frames may differ between pipelines.
 4. r[cli.profile.pipeline.one] An implementation may have one pipeline only.
 
 > **Why.** The profile is part of a program's meaning: a release build
@@ -1132,6 +1132,13 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 > program's results do not depend on the choice.
 
 ### Code Generation
+
+Both builds use the same code generator.
+
+```sh
+hd build
+hd build --release
+```
 
 1. r[cli.codegen.single] Every command that builds a program uses the implementation's one code generator.
 2. r[cli.codegen.no-option] Commands take no code-generator selection option; such an option is a usage error by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure).
@@ -1266,7 +1273,7 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 3. r[cli.doc.local.workspace] In workspace mode, `hd doc` without `--std` needs `-p NAME`, by [Selecting Members](#selecting-members), to select one member. Without it, `hd doc` is an error.
 4. r[cli.doc.check] `hd doc` checks the package as `hd check` does. When that reports an error, `hd doc` writes and prints no documentation.
 5. r[cli.doc.markdown] The text of a documentation comment is Markdown, as CommonMark defines it.
-6. r[cli.doc.include] A documentation-comment line of a package, a dependency or the standard library whose whole text is `@include("PATH")` is replaced by the contents of the file at PATH.
+6. r[cli.doc.include] Replace a documentation-comment line containing only `@include("PATH")` with the file's contents. This applies to packages, dependencies and the standard library.
 7. r[cli.doc.include.readers] Documentation rendering, named lookup, agent indexes, summaries, links and doc-test collection use the expanded text, for a package, a dependency and the standard library alike.
 8. r[cli.doc.include.path] PATH is relative to the package root, or in the standard library to its root, and must remain inside it, including through symbolic links. Error: `doc-include`.
 9. r[cli.doc.include.read] A missing or unreadable included file is an error of `hd doc` and `hd test`. Error: `doc-include`.
@@ -1279,7 +1286,7 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 16. r[cli.doc.private-modules] `--private` also documents the package's hidden modules, private items and private members. It applies to the package only, and to `hd doc NAME` as to the pages.
 17. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
 18. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind, with its public name, a link and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
-19. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export in breadth-first order from the root, in source order at each module, holds the entry. The others link to it.
+19. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export holds the entry. Traverse breadth-first from the root in source order within each module. The others link to it.
 
 For example, `## @include("docs/cart-guide.md")` includes a package's cart guide.
 `## @include("../outside.md")` is invalid. Error: `doc-include`.
@@ -1312,12 +1319,12 @@ hd doc --private     # the private items and members too
 6. r[cli.doc.root-page] The root module's pages are named `pkg`, as [`module.path.reserved-pkg`](../lang/10-modules.md#r-module.path.reserved-pkg) reserves the name, so no user module's page takes their file names.
 7. r[cli.doc.index-module] A top-level module named `index` has its pages at `index/index.html` and `index/index.md`, so the entry page keeps the names `index.html` and `index.md`.
 8. r[cli.doc.relative] A link between the output's files is a relative path, so the output works from any base path.
-9. r[cli.doc.html.static] A module's HTML page and the [pages of its items](#r-cli.doc.item-page) together hold the content and anchors of its Markdown page, readable without scripts or a server. The HTML pages use the local stylesheet, script and fonts in the output directory.
+9. r[cli.doc.html.static] A module's HTML page and the [pages of its items](#r-cli.doc.item-page) together hold the content and anchors of its Markdown page. Readers need neither scripts nor a server. The HTML pages use the local stylesheet, script and fonts in the output directory.
 10. r[cli.doc.item-page] In HTML, each item of a module page has a page of its own, `DIR/KIND.NAME.html`. DIR is the module's path with each `.` a `/`, and `pkg` for the root module. KIND is `struct`, `enum`, `trait`, `type`, `fn`, `constant` for a `pub let`, or `builtin` for the methods std gives a built-in type, as `text/builtin.string.html`. So item `Entry` of module `fs` is `fs/struct.Entry.html`.
-11. r[cli.doc.item-page.anchor] A link to an item or to one of its members goes to the item's page, and a member's anchor is on that page. The module page keeps each item's anchor on its row of the index, and it sends a visit to `#NAME` or `#NAME.member` on to the item's page.
+11. r[cli.doc.item-page.anchor] A link to an item or to one of its members goes to the item's page, and a member's anchor is on that page. The module page keeps each item's anchor on its row of the index. It sends a visit to `#NAME` or `#NAME.member` on to the item's page.
 12. r[cli.doc.site-nav] `--site-nav FILE` starts the top bar of every HTML page with the HTML in FILE, as written. Nothing else changes, so a website that publishes `hd doc --std --site-nav FILE --out DIR` serves the pages `hd doc --std` writes, with its own links.
 13. r[cli.doc.site-nav.std] With `--std`, `--site-nav` needs `--out DIR`: the [cached](#r-cli.doc.std.cache) pages have no site links. `hd doc NAME` writes no page and takes no `--site-nav`.
-14. r[cli.doc.top-bar] The top bar of every HTML page shows the package's name, a link to its documentation's entry page, its [links](#r-cli.doc.top-bar.links), its [version](#r-cli.doc.top-bar.version), and a link to its [repository](#r-cli.doc.top-bar.repository). It names no other site. `--site-nav` replaces only the links.
+14. r[cli.doc.top-bar] The top bar of every HTML page shows the package's name, a link to its documentation's entry page and its [links](#r-cli.doc.top-bar.links). It also shows its [version](#r-cli.doc.top-bar.version) and a link to its [repository](#r-cli.doc.top-bar.repository). It names no other site. `--site-nav` replaces only the links.
 15. r[cli.doc.top-bar.version] The version is the one a dependent would require for the package's commit: its greatest [version tag](../lang/10-modules.md#r-module.version.tag) on HEAD, else HEAD's [pseudo-version](../lang/10-modules.md#r-module.version.pseudo). A package outside a git work tree, or before its first commit, shows none.
 16. r[cli.doc.top-bar.repository] The repository link is `https://` and the repository part of [`[package] repository`](#r-cli.manifest.repository). On `github.com`, a package in a subdirectory links to that directory, as `https://github.com/acme/tools/tree/HEAD/lint`. A package without the key shows none.
 17. r[cli.doc.top-bar.links] The links are the [`[[doc.link]]`](#r-cli.manifest.doc-link) tables, in file order.
@@ -1345,26 +1352,26 @@ build/doc/llms.txt        # the index for agents
 
 1. r[cli.doc.page.exports] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. The module's documentation leads directly into the item sections, in the [outline](#r-cli.doc.outline.modules)'s kind order. Each kind lists declarations in source order, then [inlined items](#r-cli.doc.reexport.inline) in export order. A Modules section lists each publicly re-exported child module with its summary and a link to its page. [Re-export summaries](#r-cli.doc.reexport.link) follow. Empty sections are omitted.
 2. r[cli.doc.page.index] A module's HTML page holds the module's documentation, then an index of its items by kind, in the [outline](#r-cli.doc.outline.modules)'s order. Each row is the item's name, linked to [its page](#r-cli.doc.item-page), and its [summary](#r-cli.doc.summary). Re-exports and child modules join the index as [`cli.doc.reexport.link`](#r-cli.doc.reexport.link) and [`cli.doc.page.exports`](#r-cli.doc.page.exports) list them.
-3. r[cli.doc.item-page.order] An item's HTML page shows its kind and qualified name, its opening paragraph if present, its linked declaration, the rest of its documentation, then its members and implementations. A page shows each paragraph once.
+3. r[cli.doc.item-page.order] An item's HTML page shows its kind and qualified name, its opening paragraph if present and its linked declaration. The remaining documentation comes next, followed by members and implementations. A page shows each paragraph once.
 4. r[cli.doc.summary] An item's **summary** is the first sentence of its documentation, or empty when it has none. The sentence ends at the first `.`, `!` or `?` followed by whitespace or the end of the first paragraph, outside any code span. A backtick run that no later run of the same length closes is plain text, as in CommonMark.
 5. r[cli.doc.item.headings] Each item has a second-level heading with its name in code, and each member has a third-level heading. A method's heading is its signature in code, with the [anchor](#r-cli.doc.anchor) on the heading itself. Other members have `Type.member` in code as the heading. Except for methods, the signature follows the heading. Documentation and examples follow the signature.
 6. r[cli.doc.anchor] An item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
 7. r[cli.doc.signature.format] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Outside method headings, Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
-8. r[cli.doc.impls.blocks] A type lists its inherent methods by source `impl` block in source order, then its trait implementations, written ones before derived ones, including those in other modules of the package. Each HTML block has its own heading and disclosure. Each trait implementation lists the methods of its trait with their signatures, summaries and links to the trait entries. A derived implementation is marked `derived`.
+8. r[cli.doc.impls.blocks] A type lists its inherent methods by source `impl` block in source order. It then lists its trait implementations, written ones before derived ones, including those in other modules of the package. Each HTML block has its own heading and disclosure. Each trait implementation lists the methods of its trait with their signatures, summaries and links to the trait entries. A derived implementation is marked `derived`.
 9. r[cli.doc.concise] A page holds no function body and no navigation text.
 10. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block, with no label. Its name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, appears only in `hd test` output.
-11. r[cli.doc.example.hidden] In HTML, an example hides its leading `use` declarations, with the blank lines among them, and its [hidden lines](../lang/10-modules.md#r-module.test.doc.hidden). It shows the other lines, without leading and trailing blank lines and without their common indentation, and a **Show all code** control that reveals the omitted lines in the same block, even without JavaScript. When available, **Copy code** copies the visible source and **Copy with imports** copies the whole example without hidden-line markers. An example with no other line shows whole. Markdown shows every example whole, with no hidden-line marker.
+11. r[cli.doc.example.hidden] In HTML, an example hides its leading `use` declarations, with the blank lines among them, and its [hidden lines](../lang/10-modules.md#r-module.test.doc.hidden). It shows the other lines, without leading and trailing blank lines and without their common indentation. A **Show all code** control reveals the omitted lines in the same block, even without JavaScript. When available, **Copy code** copies the visible source and **Copy with imports** copies the whole example without hidden-line markers. An example with no other line shows whole. Markdown shows every example whole, with no hidden-line marker.
 12. r[cli.doc.example.compile-fail] A compile-fail doc test is preceded by `Does not compile (CODE):`, with its error code, and its block keeps the `# error: CODE` line.
-13. r[cli.doc.trait.sections] A trait's HTML declaration shows its associated types and has a disclosure for its method signatures, closed initially when the trait has more than five methods and associated types in total. The full method entries remain visible below the documentation, required methods first and provided methods (those with a body) second, in source order within each group. Public implementors in the documented package follow. Empty groups are omitted.
-14. r[cli.doc.outline.modules] The HTML sidebar has an outline under **On this page**. On a module page it links to each item's page, grouped in the order Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`), Built-in Types and Modules, skipping empty groups. On an item page it links to the item's fields or variants, its methods and its trait implementations.
-15. r[cli.doc.impl.anchor] On an item page, each implementation block has a distinct anchor based on the symbols it implements or declares, even when two blocks have identical headings. Moving one block past another preserves both anchors.
-16. r[cli.doc.signature.wrap] The HTML presentation can break a signature between parameters and, when the prefix alone is too wide, between generic parameters, preserving the links and text of the signature.
+13. r[cli.doc.trait.sections] A trait's HTML declaration shows its associated types and has a disclosure for its method signatures. It starts closed when the trait has more than five methods and associated types in total. The full method entries remain visible below the documentation. Required methods precede provided methods (those with a body). Both groups follow source order. Public implementors in the documented package follow. Empty groups are omitted.
+14. r[cli.doc.outline.modules] The HTML sidebar has an outline under **On this page**. On a module page it links to each item's page. Groups appear in this order. Structs, Enums, Traits, Type Aliases, Functions, Constants (`pub let`), Built-in Types and Modules. It skips empty groups. On an item page it links to the item's fields or variants, its methods and its trait implementations.
+15. r[cli.doc.impl.anchor] On an item page, each implementation block has a distinct anchor based on the symbols it implements or declares. This holds even for identical headings. Moving one block past another preserves both anchors.
+16. r[cli.doc.signature.wrap] The HTML presentation can break a signature between parameters and, when the prefix alone is too wide, between generic parameters. This preserves the links and text of the signature.
 17. r[cli.doc.lifecycle] A [lifecycle mark](../lang/14-annotations.md#r-annot.lifecycle.targets) shows wherever its target is documented. In HTML, a `deprecated` or `experimental` label follows the marked name in its page title, member entry and index row.
 18. r[cli.doc.lifecycle.index] An index row strikes through a deprecated name and keeps its link.
 19. r[cli.doc.lifecycle.message] In HTML, a mark's message follows the opening paragraph, which holds the summary. A bare mark shows only its label.
 20. r[cli.doc.lifecycle.markdown] In Markdown, a line `**Deprecated:** MESSAGE` or `**Experimental:** MESSAGE` follows the signature, or a module's title, and a bare mark writes `**Deprecated.**` or `**Experimental.**`.
 21. r[cli.doc.lifecycle.member] A marked member has an entry of its own, even without documentation.
-22. r[cli.doc.annotations] A declaration's interface annotations stand above it as written, one per line, and a member's above the member: in the HTML declaration, on a member's entry, and in the Markdown signature block. They are its decorator lines except the build directives `inline`, `cold`, `intrinsic`, `track_caller` and `cfg`, a `derive`, which shows as its [derived implementations](#r-cli.doc.impls.blocks), a [lifecycle mark](#r-cli.doc.lifecycle), and a fact type's `@annotate`, which has [its own section](#r-cli.doc.annotations.fact). A decorator is named by the last segment of its path.
+22. r[cli.doc.annotations] A declaration's interface annotations stand above it as written, one per line, and a member's above the member. This applies in the HTML declaration, on a member's entry, and in the Markdown signature block. Include decorator lines with these exceptions. Omit the build directives `inline`, `cold`, `intrinsic`, `track_caller` and `cfg`. Omit `derive`, shown as its [derived implementations](#r-cli.doc.impls.blocks), a [lifecycle mark](#r-cli.doc.lifecycle), and a fact type's `@annotate`, which has [its own section](#r-cli.doc.annotations.fact). A decorator is named by the last segment of its path.
 23. r[cli.doc.annotations.link] An annotation's name links to its declaration as a type name of a [signature](#r-cli.doc.signature.format) does, so `@num_suffix` links to `std.ops.num_suffix`. A compiler-known name has no page and stays plain.
 24. r[cli.doc.annotations.fact] A [fact type](../lang/14-annotations.md#r-annot.typed-fact.declare)'s `@annotate` line does not stand above its declaration. The fact type's page has a Fact type section after its members, in HTML and in Markdown. It shows that line and says which kinds of target the type's values annotate, and how a target's type is checked.
 
@@ -1417,6 +1424,10 @@ Here `Cart` comes from a dependency.
 
 ### Standard Library Documentation
 
+```sh
+hd doc --std --out std-docs
+```
+
 1. r[cli.doc.std] `hd doc --std` checks the installed standard library as the root package and writes its documentation. It runs in any directory and ignores the current package or workspace.
 2. r[cli.doc.std.visible] The [output](#output) covers the [public modules](#r-cli.doc.public-modules) of the standard library except the root. Paths omit the `std.` prefix. Signatures and documentation link to documented standard library items within this output.
 3. r[cli.doc.std.cache] By default the first run generates the files under the [cache directory](#r-cli.cache.directory). Later runs with the same hd version and standard library reuse them. `--out DIR` generates the files in DIR instead.
@@ -1461,7 +1472,7 @@ hd check --format json x/greet.hd
 # {"kind":"diagnostic","code":"type-mismatch","severity":"error","message":"...","file":"x/greet.hd","line":2,"column":5}
 ```
 
-1. r[cli.diagnostic.file] In both output formats, a diagnostic in a package names its file by the path relative to the package root, as `src/cart.hd`, whatever the working directory. Outside a package, it names the file by the path as written on the command line. At a workspace root, it names the file by the path relative to the workspace root, as `lib/src/lib.hd`, so two members' files stay apart.
+1. r[cli.diagnostic.file] In both output formats, a diagnostic in a package names its file by the path relative to the package root, as `src/cart.hd`. The working directory makes no difference. Outside a package, it names the file by the path as written on the command line. At a workspace root, it names the file by the path relative to the workspace root, as `lib/src/lib.hd`, so two members' files stay apart.
 
 > **Why.** An agent reads text and JSON output alike, and a path that
 > changed with the format would point the two at different files.
@@ -1476,7 +1487,7 @@ hd check shape.hd
 #     fix: insert `dyn` before the trait name
 ```
 
-1. r[cli.text.fix-line] In text output, each fix-it of a diagnostic prints on its own line after the diagnostic's line: four spaces, `fix: `, and the fix-it's message, as [`cli.json.fix.object.v2`](#r-cli.json.fix.object.v2) gives it.
+1. r[cli.text.fix-line] In text output, each fix-it of a diagnostic prints on its own line after the diagnostic's line. Each line contains four spaces, `fix: `, and the fix-it's message, as [`cli.json.fix.object.v2`](#r-cli.json.fix.object.v2) gives it.
 
 2. r[cli.text.secondary-label] In text output, a secondary source label follows its diagnostic as an indented `note:` line naming its file and position.
 
@@ -1583,7 +1594,7 @@ hd run                   # Ctrl-C: hd and the program end at once, by SIGINT
 kill -TERM $(pgrep hd)   # the same, by SIGTERM
 ```
 
-1. r[cli.cancel.kill] On Unix, a SIGINT, SIGTERM or SIGHUP that reaches `hd FILE`, `hd FILE.wasm` or `hd run` ends `hd` by that signal's default action, unless a `Signals` wait of its kind is active. It ends it at once, whether the program computes or waits on the host. The program runs no cleanup, and `hd` writes nothing.
+1. r[cli.cancel.kill] On Unix, a SIGINT, SIGTERM or SIGHUP that reaches `hd FILE`, `hd FILE.wasm` or `hd run` ends `hd` by that signal's default action. The exception is when a `Signals` wait of its kind is active. It ends it at once, whether the program computes or waits on the host. The program runs no cleanup, and `hd` writes nothing.
 2. r[cli.cancel.kill.children] Each process the program started leads a process group of its own. When `hd` ends by [`cli.cancel.kill`](#r-cli.cancel.kill), it first sends SIGKILL to each such group whose leader is still running.
 3. r[cli.cancel.handled] A signal of a kind that the program has an active `Signals` wait for completes that wait instead, by [`std-host.signals.handled`](../std/host.md#r-std-host.signals.handled). The program goes on, and ends as its own code decides.
 4. r[cli.cancel.cancelled] A program whose entry turns out cancelled, by [`req.entry.cancelled`](../lang/11-requirements-and-suspension.md#r-req.entry.cancelled), writes `cancelled` to standard error. It exits with status 130, its [cancellation status](../lang/11-requirements-and-suspension.md#r-req.entry.cancelled.status), on every platform.
@@ -1611,12 +1622,7 @@ hd run; echo $?   # Ctrl-C while main runs, with no Signals wait
 > waits keeps Ctrl-C predictable and the compiled code free of
 > interrupt checks.
 >
-> `hd` kills its program's children with SIGKILL, not the signal it
-> heard: a child that handles or ignores SIGINT would otherwise outlive
-> `hd`. A terminal's Ctrl-C reaches the whole foreground process group,
-> so the Node process would hear it twice if `hd` passed it on as the
-> same signal. It ignores SIGINT and hears the interrupt from `hd` as
-> another signal.
+> `hd` kills its program's children with SIGKILL, not the signal it heard: a child that handles or ignores SIGINT would otherwise outlive `hd`. A terminal's Ctrl-C reaches the whole foreground process group. The Node process would hear it twice if `hd` passed it on as the same signal. It ignores SIGINT and hears the interrupt from `hd` as another signal.
 
 ## Rewriting Source
 
@@ -1656,15 +1662,15 @@ hd fmt -p shop          # formats one workspace member
 21. r[cli.fmt.width.trailing-comma] A comma-delimited group written one element per line ends its last element with a comma, unless that element ends in a suite.
 22. r[cli.fmt.width.flat-comma] A trailing comma that is not required by the syntax is absent when its group stays flat.
 23. r[cli.fmt.spacing] Formatting normalizes spacing around keywords, assignments, binary operators, commas, colons, and nonempty flat record braces.
-24. r[cli.fmt.spacing.equal] Value-level named arguments, named fields in patterns, such as `.Sub(left=l, right=r)`, and provider bindings have no spaces around `=`, while type-level bindings and every other `=` have one space on each side.
+24. r[cli.fmt.spacing.equal] Value-level named arguments, named fields in patterns, such as `.Sub(left=l, right=r)`, and provider bindings have no spaces around `=`. Type-level bindings and every other `=` have one space on each side.
 25. r[cli.fmt.suite.vertical] Function bodies and statement suites stay on lines below their headers.
 26. r[cli.fmt.suite.value] Match arms, closures, and value-position `if` expressions stay inline only when their complete canonical form fits.
 27. r[cli.fmt.suite.if-value] A tail `if` with `else` is a value unless its function declares `-> void`; an omitted result type counts as a value.
 28. r[cli.fmt.suite.if-statement] An `if` without `else`, or a tail `if` in a `-> void` function, is a statement.
 29. r[cli.fmt.suite.final-comma] In a broken comma-delimited group whose final element ends in a suite, no comma follows that element.
-30. r[cli.fmt.suite.next-comma] In a broken comma-delimited group, the comma after an element that ends in a multi-line suite starts the next element's line, as `, next`, so no comma stands alone on a line.
-31. r[cli.fmt.suite.hugged-closure] A call whose only suite-holding argument is a closure with a multi-line body keeps its arguments on the call's line, and the body is indented four spaces beyond that line.
-32. r[cli.fmt.suite.hugged-close] In such a call, the closing parenthesis starts its own line at the call line's indentation when the closure is last; otherwise `, `, the remaining arguments and the parenthesis follow the body.
+30. r[cli.fmt.suite.next-comma] In a broken comma-delimited group, the comma after an element that ends in a multi-line suite starts the next element's line, as `, next`. No comma stands alone on a line.
+31. r[cli.fmt.suite.hugged-closure] A call whose only suite-holding argument is a closure with a multi-line body keeps its arguments on the call's line. The body is indented four spaces beyond that line.
+32. r[cli.fmt.suite.hugged-close] In such a call, the closing parenthesis starts its own line at the call line's indentation when the closure is last. Otherwise `, `, the remaining arguments and the parenthesis follow the body.
 33. r[cli.fmt.comments] Formatting preserves comment bytes and whether each comment is inline or standalone.
 34. r[cli.fmt.comments.width] An inline comment does not make its preceding canonical code group break.
 35. r[cli.fmt.parentheses] Formatting preserves parentheses except obsolete continuation wrappers in noncallee value and suite-header positions.
@@ -1710,9 +1716,9 @@ hd test --jobs 1      # one thread
 HD_JOBS=4 hd check    # four threads
 ```
 
-1. r[cli.jobs] `--jobs N` sets the number of threads that `hd` uses to check, build, format, and run tests. N is a whole number of at least 1.
+1. r[cli.jobs] `--jobs N` sets the number of threads that `hd` uses to check, build, format, and run tests. The thread count N must be a positive integer.
 2. r[cli.jobs.env] The environment variable `HD_JOBS` sets that number when no flag does.
-3. r[cli.jobs.default] Without either, `hd` uses the processor cores that other processes leave free: the number of cores less the system's 1-minute load average when it starts, rounded, at least 1 and at most 8. Where the system gives no load average, as on Windows, it uses the number of cores, or 8 when there are more.
+3. r[cli.jobs.default] Without either, `hd` uses the processor cores that other processes leave free. Use the number of cores less the system's 1-minute load average when it starts, rounded, at least 1 and at most 8. Where the system gives no load average, as on Windows, it uses the number of cores, or 8 when there are more.
 4. r[cli.jobs.result] The number of threads changes no diagnostic, test outcome, or output order.
 
 > **Why.** Many agents often run `hd` at once on one machine. Sizing each
@@ -1733,6 +1739,10 @@ hd resume --cancel 7f3a2c...              # ends a stopped run
 ```
 
 ### Starting A Durable Run
+
+```sh
+hd --durable report.hd  # save the run ID printed on standard error
+```
 
 1. r[cli.durable.start] `hd --durable FILE` and `hd run --durable [NAME]` start a durable run of the program they run.
 2. r[cli.durable.id] Before the program's first host call, `hd` writes the run's id to standard error: 32 lowercase hexadecimal digits.
@@ -1769,19 +1779,23 @@ A test run can run its steps as a durable run does, so a test catches
 what changes when a step leaves its caller's instance.
 
 23. r[cli.test.durable] `hd test --durable` runs each step that a test case starts in a step instance of its own, as [`cli.durable.step`](#r-cli.durable.step) runs a durable run's, and records nothing. Without `--durable`, a test case's step runs in place.
-24. r[cli.test.durable.providers] The step instance runs the initializers that the test case's own instance runs, and its providers are the ones `hd test` binds for the test case's row.
+24. r[cli.test.durable.providers] The step instance runs the initializers that the test case's own instance runs. Its providers are the ones `hd test` binds for the test case's row.
 25. r[cli.test.durable.engine] `hd test --durable` runs on the Wasmtime engine. With another engine, it is an error with status 101, and no test case runs.
 
 ### Stopping And Resuming
+
+```sh
+hd resume  # resume the most recently started stopped run
+```
 
 1. r[cli.durable.stopped] A run that `hd` ends before its program ends stays stopped. A signal, the [time limit](#r-cli.limit.time) or a host failure leaves a run stopped.
 2. r[cli.durable.finished] A run whose program exits or panics otherwise is finished, and records its exit status or panic.
 3. r[cli.resume] `hd resume ID` resumes the stopped run ID of the working directory's `.hd/runs/`, and `hd resume` the stopped run that started last.
 4. r[cli.resume.pinned] A resume runs the kept module with the kept grant, arguments and time limit, in the kept working directory, whatever its own working directory.
-5. r[cli.resume.replay] A host call with a recorded result returns that result and does not reach the host, so its effects, such as printed lines, do not repeat.
+5. r[cli.resume.replay] A host call with a recorded result returns that result and does not reach the host. Its effects, such as printed lines, do not repeat.
 6. r[cli.resume.live] Past the recorded calls, the program runs as a new run does.
 7. r[cli.resume.resend] A call recorded without its result is made again, unless the file check below settles it.
-8. r[cli.resume.fs.check] For `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `create_dir!`, `temp_dir!`, `hard_link!` and `symlink!`, the record holds the state of the paths the call names from before it was made. A resume returns the call's original success when the paths show its effect, makes it again when they are as recorded, and otherwise fails it with `FsError.Other` naming the path.
+8. r[cli.resume.fs.check] For `append_text!`, `append_bytes!`, `rename!`, `remove_file!`, `remove_dir!`, `remove!`, `remove_dir_all!`, `create_dir!`, `temp_dir!`, `hard_link!` and `symlink!`, record the named paths' prior state. A resume returns the call's original success when the paths show its effect. It repeats the call when they are as recorded, and otherwise fails it with `FsError.Other` naming the path.
 9. r[cli.resume.lost] A resource that a recorded call opened, and the program still holds, is closed after a resume: its next use fails as closed.
 10. r[cli.resume.providers] A resume selects the package host providers again, as the start selected them. A resume whose selected identities are not the kept ones is refused.
 11. r[cli.resume.time-limit.replace] `hd resume --time-limit DURATION` replaces the kept limit for this resume.
@@ -1796,12 +1810,17 @@ what changes when a step leaves its caller's instance.
 20. r[cli.resume.step.again] A step recorded without its result runs again from its start, in a new step instance, under the same key ([`std-durable.step-key`](../std/durable.md#r-std-durable.step-key)). The calls inside it are made again, and the records of its earlier runs are kept.
 
 > **Why.** A step's calls are recorded for inspection, but a resume
-> cannot return them: a step instance that runs again starts from the
+> cannot return them. A step instance that runs again starts from the
 > program's initial globals, so its calls may differ. A call that must
 > not repeat sends a key built from `step_key()`, which a provider that
 > deduplicates requests checks, as Stripe's idempotency keys are.
 
 ### Refused Runs
+
+```sh
+# If this ID names a finished run, the command exits with status 1.
+hd resume 0123456789abcdef0123456789abcdef
+```
 
 A resume that cannot run its run is refused: it writes one diagnostic,
 exits with status 1, and the run stays as it was.
@@ -1814,6 +1833,12 @@ exits with status 1, and the run stays as it was.
 6. r[cli.resume.none] `hd resume` with no ID is refused when no run is stopped.
 
 ### Listing And Cancelling Runs
+
+```sh
+hd resume --list
+# Use the ID of a stopped run from the list.
+hd resume --cancel 0123456789abcdef0123456789abcdef
+```
 
 1. r[cli.resume.list] `hd resume --list` writes one line per run of the working directory's `.hd/runs/`, oldest first.
 2. r[cli.resume.list.fields] A line gives the run's id, its program, its start in UTC, its status and the number of recorded rows.
@@ -2136,8 +2161,14 @@ hd> count = count + 1                          # a `let` binding is assigned, no
 
 ### Interrupting An Input
 
+In a terminal, press Ctrl-C while this input is running.
+
+```console
+hd> while true: pass
+```
+
 1. r[cli.repl.cancel] Interrupting an input, as Ctrl-C does, while it waits on the host cancels it by [`req.cancel.steps`](../lang/11-requirements-and-suspension.md#r-req.cancel.steps). It then ends as a panicking input does.
-2. r[cli.repl.stop] Interrupting an input while it computes stops it. It then ends as a panicking input does.
+2. r[cli.repl.stop] Interrupting an input while it computes stops it. The same panic rules apply as in [`cli.repl.cancel`](#r-cli.repl.cancel).
 
 > **Note.** "Ends as a panicking input does" means
 > [`cli.repl.panic.binding`](#r-cli.repl.panic.binding),
@@ -2147,6 +2178,11 @@ hd> count = count + 1                          # a `let` binding is assigned, no
 
 ### Commands
 
+```console
+hd> :help
+hd> :quit
+```
+
 1. r[cli.repl.command] An input that starts with `:` is a REPL command, not hd code.
 2. r[cli.repl.command.help] `:help` lists the commands.
 3. r[cli.repl.command.quit] `:quit`, `:q` and `:exit` end the session, as end of input at an empty prompt does.
@@ -2155,7 +2191,14 @@ hd> count = count + 1                          # a `let` binding is assigned, no
 
 ### Rebuilding A Session
 
-1. r[cli.repl.rebuild] An implementation may rebuild a session by running its inputs again in order, with each host call's result served from a record of the first run. A rebuild repeats no host call.
+Replaying this input during reload does not print the line again.
+
+```console
+hd> println("once")
+hd> :reload
+```
+
+1. r[cli.repl.rebuild] An implementation may rebuild a session by running its inputs again in order. Each host call's result comes from a record of the first run. A rebuild repeats no host call.
 2. r[cli.repl.rebuild.prefix] A rebuild keeps the longest prefix of inputs that still check and make the same host calls as before. The first input that does not, and every later input, is dropped, and the REPL reports the first one.
 3. r[cli.repl.rebuild.stopped] A rebuild skips an input that was stopped, so that input's changes to earlier values may be lost. The REPL reports each stopped input that a rebuild skipped.
 4. r[cli.repl.checkpoint.continue] When the active host-call record exceeds its limit, the REPL checkpoints completed inputs and continues accepting inputs.
@@ -2177,12 +2220,12 @@ hd --repl --engine wasmtime session.in
 1. r[cli.repl.script] `hd --repl FILE` runs a REPL session without a terminal. It reads the session's inputs from FILE, a UTF-8 text file, and ends the session at the end of FILE or at `:quit`. The session starts in the package around the working directory, as `hd` does on a terminal.
 2. r[cli.repl.script.lines] Each line of FILE, without its LF or CRLF line end, is one line typed at the prompt. So a line that continues an input, and the empty line that ends a block, are lines of FILE.
 3. r[cli.repl.script.echo] Before the session runs a line it has read, it writes the prompt, one space, and the line to standard output, then LF. The prompt is `hd>` for the first line of an input and `...` for each line that continues it. An empty line shows its prompt alone. Standard output is then the session's transcript.
-4. r[cli.repl.script.output] Everything else the session writes goes where a terminal session sends it, by [`cli.repl.value.stream`](#r-cli.repl.value.stream) and [`cli.dbg.repl`](#r-cli.dbg.repl), after the echo of the line that started the input.
+4. r[cli.repl.script.output] Everything else the session writes goes where a terminal session sends it, by [`cli.repl.value.stream`](#r-cli.repl.value.stream) and [`cli.dbg.repl`](#r-cli.dbg.repl). This follows the echo of the line that started the input.
 5. r[cli.repl.script.exit] The command exits 0 when the session ends, whether or not an input panicked or was rejected. A FILE that cannot be read, or a session scope that cannot load, is [`cli.exit.hd-failure`](#r-cli.exit.hd-failure).
-6. r[cli.repl.script.engine] `hd --repl` takes `--engine NAME`, as `hd run` does by [`cli.engine.flag.commands`](#r-cli.engine.flag.commands), and [`cli.engine.select`](#r-cli.engine.select) picks the engine, except that with neither `--engine` nor `HD_ENGINE` the session runs on the engine of the terminal REPL. An engine that cannot run a session is refused as [`cli.engine.unknown`](#r-cli.engine.unknown) says.
+6. r[cli.repl.script.engine] `hd --repl` takes `--engine NAME`, as `hd run` does by [`cli.engine.flag.commands`](#r-cli.engine.flag.commands), and [`cli.engine.select`](#r-cli.engine.select) picks the engine. As an exception, with neither `--engine` nor `HD_ENGINE` the session runs on the engine of the terminal REPL. An engine that cannot run a session is refused as [`cli.engine.unknown`](#r-cli.engine.unknown) says.
 
 > **Note.** A script is how a [conformance CLI case](../conformance/README.md#session-cases)
-> tests the session rules, since a case runs `hd` with a closed standard
+> tests the session rules. A case runs `hd` with a closed standard
 > input and so cannot hold a terminal.
 
 > **Why.** An `hd` with piped standard input runs a program by
@@ -2206,18 +2249,20 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 2. r[cli.lsp.transport.framing] Each message, in either direction, is a header and then a JSON-RPC 2.0 body in UTF-8. The header is `Name: value` lines, each ended by CR LF, then an empty line. It must hold `Content-Length`, the body's size in bytes.
 3. r[cli.lsp.transport.error] A body that is not JSON is answered with error code -32700 and id `null`, and the server ends with status 1.
 4. r[cli.lsp.lifecycle.initialize] The first request must be `initialize`. Any other request before it is answered with error code -32002, and a notification before it is ignored. A second `initialize` is answered with -32600.
-5. r[cli.lsp.lifecycle.capabilities] The `initialize` result names the `positionEncoding` the session uses, `textDocumentSync` with `openClose` true and `change` 2, incremental, `hoverProvider`, `definitionProvider`, `referencesProvider` and `documentFormattingProvider` true, and `completionProvider` with the trigger character `.` and `resolveProvider` true. Its `serverInfo` has the name `hd` and the version `hd --version` prints.
+5. r[cli.lsp.lifecycle.capabilities] The `initialize` result names the `positionEncoding` the session uses, `textDocumentSync` with `openClose` true and `change` 2 (incremental). It sets `hoverProvider`, `definitionProvider`, `referencesProvider` and `documentFormattingProvider` to true. It includes `completionProvider` with the trigger character `.` and `resolveProvider` true. Its `serverInfo` has the name `hd` and the version `hd --version` prints.
 6. r[cli.lsp.lifecycle.shutdown] `shutdown` is answered with the result `null`. Every request after it is answered with error code -32600.
 7. r[cli.lsp.lifecycle.exit] The `exit` notification ends the server, with status 0 after a `shutdown` and status 1 before one. The end of standard input ends it the same way.
-8. r[cli.lsp.unknown] A request for a method the server does not support is answered with error code -32601, and a request whose `params` do not fit its method with -32602. A notification it does not support is ignored.
+8. r[cli.lsp.unknown] A request for a method the server does not support is answered with error code -32601. A request whose `params` do not fit its method gets -32602. A notification it does not support is ignored.
 9. r[cli.lsp.position] A position's line counts LF line ends from 0. Its character counts units of the session's position encoding from the line's start. The server takes UTF-8 when the client's `general.positionEncodings` offers it, else UTF-32 when offered, else UTF-16.
-10. r[cli.lsp.documents] `textDocument/didOpen`, `didChange` and `didClose` keep each open document's text. Analysis reads an open document's text in place of its file's, saved or not, and an open document with no file adds one. Analysis reads a line being typed as written. An item whose only parse errors are a delimiter left open and a member name missing after `.` at the end of a line or before a closer is analyzed, though a check skips it (`grammar.recovery.item`). The delimiter closes where its scope ends (`grammar.recovery.unclosed`), and `p.` reads as `p`. Hover, definition, references and completion answer inside it, and the analysis reports nothing for it.
+10. r[cli.lsp.documents] `textDocument/didOpen`, `didChange` and `didClose` maintain open documents. Analysis uses open documents instead of disk files, including unsaved edits and new documents. It reads unfinished lines as written. Analysis tolerates an unclosed delimiter and a missing member name after `.` at line end or before a closer. With only these parse errors, checking skips the item (`grammar.recovery.item`). Analysis closes the delimiter at scope end (`grammar.recovery.unclosed`) and reads `p.` as `p`. Hover, definition, references and completion still work inside the item without reporting diagnostics.
 11. r[cli.lsp.project] A document's project is what `hd check FILE` checks for it: its package, or the document alone as a single-file program. Hover, definition, references and completion analyze the project as `hd check` does with each of its open documents as FILE when the request comes. An edit alone analyzes nothing.
 12. r[cli.lsp.project.error] If the project cannot load, hover, definition, references and completion return error code -32803 with the first load error as the message.
 13. r[cli.lsp.hover] `textDocument/hover` at a name answers what the name refers to, as Markdown, as the first table below shows. The `range` is the name's. A position at no name, or at a name that refers to nothing, is answered with `null`.
-14. r[cli.lsp.definition] `textDocument/definition` at a name answers one location: the declared name of the item, member or local it refers to, private ones and std's included, or the start of a module's file. A name with no declaration in a file, such as a built-in type, is answered with `null`, as is a position at no name.
-15. r[cli.lsp.completion] `textDocument/completion` answers an array of completion items, each with the name it offers as its `label`, as the second table below shows. The text is analyzed as if a name were written at the position. So `f(p.` completes as `f(p.x)` does (`cli.lsp.documents`). A field's item has the field's type as its `detail`. The items are sorted by label, one per name, except that a field and a method sharing a name are both offered, and a local shadows an item of its name. The client filters the items by what is written. An item of an item, method or field carries `data`, which `completionItem/resolve` takes back. It answers the item with `documentation`: the Markdown a hover on that name shows, read from its declaration. An item resolved after a later completion, or one without `data`, is answered unchanged.
-16. r[cli.lsp.references] `textDocument/references` at a name answers an array of locations, sorted by file and position: each place in the package's modules, open or not, that names the item, member, field or local the name refers to, read as `cli.lsp.definition` reads a name. A local's are in its function. The declaration's name is among them only when the request's `includeDeclaration` is true. The position may be at a use or at the declared name. A position at no name, or at a module's name, is answered with `null`.
+14. r[cli.lsp.definition] `textDocument/definition` at a name answers one location. For modules, return the file's start. Otherwise return the declared name of the referenced item, member or local, including private and standard library names. A name with no declaration in a file, such as a built-in type, is answered with `null`, as is a position at no name.
+15. r[cli.lsp.completion] `textDocument/completion` returns an array sorted by `label` (the offered name). See the second table below. Analysis assumes a name at the cursor, so `f(p.` completes like `f(p.x)` (`cli.lsp.documents`). A field's `detail` gives its type. Offer one item per name, except that a field and method sharing a name both appear. A local shadows a same-named item. The client filters by the typed text.
+
+    Items for declarations, methods and fields carry `data`. Given that item, `completionItem/resolve` returns it with `documentation` containing the declaration's Markdown hover text. It returns the item unchanged after a later completion or without `data`.
+16. r[cli.lsp.references] `textDocument/references` at a name answers an array of locations, sorted by file and position. Resolve the name as in `cli.lsp.definition`. Include every location naming that item, member, field or local across open and closed package modules. A local's are in its function. The declaration's name is among them only when the request's `includeDeclaration` is true. The position may be at a use or at the declared name. A position at no name, or at a module's name, is answered with `null`.
 17. r[cli.lsp.formatting] `textDocument/formatting` formats the open text as `hd fmt` does, without loading the project (`cli.fmt.no-check`). It answers with one edit replacing the whole document, an empty array if unchanged, or `null` for a document that is not open. A syntax error gives error code -32803 with the first syntax diagnostic's message (`cli.fmt.syntax-error`).
 
 | A name that refers to | Its hover |
@@ -2240,9 +2285,8 @@ hd lsp --stdio   # the same; editor clients pass the transport's name
 > [CLI case](../conformance/README.md#lsp-session-cases) that frames a file
 > of messages.
 
-> **Why.** Analyzing when a request comes, not on each keystroke, costs a
-> burst of edits nothing, and a warm analysis checks only the modules the
-> edits changed, so a request reads the text the client shows.
+> **Why.** Analysis starts on request, so a burst of edits triggers no analysis by itself.
+> Warm analysis checks only changed modules. Each request sees the text the client displays.
 
 ## Dependencies
 
@@ -2348,7 +2392,7 @@ HD_CACHE=/srv/hd hd fetch    # into /srv/hd/pkg/github.com/acme/json@2.1.0
 2. r[cli.cache.entry] A fetched version is stored once, in the directory `pkg/HOST_PATH@VERSION` of the cache directory, such as `~/.cache/hd/pkg/github.com/acme/json@2.1.0`.
 3. r[cli.cache.entry.tree] That directory holds the version's tree: its manifest, its source, and its other files.
 4. r[cli.cache.shared] Every package of the user shares the cache, so a version is fetched once per machine.
-5. r[cli.cache.shared.concurrent] Commands that need one missing version at the same time fetch it once: one fetches it, and the others wait for its entry and use it.
+5. r[cli.cache.shared.concurrent] Commands that need one missing version at the same time fetch it once. One fetches it, and the others wait for its entry and use it.
 6. r[cli.cache.read-only] `hd` makes an entry read-only once it is written, and never changes it afterwards.
 7. r[cli.cache.complete] An entry appears only once it is complete, so an interrupted fetch leaves no partial entry.
 8. r[cli.cache.hash] `hd` records an entry's tree hash when it writes the entry. A command that uses a cached entry compares that record with the `hd.sum` entry, by [`cli.dep.verify`](#r-cli.dep.verify).
@@ -2431,7 +2475,7 @@ hd remove json                           # json's line and its hd.sum entry go
 16. r[cli.dep.update.dev] `hd update` moves the requirements of `[dev-dependencies]` as it moves those of `[dependencies]`, and `hd update NAME` finds NAME in either table. A NAME that is no key of either table is an error.
 17. r[cli.dep.update.query] `hd update NAME@QUERY` sets NAME's requirement to the version that QUERY selects on its host path, by [Version Queries](#version-queries). It may raise or lower the requirement, as `hd add` does by [`cli.dep.add.lower`](#r-cli.dep.add.lower).
 18. r[cli.dep.update.query.path] `hd update NAME@QUERY` is an error when NAME holds a path requirement. Error: `invalid-requirement`.
-19. r[cli.dep.remove] `hd remove NAME` deletes the key NAME from `[dependencies]` or `[dev-dependencies]`. A NAME that is no key of either table is an error.
+19. r[cli.dep.remove] `hd remove NAME` deletes the key NAME from `[dependencies]` or `[dev-dependencies]`. Removal fails if neither table contains NAME.
 20. r[cli.dep.fetch-assets] `hd fetch` fetches every version that selection needs and the cache lacks. It adds missing source and manifest lines, prepares granted native assets, and records their first-download pins without replacing existing entries.
 21. r[cli.dep.edit.empty-table] When an edit deletes a dependency table's last key, it deletes that `[dependencies]` or `[dev-dependencies]` header line too.
 22. r[cli.dep.unchanged-on-error] When a dependency command reports an error, it writes neither `hd.toml` nor `hd.sum`.
@@ -2466,7 +2510,7 @@ hd remove json                           # json's line and its hd.sum entry go
 > leaves nothing to clean up. The printed line shows what `hd add` chose
 > for a target the user wrote without a version or a key. Adding a package
 > runs none of its code, unlike an npm install script or a Cargo build
-> script, so reviewing a dependency can wait until it is used.
+> script. Thus reviewing a dependency can wait until it is used.
 
 #### Targets
 
@@ -2605,7 +2649,7 @@ hd clean --cache   # removes every cached dependency version and compiled entry,
 5. r[cli.clean.cache] `hd clean --cache` removes the fetched versions from the cache directory of [`cli.cache.directory`](#r-cli.cache.directory), and touches no build directory. It works inside a package, in a workspace, and outside any package, and it reads no manifest.
 6. r[cli.clean.cache.writable] The entries are read-only, by [`cli.cache.read-only`](#r-cli.cache.read-only), so `hd clean --cache` makes each directory writable before it removes it.
 7. r[cli.clean.cache.link-entries] `hd clean --cache` removes only the entries `pkg`, `hash`, `links`, `obj`, `native`, and `tmp` of the cache directory, and the cache directory itself stays. It never follows a symbolic link out of the cache directory.
-8. r[cli.clean.cache.foreign-entry-with-links] `hd clean --cache` removes nothing and is an error when the resolved cache directory is the file system root, the user's home directory, or not a directory. It is the same error when the directory holds any entry other than `pkg`, `hash`, `links`, `obj`, `native`, and `tmp`, since that is no `hd` cache. A relative `HD_CACHE` resolves against the working directory.
+8. r[cli.clean.cache.foreign-entry-with-links] `hd clean --cache` rejects the file system root, the user's home directory and non-directories as resolved cache paths. It removes nothing in these cases. It is the same error when the directory holds any entry other than `pkg`, `hash`, `links`, `obj`, `native`, and `tmp`. Such a directory is no `hd` cache. A relative `HD_CACHE` resolves against the working directory.
 9. r[cli.clean.cache.compiled] `hd clean --cache` also removes every entry of the [compiled cache](#compiled-cache), whatever its size.
 10. r[cli.clean.cache.output] `hd clean --cache` prints `removed HOST_PATH@VERSION` for each version it removes, then `removed N versions from DIR`. A missing or empty cache directory prints `the cache DIR is empty` and succeeds.
 11. r[cli.clean.cache.refetch] `hd clean --cache` changes no `hd.toml` or `hd.sum`. The next command that needs a removed version fetches it again, by [`cli.dep.implicit-fetch`](#r-cli.dep.implicit-fetch).
@@ -2638,7 +2682,7 @@ hd cache gc                      # evicts now, and prints the size before and af
 1. r[cli.cache.obj] `hd` stores its **compiled entries** in the directory `obj` of the [cache directory](command-line.md#r-cli.cache.directory). Every package and worktree of the user shares them.
 2. r[cli.cache.obj.derived] A compiled entry holds only derived data. Removing one changes no command's result, only how long the command takes.
 3. r[cli.cache.obj.cap] The compiled entries have a size cap of 10 GiB. The environment variable `HD_CACHE_MAX_SIZE` sets another cap, as a SIZE of [Program Limits](#program-limits).
-4. r[cli.cache.obj.evict] A command that leaves the compiled entries over the cap removes entries before it ends, least recently used first, until the rest fit in 90% of the cap. Entries it stored together go together. When it cannot tell their size, or cannot bring them within the cap, it starts a full eviction in the background and does not wait for it. The full eviction removes the least recently used entries until the rest fit in 90% of the cap. It runs at most once an hour, or sooner under a smaller cap than the last one's.
+4. r[cli.cache.obj.evict] A command exceeding the compiled entry cap evicts entries before exiting. It evicts the least recently used first until the rest fit within 90% of the cap. Entries stored together leave together. Unknown sizes or failure to reach the cap trigger full background eviction without waiting. Full eviction follows the same order and 90% target. It runs at most hourly unless the cap has decreased since the last full eviction.
 5. r[cli.cache.obj.evict.scope] Eviction removes only compiled entries, never a fetched version.
 6. r[cli.cache.gc] `hd cache gc` runs the full eviction now, after any eviction already running, until the compiled entries are within the cap. It prints their size before and after.
 7. r[cli.cache.gc.anywhere] `hd cache gc` works inside a package, in a workspace, and outside any package, and it reads no manifest.
@@ -2674,8 +2718,8 @@ version = "1.0.0"   # error: unknown-manifest-key, since a tag is the version
 1. r[cli.manifest.unknown-key.error] Every command rejects a table or key of `hd.toml` that the table above does not list, at its line. Error: `unknown-manifest-key`.
 2. r[cli.manifest.known-key] A listed key whose value breaks the rule that gives it a meaning stays an error.
 3. r[cli.manifest.invalid] An error in the content of `hd.toml` for which no other rule names a code is an error at its line in `hd.toml`. Error: `invalid-manifest`.
-4. r[cli.manifest.invalid.cases] These errors include a bad key or value of [Capability Grants](#capability-grants), an `[[executable]]` table without a string `name` and `module`, and a `[source] root` that is no source root. They also include a package that its workspace manifest neither lists nor excludes.
-5. r[cli.manifest.invalid.unlisted] For the unlisted package, the diagnostic's file is the workspace manifest, and its line is that of the manifest's `members` key, or of its `[workspace]` header when it has no `members`.
+4. r[cli.manifest.invalid.cases] These errors include a bad key or value of [Capability Grants](#capability-grants), an `[[executable]]` table without a string `name` and `module`. They also include a `[source] root` that is no source root. They also include a package that its workspace manifest neither lists nor excludes.
+5. r[cli.manifest.invalid.unlisted] For the unlisted package, the diagnostic's file is the workspace manifest. Its line is that of the manifest's `members` key, or of its `[workspace]` header when it has no `members`.
 6. r[cli.manifest.invalid.syntax] A TOML syntax error in `hd.toml` is also an `invalid-manifest` error, at the line and column where the syntax error starts.
 7. r[cli.manifest.toolchain-keys] `[package] hd` is the minimum toolchain version of [`module.toolchain.minimum`](../lang/10-modules.md#r-module.toolchain.minimum), and `[toolchain] pin` is the exact version of [`module.toolchain.pin`](../lang/10-modules.md#r-module.toolchain.pin). Each is a version string.
 8. r[cli.manifest.repository] `[package] repository` is the package's own [host path](../lang/10-modules.md#host-paths), as `github.com/acme/tools/lint`, which the documentation's [top bar](#r-cli.doc.top-bar) links to. A value that is no host path is an `invalid-manifest` error.
@@ -2739,7 +2783,7 @@ hd run --engine node
 13. r[cli.host.package.artifact-companion] A build requiring package host bindings writes generated `NAME.host.mjs` beside its executable artifact.
 14. r[cli.host.package.no-companion] A build requiring no package host binding emits no companion glue file.
 15. r[cli.host.package.completion-forms] A suspending provider method may return a ready value, a Promise, or a pollable operation.
-16. r[cli.host.package.block-on-promise] A synchronous `block_on` whose drive waits on a Promise a package provider returned suspends the guest stack with JavaScript Promise Integration (JSPI) until the Promise settles, then resumes it. A host without JSPI fails that call with a message naming the trait and the method. Panic: `host-contract`. Waits on ready values, pollable operations and timers never need JSPI.
+16. r[cli.host.package.block-on-promise] Suppose a synchronous `block_on` waits on a package provider's Promise. It suspends the guest stack with JavaScript Promise Integration (JSPI) until the Promise settles, then resumes it. A host without JSPI fails that call with a message naming the trait and the method. Panic: `host-contract`. Waits on ready values, pollable operations and timers never need JSPI.
 17. r[cli.host.package.abort] Aborting a pending method signals cancellation and discards its undelivered result, including any later completion.
 18. r[cli.host.package.handle-release] Releasing the last HD reference to a returned handle drops its host binding without implicitly calling resource methods.
 
@@ -2802,13 +2846,13 @@ hd build --engine wasmtime
 ```
 
 1. r[cli.host.package.native-artifact-companion] `hd build --engine wasmtime` requiring package host bindings also writes generated `NAME.host.rs` beside its executable artifact.
-2. r[cli.host.package.native-generated] The Rust companion holds one provider trait per required host interface, its value codecs, and a provider registry, generated from the module's checked package host contract.
+2. r[cli.host.package.native-generated] The Rust companion holds one provider trait per required host interface, its value codecs, and a provider registry. These are generated from the module's checked package host contract.
 3. r[cli.host.package.native-deterministic] Building the same module twice writes byte-identical Rust companion text.
 4. r[cli.host.package.native-portable-identity] Writing the Rust companion does not alter the portable Wasm module.
 5. r[cli.host.package.native-registration] An embedder passes its native providers, by value, in one registry when it instantiates the module.
 6. r[cli.host.package.native-library-or-cache] An implementation loads only declared C providers, from their package's committed target library or its [verified release-asset cache](#release-assets).
 7. r[cli.host.package.native-cli-binds-c] On Wasmtime, `hd` binds C providers, and refuses a required trait that has neither a C provider nor an embedder's registration, by [`cli.host.package.native-provider-missing`](#r-cli.host.package.native-provider-missing). Its message says that another native provider needs a Rust program that embeds the Wasmtime host.
-8. r[cli.host.package.native-cli-choice] Without an `--engine` flag, `hd run` and `hd FILE.wasm` run a module requiring a package host trait on Wasmtime when every required package host trait has a C provider, and on Node otherwise. `HD_ENGINE` and the default engine do not change this choice.
+8. r[cli.host.package.native-cli-choice] For a module requiring package host traits, omit `--engine` to select the engine automatically. Then `hd run` and `hd FILE.wasm` run on Wasmtime when every required package host trait has a C provider, and on Node otherwise. `HD_ENGINE` and the default engine do not change this choice.
 9. r[cli.host.package.native-cli-startup] That choice is made from the module's package host contract before the module loads, and the run never changes engine afterwards, by [`cli.host.package.no-fallback`](#r-cli.host.package.no-fallback).
 10. r[cli.host.package.native-cli-named] `hd --engine wasmtime` still refuses a module with a required trait that no C provider serves, by [`cli.host.package.native-cli-binds-c`](#r-cli.host.package.native-cli-binds-c).
 11. r[cli.host.package.native-cli-no-node] When Node cannot be started, a run that chose it this way fails before the guest starts, with a message naming the Node engine.
@@ -2833,7 +2877,7 @@ hd build --engine wasmtime
 
 > **Why.** Only an embedder can register a Rust native provider, and `hd`
 > is not one; `hd` binds only C providers. A user who names no engine gets
-> the engine that can run the module; a user who names Wasmtime gets the
+> the engine that can run the module. A user who names Wasmtime gets the
 > refusal, not a silent switch.
 
 > **Why.** Checking registrations against the module's reachable contract,
@@ -2858,17 +2902,17 @@ the `c` key of the trait's `[host]` entry:
 4. r[cli.host.c.library-missing] A required library absent from committed files and verified cached assets refuses the run before initialization, naming the package and target triple. Error: `native-provider-missing`.
 5. r[cli.host.c.entry] The library exports one function per trait, named `NAME_TRAIT`, that returns the trait's table.
 6. r[cli.host.c.check] A table whose `abi_version` or `contract_hash` differs from the module's contract refuses the run, naming the trait.
-7. r[cli.host.c.create] The host calls `create` once for each reachable C-bound trait before the guest starts, and `destroy` once when the instance closes, whether or not it trapped.
+7. r[cli.host.c.create] The host calls `create` once for each reachable C-bound trait before the guest starts. It calls `destroy` once when the instance closes, whether or not it trapped.
 8. r[cli.host.c.slot] A called method whose slot the library left null refuses the run before the guest starts, naming the package, the trait and the method.
 9. r[cli.host.c.abort-slot] A called suspending method whose abort slot the library left null refuses the run before the guest starts.
 10. r[cli.host.c.thread] The host calls every slot on the instance's thread. A library may call `hd_complete_*` on any thread.
-11. r[cli.host.c.complete] `hd_complete_*` returns true when the host accepts the value, which then decides the call's result, and false when the call is already aborting or completed; the library then keeps the value.
-12. r[cli.host.c.abort] Cancelling a call before the guest takes its result runs its abort slot once, also after the library completed it; `completed` is true when the host accepted a completion.
+11. r[cli.host.c.complete] `hd_complete_*` returns true when the host accepts the value, which then decides the call's result. It returns false when the call is already aborting or completed; the library then keeps the value.
+12. r[cli.host.c.abort] Cancelling a call before the guest takes its result runs its abort slot once, also after the library completed it. The flag `completed` is true when the host accepted a completion.
 13. r[cli.host.c.token] A library completes a token at most once, and uses it only until that completion returns or its abort slot returns.
 14. r[cli.host.c.bytes] `hd_complete_bytes` copies the bytes before it returns, and the guest receives them as a new `List[u8]`.
 15. r[cli.host.c.complete-types] `hd_complete_i32` completes an integer of 32 bits or fewer, `hd_complete_i64` a 64-bit integer, `hd_complete_f64` a float, and `hd_complete_bytes` a `List[u8]`.
 16. r[cli.host.c.complete-kind] A `Result` result also takes `hd_complete_error`, and a completion its result does not take fails the call. Boundary failure: `host-contract`.
-17. r[cli.host.c.handle] A returned handle's trait table comes from the same library's entry `NAME_TRAIT`, checked as a root trait's is, and the host calls its `destroy` once at the handle's last release.
+17. r[cli.host.c.handle] A returned handle's trait table comes from the same library's entry `NAME_TRAIT`, checked as a root trait's is. The host calls its `destroy` once at the handle's last release.
 18. r[cli.host.c.test] `hd test` on Wasmtime binds the C providers of a program it runs by name.
 19. r[cli.host.c.entry-unique] Two traits of one `[host]` table that would export one entry symbol `NAME_TRAIT` from one library are an error, naming both traits. Error: `invalid-manifest`.
 20. r[cli.host.c.handle-library] A handle trait that traits bound to two libraries return is an error, naming the trait and both libraries. Error: `boundary-not-safe`.
@@ -2879,19 +2923,26 @@ the `c` key of the trait's `[host]` entry:
 
 > **Why.** A cancel may race the library's completion. The completion's
 > result and the abort slot's `completed` tell the library, together,
-> exactly one outcome: the guest took the value, the host discarded it, or
+> exactly one outcome. Either the guest took the value, the host discarded it, or
 > the host refused it and the library still holds it.
 
 > **Why.** The library's entry symbol joins its name and the trait's, so
 > the name is a C identifier.
 
 > **Why.** The header comes from the checked trait, so a library built
-> against it carries the hash the program checks; a changed trait changes
+> against it carries the hash the program checks. A changed trait changes
 > the hash, and a stale library is refused.
 
 See also: [C Value Table](../lang/10-modules.md#c-value-table), [Native Package Providers](#native-package-providers).
 
 ##### Release Assets
+
+For `c = "image"`, a release targeting 64-bit Linux with GNU libc can include this library.
+
+```text filesystem-layout
+x86_64-unknown-linux-gnu-libimage.so
+SHA256SUMS
+```
 
 A tagged GitHub dependency can supply a C provider as a release asset.
 The release's `SHA256SUMS` authenticates the first download; the consumer's
@@ -2950,6 +3001,11 @@ hd release 1.2.3
 > libraries on tag push and uploads them with `SHA256SUMS` to that release.
 
 ## Synchronous Host Driver
+
+```js
+const driver = host.createDriver(instance)
+const { status, wakes } = driver.step()
+```
 
 Embedding adapters can own the event loop while reusing the core's host
 completion table. This driver uses the existing root exports; it adds no

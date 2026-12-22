@@ -448,7 +448,10 @@ try {
       const runButton = examples.nth(2).getByRole("button", { name: "Run in REPL" });
       const panel = page.locator("#repl-panel");
       const echo = panel.locator(".repl-echo");
-      assert.deepEqual(facts.examples[2].repl, { capabilities: ["Console"] });
+      assert.deepEqual(facts.examples[2].repl, {
+        capabilities: ["Console"],
+        input: [[0, 6, 0]],
+      });
       assert.match(facts.examples[2].source, /\n\ngreet!\(\)$/);
       for (let attempt = 0; attempt < 2; attempt++) {
         const previous = attempt ? await echo.elementHandle() : null;

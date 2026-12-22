@@ -55,7 +55,7 @@ See also: [Requirements and Suspension](11-requirements-and-suspension.md).
 4. r[types.never.abrupt-forms] These expressions complete abruptly: an unconditional `return`, `break`, or `continue`, propagation that exits the current body, and a call to `panic`.
 5. r[types.never.forms] Exactly six forms have type `never`: `return`, `break`, `continue`, a call to `panic`, and any other call whose result type is `never`. The sixth is an [infinite loop](06-control-flow.md#r-flow.while.infinite) that no `break` targets.
 6. r[types.never.fits] Each of them therefore fits any expected type, as in a match arm `.None => continue` or a branch `else: break`.
-7. r[types.never.not-structural] Only a value of type `never` itself fits any type. A composite type with a `never` part, such as `(never, i32)`, converts only as its own type does: `t := (panic("x"), +0)` gives `t` the type `(never, i32)`, and returning `t` as an `(i32, i32)` is an error. An expected type still reaches each element, so `let t: (i32, i32) = (panic("x"), +0)` checks. Error: `type-mismatch`.
+7. r[types.never.not-structural] Only a value of type `never` itself fits any type. A composite type with a `never` part, such as `(never, i32)`, converts only as its own type does. For example, `t := (panic("x"), +0)` gives `t` the type `(never, i32)`. Returning `t` as an `(i32, i32)` is an error. An expected type still reaches each element, so `let t: (i32, i32) = (panic("x"), +0)` checks. Error: `type-mismatch`.
 
 ```text complete lang/types/type-forms/never-break-continue.hd
 fn total(entries: List[i32?]) -> i32:
@@ -302,8 +302,8 @@ fn total(price: i64, items: List[string]) -> i64:
 7. r[types.literal.local.class.once] A literal class's type is decided once, when it meets a type or takes its default. A statement that fails to check is an error and is not checked again with other widths.
 8. r[types.literal.local.statement] A binding of an open class keeps the class. A later statement that meets a type decides the binding's type and every literal of its class.
 9. r[types.literal.local.method] A method call whose receiver is an open class settles the class at the call, to its default type. A requirement key that names an open class settles it the same way, where the key is required. A later statement does not change it.
-10. r[types.literal.local.obligation] A trait bound of a call whose argument is an open class is checked once the class's type is decided: where it meets a type, or at the end of the body.
-11. r[types.literal.local.obligation.single] When such a bound is a bound of the callee's generic parameter and exactly one implementation can satisfy it, its types decide the open classes and the unknown parts of the argument's type, as in `generic(&[1, 2])` for `fn generic[L < Like[i32]](x: &L)` and the one `impl[T] Like[T] for List[T]`. A signed literal takes no unsigned type this way. A method call's receiver and an opaque result type take no type this way. With no such implementation or several, or when a bound of the enclosing generic function may satisfy it, the bound waits by [`types.literal.local.obligation`](#r-types.literal.local.obligation).
+10. r[types.literal.local.obligation] When a call argument is an open class, its trait bound waits until the class's type is decided. That happens where the class meets a type or at the end of the body.
+11. r[types.literal.local.obligation.single] Suppose exactly one implementation can satisfy such a bound on the callee's generic parameter. Its types decide the open classes and the unknown parts of the argument's type. Consider `generic(&[1, 2])` for `fn generic[L < Like[i32]](x: &L)` and the one `impl[T] Like[T] for List[T]`. A signed literal takes no unsigned type this way. A method call's receiver and an opaque result type take no type this way. With zero or multiple implementations, the bound waits. It also waits if an enclosing generic function's bound may satisfy it. See [`types.literal.local.obligation`](#r-types.literal.local.obligation).
 12. r[types.literal.local.block] A block of two or more statements inside an expression is not part of it. A branch, arm, or closure body that is one expression is part of it.
 
 ```text mixed lang/types/literal-types/literal-first-use-conflict.hd
@@ -680,7 +680,7 @@ type Link(*Link)  # valid: a counted reference ends containment
 
 > **Why.** Rust's rule for its newtypes: a newtype holds its base value
 > inline, as a struct holds its fields. A copy of a wrapper would give two
-> owners of a base value that moves, and a newtype that contained itself
+> owners of a base value that moves. A newtype that contained itself
 > would have no finite size.
 
 See also: [Map Key Types](#map-key-types).
@@ -790,7 +790,7 @@ Recoverable errors use the prelude enum `Result`.
 2. r[types.result.prelude-name] `Result` is a prelude name; `Ok` and `Err` are its variants, not prelude names.
 3. r[types.result.construction] Values follow the ordinary enum construction rules: `.Ok(value)` and `.Err(error)` where a `Result` type is expected, or `Result.Ok(value)` and `Result.Err(error)`.
 4. r[types.result.ok-context] In particular, `.Ok(value)` without an expected `Result` type is an error. Error: `missing-contextual-enum-type`.
-5. r[types.result.bare-variant] A bare `Ok(value)` or `Err(error)` expression resolves like any other identifier. It is an error unless a declaration in scope supplies that name. Error: `unknown-name`.
+5. r[types.result.bare-variant] A bare `Ok(value)` or `Err(error)` expression resolves like any other identifier. Using either name without a declaration in scope is an error. Error: `unknown-name`.
 6. r[types.result.patterns] Results are matched with the patterns `.Ok(pattern)`, `.Err(pattern)`, and their `Result.`-qualified forms.
 
 ```text mixed lang/types/result-types/bare-ok-is-unknown-name.hd
@@ -1101,7 +1101,7 @@ fn moved(p: Point) -> Point:
 
 1. r[types.value.struct] A struct type is a value type. Each struct declaration introduces a distinct nominal type, as an enum declaration does.
 2. r[types.value.copied] Binding, assigning, passing, and returning a struct value copies it when its type is `Copy`, and moves it otherwise ([`ref.copy.moves`](13-values-and-references.md#r-ref.copy.moves)). A struct that holds a list or a map is not `Copy`. A later change to a copy leaves its source unchanged, and the reverse.
-3. r[types.value.stored-in] A struct value stored in a struct field, a list element, a map value, a tuple element, or an enum payload is a copy when its type is `Copy`, and is moved in otherwise. Reading a `Copy` one out yields a copy.
+3. r[types.value.stored-in] Storing a `Copy` struct copies it. Storing any other struct moves it. This applies to struct fields, list elements, map values, tuple elements and enum payloads. Reading a stored `Copy` struct yields a copy.
 4. r[types.value.no-view] A struct type has no readonly or `mut` view, so a struct literal or copy-update has the plain struct type.
 5. r[types.value.field-type] A field read through a struct value has the field's declared type, whatever holds the struct.
 6. r[types.value.anyval] A struct type implements `AnyVal`, so `is` with a struct operand is an error. Error: `identity-requires-references`.
@@ -1122,7 +1122,7 @@ fn same(a: Point, b: Point) -> bool:
 
 A field of a struct value changes in place only through a writable place.
 
-1. r[types.value.writable-places] A place is **writable** when it is a `let mut` binding, local or top-level, a `mut` parameter, or `mut self`. A value reached through a `&mut` reference is writable too. So are a struct field of a writable place, an element of a list in a writable place, and a value of a map in a writable place.
+1. r[types.value.writable-places] A place is **writable** when it is a `let mut` binding, local or top-level, a `mut` parameter, or `mut self`. A value reached through a `&mut` reference is writable too. The fields, list elements and map values of writable places are writable.
 2. r[types.value.let-mut] `let mut name = value` with a struct value is valid, with or without a struct annotation, and makes `name` writable.
 3. r[types.value.field-write] Assigning a struct field, with `=` or a compound assignment, requires the struct to be in a writable place.
 4. r[types.value.write-once] The assignment changes that place alone, since no other place shares its value.
@@ -1184,8 +1184,8 @@ fn invalid(parent: &mut Parent, child: &Child) -> void:
 ```
 
 > **Note.** A struct's `mut self` method takes the receiver by value, a
-> copy or a move, by [`fn.method.mut-self-value`](07-functions.md#r-fn.method.mut-self-value),
-> so a call of one needs no writable place.
+> copy or a move, by [`fn.method.mut-self-value`](07-functions.md#r-fn.method.mut-self-value).
+> Calling it needs no writable place.
 
 See also: [Struct Declarations](08-data-and-enums.md#struct-declarations),
 [Places](05-expressions.md#places),
@@ -1284,16 +1284,16 @@ fn tagged(names: List[string]) -> (List[string], List[string]):
     (names, copy)
 ```
 
-1. r[types.coll.move] `List[T]` and `Map[K, V]` are not `Copy` ([`ref.copy.list-map`](13-values-and-references.md#r-ref.copy.list-map)). Binding, assigning, passing, and returning a list or a map moves it, and so does storing one in a field, an element, or a payload ([`ref.move.sites`](13-values-and-references.md#r-ref.move.sites)). A later use of the source is an error. Error: `use-of-moved-value`.
+1. r[types.coll.move] `List[T]` and `Map[K, V]` are not `Copy` ([`ref.copy.list-map`](13-values-and-references.md#r-ref.copy.list-map)). Binding, assigning, passing, and returning a list or a map moves it. So does storing one in a field, an element, or a payload ([`ref.move.sites`](13-values-and-references.md#r-ref.move.sites)). A later use of the source is an error. Error: `use-of-moved-value`.
 2. r[types.coll.clone] `.clone()` copies a list or a map. It returns a new collection that holds a clone of each element, or of each key and value, in the same order. A later change to either leaves the other unchanged. `List[T]` implements `Clone` when `T` does, and `Map[K, V]` when `K` and `V` do.
-3. r[types.coll.element-bounds] A list's element type and a map's value type may be any type, `Copy` or not. A map's key type implements `Eq` and `Hash`, and its key operations accept non-copyable keys ([`ref.keys.owned-insert-borrowed-query`](13-values-and-references.md#r-ref.keys.owned-insert-borrowed-query)). An element or a value that is not `Copy` moves into the collection and leaves it through a method that returns it, such as `pop` or `remove`, or through a consuming loop. Otherwise it is reached through its place or a reference, and reading it out of `xs[i]` or `m[k]` by value is an error. Error: `move-out-of-place`.
+3. r[types.coll.element-bounds] A list's element type and a map's value type may be any type, `Copy` or not. A map's key type implements `Eq` and `Hash`, and its key operations accept non-copyable keys ([`ref.keys.owned-insert-borrowed-query`](13-values-and-references.md#r-ref.keys.owned-insert-borrowed-query)). A non-`Copy` element or value moves into the collection. It leaves through a method that returns it, such as `pop` or `remove`, or through a consuming loop. Otherwise it is reached through its place or a reference, and reading it out of `xs[i]` or `m[k]` by value is an error. Error: `move-out-of-place`.
 4. r[types.coll.no-identity] A list or a map has no identity. `List` and `Map` implement `AnyVal`, so `is` with one is an error. Error: `identity-requires-references`.
 5. r[types.coll.let-mut] `let mut name = value` with a list or map value is valid, with no annotation or a `List[T]` or `Map[K, V]` one, and makes `name` writable.
 6. r[types.coll.writable] Changing a list or a map needs a writable place, as a struct field write does ([`types.value.writable-places`](#r-types.value.writable-places)). A change is a call of a changing method such as `push`, or an element store.
 7. r[types.coll.writable.call] A `&mut self` method such as `push`, called on a list or a map that is no writable place, is an error. A `mut self` method needs no writable place, since it takes its receiver by value: the list or map moves into the call ([`fn.method.mut-self-value`](07-functions.md#r-fn.method.mut-self-value)). The fix-it makes the binding writable. Error: `not-writable`.
 8. r[types.coll.writable.store] An element store into such a list or map, or a field write through its element, is an error with the same fix-it. Error: `not-writable`.
 9. r[types.coll.element-place] An element of a list in a writable place is a writable place. So `xs[i] = v`, `xs[i].x = v`, and `xs[i].push(v)` change `xs` in place.
-10. r[types.coll.nested] A change through a path, such as `m[k].push(x)`, `team.members.push(x)`, or `xs[i].name = n`, changes the inner value where it is stored. A `mut self` method called on such a path takes the inner value by value: a copy when its type is `Copy`, and otherwise a move out of the place, which is an error by [`types.coll.element-bounds`](#r-types.coll.element-bounds).
+10. r[types.coll.nested] A change through a path, such as `m[k].push(x)`, `team.members.push(x)`, or `xs[i].name = n`, changes the inner value where it is stored. A `mut self` method called on such a path takes the inner value by value. A `Copy` value is copied. Otherwise the call moves the value out of its place, an error by [`types.coll.element-bounds`](#r-types.coll.element-bounds).
 11. r[types.coll.shared] A list or a map that several places share is written `*mut List[T]` or `*mut Map[K, V]`, or `*List[T]` or `*Map[K, V]` when the sharers only read it. `&mut List[T]` and `&List[T]` lend one to a call or a local without moving it. A change through a reference changes the place it refers to.
 
 ```text mixed lang/types/collection-values/list-push-short-binding.hd|lang/types/collection-values/list-store-plain-let.hd|lang/types/collection-values/collection-identity.hd
@@ -1319,7 +1319,7 @@ fn head(rows: List[List[i32]]) -> List[i32]:
 ```
 
 > **Why.** A list that every binding shares lets a callee change its
-> caller's list with no mark at the call, and a copy made on each binding
+> caller's list with no mark at the call. A copy made on each binding
 > costs a count on every copy and a check on every write. A list with one
 > owner needs neither: a copy is written `.clone()`, and sharing is
 > written `*mut` or `&mut`. Writing through the path keeps building a map
@@ -1331,7 +1331,7 @@ A value of a map is a place, as an element of a list is.
 
 1. r[types.coll.map-value] `m[k] = v` and `m[k] op= v` replace a map value. A changing method called on one, such as `m[k].push(x)`, changes it in place.
 2. r[types.coll.map-value.place] A value of a map in a writable place is a writable place. So `m[k].x = v` and `m[k].x += 1` change the value in place, as `xs[i].x = v` changes a list element.
-3. r[types.coll.map-value.missing] A field write or a changing method call through `m[k]`, when the map holds no equal key, is a checked runtime panic, as a read of `m[k]` is. Panic: `index-out-of-bounds`.
+3. r[types.coll.map-value.missing] If no key equals `k`, reading `m[k]` causes a checked runtime panic. So does writing a field or calling a changing method through `m[k]`. Panic: `index-out-of-bounds`.
 4. r[types.coll.map-value.element-reference] `&m[k]` and `&mut m[k]` are element references, which are local reference values as [Element References](13-values-and-references.md#element-references) states.
 
 ```text complete lang/types/collection-values/map-value-field-write.hd|lang/types/collection-values/map-value-reference.hd
@@ -1358,7 +1358,7 @@ This section defines generic parameters, bounds, arguments, and their compile-ti
 1. r[types.generic.type-parameter.complete] A type parameter of a generic type, function, method, trait, or implementation denotes a complete type.
 2. r[types.generic.naming] By convention, generic parameters, including row parameters, use uppercase names such as `T`, `U`, `K`, `V`, and `R`.
 3. r[types.generic.kind] The convention is style only: a parameter's kind comes from its declaration and use, never from the case of its name.
-4. r[types.limit.generic-params] An implementation may limit how many generic parameters a declaration has in scope: those of its own list and those it takes from around it, such as an implementation's lifetime parameters in its methods. Lifetime parameters are counted apart from the others. The limit is implementation-defined: `hd` allows 1,024 lifetime parameters and 1,024 others, a trait's `Self` among them.
+4. r[types.limit.generic-params] An implementation may limit how many generic parameters a declaration has in scope. Count its own list and enclosing parameters, such as an implementation's lifetime parameters in its methods. Lifetime parameters are counted apart from the others. The limit is implementation-defined: `hd` allows 1,024 lifetime parameters and 1,024 others, a trait's `Self` among them.
 5. r[types.limit.generic-params.error] A declaration over that limit is an error, reported on the first parameter past it. Error: `too-many-generic-parameters`.
 
 ```hd complete
@@ -1487,7 +1487,7 @@ fn symbolic[N < const usize](value: Fixed[i32, N + 1]) -> void:  # error: noncon
 11. r[types.generic.const.evaluate] The compiler evaluates a closed const argument while checking its use, using the parameter's declared type.
 12. r[types.generic.const.evaluate-failure] Overflow, division by zero, or an invalid shift during that evaluation is an error on the argument expression. Error: `const-evaluation-failed`.
 13. r[types.generic.const.evaluate-message] A `const-evaluation-failed` diagnostic names the failure as overflow, division by zero, invalid shift, or a string over the length limit.
-14. r[types.limit.const-string] An implementation may limit how many bytes a string takes during const evaluation, whether it is a literal, the result of `+`, or a named constant's value. The limit is implementation-defined: `hd` allows 65,536 bytes.
+14. r[types.limit.const-string] An implementation may limit how many bytes a string takes during const evaluation. This applies to literals, results of `+` and values of named constants. The limit is implementation-defined: `hd` allows 65,536 bytes.
 15. r[types.limit.const-string.error] A const argument whose evaluation reaches a longer string is an error on the argument expression, and the message names the limit. Error: `const-evaluation-failed`.
 16. r[types.generic.const.nonconstant] A runtime-dependent argument, a cast, a user trait operation, or a symbolic expression over a const parameter is an error on that argument. Error: `nonconstant-generic-argument`.
 17. r[types.generic.const.nonconstant-message] A `nonconstant-generic-argument` diagnostic says whether the expression depends on runtime data, uses symbolic const arithmetic, or contains an operation unavailable to const evaluation.
@@ -1538,7 +1538,7 @@ arguments' types may differ only in an outer `mut`:
 5. r[types.generic.infer.join.literal] An integer literal argument is not a conversion: it takes the type solved from the other arguments as its expected type, in any position. So `pick(1, large)` with an `i64` `large` solves `T = i64`.
 6. r[types.generic.infer.join.explicit.reference-values] An explicit type argument, as in `cmp::[*dyn Display](&user, label)`, is an expected type for each argument, which then converts by [Assignability And Coercion](#assignability-and-coercion), as [`types.lct.expected-trait.reference-values`](#r-types.lct.expected-trait.reference-values) allows.
 7. r[types.generic.infer.join.not-lct] This join is narrower than the [least common type](#least-common-type), and is not one of that section's constructs.
-8. r[types.generic.infer.no-bare-dyn] Call inference never solves a type parameter to a bare `dyn Tr` descriptor, so a `&dyn Tr` argument for a `&T` parameter, or a `*dyn Tr` argument for a `*T` parameter, is an error. A `T` parameter takes the trait value reference itself, as [`trait.dyn.bound.reference`](09-traits.md#r-trait.dyn.bound.reference) allows, and an explicit reference type argument, as in `pair::[&dyn Named](&named, &user)`, converts by the rule above. Error: `cannot-infer-type`.
+8. r[types.generic.infer.no-bare-dyn] Call inference never solves a type parameter to a bare `dyn Tr` descriptor. Thus a `&dyn Tr` argument for a `&T` parameter, or a `*dyn Tr` argument for a `*T` parameter, is an error. A `T` parameter takes the trait value reference itself, as [`trait.dyn.bound.reference`](09-traits.md#r-trait.dyn.bound.reference) allows. An explicit reference type argument, as in `pair::[&dyn Named](&named, &user)`, converts by the rule above. Error: `cannot-infer-type`.
 
 ```text mixed lang/types/generics/inference-from-several-arguments/generic-inference-numeric-widening.hd|lang/types/generics/inference-from-several-arguments/generic-inference-trait-value.hd
 struct User:
@@ -1855,10 +1855,10 @@ See also: [Type-Argument Default Syntax](02-grammar.md#type-argument-default-syn
 10. r[types.generic.call-cycle.fixed-callee] Only a call whose callee is fixed where it is written makes a step. That is a call of a function, a local function, a method, or a trait method whose implementation the receiver's type selects. A call through a bound or a trait value makes none.
 11. r[types.generic.call-cycle.impl-params] Each method of an implementation has its own copy of the implementation's type parameters.
 12. r[types.generic.call-cycle.projection] A type argument does not hold a type parameter that occurs only inside a projection, such as `P.Item`.
-13. r[types.limit.type-size] An implementation may limit how deeply one type nests, counted in the types on the longest path from it down to a type built from no others. The limit is implementation-defined: `hd` allows 1,000.
+13. r[types.limit.type-size] An implementation may limit how deeply one type nests. Count the types on the longest path from it down to a type built from no others. The limit is implementation-defined: `hd` allows 1,000.
 14. r[types.limit.type-size.error] A type over that limit, whether written or inferred, is an error. Error: `type-too-large`.
-15. r[types.limit.references] An implementation may limit how many references one type holds, since each is a reference position of its own ([`ref.dep.position`](13-values-and-references.md#r-ref.dep.position)). The count takes each `&` and `&mut` outside function types, each function type, each opaque type that borrows, and each suspension, and counts a part again at each use: `(R, R)` holds twice what `R` holds. A struct or enum instance counts its type arguments, not its fields. The limit is implementation-defined: `hd` allows 1,024.
-16. r[types.limit.references.error] A type over that limit, whether written or inferred, is an error. Error: `type-too-large`.
+15. r[types.limit.references] An implementation may limit how many references one type holds, since each is a reference position of its own ([`ref.dep.position`](13-values-and-references.md#r-ref.dep.position)). The count takes each `&` and `&mut` outside function types, each function type, each opaque type that borrows, and each suspension. Count each part again at each use. `(R, R)` holds twice what `R` holds. A struct or enum instance counts its type arguments, not its fields. The limit is implementation-defined: `hd` allows 1,024.
+16. r[types.limit.references.error] Written and inferred types that exceed the reference limit are errors. Error: `type-too-large`.
 17. r[types.limit.value-size] An implementation may limit how many bytes one value of a type takes, since a value lies in one block of the target's memory. The limit is implementation-defined: `hd` allows 2,147,483,647 bytes, the largest block a 32-bit address space holds.
 18. r[types.limit.value-size.error] A type over that limit is an error when building the program lays it out. This includes a value of it in a local, a parameter, a field, a payload, a list's or a map's element, or a closure's captures. A type the built program never lays out is not an error, and checking alone does not lay out types. Error: `type-too-large`.
 19. r[types.generic.const.runtime] A const generic argument contributes to compile-time identity and specialization keys but does not add a runtime parameter by itself.
@@ -1885,7 +1885,7 @@ fn nest[T](value: T, depth: i32) -> i32:
 > as a call through a bound, still meets the instantiation limit.
 
 > **Why.** A value's size depends on the target's layout, which the type
-> checker does not compute: a tuple doubled through 29 aliases over `i32`
+> checker does not compute. A tuple doubled through 29 aliases over `i32`
 > takes 2^31 bytes. So the error comes where the build lays the type out,
 > as Rust's "values of the type are too big for the target architecture"
 > does. The limit is the target's address space, not a chosen cap.
@@ -1928,8 +1928,8 @@ fn demo(u: &User) -> i32:
     *pick::[i32](&n, &n)  # T is i32; 'a takes no argument
 ```
 
-1. r[types.lifetime.declare] The generic parameter list of a function, a method, an implementation, a struct, an enum, a trait, or a `type` declaration may declare lifetime parameters beside its type parameters.
-2. r[types.lifetime.scope] A lifetime parameter is in scope wherever a type parameter of the same list is, so an implementation's lifetime parameters are in scope in its members.
+1. r[types.lifetime.declare] A generic parameter list may declare lifetime parameters alongside type parameters. This applies to functions, methods, implementations, structs, enums, traits and `type` declarations.
+2. r[types.lifetime.scope] Lifetime and type parameters in the same list have the same scope. An implementation's lifetime parameters thus extend to its members.
 3. r[types.lifetime.namespace] Lifetimes have names of their own: `'a` never collides with a type, a value, or a type parameter named `a`.
 4. r[types.lifetime.unique] A lifetime parameter that reuses the name of a lifetime parameter in scope is an error. Error: `duplicate-binding`.
 5. r[types.lifetime.unknown] A lifetime written in a declaration's header or fields must name a lifetime parameter in scope. Error: `unknown-lifetime`.
@@ -2339,7 +2339,7 @@ fn demo() -> void:
 
 ## Least Common Type
 
-r[types.lct.sites] Several constructs infer one type from several values when no expected type is available, as this table lists. An expected type that is a type parameter the enclosing call has not solved yet counts as none: the site joins first, and the call then solves the parameter from the result.
+r[types.lct.sites] Several constructs infer one type from several values when no expected type is available, as this table lists. An unsolved type parameter of the enclosing call supplies no expected type. The site joins first, and the call then solves the parameter from the result.
 
 | Construct | Values | Defined in |
 | --- | --- | --- |
@@ -2504,7 +2504,7 @@ trait. The scalar values and identity-free composites are exactly the
 implementers of the sealed `AnyVal` trait.
 
 Values without identity are immutable at their top level, or change only
-through their own place, so storing one by copy or by reference cannot be
+through their own place. Storing one by copy or by reference cannot be
 observed. An implementation may copy, share, or deduplicate such a value
 freely. A list or a map has one owner, so no copy of it exists unless
 `.clone()` makes one.
@@ -2602,6 +2602,11 @@ injection do not, which is why [Variance](#variance) excludes them.
 
 ## Union Type Syntax
 
+```hd complete
+type Flat = i32 | string | bool
+type Nested = (i32 | string) | bool
+```
+
 1. r[types.union.syntax] `A | B` writes an anonymous union type syntax with the members in source order.
 2. r[types.union.application-precedence] Type application binds more tightly than `|`, so `Box[A] | B` has `Box[A]` as its first member.
 3. r[types.union.flat-syntax] An unparenthesized chain such as `A | B | C` is one flat union syntax node with three members.
@@ -2670,7 +2675,16 @@ See also: [Names](05-expressions.md#names),
 
 ## Unsupported Type-System Extensions
 
-This section lists type-system features that hd-lang does not have.
+This section lists type-system features that hd-lang does not have. Exact-type recovery uses `Inspectable`.
+
+```hd complete
+use std.meta.Inspectable
+
+fn is_number(value: &dyn Inspectable) -> bool:
+    match value.downcast_ref::[i32]():
+        .Some(_) => true
+        .None => false
+```
 
 1. r[types.unsupported.type-test] The only runtime type test is exact-type recovery from an `Inspectable` value.
 2. r[types.unsupported.no-assertions] There are no trait-to-trait assertions, no tests on `Any` or on trait values whose trait does not extend `Inspectable`, and no type patterns in `match`.
@@ -2682,6 +2696,14 @@ See also: [Runtime Type Identity](09-traits.md#runtime-type-identity),
 
 
 ## Anonymous Parameter Types
+
+```hd complete
+fn pair(left: impl Copy, right: impl Copy):
+    pass
+
+fn demo():
+    pair(true, 42)
+```
 
 An `impl Trait[Args]` parameter lets a function accept any statically known type that meets the written bound without giving that type parameter a source name.
 
@@ -2728,7 +2750,7 @@ fn recursive() -> impl Display:  # error: recursive-value-type
 
 ### Opaque Results That Borrow
 
-An opaque result may hide a local reference that it borrows from its function's parameters, so a caller treats it as a [dependent result](13-values-and-references.md#dependent-results), whatever its hidden type is.
+An opaque result may hide a local reference that it borrows from its function's parameters. A caller treats it as a [dependent result](13-values-and-references.md#dependent-results), whatever its hidden type is.
 
 ```hd complete
 struct User:
@@ -2823,13 +2845,19 @@ type Empty = Mask[u8, 0]  # error: simd-lane-count
 
 A vector's **memory form** is the same on every target.
 
+```hd complete
+use std.simd.Simd
+
+type FourWords = Simd[u32, 4]  # 16 bytes, aligned to 16 bytes
+```
+
 | Rule | `Simd[T, N]` | `Mask[T, N]` |
 | --- | --- | --- |
 | r[types.simd.layout.bytes] Bytes | lane `i` at byte `i * size_of(T)`, little-endian | as `Simd` of the signed integer of `T`'s width, each lane 0 or all ones |
 | r[types.simd.layout.size] Size | `N * size_of(T)`, from 1 to 512 bytes, with no padding | the same |
 | r[types.simd.layout.align] Alignment | the smaller of the size and 16 | the same |
 
-1. r[types.simd.layout.place] A vector in a struct, a tuple, an enum payload, a list, a closure's captures or a suspension's frame is an ordinary part of that size and alignment.
+1. r[types.simd.layout.place] A stored vector has the size and alignment above. This applies in structs, tuples, enum payloads, lists, closure captures and suspension frames.
 2. r[types.simd.layout.registers] Which registers hold a vector is the target's choice, and no program observes it.
 
 > **Why.** Alignment stops at 16, so a list of `Simd[u8, 64]` needs no

@@ -116,7 +116,7 @@ tests:
 
     it("phase audit preserves parse precedence, unknown diagnostics and panic ownership"):
         readme := "| Error | `bad-thing` `never-named` |\n| Boundary failure | `host-contract` `bad-thing` |\n"
-        flow := "Stable panic categories are exactly `explicit-panic`. \n"
+        flow := "1. r[flow.panic.known-categories] First `time-limit`. Then `explicit-panic`.\n2. r[flow.other] Ignore `not-listed`.\n"
         cases := "path\tphase\texpectation\tspecification\na.hd\tparse\treject\tx\nb.hd\ttype\treject\tx\nc.hd\ttype\treject\tx\nd.hd\truntime\treject\tx\ne.hd\ttype\tpanic\tx\nf.hd\ttype\treject\tx\ng.hd\ttype\taccept\tx\n"
         markers := {
             "a.hd": "bad-thing",

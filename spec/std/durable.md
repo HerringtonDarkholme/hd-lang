@@ -25,11 +25,11 @@ fn charge!(cents: u32) -> u32 $ Clock:
 ```
 
 1. r[std-durable.step-do] `std.durable` declares `pub fn step_do![T < Wire, $ R](name: string, body: fn!() -> T + Wire $ R) -> T $ R`, which runs `body` as one step named `name` and returns the value `body` returned.
-2. r[std-durable.step-do.in-place] Outside a durable run and `hd test --durable`, `step_do!` calls `body` in the caller's instance, under the caller's providers, so `$.with` providers serve it and the caller sees what it changes.
-3. r[std-durable.step-do.isolated] In a durable run, `step_do!` runs `body` by [`step_run!`](remote.md#r-std-remote.steps.run.named), with its name, in a step instance that starts from the program's initial globals, as [`cli.durable.step`](../cli/command-line.md#r-cli.durable.step) says. Under `hd test --durable`, it runs `body` the same way, by [`cli.test.durable`](../cli/command-line.md#r-cli.test.durable).
+2. r[std-durable.step-do.in-place] Outside durable runs and `hd test --durable`, `step_do!` calls `body` in the caller's instance under its providers. The caller's `$.with` providers serve the call, and the caller sees its changes.
+3. r[std-durable.step-do.isolated] During a durable run, `step_do!` runs `body` by name through [`step_run!`](remote.md#r-std-remote.steps.run.named). The step instance starts from the program's initial globals under [`cli.durable.step`](../cli/command-line.md#r-cli.durable.step). Under `hd test --durable`, it runs `body` the same way, by [`cli.test.durable`](../cli/command-line.md#r-cli.test.durable).
 4. r[std-durable.step-do.nested] In a step instance, `step_do!` panics before it runs `body`, with the message ``nested step `NAME` `` for the step's name. By [`cli.durable.step.panic`](../cli/command-line.md#r-cli.durable.step.panic), the call of the step that runs in that instance panics with it. In place, a nested step runs as plain code. Panic: `durable-unsupported`.
 
-5. r[std-durable.step-key] `std.durable` declares `pub fn step_key() -> string?`. In a step of a durable run, it returns the step's key: the run's id, the step's name and the count of earlier steps of that name in the run, joined by `/`. Elsewhere, including under `hd test --durable`, it returns `.None`.
+5. r[std-durable.step-key] `std.durable` declares `pub fn step_key() -> string?`. In a durable step, it returns the step's key. The key joins the run ID, step name and count of earlier same-named steps in that run with `/`. Elsewhere, including under `hd test --durable`, it returns `.None`.
 6. r[std-durable.step-key.stable] A step that a resume runs again keeps its key, since the key holds no count of runs ([`cli.resume.step.again`](../cli/command-line.md#r-cli.resume.step.again)).
 
 ```hd complete
@@ -64,6 +64,5 @@ fn checkout!() -> string:
 1. r[std-durable.step] `std.durable` declares `pub struct Step`, limited to functions and methods by `@annotate(.Fn, .Method)`, and `pub fn step() -> Step`. A function or method written with `@step` is a [step function](../lang/14-annotations.md#r-annot.step.function).
 2. r[std-durable.step.call] Each call of a step function runs its body as one step, by [`std-durable.step-do`](#r-std-durable.step-do), named by the function's [name](../lang/14-annotations.md#r-annot.step.name). Its key's name is that name, so the step of `charge!` above in package `shop`'s module `orders` has a key such as `RUN/shop.orders.charge/0`.
 
-> **Why.** One decorator covers the common case, a whole function that is
-> one step, and the function's path names it, so a step needs no string
-> written by hand.
+> **Why.** One decorator covers the common case of a whole function acting as one step.
+> Its path names the step automatically.

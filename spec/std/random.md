@@ -40,10 +40,9 @@ fn roll() -> u64 $ Random:
 > does, so it needs no driver. A test installs a seeded provider, and
 > replay records each draw at the boundary.
 
-> **Note.** `Random.fill` and the free `fill` are the calls for a secret,
-> such as a session token (`hex_encode(fill(16))`), because the default
-> host provider draws from the system source. An [`Rng`](#rng) repeats for one seed, so it is never a
-> source of secrets.
+> **Note.** Use `Random.fill` or the free `fill` for secrets such as a session token (`hex_encode(fill(16))`).
+> The default host provider draws from the system source.
+> An [`Rng`](#rng) repeats for one seed, so it is never a source of secrets.
 
 > **Note.** A property test's random draws also come from a `Random`
 > provider, one that `std.testing` seeds from the test runner
@@ -73,7 +72,7 @@ tests:
 ```
 
 1. r[std-random.seeded.decl-ref] `std.random` declares the struct `SeededRandom`, which implements `Random`, with private fields. Code imports it, as in `use std.random.SeededRandom`. Its methods take `&mut self`, as the trait's do, so a `SeededRandom` serves as a provider through a reference to it.
-2. r[std-random.seeded.new-ref] `SeededRandom::new(seed: u64) -> *mut SeededRandom` returns a provider that `seed` starts, a new object. A provider installed from that reference, and every copy of it, draw from the one state, so a draw through the provider advances the generator the caller holds.
+2. r[std-random.seeded.new-ref] `SeededRandom::new(seed: u64) -> *mut SeededRandom` returns a new provider initialized with `seed`. A provider installed from that reference and all its copies draw from one state. Each draw advances the generator the caller holds.
 3. r[std-random.seeded.same-seed] Two providers that one seed starts return the same values for the same sequence of `next_u64` and `fill` calls.
 4. r[std-random.seeded.no-host] A `SeededRandom` draws from its own state only. It reads nothing from the host.
 

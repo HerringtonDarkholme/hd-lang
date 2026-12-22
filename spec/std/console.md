@@ -172,7 +172,7 @@ pub fn stdin() -> Stdin $ ConsoleInput
 3. r[std-console.stdin.exact] A host `Stdin` returns the input's bytes exactly as read: a `\r\n` stays two bytes, and bytes that are not UTF-8 stay as they are.
 4. r[std-console.stdin.chunks] Each `read!(max)` of the host's `Stdin` is one host call. It returns the bytes that have arrived, at most `max`, as soon as there is one, and an empty list at the end of input.
 5. r[std-console.stdin.shared] The host's `Stdin`, `read_line!`, and `read_all!` read one buffered input, so each byte goes to exactly one of them, in the order the calls ask.
-6. r[std-console.stdin.not-disposable] A `Stdin` is not a closable handle: standard input belongs to the process, not to the code that reads it, so nothing disposes it, and every `stdin()` reads the same input.
+6. r[std-console.stdin.not-disposable] A `Stdin` is not a closable handle. Standard input belongs to the process, so nothing disposes it. Every `stdin()` reads the same input.
 
 > **Why.** A line read decodes text and drops line endings. A filter that
 > copies its input, or a decoder that frames values its own way, needs
@@ -290,7 +290,14 @@ fn progress_columns() -> Result[u16, ConsoleError] $ Console:
 
 ## Standard Output Bytes
 
-The byte writers share the covering console's streams with text printing.
+The byte writers share the covering console’s streams with text printing.
+
+```hd complete
+use std.io.{stdout, Write}
+
+pub fn main!() -> void $ Console:
+    stdout().write!([255u8, 0u8]).expect("raw bytes")
+```
 
 1. r[std-console.output.handle] `Console` requires `fn stdout(&mut self) -> *mut dyn Write` and `fn stderr(&mut self) -> *mut dyn Write`, with `Write` from `std.io`.
 2. r[std-console.output.raw] A host writer preserves every byte passed to `write!`, including NUL and malformed UTF-8.

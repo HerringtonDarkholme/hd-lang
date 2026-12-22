@@ -57,15 +57,13 @@ owns what each task does.
   body checking waits for it: a module's `ModulePrep` notes whether a
   use of the module reports an error, which is what its body and finish stages ask.
   `PackageResult` waits for it, and `Collect` is created only after
-  `PackageResult`, so no program is built over an unchecked header. (The
-  design had each `Collect` wait for the `HeaderCheck`s of the units its
-  program reaches; one program per run makes the two equal, and the
-  built form needs no per-program edge list.) Its
+  `PackageResult`, so no program is built over an unchecked header. Its
   findings and use diagnostics are a `graph` entry keyed by `hdr_key`
   (crates/hd_cache/DESIGN.md §5.2), looked up before it runs.
-- **Closures and impl universes.** A unit's closure is found on demand,
-  a walk over the module graph's unit edges when a task asks; no per-unit
-  set is kept. Each solving
+- **Closures and impl universes.** A unit's closure is a lazy fold over
+  the module graph's unit edges (`contexts::Fold`): the first task that
+  asks computes each unit's reach once, as a persistent set that starts
+  from its deepest dependency's and shares its structure. Each solving
   context (a module's bodies, a `HeaderCheck`) interns the units of
   its closure that carry argument-owned impls into one `ImplUniverseId`
   ([crates/hd_check/DESIGN.md (trait solver) §3.2](../hd_check/DESIGN.md#32-owner-units)).
@@ -77,18 +75,15 @@ owns what each task does.
     in the test role through `ModulePrep(m)`'s edges to the interfaces
     of the units its `tests:` block uses, whose own chains cover the rest.
 - **Test-role checks.** A test run uses the ordinary `ModulePrep` task with role `test` for the root
-  package's modules. A module's closure is `Run::module_closure(m)`,
-  walked from the module graph's units when a task asks: `closure(m)` in the
-  ordinary role, and in the test role `test_closure(m)`, its unit's
-  closure joined with the closure of each module its `tests:` block
-  uses, dev dependencies and `std.testing` included
-  (crates/hd_cache/DESIGN.md §5.3). The check key, the body check and
-  its impl universe all read it, so a `tests:` block solves over the
-  argument-owned impls of units only test code reaches. The role's
-  `check` entry holds the `tests:` block's items; there is no
-  `TestOverlay` task. A `tests:` block's uses make no unit edge, so
-  the test role's `ModulePrep(m)` waits for the interfaces of
-  `test_closure(m)`.
+  package's modules. A module's closure is the fold over
+  `Run::module_units(m)`: its own unit, and in the test role also the
+  unit of each module its `tests:` block uses, dev dependencies and
+  `std.testing` included (crates/hd_cache/DESIGN.md §5.3). The check
+  key, the body check and its impl universe all read it, so a `tests:`
+  block solves over the argument-owned impls of units only test code
+  reaches. The role's `check` entry holds the `tests:` block's items. A
+  `tests:` block's uses make no unit edge, so the test role's
+  `ModulePrep(m)` waits for the interfaces of that wider closure.
 - **Cache checks are tasks too.** A key can be computed only when the
   deep hashes it names are known, so "compute key, look up, skip or run"
   is the first step of each `UnitIface`, `HeaderCheck` and
@@ -105,6 +100,7 @@ pub trait Spawn {
     fn add(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId;
     fn edge(&self, from: TaskId, to: TaskId);
     fn add_held(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId;
+    fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32);
     fn release(&self, id: TaskId);
 }
 pub type Exec<'a> = dyn Fn(TaskId, TaskKind, &dyn Spawn) + Sync + 'a;
@@ -119,14 +115,14 @@ became ready; the driver reports a nonzero count as an internal error.
 - **Serial.** One ready queue. `Fifo` takes tasks in the order they
   became ready, `Priority` takes the highest priority first, then
   creation order, and `Shuffled` picks by a seeded choice, which finds
-  order dependence without threads (§8.1). The queue takes the shape of
+  order dependence without threads
+  ([testing the compiler](../../docs/compiler/testing-the-compiler.md)). The queue takes the shape of
   the order it is popped in: a deque, a binary heap on (priority,
   earliest creation), or a bag emptied by `swap_remove`. Each readiness
   pushes one entry stamped with its readiness number; an `edge` into a
   ready task returns it to waiting and leaves its entry dead, and a pop
   drops dead entries as it meets them (lazy deletion). So a pop costs
-  O(1), or O(log n) for `Priority`, and an edge O(1), where the scan of
-  the whole queue per pop made n ready tasks cost n². The CLI runs it for one
+  O(1), or O(log n) for `Priority`, and an edge O(1). The CLI runs it for one
   thread; `hd_web` and the tests run it too.
 - **Pool.** `run_pool` starts `threads` graph threads and a rayon pool
   of `threads` map workers, each with `WORKER_STACK`. The graph sits
@@ -151,20 +147,19 @@ became ready; the driver reports a nonzero count as an internal error.
   outside a run map in order; a nested `run_pool` runs on its caller. A
   caller on a rayon worker only waits, so the run's depth never depends
   on the caller's stack. A task's panic stops the run and resumes on the
-  caller. This replaces a design with per-node atomics and successor
-  locks; at module granularity a run has hundreds of tasks, so one
-  short-held lock does not contend and is far simpler to get right. If the pool cannot be built, the graph runs serially. The CLI
-  uses it when the thread count is above 1: `--jobs N`, else `HD_JOBS`,
-  else the number of cores, at most 8.
+  caller. One short-held lock serves the whole graph: at module
+  granularity a run has hundreds of tasks, so it does not contend. If
+  the pool cannot be built, the graph runs serially. The CLI uses it
+  when the thread count is above 1: `--jobs N`, else `HD_JOBS`, else
+  the cores less the one-minute load average, at least 1 and at most 8
+  (`cli.jobs.default`).
 - **Granularity: items are the logical unit, not the scheduling unit.**
   The task graph is per module, never one node per item: a module's
   bodies are the body stage of one `ModulePrep` task. Inside it, a large module's bodies run as
   one batched parallel iterator on the task's pool (`par_map`), and a
-  small module's run in order. One task per
-  body would pay about 1 µs of spawn and completion work on bodies that
-  check in a few to tens of µs (half of `lib/std`'s bodies have 20 tokens
-  or fewer), and would scatter a module's bodies away from its shared
-  scope tables. Determinism, fuel, cache keys and TIR stay per item;
+  small module's run in order. A task per body would cost spawn and
+  completion work comparable to checking a small body, and would scatter
+  a module's bodies away from their shared scope tables. Determinism, fuel, cache keys and TIR stay per item;
   only scheduling coarsens.
 
 ### 6.3 Priority
@@ -177,7 +172,7 @@ order run the highest priority first, with creation order breaking ties.
 ### 6.4 Budgets, Cancellation And The Memory Cap
 
 - **Fuel** is per body (§4.15). A memo hit charges its stored steps.
-- **Cancellation** is not built: every executor runs a graph to the end.
+- **Cancellation:** none; every executor runs a graph to the end.
   `--max-errors` does not cancel checking: output is in content order, and
   counts in the summary stay exact.
 - **The memory cap** is opt-in (§4.15). `hd_command` counts compiler heap

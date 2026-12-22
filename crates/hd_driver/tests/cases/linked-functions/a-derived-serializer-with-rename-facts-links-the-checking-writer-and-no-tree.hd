@@ -1,7 +1,9 @@
 # @dump: functions
 # @build: release
 # Two members renamed to one key make an irregular walk, so the derived
-# serializer keeps the tree fallback and searches for `std.encoding.Rename`.
+# serializer writes through the checking writer, which finds the duplicate
+# key with no `JsonTree` (#3334), and searches for
+# `std.encoding.Rename`.
 use std.encoding.json.encode
 use std.encoding.{Serialize, rename}
 

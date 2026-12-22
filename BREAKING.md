@@ -29,6 +29,20 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `to_json`, `encode` and `encode_pretty` now report a tagged enum's
+  write errors at the call that causes them, as the variant streams. Only
+  a call sequence that has two errors can see a different first error:
+  - An internally tagged newtype whose payload is not an object fails
+    with `InvalidTaggedPayload` at the payload's first call. An error
+    inside that payload no longer comes first.
+  - A payload key equal to the internal tag, or an adjacent content key
+    equal to the tag, is `DuplicateKey` at that key.
+  - In an external variant written as an internally tagged newtype's
+    payload, an error before its first member has the variant's name in
+    its path.
+
+  No change is needed unless a test compares such a first error.
+
 - An argument that may read an uninitialized binding no longer rules out
   a method candidate. Where a call previously reported a type mismatch
   for that reason, it now reports `possibly-uninitialized-binding` at the

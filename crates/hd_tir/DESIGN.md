@@ -1,7 +1,4 @@
-# New Compiler Design: Body Checking And The TIR
-
-"Implementation differs" notes mark where the code does less than this
-design.
+# Compiler Design: Body Checking And The TIR
 
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
@@ -32,8 +29,8 @@ and what each body adds folds back in source order.
 A body's reports depend on whether the module already holds an error
 (`cannot-infer-type`). So the batches run only
 up to the module's first error, and the bodies after it are checked in
-order as before. This is worse: most bodies of ordinary code omit their
-row, so M1 checks them on one core.
+order. Most bodies of ordinary code omit their row, so the serial
+inference at the start of the body stage checks them on one core.
 
 **Each body is checked exactly once per run** (crates/hd_check/DESIGN.md
 (type checking) rule TC-4). A body checked early for its result type or
@@ -290,10 +287,6 @@ lexical frame. An expected context type is matched by type equality, so
 - `Suspend[T]` values, `join!` and `race!` are typed as the spec says;
   their lowering is D2's.
 
-#### 4.13.6 GADT Refinement
-
-There are no GADTs.
-
 #### 4.13.7 Tuples, Varargs And Arity
 
 There are no variadic generics ([chapter 12](../../spec/lang/12-variadic-generics.md)).
@@ -518,9 +511,8 @@ writes an empty summary, since the build stops before collection.
 
 TIR is the one typed IR of a body. The checker emits it directly while it
 checks, as Zig's Sema emits AIR and Carbon's checker emits SemIR. D2
-consumes it: collection reads it, and emission walks it under a type
-substitution to write Wasm. There is no other tree between the syntax
-tree and Wasm. The checker builds TIR only through the builder API below,
+consumes it: collection reads it, and emission writes Wasm from each
+instance's TIR body. There is no other tree between the syntax tree and Wasm. The checker builds TIR only through the builder API below,
 and D2 relies only on the invariants below.
 
 A **body** is a function or method, an init group's statements, a test
@@ -538,6 +530,8 @@ The encoding is `hd_tir::ir::Body` (`src/ir.rs`):
 pub struct Body {
     pub item: DefId,
     pub kind: BodyKind,                 // u8: Fn | Init | TestCase | Fact | Default | DeriveInstance | Handle
+    pub phase: Phase,                   // Checked, Lowered (a count shim, built lowered) or Elaborated
+    pub instance: bool,                 // an instance's body: concrete types, chosen trait calls; hashed
     // instructions, by Inst
     pub tags: Vec<Tag>,                 // 1 B
     pub data: Vec<[u32; 2]>,            // 8 B; operands, meaning set by the tag's schema
@@ -546,19 +540,31 @@ pub struct Body {
     pub extra: Vec<u32>,                // records: a length word, then that many words
     // locals: parameters, user bindings, pattern bindings, by LocalId
     pub local_ty: Vec<Ty>, pub local_name: Vec<Symbol>, pub local_syn: Vec<NodeIdx>,
-    pub local_flags: Vec<u8>,           // READ | ASSIGNED | MUTATED | CAPTURED | CAPTURED_ASSIGNED | PARAM | SHORT | NOT_YET
+    pub local_flags: Vec<u16>,          // READ | ASSIGNED | MUTATED | CAPTURED | CAPTURED_ASSIGNED | PARAM | SHORT
+                                        // | NOT_YET | VIEW | COPY_CAPTURE | UNREAD_SLOT
     // sub-bodies, by SubId: 0 is the body itself, then one per closure in creation order
     pub sub_root: Vec<u32>, pub sub_params: Vec<Range32>, // nesting comes from Topology
-    pub sub_flags: Vec<u8>,             // GENERIC
+    pub sub_flags: Vec<u8>,             // GENERIC | EXCLUSIVE | BORROWED_RESULT | ONCE | FRAME_ENV
     pub label_inst: Vec<u32>,           // by LabelId: the Loop or Block a Break or Continue targets
     pub cap_local: Vec<LocalId>,        // by CaptureId; one closure's captures are contiguous
-    pub cap_mode: Vec<CaptureMode>,     // Copy | Move | Shared; written once, at finish
+    pub cap_mode: Vec<CaptureMode>,     // Copy | Move | Shared | Frame; written once, at finish
     pub consts: Vec<(Ty, u64)>,         // body-local constants, by constant Ref
     pub strings: Vec<Box<str>>,         // string constants' text
     pub label: Box<str>,                // what a Fact body is attached to, for panics
     pub fallback: Vec<[u32; 2]>,        // overflow checks on a literal's usize default; outside the hash
-    pub exit_drops: Vec<(SubId, LocalId)>, // the ownership passes' exit set; the wire's owned section
-    pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block); the wire's owned section
+    pub held_args: Vec<(u32, u32)>,     // a call whose result a bare reference binding stores, and the argument it holds
+    pub loan_slots: Vec<LoanSlot>,      // per-call origin groups and reference fragments
+    pub const_inits: Vec<(DefId, Ty, [u32; 2])>, // an init body's scalar constant-initialized bindings
+    pub const_values: Vec<(DefId, Ty, Range32)>, pub const_words: Vec<u32>, // the same, for values of several words
+    // the ownership passes' output, empty in the checker's TIR; the wire's owned section
+    pub exit_drops: Vec<(SubId, LocalId)>, // the exit set
+    pub storage: Vec<(SubId, LocalId, Storage)>, // where a local lives when not in Wasm locals
+    pub cancel: Vec<(u32, u32)>,        // each suspension point's cancel block: (point, block)
+    pub forwarded_reads: Vec<(u32, u32)>, // unary RC forwarding identities
+    pub tail_calls: Vec<u32>,           // calls a release build may lower as tail calls
+    pub exit_tree: Vec<[u32; 3]>, pub exits: Vec<(u32, u32)>, pub exit_empty: Vec<(u32, LocalId)>, // exit chains
+    pub anchors: Vec<u32>,              // per pass-made instruction, the checker's instruction it came from
+    pub inlined: Inlined,               // the inliner's provenance rows
 }
 pub struct Inst(pub u32);
 pub struct Ref(pub u32);   // bit 31 clear: an Inst's value; set: a row in this body's consts
@@ -616,7 +622,7 @@ in `src/ir.rs`, so every encoding goes through it.
   `Body::decode_place` decodes one, and its text form is
   `[*$0 .1 as .2]`. `Read`, `Store` and `Ref` take a place
   (below).
-- **Sizes.** 17 bytes per instruction plus its `extra` records; 13 per
+- **Sizes.** 17 bytes per instruction plus its `extra` records; 14 per
   local.
 
 ##### Instruction Catalog
@@ -664,6 +670,7 @@ holds.
 | `RowAdapt` | `fn ... $ R1` → `fn ... $ R2`, supertrait-only entailment | typed `TyList` of `(required K, whole supplier H)` pairs | wrap the callable, projecting checked suppliers from its invocation context and forwarding uncovered row-tail entries |
 | `Supertrait` | child trait value → parent trait value | none: the target type names the parent | re-table: load the parent's vtable from the child's |
 | `SuspendFnToCtor` | `fn!` type → constructor type | none | none, or a thin adapter |
+| `ClosureToFn` | a closure's own type → its signature's function type (`fn.closure.coerce`) | `NONE`, or `CLOSURE_IN_FRAME` after the passes | a new closure object whose payload is the value's image, which takes the value's counts |
 | `Identity` | `T` → `T` | none | none: a least-common-type slot whose value needed no conversion |
 | `RefToTraitValue` | `&S` or `&mut S` → `Tr`, inside a trait value reference's `get`, or inside a counted provider reference | none | box the reference itself, with a dispatch table at `S`'s impl that reads through it or passes it per slot (crates/hd_wasm/DESIGN.md §15.2, "Trait value references") |
 | `RefAsProvider` | `&dyn K` or `&mut dyn K` → `K`, the provider slot of a requirement key | none | the reference is the payload; the vtable is the one its `get` returns, which no call reads (crates/hd_wasm/DESIGN.md §15.2, "Providers of reference traits") |
@@ -723,7 +730,7 @@ a kind and a full 32-bit value.
 | `Impl` | the impl's `DefId` | a written, derived, delegated, generated, numeric-family or tuple-template impl |
 | `Bound` | the bound's index in the parameter environment | dispatch through a bound in scope; static in every instance |
 | `TraitValue` | the trait's `DefId` | the self type is a trait value of this trait or a subtrait: a vtable call, through `Call` or `Await` |
-| `Builtin` | a `BuiltinImpl` number | a sealed trait answered from the type's form: `Any`, `AnyVal`, `AnyRef`, `Inspectable`, `Tuple`, `Num`, `Integer`, `Float`, `Suspend` |
+| `Builtin` | a `BuiltinImpl` number | a sealed trait answered from the type's form, such as `Any`, `AnyRef`, `Tuple` or `Copy` |
 
 These are the solver's `Evidence` values
 ([crates/hd_check/DESIGN.md (trait solver) §8.1](../hd_check/DESIGN.md#81-what-a-holds-answer-carries))
@@ -780,10 +787,9 @@ remain:
 | `RefIdentity` | a: reference | std's `RefIdentity` (`identity_of`) |
 
 **Places** ([docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#reads-stores-and-references)).
-After stage 1 of TIR v2 every reference is a `Ref`, every read through
-a reference a `Read`, and every write a `Store`; stage 2 makes every
-plain read of a local or a top-level binding a `Read` too (`[$l]`,
-`[@g]`, each naming its mark), and every read of a field: `[%v .k]` of a struct,
+Every reference is a `Ref`, every read of a place a `Read` and every
+write a `Store`. That covers a plain read of a local or a top-level
+binding (`[$l]`, `[@g]`, each naming its mark) and every read of a field: `[%v .k]` of a struct,
 newtype or tuple value (embedded fields included; the base's access
 carries to the field's type), `[*%o .k]` of a compiler-supplied data
 object, and `[%v as .V .k]` of a payload. `Body::read_step` names the
@@ -813,8 +819,7 @@ is rebuilt once (`own::splice`). A base used as a value too (a match's
 scrutinee, an intrinsic's operand) keeps its read. A place rooted at a
 local lies in the local itself only when every step is a field or a
 variant (`Body::local_in_place`); a `Store` or `Ref` through a
-dereference writes or addresses a referent, not the local, and the passes and the verifier read it so. The old
-path's TIR keeps the base reads.
+dereference writes or addresses a referent, not the local, and the passes and the verifier read it so.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
@@ -826,11 +831,11 @@ path's TIR keeps the base reads.
 value); a local or global root is no value.
 
 **Ownership** ([docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#ownership-statements)).
-The ownership passes write these after decoding; the checker never does
-(invariant 22), and only an owned body's wire form carries them (the
-owned section, below). Each has a place in a and nothing in b, and its
-type is `void`. No collection shares a buffer, so no statement tests or
-makes one unique; tag codes 33 and 59 stay unused.
+The ownership passes write these after decoding (invariant 22). The
+checker writes only the pointer loans, `LoanBegin` and `LoanClose`.
+Each has type `void`. The full catalog, with `Retain`, `Release`, `Box`,
+`LoanEnd` and `OwnLoans`, is in
+[docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#ownership-statements).
 
 | Tag | Meaning |
 | --- | --- |
@@ -906,7 +911,7 @@ is a run ID.
 | Source | TIR |
 | --- | --- |
 | `a \|> f(_, b)` | `a`'s instructions, then `Call` with `a` in the placeholder's slot |
-| `"x $y"` | `Call`s measure each piece, allocate one result, and write its bytes ([`expr.interp.builder.sized`](../../spec/lang/05-expressions.md#r-expr.interp.builder.sized)); a custom `Display.write` runs once and its text is retained for assembly; `b.push("x $y")` measures its pieces the same way and, once every value that is not a name or a field path is evaluated, writes them into room `b` makes for their total ([`expr.interp.builder.push`](../../spec/lang/05-expressions.md#r-expr.interp.builder.push)); `x.to_string()` there writes `x` ([`expr.interp.to-string`](../../spec/lang/05-expressions.md#r-expr.interp.to-string)) |
+| `"x $y"` | `Call`s measure each piece, allocate one result, and write its bytes ([`expr.interp.builder.sized`](../../spec/lang/05-expressions.md#r-expr.interp.builder.sized)); a custom `Display.write` runs once and its text is retained for assembly; `b.push("x $y")` is the same build and an ordinary push, which the optimized pipeline may forward into `b`'s room ([`expr.interp.builder.push`](../../spec/lang/05-expressions.md#r-expr.interp.builder.push)) |
 | string prefixes, literal suffixes (`10ms`) | `Call` of the resolved prefix or suffix function |
 | `x[i]`, `x[i] = v` | `Call` of the resolved index or set method |
 | `x += y`, and the other compound assignments | the place's operands evaluated once (their `Ref`s used twice), `Prim` or a trait `Call`, then a `Store` of the place or a set `Call` |
@@ -973,8 +978,8 @@ unwraps the newtype.
 /// What the checker calls (src/ir.rs).
 impl TirBuilder {
     fn konst(&mut self, index: u32) -> Ref;
-    fn local(&mut self, ty: Ty, name: Symbol, flags: u8, syn: NodeIdx) -> LocalId;
-    fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref;
+    fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId;
+    fn get(&mut self, l: LocalId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref;
     fn set(&mut self, l: LocalId, v: Ref, syn: NodeIdx);
     fn prim(&mut self, op: u32, args: &[Ref], ty: Ty, syn: NodeIdx) -> Ref;
     fn call(&mut self, callee: &Callee, args: &[Ref], prov: Providers, ty: Ty, syn: NodeIdx) -> Ref;
@@ -1132,7 +1137,7 @@ The verifier checks each of these:
     between; no `borrow` value is live across a write to an overlapping
     place, or across a suspension point unless it views an owned value,
     which no other code reaches while the body waits and the frame keeps
-    to its consumer (a guard's view of its scrutinee, #3137), a reference
+    to its consumer (a guard's view of its scrutinee), a reference
     parameter's referent, or a field of a parameter the body never
     stores. Every `Read` has a decided mode, the exit
     set names locals of the body, sorted, and each `FlagSet` and
@@ -1151,7 +1156,7 @@ The verifier checks each of these:
     (`ir/lift.rs`): its code is collection's closure instance at the
     item's arguments followed by its own; an instance body makes a bound
     one a plain sub-body and empties an open one, so it holds none.
-26. **The checker's read marks hold** (#3095, `ir::marks`): the checker
+26. **The checker's read marks hold** (`ir::marks`): the checker
     marks each read `copy` when its type copies, `move` when its value
     moves where it is used, and `borrow` when every use only lends it.
     A `copy` read's type copies; no use of a place follows its `move` on
@@ -1197,7 +1202,6 @@ Those test-only queries do not require a second checker-facing fact API.
     (`finish_tolerating`).
   - 5: only that labels exist and are written.
   - 6: only the cleanup-suite half (`cleanup_suite_violations`).
-  - 7: only the rows that exist; no body writes one yet.
   - 12: only that the row exists.
   - 15: only the operands, for a `DefaultCall` passed to a `Call` or
     `Await`.
@@ -1285,7 +1289,8 @@ Those test-only queries do not require a second checker-facing fact API.
   instance, after the folds and the inliner; their output never reaches
   the `check` entry (a dev build stores some owned bodies in `owned`
   entries, docs/compiler/tir-v2.md "Where and when the passes run"). They read
-  places the checker roots at their local (above). Built so far:
+  places the checker roots at their local (above). The main stages
+  (`own::run`):
   insertion (`own/insert.rs`): copies, drops and the exit set; a list
   or a map is a std struct that no statement counts or checks for
   sharing; then
@@ -1324,7 +1329,7 @@ Those test-only queries do not require a second checker-facing fact API.
 | --- | --- |
 | hashed length | `u32`: the byte length of the hashed prefix |
 | tables | the body's own entry-local string, path and type tables; every `Symbol`, `DefId` and `Ty` in that body is a row in them |
-| item, kind, phase | the item's path row, the body kind, and `Phase` (checked or instance), hashed so an instance body's hash differs from its item's checked body's |
+| item, kind, phase | the item's path row, the body kind, the `Phase` and the instance mark, hashed so an instance body's hash differs from its item's checked body's |
 | columns | `tags`, `data`, `ty`, `extra`, the local, sub-body, label and capture columns, `consts`, `strings`, `label`; ID words of `extra` remapped by `id_words`, other words copied |
 | locations | `syn`, `local_syn`, `fallback`: after the hashed prefix |
 | owned section | an owned body's pass columns, `exit_drops` to `inlined`, its frames' callees as path rows; written only when one is non-empty |
@@ -1400,8 +1405,7 @@ no tie falls back to an ID (tsgo #64589). Exact duplicates are dropped.
   re-parsing each fix-it at emission. `hd lint --fix` additionally applies
   only lint fixes proven behavior-preserving.
 - Kinds include did-you-mean names, missing `use` lines, `let mut`,
-  inserting `dyn`, and the fix-its the spec names. Code-generating
-  fix-its come later.
+  inserting `dyn`, and the fix-its the spec names.
 
 **Rendering.**
 

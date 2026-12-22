@@ -64,10 +64,10 @@ trait Arbitrary:
 
 1. r[std-testing.choices.declare-ref] `std.testing` declares `Choices` and `Arbitrary`. Neither is a prelude name. `Choices` is a struct that a generator takes behind `&mut`, as `&mut Choices`, and each member above takes `&mut self`, so every draw advances the one source.
 2. r[std-testing.choices.from-case] `std.testing` creates the `Choices` of each generated case from the [`CaseRequest`](#runner-capabilities) that the runner returns. Each draw is a choice node, and `Choices` reports each node's keys to the runner, so the runner can replay and shrink a case.
-3. r[std-testing.choices.node-kind] A choice node is an integer node or a float node. `int`, `bool`, `choose`, and the continue bits of `list`, `map`, and `string` draw integer nodes; `float` and the default `f32` and `f64` generators draw float nodes.
-4. r[std-testing.choices.node-key] A node's keys order its values from the simplest, whose keys are all 0, as Hegel's choice indexes do. An integer node has one key: the value's distance from the simplest, counting the value above the simplest before the value below it at the same distance. So the key of a whole `u64` range is the value, and that of a whole `i64` range runs 0, 1, -1, 2, -2, and so on.
+3. r[std-testing.choices.node-kind] A choice node is an integer or float node. `int`, `bool`, `choose` and the continue bits of `list`, `map` and `string` draw integer nodes. `float` and the default `f32` and `f64` generators draw float nodes.
+4. r[std-testing.choices.node-key] A node's keys order its values from the simplest, whose keys are all 0, as Hegel's choice indexes do. An integer node has one key based on distance from the simplest value. At equal distances, the higher value comes first. Over the whole `u64` range the key equals the value. Over the whole `i64` range the values in key order are 0, 1, -1, 2, -2, and so on.
 5. r[std-testing.choices.int-node.one] One integer node covers any range of any integer type, so no range needs two nodes.
-6. r[std-testing.choices.float-key] A float node has two keys: the rank of its magnitude, then 1 when its sign is negative, else 0. Magnitudes rank `0.0` first, then the integral values below 2^56 in increasing order, then every other finite value, then infinity, then NaN. Those other values rank by their exponent's distance from that of `1.0`, the exponents of `1.0` and above first, then by their fraction with the bits reversed. So `0.0` is simpler than `-0.0`, and `1.5` is simpler than `1.25`.
+6. r[std-testing.choices.float-key] A float node's first key ranks its magnitude. The second is 1 for negative signs and 0 otherwise. Magnitudes rank `0.0` first, then integral values below 2^56 in increasing order, then other finite values, infinity and NaN. Other finite values rank by exponent distance from `1.0`'s exponent, preferring exponents at or above it. Reversing the fraction bits breaks ties. Thus `0.0` is simpler than `-0.0`, and `1.5` is simpler than `1.25`.
 7. r[std-testing.choices.float-nan] A float node holds one NaN, the quiet NaN of its width. No other NaN payload is drawn.
 8. r[std-testing.choices.continue-bit] Before each element, `list`, `map`, and `string` draw a continue bit: an integer node of `0..=1` whose simplest value, `0`, ends the collection. No bit is drawn once the collection holds `max` elements. So the nodes of an element and its bit can be deleted together, and what remains is a shorter collection.
 9. r[std-testing.choices.no-size] `Choices` has no size: no member reads or sets one, and no option of `it_prop` or `it_prop_with` sets one.
@@ -75,7 +75,7 @@ trait Arbitrary:
 11. r[std-testing.choices.map.duplicate] When `key` draws a key that the map already holds, the later value replaces the earlier one. So the map may hold fewer entries than were drawn.
 12. r[std-testing.choices.choose.empty] `choose` on an empty list panics. Panic: `explicit-panic`.
 13. r[std-testing.choices.int-range.empty] An `int` range that holds at most one value, such as `5..5`, `5..=5`, or `6..=5`, returns its `start` and records no draw.
-14. r[std-testing.choices.int-range.convert] `int` works through the [`Integer`](num.md#r-std-num.u64.members) conversions, so any integer type is a valid `N`, and the range may span the whole type, `0..=255` for `u8` or `0..=18446744073709551615` for `u64`. It never converts a value to text.
+14. r[std-testing.choices.int-range.convert] `int` uses the [`Integer`](num.md#r-std-num.u64.members) conversions, so any integer type is a valid `N`. The range may span the whole type, such as `0..=255` for `u8` or `0..=18446744073709551615` for `u64`. It never converts a value to text.
 15. r[std-testing.choices.float-range.end] A `float` range whose `inclusive` is `false` never returns its `end`, and one whose `inclusive` is `true` may. A range whose `start` is not below its `end` returns `start` and records no draw.
 16. r[std-testing.arbitrary] `Arbitrary` gives a type its default generator, which `it_prop` and `Choices.draw` use.
 17. r[std-testing.arbitrary.std] `std` implements `Arbitrary` for the primitives, `string`, `List[T]`, `Map[K, V]`, `T?`, `Result[T, E]`, and tuples, each when its type arguments implement it.
@@ -86,7 +86,7 @@ trait Arbitrary:
 22. r[std-testing.prop.origin] A failure's origin is its panic category, its site, and the site's caller. The site is the first frame of the failure's trap outside the runtime's helpers and `@track_caller` functions, as the failure report picks it ([`cli.test.report.frame`](../cli/command-line.md#r-cli.test.report.frame)). The caller is the next such frame.
 23. r[std-testing.prop.origin.equal] Two origins are equal when their categories and sites are, and, when the site is in a std function, their callers are too. So the two callers of one std assertion stay apart, and user code compares by its site. Sites compare as Wasm function indexes and byte offsets, within one run.
 24. r[std-testing.prop.origin.exhaustion] The origin of a `stack-exhausted`, `heap-exhausted`, or `time-limit` failure is its category and the outermost frame inside the std body of the property case. With no such frame on the stack, it is its category alone. The frame that runs out moves with the input; the outermost one does not.
-25. r[std-testing.prop.outcome] Each case of a property test ends in one outcome: passed, discarded, an invalid replay, past its draw limit, or failed. When several apply, the first of these wins: a resource failure (`stack-exhausted`, `heap-exhausted`, `time-limit`); the case's first invalid replay, discard, or draw past the limit; any other failure; a pass. So a fatal failure is never masked, and a panic after a discard is a discard.
+25. r[std-testing.prop.outcome] Each property case has one outcome. A resource failure (`stack-exhausted`, `heap-exhausted`, `time-limit`) takes precedence. Next comes the first invalid replay, discard or draw past the limit. Any other failure comes next, followed by a pass. So a fatal failure is never masked, and a panic after a discard is a discard.
 26. r[std-testing.prop.replay-valid] Whether an exact replay read the nodes it was given is kept apart from its outcome. A replay that fails as it did before counts as reproducing the failure only when it was valid.
 27. r[std-testing.prop.reproduce] A failure found in a shared instance is replayed in a fresh one. When that replay fails at another origin, a second fresh replay decides. When it fails at the first replay's origin too, that failure is shrunk, and its report says where the case first failed. Otherwise the property fails as nondeterministic, with its input and seed, without shrinking or saving a regression.
 28. r[std-testing.prop.expect-panic] A property test with `expect_panic` passes when a case fails with a panic of that category. That failure is neither shrunk nor saved.
@@ -94,20 +94,20 @@ trait Arbitrary:
 30. r[std-testing.prop.examples] Each input in `examples` runs first on every run, before the saved regression streams and the generated cases.
 31. r[std-testing.prop.discard] A case that `assume` discards, or that draws past its limit, does not count toward `cases`. The runner generates another case in its place.
 32. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
-33. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded or draw past their limit, as Hypothesis's `filter_too_much` health check does.
+33. r[std-testing.prop.discard-limit] Count cases discarded or past their draw limit. If the count exceeds 10 times `cases`, the property test fails, as in Hypothesis's `filter_too_much` health check.
 34. r[std-testing.prop.draw-overrun-health] A property test fails on its twentieth generated draw-limit overrun before ten generated cases pass.
 35. r[std-testing.prop.draw-overrun-health.message] The diagnostic names the draw limits and overrun count, and advises raising the limit or drawing less per case.
 36. r[std-testing.prop.draw-overrun-report] Whenever a case ends past its draw limit, the property's result line reports the overrun count and draw limits.
 37. r[std-testing.prop.draw-overrun-phases] Replay and shrink overruns contribute to that report, but not to the generation health check.
 38. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk nodes in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
-39. r[std-testing.prop.regression-format] The file starts with the line `hd-choices 2`, its format and version, then a space and the failure's panic category. One line follows for each node, in order: `i` and the integer's value in decimal, or `f` and the float's bits as `0x` and 16 hex digits.
+39. r[std-testing.prop.regression-format] The first line contains `hd-choices 2` (the format and version), a space and the failure's panic category. Each node follows on its own line in order. An integer uses `i` and its decimal value. A float uses `f` and its bits as `0x` followed by 16 hex digits.
 40. r[std-testing.prop.regression-unsupported] A file without that first line is in another format. The runner ignores it, and the property's report notes: "Ignoring a regression entry from an unsupported format. The property will run with normal generation." Nothing promises that the old failure is found again.
 41. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved nodes exactly, by [`std-testing.replay.exact`](#r-std-testing.replay.exact), before it generates new cases.
 42. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
-43. r[std-testing.prop.shrink-fresh] A shrink attempt runs in a fresh program instance, except one that follows a passing attempt, which reuses that attempt's instance as later cases do. A failure from a reused instance becomes the shrunk failure only after it fails again in a fresh one; when it does not, every later attempt runs fresh. Every attempt runs fresh when the failure's reproduction found state dependence, and with [`hd test --shrink-fresh`](../cli/command-line.md#r-cli.test.shrink-fresh).
+43. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance unless the preceding attempt passed. After a pass, the next attempt reuses that instance as later cases do. A reused instance's failure counts as the shrunk failure only if it recurs in a fresh instance. Otherwise every later attempt runs fresh. All attempts run fresh if reproduction found state dependence or [`hd test --shrink-fresh`](../cli/command-line.md#r-cli.test.shrink-fresh) is set.
 44. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
 45. r[std-testing.prop.shrink-timeout] A shrink attempt that runs past its time limit ends shrinking, on every host. The property reports and saves the smallest failure that shrinking had kept, or the failure it started from.
-46. r[std-testing.prop.validate] Before it reports a shrunk failure, the runner replays its nodes exactly in a fresh instance. When that replay does not fail at the same origin, the runner walks back through the earlier improvements, newest first, and reports the first that does, or else the failure shrinking started from.
+46. r[std-testing.prop.validate] Before reporting a shrunk failure, the runner replays its nodes exactly in a fresh instance. If replay does not fail at the same origin, the runner tries earlier improvements, newest first. It reports the first that fails at the same origin, falling back to the original failure.
 47. r[std-testing.prop.counters] The report of a shrunk failure shows the shrink session's counters after the input, as `shrink: attempts A, improvements I, cache hits C, validation runs V`. A counts every shrink attempt run, fresh confirmations included, and I the improvements kept. C counts the attempts a cache answered without running, none before the engine has a cache. V counts the fresh replays that reproduced or validated the failure.
 
 ```text complete std/testing/property-tests/choices-arbitrary.hd|std/testing/property-tests/choices-generic-draws.hd
@@ -162,7 +162,7 @@ so the example above is an error.
 
 1. r[std-testing.limit.nodes] Each case draws at most 256 choice nodes.
 2. r[std-testing.limit.buffer-bytes] Each case's draw buffer holds at most 16,384 bytes, including its header.
-3. r[std-testing.limit] Each case has a draw limit. A case that tries to draw past it stops drawing: that draw and every later one return their simplest values, and the body does not run. A case that draws exactly the limit runs its body.
+3. r[std-testing.limit] Each case has a draw limit. Trying to exceed it stops drawing and skips the body. That draw and all later draws return their simplest values. A case that draws exactly the limit runs its body.
 4. r[std-testing.limit.no-api] No member of `Choices` reads or changes the limit.
 5. r[std-testing.limit.bytes] A case whose next node or span does not fit its [draw buffer](#r-std-testing.runner.buffer) stops drawing, as when it draws past the limit.
 6. r[std-testing.limit.every-draw] The limit applies to every draw from the case's `Choices`, including a hand-written generator's. So a recursive generator whose simplest draws choose a leaf ends.
@@ -448,7 +448,7 @@ pub fn snapshot_file(text: string) -> void $ TestRunner:
 4. r[std-testing.snapshot-file.path] `snapshot_file` keeps its file at `<package root>/__snapshots__/<module>/<test-slug>-<n>.snap`, whose parts the table below defines.
 5. r[std-testing.snapshot-file.missing] When that file does not exist, the test case fails, except in an update run, as `hd test --update` makes, which records the file.
 6. r[std-testing.snapshot.mismatch] When `text` differs from the expected text, `snapshot` or `snapshot_file` fails as a failed assertion does. Panic: `assertion-failed`.
-7. r[std-testing.snapshot.update] In an update run, as `hd test --update` makes, of an `it` test case, a `snapshot` call whose `text` differs from the expected text records `text` and the place of the call with the test runner. The call returns instead of failing. The runner then rewrites the call's `expect` by [`cli.test.snapshot.update`](../cli/command-line.md#r-cli.test.snapshot.update).
+7. r[std-testing.snapshot.update] In an `it` test case, `hd test --update` enables an update run. When `text` differs from the expected text during an update run, `snapshot` records `text` and the call site with the runner. The call returns instead of failing. The runner then rewrites the call's `expect` by [`cli.test.snapshot.update`](../cli/command-line.md#r-cli.test.snapshot.update).
 8. r[std-testing.snapshot-file.missing-panic] A missing snapshot file outside an update run fails the same way. Panic: `assertion-failed`.
 9. r[std-testing.snapshot-file.runner] `snapshot_file` has the requirement row `$ TestRunner`. It calls [`snapshot_check`](#r-std-testing.runner.snapshot-check) on the `TestRunner` provider that covers the call, and fails as above when the result is not empty, showing it.
 
@@ -615,14 +615,21 @@ tests:
 
 ## Runtime Skipping
 
+```hd complete
+use std.testing.{it, skip}
+
+tests:
+    it("needs a network"):
+        skip("no network in this environment")
+```
+
 1. r[std-testing.skip.declare] `std.testing` declares `skip(reason: string) -> never $ TestRunner`.
 2. r[std-testing.skip.outcome] `skip(reason)` ends the running test with an ignored outcome and that reason, without running the body's remaining code.
 3. r[std-testing.skip.cleanup] Skipping runs no pending guest `using` cleanups, as with [`flow.cleanup.panic`](../lang/06-control-flow.md#r-flow.cleanup.panic); the runner releases host resources when the instance ends.
 
-> **Why.** A platform or tool check can decide to skip at runtime. As in
-> Go's [`testing.SkipNow`](https://pkg.go.dev/testing#T.SkipNow), a skip is distinct from passing or failing.
-> hd has no guest cleanup unwinding, so call `skip` before acquiring
-> resources when possible.
+> **Why.** A platform or tool check can decide to skip at runtime.
+> As in Go's [`testing.SkipNow`](https://pkg.go.dev/testing#T.SkipNow), a skip differs from a pass or failure.
+> Call `skip` before acquiring resources when possible because hd has no guest cleanup unwinding.
 
 > **Note.** `ignore` requires a string literal by
 > [`module.testing.it.options-strings`](../lang/10-modules.md#r-module.testing.it.options-strings).
@@ -684,21 +691,21 @@ pub struct CaseRequest:
 6. r[std-testing.runner.examples-done] Once the property engine has no case left to run, `request` ends the case instead of returning, and the runner counts the case as discarded.
 7. r[std-testing.runner.show-before-body] `std.testing` calls `show` once for each case, after it has drawn or taken the input and before the property body runs.
 8. r[std-testing.runner.choices] Each `Choices` holds its case's `TestExecution` provider, a `&mut dyn TestExecution`, so it records its draws through it with no requirement row, by [`req.use.value.flow`](../lang/11-requirements-and-suspension.md#r-req.use.value.flow).
-9. r[std-testing.runner.replay] In a guided replay, a node takes the value its keys in `replay` name under the node's own range. A node whose keys name no value of that range, or that `replay` holds no keys for, takes its simplest value, and keys left over are dropped. In a fresh case every node is fresh.
-10. r[std-testing.replay.exact] An exact replay gives each node the value `replay` holds for it when the node's kind matches and its range holds the value, even if the range changed. A missing node, a node of another kind, or a value out of range makes the case an invalid replay, which stops its drawing.
+9. r[std-testing.runner.replay] In a guided replay, a node takes the value its keys in `replay` name under the node's own range. Missing keys or keys naming no value in that range give the node its simplest value. Leftover keys are dropped. In a fresh case every node is fresh.
+10. r[std-testing.replay.exact] An exact replay uses the recorded value if the node's kind matches and its current range contains that value. The range itself may have changed. A missing node, a different kind or an out-of-range value makes the replay invalid and stops drawing.
 11. r[std-testing.replay.exact.extra] A node of an exact replay that the case did not read makes the case an invalid replay too. An invalid replay never runs its body.
 12. r[std-testing.replay.uses] The runner replays a shrink candidate guided, and a reproduction of a failure exactly.
 13. r[std-testing.runner.record-every] `Choices` writes every node to the case's draw buffer, replayed or fresh, before it uses the value. So the runner reads the case's nodes even when the case then panics.
 14. r[std-testing.runner.buffer] A generated case's draw buffer is a byte-bounded room in its instance's heap, which grows as the case draws. Its bytes move before the runner hears its new address. It starts with a header that holds the buffer's format version and the case's status, then the length and capacity of its entries. Each node, and the start and stop of each span, is an entry. The span of a collection element follows its continue bit, and `Choices.draw` makes a span too.
-15. r[std-testing.runner.buffer.prefix] Each entry is written before the header's length moves past it. So after a trap the buffer holds a readable prefix of the case's nodes, which the runner reads instead of the nodes `show` would have read. A span that a trap left open ends at the buffer's end.
+15. r[std-testing.runner.buffer.prefix] Each entry is written before the header's length moves past it. After a trap the runner reads the buffer's readable prefix in place of the nodes `show` would have read. A span left open by a trap ends at the buffer's end.
 16. r[std-testing.runner.buffer.format] The runner reads only the format version it knows, and reports any other as an internal error.
 17. r[std-testing.runner.buffer.heap] A test program whose cases name a draw buffer exports its heap to the runner.
 18. r[std-testing.runner.random] The fresh draws of a case come from a [`Random`](random.md#random-source) provider that `std.testing` seeds with the case's `seed`. So the same seed draws the same cases.
 19. r[std-testing.runner.case.size-count] The `size` of a run's first generated case is 0. Each later generated case has one more than the case before it, a discarded case not counting.
 20. r[std-testing.runner.case.seed-step] The `seed` of each case of a run, a discarded one included, is one more than the `seed` of the case before it.
 21. r[std-testing.runner.engine] The test runner plans a property's cases with the property engine, the module `std.testing.engine`. The runner builds it from std alone, once per toolchain. It runs one instance of it for each worker, apart from the test program's instances, and every property that worker runs shares it. So the engine runs no code of the program under test and shares no memory with it. A trap in the engine is an internal error of the runner, never a failure of the property.
-22. r[std-testing.runner.engine.steps] The runner drives the engine one step at a time. It starts a property with the caps and count of examples of the property's first `request`, its base seed, its regression file's text and the program's frame classes. After each run it gives the engine what the run left: its draw buffer's bytes, its panic and frames, and its input's text.
-23. r[std-testing.runner.engine.answers] The engine reads each run's [outcome](#r-std-testing.prop.outcome) and origin. It answers the next case, a batch of generated cases that the runner runs until one does not pass, or the property's report with its regression file's text. The runner keeps only the runs the engine names.
+22. r[std-testing.runner.engine.steps] The runner drives the engine one step at a time. It starts a property with the caps and example count from its first `request`. It also supplies the base seed, regression file text and program frame classes. After each run it passes the draw buffer bytes, panic, frames and input text to the engine.
+23. r[std-testing.runner.engine.answers] The engine reads each run's [outcome](#r-std-testing.prop.outcome) and origin. It returns the next case, a batch of generated cases, or the property's report with its regression file's text. The runner stops a batch at the first case that does not pass. It keeps only the runs the engine names.
 24. r[std-testing.runner.engine.binding] The engine reaches the runner through the host capability trait `TestEngine`, which only the engine's instance binds. `std.testing` does not re-export `std.testing.engine`, so no other code can name it.
 
 ```text mixed std/testing/runner-capabilities/test-runner-capabilities.hd|std/testing/runner-capabilities/test-body-uses-test-runner.hd|std/testing/runner-capabilities/test-body-uses-test-execution.hd

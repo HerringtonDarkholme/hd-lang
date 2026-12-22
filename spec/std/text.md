@@ -92,7 +92,7 @@ fn word_count(text: string) -> usize:
 1. r[std-text.split-once] `split_once(separator)` returns `.Some((before, after))`, with the text before and after the first occurrence of `separator`.
 2. r[std-text.split-once.absent] It returns `.None` when `separator` does not occur, so `"".split_once("=")` is `.None`.
 3. r[std-text.split-once.empty] An empty separator occurs at offset 0, so `"ab".split_once("")` is `.Some(("", "ab"))`.
-4. r[std-text.splitn] `splitn(separator, n)` returns the first `n - 1` pieces that `split(separator)` returns, followed by the rest of the string after the last of those separators as the final piece.
+4. r[std-text.splitn] `splitn(separator, n)` starts with the first `n - 1` pieces from `split(separator)`. Its final piece contains the remaining text after the last of those separators.
 5. r[std-text.splitn.few] A string with at most `n - 1` separators gives the pieces of `split(separator)`, so `"a=b".splitn("=", 5)` is `["a", "b"]`.
 6. r[std-text.splitn.small] An `n` of 1 gives the whole string as one piece, and an `n` of 0 gives `[]`.
 7. r[std-text.splitn.empty-separator] An empty separator takes one scalar value per piece, as `split` does, so `"héy".splitn("", 2)` is `["h", "éy"]` and `"".splitn("", 2)` is `[]`.
@@ -220,7 +220,7 @@ fn decode(bytes: List[u8]) -> string:
 4. r[std-text.utf8.round-trip] For every string `s`, `string::from_utf8(s.to_utf8())` is `.Ok(s)`.
 5. r[std-text.utf8.error.declared-positions] `std.text` declares the enum `Utf8Error`, with the variants `InvalidSequence(position: usize)` and `Truncated(position: usize)`. Code imports it, as in `use std.text.Utf8Error`.
 6. r[std-text.utf8.error.first] The error describes the first sequence, from the start of `bytes`, that is not well formed.
-7. r[std-text.utf8.error.truncated-position] It is `Truncated(position)` when the bytes end before that sequence has the length its first byte gives, where `position` is the byte offset at which that sequence starts. That holds only when each byte of it after the first is a continuation byte, `0x80` to `0xBF`.
+7. r[std-text.utf8.error.truncated-position] An incomplete sequence gives `Truncated(position)` if every byte after the first is a continuation byte (`0x80` to `0xBF`). The first byte determines the required length. Here `position` is the byte offset of that first byte.
 8. r[std-text.utf8.error.invalid] Otherwise it is `InvalidSequence(position)`, where `position` is the byte offset at which that sequence starts.
 9. r[std-text.utf8.error.traits] `Utf8Error` implements `Eq`, `Debug`, and `Display`. Two errors are equal when they are the same variant with the same position.
 10. r[std-text.utf8.from-utf8-lossy] `string::from_utf8_lossy(bytes)` preserves well-formed UTF-8 and replaces each maximal subpart of malformed UTF-8 with U+FFFD, as Rust's `String::from_utf8_lossy` does.
@@ -238,7 +238,7 @@ fn decode(bytes: List[u8]) -> string:
 > `InvalidSequence(0)`, and the overlong `[0xC0, 0xAF]` is
 > `InvalidSequence(0)`.
 
-12. r[std-text.utf8.encode-utf16] `string.encode_utf16(self) -> EncodeUtf16` returns a lazy `Iterator[u16]` of the string's UTF-16 code units in order: one unit for a scalar below U+10000, else its high surrogate then its low surrogate.
+12. r[std-text.utf8.encode-utf16] `string.encode_utf16(self) -> EncodeUtf16` returns a lazy `Iterator[u16]` of UTF-16 code units in order. Scalars below U+10000 yield one unit each. Each other scalar yields its high surrogate followed by its low surrogate.
 13. r[std-text.utf8.encode-utf16.cursor] Copying the cursor keeps independent positions, and once it returns `.None`, later calls return `.None`.
 
 ## Parsing Text
@@ -287,7 +287,7 @@ pub enum ParseCharError:
 8. r[std-text.parse.char] `char` implements `Parse` with `Error` set to `ParseCharError`. Text of exactly one Unicode scalar value gives `.Ok` of it.
 9. r[std-text.parse.char-empty] Empty text gives `.Err(ParseCharError.Empty)`.
 10. r[std-text.parse.char-many] Text of two or more scalar values gives `.Err(ParseCharError.TooMany)`.
-11. r[std-text.parse.char-error] `std.text` declares `ParseCharError` as above. It implements `Eq`, `Debug`, `Display`, and `Error`. Its `Display` texts are `cannot parse a character from empty text` for `Empty` and `text has more than one character` for `TooMany`.
+11. r[std-text.parse.char-error] `std.text` declares `ParseCharError` as above, with `Eq`, `Debug`, `Display` and `Error` implementations. Its `Display` texts are `cannot parse a character from empty text` for `Empty` and `text has more than one character` for `TooMany`.
 12. r[std-text.parse.never-traits] `never` implements `Eq`, `Debug`, `Display`, and `Error`, so `Result[string, never]` works wherever `Result[T, ParseNumberError]` does, and a generic reader over `T < Parse[Error = E]` and `E < Display` accepts `string`. No value of `never` exists, so none of their methods runs.
 
 | Call | Result |
@@ -298,10 +298,8 @@ pub enum ParseCharError:
 | `"ab".parse::[char]()` | `.Err(ParseCharError.TooMany)` |
 | `"ab".parse::[string]()` | `.Ok("ab")` |
 
-> **Why.** `Parse` is Rust's `FromStr`: one trait gives `std.cli` and
-> `std.host` a typed read without a function per type, and a user type
-> can join it. An impl reads the whole text so that the same text means the
-> same value everywhere, as numeric `Parse` does.
+> **Why.** Like Rust's `FromStr`, `Parse` gives `std.cli` and `std.host` one typed read for built-in and user types.
+> Implementations read the whole text so it means the same value everywhere, as numeric `Parse` does.
 
 ## Raw Text Prefix
 
@@ -428,7 +426,7 @@ fn report(names: List[string]) -> string:
 29. r[std-text.builder.split-off] `StringBuilder.split_off(&mut self, at: usize) -> string` removes the bytes from the byte offset to the end and returns them as a string.
 30. r[std-text.builder.range-boundary] An `insert_str` or `split_off` offset, or a range end, that is past the byte length or inside a scalar panics. So does a range whose start exceeds its end, and a `remove` offset that is not the start of a scalar. Panic: `index-out-of-bounds`.
 31. r[std-text.builder.range-edits-shared] These edits change the one builder through every reference, keep its allocated capacity, and leave previously built strings unchanged.
-32. r[std-text.builder.range-edits-cost] Each of these edits moves the bytes after the edited ones at most once, and `retain` moves each kept scalar at most once, in one pass.
+32. r[std-text.builder.range-edits-cost] Each edit moves the bytes following the edited range at most once. In one pass, `retain` moves each kept scalar at most once.
 
 > **Why.** These are Rust's `String` edits by byte offset. Swift spells
 > them with `String.Index` ranges (`insert(contentsOf:at:)`,
@@ -454,12 +452,11 @@ fn report(names: List[string]) -> string:
 > lets implementations avoid intermediate strings and repeated concatenation.
 > There is no second free-function spelling.
 >
-> A builder is one buffer of bytes. `build` hands it over and starts
-> again, as Go's `strings.Builder` shares its buffer with the string it
-> returns, so the string takes the bytes with no copy. `push_ascii` takes
-> only ASCII, so every string the builder makes is valid UTF-8 by
-> construction and `build` checks nothing; other characters go through
-> `push_char` or `push`.
+> A builder holds one byte buffer. Like Go's `strings.Builder`, it avoids copying the bytes into the returned string.
+> `build` hands over the buffer and starts again.
+>
+> `push_ascii` accepts only ASCII. Other characters go through `push_char` or `push`.
+> These operations preserve valid UTF-8, so `build` needs no validation.
 
 
 ## Prefix Helpers
@@ -516,6 +513,11 @@ fn halves(text: string, index: usize) -> (string, string):
 
 ## ASCII-only Operations
 
+```hd complete
+fn lowercase() -> string:
+    "ÉCOLE".to_ascii_lowercase()  # "École"
+```
+
 1. r[std-text.ascii.test] `string.is_ascii(&self) -> bool` is true when every byte is below 128, including for the empty string.
 2. r[std-text.ascii.lower] `string.to_ascii_lowercase(self) -> string` maps ASCII `A`–`Z` to `a`–`z`, leaving every other byte unchanged.
 3. r[std-text.ascii.upper] `string.to_ascii_uppercase(self) -> string` maps ASCII `a`–`z` to `A`–`Z`, leaving every other byte unchanged.
@@ -544,6 +546,11 @@ fn first_name(text: string) -> string:
 
 ## Reverse Splitting And Literal Matches
 
+```hd complete
+fn extension_first() -> List[string]:
+    "notes.tar.gz".rsplitn(".", 2)  # ["gz", "notes.tar"]
+```
+
 1. r[std-text.rsplit.decl] `string.rsplit(self, separator: string) -> RSplit` returns a lazy `Iterator[string]` over pieces separated by non-overlapping matches searched from the end.
 2. r[std-text.rsplit.empty] An empty separator yields scalar strings in reverse order, without additional empty pieces, matching hd's `split` convention.
 3. r[std-text.rsplitn.decl] `string.rsplitn(self, separator: string, n: usize) -> List[string]` returns at most `n` pieces from the end, leaving the remaining prefix as its final piece.
@@ -571,6 +578,11 @@ fn first_name(text: string) -> string:
 
 ## Character-set Trimming And Centering
 
+```hd complete
+fn unpad() -> string:
+    "-.name.-".trim_matches(".-")  # "name"
+```
+
 1. r[std-text.trim-matches.decl] `string.trim_matches(self, chars: string) -> string` removes leading and trailing scalars belonging to the character set in `chars`.
 2. r[std-text.trim-matches.start] `string.trim_start_matches(self, chars: string) -> string` removes only leading scalars belonging to that set.
 3. r[std-text.trim-matches.end] `string.trim_end_matches(self, chars: string) -> string` removes only trailing scalars belonging to that set.
@@ -587,7 +599,12 @@ fn first_name(text: string) -> string:
 
 ## Escaping
 
-`escape_debug` and `escape_default` return a string's text with special characters written as escapes.
+`escape_debug` and `escape_default` return a string’s text with special characters written as escapes.
+
+```hd complete
+fn visible_tab() -> string:
+    "a\tb".escape_debug()  # A backslash and t replace the tab
+```
 
 | Call | Result |
 | --- | --- |

@@ -36,7 +36,7 @@ billing = "github.com/acme/billing@1.2.0"
 6. r[module.manifest.no-features] A manifest declares no optional features, and source has no conditional compilation.
 7. r[module.manifest.no-user-flags] A manifest declares no user-defined build flags. A configured callable instead checks both bodies by [`annot.cfg.checked`](14-annotations.md#r-annot.cfg.checked).
 
-`@cfg` is not source exclusion or a package feature: both declarations remain
+`@cfg` is not source exclusion or a package feature. Both declarations remain
 present and checked, and the closed build profile selects one body only after
 checking.
 
@@ -353,7 +353,7 @@ src/pkg.hd     # invalid: pkg names the package root module
 2. r[module.path.case-source] Case sensitivity of module paths is defined by the source language rather than the host filesystem, by the rules below.
 3. r[module.path.identifier] Every non-`mod.hd` path component used in a module identity must be an NFC Unicode identifier under the source identifier rules. Error: `invalid-module-path`.
 4. r[module.path.case-sensitive] Module identities are case-sensitive.
-5. r[module.path.case-collision] A package is rejected if two source paths collide after each module path component is converted to lowercase, then to uppercase, then to lowercase again, and then NFC normalized. This holds even when the host filesystem could otherwise distinguish them. Error: `duplicate-module-name`.
+5. r[module.path.case-collision] Reject a package if two source paths collide after the following transformation of each module path component. Convert to lowercase, then uppercase, then lowercase again, then normalize to NFC. This holds even when the host filesystem could distinguish the paths. Error: `duplicate-module-name`.
 6. r[module.path.suffix] The final `.hd` suffix and the special filename `mod.hd` are lowercase and case-sensitive.
 7. r[module.path.unicode-version] The compiler applies the declared Unicode data version from the lexical rules to path validation. The case conversion of the collision check uses the Unicode version of the toolchain the compiler is built with.
 
@@ -384,7 +384,7 @@ tests/common/mod.hd    # a shared test module, reached as self.common
 5. r[module.test.module.view] A test module is otherwise an ordinary module of its package: it sees public declarations package-wide and may use other test modules.
 6. r[module.test.module.import] Seeing a public declaration means a test module may import it: the declaration is in its scope only through a `use`, as for any module.
 6. r[module.test.integration.view] An integration test module sees the package as a dependent package does: its public declarations, built without its test code.
-7. r[module.test.integration.program] Each file directly under the test root, such as `tests/checkout.hd`, is an **integration test program**. Its test cases see only the modules it uses, and each runs in a fresh program instance ([`module.testing.instance`](#r-module.testing.instance)), so no integration test program sees another's state.
+7. r[module.test.integration.program] Each file directly under the test root, such as `tests/checkout.hd`, is an **integration test program**. Its test cases see only the modules it uses, and each runs in a fresh program instance ([`module.testing.instance`](#r-module.testing.instance)). No integration test program sees another's state.
 8. r[module.test.integration.shared] A module in a subdirectory of the test root, such as `tests/common/mod.hd`, is a **shared test module**. Every integration test program of the package may use it.
 9. r[module.test.integration.beside-directory] A file directly under the test root beside a directory of the same name, such as `tests/common.hd` beside `tests/common/`, is an error. It has no fix-it, and its message names the file's target, `tests/common/mod.hd`. Error: `duplicate-module-name`.
 10. r[module.test.integration.program-use] A use of an integration test program from another module is an error. Error: `unknown-module`.
@@ -393,7 +393,7 @@ tests/common/mod.hd    # a shared test module, reached as self.common
 13. r[module.test.integration.pkg-root] In an integration test module, the `pkg` root names the package's library modules, each with only its public declarations.
 14. r[module.test.integration.self-shared] An integration test program uses a shared test module through `self`, as in `use self.common` for `tests/common/mod.hd`.
 15. r[module.test.no-tests-root] There is no `tests` use root: test code reaches the test root only through `self` and `super`. A use path that starts with `tests` is an error. Error: `unknown-module`.
-15. r[module.test.integration.no-path] Integration test programs and shared test modules are not modules of the package: they have no module path, so a library module such as `src/tests/checkout.hd` never clashes with `tests/checkout.hd`.
+15. r[module.test.integration.no-path] Integration test programs and shared test modules are not modules of the package. They have no module path, so a library module such as `src/tests/checkout.hd` never clashes with `tests/checkout.hd`.
 16. r[module.test.no-tests-block] A test module or an integration test module must not contain a `tests:` block. Error: `misplaced-tests-block`.
 17. r[module.test.dev-dependency] A **dev dependency** is a dependency that the manifest declares in `[dev-dependencies]`. Test code may use it, and a dependent package never sees it.
 18. r[module.test.non-test-use.test-module] Non-test code that uses a test module is an error. Error: `test-only-use`.
@@ -457,11 +457,11 @@ pub fn slugify(title: string) -> string:
 
 1. r[module.test.doc.block] Each fenced code block whose info string is `hd`, inside a [documentation comment](01-lexical-structure.md#documentation-comments) of a module under the source root, is a **doc test**.
 2. r[module.test.doc.fence] A fence with any other info string, such as `text`, is not a doc test, and no build compiles its contents.
-3. r[module.test.doc.program] Each doc test compiles as its own program, separately from the package's other test code, and holds one test case of its own, beside the cases of its `tests:` blocks.
+3. r[module.test.doc.program] Each doc test compiles as its own program, separately from the package's other test code. It holds one test case of its own, beside the cases of its `tests:` blocks.
 4. r[module.test.doc.uses] A doc test's `use` declarations must come first in its block, and they are the uses of its program.
-5. r[module.test.doc.body] The rest of the block, apart from its top-level declarations and `tests:` blocks, is the body of that test case, as a trailing block given to `it` is.
-6. r[module.test.doc.declarations] A declaration at the top level of a doc test's block is a declaration of its program's module, not a local declaration of its test case. This holds for `struct`, `enum`, `trait`, `impl`, `fn` and `type` declarations, with their decorators.
-7. r[module.test.doc.tests-block] A `tests:` block at the top level of a doc test's block is not an error. Its use declarations, declarations and test cases belong to the top level of the doc test's program, which is [test position](#r-module.testing.test-position), and its cases run with the doc test.
+5. r[module.test.doc.body] The rest of the block, apart from its top-level declarations and `tests:` blocks, is the body of that test case. This works like a trailing block given to `it`.
+6. r[module.test.doc.declarations] Top-level declarations in a doc test belong to its program's module. They are outside the test case's local scope. This holds for `struct`, `enum`, `trait`, `impl`, `fn` and `type` declarations, with their decorators.
+7. r[module.test.doc.tests-block] A `tests:` block at the top level of a doc test's block is not an error. Its use declarations, declarations and test cases belong to the top level of the doc test's program, which is [test position](#r-module.testing.test-position). Its cases run with the doc test.
 8. r[module.test.doc.misplaced-case] A test case registered in the body of a doc test's case is not in test position. Error: `misplaced-test-case`.
 9. r[module.test.doc.view] A doc test sees the package as an integration test module does, by [`module.test.integration.view`](#r-module.test.integration.view) and [`module.test.integration.pkg-root`](#r-module.test.integration.pkg-root).
 10. r[module.test.doc.relative] A use path in a doc test that starts with `self` or `super` is an error. Error: `unknown-module`.
@@ -471,7 +471,7 @@ pub fn slugify(title: string) -> string:
 14. r[module.test.doc.compile-fail] A doc test that holds a line comment `# error: CODE` is a compile-fail doc test. It never runs, and it passes only when compiling it reports `CODE`.
 15. r[module.test.doc.compile-fail.fails] A compile-fail doc test whose compilation reports no diagnostic with that code fails, including when it compiles.
 16. r[module.test.doc.hidden] A line of a doc test whose first character is `\` is a **hidden line**. It compiles as the rest of the line after the `\` and one space, and [`hd doc`](../cli/command-line.md#r-cli.doc.example.hidden) hides it in HTML. A line that is only `\` is a hidden blank line.
-17. r[module.test.doc.hidden.declaration] The rules above read a hidden line as the code it compiles as, so a hidden declaration is a declaration of the program's module by [`module.test.doc.declarations`](#r-module.test.doc.declarations).
+17. r[module.test.doc.hidden.declaration] The rules above read a hidden line as the code it compiles as. Thus a hidden declaration is a declaration of the program's module by [`module.test.doc.declarations`](#r-module.test.doc.declarations).
 18. r[module.test.doc.no-attributes] A doc test has no other attributes: no ignore option, and no comparison of its output.
 
 A hidden line keeps setup out of the rendered example while the doc test still runs it, as `## \ fs := MemoryFs::new()` does. `\` is no hd token, so no hd line starts with it.
@@ -696,7 +696,7 @@ the same siblings.
 
 ### Module Graph
 
-1. r[module.cycle.edge] The **module graph** of a package has an edge from module `M` to a different module `N` when a use in `M` names `N`. Here `N` is the module of a grouped use, the module a single use names, or the module that holds the declaration a single use names. The edge goes to `N` even when `N` only re-exports the name with `pub use`. So `use std.collections.Deque` is an edge to `std.collections`.
+1. r[module.cycle.edge] The **module graph** of a package has an edge from module `M` to a different module `N` when a use in `M` names `N`. A grouped use names `N` directly. A single use names `N` or a declaration it holds. The edge goes to `N` even when `N` only re-exports the name with `pub use`. So `use std.collections.Deque` is an edge to `std.collections`.
 2. r[module.cycle.edge.no-pub-use] A `pub use` line makes no edge.
 3. r[module.cycle.edge.namespace] A use that names a module itself, such as `use pkg.shop`, makes an edge to that module.
 4. r[module.cycle.same-package] Only uses of the package's own modules make edges. Uses of `std` and of dependencies make none.
@@ -787,7 +787,7 @@ decides which loops are allowed.
 2. r[module.cycle.diagnostic.entry] Its module `u` is the group's first module in path order that is no sibling of some module of the group. Its module `v` is the first module in path order that is no sibling of `u`. Its edge is the last edge of a shortest path from `v` to `u`, and it is reported at that edge's `use` line.
 3. r[module.cycle.diagnostic.shortest-loop] It must show a shortest path from `u` to `v` and then the path from `v` back to `u`, each edge with its `use` line.
 4. r[module.cycle.diagnostic.group] It must show the number of modules in the group.
-5. r[module.cycle.diagnostic.help] Its help must name the declarations that one shown edge between two modules that are no siblings names, to move into a module both sides use. That edge is the one whose `use` line names the fewest declarations; on a tie, the edge the diagnostic is reported at, then the first one shown.
+5. r[module.cycle.diagnostic.help] The help must identify declarations to move into a module both sides use. Take them from one displayed edge between non-sibling modules. Choose the `use` naming the fewest declarations. Break ties by preferring the reported edge, then the first shown.
 
 ```text illustrative-pseudocode
 error: src/shop/cart.hd:1:1: module-cycle: modules that are not siblings use each other
@@ -947,7 +947,7 @@ fn check_order(id: i32, count: i32) -> bool:
 8. r[module.dbg.no-requirement] A `dbg` call needs no requirement and adds none to a row. It is valid in a pure function, in a [unit test](#r-module.testing.unit-row.anywhere), and in generic code.
 9. r[module.dbg.not-behavior] What `dbg` prints is diagnostic output, not program behavior. It is not an effect, a replay does not record it, and tools that judge a program's output ignore it.
 10. r[module.dbg.texts] `std.format` privately declares `@track_caller @intrinsic fn debug_texts[Args < Tuple](values: Args, columns: List[usize]) -> List[string]`, with only its body compiler-supplied. It returns the text of each element of `values` as [Debug Values](#debug-values) says, and is the one intrinsic of the `dbg` body.
-11. r[module.dbg.texts.column] Element `i` of `values` is laid out as [`module.dbg.layout`](#r-module.dbg.layout) says, as if its text starts at column `columns[i]` of its line, or at the last column when `columns` is shorter.
+11. r[module.dbg.texts.column] Element `i` of `values` is laid out as [`module.dbg.layout`](#r-module.dbg.layout) says. Treat its text as starting at column `columns[i]` of its line, or at the last column when `columns` is shorter.
 12. r[module.dbg.printer.declaration] `std.format` privately declares `@intrinsic fn dbg_printer[T]() -> fn(T, *mut DebugWriter) -> void`, with only its body compiler-supplied.
 13. r[module.dbg.printer.selection] `dbg_printer[T]()` selects an ordinary hd printer for `T` according to [Debug Values](#debug-values).
 14. r[module.dbg.printer.structure] A selected structural printer uses the `Structure` derivation machinery without adding public trait implementations to `T`.
@@ -1201,7 +1201,7 @@ pub trait Process:
 3. r[module.process.args-no-shell] Each item of `command.args` is one argument of the program. No shell reads the arguments, so no item is split, expanded, or unquoted.
 4. r[module.process.environment-base] The child starts with the caller's environment when `command.env_cleared` is false, and an empty environment when it is true.
 5. r[module.process.environment-edits] The host applies `command.env` in order: `(name, .Some(value))` sets the variable and `(name, .None)` removes it.
-6. r[module.process.current-dir] The program starts in `command.current_dir` when it is `.Some`, a relative path being from the working directory of the program that calls `run!`, and in that working directory when it is `.None`. A directory that does not exist gives `.Err(ProcessError.Other(message))`, with a message that names the directory.
+6. r[module.process.current-dir] With `.Some` in `command.current_dir`, the program starts in the specified directory. Resolve relative paths against the working directory of the program calling `run!`. With `.None`, start in that working directory. A missing directory gives `.Err(ProcessError.Other(message))` with a message naming the directory.
 7. r[module.process.stdin] The program reads `command.stdin` from its standard input, and finds the end of its input after it.
 8. r[module.process.named-output] When the program starts, `run!` returns `.Ok` of a `ProcessOutput` holding its stdout, stderr, exit status, and program name.
 9. r[module.process.named-output-defaults] The fields `stdout`, `stderr`, and `program` of a `ProcessOutput` default to `""`, and `status` to 0.
@@ -1280,7 +1280,7 @@ fn version!() -> string $ Process:
 1. r[module.prelude.any-subtraits] `AnyVal` and `AnyRef` are the two sealed marker subtraits of `Any`.
 2. r[module.prelude.anyref-members.reference-values] `AnyRef` is implemented by reference types, trait value references included, suspensions and runtime handles that have identity.
 3. r[module.prelude.anyref-excludes] `AnyRef` is not implemented by primitives, tuples, enums (optionals included), or functions.
-4. r[module.prelude.anyval-members] `AnyVal` is implemented by exactly the primitives, `string`, tuples (`void` included), enums (optionals and `Result` included), structs, `List`, `Map`, function types, and newtypes whose base type implements `AnyVal`.
+4. r[module.prelude.anyval-members] `AnyVal` is implemented by exactly the primitives, `string`, tuples (`void` included), enums (optionals and `Result` included), structs, `List`, `Map`, and function types. This list also includes exactly those newtypes whose base type implements `AnyVal`.
 5. r[module.prelude.newtype-category] A newtype implements `AnyRef` exactly when its base type does.
 6. r[module.prelude.any-sealed] User code cannot implement either.
 
@@ -1309,9 +1309,8 @@ The following built-in methods are normative:
 3. r[module.method.usize-sizes] Lengths, indices, and byte offsets use [`usize`](04-type-system.md#the-usize-type).
 4. r[module.method.no-set] No `set` type is part of the core prelude.
 
-See also: [Collections](../std/collections.md#core-list-and-map-methods)
-for `len`, `push`, `pop`, `insert`, `remove` and `clear` of a list and
-`len`, `get` and `remove` of a map, and for the list method `view`.
+[Collections](../std/collections.md#core-list-and-map-methods) covers `len`, `push`, `pop`, `insert`, `remove`, `clear` and `view` on lists.
+It also covers `len`, `get` and `remove` on maps.
 [Text](../std/text.md#string-methods) covers the string methods above
 these, such as `trim` and `split`, and [Iterators](../std/iter.md#list-and-optional-map)
 covers `map` on a list or an optional.
@@ -1441,7 +1440,7 @@ pub fn it[T < Termination, $R](name: string, ignore: string? = .None, expect_pan
 1. r[module.testing.it-function] `it` is an ordinary function with the signature above, which `std.testing` declares and the prelude supplies. Each call in test position registers one **test case**.
 2. r[module.testing.it.form] A call passes the test name as its one positional argument, then optional named options, then the body as its final argument. The body is usually a trailing block. A call with a positional argument after the body, or with no body, is an error. Error: `argument-count`. A call that gives the body twice, in position, as `body=`, or as a trailing block, is an error. Error: `duplicate-argument`.
 3. r[module.testing.it.body] The body has type `fn!() -> T $ R` with `T < std.process.Termination`, so a trailing block body is a suspending closure.
-4. r[module.testing.it.name] The name must be a string literal without interpolation. Any other name is an error. Error: `non-literal-test-argument`.
+4. r[module.testing.it.name] The name must be a string literal without interpolation. Giving `it` any other name is an error. Error: `non-literal-test-argument`.
 5. r[module.testing.it.options-strings] The named options are those of the signature above: `ignore`, `expect_panic`, and `timeout`. An `ignore` or `expect_panic` value must be a string literal without interpolation. Any other value for them is an error. Error: `non-literal-test-argument`.
 6. r[module.testing.it.unknown-option] Any other named argument is an error. Error: `unknown-named-argument`.
 7. r[module.testing.test-position] **Test position** is the top level of a `tests:` block, of a [test module](#test-modules), or of an integration test module.
@@ -1543,7 +1542,7 @@ pub fn it_prop_with[T < Clone & Debug, R < Termination, $Q](name: string, gen: f
 6. r[module.testing.reg.row-body-closure] The body of `it_each` has a parameter, so it is an explicit `fn!` closure, not a trailing block. After omitted options, a call passes it by name, as in `body=fn!(value: i32): ...`.
 7. r[module.testing.reg.row-name-clash] Another test case of the module must not be named `name[i]` for any index `i` of an `it_each` call's rows. Error: `duplicate-test-name`.
 8. r[module.testing.reg.prop-registers] A call of `it_prop` or `it_prop_with` in test position registers one property test case.
-9. r[module.testing.reg.name] The name of an `it_each`, `it_prop`, or `it_prop_with` call must be a string literal without interpolation. Any other name is an error. Error: `non-literal-test-argument`.
+9. r[module.testing.reg.name] An `it_each`, `it_prop` or `it_prop_with` call follows [the naming rule for `it`](#r-module.testing.it.name). Error: `non-literal-test-argument`.
 10. r[module.testing.reg.options] Each takes the options of `it`, `ignore`, `expect_panic`, and `timeout`, under the same rules.
 11. r[module.testing.reg.body-result.reference-values] The body's result follows [Propagation In Test Blocks](05-expressions.md#propagation-in-test-blocks): `void`, or `Result[void, *dyn Error]` when it uses `?`.
 12. r[module.testing.reg.body-closure-result.reference-values] The body closure of an `it_each`, `it_prop`, or `it_prop_with` call that writes no result type gets its result type by [`expr.try.test.with-try.reference-values`](05-expressions.md#r-expr.try.test.with-try.reference-values) and [`expr.try.test.without-try`](05-expressions.md#r-expr.try.test.without-try). A trailing block given to `it` gets its result type the same way.
@@ -1701,7 +1700,7 @@ tests:
         snapshot(greeting("Ada"), expect=greeting("Ada"))  # an update run cannot rewrite it
 ```
 
-> **Why.** An update run rewrites a literal `expect` in place, so it
+> **Why.** An update run rewrites a literal `expect` in place. It
 > records a new or changed expectation, and fills an empty `expect` on the
 > first update. Only that rewrite needs a literal, so the update run checks
 > it, at the call that fails, and the compiler checks nothing extra.
@@ -1711,6 +1710,13 @@ tier, for how `snapshot` and `snapshot_file` compare text, update runs, and
 where snapshot files live.
 
 ## Core Layer
+
+```hd complete
+use std.hash.Hasher  # re-exported from std.core
+
+fn accept[H < Hasher](state: &H):
+    pass
+```
 
 `std.core` holds the primitives and the declarations that the standard
 library builds on. Its imports follow the ordinary module rules.
@@ -1725,7 +1731,7 @@ library builds on. Its imports follow the ordinary module rules.
 
 ## Runtime Modules
 
-The **runtime modules** hold the standard library's own runtime: the code
+The **runtime modules** hold the standard library's own runtime. These include the code
 that reports an entry's result, and the memory intrinsics that a
 linear-memory runtime is written over. Only std code uses them:
 
@@ -1757,11 +1763,11 @@ pub trait Drop:
 ```
 
 1. r[module.rt.drop.decl] `std.rt` declares the public trait `Drop`, with no `Copy` supertrait and the one method `fn drop(&mut self) -> void`.
-2. r[module.rt.drop.glue] The release glue of a type with a `Drop` implementation calls that implementation on a mutable reference to the value, then releases the value's fields through their own release glue, in field order.
-3. r[module.rt.drop.trace] When the cycle collector traces release glue, the glue calls `drop` in every pass, before tracing the fields, and the releases it makes visit their targets as every other release from the glue does. So a value's `drop` changes nothing while the collector marks or scans; `std.rt.cycle.marking()` is true exactly then.
+2. r[module.rt.drop.glue] The release glue of a type with a `Drop` implementation calls that implementation on a mutable reference to the value. It then releases the value's fields through their own release glue, in field order.
+3. r[module.rt.drop.trace] When the cycle collector traces release glue, the glue calls `drop` in every pass, before tracing the fields. The releases it makes visit their targets as every other release from the glue does. So a value's `drop` changes nothing while the collector marks or scans; `std.rt.cycle.marking()` is true exactly then.
 4. r[module.rt.drop.caller-read] A std `Drop` hook must not write a place that its caller can still read through a by-value snapshot or live ordinary reference.
 5. r[module.rt.drop.not-copy] A type with a `Drop` implementation is not `Copy` in any instance, so no copy of a value runs its hook. `impl Drop for T` is an error unless `T`'s declaration is not `Copy` whatever its type arguments. Error: `drop-on-copy-type`.
-6. r[module.rt.drop.not-copy.declaration] A declaration is not `Copy` whatever its type arguments when it is declared `impl !Copy` ([`ref.copy.opt-out`](13-values-and-references.md#r-ref.copy.opt-out)). It is also not `Copy` when a field, payload, member or newtype base holds `&mut U`, or a type that is itself not `Copy` for every instance. A type parameter does not count, even one without a `Copy` bound, because an instance may be `Copy`. The check is made once on the declaration, not on each instance.
+6. r[module.rt.drop.not-copy.declaration] A declaration is not `Copy` whatever its type arguments when it is declared `impl !Copy` ([`ref.copy.opt-out`](13-values-and-references.md#r-ref.copy.opt-out)). It is also not `Copy` when a field, payload, member or newtype base holds `&mut U`. The same holds for a component of a type that is itself non-`Copy` for every instance. A type parameter does not count, even one without a `Copy` bound, because an instance may be `Copy`. The check is made once on the declaration, not on each instance.
 
 > **Why.** Implicit cleanup is not an ordinary source-level call at its use
 > site. A hidden write could otherwise invalidate a caller's snapshot or violate
@@ -1843,7 +1849,7 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 9. r[module.rt.memory.unaligned] A load or a store may use any address, aligned or not.
 10. r[module.rt.memory.copy] `copy(to, from, count)` writes the `count` bytes from `from` to the `count` bytes from `to`. The two ranges may overlap: the bytes written are the ones read before the call.
 11. r[module.rt.memory.fill] `fill(to, byte, count)` sets each of the `count` bytes from `to` to `byte`.
-12. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, `fill`, or atomic call that std makes writes a byte of its referent, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place. The exception is the state and value of a [`std.sync`](../std/sync.md) atomic or lock, which std reads and writes only through these calls and a reference that `lock` lends, never as a place.
+12. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, `fill`, or atomic call that std makes writes a byte of its referent, by [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared). The exception is the state and value of a [`std.sync`](../std/sync.md) atomic or lock. The standard library reads and writes these only through these calls and a reference that `lock` lends, never as a place.
 13. r[module.rt.memory.bounds] A call that reaches a byte outside the heap stops the program instance with no panic category. Only the standard library makes these calls, and it never makes one that reaches outside.
 14. r[module.rt.memory.atomic] `atomic_load_u32(address)` returns the 4 bytes from `address` as one step: no other thread's write to them is seen in part. `atomic_store_u32(address, value)` writes them as one step. Every atomic call is sequentially consistent: all threads see all atomic calls in one order.
 15. r[module.rt.memory.atomic.add] `atomic_add_u32` and `atomic_sub_u32` add `value` to the 4 bytes, or subtract it, wrapping, as one step, and return what the bytes held before.
@@ -1857,12 +1863,12 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 
 > **Why.** Std's atomic calls write only its own blocks: an `Arc`'s counts
 > and the allocator's registry and free lists. So no call writes the referent
-> of a live `&T`, and a load through it gives the same value across calls, as
-> Rust's `&T` is `noalias`, with `UnsafeCell` the only exception.
+> of a live `&T`, and a load through it gives the same value across calls.
+> Rust treats `&T` as `noalias`, with `UnsafeCell` the only exception.
 
 > **Note.** The heap is the memory of a linear-memory implementation. The
 > bytes below the size the heap starts with hold what the implementation
-> places there, such as static data, so std code reads and writes only the
+> places there, such as static data. Thus std code reads and writes only the
 > pages it grew.
 
 ### Thread Intrinsics
@@ -1888,11 +1894,11 @@ pub fn held_locks_add(delta: i32) -> void
 
    Then the thread ends, in one step that also ends its owner, and its heap retires. Its frames take a region of 1 MiB of the heap. When the host starts no threads, `run_here[T](block)` runs the closure on the calling thread, which then is a thread that ended.
 3. r[module.rt.thread.wait] `wait(thread)` waits until the thread of `thread` ends. It returns `true` when its closure returned, and `false` when the thread's instance stopped first, by a panic or any other stop. After `true`, `take[T](thread)` gives the closure's value, once.
-4. r[module.rt.thread.running] `running(thread)` returns the block's state word while the thread of `thread` runs, and 0 once it ended. `std.thread` waits for the word to change without blocking its thread: a host operation completes when it no longer holds what `running` returned, or a notify there wakes it. `std.sync`'s `AsyncMutex` waits on a waiter's word by the same operation. On Node it is `Atomics.waitAsync`; on wasmtime, one waiter thread per waiting task that wakes the instance's reactor. Cancelling the wait ends that operation at once.
-5. r[module.rt.thread.abandon] `abandon[T](thread)` gives up the closure's value unless `take` took it: the caller drops it when the closure already returned, and else the thread drops it when the closure returns.
-6. r[module.rt.thread.release] `share(thread)` adds an owner to the block, and `release(thread)` ends one. The last owner frees the block and its frame region: a `release` after the thread ended, or the thread's end when every other owner released first. Nothing after a thread's end uses its frame region.
+4. r[module.rt.thread.running] `running(thread)` returns the block's state word while the thread of `thread` runs, and 0 once it ended. `std.thread` waits for the word to change without blocking its thread. A host operation completes when it no longer holds what `running` returned, or a notify there wakes it. `std.sync`'s `AsyncMutex` waits on a waiter's word by the same operation. On Node it is `Atomics.waitAsync`; on wasmtime, one waiter thread per waiting task that wakes the instance's reactor. Cancelling the wait ends that operation at once.
+5. r[module.rt.thread.abandon] `abandon[T](thread)` gives up the closure's value unless `take` took it. The caller drops it when the closure already returned, and else the thread drops it when the closure returns.
+6. r[module.rt.thread.release] `share(thread)` adds an owner to the block, and `release(thread)` ends one. The last owner frees the block and its frame region. This can be a `release` after the thread ended, or the thread's end when every other owner released first. Nothing after a thread's end uses its frame region.
 7. r[module.rt.thread.stop] A thread that stops ends only its own instance, unless rule 8 applies. Its panic report goes to the process's standard error at once.
-8. r[module.rt.thread.stop.held] A thread that stops while its instance holds a lock, by rule 9, stops every instance of the program, with its own report and the status of a panic ([`module.entry.panic`](#r-module.entry.panic)). The threads that wait on the lock stop with it.
+8. r[module.rt.thread.stop.held] A thread that stops while its instance holds a lock, by rule 9, stops every instance of the program. It issues its own report and exits with panic status ([`module.entry.panic`](#r-module.entry.panic)). The threads that wait on the lock stop with it.
 9. r[module.rt.thread.held] `held_locks_add(delta)` adds `delta` to a count of the locks the calling instance holds, which is runtime storage, 0 when the instance starts. The host reads it when the instance stops, by a panic or any other stop. `std.sync` adds one when a lock begins and subtracts one when it ends.
 10. r[module.rt.thread.alloc] Each instance allocates from a heap of its own: the allocator's state is runtime storage, over the pages that instance grew. A block may be freed, retained or released on any thread. A block that a thread frees from another instance's heap returns to that heap, which can give it out again before it grows.
 11. r[module.rt.thread.alloc.adopt] When a thread's work returns, its heap is retired with every block in it. The next thread to start adopts a retired heap, and makes a new one only when none is retired. At most 1,023 heaps exist at once; an allocation in an instance past that panics `heap-exhausted`.
@@ -1904,7 +1910,7 @@ pub fn held_locks_add(delta: i32) -> void
 
 > **Why.** A thread that stops inside a lock leaves the lock held and its
 > value half written. Rust poisons the lock, so each later locker gets an
-> error and, as a rule, panics in turn: one failure becomes many, the
+> error and, as a rule, panics in turn. One failure becomes many, the
 > outcome Armin Ronacher's "Abolish Lock Poisoning" (2026) calls the
 > worst.
 >
@@ -1978,30 +1984,30 @@ impl[T] Drop for Run[T]
 2. r[module.rt.ptr.copy] A copy of a `Ptr[T]` copies the address. It never copies, counts, or drops the value at the address.
 3. r[module.rt.ptr.decl] `read`, `write`, `as_ref`, `as_mut`, `offset`, `size_of`, `align_of`, `needs_drop`, and `is_copy` are ordinary hd declarations marked `@intrinsic`, as for the [memory intrinsics](#r-module.rt.memory.decl).
 4. r[module.rt.ptr.size-of] `size_of[T]()` returns the number of heap bytes one value of `T` takes. It is the same for every value of `T` in a program instance.
-5. r[module.rt.ptr.size-of.number] For `bool`, `u8`, and `i8` it is 1, for `u16` and `i16` 2, for `u32`, `i32`, `f32`, and `char` 4, and for `u64`, `i64`, and `f64` 8. For `usize` it is the target's pointer width in bytes.
-6. r[module.rt.ptr.align-of] `align_of[T]()` returns the alignment, in bytes, at which the heap places a value of `T`: a power of two, at most 8, that divides `size_of[T]()`. It is the same for every value of `T` in a program instance.
+5. r[module.rt.ptr.size-of.number] For `bool`, `u8`, and `i8` it is 1, for `u16` and `i16` 2. For `u32`, `i32`, `f32`, and `char` it is 4, and for `u64`, `i64`, and `f64` 8. For `usize` it is the target's pointer width in bytes.
+6. r[module.rt.ptr.align-of] `align_of[T]()` returns the alignment, in bytes, at which the heap places a value of `T`: a power of two, at most 8, that divides `size_of[T]()`. Every `T` in a program instance has this alignment.
 7. r[module.rt.ptr.needs-drop] `needs_drop[T]()` returns whether dropping a value of `T` does anything: whether it holds a counted reference or a value whose type implements [`Drop`](#r-module.rt.drop.decl). A local reference does not count. It is a constant for each `T`, as Rust's `core::mem::needs_drop` is.
 8. r[module.rt.ptr.is-copy] `is_copy[T]()` returns whether `T` is [`Copy`](13-values-and-references.md#r-ref.copy.marker). It is a constant for each `T`. Std uses it to duplicate a `Copy` value by a bit copy where it would call `clone` ([`ref.clone.copy.std`](13-values-and-references.md#r-ref.clone.copy.std)).
 9. r[module.rt.ptr.offset] `p.offset(count)` returns the `Ptr[T]` whose address is `p.address + count * size_of[T]()`.
-10. r[module.rt.ptr.offset.in-room] Std offsets a pointer into a `Buffer`'s room only to an address in that room or one past its end. The room never holds the buffer that owns it, nor any value that holds that buffer, so a pointer derived from a room never addresses them: the optimizer keeps their fields across writes through it.
+10. r[module.rt.ptr.offset.in-room] Std offsets a pointer into a `Buffer`'s room only to an address in that room or one past its end. The room never holds the buffer that owns it, nor any value that holds that buffer. Thus a pointer derived from a room never addresses them: the optimizer keeps their fields across writes through it.
 11. r[module.rt.ptr.write-value] `p.write(value)` moves `value` into `p`, so the heap there holds that value of `T`. Passing a copyable `T` copies it as any other by-value argument does; passing a non-copyable `T` leaves the argument moved.
 12. r[module.rt.ptr.write.over] A write replaces the bytes at `p` without dropping the value they held.
 13. r[module.rt.ptr.read] `p.read()` moves the value at `p` out and returns it, so the heap there no longer holds a value. Its bytes do not change.
 14. r[module.rt.ptr.as-ref] `p.as_ref()` returns an `&T` to the value at `p`, and `p.as_mut()` an `&mut T`, without moving, copying, or counting it. Std keeps the value there and unchanged by any other path for `'a`, as the borrow of the value that holds it would.
-15. r[module.rt.ptr.integer] A value of an integer type is stored as its bytes, least significant first, so the [loads and stores](#r-module.rt.memory.load) of its width read and write it.
+15. r[module.rt.ptr.integer] A value of an integer type is stored as its bytes, least significant first. The [loads and stores](#r-module.rt.memory.load) of its width read and write it.
 16. r[module.rt.ptr.holds] Only the standard library reads or writes through a `Ptr[T]`, and it reads only where the heap holds a value of `T`.
 17. r[module.rt.ptr.write.shared] While a shared reference is live, std writes no byte of its referent through a `Ptr`, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place.
 18. r[module.rt.ptr.bounds] A read or a write that reaches a byte outside the heap stops the program instance with no panic category, as for [`module.rt.memory.bounds`](#r-module.rt.memory.bounds).
-19. r[module.rt.buffer.type] A `Buffer[T]` is raw memory: the address of room for `capacity()` values of `T`, and that capacity. It has no length and no element operation: which places of its room hold a value is known only to the std code that writes them. Its fields are private.
+19. r[module.rt.buffer.type] A `Buffer[T]` is raw memory: the address of room for `capacity()` values of `T`, and that capacity. It has no length and no element operation. Only the std code that writes its values knows which places hold them. Its fields are private.
 20. r[module.rt.buffer.not-copyable] `Buffer[T]` is not copyable: a read by value moves it, so its room has one owner. No count is kept of the buffer or its room, and a reference into the room counts nothing ([`ref.count.local`](13-values-and-references.md#r-ref.count.local)).
 21. r[module.rt.buffer.borrowed-access] `capacity` and `at` take `&self`, and `grow` takes `&mut self`, so a call borrows the buffer, and only a writable buffer moves its room.
 22. r[module.rt.buffer.new] `Buffer::new(capacity)` returns a buffer with room for `capacity` values of `T`, none of which holds a value. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
 23. r[module.rt.buffer.at] `b.at(index)` returns the `Ptr[T]` of value `index` of the buffer's room: `b.at(0).offset(index)`. It checks no bound; reads and writes through it follow [`module.rt.ptr.holds`](#r-module.rt.ptr.holds).
-24. r[module.rt.buffer.grow] `b.grow(capacity)`, for a `capacity` above `b.capacity()`, moves the bytes of the room to a new room for `capacity` values and frees the old one. Each value moves to the same index of the new room. A smaller `capacity` has no effect. A capacity whose bytes do not fit the heap panics. Panic: `heap-exhausted`.
+24. r[module.rt.buffer.grow] `b.grow(capacity)`, for a `capacity` above `b.capacity()`, moves the bytes of the room to a new room for `capacity` values and frees the old one. Each value moves to the same index of the new room. A smaller `capacity` has no effect. Growth panics if the new capacity in bytes exceeds the heap. Panic: `heap-exhausted`.
 25. r[module.rt.buffer.drop] `Buffer[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a buffer frees its room and drops none of the values in it. `grow` frees the old room the same way. The std type that holds a buffer drops those values first.
 26. r[module.rt.string.bytes] `string_bytes(text)` returns the `Ptr[u8]` of the first of the `text.len()` bytes of `text`'s UTF-8 encoding. The bytes stay at that address while `text` or a copy of it lives.
 27. r[module.rt.string.new] `new_string(len)` returns a new string of `len` bytes, whose values are unspecified until written. `new_string(0)` returns the empty string.
-28. r[module.rt.string.write] Only the bytes of a string that `new_string` returned are written through `string_bytes`, and std writes all of them, as valid UTF-8, before the string is used in any other way.
+28. r[module.rt.string.write] Only the bytes of a string that `new_string` returned are written through `string_bytes`. The standard library writes all of them, as valid UTF-8, before the string is used in any other way.
 29. r[module.rt.as-span.decl] A type that implements `AsSpan[T]` holds its values of `T` one after another in the heap: `span_len()` values, the first at `span_base()`. A [host boundary](#r-module.boundary.sequence) reads a sequence there. Both calls borrow the value, and the values stay at that place until it is next changed or moved.
 30. r[module.rt.run.type] A `Run[T]` owns a room and the values of `T` in places `at` up to `end` of it. Its fields are private, and it is not copyable.
 31. r[module.rt.run.of-room] `run_of_room(address, len)` returns the run of the first `len` places of the room at `address`. The runtime allocated that room as it would a `Buffer[T]` of capacity `len`, and the caller filled those places with values of `T`. The run owns the room and those values.
@@ -2010,7 +2016,7 @@ impl[T] Drop for Run[T]
 34. r[module.rt.run.next] `next()` moves the first value the run still holds out and returns it in `.Some`, or returns `.None` when it holds none.
 35. r[module.rt.run.drop] `Run[T]` implements [`Drop`](#r-module.rt.drop.decl): dropping a run drops the values it still holds, in order, then frees its room.
 
-> **Note.** A read and a write of the same value back move it out, and a
+> **Note.** A read and a write of the same value back move it out. A
 > read whose result is discarded drops the value in place.
 
 > **Why.** These are Rust's `ptr::read`, `ptr::write` and `&*ptr`. One
@@ -2084,7 +2090,7 @@ pub fn price_of(sku: string) -> i32:
    - Its statement binds one name with `x := e` or `let [mut] x[: T] = e`, and is not the inner binding of a chain `a := b := e`.
    - It is not in a REPL input.
    - `e` is a constant value of the binding's type. A **constant value** is one of these:
-     - a constant expression of an integer type, `bool` or `char`: literals, parentheses, the unary operators `-`, `+`, `~` and `!`, the arithmetic, bitwise, shift, comparison and logical operators, and names of the module's `:=` bindings. It is evaluated as [`types.generic.const.evaluate`](04-type-system.md#r-types.generic.const.evaluate) evaluates a const argument;
+     - a constant expression of an integer type, `bool` or `char`. It may use literals, parentheses, the unary operators `-`, `+`, `~` and `!`. It may also use the arithmetic, bitwise, shift, comparison and logical operators, and names of the module's `:=` bindings. It is evaluated as [`types.generic.const.evaluate`](04-type-system.md#r-types.generic.const.evaluate) evaluates a const argument;
      - a list literal of type `List[T]` with no spread, whose items are constant expressions of such a `T`, or none;
      - `box(v)` of a constant value `v`, of a shared counted reference type `*T`;
      - a struct literal that names every field, with no spread, whose fields are constant values.
@@ -2092,8 +2098,8 @@ pub fn price_of(sku: string) -> i32:
    - A test's re-initialization gives a written one its value back before the statements run again.
    - A binding of a float, a string or another type stays an ordinary statement, as does one whose initializer is not a constant value.
    - A constant list's items, and a boxed constant, are in static memory, made once for the program. No count changes a boxed constant, and it is never freed. A list grows off its static items as it grows off any other room. A write to an item changes the item in place.
-   - A constant-initialized binding of a list, a box or a struct gets its value when the initialization of its module's cycle starts, as one in a static slot does.
-   - A constant-initialized binding in a static slot gets its value when the initialization of its module's cycle starts, before any statement of the cycle runs, and not before every module's. A binding has a static slot when a reference refers to it, in a threaded program, or in a session.
+   - A constant-initialized binding of a list, a box or a struct gets its value when the initialization of its module's cycle starts. A binding in a static slot follows the same timing.
+   - A constant-initialized binding in a static slot gets its value when the initialization of its module's cycle starts. This happens before any statement of the cycle runs, and not before every module's. A binding has a static slot when a reference refers to it, in a threaded program, or in a session.
 5. r[module.init.cycle.stuck] When statements remain and none of them is ready, they form an initialization cycle, which is an error. Error: `top-level-read-before-initialization`.
 
 > **Note.** In a cycle of one module, definite initialization makes every
@@ -2455,7 +2461,7 @@ A package interface must contain:
 3. r[module.interface.generic-bodies] An interface must carry every generic body that a downstream instantiation needs, and may carry other bodies only to enable inlining.
 4. r[module.interface.generic-compilation] How generic code is compiled across packages is not observable, as [`types.generic.unobservable`](04-type-system.md#r-types.generic.unobservable) says. An interface fixes no strategy for it.
 5. r[module.interface.fact-expressions] A package interface records each [fact](14-annotations.md#r-annot.fact.eval.lazy) of its declarations by the fact's expression and type, not by its value.
-6. r[module.interface.fact-runtime] The value of a fact is computed by the running program on its first read, never when an interface is made or a program is built.
+6. r[module.interface.fact-runtime] The running program computes a fact's value on first read. Neither interface generation nor the build computes it.
 7. r[module.interface.syntax-only] A package interface's signatures and facts therefore come from the package's declarations alone. They depend on no checked function body.
 8. r[module.interface.early] A downstream package can be checked as soon as the interfaces of its dependencies are known. It need not wait for their function bodies to be checked or compiled.
 9. r[module.interface.coherence] Coherence is checked at link time over the complete set of resolved interface files.
@@ -2709,7 +2715,7 @@ Registered boundaries initially allow recursively structural values:
   its case's tag, then that case's payload.
 
 1. r[module.boundary.allowed] Registered boundaries initially allow the recursively structural values in the list above.
-2. r[module.boundary.never-result] A host capability method may also declare `never` as its whole result: its call never returns. If the host answers it anyway, the call panics with a message that names the trait and the method, as for a result that fails its check. Panic: `host-contract`. `never` crosses nowhere else, neither as an argument nor inside another type.
+2. r[module.boundary.never-result] A host capability method may also declare `never` as its whole result: its call never returns. If the host answers it anyway, the call panics with a message that names the trait and the method. A result that fails its check gets the same treatment. Panic: `host-contract`. `never` crosses nowhere else, neither as an argument nor inside another type.
 3. r[module.boundary.not-safe] Dynamic trait values (including `Inspectable` values), `std.meta.TypeId`, closures, and live runtime handles are not boundary-safe.
 4. r[module.boundary.rows] Requirement-row entries are host bindings and are not serialized parameters.
 5. r[module.boundary.erased-error] In particular, the erased error `std.error.Error` never crosses a registered boundary.
@@ -2733,8 +2739,8 @@ See also: [Error Trait](09-traits.md#error-trait).
 ### Boundary Encoding
 
 1. r[module.boundary.tree] Boundary values have tree semantics.
-2. r[module.boundary.cycle] Encoding a cycle is a boundary error, whether hd encodes the value for the host or the host encodes it for hd. Either way it ends the program as a panic does: it prints `panic: boundary-cycle`, and the entry point exits with the profile's panic exit status, by [`module.entry.panic`](#r-module.entry.panic). Boundary failure: `boundary-cycle`.
-3. r[module.boundary.cycle.tracked] The encoder finds a cycle at a value that it reaches again on its path. In hd, only a counted reference `*T` or `*mut T` can close a cycle, so hd's encoder tracks those whose referent type can reach that type again. The host's encoder tracks a struct value with fields, a list, and a map, but not an enum value.
+2. r[module.boundary.cycle] Encoding a cycle is a boundary error, whether hd encodes the value for the host or the host encodes it for hd. Either way it ends the program as a panic does. It prints `panic: boundary-cycle`, and the entry point exits with the profile's panic exit status, by [`module.entry.panic`](#r-module.entry.panic). Boundary failure: `boundary-cycle`.
+3. r[module.boundary.cycle.tracked] The encoder finds a cycle at a value that it reaches again on its path. In hd, only a counted reference `*T` or `*mut T` can close a cycle. Thus hd's encoder tracks those whose referent type can reach that type again. The host's encoder tracks a struct value with fields, a list, and a map, but not an enum value.
 4. r[module.boundary.sharing] When an acyclic graph shares a node, each incoming path encodes a duplicate tree value, and decoding does not restore sharing.
 5. r[module.boundary.map-decode] Decoding a map invokes the key type's ordinary `Eq` and `Hash` implementations.
 
@@ -2789,23 +2795,23 @@ pub trait Vault:  # a host capability of the selected runtime profile
 
 1. r[module.boundary.out] A value of a struct type with a field that is not `pub` crosses a boundary out of hd only when the type implements `std.encoding.Serialize`.
 2. r[module.boundary.in] Such a value crosses a boundary into hd only when the type implements `std.encoding.Deserialize`.
-3. r[module.boundary.serialize.exact] A value of a type that implements `std.encoding.Serialize` crosses out of hd as exactly what its `serialize` writes: private fields the implementation does not write do not cross.
+3. r[module.boundary.serialize.exact] A value of a type that implements `std.encoding.Serialize` crosses out of hd as exactly what its `serialize` writes. Private fields the implementation does not write do not cross.
 4. r[module.boundary.serialize.failure] If a value's serialization fails at a boundary, the caller sees a `host-contract` panic.
 5. r[module.boundary.deserialize.exact] A value crosses into hd only as built by its type's `std.encoding.Deserialize` implementation; a `deserialize` error is a `host-contract` panic the caller sees.
 6. r[module.boundary.deserialize.no-dyn] Deserialization at a boundary never selects a type from the data: the target type comes from the signature.
 7. r[module.boundary.public] A struct type whose fields are all `pub` crosses in either direction without either trait. An enum's payloads have no visibility, so they need neither trait.
 8. r[module.boundary.direction] A registered function's arguments cross into hd, and its result crosses out. A host capability method's arguments cross out of hd, and its result crosses in.
 9. r[module.boundary.error] A boundary signature whose type, or a type inside it, would cross without the trait its direction needs is an error, reported at that signature. Error: `boundary-private-field`.
-10. r[module.boundary.sequence] A struct type that implements [`std.rt.AsSpan[T]`](#r-module.rt.as-span.decl), with a boundary-safe `T`, crosses out of hd as a list of `T`: the `span_len()` values at `span_base()`, in order. When it also implements [`FromListLiteral[T]`](../std/iter.md#r-std-iter.literal.traits), such a list crosses into hd as `literal_with_capacity(n)` and one [`literal_extend_run`](../std/iter.md#r-std-iter.literal.extend-run) of the `n` decoded values. A `List[u8]`'s wire form is its bytes.
-11. r[module.boundary.map-traits] A struct type that implements [`FromMapLiteral[K, V]`](../std/iter.md#r-std-iter.literal.traits), with boundary-safe `K` and `V`, crosses into hd as a map: `literal_with_capacity(n)`, then one `literal_insert` per decoded entry, in order. When `&C` implements `Iterable[(&K, &V)]` through a cursor that implements `ExactSizeIterator`, it crosses out of hd as a map of the `len()` entries the cursor yields, in order.
-12. r[module.boundary.collection-first] These two rules decide before [`module.boundary.out`](#r-module.boundary.out), [`module.boundary.in`](#r-module.boundary.in) and [`module.boundary.public`](#r-module.boundary.public): such a type crosses as its sequence or map, with or without private fields, and needs neither `Serialize` nor `Deserialize`.
+10. r[module.boundary.sequence] A struct type that implements [`std.rt.AsSpan[T]`](#r-module.rt.as-span.decl), with a boundary-safe `T`, crosses out of hd as a list of `T`. The list contains the `span_len()` values at `span_base()`, in order. When it also implements [`FromListLiteral[T]`](../std/iter.md#r-std-iter.literal.traits), such a list crosses into hd as `literal_with_capacity(n)` and one [`literal_extend_run`](../std/iter.md#r-std-iter.literal.extend-run) of the `n` decoded values. A `List[u8]`'s wire form is its bytes.
+11. r[module.boundary.map-traits] A struct type that implements [`FromMapLiteral[K, V]`](../std/iter.md#r-std-iter.literal.traits), with boundary-safe `K` and `V`, crosses into hd as a map. Call `literal_with_capacity(n)`, then use one `literal_insert` per decoded entry, in order. When `&C` implements `Iterable[(&K, &V)]` through a cursor that implements `ExactSizeIterator`, it crosses out as a map. That map contains the cursor's `len()` entries in order.
+12. r[module.boundary.collection-first] These two rules decide before [`module.boundary.out`](#r-module.boundary.out), [`module.boundary.in`](#r-module.boundary.in) and [`module.boundary.public`](#r-module.boundary.public). Such a type crosses as its sequence or map, with or without private fields, and needs neither `Serialize` nor `Deserialize`.
 13. r[module.boundary.not-safe.error] A host capability method signature whose type, or a type inside it, is not boundary-safe is an error, reported at that signature.
 
-   Such types are a function or closure type, a suspension, and a provider context `$.Context[$ Row]` (its requirement bindings are no data, by [`module.boundary.rows`](#r-module.boundary.rows)). They also include `never` anywhere but the method's whole result, and a local reference `&T` to anything but a host handle. A union is not boundary-safe when one of its members is not. So is any trait value an argument passes to the host, and a returned trait value of a std trait that is not a host handle trait. Error: `boundary-not-safe`.
+   Such types are a function or closure type, a suspension, and a provider context `$.Context[$ Row]` (its requirement bindings are no data, by [`module.boundary.rows`](#r-module.boundary.rows)). They also include `never` anywhere but the method's whole result, and a local reference `&T` to anything but a host handle. A union is not boundary-safe when one of its members is not. Trait values passed to the host are unsafe at the boundary. So are returned values of std traits other than host handle traits. Error: `boundary-not-safe`.
 
 > **Why.** A host is one more format. A type's `serialize` decides what
 > leaves hd, and only its `deserialize` can rebuild private state on the
-> way in, so a redacting implementation redacts for the host exactly as
+> way in. A redacting implementation redacts for the host exactly as
 > for JSON.
 
 > **Note.** The standard library's `Duration`, `Timestamp`, and `Instant`
@@ -2840,7 +2846,7 @@ hd build --release src/main.hd   # the official compiler targets Wasm
 ```
 
 > **Note.** hd has no `extern` declaration. A host trait is hd's foreign
-> function interface: its provider is JavaScript, C that a package ships,
+> function interface. Its provider is JavaScript, C that a package ships,
 > or Rust that an embedder registers, by
 > [`module.register.application`](#r-module.register.application) and
 > [Package Host Traits](#package-host-traits).
@@ -2868,21 +2874,21 @@ pub trait Surface:
 11. r[module.host.package.js-private-floats] A Serde float crosses as `Number` while retaining its numeric kind and finite IEEE 754 bits, including negative zero.
 12. r[module.host.package.native-values] Native package providers receive and return owned Rust values, by the [native value table](#native-value-table), rather than serialized text. An argument holding a recursive type's value is lent as `&T`, and the host drops it after the call.
 13. r[module.host.package.native-enums] An enum crosses as a Rust enum with the same variant names and payload field names.
-14. r[module.host.package.native-private-serde] A private-field value crosses through its directional `Serialize` or `Deserialize` implementation as a typed Serde tree that keeps integer width and finite float bits, including negative zero.
+14. r[module.host.package.native-private-serde] A private-field value crosses through its directional `Serialize` or `Deserialize` implementation as a typed Serde tree. The tree keeps integer width and finite float bits, including negative zero.
 15. r[module.host.package.native-handles] A returned host handle crosses as a generated handle trait object held in its instance's registry.
 16. r[module.host.package.native-parity] A native provider and a JavaScript provider of the same trait observe the same hd values.
-17. r[module.host.package.not-generic] A host capability trait, whether `@host` or a runtime profile's, declares no type parameters, and neither does a program trait whose values a host method returns as host handles. The error is reported at the trait's type parameter list. Error: `boundary-not-safe`.
+17. r[module.host.package.not-generic] A host capability trait, whether `@host` or a runtime profile's, declares no type parameters. Neither does a program trait whose values a host method returns as host handles. The error is reported at the trait's type parameter list. Error: `boundary-not-safe`.
 18. r[module.host.package.no-assoc] Such a trait declares no associated type, and neither does any of its supertraits: the host binds no projection. The error is reported at the trait. Error: `boundary-not-safe`.
-19. r[module.host.package.one-instance] Such a trait's supertraits reach each trait at one argument list at most, as in `Base[i32]` but not also `Base[string]`: a provider has one member per method name. The error is reported at the trait. Error: `boundary-not-safe`.
+19. r[module.host.package.one-instance] Such a trait's supertraits reach each trait at one argument list at most, as in `Base[i32]` but not also `Base[string]`. A provider has one member per method name. Conflicting argument lists are reported at the trait. Error: `boundary-not-safe`.
 20. r[module.host.package.contract-source-names] The package host contract records source names for structurally represented structs, enums and method parameters.
 21. r[module.host.package.c-types] A package host trait bound to a C provider declares only methods whose parameter and result types are rows of the [C value table](#c-value-table). Error: `boundary-not-safe`.
-22. r[module.host.package.c-references] In such a trait, a local reference to a number, to a list of numbers, or to a type that implements [`std.rt.AsSpan[T]`](#r-module.rt.as-span.decl) with a number `T` is boundary-safe. The C function may use it only until the call returns.
+22. r[module.host.package.c-references] In such a trait, local references to numbers and lists of numbers are boundary-safe. So are local references to types implementing [`std.rt.AsSpan[T]`](#r-module.rt.as-span.decl) for numeric `T`. The C function may use these references only until the call returns.
 23. r[module.host.package.c-span] Such a reference to an `AsSpan[T]` passes the `span_base()` address and `span_len()`. A `&mut` one lends those values in place: C writes them with no copy made first.
 24. r[module.host.package.c-aligned] The address the host passes for such a reference is a multiple of its number type's size. A reference at another address fails the call. Boundary failure: `host-contract`.
 25. r[module.host.package.c-suspend] A suspending method of such a trait takes only numbers and `bool`. Its result is a number, `List[u8]`, or a `Result` of one of them with an `i32` error. Error: `boundary-not-safe`.
 26. r[module.host.package.c-no-supertraits] Such a trait declares no supertraits: its C function table holds its own methods, in source order. Error: `boundary-not-safe`.
-27. r[module.host.package.c-handles] A method of such a trait that returns at once may return a reference to a trait value of a program trait, a returned host handle. That trait is bound to the same C provider and is held to these rules too.
-28. r[module.host.package.c-js-views] A JavaScript provider of such a trait receives a local reference to a number, to a list of numbers, or to an `AsSpan[T]` of numbers as a typed array over the guest's memory. It may read the array, and write it for `&mut`, only until the call returns.
+27. r[module.host.package.c-handles] An immediately returning method of such a trait may return a trait value reference for a program trait. This is a returned host handle. That trait is bound to the same C provider and is held to these rules too.
+28. r[module.host.package.c-js-views] For such a trait, JavaScript providers receive certain local references as typed arrays over guest memory. These references point to numbers, lists of numbers or an `AsSpan[T]` of numbers. A provider may read the array, and write it for `&mut`, only until the call returns.
 
 > **Why.** The invoker binds one provider for a host trait, and one host
 > object behind a handle. No instance of a generic trait would choose it.
@@ -2993,6 +2999,16 @@ fn demo(photo: Photo) -> u32:
 
 ### Domains And Crossings
 
+```hd complete
+use std.meta.Wire
+
+fn submit(run: fn() -> i32 + Wire) -> i32:
+    run()
+
+fn demo(n: i32) -> i32:
+    submit(fn() -> i32: n + 1)  # n travels as data if the domain changes
+```
+
 1. r[module.domain.value] Code reaches a domain only through a value it holds, a **domain value**. No type names one domain.
 2. r[module.domain.target] A **target** is one executable of the package, by [`cli.exe.table`](../cli/command-line.md#r-cli.exe.table), and its output.
 3. r[module.domain.build] A **build** compiles every target of the package once. Each of its outputs carries the same **build ID**.
@@ -3034,15 +3050,15 @@ fn demo(p: Point) -> void:
 2. r[module.marker.std] `std.meta` declares `Marker`, `Send` and `Wire`, and `Send` and `Wire` extend `Marker`. Code imports them where it writes them, as in `use std.meta.Wire`.
 3. r[module.marker.members] A trait that extends `Marker` and declares a member is an error, reported on the member. Error: `invalid-marker-trait`.
 4. r[module.marker.not-copy] A marker bounds its `Self` by `Copy` only when it names `Copy` among its supertraits, as every trait does ([`ref.copy.trait.explicit`](13-values-and-references.md#r-ref.copy.trait.explicit)). A type that is not `Copy` may have a marker.
-5. r[module.marker.structural] A struct, enum, tuple, union, optional, `Result`, `List`, `Map`, `Set` or newtype has a marker when every field, payload, member, element, key and base type has it. A recursive type has it when no path through its parts reaches a part that lacks it, so a cycle holds.
+5. r[module.marker.structural] A struct, enum, tuple, union, optional, `Result`, `List`, `Map`, `Set` or newtype follows this rule. It has a marker when every field, payload, member, element, key and base type has it. A recursive type has it when no path through its parts reaches a part that lacks it, so a cycle holds.
 6. r[module.marker.supplied] The compiler supplies those implementations, as it supplies `Copy`'s, by [`trait.sealed.supplied`](09-traits.md#r-trait.sealed.supplied). A generic type has a marker at each instance whose parts have it.
 7. r[module.marker.address] A [`Ptr[T]`](#r-module.rt.ptr.type) holds the value of `T` at its address, so `T` is one of its parts. So a type that keeps values behind a `Ptr` field, as [`Buffer[T]`](#r-module.rt.buffer.type) does, has a marker only when they do.
 8. r[module.marker.explicit] A type has a marker that rule 5 does not give it only through an explicit implementation. [Implementation Ownership](09-traits.md#implementation-ownership) places it beside the marker or beside the type.
-9. r[module.marker.explicit.only] A type with an explicit implementation of `Send`, `Sync` or `Wire` has each of the three only through an explicit implementation: rule 5 gives it none. Where such a type is a part of another type, its implementations answer for it. So [`std.sync.Arc`](../std/sync.md#arc), which holds only an address, is `Send` and `Sync` when its implementations say so, and never `Wire`.
+9. r[module.marker.explicit.only] A type with an explicit implementation of `Send`, `Sync` or `Wire` has each of the three only through an explicit implementation. Rule 5 gives it none. Where such a type is a part of another type, its implementations answer for it. So [`std.sync.Arc`](../std/sync.md#arc), which holds only an address, is `Send` and `Sync` when its implementations say so, and never `Wire`.
 10. r[module.marker.sealed] `Send` and `Wire` are sealed: only the compiler and the standard library supply their implementations, by [`trait.sealed.send`](09-traits.md#r-trait.sealed.send) and [`trait.sealed.wire`](09-traits.md#r-trait.sealed.wire).
 11. r[module.marker.parameter] A type parameter has a marker only through its bound, as in `T < Wire`.
 12. r[module.marker.unsatisfied] A type argument that lacks a marker its bound names is an error. Error: `unsatisfied-trait-bound`.
-13. r[module.marker.unsatisfied.part] When the type is a struct or an enum and the marker is `Send` or `Sync`, the error names its first field whose type lacks the marker.
+13. r[module.marker.unsatisfied.part] For `Send` and `Sync` errors on structs or enums, the message names the first field whose type lacks the marker.
 14. r[module.marker.kind] A marker names a kind of domain, never one domain. Which device or worker holds a value is known only at run time.
 15. r[module.marker.wire] A `Wire` value crosses into separate memory as a self-contained tree, by [`module.boundary.tree`](#r-module.boundary.tree).
 16. r[module.marker.send] A `Send` value may be copied, moved or lent to another thread of the same memory.
@@ -3099,7 +3115,7 @@ fn demo(h: Holder) -> void:
 
 > **Why.** A cycle holds for the same reason a derived bound's does
 > ([`annot.bound.recursive`](14-annotations.md#r-annot.bound.recursive)),
-> and as Rust's auto traits have it: only a part on some path can make a
+> and as Rust's auto traits have it. Only a part on some path can make a
 > value unsafe to cross. A type whose parts grow at each step, such as
 > `More(List[Grow[List[T]]])`, is decided the same way.
 
@@ -3162,7 +3178,7 @@ implementation's errors:
 
 9. r[module.remote.r2.result] Its declared result is `Result[V, E | CrossError]`: an error type that is a union of exactly two members, the second `CrossError`. Error: `invalid-remote-method`.
 10. r[module.remote.r2.impl] An implementation of the method declares `Result[V, E]`, the trait's result without `CrossError`. Another result is an error. Error: `trait-method-signature`.
-11. r[module.remote.r2.public] Every call of the method has the trait's result: on a concrete value, through a generic bound, through `&dyn` or `*mut dyn`, and through a method value.
+11. r[module.remote.r2.public] Every call of the method has the trait's result. This applies on a concrete value, through a generic bound, through `&dyn` or `*mut dyn`, and through a method value.
 12. r[module.remote.r2.wrap] A call that runs the implementation returns its error as case `_0`.
 13. r[module.remote.r2.raw] The implementation's own result reaches only the dispatcher of [`module.remote.handle-call`](#r-module.remote.handle-call).
 14. r[module.remote.r2.cross] Only a stub returns case `_1`, and it describes the one call it is returned from.
@@ -3191,12 +3207,24 @@ impl Counter for Fixed:
         .Ok(self.n)
 ```
 
-> **Why.** A remote method is an endpoint another program calls, so its
+> **Why.** A remote method is an endpoint another program calls. Its
 > types must cross and no caller may pick the code it runs, as with gRPC
 > and Swift's distributed actors. An implementation without
 > `CrossError` cannot pass on another call's failure as its own.
 
 ### Remote References
+
+```hd complete
+use std.remote.{CrossError, Remote}
+
+enum CountError:
+    Empty
+
+trait Counter < Remote:
+    fn count!(&mut self) -> Result[usize, CountError | CrossError]
+
+type CounterRef = *mut dyn Counter  # a stub away from home
+```
 
 A **remote reference** is a `*mut dyn T` of a remote trait `T`. It refers
 to an object that one domain serves, the object's **home**.
@@ -3204,7 +3232,7 @@ to an object that one domain serves, the object's **home**.
 1. r[module.remote.ref.home] On its home a remote reference is the object itself. Anywhere else it is a **stub**: a value of a type that the compiler generates for `T`.
 2. r[module.remote.ref.wire] A remote reference is `Wire`. It crosses as its home, its interface, its object number and a token.
 3. r[module.remote.ref.not-send] A remote reference is not `Send`, since a stub calls through its own transport.
-4. r[module.remote.stub] For each remote trait whose objects a target can hold away from their home, the compiler generates a stub type and its implementation of the trait. A stub holds no implementation code.
+4. r[module.remote.stub] The compiler generates a stub type for each remote trait whose objects a target can hold away from home. It also generates the stub's trait implementation. A stub holds no implementation code.
 5. r[module.remote.stub.send] A stub's method encodes its arguments and sends them through its transport, with the build ID, the interface and the method's number.
 6. r[module.remote.stub.reply] It returns an answer that ran as the decoded result, with the error as case `_0`. A refusal or a transport failure is case `_1`.
 7. r[module.remote.stub.decode] An answer that does not decode is `._1(CrossError.Unknown)`, never a panic.
@@ -3216,9 +3244,18 @@ to an object that one domain serves, the object's **home**.
 13. r[module.remote.codec] Every `Wire` type that a target sends or receives gets a generated codec, the tree encoding of [`module.boundary.tree`](#r-module.boundary.tree).
 
 > **Note.** What must last or travel is stored as plain data, such as an
-> id, and looked up again, which gives the new holder its own reference.
+> id, and looked up again. This gives the new holder its own reference.
 
 ### Crossing Errors
+
+```hd complete
+use std.remote.CrossError
+
+fn might_have_run(error: CrossError) -> bool:
+    match error:
+        .Unknown => true
+        _ => false
+```
 
 `std.remote` declares the enum `CrossError`, which says how one crossing
 failed:

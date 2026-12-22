@@ -52,7 +52,14 @@ fn serving() -> *mut Home[Polite, Request] $ Random + Clock:
 
 ## Served Functions
 
-A **served function** is a closure that a home serves as a remote object:
+A **served function** is a closure that a home serves as a remote object.
+
+```hd complete
+use std.remote.{Call, action}
+
+fn increment() -> *mut dyn Call[i32, i32, string]:
+    action(fn!(arg: i32) -> Result[i32, string]: .Ok(arg + 1))
+```
 
 1. r[std-remote.action.call] `std.remote` declares the remote trait `pub trait Call[A < Wire, T < Wire, E < Wire] < Remote` with one method, `fn call!(&mut self, arg: A) -> Result[T, E | CrossError]`.
 2. r[std-remote.action.closure] `action(code)` returns a `*mut dyn Call[A, T, E]` whose `call!` runs `code` with its argument and returns `code`'s result.
@@ -115,7 +122,7 @@ fn widths!(workers: *mut dyn Workers, photo: Image) -> Result[u32, CrossError]:
 ```
 
 1. r[std-remote.workers.trait] `std.remote` declares the host capability trait `@host pub trait Workers` with one method, `fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]`, which carries one crossing's frame to a worker and returns its encoded `Reply`.
-2. r[std-remote.workers.run] `workers.run!(code)`, an inherent method of `dyn Workers` taking `code: fn() -> T + Wire` for `T < Wire`, sends `code` with the build ID and returns its result: `.Ok` with the value the worker's run of `code` returned.
+2. r[std-remote.workers.run] The inherent method `workers.run!(code)` on `dyn Workers` takes `code: fn() -> T + Wire` for `T < Wire`. It sends `code` with the build ID and returns `.Ok` with the worker's result.
 3. r[std-remote.workers.run.cross] A failure of `send!` is its `CrossError`; a refusal is the refused `CrossError`; a reply or a result that does not decode is `CrossError.Unknown`.
 4. r[std-remote.workers.answer] `worker_answer(frame)` answers one frame in the current instance with an encoded `Reply`. Another build gives `Refused(OtherBuild)`. A frame that names no closure of this build or whose captures do not decode gives `Refused(WrongHome)`. Otherwise the closure runs and its encoded result is `Ran`.
 5. r[std-remote.workers.loopback] `LoopbackWorkers` is a `Workers` whose `send!` answers with `worker_answer` in the current instance, for tests.
@@ -123,10 +130,9 @@ fn widths!(workers: *mut dyn Workers, photo: Image) -> Result[u32, CrossError]:
 7. r[std-remote.workers.port] `std.remote` declares `@host pub trait WorkerPort` with `fn next(&mut self) -> List[u8]?`, which waits for the next frame sent to this instance, `.None` once none is left, and `fn reply(&mut self, frame: List[u8]) -> void`, which answers it. In an instance that is no worker, `next` returns `.None`.
 8. r[std-remote.workers.serve] `worker_serve()`, with the row `$ WorkerPort`, replies to each frame that `next` gives with `worker_answer` of it, and returns at `.None`. A program that sends a crossing to a worker exports it as `hd.worker`, which a worker runs after `hd.init`.
 
-> **Why.** A worker runs the same build, so a closure crosses as a
-> number and its captures, never as code, and a deploy is one refusal.
-> Values are copied between memories, never shared, so no count is
-> atomic.
+> **Why.** Workers run the same build, so a closure crosses as a number and its captures without transferring executable code.
+> A deploy therefore needs one refusal.
+> Values cross memories by copy, so counts need no atomic operations.
 
 ## Steps
 
@@ -136,13 +142,20 @@ The closure crosses as a worker's does, by
 [`fn.crossing.lift`](../lang/07-functions.md#r-fn.crossing.lift), and
 [`std.durable`](durable.md) runs its steps this way in a durable run.
 
-1. r[std-remote.steps.run.named] `step_run!(name, code)`, with `name: string` and `code: fn!() -> T + Wire $ R` for `T < Wire`, sends `name`, then `code` with the build ID, to the host, which runs it in a new step instance, and returns the value that run of `code` returned.
+```hd complete
+use std.remote.step_run
+
+fn compute!() -> i32:
+    step_run!("double", fn!() -> i32: 2 * 21)
+```
+
+1. r[std-remote.steps.run.named] `step_run!(name, code)` takes `name: string` and `code: fn!() -> T + Wire $ R` for `T < Wire`. It sends the host `name`, then `code` with the build ID. The host runs `code` in a new step instance. The call returns the resulting value.
 2. r[std-remote.steps.serve] `step_serve!()`, with the row `$ WorkerPort + R`, takes the one frame that `next` gives and replies with an encoded `Reply`. Another build gives `Refused(OtherBuild)`. A frame that names no suspending closure of this build, or whose captures do not decode, gives `Refused(WrongHome)`. Otherwise the closure runs to its end, under this instance's providers, and its encoded result is `Ran`.
 3. r[std-remote.steps.export] A program that runs a step in a step instance exports `step_serve!` as `hd.step`. A step instance runs it after `hd.init`, with the host's providers of the row of the program's entry point, which serve `R`. Each of them also serves each key that its key supplies through a supertrait ([`req.row.entail.super`](../lang/11-requirements-and-suspension.md#r-req.row.entail.super)), unless an earlier key of the row serves it.
-4. r[std-remote.steps.run.providers] Before it sends `code`, `step_run!` panics when a provider it is called with is not one of the entry point's own host providers, as a `$.with` provider is not. The message names the provider's trait. A host provider that `$.with` installs again from `$.use` is the host's own, and so is one under a key that a key of the entry point's row supplies through a supertrait. Panic: `durable-unsupported`.
+4. r[std-remote.steps.run.providers] `step_run!` panics before sending `code` if any supplied provider is external to the entry point's own host providers. The message names the provider's trait. A `$.with` provider ordinarily fails this check. A host provider reinstalled by `$.with` from `$.use` remains the host's own. So does a provider whose key the entry point's row supplies through a supertrait. Panic: `durable-unsupported`.
 5. r[std-remote.steps.run.captures] Before it sends `code`, `step_run!` panics when `code`'s captures hold a remote reference, which no domain without a home sends ([`module.remote.send-own`](../lang/10-modules.md#r-module.remote.send-own)). Panic: `durable-unsupported`.
 6. r[std-remote.steps.key] With the frame, the host may give the step instance a key for the step. `step_running_key()` returns that key in the step instance, and the empty string where the host gave none or in any other instance.
-7. r[std-remote.steps.serve.home] The step instance answers as a home that ends with its reply. It encodes each remote reference in the result with its interface, its place among the result's references counted from 1, and the token 0, and it serves none of them.
+7. r[std-remote.steps.serve.home] The step instance acts as a home that ends with its reply. Each remote reference in the result carries its interface, its one-based position among result references and token 0. The instance serves none of those references.
 8. r[std-remote.steps.run.reference] A remote reference in the result decodes onto a closed transport ([`module.remote.decoded`](../lang/10-modules.md#r-module.remote.decoded)), so every call through it returns `CrossError.Unreachable`.
 
 > **Why.** A step's code suspends and names a row, so it cannot run as

@@ -140,7 +140,7 @@ fn later_first(a: i32, b: i32) -> Ordering:
     Reverse { value: a }.cmp(&Reverse { value: b })  # .Less when a > b
 ```
 
-1. r[std-cmp.reverse.decl-struct] `std.cmp` declares `pub struct Reverse[T]` with one public field, `value: T`. It is a value: a copy of a `Reverse` holds a copy of the wrapped value, and a change to one is not seen through the other. Code imports it, as in `use std.cmp.Reverse`.
+1. r[std-cmp.reverse.decl-struct] `std.cmp` declares `pub struct Reverse[T]` with one public field, `value: T`. Copying a `Reverse` copies its wrapped value. Changes to either copy are invisible through the other. Code imports it, as in `use std.cmp.Reverse`.
 2. r[std-cmp.reverse.order] When `T < Ord`, `Reverse[T]` implements `Eq`, `PartialOrd`, and `Ord`, and `Reverse { value: a }.cmp(&Reverse { value: b })` is `b.cmp(&a)`.
 3. r[std-cmp.reverse.eq] Two `Reverse` values are equal exactly when `cmp` of their values gives `.Equal`.
 
@@ -219,7 +219,7 @@ fn same_ring(a: &Node, b: &Node) -> bool:
 
 1. r[std-cmp.deep-equal.decl] `std.cmp` declares `pub fn deep_equal[T < DeepEq](left: T, right: T) -> bool`. Code imports it, as in `use std.cmp.{DeepEq, deep_equal}`.
 2. r[std-cmp.deep-equal.trait-ref] `std.cmp` declares `pub trait DeepEq` with the one method `fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool`.
-3. r[std-cmp.deep-equal.visits-ref] `std.cmp` declares `pub struct DeepVisits` with private fields. It holds the pairs of references that one `deep_equal` call is comparing. `deep_equal` starts with none and passes the one record to every `deep_eq` of the call as `&mut DeepVisits`, so a pair remembered at any depth is seen at every other.
+3. r[std-cmp.deep-equal.visits-ref] `std.cmp` declares `pub struct DeepVisits` with private fields. It records the reference pairs compared during one `deep_equal` call. The call starts with an empty record and passes it to every `deep_eq` as `&mut DeepVisits`. A pair recorded at any depth is visible at every other depth.
 4. r[std-cmp.deep-equal.template] `std.cmp` declares the template of `DeepEq`, which `@derive(DeepEq)` instantiates, and a tuple template.
 5. r[std-cmp.deep-equal.derive] A derived `DeepEq` compares the variant, then every member in declaration order by its `DeepEq`, as a derived `Eq` does.
 6. r[std-cmp.deep-equal.leaves] The number types, `char`, `bool`, and `string` implement `DeepEq` by `==`.
@@ -227,15 +227,12 @@ fn same_ring(a: &Node, b: &Node) -> bool:
 8. r[std-cmp.deep-equal.reference-kinds] `*T`, `*mut T`, and `&T` implement `DeepEq` when `T < DeepEq`. `&mut T` does not, since it is not `Copy`. Two references to one place are deeply equal. Otherwise a pair the call is already comparing counts as equal, and a new pair is remembered before the values it refers to are compared.
 9. r[std-cmp.deep-equal.ends] So `deep_equal` ends on every structure, cyclic ones included, as Go's `reflect.DeepEqual` does.
 
-> **Why.** A derived `Eq` stays as light as a field-by-field comparison, so
-> it keeps no record of the pairs it has compared and runs around a cycle
-> until the stack is exhausted. `deep_equal` is the cycle-aware comparison
-> for the structures that need one.
+> **Why.** Derived `Eq` compares fields without recording pairs.
+> On a cycle it repeats comparisons until it exhausts the stack.
+> Use `deep_equal` for structures that need cycle detection.
 
-> **Why.** `deep_equal` reaches members through a `Structure` template, as
-> the derived `Eq` and `Debug` do. hd has no runtime reflection, and
-> `Structure` exists only inside a template
+> **Why.** Derived `Eq`, `Debug` and `deep_equal` use `Structure` templates.
+> hd has no runtime reflection, and `Structure` exists only inside a template
 > ([`annot.structure.generated`](../lang/14-annotations.md#r-annot.structure.generated)).
-> So a derived trait is how a std function reaches every member of a
-> user type. The derived `Eq` cannot serve: its walker calls `==`, which
-> carries no record of the pairs being compared.
+> A derived trait therefore gives a std function access to every member of a user type.
+> Derived `Eq` calls `==`, which carries no record of the pairs being compared.

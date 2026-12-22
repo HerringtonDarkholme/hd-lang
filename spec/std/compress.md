@@ -83,9 +83,17 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
 
 ## Decompress
 
+```hd complete
+use std.compress.{compress, decompress}
+
+fn limit_output() -> bool:
+    packed := compress("hello".to_utf8(), .Gzip)
+    decompress(packed, .Gzip, 4).is_err()  # Five bytes exceed the limit
+```
+
 1. r[std-compress.decompress] `decompress(bytes: List[u8], format: Format, max_size: usize) -> Result[List[u8], CompressError]` returns the bytes that the one stream in `bytes` encodes.
 2. r[std-compress.decompress.bound] When the stream encodes more than `max_size` bytes, `decompress` returns `.Err(.TooLarge(max_size))`. It decodes at most `max_size + 1` bytes first, so its time and memory follow the bound, not the stream's claim.
-3. r[std-compress.decompress.end] When `bytes` ends before the stream's end, its trailer included, `decompress` returns `.Err(.UnexpectedEnd)`. When bytes follow the end of a raw or zlib stream, it returns `.Err(.Corrupt(offset))` with the offset of the first of them; after a gzip member they are the next member.
+3. r[std-compress.decompress.end] If `bytes` ends before the stream or its trailer is complete, `decompress` returns `.Err(.UnexpectedEnd)`. Bytes following a raw or zlib stream give `.Err(.Corrupt(offset))` at the first extra byte. Bytes following a gzip member start the next member.
 4. r[std-compress.decompress.corrupt] Data that breaks a rule of RFC 1951 is `.Err(.Corrupt(offset))`, where `offset` is the number of input bytes the decoder had read. These are corrupt:
    - Block type 3.
    - A stored block whose length and its complement disagree.
@@ -100,10 +108,17 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
 
 ## Containers
 
-1. r[std-compress.zlib] A `Zlib` stream is a 2-byte header, the DEFLATE data, and the Adler-32 of the uncompressed bytes, most significant byte first. The encoder writes `0x78` and a flag byte whose level hint is 0 for levels 0 and 1, 1 for 2 to 5, 2 for 6, and 3 for 7 to 9.
-2. r[std-compress.gzip] A `Gzip` member is a header of at least 10 bytes, the DEFLATE data, the CRC-32 of the uncompressed bytes and their count modulo 2³², each least significant byte first. The encoder writes time 0, no name, extra flags 2 for level 9, 4 for level 1 and 0 otherwise, and OS 255. The decoder skips the optional extra field, name and comment.
+```hd complete
+use std.compress.compress
+
+fn zlib_header() -> u8:
+    compress([], .Zlib)[0]  # 0x78
+```
+
+1. r[std-compress.zlib] A `Zlib` stream starts with a two-byte header followed by DEFLATE data. It ends with the Adler-32 of the uncompressed bytes, most significant byte first. The encoder writes `0x78` followed by a flag byte. Its level hint is 0 for levels 0–1, 1 for 2–5, 2 for 6 and 3 for 7–9.
+2. r[std-compress.gzip] A `Gzip` member begins with a header of at least 10 bytes and the DEFLATE data. The uncompressed bytes' CRC-32 and count modulo 2³² follow, each least significant byte first. The encoder writes time 0, no name and OS 255. Extra flags are 2 for level 9, 4 for level 1 and 0 otherwise. The decoder skips the optional extra field, name and comment.
 3. r[std-compress.gzip.members] `decompress` of `Gzip` data decodes every member in order, as `gzip -d` does, and `max_size` bounds them together. A `Decompressor` decodes one member and keeps the bytes after it as `unused_data`.
-4. r[std-compress.header.invalid] A zlib header whose method is not 8, whose window passes 32 KiB, which asks for a preset dictionary, or whose check fails, is `.Err(.InvalidHeader("zlib"))`. A gzip header that does not start `1f 8b 08`, sets a reserved flag, or has a header CRC that does not match is `.Err(.InvalidHeader("gzip"))`, and so is zero padding after the last member, as in Go.
+4. r[std-compress.header.invalid] A zlib header requires method 8, a window of at most 32 KiB, no preset dictionary and a valid check. Violations give `.Err(.InvalidHeader("zlib"))`. A gzip header must start with `1f 8b 08`, clear reserved flags and match any header CRC. Violations give `.Err(.InvalidHeader("gzip"))`. As in Go, zero padding after the last member gives the same gzip error.
 5. r[std-compress.checksum] A trailer whose checksum or size differs from the decoded bytes is `.Err(.ChecksumMismatch)`.
 
 ## Decompressor
@@ -111,6 +126,14 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
 `Decompressor` decodes one stream fed in pieces, as Python's
 `zlib.decompressobj` does. Each call returns at most the bytes the caller
 asks for and keeps the rest of its input.
+
+```hd complete
+use std.compress.{compress, Decompressor}
+
+fn first_byte() -> List[u8]:
+    let mut decoder = Decompressor::new(.Zlib)
+    decoder.decompress(compress([1u8, 2u8], .Zlib), 1).unwrap()
+```
 
 1. r[std-compress.decompressor] `Decompressor` is a struct with private fields. It is not `Copy`.
 2. r[std-compress.decompressor.new] `Decompressor::new(format: Format) -> Decompressor` returns a decoder that has seen no input.
@@ -146,7 +169,7 @@ fn round_trip!(data: List[u8]) -> Result[List[u8], IoError]:
 1. r[std-compress.encoder] `Encoder[W < Write]` is a struct with private fields that implements `Write`. `Encoder::new(inner: W, format: Format, level: Level = Level::default()) -> Encoder[W]` returns a sink whose `write!` compresses into `inner`, writing the bytes a `Compressor` returns. A copy of an encoder writes the same stream.
 2. r[std-compress.encoder.flush] `flush!` writes what `Compressor.flush` returns to `inner`, then flushes `inner`.
 3. r[std-compress.encoder.finish] `finish!(self) -> Result[W, IoError]` writes the end of the stream, flushes `inner`, and returns it. An encoder dropped without `finish!` leaves a stream that every decoder rejects as cut.
-4. r[std-compress.decoder] `Decoder[R < Read]` is a struct with private fields that implements `Read`. `Decoder::new(inner: R, format: Format) -> Decoder[R]` returns a source of the bytes `inner` holds in `format`, every gzip member included; `into_inner(self) -> R` returns `inner`. A `read!` returns at most `max` bytes, reads `inner` in chunks of at most 64 KiB, and returns an empty list at the end of the stream.
-5. r[std-compress.decoder.invalid-data] A decode failure of a `Decoder` is `.Err(IoError.InvalidData(message))` with the `CompressError`'s message: a stream cut short is `compressed data ends early`, and bytes after the end of a raw or zlib stream are `data after the end of the compressed stream`. An `IoError` of `inner` is returned as it is.
+4. r[std-compress.decoder] `Decoder[R < Read]` is a struct with private fields that implements `Read`. `Decoder::new(inner: R, format: Format) -> Decoder[R]` decodes `inner` in `format`, including every gzip member. `into_inner(self) -> R` returns `inner`. Each `read!` reads `inner` in chunks of at most 64 KiB and returns at most `max` bytes. It returns an empty list at end of stream.
+5. r[std-compress.decoder.invalid-data] A `Decoder` reports decoding failures as `.Err(IoError.InvalidData(message))` with the `CompressError` message. Truncation gives `compressed data ends early`. Trailing bytes after a raw or zlib stream give `data after the end of the compressed stream`. An `IoError` from `inner` passes through unchanged.
 
 See also: [Hash](hash.md#checksums), [IO](io.md).

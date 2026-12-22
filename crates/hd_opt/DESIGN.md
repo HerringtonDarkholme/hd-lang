@@ -132,10 +132,8 @@ of things reuses these rules; a new kind becomes a new generic rule in
   is the copy's instance key (`known_key`), which `hash_target` hashes
   into the caller's `callee_reps`. A `KnownClosure` follows from the
   instance's own TIR, arguments and known list.
-- **No cache entry.** Plans are memoized per run, not stored. The passes
-  are linear in instructions and locals, an estimated 1 to 5 ms for a
-  10k-line application, against about 640 ms of Cranelift. A disk entry is
-  not worth it until a body pass costs more than about 10% of collection.
+- **No cache entry.** Plans are memoized per run, not stored: the passes
+  are linear in instructions and locals, small beside code generation.
 - **Versions.** A change to what the passes decide bumps
   `passes::VERSION`, which misses every optimized pipeline; a knob or
   flag change misses only the pipelines that hold it.
@@ -159,7 +157,7 @@ the frame setup. The optimized wasmtime row
 also divides by a constant with `MUL_DIVIDE` and inlines readers
 of lent local places and functions taking shared inputs with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
 "The inliner"), and writes a float times 2.0 of a
-local's value as an add with `DOUBLE_ADD` (#2934), all of which V8 ran
+local's value as an add with `DOUBLE_ADD`, all of which V8 runs
 slower.
 
 | Level | Flags | Knobs | Engine |
@@ -168,11 +166,10 @@ slower.
 | `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (wasmtime: and `INLINE_COUNTS`, `MUL_DIVIDE`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
-Cranelift does not inline the small count helpers, while V8 does and ran
-the inline form 4 to 6 per cent slower. Dev runs no A1 or A2 on any
+Cranelift does not inline the small count helpers, while V8 inlines them
+itself and runs the inline form slower. Dev runs no A1 or A2 on any
 target: specialization and devirtualization run in the optimized pipeline
-only (docs/compiler/tiering.md §3.1 and §7.1). A target whose measured best
-values differ would get its own `Pipeline` static.
+only (docs/compiler/tiering.md §3.1 and §7.1).
 
 ### 3.2 The key
 
@@ -204,7 +201,7 @@ The table orders the steps and gates them; the control flow between
 them stays in code (docs/compiler/tiering.md §6.2).
 
 The link's cleanup of emitted Wasm bodies is a sub-table,
-`steps::phases::PHASES` (#3299), hashed into the same key. Each phase
+`steps::phases::PHASES`, hashed into the same key. Each phase
 names its segment (the per-function segments of the link's memo, then
 sharing locals, lowering, the final rewrites and tail calls), its gate,
 the phases its change triggers and how many rounds it runs. It also
@@ -246,9 +243,9 @@ different things). `Output` reports the target and level a build used.
 
 | Path | Target | Level |
 | --- | --- | --- |
-| `hd run`, `hd FILE`, standard input, `hd test`, `hd build` | the run's engine (`--engine`, else `HD_ENGINE`, else Node): Node builds for `V8`, wasmtime for `Wasmtime`. `hd build --engine wasmtime` without the feature is refused with `hd run`'s message | `--release` |
+| `hd run`, `hd FILE`, standard input, `hd test`, `hd build` | the run's engine (`--engine`, else `HD_ENGINE`, else the build's default): Node builds for `V8`, wasmtime for `Wasmtime`. `hd build --engine wasmtime` without the feature is refused with `hd run`'s message | `--release` |
 | `hd FILE.wasm` | none: runs a prebuilt module | none |
-| REPL | `Wasmtime` (the REPL is wasmtime-only) | dev |
+| REPL | the session's engine: `Wasmtime` for the terminal REPL; for `hd --repl`, the selected engine's target | dev |
 | playground, web compiler (`hd_web`) | `Browser` | dev |
 | `hd check`, `hd doc` | never emitted | none |
 | conformance | per engine: Node builds for `V8`, wasmtime for `Wasmtime`; compare mode builds each runnable program once per target | `HD_CONFORMANCE_PIPELINE` |
@@ -261,10 +258,9 @@ refactor can prove its output byte-identical.
 
 1. `hd build` resolves its target like `hd run`'s engine and takes
    `--engine`. A mismatch costs speed, never correctness.
-2. `Browser` makes the same choices as `V8` until a measurement on another
-   browser engine shows otherwise.
-3. Conformance compare mode builds once per engine's target, since a
-   the targets can select different pass content. Every artifact still
+2. `Browser` uses `V8`'s rows.
+3. Conformance compare mode builds once per engine's target, since the
+   targets can select different pass content. Every artifact still
    runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
    (crates/hd_mono/DESIGN.md §12.8); only wasmtime's `INLINE_COUNTS`,
@@ -273,18 +269,17 @@ refactor can prove its output byte-identical.
 
 ## 8. Inline Budget
 
-Every target uses `max_insts` 64 and `max_depth` 2, in one shared
-`OPTIMIZED` row. On `closures`, the only runtime program the knobs change,
-64/2 passes the E8 rule (crates/hd_mono/DESIGN.md §12.8: at least 5% speed
-per 10% size): -9.6% on V8 and -32% on wasmtime for +12 B. 128/2 emits the
-same Wasm; 32/1 loses most of the gain. A test in `hd_driver::pipeline`
-retunes one row and checks that only that row's key moves.
+Every target uses `max_insts` 64 and `max_depth` 2, from the shared
+`OPTIMIZED` knobs; the values pass the E8 rule
+(crates/hd_mono/DESIGN.md §12.8). A larger budget emits the same Wasm,
+and a smaller one loses most of A2's gain. `passes`' tests check that
+the key covers the flags and knobs but not the name
+(`the_key_covers_flags_and_knobs_not_the_name`).
 
 ## 9. Release Summaries
 
-Interprocedural facts are release only (owner: "plan
-interproc optimization, but it will be only enabled in release
-pipeline"). Per-instance summaries over the call graph's SCCs tell a
+Interprocedural facts run only in the optimized pipelines (the
+`SUMMARIES` flag). Per-instance summaries over the call graph's SCCs tell a
 caller which arguments it may lend. Trait-method meets and escape facts
 for frame slots measured no gain.
 
@@ -309,7 +304,8 @@ for frame slots measured no gain.
   read the callee's summary; a call through a bound, a trait value, a
   function value or a bang call keeps the declared convention. Every
   caller and the callee agree through one answer per instance and
-  parameter, and the first answer read stays (`Summaries::read`).
+  parameter, and the first answer read stays (`Summaries::of`, each read
+  recorded as it is answered).
 - **Returned parameters**. When `returns` names a lent
   parameter, the callee takes no count of its result, and the caller
   holds the result as a borrow of that argument; a stored or returned
@@ -323,8 +319,7 @@ for frame slots measured no gain.
 ## 10. Conditional Updates As Selects
 
 `if c: n += k` in a counting loop branches on every iteration, and
-Cranelift keeps the branch, which mispredicts on irregular data: sieve's
-count loop runs 20% faster as `.cwasm` when it adds the flag (#2936).
+Cranelift keeps the branch, which mispredicts on irregular data.
 `hd_opt::select` (the `SELECT` flag) rewrites each owned body after the
 bounds proofs, which read a conditional step as written:
 

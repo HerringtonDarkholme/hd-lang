@@ -14,16 +14,13 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
 - **Counting is the only backend.** Objects live in linear memory, freed
   by reference counting with a cycle collector for cycle-capable types.
   There is no Wasm GC backend.
-- **Every count is decided per instance** (owner: "we still
-  need a solid foundation, this is the one we need to do"). Per-instance
-  work measured 1.03 times the
-  per-body instructions in release, 1.04 in dev, on 25 programs. The
-  owner allows whole-program and cross-function analysis.
+- **Every count is decided per instance** (owner). Per-instance work
+  costs little more than per-body work. The owner allows whole-program
+  and cross-function analysis.
 - **Aliasing through `*T` is model A, loans** (owner): the friction
   cases are loops over `&xs`, which the checker proves statically, so
-  they take no loan. Rejected: Go-style keep-alive (model B); a unique
-  `*mut T` with Rust's `Box`/`Rc`/`RefCell` split ("definitely a no go");
-  call-scoped references only.
+  they take no loan. Keep-alive, a unique `*mut T` and call-scoped
+  references only were turned down by the owner.
 - **Raw buffers** (owner): `Buffer` is `!Copy`, owns its
   memory and frees it when dropped, as Rust's `RawVec`; a list drops its
   elements through `std.rt.Drop`, which only std implements; no value of
@@ -31,12 +28,11 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
   build. `List` and `Map` are std structs over a `Buffer`: not `Copy`, one
   owner, no count and no copy-on-write.
 - **Not planned** (owner):
-  - **Drop specialization:** a typed drop inline at the drop site. V8's
-    inliner already inlines the generic release, so binary_trees ran
-    0.32 s with it and without it, and the typed drop added 1,005 bytes.
-  - **Reuse (FBIP):** reusing a dead cell needs owned parameters. A caller
-    that keeps the value then pays a retain. No bench program rebuilds a
-    structure.
+  - **Drop specialization:** a typed drop inline at the drop site. The
+    engine's inliner already inlines the generic release, so it only adds
+    bytes.
+  - **Reuse (FBIP):** reusing a dead cell needs owned parameters, and a
+    caller that keeps the value then pays a retain.
   - **Forward borrow inference:** explicit `&` already avoids the copies.
   - **Runtime counting schemes** (deferred, coalesced, biased): counts
     stay exact and non-atomic.
@@ -119,10 +115,7 @@ move counts; a checked build compares the counts before and after them.
 **Values.** A local is a value when no `Ref` of it survives inlining, no
 closure shares it through a cell, and no cleanup suite reads it. Its reads
 are the stored value; stores more than once get join values by Braun et
-al.'s construction on structured control flow. Measured over the
-bodies 25 programs reach (release, after inlining): 98.1% of 14,902
-locals qualify, 88.1% have one definition, 10.0% need joins, 1.9% stay
-places.
+al.'s construction on structured control flow.
 
 **Storage.** For each place local, closure environment, `using` binding,
 default argument and suspension frame: a Wasm value when nothing takes

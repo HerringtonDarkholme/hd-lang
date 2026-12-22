@@ -47,9 +47,9 @@ anchor checker, audits, and conformance cases link to them.
   the middle of a sentence.
 - Keep rationale out of rules. It goes in a Why callout.
 
-The style lint in `bash scripts/hd-tools.sh check-spec` warns about a
-paragraph over 90 words or a sentence over 35 words. Those limits are a backstop; aim for the targets
-above.
+The strict audit in `bash scripts/hd-tools.sh check-spec` rejects sentences
+over 25 words and paragraphs over 90 words. Run `pnpm run spec audit --list`
+to see each finding.
 
 ## Normative Vocabulary
 
