@@ -1,0 +1,29 @@
+use std.meta.inline
+
+trait Bump:
+    fn bump(&mut self) -> i64
+
+struct Sq:
+    s: i64
+
+impl Bump for Sq:
+    fn bump(&mut self) -> i64:
+        self.s += 1
+        self.s
+
+struct Tri:
+    t: i64
+
+impl Bump for Tri:
+    fn bump(&mut self) -> i64:
+        self.t += 2
+        self.t
+
+@inline(.Never)
+fn poke(x: *mut dyn Bump) -> i64:
+    x.bump()
+
+pub fn main() -> void $ Console:
+    let a: *mut dyn Bump = box(Sq { s: 3 })
+    let b: *mut dyn Bump = box(Tri { t: 5 })
+    println("${poke(a)} ${b.bump()}")

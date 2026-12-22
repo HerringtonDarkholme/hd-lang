@@ -147,6 +147,11 @@ pub struct Counters {
     pub objects_made: Vec<String>,
     /// How many functions' objects a dev link took from its object cache.
     pub objects_reused: usize,
+    /// The instances whose loan facts a link derived, by item path,
+    /// sorted, rather than taking them from the store (#3342).
+    pub loans_derived: Vec<String>,
+    /// How many instances' loan facts a link took from the store.
+    pub loans_reused: usize,
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
@@ -218,6 +223,7 @@ impl Counters {
             &mut self.units_emitted,
             &mut self.finish_ran,
             &mut self.objects_made,
+            &mut self.loans_derived,
         ] {
             names.sort_stable();
             #[cfg(feature = "testing")]

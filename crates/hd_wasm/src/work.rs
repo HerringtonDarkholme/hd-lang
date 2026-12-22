@@ -33,6 +33,9 @@ thread_local! {
     /// The object key inputs left out on this thread, one bit each by
     /// [`ObjectRead`] ([`forget_object_reads`]).
     static FORGOTTEN: Cell<u8> = const { Cell::new(0) };
+    /// The loan facts' key inputs left out on this thread, one bit each by
+    /// [`LoanRead`] ([`forget_loan_reads`]).
+    static FORGOTTEN_LOANS: Cell<u8> = const { Cell::new(0) };
     static SHIMS_EMITTED: Cell<Option<u64>> = const { Cell::new(None) };
     static BOUNDARY_PLANS: Cell<Option<u64>> = const { Cell::new(None) };
     static GLOBAL_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
@@ -136,6 +139,36 @@ pub fn forget_object_reads(read: Option<ObjectRead>) {
 /// Whether the object keys on this thread leave out `read`.
 pub(crate) fn forgets(read: ObjectRead) -> bool {
     FORGOTTEN.get() & (1 << read as u8) != 0
+}
+
+/// An input of an instance's stored loan facts (`emit::loan_facts`): its
+/// key's, or a program-wide answer it records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoanRead {
+    /// The instance's own input, its unit base (`units::Bases::base`).
+    Instance,
+    /// Whether each top-level binding a place roots at is an object.
+    Objects,
+    /// The payload types of each trait the instance receives through.
+    DynTypes,
+    /// What each callee's key resolves to: its sub-body and parameters.
+    Callees,
+}
+
+impl LoanRead {
+    pub const ALL: [Self; 4] = [Self::Instance, Self::Objects, Self::DynTypes, Self::Callees];
+}
+
+/// Leaves input `read` out of every loan facts key and record the next
+/// links on this thread make, or none with `None`: as if they never held
+/// it, so a test sees the stale facts an edit of that input then reuses.
+pub fn forget_loan_reads(read: Option<LoanRead>) {
+    FORGOTTEN_LOANS.set(read.map_or(0, |r| 1 << r as u8));
+}
+
+/// Whether the loan facts on this thread leave out `read`.
+pub(crate) fn forgets_loan(read: LoanRead) -> bool {
+    FORGOTTEN_LOANS.get() & (1 << read as u8) != 0
 }
 
 /// Counts the types whose closure set the emit units' keys make on this
