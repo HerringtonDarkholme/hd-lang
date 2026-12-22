@@ -83,12 +83,16 @@
   --hl-generic: light-dark(#995d11, #edb871);
   --hl-async: light-dark(#ba4b83, #ffb1d6);
   --backdrop: #0a202b55;
-  /* A hint of the brand behind a declaration, quieter than the text on it. */
+  /* The brand behind a declaration: mint at the start, rose at the end.
+     Opaque stops of their own, so a change to the text colours --glow and
+     --rose never fades it. */
+  --decl-mint: light-dark(#d5faf4, #0e3c3b);
+  --decl-rose: light-dark(#ffedf5, #432337);
   --decl-wash: linear-gradient(
     108deg,
-    color-mix(in srgb, var(--glow) 22%, var(--bg-soft)),
+    color-mix(in srgb, var(--decl-mint) 56%, var(--bg-soft)),
     var(--bg-soft) 47%,
-    color-mix(in srgb, var(--rose-soft) 28%, var(--bg-soft))
+    color-mix(in srgb, var(--decl-rose) 65%, var(--bg-soft))
   );
 }
 
