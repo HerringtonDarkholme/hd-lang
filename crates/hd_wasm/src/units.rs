@@ -10,8 +10,9 @@
 //! are its reads. Cost per link: one content hash per instance a unit
 //! keys or reads, each at most once, and one pass over the facts.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
+use hd_base::sharded::Memo;
 use hd_base::{DefId, Hash128, HashMap, InstId, SliceSort as _, StableHasher};
 use hd_mono::Target;
 use hd_mono::layout::CanonMemo;
@@ -47,12 +48,13 @@ pub(crate) struct Bases<'i, 'a> {
     /// Each type's `canon` digest, for the link: every instance's content
     /// reads the digests the instances before it made, so a nest of
     /// generic instances over `List[List[...]]` hashes each level once,
-    /// not once per instance that names it.
-    canons: std::sync::Mutex<CanonMemo>,
+    /// not once per instance that names it. In shards by type, so the
+    /// link's threads look a digest up without waiting on each other.
+    canons: Memo<Ty, Hash128, CanonMemo>,
     /// The closure types each type holds ([`closure_reprs`]), made once
     /// for the link: a nest of instances over `W[W[...]]` reads each
     /// level's set once, not once per instance that names it (#3342).
-    reprs: std::sync::Mutex<PartSets<Ty>>,
+    reprs: Memo<Ty, Arc<[Ty]>, PartSets<Ty>>,
 }
 
 /// One link's unit keys.
@@ -105,8 +107,8 @@ impl<'i, 'a> Bases<'i, 'a> {
             body_of,
             bodies: (0..seen.len()).map(|_| OnceLock::new()).collect(),
             roots,
-            canons: std::sync::Mutex::new(CanonMemo::default()),
-            reprs: std::sync::Mutex::default(),
+            canons: Memo::new(hd_sched::map_width()),
+            reprs: Memo::new(hd_sched::map_width()),
         }
     }
 
@@ -117,17 +119,28 @@ impl<'i, 'a> Bases<'i, 'a> {
 
     /// Type `t`'s `canon` digest, from the link's memo.
     pub(crate) fn canon(&self, t: Ty) -> Hash128 {
-        let env = self.input.env;
-        let mut memo = (self.canons.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
-        hd_mono::layout::canon(self.input.pool, &|d| env.path_hash(d), &mut memo, t)
+        let (pool, env) = (self.input.pool, self.input.env);
+        (self.canons).get(t, u64::from(t.0), |memo| {
+            hd_mono::layout::canon(pool, &|d| env.path_hash(d), memo, t)
+        })
+    }
+
+    /// The closure types `t` holds at any depth, from the link's memo.
+    fn closures(&self, t: Ty) -> Arc<[Ty]> {
+        let pool = self.input.pool;
+        (self.reprs).get(t, u64::from(t.0), |sets| {
+            let before = sets.made();
+            let set = sets.of(pool, t, own_closure);
+            crate::work::closure_type_visits(sets.made() - before);
+            set
+        })
     }
 
     /// The closure representations `tys` reach ([`closure_reprs`]).
     fn reprs(&self, tys: &[Ty]) -> Hash128 {
-        let input = self.input;
-        let mut canon = |t: Ty| self.canon(t);
-        let mut reprs = (self.reprs.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
-        closure_reprs(input.pool, input.env, tys, &mut canon, &mut reprs)
+        closure_reprs(self.input.env, tys, &|t| self.canon(t), &|t| {
+            self.closures(t)
+        })
     }
 
     /// Instance `id`'s base: the body emission reads, without its node
@@ -501,20 +514,18 @@ impl<'i, 'a> Keys<'i, 'a> {
 /// owner's body decides those, and neither the type's canon nor its
 /// owner's declaration holds them, so two programs' closures of one owner,
 /// sub-body and signature differ here alone.
-/// Cost: one visit per distinct type for the whole link (`sets` holds the
-/// closure types each type holds, [`PartSets`]), then per call one step
-/// per closure reached and one canon pair per closure.
+/// Cost: one visit per distinct type for the whole link (`closures`
+/// gives the closure types each type holds, from a [`PartSets`]), then
+/// per call one step per closure reached and one canon pair per closure.
 fn closure_reprs(
-    pool: &hd_types::InternPool,
     env: &dyn hd_mono::ProgramEnv,
     tys: &[Ty],
-    canon: &mut impl FnMut(Ty) -> Hash128,
-    sets: &mut PartSets<Ty>,
+    canon: &dyn Fn(Ty) -> Hash128,
+    closures_of: &dyn Fn(Ty) -> Arc<[Ty]>,
 ) -> Hash128 {
-    let before = sets.made();
     let mut closures: Vec<Ty> = Vec::new();
     for &t in tys {
-        closures.extend_from_slice(&sets.of(pool, t, own_closure));
+        closures.extend_from_slice(&closures_of(t));
     }
     // A representation's captures may hold closures, its own included: a
     // walk over the closures, each once.
@@ -526,10 +537,9 @@ fn closure_reprs(
         }
         if let Some(repr) = env.closure_repr(c) {
             reprs.push(pair(canon(c), canon(repr)));
-            closures.extend_from_slice(&sets.of(pool, repr, own_closure));
+            closures.extend_from_slice(&closures_of(repr));
         }
     }
-    crate::work::closure_type_visits(sets.made() - before);
     let mut h = StableHasher::new("closure-reprs");
     sorted(&mut h, reprs.into_iter());
     h.finish()

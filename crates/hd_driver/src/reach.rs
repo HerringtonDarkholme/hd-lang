@@ -67,9 +67,8 @@ impl<'a> Pack<'a> {
 
     fn key(&self, input: Scan<'_>) -> Option<Hash128> {
         let run = self.env.run;
-        let wired = lock(&self.env.p.wires)
-            .get(&std::ptr::from_ref(input.body).addr())
-            .map(|w| w.named.0);
+        let at = std::ptr::from_ref(input.body).addr();
+        let wired = self.env.p.wires.read(at as u64).get(&at).map(|w| w.named.0);
         let body = match wired {
             Some(hash) => hash,
             None => hd_tir::wire::content_hash(

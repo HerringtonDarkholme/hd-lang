@@ -976,7 +976,9 @@ struct ProgramTables {
     probes: Mutex<own::Probes>,
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
-    wires: Mutex<HashMap<usize, own::Wire>>,
+    /// In shards by address, so the link's threads read it without
+    /// waiting on each other.
+    wires: hd_base::sharded::Sharded<HashMap<usize, own::Wire>>,
     /// The program's non-std declarations' deep hashes ([`Run::decls`]),
     /// made on first use: a stored owned form's recorded declarations
     /// and a stored unit's key read them.
@@ -11022,7 +11024,7 @@ impl Run<'_> {
             closure_reprs: Mutex::new(HashMap::default()),
             drop_defs: OnceLock::new(),
             probes: Mutex::default(),
-            wires: Mutex::default(),
+            wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)
@@ -13939,8 +13941,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
             Some((hd_tir::wire::content_hash(&bytes), defs))
         };
-        let wired = lock(&self.p.wires)
-            .get(&std::ptr::from_ref(body).addr())
+        let at = std::ptr::from_ref(body).addr();
+        let wired = (self.p.wires.read(at as u64))
+            .get(&at)
             .map(|w| (w.named.0, w.named.1.to_vec()));
         let Some(wired) = wired else {
             return encoded();

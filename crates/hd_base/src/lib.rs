@@ -18,6 +18,7 @@ pub mod lines;
 pub mod path;
 pub mod process;
 pub mod scc;
+pub mod sharded;
 pub mod sort;
 pub mod stable;
 pub mod stack;
