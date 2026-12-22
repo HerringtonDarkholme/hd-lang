@@ -740,7 +740,7 @@ try {
       assert.ok(Math.abs(position - top) <= 4, `push should be at ${top}, got ${position}`);
     };
     await checkPosition();
-    return { page, method, checkPosition };
+    return { page, method, checkPosition, filter: page.getByPlaceholder("Filter methods") };
   }
   await step("switching density keeps the method below the sticky impl heading", async () => {
     const { page, checkPosition } = await atMethod();
@@ -759,8 +759,7 @@ try {
     await page.context().close();
   });
   await step("clearing an empty method filter restores the reading position", async () => {
-    const { page, method, checkPosition } = await atMethod();
-    const filter = page.getByPlaceholder("Filter methods");
+    const { page, method, checkPosition, filter } = await atMethod();
     for (const escape of [true, false]) {
       await filter.fill("zzzzzz");
       await method.waitFor({ state: "hidden" });
@@ -774,11 +773,29 @@ try {
     }
     await page.context().close();
   });
+  await step("a filter entered before the rail click's hashchange survives it", async () => {
+    const { page, method, filter } = await atMethod();
+    await filter.evaluate(async (field: HTMLInputElement) => {
+      // Keep both actions in one task. A second Playwright command can
+      // arrive on either side of the browser's queued hashchange.
+      const changed = new Promise<void>((resolve) => {
+        window.addEventListener("hashchange", () => resolve(), { once: true });
+      });
+      document.querySelector<HTMLAnchorElement>(".rail a[href='#List.push']")!.click();
+      field.value = "pop";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await changed;
+    });
+    assert.equal(new URL(page.url()).hash, "#List.push");
+    assert.equal(await filter.inputValue(), "pop");
+    assert.ok(await method.isHidden());
+    await page.locator('article[id="List.pop"]').waitFor();
+    await page.context().close();
+  });
   await step("search reveals a filtered method even at the current fragment", async () => {
-    const { page, method } = await atMethod();
+    const { page, method, filter } = await atMethod();
     await page.locator(".rail a[href='#List.push']").click();
     await page.waitForURL("**/struct.List.html#List.push");
-    const filter = page.getByPlaceholder("Filter methods");
     await filter.fill("pop");
     await method.waitFor({ state: "hidden" });
     await page.click("button.search");
@@ -799,6 +816,24 @@ try {
       undefined,
       { timeout: 3000 },
     );
+    await page.context().close();
+  });
+  await step("history and direct fragment changes reveal filtered methods", async () => {
+    const { page, method, filter } = await atMethod();
+    const pop = page.locator('article[id="List.pop"]');
+    await page.locator(".rail a[href='#List.push']").click();
+    await page.locator(".rail a[href='#List.pop']").click();
+    for (const [query, hidden, navigate] of [
+      ["pop", method, () => page.goBack()],
+      ["push", pop, () => page.goForward()],
+      ["pop", method, () => page.goto(new URL("#List.push", page.url()).href)],
+    ] as const) {
+      await filter.fill(query);
+      assert.ok(await hidden.isHidden());
+      await navigate();
+      await hidden.waitFor();
+      assert.equal(await filter.inputValue(), "");
+    }
     await page.context().close();
   });
   await step("directory filtering keeps outline rows and totals in sync", async () => {
