@@ -423,13 +423,15 @@ impl Frames {
         };
         let (mut funcs, mut inlined) = (Vec::new(), Vec::new());
         for (f, item, rows) in table.functions() {
-            if self.positions.hidden(&item) {
+            // The function's body, found once for all of its rows.
+            let body = self.positions.body(&item);
+            if body.as_ref().is_some_and(hd_driver::BodyAt::hidden) {
                 continue;
             }
             // A row's own frame is its last; an inlined copy's come first.
             let at: Vec<Option<(&str, u32)>> = rows
                 .iter()
-                .map(|r| r.last().and_then(|a| self.positions.line(&item, a.inst)))
+                .map(|r| r.last().and_then(|a| body.as_ref()?.line(a.inst)))
                 .collect();
             let Some(&(file, _)) = at.iter().flatten().next() else {
                 continue;

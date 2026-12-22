@@ -13,6 +13,7 @@ thread_local! {
     static LAYOUT_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static EFFECT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static POSITION_MODULE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the collect step's root lookups on this thread: each extra root
@@ -98,4 +99,14 @@ pub(crate) fn target_probe(miss: bool) {
     if miss {
         tally(&TARGET_MISSES, 1);
     }
+}
+
+/// Counts the module paths [`crate::Positions`] compares on this thread
+/// to find the module of an item: one probe of its index per path tried.
+pub fn count_position_module_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&POSITION_MODULE_PROBES, run)
+}
+
+pub(crate) fn position_module_probe() {
+    tally(&POSITION_MODULE_PROBES, 1);
 }

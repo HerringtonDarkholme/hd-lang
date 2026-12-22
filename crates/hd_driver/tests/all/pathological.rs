@@ -7334,3 +7334,47 @@ fn ownership_resolves_a_repeated_trait_call_once_per_body() {
         assert_eq!((first, second), (1, 1));
     });
 }
+
+/// A program's positions find an item's module with one probe of their
+/// module index, however many modules it has (#3342): at 8 and at 32
+/// modules, naming each module's function costs at most two probes
+/// (its module, then its package's root module).
+#[test]
+fn positions_find_an_items_module_in_a_probe_or_two() {
+    for n in [8, 32] {
+        let mut src = MemorySources::default();
+        let mut main = String::new();
+        for k in 0..n {
+            let mut module = String::new();
+            let _ = writeln!(module, "pub fn f{k}() -> i32:");
+            let _ = writeln!(module, "    {k}");
+            src.insert(&format!("m{k}.hd"), &module);
+            let _ = writeln!(main, "use pkg.m{k}.{{f{k}}}");
+        }
+        main += "pub fn main() -> void $ Console:\n";
+        for k in 0..n {
+            let _ = writeln!(main, "    println(f{k}())");
+        }
+        src.insert("main.hd", &main);
+        let store = hd_cache::MemoryStore::default();
+        let host = hd_testkit::serial_host(&src, &store);
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let out = build_packages(&host, "own", &Packages::default(), &goal);
+        assert!(out.wasm.is_some(), "{}", out.render());
+        let mut pool = hd_driver::PositionPool::default();
+        let positions = out.positions(&mut pool);
+        let (names, probes) = hd_driver::work::count_position_module_probes(|| {
+            (0..n)
+                .map(|k| positions.name(&format!("own/m{k}/f{k}")))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            names[n - 1],
+            format!("own.m{}.f{}", n - 1, n - 1),
+            "n = {n}"
+        );
+        assert!(probes <= 2 * n as u64, "n = {n}: {probes} probes");
+    }
+}

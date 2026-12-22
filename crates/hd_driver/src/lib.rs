@@ -196,7 +196,7 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 }
 
 pub use hd_base::Stage;
-pub use positions::{PositionPool, Positions};
+pub use positions::{BodyAt, PositionPool, Positions};
 pub use report::{Counters, PipelineReport, Tally};
 
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
