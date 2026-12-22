@@ -8104,6 +8104,7 @@ std/archive/tar/builder-round-trips.hd	runtime	accept	std/archive.md#r-std-archi
 std/archive/zip/go-zip-vectors.hd	runtime	accept	std/archive.md#r-std-archive.zip.new
 std/archive/zip/python-zips-and-refusals.hd	runtime	accept	std/archive.md#r-std-archive.zip.overlap
 std/archive/zip/writer-round-trips.hd	runtime	accept	std/archive.md#r-std-archive.zip.writer.zip64
+std/compress/compress/every-huffman-code-is-complete.hd	runtime	accept	std/compress.md#r-std-compress.compress.complete-codes
 std/compress/compress/round-trips-at-every-level.hd	runtime	accept	std/compress.md#r-std-compress.compress.round-trip
 std/compress/framing/zlib-and-gzip-containers.hd	runtime	accept	std/compress.md#r-std-compress.gzip.members
 std/compress/streams/encoder-and-decoder.hd	runtime	accept	std/compress.md#r-std-compress.decoder.invalid-data
