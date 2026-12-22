@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
+use hd_driver::{CacheVerification, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
 /// `n` functions `step0` .. in `fs`, each calling `util.bump`, whose body is
@@ -890,4 +890,92 @@ fn a_release_module_is_the_same_at_any_thread_count() {
     for threads in [2, 4] {
         assert_eq!(serial.wasm, build(Some(threads)).wasm, "{threads} threads");
     }
+}
+
+/// `n` structs `S0` .., each with `i + 1` integers before a list, so each
+/// has a shape of its own and its own count shims, which `main` makes
+/// and drops, then prints `note`.
+fn shim_program(n: usize, note: &str) -> Vec<(String, String)> {
+    let mut main = String::new();
+    for i in 0..n {
+        let _ = writeln!(main, "struct S{i}:");
+        for k in 0..=i {
+            let _ = writeln!(main, "    a{k}: i64");
+        }
+        main += "    xs: List[i64]\n\n";
+    }
+    main += "pub fn main() -> void $ Console:\n    let total: usize = 0\n";
+    for i in 0..n {
+        let fields: Vec<String> = (0..=i).map(|k| format!("a{k}: {k}")).collect();
+        let _ = writeln!(
+            main,
+            "    s{i} := S{i} {{ {}, xs: [1, 2] }}\n    total = total + s{i}.xs.len()",
+            fields.join(", ")
+        );
+    }
+    let _ = writeln!(main, "    println(\"$total {note}\")");
+    main_file(&main)
+}
+
+/// The link stores each count shim as a unit (#3342): an edit that
+/// leaves every type as it was emits no shim, at 4 and at 16 shapes, and
+/// the warm module is a cold build's.
+#[test]
+fn an_edit_that_keeps_the_types_emits_no_count_shim() {
+    for n in [4, 16] {
+        let store = MemoryStore::default();
+        let (cold, made) =
+            hd_wasm::work::count_shims_emitted(|| build(&store, &shim_program(n, "a")));
+        assert!(made >= n as u64, "n = {n}: {made} shims at a cold build");
+        let edited = shim_program(n, "b");
+        let (warm, made) = hd_wasm::work::count_shims_emitted(|| build(&store, &edited));
+        assert_eq!(made, 0, "n = {n}: shims emitted at a warm build");
+        assert_eq!(
+            warm.wasm,
+            build(&MemoryStore::default(), &edited).wasm,
+            "n = {n}"
+        );
+        assert!(cold.wasm.is_some());
+    }
+}
+
+/// A link plans a group's boundary only when it emits one of its units
+/// (#3342): an edit of `note` plans as many at 8 functions as at 32, and
+/// a cold build plans one for each function at least. The builds trust
+/// their cache hits: a verifying build emits each reused unit again.
+#[test]
+fn a_warm_link_plans_the_boundaries_of_the_units_it_emits_only() {
+    let trusting = |store: &MemoryStore, files: &[(String, String)]| {
+        let mut src = MemorySources::default();
+        for (path, text) in files {
+            src.insert(path, text);
+        }
+        let host = hd_testkit::serial_host(&src, store);
+        let packages = Packages {
+            cache_verification: CacheVerification::TrustValidated,
+            ..Packages::default()
+        };
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        build_packages(&host, "own", &packages, &goal)
+    };
+    let mut warm_plans = Vec::new();
+    for n in [8, 32] {
+        let store = MemoryStore::default();
+        let base = program(n, "\"a\"", "x + 1");
+        let (cold, plans) = hd_wasm::work::count_boundary_plans(|| trusting(&store, &base));
+        assert!(plans >= n as u64, "n = {n}: {plans} plans cold");
+        assert!(cold.wasm.is_some(), "{}", cold.render());
+        let noted = program(n, "\"b\"", "x + 1");
+        let (warm, plans) = hd_wasm::work::count_boundary_plans(|| trusting(&store, &noted));
+        assert_eq!(warm.counters.units_emitted.len(), 2, "n = {n}");
+        assert_eq!(
+            warm.wasm,
+            build(&MemoryStore::default(), &noted).wasm,
+            "n = {n}"
+        );
+        warm_plans.push(plans);
+    }
+    assert_eq!(warm_plans[0], warm_plans[1], "plans at 8 and 32 functions");
 }

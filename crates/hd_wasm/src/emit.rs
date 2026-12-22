@@ -161,45 +161,30 @@ struct Own {
 /// none is left: its body from [`Input::shim`], as an instance of its
 /// lang item at its type whose one parameter is lent, so the shim's own
 /// statements are its only counts. A shim may ask for its parts' shims.
-pub(crate) fn shims(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
+///
+/// With the link's unit `keys`, a shim is a unit too: emitted on a module
+/// of its own and stored under its key, which names its shape in every
+/// build (`hd_layout::shims::Counts::shape`), and taken from the store
+/// while its reads are unchanged, as an instance's unit is (#2423). A
+/// build that verifies its cache hits emits a stored shim again and
+/// compares it. Cost: each shim emitted or decoded once.
+pub(crate) fn shims(
+    input: &Input<'_>,
+    m: &mut Module,
+    keys: Option<&crate::units::Keys<'_, '_>>,
+) -> StageResult<()> {
     use hd_layout::shims::Shim;
-    while let Some((t, kind, portion, by_value, key)) = m.shim_queue.pop() {
-        let (_, _, Some(b)) = (input.shim)(t, kind, portion, by_value)? else {
-            return Err(hd_base::NotImplemented::bug(
-                hd_base::Stage::Emit,
-                "a count shim asked for a type that counts one address or none",
-            ));
+    while let Some(request) = m.shim_queue.pop() {
+        let (t, kind, portion, _, key) = request;
+        let f = match keys {
+            Some(keys) => {
+                let emitted = stored_shim(input, m, keys, &request);
+                m.merge(emitted, crate::static_data::DataRank::Toolchain, |m| {
+                    shim(input, m, &request)
+                })?
+            }
+            None => shim(input, m, &request)?,
         };
-        let own = Own {
-            item: b.item,
-            args: input.pool.list(&[t]),
-            sub: Sub::Body(0),
-            key,
-            cold: None,
-            lends: 1,
-            indirect: None,
-        };
-        // A shim calls only collected instances: its type's `Drop` hooks.
-        let table = &input.collected.table;
-        let calls: HashMap<u32, Target> = (0..b.len())
-            .filter(|&i| b.tags[i] == Tag::Call)
-            .filter_map(|i| {
-                let Some(hd_tir::ir::Callee::Item { def, targs }) = b.callee(i) else {
-                    return None;
-                };
-                let id = table.get(def, Sub::Body(0), targs)?;
-                let call = hd_mono::CallTarget {
-                    key: table.key[id.idx()],
-                    item: def,
-                    args: targs,
-                    ret: Ty::VOID,
-                    kind: hd_mono::TargetKind::Instance,
-                    lends: table.lent(id),
-                };
-                Some((u32::try_from(i).ok()?, Target::Call(call)))
-            })
-            .collect();
-        let f = body_func(input, m, &own, 0, &calls, &b)?;
         let width = u32::try_from(f.params.len()).unwrap_or(u32::MAX);
         let hooked = kind == Shim::Release
             && portion != hd_layout::shims::Portion::Thin
@@ -211,6 +196,102 @@ pub(crate) fn shims(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
         m.define(sym, f);
     }
     Ok(())
+}
+
+/// Shim `request`'s unit: the stored one while its reads are unchanged,
+/// else emitted on a module of its own and stored.
+fn stored_shim(
+    input: &Input<'_>,
+    m: &Module,
+    keys: &crate::units::Keys<'_, '_>,
+    request: &crate::module::ShimRequest,
+) -> crate::module::Emitted<hd_base::NotImplemented> {
+    let facts = m.shared_facts();
+    let emit = || Module::emit_unit(&facts, None, false, |u| shim(input, u, request));
+    let Some(key) = keys.shim_key(request.4, request.0) else {
+        crate::work::shim_emitted();
+        return emit();
+    };
+    // The key holds the shim's type, so its unit names that type and its
+    // parts by position: a nest's shims write a row per part, not their
+    // whole types (#3342).
+    let known = hd_types::wire::with_parts(input.pool, request.0);
+    if let Some(stored) = keys.store.get(key, &known)
+        && keys.fresh(&facts, &stored.reads)
+        && keys.store.unchanged(&stored.summaries)
+        && let Some(unit) = crate::module::wire::decode(&stored.bytes, &stored.tys)
+    {
+        if keys.store.verify() {
+            let again = crate::module::wire::encode(&emit());
+            assert!(
+                again.is_some_and(|(bytes, tys)| bytes == stored.bytes && tys == stored.tys),
+                "a stored count shim differs from its emission again"
+            );
+        }
+        return unit;
+    }
+    crate::work::shim_emitted();
+    let mut emitted = None;
+    let summaries = keys.store.record(&mut || emitted = Some(emit()));
+    // ruled out: `record` runs its argument once.
+    let emitted = required(emitted, "a recorded shim");
+    if let Some(summaries) = summaries
+        && let Some((bytes, tys)) = crate::module::wire::encode(&emitted)
+        && let Some(reads) = keys.reads(&facts, request.4, emitted.take_reads())
+    {
+        let unit = crate::StoredUnit {
+            reads,
+            tys,
+            bytes,
+            summaries: summaries.to_vec(),
+        };
+        keys.store.put(key, &unit, &known);
+    }
+    emitted
+}
+
+/// The function of count shim `request`, emitted on `m`.
+fn shim(
+    input: &Input<'_>,
+    m: &mut Module,
+    &(t, kind, portion, by_value, key): &crate::module::ShimRequest,
+) -> StageResult<Func> {
+    let (_, _, Some(b)) = (input.shim)(t, kind, portion, by_value)? else {
+        return Err(hd_base::NotImplemented::bug(
+            hd_base::Stage::Emit,
+            "a count shim asked for a type that counts one address or none",
+        ));
+    };
+    let own = Own {
+        item: b.item,
+        args: input.pool.list(&[t]),
+        sub: Sub::Body(0),
+        key,
+        cold: None,
+        lends: 1,
+        indirect: None,
+    };
+    // A shim calls only collected instances: its type's `Drop` hooks.
+    let table = &input.collected.table;
+    let calls: HashMap<u32, Target> = (0..b.len())
+        .filter(|&i| b.tags[i] == Tag::Call)
+        .filter_map(|i| {
+            let Some(hd_tir::ir::Callee::Item { def, targs }) = b.callee(i) else {
+                return None;
+            };
+            let id = table.get(def, Sub::Body(0), targs)?;
+            let call = hd_mono::CallTarget {
+                key: table.key[id.idx()],
+                item: def,
+                args: targs,
+                ret: Ty::VOID,
+                kind: hd_mono::TargetKind::Instance,
+                lends: table.lent(id),
+            };
+            Some((u32::try_from(i).ok()?, Target::Call(call)))
+        })
+        .collect();
+    body_func(input, m, &own, 0, &calls, &b)
 }
 
 /// The function of body `b`'s sub-body `sub`, the instance `own`, whose
@@ -232,9 +313,6 @@ fn body_func<'i>(
         .and_then(|id| m.body_facts.remove(&id))
         .unwrap_or_default();
     let settled = inst.and_then(|id| (input.boundary)(id));
-    if let Some(settle) = &settled {
-        crate::absorb(input, &settle.reads);
-    }
     let boundary = settled.map_or_else(
         || {
             let inputs =
@@ -245,7 +323,7 @@ fn body_func<'i>(
             promote::short_loans(input, b, &topo, &mut boundary);
             std::sync::Arc::new(boundary)
         },
-        |s| s.boundary,
+        |s| s.boundary(input, b),
     );
     // Sibling sub-bodies share these facts, made by the first that asks.
     let (facts, reads) = body_cell.get_or_init(|| {

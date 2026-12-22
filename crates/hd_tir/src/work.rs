@@ -12,6 +12,7 @@ thread_local! {
     static SHORT_ROOT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static TAIL_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static FRAME_ENV_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static LOAN_SOURCE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Count the frame environments' planning work (`own::frame`, rule 8) on
@@ -23,6 +24,21 @@ pub fn count_frame_env_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn frame_env_work(n: usize) {
     charge(&FRAME_ENV_STEPS, n);
+}
+
+/// Count the probes of the program's set of counted access sources
+/// (`own::pointer::decide`) on this thread: one per access type of an
+/// instance whose source body has another instance.
+pub fn count_loan_source_probes<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    measure(&LOAN_SOURCE_PROBES, run)
+}
+
+pub(crate) fn loan_source_probes(n: usize) {
+    LOAN_SOURCE_PROBES.with(|work| {
+        if let Some(count) = work.get() {
+            work.set(Some(count + n as u64));
+        }
+    });
 }
 
 /// Count the tail-call marks' work (`own::tail`) on this thread: each

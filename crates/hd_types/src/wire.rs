@@ -43,6 +43,21 @@ pub struct TableWriter<'a> {
     hashed: Option<&'a dyn Fn(Ty) -> Option<Hash128>>,
     /// The types written as their hash, each once, in first-use order.
     hashed_tys: Vec<Ty>,
+    /// The types the reader supplies ([`TableWriter::knowing`]), each by
+    /// its first position in that list.
+    known: HashMap<u32, u32>,
+}
+
+/// `t` and its parts, in the order the writer walks them: the types an
+/// entry keyed on `t` may name by position ([`TableWriter::knowing`]).
+/// Cost: one visit per direct part of `t`, not per nested one.
+#[must_use]
+pub fn with_parts(pool: &InternPool, t: Ty) -> Vec<Ty> {
+    let mut parts = Vec::new();
+    nested_parts(pool, &HashMap::default(), t, &mut parts);
+    std::iter::once(t)
+        .chain(parts.into_iter().map(|p| p.0))
+        .collect()
 }
 
 /// Pushes the parts of `t` not `written` yet, unexpanded, in the order
@@ -126,6 +141,9 @@ mod tag {
     /// A type by its content hash, in a fingerprint only
     /// ([`super::TableWriter::hashing`]); a cache entry never holds one.
     pub const HASHED: u8 = 29;
+    /// A type the reader supplies, by its position in the list both sides
+    /// hold ([`super::TableWriter::knowing`], [`super::Tables::read_knowing`]).
+    pub const KNOWN: u8 = 32;
 }
 
 impl<'a> TableWriter<'a> {
@@ -148,7 +166,24 @@ impl<'a> TableWriter<'a> {
             walk: Vec::new(),
             hashed: None,
             hashed_tys: Vec::new(),
+            known: HashMap::default(),
         }
+    }
+
+    /// A writer whose tables name each of `known` by its position, not by
+    /// its rows: an entry whose key pins those types, read back with the
+    /// same list ([`Tables::read_knowing`]). A count shim's unit is keyed
+    /// on its type, so it names that type's parts in a row each, where
+    /// writing them cost the whole type per shim, quadratic in a nest
+    /// (#3342). rustc's on-disk cache writes a type it wrote before as a
+    /// back reference (`encode_with_shorthand`); here the earlier writer is
+    /// the key. Cost: one map entry per known type.
+    #[must_use]
+    pub fn knowing(mut self, known: &[Ty]) -> Self {
+        for (i, t) in (0u32..).zip(known) {
+            self.known.entry(t.0).or_insert(i);
+        }
+        self
     }
 
     /// A writer for a fingerprint, never a cache entry: each type
@@ -343,6 +378,9 @@ impl<'a> TableWriter<'a> {
             }
             if expanded {
                 last = self.ty_row(u)?;
+            } else if let Some(&i) = self.known.get(&u.0) {
+                last = self.row(tag::KNOWN, &[i]);
+                self.ty_index.insert(u.0, last);
             } else if let Some(h) = self.hashed.and_then(|f| f(u)) {
                 let b = h.0.to_le_bytes();
                 let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
@@ -583,6 +621,19 @@ impl Tables {
         paths: &PathTable,
         syms: &ShardedInterner,
     ) -> Option<Tables> {
+        Self::read_knowing(r, pool, paths, syms, &[])
+    }
+
+    /// [`Tables::read`] of tables a [`TableWriter::knowing`] `known`
+    /// wrote, naming each of `known` by position; `None` when a position
+    /// is past it.
+    pub fn read_knowing(
+        r: &mut Reader<'_>,
+        pool: &InternPool,
+        paths: &PathTable,
+        syms: &ShardedInterner,
+        known: &[Ty],
+    ) -> Option<Tables> {
         // Each body carries its own tables. Reserve from the bounded
         // counts and reuse the word buffer across type rows.
         let mut t = Tables::default();
@@ -761,6 +812,7 @@ impl Tables {
                     let i = Some(*words.first()?).filter(|&i| i >= crate::CANON_MARKERS)?;
                     pool.intern_ty(&TyData::Canon(i)).0
                 }
+                tag::KNOWN => known.get(*words.first()? as usize)?.0,
                 tag::ROW_TY => pool.intern_ty(&TyData::Row(RowId(row(0)?))).0,
                 tag::CONTEXT => pool.intern_ty(&TyData::Context(RowId(row(0)?))).0,
                 _ => return None,
@@ -974,6 +1026,41 @@ mod tests {
             .expect("thread")
             .join()
             .expect("no stack overflow");
+    }
+
+    /// #3342: an entry keyed on a type names that type's parts by
+    /// position (`TableWriter::knowing`). A nest's entries, one per level,
+    /// each holding the level below, write one row each at any depth,
+    /// where each wrote its whole type before: 2 rows a level, quadratic
+    /// over the nest. Each reads back to the type it wrote.
+    #[test]
+    fn a_nest_named_by_its_known_parts_writes_a_row_per_entry() {
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        for depth in [8, 32] {
+            let mut levels = vec![Ty::STRING];
+            for i in 0..depth {
+                let pair = pool.list(&[levels[i], Ty::STRING]);
+                levels.push(pool.intern_ty(&TyData::Adt(AdtId::Product { rest: false }, pair)));
+            }
+            let mut rows = 0;
+            for level in levels.windows(2) {
+                let (part, t) = (level[0], level[1]);
+                let known = super::with_parts(&pool, t);
+                let mut tables = TableWriter::new(&pool, &paths, &syms).knowing(&known);
+                let row = tables.ty(part).expect("row");
+                rows += tables.ty_rows();
+                let mut w = Writer::default();
+                tables.write(&mut w);
+                let mut r = Reader::new(&w.bytes);
+                let read = Tables::read_knowing(&mut r, &pool, &paths, &syms, &known);
+                assert_eq!(read.and_then(|t| t.ty(row)), Some(part), "depth {depth}");
+            }
+            assert_eq!(rows, depth, "one row per entry at depth {depth}");
+        }
     }
 
     use super::{TableWriter, Tables};
