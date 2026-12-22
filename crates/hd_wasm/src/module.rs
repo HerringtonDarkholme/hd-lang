@@ -442,6 +442,11 @@ impl<T> std::ops::Deref for Entry<'_, T> {
     }
 }
 
+#[cfg(feature = "testing")]
+thread_local! {
+    static SYMBOL_READS: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 impl Symbols {
     /// The live tables to read: reads nest, as a lookup inside another's
     /// match does.
@@ -604,10 +609,14 @@ impl Symbols {
     }
     /// The id of `symbol` when the table has it, interning nothing.
     pub(crate) fn find(&self, symbol: &Sym) -> Option<SymId> {
+        #[cfg(feature = "testing")]
+        hd_base::work::tally(&SYMBOL_READS, 1);
         self.live().ids.get(symbol).copied()
     }
     #[must_use]
     pub fn get(&self, id: SymId) -> Entry<'_, Sym> {
+        #[cfg(feature = "testing")]
+        hd_base::work::tally(&SYMBOL_READS, 1);
         self.entry(id.0, |d| &d.names)
     }
     #[must_use]
@@ -3387,6 +3396,15 @@ impl Module {
         Ok(())
     }
 
+    /// Run the retain pass outside a worker pool, counting actual name and
+    /// ID lookups on this thread. Return the caller's instructions for checks.
+    #[cfg(feature = "testing")]
+    pub fn count_retain_reads(&mut self, caller: SymId) -> (u64, Option<&[Ins]>) {
+        let ((), reads) = hd_base::work::count(&SYMBOL_READS, || self.call_retains_directly());
+        let body = self.funcs.get(caller.idx()).and_then(Option::as_ref);
+        (reads, body.map(|f| f.body.as_slice()))
+    }
+
     /// Calls std's retain directly where code calls a retain helper that
     /// only forwards to it: [`Helper::RetainKnown`] to `retain_known`,
     /// [`Helper::RetainAny`] to
@@ -3396,37 +3414,35 @@ impl Module {
     /// caller's inlining budget and Cranelift runs as a call. A checked
     /// build keeps them, as its audit reads them, and so does a REPL
     /// session, whose later inputs link against its symbols (§23.30).
-    /// Cost: one pass over the bodies.
+    /// Cost: at most four symbol reads per link. Only when a helper
+    /// can forward, scan the instructions and rebuild changed callees.
     fn call_retains_directly(&mut self) {
-        let r = self.runtime;
-        let target = |key: Hash128| {
-            let id = self.symbols.find(&Sym::Inst(key))?;
-            self.funcs.get(id.idx())?.as_ref().map(|_| id)
+        let resolve = |helper, key| {
+            let from = self.symbols.find(&Sym::Helper(helper))?;
+            let to = self.symbols.find(&Sym::Inst(key))?;
+            self.funcs.get(to.idx())?.as_ref()?;
+            Some((from, to))
         };
-        let (known, any) = (target(r.retain_known), target(r.retain));
-        let symbols = &self.symbols;
+        let known = resolve(Helper::RetainKnown, self.runtime.retain_known);
+        let any = resolve(Helper::RetainAny, self.runtime.retain);
+        if known.is_none() && any.is_none() {
+            return;
+        }
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             let Some(f) = f else { return };
-            let forwarded = |id: SymId| match &*symbols.get(id) {
-                Sym::Helper(Helper::RetainKnown) => known,
-                Sym::Helper(Helper::RetainAny) => any,
-                _ => None,
-            };
-            if !f
-                .body
-                .iter()
-                .any(|i| matches!(i, Ins::Call(id, _) if forwarded(*id).is_some()))
-            {
-                return;
-            }
+            let mut changed = false;
             for ins in &mut f.body {
-                if let Ins::Call(id, _) = ins
-                    && let Some(to) = forwarded(*id)
-                {
-                    *id = to;
-                }
+                let Ins::Call(id, _) = ins else { continue };
+                *id = match (known, any) {
+                    (Some((from, to)), _) if *id == from => to,
+                    (_, Some((from, to))) if *id == from => to,
+                    _ => continue,
+                };
+                changed = true;
             }
-            f.rebuild_callees();
+            if changed {
+                f.rebuild_callees();
+            }
         });
     }
 

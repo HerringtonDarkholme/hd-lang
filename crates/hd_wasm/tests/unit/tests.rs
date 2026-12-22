@@ -2046,6 +2046,65 @@ fn symbolic_descriptors_fold_their_constant_addends() {
     }
 }
 
+#[test]
+fn retain_forwarding_reads_symbols_once_per_link() {
+    let rt = hd_wasm::testing::runtime();
+    let reads = [64, 1024].map(|width| {
+        let mut m = Module::default();
+        let caller = Sym::Inst(Hash128(41));
+        let id = m.symbols.intern(caller.clone());
+        let mut f = m.func("caller", vec![], vec![]);
+        let ordinary = Sym::Inst(Hash128(42));
+        let expected = [
+            f.intern(ordinary.clone()),
+            f.intern(Sym::Inst(rt.retain_known)),
+            f.intern(Sym::Inst(rt.retain)),
+        ];
+        for _ in 0..width {
+            f.call(ordinary.clone());
+            f.call(Sym::Helper(Helper::RetainKnown));
+            f.call(Sym::Helper(Helper::RetainAny));
+        }
+        m.define(caller, f);
+        let (reads, body) = m.count_retain_reads(id);
+        let body = body.expect("defined caller");
+        assert_eq!(body.len(), 3 * width);
+        for (ins, target) in body.iter().zip(expected.iter().cycle()) {
+            assert_eq!(ins.callee(), Some(*target));
+        }
+        reads
+    });
+    assert_eq!(reads, [4, 4]);
+}
+
+#[test]
+fn retain_forwarding_skips_absent_helpers() {
+    let mut m = Module::new(&hd_wasm::testing::runtime());
+    let caller = Sym::Inst(Hash128(41));
+    let id = m.symbols.intern(caller.clone());
+    let mut f = m.func("caller", vec![], vec![]);
+    f.call(Sym::Inst(Hash128(42)));
+    m.define(caller, f);
+    let (reads, _) = m.count_retain_reads(id);
+    assert_eq!(reads, 2);
+}
+
+#[test]
+fn retain_forwarding_requires_a_defined_target() {
+    let rt = hd_wasm::testing::runtime();
+    let mut m = Module::new(&rt);
+    let caller = Sym::Inst(Hash128(41));
+    let id = m.symbols.intern(caller.clone());
+    let mut f = m.func("caller", vec![], vec![]);
+    let helper = Sym::Helper(Helper::RetainAny);
+    let original = f.intern(helper.clone());
+    let _ = f.intern(Sym::Inst(rt.retain));
+    f.call(helper);
+    m.define(caller, f);
+    let (_, body) = m.count_retain_reads(id);
+    assert_eq!(body.expect("defined caller")[0].callee(), Some(original));
+}
+
 /// Width and nested control flow grow the instruction count, never the
 /// number of visits per instruction or the native call depth.
 #[test]
