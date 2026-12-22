@@ -426,8 +426,23 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
             pointers: pointer_locals(cx, b, cx.instructions(*id)),
         };
         let a = accesses(cx, &dyn_types, *id, b, &r);
-        Some((r, a))
+        // Its access instructions in order, sorted here on the mapping
+        // threads rather than in the fold below.
+        let mut at: Vec<u32> = a.keys().copied().collect();
+        at.sort_stable();
+        let borrows = (cx.instructions(*id).iter()).any(|&i| b.tags[i] == Tag::LoanBegin);
+        Some((r, a, at, borrows))
     });
+    // The instances of each source body: one that is its source's only
+    // instance meets no copy of its accesses.
+    let mut copies: HashMap<(DefId, TyList, u16), u32> = HashMap::default();
+    for id in order {
+        if cx.body(*id).is_some()
+            && let Some(source) = cx.source(*id)
+        {
+            *copies.entry(source).or_default() += 1;
+        }
+    }
     let mut out = Decisions {
         dyn_types,
         ..Decisions::default()
@@ -448,19 +463,34 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let mut count_w: HashMap<Ty, u32> = HashMap::default();
     let mut count_r: HashMap<Ty, u32> = HashMap::default();
     for (id, fact) in order.iter().zip(facts) {
-        let (Some(b), Some((item, args, sub_body)), Some((r, a))) =
+        let (Some(b), Some((item, args, sub_body)), Some((r, a, at, borrows))) =
             (cx.body(*id), cx.source(*id), fact)
         else {
             continue;
         };
-        let mut at: Vec<u32> = a.keys().copied().collect();
-        at.sort_stable();
+        let only = copies.get(&(item, args, sub_body)) == Some(&1);
         let mut rank: HashMap<hd_base::NodeIdx, u32> = HashMap::default();
         for j in at {
             let acc = &a[&j];
             if !acc.crossed.steps.is_empty() {
                 out.crossed.insert((*id, j), acc.crossed.clone());
             }
+            if only {
+                // Its own instructions are distinct sources: each type
+                // counts once per instruction.
+                for (k, x) in acc.w.iter().enumerate() {
+                    if !acc.w[..k].contains(x) {
+                        *count_w.entry(*x).or_default() += 1;
+                    }
+                }
+                for (k, x) in acc.r.iter().enumerate() {
+                    if !acc.r[..k].contains(x) {
+                        *count_r.entry(*x).or_default() += 1;
+                    }
+                }
+                continue;
+            }
+            crate::work::loan_source_probes(acc.w.len() + acc.r.len());
             let node = b.syn[j as usize];
             let k = rank.entry(node).or_default();
             let source = (item, args, sub_body, node, *k);
@@ -476,11 +506,7 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
                 }
             }
         }
-        if cx
-            .instructions(*id)
-            .iter()
-            .any(|&i| b.tags[i] == Tag::LoanBegin)
-        {
+        if borrows {
             borrowers.push((ids.len(), b, r));
         }
         ids.push(*id);

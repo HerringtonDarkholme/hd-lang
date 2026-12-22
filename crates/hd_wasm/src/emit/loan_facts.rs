@@ -30,24 +30,37 @@ pub(super) fn decide(input: &Input<'_>, module: &Module, layouts: u64) -> pointe
     // The retained body references keep these identities live throughout
     // preparation; no pointer key survives in Module. A generic body's
     // instruction groups are built once, shared by all its instances.
-    let mut grouped: HashMap<*const Body, Vec<Arc<[usize]>>> = HashMap::default();
-    let mut rows: Vec<Arc<[usize]>> = vec![Arc::from([]); input.collected.table.item.len()];
+    // Each distinct body, numbered in first-use order, whose groups are
+    // built on the link's threads.
+    let mut at: HashMap<*const Body, usize> = HashMap::default();
+    let mut distinct: Vec<&Body> = Vec::new();
     for &id in input.order {
         let Some(b) = (input.body)(id) else {
             continue;
         };
         bodies[id.idx()] = Some(b);
-        let groups = grouped.entry(std::ptr::from_ref(b)).or_insert_with(|| {
-            let mut rows = vec![Vec::new(); b.sub_root.len()];
-            for (i, sub) in b.inst_subs().into_iter().enumerate() {
-                rows[sub as usize].push(i);
-            }
-            crate::work::use_facts(b.len());
-            rows.into_iter().map(Arc::from).collect()
+        at.entry(std::ptr::from_ref(b)).or_insert_with(|| {
+            distinct.push(b);
+            distinct.len() - 1
         });
-        let Sub::Body(scope) = input.collected.table.sub[id.idx()] else {
+    }
+    let grouped: Vec<Vec<Arc<[usize]>>> = hd_sched::par_map(&distinct, |b| {
+        let mut rows = vec![Vec::new(); b.sub_root.len()];
+        for (i, sub) in b.inst_subs().into_iter().enumerate() {
+            rows[sub as usize].push(i);
+        }
+        rows.into_iter().map(Arc::from).collect()
+    });
+    for b in &distinct {
+        crate::work::use_facts(b.len());
+    }
+    let mut rows: Vec<Arc<[usize]>> = vec![Arc::from([]); input.collected.table.item.len()];
+    for &id in input.order {
+        let (Some(b), Sub::Body(scope)) = (bodies[id.idx()], input.collected.table.sub[id.idx()])
+        else {
             continue;
         };
+        let groups = &grouped[at[&std::ptr::from_ref(b)]];
         rows[id.idx()] = Arc::clone(&groups[usize::from(scope)]);
     }
     let facts = Facts {
