@@ -107,6 +107,16 @@ fn edit(kind: ReadKind) -> Option<Edit> {
             inlined: true,
             release: true,
         },
+        // `Inner`, which `keep`'s body names by path alone, gets a field
+        // that is not `Copy`, so `keep` moves its argument.
+        ReadKind::Decl => owned(
+            [
+                include_str!("programs/forgotten_reads/decl_copy.hd"),
+                include_str!("programs/forgotten_reads/decl_drop.hd"),
+            ],
+            include_str!("programs/forgotten_reads/decl_main.hd"),
+            "own/main/keep",
+        ),
         // The exclusive copy's mask moves with the lent bit, the `lent`
         // entry is read with it, and a `read` entry is a recursive
         // component's own.

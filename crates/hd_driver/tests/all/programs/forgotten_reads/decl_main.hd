@@ -1,0 +1,10 @@
+use std.meta.inline
+use pkg.m1.Inner
+use pkg.m1.make
+
+@inline(.Never)
+fn keep(a: Inner) -> List[Inner]:
+    [a]
+
+pub fn main() -> void $ Console:
+    println("${keep(make()).len()}")

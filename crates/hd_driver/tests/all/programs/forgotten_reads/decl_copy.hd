@@ -1,0 +1,5 @@
+pub struct Inner:
+    pub n: i32
+
+pub fn make() -> Inner:
+    Inner { n: 1 }

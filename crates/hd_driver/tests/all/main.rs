@@ -20,6 +20,7 @@ mod coherence_scale;
 mod competing_drivers;
 mod context_values;
 mod dbg_release;
+mod declaration_edit_work;
 mod derive_members;
 mod derive_run;
 mod dyn_diamond_work;

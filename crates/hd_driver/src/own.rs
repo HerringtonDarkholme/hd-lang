@@ -5178,6 +5178,11 @@ fn note_reads(defs: &[DefId]) {
     });
 }
 
+/// The bodies the innermost [`reading`] frame has read so far.
+fn peek_reads() -> Vec<DefId> {
+    READS.with(|r| r.borrow().last().cloned().unwrap_or_default())
+}
+
 /// Opens a [`reading`] frame, which [`close_reading`] closes.
 fn open_reading() {
     READS.with(|r| r.borrow_mut().push(Vec::new()));
@@ -5309,13 +5314,20 @@ impl Run<'_> {
                 ));
             };
             let mut owned = None;
-            self.own_recorded(p, key, &[n], |keep| {
-                let made = env.own_inlined(*body, hash, TyList::EMPTY);
-                if let Ok((body, hash)) = &made {
-                    keep(n, body, *hash);
-                }
-                owned = Some(made);
-            });
+            let inputs = key.and_then(|_| self.body_named_paths(&body));
+            self.own_recorded(
+                p,
+                key,
+                &[n],
+                || inputs,
+                |keep| {
+                    let made = env.own_inlined(*body, hash, TyList::EMPTY);
+                    if let Ok((body, hash)) = &made {
+                        keep(n, body, *hash);
+                    }
+                    owned = Some(made);
+                },
+            );
             if let (Some(hit), Some(Ok((_, hash)))) = (&hit, &owned) {
                 let owned = std::iter::once((n, *hash)).collect();
                 self.recheck_component(p, &[n], hit, &owned);
@@ -5431,17 +5443,14 @@ impl Run<'_> {
     /// The store key of package body `b`'s owned form, item `def`'s, or
     /// `None` where a build may not share it (#2028). The passes read the
     /// body, the program's declarations and impls, and the bodies the
-    /// folds and the inliner copy in. The key holds the first two; the
-    /// entry holds the bodies read, each by path and TIR hash, and
-    /// [`Run::stored_owned`] takes it only while each still
-    /// hashes the same (rustc's red-green check of a query's recorded
-    /// reads). Keyed:
+    /// folds and the inliner copy in. The key holds the first; the entry
+    /// holds the bodies read, each by path and TIR hash, and the
+    /// declarations they and the body name, each by deep hash
+    /// ([`Run::decl_rows`]), and [`Run::stored_owned`] takes it only
+    /// while each still hashes the same (rustc's red-green check of a
+    /// query's recorded reads). Keyed:
     /// - the settings in [`Run::owned_std_key`]'s key, and the root
-    ///   package's key and settings;
-    /// - every non-std module's checked declarations
-    ///   ([`Run::program_api_hash`]): impl selection, associated-type
-    ///   normalization, `has_drop`, layouts and inferred rows read them,
-    ///   private ones included;
+    ///   package's key and settings ([`Run::hash_run_settings`]);
     /// - whether the body is an entry root (`OwnCx::entry_root`) and its
     ///   package fetched (`module.dbg.own-code`), and its TIR hash.
     ///
@@ -5466,27 +5475,39 @@ impl Run<'_> {
             .entry_roots
             .get()
             .is_some_and(|roots| roots.contains(&def));
-        let mut k = StableHasher::new("owned-package-body-v1");
-        self.hash_owned_settings(&mut k);
+        let mut k = StableHasher::new("owned-package-body-v2");
+        self.hash_run_settings(&mut k);
         k.hash(self.paths.hash(hd_base::PathId::from_raw(def.raw())));
         k.u8(u8::from(entry_root));
         k.u8(u8::from(self.fetched[package]));
         k.hash(b.tir_hash()?);
+        self.hash_rendered(b, &mut k);
         Some(k.finish())
     }
 
-    /// What every package body's and instance's owned key holds besides
-    /// the unit itself: the settings in [`Run::owned_std_key`]'s key, the
-    /// root package's key and settings, and the program's declarations
-    /// ([`Run::program_api_hash`]).
-    pub(super) fn hash_owned_settings(&self, k: &mut StableHasher) {
-        self.hash_run_settings(k);
-        k.hash(self.program_api_hash());
+    /// In a build that renders owned bodies (`Host::render_tir`, the
+    /// fixture views), the hash of body `b`'s whole bytes, node indices
+    /// included: the `own` view reads the owned form's node indices,
+    /// which the TIR hash leaves out, so a stage case's body takes no
+    /// owned form another case with the same path and code stored at
+    /// other nodes. A build that renders nothing reads no node index of
+    /// an owned form (emission reads only whether one is present), so a
+    /// body moved in its file keeps its entry.
+    fn hash_rendered(&self, b: &LazyBody, k: &mut StableHasher) {
+        if !self.host.render_tir.is_empty()
+            && let Some((_, entry, at)) = &b.wire
+        {
+            k.bytes(entry.get(at.clone()).unwrap_or_default());
+        }
     }
 
-    /// [`Run::hash_owned_settings`] without the program's declarations:
-    /// a stored unit's key holds only the declarations its emission
-    /// reaches (`unit_decls`).
+    /// What every package body's, instance's and unit's key holds
+    /// besides the unit itself: the settings in [`Run::owned_std_key`]'s
+    /// key, and the root package's key and settings. The program's
+    /// declarations are not in it: a stored unit's key holds those its
+    /// emission names (`unit_decls`), and a stored owned form records
+    /// those its passes could read ([`Run::decl_rows`]), so adding a
+    /// function no body names keeps every entry (#3342).
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
         k.hash(self.gates.key());
@@ -5564,13 +5585,13 @@ impl Run<'_> {
     /// dev build, or `None` where a build may not share it (#2106):
     /// `H(settings, instance key, generic body TIR hash)`, where the
     /// instance key is `hd_mono::layout::instance_key` over each
-    /// argument's `canon` (types by stable path, so the program's
-    /// declarations in the settings say what each path holds). The
-    /// passes read the instance body, built from the generic body and the
-    /// impls the arguments choose (the declarations), and the bodies the
-    /// folds and the inliner copied into it: the entry holds those, as a package body's does
-    /// ([`Run::store_owned`]), and a later build takes it only
-    /// while each still hashes the same.
+    /// argument's `canon` (types by stable path, so the entry's recorded
+    /// declarations, the arguments' among them, say what each path
+    /// holds). The passes read the instance body, built from the generic
+    /// body and the impls the arguments choose (the declarations), and
+    /// the bodies the folds and the inliner copied into it: the entry
+    /// holds those, as a package body's does ([`Run::store_owned`]), and
+    /// a later build takes it only while each still hashes the same.
     ///
     /// Closed std instances use the same settings as `std_key_any`,
     /// plus the canonical arguments and definition. Otherwise the root
@@ -5622,8 +5643,8 @@ impl Run<'_> {
             k.hash(key);
             k
         } else {
-            let mut k = StableHasher::new("owned-instance-v1");
-            self.hash_owned_settings(&mut k);
+            let mut k = StableHasher::new("owned-instance-v2");
+            self.hash_run_settings(&mut k);
             k
         };
         if let Some((family, at)) = supplied {
@@ -5639,6 +5660,7 @@ impl Run<'_> {
                 self.fetched.get(package).copied().unwrap_or(false),
             ));
             k.hash(b.tir_hash()?);
+            self.hash_rendered(b, &mut k);
         }
         let names = self.names();
         let args: Vec<_> = self
@@ -5659,54 +5681,6 @@ impl Run<'_> {
         Some(k.finish())
     }
 
-    /// One hash of every non-std module's checked declarations, private
-    /// ones included, and every non-std unit's interface with its impl
-    /// heads; once per run, linear in the modules. A module's part is the
-    /// hash of its `check` entry's items section (`CheckOut::items`):
-    /// signatures with each omitted result and row the checker inferred
-    /// written in, fields and variants (layouts), impl heads and associated
-    /// types, hashed once when the module is checked and read back on a
-    /// hit, never rehashed here. So a body edit, private or public, that
-    /// infers the same signature keeps it, and one that changes an inferred
-    /// result or row changes it (rustc's early cutoff on a query's result,
-    /// with the item signatures as the query). A module this run did not
-    /// check has no items in `Collect`'s tables, so no pass reads it: its
-    /// path alone stands for it.
-    ///
-    /// std's modules are the toolchain's, which its key holds, except in a
-    /// build whose root package is std: its std leaf (`Packages::std_leaf`,
-    /// a stage case's module) stays out of the toolchain key, so there
-    /// std's modules count as the program's. Two such builds that declare
-    /// a type and its impls at one path then key their instances apart
-    /// (#3118).
-    fn program_api_hash(&self) -> Hash128 {
-        *self.program_api.get_or_init(|| {
-            let std = self.table.packages.len() - 1;
-            let skip = |package: u16| usize::from(package) == std && self.package != "std";
-            let mut k = StableHasher::new("owned-program-api-v3");
-            for (m, module) in self.table.modules.iter().enumerate() {
-                if skip(module.package) {
-                    continue;
-                }
-                k.str(&module.path);
-                if let Some(items) = self.check[m].get().and_then(|c| c.as_ref()?.items) {
-                    k.hash(items);
-                }
-            }
-            for (f, unit) in self.table.units.iter().enumerate() {
-                if skip(unit.package) {
-                    continue;
-                }
-                k.str(&unit.path);
-                let heads = u32::try_from(f)
-                    .ok()
-                    .and_then(|f| self.iface_of(hd_base::UnitId::from_raw(f)));
-                k.hash(heads.map_or(Hash128::default(), |i| i.heads_hash));
-            }
-            k.finish()
-        })
-    }
-
     /// The owned form stored under `key` ([`Run::owned_key`]), when every
     /// body its passes read still has the TIR hash they read.
     pub(super) fn stored_owned(&self, p: &ProgramTables, key: Hash128) -> Option<Stored> {
@@ -5717,15 +5691,17 @@ impl Run<'_> {
     /// The owned form an `owned` entry's sections hold, while the bodies
     /// it read are unchanged.
     fn owned_from(&self, p: &ProgramTables, sections: &[super::CacheSection]) -> Option<Stored> {
-        let [hash, wire, reads] = sections else {
+        let [hash, wire, reads, decls] = sections else {
             return None;
         };
-        for read in reads.chunks(32) {
-            let path = Hash128(u128::from_le_bytes(read.get(..16)?.try_into().ok()?));
-            let then = Hash128(u128::from_le_bytes(read.get(16..)?.try_into().ok()?));
+        for (path, then) in hash_rows(reads)? {
             if p.bodies.all.get(&path)?.tir_hash()? != then {
                 return None;
             }
+        }
+        // A std body names no program declaration: no graph to build.
+        if !decls.is_empty() && !self.decls(p).unchanged(hash_rows(decls)?) {
+            return None;
         }
         let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
         let (body, names) =
@@ -5733,25 +5709,29 @@ impl Run<'_> {
         Some((body, hash, named(wire, &names)))
     }
 
-    /// Stores item `def`'s owned form under `key`, with the bodies its
+    /// Stores node `n`'s owned form under `key`, with the bodies its
     /// passes read (`reads`) other than std's, which the toolchain hash
     /// covers, and its own, which the key holds: none for a std body.
-    /// Gives the stored bytes' [`Named`], `None` when nothing is stored.
+    /// With them, the declarations those passes could read
+    /// ([`Run::decl_rows`]), each by its deep hash, which a later build
+    /// compares as it compares the bodies. Gives the stored bytes'
+    /// [`Named`], `None` when nothing is stored.
     pub(super) fn store_owned(
         &self,
         p: &ProgramTables,
-        def: DefId,
+        n: Node,
         key: Hash128,
         (body, hash): &(Body, Hash128),
         mut reads: Vec<DefId>,
     ) -> Option<Named> {
+        let def = n.0;
         let std = self.table.packages.len() - 1;
         reads.sort_stable_by_key(|d| d.raw());
         reads.dedup();
         let mut rows = Vec::with_capacity(reads.len() * 32);
         let mut sorted = Vec::with_capacity(reads.len());
-        for read in reads {
-            // A bodyless callee is a declaration, in the key.
+        for &read in &reads {
+            // A bodyless callee is a declaration, among the decls below.
             let Some(lazy) = self.lazy_body(p, read) else {
                 continue;
             };
@@ -5777,12 +5757,73 @@ impl Run<'_> {
         // std body's owned form.
         let (wire, names) =
             hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms).ok()?;
+        let decls = self.decl_rows(p, &[n], &reads, &self.path_hashes(&names))?;
+        let decls: Vec<u8> = (decls.iter())
+            .flat_map(|(path, then)| [path.0.to_le_bytes(), then.0.to_le_bytes()])
+            .flatten()
+            .collect();
         self.put(
             hd_cache::EntryKind::Owned,
             key,
-            &[&hash.0.to_le_bytes(), &wire, &rows],
+            &[&hash.0.to_le_bytes(), &wire, &rows, &decls],
         );
         Some(named(&wire, &names))
+    }
+
+    /// The stable hashes of the paths inlined body `form` names: its
+    /// stored bytes' tables, or those its encoding writes. `None` when it
+    /// has no wire form.
+    fn inlined_paths(&self, form: &walk::Form) -> Option<Vec<Hash128>> {
+        match form {
+            walk::Form::Stored(wire) => hd_tir::wire::body_path_hashes(wire),
+            walk::Form::Body(body) => self.body_named_paths(body),
+        }
+    }
+
+    /// The stable hashes of the paths `body`'s encoding names.
+    fn body_named_paths(&self, body: &Body) -> Option<Vec<Hash128>> {
+        hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
+            .ok()
+            .map(|(_, paths)| self.path_hashes(&paths))
+    }
+
+    /// Each path's stable hash.
+    pub(super) fn path_hashes(&self, paths: &[hd_base::PathId]) -> Vec<Hash128> {
+        paths.iter().map(|&p| self.paths.hash(p)).collect()
+    }
+
+    /// The declarations the passes that made node `n`'s owned form could
+    /// read (#3342), each by path hash and deep hash
+    /// ([`unit_decls::Decls::rows`]): those its checked body, every body
+    /// they read (`reads`, which the inliner and the folds copied from)
+    /// and the form itself (`out`, its wire form's paths) name, and its
+    /// type arguments. A declaration's deep hash covers what it reaches:
+    /// its signature's types, their fields, and each impl that names it
+    /// or them, so impl selection, `has_drop`, layouts and inferred rows
+    /// read nothing outside them. `None` when one has no wire form.
+    /// Cost: one path row per path each body's tables hold, and one
+    /// probe per declaration and ancestor.
+    pub(super) fn decl_rows(
+        &self,
+        p: &ProgramTables,
+        nodes: &[Node],
+        reads: &[DefId],
+        out: &[Hash128],
+    ) -> Option<Vec<(Hash128, Hash128)>> {
+        let mut named: Vec<Hash128> = out.to_vec();
+        let mut tys = Vec::new();
+        for &(_, args) in nodes {
+            tys.extend_from_slice(self.pool.list_items(args));
+        }
+        for &d in nodes.iter().map(|(d, _)| d).chain(reads) {
+            let wire = p
+                .body_entry(self.paths.hash(hd_base::PathId::from_raw(d.raw())), d)
+                .and_then(|b| b.wire.as_ref());
+            if let Some((_, entry, at)) = wire {
+                named.extend(hd_tir::wire::body_path_hashes(entry.get(at.clone())?)?);
+            }
+        }
+        self.decls(p).rows(&self.names(), named, &tys)
     }
 
     /// Node `n`'s store probe for [`Run::owned_bottom_up`], or `None` when
@@ -6233,6 +6274,14 @@ impl Run<'_> {
         };
         let _recheck = hit.as_ref().map(|_| Recheck::enter(env.task));
         let mut owned_hashes = HashMap::default();
+        // What the inlined bodies name, for the record (`reuse`).
+        let inputs = key.and_then(|_| {
+            let mut all = Vec::new();
+            for (form, ..) in bodies.values() {
+                all.extend(self.inlined_paths(form)?);
+            }
+            Some(all)
+        });
         // The passes run: each stored inlined body is decoded now.
         let mut bodies: Decoded = bodies
             .into_iter()
@@ -6246,42 +6295,48 @@ impl Run<'_> {
                 Some((m, (body, hash, store)))
             })
             .collect();
-        self.own_recorded(p, key, &members, |keep| {
-            if recursive {
-                let borrows = env.component_borrows(&members, &bodies);
-                env.task.assume(borrows);
-            }
-            for &m in &members {
-                let (owned, named) = match bodies.remove(&m) {
-                    Some((body, hash, Some((key, mut read)))) => {
-                        let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
-                        let named = owned.as_ref().and_then(|owned| {
-                            read.extend(passes);
-                            self.store_owned(p, m.0, key, owned, read)
-                        });
-                        (owned, named)
-                    }
-                    Some((body, hash, None)) => (env.own_inlined(body, hash, m.1).ok(), None),
-                    None => (None, None),
-                };
-                if let Some((body, hash)) = &owned {
-                    keep(m, body, *hash);
-                    owned_hashes.insert(m, *hash);
+        self.own_recorded(
+            p,
+            key,
+            &members,
+            || inputs,
+            |keep| {
+                if recursive {
+                    let borrows = env.component_borrows(&members, &bodies);
+                    env.task.assume(borrows);
                 }
-                if m.1 != TyList::EMPTY {
-                    let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
-                    if let (Some(body), Some(named)) = (&owned, named) {
-                        keep_wire(p, body, Some(body), named);
+                for &m in &members {
+                    let (owned, named) = match bodies.remove(&m) {
+                        Some((body, hash, Some((key, mut read)))) => {
+                            let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
+                            let named = owned.as_ref().and_then(|owned| {
+                                read.extend(passes);
+                                self.store_owned(p, m, key, owned, read)
+                            });
+                            (owned, named)
+                        }
+                        Some((body, hash, None)) => (env.own_inlined(body, hash, m.1).ok(), None),
+                        None => (None, None),
+                    };
+                    if let Some((body, hash)) = &owned {
+                        keep(m, body, *hash);
+                        owned_hashes.insert(m, *hash);
                     }
-                    lock(&self.instances).insert(m, owned);
-                } else if let (Some(lazy), Some(owned)) = (self.lazy_body(p, m.0), owned)
-                    && lazy.owned.set(Some(owned)).is_ok()
-                    && let (Some(Some((body, _))), Some(named)) = (lazy.owned.get(), named)
-                {
-                    keep_wire(p, body, None, named);
+                    if m.1 != TyList::EMPTY {
+                        let owned = owned.map(|(body, _)| std::sync::Arc::new(body));
+                        if let (Some(body), Some(named)) = (&owned, named) {
+                            keep_wire(p, body, Some(body), named);
+                        }
+                        lock(&self.instances).insert(m, owned);
+                    } else if let (Some(lazy), Some(owned)) = (self.lazy_body(p, m.0), owned)
+                        && lazy.owned.set(Some(owned)).is_ok()
+                        && let (Some(Some((body, _))), Some(named)) = (lazy.owned.get(), named)
+                    {
+                        keep_wire(p, body, None, named);
+                    }
                 }
-            }
-        });
+            },
+        );
         if let Some(hit) = &hit {
             self.recheck_component(p, &members, hit, &owned_hashes);
         }
@@ -6334,6 +6389,19 @@ pub(super) type Stored = (Body, Hash128, Named);
 pub(super) type Named = (Hash128, Box<[DefId]>);
 
 /// [`Named`] of an owned form's bytes `wire`, whose tables name `paths`.
+/// The 32-byte rows of a stored section, each two hashes: a path and
+/// what it had; `None` when the section is not whole rows.
+fn hash_rows(section: &[u8]) -> Option<impl Iterator<Item = (Hash128, Hash128)> + '_> {
+    let (rows, rest) = section.as_chunks::<32>();
+    rest.is_empty().then(|| {
+        rows.iter().map(|row| {
+            let (a, b) = row.split_at(16);
+            let half = |h: &[u8]| Hash128(u128::from_le_bytes(h.try_into().unwrap_or([0; 16])));
+            (half(a), half(b))
+        })
+    })
+}
+
 fn named(wire: &[u8], paths: &[hd_base::PathId]) -> Named {
     let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
     (hd_tir::wire::content_hash(wire), defs)

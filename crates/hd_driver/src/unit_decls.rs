@@ -43,6 +43,9 @@ pub(crate) struct Decls {
     /// By declaration: its component's deep hash; `None` for one that
     /// reaches a record with no wire form, whose units are not stored.
     deep: HashMap<DefId, Option<Hash128>>,
+    /// [`Decls::deep`] by the declaration's path hash, which a stored
+    /// owned form's recorded reads name ([`Decls::rows`]).
+    by_path: HashMap<Hash128, Option<Hash128>>,
     /// Whether the graph holds every item: false past `u32::MAX` nodes,
     /// which have no number; then no unit is stored.
     whole: bool,
@@ -166,6 +169,7 @@ impl Decls {
     ) -> Self {
         Self::graph(names, items).unwrap_or(Decls {
             deep: HashMap::default(),
+            by_path: HashMap::default(),
             whole: false,
             rows: 0,
         })
@@ -252,14 +256,76 @@ impl Decls {
             }
         }
         let deep = deep_hashes(&mut nodes);
+        let by_path = at
+            .iter()
+            .map(|(_, &n)| {
+                (
+                    nodes[n as usize].key,
+                    deep.get(n as usize).copied().flatten(),
+                )
+            })
+            .collect();
         Some(Decls {
             deep: at
                 .into_iter()
                 .map(|(d, n)| (d, deep.get(n as usize).copied().flatten()))
                 .collect(),
+            by_path,
             whole: true,
             rows,
         })
+    }
+
+    /// The declarations among `paths`, stable path hashes that hold
+    /// each one's ancestors already (a wire form's path table does), and
+    /// those `tys` name with their ancestors, as [`Decls::of`] reads them:
+    /// each one this graph holds, by path hash and deep hash, in path
+    /// order, the rows a stored owned form records of what its passes
+    /// read (#3342). `None` when one reaches a record with no wire form,
+    /// or the graph is not whole. Cost: one probe per path named and per
+    /// ancestor of a type's declaration.
+    pub(crate) fn rows(
+        &self,
+        names: &Names<'_>,
+        paths: impl IntoIterator<Item = Hash128>,
+        tys: &[Ty],
+    ) -> Option<Vec<(Hash128, Hash128)>> {
+        if !self.whole {
+            return None;
+        }
+        let mut all: Vec<Hash128> = paths.into_iter().collect();
+        let mut seen = hd_base::HashSet::default();
+        for d in type_defs(names.pool, tys) {
+            let mut p = PathId::from_raw(d.raw());
+            while p.get().is_some() && seen.insert(p) {
+                all.push(names.paths.hash(p));
+                p = names.paths.parent(p);
+            }
+        }
+        all.sort_stable_by_key(|h| h.0);
+        all.dedup();
+        let mut out = Vec::new();
+        for path in all {
+            if let Some(&deep) = self.by_path.get(&path) {
+                out.push((path, deep?));
+            }
+        }
+        Some(out)
+    }
+
+    /// Whether each row [`Decls::rows`] gave still holds: the declaration
+    /// at its path has the same deep hash. Cost: one probe per row.
+    pub(crate) fn unchanged(&self, rows: impl IntoIterator<Item = (Hash128, Hash128)>) -> bool {
+        self.whole
+            && rows
+                .into_iter()
+                .all(|(path, then)| self.deep_at(path) == Some(then))
+    }
+
+    /// The deep hash of the declaration at path hash `path`, when this
+    /// graph holds one with a wire form.
+    pub(crate) fn deep_at(&self, path: Hash128) -> Option<Hash128> {
+        self.by_path.get(&path).copied().flatten()
     }
     /// The hash of the declarations `defs` and `tys` name, with every
     /// ancestor of each (a method's impl, a variant's enum), by their deep

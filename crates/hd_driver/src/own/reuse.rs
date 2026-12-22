@@ -96,11 +96,15 @@ pub enum Kind {
     Constants,
     /// Sole direct caller of a private function, keyed by callee path.
     Caller,
+    /// A non-std declaration the passes could read, by path hash,
+    /// answered by its deep hash (`unit_decls::Decls::rows`, #3342): a
+    /// declaration a body, a body it read or its output names.
+    Decl,
 }
 
 impl Kind {
     /// Every kind, in its wire order.
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 11] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -111,6 +115,7 @@ impl Kind {
         Kind::Body,
         Kind::Constants,
         Kind::Caller,
+        Kind::Decl,
     ];
 
     /// Whether the passes over a component write this entry of a member:
@@ -161,6 +166,23 @@ fn note_program(kind: Kind, id: Hash128, answer: Hash128) {
 /// one is ([`Recorded`]'s accessors).
 fn record(kind: Kind, node: Node, id: Hash128, k: u32, answer: impl FnOnce() -> Hash128) {
     record_in(kind, Some(node), id, k, answer);
+}
+
+/// Records the declarations `rows` ([`Run::decl_rows`]) for the
+/// innermost recording, each with its deep hash; `None`, a declaration
+/// with no wire form, keeps it from being stored.
+fn note_decls(rows: Option<Vec<(Hash128, Hash128)>>) {
+    let Some(rows) = rows else {
+        LOGS.with_borrow_mut(|logs| {
+            if let Some(log) = logs.last_mut() {
+                log.unstable = true;
+            }
+        });
+        return;
+    };
+    for (path, deep) in rows {
+        note_program(Kind::Decl, path, deep);
+    }
 }
 
 /// Whether a recording is open on this thread.
@@ -426,6 +448,7 @@ fn unchanged(
     let now = match ask.kind {
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
         Kind::Caller => Some(env.caller_answer(ask.id).1),
+        Kind::Decl => env.run.decls(p).deep_at(ask.id),
         Kind::Constants => (p.bodies.all.get(&ask.id))
             .and_then(|b| b.wire.as_ref())
             .and_then(|(m, ..)| env.run.module_constants(*m))
@@ -910,6 +933,21 @@ impl Run<'_> {
         }
         open_frame();
         let made = inline();
+        // The declarations the inliner could read: those the body, its
+        // copies and its output name (`Kind::Decl`).
+        let wire =
+            match &made {
+                Ok(Some((body, _))) => {
+                    let wire =
+                        hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms);
+                    let read = super::peek_reads();
+                    note_decls((wire.as_ref().ok()).and_then(|(_, out)| {
+                        self.decl_rows(p, &[n], &read, &self.path_hashes(out))
+                    }));
+                    wire.ok().map(|(wire, _)| wire)
+                }
+                _ => None,
+            };
         let reads = self.close_frame(p);
         // A body with none to inline (an intrinsic's) costs nothing.
         if let Ok(Some(_)) = &made {
@@ -918,9 +956,8 @@ impl Run<'_> {
                 .push(self.names().path(n.0));
         }
         let made = walked(made);
-        if let (Some(reads), Ok(Some((walk::Form::Body(body), hash, facts)))) = (reads, &made)
-            && let Ok((wire, _)) =
-                hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
+        if let (Some(reads), Some(wire), Ok(Some((walk::Form::Body(_), hash, facts)))) =
+            (reads, wire, &made)
             && let Some(facts) = self.write_facts(facts)
         {
             let hash = hash.0.to_le_bytes();
@@ -969,11 +1006,15 @@ impl Run<'_> {
     /// them and giving each member's owned body and hash; stores the
     /// component under `key`, with the checked bodies and summaries the
     /// passes read, when it has one.
+    /// `inputs` gives the paths the members' inlined bodies name, asked
+    /// only when the component is recorded: with the paths the passes'
+    /// reads and outputs name, the declarations recorded (`Kind::Decl`).
     pub(super) fn own_recorded(
         &self,
         p: &ProgramTables,
         key: Option<Hash128>,
         members: &[Node],
+        inputs: impl FnOnce() -> Option<Vec<Hash128>>,
         own: impl FnOnce(&mut dyn FnMut(Node, &Body, Hash128)),
     ) {
         let Some(all) = self.summaries.as_ref().filter(|_| key.is_some()) else {
@@ -981,17 +1022,26 @@ impl Run<'_> {
             return;
         };
         let mut wires: HashMap<Node, (Hash128, Vec<u8>)> = HashMap::default();
+        let named = RefCell::new(inputs());
         let mut keep = |m: Node, body: &Body, hash: Hash128| {
             // A body the wire form refuses (an instance whose types hold
             // a variable) is not stored: its component runs the passes in
             // every build.
-            if let Ok((wire, _)) =
+            if let Ok((wire, out)) =
                 hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms)
             {
+                if let Some(named) = named.borrow_mut().as_mut() {
+                    named.extend(self.path_hashes(&out));
+                }
                 wires.insert(m, (hash, wire));
             }
         };
-        let (((), reads), asks) = recording(Some(members), || super::reading(|| own(&mut keep)));
+        let (((), reads), asks) = recording(Some(members), || {
+            let ((), reads) = super::reading(|| own(&mut keep));
+            let named = named.take();
+            note_decls(named.and_then(|named| self.decl_rows(p, members, &reads, &named)));
+            ((), reads)
+        });
         let (Some(key), Some(asks)) = (key, asks) else {
             return;
         };
