@@ -431,7 +431,7 @@ fn nth(seen: &mut HashMap<Hash128, u32>, h: Hash128) -> Hash128 {
 }
 
 /// Symbol `s`'s content, which a type never takes part in.
-fn sym_content(s: &Sym) -> Option<Hash128> {
+pub(super) fn sym_content(s: &Sym) -> Option<Hash128> {
     let mut o = Out::default();
     s.put(&mut o);
     let mut h = StableHasher::new("sym");
@@ -440,7 +440,7 @@ fn sym_content(s: &Sym) -> Option<Hash128> {
 }
 
 impl Idents {
-    fn new(m: &Module) -> Self {
+    pub(super) fn new(m: &Module) -> Self {
         let mut me = Self {
             data: Vec::new(),
             by_data: HashMap::default(),
@@ -514,6 +514,27 @@ impl Idents {
         }
     }
 
+    /// Address `at`'s data symbol's name, or its number for one without
+    /// content ([`Self::addr_in`]).
+    pub(super) fn addr_name(&self, at: DataAddr) -> Hash128 {
+        Self::addr_in(&self.data, at)
+    }
+
+    /// The data symbol named `h` ([`Self::addr_name`]).
+    pub(super) fn data_named(&self, h: Hash128) -> Option<DataId> {
+        self.by_data.get(&h).copied()
+    }
+
+    /// Vtable `k`'s name, `None` for one whose content names a type.
+    pub(super) fn vtable_name(&self, k: usize) -> Option<Hash128> {
+        self.vtables.get(k).copied().flatten()
+    }
+
+    /// The vtable named `h` ([`Self::vtable_name`]).
+    pub(super) fn vtable_named(&self, h: Hash128) -> Option<usize> {
+        self.by_vtable.get(&h).copied()
+    }
+
     /// Data symbol `at`'s content, where `data` holds the earlier ones'.
     /// The absolute symbol, a binding literal not yet placed and a later
     /// symbol are named by number.
@@ -556,7 +577,7 @@ impl Idents {
 /// A stored function's own tables while it is written: each link id it
 /// names, by its local number (with [`LOCAL`] set).
 #[derive(Default)]
-struct Local {
+pub(super) struct Local {
     syms: Vec<SymId>,
     sym_at: HashMap<SymId, u32>,
     globals: Vec<GlobalId>,
@@ -583,7 +604,60 @@ fn local_of<T: Copy + Eq + std::hash::Hash>(
 }
 
 impl Local {
-    fn sym(&mut self, s: SymId) -> SymId {
+    /// The link's symbols it names, by local number.
+    pub(super) fn syms(&self) -> &[SymId] {
+        &self.syms
+    }
+
+    /// Whether it names a binding literal not yet placed.
+    pub(super) const fn unstorable(&self) -> bool {
+        self.unstorable
+    }
+
+    /// Relocation `k` in local numbers.
+    pub(super) fn reloc(&mut self, k: super::object::Kind) -> super::object::Kind {
+        use super::object::Kind;
+        match k {
+            Kind::Call { to, count, site } => Kind::Call {
+                to: self.sym(to),
+                count,
+                site,
+            },
+            Kind::GlobalGet(g) | Kind::GlobalSet(g) => {
+                let g = GlobalId(local_of(&mut self.globals, &mut self.global_at, g));
+                if matches!(k, Kind::GlobalGet(_)) {
+                    Kind::GlobalGet(g)
+                } else {
+                    Kind::GlobalSet(g)
+                }
+            }
+            Kind::Glue { to, plus } => Kind::Glue {
+                to: self.sym(to),
+                plus,
+            },
+            Kind::TableSlot { to, plus } => Kind::TableSlot {
+                to: self.sym(to),
+                plus,
+            },
+            Kind::Descriptor { to, key, plus } => Kind::Descriptor {
+                to: self.sym(to),
+                key,
+                plus,
+            },
+            Kind::Static(at) => Kind::Static(self.addr(at)),
+            Kind::Static64(words) => Kind::Static64(words.map(|at| self.addr(at))),
+            Kind::Indirect { sig, site } => {
+                self.signatures.push(sig);
+                Kind::Indirect {
+                    sig: SigId(super::next_index(self.signatures.len() - 1, LOCAL)),
+                    site,
+                }
+            }
+            Kind::VTable(k) => Kind::VTable(self.vtable(k)),
+        }
+    }
+
+    pub(super) fn sym(&mut self, s: SymId) -> SymId {
         SymId(local_of(&mut self.syms, &mut self.sym_at, s))
     }
     fn vtable(&mut self, k: usize) -> usize {
@@ -591,7 +665,7 @@ impl Local {
     }
     /// Address `at` in local numbers. The absolute symbol is every
     /// link's; a binding literal not yet placed is this link's alone.
-    fn addr(&mut self, at: DataAddr) -> DataAddr {
+    pub(super) fn addr(&mut self, at: DataAddr) -> DataAddr {
         if at.data == DataId::ABS {
             return at;
         }
@@ -610,7 +684,7 @@ impl Local {
             Edge::VTable(k) => Edge::VTable(self.vtable(k)),
         }
     }
-    fn ins(&mut self, ins: &mut Ins) {
+    pub(super) fn ins(&mut self, ins: &mut Ins) {
         match ins {
             Ins::Call(s, _)
             | Ins::TableSlot(s)
@@ -633,7 +707,7 @@ impl Local {
     }
 
     /// `f` in local numbers, its callees too.
-    fn func(&mut self, f: &Func) -> Func {
+    pub(super) fn func(&mut self, f: &Func) -> Func {
         let mut g = f.clone();
         g.body.iter_mut().for_each(|ins| self.ins(ins));
         g.data_refs = g.data_refs.iter().map(|at| self.addr(*at)).collect();
@@ -673,7 +747,7 @@ impl Local {
     }
 
     /// The globals, signatures, data symbols and vtables, by content.
-    fn tables(&self, symbols: &Symbols, idents: &Idents, o: &mut Out) -> Option<()> {
+    pub(super) fn tables(&self, symbols: &Symbols, idents: &Idents, o: &mut Out) -> Option<()> {
         let globals: Vec<Global> = self.globals.iter().map(|g| symbols.global(*g)).collect();
         globals.put(o);
         let sigs: Vec<(Vec<Val>, Vec<Val>)> = self

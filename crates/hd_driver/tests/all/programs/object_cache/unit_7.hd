@@ -1,0 +1,8 @@
+use std.meta.inline
+
+@inline(.Never)
+fn c(x: i64) -> i64:
+    x + 7
+
+pub fn main() -> void $ Console:
+    println("${c(3)}")

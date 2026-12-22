@@ -177,22 +177,34 @@ fn restore_frame(
     out.push(Ins::GlobalSet(stack));
 }
 
-/// Lowers every wide signature and every call of one. Whether any was
-/// wide: the module then needs the stack memory. Fails on a wide import
-/// or export, which the host calls by its Wasm signature.
-pub fn lower(
-    funcs: &mut [Option<Func>],
-    exports: &[(String, SymId)],
-    symbols: &Symbols,
-) -> StageResult<bool> {
-    let sig: Vec<Option<(Vec<Val>, Vec<Val>)>> = funcs
+/// Each function's signature when it is wide, by symbol.
+pub type Signatures = Vec<Option<(Vec<Val>, Vec<Val>)>>;
+
+/// The wide signatures of `funcs`, which [`lower`] lowers.
+#[must_use]
+pub fn signatures(funcs: &[Option<Func>]) -> Signatures {
+    funcs
         .iter()
         .map(|f| {
             f.as_ref()
                 .filter(|f| wide(&f.params, &f.results))
                 .map(|f| (f.params.clone(), f.results.clone()))
         })
-        .collect();
+        .collect()
+}
+
+/// Lowers every wide signature and every call of one, as `sig` gives
+/// them ([`signatures`]), in each function but those `done` holds, whose
+/// code the link took from its object cache already lowered. Whether any
+/// was wide: the module then needs the stack memory. Fails on a wide
+/// import or export, which the host calls by its Wasm signature.
+pub fn lower(
+    funcs: &mut [Option<Func>],
+    exports: &[(String, SymId)],
+    symbols: &Symbols,
+    sig: &Signatures,
+    done: &dyn Fn(usize) -> bool,
+) -> StageResult<bool> {
     for (_, id) in exports {
         if sig.get(id.idx()).is_some_and(Option::is_some) {
             return Err(bug(&format!(
@@ -202,11 +214,14 @@ pub fn lower(
         }
     }
     let mut any = sig.iter().any(Option::is_some);
-    for f in funcs.iter_mut().flatten() {
+    for (k, f) in funcs.iter_mut().enumerate() {
+        let Some(f) = f.as_mut().filter(|_| !done(k)) else {
+            continue;
+        };
         if wide(&f.params, &f.results) {
             callee(f)?;
         }
-        any |= calls(f, &sig)?;
+        any |= calls(f, sig)?;
         any |= storage(f)?;
         f.rebuild_callees();
     }

@@ -37,6 +37,7 @@ pub(crate) mod wire;
 mod fold;
 mod memo;
 mod object;
+mod objects;
 
 /// The exchange buffer `hd.x`, the host contract's memory
 /// (`crates/hd_run_wasmtime/DESIGN.md` §17.3).
@@ -1114,6 +1115,10 @@ impl Site {
 // optimizer 9% slower (#2826).
 const _: () = assert!(std::mem::size_of::<Ins>() <= 24);
 
+/// A leaf's code as its callers copy it, with the static data it names
+/// ([`Module::inline_leaves`]).
+type Leaf = (Vec<Ins>, Vec<DataAddr>, Option<BTreeSet<DataAddr>>);
+
 /// One function body before numbering.
 #[derive(Clone, Debug, Default)]
 pub struct Func {
@@ -1969,6 +1974,12 @@ pub(crate) struct Emitted<E> {
 }
 
 impl<E> Emitted<E> {
+    /// Whether the merge emits it again on the module ([`Module::merge`]):
+    /// then its body is not its unit's alone.
+    pub(crate) const fn serial(&self) -> bool {
+        self.unit.serial
+    }
+
     /// The instances its emission looked up by key, in order.
     pub(crate) fn take_reads(&self) -> Vec<Hash128> {
         self.unit.reads.take()
@@ -2293,6 +2304,15 @@ pub struct Module {
     /// With origins: each top-level binding's or once-cell's path, by its
     /// path hash, which names its globals.
     pub storage_names: hd_base::HashMap<Hash128, String>,
+    /// What each stored unit's emission read, by its instance's key
+    /// ([`crate::StoredUnit::emission`]): the body the link starts from
+    /// is the unit's, so its object's key holds this in its place
+    /// ([`objects`]).
+    pub(crate) unit_emissions: hd_base::HashMap<Hash128, Hash128>,
+    /// The functions, by index, whose bodies a whole-program step of the
+    /// link rewrote before the objects are keyed ([`objects`]): their key
+    /// holds their body, not their unit's key.
+    link_touched: Vec<usize>,
 }
 
 impl Module {
@@ -2385,6 +2405,8 @@ impl Module {
             cancellable: Default::default(),
             static_labels: hd_base::HashMap::default(),
             storage_names: hd_base::HashMap::default(),
+            unit_emissions: hd_base::HashMap::default(),
+            link_touched: Vec::new(),
         }
     }
 }
@@ -3443,8 +3465,18 @@ impl Module {
     /// one over the F forwarders' chains that visits each function on
     /// them once and keeps four last functions for each, one per count
     /// action and one for none: O(F).
-    fn inline_leaves(&mut self, original: &crate::Runtime) {
-        type Leaf = (Vec<Ins>, Vec<DataAddr>, Option<BTreeSet<DataAddr>>);
+    ///
+    /// A function `known` gives came from the object cache: its leaf and
+    /// its forward are as it stored them, and its code is final. Gives
+    /// each leaf and each forwarder's last callee, which the cache stores.
+    fn inline_leaves<'k>(
+        &mut self,
+        original: &crate::Runtime,
+        known: &dyn Fn(SymId) -> Option<&'k objects::Known>,
+    ) -> (
+        hd_base::HashMap<SymId, Leaf>,
+        hd_base::HashMap<SymId, SymId>,
+    ) {
         // A body without the returns that close it.
         let closed = |body: &[Ins]| -> usize {
             body.len()
@@ -3467,6 +3499,9 @@ impl Module {
             .zip(&self.funcs)
             .filter_map(|(id, f)| {
                 let f = f.as_ref()?;
+                if let Some(k) = known(id) {
+                    return k.leaf.clone().map(|l| (id, l));
+                }
                 // A count operation's call is a site the count views read.
                 if kept(id) || action(id).is_some() {
                     return None;
@@ -3501,6 +3536,9 @@ impl Module {
             .zip(&self.funcs)
             .filter_map(|(id, f)| {
                 let f = f.as_ref()?;
+                if let Some(k) = known(id) {
+                    return k.forward.map(|to| (id, to));
+                }
                 // Only the compiler's glue, which no backtrace names.
                 if !f.locals.is_empty()
                     || f.raw.is_some()
@@ -3547,7 +3585,7 @@ impl Module {
             })
             .collect();
         if leaves.is_empty() && forwards.is_empty() {
-            return;
+            return (leaves, forwards);
         }
         // A forwarder's calls go to the last function along its chain
         // that is the same count operation. The chains form a graph of
@@ -3654,6 +3692,7 @@ impl Module {
                 );
             }
         });
+        (leaves, forwards)
     }
 
     /// Gives each object whose release glue an owned-address mask
@@ -3722,7 +3761,8 @@ impl Module {
             traced: masks.keys().any(|g| cyclic.contains(g)),
             unrolled,
         };
-        for f in self.funcs.iter_mut().flatten() {
+        for (id, f) in self.funcs.iter_mut().enumerate() {
+            let Some(f) = f else { continue };
             let mut changed = false;
             for k in (0..f.body.len()).rev() {
                 let mask = match &f.body[k] {
@@ -3748,6 +3788,7 @@ impl Module {
             }
             if changed {
                 f.rebuild_callees();
+                self.link_touched.push(id);
             }
         }
     }
@@ -3945,7 +3986,13 @@ impl Module {
         } else {
             self.const_inits.clone()
         };
-        let folded = crate::opt::constants(&mut self.funcs, &self.symbols, (inits, &starts), arity);
+        let folded = crate::opt::constants(
+            &mut self.funcs,
+            &self.symbols,
+            (inits, &starts),
+            arity,
+            &mut self.link_touched,
+        );
         self.forget_folded(&folded);
         !folded.is_empty()
     }
@@ -4014,6 +4061,7 @@ impl Module {
                     &self.symbols,
                     (&self.facts.init_insts, &self.const_inits),
                     arity,
+                    &mut Vec::new(),
                 );
                 self.forget_folded(&folded);
             }
@@ -4371,6 +4419,7 @@ impl Module {
         // binding; one no code pushes now gets no static data.
         self.place_literals(false);
         let check = crate::verify::Check::new(&self.gates)?;
+        let mut cache = None;
         if self.optimized() {
             self.optimize(session, folded, &arity, (store, &check))?;
         } else {
@@ -4405,7 +4454,31 @@ impl Module {
                 }));
                 store.report_finished(ran, reused);
             }
+            // A dev link takes each function whose input is unchanged
+            // from its object cache (`objects`), but where origins are
+            // tracked, which name a run's numbers, and in a count audit,
+            // which instruments every body.
+            #[cfg(feature = "checked-report")]
+            let audit = self.count_audit;
+            #[cfg(not(feature = "checked-report"))]
+            let audit = false;
+            if let Some(store) = store
+                && !session
+                && previous.is_none()
+                && !self.open_world
+                && !self.track_origins
+                && !audit
+            {
+                cache = objects::Cache::start(&self, store, &original_runtime);
+            }
         }
+        // The signatures wide lowering lowers, as the steps find them:
+        // before a hit's function, whose own is lowered, takes its place.
+        let mut wide = cache.as_ref().map(|_| crate::wide::signatures(&self.funcs));
+        let done = cache
+            .as_mut()
+            .map_or_else(Vec::new, |c| c.install(&mut self.funcs));
+        let done = |k: usize| done.get(k).copied().unwrap_or(false);
         let data = &self.data;
         let static_bytes = |at, len| {
             if session {
@@ -4419,22 +4492,27 @@ impl Module {
         // participate in wide lowering with the body's other locals.
         for phase in Phase::of(Segment::Lower) {
             if phase == Phase::WideLower {
-                crate::wide::lower(&mut self.funcs, &self.exports, &self.symbols)?;
+                let sig = wide
+                    .take()
+                    .unwrap_or_else(|| crate::wide::signatures(&self.funcs));
+                crate::wide::lower(&mut self.funcs, &self.exports, &self.symbols, &sig, &done)?;
             } else {
                 let cx = LinkCx {
                     static_bytes: &static_bytes,
                     ..LinkCx::new(&arity)
                 };
                 hd_sched::par_each_mut(&mut self.funcs, |k, f| {
-                    if let Some(f) = f {
+                    if let Some(f) = f.as_mut().filter(|_| !done(k)) {
                         link_step(phase, k, f, &cx);
                     }
                 });
             }
             if check.on() {
                 let arity = self.symbols.call_arities(&self.funcs);
-                for f in self.funcs.iter().flatten() {
-                    check.after(phase, f, &arity);
+                for (k, f) in self.funcs.iter().enumerate() {
+                    if let Some(f) = f.as_ref().filter(|_| !done(k)) {
+                        check.after(phase, f, &arity);
+                    }
                 }
                 check.result()?;
             }
@@ -4442,9 +4520,13 @@ impl Module {
         if self.runtime.checked.is_none() && !session {
             self.call_retains_directly();
         }
-        if !session {
-            self.inline_leaves(&original_runtime);
-        }
+        let inlined = if session {
+            Default::default()
+        } else {
+            self.inline_leaves(&original_runtime, &|id| {
+                cache.as_ref().and_then(|c| c.known(id.idx()))
+            })
+        };
         #[cfg(feature = "checked-report")]
         let mut count_sites = hd_base::wire::Writer::default();
         #[cfg(feature = "checked-report")]
@@ -4507,7 +4589,7 @@ impl Module {
                 continue;
             }
             hd_sched::par_each_mut(&mut self.funcs, |k, f| {
-                if let Some(f) = f {
+                if let Some(f) = f.as_mut().filter(|_| !done(k)) {
                     for &phase in &phases {
                         link_step(phase, k, f, &cx);
                         check.after(phase, f, &arity);
@@ -4532,9 +4614,17 @@ impl Module {
             (0..=u32::MAX)
                 .map(SymId)
                 .zip(&self.funcs)
-                .map(|(s, f)| f.as_ref().map(|f| object::encode(s, f, &cx)).transpose())
+                .map(|(s, f)| {
+                    if let Some(o) = cache.as_mut().and_then(|c| c.take_object(s.idx())) {
+                        return Ok(Some(o));
+                    }
+                    f.as_ref().map(|f| object::encode(s, f, &cx)).transpose()
+                })
                 .collect::<StageResult<_>>()?
         };
+        if let Some(cache) = cache {
+            cache.finish(&self, &objects, (&inlined.0, &inlined.1))?;
+        }
         // Every import and global a body names; imports come first.
         let mut import_ids = Reached::default();
         let mut imports = Vec::new();
