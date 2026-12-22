@@ -1,6 +1,6 @@
 use pkg.doc_files.{ToolError, invocation_directory}
 use pkg.metrics_runner.{Options, Definition, catalogue, select, table, status_label, result_line}
-use pkg.metrics_model.{Target, Run}
+use pkg.metrics_model.{Target, Run, Patterns}
 use pkg.metrics_process.{HdCommand, parse_command, invoke}
 use pkg.metrics_errors
 use pkg.metrics_conformance
@@ -76,6 +76,7 @@ pub fn run!(
         long=options.long_run,
         suite=options.suite,
     )
+    patterns := Patterns::new()?
     let mut results: List[Target] = []
     for definition in selected:
         started := monotonic()
@@ -105,7 +106,8 @@ pub fn run!(
                 ]
         for result in current:
             println(result_line(&result))
-            results.push(result)
+            comparison := patterns.comparison(result.value, result.target)
+            results.push(Target { ...result, comparison })
         spent := f64(elapsed(started).as_milliseconds()) / 1000.0
         eprintln("  ${definition.name} took ${spent.to_fixed(1)} s")
     rows := [

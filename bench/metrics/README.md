@@ -40,7 +40,11 @@ pnpm run metrics -- --only long-run-memory --long # the 10-minute soak
 - `--json FILE` writes `{ hd, commit, finished, results, machine }` alongside
   the table, including failed and n/a targets. `finished` is an ISO UTC
   timestamp; `machine` records runner, CPU count and CPU model. Target
-  failures still exit 1 after the file is written.
+  failures still exit 1 after the file is written. A scalar result with a
+  matching numeric goal also carries `comparison` with a normalized
+  `amount`, `unit`, `direction` (`max` or `min`) and `limit`. The page
+  takes status from the result. It draws no ratio for mixed units,
+  compound text, zero denominators or legacy rows without a comparison.
 - `--keep-temp` keeps the temporary directories, for debugging a script.
 - `--suite` reads the Test workflow summaries from the file named by
   `HD_METRICS_CI`. The daily job collects them with `scripts/metrics-ci.sh`.

@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { metricsPage } from "../src/metrics.ts";
+
+test("one vote per metric, typed goal directions and retired probes", (context) => {
+  const dir = mkdtempSync(join(tmpdir(), "hd-metrics-test-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "daily"));
+  writeFileSync(
+    join(dir, "history.tsv"),
+    [
+      'finished\tcommit\tvalue ["cold-check","retired"]\tstatus ["cold-check","retired"]',
+      "2026-12-20T12:00:00Z\tpast\t1 ms\tpass",
+    ].join("\n"),
+  );
+  const results = [
+    {
+      metric: "edit-latency",
+      name: "median",
+      value: "1 ms",
+      target: "≤ 50 ms",
+      status: "pass",
+      comparison: { amount: 1, unit: "ms", limit: 50, direction: "max" },
+    },
+    { metric: "edit-latency", name: "tail", value: "2 ms", target: "≤ 100 ms", status: "pass" },
+    {
+      metric: "answer-size",
+      name: "small",
+      value: "1 B",
+      target: "≤ 2 B",
+      status: "pass",
+      comparison: { amount: 1, unit: "B", limit: 2, direction: "max" },
+    },
+    {
+      metric: "answer-size",
+      name: "broken",
+      value: "-",
+      target: "≤ 20 B",
+      status: "fail",
+      note: "missing <item>",
+    },
+    {
+      metric: "cold-check",
+      name: "status",
+      value: "2 ms, 7 MB",
+      target: "completes ≤ 40 ms",
+      status: "pass",
+    },
+    {
+      metric: "parallel-speedup",
+      name: "speedup",
+      value: "1x",
+      target: "at least 4x",
+      status: "fail",
+      comparison: { amount: 1, unit: "x", limit: 4, direction: "min" },
+    },
+    {
+      metric: "conformance",
+      name: "known",
+      value: "0",
+      target: "≤ 0",
+      status: "pass",
+      comparison: { amount: 0, unit: "count", limit: 0, direction: "max" },
+    },
+    { metric: "conformance", name: "cli", value: "unknown", target: "≥ 100%", status: "n/a" },
+  ];
+  writeFileSync(
+    join(dir, "daily", "2026-12-21T12.json"),
+    JSON.stringify({ finished: "2026-12-21T12:00:00Z", commit: "new", results }),
+  );
+  const { body } = metricsPage(dir);
+  assert.match(body, /2 of 3 metrics met/);
+  assert.match(body, /0 of 1 metrics met/);
+  assert.match(body, /worst broken: measurement failed/);
+  assert.match(body, /missing &lt;item&gt;/);
+  assert.match(body, /4\.0× goal/);
+  assert.match(body, /Historical targets absent from this run \(1\)/);
+  assert.doesNotMatch(body, /NaN|Infinity|2 ms, 7 MB vs|<td>retired<\/td>/);
+});

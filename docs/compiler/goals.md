@@ -93,7 +93,10 @@ program under test; a script takes any `hd` binary.
 
 [Daily results](https://github.com/HerringtonDarkholme/hd-lang/tree/metrics-data#readme)
 show the current measurements, machine, changes since the previous run,
-and links to the last fourteen daily files.
+and links to recent runs. Within a pillar, each metric has one vote.
+Any missed target fails the metric. Otherwise a missing measurement
+makes the metric unknown. Trends count only measured metrics. The
+current snapshot defines membership, with retired targets shown apart.
 
 ### Pillar 1: Single-agent development cost (proxies)
 
