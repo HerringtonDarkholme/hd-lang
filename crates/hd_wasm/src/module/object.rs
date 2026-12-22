@@ -85,8 +85,8 @@ pub(super) struct Object {
 /// A position in an object's bytes, and how many relocations precede it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Pos {
-    at: u32,
-    relocs: u32,
+    pub(super) at: u32,
+    pub(super) relocs: u32,
 }
 
 /// What encoding a body reads of the link besides the body: whether it

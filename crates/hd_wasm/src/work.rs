@@ -28,6 +28,10 @@ thread_local! {
     static SHRINK_WRAPS: Cell<Option<u64>> = const { Cell::new(None) };
     static LINK_REWRITES: Cell<Option<u64>> = const { Cell::new(None) };
     static ENCODED: Cell<Option<u64>> = const { Cell::new(None) };
+    static OBJECT_KEYS: Cell<Option<u64>> = const { Cell::new(None) };
+    /// The object key inputs left out on this thread, one bit each by
+    /// [`ObjectRead`] ([`forget_object_reads`]).
+    static FORGOTTEN: Cell<u8> = const { Cell::new(0) };
 }
 
 /// Counts the bodies the link rewrites for its cold calls and drain
@@ -48,6 +52,54 @@ pub fn count_encoded<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn encoded(n: usize) {
     add(&ENCODED, n);
+}
+
+/// Counts what the link hashes on this thread to key each function's
+/// object (`module::objects`, #3342): one per function and one per
+/// callee edge, and one per instruction of a body keyed by its code.
+pub fn count_object_keys<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&OBJECT_KEYS, run)
+}
+
+pub(crate) fn object_keys(n: usize) {
+    add(&OBJECT_KEYS, n);
+}
+
+/// An input of a function's object key (`module::objects`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectRead {
+    /// The stored unit's key a body starts from.
+    Unit,
+    /// The code of a body a whole-program step of the link rewrote.
+    Rewritten,
+    /// The callees' keys.
+    Callees,
+    /// The data symbols a unit's body names, by content.
+    Data,
+    /// The link's settings.
+    Settings,
+}
+
+impl ObjectRead {
+    pub const ALL: [Self; 5] = [
+        Self::Unit,
+        Self::Rewritten,
+        Self::Callees,
+        Self::Data,
+        Self::Settings,
+    ];
+}
+
+/// Leaves input `read` out of every object key the next links on this
+/// thread make, or none with `None`: as if the key never held it, so a
+/// test sees the stale object an edit of that input then reuses.
+pub fn forget_object_reads(read: Option<ObjectRead>) {
+    FORGOTTEN.set(read.map_or(0, |r| 1 << r as u8));
+}
+
+/// Whether the object keys on this thread leave out `read`.
+pub(crate) fn forgets(read: ObjectRead) -> bool {
+    FORGOTTEN.get() & (1 << read as u8) != 0
 }
 
 /// Counts the loops [`crate::opt::byte_search`] skips ahead 16 bytes at

@@ -13920,6 +13920,11 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         c.finish_ran.extend(ran);
         c.finish_reused += reused;
     }
+    fn report_objects(&self, made: Vec<String>, reused: usize) {
+        let mut c = lock(&self.run.counters);
+        c.objects_made.extend(made);
+        c.objects_reused += reused;
+    }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.
         let mut c = lock(&self.run.counters);

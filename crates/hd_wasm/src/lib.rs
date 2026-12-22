@@ -442,6 +442,9 @@ pub trait UnitStore: Sync {
     /// What the finish did: the names of the functions that ran their
     /// segments, and how many it took from the store.
     fn report_finished(&self, ran: Vec<String>, reused: usize);
+    /// What a dev link's object cache did: the names of the functions
+    /// whose objects it made, and how many it took from the store.
+    fn report_objects(&self, made: Vec<String>, reused: usize);
 }
 
 /// One stored unit ([`UnitStore`]).
@@ -453,6 +456,26 @@ pub struct StoredUnit {
     pub bytes: Vec<u8>,
     /// What its emission read of other bodies ([`UnitStore::record`]).
     pub summaries: Vec<u8>,
+}
+
+impl StoredUnit {
+    /// What the emission of the unit stored at `key` read: the key, each
+    /// instance it read and what it read of other bodies. The unit store
+    /// takes a unit while these are unchanged, so they name its body, as
+    /// its key alone does not: an emission again under the same key reads
+    /// other answers. Cost: O(reads + summaries).
+    #[must_use]
+    pub fn emission(&self, key: Hash128) -> Hash128 {
+        let mut h = hd_base::StableHasher::new("unit-emission");
+        h.hash(key);
+        h.len(self.reads.len());
+        for &(inst, content) in &self.reads {
+            h.hash(inst);
+            h.hash(content);
+        }
+        h.bytes(&self.summaries);
+        h.finish()
+    }
 }
 
 /// What a step of the link read of other bodies ([`UnitStore::record`]),
@@ -1049,7 +1072,7 @@ fn link_prepared(
     let mut units: Vec<_> = input
         .order
         .iter()
-        .map(|&id| (id, m.body_facts.remove(&id), None, false))
+        .map(|&id| (id, m.body_facts.remove(&id), None, false, None))
         .collect();
     // A dev link takes each unit whose key and reads are unchanged from
     // the store, and stores each unit it emits (#2423, §23.41).
@@ -1060,7 +1083,7 @@ fn link_prepared(
     // The link's init constants fold rewrites an init's locals first
     // (`opt::constants`), so an init's unit leaves them to the link.
     let inits: hd_base::HashSet<_> = facts.init_insts.iter().copied().collect();
-    hd_sched::par_each_mut(&mut units, |_, (id, cell, out, reused)| {
+    hd_sched::par_each_mut(&mut units, |_, (id, cell, out, reused, emission)| {
         let mut cell = cell.take().map(|cell| (*id, cell));
         let share = !inits.contains(&input.collected.table.key[id.idx()]);
         // Each unit emits under the link's closed-world mutation targets,
@@ -1093,6 +1116,7 @@ fn link_prepared(
                 );
             }
             *reused = true;
+            *emission = Some(stored.emission(key));
             *out = Some(unit);
             return;
         }
@@ -1112,6 +1136,7 @@ fn link_prepared(
                     bytes,
                     summaries,
                 };
+                *emission = Some(unit.emission(key));
                 keys.store.put(key, &unit);
             }
         }
@@ -1134,9 +1159,11 @@ fn link_prepared(
             reused,
         );
     }
-    for (id, _, emitted, _) in units {
+    for (id, _, emitted, _, emission) in units {
         // ruled out: `par_each_mut` runs every unit.
         let emitted = emit::required(emitted, "an emitted unit");
+        // A serial unit's body is emitted again on the module.
+        let emission = emission.filter(|_| !emitted.serial());
         let rank = (input.data_rank)(input.collected.table.item[id.idx()]);
         let f = m
             .merge(emitted, rank, |m| emit::instance(input, m, id))
@@ -1155,7 +1182,11 @@ fn link_prepared(
                     },
                 )
             })?;
-        m.define(Sym::Inst(input.collected.table.key[id.idx()]), f);
+        let inst = input.collected.table.key[id.idx()];
+        if let Some(key) = emission {
+            m.unit_emissions.insert(inst, key);
+        }
+        m.define(Sym::Inst(inst), f);
     }
     drop(span);
     let span = hd_base::trace::span("phase", || "link: entry, shims".to_owned());

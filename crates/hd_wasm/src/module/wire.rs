@@ -594,6 +594,20 @@ wire_enum!(super::Of {
     3 => Value,
 });
 wire_struct!(super::Site { at, tail });
+wire_struct!(super::object::Pos { at, relocs });
+wire_struct!(super::object::Reloc { at, kind });
+wire_enum!(super::object::Kind {
+    0 => Call { to, count, site },
+    1 => GlobalGet(a),
+    2 => GlobalSet(a),
+    3 => Glue { to, plus },
+    4 => TableSlot { to, plus },
+    5 => Descriptor { to, key, plus },
+    6 => Static(a),
+    7 => Static64(a),
+    8 => Indirect { sig, site },
+    9 => VTable(a),
+});
 wire_enum!(Global {
     0 => Forbid,
     1 => HeapTop,
