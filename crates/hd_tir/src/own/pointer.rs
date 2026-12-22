@@ -433,7 +433,11 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
         ..Decisions::default()
     };
     // Each body's accesses, and the program's per-type counts.
-    let mut accs: HashMap<InstId, HashMap<u32, Acc>> = HashMap::default();
+    // The row number is also the SCC node. Only call edges need to
+    // translate an arbitrary InstId back to a row.
+    let mut ids = Vec::with_capacity(order.len());
+    let mut accs = Vec::with_capacity(order.len());
+    let mut borrowers = Vec::new();
     // An access is counted once per source instruction: the copies of a
     // body (its exclusive copy, #1118) run the same instruction, which
     // counts as the loan's own in each of them, as a recursive run of it
@@ -443,7 +447,6 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let mut seen: HashSet<(Ty, bool, Source)> = HashSet::default();
     let mut count_w: HashMap<Ty, u32> = HashMap::default();
     let mut count_r: HashMap<Ty, u32> = HashMap::default();
-    let mut roots: HashMap<InstId, Roots> = HashMap::default();
     for (id, fact) in order.iter().zip(facts) {
         let (Some(b), Some((item, args, sub_body)), Some((r, a))) =
             (cx.body(*id), cx.source(*id), fact)
@@ -473,53 +476,47 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
                 }
             }
         }
-        roots.insert(*id, r);
-        accs.insert(*id, a);
-    }
-    let ids: Vec<InstId> = order
-        .iter()
-        .copied()
-        .filter(|i| accs.contains_key(i))
-        .collect();
-    let sums = summaries(&ids, &accs);
-    // An instance with no loan needs no structure: a closure's sub-body
-    // instance reads the whole body's, built once per body.
-    let loans = |id: InstId, b: &Body| {
-        cx.instructions(id)
+        if cx
+            .instructions(*id)
             .iter()
             .any(|&i| b.tags[i] == Tag::LoanBegin)
-    };
-    let bodies: Vec<(InstId, &Body)> = ids
-        .iter()
-        .filter_map(|id| Some((*id, cx.body(*id)?)))
-        .collect();
+        {
+            borrowers.push((ids.len(), b, r));
+        }
+        ids.push(*id);
+        accs.push(a);
+    }
+    // Crossings are complete even without loans. Only kept_loans uses
+    // transitive summaries, which still include non-borrowing callees.
+    if borrowers.is_empty() {
+        return out;
+    }
+    let sums = summaries(&ids, &accs);
+    // Closures can share the same body's topology.
     let mut lent: Vec<&Body> = Vec::new();
     let mut lent_at: HashMap<usize, usize> = HashMap::default();
-    for &(id, b) in &bodies {
-        if loans(id, b) {
-            lent_at
-                .entry(std::ptr::from_ref(b).addr())
-                .or_insert_with(|| {
-                    lent.push(b);
-                    lent.len() - 1
-                });
-        }
+    for &(_, b, _) in &borrowers {
+        lent_at
+            .entry(std::ptr::from_ref(b).addr())
+            .or_insert_with(|| {
+                lent.push(b);
+                lent.len() - 1
+            });
     }
     let topos = cx.map(&lent, |b| crate::ir::Topology::new(b));
     let cx_out = &out;
-    let kept = cx.map(&bodies, |&(id, b)| {
-        if !loans(id, b) {
-            return (Vec::new(), false);
-        }
+    let kept = cx.map(&borrowers, |(row, b, roots)| {
+        let id = ids[*row];
+        let b = *b;
         let topo = &topos[lent_at[&std::ptr::from_ref(b).addr()]];
-        let own_accs = &accs[&id];
+        let own_accs = &accs[*row];
         kept_loans(
             cx,
             cx_out,
             id,
             b,
             topo,
-            &roots[&id],
+            roots,
             own_accs,
             &|t, excl, own| program(&count_w, &count_r, t, excl, own),
             &|| EffectIndex::new(own_accs, &sums),
@@ -670,7 +667,7 @@ fn kept_loans<'a>(
 /// interprocedural mod/ref summaries are. Cost: O(instances + call edges)
 /// set unions, where a round-robin fixed point re-copied every callee's
 /// summary every round, about the call graph's depth in rounds.
-fn summaries(ids: &[InstId], accs: &HashMap<InstId, HashMap<u32, Acc>>) -> HashMap<InstId, Eff> {
+fn summaries(ids: &[InstId], accs: &[HashMap<u32, Acc>]) -> HashMap<InstId, Eff> {
     let at: HashMap<InstId, u32> = ids
         .iter()
         .enumerate()
@@ -679,12 +676,12 @@ fn summaries(ids: &[InstId], accs: &HashMap<InstId, HashMap<u32, Acc>>) -> HashM
     // Each instance's callees with a row, in order, and whether it calls
     // one without.
     let mut unknown = vec![false; ids.len()];
-    let succ: Vec<Vec<u32>> = ids
+    let succ: Vec<Vec<u32>> = accs
         .iter()
         .enumerate()
-        .map(|(k, id)| {
+        .map(|(k, row)| {
             let mut out = Vec::new();
-            for c in accs[id].values().flat_map(|a| &a.callees) {
+            for c in row.values().flat_map(|a| &a.callees) {
                 match at.get(c) {
                     Some(&j) => out.push(j),
                     None => unknown[k] = true,
@@ -699,7 +696,7 @@ fn summaries(ids: &[InstId], accs: &HashMap<InstId, HashMap<u32, Acc>>) -> HashM
         let mut e = Eff::default();
         for &m in members {
             let m = m as usize;
-            for acc in accs[&ids[m]].values() {
+            for acc in accs[m].values() {
                 e.w.extend(acc.w.iter().copied());
                 e.r.extend(acc.r.iter().copied());
                 e.any |= acc.any;

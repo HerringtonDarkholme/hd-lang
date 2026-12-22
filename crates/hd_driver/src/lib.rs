@@ -1884,7 +1884,8 @@ struct Run<'a> {
     host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
     /// The host capability traits of the run's runtime profile, by item
     /// path ([`Packages::profile`]).
-    profile: Vec<String>,
+    profile: Vec<DefId>,
+    boundary_traits: HashSet<DefId>,
     host_packages: Vec<HostPackage>,
     /// Each `[host]` entry that names a C provider, built once from
     /// `host_packages` ([`HostIndex`]).
@@ -1913,6 +1914,8 @@ struct Run<'a> {
     toolchain: Hash128,
     package_key: Hash128,
     root_settings: Hash128,
+    check_package: Hash128,
+    host_reads: HostReads,
     pipeline: Hash128,
     /// The pipeline: its body passes, which collection applies, and the
     /// flags and knobs of its instance and link passes.
@@ -2186,6 +2189,17 @@ impl HostIndex {
         }
         index
     }
+}
+
+/// Package provider inputs of a module check (#3348). Boundary checks
+/// read the providers declared in that module. A C boundary can also
+/// look up a returned handle's entry symbol across modules. Entry checks
+/// read the profile's trait names, independent of provider kind.
+/// Ordinary calls, imports and requirement rows read interfaces only.
+#[derive(Default)]
+struct HostReads {
+    boundaries: HashMap<ModuleId, Hash128>,
+    entry: Option<Hash128>,
 }
 
 /// The C table of trait `def` from its checked items, which `item_of`
@@ -2816,17 +2830,13 @@ fn root_package_key(package: &str, profile: Option<&[String]>) -> Hash128 {
 /// What a root decides of its dependencies' check entries: the traits of a
 /// runtime profile other than the default one, and its host contract. Its name
 /// decides nothing, so every program shares std's entries.
-fn root_settings_key(profile: Option<&[String]>, hosts: Option<Hash128>) -> Hash128 {
+fn root_settings_key(profile: Option<&[String]>) -> Hash128 {
     let mut k = hd_base::StableHasher::new("root-settings");
     if let Some(traits) = profile {
         k.u64(1);
         for t in traits {
             k.str(t);
         }
-    }
-    if let Some(hosts) = hosts {
-        k.u64(2);
-        k.hash(hosts);
     }
     k.finish()
 }
@@ -3395,6 +3405,11 @@ fn build_packages_inner(
             .collect()
     });
     let mut host_key = hd_base::StableHasher::new("package-host-inputs-v1");
+    // Cost: one contribution per provider, one digest per declaring
+    // module. Share the C entry index digest across all its readers.
+    let mut boundaries = HashMap::<ModuleId, (hd_base::StableHasher, bool)>::default();
+    let mut c_entries = hd_base::StableHasher::new("host-c-entries");
+    let mut entry_traits = hd_base::StableHasher::new("entry-host-traits");
     let mut has_hosts = false;
     for p in &packages.host_packages {
         let Some(declarations) = p.declarations.as_ref() else {
@@ -3416,14 +3431,62 @@ fn build_packages_inner(
             // (`cli.host.declaration.map-recheck`).
             host_key.u8(u8::from(entry.binds_c()));
             let path = format!("{}.{t}", table.roots[usize::from(p.package)]);
-            if !profile.contains(&path) {
-                profile.push(path);
+            entry_traits.str(&path);
+            // Even an unavailable module can reserve a C entry name.
+            if let Some(library) = &entry.c {
+                c_entries.str(&path);
+                c_entries.str(library);
             }
+            if let Some((owner, _)) = path.rsplit_once('.')
+                && let Some(m) = table.module(owner)
+            {
+                let (read, c) = boundaries
+                    .entry(m)
+                    .or_insert_with(|| (hd_base::StableHasher::new("host-boundary"), false));
+                read.str(&p.identity);
+                read.str(p.versioned_source.as_deref().unwrap_or(""));
+                read.str(t);
+                read.u8(u8::from(entry.binds_c()));
+                *c |= entry.binds_c();
+            }
+            // Profile membership is a set for both checks.
+            profile.push(path);
         }
     }
     let host_contract_key = has_hosts.then(|| host_key.finish());
-    let root_settings = root_settings_key(packages.profile.as_deref(), host_contract_key);
-    let mut package_key = root_package_key(package, packages.profile.as_deref());
+    let c_entries = c_entries.finish();
+    let host_reads = HostReads {
+        boundaries: boundaries
+            .into_iter()
+            .map(|(m, (mut read, c))| {
+                if c {
+                    read.hash(c_entries);
+                }
+                (m, read.finish())
+            })
+            .collect(),
+        entry: has_hosts.then(|| entry_traits.finish()),
+    };
+    // Resolve each profile path once, not once per checked module.
+    // Entry rows name the public capability; boundaries use the wire trait.
+    let names = Names {
+        pool: &pool,
+        paths: &paths,
+        syms: &syms,
+        known: &known,
+    };
+    let def = |path: &str| {
+        let (module, name) = path.rsplit_once('.')?;
+        Some(names.item(module, name))
+    };
+    let boundary_traits = profile
+        .iter()
+        .filter_map(|p| def(hd_host_abi::provider_bridge(p).map_or(p.as_str(), |b| b.wire_path)))
+        .collect();
+    let profile = profile.iter().filter_map(|p| def(p)).collect();
+    let root_settings = root_settings_key(packages.profile.as_deref());
+    let check_package = root_package_key(package, packages.profile.as_deref());
+    let mut package_key = check_package;
     if let Some(hosts) = host_contract_key {
         let mut key = hd_base::StableHasher::new("package-host-profile-v1");
         key.hash(package_key);
@@ -3484,6 +3547,9 @@ fn build_packages_inner(
         toolchain,
         package_key,
         root_settings,
+        check_package,
+        host_reads,
+        boundary_traits,
         profile,
         host_packages: packages.host_packages.clone(),
         host_index: HostIndex::new(&packages.host_packages),
@@ -7796,7 +7862,7 @@ impl Run<'_> {
         // A dependency's module is checked against the root's profile, so its
         // key holds that and its own package.
         let package = if module.package == 0 {
-            self.package_key
+            self.check_package
         } else {
             let mut k = hd_base::StableHasher::new("pkg-dep");
             k.hash(self.root_settings);
@@ -7835,6 +7901,21 @@ impl Run<'_> {
         key.u8(u8::from(self.verify_tir));
         // A body path may name a module another module's text publishes.
         self.hash_publication(m, &mut key);
+        if let Some(read) = self
+            .host_reads
+            .boundaries
+            .get(&ModuleId::from_raw(u32_of(m)))
+        {
+            key.str("boundary");
+            key.hash(*read);
+        }
+        if self.entry_module(m)
+            && module.role != Role::Test
+            && let Some(read) = self.host_reads.entry
+        {
+            key.str("entry");
+            key.hash(read);
+        }
         key.hash(check_key(
             self.toolchain,
             package,
@@ -9318,17 +9399,6 @@ impl Run<'_> {
         heads: &[hd_resolve::Head<'_>],
         diags: &mut DiagBuf,
     ) -> Vec<hd_check::results::Inferred> {
-        let traits: Vec<DefId> = self
-            .profile
-            .iter()
-            .filter_map(|p| {
-                // Check the host representation, while requirement rows
-                // continue to name the public library capability.
-                let p = hd_host_abi::provider_bridge(p).map_or(p.as_str(), |b| b.wire_path);
-                let (module, name) = p.rsplit_once('.')?;
-                Some(cx.names.item(module, name))
-            })
-            .collect();
         let hcx = hd_check::header::HeaderCx {
             names: cx.names,
             lookup: cx.lookup,
@@ -9366,7 +9436,7 @@ impl Run<'_> {
             .own
             .iter()
             .filter_map(|it| {
-                if traits.contains(&it.def) {
+                if self.boundary_traits.contains(&it.def) {
                     Some((it.def, false))
                 } else {
                     (matches!(it.data, ItemData::Trait(_))
@@ -9416,14 +9486,6 @@ impl Run<'_> {
         if !self.entry_module(m) || self.table.modules[m].role == Role::Test {
             return;
         }
-        let host: Vec<DefId> = self
-            .profile
-            .iter()
-            .filter_map(|p| {
-                let (module, name) = p.rsplit_once('.')?;
-                Some(cx.names.item(module, name))
-            })
-            .collect();
         let hcx = hd_check::header::HeaderCx {
             names: cx.names,
             lookup: cx.lookup,
@@ -9443,7 +9505,7 @@ impl Run<'_> {
             let Some(it) = cx.lookup.own.iter().find(|i| i.def == h.def) else {
                 continue;
             };
-            let Ok(findings) = hd_check::header::entry_point(&hcx, it, &host) else {
+            let Ok(findings) = hd_check::header::entry_point(&hcx, it, &self.profile) else {
                 continue;
             };
             for f in findings {
@@ -13857,6 +13919,11 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let mut c = lock(&self.run.counters);
         c.finish_ran.extend(ran);
         c.finish_reused += reused;
+    }
+    fn report_objects(&self, made: Vec<String>, reused: usize) {
+        let mut c = lock(&self.run.counters);
+        c.objects_made.extend(made);
+        c.objects_reused += reused;
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.

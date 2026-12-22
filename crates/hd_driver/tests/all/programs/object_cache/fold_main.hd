@@ -1,0 +1,9 @@
+use std.meta.inline
+use pkg.m1.K
+
+@inline(.Never)
+fn read_k(x: i64) -> i64:
+    x + K
+
+pub fn main() -> void $ Console:
+    println("${read_k(3)}")

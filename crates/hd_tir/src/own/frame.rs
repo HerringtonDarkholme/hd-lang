@@ -173,6 +173,12 @@ pub(crate) struct Tables {
     edges: Vec<(u32, u32)>,
     edge_start: Vec<u32>,
     edge_to: Vec<u32>,
+    // Reused per address walk. After collecting the edges the operand
+    // buffer becomes the owners worklist.
+    address_values: Vec<u32>,
+    address_path: Vec<u32>,
+    address_parts: Vec<hd_types::Ty>,
+    made: Vec<bool>,
     /// The checker's call-loan rows (`Body::loan_slots`), as (call,
     /// argument position, origin), sorted ([`index_loans`]).
     loans: Vec<(u32, u32, u32)>,
@@ -1787,19 +1793,20 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     t.laddr.truncate(b.local_ty.len());
     t.laddr.iter_mut().for_each(Vec::clear);
     t.laddr.resize_with(b.local_ty.len(), Vec::new);
-    let mut path = Vec::new();
+    let path = &mut t.address_path;
     let steps = |a: u32, path: &mut Vec<u32>| {
         path.clear();
         let v = b.view(a);
         v.push_steps(b, path);
         v.local()
     };
-    let (mut ops, mut found) = (Vec::new(), std::mem::take(&mut t.ops));
+    let (ops, found) = (&mut t.address_values, &mut t.ops);
     let mut value_operands = |i: usize, ops: &mut Vec<u32>| {
-        operands(b, i, &mut found);
+        operands(b, i, found);
         ops.extend(found.iter().map(|o| o.value));
     };
-    let mut parts = Vec::new();
+    let parts = &mut t.address_parts;
+    parts.clear();
     let mut again = true;
     let mut edges = std::mem::take(&mut t.edges);
     while std::mem::take(&mut again) {
@@ -1807,7 +1814,7 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         for i in (0..b.len()).rev() {
             let ([a, w], tag) = (b.data[i], b.tags[i]);
             ops.clear();
-            raw_access(b, cx, i, &mut ops);
+            raw_access(b, cx, i, ops);
             // The values `i`'s address is made from, past its accesses.
             let made_from = ops.len();
             match tag {
@@ -1819,10 +1826,10 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                     ops.push(w);
                 }
                 Tag::Store
-                    if steps(a, &mut path).is_some_and(|l| {
+                    if steps(a, path).is_some_and(|l| {
                         records(&t.laddr[l as usize]).any(|r| {
                             let k = r.len().min(path.len());
-                            r[..k] == path[..k] && !owned_within(b, cx, l, r, k, &mut parts)
+                            r[..k] == path[..k] && !owned_within(b, cx, l, r, k, parts)
                         })
                     }) =>
                 {
@@ -1836,12 +1843,12 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                 Tag::Read if t.addr[i] => {
                     if raw_address(cx, b.ty[i])
                         && b.view(a).in_place(b)
-                        && let Some(l) = steps(a, &mut path)
+                        && let Some(l) = steps(a, path)
                     {
                         let held = &mut t.laddr[l as usize];
                         if !records(held).any(|r| r == path.as_slice()) {
                             held.push(u32_of(path.len()));
-                            held.extend_from_slice(&path);
+                            held.extend_from_slice(path);
                             again = true;
                         }
                     }
@@ -1854,7 +1861,7 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                         ops.push(v);
                     }
                 }
-                Tag::NewStruct if holds(cx, b.ty[i]) => value_operands(i, &mut ops),
+                Tag::NewStruct if holds(cx, b.ty[i]) => value_operands(i, ops),
                 // A compiler-supplied call whose result derives its address
                 // from one argument (`Ptr.offset`'s pointer, never its
                 // count) or is a fresh allocation names only that one.
@@ -1878,7 +1885,7 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                 Tag::Prim | Tag::Block | Tag::Call | Tag::CallValue | Tag::Intrinsic
                     if t.addr[i] =>
                 {
-                    value_operands(i, &mut ops);
+                    value_operands(i, ops);
                 }
                 _ if !t.addr[i] => {}
                 // A branch's value is its blocks'.
@@ -1906,7 +1913,6 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
             }
         }
     }
-    t.ops = found;
     t.edges = edges;
     owners(b, cx, t);
 }
@@ -1933,6 +1939,10 @@ const MANY_OWNERS: u32 = NONE - 1;
 fn owners(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     let n = b.len();
     fill(&mut t.owner, n, NONE);
+    // Only sources with outgoing edges can seed an owner.
+    if t.edges.is_empty() {
+        return;
+    }
     // Counting sort of the edges by source: `edge_start[k]` ends as the
     // first of `k`'s targets in `edge_to`, and `edge_start[k + 1]` as one
     // past its last.
@@ -1945,16 +1955,17 @@ fn owners(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     }
     fill(&mut t.edge_to, t.edges.len(), NONE);
     // Whether a value is made from another: no such value is a leaf.
-    let mut made = vec![false; n];
+    fill(&mut t.made, n, false);
     for &(to, from) in &t.edges {
         t.edge_start[from as usize] -= 1;
         t.edge_to[t.edge_start[from as usize] as usize] = to;
-        made[to as usize] = true;
+        t.made[to as usize] = true;
     }
-    let mut queue = Vec::new();
+    let queue = &mut t.address_values;
+    queue.clear();
     for i in 0..n {
         let (lo, hi) = (t.edge_start[i], t.edge_start[i + 1]);
-        if lo == hi || made[i] {
+        if lo == hi || t.made[i] {
             continue;
         }
         // A leaf source: a seed, or unknown.

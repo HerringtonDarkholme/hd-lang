@@ -327,6 +327,8 @@ obj/
       <32 hex>.seg            a segment: changes the log spilled, by bucket
     run, run-lock, solo       run membership (each entry computed once)
     claims/<kind><key>        a claim's lock file, removed by its holder
+    runs/<32 hex>             a run record: the location of each entry the
+                              last run of one command in one directory used
     waits                     announced waits, removed by the last run to leave
     group                     when runs met, removed by the last run to leave
   clpack/<2 hex>/<32 hex>      private native code, with the existing owner checks
@@ -386,6 +388,32 @@ obj/
   Unchanged readers add no work. Older namespaces' entries are misses,
   and GC leaves their directories alone: the build ID in every key makes
   them unreadable, and `hd clean --cache` removes them.
+- **Run records: a warm run reads no page for what it read last time.**
+  A warm run's keys are content hashes, spread over every bucket, so it
+  read about one page file per bucket, and the buckets grow with every
+  entry the cache holds, other toolchains' too: on md-reader a warm dev
+  edit read 1,256 to 1,672 pages and took 140 ms longer on a cache of
+  several hd builds than on one of a single build. A command names its
+  run (`DiskStore::with_record`; the CLI hashes the working directory,
+  the command line and the executable), and the store keeps, under
+  `runs/`, each key that run read or published with its location, as
+  rustc's on-disk query cache keeps each result's position in one index
+  and ninja loads its deps log once. The next run with that name reads
+  the record once and looks each key up there first, with no shard lock
+  and no page; the index answers only the keys the record lacks, the
+  changed units. A location stays valid while its pack lives, since
+  packs are immutable and rows never move into an existing pack; a pack
+  gone is a miss of the record. A key another run wrote again lies
+  elsewhere, and the record still reads the old bytes, so it holds only
+  the kinds whose bytes their key fixes or whose reader checks them
+  against its own inputs (`RECORDED` in `disk.rs`, which lists why for
+  each), where a stale location costs a recompute. The record is written
+  at settlement only when its set changed: one row of 58 bytes per key
+  the run used. Its bytes count in the cap: the write moves the running
+  total of the shard its name falls in, and a collection's walk counts
+  the file and evicts rows to what the records leave. A run marks its
+  record used, as it marks a pack, and a collection removes records no
+  run used for a week.
 - **Logs and folds.** A batch is framed: its op count and a
   checksum of its 59-byte ops (set a row, remove a row, track or untrack a
   pack, name a segment). A torn or failing batch ends the log; readers

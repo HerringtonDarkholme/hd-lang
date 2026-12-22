@@ -5790,6 +5790,67 @@ fn generic_nest_fingerprints_visit_each_type_once() {
     });
 }
 
+/// `n` functions kept calls, each called once from `main`, and one `@cold`
+/// function `main` calls.
+fn calls_and_one_cold(n: usize) -> String {
+    let mut s = String::from(
+        "use std.meta.{InlineHint, cold, inline}\n\n@cold\nfn rare(at: i32) -> i32:\n    at * 3\n\n",
+    );
+    for i in 0..n {
+        let _ = write!(
+            s,
+            "@inline(.Never)\nfn f{i}(x: i32) -> i32:\n    x + {i}\n\n"
+        );
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    let mut t: i32 = 0\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    t = f{i}(t)");
+    }
+    s.push_str("    println(\"${rare(t)}\")\n");
+    s
+}
+
+// Link: #3342, the link replayed every body for its cold calls and
+// rebuilt every body's callees after taking out drain markers, and it
+// walked every body twice more at its end: once to fold identical code,
+// once to encode it. Now only a body that calls a cold function or holds
+// a marker is rewritten, and each body is encoded once, into an object
+// that folding and the code section read.
+#[test]
+fn link_rewrites_only_bodies_that_change_and_encodes_each_once() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let work = |n: usize| {
+            let ((out, rewrites), encoded) = hd_wasm::work::count_encoded(|| {
+                hd_wasm::work::count_link_rewrites(|| compile(&calls_and_one_cold(n), &goal))
+            });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            (rewrites, encoded)
+        };
+        work(1);
+        let base = work(2);
+        let (small, large) = (work(8), work(32));
+        // `main` calls the cold function: the same rewrites at any size
+        // (1 here; every body was replayed before, 73, 79 and 103).
+        assert!(
+            small.0 == base.0 && large.0 == base.0 && base.0 > 0,
+            "bodies rewritten at 2, 8 and 32 functions: {}, {} and {}",
+            base.0,
+            small.0,
+            large.0
+        );
+        // 30 functions over the base against 6: 5x when each instruction
+        // is encoded once.
+        let (small, large) = (small.1 - base.1, large.1 - base.1);
+        assert!(
+            small > 0 && large <= 6 * small,
+            "instructions encoded at 8 and 32 functions over 2: {small} and {large}"
+        );
+    });
+}
+
 // Emitter: #1989, a release of a newtype runs each layer's `Drop`, so the
 // drop walk and `holds_drop` step through a value's newtype layers. Each
 // level of a newtype nest is a newtype over the level below.
@@ -7248,5 +7309,29 @@ fn frame_environments_are_planned_in_work_linear_in_the_call_chain() {
             small > 0 && large <= 11 * small,
             "frame environment work at 8 and 88 levels over 2: {small} and {large}"
         );
+    });
+}
+
+/// Repeating one call adds ownership queries, but only the first query
+/// per body may bind the implementation's arguments (#3345).
+#[test]
+fn ownership_resolves_a_repeated_trait_call_once_per_body() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let measure = |n| {
+            let source = include_str!("ownership_targets.hd")
+                .replace("    # calls\n", &"    t = t + s.m()\n".repeat(n));
+            let (out, probes, misses) = hd_driver::work::count_targets(|| compile(&source, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("{n} statements: {probes} probes, {misses} resolutions");
+            (probes, misses)
+        };
+        measure(1);
+        let (small, first) = measure(10);
+        let (large, second) = measure(1000);
+        assert!(small >= 10 && large >= 1000 && large <= 100 * small);
+        assert_eq!((first, second), (1, 1));
     });
 }

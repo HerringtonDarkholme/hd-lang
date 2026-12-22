@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: release
+# A lifted generic local function with a `for` loop (#3347): its instance
+# takes the closure ABI its callers pass (environment, parameters,
+# context) and holds its loop. Before the fix, the release relisting
+# dropped the function's rows, so the instance had no environment and
+# each call left values on the stack.
+fn tags(k: i32) -> i32:
+    fn tag[T](x: T, k: i32) -> i32:
+        let mut t = k
+        for i in 0..k:
+            t = t * 3 + i
+        t
+    tag(4, k) + tag(true, 2)

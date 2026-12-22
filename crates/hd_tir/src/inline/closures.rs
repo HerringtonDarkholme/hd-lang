@@ -232,7 +232,8 @@ pub(crate) fn extract_subs(
     defining: &HashSet<u32>,
     all_locals: bool,
 ) -> Result<Body, String> {
-    let subs = body.inst_subs();
+    let topo = Topology::new(body);
+    let subs = &topo.sub;
     let dropped = |i: usize| {
         body.tags[i] == Tag::Closure
             && !body.is_instantiation(i)
@@ -324,16 +325,64 @@ pub(crate) fn extract_subs(
         side.copy(&mut out, &mut map)?;
     }
     // Each kept sub-body's root and parameters; an empty root for the rest,
-    // holding its defining `Closure`s in instruction order, as in `body`.
-    let mut held: Vec<Vec<u32>> = vec![Vec::new(); body.sub_root.len()];
-    let mut sorted: Vec<u32> = defining.iter().copied().collect();
-    sorted.sort_stable();
-    for d in sorted {
+    // holding, in instruction order as in `body`, its defining `Closure`s
+    // and the roots its blocks listed of the kept sub-bodies and of the
+    // empty roots that hold something. So every block but the root stays
+    // listed in one (`Topology`), and a pass that walks the tree from the
+    // root, as a relisting does (`known_ctor`), meets each kept sub-body;
+    // unlisted, it would be emptied as a rootless one (#3347). The empty
+    // roots go after the copied rows, in sub-body order. Cost: one step
+    // per sub-body and per held row, each sub-body listed once, plus the
+    // sort of the held rows.
+    let subs_n = body.sub_root.len();
+    let mut fresh = vec![NONE; subs_n];
+    for (row, s) in (u32_of(out.len())..).zip((0..subs_n).filter(|&s| !keep[s])) {
+        fresh[s] = row;
+    }
+    // The sub-body whose block lists sub-body `s`'s root in `body`.
+    let lister = |s: usize| {
+        let blk = topo
+            .blk
+            .get(body.sub_root[s] as usize)
+            .copied()
+            .unwrap_or(NONE);
+        (s != 0 && blk != NONE).then(|| subs[blk as usize] as usize)
+    };
+    // (row in `body`, the sub-body whose empty root holds it, its new row)
+    let mut sorted: Vec<(u32, usize, u32)> = (defining.iter())
+        .map(|&d| (d, subs[d as usize] as usize, values[&d]))
+        .collect();
+    for s in (0..subs_n).filter(|&s| keep[s]) {
         work!(1);
-        held[subs[d as usize] as usize].push(values[&d]);
+        if let Some(up) = lister(s).filter(|&up| !keep[up]) {
+            sorted.push((body.sub_root[s], up, values[&body.sub_root[s]]));
+        }
+    }
+    // Each empty root that holds something is listed in its lister's, up
+    // the chain, each once: O(sub-bodies) over all the chains.
+    // ruled out: a kept lister above an empty root that holds something;
+    // a kept sub-body is a target or a closure made inside one, and a
+    // target is an innermost function.
+    let mut chained = vec![false; subs_n];
+    for k in 0..sorted.len() {
+        let mut at = sorted[k].1;
+        while !keep[at]
+            && !std::mem::replace(&mut chained[at], true)
+            && let Some(up) = lister(at).filter(|&up| !keep[up])
+        {
+            work!(1);
+            sorted.push((body.sub_root[at], up, fresh[at]));
+            at = up;
+        }
+    }
+    sorted.sort_stable();
+    let mut held: Vec<Vec<u32>> = vec![Vec::new(); subs_n];
+    for (_, sub, row) in sorted {
+        work!(1);
+        held[sub].push(row);
     }
     let none = out.push_record(&[]);
-    for s in 0..body.sub_root.len() {
+    for s in 0..subs_n {
         let root = if keep[s] {
             values[&body.sub_root[s]]
         } else {
@@ -347,7 +396,8 @@ pub(crate) fn extract_subs(
             out.ty.push(hd_types::Ty::VOID);
             out.syn.push(body.syn[body.sub_root[s] as usize]);
             out.anchors.push(NONE);
-            u32_of(out.len() - 1)
+            debug_assert_eq!(u32_of(out.len() - 1), fresh[s]);
+            fresh[s]
         };
         out.sub_root.push(root);
         let params: Vec<u32> = if keep[s] && s != 0 {

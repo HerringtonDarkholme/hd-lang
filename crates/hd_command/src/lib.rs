@@ -408,8 +408,33 @@ pub(crate) fn cache_cap() -> Result<u64, String> {
 /// walk (`cli.cache.obj.evict`, #1932). Beside other runs it claims what it
 /// misses, which the command's `DeferredStore` publishes as it puts it. A
 /// command that compiles rejects an invalid cap before it gets here.
+/// Opening it is the store's work, not the program's, so it is not
+/// counted (`hd_base::work::uncounted`): the run record's name hashes the
+/// working directory and the executable's path, whose reading allocates
+/// by the place, and two copies of one cache must count the same work.
 pub(crate) fn disk_store() -> work::Store {
-    work::Store::new(open_disk_store().with_claims())
+    work::Store::new(hd_base::work::uncounted(|| {
+        open_disk_store()
+            .with_claims()
+            .with_record(run_record_name())
+    }))
+}
+
+/// The name of this command's run record (`DiskStore::with_record`,
+/// #3342): the working directory, the command line and the executable, so
+/// each run of one command in one place reads the record the last one
+/// left. Another toolchain's run in the same place names the same record
+/// and finds none of its keys there; the index answers them.
+fn run_record_name() -> hd_base::Hash128 {
+    let mut h = hd_base::StableHasher::new("run-record");
+    let cwd = std::env::current_dir().unwrap_or_default();
+    h.str(&cwd.to_string_lossy());
+    for arg in std::env::args_os() {
+        h.str(&arg.to_string_lossy());
+    }
+    let exe = std::env::current_exe().unwrap_or_default();
+    h.str(&exe.to_string_lossy());
+    h.finish()
 }
 
 /// The disk store itself, for a consumer that takes a `DiskStore` by value:
