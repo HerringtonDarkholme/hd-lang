@@ -26,6 +26,21 @@ thread_local! {
     static TAIL_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
     static BYTE_SEARCHES: Cell<Option<u64>> = const { Cell::new(None) };
     static SHRINK_WRAPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static CLOSURE_TYPE_VISITS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts the types whose closure set the emit units' keys make on this
+/// thread (`units::closures_in`): one per distinct type for the link,
+/// however many instances name it (#3342).
+pub fn count_closure_type_visits<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&CLOSURE_TYPE_VISITS, run)
+}
+
+pub(crate) fn closure_type_visits(n: u64) {
+    add(
+        &CLOSURE_TYPE_VISITS,
+        usize::try_from(n).unwrap_or(usize::MAX),
+    );
 }
 
 /// Counts the loops [`crate::opt::byte_search`] skips ahead 16 bytes at
