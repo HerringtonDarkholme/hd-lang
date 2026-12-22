@@ -133,6 +133,9 @@ type Jumps = [(u32, bool); 2];
 /// carries.
 #[derive(Default)]
 pub struct Flow {
+    /// Only backward walks need this. The worker retains storage across
+    /// bodies, but no computed result survives a rebuild.
+    backward: Option<Box<backward::Scratch>>,
     pub arena: BitArena,
     /// Per label, while its target is walked, the offsets of the states a
     /// `Break` and a `Continue` to it carry, or `NONE`, each with whether
