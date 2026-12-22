@@ -773,18 +773,22 @@ try {
     }
     await page.context().close();
   });
-  await step("a filter entered before the rail click's hashchange survives it", async () => {
+  await step("a filter survives pending hashchanges from rapid rail clicks", async () => {
     const { page, method, filter } = await atMethod();
     await filter.evaluate(async (field: HTMLInputElement) => {
-      // Keep both actions in one task. A second Playwright command can
-      // arrive on either side of the browser's queued hashchange.
-      const changed = new Promise<void>((resolve) => {
-        window.addEventListener("hashchange", () => resolve(), { once: true });
-      });
-      document.querySelector<HTMLAnchorElement>(".rail a[href='#List.push']")!.click();
+      // Enter the filter in the click task, before the browser dispatches hashchange.
+      const clicks = ["push", "pop", "push", "pop", "push"];
+      for (const name of clicks) {
+        document.querySelector<HTMLAnchorElement>(`.rail a[href='#List.${name}']`)!.click();
+      }
       field.value = "pop";
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      await changed;
+      // Both directions repeat. Each browser event must consume just one click.
+      for (const _click of clicks) {
+        await new Promise<void>((done) =>
+          window.addEventListener("hashchange", () => done(), { once: true }),
+        );
+      }
     });
     assert.equal(new URL(page.url()).hash, "#List.push");
     assert.equal(await filter.inputValue(), "pop");
