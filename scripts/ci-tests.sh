@@ -11,7 +11,7 @@
 # be read per binary, apart from how busy the runner was.
 #
 # Usage: scripts/ci-tests.sh [-v] PATTERN [test binary arguments...]
-# Cost: one test process per selected binary, nothing built. The optional
+# Cost: one process per binary except macOS runtime (one per test). The optional
 # CLI tracer records only this run's signal/group events, O(events) output;
 # seccomp filtering avoids stops for unrelated syscalls. No history scan.
 set -uo pipefail
@@ -30,6 +30,13 @@ mkdir -p target/tmp
 status=0
 ran=0
 system=$(uname -s)
+# A local macOS run can request a binary deadline too (runner fixtures).
+# Only opt in with GNU coreutils. Stock macOS lacks its timeout flags.
+binary_timeout=false
+if [ "$system" = Linux ] || { [ "$system" = Darwin ] && [ -n "${CI_TEST_LIMIT:-}" ] &&
+  timeout --version 2>/dev/null | grep -q 'GNU coreutils'; }; then
+  binary_timeout=true
+fi
 memory_group=
 if [ "$system" = Linux ] && [ -r /proc/self/cgroup ]; then
   while IFS=: read -r hierarchy controllers path; do
@@ -70,10 +77,10 @@ while IFS=$'\t' read -r -u 3 dir name exe; do
   TIMEFORMAT="     Took %R s wall, %U s user, %S s system: $dir $name"
   resources=
   signal_trace=
-  # Host jobs use the job timeout, as under Cargo. Windows timeout
-  # and macOS system tools do not implement GNU timeout's flags.
   measured=("$root/$exe" "$@")
-  if [ "$system" = Linux ]; then
+  if [ "$system" = Darwin ] && [ "${CI_RUNTIME_DEADLINES:-}" = 1 ]; then
+    measured=(node "$root/scripts/ci-runtime.ts" "$dir/$name" "${measured[@]}")
+  elif [ "$binary_timeout" = true ]; then
     measured=(timeout --verbose --kill-after=10 "${CI_TEST_LIMIT:-600}" "${measured[@]}")
   fi
   if [ "$dir/$name" = crates/hd_command/all ] && [ "$system" = Linux ]; then

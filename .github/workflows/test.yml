@@ -1102,8 +1102,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # Share one macOS allocation and artifact download. Separate jobs
+        # repeatedly exhausted hosted arm64 runner capacity (#3336).
+        os: [windows-latest]
         shard: [command, runtime]
+        include:
+          - os: macos-latest
+            shard: both
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -1117,6 +1122,7 @@ jobs:
           name: host-tests-${{ matrix.os }}
           path: target
       - name: Unpack host tests
+        id: unpack
         shell: bash
         run: |
           tar -xf target/host-tests.tar
@@ -1137,7 +1143,23 @@ jobs:
       #   reads a console. That was 160 of 447 cases on 2026-12-04.
       # Before (medians of 14 Windows and 16 macOS jobs, 2026-12-04): this
       # step took 384 s and 344 s, the CLI cases 156 s and 96 s of it.
-      - name: Test
+      # No CLI filters apply to runtime. Invert the selector so future
+      # non-command targets run too.
+      - name: Test runtime
+        if: matrix.shard != 'command'
+        shell: bash
+        env:
+          CI_RUNTIME_DEADLINES: "1"
+          HD: hd
+          HD_STD: ${{ github.workspace }}/target/release/lib/std
+        run: |
+          HD="$(command -v "$HD")"
+          export HD
+          bash scripts/ci-tests.sh -v '^crates/hd_command/'
+
+      - name: Test command
+        # A runtime failure must not suppress the second suite.
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard != 'runtime' }}
         shell: bash
         env:
           HD: hd
@@ -1170,10 +1192,7 @@ jobs:
             echo "CLI cases run here: $(echo "$cases" | wc -l | tr -d ' ') of $(ls spec/conformance/cli | wc -l | tr -d ' ')"
             export HD_CONFORMANCE_ONLY="$(echo "$cases" | paste -sd, -)"
           fi
-          # An inverted selector includes future non-command test targets.
-          invert=()
-          if [ "${{ matrix.shard }}" = runtime ]; then invert=(-v); fi
-          bash scripts/ci-tests.sh ${invert[@]+"${invert[@]}"} '^crates/hd_command/' ${args[@]+"${args[@]}"}
+          bash scripts/ci-tests.sh '^crates/hd_command/' ${args[@]+"${args[@]}"}
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
