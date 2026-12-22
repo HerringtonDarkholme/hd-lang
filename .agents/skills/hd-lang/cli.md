@@ -16,7 +16,7 @@ Decide first: it changes which commands work.
 | check, test | `hd check FILE.hd`, `hd test FILE.hd` | `hd check --tests`, `hd test` |
 | imports | `std` only | `std`, `pkg.MODULE`, dependencies |
 | outside world | every capability | only what `[capabilities]` grants ([capabilities](design/capabilities.md)) |
-| `hd doc`, `hd check --fix`, `hd build` | not available | available |
+| `hd check --fix`, `hd build`, `hd doc` pages | not available | available |
 
 Use a package for anything with more than one module, dependencies, an
 executable to install, or integration tests.
@@ -46,12 +46,21 @@ line, which `--format json` leaves out ([JSON output](#json-output-for-scripts))
 
 Look a name up in this order:
 
-1. **The std pages**: grep [reference/std/](reference/std/README.md) for a name
-   or a job word, as in `grep -n 'fn trim' reference/std/*.md`. Each page
-   is what `hd doc` prints for one std module.
+1. **`hd doc NAME`** prints one level, with the full names for the next:
+
+   ```sh
+   hd doc std                   # the std modules, one line each
+   hd doc std.text              # a module: its items with signatures and summaries
+   hd doc std.text.string.trim  # one item, with its examples
+   hd doc string.trim           # a unique short name selects it too
+   hd doc --all std.task        # a whole module or type at once
+   ```
+
+   In a package, `hd doc pkg` is your root module, `hd doc dep` lists the
+   dependencies and `hd doc dep.KEY` opens one. A name that matches
+   nothing suggests the nearest ones.
 2. **The std source**, for bodies and edge cases: `grep -rn 'fn trim' "$STD"`,
    with `$STD` from the line in [explore](reference/explore.md#the-std-source).
-3. **`hd doc NAME`** for your own package, inside it: `hd doc pkg.cart.total`.
 
 Every hd signature names its inputs, output, errors and effects, so the
 page usually answers without the body.
@@ -220,8 +229,8 @@ Common categories: `explicit-panic` (a `panic(...)` call, a failed
 - `hd fmt` leaves a file with a syntax error untouched.
 - `hd check`, `hd build` and `hd test` report errors only. Advice such as
   `redundant-let-mut` comes from `hd lint`.
-- `hd doc` outside a package is an error. Any folder with an `hd.toml`
-  will do.
+- `hd doc std...` works anywhere. Writing pages, `pkg` and `dep` need a
+  package: any folder with an `hd.toml` will do.
 - `hd build` needs a package, and writes nothing for a library.
 - `hd new` in a folder that already has files works: it adds the package
   files beside them.
