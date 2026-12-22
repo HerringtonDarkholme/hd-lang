@@ -72,7 +72,7 @@ pub mod positions {
         modules: Vec<(String, String, std::sync::Arc<ModuleSource>)>,
         tests: hd_base::HashMap<String, String>,
     ) -> Positions {
-        Positions { modules, tests }
+        Positions::of(modules, tests)
     }
 
     /// The modules `positions` holds: module name, path and source.

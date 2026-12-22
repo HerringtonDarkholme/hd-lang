@@ -21,12 +21,46 @@ pub struct Settled {
     pub boundaries: HashMap<InstId, Settle>,
 }
 
-/// One instance's boundary, and what settling its group read of other
-/// bodies (`crate::recorded`): each of its units reads that too.
+/// One instance's group of [`settled`]: what settling its body read of
+/// other bodies (`crate::recorded`), and its boundary, planned by the
+/// first of the group's instances to emit ([`Settle::boundary`]). A link
+/// that takes a unit from the store plans no boundary for it.
 #[derive(Clone)]
-pub struct Settle {
-    pub boundary: std::sync::Arc<hd_tir::own::boundary::Boundary>,
-    pub reads: crate::SummaryReads,
+pub struct Settle(std::sync::Arc<Group>);
+
+struct Group {
+    item: hd_base::DefId,
+    /// The group's first sub-body's instance, whose calls choose its
+    /// boundary's inputs.
+    root: Option<InstId>,
+    reads: crate::SummaryReads,
+    boundary: std::sync::OnceLock<(
+        std::sync::Arc<hd_tir::own::boundary::Boundary>,
+        crate::SummaryReads,
+    )>,
+}
+
+impl Settle {
+    /// The group's boundary over its settled body `b`, planned on first
+    /// use; each instance's emission reads what settling and planning
+    /// read (`crate::absorb`). One plan per group, as [`settled`] made
+    /// eagerly before (#3342).
+    pub(crate) fn boundary(
+        &self,
+        input: &Input<'_>,
+        b: &Body,
+    ) -> std::sync::Arc<hd_tir::own::boundary::Boundary> {
+        let g = &self.0;
+        crate::absorb(input, &g.reads);
+        let (boundary, reads) = g.boundary.get_or_init(|| {
+            crate::recorded(input, || {
+                crate::work::boundary_plan();
+                plan_group(input, b, g.item, g.root)
+            })
+        });
+        crate::absorb(input, reads);
+        std::sync::Arc::clone(boundary)
+    }
 }
 
 /// Collection facts selecting the TIR boundary pass, shared with generated
@@ -89,6 +123,9 @@ pub(super) fn plain_root(
 /// reads in a plain root of the optimized pipeline, and the root's locals
 /// an await of no known body takes. The instances of a body's sub-bodies
 /// settle it together, in one walk; an adapter's call body has no `Ref`.
+/// Each group's boundary waits for its first emission
+/// ([`Settle::boundary`]), so a warm link plans only the groups whose
+/// units it emits. Cost: one walk per group's body.
 #[must_use]
 pub fn settled(input: &Input<'_>) -> Settled {
     let t = &input.collected.table;
@@ -121,13 +158,15 @@ pub fn settled(input: &Input<'_>) -> Settled {
         crate::recorded(input, || settle_group(input, &masks, b, item, insts))
     });
     let mut out = Settled::default();
-    for ((_, _, insts), ((changed, boundary), reads)) in groups.into_iter().zip(settled) {
+    for ((_, item, insts), (changed, reads)) in groups.into_iter().zip(settled) {
+        let settle = Settle(std::sync::Arc::new(Group {
+            item,
+            root: insts.first().copied().flatten(),
+            reads,
+            boundary: std::sync::OnceLock::new(),
+        }));
         for id in insts.into_iter().flatten() {
-            let settle = Settle {
-                boundary: std::sync::Arc::clone(&boundary),
-                reads: reads.clone(),
-            };
-            out.boundaries.insert(id, settle);
+            out.boundaries.insert(id, settle.clone());
             if let Some(body) = &changed {
                 out.bodies.insert(id, std::sync::Arc::clone(body));
             }
@@ -137,18 +176,15 @@ pub fn settled(input: &Input<'_>) -> Settled {
 }
 
 /// One group of [`settled`]: body `b` of `item`, with the instances of
-/// its sub-bodies `insts`; its changed body, if any, and its boundary.
+/// its sub-bodies `insts`; its changed body, if any.
 fn settle_group(
     input: &Input<'_>,
     masks: &HashMap<hd_base::Hash128, u64>,
     b: &Body,
     item: hd_base::DefId,
     insts: &[Option<InstId>],
-) -> (
-    Option<std::sync::Arc<Body>>,
-    std::sync::Arc<hd_tir::own::boundary::Boundary>,
-) {
-    let (pool, env, t) = (input.pool, input.env, &input.collected.table);
+) -> Option<std::sync::Arc<Body>> {
+    let (pool, env) = (input.pool, input.env);
     let root = insts.first().copied().flatten();
     let none = HashMap::default();
     let calls = root.map_or(&none, |id| &input.collected.calls[id.idx()]);
@@ -219,24 +255,37 @@ fn settle_group(
         }
     }
     let changed = !(args.is_empty() && counted.is_empty());
-    let changed = changed
+    changed
         .then(|| hd_tir::own::settle(b, &args, &counted, input.own_cx))
         .flatten()
-        .map(std::sync::Arc::new);
-    let body = changed.as_deref().unwrap_or(b);
-    let lends = insts.first().copied().flatten().map_or(0, |id| {
+        .map(std::sync::Arc::new)
+}
+
+/// The boundary of settled body `b` of `item`, whose first sub-body's
+/// instance is `root`, with its short loans.
+fn plan_group(
+    input: &Input<'_>,
+    b: &Body,
+    item: hd_base::DefId,
+    root: Option<InstId>,
+) -> std::sync::Arc<hd_tir::own::boundary::Boundary> {
+    let t = &input.collected.table;
+    let none = HashMap::default();
+    let calls = root.map_or(&none, |id| &input.collected.calls[id.idx()]);
+    let lends = root.map_or(0, |id| {
         t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
     });
-    let inputs = boundary_inputs(input, body, calls, item, false, lends);
+    let topo = hd_tir::ir::Topology::new(b);
+    let inputs = boundary_inputs(input, b, calls, item, false, lends);
     let mut boundary = hd_tir::own::boundary::plan(
-        body,
+        b,
         &topo,
         input.own_cx,
         &inputs,
         &mut crate::work::loan_queries,
     );
-    short_loans(input, body, &topo, &mut boundary);
-    (changed, std::sync::Arc::new(boundary))
+    short_loans(input, b, &topo, &mut boundary);
+    std::sync::Arc::new(boundary)
 }
 
 /// Each sub-body's short loans (`hd_tir::own::short`), in its rows: one use

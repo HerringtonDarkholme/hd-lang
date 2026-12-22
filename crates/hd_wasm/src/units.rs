@@ -403,6 +403,30 @@ impl<'i, 'a> Keys<'i, 'a> {
         Some(h.finish())
     }
 
+    /// The key of count shim `shim` (`Module::shim_key`) of type `t`: the
+    /// link's program-wide part, the shim's shape, and `t` with the
+    /// declarations it names. The shape alone does not name the body:
+    /// types of one shape share the shim the first of them asks for, and
+    /// its code is that type's (a sum's variant test reads its
+    /// declaration). `None` when a declaration has no digest.
+    pub(crate) fn shim_key(&self, shim: Hash128, t: Ty) -> Option<Hash128> {
+        let env = self.input.env;
+        let mut h = StableHasher::new("emit-shim-v1");
+        h.hash(self.link);
+        h.hash(shim);
+        {
+            let mut memo = (self.canons.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+            h.hash(hd_mono::layout::canon(
+                self.input.pool,
+                &|d| env.path_hash(d),
+                &mut memo,
+                t,
+            ));
+        }
+        h.hash(self.store.decls(&[], &[t])?);
+        Some(h.finish())
+    }
+
     /// Reads `keys` of instance `own`'s emission, each once with its
     /// content now, sorted by key; `own` is in its key. `None` when one
     /// has no content: the unit is not stored.

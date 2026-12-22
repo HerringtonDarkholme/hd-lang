@@ -35,6 +35,17 @@ use hd_types::{Ty, TyData};
 pub struct Positions {
     pub(crate) modules: Vec<(String, String, Arc<ModuleSource>)>,
     pub(crate) tests: HashMap<String, String>,
+    /// Each module's place in `modules`, by module path, the first of
+    /// equal paths: one probe per item's module, not a scan of them all.
+    index: HashMap<String, usize>,
+}
+
+/// One body's anchors ([`Positions::body`]): its module's source and
+/// read form, found once for all of the body's instructions.
+pub struct BodyAt<'p> {
+    source: &'p ModuleSource,
+    module: &'p Module,
+    body: &'p Body,
 }
 
 /// The modules of the programs one command builds, each kept once: the
@@ -225,10 +236,38 @@ impl Positions {
                 Some((path.clone(), output.printed.get(m)?.clone(), source))
             })
             .collect();
+        Self::of(modules, output.test_bodies.iter().cloned().collect())
+    }
+
+    /// Positions over `modules` (module path, printed path, source) and
+    /// the test cases' names `tests`.
+    pub(crate) fn of(
+        modules: Vec<(String, String, Arc<ModuleSource>)>,
+        tests: HashMap<String, String>,
+    ) -> Self {
+        let mut index = HashMap::default();
+        for (k, (path, ..)) in modules.iter().enumerate() {
+            index.entry(path.clone()).or_insert(k);
+        }
         Self {
             modules,
-            tests: output.test_bodies.iter().cloned().collect(),
+            tests,
+            index,
         }
+    }
+
+    /// The body of the item with stable path `item`, with its module, or
+    /// `None` when the run has no such body.
+    #[must_use]
+    pub fn body(&self, item: &str) -> Option<BodyAt<'_>> {
+        let (_, source) = self.module_of(item)?;
+        let module = source.module()?;
+        let body = module.bodies.get(item)?;
+        Some(BodyAt {
+            source,
+            module,
+            body,
+        })
     }
 
     /// The package-relative file and 1-based line of instruction `inst` in
@@ -238,24 +277,7 @@ impl Positions {
     /// the start of their source expression.
     #[must_use]
     pub fn line(&self, item: &str, inst: u32) -> Option<(&str, u32)> {
-        let (_, source) = self.module_of(item)?;
-        let module = source.module()?;
-        let body = module.bodies.get(item)?;
-        let node = *body.syn.get(inst as usize)?;
-        if let Some(sites) = &body.sites {
-            let i = sites.binary_search_by_key(&node.raw(), |s| s.0).ok()?;
-            return Some((source.file.as_str(), sites[i].1));
-        }
-        let text = source.text();
-        let at = site(source.parse(module), text, node)? as usize;
-        let line = u32::try_from(
-            module
-                .line_starts
-                .get_or_init(|| text_line_starts(text))
-                .partition_point(|&start| start as usize <= at.min(text.len())),
-        )
-        .ok()?;
-        Some((source.file.as_str(), line))
+        self.body(item)?.line(inst)
     }
 
     /// Entry-generated count code has no source expression. Locate it at
@@ -351,14 +373,43 @@ impl Positions {
     fn module_of(&self, item: &str) -> Option<(&str, &ModuleSource)> {
         let (package, rest) = item.split_once('/')?;
         let find = |path: &str| {
-            self.modules
-                .iter()
-                .find(|(p, _, _)| p == path)
-                .map(|(_, printed, m)| (printed.as_str(), &**m))
+            crate::work::position_module_probe();
+            let (_, printed, m) = &self.modules[*self.index.get(path)?];
+            Some((printed.as_str(), &**m))
         };
         rest.split_once('/')
-            .and_then(|(module, _)| find(&format!("{package}.{module}")))
+            .and_then(|(module, _)| find(&[package, module].join(".")))
             .or_else(|| find(package))
+    }
+}
+
+impl<'p> BodyAt<'p> {
+    /// The package-relative file and 1-based line of the body's
+    /// instruction `inst`, as [`Positions::line`].
+    #[must_use]
+    pub fn line(&self, inst: u32) -> Option<(&'p str, u32)> {
+        let (source, module) = (self.source, self.module);
+        let node = *self.body.syn.get(inst as usize)?;
+        if let Some(sites) = &self.body.sites {
+            let i = sites.binary_search_by_key(&node.raw(), |s| s.0).ok()?;
+            return Some((source.file.as_str(), sites[i].1));
+        }
+        let text = source.text();
+        let at = site(source.parse(module), text, node)? as usize;
+        let line = u32::try_from(
+            module
+                .line_starts
+                .get_or_init(|| text_line_starts(text))
+                .partition_point(|&start| start as usize <= at.min(text.len())),
+        )
+        .ok()?;
+        Some((source.file.as_str(), line))
+    }
+
+    /// Whether the body's frames are left out, as [`Positions::hidden`].
+    #[must_use]
+    pub fn hidden(&self) -> bool {
+        self.body.hidden
     }
 }
 

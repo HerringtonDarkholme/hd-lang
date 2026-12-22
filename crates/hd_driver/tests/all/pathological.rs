@@ -5810,6 +5810,46 @@ fn calls_and_one_cold(n: usize) -> String {
     s
 }
 
+/// `n` functions `bump0` .. that `main` calls, none inlined, each writing
+/// a field through a `*mut` it is given.
+fn pointer_writers(n: usize) -> String {
+    let mut s = String::from("use std.meta.inline\n\nstruct Count:\n    v: i64\n\n");
+    for i in 0..n {
+        let _ = write!(
+            s,
+            "@inline(.Never)\nfn bump{i}(c: *mut Count) -> void:\n    c.v = c.v + {i}\n\n"
+        );
+    }
+    s.push_str("pub fn main() -> void $ Console:\n    c := box(Count { v: 0 })\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    bump{i}(c)");
+    }
+    s.push_str("    println(\"${c.v}\")\n");
+    s
+}
+
+// Link: #3342, the link's loan decision put every access of every
+// instance through one set of counted sources, to count an access once
+// across a body's copies. Only a source body with another instance has
+// copies: a lone instance's accesses are counted without the set.
+#[test]
+fn loan_counts_probe_the_source_set_only_for_copied_bodies() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let work = |n: usize| {
+            let (out, probes) =
+                hd_tir::work::count_loan_source_probes(|| compile(&pointer_writers(n), &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            probes
+        };
+        work(1);
+        let (small, large) = (work(8), work(32));
+        assert_eq!(small, large, "source-set probes at 8 and 32 writers");
+    });
+}
+
 // Link: #3342, the link replayed every body for its cold calls and
 // rebuilt every body's callees after taking out drain markers, and it
 // walked every body twice more at its end: once to fold identical code,
@@ -7334,4 +7374,48 @@ fn ownership_resolves_a_repeated_trait_call_once_per_body() {
         assert!(small >= 10 && large >= 1000 && large <= 100 * small);
         assert_eq!((first, second), (1, 1));
     });
+}
+
+/// A program's positions find an item's module with one probe of their
+/// module index, however many modules it has (#3342): at 8 and at 32
+/// modules, naming each module's function costs at most two probes
+/// (its module, then its package's root module).
+#[test]
+fn positions_find_an_items_module_in_a_probe_or_two() {
+    for n in [8, 32] {
+        let mut src = MemorySources::default();
+        let mut main = String::new();
+        for k in 0..n {
+            let mut module = String::new();
+            let _ = writeln!(module, "pub fn f{k}() -> i32:");
+            let _ = writeln!(module, "    {k}");
+            src.insert(&format!("m{k}.hd"), &module);
+            let _ = writeln!(main, "use pkg.m{k}.{{f{k}}}");
+        }
+        main += "pub fn main() -> void $ Console:\n";
+        for k in 0..n {
+            let _ = writeln!(main, "    println(f{k}())");
+        }
+        src.insert("main.hd", &main);
+        let store = hd_cache::MemoryStore::default();
+        let host = hd_testkit::serial_host(&src, &store);
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let out = build_packages(&host, "own", &Packages::default(), &goal);
+        assert!(out.wasm.is_some(), "{}", out.render());
+        let mut pool = hd_driver::PositionPool::default();
+        let positions = out.positions(&mut pool);
+        let (names, probes) = hd_driver::work::count_position_module_probes(|| {
+            (0..n)
+                .map(|k| positions.name(&format!("own/m{k}/f{k}")))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            names[n - 1],
+            format!("own.m{}.f{}", n - 1, n - 1),
+            "n = {n}"
+        );
+        assert!(probes <= 2 * n as u64, "n = {n}: {probes} probes");
+    }
 }
