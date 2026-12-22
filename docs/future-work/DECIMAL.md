@@ -287,7 +287,7 @@ The JSON number type holds `i64`, `u64` or `f64` ([std.json](../../spec/std/json
 
 ## Appendix E: Details
 
-The API is stdlib tier: `spec/std/decimal.md`, rules `std-decimal.*`, with fixtures under `spec/conformance/`.
+The API is stdlib tier: a new chapter `decimal.md` under `spec/std/`, rules `std-decimal.*`, with fixtures under `spec/conformance/`.
 `Decimal` is not a prelude name, and no other std module imports it.
 `std.validate`, property-test generation and `MapKey` are not included; each can be added later without a break.
 `BREAKING.md`: none (a new module).
