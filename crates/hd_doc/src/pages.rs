@@ -196,8 +196,10 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
     };
     let body = format!("{header}{body}");
     let reading = view!("reading", crumb = crumb, body = body);
+    // Every page has the same reading width: the split grid keeps the
+    // rail's column even when a page has no outline to put in it.
     let content = if shell.outline.is_empty() {
-        reading
+        view!("split", reading = reading)
     } else {
         view!("detail", reading = reading, outline = shell.outline)
     };
