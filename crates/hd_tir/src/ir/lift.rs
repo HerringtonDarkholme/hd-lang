@@ -226,8 +226,9 @@ mod tests {
 
     /// `k` local functions, each with a few instructions: nested, each made
     /// inside the one before, or side by side in the root. All generic, or
-    /// (`plain`) only the outermost, the others its closures.
-    fn functions(k: usize, nested: bool, plain: bool) -> Body {
+    /// (`plain`) one: the outermost, the others its closures, or
+    /// (`Inner`) the innermost, made inside the others.
+    fn functions(k: usize, nested: bool, plain: Plain) -> Body {
         let n = NodeIdx::from_raw(1);
         let fn_ty = Ty(1_000_000);
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -251,12 +252,12 @@ mod tests {
         }
         let r = b.close_block(root, None, Ty::VOID, n);
         let mut body = b.finish(r, &[]).expect("generated TIR");
-        for f in body
-            .sub_flags
-            .iter_mut()
-            .skip(1)
-            .take(if plain { 1 } else { k })
-        {
+        let (skip, take) = match plain {
+            Plain::No => (1, k),
+            Plain::Outer => (1, 1),
+            Plain::Inner => (k, 1),
+        };
+        for f in body.sub_flags.iter_mut().skip(skip).take(take) {
             *f |= sub_flags::GENERIC;
         }
         let errors = verify_structure(&body);
@@ -264,8 +265,15 @@ mod tests {
         body
     }
 
+    #[derive(Clone, Copy, Debug)]
+    enum Plain {
+        No,
+        Outer,
+        Inner,
+    }
+
     /// The templates of all the generic functions together and of the item.
-    fn work(k: usize, nested: bool, plain: bool) -> usize {
+    fn work(k: usize, nested: bool, plain: Plain) -> usize {
         let body = functions(k, nested, plain);
         let ts: Vec<usize> = (1..body.sub_root.len())
             .filter(|&s| body.sub_is_generic(s))
@@ -282,28 +290,48 @@ mod tests {
                 .filter(|&&t| t == crate::ir::Tag::Closure)
                 .count()
         };
-        assert_eq!(closures(&all), k);
-        // A dropped root holds its kept functions' defining `Closure`s in
-        // instruction order, so each is defined before a later one reads it.
+        let made = match plain {
+            Plain::Inner => 1,
+            _ => k,
+        };
+        assert_eq!(closures(&all), made);
+        // A dropped root holds its kept functions' defining `Closure`s and
+        // their roots in instruction order, so each is defined before a
+        // later one reads it.
         if !nested {
             let root = all.record(all.data[all.sub_root[0] as usize][0]);
             assert!(root.windows(2).all(|w| w[0] < w[1]), "{root:?}");
-            assert_eq!(root.len(), k);
+            assert_eq!(root.len(), 2 * k);
         }
-        // The item's own instance makes none: each defining `Closure` goes.
-        assert_eq!(closures(&own), 0);
+        // Every block but the root is listed in one, so a walk of the tree
+        // from the root meets each kept function's rows (#3347).
+        let topo = crate::ir::Topology::new(&all);
+        for i in (0..all.len()).filter(|&i| all.tags[i] == crate::ir::Tag::Block) {
+            assert!(
+                topo.blk[i] != crate::ir::NONE || u32_of(i) == all.sub_root[0],
+                "{nested} {plain:?}: block {i} is listed in none"
+            );
+        }
+        // The item's own instance makes none but the plain closures around
+        // its generic function: each defining `Closure` goes.
+        assert_eq!(closures(&own), k - made);
         assert!(u32_of(all.len()) > 0);
         work
     }
 
     #[test]
     fn templates_are_linear_in_the_number_of_local_functions() {
-        for (nested, plain) in [(false, false), (true, false), (true, true)] {
+        for (nested, plain) in [
+            (false, Plain::No),
+            (true, Plain::No),
+            (true, Plain::Outer),
+            (true, Plain::Inner),
+        ] {
             let small = work(200, nested, plain);
             let large = work(2000, nested, plain);
             assert!(
                 large <= 11 * small,
-                "{nested} {plain}: {small} then {large}"
+                "{nested} {plain:?}: {small} then {large}"
             );
         }
     }

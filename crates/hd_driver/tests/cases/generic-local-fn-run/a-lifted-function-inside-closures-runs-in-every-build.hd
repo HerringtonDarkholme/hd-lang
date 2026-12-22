@@ -1,0 +1,43 @@
+# @dump: stdout
+# @build: dev | checked | release
+# A lifted generic local function with a `for` loop made inside a closure,
+# two closures, another generic local function and a generic top-level
+# function (#3347): each empty root its template keeps is listed up to the
+# root, so a relisting keeps the function's rows.
+fn outer_top[U](u: U, k: i32) -> i32:
+    fn tag[T](x: T, k: i32) -> i32:
+        let mut t = k
+        for i in 0..k:
+            t = t * 3 + i
+        t
+    tag(u, k)
+
+pub fn main() -> void $ Console:
+    fn outer[U](u: U, k: i32) -> i32:
+        fn inner[T](x: T, k: i32) -> i32:
+            let mut t = k
+            for i in 0..k:
+                t = t * 3 + i
+            t
+        let mut s = 0
+        for i in 0..2:
+            s = s + inner(k, k + i) + inner(true, i)
+        s
+    run := fn(k: i32):
+        fn tag[T](x: T, k: i32) -> i32:
+            let mut t = k
+            for i in 0..k:
+                t = t * 3 + i
+            t
+        tag(4, k) + tag(true, 2)
+    deep := fn(k: i32):
+        wrap := fn(j: i32):
+            fn tag[T](x: T, k: i32) -> i32:
+                let mut t = k
+                for i in 0..k:
+                    t = t * 3 + i
+                t
+            tag(1, j) + tag('c', j)
+        wrap(k) + 1
+    println("${outer(1, 3)} ${outer("s", 2)} ${deep(4)}")
+    println("${run(9)} ${outer_top(1, 9)} ${outer_top(true, 2)}")
