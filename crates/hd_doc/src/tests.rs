@@ -398,11 +398,11 @@ fn the_page_set() {
     );
     assert_eq!(
         file(&files, "llms.txt"),
-        "# shop\n\n> Tools for the shop.\n\n## Modules\n- [pkg](pkg.md): Tools for the shop.\n- [text](text.md): Text helpers.\n"
+        "# shop\n\n> Tools for the shop.\n\n## Modules\n- pkg: Tools for the shop.\n- text: Text helpers.\n"
     );
     assert_eq!(
         file(&files, "index.md"),
-        "# shop\n\n- [`pkg`](pkg.md): Tools for the shop.\n- [`text`](text.md): Text helpers.\n\n"
+        "# shop\n\n- `pkg`: Tools for the shop.\n- `text`: Text helpers.\n\n"
     );
     let full = file(&files, "llms-full.txt");
     assert!(full.starts_with("# Module `pkg`\n"), "{full}");
@@ -415,13 +415,13 @@ fn items_signatures_members_impls_and_examples() {
     let pkg = file(&files, "pkg.md");
     let want = [
         "# Module `pkg`\n\nTools for the shop.\n\n",
-        "<a id=\"Line\"></a>\n## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
-        "<a id=\"Line.name\"></a>\n### `Line.name`\n\n```hd\npub name: string\n```\n\nThe product.\n\n",
-        "`impl Line`\n\n<h3 id=\"Line.new\"><code>pub fn new(name: string) -&gt; <a href=\"#Line\">Line</a></code></h3>\n\nMakes a line.\n\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
+        "## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
+        "### `Line.name`\n\n```hd\npub name: string\n```\n\nThe product.\n\n",
+        "`impl Line`\n\n### `Line.new`\n\n```hd\npub fn new(name: string) -> Line\n```\n\nMakes a line.\n\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
         "- `impl Show for Line`\n- `impl Eq for Line` (derived)\n\n",
         "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
         "```hd\npub type Price = i32\n```\n",
-        "<pre><code class=\"language-hd\">pub fn total(\n    prices: <a href=\"https://herringtondarkholme.github.io/hd-lang/std/collections/struct.List.html\">List</a>[i32],\n) -&gt; i32</code></pre>\n\nAdds the prices\nof a cart. Then rounds.\n\nDoes not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
+        "```hd\npub fn total(\n    prices: List[i32],\n) -> i32\n```\n\nAdds the prices\nof a cart. Then rounds.\n\nDoes not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
     ];
     let mut at = 0;
     for w in want {
@@ -482,7 +482,7 @@ fn private_items_and_members() {
         "{pkg}"
     );
     assert!(pkg.contains("    price: i32\n```"), "{pkg}");
-    assert!(pkg.contains("<h3 id=\"Line.secret\"><code>"), "{pkg}");
+    assert!(pkg.contains("### `Line.secret`\n\n```hd\n"), "{pkg}");
     assert!(!pkg.contains("private fields omitted"), "{pkg}");
 }
 
@@ -529,12 +529,12 @@ fn name_prints_an_item_section() {
     // An item's section holds its members, and stops at the next item.
     let line = name(false, "pkg.Line").unwrap();
     assert!(line.starts_with("## `Line`\n"), "{line}");
-    assert!(line.contains("<h3 id=\"Line.new\"><code>"), "{line}");
+    assert!(line.contains("### `Line.new`\n\n```hd\n"), "{line}");
     assert!(!line.contains("## `Show`"), "{line}");
     // A member's section stops at the next heading of its level.
     let new = name(false, "pkg.Line.new").unwrap();
     assert!(
-        new.starts_with("<h3 id=\"Line.new\"><code>pub fn new("),
+        new.starts_with("### `Line.new`\n\n```hd\npub fn new("),
         "{new}"
     );
     assert!(new.contains("Makes a line."), "{new}");
@@ -585,12 +585,7 @@ fn name_prints_a_std_entry() {
         ),
         "{split}"
     );
-    assert!(
-        split.ends_with(
-            "Reference: [std.text.string.split](https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split)\n"
-        ),
-        "{split}"
-    );
+    assert!(!split.contains("]("));
     assert_eq!(split, name(false, "std.text.string.split").unwrap());
     // `pad_start` had no summary in the table scraped from the reference.
     let pad = name(false, "std.text.pad_start").unwrap();
@@ -603,13 +598,8 @@ fn name_prints_a_std_module_page() {
     let page = name(false, "std.text").unwrap();
     assert!(page.starts_with("# Module `std.text`\n"), "{page}");
     assert!(page.contains("## `process_escapes`"), "{page}");
-    assert!(page.contains("<h3 id=\"string.split\"><code>"), "{page}");
-    assert!(
-        page.ends_with(
-            "Reference: [std.text](https://herringtondarkholme.github.io/hd-lang/std/text.html)\n"
-        ),
-        "{page}"
-    );
+    assert!(page.contains("### `string.split`\n\n```hd\n"), "{page}");
+    assert!(!page.contains("](http"));
     assert!(!page.contains("](../../spec/"), "{page}");
     assert_eq!(
         name(false, "std.text.process_escapes")
@@ -626,7 +616,7 @@ const LINK_LIB: &str = "\
 pub use pkg.{cart}
 use pkg.cart.{Cart}
 
-## Sums a [`helper`] result, not `[`plain`]` or [`a link`](x.md).
+## Sums a [`helper`] result, not `[`plain`]` or `a link`.
 pub fn total() -> i32:
     helper()
 
@@ -704,9 +694,7 @@ fn a_link_to_an_item_of_the_same_module_is_its_anchor() {
     let out = link_files(false);
     let pkg = file(&out.files, "pkg.md");
     assert!(
-        pkg.contains(
-            "See [`total`](#total), [`Cart`](cart.md#Cart), [`Cart.add`](cart.md#Cart.add)"
-        ),
+        pkg.contains("See `pkg.total`, `cart.Cart`, `cart.Cart.add`"),
         "{pkg}"
     );
     // In HTML each item has its own page (`cli.doc.item-page.anchor`).
@@ -727,12 +715,9 @@ fn a_link_to_an_item_of_the_same_module_is_its_anchor() {
 fn a_name_from_a_use_links_to_the_page_of_its_module() {
     let out = link_files(false);
     let cart = file(&out.files, "cart.md");
+    assert!(cart.contains("summed by `pkg.total`."), "{cart}");
     assert!(
-        cart.contains("summed by [`total`](pkg.md#total)."),
-        "{cart}"
-    );
-    assert!(
-        cart.contains("Adds one to a [`Cart`](#Cart) with [`Cart.n`](#Cart)."),
+        cart.contains("Adds one to a `cart.Cart` with `cart.Cart.n`."),
         "{cart}"
     );
     let html = file(&out.files, "cart.html");
@@ -743,7 +728,7 @@ fn a_name_from_a_use_links_to_the_page_of_its_module() {
     // The entry page and the lists link with the same paths.
     let summary = file(&out.files, "llms.txt");
     assert!(
-        summary.contains("- [cart](cart.md): Carts, summed by [`total`](pkg.md#total)."),
+        summary.contains("- cart: Carts, summed by `pkg.total`."),
         "{summary}"
     );
 }
@@ -753,9 +738,7 @@ fn links_from_a_nested_module_page_climb_out() {
     let out = link_files(true);
     let deep = file(&out.files, "shop/deep.md");
     assert!(
-        deep.contains(
-            "See [`total`](../pkg.md#total), [`Cart.add`](../cart.md#Cart.add), [`cart.Cart`](../cart.md#Cart) and [`pkg.cart`](../cart.md)."
-        ),
+        deep.contains("See `pkg.total`, `cart.Cart.add`, `cart.Cart` and `cart`."),
         "{deep}"
     );
     let html = file(&out.files, "shop/deep.html");
@@ -763,14 +746,8 @@ fn links_from_a_nested_module_page_climb_out() {
         html.contains("<a href=\"../cart/struct.Cart.html#Cart.add\">"),
         "{html}"
     );
-    assert!(
-        deep.contains("value: <a href=\"../cart.md#Cart\">cart.Cart</a>"),
-        "{deep}"
-    );
-    assert!(
-        deep.contains("-&gt; <a href=\"../cart.md#Cart\">Cart</a>"),
-        "{deep}"
-    );
+    assert!(deep.contains("value: cart.Cart"), "{deep}");
+    assert!(deep.contains("-> Cart"), "{deep}");
     // An item page sits one directory below its module's page.
     let keep = file(&out.files, "shop/deep/fn.keep.html");
     assert!(
@@ -779,11 +756,8 @@ fn links_from_a_nested_module_page_climb_out() {
     );
     // `llms-full.txt` is read from the output directory.
     let full = file(&out.files, "llms-full.txt");
-    assert!(full.contains("[`total`](pkg.md#total)"), "{full}");
-    assert!(
-        full.contains("Adds one to a [`Cart`](cart.md#Cart)"),
-        "{full}"
-    );
+    assert!(full.contains("`pkg.total`"), "{full}");
+    assert!(full.contains("Adds one to a `cart.Cart`"), "{full}");
     assert!(!full.contains("](../"), "{full}");
 }
 
@@ -791,10 +765,7 @@ fn links_from_a_nested_module_page_climb_out() {
 fn a_std_name_links_to_the_reference() {
     let out = link_files(false);
     let pkg = file(&out.files, "pkg.md");
-    assert!(
-        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split)"),
-        "{pkg}"
-    );
+    assert!(pkg.contains("`std.text.split`"), "{pkg}");
     let html = file(&out.files, "pkg.html");
     assert!(
         html.contains(
@@ -814,10 +785,7 @@ fn a_broken_or_private_name_is_plain_code_and_one_warning() {
     );
     assert!(pkg.contains("Sums a `helper` result"), "{pkg}");
     // Markdown with a target, and a link that is not a name, are untouched.
-    assert!(
-        pkg.contains("not `[`plain`]` or [`a link`](x.md)."),
-        "{pkg}"
-    );
+    assert!(pkg.contains("not `[`plain`]` or `a link`."), "{pkg}");
     let broken: Vec<(&str, &str, bool)> = out
         .broken
         .iter()
@@ -835,7 +803,7 @@ fn a_broken_or_private_name_is_plain_code_and_one_warning() {
 fn a_private_name_links_when_private_items_are_documented() {
     let out = link_files(true);
     let pkg = file(&out.files, "pkg.md");
-    assert!(pkg.contains("Sums a [`helper`](#helper) result"), "{pkg}");
+    assert!(pkg.contains("Sums a `pkg.helper` result"), "{pkg}");
     let names: Vec<&str> = out.broken.iter().map(|b| b.name.as_str()).collect();
     assert_eq!(names, ["nothing"]);
 }
@@ -937,7 +905,7 @@ fn std_names_follow_pub_use_not_child_modules() {
         url.lines().nth(1),
         Some(["pub enum", "UrlComponent:"].join(" ").as_str())
     );
-    assert!(url.contains("Reference: [std.url.UrlComponent]("), "{url}");
+    assert!(!url.contains("]("), "{url}");
     let hash = name(false, "std.hash.Hash").unwrap();
     assert!(
         hash.lines()
@@ -945,11 +913,11 @@ fn std_names_follow_pub_use_not_child_modules() {
             .is_some_and(|l| l.starts_with("pub trait")),
         "{hash}"
     );
-    assert!(hash.contains("Reference: [std.hash.Hash]("), "{hash}");
+    assert!(!hash.contains("http"), "{hash}");
     // A member of a re-exported type, under its public path.
     let write = name(false, "std.hash.Hasher.write_i32").unwrap();
     assert!(write.contains("fn write_i32("), "{write}");
-    assert!(write.contains("[std.hash.Hasher.write_i32]("), "{write}");
+    assert!(!write.contains("http"), "{write}");
     // A chain: std.meta re-exports std.rt's re-export of std.rt.hint.
     assert!(
         name(false, "std.meta.inline")
@@ -983,7 +951,7 @@ fn std_names_follow_pub_use_not_child_modules() {
 fn a_std_module_page_lists_its_reexports() {
     let page = name(false, "std.hash").unwrap();
     assert!(
-        page.contains("- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Hash.html): A type whose values write their hash bytes"),
+        page.contains("- `std.hash.Hash`: A type whose values write their hash bytes"),
         "{page}"
     );
     assert!(!page.contains("## `Hash`"), "{page}");
@@ -1043,15 +1011,9 @@ fn links_and_pages_follow_reexports() {
     let pkg = file(&out.files, "pkg.md");
     assert_eq!(pkg.matches("## `Thing`").count(), 1);
     assert!(!out.files.iter().any(|f| f.path == "inner.html"));
-    assert!(
-        pkg.contains("[`Thing`](#Thing), [`pkg.Renamed`](#Thing)"),
-        "{pkg}"
-    );
-    assert!(
-        pkg.contains("[`std.url.UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url/enum.UrlComponent.html)"),
-        "{pkg}"
-    );
-    assert!(pkg.contains("- [`Renamed`](#Thing): A thing.\n"), "{pkg}");
+    assert!(pkg.contains("`pkg.Thing`, `pkg.Thing`"), "{pkg}");
+    assert!(pkg.contains("`std.url.UrlComponent`"), "{pkg}");
+    assert!(pkg.contains("- `pkg.Renamed`: A thing.\n"), "{pkg}");
     assert!(out.broken.is_empty(), "{:?}", out.broken);
 }
 
@@ -1209,17 +1171,17 @@ fn index_keeps_direct_children_and_llms_keeps_all_paths() -> Result<(), String> 
     .files;
     let md = file(&files, "index.md");
     assert!(
-        md.contains("(a.md): Tools for `a.b`.") && md.contains("(c.md)"),
+        md.contains("`a`: Tools for `a.b`.") && md.contains("`c`"),
         "{md}"
     );
-    assert!(!md.contains("(a/b.md)"));
+    assert!(!md.contains("- `a.b`"));
     let main = file(&files, "index.html")
         .split_once("<main ")
         .ok_or("no entry page")?
         .1;
     assert!(main.contains("href=\"a.html\"") && main.contains("href=\"c.html\""));
     assert!(!main.contains("href=\"a/b.html\""));
-    assert!(file(&files, "llms.txt").contains("[a.b](a/b.md)"));
+    assert!(file(&files, "llms.txt").contains("- a.b:"));
     let nested = file(&files, "a/b.html");
     assert!(nested.contains("href=\"../style.css\""));
     assert!(nested.contains("src=\"../assets/doc.js\""));

@@ -3,9 +3,8 @@
 //! "Documentation", `f1c55020:future-work/compiler/doc.md`). Each module's page is
 //! rendered from its source, whose declarations give the signatures as
 //! written and the `##` documentation, and from the package's unit
-//! interfaces, which give each type's implementations. Pages are built as
-//! strings: the Markdown copies the documentation unchanged, and the HTML
-//! holds the same content under the same anchors.
+//! interfaces, which give each type's implementations. Markdown names references
+//! as CLI arguments. HTML links the same declarations by page and anchor.
 
 mod data;
 mod entry;
@@ -90,7 +89,7 @@ pub struct Package<'a> {
     pub private: bool,
     /// The scope of each module, by its full path (`pkg`'s root module is
     /// the package's `root`): what `` [`NAME`] `` links resolve in
-    /// (`cli.doc.link.scope`). Empty leaves every link as written.
+    /// (`cli.doc.link.scope`). Without scopes, Markdown uses source declarations.
     pub scopes: &'a [(String, Vec<(String, Named)>)],
     /// The package's dependencies: each key after `dep.` and the root
     /// module of its package.
@@ -240,12 +239,11 @@ fn with_examples(doc: &str) -> String {
     out.join("\n")
 }
 
-/// One entry of a list of links: the code shown, where it links to in the
-/// Markdown and in the HTML page, and its summary in each form.
+/// A directory entry with its CLI name, HTML destination and summaries.
 #[derive(Clone)]
 struct Entry {
     code: String,
-    md_href: String,
+    md_name: String,
     html_href: String,
     md: String,
     html: String,
@@ -307,10 +305,16 @@ fn kind_of(signature: &str) -> (&'static str, &'static str) {
     ("let", "item")
 }
 
+fn write_signature(out: &mut String, section: &Section) {
+    out.push_str("```hd\n");
+    for note in &section.annotations {
+        let _ = writeln!(out, "{}", note.text);
+    }
+    let _ = writeln!(out, "{}\n```\n", section.signature.text);
+}
+
 impl Page {
     fn md_heading(&mut self, level: usize, anchor: &str) -> usize {
-        let id = markup::escape(anchor);
-        let _ = writeln!(self.md, "<a id=\"{id}\"></a>");
         let start = self.md.len();
         self.level = level;
         let _ = writeln!(self.md, "{} `{anchor}`\n", "#".repeat(level));
@@ -326,65 +330,15 @@ impl Page {
         }
     }
     fn section(&mut self, level: usize, s: &Section, cx: &Cx<'_, '_>) -> usize {
-        // A member with no text of its own (a trait's undocumented associated
-        // type) is one heading line, as a method is.
-        let compact = s.method || (level > 2 && s.doc.is_empty());
-        let start = if compact {
-            self.level = level;
-            self.md.len()
-        } else {
-            self.md_heading(level, &s.anchor)
-        };
+        let start = self.md_heading(level, &s.anchor);
         let sig = &s.signature;
-        let (md, links) = linked(sig, cx);
-        // Interface annotations stand above the declaration, as written,
-        // their names linked as a signature's types are (`cli.doc.annotations`).
-        let notes: Vec<_> = s.annotations.iter().map(|n| linked(n, cx)).collect();
-        let note_links = notes.iter().any(|(_, l)| *l);
-        let mut html_notes = String::new();
-        let mut plain_notes = String::new();
-        for ((html, _), note) in notes.iter().zip(&s.annotations) {
-            let _ = writeln!(html_notes, "{html}");
-            let _ = writeln!(plain_notes, "{}", note.text);
-        }
-        if compact {
-            if note_links {
-                let _ = writeln!(
-                    self.md,
-                    "<pre><code class=\"language-hd\">{}</code></pre>\n",
-                    html_notes.trim_end()
-                );
-            } else if !plain_notes.is_empty() {
-                let _ = writeln!(self.md, "```hd\n{plain_notes}```\n");
-            }
-            let _ = writeln!(
-                self.md,
-                "<h3 id=\"{}\"><code>{md}</code></h3>\n",
-                markup::escape(&s.anchor)
-            );
-        } else if links || note_links {
-            let _ = writeln!(
-                self.md,
-                "<pre><code class=\"language-hd\">{html_notes}{md}</code></pre>\n"
-            );
-        } else {
-            let _ = writeln!(self.md, "```hd\n{plain_notes}{}\n```\n", sig.text);
-        }
+        write_signature(&mut self.md, s);
         self.mark_lines(&s.marks, cx);
         self.text(&cx.both(&with_examples(&s.doc)).0);
         // A fact type's `@annotate` line follows its text, under its own
         // label, not above the declaration (`cli.doc.annotations.fact`).
         if let Some(fact) = &s.fact {
-            let (line, links) = linked(fact, cx);
-            let _ = writeln!(self.md, "**Fact type.**\n");
-            if links {
-                let _ = writeln!(
-                    self.md,
-                    "<pre><code class=\"language-hd\">{line}</code></pre>\n"
-                );
-            } else {
-                let _ = writeln!(self.md, "```hd\n{}\n```\n", fact.text);
-            }
+            let _ = writeln!(self.md, "**Fact type.**\n\n```hd\n{}\n```\n", fact.text);
             self.text(&cx.both(&items::fact_note(fact, sig)).0);
         }
         start
@@ -420,7 +374,7 @@ impl Page {
         }
         pages::directory(self, &mut all, false);
     }
-    /// A Markdown list of links to items and modules, each with its summary.
+    /// A Markdown list of CLI names, each with its summary.
     fn links_md(&mut self, entries: &[Entry]) {
         for e in entries {
             let tail = if e.md.is_empty() {
@@ -428,12 +382,7 @@ impl Page {
             } else {
                 format!(": {}", e.md)
             };
-            // An entry with no page to link to shows as code.
-            if e.md_href.is_empty() {
-                let _ = writeln!(self.md, "- `{}`{tail}", e.code);
-            } else {
-                let _ = writeln!(self.md, "- [`{}`]({}){tail}", e.code, e.md_href);
-            }
+            let _ = writeln!(self.md, "- `{}`{tail}", e.md_name);
         }
         self.md.push('\n');
     }
@@ -441,6 +390,7 @@ impl Page {
 
 /// What a module page is built against.
 struct Cx<'a, 'b> {
+    source: Option<&'a Exports<'b>>,
     /// The links of the package; `None` copies link text unchanged.
     links: Option<&'a Links<'b>>,
     module: String,
@@ -487,7 +437,12 @@ impl Cx<'_, '_> {
     /// and for the HTML page.
     fn in_module(&self, text: &str, module: &str) -> (String, String) {
         let Some(links) = self.links else {
-            return (text.to_owned(), text.to_owned());
+            return (
+                markup::plain(text, |name| {
+                    self.source.and_then(|ex| ex.source_name(module, name))
+                }),
+                text.to_owned(),
+            );
         };
         let at = |ext| Site {
             module,
@@ -583,6 +538,7 @@ fn module_page(
     let name = shown_name(m.path);
     let stem = page_stem(m.path);
     let mut cx = Cx {
+        source: Some(ex),
         links,
         module: full.clone(),
         dir: if in_place {
@@ -651,7 +607,7 @@ fn module_page(
             kind,
             Entry {
                 code: it.section.anchor.clone(),
-                md_href: String::new(),
+                md_name: String::new(),
                 html_href: index_href,
                 md: String::new(),
                 html: summary,
@@ -743,7 +699,7 @@ fn reexports(
                 code,
                 md,
                 html,
-                md_href: links::href(&stem, None, None, &cx.site("md")),
+                md_name: ex.argument(&path),
                 html_href: links::href(&stem, None, None, &cx.site("html")),
                 anchor: None,
                 marks,
@@ -757,22 +713,20 @@ fn reexports(
             .as_ref()
             .map(|(badge, _)| *badge)
             .filter(|badge| *badge != "item");
-        let (md_href, html_href) = if own {
+        let html_href = if own {
             let (home, anchor) = match ex.home(&module, &name) {
                 Some((at, alias)) if at == full && *alias == public => continue,
                 Some((at, alias)) => (at, alias),
                 None => (&module, &name),
             };
             let stem = page_stem(home.strip_prefix(&below).unwrap_or(""));
-            let href = |ext| links::href(&stem, Some(anchor), kind, &cx.site(ext));
-            (href("md"), href("html"))
+            links::href(&stem, Some(anchor), kind, &cx.site("html"))
         } else {
             // A std item, by the path the reference documents it under.
             let link = ex
                 .reference(full, &public)
                 .or_else(|| ex.reference(&module, &name));
-            let link = link.unwrap_or_default();
-            (link.clone(), link)
+            link.unwrap_or_default()
         };
         let marks = ex.marks(&module, &name);
         let (kind, md, html) = if let Some((kind, summary)) = summary {
@@ -785,8 +739,8 @@ fn reexports(
         out.push((
             kind,
             Entry {
+                md_name: format!("{}.{public}", ex.argument(full)),
                 code: public,
-                md_href,
                 html_href,
                 md,
                 html,
@@ -904,23 +858,22 @@ pub fn render(p: &Package<'_>, bar: &Bar<'_>) -> Rendered {
                 from_root(l, &sum, &module, "md"),
                 from_root(l, &sum, &module, "html"),
             ),
-            None => (sum.clone(), sum),
+            None => (
+                markup::plain(&sum, |name| ex.source_name(&module, name)),
+                sum,
+            ),
         };
         if m.path.is_empty() {
             root_summary.clone_from(&sum_md);
         }
-        let tail = if sum_md.is_empty() {
-            String::new()
-        } else {
-            format!(": {sum_md}")
-        };
-        let _ = writeln!(llms_modules, "- [{name}]({stem}.md){tail}");
+        let argument = ex.argument(&module);
+        let _ = writeln!(llms_modules, "- {argument}: {sum_md}");
         // Keep the root page link. Nested pages live on their parent
         // and in the flat llms index, independent of their rendered names.
         if !m.path.contains('.') {
             entries.push(Entry {
                 code: name.to_owned(),
-                md_href: format!("{stem}.md"),
+                md_name: argument,
                 html_href: format!("{stem}.html"),
                 md: sum_md,
                 html: sum_html,
@@ -931,12 +884,7 @@ pub fn render(p: &Package<'_>, bar: &Bar<'_>) -> Rendered {
         if !full.is_empty() {
             full.push('\n');
         }
-        // The pages of `llms-full.txt` are read from the output directory.
-        full.push_str(
-            &module_page(m, p, ex, &impl_lines, links, false, false, None)
-                .0
-                .md,
-        );
+        full.push_str(&page.md);
         let title = format!("Module {name} - {}", p.name);
         files.push(DocFile {
             path: format!("{stem}.md"),
@@ -1099,28 +1047,3 @@ use lookup::rank;
 
 #[cfg(test)]
 mod tests;
-
-/// `sig`'s text as escaped HTML with each type name that resolves in the
-/// page's scope linked (`cli.doc.signature.format`), and whether one did.
-fn linked(sig: &items::Signature, cx: &Cx<'_, '_>) -> (String, bool) {
-    let mut md = String::new();
-    let mut at = 0;
-    for range in &sig.types {
-        let path = &sig.text[range.clone()];
-        if let Some((href, _)) = cx
-            .links
-            .and_then(|l| l.signature(path, &cx.site("md"), &cx.site("html")))
-        {
-            let _ = write!(
-                md,
-                "{}<a href=\"{}\">{}</a>",
-                markup::escape(&sig.text[at..range.start]),
-                markup::escape(&href),
-                markup::escape(path)
-            );
-            at = range.end;
-        }
-    }
-    md.push_str(&markup::escape(&sig.text[at..]));
-    (md, at > 0)
-}

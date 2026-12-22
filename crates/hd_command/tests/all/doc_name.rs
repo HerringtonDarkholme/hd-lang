@@ -58,6 +58,7 @@ fn a_dependency_name_finds_only_its_pub_items() {
         text(&out.stderr)
     );
     assert_eq!(out.status.code(), Some(0));
+    plain(&text(&out.stdout));
     assert!(!root.join("site").exists());
     // A hyphenated key is named as source writes it, with an underscore.
     let out = hd_cached(&root, &cache, &["doc", "dep.cash_box.coins"]);
@@ -116,7 +117,10 @@ fn a_std_name_prints_the_lib_std_declaration() {
     let out = hd_cached(&root, &cache, &["doc", "std.text.split"]);
     assert_eq!(
         text(&out.stdout),
-        include_str!("programs/doc_name/a_std_name_prints_the_lib_std_declaration.hd"),
+        concat!(
+            include_str!("programs/doc_name/a_std_name_prints_the_lib_std_declaration.hd"),
+            "\n"
+        ),
         "{}",
         text(&out.stderr)
     );
@@ -126,12 +130,18 @@ fn a_std_name_prints_the_lib_std_declaration() {
     let page = text(&out.stdout);
     assert!(page.starts_with("# Module `std.text`\n"), "{page}");
     assert!(
-        page.contains("<a id=\"process_escapes\"></a>\n## `process_escapes`")
-            && page.contains("<h3 id=\"string.split\"><code>pub fn split("),
+        page.contains("## `process_escapes`")
+            && page.contains("### `string.split`\n\n```hd\npub fn split("),
         "{page}"
     );
+    assert!(page.contains("parse[T < Parse](self)"));
+    assert!(page.contains("https://example.com"));
+    plain(&page);
+    let collections = hd_cached(&root, &cache, &["doc", "std.collections"]);
+    assert!(text(&collections.stdout).contains("`std.collections.List`"));
     let out = hd_cached(&root, &cache, &["doc", "std.collections.list"]);
-    assert!(text(&out.stdout).ends_with("Reference: [std.collections.list](https://herringtondarkholme.github.io/hd-lang/std/collections.html)\n"));
+    assert!(out.status.success());
+    plain(&text(&out.stdout));
     let out = hd_cached(&root, &cache, &["doc", "std.text.nope"]);
     assert_eq!(out.status.code(), Some(101));
     assert_eq!(text(&out.stdout), "");
@@ -162,10 +172,30 @@ fn std_pages_ignore_the_project_and_reuse_the_versioned_cache()
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))?;
     let before = file.metadata()?.modified()?;
     drop(file);
+    let cached = hd_cached(&root, &cache, &["doc", "--std"]);
+    assert_eq!(text(&cached.stdout).trim(), dir.to_string_lossy());
     let second = generate();
     assert!(second.status.success());
     assert_eq!(first.stdout, second.stdout);
     assert_eq!(before, std::fs::metadata(index)?.modified()?);
     assert!(!root.join("build").exists());
     Ok(())
+}
+
+pub(super) fn plain(page: &str) {
+    for forbidden in [
+        "<a ",
+        "<h3",
+        "<pre",
+        "&gt;",
+        "`](",
+        "](http",
+        "Reference: [",
+    ] {
+        assert!(
+            !page.contains(forbidden),
+            "{:?}",
+            page.lines().find(|line| line.contains(forbidden))
+        );
+    }
 }

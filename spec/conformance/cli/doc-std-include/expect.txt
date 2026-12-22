@@ -30,6 +30,5 @@ stdout: ```
 stdout:
 stdout: ## Structs
 stdout:
-stdout: - [`OptionIter`](https://herringtondarkholme.github.io/hd-lang/std/iter/struct.OptionIter.html): A cursor yielding an optional's payload once, if present.
+stdout: - `std.option.OptionIter`: A cursor yielding an optional's payload once, if present.
 stdout:
-stdout: Reference: [std.option](https://herringtondarkholme.github.io/hd-lang/std/option.html)

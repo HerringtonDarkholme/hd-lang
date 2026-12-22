@@ -57,18 +57,20 @@ export async function stdPages(base: string, outDir: string, nav: string): Promi
     await checkDocExamples(join(out, "data"), join(outDir, PLAYGROUND_APP_DIR, "assets"));
     // cost: use the compiler's own module index once.
     const index = await readFile(join(out, "llms.txt"), "utf8");
-    const modules = [...index.matchAll(/^- \[([^\]]+)\]\(([^)]+)\.md\)/gm)];
+    const modules = [...index.matchAll(/^- std\.([^:\s]+):/gm)].map((match) => {
+      const name = match[1]!;
+      const stem = name === "index" ? "index/index" : name.replaceAll(".", "/");
+      return [name, stem];
+    });
     if (!modules.length) {
       throw new Error("empty hd doc std index");
     }
-    return [["Overview", "index"], ...modules.map((match) => [match[1]!, match[2]!])].map(
-      ([name, stem]) => ({
-        source: "",
-        navTitle: name!,
-        section: "Std",
-        output: "std/" + stem + ".html",
-      }),
-    );
+    return [["Overview", "index"], ...modules].map(([name, stem]) => ({
+      source: "",
+      navTitle: name!,
+      section: "Std",
+      output: "std/" + stem + ".html",
+    }));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

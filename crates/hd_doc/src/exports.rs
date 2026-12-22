@@ -44,6 +44,7 @@ pub(crate) struct Exports<'a> {
     std_expand: Option<&'a dyn Fn(&str) -> String>,
     root: &'a str,
     deps: &'a [(String, String)],
+    keys: HashMap<&'a str, &'a str>,
     resolved: RefCell<HashMap<Target, Option<Target>>>,
     read: RefCell<HashMap<String, Rc<Facts>>>,
 }
@@ -71,11 +72,42 @@ impl<'a> Exports<'a> {
             std_expand: p.std_documentation,
             descriptions: RefCell::default(),
             deps: p.deps,
+            keys: p
+                .deps
+                .iter()
+                .map(|(k, r)| (r.as_str(), k.as_str()))
+                .collect(),
             read: RefCell::default(),
             resolved: RefCell::default(),
         };
         index.publish(p);
         index
+    }
+
+    pub(crate) fn argument(&self, module: &str) -> String {
+        let (root, tail) = module.split_once('.').unwrap_or((module, ""));
+        if root == "std" {
+            return module.to_owned();
+        }
+        if root == self.root && !self.keys.contains_key(root) {
+            return crate::shown_name(tail).to_owned();
+        }
+        if let Some(key) = self.keys.get(root) {
+            return format!("dep.{key}{}", &module[root.len()..]);
+        }
+        module.to_owned()
+    }
+
+    pub(crate) fn source_name(&self, module: &str, name: &str) -> Option<String> {
+        if name.starts_with("std.") || name.starts_with("dep.") {
+            return Some(name.to_owned());
+        }
+        if let Some(tail) = name.strip_prefix("pkg.") {
+            return Some(format!("{}.{tail}", self.argument(self.root)));
+        }
+        let head = name.split('.').next()?;
+        self.resolve(module, head)
+            .map(|_| format!("{}.{name}", self.argument(module)))
     }
 
     /// Only the checker decides which modules external importers can name.

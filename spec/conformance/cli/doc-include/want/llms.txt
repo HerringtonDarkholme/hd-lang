@@ -3,4 +3,4 @@
 > Included package summary.
 
 ## Modules
-- [pkg](pkg.md): Included package summary.
+- pkg: Included package summary.

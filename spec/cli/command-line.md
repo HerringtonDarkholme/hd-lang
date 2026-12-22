@@ -1236,7 +1236,7 @@ hd doc --open            # also opens index.html, the entry page
 hd doc --private         # also documents the private items
 hd doc --out site        # writes the pages into site/
 hd doc text.slugify      # prints the Markdown of one item
-hd doc std.text.split    # prints a std item and links to its spec
+hd doc std.text.split    # prints a std signature and summary
 ```
 
 A module's page looks like this, in Markdown:
@@ -1285,7 +1285,7 @@ assert_equal(slugify("Ship It Now"), "Ship-It-Now", reason="each space becomes a
 15. r[cli.doc.public-modules] A package's public pages cover the library root and the modules visible outside the package under [module visibility](../lang/10-modules.md#r-module.vis.parent). Each parent must publicly re-export the next child on the path. The pages document each `pub` item and its `pub` members as the table below lists. Items are functions, structs, enums, traits, type aliases, and `pub let` bindings.
 16. r[cli.doc.private-modules] `--private` also documents the package's hidden modules, private items and private members. It applies to the package only, and to `hd doc NAME` as to the pages.
 17. r[cli.doc.main] An application's `src/main.hd` is no library module, so it has a page only with `--private`. That page is the module `main`, as `main.md` and `main.html`.
-18. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind, with its public name, a link and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
+18. r[cli.doc.reexport.link] A module lists each re-export whose declaration has a page under the item's kind. It gives the public name, a link in HTML and the declaration's [summary](#r-cli.doc.summary). A target without source appears under Re-exports as code with its path.
 19. r[cli.doc.reexport.inline] An item re-exported from a module of the package without a page has one full entry under its public name on the re-exporting page. It has the declaration's signature, documentation, members and implementations. Links to the item and its members use that page's anchors. When several public paths reach the same [declaration](../lang/10-modules.md#r-module.pub-use.identity), the first re-export holds the entry. Traverse breadth-first from the root in source order within each module. The others link to it.
 
 For example, `## @include("docs/cart-guide.md")` includes a package's cart guide.
@@ -1318,8 +1318,8 @@ hd doc --private     # the private items and members too
 5. r[cli.doc.files] The output holds the files of the table below. A module's HTML and Markdown pages sit side by side.
 6. r[cli.doc.root-page] The root module's pages are named `pkg`, as [`module.path.reserved-pkg`](../lang/10-modules.md#r-module.path.reserved-pkg) reserves the name, so no user module's page takes their file names.
 7. r[cli.doc.index-module] A top-level module named `index` has its pages at `index/index.html` and `index/index.md`, so the entry page keeps the names `index.html` and `index.md`.
-8. r[cli.doc.relative] A link between the output's files is a relative path, so the output works from any base path.
-9. r[cli.doc.html.static] A module's HTML page and the [pages of its items](#r-cli.doc.item-page) together hold the content and anchors of its Markdown page. Readers need neither scripts nor a server. The HTML pages use the local stylesheet, script and fonts in the output directory.
+8. r[cli.doc.relative] HTML links between output files use relative paths. Markdown output, including `hd doc NAME` and the two `llms` files, has no generated HTML, HTML escapes or link destinations. A resolved reference shows the full `hd doc` name in code, such as `std.cmp.Ordering`. An ordinary link keeps its label. Code examples keep their source.
+9. r[cli.doc.html.static] A module's HTML page and the [pages of its items](#r-cli.doc.item-page) together hold the content of its Markdown page. Readers need neither scripts nor a server. The HTML pages use the local stylesheet, script and fonts in the output directory.
 10. r[cli.doc.item-page] In HTML, each item of a module page has a page of its own, `DIR/KIND.NAME.html`. DIR is the module's path with each `.` a `/`, and `pkg` for the root module. KIND is `struct`, `enum`, `trait`, `type`, `fn`, `constant` for a `pub let`, or `builtin` for the methods std gives a built-in type, as `text/builtin.string.html`. So item `Entry` of module `fs` is `fs/struct.Entry.html`.
 11. r[cli.doc.item-page.anchor] A link to an item or to one of its members goes to the item's page, and a member's anchor is on that page. The module page keeps each item's anchor on its row of the index. It sends a visit to `#NAME` or `#NAME.member` on to the item's page.
 12. r[cli.doc.site-nav] `--site-nav FILE` starts the top bar of every HTML page with the HTML in FILE, as written. Nothing else changes, so a website that publishes `hd doc --std --site-nav FILE --out DIR` serves the pages `hd doc --std` writes, with its own links.
@@ -1350,13 +1350,13 @@ build/doc/llms.txt        # the index for agents
 
 ### Pages
 
-1. r[cli.doc.page.exports] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. The module's documentation leads directly into the item sections, in the [outline](#r-cli.doc.outline.modules)'s kind order. Each kind lists declarations in source order, then [inlined items](#r-cli.doc.reexport.inline) in export order. A Modules section lists each publicly re-exported child module with its summary and a link to its page. [Re-export summaries](#r-cli.doc.reexport.link) follow. Empty sections are omitted.
+1. r[cli.doc.page.exports] A module's Markdown page starts with the heading `` # Module `PATH` ``, which reads `` # Module `pkg` `` for the root module. The module's documentation leads directly into the item sections, in the [outline](#r-cli.doc.outline.modules)'s kind order. Each kind lists declarations in source order, then [inlined items](#r-cli.doc.reexport.inline) in export order. A Modules section lists each publicly re-exported child module with its summary and full name. [Re-export summaries](#r-cli.doc.reexport.link) follow. Empty sections are omitted.
 2. r[cli.doc.page.index] A module's HTML page holds the module's documentation, then an index of its items by kind, in the [outline](#r-cli.doc.outline.modules)'s order. Each row is the item's name, linked to [its page](#r-cli.doc.item-page), and its [summary](#r-cli.doc.summary). Re-exports and child modules join the index as [`cli.doc.reexport.link`](#r-cli.doc.reexport.link) and [`cli.doc.page.exports`](#r-cli.doc.page.exports) list them.
 3. r[cli.doc.item-page.order] An item's HTML page shows its kind and qualified name, its opening paragraph if present and its linked declaration. The remaining documentation comes next, followed by members and implementations. A page shows each paragraph once.
 4. r[cli.doc.summary] An item's **summary** is the first sentence of its documentation, or empty when it has none. The sentence ends at the first `.`, `!` or `?` followed by whitespace or the end of the first paragraph, outside any code span. A backtick run that no later run of the same length closes is plain text, as in CommonMark.
-5. r[cli.doc.item.headings] Each item has a second-level heading with its name in code, and each member has a third-level heading. A method's heading is its signature in code, with the [anchor](#r-cli.doc.anchor) on the heading itself. Other members have `Type.member` in code as the heading. Except for methods, the signature follows the heading. Documentation and examples follow the signature.
-6. r[cli.doc.anchor] An item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
-7. r[cli.doc.signature.format] A signature copies the declaration as written and links each type name that resolves in the [item's scope](#r-cli.doc.link.scope) in both Markdown and HTML, by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain. Outside method headings, Markdown uses a `<pre><code class="language-hd">` block for a signature with links and a fenced `hd` block otherwise.
+5. r[cli.doc.item.headings] In Markdown each item has a second-level heading with its name in code. Each member has a third-level heading with `Type.member` in code. The signature follows the heading, then documentation and examples.
+6. r[cli.doc.anchor] In HTML, an item's anchor is its item name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms `<item>`, such as `slugify` or `Slug.new`.
+7. r[cli.doc.signature.format] A signature copies the declaration as written. Markdown uses a fenced `hd` block. HTML links each type name that resolves in the [item's scope](#r-cli.doc.link.scope), by [Links](#r-cli.doc.link.resolved). [Dependency names](#r-cli.doc.link.external) and names without a documented target stay plain.
 8. r[cli.doc.impls.blocks] A type lists its inherent methods by source `impl` block in source order. It then lists its trait implementations, written ones before derived ones, including those in other modules of the package. Each HTML block has its own heading and disclosure. Each trait implementation lists the methods of its trait with their signatures, summaries and links to the trait entries. A derived implementation is marked `derived`.
 9. r[cli.doc.concise] A page holds no function body and no navigation text.
 10. r[cli.doc.example] Each [doc test](../lang/10-modules.md#doc-tests) appears in place, as written, in an `hd` block, with no label. Its name, as [`cli.test.doc.name`](#r-cli.test.doc.name) forms it, appears only in `hd test` output.
@@ -1372,7 +1372,7 @@ build/doc/llms.txt        # the index for agents
 20. r[cli.doc.lifecycle.markdown] In Markdown, a line `**Deprecated:** MESSAGE` or `**Experimental:** MESSAGE` follows the signature, or a module's title, and a bare mark writes `**Deprecated.**` or `**Experimental.**`.
 21. r[cli.doc.lifecycle.member] A marked member has an entry of its own, even without documentation.
 22. r[cli.doc.annotations] A declaration's interface annotations stand above it as written, one per line, and a member's above the member. This applies in the HTML declaration, on a member's entry, and in the Markdown signature block. Include decorator lines with these exceptions. Omit the build directives `inline`, `cold`, `intrinsic`, `track_caller` and `cfg`. Omit `derive`, shown as its [derived implementations](#r-cli.doc.impls.blocks), a [lifecycle mark](#r-cli.doc.lifecycle), and a fact type's `@annotate`, which has [its own section](#r-cli.doc.annotations.fact). A decorator is named by the last segment of its path.
-23. r[cli.doc.annotations.link] An annotation's name links to its declaration as a type name of a [signature](#r-cli.doc.signature.format) does, so `@num_suffix` links to `std.ops.num_suffix`. A compiler-known name has no page and stays plain.
+23. r[cli.doc.annotations.link] In HTML, an annotation's name links to its declaration as a type name of a [signature](#r-cli.doc.signature.format) does, so `@num_suffix` links to `std.ops.num_suffix`. A compiler-known name has no page and stays plain.
 24. r[cli.doc.annotations.fact] A [fact type](../lang/14-annotations.md#r-annot.typed-fact.declare)'s `@annotate` line does not stand above its declaration. The fact type's page has a Fact type section after its members, in HTML and in Markdown. It shows that line and says which kinds of target the type's values annotate, and how a target's type is checked.
 
 Here `Cart` comes from a dependency.
@@ -1393,7 +1393,7 @@ Here `Cart` comes from a dependency.
 ### Pages For Agents
 
 1. r[cli.doc.llms] `llms.txt` starts with a heading of the package's name. Then it holds a blockquote with the summary of the root module's documentation, and a `## Modules` list.
-2. r[cli.doc.llms.modules] The list has one entry for each module, `pkg` first: a link to its `.md` page, a colon, and the summary of the module's documentation. The link of a top-level module `index` is to `index/index.md`.
+2. r[cli.doc.llms.modules] The list has one entry per module, root first, with the module's `hd doc` name, a colon and its summary.
 3. r[cli.doc.llms-full] `llms-full.txt` holds the Markdown of every module page, the root module first and the others in path order.
 
 ```sh
@@ -1403,15 +1403,15 @@ Here `Cart` comes from a dependency.
 # > Tools for the shop's catalog.
 #
 # ## Modules
-# - [pkg](pkg.md): Tools for the shop's catalog.
+# - pkg: Tools for the shop's catalog.
 ```
 
 ### Links
 
 1. r[cli.doc.link.form] A documentation comment links to an item with the Markdown shortcut `` [`NAME`] ``, as in `` [`Slug.new`] ``. A Markdown link with a target is ordinary Markdown and is not checked.
 2. r[cli.doc.link.scope] NAME resolves in the module scope of the documented item: its own declarations and the names its `use` declarations bind. A dotted NAME names a member or a path through modules.
-3. r[cli.doc.link.resolved] A resolved link becomes a link to the target's anchor, on the target's page.
-4. r[cli.doc.link.external] A NAME that resolves to a `std` item links to that item on the published standard library API pages, which `hd doc --std` generates. The link goes to its [item page](#r-cli.doc.item-page) under its declaring module, or else under the module that shows it as a re-export. A NAME that resolves into a dependency is checked, but shows as plain code.
+3. r[cli.doc.link.resolved] In HTML, a resolved link becomes a link to the target's anchor, on the target's page.
+4. r[cli.doc.link.external] In HTML, a NAME that resolves to a `std` item links to that item on the published standard library API pages, which `hd doc --std` generates. The link goes to its [item page](#r-cli.doc.item-page) under its declaring module, or else under the module that shows it as a re-export. A NAME that resolves into a dependency is checked, but shows as plain code.
 5. r[cli.doc.link.broken.lint] An unresolved documentation NAME or an undocumented private target produces a lint finding. Warning: `broken-doc-link`.
 6. r[cli.doc.link.unresolved-text] Documentation renders an unresolved NAME or an undocumented private target as plain code.
 
@@ -1429,10 +1429,10 @@ hd doc --std --out std-docs
 ```
 
 1. r[cli.doc.std] `hd doc --std` checks the installed standard library as the root package and writes its documentation. It runs in any directory and ignores the current package or workspace.
-2. r[cli.doc.std.visible] The [output](#output) covers the [public modules](#r-cli.doc.public-modules) of the standard library except the root. Paths omit the `std.` prefix. Signatures and documentation link to documented standard library items within this output.
+2. r[cli.doc.std.visible] The [output](#output) covers the [public modules](#r-cli.doc.public-modules) of the standard library except the root. Paths omit the `std.` prefix. HTML signatures and documentation link to documented standard library items within this output. Markdown names include `std.`.
 3. r[cli.doc.std.cache] By default the first run generates the files under the [cache directory](#r-cli.cache.directory). Later runs with the same hd version and standard library reuse them. `--out DIR` generates the files in DIR instead.
 4. r[cli.doc.std.options] [`--open`](#r-cli.doc.open) opens the generated or cached index. With `--std`, a NAME, `-p` or `--private` is an error.
-5. r[cli.doc.std.json] With `--format json`, a successful `hd doc --std` prints a JSON object before the summary. Its `kind` is `"doc"` and its `path` is the output directory.
+5. r[cli.doc.std.json] In text mode, a successful `hd doc --std` prints the output directory, including on a cache hit. With `--format json`, a successful `hd doc --std` prints a JSON object before the summary. Its `kind` is `"doc"` and its `path` is the output directory.
 
 ### Looking Up One Item
 
@@ -1441,13 +1441,13 @@ hd doc --std --out std-docs
 3. r[cli.doc.name.module] A NAME that names only a module prints that module's whole Markdown page.
 4. r[cli.doc.name.dependency] A NAME that starts with `dep.` and a dependency's key, as in `dep.json.parse`, names an item of that dependency. Only its `pub` items are found.
 5. r[cli.doc.name.std] A NAME that starts with `std.`, as in `std.text.split`, names an item of the standard library: `std`, a module, and an item of that module.
-6. r[cli.doc.name.std.output] It prints the item's signature in an `hd` block, its summary, and a link to the item on the published standard library API pages.
+6. r[cli.doc.name.std.output] It prints the item's signature in a fenced `hd` block with its [annotations](#r-cli.doc.annotations), then its summary.
 7. r[cli.doc.name.missing] A NAME that names no documented item is an error. That includes a `std` NAME that names no item the standard library reference specifies.
 
 ```sh
 hd doc text.slugify             # the slugify section of text.md, on standard output
 hd doc text                     # the whole page of module text
-hd doc std.encoding.json.parse  # parse's signature, summary, and reference link
+hd doc std.encoding.json.parse  # parse's signature and summary
 ```
 
 > **Why.** The Markdown pages let an agent fetch one module in one

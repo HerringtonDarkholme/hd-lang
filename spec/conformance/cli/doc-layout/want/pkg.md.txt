@@ -2,7 +2,6 @@
 
 Tools for the shop.
 
-<a id="Line"></a>
 ## `Line`
 
 ```hd
@@ -10,24 +9,31 @@ pub struct Line:
     pub name: string
 ```
 
-Use [`Line.new`](#Line.new) to make a line.
+Use `pkg.Line.new` to make a line.
 
 `impl Line`
 
-<h3 id="Line.new"><code>pub fn new(name: string) -&gt; <a href="#Line">Line</a></code></h3>
+### `Line.new`
+
+```hd
+pub fn new(name: string) -> Line
+```
 
 Makes a line.
 
 `impl Line`
 
-<h3 id="Line.price"><code>pub fn price(self) -&gt; i32</code></h3>
+### `Line.price`
+
+```hd
+pub fn price(self) -> i32
+```
 
 The price.
 
 - `impl Show for Line`
 - `impl Eq for Line` (derived)
 
-<a id="Size"></a>
 ## `Size`
 
 ```hd
@@ -36,7 +42,6 @@ pub enum Size:
     Large
 ```
 
-<a id="Show"></a>
 ## `Show`
 
 ```hd
@@ -44,11 +49,14 @@ pub trait Show:
     fn show(self) -> string
 ```
 
-<h3 id="Show.show"><code>fn show(self) -&gt; string</code></h3>
+### `Show.show`
+
+```hd
+fn show(self) -> string
+```
 
 The text.
 
-<a id="Five"></a>
 ## `Five`
 
 ```hd
@@ -60,17 +68,36 @@ pub trait Five:
     fn fourth(&self) -> i32
 ```
 
-<h3 id="Five.Item"><code>type Item</code></h3>
+### `Five.Item`
 
-<h3 id="Five.first"><code>fn first(&amp;self) -&gt; i32</code></h3>
+```hd
+type Item
+```
 
-<h3 id="Five.second"><code>fn second(&amp;self) -&gt; i32</code></h3>
+### `Five.first`
 
-<h3 id="Five.third"><code>fn third(&amp;self) -&gt; i32</code></h3>
+```hd
+fn first(&self) -> i32
+```
 
-<h3 id="Five.fourth"><code>fn fourth(&amp;self) -&gt; i32</code></h3>
+### `Five.second`
 
-<a id="Six"></a>
+```hd
+fn second(&self) -> i32
+```
+
+### `Five.third`
+
+```hd
+fn third(&self) -> i32
+```
+
+### `Five.fourth`
+
+```hd
+fn fourth(&self) -> i32
+```
+
 ## `Six`
 
 ```hd
@@ -83,19 +110,42 @@ pub trait Six:
     fn five(&self) -> i32
 ```
 
-<h3 id="Six.Item"><code>type Item</code></h3>
+### `Six.Item`
 
-<h3 id="Six.one"><code>fn one(&amp;self) -&gt; i32</code></h3>
+```hd
+type Item
+```
 
-<h3 id="Six.two"><code>fn two(&amp;self) -&gt; i32</code></h3>
+### `Six.one`
 
-<h3 id="Six.three"><code>fn three(&amp;self) -&gt; i32</code></h3>
+```hd
+fn one(&self) -> i32
+```
 
-<h3 id="Six.four"><code>fn four(&amp;self) -&gt; i32</code></h3>
+### `Six.two`
 
-<h3 id="Six.five"><code>fn five(&amp;self) -&gt; i32</code></h3>
+```hd
+fn two(&self) -> i32
+```
 
-<a id="Eight"></a>
+### `Six.three`
+
+```hd
+fn three(&self) -> i32
+```
+
+### `Six.four`
+
+```hd
+fn four(&self) -> i32
+```
+
+### `Six.five`
+
+```hd
+fn five(&self) -> i32
+```
+
 ## `Eight`
 
 ```hd
@@ -112,44 +162,72 @@ pub trait Eight:
 
 Eight methods start hidden behind their toggle.
 
-<h3 id="Eight.a"><code>fn a(&amp;self) -&gt; i32</code></h3>
+### `Eight.a`
 
-<h3 id="Eight.b"><code>fn b(&amp;self) -&gt; i32</code></h3>
+```hd
+fn a(&self) -> i32
+```
 
-<h3 id="Eight.c"><code>fn c(&amp;self) -&gt; i32</code></h3>
+### `Eight.b`
 
-<h3 id="Eight.d"><code>fn d(&amp;self) -&gt; i32</code></h3>
+```hd
+fn b(&self) -> i32
+```
 
-<h3 id="Eight.e"><code>fn e(&amp;self) -&gt; i32</code></h3>
+### `Eight.c`
 
-<h3 id="Eight.f"><code>fn f(&amp;self) -&gt; i32</code></h3>
+```hd
+fn c(&self) -> i32
+```
 
-<h3 id="Eight.g"><code>fn g(&amp;self) -&gt; i32</code></h3>
+### `Eight.d`
 
-<h3 id="Eight.h"><code>fn h(&amp;self) -&gt; i32</code></h3>
+```hd
+fn d(&self) -> i32
+```
 
-<a id="Price"></a>
+### `Eight.e`
+
+```hd
+fn e(&self) -> i32
+```
+
+### `Eight.f`
+
+```hd
+fn f(&self) -> i32
+```
+
+### `Eight.g`
+
+```hd
+fn g(&self) -> i32
+```
+
+### `Eight.h`
+
+```hd
+fn h(&self) -> i32
+```
+
 ## `Price`
 
 ```hd
 pub type Price = i32
 ```
 
-<a id="zero"></a>
 ## `zero`
 
 ```hd
 pub fn zero() -> i32
 ```
 
-<a id="total"></a>
 ## `total`
 
 ```hd
 pub fn total() -> i32
 ```
 
-<a id="ANSWER"></a>
 ## `ANSWER`
 
 ```hd

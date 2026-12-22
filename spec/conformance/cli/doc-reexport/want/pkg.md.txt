@@ -2,7 +2,6 @@
 
 The shop's public face: its names come from the modules below.
 
-<a id="Chained"></a>
 ## `Chained`
 
 ```hd
@@ -12,7 +11,6 @@ pub struct Deep:
 
 The end of a re-export chain.
 
-<a id="count"></a>
 ## `count`
 
 ```hd
@@ -23,17 +21,17 @@ Counts the things.
 
 ## Modules
 
-- [`inner`](inner.md): Where the things are declared.
+- `inner`: Where the things are declared.
 
 ## Structs
 
-- [`Thing`](inner.md#Thing): A thing for sale.
+- `pkg.Thing`: A thing for sale.
 
 ## Traits
 
-- [`Label`](inner.md#Label): Names a [`Thing`](inner.md#Thing).
+- `pkg.Label`: Names a `inner.Thing`.
 
 ## Functions
 
-- [`build`](inner.md#make): Makes a thing called `thing`.
+- `pkg.build`: Makes a thing called `thing`.
 

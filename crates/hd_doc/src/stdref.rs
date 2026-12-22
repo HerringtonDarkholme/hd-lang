@@ -106,11 +106,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         };
         let lines = impls::impl_lines(p.root, &[]);
         let (page, _) = module_page(&doc, p, ex, &lines, None, false, true, None);
-        let mut out = spec_paths(&page.md, false);
-        if let Some(page) = ex.std_page_of(&shown) {
-            let _ = writeln!(out, "Reference: [{shown}]({})", url(&page, None, None));
-        }
-        return Ok(out);
+        return Ok(page.md);
     }
     let item = parts[k..].join(".");
     let (items, local) = home(p, ex, m, &item);
@@ -132,15 +128,11 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         if i > 0 {
             out.push('\n');
         }
-        let _ = write!(out, "```hd\n{}\n```\n\n", s.signature.text);
-        let summary = crate::summary(&s.doc);
+        crate::write_signature(&mut out, s);
+        let summary =
+            crate::markup::plain(&crate::summary(&s.doc), |name| ex.source_name(&shown, name));
         if !summary.is_empty() {
             let _ = write!(out, "{summary}\n\n");
-        }
-        // A re-exported item shows its public path.
-        let public = if local == item { &s.anchor } else { &item };
-        if let Some(link) = ex.reference(&shown, public) {
-            let _ = writeln!(out, "Reference: [{shown}.{public}]({link})");
         }
     }
     Ok(out)
@@ -148,7 +140,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
 
 /// Normalize links from any depth under lib/std. Keep examples verbatim.
 /// cost: scan each line and each link destination once.
-pub(crate) fn spec_paths(md: &str, publish: bool) -> String {
+pub(crate) fn spec_paths(md: &str) -> String {
     let mut out = String::with_capacity(md.len());
     let mut fenced = false;
     for line in md.split_inclusive('\n') {
@@ -163,9 +155,7 @@ pub(crate) fn spec_paths(md: &str, publish: bool) -> String {
                 out.push_str(prefix);
                 out.push_str("](");
                 let path = target.trim_start_matches("../");
-                if !path.starts_with("spec/") {
-                    rest = target;
-                } else if publish {
+                if path.starts_with("spec/") {
                     let Some((reference, tail)) = path.split_once(')') else {
                         rest = target;
                         break;
@@ -174,7 +164,7 @@ pub(crate) fn spec_paths(md: &str, publish: bool) -> String {
                     out.push(')');
                     rest = tail;
                 } else {
-                    rest = path;
+                    rest = target;
                 }
             }
             out.push_str(rest);
@@ -183,8 +173,7 @@ pub(crate) fn spec_paths(md: &str, publish: bool) -> String {
     out
 }
 
-/// Package pages are standalone. The CLI prints source references, but
-/// a browser needs the published page with the same rule anchor.
+/// A standalone HTML page needs the published spec with the same rule anchor.
 pub(crate) fn published(reference: &str) -> String {
     let path = reference
         .replacen("spec/lang/", "spec/", 1)

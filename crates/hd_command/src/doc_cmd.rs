@@ -283,9 +283,8 @@ fn standard(
     }
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
-    // Older cached pages lack the shared static assets.
-    // Pages with complete example inputs and their host requirements are v9.
-    let dir = parent.join(format!("v9-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // v10 replaces embedded HTML and links in cached Markdown.
+    let dir = parent.join(format!("v10-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)
@@ -371,6 +370,8 @@ fn finish(
 ) -> Result<(), ExitCode> {
     if o.std && rep.json {
         rep.json_line(&serde_json::json!({"kind":"doc", "path": dir}).to_string());
+    } else if o.std {
+        println!("{}", dir.display());
     }
     if o.open {
         let page = dir.join("index.html");
@@ -627,7 +628,7 @@ fn print_name(
                 private: false,
                 doc_pages: &out.doc_pages,
                 scopes: &[],
-                deps: &[],
+                deps: &[(key.to_owned(), root.clone())],
                 std: package.std,
                 documentation: Some(&documentation),
                 std_documentation: package.std_documentation,

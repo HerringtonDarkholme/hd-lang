@@ -8,7 +8,7 @@ stdout: ```hd
 stdout: pub fn concat(a: string, b: string) -> string
 stdout: ```
 stdout:
-stdout: **Deprecated:** call [`join`](#join) instead
+stdout: **Deprecated:** call `pkg.join` instead
 stdout:
 stdout: Joins two titles.
 run: hd doc pkg.Draft
@@ -24,13 +24,21 @@ stdout: **Experimental.**
 stdout:
 stdout: A shape still being designed.
 stdout:
-stdout: <h3 id="Draft.legacy"><code>pub legacy: string</code></h3>
+stdout: ### `Draft.legacy`
+stdout:
+stdout: ```hd
+stdout: pub legacy: string
+stdout: ```
 stdout:
 stdout: **Deprecated:** read `body`
 stdout:
 stdout: `impl Draft`
 stdout:
-stdout: <h3 id="Draft.size"><code>pub fn size(self) -&gt; i32</code></h3>
+stdout: ### `Draft.size`
+stdout:
+stdout: ```hd
+stdout: pub fn size(self) -> i32
+stdout: ```
 stdout:
 stdout: **Deprecated.**
 stdout:
@@ -42,7 +50,6 @@ stdout: **Deprecated:** use the root module
 stdout:
 stdout: The first shapes.
 stdout:
-stdout: <a id="Square"></a>
 stdout: ## `Square`
 stdout:
 stdout: ```hd

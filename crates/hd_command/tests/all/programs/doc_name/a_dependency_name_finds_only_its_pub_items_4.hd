@@ -4,4 +4,4 @@
 pub fn cents(euros: i32) -> i32
 ```
 
-Turns euros into cents.
+Turns euros into cents. See `dep.money.cents`.

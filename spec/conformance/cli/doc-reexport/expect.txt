@@ -16,7 +16,9 @@ exit: 101
 run: hd doc pkg.build
 stdout: ## `make`
 stdout:
-stdout: <pre><code class="language-hd">pub fn make() -&gt; <a href="#Thing">Thing</a></code></pre>
+stdout: ```hd
+stdout: pub fn make() -> Thing
+stdout: ```
 stdout:
 stdout: Makes a thing called `thing`.
 run: hd doc pkg.Chained
@@ -29,7 +31,11 @@ stdout: ```
 stdout:
 stdout: The end of a re-export chain.
 run: hd doc pkg.Thing.new
-stdout: <h3 id="Thing.new"><code>pub fn new(name: string) -&gt; <a href="#Thing">Thing</a></code></h3>
+stdout: ### `Thing.new`
+stdout:
+stdout: ```hd
+stdout: pub fn new(name: string) -> Thing
+stdout: ```
 stdout:
 stdout: Makes a thing from its name.
 run: hd doc pkg.Deep
@@ -45,5 +51,4 @@ stdout: ```
 stdout:
 stdout: The part of a URL that text is being encoded for.
 stdout:
-stdout: Reference: [std.url.UrlComponent](https://herringtondarkholme.github.io/hd-lang/std/url/enum.UrlComponent.html)
 run: hd doc std.hash.Hash

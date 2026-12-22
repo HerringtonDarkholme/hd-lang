@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc` Markdown, named lookups and the `llms` files now show full
+  names such as `std.cmp.Ordering` in place of links. Read signatures
+  from fenced `hd` blocks and use the HTML pages for clickable links.
+  `hd doc --std` prints the output directory even on a cache hit.
+
 - Panic traces now include file and line information for frames in modules
   that define a function separately for `@cfg(.Debug)` and `@cfg(.Release)`.
   This also restores other frames in the same module, such as
