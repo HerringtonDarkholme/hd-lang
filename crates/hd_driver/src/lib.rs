@@ -2917,7 +2917,7 @@ pub fn build_packages_with_analysis(
     build_packages_inner(host, package, packages, goal, analysis, None).0
 }
 
-type HostConsent<'a> = dyn Fn(&[String]) -> bool + 'a;
+type HostConsent<'a> = dyn Fn(&[String]) -> bool + Sync + 'a;
 
 /// A C provider whose resolved public source paths the root grants.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3178,6 +3178,27 @@ impl ResultKey {
 }
 
 fn build_packages_inner(
+    host: &Host<'_>,
+    package: &str,
+    packages: &Packages<'_>,
+    goal: &Goal,
+    analysis: Option<analysis::Sink<'_>>,
+    consent: Option<&HostConsent<'_>>,
+) -> (Output, Vec<GrantedCProvider>) {
+    // A pool build's serial steps, before and after its graph, run at the
+    // bottom of a worker's stack, as its tasks do, so their depth never
+    // depends on the caller's stack (#2423): a `Run` alone is 12 KiB.
+    #[cfg(feature = "threads")]
+    if let Executor::Pool(_) = host.executor {
+        return hd_sched::pool::on_worker_stack(|| {
+            build_packages_here(host, package, packages, goal, analysis, consent)
+        });
+    }
+    build_packages_here(host, package, packages, goal, analysis, consent)
+}
+
+/// [`build_packages_inner`] on this thread's stack.
+fn build_packages_here(
     host: &Host<'_>,
     package: &str,
     packages: &Packages<'_>,

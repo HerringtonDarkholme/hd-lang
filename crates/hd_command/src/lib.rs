@@ -99,8 +99,10 @@ pub fn main() -> ExitCode {
         .name("main".to_owned())
         .stack_size(hd_sched::pool::WORKER_STACK)
         // cost: one thread per `hd` process, whatever the input.
-        .spawn(command_main)
-    {
+        .spawn(|| {
+            hd_sched::pool::worker_stack_entered();
+            command_main()
+        }) {
         Ok(thread) => thread
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),

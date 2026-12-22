@@ -27,6 +27,53 @@ thread_local! {
     static MAPS: RefCell<Option<Arc<Maps>>> = const { RefCell::new(None) };
     /// Whether this thread is a map pool's worker.
     static MAP_WORKER: Cell<bool> = const { Cell::new(false) };
+    /// Whether this thread started at the bottom of a [`WORKER_STACK`]
+    /// stack ([`on_worker_stack`], [`worker_stack_entered`]).
+    static WORKER_STACKED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marks this thread as one that started on a [`WORKER_STACK`] stack, as
+/// `hd`'s command thread does, so [`on_worker_stack`] runs on it.
+pub fn worker_stack_entered() {
+    WORKER_STACKED.set(true);
+}
+
+/// Runs `f` at the bottom of a [`WORKER_STACK`] stack: on this thread
+/// when it has one (a graph thread, a map worker, or a thread that
+/// [`worker_stack_entered`]), else on a scoped thread of its own, which
+/// this one waits for. So a pool build's serial steps, before and after
+/// its graph, take the same depth wherever their caller runs, a small
+/// rayon worker included (#2423), as rustc runs its compiler on a thread
+/// of its own stack size (`rustc_interface::util::run_in_thread_with_globals`).
+/// If the thread cannot be made, `f` runs here. A panic in `f` resumes
+/// here. Cost: at most one thread per call.
+pub fn on_worker_stack<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    if WORKER_STACKED.get() || MAP_WORKER.get() || MAPS.with_borrow(Option::is_some) {
+        return f();
+    }
+    let slot = Mutex::new(Some(f));
+    let take = || {
+        slot.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    };
+    let ran = std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new()
+            .name("hd-build".to_owned())
+            .stack_size(WORKER_STACK)
+            .spawn_scoped(scope, || {
+                WORKER_STACKED.set(true);
+                take().map(|f| f())
+            })
+            .ok()?;
+        Some(thread.join().unwrap_or_else(|panic| resume_unwind(panic)))
+    });
+    match ran.flatten() {
+        Some(out) => out,
+        // ruled out: `f` gone; only the thread that did not start skipped
+        // taking it, and a thread that took it returned its result.
+        None => take().map_or_else(|| unreachable!("on_worker_stack: f taken"), |f| f()),
+    }
 }
 
 #[cfg(test)]
@@ -188,6 +235,7 @@ impl Spawn for Shared {
 /// change made ready (a wakeup per idle thread per change woke about 700
 /// threads to find nothing in a cold build of `lib/std`, #2628).
 fn graph_thread(shared: &Shared, maps: &Arc<Maps>, exec: &Exec<'_>) {
+    WORKER_STACKED.set(true);
     MAPS.set(Some(Arc::clone(maps)));
     let mut run = lock(&shared.run);
     while run.failed.is_none() {
@@ -303,7 +351,36 @@ pub fn run_pool(graph: TaskGraph, threads: usize, exec: &Exec<'_>) -> (TaskGraph
 
 #[cfg(test)]
 mod tests {
-    use super::run_pool;
+    use super::{on_worker_stack, run_pool};
+
+    /// From a thread of a small stack, `on_worker_stack` runs on a thread
+    /// of its own, once: a nested call stays there, as does one from a
+    /// graph thread, and a panic resumes in the caller.
+    #[test]
+    fn work_moves_to_a_worker_stack_once() {
+        let small = std::thread::Builder::new().stack_size(64 << 10);
+        // cost: one thread for this test.
+        let joined = small.spawn(|| {
+            let caller = std::thread::current().id();
+            let (outer, inner) = on_worker_stack(|| {
+                let outer = std::thread::current().id();
+                (outer, on_worker_stack(|| std::thread::current().id()))
+            });
+            assert_ne!(outer, caller);
+            assert_eq!(inner, outer);
+            let panicked = std::panic::catch_unwind(|| on_worker_stack(|| panic!("in f")));
+            assert!(panicked.is_err());
+        });
+        assert!(joined.is_ok_and(|t| t.join().is_ok()));
+        let mut graph = crate::TaskGraph::default();
+        graph.add(crate::TaskKind::UnitGraph, &[]);
+        let (_, left) = run_pool(graph, 1, &|_, _, _| {
+            let task = std::thread::current().id();
+            assert_eq!(on_worker_stack(|| std::thread::current().id()), task);
+        });
+        assert_eq!(left, 0);
+    }
+
     use crate::{ExtTask, Spawn, TaskGraph, TaskKind};
     use std::sync::Mutex;
 
