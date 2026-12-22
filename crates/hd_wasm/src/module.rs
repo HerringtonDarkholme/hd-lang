@@ -25,7 +25,7 @@ use hd_opt::steps::{
 use hd_types::Ty;
 use wasm_encoder::{
     CodeSection, ConstExpr, DataSection, ElementSection, Elements, EntityType, ExportKind,
-    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, ImportSection,
+    ExportSection, FunctionSection, GlobalSection, GlobalType, ImportSection,
     Instruction as WasmInstruction, MemorySection, MemoryType, NameMap, NameSection, RefType,
     TableSection, TableType, TypeSection, ValType,
 };
@@ -36,6 +36,7 @@ pub(crate) mod wire;
 
 mod fold;
 mod memo;
+mod object;
 
 /// The exchange buffer `hd.x`, the host contract's memory
 /// (`crates/hd_run_wasmtime/DESIGN.md` §17.3).
@@ -764,7 +765,7 @@ fn held(f: &Func) -> BTreeSet<Held> {
     out
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Edge {
     Function(SymId),
     VTable(usize),
@@ -2412,15 +2413,18 @@ pub const DRAIN_GLUES: usize = 8;
 
 /// The recursive release glues marked by allocations in `f`, whose last
 /// release drains a structure of any size.
-fn recursive_glues(f: &Func, out: &mut Vec<Sym>) {
+fn recursive_glues(f: &Func, out: &mut Vec<Sym>) -> bool {
+    let mut any = false;
     for ins in &f.body {
         if let Ins::DrainGlue(id) = ins {
+            any = true;
             let s = f.symbol(*id).clone();
             if out.len() < DRAIN_GLUES && !out.contains(&s) {
                 out.push(s);
             }
         }
     }
+    any
 }
 
 /// What the owned-address masks of a link's descriptors ask of the
@@ -4198,23 +4202,31 @@ impl Module {
             self.mask_glues(&seen);
         }
         let mut glues = Vec::new();
+        let mut drains = Vec::new();
         for (id, f) in (0..=u32::MAX).map(SymId).zip(&self.funcs) {
             if let Some(f) = f
                 && seen.contains(id)
+                && recursive_glues(f, &mut glues)
             {
-                recursive_glues(f, &mut glues);
+                drains.push(id);
             }
         }
         self.drain_glues = glues;
-        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
-            let Some(f) = f else { return };
+        // Only a body with a drain marker changes; one the program does
+        // not reach goes at the next `reach`, which builds again only
+        // helpers, and those after this.
+        for id in drains {
+            let Some(f) = self.funcs.get_mut(id.idx()).and_then(Option::as_mut) else {
+                continue;
+            };
+            crate::work::link_rewrite();
             for k in (0..f.body.len()).rev() {
                 if matches!(f.body[k], Ins::DrainGlue(_)) {
                     f.remove(k);
                 }
             }
             f.rebuild_callees();
-        });
+        }
         if self.fixed_allocations
             || self.wakers
             || self.idle
@@ -4274,9 +4286,43 @@ impl Module {
                 })
             })
             .collect();
+        // The calls this rewrites: of a cold function and of the two
+        // cancellation helpers. A body that calls none, by its callee
+        // edges, stays as it is.
+        let mut rewritten: hd_base::HashSet<SymId> = cold.keys().copied().collect();
+        rewritten.extend(
+            (0..=u32::MAX)
+                .map(SymId)
+                .zip(&self.funcs)
+                .filter(|(id, f)| {
+                    f.is_some()
+                        && matches!(
+                            &*self.symbols.get(*id),
+                            Sym::Helper(
+                                crate::rt::Helper::CanCancel | crate::rt::Helper::CancellationRoot
+                            )
+                        )
+                })
+                .map(|(id, _)| id),
+        );
         let (symbols, cancellable) = (&self.symbols, self.cancellable);
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             let Some(f) = f else { return };
+            debug_assert!(
+                f.callees
+                    == f.body
+                        .iter()
+                        .copied()
+                        .filter_map(Func::edge)
+                        .collect::<Vec<_>>(),
+                "{}: callee edges out of date",
+                f.name
+            );
+            let calls = |e: &Edge| matches!(e, Edge::Function(id) if rewritten.contains(id));
+            if !f.callees.iter().any(calls) {
+                return;
+            }
+            crate::work::link_rewrite();
             f.replay(|f, _, ins| {
                 if let Ins::Call(id, anchor) = ins
                     && let Some(sig) = cold.get(&id)
@@ -4473,6 +4519,22 @@ impl Module {
         // Wide lowering rebuilds each body's callees from its final code.
         // Calls removed by local/count optimization no longer keep helpers.
         self.reach();
+        // Each body's code, encoded once, with what only the link numbers
+        // left to relocations: folding, the table and the code section
+        // read these, not the instructions (`object`).
+        let objects: Vec<Option<object::Object>> = {
+            let cx = object::Cx {
+                track_origins: self.track_origins,
+                symbols: &self.symbols,
+                runtime: &self.runtime,
+                original_runtime: &original_runtime,
+            };
+            (0..=u32::MAX)
+                .map(SymId)
+                .zip(&self.funcs)
+                .map(|(s, f)| f.as_ref().map(|f| object::encode(s, f, &cx)).transpose())
+                .collect::<StageResult<_>>()?
+        };
         // Every import and global a body names; imports come first.
         let mut import_ids = Reached::default();
         let mut imports = Vec::new();
@@ -4486,27 +4548,23 @@ impl Module {
             }
         };
         let mut globals: BTreeSet<Global> = BTreeSet::new();
-        for f in self.funcs.iter().flatten() {
-            for i in &f.body {
-                match i {
-                    Ins::Call(id, _)
-                    | Ins::Count(Count { to: id, .. }, _)
-                    | Ins::TableSlot(id)
-                    | Ins::Glue(id)
-                    | Ins::DrainGlue(id)
-                    | Ins::Descriptor(id, _) => {
-                        import(*id);
+        for o in objects.iter().flatten() {
+            for id in &o.drains {
+                import(*id);
+            }
+            for r in &o.relocs {
+                match r.kind {
+                    object::Kind::Call { to, .. }
+                    | object::Kind::TableSlot { to, .. }
+                    | object::Kind::Glue { to, .. }
+                    | object::Kind::Descriptor { to, .. } => import(to),
+                    object::Kind::GlobalGet(g) | object::Kind::GlobalSet(g) => {
+                        globals.insert(self.symbols.global(g));
                     }
-                    Ins::GlobalGet(g) | Ins::GlobalSet(g) => {
-                        globals.insert(self.symbols.global(*g));
-                    }
-                    Ins::Op(_)
-                    | Ins::Static(_)
-                    | Ins::Static64(_)
-                    | Ins::CallIndirect(..)
-                    | Ins::VTable(_)
-                    | Ins::LoadAll
-                    | Ins::SpillBase => {}
+                    object::Kind::Static(_)
+                    | object::Kind::Static64(_)
+                    | object::Kind::Indirect { .. }
+                    | object::Kind::VTable(_) => {}
                 }
             }
         }
@@ -4574,7 +4632,7 @@ impl Module {
         let folded = if session || previous.is_some() || audit {
             Vec::new()
         } else {
-            fold::folds(&defined)
+            fold::folds(&defined, &objects)
         };
         if !folded.is_empty() {
             let gone: hd_base::HashSet<SymId> = folded.iter().map(|&(s, _)| s).collect();
@@ -4654,19 +4712,19 @@ impl Module {
         let checked = false;
         // The largest glue field value a descriptor word holds.
         let mut glue_top = 0;
-        for (_, f) in &defined {
-            for ins in &f.body {
-                let (t, key) = match ins {
-                    Ins::Glue(t) if !checked => {
-                        glue_top = glue_top.max(slot(t, &mut slots)? + 1);
+        let object_of = |s: SymId| objects.get(s.idx()).and_then(Option::as_ref);
+        for (s, _) in &defined {
+            for r in object_of(*s).map_or(&[][..], |o| &o.relocs) {
+                let (t, key) = match r.kind {
+                    object::Kind::Glue { to, .. } if !checked => {
+                        glue_top = glue_top.max(slot(&to, &mut slots)? + 1);
                         continue;
                     }
-                    Ins::Glue(t) => (t, DescriptorKey::default()),
-                    Ins::Descriptor(t, key) => (t, *key),
+                    object::Kind::Glue { to, .. } => (to, DescriptorKey::default()),
+                    object::Kind::Descriptor { to, key, .. } => (to, key),
                     _ => continue,
                 };
-                let k =
-                    descriptor_slot(*t, key, table_start, &index, &mut slots, &mut descriptors)?;
+                let k = descriptor_slot(t, key, table_start, &index, &mut slots, &mut descriptors)?;
                 glue_top = glue_top.max(k + 1);
             }
         }
@@ -4767,10 +4825,10 @@ impl Module {
         }
         // Resolve every other body slot, so the table is complete before
         // encoding.
-        for (_, f) in &defined {
-            for ins in &f.body {
-                if let Ins::TableSlot(t) = ins {
-                    slot(t, &mut slots)?;
+        for (s, _) in &defined {
+            for r in object_of(*s).map_or(&[][..], |o| &o.relocs) {
+                if let object::Kind::TableSlot { to, .. } = r.kind {
+                    slot(&to, &mut slots)?;
                 }
             }
         }
@@ -4883,21 +4941,11 @@ impl Module {
         }
         let mut taken: hd_base::HashMap<&str, u32> = hd_base::HashMap::default();
         let mut own: Vec<(u32, String)> = Vec::new();
+        // A session's static address adds its segment's base, which only
+        // the run knows; each instruction maps to the origin of the one it
+        // stands for.
+        let session_base = previous.map(|_| gindex[&Global::SessionData]);
         for (s, f) in &defined {
-            // A release helper delegates its caller's already-counted operation.
-            // So do the drain and the collector's trace, which run a release
-            // glue's work: its glue, or a mask's addresses in its place
-            // (§23.43). Explicit internal ownership sites and other actions
-            // stay visible.
-            let release_wrapper = self.track_origins
-                && match &*self.symbols.get(*s) {
-                    Sym::Helper(Helper::ReleaseDrain | Helper::CycleTrace) => true,
-                    h @ Sym::Helper(_) => {
-                        crate::views::helper_count_action(h)
-                            == Some(crate::views::CountAction::Release)
-                    }
-                    _ => false,
-                };
             let name = if f.name.starts_with("rt:") && seen[f.name.as_str()] > 1 {
                 let k = taken.entry(f.name.as_str()).or_default();
                 *k += 1;
@@ -4912,97 +4960,65 @@ impl Module {
                 code.raw(raw);
                 continue;
             }
-            let mut body = Function::new_with_locals_types(f.locals.iter().map(|v| v.wasm()));
-            let mut mapped_instructions = Vec::new();
-            let mut mapped_counts = Vec::new();
-            let mut count_sites = hd_base::HashSet::default();
-            let mut rows: Vec<(u32, u32)> = Vec::new();
-            let (mut map, mut kept) = (vec![None; f.inlined.len()], Vec::new());
-            // Instructions already folded into an earlier one's constant.
-            let mut folded = 0;
-            for (position, i) in f.body.iter().enumerate() {
-                if folded > 0 {
-                    folded -= 1;
-                    continue;
-                }
-                let source = f.source_origin(f.origins.as_ref().and_then(|o| o[position]));
-                if self.track_origins && !matches!(i, Ins::DrainGlue(_)) {
-                    mapped_instructions.push(crate::InstructionOrigin {
-                        offset: u32::try_from(body.byte_len()).expect("offset"),
-                        origin: source,
-                    });
-                }
-                // A session's static address adds its segment's base, which
-                // only the run knows; each instruction maps to the origin of
-                // the one it stands for.
-                let session = previous.map(|_| gindex[&Global::SessionData]);
-                let mapped = self
-                    .track_origins
-                    .then_some((&mut mapped_instructions, source));
-                if self.track_origins {
-                    let origin = f.origins.as_ref().and_then(|o| o[position]);
-                    let note = origin.and_then(|o| f.count_origin(o));
-                    let action = match i {
-                        Ins::Call(s, _) => {
-                            crate::views::count_action(&self.symbols.get(*s), &self.runtime)
-                                .or_else(|| {
-                                    crate::views::count_action(
-                                        &self.symbols.get(*s),
-                                        &original_runtime,
-                                    )
-                                })
+            let o = object_of(*s).ok_or_else(|| undefined(s))?;
+            let linked = object::link(o, self.track_origins, f.origin_root, |kind, sink| {
+                use object::Kind;
+                let op = match kind {
+                    Kind::Call { to, site, .. } => {
+                        let callee = *index.get(to).ok_or_else(|| undefined(&to))?;
+                        if site.tail {
+                            WasmInstruction::ReturnCall(callee)
+                        } else {
+                            WasmInstruction::Call(callee)
                         }
-                        // A Wasmtime count fast path expands into a header
-                        // store plus a slow-path call: one source operation,
-                        // of one count site, which its store stands for.
-                        Ins::Op(_) if note.is_some_and(|n| n.inlined) => note.map(|n| n.action),
-                        _ => None,
-                    };
-                    if let Some(action) = action
-                        && !(release_wrapper
-                            && action == crate::views::CountAction::Release
-                            && note.is_none())
-                        && note.is_none_or(|n| count_sites.insert(n.site))
-                    {
-                        mapped_counts.push(crate::views::CountOperation {
-                            offset: u32::try_from(body.byte_len()).expect("offset"),
-                            origin: f.source_origin(origin),
-                            action,
-                            // No note: a call the source itself makes
-                            // (`std.rt`'s own `free`).
-                            reason: note
-                                .map_or(hd_tir::own::Reason::Conservative("source call"), |n| {
-                                    n.reason
-                                }),
-                            subject: note.map_or_else(
-                                || {
-                                    if action == crate::views::CountAction::Free {
-                                        "block".to_owned()
-                                    } else {
-                                        "counted reference".to_owned()
-                                    }
-                                },
-                                |n| n.subject.clone(),
-                            ),
-                        });
                     }
-                }
-                // A call at a new anchor starts a row: its offset in the
-                // body, locals included, and the anchor.
-                if let Some(a) = i.call_anchor() {
-                    let a = reach(a, &f.inlined, &mut map, &mut kept, &mut paths);
-                    if rows.last().is_none_or(|&(_, last)| last != a) {
-                        rows.push((u32::try_from(body.byte_len()).expect("offset"), a));
+                    Kind::GlobalGet(g) => {
+                        WasmInstruction::GlobalGet(gindex[&self.symbols.global(g)])
                     }
-                }
-                match i {
-                    Ins::Op(op) => match op.simd_bytes() {
-                        Some(bytes) => body.raw(bytes),
-                        None => body.instruction(&op.to_wasm(&f.labels)),
-                    },
-                    Ins::Static64(words) if let Some(base) = session => {
+                    Kind::GlobalSet(g) => {
+                        WasmInstruction::GlobalSet(gindex[&self.symbols.global(g)])
+                    }
+                    Kind::Glue { to, plus }
+                    | Kind::TableSlot { to, plus }
+                    | Kind::Descriptor { to, plus, .. } => {
+                        // Resolve every symbolic table constant before
+                        // folding its addend, including allocation-kind
+                        // descriptors.
+                        let key = match kind {
+                            Kind::Descriptor { key, .. } => Some(key),
+                            Kind::Glue { .. } if checked => Some(DescriptorKey::default()),
+                            _ => None,
+                        };
+                        let k = if let Some(key) = key {
+                            descriptor_slot(
+                                to,
+                                key,
+                                table_start,
+                                &index,
+                                &mut slots,
+                                &mut descriptors,
+                            )?
+                        } else {
+                            slot(&to, &mut slots)?
+                        };
+                        WasmInstruction::I32Const(k.wrapping_add(plus).cast_signed())
+                    }
+                    Kind::Static(at) => {
+                        let at = layout.resolve(at);
+                        if let Some(base) = session_base {
+                            sink.ops(session_address(base, at), true);
+                            return Ok(());
+                        }
+                        WasmInstruction::I32Const(at.cast_signed())
+                    }
+                    Kind::Static64(words) => {
+                        let Some(base) = session_base else {
+                            let [lo, hi] = words.map(|at| layout.resolve(at));
+                            let value = u64::from(hi) << 32 | u64::from(lo);
+                            sink.ops([WasmInstruction::I64Const(value.cast_signed())], true);
+                            return Ok(());
+                        };
                         // Each word, widened, the address's from the base.
-                        let mut mapped = mapped;
                         for (k, &w) in words.iter().enumerate() {
                             let ops = match Word::from(w) {
                                 Word::Static(at) => session_address(base, layout.resolve(at)),
@@ -5018,79 +5034,14 @@ impl Module {
                                 .into_iter()
                                 .chain(widen)
                                 .chain(shift.into_iter().filter(|_| k == 1));
-                            mapped = emit_mapped(&mut body, mapped, ops, k == 0);
+                            sink.ops(ops, k == 0);
                         }
-                        &mut body
+                        return Ok(());
                     }
-                    Ins::Static64(words) => {
-                        let [lo, hi] = words.map(|at| layout.resolve(at));
-                        let value = u64::from(hi) << 32 | u64::from(lo);
-                        body.instruction(&WasmInstruction::I64Const(value.cast_signed()))
-                    }
-                    Ins::Static(at) => {
-                        let at = layout.resolve(*at);
-                        if let Some(base) = session {
-                            emit_mapped(&mut body, mapped, session_address(base, at), true);
-                            &mut body
-                        } else {
-                            body.instruction(&WasmInstruction::I32Const(at.cast_signed()))
-                        }
-                    }
-                    Ins::Call(c, site) | Ins::Count(Count { to: c, .. }, site) => {
-                        let callee = *index.get(*c).ok_or_else(|| undefined(c))?;
-                        body.instruction(&if site.tail {
-                            WasmInstruction::ReturnCall(callee)
-                        } else {
-                            WasmInstruction::Call(callee)
-                        })
-                    }
-                    Ins::GlobalGet(g) => body.instruction(&WasmInstruction::GlobalGet(
-                        gindex[&self.symbols.global(*g)],
-                    )),
-                    Ins::GlobalSet(g) => body.instruction(&WasmInstruction::GlobalSet(
-                        gindex[&self.symbols.global(*g)],
-                    )),
-                    Ins::Descriptor(t, _) | Ins::TableSlot(t) | Ins::Glue(t) => {
-                        // Resolve every symbolic table constant before folding
-                        // its addend, including allocation-kind descriptors.
-                        let key = match i {
-                            Ins::Descriptor(_, key) => Some(*key),
-                            Ins::Glue(_) if checked => Some(DescriptorKey::default()),
-                            _ => None,
-                        };
-                        let k = if let Some(key) = key {
-                            descriptor_slot(
-                                *t,
-                                key,
-                                table_start,
-                                &index,
-                                &mut slots,
-                                &mut descriptors,
-                            )?
-                        } else {
-                            slot(t, &mut slots)?
-                        };
-                        // A constant added to the slot, a descriptor's
-                        // flags, folds into one constant.
-                        let plus = match (f.body.get(position + 1), f.body.get(position + 2)) {
-                            (
-                                Some(Ins::Op(Instruction::I32Const(c))),
-                                Some(Ins::Op(Instruction::I32Add)),
-                            ) => {
-                                folded = 2;
-                                c.cast_unsigned()
-                            }
-                            _ => 0,
-                        };
-                        body.instruction(&WasmInstruction::I32Const(
-                            k.wrapping_add(plus).cast_signed(),
-                        ))
-                    }
-                    Ins::DrainGlue(_) => &mut body,
-                    Ins::CallIndirect(id, site) => {
-                        let signature = self.symbols.signature(*id);
+                    Kind::Indirect { sig, site } => {
+                        let signature = self.symbols.signature(sig);
                         let type_index = ty(&signature.0, &signature.1, &mut types);
-                        body.instruction(&if site.tail {
+                        if site.tail {
                             WasmInstruction::ReturnCallIndirect {
                                 type_index,
                                 table_index: 0,
@@ -5100,44 +5051,32 @@ impl Module {
                                 type_index,
                                 table_index: 0,
                             }
-                        })
-                    }
-                    Ins::VTable(k) => {
-                        if let Some(base) = session {
-                            emit_mapped(
-                                &mut body,
-                                mapped,
-                                session_address(base, vtable_at[*k]),
-                                true,
-                            );
-                            &mut body
-                        } else {
-                            body.instruction(&WasmInstruction::I32Const(
-                                vtable_at[*k].cast_signed(),
-                            ))
                         }
                     }
-                    Ins::LoadAll | Ins::SpillBase => {
-                        return Err(NotImplemented::bug(
-                            Stage::Link,
-                            "a frame save or load that its body did not expand",
-                        ));
+                    Kind::VTable(k) => {
+                        if let Some(base) = session_base {
+                            sink.ops(session_address(base, vtable_at[k]), true);
+                            return Ok(());
+                        }
+                        WasmInstruction::I32Const(vtable_at[k].cast_signed())
                     }
                 };
-            }
+                sink.ops([op], true);
+                Ok(())
+            })?;
+            let (mut map, mut kept) = (vec![None; f.inlined.len()], Vec::new());
+            let rows: Vec<(u32, u32)> = (linked.rows.iter())
+                .map(|&(at, a)| (at, reach(a, &f.inlined, &mut map, &mut kept, &mut paths)))
+                .collect();
             if self.track_origins {
-                mapped_instructions.push(crate::InstructionOrigin {
-                    offset: u32::try_from(body.byte_len()).expect("offset"),
-                    origin: f.origin_root,
-                });
                 let mut origin = crate::FunctionOrigins {
                     index: index[s],
                     name: name.clone(),
                     item: f.origin_item.clone(),
                     type_args: f.origin_args.clone(),
                     before_opt: f.origins_before_opt.clone(),
-                    counts: mapped_counts,
-                    instructions: mapped_instructions,
+                    counts: linked.counts,
+                    instructions: linked.mapped,
                     locals: Vec::new(),
                     statics: Vec::new(),
                     globals: Vec::new(),
@@ -5152,8 +5091,7 @@ impl Module {
                 )?;
                 mapped_functions.push(origin);
             }
-            body.instruction(&WasmInstruction::End);
-            code.function(&body);
+            code.raw(&linked.bytes);
             own.push((index[s], name));
             if !rows.is_empty() {
                 lines.push((index[s], rows));
@@ -5167,11 +5105,8 @@ impl Module {
         // A `call_indirect` needs the table even when nothing fills it, as
         // release glue's does in a program whose objects hold no counted
         // reference.
-        let indirect = self
-            .funcs
-            .iter()
-            .flatten()
-            .any(|f| f.body.iter().any(|i| matches!(i, Ins::CallIndirect(..))));
+        let indirect = (objects.iter().flatten())
+            .any(|o| (o.relocs.iter()).any(|r| matches!(r.kind, object::Kind::Indirect { .. })));
         let table = session || indirect || !slots.is_empty();
         if table && previous.is_none() {
             let n = u64::try_from(slots.len()).expect("table");
@@ -5524,31 +5459,6 @@ fn session_address(base: u32, at: u32) -> Vec<WasmInstruction<'static>> {
         WasmInstruction::I32Const((at - STATIC_BASE).cast_signed()),
         WasmInstruction::I32Add,
     ]
-}
-
-/// Emits `ops` for one instruction of a body, each but the first when
-/// `mapped_first` holds mapped to that instruction's origin, as the
-/// first already is. Returns `mapped` for the next part.
-fn emit_mapped<'a>(
-    body: &mut wasm_encoder::Function,
-    mut mapped: Option<(&'a mut Vec<crate::InstructionOrigin>, Option<u32>)>,
-    ops: impl IntoIterator<Item = WasmInstruction<'static>>,
-    mapped_first: bool,
-) -> Option<(&'a mut Vec<crate::InstructionOrigin>, Option<u32>)> {
-    for (k, op) in ops.into_iter().enumerate() {
-        if let Some((list, origin)) = &mut mapped
-            && (k > 0 || !mapped_first)
-        {
-            list.push(crate::InstructionOrigin {
-                // ruled out: V8 and wasmtime refuse a module over 1 GiB,
-                // so an offset in one of its bodies fits a `u32`.
-                offset: u32::try_from(body.byte_len()).expect("offset"),
-                origin: *origin,
-            });
-        }
-        body.instruction(&op);
-    }
-    mapped
 }
 
 fn function_origin(
