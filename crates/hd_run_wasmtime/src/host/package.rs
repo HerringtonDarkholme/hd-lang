@@ -842,6 +842,44 @@ fn handle_number(params: &[wasmtime::Val]) -> wasmtime::Result<u32> {
     Ok(u32::try_from(int_arg(params, 0)?).unwrap_or(0))
 }
 
+/// Links each package host method import of an instance that binds no
+/// provider: a program thread's (`module.rt.thread.spawn`) or a worker's
+/// (`std-remote.workers.host`). Its import still names the method, so the
+/// instance links; a call traps. ruled out: a call. The code such an
+/// instance runs is a crossing closure, which has no requirement row
+/// (`std-thread.background`, `std-remote.workers.run`), and no provider
+/// value is `Send` or `Wire`, so nothing it runs reaches a provider.
+/// Records each import in `defined`, so `define` leaves it.
+///
+/// Cost: one pass over the module's imports, one lookup each.
+pub(crate) fn define_absent(
+    linker: &mut Linker<Host>,
+    module: &wasmtime::Module,
+    package: Option<&Package>,
+    defined: &mut HashSet<(String, String)>,
+) -> Result<(), String> {
+    let Some(package) = package else {
+        return Ok(());
+    };
+    for import in module.imports() {
+        let (m, n) = (import.module(), import.name());
+        let (Some(_), Some(ty)) = (package.imports.call(m, n), import.ty().func().cloned()) else {
+            continue;
+        };
+        let label = format!("{m} {n}");
+        linker
+            .func_new(m, n, ty, move |_, _, _| {
+                Err(Stop::Contract(format!(
+                    "the host method import {label} was called on an instance with no providers"
+                ))
+                .into())
+            })
+            .map_err(|e| format!("{e:#}"))?;
+        defined.insert((m.to_owned(), n.to_owned()));
+    }
+    Ok(())
+}
+
 /// Defines each module import of a method that preflight linked to
 /// its provider, and records it in `defined`. Every other described import
 /// is left to `define`, which names it. A suspending method is two

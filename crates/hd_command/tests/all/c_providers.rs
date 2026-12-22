@@ -121,6 +121,66 @@ fn a_c_provider_binds_every_value_table_row_and_destroys_at_close() {
     assert!(stderr.contains("probe destroyed"), "{stderr}");
 }
 
+/// A program with a C provider starts real threads (#3339): a thread's
+/// instance links the provider's imports with no provider behind them
+/// (`module.rt.thread.spawn`, `cli.host.c.thread`), so `background!`
+/// does not fall back to the calling thread (`std-thread.background.here`
+/// is only for a host that starts no threads). The closure waits for a
+/// flag that another task sets, which it sees only when it runs on
+/// another thread; on the calling thread it gives up after a bounded spin.
+#[test]
+fn a_program_with_a_c_provider_runs_background_work_on_another_thread() {
+    let trait_text = include_str!("c_providers/main.hd")
+        .split("pub fn main")
+        .next()
+        .expect("the probe trait");
+    let main = format!(
+        "use std.remote.Workers\nuse std.sync.{{Arc, Atomic}}\nuse std.task.join\nuse std.thread.background\n\n{trait_text}{}",
+        r#"fn wait_for(flag: Arc[Atomic[u32]]) -> bool:
+    for _ in 0..100000000:
+        if flag.get().load(.SeqCst) == 1:
+            return true
+    false
+
+fn waiter!(flag: Arc[Atomic[u32]]) -> bool:
+    background!(fn() -> bool: wait_for(flag))
+
+fn setter!(flag: Arc[Atomic[u32]]) -> void:
+    flag.get().store(1, .SeqCst)
+
+pub fn main!() -> void $ Console + Probe + Workers:
+    println("narrow ${$.use(Probe).narrow()}")
+    flag := Arc::new(Atomic::new(0u32))
+    let (seen, _) = join!(waiter(flag.clone()), setter(flag))
+    println("on another thread: $seen")
+    side := u32(21)
+    println($.use(Workers).run!(fn() -> u32: side * 2).unwrap_or(0))
+"#
+    );
+    let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "c-provider-thread");
+    let dir = root.path();
+    std::fs::create_dir_all(dir.join("src")).expect("src");
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"probe_app\"\n\n[host]\n\"main.Probe\" = { c = \"hd_probe\" }\n\n[capabilities]\nConsole = true\nWorkers = true\n\"pkg.main.Probe\" = true\n",
+    )
+    .expect("manifest");
+    std::fs::write(dir.join("src/main.hd"), main).expect("main");
+    let built = hd(dir, &["build"]);
+    assert!(built.status.success(), "{}", text(&built.stdout));
+    build_library(dir, &hash(dir), 1, "hd_probe_Probe");
+    let run = hd(dir, &["run"]);
+    assert!(run.status.success(), "{}", text(&run.stderr));
+    // A worker is another instance of the module, which links the
+    // provider's imports the same way (`std-remote.workers.host`).
+    assert_eq!(
+        text(&run.stdout),
+        "narrow -7\non another thread: true\n42\n"
+    );
+    // No thread instance failed to start, and the provider was destroyed once.
+    assert_eq!(text(&run.stderr), "probe destroyed\n");
+}
+
 /// `hd install` copies the C library into the installation and records
 /// its SHA256 (`cli.install.c-provider-copy`). The installed command binds the
 /// copy with no package directory left, from a portable and from a native
