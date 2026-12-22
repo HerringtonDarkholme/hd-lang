@@ -275,7 +275,7 @@ pub fn main!() -> void $ Console:
 ```
 
 `Arc` also has `get_mut` (when no other holder exists), `try_unwrap`,
-`ptr_eq` and `downgrade` to a `Weak`. The [std.sync page](../reference/std/sync.md) has them all.
+`ptr_eq` and `downgrade` to a `Weak`. `hd doc std.sync.Arc` lists them all.
 
 Pick a lock by what the holder does while it holds it. `Mutex` is for
 threads with short bodies: `lock` blocks the thread, its body cannot

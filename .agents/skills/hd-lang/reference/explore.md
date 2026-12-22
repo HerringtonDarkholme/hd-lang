@@ -12,17 +12,15 @@ authority: when this skill and `hd` disagree, `hd` is right.
 3. **A probe.** Pipe a few lines to `hd` and see what happens:
    `echo 'println(debug([3, 1, 2].sorted()))' | hd`. A probe answers
    "does this check" and "what does this print" faster than any page.
-4. **The std pages**: grep [reference/std/](std/README.md) for a name
-   or a job word, as in `grep -n 'fn trim' reference/std/*.md`. Each page
-   is what `hd doc` prints for one std module.
+4. **`hd doc`**: `hd doc std`, then `hd doc std.MODULE`, then the item;
+   `pkg` and `dep.KEY` in a package ([cli](../cli.md#find-out-instead-of-guessing)).
 5. **The std source**, for bodies and edge cases: `grep -rn 'fn trim' "$STD"`,
    with `$STD` from the line in [the std source](#the-std-source).
-6. **`hd doc NAME`** for your own package, inside it: `hd doc pkg.cart.total`.
-7. **The topic's page in this skill.** [SKILL.md](../SKILL.md) routes by
+6. **The topic's page in this skill.** [SKILL.md](../SKILL.md) routes by
    situation.
-8. **[limitations.md](limitations.md)**: what hd can't do yet, and what
+7. **[limitations.md](limitations.md)**: what hd can't do yet, and what
    to do instead.
-9. **The hd-lang sources** online:
+8. **The hd-lang sources** online:
    - the [specification](https://github.com/HerringtonDarkholme/hd-lang/blob/main/spec/README.md):
      exact rules, one chapter per topic, with examples;
    - the [std specification](https://github.com/HerringtonDarkholme/hd-lang/tree/main/spec/std):
@@ -48,7 +46,7 @@ STD=$(for d in "$HD_STD" "$(dirname "$(command -v hd)")/lib/std" "$(git rev-pars
 Then search it: `grep -rn 'fn retry' "$STD"`, or open `"$STD"/task.hd`.
 A module's file is its path: `std.collections.list` is
 `collections/list.hd`, and `std.crypto` is `crypto/mod.hd`. An empty
-result means no tree on disk: read the source online (step 9).
+result means no tree on disk: read the source online (step 8).
 
 ## Spec chapters by topic
 
@@ -71,6 +69,6 @@ result means no tree on disk: read the source online (step 9).
 
 ## When to stop
 
-After two failed attempts at one error, and once the std pages, the
+After two failed attempts at one error, and once `hd doc`, the
 source and a probe have not settled it, stop. Say what you tried, what `hd` reported, and
 what you need, instead of trying a third guess.

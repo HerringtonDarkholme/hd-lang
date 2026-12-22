@@ -9,7 +9,6 @@ From the repository root:
 ```sh
 bash scripts/hd-tools.sh check-spec
 bash scripts/hd-tools.sh diagnostic-codes --check
-bash scripts/hd-tools.sh gen-std-api [--check] [--hd /path/to/current-main/hd]
 bash scripts/hd-tools.sh spec phase-audit --json
 bash scripts/hd-tools.sh spec counts --by kind
 bash scripts/hd-tools.sh spec refs data.embed.width
@@ -78,24 +77,6 @@ Shared document handling is `src/doc_files.hd`.
 
 See [Spec Text Tools](spec.md) for the specification task options and examples.
 Chapter prefix metadata lives in `tools/chapter-prefixes.json`.
-
-`gen-std-api` writes the skill's std pages: `reference/std/MODULE.md` is
-exactly what `hd doc --all std.MODULE` prints, for every std module but the root
-and the std-only `std.rt`, and `reference/std/README.md` indexes them with
-each module's documentation summary. It runs one `hd doc` per module and
-removes a page whose module is gone. `--check` changes nothing and fails on
-a differing, missing or extra file. Local `check-spec` checks the pages
-when an SDK matches `lib/std`, and prints one skip notice otherwise. CI's
-**Test / Build** job runs the strict `gen-std-api --check` after packaging
-the main SDK. The dependent **Test / Checks** job uses
-`check-spec --skip-std-api` to avoid repeating that check.
-The task runs on stage0 but selects a current-main SDK for `hd doc`:
-`target/tools/hd`, then `target/release/hd`, then `target/debug/hd`. `--hd` or
-`HD_DOC` overrides the binary; `HD_DOC_STD` overrides its adjacent `lib/std`.
-Relative overrides use the repository root. The SDK's source files must match
-`lib/std`; neither this task nor `check-spec` builds a compiler. For a local
-native build, use `std-assets native BUILD_JSON DESTINATION` to prepare its
-matching adjacent std tree when necessary.
 
 Removed-forms uses `std.url.Url.path`, as the owner chose: escapes are decoded,
 queries are excluded, and a literal `+` is preserved. It does not contain its
