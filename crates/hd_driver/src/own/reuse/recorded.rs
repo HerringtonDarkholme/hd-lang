@@ -256,6 +256,7 @@ impl Recorded {
             | Kind::Constants
             | Kind::Caller
             | Kind::Decl
+            | Kind::ThreadGuard
             | Kind::BodyDecls => Hash128::default(),
         }
     }

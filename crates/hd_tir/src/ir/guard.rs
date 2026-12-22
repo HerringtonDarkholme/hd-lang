@@ -29,12 +29,19 @@ pub struct Guards(Vec<Implies>);
 impl Guards {
     #[must_use]
     pub fn new(b: &Body, is_guard: impl Fn(DefId) -> bool) -> Self {
+        Self::indexed(b, |_, d| is_guard(d))
+    }
+
+    /// Like [`Self::new`], naming each query by its call row so a
+    /// stored analysis can validate just the answers it used.
+    #[must_use]
+    pub fn indexed(b: &Body, mut is_guard: impl FnMut(usize, DefId) -> bool) -> Self {
         let guard: Vec<bool> = (0..b.len())
             .map(|i| {
                 b.tags[i] == Tag::Call
                     && matches!(
                         b.callee(i),
-                        Some(Callee::Item { def, .. }) if is_guard(def)
+                        Some(Callee::Item { def, .. }) if is_guard(i, def)
                     )
             })
             .collect();

@@ -10,7 +10,7 @@
 use hd_types::AdtId;
 pub mod defaults;
 pub mod dyn_graph;
-mod effects;
+pub mod effects;
 use effects::{Action, Effect};
 pub mod facts;
 pub mod instance;
@@ -60,6 +60,11 @@ pub trait ProgramEnv: LayoutEnv {
     /// Collection follows the implicit call only in a reachable instance,
     /// as rustc's mono collector follows backend-inserted helper calls.
     fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId>;
+
+    /// One collection's saved requests, indexed by instance and body.
+    fn effect_store(&self, _root: DefId) -> Option<Box<dyn effects::Store + '_>> {
+        None
+    }
 
     fn body(&self, def: DefId) -> Option<&Body>;
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
@@ -1666,7 +1671,19 @@ enum Picked {
     Builtin,
 }
 
+/// A method's declaration names its trait. Include the full applied
+/// arguments and any fixed implementation choice, even for builtins.
+type MethodKey = (DefId, Ty, TyList, Option<DefId>);
+
 struct Cx<'a> {
+    // Like rustc's fn_sig and resolve_instance_raw queries, share the
+    // signature and the resolved instance separately. Cost: one entry
+    // per distinct applied signature or resolution in this collection.
+    signatures: HashMap<(DefId, TyList, Ty), Hash128>,
+    methods: HashMap<MethodKey, CallTarget>,
+    direct: HashMap<(DefId, TyList), CallTarget>,
+    unsupplied: HashSet<(DefId, Ty)>,
+    effects: Option<Box<dyn effects::Store + 'a>>,
     pool: &'a InternPool,
     env: &'a dyn ProgramEnv,
     solver: &'a dyn Solver,
@@ -2365,6 +2382,24 @@ impl Cx<'_> {
 
     /// The target of a call of `def` at full arguments `args`.
     fn target(&mut self, def: DefId, args: TyList, parent: InstId) -> StageResult<CallTarget> {
+        if let Some(hit) = self.direct.get(&(def, args)) {
+            return Ok(hit.clone());
+        }
+        let target = self.resolve_direct(def, args, parent)?;
+        // Only registered instances: the first push has already checked
+        // growth and recorded the parent. Dispatchers can still be pending.
+        if target.kind == TargetKind::Instance && self.target_ids.contains_key(&target.key) {
+            self.direct.insert((def, args), target.clone());
+        }
+        Ok(target)
+    }
+
+    fn resolve_direct(
+        &mut self,
+        def: DefId,
+        args: TyList,
+        parent: InstId,
+    ) -> StageResult<CallTarget> {
         let ret = self.env.ret(def).unwrap_or(Ty::VOID);
         if let Some(key) = self.env.intrinsic(def).filter(|k| {
             matches!(
@@ -2970,7 +3005,13 @@ impl Cx<'_> {
     ) -> StageResult<Option<CallTarget>> {
         let key = (method, self_ty);
         if !self.out.supplied.contains_key(&key) {
+            // A later family may register this method, so check the
+            // live table above before using a negative factory answer.
+            if self.unsupplied.contains(&key) {
+                return Ok(None);
+            }
             let Some(bodies) = self.env.supplied_body(method, self_ty)? else {
+                self.unsupplied.insert(key);
                 return Ok(None);
             };
             // Register the whole family before any body is scanned: directories
@@ -3136,6 +3177,26 @@ impl Cx<'_> {
     /// The target of a trait method at a concrete self type: the impl's
     /// method, the trait's default body, or a built-in lowering.
     fn method_target(
+        &mut self,
+        trait_: DefId,
+        method: DefId,
+        self_ty: Ty,
+        targs: &[Ty],
+        choice: Option<DefId>,
+        parent: InstId,
+    ) -> StageResult<CallTarget> {
+        let key = (method, self_ty, self.pool.list(targs), choice);
+        if let Some(hit) = self.methods.get(&key) {
+            return Ok(hit.clone());
+        }
+        let target = self.resolve_method(trait_, method, self_ty, targs, choice, parent)?;
+        if target.kind == TargetKind::Instance && self.target_ids.contains_key(&target.key) {
+            self.methods.insert(key, target.clone());
+        }
+        Ok(target)
+    }
+
+    fn resolve_method(
         &mut self,
         trait_: DefId,
         method: DefId,
@@ -3671,22 +3732,36 @@ impl Cx<'_> {
 
     /// What a code entry reads of a call's target: the callee's identity,
     /// instance and signature (walking skeleton, SK-3).
+    /// The key is call-specific (e.g. promoted and ordinary copies).
+    /// Only the substituted signature is shared. Builtins can have the
+    /// same empty argument list and different result types.
     fn hash_target(&mut self, t: &CallTarget, reps: &mut StableHasher) {
-        let (pool, env) = (self.pool, self.env);
-        let memo = &mut self.canons;
-        reps.hash(env.path_hash(t.item));
         reps.hash(t.key);
-        let ph = |d: DefId| env.path_hash(d);
-        reps.hash(canon(pool, &ph, memo, t.ret));
-        for p in env.params(t.item).unwrap_or_default() {
-            reps.hash(canon(pool, &ph, memo, subst(pool, env, t.item, t.args, p)));
-        }
-        for b in env.bounded(t.item).unwrap_or_default() {
-            reps.u8(u8::from(b));
-        }
-        for k in env.row_keys(t.item, t.args) {
-            reps.hash(canon(pool, &ph, memo, k));
-        }
+        let (pool, env, memo) = (self.pool, self.env, &mut self.canons);
+        let sig = self
+            .signatures
+            .entry((t.item, t.args, t.ret))
+            .or_insert_with(|| {
+                let mut h = StableHasher::new("callee-signature-v1");
+                let ph = |d: DefId| env.path_hash(d);
+                h.hash(ph(t.item));
+                h.hash(canon(pool, &ph, memo, t.ret));
+                let params = env.params(t.item).unwrap_or_default();
+                h.len(params.len());
+                for p in params {
+                    h.hash(canon(pool, &ph, memo, subst(pool, env, t.item, t.args, p)));
+                }
+                let bounds = env.bounded(t.item).unwrap_or_default();
+                h.len(bounds.len());
+                for b in bounds {
+                    h.u8(u8::from(b));
+                }
+                for k in env.row_keys(t.item, t.args) {
+                    h.hash(canon(pool, &ph, memo, k));
+                }
+                h.finish()
+            });
+        reps.hash(*sig);
     }
 
     /// What an item body's code reads of its own signature, which its TIR
@@ -4020,9 +4095,16 @@ impl Cx<'_> {
         // scanned again if a thread starts.
         let threads = self.out.threads;
         let scope = own_sub.zip(subs.as_ref().map(|s| s.as_slice()));
-        let effects = effects::scan(body, scope, threads, |d| {
-            env.intrinsic(d).as_deref() == Some("threads_reachable")
-        });
+        let input = effects::Scan {
+            instance: self.out.table.key[id.idx()],
+            body,
+            scope,
+            threads,
+        };
+        let effects = match &mut self.effects {
+            Some(store) => store.effects(input)?,
+            None => input.run(|d| env.intrinsic(d).as_deref() == Some("threads_reachable")),
+        };
         for Effect {
             at: ix,
             first,
@@ -4773,6 +4855,11 @@ fn collect_roots(
     planner: &dyn Planner,
 ) -> StageResult<Result<Collected, TooDeep>> {
     let mut cx = Cx {
+        signatures: HashMap::default(),
+        methods: HashMap::default(),
+        direct: HashMap::default(),
+        unsupplied: HashSet::default(),
+        effects: root.and_then(|d| env.effect_store(d)),
         pool,
         env,
         solver,
@@ -4839,6 +4926,9 @@ fn collect_roots(
     }
     cx.out.callee_reps.resize(cx.out.table.len(), Hash128(0));
     cx.fold_slot_facts();
+    if let Some(store) = cx.effects {
+        store.finish();
+    }
     let mut out = cx.out;
     out.calls.resize_with(out.table.len(), HashMap::default);
     if work::reps_wanted() {
