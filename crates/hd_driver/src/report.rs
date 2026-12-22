@@ -116,6 +116,9 @@ pub struct Counters {
     /// Of those, the probes a walk made one at a time, for a node no
     /// prefetch probed first (#2637).
     pub owned_serial_probes: usize,
+    /// Dev bodies prepared in a batch of independent instances (#3351).
+    /// Counts work eligible for parallel execution even on one thread.
+    pub batched_inlines: usize,
     /// How many bodies' elaborated form the build verified
     /// (`hd_tir::ir::verify_owned`): one per body the ownership
     /// passes ran on, in a build that verifies them; none in any other.

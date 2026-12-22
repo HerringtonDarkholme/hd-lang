@@ -285,6 +285,35 @@ mod owned_cache_tests {
         )
     }
 
+    /// The independent leaves are all in batches, once each, even on
+    /// one worker. An edit above the fan-out reuses those same bodies.
+    #[test]
+    fn dev_walk_batches_independent_inlining() {
+        for width in [8, 32] {
+            let first = fan_out(width, 1);
+            let second = fan_out(width, 2);
+            let mut reference = None;
+            for jobs in [Some(1), Some(8)] {
+                let store = MemoryStore::default();
+                let cold = build(&store, &first, BuildProfile::Checked, jobs);
+                let batched = cold.counters.batched_inlines;
+                assert!(
+                    batched >= width * width,
+                    "{width} at {jobs:?} jobs: {batched}"
+                );
+                assert!(batched <= cold.counters.miss("owned") + cold.counters.uncached_owned);
+                let warm = build(&store, &second, BuildProfile::Checked, jobs);
+                assert_eq!(warm.counters.miss("owned"), 1);
+                assert_eq!(warm.counters.batched_inlines, 0);
+                let results = (cold.wasm, warm.wasm, batched);
+                if let Some(expected) = &reference {
+                    assert!(expected == &results, "worker count changed width {width}");
+                }
+                reference = Some(results);
+            }
+        }
+    }
+
     /// After an edit of `main` alone, the callees of each body the walk
     /// takes from the store were probed when it took it: the probes a walk
     /// makes one at a time do not grow with the bodies `main` reaches.
