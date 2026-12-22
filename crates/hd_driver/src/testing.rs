@@ -37,7 +37,8 @@ pub mod positions {
             crate::positions::read_frames(bytes)?
                 .0
                 .into_iter()
-                .map(|(path, name, hidden)| (path, (name, hidden)))
+                .flatten()
+                .map(|(path, name, flags)| (path, (name, flags & crate::positions::HIDDEN != 0)))
                 .collect(),
         )
     }

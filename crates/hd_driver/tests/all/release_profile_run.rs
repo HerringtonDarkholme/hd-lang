@@ -81,6 +81,55 @@ fn one_file(text: &str) -> MemorySources {
     src
 }
 
+/// #3352: one check entry and position pool can serve both profiles.
+/// The inactive body must not take the active body's path or anchors.
+#[test]
+fn configured_range_panic_has_the_active_profiles_source_line() {
+    let store = MemoryStore::default();
+    let src = one_file(include_str!("programs/release_profile_run/step.hd"));
+    let mut pool = hd_driver::PositionPool::default();
+    let ops = include_str!("../../../../lib/std/ops.hd");
+    let panic_line = ops
+        .lines()
+        .position(|l| l.contains("unbounded range step exceeds"))
+        .unwrap()
+        + 1;
+    for profile in [
+        BuildProfile::Checked,
+        BuildProfile::Release,
+        BuildProfile::Checked,
+    ] {
+        let output = program(&store, &src, profile);
+        let wasm = output.wasm.as_ref().expect("wasm");
+        let ran = run_wasm("configured-step", wasm);
+        let positions = output.positions(&mut pool);
+        let item = "std/ops/range_step_forward";
+        let table = hd_run::frames::LineTable::parse(wasm).expect("line table");
+        let lines: Vec<_> = table
+            .functions()
+            .into_iter()
+            .flat_map(|(_, _, rows)| rows.into_iter().flatten())
+            .filter(|a| a.item == item)
+            .filter_map(|a| positions.line(item, a.inst))
+            .collect();
+        if profile == BuildProfile::Checked {
+            panics("configured-step", &ran, "integer-overflow");
+            assert!(
+                lines
+                    .iter()
+                    .any(|(file, line)| file.ends_with("ops.hd") && *line as usize == panic_line),
+                "{lines:?}"
+            );
+        } else {
+            assert!(ran.status.success());
+            // A wrapping step need not emit a trapping instruction.
+            // Ask for the selected body's source directly.
+            let (_, line) = positions.line(item, 0).expect("release body");
+            assert!(line as usize > panic_line, "{line}");
+        }
+    }
+}
+
 const NEXT: &str = include_str!("programs/release_profile_run/next.hd");
 
 /// Debug, then release, then debug again from one store: each build runs
