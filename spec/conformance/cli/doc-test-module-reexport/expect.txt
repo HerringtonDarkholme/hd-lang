@@ -1,0 +1,6 @@
+# A doc test in a module that publishes a child with `pub use pkg.{tax}`
+# builds alone, and its program keeps `pkg.tax`, so the facade is no
+# re-export loop (module.use.facade.module, cli.test.doc.default).
+run: hd test
+exit: 0
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored

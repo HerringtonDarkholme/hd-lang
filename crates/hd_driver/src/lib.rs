@@ -4481,11 +4481,28 @@ fn walk_uses(
         let roots = table.use_roots(ModuleId::from_raw(u32_of(m)));
         let file = files.get(table, m, || read_text(sources, &table.sources[m].1));
         let uses = written_refs(&file, &roots).0;
-        for u in uses
-            .iter()
-            .map(|r| &r.path)
-            .chain(&written_test_uses(&file.test_uses, &roots))
-        {
+        let mut child = String::new();
+        for r in &uses {
+            if let Some(id) = table.module_of_use(&r.path) {
+                stack.push(id.idx());
+            }
+            // A grouped name may be a module: `pub use pkg.{tax}` publishes
+            // the child `pkg.tax` (`module.use.facade.module`), and any
+            // other `M.{child}` is resolved, and refused, knowing `M.child`
+            // is a module. Either way resolution reads that the module
+            // exists, so the closure keeps it, as the whole-package build
+            // does.
+            for (name, _) in r.names.iter().filter(|_| r.grouped) {
+                child.clear();
+                child.push_str(&r.path);
+                child.push('.');
+                child.push_str(name);
+                if let Some(id) = table.module(&child) {
+                    stack.push(id.idx());
+                }
+            }
+        }
+        for u in &written_test_uses(&file.test_uses, &roots) {
             if let Some(id) = table.module_of_use(u) {
                 stack.push(id.idx());
             }

@@ -1,0 +1,4 @@
+use pkg.{one}
+
+it("one alone"):
+    assert_equal(one(), 1)

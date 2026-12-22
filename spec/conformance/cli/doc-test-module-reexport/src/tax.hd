@@ -1,0 +1,3 @@
+## Sales tax.
+pub fn vat(cents: i32) -> i32:
+    cents / 5

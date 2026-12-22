@@ -1,0 +1,13 @@
+## A shop.
+
+pub use pkg.{tax}
+
+## One.
+##
+## ```hd
+## use pkg.{one}
+##
+## assert_equal(one(), 1)
+## ```
+pub fn one() -> i32:
+    1

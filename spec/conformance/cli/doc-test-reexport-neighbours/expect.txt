@@ -1,0 +1,16 @@
+# Each doc test and a lone integration test file builds only what it uses
+# (cli.package.file); that keeps every module a grouped name names: the
+# facades `pkg.{tax, shop}` and the nested `pkg.shop.{till}`, an item
+# re-exported through `pub use`, and a renamed re-export `vat as levy`.
+run: hd test
+exit: 0
+stdout: test result: ok. 4 passed; 0 failed; 0 ignored
+run: hd test src/shop.hd
+exit: 0
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+run: hd test src/tax.hd
+exit: 0
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+run: hd test tests/a.hd
+exit: 0
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored

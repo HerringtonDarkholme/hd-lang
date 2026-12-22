@@ -1,0 +1,15 @@
+## The shop floor.
+
+pub use pkg.shop.{till}
+
+## Opens the shop.
+##
+## ```hd
+## use pkg.shop.{open}
+## use pkg.shop.till.{count}
+##
+## assert(open())
+## assert_equal(count(), 0)
+## ```
+pub fn open() -> bool:
+    true

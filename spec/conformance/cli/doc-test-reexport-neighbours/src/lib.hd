@@ -1,0 +1,14 @@
+## A shop.
+
+pub use pkg.{tax, shop}
+pub use pkg.tax.{vat, vat as levy}
+
+## One.
+##
+## ```hd
+## use pkg.{one, levy}
+##
+## assert_equal(one() + levy(5), 2)
+## ```
+pub fn one() -> i32:
+    1
