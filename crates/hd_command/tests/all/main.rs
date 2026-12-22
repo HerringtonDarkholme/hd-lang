@@ -110,6 +110,7 @@ mod property_tests;
 mod reproducible_build;
 mod resource_limits;
 mod run;
+mod run_record;
 mod same_size_edit;
 #[cfg(unix)]
 mod signals;
