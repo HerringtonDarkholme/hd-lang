@@ -1,0 +1,18 @@
+# @dump: functions
+# @build: release
+# A skipped member's facts are known, so its record is regular and the
+# walker's rest test folds (#3337): the derived serializer writes through
+# the trusted writer and links no checking writer or inline-key cache,
+# the functions a record with no facts links.
+use std.encoding.{Serialize, skip}
+use std.encoding.json.encode
+
+@derive(Serialize)
+struct Row:
+    id: i64
+    @skip()
+    cache: i64
+    name: string
+
+pub fn main() -> void $ Console:
+    println(encode(Row { id: 1, cache: 9, name: "x" }).expect("JSON value is writable"))

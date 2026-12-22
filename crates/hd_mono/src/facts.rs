@@ -30,6 +30,12 @@ pub trait SourceEnv {
         None
     }
     fn fact_type_hash(&self, ty: Ty) -> Hash128;
+    /// Whether `ty` is a member or variant handle (`Field`, `Variant`), or
+    /// a shared reference to one or to its record: a pointer to the static
+    /// record a generated factory builds, whose facts a proof can know.
+    fn fact_handle_type(&self, _ty: Ty) -> bool {
+        false
+    }
     /// [`Builder::forwards`]: the start's instance at the fact list type
     /// and what it forwards to, whose call or copy a body the inliner has
     /// run over may hold in place of the start. Only a proof over such a
@@ -471,6 +477,25 @@ impl Origins {
         match self.nodes.get(origin as usize)? {
             Node::Items(items) => Some(items.is_empty()),
             _ => None,
+        }
+    }
+
+    /// The fact list a lookup on the `Facts` at `origin`, or a borrow of
+    /// it, reads ([`Self::shared_items`]).
+    #[must_use]
+    pub fn read_list(&self, origin: Origin) -> Origin {
+        self.shared_items(origin)
+    }
+
+    /// Whether `list` is a known fact list whose items are all literal
+    /// records, so reading it evaluates no fact expression.
+    #[must_use]
+    pub fn literal_list(&self, list: Origin) -> bool {
+        match self.nodes.get(list as usize) {
+            Some(Node::Items(items)) => items
+                .iter()
+                .all(|&i| matches!(self.nodes.get(i as usize), Some(Node::Literal(..)))),
+            _ => false,
         }
     }
 

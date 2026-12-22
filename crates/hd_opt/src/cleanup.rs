@@ -67,16 +67,17 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
 
     /// Whether the call at `i` writes nothing, so its unread result goes.
     /// A facts factory builds a record of type facts and runs no user
-    /// code. A handle factory's record evaluates its fields' annotations,
-    /// which may write (`@stamp()`); only `drop_unread_records` drops one,
-    /// once `inert_handle` proves it runs nothing and keys the body on
-    /// that proof.
+    /// code; a fact lookup (`Facts.find`) only reads the shared list and
+    /// copies what it finds. A handle factory's record evaluates its
+    /// fields' annotations, which may write (`@stamp()`); only
+    /// `drop_unread_records` drops one, once `inert_handle` proves it runs
+    /// nothing and keys the body on that proof.
     fn quiet_call(&self, b: &Body, i: usize) -> bool {
         b.tags[i] == hd_tir::Tag::Call
             && matches!(
                 b.callee(i),
                 Some(hd_tir::ir::Callee::Item { def, .. })
-                    if self.facts_factory(def)
+                    if self.facts_factory(def) || self.reads_fact(def)
             )
     }
 

@@ -17,7 +17,6 @@ app/main/main#0
 app/main/impl Weigh for Row by Structure.structure handle 0 4#0
 std/rt.alloc/move_table#0
 app/main/impl Weigh for Row by Structure.structure handle 0 4#2
-std/meta/impl Facts.find#0 [app.main.Weight]
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0

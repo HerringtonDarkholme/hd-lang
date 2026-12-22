@@ -202,10 +202,15 @@ impl Cx<'_> {
         else {
             return Vec::new();
         };
+        let proof = self.env.fact_proof_env();
         let declared = admission.direct.entry((item, args)).or_insert_with(|| {
             self.env.params(item).unwrap_or_default().iter().map(|&ty| {
                 let ty = subst(self.pool, self.env, item, args, ty);
-                ty == facts_ty || matches!(self.pool.get(ty), TyData::Ref { inner, mutable: false, counted: false } if inner == facts_ty)
+                ty == facts_ty
+                    || matches!(self.pool.get(ty), TyData::Ref { inner, mutable: false, counted: false } if inner == facts_ty)
+                    // A member or variant handle carries its facts behind
+                    // one static record (#3337).
+                    || proof.is_some_and(|env| env.fact_handle_type(ty))
             }).collect()
         });
         let flags = admission.useful.get(&base).or_else(|| {

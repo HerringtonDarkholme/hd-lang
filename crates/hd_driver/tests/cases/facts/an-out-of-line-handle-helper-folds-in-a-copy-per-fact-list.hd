@@ -1,0 +1,55 @@
+# @dump: functions stdout
+# @build: release
+# A helper the inliner never copies takes a member handle. Collection makes
+# one copy of it per distinct fact list it is passed (#3337), as for a
+# `Facts` argument, and each copy's lookup folds, so no `Facts.find` is
+# linked.
+use std.meta.{annotate, inline, Structure, Field, Variant, Describer}
+
+@annotate(.Field)
+struct Mark:
+    n: i64
+
+fn mark(n: i64) -> Mark:
+    Mark { n: n }
+
+trait Count:
+    fn count() -> i64
+
+struct Counter:
+    n: i64
+
+@inline(.Never)
+fn marked[S, F](h: Field[S, F]) -> bool:
+    h.fact::[Mark]().is_some()
+
+impl[S] Describer[S] for Counter:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        if marked(h):
+            self.n += 1
+        .Ok(())
+
+impl[T] Count for T by Structure:
+    fn count() -> i64:
+        let mut c = Counter { n: 0 }
+        _ := T::describe(&mut c)
+        c.n
+
+@derive(Count)
+struct Plain:
+    id: i64
+    name: string
+
+@derive(Count)
+struct Marked:
+    @mark(1)
+    id: i64
+    name: string
+
+pub fn main() -> void $ Console:
+    println("${Plain::count() * 10 + Marked::count()}")
