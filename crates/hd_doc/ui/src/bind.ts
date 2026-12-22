@@ -1,4 +1,4 @@
-// Correlated highlighting (HD_DOC.md I2). A token marked `data-bind` lights
+// Correlated highlighting (DESIGN.md I2). A token marked `data-bind` lights
 // up every token with the same key in its own signature or example, with a
 // translucent pink background. A generic's declaring occurrence carries its
 // bound in `data-bound`, so the preview can show the constraints that apply,

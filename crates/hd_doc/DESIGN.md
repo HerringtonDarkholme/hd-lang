@@ -1,6 +1,6 @@
 # Design principles
 
-**hd API documentation · Generator and reader specification · Draft for review**
+**hd API documentation: the generator's and the reader's specification.** Code cites its sections by number (I1 to I6).
 
 1. **Let readers start with the documentation.** Put the qualified name, authored prose and examples first. Keep package and module introductions fully visible at every viewport width.
 2. **Let the signature carry meaning.** Link the symbols in the signature. Add a separate element only when it conveys something the signature cannot readily show, such as who implements a trait.

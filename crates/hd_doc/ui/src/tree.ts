@@ -1,5 +1,5 @@
 // The module tree keeps its scroll position across pages in the same tab
-// (HD_DOC.md I6), and reveals the active module only when it would be off
+// (DESIGN.md I6), and reveals the active module only when it would be off
 // screen. Without storage it starts from the top.
 
 const KEY = "hd-doc-side";

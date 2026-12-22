@@ -1,4 +1,4 @@
-// Sticky controls and outline tracking (HD_DOC.md I6). The method toolbar
+// Sticky controls and outline tracking (DESIGN.md I6). The method toolbar
 // hides on a downward scroll and returns on an upward one, and never while
 // it holds focus. The rail marks the method being read, opens its group and
 // closes every other group the reader didn't toggle, including one the page

@@ -1,6 +1,6 @@
 // hd doc's interactive layer (crates/hd_doc/ui): the committed bundle matches
 // its sources and stays within the size budget, and the query language
-// matches what HD_DOC.md I3 says (#3317).
+// matches what crates/hd_doc/DESIGN.md I3 says (#3317).
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -29,7 +29,7 @@ test("the doc bundle stays within its gzipped budget", async () => {
   );
 });
 
-// The query language (HD_DOC.md I3), on real std signatures.
+// The query language (crates/hd_doc/DESIGN.md I3), on real std signatures.
 const list = "std.collections.List[T]";
 const signatures: Omit<Candidate, "qualified">[] = [
   { name: "pop", inputs: ["&mut " + list], output: "T?" },

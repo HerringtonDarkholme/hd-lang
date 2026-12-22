@@ -1,4 +1,4 @@
-// HD_DOC.md I5. The doc-test row and browser imports must both be known.
+// DESIGN.md I5. The doc-test row and browser imports must both be known.
 
 export interface Example {
   source: string;

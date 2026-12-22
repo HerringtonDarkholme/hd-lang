@@ -1,4 +1,4 @@
-// The one preview component (HD_DOC.md I1). Linked symbols, index rows, rail
+// The one preview component (DESIGN.md I1). Linked symbols, index rows, rail
 // entries, generic parameters and search results all render through
 // `previewCard`. The floating panel opens after a 300 ms pointer dwell on a
 // name, or on keyboard focus, stays open while the pointer or focus moves into
@@ -204,7 +204,7 @@ async function describe(trigger: HTMLElement): Promise<Sym | undefined> {
 
 async function open(trigger: HTMLElement): Promise<void> {
   const sym = await describe(trigger);
-  // A preview must add facts the trigger does not show (HD_DOC.md S5): a
+  // A preview must add facts the trigger does not show (DESIGN.md S5): a
   // record with neither a declaration nor a summary would repeat the name.
   if (
     !sym ||

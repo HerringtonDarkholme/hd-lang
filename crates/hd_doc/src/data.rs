@@ -1,4 +1,4 @@
-//! The data file beside each HTML page (#3318, `HD_DOC.md` "Shared
+//! The data file beside each HTML page (#3318, `DESIGN.md` "Shared
 //! semantic data"): the facts of the code the page shows, so the page
 //! carries none of its own. The schema is v1, as `ui/src/data.ts` types
 //! it. The renderer records each code block as it writes it ([`Shown`]):
@@ -967,7 +967,7 @@ fn numbered<'s>((i, l): (usize, &(bool, &'s str))) -> (u32, &'s str) {
 
 /// An example's one block and its facts: its whole code, without the
 /// hidden-line markers. The page shows that text in one code block, its
-/// hidden lines revealed in place by Show all code (`HD_DOC.md`, owner
+/// hidden lines revealed in place by Show all code (`DESIGN.md`, owner
 /// 2026-12-20), so the key and the offsets hold collapsed and expanded.
 fn example_block(code: &str, facts: &[(Spot, Fact)], links: &Links<'_>) -> (String, Block) {
     let raw: Vec<&str> = code.split('\n').collect();
