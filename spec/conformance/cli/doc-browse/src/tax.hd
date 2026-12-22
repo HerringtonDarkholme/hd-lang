@@ -1,0 +1,5 @@
+## Sales tax.
+
+## The tax on `cents`, at 20 percent.
+pub fn vat(cents: i32) -> i32:
+    cents / 5

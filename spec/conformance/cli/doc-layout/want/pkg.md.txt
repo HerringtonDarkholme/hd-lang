@@ -13,6 +13,9 @@ Use `pkg.Line.new` to make a line.
 
 `impl Line`
 
+### Construction
+Start here.
+
 ### `Line.new`
 
 ```hd
@@ -22,6 +25,9 @@ pub fn new(name: string) -> Line
 Makes a line.
 
 `impl Line`
+
+### Pricing
+Query a line.
 
 ### `Line.price`
 
@@ -68,36 +74,6 @@ pub trait Five:
     fn fourth(&self) -> i32
 ```
 
-### `Five.Item`
-
-```hd
-type Item
-```
-
-### `Five.first`
-
-```hd
-fn first(&self) -> i32
-```
-
-### `Five.second`
-
-```hd
-fn second(&self) -> i32
-```
-
-### `Five.third`
-
-```hd
-fn third(&self) -> i32
-```
-
-### `Five.fourth`
-
-```hd
-fn fourth(&self) -> i32
-```
-
 ## `Six`
 
 ```hd
@@ -108,42 +84,6 @@ pub trait Six:
     fn three(&self) -> i32
     fn four(&self) -> i32
     fn five(&self) -> i32
-```
-
-### `Six.Item`
-
-```hd
-type Item
-```
-
-### `Six.one`
-
-```hd
-fn one(&self) -> i32
-```
-
-### `Six.two`
-
-```hd
-fn two(&self) -> i32
-```
-
-### `Six.three`
-
-```hd
-fn three(&self) -> i32
-```
-
-### `Six.four`
-
-```hd
-fn four(&self) -> i32
-```
-
-### `Six.five`
-
-```hd
-fn five(&self) -> i32
 ```
 
 ## `Eight`
@@ -161,54 +101,6 @@ pub trait Eight:
 ```
 
 Eight methods start hidden behind their toggle.
-
-### `Eight.a`
-
-```hd
-fn a(&self) -> i32
-```
-
-### `Eight.b`
-
-```hd
-fn b(&self) -> i32
-```
-
-### `Eight.c`
-
-```hd
-fn c(&self) -> i32
-```
-
-### `Eight.d`
-
-```hd
-fn d(&self) -> i32
-```
-
-### `Eight.e`
-
-```hd
-fn e(&self) -> i32
-```
-
-### `Eight.f`
-
-```hd
-fn f(&self) -> i32
-```
-
-### `Eight.g`
-
-```hd
-fn g(&self) -> i32
-```
-
-### `Eight.h`
-
-```hd
-fn h(&self) -> i32
-```
 
 ## `Price`
 

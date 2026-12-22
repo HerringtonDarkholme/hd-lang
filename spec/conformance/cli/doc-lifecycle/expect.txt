@@ -11,7 +11,7 @@ stdout:
 stdout: **Deprecated:** call `pkg.join` instead
 stdout:
 stdout: Joins two titles.
-run: hd doc pkg.Draft
+run: hd doc --all pkg.Draft
 stdout: ## `Draft`
 stdout:
 stdout: ```hd
@@ -32,8 +32,6 @@ stdout: ```
 stdout:
 stdout: **Deprecated:** read `body`
 stdout:
-stdout: `impl Draft`
-stdout:
 stdout: ### `Draft.size`
 stdout:
 stdout: ```hd
@@ -43,7 +41,7 @@ stdout:
 stdout: **Deprecated.**
 stdout:
 stdout: The length of the body.
-run: hd doc old
+run: hd doc --all old
 stdout: # Module `old`
 stdout:
 stdout: **Deprecated:** use the root module

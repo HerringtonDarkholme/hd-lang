@@ -29,6 +29,18 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc NAME` now lists one level at a time: a module's items, or a
+  type's members, one line each. Use `hd doc --all NAME` for the whole
+  module page or type section. Name a dependency's root module
+  `dep.KEY`, not `dep.KEY.pkg`. A short name that matches several items
+  lists their full names, so pass a full one. Std names work outside a
+  package, and a std item prints its full documentation.
+- `hd doc` Markdown drops a field, variant or trait method that has no
+  documentation, since the declaration shows it; `hd doc NAME` still
+  finds it. A bare inherent `impl` head is dropped too. A module page's
+  heading names the module in full, as `std.collections`. Methods of
+  built-in types are named in full, as `std.text.string.split`.
+
 - `hd doc` Markdown, named lookups and the `llms` files now show full
   names such as `std.cmp.Ordering` in place of links. Read signatures
   from fenced `hd` blocks and use the HTML pages for clickable links.

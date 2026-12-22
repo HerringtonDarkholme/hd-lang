@@ -507,6 +507,19 @@ impl<'a> Links<'a> {
                 At::Item { .. } => return None,
             };
         }
+        // A built-in type's method is documented under the std module whose
+        // `impl` block declares it: `string.split` is `std.text.string.split`.
+        if let At::Item {
+            module,
+            name,
+            member: Some(member),
+        } = &mut at
+            && module.split('.').next() == Some("std")
+            && !self.ex.documents(module, &format!("{name}.{member}"))
+            && let Some(home) = self.ex.builtin_home(name, member)
+        {
+            *module = home;
+        }
         Some(at)
     }
 

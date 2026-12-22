@@ -1,0 +1,178 @@
+# Outside any package std names still work (cli.doc.local.package).
+# `hd doc std` lists each top-level module with its summary.
+run: hd doc std
+stdout: std.arena  Arenas: values of any type that live and die together.
+stdout: std.archive  Archive formats: tar streams and zip files.
+stdout: std.cli  Parse command-line options, flags and positional arguments and show usage.
+stdout: std.cmp  Comparing and ordering values: `std.cmp.Eq`, `std.cmp.PartialOrd`, `std.cmp.Ord` and `std.cmp.Ordering`.
+stdout: std.collections  The collection types: `std.collections.List`, `std.collections.Map`, `std.collections.Set`, `std.collections.Deque`, `std.collections.Heap`, and the views `std.collections.Span` and `std.collections.SpanMut`.
+stdout: std.compress  Compression and decompression of DEFLATE data, as raw DEFLATE, zlib or gzip.
+stdout: std.console  Print text, read from standard input, and test programs that do both.
+stdout: std.contract  State what a function needs and what it promises with runtime checks.
+stdout: std.convert  Converting one type to another: `std.convert.From` for conversions that always work, `std.convert.TryFrom` for those that can fail.
+stdout: std.core  The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name.
+stdout: std.crypto  Cryptography: hashes, HMAC, AES, authenticated encryption and secure random bytes.
+stdout: std.durable  Durable steps: functions whose results a run keeps, so a resumed run does not repeat them.
+stdout: std.encoding  Data formats: JSON, hex, base64, and the serialization traits they build on.
+stdout: std.error  Define errors, inspect their causes and prepare a report to print.
+stdout: std.format  Turning values into text: `std.format.Display` for people, `std.format.Debug` for programmers.
+stdout: std.fs  Read and write files and directories.
+stdout: std.hash  Hash map keys and compute CRC-32 and Adler-32 checksums.
+stdout: std.host  The host around the program: environment variables, system facts, directories and signals.
+stdout: std.http  Send HTTP requests, handle HTTP requests, and test both without a network.
+stdout: std.io  Read and write bytes: the traits every stream shares, and tools to buffer and copy them.
+stdout: std.iter  Transform lazy sequences with iterators.
+stdout: std.mem  Moving values in and out of places: `std.mem.replace`, `std.mem.swap` and `std.mem.take`.
+stdout: std.meta  Inspect runtime types, locate callers and work with compiler metadata.
+stdout: std.net  Open TCP and UDP sockets and look up host names.
+stdout: std.num  Work with integer overflow, bit operations and floating-point math.
+stdout: std.ops  Operators, indexing, ranges, defaults and cleanup guards: the traits behind the language's syntax.
+stdout: std.option  Methods for optional values: a `T?` that holds `.Some(value)` or `.None`.
+stdout: std.path  Join, split, compare and tidy file system paths without touching the disk.
+stdout: std.prelude  The prelude: the names every module has without a `use`.
+stdout: std.process  Start other programs and wait for them, and the exit status a program returns.
+stdout: std.random  Generate repeatable random numbers for simulations and tests or draw random bytes from the system.
+stdout: std.regex  Search, capture, replace and split text with regular expressions.
+stdout: std.remote  Call remote objects over a transport or run work in another program instance.
+stdout: std.result  Handle a success value or an error with `Result[T, E]`.
+stdout: std.simd  SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together.
+stdout: std.sync  Share data between threads with `std.sync.Arc`, atomics, locks, condition variables and one-time cells.
+stdout: std.task  Run waits together, with deadlines, retries and channels.
+stdout: std.testing  Write assertions, table tests, property tests and snapshots.
+stdout: std.text  Work with text: search, split, trim, convert and build `string` values.
+stdout: std.thread  Threads that share one heap: `std.thread.scope` for parallel work that borrows, `std.thread.background!` for work off the main thread.
+stdout: std.time  Measure elapsed time, read the clock and work with calendar dates.
+stdout: std.url  Parse, build and compare URLs, and percent-encode text for them.
+stdout: std.validate  Check ranges, lengths, formats and custom rules after building or decoding a value.
+# A std module lists its pub items as full name, signature and summary.
+run: hd doc std.cmp
+stdout: # Module `std.cmp`
+stdout:
+stdout: Comparing and ordering values: `std.cmp.Eq`, `std.cmp.PartialOrd`, `std.cmp.Ord` and `std.cmp.Ordering`.
+stdout:
+stdout: std.cmp.Ordering  pub enum Ordering  How two values compare: `Less`, `Equal` or `Greater`.
+stdout: std.cmp.PartialOrd  pub trait PartialOrd < Eq  A partial order: `std.cmp.PartialOrd.partial_cmp` returns `.None` for values that cannot be compared.
+stdout: std.cmp.Ord  pub trait Ord < PartialOrd  A total order: `std.cmp.Ord.cmp` always returns an `std.cmp.Ordering`, and agrees with `std.cmp.PartialOrd.partial_cmp`.
+stdout: std.cmp.min  pub fn min[T < Ord](a: T, b: T) -> T  Returns the smaller of two values; the first when they are equal.
+stdout: std.cmp.max  pub fn max[T < Ord](a: T, b: T) -> T  Returns the larger of two values; the second when they are equal.
+stdout: std.cmp.clamp  pub fn clamp[T < Ord](value: T, low: T, high: T) -> T  Returns `value`, or `low` if it is below, or `high` if it is above.
+stdout: std.cmp.Reverse  pub struct Reverse[T]  A wrapper that orders its value backwards.
+stdout: std.cmp.Id  pub struct Id[T]  A reference that compares and hashes by where it points, not by the value there.
+stdout: std.cmp.DeepVisits  pub struct DeepVisits  The pairs of references a `std.cmp.deep_equal` call is comparing; derived `std.cmp.DeepEq` uses it to stop at cycles.
+stdout: std.cmp.DeepEq  pub trait DeepEq  Types that `std.cmp.deep_equal` can compare through references, member by member.
+stdout: std.cmp.deep_equal  pub fn deep_equal[T < DeepEq](left: T, right: T) -> bool  Tells whether two values are equal member by member, following references.
+stdout: std.cmp.Eq  pub trait Eq  The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
+# A type lists only its documented members; variants show in the declaration.
+run: hd doc std.cmp.Ordering
+stdout: ## `Ordering`
+stdout:
+stdout: ```hd
+stdout: pub enum Ordering:
+stdout:     Less
+stdout:     Equal
+stdout:     Greater
+stdout: ```
+stdout:
+stdout: How two values compare: `Less`, `Equal` or `Greater`.
+stdout:
+stdout: It is what `std.cmp.Ord.cmp` returns, and what a sort comparator returns.
+stdout:
+stdout: ### Examples
+stdout:
+stdout: ```hd
+stdout: use std.cmp.Ordering
+stdout:
+stdout: assert_equal(1.cmp(&2), Ordering.Less)
+stdout: assert_equal("b".cmp(&"a"), Ordering.Greater)
+stdout: assert_equal(3.cmp(&3), Ordering.Equal)
+stdout: ```
+stdout:
+stdout: std.cmp.Ordering.then  pub fn then(self, other: Ordering) -> Ordering  Returns `self` unless it is `Equal`, and `other` otherwise.
+# A std item prints its full documentation.
+run: hd doc std.cmp.Ordering.then
+stdout: ### `Ordering.then`
+stdout:
+stdout: ```hd
+stdout: pub fn then(self, other: Ordering) -> Ordering
+stdout: ```
+stdout:
+stdout: Returns `self` unless it is `Equal`, and `other` otherwise.
+stdout:
+stdout: Use it to compare by one key and break ties with the next.
+stdout:
+stdout: #### Examples
+stdout:
+stdout: ```hd
+stdout: use std.cmp.Ordering
+stdout:
+stdout: by_length := "bb".len().cmp(&"aa".len())
+stdout: assert_equal(by_length.then("bb".cmp(&"aa")), Ordering.Greater)
+stdout: assert_equal(Ordering.Less.then(Ordering.Greater), Ordering.Less)
+stdout: ```
+# The unique short name prints the same.
+run: hd doc Ordering.then
+stdout: ### `Ordering.then`
+stdout:
+stdout: ```hd
+stdout: pub fn then(self, other: Ordering) -> Ordering
+stdout: ```
+stdout:
+stdout: Returns `self` unless it is `Equal`, and `other` otherwise.
+stdout:
+stdout: Use it to compare by one key and break ties with the next.
+stdout:
+stdout: #### Examples
+stdout:
+stdout: ```hd
+stdout: use std.cmp.Ordering
+stdout:
+stdout: by_length := "bb".len().cmp(&"aa".len())
+stdout: assert_equal(by_length.then("bb".cmp(&"aa")), Ordering.Greater)
+stdout: assert_equal(Ordering.Less.then(Ordering.Greater), Ordering.Less)
+stdout: ```
+# A built-in type's method is named under the module whose impl declares it.
+run: hd doc std.text.string.split
+stdout: ### `string.split`
+stdout:
+stdout: ```hd
+stdout: pub fn split(self, separator: string) -> Split
+stdout: ```
+stdout:
+stdout: Iterates the pieces between each occurrence of `separator`, in order.
+stdout:
+stdout: Adjacent separators give empty pieces, and a trailing separator gives a
+stdout: final empty piece. Use `std.text.string.split_whitespace` for words, and `std.text.string.lines` for
+stdout: lines. The pieces are views of the original string. An empty separator
+stdout: splits into characters.
+stdout:
+stdout: #### Examples
+stdout:
+stdout: ```hd
+stdout: pieces := "a,b,,c".split(",").collect::[List[string]]()
+stdout: assert_equal(pieces, ["a", "b", "", "c"])
+stdout: ```
+run: hd doc string.split
+stdout: ### `string.split`
+stdout:
+stdout: ```hd
+stdout: pub fn split(self, separator: string) -> Split
+stdout: ```
+stdout:
+stdout: Iterates the pieces between each occurrence of `separator`, in order.
+stdout:
+stdout: Adjacent separators give empty pieces, and a trailing separator gives a
+stdout: final empty piece. Use `std.text.string.split_whitespace` for words, and `std.text.string.lines` for
+stdout: lines. The pieces are views of the original string. An empty separator
+stdout: splits into characters.
+stdout:
+stdout: #### Examples
+stdout:
+stdout: ```hd
+stdout: pieces := "a,b,,c".split(",").collect::[List[string]]()
+stdout: assert_equal(pieces, ["a", "b", "", "c"])
+stdout: ```
+# `pkg` and `dep` need a package.
+run: hd doc pkg
+exit: 101
+run: hd doc dep
+exit: 101

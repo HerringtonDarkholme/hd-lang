@@ -263,16 +263,17 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "doc",
         summary: "write the package's documentation, or print one item's",
-        usage: "hd doc [--std | --private] [--out DIR] [--site-nav FILE] [--open] [NAME]",
+        usage: "hd doc [--std | --private] [--out DIR] [--site-nav FILE] [--open] [--all] [NAME]",
         about: &[
             "Write the package's documentation as HTML and Markdown under build/doc, or",
-            "with NAME print one item's Markdown and write no file.",
+            "with NAME list one level or print a member. Try hd doc std.",
         ],
         flags: &[
             (
                 "--std",
                 "document the standard library, cached per hd version",
             ),
+            ("--all", "print complete documentation for a module or type"),
             ("--private", "also document the private items and members"),
             ("--out DIR", "write the documentation to DIR"),
             (

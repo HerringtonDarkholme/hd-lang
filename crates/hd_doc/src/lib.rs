@@ -7,6 +7,8 @@
 //! as CLI arguments. HTML links the same declarations by page and anchor.
 
 mod data;
+mod directory;
+pub use directory::{browse, module_summary};
 mod entry;
 mod exports;
 mod facts;
@@ -282,6 +284,55 @@ struct Page {
     level: usize,
     /// The HTML pages of the module's items, in page order.
     items: Vec<ItemPage>,
+    /// The Markdown of each member the page leaves out
+    /// ([`shown_in_declaration`]), by anchor, for `hd doc --all NAME`.
+    hidden: HashMap<String, String>,
+}
+
+/// Whether member `s` of an item adds nothing to the Markdown beyond the
+/// item's declaration (`cli.doc.markdown.agents`): a field, variant, trait
+/// method or associated type the declaration shows, with no
+/// documentation and no lifecycle mark.
+fn shown_in_declaration(s: &Section) -> bool {
+    s.block.is_none() && s.doc.trim().is_empty() && s.marks.is_empty()
+}
+
+/// Whether an inherent block's head `head` says what its owner's
+/// declaration `decl` does not: a bound on a parameter, as
+/// `impl[T < Ord] List[T]` puts on `pub struct List[T]`. A bound the
+/// declaration already writes, as `impl[T < Send] Mutex[T]` repeats from
+/// `pub struct Mutex[T < Send]`, adds nothing. Cost: one scan of the head.
+fn adds_bounds(head: &str, decl: &str) -> bool {
+    let Some(params) = head.strip_prefix("impl[") else {
+        return false;
+    };
+    let decl = decl.lines().next().unwrap_or("");
+    let mut depth = 0usize;
+    let mut start = 0;
+    for (i, c) in params.char_indices() {
+        let end = match c {
+            '[' | '(' => {
+                depth += 1;
+                continue;
+            }
+            ']' | ')' if depth > 0 => {
+                depth -= 1;
+                continue;
+            }
+            ']' => true,
+            ',' if depth == 0 => false,
+            _ => continue,
+        };
+        let param = params[start..i].trim();
+        if param.contains('<') && !decl.contains(param) {
+            return true;
+        }
+        if end {
+            return false;
+        }
+        start = i + 1;
+    }
+    false
 }
 
 /// An item's sidebar group and its badge, from its signature's keyword.
@@ -328,6 +379,19 @@ impl Page {
                 markup::nest_headings(&markup::unmark(md), self.level.max(1))
             );
         }
+    }
+    /// The head of an inherent `impl` block of item `it`, before its first
+    /// method (`cli.doc.impls.blocks`): with the block's documentation, or
+    /// when it [adds bounds](adds_bounds); else nothing, since every
+    /// method of the item is a method of its type.
+    fn block_head(&mut self, head: &items::Signature, it: &Item, cx: &Cx<'_, '_>) {
+        let decl = &it.section.signature.text;
+        if head.text == *decl || (head.doc.trim().is_empty() && !adds_bounds(&head.text, decl)) {
+            return;
+        }
+        let _ = writeln!(self.md, "`{}`\n", head.text);
+        self.level = 2;
+        self.text(&cx.both(&with_examples(&head.doc)).0);
     }
     fn section(&mut self, level: usize, s: &Section, cx: &Cx<'_, '_>) -> usize {
         let start = self.md_heading(level, &s.anchor);
@@ -535,7 +599,6 @@ fn module_page(
             it.section.impls.clone_from(lines);
         }
     }
-    let name = shown_name(m.path);
     let stem = page_stem(m.path);
     let mut cx = Cx {
         source: Some(ex),
@@ -556,7 +619,9 @@ fn module_page(
         f.module(&full, &stem, summary(&module_doc), &module_marks);
     }
     let mut page = Page::default();
-    let _ = writeln!(page.md, "# Module `{name}`\n");
+    // The Markdown heading names the module as `hd doc` takes it, as
+    // `std.collections` or `dep.json` (`cli.doc.markdown.agents`).
+    let _ = writeln!(page.md, "# Module `{}`\n", ex.argument(&full));
     page.mark_lines(&module_marks, &cx);
     let (md, html) = cx.both(&with_examples(&module_doc));
     page.text(&md);
@@ -641,12 +706,16 @@ fn module_page(
             .collect();
         let mut block = None;
         for member in &it.members {
+            if shown_in_declaration(member) {
+                let mut alone = Page::default();
+                alone.section(3, member, &cx);
+                page.hidden.insert(member.anchor.clone(), alone.md);
+                continue;
+            }
             if member.block != block {
                 block = member.block;
-                if let Some(head) = block.and_then(|b| it.blocks.get(b))
-                    && head.text != it.section.signature.text
-                {
-                    let _ = writeln!(page.md, "`{}`\n", head.text);
+                if let Some(head) = block.and_then(|b| it.blocks.get(b)) {
+                    page.block_head(head, it, &cx);
                 }
             }
             let at = page.section(3, member, &cx);

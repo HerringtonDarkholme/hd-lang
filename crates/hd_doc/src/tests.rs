@@ -417,7 +417,9 @@ fn items_signatures_members_impls_and_examples() {
         "# Module `pkg`\n\nTools for the shop.\n\n",
         "## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
         "### `Line.name`\n\n```hd\npub name: string\n```\n\nThe product.\n\n",
-        "`impl Line`\n\n### `Line.new`\n\n```hd\npub fn new(name: string) -> Line\n```\n\nMakes a line.\n\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
+        // A bare `impl Line` adds nothing to `Line`'s declaration
+        // (`cli.doc.impls.head`).
+        "### `Line.new`\n\n```hd\npub fn new(name: string) -> Line\n```\n\nMakes a line.\n\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
         "- `impl Show for Line`\n- `impl Eq for Line` (derived)\n\n",
         "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
         "```hd\npub type Price = i32\n```\n",
@@ -431,6 +433,7 @@ fn items_signatures_members_impls_and_examples() {
         at += found + w.len();
     }
     assert!(!pkg.contains("fn helper") && !pkg.contains("secret") && !pkg.contains("sum + price"));
+    assert!(!pkg.contains("`impl Line`"));
     // The module page indexes its items, each linked to its own page
     // (`cli.doc.page.index`, `cli.doc.item-page`).
     let index = file(&files, "pkg.html");
@@ -554,8 +557,9 @@ fn name_prints_a_whole_module_page() {
 #[test]
 fn name_hides_private_items_without_private() {
     let missing = name(false, "pkg.helper").unwrap_err();
-    assert!(missing.contains(&"pkg.total".to_owned()), "{missing:?}");
     assert!(!missing.contains(&"pkg.helper".to_owned()), "{missing:?}");
+    let near = name(false, "pkg.tota").unwrap_err();
+    assert_eq!(near, ["pkg.total"]);
     let shown = name(true, "pkg.helper").unwrap();
     assert!(shown.starts_with("## `helper`\n"), "{shown}");
     assert!(name(false, "pkg.Line.secret").is_err());
@@ -564,10 +568,12 @@ fn name_hides_private_items_without_private() {
 
 #[test]
 fn name_suggests_in_each_space() {
-    assert_eq!(name(false, "shop").unwrap_err(), ["pkg", "text"]);
+    // As rustc suggests: within a third of the name's length, or holding it.
+    assert_eq!(name(false, "txt").unwrap_err(), ["text"]);
+    assert!(name(false, "shop").unwrap_err().is_empty());
     let items = name(false, "text.slug").unwrap_err();
     assert_eq!(items, ["text.slugify"]);
-    let std_items = name(false, "std.text.nope").unwrap_err();
+    let std_items = name(false, "std.text.splt").unwrap_err();
     assert!(!std_items.is_empty() && std_items.iter().all(|n| n.starts_with("std.text.")));
     let std_modules = name(false, "std.tex").unwrap_err();
     assert!(
@@ -936,7 +942,7 @@ fn std_names_follow_pub_use_not_child_modules() {
     assert!(name(false, "std.path.posix.join").is_ok());
     // Candidates are the module's own names and its re-exports, never the
     // declaring module's.
-    let missing = name(false, "std.hash.nothing").unwrap_err();
+    let missing = name(false, "std.hash.Hashr").unwrap_err();
     assert!(
         missing.contains(&"std.hash.Hasher".to_owned()),
         "{missing:?}"
@@ -1279,4 +1285,87 @@ fn lifecycle_marks_show_beside_names_and_in_the_data() {
         "{data}"
     );
     assert!(!file(&files, "data/pkg/fn.join.json").contains("\"marks\""));
+}
+
+#[test]
+fn directory_reads_only_the_requested_interface() {
+    let std = std_modules();
+    let std = std_of(&std);
+    let p = Package {
+        name: "outside",
+        root: "",
+        modules: &[],
+        private: false,
+        doc_pages: &[],
+        scopes: &[],
+        deps: &[],
+        std: &std,
+        documentation: None,
+        std_documentation: None,
+        examples: None,
+        ifaces: &[],
+    };
+    let dir = super::directory::Directory::new(&p);
+    let root = dir.listing("std");
+    assert!(root.lines().count() > 20);
+    assert_eq!(dir.ex.reads(), (1, 0));
+    let text = dir.listing("std.text");
+    assert!(text.contains("std.text.string"));
+    let reads = dir.ex.reads();
+    assert_eq!(reads.0, 2);
+    assert_eq!(
+        reads.1,
+        text.lines().filter(|l| l.starts_with("std.text.")).count()
+    );
+    assert_eq!(text, dir.listing("std.text"));
+    assert_eq!(dir.ex.reads(), reads);
+}
+
+#[test]
+fn an_impl_head_shows_only_with_a_bound_the_declaration_lacks() {
+    use super::adds_bounds;
+    assert!(adds_bounds("impl[T < Ord] List[T]", "pub struct List[T]:"));
+    assert!(adds_bounds(
+        "impl[K, V < Map[K, V] & Eq] Table[K, V]",
+        "pub struct Table[K, V]"
+    ));
+    assert!(!adds_bounds("impl[T] Arc[T]", "pub struct Arc[T]"));
+    assert!(!adds_bounds(
+        "impl[T < Send] Mutex[T]",
+        "pub struct Mutex[T < Send]"
+    ));
+    assert!(!adds_bounds("impl Line", "pub struct Line:"));
+}
+
+/// A built-in type's methods are named through the std module whose `impl`
+/// block declares them, and each type's homes are found by one scan of
+/// std's texts, however many of its methods a page names.
+#[test]
+fn a_builtin_method_is_named_by_its_declaring_module() {
+    let std = std_modules();
+    let std = std_of(&std);
+    let p = Package {
+        name: "outside",
+        root: "",
+        modules: &[],
+        private: false,
+        doc_pages: &[],
+        scopes: &[],
+        deps: &[],
+        std: &std,
+        documentation: None,
+        std_documentation: None,
+        examples: None,
+        ifaces: &[],
+    };
+    let ex = super::exports::Exports::new(&p);
+    for method in ["split", "trim", "len", "lines"] {
+        assert_eq!(
+            ex.builtin_home("string", method).as_deref(),
+            Some("std.text"),
+            "{method}"
+        );
+    }
+    assert_eq!(ex.builtin_home("string", "no_such_method"), None);
+    assert_eq!(ex.builtin_scans(), 1);
 }
