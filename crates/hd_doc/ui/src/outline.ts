@@ -1,4 +1,4 @@
-// Sticky controls and outline tracking (HD_DOC.md I6). The method toolbar
+// Sticky controls and outline tracking (DESIGN.md I6). The method toolbar
 // hides on a downward scroll and returns on an upward one, and never while
 // it holds focus. The rail marks the method being read, opens its group and
 // closes every other group the reader didn't toggle, including one the page
@@ -120,8 +120,6 @@ export function visibleMethods(): HTMLElement[] {
 }
 
 let current: HTMLElement | undefined;
-/** The next hashchange came from a link outside the reading column. */
-let held = false;
 
 /** The method being read: the last one whose top has passed the stack. */
 export function currentMethod(): HTMLElement | undefined {
@@ -297,24 +295,30 @@ export function initOutline(): void {
   if (location.hash.length > 1) {
     requestAnimationFrame(() => reveal(decodeURIComponent(location.hash.slice(1)), "instant"));
   }
+  // Several clicks can precede delivery of their hashchanges. Count only
+  // transitions we handled on this page, so Back and Forward still reveal.
+  // cost: one entry per distinct outstanding URL pair, removed on delivery.
+  const pending = new Map<string, number>();
+  const transition = (from: string, to: string) => from + "\n" + to;
   addEventListener(
     "hashchange",
-    () => {
-      if (held) {
-        held = false;
-        return;
+    (event) => {
+      const key = transition(event.oldURL, event.newURL);
+      const count = pending.get(key);
+      if (count) {
+        if (count === 1) {
+          pending.delete(key);
+        } else {
+          pending.set(key, count - 1);
+        }
+      } else if (event.newURL === location.href) {
+        reveal(decodeURIComponent(location.hash.slice(1)));
       }
-      reveal(decodeURIComponent(location.hash.slice(1)));
     },
     { signal: page() },
   );
-  // A link within the page glides there (reveal) instead of the browser's
-  // own jump. It still navigates, so history and `:target` (the mobile
-  // module drawer, a linked member's highlight) follow it: the jump is
-  // undone in the same task, before any paint, and the hashchange glides.
-  // A target outside the reading column (the drawer, its Close link to
-  // `main`) only changes `:target`. Following the link already in the
-  // address bar fires no hashchange, so it reveals directly.
+  // Preserve native history and :target. Undo the browser jump before
+  // paint and reveal now, before later input can hide the destination.
   document.addEventListener(
     "click",
     (event) => {
@@ -326,16 +330,19 @@ export function initOutline(): void {
       event.preventDefault();
       const target = document.getElementById(id)!;
       const content = target.tagName !== "MAIN" && target.closest("main") !== null;
-      if (hash === location.hash) {
-        if (content) {
-          reveal(id);
-        }
-        return;
+      if (hash !== location.hash) {
+        const top = scrollY;
+        const from = location.href;
+        location.hash = hash;
+        const key = transition(from, location.href);
+        pending.set(key, (pending.get(key) ?? 0) + 1);
+        scrollTo({ top, behavior: "instant" });
       }
-      const top = scrollY;
-      held = !content;
-      location.hash = hash;
-      scrollTo({ top, behavior: "instant" });
+      // Drawer links use :target alone. A repeated method link still
+      // reveals its destination even though no hashchange will fire.
+      if (content) {
+        reveal(id);
+      }
     },
     { signal: page() },
   );

@@ -923,7 +923,7 @@ impl[T] Serialize for T by Structure:
             variant_index: 0,
         }
         Structure::walk(self, &mut walker)?
-        if walker.has_rest:
+        if T::describe(&mut RestProbe {}).is_err() && walker.has_rest:
             let names: (*Map[string, bool])? = .None
             if W::needs_inline_keys():
                 names = walker.out.inline_keys(T::inline_shape::[W], .Some(walker.variant_index))?
@@ -975,7 +975,7 @@ impl[T < UnionType] Serialize for T by Structure:
             variant_index: 0,
         }
         Structure::walk(self, &mut walker)?
-        if walker.has_rest:
+        if T::describe(&mut RestProbe {}).is_err() && walker.has_rest:
             let names: (*Map[string, bool])? = .None
             if W::needs_inline_keys():
                 names = walker.out.inline_keys(T::inline_shape::[W], .Some(walker.variant_index))?
@@ -1086,6 +1086,22 @@ impl[S] Describer[S] for RegularProbe:
 
     fn member[F < Serialize](&mut self, h: Field[S, F]) -> Result[void, void]:
         if h.info.facts.items.is_empty() && F::regular(): .Ok(()) else: .Err(())
+
+# Finds a rest member (r-std-serde.rest.write). Whether a type has one
+# is a static question, so a release build folds it and a type with none
+# links no rest writer or inline-key cache. The walker's own record of
+# the rest member cannot show that: the walker goes to its out-of-line
+# variant hook by `&mut`.
+struct RestProbe: pass
+
+impl[S] Describer[S] for RestProbe:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        if h.fact::[Rest]().is_none(): .Ok(()) else: .Err(())
 
 enum VariantForm:
     Data

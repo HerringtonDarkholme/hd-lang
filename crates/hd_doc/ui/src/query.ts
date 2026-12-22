@@ -1,6 +1,6 @@
 import type { Sym } from "./data.ts";
 
-// One grammar for global search and the method filter (HD_DOC.md I3).
+// One grammar for global search and the method filter (DESIGN.md I3).
 // Only query paths can be abbreviated. Once bound, a variable compares
 // complete compiler identities even when both names end in the same word.
 type Term = { head: string; args?: Term[]; pattern?: boolean } | { v: string };

@@ -2714,16 +2714,24 @@ impl OptEnv for Env<'_> {
 
     fn quiet(&self, body: &Body, i: usize) -> bool {
         match body.tags[i] {
-            // A generated handle or facts factory builds its static record
-            // once and only returns it.
-            hd_tir::Tag::Call => matches!(
-                body.callee(i),
-                Some(hd_tir::ir::Callee::Item { def, .. })
-                    if matches!(
-                        hd_structure::generated_body(&self.run.names(), def),
-                        Some(hd_structure::GeneratedBody::Handle(_) | hd_structure::GeneratedBody::Facts)
-                    )
-            ),
+            // A facts factory builds its static record once and only
+            // returns it; a fact lookup only reads a list. A handle
+            // factory evaluates its members' facts when it first builds,
+            // so it is quiet only when those run nothing a program sees
+            // (`inert_handle`, `annot.fact.eval.lazy`).
+            hd_tir::Tag::Call => match body.callee(i) {
+                Some(hd_tir::ir::Callee::Item { def, targs }) => {
+                    self.run.known.is_fact_lookup(def)
+                        || match hd_structure::generated_body(&self.run.names(), def) {
+                            Some(hd_structure::GeneratedBody::Facts) => true,
+                            Some(hd_structure::GeneratedBody::Handle(_)) => {
+                                matches!(self.inert_handle(def, targs), Some((true, _)))
+                            }
+                            _ => false,
+                        }
+                }
+                _ => false,
+            },
             hd_tir::Tag::Drop => body
                 .local_in_place(body.data[i][0])
                 .is_some_and(|l| !self.holds_drop_value(body.local_ty[l.idx()])),
@@ -3517,7 +3525,7 @@ impl OptEnv for Env<'_> {
         let runs = (0..b.len()).any(|i| {
             topo.sub[i] == 0
                 && !(b.tags[i] == Tag::Call && self.discardable_call(instance, b, i))
-                && !(b.tags[i] == Tag::DefaultCall && self.literal_fact_list(b, i))
+                && !(b.tags[i] == Tag::DefaultCall && self.inert_fact_list(b, i))
                 && matches!(
                     b.tags[i],
                     Tag::Call
@@ -3632,17 +3640,23 @@ impl Env<'_> {
 
 impl Env<'_> {
     /// cost: one scan of the fact instructions and operands per distinct
-    /// handle factory in this walk. No callees are followed.
-    /// A declaration factory that only boxes literal Copy records and
-    /// builds their list has no user initializer to run. Check every row,
-    /// including other facts on the same handle and unused expressions.
-    fn literal_fact_list(&self, handle: &Body, call: usize) -> bool {
+    /// handle factory in this walk, and one cached effect summary per fact
+    /// function it calls (`discardable_call`); no body is walked again.
+    /// A declaration factory that only boxes literal Copy records, or the
+    /// results of fact functions with no effect, and builds their list has
+    /// no initializer whose effect a program sees: `rename("id")` is such a
+    /// fact, and a function that counts its calls is not (#3337). Check
+    /// every row, including other facts on the same handle and unused
+    /// expressions.
+    fn inert_fact_list(&self, handle: &Body, call: usize) -> bool {
         use hd_mono::facts::SourceEnv;
         use hd_tir::ir::{Coercion, Ref};
-        let Some(&raw) = handle.record(handle.data[call][0]).first() else {
+        let record = handle.record(handle.data[call][0]);
+        let Some(&raw) = record.first() else {
             return false;
         };
         let def = DefId::from_raw(raw);
+        let node = self.node(def, TyList(record.get(1).copied().unwrap_or(0)));
         let Some((b, _)) = self.checked_body(def) else {
             return false;
         };
@@ -3691,6 +3705,7 @@ impl Env<'_> {
                         pushes += 1;
                         true
                     }
+                    Some(Callee::Item { .. }) => self.discardable_call(node, b, i),
                     _ => false,
                 },
                 _ => false,
@@ -3706,6 +3721,33 @@ impl Env<'_> {
 impl hd_mono::facts::SourceEnv for Env<'_> {
     fn fact_pool(&self) -> &InternPool {
         &self.run.pool
+    }
+    fn fact_handle_type(&self, ty: Ty) -> bool {
+        let pool = &self.run.pool;
+        let known = &self.run.known;
+        let record = |t: Ty| {
+            matches!(pool.get(t), TyData::Adt(AdtId::Declared(d), _)
+                if d == known.field || d == known.variant_record)
+        };
+        // `Field[S, F]` is `*FieldRecord[S, F]`; a `&self` method of the
+        // record takes `&FieldRecord`, and a `&h` argument `&Field`.
+        let mut t = ty;
+        for _ in 0..2 {
+            match pool.get(t) {
+                TyData::Ref {
+                    inner,
+                    mutable: false,
+                    ..
+                } => {
+                    if record(inner) {
+                        return true;
+                    }
+                    t = inner;
+                }
+                _ => return false,
+            }
+        }
+        false
     }
     fn fact_source(&self, def: DefId, args: TyList) -> Option<Body> {
         self.fact_origin_source(def, args)
@@ -4051,8 +4093,16 @@ impl Env<'_> {
             fact::of(&[(walk_copied, fact::WALK_COPIED)]),
         ) && hd_opt::clone_copy::run(body, self.run.known.clone))
             || clone_read;
-        let hash = hd_opt::inline::inline_calls(self, body, args, facts);
-        let inlined = streamed || walk_copied || hash != facts;
+        let inlined_hash = hd_opt::inline::inline_calls(self, body, args, facts);
+        let inlined = streamed || walk_copied || inlined_hash != facts;
+        // Inlining substitutes a known handle for a callee's parameter, so
+        // a lookup the callee made is now foldable here (#3337).
+        let hash = if inlined_hash == facts {
+            inlined_hash
+        } else {
+            hd_opt::fact_specialize::specialize_calls(self, body, inlined_hash)
+        };
+        let decided = decided || hash != inlined_hash;
         let cleanup = Cleanup::Instance {
             inlined,
             decided,

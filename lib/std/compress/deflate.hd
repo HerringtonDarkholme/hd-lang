@@ -916,7 +916,10 @@ fn run_lengths(lengths: &List[u8], runs: &mut List[u32], freq: &mut List[u32]) -
 # `limit`: Moffat and Katajainen's in-place minimum-redundancy lengths
 # over the counts sorted, then the longest codes shortened by the Kraft
 # sum, as miniz's tdefl_huffman_enforce_max_code_size. A symbol with no
-# count gets 0; one or two symbols get 1.
+# count gets 0. Fewer than two counted symbols still make a complete
+# code of two symbols of length 1, with unused ones added from the
+# lowest, as zlib's build_tree does (std-compress.compress.complete-codes):
+# some decoders refuse an empty or one-symbol code.
 fn code_lengths(freq: &List[u32], limit: u32) -> List[u8]:
     count := freq.len()
     let mut lengths: List[u8] = []
@@ -927,11 +930,14 @@ fn code_lengths(freq: &List[u32], limit: u32) -> List[u8]:
         if freq[i] != 0:
             order.push((u64(freq[i]) << 16) | u64(i))
     n := order.len()
-    if n == 0:
-        return lengths
     if n <= 2:
         for k in 0..n:
             lengths[usize(order[k] & 65535)] = 1
+        let next: usize = 0
+        for _ in n..2:
+            while lengths[next] != 0:
+                next += 1
+            lengths[next] = 1
         return lengths
     order.sort()
     let mut a: List[u64] = [for k in 0..n => order[k] >> 16]

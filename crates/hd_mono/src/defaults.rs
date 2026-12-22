@@ -175,6 +175,11 @@ struct Values {
     /// shares its range); empty without shapes.
     vec: Vec<(u32, u32)>,
     bytes: Vec<u8>,
+    /// The variant every value of each instruction is, whatever its
+    /// payload, or `NONE`: the constructor half of SCCP's lattice (GHC's
+    /// case of a known constructor), so a tag test of `.Some(x)` decides
+    /// where `x` is unknown (#3337). It flows as `val` does.
+    tag: Vec<u32>,
 }
 
 impl Values {
@@ -295,6 +300,7 @@ impl Values {
                 Vec::new()
             },
             bytes: Vec::new(),
+            tag: vec![NONE; n],
         };
         // A body with no closure captures nothing, whatever its checker
         // flags say (a template's derived body).
@@ -311,6 +317,7 @@ impl Values {
         for i in 0..n {
             visit();
             let [a, b] = body.data[i];
+            let mut block_tag = NONE;
             let v = match body.tags[i] {
                 Tag::Block => {
                     out.decision[i] = out.block_arm(body, i, visit);
@@ -337,7 +344,9 @@ impl Values {
                     // `Break` to it runs.
                     finishes[i] = live.peek().is_some() || (stop == NONE && tail_finishes);
                     let live = live.map(|k| body.data[k as usize][1]);
-                    out.agree(body, tail.into_iter().chain(live))
+                    let (value, tag) = out.agree_with_tag(body, tail.into_iter().chain(live));
+                    block_tag = tag;
+                    value
                 }
                 Tag::Scope => {
                     finishes[i] = Ref(a).as_inst().is_none_or(|v| finishes[v.0 as usize]);
@@ -539,8 +548,74 @@ impl Values {
             }
             out.val[i] = v;
             out.pure[i] = out.pure_at(body, i);
+            out.tag[i] = match v {
+                Some(Value::Variant(tag)) => tag,
+                Some(Value::Scalar(_)) => NONE,
+                None => match body.tags[i] {
+                    Tag::NewVariant => a,
+                    Tag::Scope => out.tag_of(a),
+                    Tag::Coerce if transparent(body, i) => out.tag_of(a),
+                    Tag::Read => match fields.as_ref().and_then(|rows| rows.reaching(i)) {
+                        Some(word) => out.tag_of(word),
+                        None => match body.local_read(i) {
+                            Some(l) => {
+                                let l = l.idx();
+                                if writes[l] == 1 && body.local_flags[l] & unread_flags == 0 {
+                                    out.tag_of(assigned[l])
+                                } else {
+                                    NONE
+                                }
+                            }
+                            None => body.decode_place(a).map_or(NONE, |p| match p.root {
+                                PlaceRoot::Value(r) if p.proj.is_empty() => out.tag_of(r.0),
+                                _ => NONE,
+                            }),
+                        },
+                    },
+                    Tag::Block => block_tag,
+                    Tag::If | Tag::Match => out.chosen(body, i).map_or(NONE, |k| out.tag_of(k)),
+                    _ => NONE,
+                },
+            };
         }
         out
+    }
+
+    /// The variant word `w`'s value is, or `NONE` ([`Values::tag`]).
+    fn tag_of(&self, w: u32) -> u32 {
+        if w & Ref::CONST_BIT != 0 {
+            return NONE;
+        }
+        self.tag.get(w as usize).copied().unwrap_or(NONE)
+    }
+
+    /// [`Values::agree`] over `words`, with the one variant they all are
+    /// ([`Values::tag`]), in the same walk.
+    fn agree_with_tag(
+        &self,
+        body: &Body,
+        words: impl Iterator<Item = u32>,
+    ) -> (Option<Value>, u32) {
+        let (mut value, mut tag) = (None, NONE);
+        let (mut value_known, mut tag_known) = (true, true);
+        for w in words {
+            if value_known {
+                match self.word(body, w) {
+                    Some(v) if value.is_none_or(|o| o == v) => value = Some(v),
+                    _ => (value, value_known) = (None, false),
+                }
+            }
+            if tag_known {
+                match self.tag_of(w) {
+                    t if t != NONE && (tag == NONE || tag == t) => tag = t,
+                    _ => (tag, tag_known) = (NONE, false),
+                }
+            }
+            if !value_known && !tag_known {
+                break;
+            }
+        }
+        (value, tag)
     }
 
     /// The known vector of word `w`, as its range in `bytes`.
@@ -731,11 +806,13 @@ impl Values {
         if let &[default] = rec {
             return (default != NONE).then_some(default);
         }
-        let key = match (body.tags[i], self.word(body, body.data[i][0])?) {
-            (Tag::SwitchTag, Value::Variant(tag)) => tag,
-            (Tag::SwitchInt, Value::Scalar(bits)) => {
-                u32::try_from(bits & u64::from(u32::MAX)).ok()?
-            }
+        let operand = body.data[i][0];
+        let key = match body.tags[i] {
+            Tag::SwitchTag => Some(self.tag_of(operand)).filter(|&t| t != NONE)?,
+            Tag::SwitchInt => match self.word(body, operand)? {
+                Value::Scalar(bits) => u32::try_from(bits & u64::from(u32::MAX)).ok()?,
+                Value::Variant(_) => return None,
+            },
             _ => return None,
         };
         let (&default, pairs) = rec.split_last()?;
@@ -2531,6 +2608,61 @@ mod tests {
                     );
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// `.Some(call())` stored in a local, then matched: the variant is
+    /// known though its payload is not, so the match decides (#3337), and
+    /// the variant is still no constant a fold may copy.
+    fn tagged_payload_match(tag: u32) -> Result<Body, String> {
+        let n = NodeIdx::NONE;
+        let option = Ty::I32; // the lattice reads no variant type
+        let mut b = TirBuilder::new(DefId::from_raw(45), BodyKind::Fn);
+        let root = b.open_block();
+        let local = b.local(option, Symbol::from_raw(0), 0, n);
+        let payload = b.call(&item(46), &[], Providers::None, Ty::I32, n);
+        let fields = b.refs_record(&[payload]);
+        let made = b.emit(Tag::NewVariant, tag, fields, option, n);
+        b.set(local, made, n);
+        let read = b.get(local, hd_tir::ir::ReadMode::Copy, option, n);
+        let leaf = b.open_block();
+        b.emit(Tag::ToArm, 0, NONE, Ty::NEVER, n);
+        let leaf = b.close_block(leaf, None, Ty::NEVER, n);
+        let fallback = b.open_block();
+        b.emit(Tag::ToArm, 1, NONE, Ty::NEVER, n);
+        let fallback = b.close_block(fallback, None, Ty::NEVER, n);
+        let decision = b.open_block();
+        let cases = b.words_record(&[1, leaf.0, fallback.0]);
+        b.emit(Tag::SwitchTag, read.0, cases, Ty::NEVER, n);
+        let decision = b.close_block(decision, None, Ty::NEVER, n);
+        let yes = b.open_block();
+        let value = b.const_value(Ty::I32, 11);
+        let yes = b.close_block(yes, Some(value), Ty::I32, n);
+        let no = b.open_block();
+        let value = b.const_value(Ty::I32, 22);
+        let no = b.close_block(no, Some(value), Ty::I32, n);
+        let arms = b.refs_record(&[decision, yes, no]);
+        let result = b.emit(Tag::Match, read.0, arms, Ty::I32, n);
+        let root = b.close_block(root, Some(result), Ty::I32, n);
+        b.finish(root, &[]).map_err(|e| format!("{e:?}"))
+    }
+
+    #[test]
+    fn a_variant_with_an_unknown_payload_decides_its_tag_test() -> Result<(), String> {
+        for (tag, expected) in [(1, 11), (0, 22)] {
+            let body = tagged_payload_match(tag)?;
+            assert_eq!(
+                value_given(&body, &|_| None),
+                Some(Value::Scalar(expected)),
+                "tag {tag}"
+            );
+            let values = Values::compute(&body, &[], &|_| None);
+            let made = (0..body.len())
+                .find(|&i| body.tags[i] == Tag::NewVariant)
+                .ok_or("no variant")?;
+            assert_eq!(values.val[made], None, "a payload variant is no constant");
+            assert_eq!(values.tag[made], tag);
         }
         Ok(())
     }

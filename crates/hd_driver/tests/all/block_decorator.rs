@@ -1,4 +1,4 @@
-//! The unused-derivation-fact warning (spec 14 `annot.fact.unused-block-decorator`):
+//! The unused-derivation-fact warning (spec 14 `annot.fact.unused-block-decorator.lint`):
 //! a decorator before a derivation block is legal and ordinary checks stay quiet, whatever its
 //! value. A decorator before a data declaration is a type-level fact and stays
 //! clean, and a decorator that is already an error does not also warn.

@@ -298,7 +298,7 @@ impl Job {
 /// it was opened. Linux's `io::copy` moves the bytes in the kernel
 /// (`copy_file_range`); elsewhere it would read and write through an
 /// 8 KiB stack buffer, 1,024 system calls for a 4 MiB file (#2745), so
-/// [`copy_chunks`] moves them instead.
+/// `copy_chunks` moves them instead.
 fn copy_bytes(source: &mut std::fs::File, target: &mut std::fs::File, len: u64) -> io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -314,13 +314,20 @@ fn copy_bytes(source: &mut std::fs::File, target: &mut std::fs::File, len: u64) 
 /// The largest chunk [`copy_chunks`] reads: macOS `copyfile(3)`, which
 /// Node's `copyFileSync` calls, reads in the file system's I/O size,
 /// 1 MiB on APFS.
+#[cfg(any(
+    feature = "testing",
+    not(any(target_os = "linux", target_os = "android"))
+))]
 pub const COPY_CHUNK: usize = 1 << 20;
 
 /// Copies the rest of `source` to `target` in chunks of `len`, the
 /// source's expected size, between 8 KiB and [`COPY_CHUNK`], and gives the
 /// bytes copied. Cost: O(len) bytes in O(len / `COPY_CHUNK` + 1) reads and
 /// as many writes.
-#[cfg_attr(any(target_os = "linux", target_os = "android"), allow(dead_code))]
+#[cfg(any(
+    feature = "testing",
+    not(any(target_os = "linux", target_os = "android"))
+))]
 pub fn copy_chunks<R: io::Read + ?Sized, W: io::Write + ?Sized>(
     source: &mut R,
     target: &mut W,

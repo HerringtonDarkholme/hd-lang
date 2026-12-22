@@ -1,0 +1,18 @@
+# @dump: functions
+# @build: release
+# An internally tagged enum has no rest member, a static fact its
+# serializer asks before it builds any rest keys (#3337), so it links no
+# inline-key code: only the drop of the writer's empty cache slot. Its tag
+# is a type fact, so it still writes through the checking writer.
+use std.encoding.{Serialize, tag}
+use std.encoding.json.encode
+
+@derive(Serialize)
+@tag("kind")
+enum Shape:
+    Circle(radius: i64)
+    Square(side: i64, label: string)
+
+pub fn main() -> void $ Console:
+    println(encode(Shape.Square(side=2, label="x")).expect("JSON value is writable"))
+    println(encode(Shape.Circle(radius=1)).expect("JSON value is writable"))

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# A fixed literal list with an unrelated fact has no EnumTagging.
-# expected: a general optimization folds the lookup to None, leaving only value + 2.
+# A fixed literal list with an unrelated fact has no EnumTagging, so the
+# lookup folds to None and only value + 2 is left (#3337).
 use std.meta.Inspectable
 use std.encoding.{EnumTagging, RenameCase, rename_all}
 use std.meta.Facts

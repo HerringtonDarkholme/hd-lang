@@ -1,4 +1,4 @@
-// Keyboard navigation (HD_DOC.md I6): `/` search, `.` the page's filter,
+// Keyboard navigation (DESIGN.md I6): `/` search, `.` the page's filter,
 // `j` and `k` the next and previous visible method, `?` this help, Escape
 // to dismiss. Single keys never fire while typing, composing or with a
 // modifier, and the help dialog can turn them off; the choice is kept in

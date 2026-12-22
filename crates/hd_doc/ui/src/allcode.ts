@@ -1,4 +1,4 @@
-// Show all code (HD_DOC.md S7). The static page has a labelled checkbox under
+// Show all code (DESIGN.md S7). The static page has a labelled checkbox under
 // the example, and CSS shows the omitted lines while it is checked. Here it
 // becomes an icon in the block's tools, and the change moves line by line
 // (owner, 2026-12-21): each omitted line grows from nothing and fades in, so

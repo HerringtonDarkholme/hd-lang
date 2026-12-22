@@ -149,6 +149,8 @@ pub struct KnownItems {
     pub fact_find_ref: DefId,
     /// `FieldRecord`, which a `Field` handle refers to.
     pub field: DefId,
+    /// `VariantRecord`, which a `Variant` handle refers to.
+    pub variant_record: DefId,
     pub walker: DefId,
     /// The data-only `Walker` hooks, whose defaults bridge to the ordinary
     /// variant/member protocol.
@@ -578,6 +580,7 @@ impl KnownItems {
             fact_find: inherent_method(META_MODULE, "impl Facts", "find"),
             fact_find_ref: inherent_method(META_MODULE, "impl Facts", "find_ref"),
             field: item(META_MODULE, "FieldRecord"),
+            variant_record: item(META_MODULE, "VariantRecord"),
             walker,
             walker_data_variant: trait_method(walker, "data_variant"),
             walker_data_member: trait_method(walker, "data_member"),

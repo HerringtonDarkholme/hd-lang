@@ -1,4 +1,4 @@
-// Local filtering (HD_DOC.md I3) and method density (I4). A filter goes where
+// Local filtering (DESIGN.md I3) and method density (I4). A filter goes where
 // the page marks `data-filter`: the method toolbar, a module's kind links or
 // the package's module heading. Method pages use the shared query parser,
 // so name, type and `fn!` queries work there as in search; index pages

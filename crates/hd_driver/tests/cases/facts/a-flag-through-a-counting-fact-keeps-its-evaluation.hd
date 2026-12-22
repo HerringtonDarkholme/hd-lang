@@ -1,0 +1,63 @@
+# @dump: stdout
+# @build: release
+# A flag asks for a member fact that a counting function makes. Building
+# the handle evaluates that fact (annot.fact.eval.lazy), which a program
+# sees, so the release build keeps the walk and its count is 1, as in a
+# dev build (#3337).
+use std.meta.{annotate, Structure, Field, Variant, Describer}
+
+@annotate(.Field)
+struct Mark:
+    n: i64
+
+let evaluations = +0
+
+fn mark(n: i64) -> Mark:
+    evaluations += 1
+    Mark { n: n }
+
+trait Probe:
+    fn probe() -> bool
+
+struct P: pass
+
+impl[S] Describer[S] for P:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        if h.fact::[Mark]().is_none(): .Ok(()) else: .Err(())
+
+impl[T] Probe for T by Structure:
+    fn probe() -> bool:
+        T::describe(&mut P {}).is_ok()
+
+@derive(Probe)
+struct Plain:
+    id: i64
+    name: string
+
+@derive(Probe)
+struct Marked:
+    @mark(1)
+    id: i64
+    name: string
+
+fn plain_yes() -> void $ Console:
+    println("plain yes")
+
+fn plain_no() -> void $ Console:
+    println("plain no")
+
+fn marked_yes() -> void $ Console:
+    println("marked yes")
+
+fn marked_no() -> void $ Console:
+    println("marked no")
+
+pub fn main() -> void $ Console:
+    if Plain::probe(): plain_yes() else: plain_no()
+    if Marked::probe(): marked_yes() else: marked_no()
+    println("evaluations ${evaluations}")

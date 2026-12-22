@@ -1,0 +1,111 @@
+# test: each code a dynamic block declares is complete, with two distance codes when the block has no match
+# fixture-target: wasm32
+# Spec std Compress, Compress: std-compress.compress.complete-codes.
+# The check reads the first block's header and code lengths (RFC 1951,
+# section 3.2.7) and sums 2^-length over each code, as zlib's
+# inflate_table does before it accepts a code.
+use std.compress.{Level, compress}
+
+# 400 bytes of 64 values: compressible, with no repeated string.
+fn literals() -> List[u8]:
+    let mut data: List[u8] = []
+    let x = 1u32
+    for _ in 0..400:
+        x = (x * 1103 + 12345) % 65521
+        data.push(u8((x >> 3) % 64))
+    data
+
+# Reads a DEFLATE stream's bits, the lowest of each byte first.
+struct Bits:
+    data: List[u8]
+    at: usize
+
+impl Bits:
+    fn take(&mut self, n: u32) -> u32:
+        let value = 0u32
+        for i in 0..n:
+            bit := (u32(self.data[self.at / 8]) >> u32(self.at % 8)) & 1
+            value = value | (bit << i)
+            self.at += 1
+        value
+
+    # One symbol of the canonical code with `lengths`, as zlib's puff.c.
+    fn decode(&mut self, lengths: &List[u8]) -> usize:
+        # The symbols by length, then by value.
+        let mut sorted: List[usize] = []
+        for len in 1..16:
+            for s in 0..lengths.len():
+                if usize(lengths[s]) == len:
+                    sorted.push(s)
+        let (code, first, index) = (0i64, 0i64, 0i64)
+        for len in 1..16:
+            code = code | i64(self.take(1))
+            let count = 0i64
+            for l in lengths:
+                if usize(*l) == len:
+                    count += 1
+            if code - count < first:
+                return sorted[usize(index + code - first)]
+            index += count
+            first = (first + count) << 1
+            code = code << 1
+        999
+
+# Whether the lengths make a complete code: 2^-length sums to exactly 1.
+fn complete(lengths: &List[u8]) -> bool:
+    let sum = 0u64
+    for l in lengths:
+        if *l != 0:
+            sum += 1u64 << u64(15 - *l)
+    sum == 1u64 << 15
+
+# The first block's type, and whether each of its codes is complete.
+fn first_block(stream: List[u8]) -> (u32, bool):
+    let mut bits = Bits { data: stream, at: 0 }
+    bits.take(1)
+    kind := bits.take(2)
+    if kind != 2:
+        return (kind, true)
+    nlit := usize(bits.take(5)) + 257
+    ndist := usize(bits.take(5)) + 1
+    nclen := usize(bits.take(4)) + 4
+    order := [16usize, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+    let mut cl: List[u8] = []
+    cl.resize(19, 0)
+    for i in 0..nclen:
+        cl[order[i]] = u8(bits.take(3))
+    let mut all: List[u8] = []
+    while all.len() < nlit + ndist:
+        symbol := bits.decode(&cl)
+        if symbol < 16:
+            all.push(u8(symbol))
+        else if symbol == 16:
+            last := all[all.len() - 1]
+            for _ in 0..3 + bits.take(2):
+                all.push(last)
+        else if symbol == 17:
+            for _ in 0..3 + bits.take(3):
+                all.push(0)
+        else:
+            for _ in 0..11 + bits.take(7):
+                all.push(0)
+    lit := all.slice(0, nlit)
+    dist := all.slice(nlit, nlit + ndist)
+    (kind, complete(&cl) && complete(&lit) && complete(&dist) && ndist >= 2)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("a block with no match declares a complete distance code"):
+        for level in 1..10:
+            let (kind, ok) = first_block(compress(literals(), .Deflate, Level::new(u8(level))))
+            assert_equal(kind, 2u32)
+            assert(ok, "level $level")
+
+    it("blocks with matches declare complete codes too"):
+        let mut text: List[u8] = []
+        for i in 0..4000:
+            text.push(u8(97 + (i * i) % 23))
+        for level in 1..10:
+            let (_, ok) = first_block(compress(text.clone(), .Deflate, Level::new(u8(level))))
+            assert(ok, "level $level")

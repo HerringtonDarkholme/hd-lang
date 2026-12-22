@@ -1,5 +1,5 @@
 //! What the compiler establishes about the documentation's examples
-//! (`HD_DOC.md` "Shared semantic data", #3318): for each identifier of an
+//! (`DESIGN.md` "Shared semantic data", #3318): for each identifier of an
 //! example, the item it names, or the local it is with the local's
 //! inferred type and, where the checker establishes exactly one, the
 //! place it borrows from. `hd doc` checks the examples as doc tests and

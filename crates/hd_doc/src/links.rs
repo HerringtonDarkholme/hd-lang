@@ -19,7 +19,7 @@ use crate::exports::Exports;
 use crate::items::{self, Declared};
 use crate::{Package, module_path, page_stem, stdref};
 
-/// A link that names no documented item (`cli.doc.link.broken`).
+/// A link that names no documented item (`cli.doc.link.broken.lint`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrokenLink {
     /// The module whose documentation holds the link, as `pkg` or

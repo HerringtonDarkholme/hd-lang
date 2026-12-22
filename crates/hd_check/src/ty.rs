@@ -102,7 +102,7 @@ impl Ck<'_, '_> {
             return Some(Named::Item(l.def));
         }
         let Some(b) = self.cx.scope_at(self.at).lookup(sym) else {
-            // A prelude name of test code (`module.prelude.test-only`).
+            // A prelude name of test code (`module.prelude.test-assertions`).
             if self.in_tests_block() {
                 return hd_resolve::test_prelude_item(&self.cx.names, name).map(Named::Item);
             }

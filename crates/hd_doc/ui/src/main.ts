@@ -1,4 +1,4 @@
-// hd doc's interactive layer (HD_DOC.md I1-I6), one module per behavior. The
+// hd doc's interactive layer (DESIGN.md I1-I6), one module per behavior. The
 // static page is complete without it. The page's compiler facts come from its
 // data file (facts.ts); each behavior finds the elements they mark and does
 // nothing when they are absent.

@@ -1000,8 +1000,7 @@ impl Gen {
             "\npub {} {name}{body}",
             if is_enum { "enum" } else { "struct" }
         );
-        // A type only results cross is never decoded, and one only
-        // arguments cross is never encoded.
+        // Allow dead code in the companion: argument-only types never encode and result-only types never decode.
         if let Some(codec) = codec {
             let _ = write!(
                 self.types,
@@ -1684,6 +1683,7 @@ impl Machine<'_> {
                 fill(&self.drop_ops)
             )
         };
+        // A one-way contract can leave either the recursive encoder or decoder and its ops unused.
         format!(
             "
 #[allow(dead_code)]
@@ -1781,6 +1781,8 @@ impl {wire} {{
             return String::new();
         }
         let (wire, op, pair, show) = (&self.wire, &self.op, &self.pair, &self.show);
+        // A provider can use the wire codec without ever calling Clone or its private clone loop.
+        // The pair enum and comparison loop serve only providers that compare values.
         let mut out = format!(
             "
 #[allow(dead_code)]
@@ -1816,6 +1818,7 @@ impl {pair}<'_> {{
             pairs = self.pairs,
             eq = self.eq,
         );
+        // The show enum and formatting loop serve only providers that use Debug.
         let _ = write!(
             out,
             "

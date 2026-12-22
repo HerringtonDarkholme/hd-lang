@@ -66,3 +66,44 @@ fn every_std_body_checks_with_no_diagnostic() {
     assert!(out.report.body_ok > 1000, "{}", out.report.body_ok);
     assert_eq!(out.diags.len(), 0, "{}", out.render());
 }
+
+/// #3344: double a module of independent, equal-width functions. Check
+/// both the work before encoding and the actual framed entry on disk.
+#[test]
+fn check_work_and_entry_bytes_scale_with_module_size() {
+    use hd_cache::{CacheStore, EntryKind};
+    use std::fmt::Write as _;
+
+    let measure = |n: usize| {
+        let mut source = String::new();
+        for i in 0..n {
+            writeln!(source, "pub fn add{i:04}(x: i32) -> i32: x + 1").unwrap();
+        }
+        let mut src = MemorySources::default();
+        src.insert("src/lib.hd", &source);
+        let store = crate::warm_store();
+        let host = hd_testkit::serial_host(&src, &store);
+        let (out, checks) =
+            hd_check::work::count_item_body_checks(|| build(&host, "app", &Goal::Analyze));
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        let mut fuel = 0;
+        let mut visits = 0;
+        for body in checks.iter().filter(|c| c.owner.starts_with("app/")) {
+            fuel += body.fuel_spent;
+            visits += body.checks;
+        }
+        assert_eq!(visits, n);
+        assert!(fuel > 0);
+        let entry = store
+            .get(EntryKind::Check, &out.counters.check_keys["app"])
+            .expect("library entry");
+        (fuel, entry.len())
+    };
+    let (fuel, bytes) = measure(64);
+    let (more_fuel, more_bytes) = measure(128);
+    assert_eq!(more_fuel, 2 * fuel);
+    assert!(
+        more_bytes > bytes && more_bytes <= 2 * bytes,
+        "{bytes} -> {more_bytes}"
+    );
+}

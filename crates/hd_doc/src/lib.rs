@@ -805,7 +805,7 @@ pub struct Rendered {
     /// page. The website generator checks this even for unlinked items.
     pub export_errors: Vec<String>,
     /// Each link that names no documented item, once
-    /// (`cli.doc.link.broken`). The pages are complete all the same.
+    /// (`cli.doc.link.broken.lint`). The pages are complete all the same.
     pub broken: Vec<BrokenLink>,
 }
 

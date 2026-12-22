@@ -1,4 +1,4 @@
-// Global API search (HD_DOC.md I3). The header button opens a dialog over
+// Global API search (DESIGN.md I3). The header button opens a dialog over
 // the symbol table. Results show name, kind and owning path; the selected
 // result's declaration and summary show in a pane beside the list (below it
 // on a narrow screen), so moving the selection never moves a row (owner,

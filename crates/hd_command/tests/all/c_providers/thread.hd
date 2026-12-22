@@ -1,0 +1,29 @@
+# A program with a C provider whose `background!` work and remote worker
+# run in other instances (#3339). The test appends `main.hd`'s `Probe`
+# trait to this file.
+use std.remote.Workers
+use std.sync.{Arc, Atomic}
+use std.task.join
+use std.thread.background
+
+# Whether `flag` becomes 1 within a bounded spin: only another thread
+# can set it while this one spins.
+fn wait_for(flag: Arc[Atomic[u32]]) -> bool:
+    for _ in 0..100000000:
+        if flag.get().load(.SeqCst) == 1:
+            return true
+    false
+
+fn waiter!(flag: Arc[Atomic[u32]]) -> bool:
+    background!(fn() -> bool: wait_for(flag))
+
+fn setter!(flag: Arc[Atomic[u32]]) -> void:
+    flag.get().store(1, .SeqCst)
+
+pub fn main!() -> void $ Console + Probe + Workers:
+    println("narrow ${$.use(Probe).narrow()}")
+    flag := Arc::new(Atomic::new(0u32))
+    let (seen, _) = join!(waiter(flag.clone()), setter(flag))
+    println("on another thread: $seen")
+    side := u32(21)
+    println($.use(Workers).run!(fn() -> u32: side * 2).unwrap_or(0))

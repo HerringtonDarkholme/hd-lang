@@ -164,7 +164,7 @@ impl WasmtimeEngine {
         io: HostIo,
         bindings: crate::native::Bindings,
     ) -> Result<WasmtimeInstance, StartError> {
-        self.instantiate_native(m, host_of(setup, io), Some(bindings), "hd.poll")
+        self.instantiate_native(m, host_of(setup, io), Some(bindings), Entry::Main)
     }
 
     /// [`WasmtimeEngine::instantiate_with`], with the run's cancellation,
@@ -217,7 +217,7 @@ impl WasmtimeEngine {
         m: &Module,
         host: Host,
     ) -> Result<WasmtimeInstance, StartError> {
-        self.instantiate_native(m, host, None, "hd.poll")
+        self.instantiate_native(m, host, None, Entry::Main)
     }
 
     /// A worker instance of `m` (`std-remote.workers.serve`): `hd.init`,
@@ -227,7 +227,7 @@ impl WasmtimeEngine {
         m: &Module,
         host: Host,
     ) -> Result<WasmtimeInstance, StartError> {
-        self.instantiate_native(m, host, None, "hd.worker")
+        self.instantiate_native(m, host, None, Entry::Worker)
     }
 
     /// A step instance of `m` (`std-remote.steps.export`): `hd.init`, then
@@ -237,7 +237,7 @@ impl WasmtimeEngine {
         m: &Module,
         host: Host,
     ) -> Result<WasmtimeInstance, StartError> {
-        self.instantiate_native(m, host, None, "hd.step")
+        self.instantiate_native(m, host, None, Entry::Step)
     }
 
     fn instantiate_native(
@@ -245,8 +245,13 @@ impl WasmtimeEngine {
         m: &Module,
         mut host: Host,
         bindings: Option<crate::native::Bindings>,
-        poll: &str,
+        entry: Entry,
     ) -> Result<WasmtimeInstance, StartError> {
+        let poll = match entry {
+            Entry::Main => "hd.poll",
+            Entry::Worker => "hd.worker",
+            Entry::Step => "hd.step",
+        };
         // A send starts a worker on this module (`std-remote.workers.host`).
         host.workers.spawn = Some(crate::workers::Spawn {
             config: self.config,
@@ -257,15 +262,24 @@ impl WasmtimeEngine {
             test: None,
         });
         let package = m.2.as_deref();
-        host.natives = package::preflight(package, bindings, &host.grants.consent)?;
-        let c = package::c_preflight(package, &host.c_libraries, &host.grants.consent)?;
-        host.c_providers = c.providers;
-        host.c_handles = c.handles;
-        let c_bound = host.c_providers.iter().any(Option::is_some);
-        let mut store = new_store(&self.engine, host, self.config.epochs)?;
         let mut linker = Linker::new(&self.engine);
         let mut defined = HashSet::default();
-        package::define(&mut linker, &m.0, package, &mut defined)?;
+        if entry == Entry::Worker {
+            // A worker binds no provider: its imports link and trap
+            // (`package::define_absent`).
+            package::define_absent(&mut linker, &m.0, package, &mut defined)
+                .map_err(StartError::Engine)?;
+        } else {
+            host.natives = package::preflight(package, bindings, &host.grants.consent)?;
+            let c = package::c_preflight(package, &host.c_libraries, &host.grants.consent)?;
+            host.c_providers = c.providers;
+            host.c_handles = c.handles;
+        }
+        let c_bound = host.c_providers.iter().any(Option::is_some);
+        let mut store = new_store(&self.engine, host, self.config.epochs)?;
+        if entry != Entry::Worker {
+            package::define(&mut linker, &m.0, package, &mut defined)?;
+        }
         define(&mut linker, &m.0, self.profile, &mut defined).map_err(StartError::Engine)?;
         link_heap(&mut linker, &mut store, &m.0).map_err(StartError::Engine)?;
         let instance = match linker.instantiate(&mut store, &m.0) {
@@ -427,6 +441,15 @@ pub(crate) fn new_store(
         store.set_epoch_deadline(u64::MAX / 2);
     }
     Ok(store)
+}
+
+/// Which export an instance polls, and whether it binds the package's
+/// providers: a worker does not (`std-remote.workers.host`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    Main,
+    Worker,
+    Step,
 }
 
 /// A compiled module. The artifact is shared: loading identical bytes

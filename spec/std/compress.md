@@ -69,12 +69,13 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
 2. r[std-compress.compress] `compress(bytes: List[u8], format: Format, level: Level = Level::default()) -> List[u8]` returns one DEFLATE stream that encodes `bytes`.
 3. r[std-compress.compress.round-trip] For every `bytes` and `level`, `decompress(compress(bytes, .Deflate, level), .Deflate, bytes.len())` returns `.Ok(bytes)`. The bytes of the stream are not part of the contract: a later toolchain may encode the same input differently.
 4. r[std-compress.compress.levels] Level 0 writes stored blocks only. Levels 1 to 9 find repeated strings at most 32,768 bytes back, and a higher level may search longer for a longer match. Each block is a stored, fixed-code or dynamic-code block, whichever is shortest.
-5. r[std-compress.compress.cost] `compress` takes time linear in its input for each level. It holds a 96 KiB window, the match tables and the output.
-6. r[std-compress.compressor] `Compressor` is a struct with private fields. It is not `Copy`. `Compressor::new(format: Format, level: Level = Level::default()) -> Compressor` returns an encoder that has seen no input.
-7. r[std-compress.compressor.compress] `compress(&mut self, input: List[u8]) -> List[u8]` adds `input` and returns the stream bytes that are ready, often none.
-8. r[std-compress.compressor.flush] `flush(&mut self) -> List[u8]` returns every stream byte owed for the input so far, ending with an empty stored block on a byte boundary, zlib's `Z_SYNC_FLUSH`. A decoder given every byte returned so far decodes all the input so far.
-9. r[std-compress.compressor.finish] `finish(&mut self) -> List[u8]` ends the stream with its final block and returns the last bytes. A call of `compress`, `flush` or `finish` after `finish` panics. Panic: `explicit-panic`.
-10. r[std-compress.compressor.pieces] The bytes all calls return, in order, form one stream that decodes to all the input in order, however the input is split.
+5. r[std-compress.compress.complete-codes] Every Huffman code that a dynamic-code block declares is complete and has at least two symbols of nonzero length, as zlib's encoder writes. When a block uses fewer than two distance or literal-length symbols, unused symbols fill the code. A block with no match still declares two distance codes.
+6. r[std-compress.compress.cost] `compress` takes time linear in its input for each level. It holds a 96 KiB window, the match tables and the output.
+7. r[std-compress.compressor] `Compressor` is a struct with private fields. It is not `Copy`. `Compressor::new(format: Format, level: Level = Level::default()) -> Compressor` returns an encoder that has seen no input.
+8. r[std-compress.compressor.compress] `compress(&mut self, input: List[u8]) -> List[u8]` adds `input` and returns the stream bytes that are ready, often none.
+9. r[std-compress.compressor.flush] `flush(&mut self) -> List[u8]` returns every stream byte owed for the input so far, ending with an empty stored block on a byte boundary, zlib's `Z_SYNC_FLUSH`. A decoder given every byte returned so far decodes all the input so far.
+10. r[std-compress.compressor.finish] `finish(&mut self) -> List[u8]` ends the stream with its final block and returns the last bytes. A call of `compress`, `flush` or `finish` after `finish` panics. Panic: `explicit-panic`.
+11. r[std-compress.compressor.pieces] The bytes all calls return, in order, form one stream that decodes to all the input in order, however the input is split.
 
 > **Why.** The encoder follows Go and zlib. Level 1 is Go's
 > `fastEncL1`, one hash table with no chains. Levels 2 to 9 follow hash

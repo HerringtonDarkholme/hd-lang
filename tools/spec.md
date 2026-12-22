@@ -108,8 +108,8 @@ such as `retired in commit 35a38958 "Spec pass 42: remove shapes; ..."`.
 
 | Where | A dead citation |
 | --- | --- |
-| `spec/`, fixtures, `website/guide/`, `lib/std` | fails, and `bash scripts/hd-tools.sh check-spec` fails |
-| `docs/future-work/`, `docs/`, `KNOWN_FAILURES.tsv`, `crates/` | warns |
+| `spec/`, fixtures, `website/guide/`, `lib/std`, `crates/` | fails, and `bash scripts/hd-tools.sh check-spec` fails |
+| `docs/future-work/`, `docs/`, `KNOWN_FAILURES.tsv` | warns |
 | a line that records history, such as "(since retired)" | is allowed |
 
 The reference scanner and history parser run in `tools/src/spec_refs.hd`.
