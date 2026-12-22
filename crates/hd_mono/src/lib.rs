@@ -10,6 +10,8 @@
 use hd_types::AdtId;
 pub mod defaults;
 pub mod dyn_graph;
+mod effects;
+use effects::{Action, Effect};
 pub mod facts;
 pub mod instance;
 pub mod lanes;
@@ -3722,7 +3724,7 @@ impl Cx<'_> {
     /// 0. A trait member's arguments are `[Self, trait args..., own...]`,
     /// and its implementation is selected at that `Self` (the reference
     /// carries no evidence choice).
-    fn scan_adapter(&mut self, id: InstId) -> StageResult<()> {
+    fn drain_adapter(&mut self, id: InstId) -> StageResult<()> {
         let (item, args) = (self.out.table.item[id.idx()], self.out.table.args[id.idx()]);
         // An adapter has no TIR, so no instruction to point at.
         self.at = None;
@@ -3902,7 +3904,7 @@ impl Cx<'_> {
         values
     }
 
-    fn scan(&mut self, id: InstId) -> StageResult<()> {
+    fn drain_instance(&mut self, id: InstId) -> StageResult<()> {
         // Signature/generated requests have no instruction. Never inherit
         // the last row of the previously scanned instance.
         self.at = None;
@@ -3912,7 +3914,7 @@ impl Cx<'_> {
             self.out.table.args[id.idx()],
         );
         let sub_body = match sub {
-            Sub::Adapter => return self.scan_adapter(id),
+            Sub::Adapter => return self.drain_adapter(id),
             Sub::Body(k) => k,
         };
         let pool = self.pool;
@@ -4017,24 +4019,27 @@ impl Cx<'_> {
         // (`module.rt.thread.reachable`); an instance that skipped some is
         // scanned again if a thread starts.
         let threads = self.out.threads;
-        let dead = hd_tir::ir::guard::Guards::new(body, |d| {
+        let scope = own_sub.zip(subs.as_ref().map(|s| s.as_slice()));
+        let effects = effects::scan(body, scope, threads, |d| {
             env.intrinsic(d).as_deref() == Some("threads_reachable")
-        })
-        .dead(body, threads);
-        for i in 0..body.len() {
-            if own_sub.is_some_and(|k| subs.as_ref().is_some_and(|s| s[i] != k)) {
+        });
+        for Effect {
+            at: ix,
+            first,
+            action,
+        } in effects.rows
+        {
+            if action == Action::Dead {
+                calls.insert(ix, Target::Dead);
                 continue;
             }
-            if dead.get(i) == Some(&true) {
-                calls.insert(hd_tir::ir::u32_of(i), Target::Dead);
-                continue;
-            }
+            let i = ix as usize;
             // Implicit drop/slot requests belong to this row too, not the
             // previous row. A generated body's nodes are in no source file.
             self.at = Some(SourceAt::of(item, body, i))
                 .filter(|at| supplied.is_none() && at.node != NodeIdx::NONE);
             let ty = s(body.ty[i]);
-            if seen.insert(ty) {
+            if first && seen.insert(ty) {
                 reps.hash(layout_hash(
                     pool,
                     env,
@@ -4043,15 +4048,14 @@ impl Cx<'_> {
                     (&mut self.layouts, &mut self.reaches),
                 ));
                 self.note_slot_user(id, ty);
+                note_data(pool, env, ty, &mut self.out.data);
+                self.note_drop(ty, id)?;
             }
-            note_data(pool, env, ty, &mut self.out.data);
-            self.note_drop(ty, id)?;
-            let ix = hd_tir::ir::u32_of(i);
             let [a, b] = body.data[i];
-            match body.tags[i] {
+            match action {
                 // `fn.closure.own-type`: a call of a value of a closure's own
                 // type calls that closure's code, in every build.
-                Tag::CallValue
+                Action::CallValue
                     if let TyData::Closure {
                         item: owner,
                         sub: k,
@@ -4080,7 +4084,7 @@ impl Cx<'_> {
                     reps.hash(key);
                     calls.insert(ix, Target::KnownClosure(key));
                 }
-                Tag::Prim => {
+                Action::Primitive => {
                     if let Some(op) = hd_tir::ir::PrimOp::from_u32(a)
                         && let Some(def) = env.float_operator(op, ty)
                     {
@@ -4088,7 +4092,7 @@ impl Cx<'_> {
                         self.hash_target(&target, &mut reps);
                     }
                 }
-                Tag::Call | Tag::Await => {
+                Action::Call => {
                     let Some(c) = body.callee(i) else {
                         return err("a malformed callee record");
                     };
@@ -4308,7 +4312,7 @@ impl Cx<'_> {
                 }
                 // An omitted argument (`crates/hd_mono/DESIGN.md` §13.2 step 6, §13.13): the
                 // default body's instance at the call's type arguments.
-                Tag::DefaultCall => {
+                Action::Default => {
                     let (Some(&d), Some(&l)) = (body.record(a).first(), body.record(a).get(1))
                     else {
                         return err("a malformed default call record");
@@ -4337,7 +4341,7 @@ impl Cx<'_> {
                         },
                     );
                 }
-                Tag::Closure => {
+                Action::Closure => {
                     let sub_k = u16::try_from(a).expect("subs");
                     // Collection rule 3 of `crates/hd_opt/DESIGN.md` (optimization pipelines) §2.2, carrying:
                     // a closure that a specialized instance creates carries
@@ -4419,7 +4423,7 @@ impl Cx<'_> {
                 // A function reference is a closure whose code is the
                 // adapter instance of the item at its substituted type
                 // arguments (`crates/hd_mono/DESIGN.md` §13.11).
-                Tag::ItemRef => {
+                Action::Adapter => {
                     let (Some(&d), Some(&l)) = (body.record(a).first(), body.record(b).first())
                     else {
                         return err("a malformed function reference record");
@@ -4430,11 +4434,7 @@ impl Cx<'_> {
                     let key = self.push(DefId::from_raw(d), Sub::Adapter, pushed, id)?;
                     calls.insert(ix, Target::Closure(key));
                 }
-                Tag::Coerce => {
-                    let rec = body.record(b);
-                    if rec.first().copied() != Some(Coercion::RefToTraitValue as u32) {
-                        continue;
-                    }
+                Action::VTable => {
                     let from = s(body.value_ty(a).unwrap_or(Ty::POISON));
                     // A reference whose target is already a trait value
                     // widens without a new implementation or vtable
@@ -4463,7 +4463,7 @@ impl Cx<'_> {
                     let vt = self.vtable(trait_, trait_args, from, id)?;
                     calls.insert(ix, Target::VTable(vt));
                 }
-                _ => {}
+                Action::Type | Action::CallValue | Action::Dead => {}
             }
         }
         if let Some(plan) = &plan {
@@ -4495,7 +4495,7 @@ impl Cx<'_> {
         }
         self.out.calls[id.idx()] = calls;
         self.out.callee_reps[id.idx()] = reps.finish();
-        if !threads && dead.contains(&true) {
+        if effects.guarded {
             if self.out.threads {
                 self.work.push(id);
             } else {
@@ -5012,7 +5012,7 @@ impl Cx<'_> {
         while *next < self.work.len() {
             let id = self.work[*next];
             *next += 1;
-            self.scan(id)?;
+            self.drain_instance(id)?;
             self.at = None;
         }
         Ok(())
