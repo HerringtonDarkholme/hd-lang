@@ -134,29 +134,7 @@ fn a_program_with_a_c_provider_runs_background_work_on_another_thread() {
         .split("pub fn main")
         .next()
         .expect("the probe trait");
-    let main = format!(
-        "use std.remote.Workers\nuse std.sync.{{Arc, Atomic}}\nuse std.task.join\nuse std.thread.background\n\n{trait_text}{}",
-        r#"fn wait_for(flag: Arc[Atomic[u32]]) -> bool:
-    for _ in 0..100000000:
-        if flag.get().load(.SeqCst) == 1:
-            return true
-    false
-
-fn waiter!(flag: Arc[Atomic[u32]]) -> bool:
-    background!(fn() -> bool: wait_for(flag))
-
-fn setter!(flag: Arc[Atomic[u32]]) -> void:
-    flag.get().store(1, .SeqCst)
-
-pub fn main!() -> void $ Console + Probe + Workers:
-    println("narrow ${$.use(Probe).narrow()}")
-    flag := Arc::new(Atomic::new(0u32))
-    let (seen, _) = join!(waiter(flag.clone()), setter(flag))
-    println("on another thread: $seen")
-    side := u32(21)
-    println($.use(Workers).run!(fn() -> u32: side * 2).unwrap_or(0))
-"#
-    );
+    let main = format!("{}{trait_text}", include_str!("c_providers/thread.hd"));
     let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "c-provider-thread");
     let dir = root.path();
     std::fs::create_dir_all(dir.join("src")).expect("src");
