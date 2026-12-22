@@ -10,11 +10,19 @@
 # binary's wall and CPU seconds follow its output, so a run's compute can
 # be read per binary, apart from how busy the runner was.
 #
-# Usage: scripts/ci-tests.sh [-v] PATTERN [test binary arguments...]
+# Usage: scripts/ci-tests.sh [--list] [-v] PATTERN [test binary arguments...]
+# --list prints the selected executables, one per line, and runs none: the
+# Build job packs each Rust test shard's archive from it, so a shard's
+# archive and its run select the same binaries.
 # Cost: one process per binary except macOS runtime (one per test). The optional
 # CLI tracer records only this run's signal/group events, O(events) output;
 # seccomp filtering avoids stops for unrelated syscalls. No history scan.
 set -uo pipefail
+list=
+if [ "${1:-}" = --list ]; then
+  list=1
+  shift
+fi
 invert=
 if [ "${1:-}" = -v ]; then
   invert=1
@@ -72,6 +80,11 @@ while IFS=$'\t' read -r -u 3 dir name exe; do
     [ -n "$invert" ] && continue
   else
     [ -z "$invert" ] && continue
+  fi
+  if [ -n "$list" ]; then
+    printf '%s\n' "$exe"
+    ran=$((ran + 1))
+    continue
   fi
   echo "     Running $dir $name ($exe)"
   TIMEFORMAT="     Took %R s wall, %U s user, %S s system: $dir $name"

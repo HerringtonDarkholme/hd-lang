@@ -161,6 +161,26 @@ jobs:
     if: github.event_name != 'schedule' && needs.dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      test-shards: ${{ steps.pack.outputs.test-shards }}
+    env:
+      # The Rust test shards: the Rust tests job's matrix, and what each
+      # shard's archive holds. A binary runs in each shard whose pattern
+      # matches "<package directory>/<test target>" (scripts/ci-tests.sh),
+      # inverted with `invert: -v`; `filter` goes to the binary.
+      # Driver all took 489 s, conformance 111 s and stages 174 s
+      # (#3217). Split all on a complementary libtest filter, and pair
+      # stages with conformance. No shard recompiles a test.
+      # The inverted remainder also covers future workspace test targets.
+      RUST_TEST_SHARDS: >-
+        [
+          {"shard": "cli", "invert": "", "pattern": "^crates/hd_command/", "filter": ""},
+          {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/", "filter": ""},
+          {"shard": "driver workloads", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "--skip pathological::"},
+          {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
+          {"shard": "driver stages and conformance", "invert": "", "pattern": "^crates/hd_driver/(stages|conformance)$", "filter": ""},
+          {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|stages|conformance)$", "filter": ""}
+        ]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -258,9 +278,9 @@ jobs:
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
                (.executable | ltrimstr($root)), .profile.test] | @tsv' target/ci-build.json > target/ci-build.tsv
           awk -F'\t' -v OFS='\t' '$4 == "true" { print $1, $2, $3 }' target/ci-build.tsv > target/ci-tests.tsv
-          { cut -f3 target/ci-build.tsv | sort -u; echo target/ci-tests.tsv; echo target/tools; echo target/release/lib/std; HD=hd bash scripts/hd-tools.sh std-assets artifacts target/ci-build.json; } > target/ci-files.txt
-          tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-build.tar.zst
-          echo "$(wc -l < target/ci-tests.tsv) test binaries, $(du -h target/ci-build.tar.zst | cut -f1) packed"
+          # Everything but the test binaries, which the next step packs by shard.
+          cut -f3 target/ci-tests.tsv | sort -u > target/ci-test-files.txt
+          { cut -f3 target/ci-build.tsv | sort -u | comm -23 - target/ci-test-files.txt; echo target/ci-tests.tsv; echo target/tools; echo target/release/lib/std; HD=hd bash scripts/hd-tools.sh std-assets artifacts target/ci-build.json; } > target/ci-files.txt
 
           # Each conformance shard runs only this binary. Keep the same
           # test manifest and HD_STD fixture used by scripts/ci-tests.sh.
@@ -280,11 +300,98 @@ jobs:
           HD: hd
         run: bash scripts/hd-tools.sh release-workflow smoke-native target/ci-build.json
 
+      # One shared archive (`ci-common`: hd, the examples, std, the test
+      # list) and one per Rust test shard with only its test binaries
+      # (`ci-tests-<shard>`). A shard fetched the whole 446 MB build for a
+      # few of its 64 binaries: 14.3 s a job, 112 runner minutes a day
+      # (2026-12-22). Checks fetches them all.
+      - name: Pack the build
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-common.tar.zst
+          echo "shared: $(du -h target/ci-common.tar.zst | cut -f1)"
+          jq -r '.[] | [.shard, .invert, .pattern] | @tsv' <<< "$RUST_TEST_SHARDS" > target/ci-shards.tsv
+          : > target/ci-packed.txt
+          while IFS=$'\t' read -r shard invert pattern; do
+            id=${shard// /-}
+            # shellcheck disable=SC2086 # $invert is empty or -v
+            scripts/ci-tests.sh --list $invert "$pattern" > "target/ci-tests-$id.txt"
+            cat "target/ci-tests-$id.txt" >> target/ci-packed.txt
+            tar -cf - -T "target/ci-tests-$id.txt" | zstd -T0 -3 -q -o "target/ci-tests-$id.tar.zst"
+            echo "$shard: $(wc -l < "target/ci-tests-$id.txt") test binaries, $(du -h "target/ci-tests-$id.tar.zst" | cut -f1)"
+          done < target/ci-shards.tsv
+          # Every test binary is in some shard's archive.
+          missing=$(sort -u target/ci-packed.txt | comm -13 - target/ci-test-files.txt)
+          if [ -n "$missing" ]; then
+            echo "::error::test binaries in no Rust test shard: $missing"
+            exit 1
+          fi
+          echo "test-shards=$(jq -c 'map(. + {id: (.shard | gsub(" "; "-"))})' <<< "$RUST_TEST_SHARDS")" >> "$GITHUB_OUTPUT"
+
       - name: Store the build
         uses: actions/upload-artifact@v7
         with:
-          name: release-build
-          path: target/ci-build.tar.zst
+          name: ci-common
+          path: target/ci-common.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      # One upload per shard of RUST_TEST_SHARDS (an upload step stores
+      # one artifact). A shard without its step fails its job's fetch; a
+      # step without its shard fails here.
+      - name: Store the cli test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tests-cli
+          path: target/ci-tests-cli.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Store the host test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tests-host
+          path: target/ci-tests-host.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Store the driver-workloads test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tests-driver-workloads
+          path: target/ci-tests-driver-workloads.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Store the driver-pathological test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tests-driver-pathological
+          path: target/ci-tests-driver-pathological.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Store the driver-stages-and-conformance test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tests-driver-stages-and-conformance
+          path: target/ci-tests-driver-stages-and-conformance.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Store the workspace-remainder test binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-tests-workspace-remainder
+          path: target/ci-tests-workspace-remainder.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -332,15 +439,20 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The whole build: the shared archive and every shard's test binaries.
       - name: Fetch the build
         uses: actions/download-artifact@v8
         with:
-          name: release-build
+          pattern: ci-*
+          merge-multiple: true
           path: target
 
       - name: Unpack the build
+        shell: bash
         run: |
-          zstd -dc target/ci-build.tar.zst | tar -xf -
+          for archive in target/ci-common.tar.zst target/ci-tests-*.tar.zst; do
+            zstd -dc "$archive" | tar -xf -
+          done
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       - name: Set up pnpm
@@ -704,10 +816,7 @@ jobs:
   # release 6). Local gates stay in the dev profile, where debug
   # assertions and overflow checks are on.
   #
-  # Driver all took 489 s, conformance 111 s and stages 174 s
-  # (#3217). Split all on a complementary libtest filter, and pair
-  # stages with conformance. No shard recompiles a test.
-  # The inverted remainder also covers future workspace test targets.
+  # The shards and their split are in Build's RUST_TEST_SHARDS.
   # Conformance's suite runs in its own jobs below.
   test:
     name: Rust tests (${{ matrix.shard }})
@@ -717,28 +826,9 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      # The shards are Build's RUST_TEST_SHARDS, which also packs their archives.
       matrix:
-        include:
-          - shard: cli
-            invert: ""
-            pattern: "^crates/hd_command/"
-          - shard: host
-            invert: ""
-            pattern: "^crates/hd_run_wasmtime/"
-          - shard: driver workloads
-            invert: ""
-            pattern: "^crates/hd_driver/all$"
-            filter: "--skip pathological::"
-          - shard: driver pathological
-            invert: ""
-            pattern: "^crates/hd_driver/all$"
-            filter: "pathological::"
-          - shard: driver stages and conformance
-            invert: ""
-            pattern: "^crates/hd_driver/(stages|conformance)$"
-          - shard: workspace remainder
-            invert: "-v"
-            pattern: "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|stages|conformance)$"
+        include: ${{ fromJSON(needs.build.outputs.test-shards) }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -749,15 +839,23 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
+      # The shared archive and this shard's test binaries only.
       - name: Fetch the build
         uses: actions/download-artifact@v8
         with:
-          name: release-build
+          name: ci-common
+          path: target
+
+      - name: Fetch the shard's test binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: ci-tests-${{ matrix.id }}
           path: target
 
       - name: Unpack the build
         run: |
-          zstd -dc target/ci-build.tar.zst | tar -xf -
+          zstd -dc target/ci-common.tar.zst | tar -xf -
+          zstd -dc "target/ci-tests-${{ matrix.id }}.tar.zst" | tar -xf -
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       - name: Set up CLI signal-sender tracing
@@ -845,13 +943,13 @@ jobs:
         if: github.event_name != 'schedule'
         uses: actions/download-artifact@v8
         with:
-          name: release-build
+          name: ci-common
           path: target
 
       - name: Unpack the repository tools compiler
         if: github.event_name != 'schedule'
         run: |
-          zstd -dc target/ci-build.tar.zst | tar -xf - target/tools
+          zstd -dc target/ci-common.tar.zst | tar -xf - target/tools
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       - name: Build the repository tools compiler
