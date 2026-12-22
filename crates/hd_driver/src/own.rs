@@ -6029,10 +6029,99 @@ impl Run<'_> {
         }
     }
 
-    /// Owns the instances `root` reaches through the callee scan, the
-    /// callees' strongly connected components first, one level of
-    /// components at a time on the task's threads; dev and release alike,
-    /// though dev's components make one level.
+    /// In dev without argument promotion, ownership reads neither summaries
+    /// nor callees' owned forms. Even recursive members are independent.
+    /// Like rustc's parallel mono-item collection, visit each instance
+    /// once, here in batches of newly discovered callees. Keep the passes
+    /// for one final batch so a long body cannot stall discovery.
+    ///
+    /// Cost: O(nodes + call edges) scheduling per walk, with one visited
+    /// set and one pending body per miss. A batch contains only previously
+    /// unseen nodes, so at most one round per node on a chain. No SCCs,
+    /// reverse edges, path sorting or depth levels (#3351).
+    fn own_independent(&self, p: &ProgramTables, root: Node) {
+        let mut seen = hd_base::HashSet::default();
+        let mut batch = vec![root];
+        seen.insert(root);
+        lock(&p.probes).seen.insert(root);
+        let mut pending = Vec::new();
+        while !batch.is_empty() {
+            let serial = batch.len() == 1;
+            let prepare = |&n: &Node| {
+                let _work = OwnWork::enter();
+                self.with_env(p, |env| {
+                    let probe = lock(&p.probes).made.remove(&n);
+                    let probe = probe.or_else(|| {
+                        if serial {
+                            lock(&self.counters).owned_serial_probes += 1;
+                        }
+                        self.probe_owned(env, n)
+                    })?;
+                    if let Some(hit) = probe.hit {
+                        self.count_lookup(hd_cache::EntryKind::Owned, hit);
+                    }
+                    if let Some(stored) = probe.stored {
+                        let calls = env.summarized_callees(&stored.0);
+                        return Some((calls, Some(stored), None));
+                    }
+                    let (made, reads) = reading(|| env.inlined_instance(n));
+                    let Ok(Some((body, hash))) = made else {
+                        return Some((env.borrowed_effect_callees(n), None, None));
+                    };
+                    let calls = env.summarized_callees(&body);
+                    let mut bodies = Inlined::default();
+                    let store = probe.key.map(|key| (key, reads));
+                    bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, store));
+                    let component = std::sync::Mutex::new(Some((vec![n], false, bodies)));
+                    Some((calls, None, Some(component)))
+                })
+            };
+            let got = if serial {
+                vec![prepare(&batch[0])]
+            } else {
+                hd_sched::par_map(&batch, prepare)
+            };
+            let before = pending.len();
+            let mut next = Vec::new();
+            let mut hits = Vec::new();
+            for (n, result) in batch.into_iter().zip(got) {
+                let Some((calls, stored, component)) = result else {
+                    continue;
+                };
+                if let Some(stored) = stored {
+                    self.take_stored(p, n, stored);
+                    hits.extend(calls);
+                } else {
+                    next.extend(calls.into_iter().filter(|&c| seen.insert(c)));
+                    pending.extend(component);
+                }
+            }
+            if !serial {
+                lock(&self.counters).batched_inlines += pending.len() - before;
+            }
+            if !next.is_empty() {
+                lock(&p.probes).seen.extend(next.iter().copied());
+            }
+            // Cache hits stop this walk. Prefetch their callees for later
+            // roots, excluding everything already scheduled here.
+            if !hits.is_empty() {
+                self.probe_callees(p, &hits);
+            }
+            batch = next;
+        }
+        let own = |c: &Component| self.with_env(p, |env| self.own_component(p, env, c));
+        if pending.len() < 2 {
+            for c in &pending {
+                own(c);
+            }
+        } else {
+            hd_sched::par_map(&pending, own);
+        }
+    }
+
+    /// Owns the instances `root` reaches through the callee scan.
+    /// Independent dev bodies use a worklist. Other walks process
+    /// strongly connected components in callee-first order.
     /// Release records each body's summary (`crates/hd_opt/DESIGN.md` §9,
     /// "Where they are computed"), which its callers' passes read. Dev
     /// records none, and takes a body from the store while its key
@@ -6072,6 +6161,10 @@ impl Run<'_> {
         // would record their reads on other threads than the reading
         // that wants them ([`reading`]).
         let nested = OWNING.get() || READS.with_borrow(|r| !r.is_empty());
+        if !nested && self.keys_owned() && !self.gates.runs(Step::ArgPromote) {
+            self.own_independent(p, root);
+            return;
+        }
         self.with_env(p, |env| {
             let keys = RefCell::new(HashMap::<Node, Hash128>::default());
             let done = |n: Node| {
