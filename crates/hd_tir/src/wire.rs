@@ -415,10 +415,33 @@ fn compact(b: &Body) -> StageResult<(std::borrow::Cow<'_, Body>, Vec<IdWord>)> {
     Ok((std::borrow::Cow::Owned(out), words))
 }
 
-fn start_column(w: &mut Writer, words: usize) {
-    // ruled out: a column with more words than the u32-sized body.
-    w.u32(u32::try_from(words).expect("column"));
-    w.bytes.reserve(words * size_of::<u32>());
+// Like rustc_serialize's opaque integer codec, give small indices a
+// single byte. A prefix also gives NONE one byte and caps every read
+// at two payload reads without a continuation loop.
+fn put_word(w: &mut Writer, word: u32) {
+    match word {
+        0..=252 => w.u8(word.to_le_bytes()[0]),
+        crate::ir::NONE => w.u8(253),
+        253..=65535 => {
+            w.u8(254);
+            w.bytes.extend_from_slice(&word.to_le_bytes()[..2]);
+        }
+        _ => {
+            w.u8(255);
+            w.u32(word);
+        }
+    }
+}
+
+#[inline]
+fn get_word(r: &mut &[u8]) -> Option<u32> {
+    let tag = r.split_off_first()?;
+    Some(match *tag {
+        253 => crate::ir::NONE,
+        254 => u32::from(u16::from_le_bytes(r.split_off(..2)?.try_into().ok()?)),
+        255 => u32::from_le_bytes(r.split_off(..4)?.try_into().ok()?),
+        value => u32::from(value),
+    })
 }
 
 /// Encodes a body: tables, then columns, with only the `extra` records
@@ -519,13 +542,13 @@ struct Enc<'e, 'p> {
     extra: Vec<u32>,
 }
 
-/// One row of a column as fixed `u32` words, its run IDs as table rows.
+/// One row of a column as packed `u32` words, its run IDs as table rows.
 trait Row: Sized {
     /// The words of one row.
     const N: usize;
     fn put(&self, t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()>;
     /// The next row of `r`, `N` words; `None` on a malformed word.
-    fn get(r: &mut Reader<'_>, t: &Tables) -> Option<Self>;
+    fn get(r: &mut &[u8], t: &Tables) -> Option<Self>;
 }
 
 /// [`Row`]s of one word.
@@ -535,11 +558,11 @@ macro_rules! word_rows {
             const N: usize = 1;
             fn put(&self, $t: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
                 let $x = *self;
-                out.u32($put);
+                put_word(out, $put);
                 Ok(())
             }
-            fn get(r: &mut Reader<'_>, $t: &Tables) -> Option<Self> {
-                let $x = r.u32();
+            fn get(r: &mut &[u8], $t: &Tables) -> Option<Self> {
+                let $x = get_word(r)?;
                 $get
             }
         }
@@ -573,12 +596,16 @@ impl<const K: usize> Row for [u32; K] {
     const N: usize = K;
     fn put(&self, _: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
         for &word in self {
-            out.u32(word);
+            put_word(out, word);
         }
         Ok(())
     }
-    fn get(r: &mut Reader<'_>, _: &Tables) -> Option<Self> {
-        Some(std::array::from_fn(|_| r.u32()))
+    fn get(r: &mut &[u8], _: &Tables) -> Option<Self> {
+        let mut out = [0; K];
+        for word in &mut out {
+            *word = get_word(r)?;
+        }
+        Some(out)
     }
 }
 
@@ -587,12 +614,12 @@ impl<const K: usize> Row for [u32; K] {
 impl Row for Range32 {
     const N: usize = 2;
     fn put(&self, _: &mut TableWriter<'_>, out: &mut Writer) -> StageResult<()> {
-        out.u32(if self.len == 0 { 0 } else { self.start });
-        out.u32(self.len);
+        put_word(out, if self.len == 0 { 0 } else { self.start });
+        put_word(out, self.len);
         Ok(())
     }
-    fn get(r: &mut Reader<'_>, _: &Tables) -> Option<Self> {
-        Some(Range32::new(r.u32(), r.u32()))
+    fn get(r: &mut &[u8], _: &Tables) -> Option<Self> {
+        Some(Range32::new(get_word(r)?, get_word(r)?))
     }
 }
 
@@ -602,7 +629,7 @@ impl<A: Row, B: Row> Row for (A, B) {
         self.0.put(t, out)?;
         self.1.put(t, out)
     }
-    fn get(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+    fn get(r: &mut &[u8], t: &Tables) -> Option<Self> {
         Some((A::get(r, t)?, B::get(r, t)?))
     }
 }
@@ -614,7 +641,7 @@ impl<A: Row, B: Row, C: Row> Row for (A, B, C) {
         self.1.put(t, out)?;
         self.2.put(t, out)
     }
-    fn get(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+    fn get(r: &mut &[u8], t: &Tables) -> Option<Self> {
         Some((A::get(r, t)?, B::get(r, t)?, C::get(r, t)?))
     }
 }
@@ -630,31 +657,58 @@ trait Field {
     fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self::T>;
 }
 
-/// A column of [`Row`]s: its word count, then its words.
+/// One length-prefixed blob per column so location queries still skip
+/// instructions in O(1). A nonempty blob begins with the word count.
 struct Col<R>(std::marker::PhantomData<R>);
+
+fn write_col<R: Row>(x: &[R], t: &mut TableWriter<'_>, w: &mut Writer) -> StageResult<()> {
+    let offset = w.bytes.len();
+    w.u32(0);
+    if !x.is_empty() {
+        let words = x.len() * R::N;
+        // ruled out: a column larger than the u32-sized body.
+        w.u32(u32::try_from(words).expect("column words"));
+        w.bytes.reserve(words);
+        // cost: one bounded write per word. Patch the byte count in
+        // place instead of staging a second copy or sizing in a prepass.
+        for row in x {
+            row.put(t, w)?;
+        }
+        // ruled out: the enclosing body blob itself has a u32 byte length.
+        let bytes = u32::try_from(w.bytes.len() - offset - 4).expect("column bytes");
+        w.bytes[offset..offset + 4].copy_from_slice(&bytes.to_le_bytes());
+    }
+    Ok(())
+}
+
+fn read_col<R>(
+    r: &mut Reader<'_>,
+    width: usize,
+    mut row: impl FnMut(&mut &[u8]) -> Option<R>,
+) -> Option<Vec<R>> {
+    let bytes = r.blob();
+    if bytes.is_empty() {
+        return r.ok().then(Vec::new);
+    }
+    let (count, mut payload) = bytes.split_first_chunk::<4>()?;
+    let words = u32::from_le_bytes(*count) as usize;
+    if words > payload.len() || !words.is_multiple_of(width) {
+        return None;
+    }
+    let mut rows = Vec::with_capacity(words / width);
+    for _ in 0..words / width {
+        rows.push(row(&mut payload)?);
+    }
+    payload.is_empty().then_some(rows)
+}
 
 impl<R: Row + PartialEq> Field for Col<R> {
     type T = Vec<R>;
     fn write(x: &Vec<R>, e: &mut Enc<'_, '_>, w: &mut Writer) -> StageResult<()> {
-        // As in rustc_serialize's opaque codec, emit and read directly
-        // at the byte cursor. Each row has a known width, so the count
-        // needs neither a prepass nor a temporary column of words.
-        start_column(w, x.len() * R::N);
-        for row in x {
-            row.put(e.t, w)?;
-        }
-        Ok(())
+        write_col(x, e.t, w)
     }
     fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<R>> {
-        let words = r.count();
-        if !words.is_multiple_of(R::N) {
-            return None;
-        }
-        let mut rows = Vec::with_capacity(words / R::N);
-        for _ in 0..words / R::N {
-            rows.push(R::get(r, t)?);
-        }
-        Some(rows)
+        read_col(r, R::N, |payload| R::get(payload, t))
     }
 }
 
@@ -682,11 +736,8 @@ fields! {
     /// `extra`, as [`encode`] remapped it; its ID words are mapped back
     /// once the whole body is read ([`read_body`]).
     Extra: Vec<u32> = |_, e, w| {
-        start_column(w, e.extra.len());
-        for &word in &e.extra {
-            w.u32(word);
-        }
-    }, |r, _| Some(col(r));
+        write_col(&e.extra, e.t, w)?;
+    }, |r, _| col(r);
     /// The phase, one byte.
     PhaseByte: Phase = |x, _, w| { w.u8(*x as u8); }, |r, _| Phase::from_u8(r.u8());
     /// The instance mark, one byte, 0 or 1: an instance body and its
@@ -933,10 +984,9 @@ pub struct Locations {
 pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     let hashed = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
     let mut at = Reader::new(bytes.get(4usize.checked_add(hashed)?..)?);
-    let syn = col(&mut at).into_iter().map(NodeIdx::from_raw).collect();
-    let n = at.count();
-    at.skip(n.checked_mul(4)?);
-    let rows = col(&mut at);
+    let syn = col(&mut at)?.into_iter().map(NodeIdx::from_raw).collect();
+    at.blob();
+    let rows = col(&mut at)?;
     if !at.ok() {
         return None;
     }
@@ -966,10 +1016,9 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     r.u8();
     r.u8();
     for _ in 0..5 {
-        let n = r.count();
-        r.skip(n.checked_mul(4)?);
+        r.blob();
     }
-    let local_name = col(&mut r);
+    let local_name = col(&mut r)?;
     let fallback = rows
         .as_chunks::<2>()
         .0
@@ -997,7 +1046,7 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
 pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
     let hashed = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
     let mut locations = Reader::new(bytes.get(4usize.checked_add(hashed)?..)?);
-    let syn = col(&mut locations);
+    let syn = col(&mut locations)?;
     if !locations.ok() {
         return None;
     }
@@ -1022,10 +1071,9 @@ pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
     r.u8();
     r.u8();
     for _ in 0..7 {
-        let n = r.count();
-        r.skip(n.checked_mul(4)?);
+        r.blob();
     }
-    let roots = col(&mut r)
+    let roots = col(&mut r)?
         .into_iter()
         .map(|root| {
             crate::ir::Ref(root)
@@ -1037,9 +1085,8 @@ pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
     r.ok().then_some(roots)
 }
 
-fn col(r: &mut Reader<'_>) -> Vec<u32> {
-    let n = r.count();
-    (0..n).map(|_| r.u32()).collect()
+fn col(r: &mut Reader<'_>) -> Option<Vec<u32>> {
+    read_col(r, 1, get_word)
 }
 
 /// Decodes a body into this run's tables; `None` on a malformed entry.
@@ -1162,6 +1209,34 @@ mod tests {
     use hd_base::NodeIdx;
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::{InternPool, Ty, TyData};
+
+    #[test]
+    fn packed_word_boundaries_and_truncation() {
+        use hd_base::wire::Writer;
+        for (value, size) in [
+            (0, 1),
+            (252, 1),
+            (253, 3),
+            (254, 3),
+            (255, 3),
+            (65535, 3),
+            (65536, 5),
+            (1 << 31, 5),
+            (u32::MAX - 1, 5),
+            (u32::MAX, 1),
+        ] {
+            let mut w = Writer::default();
+            super::put_word(&mut w, value);
+            assert_eq!(w.bytes.len(), size);
+            for end in 0..=size {
+                let mut r = &w.bytes[..end];
+                assert_eq!(super::get_word(&mut r), (end == size).then_some(value));
+                if end == size {
+                    assert!(r.is_empty());
+                }
+            }
+        }
+    }
 
     #[test]
     fn truncated_location_metadata_is_a_cache_miss_for_both_read_modes() {
@@ -1493,8 +1568,7 @@ mod tests {
     }
 
     /// The encoded bytes of a body with every column written, checker's
-    /// and owned, are pinned: the column table (`columns!`) writes what
-    /// the hand-written encoder wrote, so no cache key moves.
+    /// and owned, are pinned: changes to the format require a cache layout bump.
     #[test]
     fn every_column_encodes_to_the_pinned_bytes() {
         use crate::ir::{CaptureMode, Storage};
@@ -1570,10 +1644,10 @@ mod tests {
         assert_eq!(
             (checked.len(), hex(&checked), owned.len(), hex(&owned)),
             (
-                325,
-                "f8014a97bc9242fbcbe802f63f27ff17".to_owned(),
-                571,
-                "263179e19f819eaaca70f6fccf0ec1ec".to_owned()
+                276,
+                "613eb4fa81b020bb4ea6af9d9f7f9236".to_owned(),
+                466,
+                "3c37a8f162a53971de182a3d60efbbce".to_owned()
             )
         );
     }

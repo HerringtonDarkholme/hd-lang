@@ -563,8 +563,13 @@ impl Tables {
         paths: &PathTable,
         syms: &ShardedInterner,
     ) -> Option<Tables> {
+        // Each body carries its own tables. Reserve from the bounded
+        // counts and reuse the word buffer across type rows.
         let mut t = Tables::default();
-        for _ in 0..r.count() {
+        let mut words = Vec::new();
+        let count = r.count();
+        t.paths.reserve_exact(count);
+        for _ in 0..count {
             let parent = r.u32();
             let kind = PathKind::from_u8(r.u8())?;
             let seg = r.str();
@@ -575,13 +580,18 @@ impl Tables {
             };
             t.paths.push(paths.intern(parent, kind, seg));
         }
-        for _ in 0..r.count() {
+        let count = r.count();
+        t.syms.reserve_exact(count);
+        for _ in 0..count {
             t.syms.push(syms.intern(r.str()));
         }
-        for _ in 0..r.count() {
+        let count = r.count();
+        t.rows.reserve_exact(count);
+        for _ in 0..count {
             let tg = r.u8();
             let n = r.count();
-            let words: Vec<u32> = (0..n).map(|_| r.u32()).collect();
+            words.clear();
+            words.extend((0..n).map(|_| r.u32()));
             let row = |i: usize| -> Option<u32> { t.rows.get(*words.get(i)? as usize).copied() };
             let def = |i: usize| -> Option<DefId> {
                 Some(DefId::from_raw(t.paths.get(*words.get(i)? as usize)?.raw()))
