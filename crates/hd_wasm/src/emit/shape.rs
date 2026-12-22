@@ -5,7 +5,7 @@
 //! passes").
 
 use hd_base::LocalId;
-use hd_tir::ir::{Body, PlaceRoot, Proj, Ref, Tag};
+use hd_tir::ir::{Body, Ref, Tag};
 
 /// A plain local read, retaining the TIR's local identity.
 pub(super) fn read_local(b: &Body, r: u32) -> Option<LocalId> {
@@ -23,17 +23,13 @@ pub fn local_store(b: &Body, i: usize) -> Option<(LocalId, u32)> {
 }
 
 /// The local whose own place reference `i` names, `&x` or `&x.f`: a
-/// `Ref` rooted at a local with only field projections.
+/// `Ref` rooted at a local with field or variant projections and no dereference.
 #[must_use]
 pub fn ref_local(b: &Body, i: usize) -> Option<usize> {
     if b.tags[i] != Tag::Ref {
         return None;
     }
-    let p = b.decode_place(b.data[i][0])?;
-    match p.root {
-        PlaceRoot::Local(l) if p.proj.iter().all(|s| matches!(s, Proj::Field(_))) => Some(l.idx()),
-        _ => None,
-    }
+    b.local_in_place(b.data[i][0]).map(LocalId::idx)
 }
 
 /// What a projection read of one step from a value reads, by the type
