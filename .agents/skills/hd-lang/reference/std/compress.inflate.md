@@ -2,7 +2,6 @@
 
 The DEFLATE decoder (RFC 1951) behind `std.compress`.
 
-<a id="Inflater"></a>
 ## `Inflater`
 
 ```hd
@@ -12,50 +11,87 @@ pub struct Inflater:
 
 The DEFLATE decoder: unread input, the bit buffer, the window, and the current block's tables.
 
-`impl Inflater`
+### `Inflater.new`
 
-<h3 id="Inflater.new"><code>pub fn new() -&gt; Inflater</code></h3>
+```hd
+pub fn new() -> Inflater
+```
 
 A decoder that has seen no input.
 
-<h3 id="Inflater.done"><code>pub fn done(&amp;self) -&gt; bool</code></h3>
+### `Inflater.done`
+
+```hd
+pub fn done(&self) -> bool
+```
 
 Whether the final block has ended.
 
-<h3 id="Inflater.pending"><code>pub fn pending(&amp;self) -&gt; usize</code></h3>
+### `Inflater.pending`
+
+```hd
+pub fn pending(&self) -> usize
+```
 
 The number of decoded bytes not yet taken.
 
-<h3 id="Inflater.drained"><code>pub fn drained(&amp;self) -&gt; bool</code></h3>
+### `Inflater.drained`
+
+```hd
+pub fn drained(&self) -> bool
+```
 
 Whether every input byte is read and every decoded byte taken.
 
-<h3 id="Inflater.unread"><code>pub fn unread(&amp;self) -&gt; usize</code></h3>
+### `Inflater.unread`
+
+```hd
+pub fn unread(&self) -> usize
+```
 
 The number of input bytes the decoder has not read.
 
-<h3 id="Inflater.unused"><code>pub fn unused(&amp;self) -&gt; List[u8]</code></h3>
+### `Inflater.unused`
+
+```hd
+pub fn unused(&self) -> List[u8]
+```
 
 The input bytes the decoder has not read, after the end of the stream.
 
-<h3 id="Inflater.offset"><code>pub fn offset(&amp;self) -&gt; u64</code></h3>
+### `Inflater.offset`
+
+```hd
+pub fn offset(&self) -> u64
+```
 
 The offset in the whole input of the next unread byte.
 
-<h3 id="Inflater.feed"><code>pub fn feed(&amp;mut self, bytes: &amp;List[u8]) -&gt; void</code></h3>
+### `Inflater.feed`
+
+```hd
+pub fn feed(&mut self, bytes: &List[u8]) -> void
+```
 
 Adds `bytes` after the unread input.
 
-<h3 id="Inflater.take"><code>pub fn take(&amp;mut self, out: &amp;mut List[u8], max: usize) -&gt; void</code></h3>
+### `Inflater.take`
+
+```hd
+pub fn take(&mut self, out: &mut List[u8], max: usize) -> void
+```
 
 Moves up to `max` decoded bytes to the end of `out`.
 
-<h3 id="Inflater.run"><code>pub fn run(&amp;mut self, want: usize) -&gt; Result[Stop, u64]</code></h3>
+### `Inflater.run`
+
+```hd
+pub fn run(&mut self, want: usize) -> Result[Stop, u64]
+```
 
 Decodes until `want` bytes are pending, the window is full, the input runs out, or the stream ends.
 An error is the input offset of the corrupt data.
 
-<a id="Stop"></a>
 ## `Stop`
 
 ```hd
@@ -66,5 +102,3 @@ pub enum Stop:
 ```
 
 Why `Inflater.run` returned: the input ran out, the limit was reached, or the stream ended.
-
-Reference: [std.compress.inflate](https://herringtondarkholme.github.io/hd-lang/std/compress.html)

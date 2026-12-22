@@ -5,26 +5,26 @@ decoding a value.
 
 ## Declaring field rules
 
-Implement [`Validate`] next to the type with `impl Validate for T by Structure:`.
+Implement `std.validate.Validate` next to the type with `impl Validate for T by Structure:`.
 Give each field a line such as `age = [range(0, 150)]`.
 
-- Use [`range`] for bounds and [`length`] for size.
-- Use [`pattern`] for a format or [`check`] for a custom check.
+- Use `std.validate.range` for bounds and `std.validate.length` for size.
+- Use `std.validate.pattern` for a format or `std.validate.check` for a custom check.
 
 Rules on each field run in a fixed order. A rule that does not fit its
-field type, such as [`email`] on a number, is a definition error.
+field type, such as `std.validate.email` on a number, is a definition error.
 
 ## Checking a whole record
 
-Put checks that depend on the whole record in [`Validate.record`].
-Call [`ValidationContext.reject`] on its [`ValidationContext`] to report
+Put checks that depend on the whole record in `std.validate.Validate.record`.
+Call `std.validate.ValidationContext.reject` on its `std.validate.ValidationContext` to report
 a problem.
 
 ## Reading the result
 
-Call [`Validate.validated`] as `value.validated()`. Validation checks
+Call `std.validate.Validate.validated` as `value.validated()`. Validation checks
 nested structs, lists, maps and options without changing the value.
-It returns the same value or a [`ValidationError`] listing every problem
+It returns the same value or a `std.validate.ValidationError` listing every problem
 with its path, stable code and message.
 
 ## Examples
@@ -48,7 +48,6 @@ codes := [for issue in error.issues() => issue.problem.code]
 assert_equal(&codes, &["length", "range"])
 ```
 
-<a id="Problem"></a>
 ## `Problem`
 
 ```hd
@@ -57,12 +56,11 @@ pub struct Problem:
     pub message: string
 ```
 
-A problem's stable `code`, such as [`range`], and its readable `message`.
+A problem's stable `code`, such as `std.validate.range`, and its readable `message`.
 
-Branch on the code, show the message. A custom [`check`] returns one.
+Branch on the code, show the message. A custom `std.validate.check` returns one.
 
 
-<a id="Violation"></a>
 ## `Violation`
 
 ```hd
@@ -73,19 +71,20 @@ pub struct Violation:
 
 One problem found: the path to the value and the problem.
 
-The path is a list of [`PathStep`]s, field, index or key, from the root.
+The path is a list of `std.validate.PathStep`s, field, index or key, from the root.
 
 
-`impl Violation`
+### `Violation.display_with`
 
-<h3 id="Violation.display_with"><code>pub fn display_with(&amp;self, name: fn(&amp;PathStep) -&gt; string) -&gt; string</code></h3>
+```hd
+pub fn display_with(&self, name: fn(&PathStep) -> string) -> string
+```
 
 Renders the violation's path as text, spelling each step with `name`.
 
 Use it to show paths in the names a reader knows, such as JSON keys.
 
 
-<a id="ValidationContext"></a>
 ## `ValidationContext`
 
 ```hd
@@ -93,19 +92,20 @@ pub struct ValidationContext:
     # private fields omitted
 ```
 
-The collector that [`Validate.record`] writes problems into.
+The collector that `std.validate.Validate.record` writes problems into.
 
 
-`impl ValidationContext`
+### `ValidationContext.reject`
 
-<h3 id="ValidationContext.reject"><code>pub fn reject(&amp;mut self, code: string, message: string) -&gt; void</code></h3>
+```hd
+pub fn reject(&mut self, code: string, message: string) -> void
+```
 
 Records one problem at the current path, with a stable `code` and a readable `message`.
 
-Use it inside [`Validate.record`].
+Use it inside `std.validate.Validate.record`.
 
 
-<a id="Range"></a>
 ## `Range`
 
 ```hd
@@ -113,7 +113,7 @@ pub struct Range[F]:
     # private fields omitted
 ```
 
-The rule that [`range`] builds.
+The rule that `std.validate.range` builds.
 
 
 **Fact type.**
@@ -124,7 +124,8 @@ The rule that [`range`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Min"></a>
+- `impl Rule[F] for Range[F]`
+
 ## `Min`
 
 ```hd
@@ -132,7 +133,7 @@ pub struct Min[F]:
     # private fields omitted
 ```
 
-The rule that [`at_least`] builds.
+The rule that `std.validate.at_least` builds.
 
 
 **Fact type.**
@@ -143,7 +144,8 @@ The rule that [`at_least`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Max"></a>
+- `impl Rule[F] for Min[F]`
+
 ## `Max`
 
 ```hd
@@ -151,7 +153,7 @@ pub struct Max[F]:
     # private fields omitted
 ```
 
-The rule that [`max`] builds.
+The rule that `std.validate.max` builds.
 
 
 **Fact type.**
@@ -162,7 +164,8 @@ The rule that [`max`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Length"></a>
+- `impl Rule[F] for Max[F]`
+
 ## `Length`
 
 ```hd
@@ -170,7 +173,7 @@ pub struct Length[F]:
     # private fields omitted
 ```
 
-The rule that [`length`] builds.
+The rule that `std.validate.length` builds.
 
 
 **Fact type.**
@@ -181,7 +184,10 @@ The rule that [`length`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="MinLength"></a>
+- `impl Rule[F] for Length[F]`
+- `impl Debug for Length[F]` (derived)
+- `impl Eq for Length[F]` (derived)
+
 ## `MinLength`
 
 ```hd
@@ -189,7 +195,7 @@ pub struct MinLength[F]:
     # private fields omitted
 ```
 
-The rule that [`min_length`] builds.
+The rule that `std.validate.min_length` builds.
 
 
 **Fact type.**
@@ -200,7 +206,8 @@ The rule that [`min_length`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="MaxLength"></a>
+- `impl Rule[F] for MinLength[F]`
+
 ## `MaxLength`
 
 ```hd
@@ -208,7 +215,7 @@ pub struct MaxLength[F]:
     # private fields omitted
 ```
 
-The rule that [`max_length`] builds.
+The rule that `std.validate.max_length` builds.
 
 
 **Fact type.**
@@ -219,7 +226,8 @@ The rule that [`max_length`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="ByteLength"></a>
+- `impl Rule[F] for MaxLength[F]`
+
 ## `ByteLength`
 
 ```hd
@@ -227,7 +235,7 @@ pub struct ByteLength[F]:
     # private fields omitted
 ```
 
-The rule that [`byte_length`] builds.
+The rule that `std.validate.byte_length` builds.
 
 
 **Fact type.**
@@ -238,7 +246,8 @@ The rule that [`byte_length`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Pattern"></a>
+- `impl Rule[F] for ByteLength[F]`
+
 ## `Pattern`
 
 ```hd
@@ -246,7 +255,7 @@ pub struct Pattern[F]:
     # private fields omitted
 ```
 
-The rule that [`pattern`] builds.
+The rule that `std.validate.pattern` builds.
 
 
 **Fact type.**
@@ -257,7 +266,8 @@ The rule that [`pattern`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Email"></a>
+- `impl Rule[F] for Pattern[F]`
+
 ## `Email`
 
 ```hd
@@ -265,7 +275,7 @@ pub struct Email[F]:
     # private fields omitted
 ```
 
-The rule that [`email`] builds.
+The rule that `std.validate.email` builds.
 
 
 **Fact type.**
@@ -276,7 +286,8 @@ The rule that [`email`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Url"></a>
+- `impl Rule[F] for Email[F]`
+
 ## `Url`
 
 ```hd
@@ -284,7 +295,7 @@ pub struct Url[F]:
     # private fields omitted
 ```
 
-The rule that [`url`] builds.
+The rule that `std.validate.url` builds.
 
 
 **Fact type.**
@@ -295,7 +306,8 @@ The rule that [`url`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Uuid"></a>
+- `impl Rule[F] for Url[F]`
+
 ## `Uuid`
 
 ```hd
@@ -303,7 +315,7 @@ pub struct Uuid[F]:
     # private fields omitted
 ```
 
-The rule that [`uuid`] builds.
+The rule that `std.validate.uuid` builds.
 
 
 **Fact type.**
@@ -314,7 +326,8 @@ The rule that [`uuid`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="OneOf"></a>
+- `impl Rule[F] for Uuid[F]`
+
 ## `OneOf`
 
 ```hd
@@ -322,7 +335,7 @@ pub struct OneOf[F]:
     # private fields omitted
 ```
 
-The rule that [`one_of`] builds.
+The rule that `std.validate.one_of` builds.
 
 
 **Fact type.**
@@ -333,7 +346,8 @@ The rule that [`one_of`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Unique"></a>
+- `impl Rule[F] for OneOf[F]`
+
 ## `Unique`
 
 ```hd
@@ -341,7 +355,7 @@ pub struct Unique[F]:
     # private fields omitted
 ```
 
-The rule that [`unique`] builds.
+The rule that `std.validate.unique` builds.
 
 
 **Fact type.**
@@ -352,7 +366,8 @@ The rule that [`unique`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Check"></a>
+- `impl Rule[F] for Unique[F]`
+
 ## `Check`
 
 ```hd
@@ -360,7 +375,7 @@ pub struct Check[F]:
     # private fields omitted
 ```
 
-The rule that [`check`] builds.
+The rule that `std.validate.check` builds.
 
 
 **Fact type.**
@@ -371,7 +386,8 @@ The rule that [`check`] builds.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="PathStep"></a>
+- `impl Rule[F] for Check[F]`
+
 ## `PathStep`
 
 ```hd
@@ -384,7 +400,6 @@ pub enum PathStep:
 One step on the way to an invalid value: a field, a list index or a map key.
 
 
-<a id="ValidationError"></a>
 ## `ValidationError`
 
 ```hd
@@ -399,19 +414,23 @@ pub enum ValidationError:
 Why validation failed.
 
 `Invalid` carries the violations and whether more were dropped at the cap.
-`Definition` means a rule was declared wrongly, such as [`email`] on a number.
+`Definition` means a rule was declared wrongly, such as `std.validate.email` on a number.
 Its text lists each problem with its path. `issues()` returns the violations
 for code to inspect.
 
 
-`impl ValidationError`
+### `ValidationError.issues`
 
-<h3 id="ValidationError.issues"><code>pub fn issues(self) -&gt; List[Violation]</code></h3>
+```hd
+pub fn issues(self) -> List[Violation]
+```
 
 Returns the violations of an invalid result.
 
 
-<a id="Validate"></a>
+- `impl Display for ValidationError`
+- `impl Error for ValidationError`
+
 ## `Validate`
 
 ```hd
@@ -428,13 +447,13 @@ pub trait Validate < Inspectable:
     fn apply_attached[S](&self, field: Field[S, Self], context: &mut ValidationContext) -> void
 ```
 
-A type that can check itself: [`Validate.validated`] returns the value or every problem
+A type that can check itself: `std.validate.Validate.validated` returns the value or every problem
 found.
 
 Implement it with `impl Validate for T by Structure:` and list the rules per
 field. Built-in types such as numbers, strings, lists, maps and options
 already implement it, so a field of those types needs no rules. Override
-[`Validate.record`] for checks that compare several fields.
+`std.validate.Validate.record` for checks that compare several fields.
 
 ### Examples
 
@@ -457,9 +476,11 @@ error := Span { start: 3, end: 2 }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "order")
 ```
 
-<h3 id="Validate.collect"><code>fn collect(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
+### `Validate.record`
 
-<h3 id="Validate.record"><code>fn record(&amp;self, context: &amp;mut ValidationContext) -&gt; void</code></h3>
+```hd
+fn record(&self, context: &mut ValidationContext) -> void
+```
 
 Checks that need the whole record, such as one field against another.
 
@@ -467,7 +488,11 @@ It runs after the field rules, and is skipped once the error cap is reached.
 Call `context.reject` for each problem.
 
 
-<h3 id="Validate.validated"><code>fn validated(self, max_errors: usize = 64) -&gt; Result[Self, ValidationError]</code></h3>
+### `Validate.validated`
+
+```hd
+fn validated(self, max_errors: usize = 64) -> Result[Self, ValidationError]
+```
 
 Returns the value when it is valid, and every problem found otherwise.
 
@@ -498,21 +523,6 @@ error := Level { n: 9 }.validated().err().unwrap()
 assert_equal(error.issues().len(), 1)
 ```
 
-<h3 id="Validate.length_of"><code>fn length_of(&amp;self) -&gt; usize?</code></h3>
-
-<h3 id="Validate.text_of"><code>fn text_of(&amp;self) -&gt; string?</code></h3>
-
-<h3 id="Validate.partial_cmp_of"><code>fn partial_cmp_of(&amp;self, other: &amp;Self) -&gt; Result[Ordering?, void]</code></h3>
-
-<h3 id="Validate.equal_to"><code>fn equal_to(&amp;self, other: &amp;Self) -&gt; bool?</code></h3>
-
-<h3 id="Validate.unique_items"><code>fn unique_items(&amp;self) -&gt; bool?</code></h3>
-
-<h3 id="Validate.path_name"><code>fn path_name(&amp;self) -&gt; string?</code></h3>
-
-<h3 id="Validate.apply_attached"><code>fn apply_attached[S](&amp;self, field: Field[S, Self], context: &amp;mut ValidationContext) -&gt; void</code></h3>
-
-<a id="Rule"></a>
 ## `Rule`
 
 ```hd
@@ -522,12 +532,9 @@ pub trait Rule[F]:
 
 A check that a field's value must pass; the built-in rule functions return one.
 
-You rarely implement it; use [`check`] for your own rule.
+You rarely implement it; use `std.validate.check` for your own rule.
 
 
-<h3 id="Rule.apply"><code>fn apply(&amp;self, value: &amp;F, context: &amp;mut ValidationContext) -&gt; void</code></h3>
-
-<a id="HasLength"></a>
 ## `HasLength`
 
 ```hd
@@ -538,9 +545,6 @@ pub trait HasLength:
 A type with a length: strings count chars; lists and maps count items.
 
 
-<h3 id="HasLength.length"><code>fn length(&amp;self) -&gt; usize</code></h3>
-
-<a id="range"></a>
 ## `range`
 
 ```hd
@@ -569,7 +573,6 @@ error := Form { value: 11 }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "range")
 ```
 
-<a id="at_least"></a>
 ## `at_least`
 
 ```hd
@@ -598,7 +601,6 @@ error := Form { value: 2 }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "min")
 ```
 
-<a id="max"></a>
 ## `max`
 
 ```hd
@@ -627,7 +629,6 @@ error := Form { value: 8 }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "max")
 ```
 
-<a id="length"></a>
 ## `length`
 
 ```hd
@@ -657,7 +658,6 @@ error := Form { value: "a" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "length")
 ```
 
-<a id="min_length"></a>
 ## `min_length`
 
 ```hd
@@ -686,7 +686,6 @@ error := Form { value: "a" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "min-length")
 ```
 
-<a id="max_length"></a>
 ## `max_length`
 
 ```hd
@@ -715,7 +714,6 @@ error := Form { value: [1, 2, 3] }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "max-length")
 ```
 
-<a id="byte_length"></a>
 ## `byte_length`
 
 ```hd
@@ -745,7 +743,6 @@ error := Form { value: "abcd" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "byte-length")
 ```
 
-<a id="pattern"></a>
 ## `pattern`
 
 ```hd
@@ -756,7 +753,7 @@ Requires the text to match the regular expression `source`.
 
 The match may be anywhere in the text; anchor with `^` and `$` to match all
 of it. The code is `pattern`. An invalid expression is a definition error
-from [`Validate.validated`].
+from `std.validate.Validate.validated`.
 
 ### Examples
 
@@ -776,7 +773,6 @@ error := Form { value: "ABC" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "pattern")
 ```
 
-<a id="email"></a>
 ## `email`
 
 ```hd
@@ -805,7 +801,6 @@ error := Form { value: "nope" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "email")
 ```
 
-<a id="url"></a>
 ## `url`
 
 ```hd
@@ -834,7 +829,6 @@ error := Form { value: "example" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "url")
 ```
 
-<a id="uuid"></a>
 ## `uuid`
 
 ```hd
@@ -863,7 +857,6 @@ error := Form { value: "123" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "uuid")
 ```
 
-<a id="one_of"></a>
 ## `one_of`
 
 ```hd
@@ -892,7 +885,6 @@ error := Form { value: 9 }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "one-of")
 ```
 
-<a id="unique"></a>
 ## `unique`
 
 ```hd
@@ -921,7 +913,6 @@ error := Form { value: [1, 1] }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "unique")
 ```
 
-<a id="check"></a>
 ## `check`
 
 ```hd
@@ -934,7 +925,7 @@ pub fn check[F, G < 'static & Fn(&F) -> Result[void, Problem]](
 Adds a rule of your own: a function that returns `.Ok(())` or
 `.Err(Problem)`.
 
-It runs after the built-in rules on the field. The [`Problem`] gives the code
+It runs after the built-in rules on the field. The `std.validate.Problem` gives the code
 and message. The function must not capture variables.
 
 ### Examples
@@ -960,5 +951,3 @@ assert(User { name: "ada" }.validated().is_ok())
 error := User { name: "root" }.validated().err().unwrap()
 assert_equal(error.issues()[0].problem.code, "reserved")
 ```
-
-Reference: [std.validate](https://herringtondarkholme.github.io/hd-lang/std/validate.html)

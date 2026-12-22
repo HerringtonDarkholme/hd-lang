@@ -9,3 +9,9 @@ stdout: pub fn answer() -> i32
 stdout: ```
 stdout:
 stdout: Dependency guide resolved from its own package root.
+run: hd doc dep
+stdout: dep.docs_dep  local
+run: hd doc dep.docs_dep
+stdout: # Module `dep.docs_dep`
+stdout:
+stdout: dep.docs_dep.answer  pub fn answer() -> i32  Dependency guide resolved from its own package root.

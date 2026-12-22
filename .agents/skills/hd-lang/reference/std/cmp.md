@@ -1,14 +1,14 @@
 # Module `std.cmp`
 
-Comparing and ordering values: [`Eq`], [`PartialOrd`], [`Ord`] and [`Ordering`].
+Comparing and ordering values: `std.core.Eq`, `std.cmp.PartialOrd`, `std.cmp.Ord` and `std.cmp.Ordering`.
 
 `Eq` is the `==` operator. `Ord` says a type has a total order: `a.cmp(&b)`
-returns an `Ordering`, `Less`, `Equal` or `Greater`, and sorting, [`min`],
-[`max`] and ordered collections use it. `PartialOrd` is the weaker form for
+returns an `Ordering`, `Less`, `Equal` or `Greater`, and sorting, `std.cmp.min`,
+`std.cmp.max` and ordered collections use it. `PartialOrd` is the weaker form for
 types where some pairs do not compare, such as floats with NaN:
-[`PartialOrd.partial_cmp`] returns `.None` for those. Derive all of them with
+`std.cmp.PartialOrd.partial_cmp` returns `.None` for those. Derive all of them with
 `@derive(Eq, PartialOrd, Ord)`; the order is field by field, in declaration
-order. Chain keys by hand with [`Ordering.then`]. Wrap a value in [`Reverse`] to
+order. Chain keys by hand with `std.cmp.Ordering.then`. Wrap a value in `std.cmp.Reverse` to
 sort the other way.
 
 Most programs need only `@derive(Eq, Ord)` and `Ordering.then`.
@@ -41,7 +41,6 @@ assert(a < b)
 assert_equal(max(a, b).major, 2)
 ```
 
-<a id="Reverse"></a>
 ## `Reverse`
 
 ```hd
@@ -64,7 +63,6 @@ items.sort()
 assert_equal(items[0].value, 3)
 ```
 
-<a id="Reverse.value"></a>
 ### `Reverse.value`
 
 ```hd
@@ -73,7 +71,11 @@ pub value: T
 
 The wrapped value.
 
-<a id="Id"></a>
+- `impl Eq for Reverse[T]`
+- `impl PartialOrd for Reverse[T]`
+- `impl Ord for Reverse[T]`
+- `impl Debug for Reverse[T]` (derived)
+
 ## `Id`
 
 ```hd
@@ -98,7 +100,6 @@ assert(Id { target: x } == Id { target: x })
 assert(Id { target: x } != Id { target: y })
 ```
 
-<a id="Id.target"></a>
 ### `Id.target`
 
 ```hd
@@ -107,7 +108,9 @@ pub target: *T
 
 The reference.
 
-<a id="DeepVisits"></a>
+- `impl Eq for Id[T]`
+- `impl Hash for Id[T]`
+
 ## `DeepVisits`
 
 ```hd
@@ -115,10 +118,9 @@ pub struct DeepVisits:
     # private fields omitted
 ```
 
-The pairs of references a [`deep_equal`] call is comparing; derived [`DeepEq`] uses it to stop at cycles.
+The pairs of references a `std.cmp.deep_equal` call is comparing; derived `std.cmp.DeepEq` uses it to stop at cycles.
 
 
-<a id="Ordering"></a>
 ## `Ordering`
 
 ```hd
@@ -130,7 +132,7 @@ pub enum Ordering:
 
 How two values compare: `Less`, `Equal` or `Greater`.
 
-It is what [`Ord.cmp`] returns, and what a sort comparator returns.
+It is what `std.cmp.Ord.cmp` returns, and what a sort comparator returns.
 
 ### Examples
 
@@ -142,9 +144,11 @@ assert_equal("b".cmp(&"a"), Ordering.Greater)
 assert_equal(3.cmp(&3), Ordering.Equal)
 ```
 
-`impl Ordering`
+### `Ordering.then`
 
-<h3 id="Ordering.then"><code>pub fn then(self, other: Ordering) -&gt; Ordering</code></h3>
+```hd
+pub fn then(self, other: Ordering) -> Ordering
+```
 
 Returns `self` unless it is `Equal`, and `other` otherwise.
 
@@ -160,7 +164,9 @@ assert_equal(by_length.then("bb".cmp(&"aa")), Ordering.Greater)
 assert_equal(Ordering.Less.then(Ordering.Greater), Ordering.Less)
 ```
 
-<a id="PartialOrd"></a>
+- `impl Debug for Ordering` (derived)
+- `impl Eq for Ordering` (derived)
+
 ## `PartialOrd`
 
 ```hd
@@ -168,11 +174,11 @@ pub trait PartialOrd < Eq:
     fn partial_cmp(&self, other: &Self) -> Ordering?
 ```
 
-A partial order: [`PartialOrd.partial_cmp`] returns `.None` for values that cannot be
+A partial order: `std.cmp.PartialOrd.partial_cmp` returns `.None` for values that cannot be
 compared.
 
 Floats are the common case, since NaN compares with nothing. The `<`, `<=`,
-`>` and `>=` operators use it. Implement [`Ord`] instead when every pair
+`>` and `>=` operators use it. Implement `std.cmp.Ord` instead when every pair
 compares.
 
 ### Examples
@@ -186,9 +192,6 @@ assert(nan.partial_cmp(&1.0).is_none())
 assert(!(nan < 1.0) && !(nan > 1.0))
 ```
 
-<h3 id="PartialOrd.partial_cmp"><code>fn partial_cmp(&amp;self, other: &amp;Self) -&gt; Ordering?</code></h3>
-
-<a id="Ord"></a>
 ## `Ord`
 
 ```hd
@@ -196,10 +199,10 @@ pub trait Ord < PartialOrd:
     fn cmp(&self, other: &Self) -> Ordering
 ```
 
-A total order: [`Ord.cmp`] always returns an [`Ordering`], and agrees with
-[`PartialOrd.partial_cmp`].
+A total order: `std.cmp.Ord.cmp` always returns an `std.cmp.Ordering`, and agrees with
+`std.cmp.PartialOrd.partial_cmp`.
 
-Sorting, [`min`], [`max`], [`clamp`] and ordered collections need it. Derive it
+Sorting, `std.cmp.min`, `std.cmp.max`, `std.cmp.clamp` and ordered collections need it. Derive it
 with `@derive(Eq, PartialOrd, Ord)`, or write `cmp` by hand to order by
 chosen keys.
 
@@ -245,9 +248,6 @@ assert_equal(Version { major: 1, minor: 2 }.cmp(&Version { major: 1, minor: 3 })
 assert_equal(max(Version { major: 1, minor: 0 }, Version { major: 0, minor: 7 }), Version { major: 1, minor: 0 })
 ```
 
-<h3 id="Ord.cmp"><code>fn cmp(&amp;self, other: &amp;Self) -&gt; Ordering</code></h3>
-
-<a id="DeepEq"></a>
 ## `DeepEq`
 
 ```hd
@@ -255,7 +255,7 @@ pub trait DeepEq:
     fn deep_eq(&self, other: &Self, visits: &mut DeepVisits) -> bool
 ```
 
-Types that [`deep_equal`] can compare through references, member by member.
+Types that `std.cmp.deep_equal` can compare through references, member by member.
 
 Derive it with `@derive(DeepEq)`. A cycle of references ends the walk as equal
 instead of looping.
@@ -277,9 +277,6 @@ assert(deep_equal(&a, &b))
 assert(!deep_equal(&a, &c))
 ```
 
-<h3 id="DeepEq.deep_eq"><code>fn deep_eq(&amp;self, other: &amp;Self, visits: &amp;mut DeepVisits) -&gt; bool</code></h3>
-
-<a id="min"></a>
 ## `min`
 
 ```hd
@@ -297,7 +294,6 @@ assert_equal(min(3, 5), 3)
 assert_equal(min("b", "a"), "a")
 ```
 
-<a id="max"></a>
 ## `max`
 
 ```hd
@@ -315,7 +311,6 @@ assert_equal(max(3, 5), 5)
 assert_equal(max("b", "a"), "b")
 ```
 
-<a id="clamp"></a>
 ## `clamp`
 
 ```hd
@@ -338,7 +333,6 @@ assert_equal(clamp(-3, 0, 5), 0)
 assert_equal(clamp(3, 0, 5), 3)
 ```
 
-<a id="deep_equal"></a>
 ## `deep_equal`
 
 ```hd
@@ -364,6 +358,4 @@ assert(!deep_equal(x, box(6)))
 
 ## Traits
 
-- [`Eq`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Eq.html): The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.
-
-Reference: [std.cmp](https://herringtondarkholme.github.io/hd-lang/std/cmp.html)
+- `std.cmp.Eq`: The one equality trait: `==` and `!=` invoke its `eq`, which must be reflexive.

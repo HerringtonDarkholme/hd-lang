@@ -3,19 +3,19 @@
 The host around the program: environment variables, system facts,
 directories and signals.
 
-[`Env`] reads environment variables: `env("HOME")`, `env_as::[i32]("PORT")` to
-parse one, and [`env_decode`] to read a whole record from variables with a
-prefix. [`Sys`] answers system facts and locations: the current directory, the
+`std.host.Env` reads environment variables: `env("HOME")`, `env_as::[i32]("PORT")` to
+parse one, and `std.host.env_decode` to read a whole record from variables with a
+prefix. `std.host.Sys` answers system facts and locations: the current directory, the
 home, config and cache directories, the operating system and CPU count.
-[`Signals`] waits for an interrupt, terminate or hangup. [`split_paths`] and
-[`join_paths`] handle `PATH`-style lists with the platform's separator. Each
+`std.host.Signals` waits for an interrupt, terminate or hangup. `std.host.split_paths` and
+`std.host.join_paths` handle `PATH`-style lists with the platform's separator. Each
 is a capability, so a function that reads the environment declares `$ Env`.
 
-Most programs need [`env`] and [`env_as`], and `Signals` for a server that shuts
+Most programs need `std.host.env` and `std.host.env_as`, and `Signals` for a server that shuts
 down cleanly.
 
-A program run by `hd` gets the real host. In a test, install [`ScriptedEnv`],
-[`ScriptedSys`] or [`ScriptedSignals`].
+A program run by `hd` gets the real host. In a test, install `std.host.ScriptedEnv`,
+`std.host.ScriptedSys` or `std.host.ScriptedSignals`.
 
 ## Examples
 
@@ -29,7 +29,6 @@ $.with(Env=ScriptedEnv::new(values)):
     assert_equal(env("MISSING"), .None)
 ```
 
-<a id="ScriptedSignals"></a>
 ## `ScriptedSignals`
 
 ```hd
@@ -37,19 +36,22 @@ pub struct ScriptedSignals:
     # private fields omitted
 ```
 
-The test [`Signals`] provider: each kind has its own scripted supply.
+The test `std.host.Signals` provider: each kind has its own scripted supply.
 
 A wait for a kind with none left suspends until cancelled.
 
 
-`impl ScriptedSignals`
+### `ScriptedSignals.new`
 
-<h3 id="ScriptedSignals.new"><code>pub fn new(script: List[Signal]) -&gt; *mut ScriptedSignals</code></h3>
+```hd
+pub fn new(script: List[Signal]) -> *mut ScriptedSignals
+```
 
 Returns a provider that answers the listed signals, by kind.
 
 
-<a id="ScriptedEnv"></a>
+- `impl Signals for ScriptedSignals`
+
 ## `ScriptedEnv`
 
 ```hd
@@ -57,17 +59,21 @@ pub struct ScriptedEnv:
     # private fields omitted
 ```
 
-The test [`Env`] provider: a fixed map of variables, with no access to the host.
+The test `std.host.Env` provider: a fixed map of variables, with no access to the host.
 
 
-`impl ScriptedEnv`
+### `ScriptedEnv.new`
 
-<h3 id="ScriptedEnv.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedEnv</code></h3>
+```hd
+pub fn new(values: Map[string, string]) -> ScriptedEnv
+```
 
 Returns the provider that answers from `values`.
 
 
-<a id="ScriptedSys"></a>
+- `impl Env for ScriptedEnv`
+- `impl Debug for ScriptedEnv` (derived)
+
 ## `ScriptedSys`
 
 ```hd
@@ -75,20 +81,23 @@ pub struct ScriptedSys:
     # private fields omitted
 ```
 
-The test [`Sys`] provider: facts read from a map, and paths resolved lexically.
+The test `std.host.Sys` provider: facts read from a map, and paths resolved lexically.
 
-Each fact is the map entry named for its method: [`Sys.os`], [`Sys.arch`], [`Sys.hostname`],
-[`Sys.cpu_count`], [`current_dir`], and so on.
+Each fact is the map entry named for its method: `std.host.Sys.os`, `std.host.Sys.arch`, `std.host.Sys.hostname`,
+`std.host.Sys.cpu_count`, `std.host.current_dir`, and so on.
 
 
-`impl ScriptedSys`
+### `ScriptedSys.new`
 
-<h3 id="ScriptedSys.new"><code>pub fn new(values: Map[string, string]) -&gt; ScriptedSys</code></h3>
+```hd
+pub fn new(values: Map[string, string]) -> ScriptedSys
+```
 
 Returns the provider whose getters read their matching method-name keys.
 
 
-<a id="SplitPaths"></a>
+- `impl Sys for ScriptedSys`
+
 ## `SplitPaths`
 
 ```hd
@@ -96,10 +105,12 @@ pub struct SplitPaths:
     # private fields omitted
 ```
 
-The lazy iterator that [`split_paths`] returns, of the entries of a `PATH` string.
+The lazy iterator that `std.host.split_paths` returns, of the entries of a `PATH` string.
 
 
-<a id="Signal"></a>
+- `impl Iterator[Path] for SplitPaths`
+- `impl Iterable[Path] for SplitPaths`
+
 ## `Signal`
 
 ```hd
@@ -112,7 +123,9 @@ pub enum Signal:
 A portable operating-system notification: `Interrupt` (Ctrl-C), `Terminate` or `Hangup`.
 
 
-<a id="HostError"></a>
+- `impl Eq for Signal` (derived)
+- `impl Debug for Signal` (derived)
+
 ## `HostError`
 
 ```hd
@@ -137,7 +150,11 @@ parse, `NotGranted` an access the program's grant forbids, and `Unsupported`
 a fact this host cannot give.
 
 
-<a id="Signals"></a>
+- `impl Display for HostError`
+- `impl Error for HostError`
+- `impl Debug for HostError` (derived)
+- `impl Eq for HostError` (derived)
+
 ## `Signals`
 
 ```hd
@@ -148,7 +165,7 @@ pub trait Signals:
 The capability to wait for the next notification of one kind.
 
 `wait!(kind)` suspends the task until that signal arrives. Use it to shut a
-server down cleanly. In a test, install [`ScriptedSignals`].
+server down cleanly. In a test, install `std.host.ScriptedSignals`.
 
 ### Examples
 
@@ -162,9 +179,6 @@ $.with(Signals=ScriptedSignals::new([.Interrupt])):
     wait_for_interrupt!()
 ```
 
-<h3 id="Signals.wait"><code>fn wait!(&amp;self, kind: Signal) -&gt; void</code></h3>
-
-<a id="Env"></a>
 ## `Env`
 
 ```hd
@@ -176,18 +190,17 @@ pub trait Env:
 
 The capability to read the process's environment variables.
 
-Most code uses [`env`], [`env_as`] or [`vars`]. In a test, install [`ScriptedEnv`].
+Most code uses `std.host.env`, `std.host.env_as` or `std.host.vars`. In a test, install `std.host.ScriptedEnv`.
 
 
-<h3 id="Env.get"><code>fn get(&amp;self, name: string) -&gt; string?</code></h3>
+### `Env.vars`
 
-<h3 id="Env.names"><code>fn names(&amp;self) -&gt; List[string]</code></h3>
-
-<h3 id="Env.vars"><code>fn vars(&amp;self) -&gt; List[(string, string)]</code></h3>
+```hd
+fn vars(&self) -> List[(string, string)]
+```
 
 Returns the current name/value pairs; the compatibility default reads names then get.
 
-<a id="Sys"></a>
 ## `Sys`
 
 ```hd
@@ -203,25 +216,10 @@ pub trait Sys:
 
 The capability to read system facts and locations: operating system, architecture, host name, CPU count and directories.
 
-Most code calls the free functions such as [`current_dir`] and [`home_dir`]. In a
-test, install [`ScriptedSys`].
+Most code calls the free functions such as `std.host.current_dir` and `std.host.home_dir`. In a
+test, install `std.host.ScriptedSys`.
 
 
-<h3 id="Sys.os"><code>fn os(&amp;self) -&gt; Result[string, HostError]</code></h3>
-
-<h3 id="Sys.arch"><code>fn arch(&amp;self) -&gt; Result[string, HostError]</code></h3>
-
-<h3 id="Sys.hostname"><code>fn hostname(&amp;self) -&gt; Result[string, HostError]</code></h3>
-
-<h3 id="Sys.cpu_count"><code>fn cpu_count(&amp;self) -&gt; Result[u32, HostError]</code></h3>
-
-<h3 id="Sys.current_dir"><code>fn current_dir(&amp;self) -&gt; Result[Path, HostError]</code></h3>
-
-<h3 id="Sys.current_exe"><code>fn current_exe(&amp;self) -&gt; Result[Path, HostError]</code></h3>
-
-<h3 id="Sys.absolute"><code>fn absolute(&amp;self, path: Path) -&gt; Result[Path, HostError]</code></h3>
-
-<a id="env"></a>
 ## `env`
 
 ```hd
@@ -241,7 +239,6 @@ $.with(Env=ScriptedEnv::new(values)):
     assert_equal(env("NOPE"), .None)
 ```
 
-<a id="vars"></a>
 ## `vars`
 
 ```hd
@@ -260,7 +257,6 @@ $.with(Env=ScriptedEnv::new(values)):
     assert_equal(vars().len(), 1)
 ```
 
-<a id="env_as"></a>
 ## `env_as`
 
 ```hd
@@ -288,7 +284,6 @@ $.with(Env=ScriptedEnv::new(values)):
     assert(env_as::[bool]("DEBUG").is_err())
 ```
 
-<a id="env_decode"></a>
 ## `env_decode`
 
 ```hd
@@ -297,7 +292,7 @@ pub fn env_decode[T < Deserialize](prefix: string = "") -> Result[T, HostError] 
 
 Reads a record from its environment variables.
 
-Each field of a struct that derives [`Deserialize`] is read from a variable
+Each field of a struct that derives `std.encoding.Deserialize` is read from a variable
 named after it, in capitals, with `prefix` in front: for a field `port` and
 prefix `APP_`, the variable `APP_PORT`. Use it to load configuration in one
 call.
@@ -328,7 +323,6 @@ $.with(Env=ScriptedEnv::new(values)):
     assert_equal(env_decode::[Settings]("OTHER_"), .Err(HostError.Missing("OTHER_HOST")))
 ```
 
-<a id="current_dir"></a>
 ## `current_dir`
 
 ```hd
@@ -339,7 +333,7 @@ Returns the program's working directory.
 
 ### Errors
 
-Returns a [`HostError`] when the host cannot say.
+Returns a `std.host.HostError` when the host cannot say.
 
 ### Examples
 
@@ -352,7 +346,6 @@ $.with(Sys=ScriptedSys::new(facts)):
     assert_equal(current_dir(), .Ok(Path("/work")))
 ```
 
-<a id="current_exe"></a>
 ## `current_exe`
 
 ```hd
@@ -362,7 +355,6 @@ pub fn current_exe() -> Result[Path, HostError] $ Sys
 Returns the path of the `hd` launcher, not a module path.
 
 
-<a id="home_dir"></a>
 ## `home_dir`
 
 ```hd
@@ -372,7 +364,6 @@ pub fn home_dir() -> Result[Path?, HostError] $ Env + Sys
 Returns the user's home directory, or `.None` when there is none.
 
 
-<a id="config_dir"></a>
 ## `config_dir`
 
 ```hd
@@ -382,7 +373,6 @@ pub fn config_dir() -> Result[Path?, HostError] $ Env + Sys
 Returns the user's configuration directory, without creating it.
 
 
-<a id="cache_dir"></a>
 ## `cache_dir`
 
 ```hd
@@ -392,7 +382,6 @@ pub fn cache_dir() -> Result[Path?, HostError] $ Env + Sys
 Returns the user's cache directory, without creating it.
 
 
-<a id="temp_dir"></a>
 ## `temp_dir`
 
 ```hd
@@ -417,7 +406,6 @@ $.with(Env=ScriptedEnv::new(values)):
     assert_equal(temp_dir(), Path("/scratch"))
 ```
 
-<a id="split_paths"></a>
 ## `split_paths`
 
 ```hd
@@ -439,7 +427,6 @@ parts := split_paths("/bin:/usr/bin").collect::[List[Path]]()
 assert_equal(parts.len(), 2)
 ```
 
-<a id="join_paths"></a>
 ## `join_paths`
 
 ```hd
@@ -450,7 +437,7 @@ Joins path entries into a `PATH`-style string with the platform's separator.
 
 ### Errors
 
-Returns a [`HostError`] when an entry cannot be represented, such as one that
+Returns a `std.host.HostError` when an entry cannot be represented, such as one that
 contains the separator.
 
 ### Examples
@@ -462,5 +449,3 @@ use std.path.Path
 parts := split_paths("/bin:/usr/bin").collect::[List[Path]]()
 assert_equal(join_paths(parts), .Ok("/bin:/usr/bin"))
 ```
-
-Reference: [std.host](https://herringtondarkholme.github.io/hd-lang/std/host.html)

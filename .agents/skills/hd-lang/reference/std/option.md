@@ -27,6 +27,4 @@ assert_equal(first_even([1, 3]).ok_or("no even number"), .Err("no even number"))
 
 ## Structs
 
-- [`OptionIter`](https://herringtondarkholme.github.io/hd-lang/std/iter/struct.OptionIter.html): A cursor yielding an optional's payload once, if present.
-
-Reference: [std.option](https://herringtondarkholme.github.io/hd-lang/std/option.html)
+- `std.option.OptionIter`: A cursor yielding an optional's payload once, if present.

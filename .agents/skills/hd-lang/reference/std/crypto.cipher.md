@@ -2,12 +2,12 @@
 
 Authenticated encryption with AES-GCM, and AES counter mode.
 
-[`Gcm`] encrypts and signs a message together: [`Gcm.seal`] returns the ciphertext
-with a tag, and [`Gcm.open`] returns the message only when the tag is right, so a
+`std.crypto.cipher.Gcm` encrypts and signs a message together: `std.crypto.cipher.Gcm.seal` returns the ciphertext
+with a tag, and `std.crypto.cipher.Gcm.open` returns the message only when the tag is right, so a
 changed or forged message is rejected. Use a fresh nonce for every message
 under one key, and never repeat one: draw it with `rand.fill`. Associated
 data is authenticated but not encrypted, for headers that must stay
-readable. [`Ctr`] is plain counter mode, which hides content but does not
+readable. `std.crypto.cipher.Ctr` is plain counter mode, which hides content but does not
 detect changes.
 
 ## Examples
@@ -26,7 +26,6 @@ bad[0] = bad[0] ^ 1
 assert_equal(gcm.open(nonce, bad, []), .Err(CipherError.AuthenticationFailed))
 ```
 
-<a id="Gcm"></a>
 ## `Gcm`
 
 ```hd
@@ -37,9 +36,11 @@ pub struct Gcm[B < Block]:
 AES in Galois/Counter Mode: encryption with a built-in authentication tag.
 
 
-`impl[B < Block] Gcm[B]`
+### `Gcm.new`
 
-<h3 id="Gcm.new"><code>pub fn new(block: B) -&gt; Result[Gcm[B], CipherError]</code></h3>
+```hd
+pub fn new(block: B) -> Result[Gcm[B], CipherError]
+```
 
 Returns a GCM with the standard 12-byte nonce and 16-byte tag.
 
@@ -58,7 +59,11 @@ assert_equal(gcm.nonce_size(), 12)
 assert_equal(gcm.overhead(), 16)
 ```
 
-<h3 id="Gcm.with_nonce_size"><code>pub fn with_nonce_size(block: B, size: usize) -&gt; Result[Gcm[B], CipherError]</code></h3>
+### `Gcm.with_nonce_size`
+
+```hd
+pub fn with_nonce_size(block: B, size: usize) -> Result[Gcm[B], CipherError]
+```
 
 Returns a GCM with a nonce of `size` bytes and a 16-byte tag.
 
@@ -67,7 +72,11 @@ Returns a GCM with a nonce of `size` bytes and a 16-byte tag.
 Returns `InvalidNonceSize` when `size` is zero.
 
 
-<h3 id="Gcm.with_tag_size"><code>pub fn with_tag_size(block: B, size: usize) -&gt; Result[Gcm[B], CipherError]</code></h3>
+### `Gcm.with_tag_size`
+
+```hd
+pub fn with_tag_size(block: B, size: usize) -> Result[Gcm[B], CipherError]
+```
 
 Returns a GCM with a 12-byte nonce and a tag of `size` bytes, from 12 to 16.
 
@@ -76,17 +85,29 @@ Returns a GCM with a 12-byte nonce and a tag of `size` bytes, from 12 to 16.
 Returns `InvalidTagSize` outside that range.
 
 
-<h3 id="Gcm.nonce_size"><code>pub fn nonce_size(&amp;self) -&gt; usize</code></h3>
+### `Gcm.nonce_size`
+
+```hd
+pub fn nonce_size(&self) -> usize
+```
 
 Returns the nonce length in bytes.
 
 
-<h3 id="Gcm.overhead"><code>pub fn overhead(&amp;self) -&gt; usize</code></h3>
+### `Gcm.overhead`
 
-Returns how many bytes [`Gcm.seal`] adds to the message: the tag length.
+```hd
+pub fn overhead(&self) -> usize
+```
+
+Returns how many bytes `std.crypto.cipher.Gcm.seal` adds to the message: the tag length.
 
 
-<h3 id="Gcm.seal"><code>pub fn seal(&amp;self, nonce: List[u8], plaintext: List[u8], associated: List[u8]) -&gt; List[u8]</code></h3>
+### `Gcm.seal`
+
+```hd
+pub fn seal(&self, nonce: List[u8], plaintext: List[u8], associated: List[u8]) -> List[u8]
+```
 
 Encrypts `plaintext` and returns the ciphertext followed by its tag.
 
@@ -109,12 +130,16 @@ sealed := gcm.seal(nonce, "hello".to_utf8(), "header".to_utf8())
 assert_equal(sealed.len(), 5 + 16)
 ```
 
-<h3 id="Gcm.open"><code>pub fn open(
-    &amp;self,
+### `Gcm.open`
+
+```hd
+pub fn open(
+    &self,
     nonce: List[u8],
     sealed: List[u8],
     associated: List[u8],
-) -&gt; Result[List[u8], CipherError]</code></h3>
+) -> Result[List[u8], CipherError]
+```
 
 Checks the tag and returns the decrypted message.
 
@@ -139,7 +164,6 @@ assert_equal(gcm.open(nonce.clone(), sealed.clone(), "h".to_utf8()).unwrap(), "h
 assert_equal(gcm.open(nonce, sealed, "x".to_utf8()), .Err(CipherError.AuthenticationFailed))
 ```
 
-<a id="Ctr"></a>
 ## `Ctr`
 
 ```hd
@@ -149,7 +173,7 @@ pub struct Ctr[B < Block]:
 
 AES counter mode: a stream cipher that XORs the data with a keystream.
 
-It hides content but does not detect changes; use [`Gcm`] unless a format
+It hides content but does not detect changes; use `std.crypto.cipher.Gcm` unless a format
 needs CTR. Encrypting and decrypting are the same operation.
 
 ### Examples
@@ -166,9 +190,11 @@ decrypt := Ctr::new(Aes::new([for _ in 0..16 => u8(1)]).unwrap(), iv)
 assert_equal(decrypt.xor_key_stream(cipher_text), "stream".to_utf8())
 ```
 
-`impl[B < Block] Ctr[B]`
+### `Ctr.new`
 
-<h3 id="Ctr.new"><code>pub fn new(block: B, iv: List[u8]) -&gt; *mut Ctr[B]</code></h3>
+```hd
+pub fn new(block: B, iv: List[u8]) -> *mut Ctr[B]
+```
 
 Starts counter mode with a full-width big-endian counter `iv`.
 
@@ -177,14 +203,17 @@ Starts counter mode with a full-width big-endian counter `iv`.
 Panics when `iv` is not the cipher's block size.
 
 
-<h3 id="Ctr.xor_key_stream"><code>pub fn xor_key_stream(*mut self, bytes: List[u8]) -&gt; List[u8]</code></h3>
+### `Ctr.xor_key_stream`
+
+```hd
+pub fn xor_key_stream(*mut self, bytes: List[u8]) -> List[u8]
+```
 
 XORs `bytes` with the next keystream bytes and returns the result.
 
 The stream keeps its place between calls, so data can arrive in pieces.
 
 
-<a id="CipherError"></a>
 ## `CipherError`
 
 ```hd
@@ -206,7 +235,11 @@ Why a GCM setup was rejected, or why a message did not authenticate.
 associated data is wrong. Treat it as a forgery.
 
 
-<a id="Block"></a>
+- `impl Display for CipherError`
+- `impl Error for CipherError`
+- `impl Debug for CipherError` (derived)
+- `impl Eq for CipherError` (derived)
+
 ## `Block`
 
 ```hd
@@ -215,11 +248,4 @@ pub trait Block:
     fn encrypt_block(&self, bytes: &mut List[u8], offset: usize) -> void
 ```
 
-A block cipher that [`Gcm`] and [`Ctr`] can run on; [`Aes`] is the one provided.
-
-
-<h3 id="Block.block_size"><code>fn block_size(&amp;self) -&gt; usize</code></h3>
-
-<h3 id="Block.encrypt_block"><code>fn encrypt_block(&amp;self, bytes: &amp;mut List[u8], offset: usize) -&gt; void</code></h3>
-
-Reference: [std.crypto.cipher](https://herringtondarkholme.github.io/hd-lang/std/crypto/cipher.html)
+A block cipher that `std.crypto.cipher.Gcm` and `std.crypto.cipher.Ctr` can run on; `std.crypto.aes.Aes` is the one provided.

@@ -9,18 +9,43 @@ use hd_base::SliceSort as _;
 /// The most suggestions a missing NAME gets.
 const SUGGESTIONS: usize = 8;
 
-/// The names of `names` to suggest for `wanted`: those that hold its last
-/// segment first, then the rest, at most [`SUGGESTIONS`].
-pub(crate) fn rank(mut names: Vec<String>, wanted: &str) -> Vec<String> {
+/// The names of `names` to suggest for `wanted`, as rustc's
+/// `find_best_match_for_name` picks them: a name whose last segment holds
+/// `wanted`'s, or is within `max(len, 3) / 3` edits of it. When some of
+/// those sit under `wanted`'s parent (`Item.unit` in `pkg.Item.units`),
+/// only those are kept. Then the nearest first, at most [`SUGGESTIONS`].
+/// Cost: one bounded edit distance per name, each over two final segments
+/// of at most 64 bytes; longer segments match by substring only.
+pub(crate) fn rank(names: Vec<String>, wanted: &str) -> Vec<String> {
     let last = wanted.rsplit('.').next().unwrap_or(wanted).to_lowercase();
-    names.sort_stable();
-    names.dedup();
-    let (mut close, rest): (Vec<String>, Vec<String>) = names
-        .into_iter()
-        .partition(|n| !last.is_empty() && n.to_lowercase().contains(&last));
-    close.extend(rest);
-    close.truncate(SUGGESTIONS);
-    close
+    let parent = wanted.rsplit_once('.').map(|(p, _)| format!(".{p}."));
+    let limit = last.chars().count().max(3) / 3;
+    let mut best = Vec::new();
+    for name in names {
+        let candidate = name.rsplit('.').next().unwrap_or(&name).to_lowercase();
+        let holds = candidate.contains(&last);
+        let distance = if candidate.len() <= 64 && last.len() <= 64 {
+            hd_diag::suggest::edit_distance(&last, &candidate, limit)
+        } else {
+            None
+        };
+        if !holds && distance.is_none() {
+            continue;
+        }
+        let score = (
+            parent.as_ref().is_some_and(|p| !name.contains(p)),
+            !holds,
+            distance.unwrap_or(limit + 1),
+        );
+        best.push((score, name));
+    }
+    best.sort_stable();
+    best.dedup();
+    if best.first().is_some_and(|((outside, ..), _)| !outside) {
+        best.retain(|((outside, ..), _)| !outside);
+    }
+    best.truncate(SUGGESTIONS);
+    best.into_iter().map(|(_, n)| n).collect()
 }
 
 /// What `hd doc NAME` prints for `name` in the package `p`
@@ -69,7 +94,7 @@ pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>>
     };
     let rendered = page(module);
     if k == parts.len() {
-        return Ok(rendered.md);
+        return Ok(format!("{}\n", rendered.md.trim_end()));
     }
     let item = parts[k..].join(".");
     if let Some(found) = item_section(&rendered, &item) {
@@ -94,6 +119,9 @@ pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>>
 
 /// The section of item `item` on a module page, if it has one.
 fn item_section(page: &super::Page, item: &str) -> Option<String> {
-    let (_, range) = page.sections.iter().find(|(name, _)| name == item)?;
+    let Some((_, range)) = page.sections.iter().find(|(name, _)| name == item) else {
+        let hidden = page.hidden.get(item)?;
+        return Some(format!("{}\n", hidden.trim_end()));
+    };
     Some(format!("{}\n", page.md[range.clone()].trim_end()))
 }

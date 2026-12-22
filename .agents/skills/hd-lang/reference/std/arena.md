@@ -2,7 +2,7 @@
 
 Arenas: values of any type that live and die together.
 
-An [`Arena`] hands out `&mut` references with [`Arena.alloc`]; every value lives until
+An `std.arena.Arena` hands out `&mut` references with `std.arena.Arena.alloc`; every value lives until
 the arena is reset or dropped, and then they are all dropped at once, newest
 first. Use it for a tree or graph built in one phase and discarded together,
 such as a parse tree, where allocating each node separately costs more.
@@ -30,7 +30,6 @@ arena.reset()
 assert_equal(build(&arena), 3)
 ```
 
-<a id="Arena"></a>
 ## `Arena`
 
 ```hd
@@ -40,21 +39,27 @@ pub struct Arena:
 
 A group of values that live and die together.
 
-Each [`Arena.alloc`] result lives while the arena is lent, and [`Arena.reset`] or the arena's
+Each `std.arena.Arena.alloc` result lives while the arena is lent, and `std.arena.Arena.reset` or the arena's
 drop drops them all at once. Memory is taken in chunks that grow, and a reset
 keeps the newest chunk for reuse.
 
 
-`impl Arena`
+### `Arena.new`
 
-<h3 id="Arena.new"><code>pub fn new() -&gt; Arena</code></h3>
+```hd
+pub fn new() -> Arena
+```
 
 Returns an empty arena.
 
-The first chunk is taken by the first [`Arena.alloc`].
+The first chunk is taken by the first `std.arena.Arena.alloc`.
 
 
-<h3 id="Arena.alloc"><code>pub fn alloc[T](&amp;self, val: T) -&gt; &amp;mut T</code></h3>
+### `Arena.alloc`
+
+```hd
+pub fn alloc[T](&self, val: T) -> &mut T
+```
 
 Moves `val` into the arena and returns a writable reference to it.
 
@@ -74,7 +79,11 @@ b := arena.alloc(20)
 assert_equal(*a + *b, 31)
 ```
 
-<h3 id="Arena.reset"><code>pub fn reset(&amp;mut self) -&gt; void</code></h3>
+### `Arena.reset`
+
+```hd
+pub fn reset(&mut self) -> void
+```
 
 Drops every value, newest first, and frees every chunk but the newest, which the next values reuse.
 
@@ -82,4 +91,4 @@ It needs the arena to be unlent, so no reference from before the reset
 survives.
 
 
-Reference: [std.arena](https://herringtondarkholme.github.io/hd-lang/std/arena.html)
+- `impl Drop for Arena`

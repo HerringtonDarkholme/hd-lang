@@ -15,9 +15,7 @@ pub(super) fn href(cx: &Cx<'_, '_>, module: &str, path: &str) -> Option<String> 
         module,
         ..cx.site(ext)
     };
-    cx.links?
-        .signature(path, &at("md"), &at("html"))
-        .map(|(_, h)| h)
+    cx.links?.signature(path, &at("html"))
 }
 
 pub(super) type Generics<'a> = hd_base::HashSet<&'a str>;

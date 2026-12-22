@@ -4,14 +4,14 @@ Join, split, compare and tidy file system paths without touching the disk.
 
 ## Working with path components
 
-A [`Path`] holds plain text. You can turn an absolute path into a relative
+A `std.path.Path` holds plain text. You can turn an absolute path into a relative
 one or work with individual pieces.
 
-- Build a path with [`Path.join`].
-- Get the containing directory with [`Path.parent`].
-- Extract the file name or extension with [`Path.file_name`] or [`Path.extension`].
+- Build a path with `std.path.Path.join`.
+- Get the containing directory with `std.path.Path.parent`.
+- Extract the file name or extension with `std.path.Path.file_name` or `std.path.Path.extension`.
 
-These operations do not check whether a file exists. Pass the [`Path`]
+These operations do not check whether a file exists. Pass the `std.path.Path`
 to `std.fs` to read, write or list files.
 
 ## Choosing path rules
@@ -37,7 +37,95 @@ assert_equal(Path("data/./raw/../report.csv").normalize(), Path("data/report.csv
 assert_equal(Path("/srv/app/logs/a.log").relative_to(Path("/srv/app")), .Some(Path("logs/a.log")))
 ```
 
-<a id="Dialect"></a>
+## `Components`
+
+```hd
+pub struct Components:
+    # private fields omitted
+```
+
+The iterator that `Path.components` returns: the pieces of a path, front to
+back, or back to front with `.rev()`.
+
+### Examples
+
+```hd
+use std.iter.DoubleEndedIterator
+use std.path.{Component, Path}
+
+last := Path("a/b/c").components().rev().next()
+assert_equal(last, .Some(Component.Normal("c")))
+```
+
+- `impl Iterator[Component] for Components`
+- `impl DoubleEndedIterator[Component] for Components`
+
+## `Ancestors`
+
+```hd
+pub struct Ancestors:
+    # private fields omitted
+```
+
+The iterator that `Path.ancestors` returns: the path, then its parent, and
+so on up to the top.
+
+### Examples
+
+```hd
+use std.path.Path
+
+let mut count = 0
+for _ in Path("a/b/c").ancestors():
+    count += 1
+assert_equal(count, 4)
+```
+
+- `impl Iterator[Path] for Ancestors`
+
+## `GlobError`
+
+```hd
+pub struct GlobError:
+    pub pos: usize
+    pub message: string
+```
+
+Why a glob pattern was refused: `pos` is the byte offset where the fault
+starts and `message` says what is wrong.
+
+`Path.matches` returns it for a malformed pattern, and `std.fs.glob` wraps
+it in an `FsError`.
+
+### Examples
+
+```hd
+use std.path.{GlobError, Path}
+
+assert_equal(Path("a").matches("x/[a"), .Err(GlobError { pos: 2, message: "unclosed [" }))
+```
+
+### `GlobError.pos`
+
+```hd
+pub pos: usize
+```
+
+The byte offset in the whole pattern: a class's `[`, or a backwards range's low end.
+
+### `GlobError.message`
+
+```hd
+pub message: string
+```
+
+What is wrong: `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
+
+- `impl Display for GlobError`
+- `impl Error for GlobError`
+- `impl Debug for GlobError` (derived)
+- `impl Eq for GlobError` (derived)
+
 ## `Dialect`
 
 ```hd
@@ -50,7 +138,7 @@ Names a path style, `Posix` or `Windows`, for providers that must not depend
 on the machine they run on.
 
 Pass it to `MemoryFs::with_dialect` to test code against Windows paths on
-any machine. Plain [`Path`] operations always use the host's own style.
+any machine. Plain `std.path.Path` operations always use the host's own style.
 
 ### Examples
 
@@ -61,7 +149,42 @@ use std.path.Dialect
 fs := MemoryFs::with_dialect(Dialect.Windows)
 ```
 
-<a id="Path"></a>
+- `impl Eq for Dialect` (derived)
+- `impl Debug for Dialect` (derived)
+
+## `Component`
+
+```hd
+pub enum Component:
+    Prefix(text: string)
+    RootDir
+    CurDir
+    ParentDir
+    Normal(text: string)
+```
+
+One piece of a path, as `Path.components` yields it.
+
+`Prefix` is a Windows drive or share such as `C:`, `RootDir` is the leading
+separator, `CurDir` is `.`, `ParentDir` is `..`, and `Normal` is an ordinary
+name. Match on it to treat each kind differently.
+
+### Examples
+
+```hd
+use std.path.{Component, Path}
+
+let mut names: List[string] = []
+for part in Path("/a/../b").components():
+    match part:
+        .Normal(text) => names.push(text)
+        _ => pass
+assert_equal(&names, &["a", "b"])
+```
+
+- `impl Debug for Component` (derived)
+- `impl Eq for Component` (derived)
+
 ## `Path`
 
 ```hd
@@ -88,11 +211,13 @@ assert_equal("$config", "/etc/app/config.toml")
 assert_equal(config.file_name(), .Some("config.toml"))
 ```
 
-`impl Path`
+### `Path.components`
 
-<h3 id="Path.components"><code>pub fn components(&amp;self) -&gt; Components</code></h3>
+```hd
+pub fn components(&self) -> Components
+```
 
-Returns the pieces of the path one at a time, as [`Component`] values,
+Returns the pieces of the path one at a time, as `std.path.Component` values,
 from the front or, by reversing, from the back.
 
 Use it to walk a path piece by piece, for example to check each
@@ -109,7 +234,11 @@ parts := Path("/usr/./local//bin").components().collect::[List[Component]]()
 assert_equal(parts, [.RootDir, .Normal("usr"), .Normal("local"), .Normal("bin")])
 ```
 
-<h3 id="Path.ancestors"><code>pub fn ancestors(&amp;self) -&gt; Ancestors</code></h3>
+### `Path.ancestors`
+
+```hd
+pub fn ancestors(&self) -> Ancestors
+```
 
 Returns the path itself, then its parent, then that parent's parent, and
 so on up to the root or the start of a relative path.
@@ -126,13 +255,17 @@ found := Path("/a/b/c").ancestors().map(fn(path): "$path").collect::[List[string
 assert_equal(found, ["/a/b/c", "/a/b", "/a", "/"])
 ```
 
-<h3 id="Path.starts_with"><code>pub fn starts_with(&amp;self, base: Path) -&gt; bool</code></h3>
+### `Path.starts_with`
+
+```hd
+pub fn starts_with(&self, base: Path) -> bool
+```
 
 Tells whether `base` is the first whole components of the path.
 
 It compares components, not characters, so `/srv/app2` does not start
 with `/srv/app`. Use it to check that a path is inside a directory; to
-also get the remainder, use [`Path.strip_prefix`].
+also get the remainder, use `std.path.Path.strip_prefix`.
 
 #### Examples
 
@@ -143,12 +276,16 @@ assert(Path("/srv/app/log").starts_with(Path("/srv/app")))
 assert(!Path("/srv/app2/log").starts_with(Path("/srv/app")))
 ```
 
-<h3 id="Path.ends_with"><code>pub fn ends_with(&amp;self, suffix: Path) -&gt; bool</code></h3>
+### `Path.ends_with`
+
+```hd
+pub fn ends_with(&self, suffix: Path) -> bool
+```
 
 Tells whether `suffix` is the last whole components of the path.
 
 It compares components, not characters, so `a/bc` does not end with `c`.
-To test an extension, use [`Path.extension`].
+To test an extension, use `std.path.Path.extension`.
 
 #### Examples
 
@@ -159,7 +296,11 @@ assert(Path("src/util/io.hd").ends_with(Path("util/io.hd")))
 assert(!Path("src/util/io.hd").ends_with(Path("o.hd")))
 ```
 
-<h3 id="Path.matches"><code>pub fn matches(&amp;self, pattern: string) -&gt; Result[bool, GlobError]</code></h3>
+### `Path.matches`
+
+```hd
+pub fn matches(&self, pattern: string) -> Result[bool, GlobError]
+```
 
 Tells whether the whole path fits the glob `pattern`, by comparing text
 only.
@@ -184,12 +325,16 @@ assert_equal(Path("src/a/b.txt").matches("src/**/*.hd"), .Ok(false))
 assert(Path("a").matches("x/[a").is_err())
 ```
 
-<h3 id="Path.file_prefix"><code>pub fn file_prefix(&amp;self) -&gt; string?</code></h3>
+### `Path.file_prefix`
+
+```hd
+pub fn file_prefix(&self) -> string?
+```
 
 Returns the file name up to its first dot, or `.None` when the path has
 no file name.
 
-It differs from [`Path.file_stem`] for names with several dots: the prefix of
+It differs from `std.path.Path.file_stem` for names with several dots: the prefix of
 `archive.tar.gz` is `archive`, its stem is `archive.tar`. A leading dot
 does not count, so the prefix of `.bashrc` is `.bashrc`.
 
@@ -203,7 +348,11 @@ assert_equal(Path("dist/archive.tar.gz").file_stem(), .Some("archive.tar"))
 assert_equal(Path("/").file_prefix(), .None)
 ```
 
-<h3 id="Path.with_file_name"><code>pub fn with_file_name(&amp;self, name: string) -&gt; Path</code></h3>
+### `Path.with_file_name`
+
+```hd
+pub fn with_file_name(&self, name: string) -> Path
+```
 
 Returns the path with its last component replaced by `name`.
 
@@ -218,13 +367,17 @@ use std.path.Path
 assert_equal(Path("logs/today.txt").with_file_name("yesterday.txt"), Path("logs/yesterday.txt"))
 ```
 
-<h3 id="Path.add_extension"><code>pub fn add_extension(&amp;self, extension: string) -&gt; Path</code></h3>
+### `Path.add_extension`
+
+```hd
+pub fn add_extension(&self, extension: string) -> Path
+```
 
 Returns the path with `extension` added after the whole file name,
 keeping any extension already there.
 
 Use it for `.bak` or `.tmp` copies of a file. To replace the extension
-instead, use [`Path.with_extension`]. The extension is added as given, without
+instead, use `std.path.Path.with_extension`. The extension is added as given, without
 its dot.
 
 #### Examples
@@ -236,7 +389,11 @@ assert_equal(Path("data/a.tar").add_extension("gz"), Path("data/a.tar.gz"))
 assert_equal(Path("config.toml").add_extension("bak"), Path("config.toml.bak"))
 ```
 
-<h3 id="Path.join"><code>pub fn join(&amp;self, part: string) -&gt; Path</code></h3>
+### `Path.join`
+
+```hd
+pub fn join(&self, part: string) -> Path
+```
 
 Returns the path with `part` appended after a separator.
 
@@ -253,14 +410,18 @@ assert_equal(Path("/srv").join("app").join("logs"), Path("/srv/app/logs"))
 assert_equal(Path("/srv").join("/etc"), Path("/etc"))
 ```
 
-<h3 id="Path.parent"><code>pub fn parent(&amp;self) -&gt; Path?</code></h3>
+### `Path.parent`
+
+```hd
+pub fn parent(&self) -> Path?
+```
 
 Returns the path without its last component, or `.None` when there is
 nothing above it.
 
 The root has no parent, and neither has an empty path. A single relative
 name such as `a.txt` has the parent `""`, not `.None`. For the whole
-chain upward, use [`Path.ancestors`].
+chain upward, use `std.path.Path.ancestors`.
 
 #### Examples
 
@@ -272,7 +433,11 @@ assert_equal(Path("a.txt").parent(), .Some(Path("")))
 assert_equal(Path("/").parent(), .None)
 ```
 
-<h3 id="Path.file_name"><code>pub fn file_name(&amp;self) -&gt; string?</code></h3>
+### `Path.file_name`
+
+```hd
+pub fn file_name(&self) -> string?
+```
 
 Returns the last component, such as `report.csv`, or `.None` when the
 path ends in `..` or has no name, like `/`.
@@ -289,7 +454,11 @@ assert_equal(Path("logs/").file_name(), .Some("logs"))
 assert_equal(Path("..").file_name(), .None)
 ```
 
-<h3 id="Path.extension"><code>pub fn extension(&amp;self) -&gt; string?</code></h3>
+### `Path.extension`
+
+```hd
+pub fn extension(&self) -> string?
+```
 
 Returns the text after the last dot of the file name, or `.None` when
 the name has no dot or only a leading one.
@@ -309,14 +478,18 @@ assert_equal(Path(".bashrc").extension(), .None)
 assert_equal(Path("Makefile").extension(), .None)
 ```
 
-<h3 id="Path.file_stem"><code>pub fn file_stem(&amp;self) -&gt; string?</code></h3>
+### `Path.file_stem`
+
+```hd
+pub fn file_stem(&self) -> string?
+```
 
 Returns the file name without its extension, or `.None` when the path
 has no file name.
 
 Use it to derive an output name from an input name. Only the last
 extension is removed: the stem of `a.tar.gz` is `a.tar`. For the part
-before the first dot, use [`Path.file_prefix`].
+before the first dot, use `std.path.Path.file_prefix`.
 
 #### Examples
 
@@ -328,7 +501,11 @@ assert_equal(Path("a.tar.gz").file_stem(), .Some("a.tar"))
 assert_equal(Path(".bashrc").file_stem(), .Some(".bashrc"))
 ```
 
-<h3 id="Path.with_extension"><code>pub fn with_extension(&amp;self, extension: string) -&gt; Path</code></h3>
+### `Path.with_extension`
+
+```hd
+pub fn with_extension(&self, extension: string) -> Path
+```
 
 Returns the path with the extension of its file name replaced by
 `extension`, or removed when `extension` is empty.
@@ -336,7 +513,7 @@ Returns the path with the extension of its file name replaced by
 Use it to change a file's type in its name, such as `.md` to `.html`.
 Give the extension without a dot. A name without an extension gets one.
 A path with no file name is returned unchanged. To keep the old
-extension and add another, use [`Path.add_extension`].
+extension and add another, use `std.path.Path.add_extension`.
 
 #### Examples
 
@@ -348,14 +525,18 @@ assert_equal(Path("notes/a.md").with_extension(""), Path("notes/a"))
 assert_equal(Path("notes/a").with_extension("md"), Path("notes/a.md"))
 ```
 
-<h3 id="Path.is_absolute"><code>pub fn is_absolute(&amp;self) -&gt; bool</code></h3>
+### `Path.is_absolute`
+
+```hd
+pub fn is_absolute(&self) -> bool
+```
 
 Tells whether the path starts at the root of the file system instead of
 at the working directory.
 
 On Linux and macOS that means a leading `/`. On Windows a path needs a
 root as well as a drive, so `C:\a` is absolute and `C:a` is not. To make
-a relative path absolute, use [`absolute`].
+a relative path absolute, use `std.path.absolute`.
 
 #### Examples
 
@@ -366,7 +547,11 @@ assert(Path("/etc/hosts").is_absolute())
 assert(!Path("etc/hosts").is_absolute())
 ```
 
-<h3 id="Path.normalize"><code>pub fn normalize(&amp;self) -&gt; Path</code></h3>
+### `Path.normalize`
+
+```hd
+pub fn normalize(&self) -> Path
+```
 
 Tidies the path by removing `.` components, repeated separators and any
 `..` that follows a name.
@@ -387,7 +572,11 @@ assert_equal(Path("../x/./y").normalize(), Path("../x/y"))
 assert_equal(Path("a/..").normalize(), Path("."))
 ```
 
-<h3 id="Path.strip_prefix"><code>pub fn strip_prefix(&amp;self, base: Path) -&gt; Path?</code></h3>
+### `Path.strip_prefix`
+
+```hd
+pub fn strip_prefix(&self, base: Path) -> Path?
+```
 
 Removes `base` from the front of the path and returns the rest, or
 `.None` when `base` is not a prefix.
@@ -405,7 +594,11 @@ assert_equal(Path("/srv/app/logs/a.log").strip_prefix(Path("/srv/app")), .Some(P
 assert_equal(Path("/srv/other/a.log").strip_prefix(Path("/srv/app")), .None)
 ```
 
-<h3 id="Path.relative_to"><code>pub fn relative_to(&amp;self, base: Path) -&gt; Path?</code></h3>
+### `Path.relative_to`
+
+```hd
+pub fn relative_to(&self, base: Path) -> Path?
+```
 
 Returns the path that leads from the directory `base` to this path,
 using `..` where it must climb, or `.None` when no such path exists.
@@ -425,7 +618,17 @@ assert_equal(Path("/srv/app/a").relative_to(Path("/srv/app/b/c")), .Some(Path(".
 assert_equal(Path("/srv").relative_to(Path("rel")), .None)
 ```
 
-<a id="absolute"></a>
+- `impl Cli for Path`
+- `impl Display for Path`
+- `impl Parse for Path`
+- `impl Serialize for Path`
+- `impl Deserialize for Path`
+- `impl Debug for Path`
+- `impl Eq for Path` (derived)
+- `impl Hash for Path` (derived)
+- `impl PartialOrd for Path` (derived)
+- `impl Ord for Path` (derived)
+
 ## `absolute`
 
 ```hd
@@ -437,7 +640,7 @@ relative one, without checking the disk.
 
 Use it before saving or printing a path that must still mean the same file
 after the program changes directory. Unlike `std.fs.canonicalize`, it needs
-no existing file and does not resolve symlinks. It needs the [`Sys`]
+no existing file and does not resolve symlinks. It needs the `std.host.Sys`
 capability. An empty path is an error.
 
 ### Examples
@@ -455,7 +658,6 @@ $.with(Sys=sys):
     assert_equal(full_path!(Path("/tmp/a.txt")), .Ok(Path("/tmp/a.txt")))
 ```
 
-<a id="main_separator"></a>
 ## `main_separator`
 
 ```hd
@@ -465,9 +667,8 @@ pub fn main_separator() -> char
 Returns the separator the running system prefers in paths: `/`, or `\` on Windows.
 
 Use it when you must print a path in the host's style. To build paths, use
-[`Path.join`] rather than inserting the separator yourself.
+`std.path.Path.join` rather than inserting the separator yourself.
 
-<a id="is_separator"></a>
 ## `is_separator`
 
 ```hd
@@ -486,14 +687,7 @@ assert(is_separator('/'))
 assert(!is_separator('a'))
 ```
 
-## Structs
+## Modules
 
-- [`Components`](https://herringtondarkholme.github.io/hd-lang/std/path/struct.Components.html): The iterator that `Path.components` returns: the pieces of a path, front to back, or back to front with `.rev()`.
-- [`Ancestors`](https://herringtondarkholme.github.io/hd-lang/std/path/struct.Ancestors.html): The iterator that `Path.ancestors` returns: the path, then its parent, and so on up to the top.
-- [`GlobError`](https://herringtondarkholme.github.io/hd-lang/std/path/struct.GlobError.html): Why a glob pattern was refused: `pos` is the byte offset where the fault starts and `message` says what is wrong.
-
-## Enums
-
-- [`Component`](https://herringtondarkholme.github.io/hd-lang/std/path/enum.Component.html): One piece of a path, as `Path.components` yields it.
-
-Reference: [std.path](https://herringtondarkholme.github.io/hd-lang/std/path.html)
+- `std.path.posix`: Paths written in the POSIX style, on any machine.
+- `std.path.windows`: Paths written in the Windows style, on any machine.

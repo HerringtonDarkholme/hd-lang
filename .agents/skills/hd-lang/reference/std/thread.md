@@ -1,12 +1,12 @@
 # Module `std.thread`
 
-Threads that share one heap: [`scope`] for parallel work that borrows,
-[`background!`] for work off the main thread.
+Threads that share one heap: `std.thread.scope` for parallel work that borrows,
+`background!` for work off the main thread.
 
-`scope` runs a closure with a [`Scope`]; each [`Scope.spawn`] starts a thread, and
+`scope` runs a closure with a `std.thread.Scope`; each `std.thread.Scope.spawn` starts a thread, and
 `scope` waits for all of them before returning, so the closures may borrow
-data that outlives the scope. [`Handle.join`] on a handle gives the thread's result.
-Values that cross to a thread must be [`Send`]. Use `background!` from async
+data that outlives the scope. `std.thread.Handle.join` on a handle gives the thread's result.
+Values that cross to a thread must be `std.meta.Send`. Use `background!` from async
 code to run blocking or heavy work on another thread while the task waits.
 Threads share memory, so protect shared data with `std.sync`.
 
@@ -26,7 +26,6 @@ total := scope(fn(s: &mut Scope) -> i64:
 assert_equal(total, 10)
 ```
 
-<a id="Scope"></a>
 ## `Scope`
 
 ```hd
@@ -34,21 +33,22 @@ pub struct Scope['s]:
     # private fields omitted
 ```
 
-The threads of one [`scope`] call.
+The threads of one `std.thread.scope` call.
 
 Closures started through it may borrow for `'s`, since `scope` waits for them.
 
 
-`impl['s] Scope['s]`
+### `Scope.spawn`
 
-<h3 id="Scope.spawn"><code>pub fn spawn[T &lt; Send](&amp;mut self, code: fn() -&gt; T + Send &amp; 's) -&gt; Handle[T]</code></h3>
+```hd
+pub fn spawn[T < Send](&mut self, code: fn() -> T + Send & 's) -> Handle[T]
+```
 
 Starts a thread that runs `code` and returns its handle.
 
-`code` may borrow for `'s`. Its result type must be [`Send`].
+`code` may borrow for `'s`. Its result type must be `std.meta.Send`.
 
 
-<a id="Handle"></a>
 ## `Handle`
 
 ```hd
@@ -56,15 +56,17 @@ pub struct Handle[T < Send]:
     # private fields omitted
 ```
 
-A thread a [`Scope`] started, which gives the value its closure returned.
+A thread a `std.thread.Scope` started, which gives the value its closure returned.
 
-It can go to another thread, but never to another memory. [`Handle.join`] waits for the
+It can go to another thread, but never to another memory. `std.thread.Handle.join` waits for the
 result.
 
 
-`impl[T < Send] Handle[T]`
+### `Handle.join`
 
-<h3 id="Handle.join"><code>pub fn join(self) -&gt; T</code></h3>
+```hd
+pub fn join(self) -> T
+```
 
 Waits for the thread to end and returns the value its closure returned.
 
@@ -73,17 +75,19 @@ Waits for the thread to end and returns the value its closure returned.
 Panics when the thread stopped before its closure returned.
 
 
-<a id="scope"></a>
+- `impl Send for Handle[T]`
+- `impl Drop for Handle[T]`
+
 ## `scope`
 
 ```hd
 pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R
 ```
 
-Calls `code` with a new [`Scope`], waits for every thread it started, and
+Calls `code` with a new `std.thread.Scope`, waits for every thread it started, and
 returns what `code` returned.
 
-Threads that you do not [`Handle.join`] are still waited for before `scope` returns.
+Threads that you do not `std.thread.Handle.join` are still waited for before `scope` returns.
 
 ### Panics
 
@@ -104,7 +108,6 @@ fn sum_parts(parts: &List[i64]) -> i64:
 assert_equal(sum_parts(&[]), 42)
 ```
 
-<a id="background"></a>
 ## `background`
 
 ```hd
@@ -128,5 +131,3 @@ fn off_thread!() -> i64:
 
 assert_equal(off_thread!(), 42)
 ```
-
-Reference: [std.thread](https://herringtondarkholme.github.io/hd-lang/std/thread.html)

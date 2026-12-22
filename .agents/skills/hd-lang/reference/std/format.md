@@ -1,14 +1,14 @@
 # Module `std.format`
 
-Turning values into text: [`Display`] for people, [`Debug`] for programmers.
+Turning values into text: `std.format.Display` for people, `std.format.Debug` for programmers.
 
 `Display` is the text a user should read. String interpolation,
-`"${value}"`, uses it, and so does [`Display.to_string`]. Numbers, strings, chars and
+`"${value}"`, uses it, and so does `std.format.Display.to_string`. Numbers, strings, chars and
 bool have it; implement it for your own types where there is one natural
 text. `Debug` is the text for developers: it shows the structure, so a value
 can be told from its look-alikes. Derive it with `@derive(Debug)` for most
 types. `debug(value)` returns that text, `dbg(value)` prints it with the
-file and line, and [`DebugWriter`] lets a hand-written `Debug` describe a type
+file and line, and `std.format.DebugWriter` lets a hand-written `Debug` describe a type
 with the same layout as a derived one.
 
 Most programs need `Display` for their own error and output types, and
@@ -30,7 +30,6 @@ assert_equal(temp.to_string(), "21 C")
 assert_equal(debug([1, 2]), "[1, 2]")
 ```
 
-<a id="DebugWriter"></a>
 ## `DebugWriter`
 
 ```hd
@@ -38,10 +37,10 @@ pub struct DebugWriter:
     # private fields omitted
 ```
 
-What a hand-written [`Debug`] writes into.
+What a hand-written `std.format.Debug` writes into.
 
-Start with a builder for the shape: [`DebugWriter.debug_struct`], [`DebugWriter.debug_tuple`],
-[`DebugWriter.debug_list`] or [`DebugWriter.debug_map`]. Add the parts and call `finish`. Use `write`
+Start with a builder for the shape: `std.format.DebugWriter.debug_struct`, `std.format.DebugWriter.debug_tuple`,
+`std.format.DebugWriter.debug_list` or `std.format.DebugWriter.debug_map`. Add the parts and call `finish`. Use `write`
 for text that fits no builder. The builders give the same layout as derived
 `Debug`, including wrapping of long values.
 
@@ -61,9 +60,11 @@ impl Debug for Point:
 assert_equal(debug(Point { x: 3, y: 4 }), "Point { x: 3, y: 4 }")
 ```
 
-`impl DebugWriter`
+### `DebugWriter.write`
 
-<h3 id="DebugWriter.write"><code>pub fn write(&amp;mut self, text: string) -&gt; void</code></h3>
+```hd
+pub fn write(&mut self, text: string) -> void
+```
 
 Writes custom text, for a value that no builder fits.
 
@@ -82,7 +83,11 @@ impl Debug for Id:
 assert_equal(debug(Id { n: 7 }), "#7")
 ```
 
-<h3 id="DebugWriter.debug_struct"><code>pub fn debug_struct(*mut self, name: string) -&gt; DebugStruct</code></h3>
+### `DebugWriter.debug_struct`
+
+```hd
+pub fn debug_struct(*mut self, name: string) -> DebugStruct
+```
 
 Starts a value with a name and named fields, such as
 `Point { x: 1, y: 2 }`.
@@ -105,7 +110,11 @@ impl Debug for Point:
 assert_equal(debug(Point { x: 0, y: 5 }), "Point { x: 0, y: 5 }")
 ```
 
-<h3 id="DebugWriter.debug_tuple"><code>pub fn debug_tuple(*mut self, name: string) -&gt; DebugTuple</code></h3>
+### `DebugWriter.debug_tuple`
+
+```hd
+pub fn debug_tuple(*mut self, name: string) -> DebugTuple
+```
 
 Starts a value with a name and positional fields, such as `Pair(1, 2)`.
 
@@ -128,7 +137,11 @@ impl Debug for Pair:
 assert_equal(debug(Pair { a: 1, b: 2 }), "Pair(1, 2)")
 ```
 
-<h3 id="DebugWriter.debug_list"><code>pub fn debug_list(*mut self) -&gt; DebugList</code></h3>
+### `DebugWriter.debug_list`
+
+```hd
+pub fn debug_list(*mut self) -> DebugList
+```
 
 Starts a sequence written as `[a, b, c]`.
 
@@ -152,7 +165,11 @@ impl Debug for Numbers:
 assert_equal(debug(Numbers { items: [1, 2, 3] }), "[1, 2, 3]")
 ```
 
-<h3 id="DebugWriter.debug_map"><code>pub fn debug_map(*mut self) -&gt; DebugMap</code></h3>
+### `DebugWriter.debug_map`
+
+```hd
+pub fn debug_map(*mut self) -> DebugMap
+```
 
 Starts key-value pairs written as `{k: v}`.
 
@@ -176,7 +193,8 @@ impl Debug for Ages:
 assert_equal(debug(Ages { names: ["ada"] }), "{\"ada\": 3}")
 ```
 
-<a id="DebugStruct"></a>
+- `impl Debug for DebugWriter`
+
 ## `DebugStruct`
 
 ```hd
@@ -184,22 +202,29 @@ pub struct DebugStruct:
     # private fields omitted
 ```
 
-The builder [`DebugWriter.debug_struct`] returns: add `field`s, then `finish`.
+The builder `std.format.DebugWriter.debug_struct` returns: add `field`s, then `finish`.
 
 
-`impl DebugStruct`
+### `DebugStruct.field`
 
-<h3 id="DebugStruct.field"><code>pub fn field[T &lt; Debug](&amp;mut self, name: string, value: T) -&gt; &amp;mut DebugStruct</code></h3>
+```hd
+pub fn field[T < Debug](&mut self, name: string, value: T) -> &mut DebugStruct
+```
 
 Adds a named field and returns the builder, so calls chain.
 
 
-<h3 id="DebugStruct.finish"><code>pub fn finish(&amp;mut self) -&gt; void</code></h3>
+### `DebugStruct.finish`
+
+```hd
+pub fn finish(&mut self) -> void
+```
 
 Ends the value; call it once after the last field or entry.
 
 
-<a id="DebugTuple"></a>
+- `impl Debug for DebugStruct` (derived)
+
 ## `DebugTuple`
 
 ```hd
@@ -207,27 +232,38 @@ pub struct DebugTuple:
     # private fields omitted
 ```
 
-The builder [`DebugWriter.debug_tuple`] returns: add [`DebugStruct.field`]s, then [`DebugStruct.finish`].
+The builder `std.format.DebugWriter.debug_tuple` returns: add `std.format.DebugStruct.field`s, then `std.format.DebugStruct.finish`.
 
 
-`impl DebugTuple`
+### `DebugTuple.field`
 
-<h3 id="DebugTuple.field"><code>pub fn field[T &lt; Debug](&amp;mut self, value: T) -&gt; &amp;mut DebugTuple</code></h3>
+```hd
+pub fn field[T < Debug](&mut self, value: T) -> &mut DebugTuple
+```
 
 Adds a positional field and returns the builder, so calls chain.
 
 
-<h3 id="DebugTuple.named_field"><code>pub fn named_field[T &lt; Debug](&amp;mut self, name: string, value: T) -&gt; &amp;mut DebugTuple</code></h3>
+### `DebugTuple.named_field`
+
+```hd
+pub fn named_field[T < Debug](&mut self, name: string, value: T) -> &mut DebugTuple
+```
 
 Adds a field written `name=value` after the positional fields.
 
 
-<h3 id="DebugTuple.finish"><code>pub fn finish(&amp;mut self) -&gt; void</code></h3>
+### `DebugTuple.finish`
+
+```hd
+pub fn finish(&mut self) -> void
+```
 
 Ends the value; call it once after the last field or entry.
 
 
-<a id="DebugList"></a>
+- `impl Debug for DebugTuple` (derived)
+
 ## `DebugList`
 
 ```hd
@@ -235,22 +271,29 @@ pub struct DebugList:
     # private fields omitted
 ```
 
-The builder [`DebugWriter.debug_list`] returns: add `entry` items, then [`DebugTuple.finish`].
+The builder `std.format.DebugWriter.debug_list` returns: add `entry` items, then `std.format.DebugTuple.finish`.
 
 
-`impl DebugList`
+### `DebugList.entry`
 
-<h3 id="DebugList.entry"><code>pub fn entry[T &lt; Debug](&amp;mut self, value: T) -&gt; &amp;mut DebugList</code></h3>
+```hd
+pub fn entry[T < Debug](&mut self, value: T) -> &mut DebugList
+```
 
 Adds one item and returns the builder.
 
 
-<h3 id="DebugList.finish"><code>pub fn finish(&amp;mut self) -&gt; void</code></h3>
+### `DebugList.finish`
+
+```hd
+pub fn finish(&mut self) -> void
+```
 
 Ends the value; call it once after the last field or entry.
 
 
-<a id="DebugMap"></a>
+- `impl Debug for DebugList` (derived)
+
 ## `DebugMap`
 
 ```hd
@@ -258,22 +301,29 @@ pub struct DebugMap:
     # private fields omitted
 ```
 
-The builder [`DebugWriter.debug_map`] returns: add [`DebugList.entry`] pairs, then [`DebugList.finish`].
+The builder `std.format.DebugWriter.debug_map` returns: add `std.format.DebugList.entry` pairs, then `std.format.DebugList.finish`.
 
 
-`impl DebugMap`
+### `DebugMap.entry`
 
-<h3 id="DebugMap.entry"><code>pub fn entry[K &lt; Debug, V &lt; Debug](&amp;mut self, key: K, value: V) -&gt; &amp;mut DebugMap</code></h3>
+```hd
+pub fn entry[K < Debug, V < Debug](&mut self, key: K, value: V) -> &mut DebugMap
+```
 
 Adds one key and value and returns the builder.
 
 
-<h3 id="DebugMap.finish"><code>pub fn finish(&amp;mut self) -&gt; void</code></h3>
+### `DebugMap.finish`
+
+```hd
+pub fn finish(&mut self) -> void
+```
 
 Ends the value; call it once after the last field or entry.
 
 
-<a id="Display"></a>
+- `impl Debug for DebugMap` (derived)
+
 ## `Display`
 
 ```hd
@@ -285,9 +335,9 @@ pub trait Display:
 The text of a value for people to read.
 
 String interpolation writes a value through it, so `"${value}"` calls it.
-Implement [`Display.to_string`] for your type. A type whose text is built from parts
+Implement `std.format.Display.to_string` for your type. A type whose text is built from parts
 can override `write` to stream into the output instead of allocating. Do not
-use `Display` for structure; that is [`Debug`].
+use `Display` for structure; that is `std.format.Debug`.
 
 ### Examples
 
@@ -304,9 +354,11 @@ assert_equal(Version { major: 1, minor: 4 }.to_string(), "v1.4")
 assert_equal("running ${Version { major: 2, minor: 0 }}", "running v2.0")
 ```
 
-<h3 id="Display.to_string"><code>fn to_string(&amp;self) -&gt; string</code></h3>
+### `Display.write`
 
-<h3 id="Display.write"><code>fn write(&amp;self, out: &amp;mut StringBuilder) -&gt; void</code></h3>
+```hd
+fn write(&self, out: &mut StringBuilder) -> void
+```
 
 Writes the value's text to `out`.
 
@@ -314,7 +366,6 @@ The default pushes `to_string()`. Override it to write the parts directly and
 skip building an intermediate string.
 
 
-<a id="Debug"></a>
 ## `Debug`
 
 ```hd
@@ -325,9 +376,9 @@ pub trait Debug:
 The developer-facing text of a value, which shows its structure.
 
 Derive it with `@derive(Debug)`; the derived text names the type and each
-field. Implement [`debug`] by hand, with the builders on [`DebugWriter`], when a
+field. Implement `std.format.debug` by hand, with the builders on `std.format.DebugWriter`, when a
 field should be hidden or shown differently. `assert_equal`, `unwrap` on a
-`Result` and [`dbg`] need it.
+`Result` and `std.format.dbg` need it.
 
 ### Examples
 
@@ -356,16 +407,13 @@ struct Point:
 assert_equal(debug(Point { x: 1, y: 2 }), "Point { x: 1, y: 2 }")
 ```
 
-<h3 id="Debug.debug"><code>fn debug(&amp;self, out: *mut DebugWriter) -&gt; void</code></h3>
-
-<a id="debug"></a>
 ## `debug`
 
 ```hd
 pub fn debug[T < Debug](value: T) -> string
 ```
 
-Returns the text [`Debug`] writes for `value`.
+Returns the text `std.format.Debug` writes for `value`.
 
 The text is stable, shows each field, and wraps long values across indented
 lines. Use it in test messages and logs, not in user-facing output.
@@ -380,7 +428,6 @@ let missing: i32? = .None
 assert_equal(debug(missing), "Option.None")
 ```
 
-<a id="dbg"></a>
 ## `dbg`
 
 ```hd
@@ -400,5 +447,3 @@ x := 3
 dbg(x)
 dbg(x + 1, "label")
 ```
-
-Reference: [std.format](https://herringtondarkholme.github.io/hd-lang/std/format.html)

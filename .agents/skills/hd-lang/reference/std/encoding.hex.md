@@ -7,7 +7,7 @@ colors and memory dumps. Each byte becomes two digits, so the text is twice
 as long as the bytes. For binary data inside other text formats, base64 is
 shorter.
 
-Most code needs only [`hex_encode`] and [`hex_decode`].
+Most code needs only `std.encoding.hex.hex_encode` and `std.encoding.hex.hex_decode`.
 
 ## Examples
 
@@ -18,7 +18,6 @@ assert_equal(hex_encode(&[222, 173, 190, 239]), "deadbeef")
 assert_equal(hex_decode("DEADBEEF"), .Ok([222, 173, 190, 239]))
 ```
 
-<a id="hex_encode"></a>
 ## `hex_encode`
 
 ```hd
@@ -37,7 +36,6 @@ use std.encoding.hex.hex_encode
 assert_equal(hex_encode(&[0, 15, 255]), "000fff")
 ```
 
-<a id="hex_decode"></a>
 ## `hex_decode`
 
 ```hd
@@ -61,5 +59,3 @@ assert_equal(hex_decode("00ff"), .Ok([0, 255]))
 assert_equal(hex_decode("0"), .Err(DecodeError.InvalidLength(1)))
 assert_equal(hex_decode("0g"), .Err(DecodeError.InvalidCharacter(1)))
 ```
-
-Reference: [std.encoding.hex](https://herringtondarkholme.github.io/hd-lang/std/encoding/hex.html)

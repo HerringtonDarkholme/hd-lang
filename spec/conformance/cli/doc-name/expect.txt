@@ -7,3 +7,17 @@ run: hd doc text
 run: hd doc std.text.split
 run: hd doc std.text.missing
 exit: 101
+run: hd doc pkg
+stdout: # Module `pkg`
+stdout:
+stdout: text  Text helpers for URLs and titles.
+run: hd doc slugify
+stdout: ## `slugify`
+stdout:
+stdout: ```hd
+stdout: pub fn slugify(title: string) -> string
+stdout: ```
+stdout:
+stdout: Turns a title into a URL slug: each space becomes a hyphen.
+run: hd doc --all
+exit: 101

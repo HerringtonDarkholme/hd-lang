@@ -2,15 +2,15 @@
 
 Print text, read from standard input, and test programs that do both.
 
-Use [`println`] to show a result and [`eprintln`] for errors and
+Use `std.console.println` to show a result and `std.console.eprintln` for errors and
 diagnostics, so output can be piped while messages still reach the person.
-Use [`read_line!`] to read input one line at a time and [`read_all!`] for
-the rest. For raw bytes, [`stdin`] gives a [`Read`] source. A program that
+Use `read_line!` to read input one line at a time and `read_all!` for
+the rest. For raw bytes, `std.console.stdin` gives a `std.io.Read` source. A program that
 prints declares `$ Console`, and one that reads declares `$ ConsoleInput`.
 
-Most programs need only [`println`] and [`read_line!`]. A program run by
-`hd` gets the real terminal. In a test, install [`MemoryConsole`] to capture
-what was printed and [`ScriptedInput`] to supply input lines, so the test
+Most programs need only `std.console.println` and `read_line!`. A program run by
+`hd` gets the real terminal. In a test, install `std.console.MemoryConsole` to capture
+what was printed and `std.console.ScriptedInput` to supply input lines, so the test
 needs no terminal.
 
 ## Examples
@@ -30,7 +30,6 @@ $.with(Console=console, ConsoleInput=input):
 assert_equal(console.output(), ["Name?\n", "Hello, Ada\n"])
 ```
 
-<a id="MemoryConsole"></a>
 ## `MemoryConsole`
 
 ```hd
@@ -44,11 +43,11 @@ pub struct MemoryConsole:
     # private fields omitted
 ```
 
-The test [`Console`]: it records everything written instead of showing it.
+The test `std.console.Console`: it records everything written instead of showing it.
 
-Install it with `$.with(Console=console)`, run the code, then check [`MemoryConsole.output`]
-and [`MemoryConsole.error_output`], which give the text in the order it was written, or
-[`MemoryConsole.output_bytes`] for the raw bytes. Set `stdout_is_terminal` and the size
+Install it with `$.with(Console=console)`, run the code, then check `std.console.MemoryConsole.output`
+and `std.console.MemoryConsole.error_output`, which give the text in the order it was written, or
+`std.console.MemoryConsole.output_bytes` for the raw bytes. Set `stdout_is_terminal` and the size
 fields to test code that formats differently on a terminal.
 
 ### Examples
@@ -67,9 +66,11 @@ assert_equal(console.output(), ["result\n"])
 assert_equal(console.error_output(), ["warning\n"])
 ```
 
-`impl MemoryConsole`
+### `MemoryConsole.new`
 
-<h3 id="MemoryConsole.new"><code>pub fn new() -&gt; *mut MemoryConsole</code></h3>
+```hd
+pub fn new() -> *mut MemoryConsole
+```
 
 Returns a recording console with nothing written yet.
 
@@ -82,7 +83,11 @@ console := MemoryConsole::new()
 assert(console.output().is_empty())
 ```
 
-<h3 id="MemoryConsole.output"><code>pub fn output(&amp;self) -&gt; List[string]</code></h3>
+### `MemoryConsole.output`
+
+```hd
+pub fn output(&self) -> List[string]
+```
 
 Returns the standard output text chunks in order.
 
@@ -101,7 +106,11 @@ $.with(Console=console):
 assert_equal(console.output().join(""), "ab\n")
 ```
 
-<h3 id="MemoryConsole.error_output"><code>pub fn error_output(&amp;self) -&gt; List[string]</code></h3>
+### `MemoryConsole.error_output`
+
+```hd
+pub fn error_output(&self) -> List[string]
+```
 
 Returns the standard error text chunks in order.
 
@@ -116,7 +125,11 @@ $.with(Console=console):
 assert_equal(console.error_output(), ["oops"])
 ```
 
-<h3 id="MemoryConsole.output_bytes"><code>pub fn output_bytes(&amp;self) -&gt; List[u8]</code></h3>
+### `MemoryConsole.output_bytes`
+
+```hd
+pub fn output_bytes(&self) -> List[u8]
+```
 
 Returns every standard output byte in write order, without decoding.
 
@@ -133,7 +146,11 @@ $.with(Console=console):
 assert_equal(console.output_bytes(), [104, 105])
 ```
 
-<h3 id="MemoryConsole.error_output_bytes"><code>pub fn error_output_bytes(&amp;self) -&gt; List[u8]</code></h3>
+### `MemoryConsole.error_output_bytes`
+
+```hd
+pub fn error_output_bytes(&self) -> List[u8]
+```
 
 Returns every standard error byte in write order, without decoding.
 
@@ -148,7 +165,9 @@ $.with(Console=console):
 assert_equal(console.error_output_bytes(), [101])
 ```
 
-<a id="ScriptedInput"></a>
+- `impl Console for MemoryConsole`
+- `impl Debug for MemoryConsole` (derived)
+
 ## `ScriptedInput`
 
 ```hd
@@ -156,11 +175,11 @@ pub struct ScriptedInput:
     # private fields omitted
 ```
 
-The test [`ConsoleInput`]: it answers with the lines you give it, then the end
+The test `std.console.ConsoleInput`: it answers with the lines you give it, then the end
 of input.
 
-Install it with `$.with(ConsoleInput=input)`. Each [`read_line!`] takes the
-next line; after the last one it returns `.None`. [`read_all!`] joins the
+Install it with `$.with(ConsoleInput=input)`. Each `read_line!` takes the
+next line; after the last one it returns `.None`. `read_all!` joins the
 remaining lines, each ended with a newline.
 
 ### Examples
@@ -174,9 +193,11 @@ $.with(ConsoleInput=input):
     assert_equal(read_line!().unwrap(), .None)
 ```
 
-`impl ScriptedInput`
+### `ScriptedInput.new`
 
-<h3 id="ScriptedInput.new"><code>pub fn new(lines: List[string]) -&gt; *mut ScriptedInput</code></h3>
+```hd
+pub fn new(lines: List[string]) -> *mut ScriptedInput
+```
 
 Returns an input that answers `lines` in order, then the end of input.
 
@@ -190,7 +211,9 @@ $.with(ConsoleInput=input):
     assert_equal(read_all!().unwrap(), "a\nb\n")
 ```
 
-<a id="TerminalSize"></a>
+- `impl ConsoleInput for ScriptedInput`
+- `impl Debug for ScriptedInput` (derived)
+
 ## `TerminalSize`
 
 ```hd
@@ -210,7 +233,9 @@ size := TerminalSize { columns: 80, rows: 24 }
 assert_equal(size.columns, 80)
 ```
 
-<a id="Stdin"></a>
+- `impl Debug for TerminalSize` (derived)
+- `impl Eq for TerminalSize` (derived)
+
 ## `Stdin`
 
 ```hd
@@ -218,9 +243,9 @@ pub struct Stdin:
     # private fields omitted
 ```
 
-Standard input as a [`Read`] source of its exact bytes.
+Standard input as a `std.io.Read` source of its exact bytes.
 
-Get it from [`stdin`]. Use it when input is binary or must be read in chunks
+Get it from `std.console.stdin`. Use it when input is binary or must be read in chunks
 rather than lines.
 
 ### Examples
@@ -235,7 +260,8 @@ $.with(ConsoleInput=input):
     assert_equal(source.read!(2).unwrap(), [97, 98])
 ```
 
-<a id="ConsoleStream"></a>
+- `impl Read for Stdin`
+
 ## `ConsoleStream`
 
 ```hd
@@ -247,7 +273,7 @@ pub enum ConsoleStream:
 
 Names one of the three standard streams: output, error or input.
 
-Pass one to [`is_terminal`] or [`terminal_size`].
+Pass one to `std.console.is_terminal` or `std.console.terminal_size`.
 
 ### Examples
 
@@ -257,7 +283,10 @@ use std.console.ConsoleStream
 assert(ConsoleStream.Stdout != ConsoleStream.Stderr)
 ```
 
-<a id="ConsoleError"></a>
+- `impl Display for ConsoleStream`
+- `impl Debug for ConsoleStream` (derived)
+- `impl Eq for ConsoleStream` (derived)
+
 ## `ConsoleError`
 
 ```hd
@@ -278,7 +307,11 @@ names the stream the program may not use. `Other` carries a code from the
 host.
 
 
-<a id="Console"></a>
+- `impl Display for ConsoleError`
+- `impl Error for ConsoleError`
+- `impl Debug for ConsoleError` (derived)
+- `impl Eq for ConsoleError` (derived)
+
 ## `Console`
 
 ```hd
@@ -293,7 +326,7 @@ pub trait Console:
 
 The capability to write standard output and standard error.
 
-A function that prints declares `$ Console`. Most code calls [`println`] and
+A function that prints declares `$ Console`. Most code calls `std.console.println` and
 its relatives, which use the installed provider. Implement the trait only to
 provide a different destination for output, such as a log window.
 
@@ -311,27 +344,38 @@ $.with(Console=console):
 assert_equal(console.output(), ["== report ==\n"])
 ```
 
-<h3 id="Console.stdout"><code>fn stdout(&amp;mut self) -&gt; *mut dyn Write</code></h3>
+### `Console.stdout`
+
+```hd
+fn stdout(&mut self) -> *mut dyn Write
+```
 
 The provider's byte writer for standard output.
 
-<h3 id="Console.stderr"><code>fn stderr(&amp;mut self) -&gt; *mut dyn Write</code></h3>
+### `Console.stderr`
+
+```hd
+fn stderr(&mut self) -> *mut dyn Write
+```
 
 The provider's byte writer for standard error.
 
-<h3 id="Console.is_terminal"><code>fn is_terminal(&amp;self, stream: ConsoleStream) -&gt; bool</code></h3>
+### `Console.is_terminal`
+
+```hd
+fn is_terminal(&self, stream: ConsoleStream) -> bool
+```
 
 Whether this stream is a terminal; custom providers default to false.
 
-<h3 id="Console.write_sync"><code>fn write_sync(&amp;mut self, text: string) -&gt; Result[void, ConsoleError]</code></h3>
+### `Console.terminal_size`
 
-<h3 id="Console.write_error_sync"><code>fn write_error_sync(&amp;mut self, text: string) -&gt; Result[void, ConsoleError]</code></h3>
-
-<h3 id="Console.terminal_size"><code>fn terminal_size(&amp;self, stream: ConsoleStream) -&gt; Result[TerminalSize?, ConsoleError]</code></h3>
+```hd
+fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]
+```
 
 The requested stream's dimensions, when available.
 
-<a id="ConsoleInput"></a>
 ## `ConsoleInput`
 
 ```hd
@@ -344,8 +388,8 @@ pub trait ConsoleInput:
 The capability to read standard input.
 
 A function that reads declares `$ ConsoleInput`. Most code calls
-[`read_line!`] and [`read_all!`]. [`read_line!`] returns one line at a time
-and `.None` at the end of input, and [`read_all!`] returns the rest of the
+`read_line!` and `read_all!`. `read_line!` returns one line at a time
+and `.None` at the end of input, and `read_all!` returns the rest of the
 text. Implement the trait only to provide a different source of input.
 
 ### Examples
@@ -361,25 +405,17 @@ $.with(ConsoleInput=input):
     assert_equal(first_line!(), .Some("one"))
 ```
 
-<h3 id="ConsoleInput.read_line"><code>fn read_line!(&amp;mut self) -&gt; Result[string?, ConsoleError]</code></h3>
-
-<h3 id="ConsoleInput.read_all"><code>fn read_all!(&amp;mut self) -&gt; Result[string, ConsoleError]</code></h3>
-
-<h3 id="ConsoleInput.stdin"><code>fn stdin(&amp;mut self) -&gt; *mut dyn StdinHandle</code></h3>
-
-<a id="StdinHandle"></a>
 ## `StdinHandle`
 
 ```hd
 pub trait StdinHandle < Read
 ```
 
-A source of standard input bytes that a console provider returns from [`stdin`].
+A source of standard input bytes that a console provider returns from `std.console.stdin`.
 
-You do not name it. Use [`stdin`], which wraps it as a [`Stdin`].
+You do not name it. Use `std.console.stdin`, which wraps it as a `std.console.Stdin`.
 
 
-<a id="read_line"></a>
 ## `read_line`
 
 ```hd
@@ -394,7 +430,7 @@ task.
 
 ### Errors
 
-Returns a [`ConsoleError`] when input is closed or not granted.
+Returns a `std.console.ConsoleError` when input is closed or not granted.
 
 ### Examples
 
@@ -414,7 +450,6 @@ $.with(ConsoleInput=input):
     assert_equal(count_lines!(), 3)
 ```
 
-<a id="read_all"></a>
 ## `read_all`
 
 ```hd
@@ -424,11 +459,11 @@ pub fn read_all!() -> Result[string, ConsoleError] $ ConsoleInput
 Reads all the remaining input as one string.
 
 Use it for a filter that processes the whole input at once. For a very large
-input, read line by line with [`read_line!`] instead.
+input, read line by line with `read_line!` instead.
 
 ### Errors
 
-Returns a [`ConsoleError`] when input is closed or not granted.
+Returns a `std.console.ConsoleError` when input is closed or not granted.
 
 ### Examples
 
@@ -443,7 +478,6 @@ $.with(ConsoleInput=input):
     assert_equal(word_count!(), 3)
 ```
 
-<a id="println"></a>
 ## `println`
 
 ```hd
@@ -453,7 +487,7 @@ pub fn println[T < Display](value: T) -> void $ Console
 Prints `value` as text, followed by a newline, to standard output.
 
 Anything with `Display` works: strings, numbers, and your own types. Use
-[`eprintln`] for messages that should not be mixed into piped output.
+`std.console.eprintln` for messages that should not be mixed into piped output.
 
 ### Panics
 
@@ -473,7 +507,6 @@ $.with(Console=console):
 assert_equal(console.output(), ["found 3 files\n"])
 ```
 
-<a id="print"></a>
 ## `print`
 
 ```hd
@@ -503,7 +536,6 @@ $.with(Console=console):
 assert_equal(console.output(), ["> "])
 ```
 
-<a id="eprintln"></a>
 ## `eprintln`
 
 ```hd
@@ -533,7 +565,6 @@ $.with(Console=console):
 assert_equal(console.error_output(), ["warning: low disk\n"])
 ```
 
-<a id="eprint"></a>
 ## `eprint`
 
 ```hd
@@ -557,16 +588,15 @@ $.with(Console=console):
 assert_equal(console.error_output(), ["progress..."])
 ```
 
-<a id="stdin"></a>
 ## `stdin`
 
 ```hd
 pub fn stdin() -> Stdin $ ConsoleInput
 ```
 
-Returns standard input as a [`Read`] source of its exact bytes.
+Returns standard input as a `std.io.Read` source of its exact bytes.
 
-Use it to copy or parse binary input. For text lines use [`read_line!`].
+Use it to copy or parse binary input. For text lines use `read_line!`.
 
 ### Examples
 
@@ -580,7 +610,6 @@ $.with(ConsoleInput=input):
     assert_equal(source.read!(8).unwrap().len() > 0, true)
 ```
 
-<a id="is_terminal"></a>
 ## `is_terminal`
 
 ```hd
@@ -606,7 +635,6 @@ $.with(Console=console):
     assert(use_color!())
 ```
 
-<a id="terminal_size"></a>
 ## `terminal_size`
 
 ```hd
@@ -620,7 +648,7 @@ Use it to wrap or truncate output to the screen width.
 
 ### Errors
 
-Returns a [`ConsoleError`] when the stream cannot be queried.
+Returns a `std.console.ConsoleError` when the stream cannot be queried.
 
 ### Examples
 
@@ -637,5 +665,3 @@ console.stdout_size = .Some(TerminalSize { columns: 100, rows: 30 })
 $.with(Console=console):
     assert_equal(width!(), 100)
 ```
-
-Reference: [std.console](https://herringtondarkholme.github.io/hd-lang/std/console.html)

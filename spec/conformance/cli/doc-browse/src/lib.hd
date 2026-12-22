@@ -1,0 +1,37 @@
+## A shop's catalogue: its items and their prices.
+
+pub use pkg.{tax}
+
+## A thing for sale.
+pub struct Item:
+    ## What the shop calls it.
+    pub name: string
+    pub cents: i32
+
+impl Item:
+    ## Makes an item that costs nothing.
+    pub fn new(name: string) -> Item:
+        Item { name: name, cents: 0 }
+
+    ## The price in whole units, rounded down.
+    ##
+    ## ```hd
+    ## use pkg.{Item}
+    ##
+    ## assert_equal(Item { name: "tea", cents: 250 }.units(), 2)
+    ## ```
+    pub fn units(self) -> i32:
+        self.cents / 100
+
+    ## Adds one to the stock count.
+    pub fn restock(self) -> Item:
+        self
+
+## A basket of items.
+pub struct Basket:
+    pub items: List[Item]
+
+impl Basket:
+    ## Refills every item in the basket.
+    pub fn restock(self) -> Basket:
+        self

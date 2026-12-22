@@ -4,20 +4,20 @@ Hash map keys and compute CRC-32 and Adler-32 checksums.
 
 ## Hashing keys
 
-A `Map` key or `Set` item implements `Eq` and [`Hash`]. For most types,
-derive both with `@derive(Eq, Hash)`. Use [`hash_of`] to hash one value.
+A `Map` key or `Set` item implements `Eq` and `std.core.Hash`. For most types,
+derive both with `@derive(Eq, Hash)`. Use `std.hash.hash_of` to hash one value.
 
 ## Choosing a hasher
 
-`Hash` feeds bytes to a [`Hasher`].
+`Hash` feeds bytes to a `std.core.Hasher`.
 
-- [`DefaultHasher`] is fast and general purpose. The same bytes give the
+- `std.hash.DefaultHasher` is fast and general purpose. The same bytes give the
   same digest within a toolchain version. The digest may change between versions.
-- [`Fnv1a`] produces stable digests. Use it when storing or sending a hash.
+- `std.hash.Fnv1a` produces stable digests. Use it when storing or sending a hash.
 
 ## File formats
 
-Use [`crc32`] or [`adler32`] as required by formats such as gzip, zip,
+Use `std.hash.crc32` or `std.hash.adler32` as required by formats such as gzip, zip,
 PNG and zlib. None of these hashes or checksums are cryptographically
 secure. Use `std.crypto` for cryptographic operations.
 
@@ -33,7 +33,6 @@ assert_equal(hasher.finish(), 0xa430d84680aabd0b)
 assert_equal(crc32(&[u8(49), 50, 51]), 0x884863d2)
 ```
 
-<a id="Fnv1a"></a>
 ## `Fnv1a`
 
 ```hd
@@ -57,19 +56,27 @@ hasher.write_str("hello")
 assert_equal(hasher.finish(), 0xa430d84680aabd0b)
 ```
 
-`impl Fnv1a`
+### `Fnv1a.new`
 
-<h3 id="Fnv1a.new"><code>pub fn new() -&gt; Fnv1a</code></h3>
+```hd
+pub fn new() -> Fnv1a
+```
 
 Returns a fresh hasher with no bytes written.
 
 
-<h3 id="Fnv1a.finish"><code>pub fn finish(self) -&gt; u64</code></h3>
+### `Fnv1a.finish`
+
+```hd
+pub fn finish(self) -> u64
+```
 
 Returns the hash of the bytes written so far.
 
 
-<a id="DefaultHasher"></a>
+- `impl Hasher for Fnv1a`
+- `impl Debug for Fnv1a` (derived)
+
 ## `DefaultHasher`
 
 ```hd
@@ -81,7 +88,7 @@ The standard hasher, fast for general use.
 
 Its digest is the same for the same bytes in every run and on every platform
 for one toolchain. The algorithm may change between toolchain versions, so
-do not persist a digest. Use [`Fnv1a`] when you need one that never changes.
+do not persist a digest. Use `std.hash.Fnv1a` when you need one that never changes.
 
 ### Examples
 
@@ -95,28 +102,36 @@ second.write_u32(7)
 assert_equal(first.finish(), second.finish())
 ```
 
-`impl DefaultHasher`
+### `DefaultHasher.new`
 
-<h3 id="DefaultHasher.new"><code>pub fn new() -&gt; DefaultHasher</code></h3>
+```hd
+pub fn new() -> DefaultHasher
+```
 
 Returns a fresh hasher value, with no bytes written.
 
-<h3 id="DefaultHasher.finish"><code>pub fn finish(self) -&gt; u64</code></h3>
+### `DefaultHasher.finish`
+
+```hd
+pub fn finish(self) -> u64
+```
 
 Returns the hash of the bytes written so far.
 
 
-<a id="hash_of"></a>
+- `impl Debug for DefaultHasher`
+- `impl Hasher for DefaultHasher`
+
 ## `hash_of`
 
 ```hd
 pub fn hash_of[T < Hash](value: T) -> u64
 ```
 
-Returns the hash of `value` under a fresh [`DefaultHasher`].
+Returns the hash of `value` under a fresh `std.hash.DefaultHasher`.
 
 Equal values hash alike. The digest is stable within one toolchain, so do
-not store it; use [`Fnv1a`] for that.
+not store it; use `std.hash.Fnv1a` for that.
 
 ### Examples
 
@@ -128,7 +143,6 @@ assert(hash_of("a") != hash_of("b"))
 assert_equal(hash_of([1, 2]), hash_of([1, 2]))
 ```
 
-<a id="crc32"></a>
 ## `crc32`
 
 ```hd
@@ -152,7 +166,6 @@ assert_equal(crc32(&[u8(51)], crc32(&[u8(49), 50])), crc32(&data))
 assert_equal(crc32(&[]), 0)
 ```
 
-<a id="adler32"></a>
 ## `adler32`
 
 ```hd
@@ -177,7 +190,5 @@ assert_equal(adler32(&[]), 1)
 
 ## Traits
 
-- [`Hash`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Hash.html): A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
-- [`Hasher`](https://herringtondarkholme.github.io/hd-lang/std/core/trait.Hasher.html): A sink that hashes the bytes written to it; its methods change it through `&mut self`.
-
-Reference: [std.hash](https://herringtondarkholme.github.io/hd-lang/std/hash.html)
+- `std.hash.Hash`: A type whose values write their hash bytes to a `Hasher`; a map key needs it with `Eq`.
+- `std.hash.Hasher`: A sink that hashes the bytes written to it; its methods change it through `&mut self`.

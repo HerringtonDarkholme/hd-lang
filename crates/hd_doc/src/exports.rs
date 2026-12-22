@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use hd_base::{FileId, HashMap, HashSet};
+use hd_base::{FileId, HashMap, HashSet, SliceSort as _};
 use hd_resolve::{Src, use_decls};
 
 use crate::{Package, items, module_path, stdref};
@@ -36,6 +36,10 @@ type Export = (String, String, String);
 /// the facts read from each so far.
 pub(crate) struct Exports<'a> {
     pages: HashSet<String>,
+    browse: bool,
+    public_names: RefCell<HashMap<Target, String>>,
+    private: bool,
+    interfaces: RefCell<HashMap<String, Rc<crate::directory::Interface>>>,
     homes: HashMap<Target, Target>,
     inline: RefCell<HashMap<String, HashMap<String, items::Item>>>,
     texts: HashMap<String, &'a str>,
@@ -44,8 +48,12 @@ pub(crate) struct Exports<'a> {
     std_expand: Option<&'a dyn Fn(&str) -> String>,
     root: &'a str,
     deps: &'a [(String, String)],
+    keys: HashMap<&'a str, &'a str>,
     resolved: RefCell<HashMap<Target, Option<Target>>>,
     read: RefCell<HashMap<String, Rc<Facts>>>,
+    /// The std modules with an `impl` block of each built-in type, as
+    /// `impl string` in `std.text`, by the type's name ([`Self::builtin_home`]).
+    builtins: RefCell<HashMap<String, Vec<String>>>,
 }
 
 /// The full path of a module of `Package::std`; `mod` is std's root.
@@ -59,10 +67,18 @@ pub(crate) fn std_path(path: &str) -> String {
 
 impl<'a> Exports<'a> {
     pub(crate) fn new(p: &'a Package<'a>) -> Self {
+        Self::index(p, false)
+    }
+
+    pub(crate) fn index(p: &'a Package<'a>, browse: bool) -> Self {
         let package = p.modules.iter().map(|m| (module_path(p, m.path), m.text));
         let std = p.std.iter().map(|m| (std_path(m.path), m.text));
         let mut index = Self {
             pages: HashSet::default(),
+            browse,
+            public_names: RefCell::default(),
+            private: p.private,
+            interfaces: RefCell::default(),
             homes: HashMap::default(),
             inline: RefCell::default(),
             texts: package.chain(std).collect(),
@@ -71,11 +87,77 @@ impl<'a> Exports<'a> {
             std_expand: p.std_documentation,
             descriptions: RefCell::default(),
             deps: p.deps,
+            keys: p
+                .deps
+                .iter()
+                .map(|(k, r)| (r.as_str(), k.as_str()))
+                .collect(),
             read: RefCell::default(),
             resolved: RefCell::default(),
+            builtins: RefCell::default(),
         };
         index.publish(p);
         index
+    }
+
+    pub(crate) fn interface(&self, module: &str) -> Option<Rc<crate::directory::Interface>> {
+        self.facts(module)?;
+        self.interfaces.borrow().get(module).cloned()
+    }
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> (usize, usize) {
+        let cache = self.interfaces.borrow();
+        (cache.len(), cache.values().map(|v| v.entries.len()).sum())
+    }
+    pub(crate) fn source(&self, module: &str) -> Option<&'a str> {
+        self.texts.get(module).copied()
+    }
+    pub(crate) fn children(&self, module: &str) -> Vec<String> {
+        let Some(facts) = self.facts(module) else {
+            return Vec::new();
+        };
+        facts
+            .1
+            .iter()
+            .filter(|(_, parent, _)| parent == module)
+            .map(|(_, parent, name)| format!("{parent}.{name}"))
+            .filter(|child| self.texts.contains_key(child))
+            .collect()
+    }
+    pub(crate) fn argument(&self, module: &str) -> String {
+        let (root, tail) = module.split_once('.').unwrap_or((module, ""));
+        if root == "std" {
+            return module.to_owned();
+        }
+        if root == self.root && !self.keys.contains_key(root) {
+            return crate::shown_name(tail).to_owned();
+        }
+        if let Some(key) = self.keys.get(root) {
+            return format!("dep.{key}{}", &module[root.len()..]);
+        }
+        module.to_owned()
+    }
+
+    pub(crate) fn source_name(&self, module: &str, name: &str) -> Option<String> {
+        if name.starts_with("std.") || name.starts_with("dep.") {
+            return Some(name.to_owned());
+        }
+        if let Some(tail) = name.strip_prefix("pkg.") {
+            return Some(format!("{}.{tail}", self.argument(self.root)));
+        }
+        let head = name.split('.').next()?;
+        let key = self.resolve(module, head)?;
+        if let Some(path) = self.public_names.borrow().get(&key) {
+            return Some(format!("{path}{}", &name[head.len()..]));
+        }
+        Some(format!("{}.{name}", self.argument(module)))
+    }
+
+    /// Prefer the path used to enter a re-exported type for its own links.
+    pub(crate) fn remember(&self, source: &str, local: &str, public: &str) {
+        self.public_names
+            .borrow_mut()
+            .insert((source.to_owned(), local.to_owned()), public.to_owned());
     }
 
     /// Only the checker decides which modules external importers can name.
@@ -95,7 +177,9 @@ impl<'a> Exports<'a> {
                 })
                 .cloned(),
         );
-        self.choose_homes(p.root);
+        if !self.browse {
+            self.choose_homes(p.root);
+        }
     }
 
     /// Order already published pages for cli.doc.reexport.inline. Start at
@@ -205,6 +289,45 @@ impl<'a> Exports<'a> {
         result
     }
 
+    /// The std module that documents `member` of built-in type `ty`: the
+    /// one whose `impl ty` block declares it, as `std.text` declares
+    /// `string.split`. A built-in type is declared by the compiler, so its
+    /// methods have no declaring module of their own to name them
+    /// through. Cost: one scan of std's texts per type the command names,
+    /// then a probe of the modules that have such a block.
+    pub(crate) fn builtin_home(&self, ty: &str, member: &str) -> Option<String> {
+        let mut cache = self.builtins.borrow_mut();
+        let homes = cache.entry(ty.to_owned()).or_insert_with(|| {
+            let head = format!("\nimpl {ty}");
+            let mut homes: Vec<String> = (self.texts.iter())
+                .filter(|(m, text)| {
+                    m.split('.').next() == Some("std")
+                        && text
+                            .match_indices(&head)
+                            .any(|(at, _)| text[at + head.len()..].starts_with([':', ' ', '\n']))
+                })
+                .map(|(m, _)| (*m).clone())
+                .collect();
+            homes.sort_stable();
+            homes
+        });
+        let wanted = format!("{ty}.{member}");
+        let homes = homes.clone();
+        drop(cache);
+        homes.into_iter().find(|m| self.documents(m, &wanted))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn builtin_scans(&self) -> usize {
+        self.builtins.borrow().len()
+    }
+
+    /// Whether std module `module` documents `item` (`name` or
+    /// `Type.member`) itself.
+    pub(crate) fn documents(&self, module: &str, item: &str) -> bool {
+        self.describe(module, |d| Some(d.references.names.contains_key(item))) == Some(true)
+    }
+
     pub(crate) fn summary(&self, module: &str, name: &str) -> Option<(&'static str, String)> {
         self.describe(module, |d| d.summaries.get(name).cloned())
     }
@@ -309,8 +432,26 @@ impl<'a> Exports<'a> {
             .enumerate()
             .map(|(i, e)| (e.0.clone(), i))
             .collect();
-        let declared = items::declared(text, &parse).into_iter().map(|d| d.name);
-        let facts = Rc::new((declared.collect(), exports, by_name));
+        let declared = if self.browse {
+            let entries = items::items(text, &parse, self.private && !std, std);
+            let index: HashMap<_, _> = entries
+                .iter()
+                .enumerate()
+                .map(|(i, it)| (it.section.anchor.clone(), i))
+                .collect();
+            let names = index.keys().cloned().collect();
+            self.interfaces.borrow_mut().insert(
+                module.to_owned(),
+                Rc::new(crate::directory::Interface { entries, index }),
+            );
+            names
+        } else {
+            items::declared(text, &parse)
+                .into_iter()
+                .map(|d| d.name)
+                .collect()
+        };
+        let facts = Rc::new((declared, exports, by_name));
         self.read
             .borrow_mut()
             .insert(module.to_owned(), Rc::clone(&facts));

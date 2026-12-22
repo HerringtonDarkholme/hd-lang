@@ -27,4 +27,7 @@ fn size_of_packed!() -> usize:
 assert_equal(size_of_packed!() % 512, 0)
 ```
 
-Reference: [std.archive](https://herringtondarkholme.github.io/hd-lang/std/archive.html)
+## Modules
+
+- `std.archive.tar`: Tar streams, read and written in order.
+- `std.archive.zip`: Zip archives, read through their central directory and written one entry at a time.

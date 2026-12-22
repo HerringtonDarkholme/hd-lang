@@ -58,6 +58,7 @@ fn a_dependency_name_finds_only_its_pub_items() {
         text(&out.stderr)
     );
     assert_eq!(out.status.code(), Some(0));
+    plain(&text(&out.stdout));
     assert!(!root.join("site").exists());
     // A hyphenated key is named as source writes it, with an underscore.
     let out = hd_cached(&root, &cache, &["doc", "dep.cash_box.coins"]);
@@ -66,9 +67,21 @@ fn a_dependency_name_finds_only_its_pub_items() {
         "{}",
         text(&out.stderr)
     );
-    let out = hd_cached(&root, &cache, &["doc", "dep.money.pkg"]);
+    let deps = hd_cached(&root, &cache, &["doc", "dep"]);
     assert!(
-        text(&out.stdout).starts_with("# Module `pkg`\n"),
+        text(&deps.stdout).contains("dep.money  local  Money helpers."),
+        "{deps:?}"
+    );
+    assert!(text(&deps.stdout).contains("dep.cash_box  local"));
+    let module = hd_cached(&root, &cache, &["doc", "dep.money"]);
+    assert!(
+        text(&module.stdout).contains("dep.money.cents  pub fn cents"),
+        "{module:?}"
+    );
+    let out = hd_cached(&root, &cache, &["doc", "dep.money.pkg"]);
+    assert_eq!(module.stdout, out.stdout);
+    assert!(
+        text(&out.stdout).starts_with("# Module `dep.money`\n"),
         "{}",
         text(&out.stderr)
     );
@@ -78,16 +91,15 @@ fn a_dependency_name_finds_only_its_pub_items() {
         &["doc", "dep.money.helper"][..],
         &["doc", "--private", "dep.money.helper"][..],
         &["doc", "dep.nope.cents"][..],
-        &["doc", "dep.money"][..],
     ] {
         let out = hd_cached(&root, &cache, args);
         assert_eq!(out.status.code(), Some(101), "{args:?}");
         assert_eq!(text(&out.stdout), "", "{args:?}");
         assert!(text(&out.stderr).contains("no documented item"), "{args:?}");
     }
-    let out = hd_cached(&root, &cache, &["doc", "dep.money.helper"]);
+    let out = hd_cached(&root, &cache, &["doc", "dep.money.cent"]);
     assert!(
-        text(&out.stderr).contains("candidates: dep.money.pkg, dep.money.cents"),
+        text(&out.stderr).contains("candidates: dep.money.cents"),
         "{}",
         text(&out.stderr)
     );
@@ -114,29 +126,51 @@ fn a_std_name_prints_the_lib_std_declaration() {
         ],
     );
     let out = hd_cached(&root, &cache, &["doc", "std.text.split"]);
-    assert_eq!(
-        text(&out.stdout),
-        include_str!("programs/doc_name/a_std_name_prints_the_lib_std_declaration.hd"),
-        "{}",
-        text(&out.stderr)
-    );
+    assert!(text(&out.stdout).contains(
+        include_str!("programs/doc_name/a_std_name_prints_the_lib_std_declaration.hd").trim()
+    ));
     let out = hd_cached(&root, &cache, &["doc", "std.text.pad_start"]);
     assert!(text(&out.stdout).contains("Adds `fill` characters at the start"));
-    let out = hd_cached(&root, &cache, &["doc", "std.text"]);
+    let out = hd_cached(&root, &cache, &["doc", "--all", "std.text"]);
     let page = text(&out.stdout);
     assert!(page.starts_with("# Module `std.text`\n"), "{page}");
     assert!(
-        page.contains("<a id=\"process_escapes\"></a>\n## `process_escapes`")
-            && page.contains("<h3 id=\"string.split\"><code>pub fn split("),
+        page.contains("## `process_escapes`")
+            && page.contains("### `string.split`\n\n```hd\npub fn split("),
         "{page}"
     );
-    let out = hd_cached(&root, &cache, &["doc", "std.collections.list"]);
-    assert!(text(&out.stdout).ends_with("Reference: [std.collections.list](https://herringtondarkholme.github.io/hd-lang/std/collections.html)\n"));
-    let out = hd_cached(&root, &cache, &["doc", "std.text.nope"]);
+    assert!(page.contains("parse[T < Parse](self)"));
+    assert!(page.contains("https://example.com"));
+    plain(&page);
+    let collections = hd_cached(&root, &cache, &["doc", "std.collections"]);
+    assert!(text(&collections.stdout).contains("`std.collections.List`"));
+    // `--all` prints the page `hd doc --std` writes, ending in one newline.
+    let out = hd_cached(&root, &cache, &["doc", "--all", "std.collections"]);
+    assert!(out.status.success());
+    let site = hd_cached(&root, &cache, &["doc", "--std"]);
+    let dir = text(&site.stdout);
+    let written = std::fs::read_to_string(Path::new(dir.trim()).join("collections.md"));
+    let written = written.expect("collections.md");
+    assert_eq!(text(&out.stdout), format!("{}\n", written.trim_end()));
+    plain(&text(&out.stdout));
+    let out = hd_cached(&root, &cache, &["doc", "--all", "std.collections.List"]);
+    assert!(text(&out.stdout).starts_with("## `List`\n"));
+    assert!(text(&out.stdout).contains("- `impl Eq for List[T]`"));
+    assert!(!text(&out.stdout).contains("## `ListIter`"));
+    // A module the std page set has no page for gets one from its source.
+    let out = hd_cached(&root, &cache, &["doc", "--all", "std.collections.list"]);
+    assert!(out.status.success());
+    assert!(text(&out.stdout).starts_with("# Module `std.collections.list`\n"));
+    plain(&text(&out.stdout));
+    let out = hd_cached(&root, &cache, &["doc", "std.text.splt"]);
     assert_eq!(out.status.code(), Some(101));
     assert_eq!(text(&out.stdout), "");
     assert!(text(&out.stderr).contains("no documented item"));
-    assert!(text(&out.stderr).contains("candidates: std.text."));
+    assert!(text(&out.stderr).contains("std.text.string.split"));
+    // A name near nothing gets no candidates, as rustc suggests none.
+    let out = hd_cached(&root, &cache, &["doc", "std.text.nope"]);
+    assert_eq!(out.status.code(), Some(101));
+    assert!(!text(&out.stderr).contains("candidates"));
 }
 
 #[test]
@@ -162,10 +196,69 @@ fn std_pages_ignore_the_project_and_reuse_the_versioned_cache()
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))?;
     let before = file.metadata()?.modified()?;
     drop(file);
+    let cached = hd_cached(&root, &cache, &["doc", "--std"]);
+    assert_eq!(text(&cached.stdout).trim(), dir.to_string_lossy());
     let second = generate();
     assert!(second.status.success());
     assert_eq!(first.stdout, second.stdout);
     assert_eq!(before, std::fs::metadata(index)?.modified()?);
     assert!(!root.join("build").exists());
     Ok(())
+}
+
+pub(super) fn plain(page: &str) {
+    for forbidden in [
+        "<a ",
+        "<h3",
+        "<pre",
+        "&gt;",
+        "`](",
+        "](http",
+        "Reference: [",
+    ] {
+        assert!(
+            !page.contains(forbidden),
+            "{:?}",
+            page.lines().find(|line| line.contains(forbidden))
+        );
+    }
+}
+
+#[test]
+fn browse_std_without_manifest() {
+    let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "hd-doc-nav");
+    let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "hd-doc-nav-cache");
+    let doc = |name: &str| {
+        let out = hd_cached(&root, &cache, &["doc", name]);
+        assert!(out.status.success(), "{name} {}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    let directory = doc("std");
+    assert!(
+        directory
+            .lines()
+            .any(|l| l.starts_with("std.collections  The collection types"))
+    );
+    assert!(!directory.contains("std.archive.zip  "));
+    let collections = doc("std.collections");
+    assert!(collections.contains("std.collections.List  pub struct List[T]"));
+    assert!(!collections.contains("std.collections.List.sort  "));
+    let list = doc("std.collections.List");
+    assert!(list.contains(
+        "std.collections.List.sort  pub fn sort(&mut self) -> void  Sorts the list in place"
+    ));
+    let sort = doc("std.collections.List.sort");
+    assert!(sort.contains("xs.sort()") && sort.contains("O(n log n)"));
+    assert_eq!(doc("List.sort"), sort);
+    assert!(sort.contains("`std.collections.List.sorted`"));
+    let full = hd_cached(&root, &cache, &["doc", "--all", "std.collections.List"]);
+    assert!(text(&full.stdout).contains("xs.sort()"));
+    let ambiguous = doc("new");
+    assert!(ambiguous.lines().count() > 1 && ambiguous.contains("std.collections.List.new"));
+    let miss = hd_cached(&root, &cache, &["doc", "List.srot"]);
+    assert_eq!(miss.status.code(), Some(101));
+    assert!(text(&miss.stderr).contains("List.sort"), "{miss:?}");
+    for name in ["pkg", "dep"] {
+        assert!(!hd_cached(&root, &cache, &["doc", name]).status.success());
+    }
 }

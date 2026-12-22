@@ -51,9 +51,11 @@ doc-std	cli.doc.std,cli.doc.std.visible,cli.doc.std.cache,cli.doc.std.options,cl
 doc-outside-package	cli.doc.local.package,cli.exit.hd-failure
 doc-check-error	cli.doc.check,cli.exit.hd-failure
 doc-name	cli.doc.name,cli.doc.name.form,cli.doc.name.module,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure,cli.doc.item.headings,cli.doc.anchor,cli.doc.signature.format,cli.doc.concise
+doc-browse	cli.doc.name,cli.doc.name.form,cli.doc.name.module,cli.doc.name.dependency,cli.doc.name.missing,cli.doc.item.headings,cli.doc.markdown.agents,cli.exit.hd-failure
+doc-browse-std	cli.doc.local.package,cli.doc.check,cli.doc.name,cli.doc.name.form,cli.doc.name.std,cli.doc.name.std.output,cli.doc.item.headings,cli.doc.markdown.agents,cli.exit.hd-failure
 doc-private	cli.doc.private-modules,cli.doc.public-modules,cli.exit.hd-failure
 doc-pub-let	cli.doc.public-modules,cli.doc.item.headings,cli.doc.signature.format,cli.doc.summary,cli.doc.name,cli.doc.name.missing,cli.exit.hd-failure
-doc-layout	cli.doc.impl.anchor,cli.doc.signature.wrap,cli.doc.item-page,cli.doc.item-page.anchor,cli.doc.item-page.order,cli.doc.page.index,cli.doc.trait.sections,cli.doc.page.exports,cli.doc.item.headings,cli.doc.signature.format,cli.doc.impls.blocks,cli.doc.outline.modules,cli.doc.html.static,cli.doc.anchor,cli.doc.name
+doc-layout	cli.doc.impl.anchor,cli.doc.signature.wrap,cli.doc.item-page,cli.doc.item-page.anchor,cli.doc.item-page.order,cli.doc.page.index,cli.doc.trait.sections,cli.doc.page.exports,cli.doc.item.headings,cli.doc.signature.format,cli.doc.impls.blocks,cli.doc.impls.head,cli.doc.markdown.agents,cli.doc.outline.modules,cli.doc.html.static,cli.doc.anchor,cli.doc.name
 doc-signature	cli.doc.signature.format,cli.doc.outline.modules,cli.doc.link.scope,cli.doc.link.resolved,cli.doc.link.external,cli.doc.html.static
 doc-reexport	cli.doc.public-modules,cli.doc.reexport.inline,cli.doc.reexport.link,cli.doc.outline.modules,cli.doc.page.exports,cli.doc.relative,cli.doc.name,cli.doc.name.form,cli.doc.name.std,cli.doc.name.std.output,cli.doc.name.missing,cli.exit.hd-failure
 doc-reexport-loop	cli.doc.check,cli.exit.hd-failure

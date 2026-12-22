@@ -6,8 +6,8 @@ State what a function needs and what it promises with runtime checks.
 
 | Contract | What it checks | When it runs |
 |---|---|---|
-| [`require`] | A precondition on arguments that the caller must meet | At the top of the function in debug builds only |
-| [`ensure`] | A postcondition the function body must meet | On normal return in every build |
+| `std.contract.require` | A precondition on arguments that the caller must meet | At the top of the function in debug builds only |
+| `std.contract.ensure` | A postcondition the function body must meet | On normal return in every build |
 
 Most functions need only `require`, which costs nothing in release builds.
 Add `ensure` when a result has a property worth checking. Write the
@@ -37,7 +37,6 @@ fn debit(balance: i64, amount: i64) -> i64:
 assert_equal(debit(10, 3), 7)
 ```
 
-<a id="EnsureGuard"></a>
 ## `EnsureGuard`
 
 ```hd
@@ -45,12 +44,14 @@ pub struct EnsureGuard[F < Fn() -> bool & 'a, 'a]:
     # private fields omitted
 ```
 
-The guard that [`ensure`] returns; it runs its check when it goes out of scope.
+The guard that `std.contract.ensure` returns; it runs its check when it goes out of scope.
 
 You do not create one directly. Call `ensure`.
 
 
-<a id="ensure"></a>
+- `impl Disposable[$()] for EnsureGuard[F]`
+- `impl AutoClosing for EnsureGuard[F]`
+
 ## `ensure`
 
 ```hd
@@ -82,7 +83,6 @@ fn square(value: i32) -> i32:
 assert_equal(square(-4), 16)
 ```
 
-<a id="require"></a>
 ## `require`
 
 ```hd
@@ -112,5 +112,3 @@ fn average(total: i64, count: i64) -> i64:
 
 assert_equal(average(10, 2), 5)
 ```
-
-Reference: [std.contract](https://herringtondarkholme.github.io/hd-lang/std/contract.html)

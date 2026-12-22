@@ -16,6 +16,10 @@ file: site/pkg/enum.Size.html
 file: site/pkg/type.Price.html
 file: site/pkg/fn.zero.html
 run: hd doc pkg.Line.price
-stdout: <h3 id="Line.price"><code>pub fn price(self) -&gt; i32</code></h3>
+stdout: ### `Line.price`
+stdout:
+stdout: ```hd
+stdout: pub fn price(self) -> i32
+stdout: ```
 stdout:
 stdout: The price.

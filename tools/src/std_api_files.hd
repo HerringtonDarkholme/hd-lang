@@ -138,7 +138,7 @@ fn lookup!(
     module: string,
 ) -> Result[string, ToolError] $ Process + Clock:
     command := Command::new(string(compiler.executable))
-        .args(["doc", module])
+        .args(["doc", "--all", module])
         .current_dir(directory)
         .env("HD_STD", string(compiler.standard))
         .env("NO_COLOR", "1")
@@ -153,7 +153,7 @@ fn lookup!(
     if output.status != 0:
         return .Err(
             .Host(
-                "hd doc $module exited ${output.status}: ${(output.stdout + output.stderr).trim()}",
+                "hd doc --all $module exited ${output.status}: ${(output.stdout + output.stderr).trim()}",
             ),
         )
     if !output.stdout.starts_with("# Module `$module`\n"):
@@ -183,7 +183,7 @@ fn index(pages: List[(string, string)]) -> string:
     out.push(
         """# The Standard Library, One Page Per Module
 
-Each page is exactly what `hd doc std.MODULE` prints: every public item of
+Each page is exactly what `hd doc --all std.MODULE` prints: every public item of
 the module, with its signature and its whole documentation. Generated from
 the std sources by `bash scripts/hd-tools.sh gen-std-api`; don't edit by
 hand. Search them all for a name or a job word:
@@ -331,7 +331,7 @@ tests:
             assert(write_text!(root.join("$REFS/sample.md"), "edited").is_ok())
             assert_equal(stale!(root, &output), ["$REFS/sample.md"])
             command := &process.received()[0]
-            assert_equal(&command.args, &["doc", "std.sample"])
+            assert_equal(&command.args, &["doc", "--all", "std.sample"])
             assert_equal(&command.env, &[("HD_STD", "/sdk"), ("NO_COLOR", "1")])
             assert(stat!(command.current_dir.expect("temporary package")).expect("stat").is_none())
             assert(write_text!(Path("/sdk/sample.hd"), "older SDK").is_ok())
@@ -378,7 +378,7 @@ tests:
             assert(write_text!(root.join("$REFS/sample.md"), "kept").is_ok())
             compiler := Compiler { executable: Path("/compiler"), standard: Path("/sdk") }
             error := generate!(root, compiler).err().expect("doc failure")
-            assert_equal(error.to_string(), "hd doc std.sample exited 7: doc failure")
+            assert_equal(error.to_string(), "hd doc --all std.sample exited 7: doc failure")
             command := &process.received()[0]
             assert(stat!(command.current_dir.expect("temporary package")).expect("stat").is_none())
             foreign := generate!(root, compiler).err().expect("foreign page")
@@ -467,6 +467,6 @@ tests:
                 .Ok(ProcessOutput { status: 7, stderr: "doc failure" }),
             )
             error := available!(root).err().expect("error must propagate")
-            assert_equal(error.to_string(), "hd doc std.sample exited 7: doc failure")
+            assert_equal(error.to_string(), "hd doc --all std.sample exited 7: doc failure")
             assert_equal(read_text!(root.join("$REFS/sample.md")).expect("no write"), "kept")
             assert_equal(process.received().len(), 1)

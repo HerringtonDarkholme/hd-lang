@@ -80,7 +80,7 @@ See [Spec Text Tools](spec.md) for the specification task options and examples.
 Chapter prefix metadata lives in `tools/chapter-prefixes.json`.
 
 `gen-std-api` writes the skill's std pages: `reference/std/MODULE.md` is
-exactly what `hd doc std.MODULE` prints, for every std module but the root
+exactly what `hd doc --all std.MODULE` prints, for every std module but the root
 and the std-only `std.rt`, and `reference/std/README.md` indexes them with
 each module's documentation summary. It runs one `hd doc` per module and
 removes a page whose module is gone. `--check` changes nothing and fails on

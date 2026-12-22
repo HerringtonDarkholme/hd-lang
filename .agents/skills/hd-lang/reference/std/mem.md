@@ -1,6 +1,6 @@
 # Module `std.mem`
 
-Moving values in and out of places: [`replace`], [`swap`] and [`take`].
+Moving values in and out of places: `std.mem.replace`, `std.mem.swap` and `std.mem.take`.
 
 Each works on a place you hold a `&mut` to, and moves values without copying
 or cloning them. Use `replace` to put in a new value and keep the old one,
@@ -21,7 +21,6 @@ assert_equal(previous, "old")
 assert_equal(name, "new")
 ```
 
-<a id="replace"></a>
 ## `replace`
 
 ```hd
@@ -41,7 +40,6 @@ assert_equal(before, "idle")
 assert_equal(state, "running")
 ```
 
-<a id="swap"></a>
 ## `swap`
 
 ```hd
@@ -61,7 +59,6 @@ swap(&mut x, &mut y)
 assert_equal((x, y), (2, 1))
 ```
 
-<a id="take"></a>
 ## `take`
 
 ```hd
@@ -83,5 +80,3 @@ taken := take(&mut items)
 assert_equal(&taken, &[1, 2])
 assert(items.is_empty())
 ```
-
-Reference: [std.mem](https://herringtondarkholme.github.io/hd-lang/std/mem.html)

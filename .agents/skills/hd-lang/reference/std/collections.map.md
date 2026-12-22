@@ -16,11 +16,11 @@ Start with `{}` and a map type.
 
 | Goal | Use |
 |---|---|
-| Set an entry | `m[key] = value` or [`Map.insert`] |
-| Check whether a key exists | [`Map.contains_key`] |
-| Read a value that may be missing | [`Map.get`] for an `Option` |
-| Build a value in place | [`Map.get_or_insert`] |
-| Rank counts | [`Map.most_common`] |
+| Set an entry | `m[key] = value` or `std.collections.map.Map.insert` |
+| Check whether a key exists | `std.collections.map.Map.contains_key` |
+| Read a value that may be missing | `std.collections.map.Map.get` for an `Option` |
+| Build a value in place | `std.collections.map.Map.get_or_insert` |
+| Rank counts | `std.collections.map.Map.most_common` |
 
 Reading with `m[&key]` panics if the key is missing.
 
@@ -44,7 +44,6 @@ for (name, age) in &ages:
 assert_equal(total, 78)
 ```
 
-<a id="Map"></a>
 ## `Map`
 
 ```hd
@@ -61,7 +60,7 @@ inserted.
 ### Panics
 
 Write `m[key] = value` to add or replace, and `m[&key]` to read; reading a
-missing key panics, so use [`Map.get`] when the key may be absent.
+missing key panics, so use `std.collections.map.Map.get` when the key may be absent.
 
 ### Examples
 
@@ -74,9 +73,11 @@ assert_equal(stock.len(), 2)
 assert_equal(stock[&"apples"], 4)
 ```
 
-`impl[K < Eq & Hash, V] Map[K, V]`
+### `Map.new`
 
-<h3 id="Map.new"><code>pub fn new() -&gt; Map[K, V]</code></h3>
+```hd
+pub fn new() -> Map[K, V]
+```
 
 Returns an empty map.
 
@@ -91,11 +92,19 @@ m["a"] = 1
 assert_equal(m.len(), 1)
 ```
 
-<h3 id="Map.with_capacity"><code>pub fn with_capacity(capacity: usize) -&gt; Map[K, V]</code></h3>
+### `Map.with_capacity`
+
+```hd
+pub fn with_capacity(capacity: usize) -> Map[K, V]
+```
 
 Returns an empty map with room for `capacity` entries, so adding that many does not regrow it.
 
-<h3 id="Map.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
+### `Map.len`
+
+```hd
+pub fn len(&self) -> usize
+```
 
 Returns how many entries the map holds.
 
@@ -107,7 +116,11 @@ m["a"] = 1
 assert_equal(m.len(), 1)
 ```
 
-<h3 id="Map.is_empty"><code>pub fn is_empty(&amp;self) -&gt; bool</code></h3>
+### `Map.is_empty`
+
+```hd
+pub fn is_empty(&self) -> bool
+```
 
 Tells whether the map has no entries.
 
@@ -118,7 +131,11 @@ let m: Map[string, i32] = {}
 assert(m.is_empty())
 ```
 
-<h3 id="Map.clear"><code>pub fn clear(&amp;mut self) -&gt; void</code></h3>
+### `Map.clear`
+
+```hd
+pub fn clear(&mut self) -> void
+```
 
 Removes every entry.
 
@@ -131,13 +148,19 @@ m.clear()
 assert(m.is_empty())
 ```
 
-<h3 id="Map.capacity"><code>pub fn capacity(&amp;self) -&gt; usize</code></h3>
+### `Map.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
 
 Returns how many entries the map can hold before it must grow.
 
-`impl[K < Eq & Hash, V] Map[K, V]`
+### `Map.get_ref`
 
-<h3 id="Map.get_ref"><code>pub fn get_ref['a](&amp;'a self, key: &amp;K) -&gt; (&amp;'a V)?</code></h3>
+```hd
+pub fn get_ref['a](&'a self, key: &K) -> (&'a V)?
+```
 
 Returns a reference to the value for `key`, or `.None` when the key is
 absent.
@@ -153,7 +176,11 @@ assert_equal(m.get_ref(&"a").map(fn(value): *value), .Some(1))
 assert(m.get_ref(&"b").is_none())
 ```
 
-<h3 id="Map.get_mut"><code>pub fn get_mut['a](&amp;'a mut self, key: &amp;K) -&gt; (&amp;'a mut V)?</code></h3>
+### `Map.get_mut`
+
+```hd
+pub fn get_mut['a](&'a mut self, key: &K) -> (&'a mut V)?
+```
 
 Returns a mutable reference to the value for `key`, or `.None` when the
 key is absent.
@@ -173,7 +200,11 @@ match m.get_mut(&"a"):
 assert_equal(m[&"a"], 11)
 ```
 
-<h3 id="Map.get_or_insert"><code>pub fn get_or_insert['a](&amp;'a mut self, key: K, default: V) -&gt; &amp;'a mut V</code></h3>
+### `Map.get_or_insert`
+
+```hd
+pub fn get_or_insert['a](&'a mut self, key: K, default: V) -> &'a mut V
+```
 
 Returns a mutable reference to the value for `key`, first adding
 `default` when the key is missing.
@@ -190,7 +221,11 @@ assert_equal(counts[&"a"], 2)
 assert_equal(counts[&"b"], 1)
 ```
 
-<h3 id="Map.iter"><code>pub fn iter['a](&amp;'a self) -&gt; MapIter[K, V, 'a]</code></h3>
+### `Map.iter`
+
+```hd
+pub fn iter['a](&'a self) -> MapIter[K, V, 'a]
+```
 
 Iterates over `(key, value)` references in insertion order.
 
@@ -208,7 +243,11 @@ for (key, value) in m.iter():
 assert_equal(sum, 3)
 ```
 
-<h3 id="Map.iter_mut"><code>pub fn iter_mut['a](&amp;'a mut self) -&gt; MapIterMut[K, V, 'a]</code></h3>
+### `Map.iter_mut`
+
+```hd
+pub fn iter_mut['a](&'a mut self) -> MapIterMut[K, V, 'a]
+```
 
 Iterates over each key with a mutable reference to its value, so a loop
 can change values in place.
@@ -225,7 +264,11 @@ for (key, value) in &mut m:
 assert_equal(m[&"a"], 10)
 ```
 
-<h3 id="Map.values"><code>pub fn values['a](&amp;'a self) -&gt; MapValues[K, V, 'a]</code></h3>
+### `Map.values`
+
+```hd
+pub fn values['a](&'a self) -> MapValues[K, V, 'a]
+```
 
 Iterates over references to the values, in insertion order.
 
@@ -239,14 +282,22 @@ let total: i32 = m.values().map(fn(value): *value).sum()
 assert_equal(total, 3)
 ```
 
-<h3 id="Map.reserve"><code>pub fn reserve(&amp;mut self, additional: usize) -&gt; void</code></h3>
+### `Map.reserve`
+
+```hd
+pub fn reserve(&mut self, additional: usize) -> void
+```
 
 Makes room for `additional` more entries, so adding that many does not regrow the map.
 
 Call it before a bulk insert of known size to avoid rehashing along the
 way.
 
-<h3 id="Map.retain"><code>pub fn retain[F &lt; FnMut(&amp;K, &amp;mut V) -&gt; bool](&amp;mut self, mut keep: F) -&gt; void</code></h3>
+### `Map.retain`
+
+```hd
+pub fn retain[F < FnMut(&K, &mut V) -> bool](&mut self, mut keep: F) -> void
+```
 
 Keeps the entries for which `keep` is true and removes the rest.
 
@@ -268,7 +319,11 @@ assert_equal(m.len(), 2)
 assert(!m.contains_key(&"b"))
 ```
 
-<h3 id="Map.extend"><code>pub fn extend[I &lt; Iterable[(K, V)]](&amp;mut self, other: I) -&gt; void</code></h3>
+### `Map.extend`
+
+```hd
+pub fn extend[I < Iterable[(K, V)]](&mut self, other: I) -> void
+```
 
 Adds every `(key, value)` pair of `other`; a later pair replaces an
 earlier one with the same key.
@@ -288,7 +343,11 @@ assert_equal(m[&"a"], 9)
 assert_equal(m.len(), 2)
 ```
 
-<h3 id="Map.drain"><code>pub fn drain['a](&amp;'a mut self) -&gt; MapDrain[K, V, 'a]</code></h3>
+### `Map.drain`
+
+```hd
+pub fn drain['a](&'a mut self) -> MapDrain[K, V, 'a]
+```
 
 Removes every entry and iterates over the `(key, value)` pairs removed.
 
@@ -304,7 +363,11 @@ assert_equal(&pairs, &[("a", 1)])
 assert(m.is_empty())
 ```
 
-<h3 id="Map.keys"><code>pub fn keys['a](&amp;'a self) -&gt; MapKeys[K, V, 'a]</code></h3>
+### `Map.keys`
+
+```hd
+pub fn keys['a](&'a self) -> MapKeys[K, V, 'a]
+```
 
 Iterates over references to the keys, in insertion order.
 
@@ -318,7 +381,11 @@ names := m.keys().map(fn(key): *key).collect::[List[string]]()
 assert_equal(&names, &["x", "y"])
 ```
 
-<h3 id="Map.insert"><code>pub fn insert(&amp;mut self, key: K, value: V) -&gt; V?</code></h3>
+### `Map.insert`
+
+```hd
+pub fn insert(&mut self, key: K, value: V) -> V?
+```
 
 Stores `value` under `key` and returns the value it replaced, or `.None`
 for a new key.
@@ -339,7 +406,11 @@ assert_equal(m.insert("a", 2), .Some(1))
 assert_equal(m[&"a"], 2)
 ```
 
-<h3 id="Map.contains_key"><code>pub fn contains_key(&amp;self, key: &amp;K) -&gt; bool</code></h3>
+### `Map.contains_key`
+
+```hd
+pub fn contains_key(&self, key: &K) -> bool
+```
 
 Tells whether the map has an entry for `key`.
 
@@ -354,7 +425,11 @@ assert(m.contains_key(&"a"))
 assert(!m.contains_key(&"b"))
 ```
 
-<h3 id="Map.remove"><code>pub fn remove(&amp;mut self, key: &amp;K) -&gt; V?</code></h3>
+### `Map.remove`
+
+```hd
+pub fn remove(&mut self, key: &K) -> V?
+```
 
 Removes the entry for `key` and returns its value, or `.None` when the
 key is absent.
@@ -373,15 +448,21 @@ assert_equal(m.remove(&"a"), .Some(1))
 assert_equal(m.remove(&"a"), .None)
 ```
 
-<h3 id="Map.shrink_to_fit"><code>pub fn shrink_to_fit(&amp;mut self) -&gt; void</code></h3>
+### `Map.shrink_to_fit`
+
+```hd
+pub fn shrink_to_fit(&mut self) -> void
+```
 
 Gives back unused room, so capacity is close to the number of entries.
 
 Takes O(n) time, because it rehashes every entry.
 
-`impl[K < Eq & Hash, V] Map[K, V]`
+### `Map.get`
 
-<h3 id="Map.get"><code>pub fn get['a](&amp;'a self, key: &amp;K) -&gt; (&amp;'a V)?</code></h3>
+```hd
+pub fn get['a](&'a self, key: &K) -> (&'a V)?
+```
 
 Returns a reference to the value for `key`, or `.None` when the key is
 absent.
@@ -406,13 +487,17 @@ assert_equal(m.get(&"z").map(fn(value): *value), .None)
 
 `impl[K < Clone & Eq & Hash, V < Clone] Map[K, V]`
 
-<h3 id="Map.entries"><code>pub fn entries(&amp;self) -&gt; List[(K, V)]</code></h3>
+### `Map.entries`
+
+```hd
+pub fn entries(&self) -> List[(K, V)]
+```
 
 Returns a list of copies of the `(key, value)` pairs, in insertion
 order.
 
 Takes O(n) time and clones every key and value. To only read, iterate
-with [`Map.iter`].
+with `std.collections.map.Map.iter`.
 
 Use it to sort or index the contents. To only loop, borrow the map with
 `for (key, value) in &m`.
@@ -430,7 +515,11 @@ assert_equal(&pairs, &[("a", 1), ("b", 2)])
 
 `impl[K < Clone & Eq & Hash] Map[K, usize]`
 
-<h3 id="Map.most_common"><code>pub fn most_common(&amp;self, n: usize) -&gt; List[(K, usize)]</code></h3>
+### `Map.most_common`
+
+```hd
+pub fn most_common(&self, n: usize) -> List[(K, usize)]
+```
 
 Returns the `n` entries with the largest counts, largest first.
 
@@ -448,7 +537,6 @@ tally := counts(["a", "b", "a", "c", "a", "b"])
 assert_equal(&tally.most_common(2), &[("a", 3), ("b", 2)])
 ```
 
-<a id="MapIter"></a>
 ## `MapIter`
 
 ```hd
@@ -456,9 +544,8 @@ pub struct MapIter[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
-A cursor that borrows a [`Map`] and yields its keys and value references.
+A cursor that borrows a `std.collections.map.Map` and yields its keys and value references.
 
-<a id="MapIterMut"></a>
 ## `MapIterMut`
 
 ```hd
@@ -466,9 +553,8 @@ pub struct MapIterMut[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
-A cursor that borrows a [`Map`] mutably and yields its keys and writable value references.
+A cursor that borrows a `std.collections.map.Map` mutably and yields its keys and writable value references.
 
-<a id="MapKeys"></a>
 ## `MapKeys`
 
 ```hd
@@ -476,9 +562,8 @@ pub struct MapKeys[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
-A cursor that borrows a [`Map`] and yields its keys.
+A cursor that borrows a `std.collections.map.Map` and yields its keys.
 
-<a id="MapValues"></a>
 ## `MapValues`
 
 ```hd
@@ -486,9 +571,8 @@ pub struct MapValues[K < Eq & Hash, V, 'a]:
     # private fields omitted
 ```
 
-A cursor that borrows a [`Map`] and yields references to its values.
+A cursor that borrows a `std.collections.map.Map` and yields references to its values.
 
-<a id="MapDrain"></a>
 ## `MapDrain`
 
 ```hd
@@ -498,7 +582,6 @@ pub struct MapDrain[K < Eq & Hash, V, 'a]:
 
 A borrowing cursor that moves all entries out and drops any unvisited entries.
 
-<a id="MapIntoIter"></a>
 ## `MapIntoIter`
 
 ```hd
@@ -506,6 +589,4 @@ pub struct MapIntoIter[K < Eq & Hash, V]:
     # private fields omitted
 ```
 
-The consuming cursor of a [`Map`]; it moves each key and value out.
-
-Reference: [std.collections.map](https://herringtondarkholme.github.io/hd-lang/std/collections.html)
+The consuming cursor of a `std.collections.map.Map`; it moves each key and value out.

@@ -2,7 +2,7 @@
 
 The parts that the hex and base64 decoders share.
 
-This module is not used directly. Its [`DecodeError`] is what `hex_decode` and
+This module is not used directly. Its `std.encoding.codec.DecodeError` is what `hex_decode` and
 `Base64.decode` return, and it is available as `std.encoding.DecodeError`.
 
 ## Examples
@@ -14,7 +14,6 @@ use std.encoding.hex.hex_decode
 assert_equal(hex_decode("zz"), .Err(DecodeError.InvalidCharacter(0)))
 ```
 
-<a id="DecodeError"></a>
 ## `DecodeError`
 
 ```hd
@@ -45,7 +44,6 @@ assert_equal(hex_decode("abc"), .Err(DecodeError.InvalidLength(3)))
 assert_equal(hex_decode("ag"), .Err(DecodeError.InvalidCharacter(1)))
 ```
 
-<a id="zeroes"></a>
 ## `zeroes`
 
 ```hd
@@ -53,5 +51,3 @@ pub fn zeroes(count: usize) -> List[u8]
 ```
 
 Returns a list of `count` zero bytes; used by the codecs, not for direct use.
-
-Reference: [std.encoding.codec](https://herringtondarkholme.github.io/hd-lang/std/encoding.html)

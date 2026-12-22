@@ -4,5 +4,5 @@ Passes `Deep` on.
 
 ## Structs
 
-- [`Deep`](deep.md#Deep): The end of a re-export chain.
+- `mid.Deep`: The end of a re-export chain.
 

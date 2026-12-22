@@ -10,7 +10,6 @@ use std.crypto.md5.md5
 assert_equal(md5(&"abc".to_utf8()).to_hex(), "900150983cd24fb0d6963f7d28e17f72")
 ```
 
-<a id="Md5"></a>
 ## `Md5`
 
 ```hd
@@ -20,7 +19,7 @@ pub struct Md5:
 
 A Md5 computation fed in pieces.
 
-Call [`Md5.update`] for each chunk and [`Md5.finish`] for the digest. It gives the same
+Call `std.crypto.md5.Md5.update` for each chunk and `std.crypto.md5.Md5.finish` for the digest. It gives the same
 result as hashing all the bytes at once, and suits data that arrives in
 parts.
 
@@ -34,26 +33,37 @@ hasher.update(&"a".to_utf8()).update(&"bc".to_utf8())
 assert(hasher.finish() == md5(&"abc".to_utf8()))
 ```
 
-`impl Md5`
+### `Md5.new`
 
-<h3 id="Md5.new"><code>pub fn new() -&gt; *mut Md5</code></h3>
+```hd
+pub fn new() -> *mut Md5
+```
 
 Returns a hasher that has seen no bytes.
 
 
-<h3 id="Md5.update"><code>pub fn update(*mut self, bytes: &amp;List[u8]) -&gt; *mut Md5</code></h3>
+### `Md5.update`
+
+```hd
+pub fn update(*mut self, bytes: &List[u8]) -> *mut Md5
+```
 
 Adds `bytes` to the message and returns the hasher, so calls chain.
 
 
-<h3 id="Md5.finish"><code>pub fn finish(&amp;self) -&gt; Digest</code></h3>
+### `Md5.finish`
+
+```hd
+pub fn finish(&self) -> Digest
+```
 
 Returns the digest of every byte added so far.
 
 The hasher is unchanged, so it can take more bytes and finish again.
 
 
-<a id="md5"></a>
+- `impl Write for Md5`
+
 ## `md5`
 
 ```hd
@@ -74,5 +84,3 @@ digest := md5(&"abc".to_utf8())
 assert_equal(digest.bytes.len(), 16)
 assert_equal(digest.to_hex(), "900150983cd24fb0d6963f7d28e17f72")
 ```
-
-Reference: [std.crypto.md5](https://herringtondarkholme.github.io/hd-lang/std/crypto/md5.html)

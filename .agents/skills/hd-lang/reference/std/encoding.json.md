@@ -4,24 +4,24 @@ Read and write JSON text.
 
 ## Decoding into a type
 
-Use [`decode`] and [`encode`] when you know the shape of a configuration
+Use `std.encoding.json.decode` and `std.encoding.json.encode` when you know the shape of a configuration
 file or network message.
 
 - Mark a struct with `@derive(Serialize, Deserialize)`. Lists, maps,
   numbers, strings and options work as they are.
-- Call `decode::[T](text)` to read a value of type `T`. A [`JsonError`]
+- Call `decode::[T](text)` to read a value of type `T`. A `std.encoding.json.JsonError`
   locates malformed text, a missing field or a value of the wrong type.
 - Call `encode(value)` to write JSON text.
 
 ## Exploring unknown data
 
-Call [`parse`] to get a [`Json`] value. Inspect it with `get`, [`Json.at`]
-or [`Json.pointer`].
+Call `std.encoding.json.parse` to get a `std.encoding.json.Json` value. Inspect it with `get`, `std.encoding.json.Json.at`
+or `std.encoding.json.Json.pointer`.
 
 ## Files and streams
 
-For a file, pass the text from `std.fs.read_text` to [`decode`].
-Use [`decode_stream`] to read a sequence of values from a file or socket.
+For a file, pass the text from `std.fs.read_text` to `std.encoding.json.decode`.
+Use `std.encoding.json.decode_stream` to read a sequence of values from a file or socket.
 
 ## Examples
 
@@ -48,7 +48,6 @@ doc := parse("{\"items\": [{\"id\": 7}]}").unwrap()
 assert_equal(doc.pointer("/items/0/id").and_then(fn(id): id.as_i64()), .Some(7))
 ```
 
-<a id="JsonObject"></a>
 ## `JsonObject`
 
 ```hd
@@ -60,7 +59,7 @@ The members of a JSON object, in the order they were added.
 
 Use it to build an `Object` value by hand. Setting a key that exists
 replaces its value and keeps its place. To read from an object you got from
-[`parse`], [`Json.get`] is shorter.
+`std.encoding.json.parse`, `std.encoding.json.Json.get` is shorter.
 
 ### Examples
 
@@ -74,21 +73,35 @@ assert_equal(fields.len(), 2)
 assert_equal(Json.Object(fields).to_string(), "{\"id\":7,\"ok\":true}")
 ```
 
-`impl JsonObject`
+### `JsonObject.new`
 
-<h3 id="JsonObject.new"><code>pub fn new() -&gt; JsonObject</code></h3>
+```hd
+pub fn new() -> JsonObject
+```
 
 Returns an object with no members.
 
-<h3 id="JsonObject.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
+### `JsonObject.len`
+
+```hd
+pub fn len(&self) -> usize
+```
 
 Returns how many members the object has.
 
-<h3 id="JsonObject.is_empty"><code>pub fn is_empty(&amp;self) -&gt; bool</code></h3>
+### `JsonObject.is_empty`
+
+```hd
+pub fn is_empty(&self) -> bool
+```
 
 Tells whether the object has no members.
 
-<h3 id="JsonObject.get"><code>pub fn get(&amp;self, key: string) -&gt; Json?</code></h3>
+### `JsonObject.get`
+
+```hd
+pub fn get(&self, key: string) -> Json?
+```
 
 Returns the value stored under `key`, or `.None` when the object has no
 such key.
@@ -104,11 +117,19 @@ assert_equal(fields.get("a"), .Some(Json.Null))
 assert_equal(fields.get("b"), .None)
 ```
 
-<h3 id="JsonObject.contains_key"><code>pub fn contains_key(&amp;self, key: string) -&gt; bool</code></h3>
+### `JsonObject.contains_key`
+
+```hd
+pub fn contains_key(&self, key: string) -> bool
+```
 
 Tells whether the object has a member named `key`.
 
-<h3 id="JsonObject.set"><code>pub fn set(&amp;mut self, key: string, value: Json) -&gt; void</code></h3>
+### `JsonObject.set`
+
+```hd
+pub fn set(&mut self, key: string, value: Json) -> void
+```
 
 Stores `value` under `key`.
 
@@ -127,7 +148,11 @@ assert_equal(fields.len(), 1)
 assert_equal(fields.get("a"), .Some(Json.Bool(false)))
 ```
 
-<h3 id="JsonObject.remove"><code>pub fn remove(&amp;mut self, key: string) -&gt; Json?</code></h3>
+### `JsonObject.remove`
+
+```hd
+pub fn remove(&mut self, key: string) -> Json?
+```
 
 Removes the member named `key` and returns its value, or returns `.None`
 when there is none.
@@ -145,7 +170,11 @@ assert_equal(fields.remove("a"), .Some(Json.Null))
 assert_equal(fields.remove("a"), .None)
 ```
 
-<h3 id="JsonObject.keys"><code>pub fn keys(&amp;self) -&gt; List[string]</code></h3>
+### `JsonObject.keys`
+
+```hd
+pub fn keys(&self) -> List[string]
+```
 
 Returns the member names in the order they were added.
 
@@ -160,7 +189,10 @@ fields.set("a", Json.Null)
 assert_equal(&fields.keys(), &["b", "a"])
 ```
 
-<a id="JsonObjectIter"></a>
+- `impl Iterable[(string, Json)] for JsonObject`
+- `impl Eq for JsonObject`
+- `impl Debug for JsonObject`
+
 ## `JsonObjectIter`
 
 ```hd
@@ -170,7 +202,8 @@ pub struct JsonObjectIter:
 
 A cursor over the members of a JSON object, in insertion order.
 
-<a id="Number"></a>
+- `impl Iterator[(string, Json)] for JsonObjectIter`
+
 ## `Number`
 
 ```hd
@@ -182,8 +215,8 @@ A JSON number that stays exact for whole numbers up to 64 bits.
 
 Integers in the `i64` or `u64` range keep every digit, which an `f64` would
 not for large ids. Every other number is held as an `f64`. Read it with
-`as_i64`, `as_u64` or `as_f64`, and build one with [`Number.from_i64`], [`Number.from_u64`] or
-[`Number.from_f64`].
+`as_i64`, `as_u64` or `as_f64`, and build one with `std.encoding.json.Number.from_i64`, `std.encoding.json.Number.from_u64` or
+`std.encoding.json.Number.from_f64`.
 
 ### Examples
 
@@ -195,19 +228,29 @@ assert_equal(big.as_u64(), .Some(18446744073709551615))
 assert_equal(big.as_i64(), .None)
 ```
 
-`impl Number`
+### `Number.from_i64`
 
-<h3 id="Number.from_i64"><code>pub fn from_i64(value: i64) -&gt; Number</code></h3>
+```hd
+pub fn from_i64(value: i64) -> Number
+```
 
-Returns the integer `value` as a [`Number`].
+Returns the integer `value` as a `std.encoding.json.Number`.
 
-<h3 id="Number.from_u64"><code>pub fn from_u64(value: u64) -&gt; Number</code></h3>
+### `Number.from_u64`
 
-Returns the integer `value` as a [`Number`].
+```hd
+pub fn from_u64(value: u64) -> Number
+```
 
-<h3 id="Number.from_f64"><code>pub fn from_f64(value: f64) -&gt; Number?</code></h3>
+Returns the integer `value` as a `std.encoding.json.Number`.
 
-Returns the float `value` as a [`Number`], or `.None` for NaN or an
+### `Number.from_f64`
+
+```hd
+pub fn from_f64(value: f64) -> Number?
+```
+
+Returns the float `value` as a `std.encoding.json.Number`, or `.None` for NaN or an
 infinity, which JSON cannot write.
 
 #### Examples
@@ -219,19 +262,34 @@ assert(Number::from_f64(1.5).is_some())
 assert(Number::from_f64(1.0 / 0.0).is_none())
 ```
 
-<h3 id="Number.as_i64"><code>pub fn as_i64(&amp;self) -&gt; i64?</code></h3>
+### `Number.as_i64`
+
+```hd
+pub fn as_i64(&self) -> i64?
+```
 
 Returns the number as an `i64` when it is a whole number in that range, or `.None` for a float or a number out of range.
 
-<h3 id="Number.as_u64"><code>pub fn as_u64(&amp;self) -&gt; u64?</code></h3>
+### `Number.as_u64`
+
+```hd
+pub fn as_u64(&self) -> u64?
+```
 
 Returns the number as a `u64` when it is a whole number from zero up, or `.None` for a negative number or a float.
 
-<h3 id="Number.as_f64"><code>pub fn as_f64(&amp;self) -&gt; f64?</code></h3>
+### `Number.as_f64`
+
+```hd
+pub fn as_f64(&self) -> f64?
+```
 
 Returns the number as an `f64`; a whole number is converted to the nearest float.
 
-<a id="JsonStream"></a>
+- `impl Display for Number`
+- `impl Debug for Number`
+- `impl Eq for Number` (derived)
+
 ## `JsonStream`
 
 ```hd
@@ -239,20 +297,21 @@ pub struct JsonStream[R < Read]:
     # private fields omitted
 ```
 
-A reader that decodes consecutive JSON values from a source; [`decode_stream`] makes one.
+A reader that decodes consecutive JSON values from a source; `std.encoding.json.decode_stream` makes one.
 
 Values may be separated by whitespace or nothing.
 
-`impl[R < Read] JsonStream[R]`
+### `JsonStream.next`
 
-<h3 id="JsonStream.next"><code>pub fn next![T &lt; Deserialize](&amp;mut self) -&gt; Result[T, StreamError]?</code></h3>
+```hd
+pub fn next![T < Deserialize](&mut self) -> Result[T, StreamError]?
+```
 
 Decodes the next value as a `T`.
 
 It returns `.None` when the source has no more values. After an error it
 returns that error once, and then `.None` for good.
 
-<a id="Json"></a>
 ## `Json`
 
 ```hd
@@ -265,12 +324,12 @@ pub enum Json:
     Object(fields: JsonObject)
 ```
 
-A JSON value of any shape: `Null`, `Bool`, [`Number`], `Text`, `Array` or
+A JSON value of any shape: `Null`, `Bool`, `std.encoding.json.Number`, `Text`, `Array` or
 `Object`.
 
 Use it when the structure of the JSON is not fixed, or when you build JSON
-by hand. When the shape is known, decode into your own struct with [`decode`]
-instead. [`parse`] gives a `Json`; look inside with `get`, [`Json.at`], [`Json.pointer`] and
+by hand. When the shape is known, decode into your own struct with `std.encoding.json.decode`
+instead. `std.encoding.json.parse` gives a `Json`; look inside with `get`, `std.encoding.json.Json.at`, `std.encoding.json.Json.pointer` and
 the `as_` methods, which return `.None` for the wrong kind. Printing it
 gives compact JSON text.
 
@@ -298,15 +357,17 @@ struct Person:
 assert_equal(decode::[Person](text).unwrap().age, 36)
 ```
 
-`impl Json`
+### `Json.pretty`
 
-<h3 id="Json.pretty"><code>pub fn pretty(&amp;self, indent: usize = 2) -&gt; string</code></h3>
+```hd
+pub fn pretty(&self, indent: usize = 2) -> string
+```
 
 Returns the value as indented, multi-line JSON text for people to read.
 
 Each array item and object member goes on its own line, indented by
 `indent` spaces per level (two by default). To print a typed value this
-way, use [`encode_pretty`]. Plain `to_string` gives compact text.
+way, use `std.encoding.json.encode_pretty`. Plain `to_string` gives compact text.
 
 #### Examples
 
@@ -318,7 +379,11 @@ assert_equal(value.pretty(), "{\n  \"a\": [\n    1,\n    2\n  ]\n}")
 assert_equal(value.to_string(), "{\"a\":[1,2]}")
 ```
 
-<h3 id="Json.get"><code>pub fn get(&amp;self, key: string) -&gt; Json?</code></h3>
+### `Json.get`
+
+```hd
+pub fn get(&self, key: string) -> Json?
+```
 
 Returns the member named `key` when the value is an `Object` that has
 one, or `.None` otherwise.
@@ -335,7 +400,11 @@ port := value.get("db").and_then(fn(db): db.get("port")).and_then(fn(port): port
 assert_equal(port, .Some(5432))
 ```
 
-<h3 id="Json.at"><code>pub fn at(&amp;self, index: usize) -&gt; Json?</code></h3>
+### `Json.at`
+
+```hd
+pub fn at(&self, index: usize) -> Json?
+```
 
 Returns the item at `index` when the value is an `Array` long enough, or
 `.None` otherwise.
@@ -350,21 +419,37 @@ assert_equal(value.at(1).and_then(fn(item): item.as_i64()), .Some(20))
 assert_equal(value.at(2), .None)
 ```
 
-<h3 id="Json.as_text"><code>pub fn as_text(&amp;self) -&gt; string?</code></h3>
+### `Json.as_text`
+
+```hd
+pub fn as_text(&self) -> string?
+```
 
 Returns the string of a `Text` value, or `.None` for any other kind.
 
-<h3 id="Json.as_bool"><code>pub fn as_bool(&amp;self) -&gt; bool?</code></h3>
+### `Json.as_bool`
+
+```hd
+pub fn as_bool(&self) -> bool?
+```
 
 Returns the value of a `Bool`, or `.None` for any other kind.
 
-<h3 id="Json.is_null"><code>pub fn is_null(&amp;self) -&gt; bool</code></h3>
+### `Json.is_null`
+
+```hd
+pub fn is_null(&self) -> bool
+```
 
 Tells whether the value is `Null`.
 
-<h3 id="Json.as_i64"><code>pub fn as_i64(&amp;self) -&gt; i64?</code></h3>
+### `Json.as_i64`
 
-Returns a [`Number`] that is a whole number in the `i64` range, or `.None`
+```hd
+pub fn as_i64(&self) -> i64?
+```
+
+Returns a `std.encoding.json.Number` that is a whole number in the `i64` range, or `.None`
 otherwise.
 
 A float gives `.None` even when it looks whole, so `1.0` is not an
@@ -380,13 +465,21 @@ assert_equal(parse("1.0").unwrap().as_i64(), .None)
 assert_equal(parse("\"42\"").unwrap().as_i64(), .None)
 ```
 
-<h3 id="Json.as_u64"><code>pub fn as_u64(&amp;self) -&gt; u64?</code></h3>
+### `Json.as_u64`
 
-Returns a [`Number`] that is a whole number from zero up in the `u64` range, or `.None` otherwise.
+```hd
+pub fn as_u64(&self) -> u64?
+```
 
-<h3 id="Json.as_f64"><code>pub fn as_f64(&amp;self) -&gt; f64?</code></h3>
+Returns a `std.encoding.json.Number` that is a whole number from zero up in the `u64` range, or `.None` otherwise.
 
-Returns any [`Number`] as an `f64`, or `.None` for another kind.
+### `Json.as_f64`
+
+```hd
+pub fn as_f64(&self) -> f64?
+```
+
+Returns any `std.encoding.json.Number` as an `f64`, or `.None` for another kind.
 
 #### Examples
 
@@ -397,7 +490,11 @@ assert_equal(parse("2.5").unwrap().as_f64(), .Some(2.5))
 assert_equal(parse("3").unwrap().as_f64(), .Some(3.0))
 ```
 
-<h3 id="Json.pointer"><code>pub fn pointer(&amp;self, path: string) -&gt; Json?</code></h3>
+### `Json.pointer`
+
+```hd
+pub fn pointer(&self, path: string) -> Json?
+```
 
 Returns the value at a JSON Pointer such as `/db/pool/0`, or `.None`
 when nothing is there.
@@ -415,7 +512,12 @@ assert_equal(value.pointer("/db/pool/1").and_then(fn(size): size.as_i64()), .Som
 assert_equal(value.pointer("/db/missing"), .None)
 ```
 
-<a id="JsonError"></a>
+- `impl Display for Json`
+- `impl Serialize for Json`
+- `impl Deserialize for Json`
+- `impl Debug for Json` (derived)
+- `impl Eq for Json` (derived)
+
 ## `JsonError`
 
 ```hd
@@ -464,7 +566,11 @@ assert_equal(decode::[i32]("[1"), .Err(JsonError.UnexpectedEnd(2)))
 assert_equal(decode::[i32]("\"x\"").err().unwrap().to_string(), "expected i32 at $")
 ```
 
-<a id="JsonWriteError"></a>
+- `impl Display for JsonError`
+- `impl Error for JsonError`
+- `impl Debug for JsonError` (derived)
+- `impl Eq for JsonError` (derived)
+
 ## `JsonWriteError`
 
 ```hd
@@ -485,7 +591,11 @@ Why writing JSON failed: the value has no JSON form.
 For example, two fields that write the same key give `DuplicateKey`, with the
 path to it. Ordinary derived types do not fail.
 
-<a id="StreamError"></a>
+- `impl Display for JsonWriteError`
+- `impl Error for JsonWriteError`
+- `impl Debug for JsonWriteError` (derived)
+- `impl Eq for JsonWriteError` (derived)
+
 ## `StreamError`
 
 ```hd
@@ -497,19 +607,23 @@ pub enum StreamError:
     Json(error: JsonError)
 ```
 
-Why a [`JsonStream`] stopped: reading the source failed ([`Read`]), or a value in it was not valid for the type ([`Json`]).
+Why a `std.encoding.json.JsonStream` stopped: reading the source failed (`std.io.Read`), or a value in it was not valid for the type (`std.encoding.json.Json`).
 
-<a id="parse"></a>
+- `impl Display for StreamError`
+- `impl Error for StreamError`
+- `impl Debug for StreamError` (derived)
+- `impl Eq for StreamError` (derived)
+
 ## `parse`
 
 ```hd
 pub fn parse(text: string) -> Result[Json, JsonError]
 ```
 
-Reads JSON text into an untyped [`Json`] value, or returns the first error.
+Reads JSON text into an untyped `std.encoding.json.Json` value, or returns the first error.
 
 Use it when you do not know the shape ahead of time, or only need a few
-values from a large document. When the shape is known, [`decode`] into a
+values from a large document. When the shape is known, `std.encoding.json.decode` into a
 struct is clearer and checks the types. The text must be exactly one JSON
 value, strictly as the standard defines it: no comments, no trailing commas,
 no leading zeros, and nothing after the value except whitespace.
@@ -524,17 +638,16 @@ assert_equal(parse("[1, 2,]"), .Err(JsonError.UnexpectedCharacter(6)))
 assert_equal(parse(""), .Err(JsonError.UnexpectedEnd(0)))
 ```
 
-<a id="to_json"></a>
 ## `to_json`
 
 ```hd
 pub fn to_json[T < Serialize](value: T) -> Result[Json, JsonWriteError]
 ```
 
-Converts a value to a [`Json`] tree, or returns the first write error.
+Converts a value to a `std.encoding.json.Json` tree, or returns the first write error.
 
 Use it to build a larger document from typed parts, or to change a value
-before writing it. To get text directly, use [`encode`].
+before writing it. To get text directly, use `std.encoding.json.encode`.
 
 ### Examples
 
@@ -545,16 +658,15 @@ value := to_json([1, 2]).unwrap()
 assert_equal(value.at(0).and_then(fn(item): item.as_i64()), .Some(1))
 ```
 
-<a id="from_json"></a>
 ## `from_json`
 
 ```hd
 pub fn from_json[T < Deserialize](value: Json) -> Result[T, JsonError]
 ```
 
-Converts a [`Json`] tree to a value of type `T`, or returns the first error.
+Converts a `std.encoding.json.Json` tree to a value of type `T`, or returns the first error.
 
-Use it after [`parse`] once you know the shape, or on a part of a document.
+Use it after `std.encoding.json.parse` once you know the shape, or on a part of a document.
 
 ### Examples
 
@@ -565,7 +677,6 @@ value := parse("[1, 2, 3]").unwrap()
 assert_equal(from_json::[List[i32]](value), .Ok([1, 2, 3]))
 ```
 
-<a id="encode"></a>
 ## `encode`
 
 ```hd
@@ -577,7 +688,7 @@ Writes `value` as compact JSON text, with no spaces.
 Mark your own struct or enum with `@derive(Serialize)` to write it; lists,
 maps, numbers, strings and options work as they are. Field names can be
 changed with `@rename` and `@rename_all`. For text people will read, use
-[`encode_pretty`].
+`std.encoding.json.encode_pretty`.
 
 ### Examples
 
@@ -595,7 +706,6 @@ assert_equal(encode((1, "a")), .Ok("[1,\"a\"]"))
 assert_equal(encode(["a", "b"]), .Ok("[\"a\",\"b\"]"))
 ```
 
-<a id="encode_pretty"></a>
 ## `encode_pretty`
 
 ```hd
@@ -606,7 +716,7 @@ Writes `value` as indented, multi-line JSON text, `indent` spaces per level
 (two by default).
 
 Use it for files that people read or edit, such as a config. For messages
-between programs, [`encode`] is smaller.
+between programs, `std.encoding.json.encode` is smaller.
 
 ### Examples
 
@@ -616,7 +726,6 @@ use std.encoding.json.encode_pretty
 assert_equal(encode_pretty([1, 2]), .Ok("[\n  1,\n  2\n]"))
 ```
 
-<a id="decode"></a>
 ## `decode`
 
 ```hd
@@ -651,7 +760,6 @@ assert(decode::[u8]("300").is_err())
 assert_equal(decode::[Option[i32]]("null"), .Ok(.None))
 ```
 
-<a id="decode_stream"></a>
 ## `decode_stream`
 
 ```hd
@@ -661,8 +769,8 @@ pub fn decode_stream[R < Read](source: R) -> JsonStream[R]
 Starts reading a source that holds many JSON values one after another.
 
 Use it for newline-delimited JSON logs or a socket that sends several
-messages, so you need not hold the whole input in memory. Call [`JsonStream.next`] on
-the result for each value. For a single JSON text, use [`decode`].
+messages, so you need not hold the whole input in memory. Call `std.encoding.json.JsonStream.next` on
+the result for each value. For a single JSON text, use `std.encoding.json.decode`.
 
 ### Examples
 
@@ -678,5 +786,3 @@ second := stream.next!::[Map[string, i32]]().unwrap().unwrap()
 assert_equal(second[&"a"], 2)
 assert(stream.next!::[Map[string, i32]]().is_none())
 ```
-
-Reference: [std.encoding.json](https://herringtondarkholme.github.io/hd-lang/std/encoding/json.html)

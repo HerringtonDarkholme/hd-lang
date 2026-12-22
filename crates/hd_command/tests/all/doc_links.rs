@@ -70,14 +70,11 @@ fn links_resolve_across_modules_and_nested_pages() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let doc = "build/doc";
     let cart = read(&root, &format!("{doc}/cart.md"));
-    assert!(
-        cart.contains("summed by [`total`](pkg.md#total)."),
-        "{cart}"
-    );
-    assert!(cart.contains("Adds to a [`Cart`](#Cart)."), "{cart}");
+    assert!(cart.contains("summed by `pkg.total`."), "{cart}");
+    assert!(cart.contains("Adds to a `cart.Cart`."), "{cart}");
     let deep_md = read(&root, &format!("{doc}/shop/deep.md"));
     assert!(
-        deep_md.contains("See [`total`](../pkg.md#total) and [`Cart.add`](../cart.md#Cart.add)."),
+        deep_md.contains("See `pkg.total` and `cart.Cart.add`."),
         "{deep_md}"
     );
     let deep_html = read(&root, &format!("{doc}/shop/deep.html"));
@@ -86,10 +83,8 @@ fn links_resolve_across_modules_and_nested_pages() {
         "{deep_html}"
     );
     let pkg = read(&root, &format!("{doc}/pkg.md"));
-    assert!(
-        pkg.contains("[`std.text.split`](https://herringtondarkholme.github.io/hd-lang/std/text/builtin.string.html#string.split)"),
-        "{pkg}"
-    );
+    super::doc_name::plain(&pkg);
+    assert!(pkg.contains("`std.text.split`"), "{pkg}");
 }
 
 #[test]
@@ -99,7 +94,7 @@ fn a_dependency_name_is_checked_and_shown_as_code() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let cart = read(&root, "build/doc/cart.md");
     assert!(
-        cart.contains("costs `cents`, `Sum.double`, `Sum.n` and `sluggify`, not `Sum.nope`."),
+        cart.contains("costs `dep.money.cents`, `dep.money.Sum.double`, `dep.money.Sum.n` and `sluggify`, not `Sum.nope`."),
         "{cart}"
     );
     // Only the names that resolve to nothing are reported by lint.
@@ -150,7 +145,7 @@ fn a_private_target_warns_unless_private_items_are_documented() {
     let out = hd_cached(&root, &cache, &["doc", "--private", "--out", "site"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let pkg = read(&root, "site/pkg.md");
-    assert!(pkg.contains("Sums a [`helper`](#helper) result"), "{pkg}");
+    assert!(pkg.contains("Sums a `pkg.helper` result"), "{pkg}");
     let all = text(&out.stderr) + &text(&out.stdout);
     assert!(!all.contains("helper"), "{all}");
 }

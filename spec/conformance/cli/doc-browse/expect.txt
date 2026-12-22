@@ -1,0 +1,139 @@
+# One level at a time (cli.doc.name): a module lists its child modules,
+# then each pub item as full name, one-line signature and summary.
+run: hd doc pkg
+stdout: # Module `pkg`
+stdout:
+stdout: A shop's catalogue: its items and their prices.
+stdout:
+stdout: tax  Sales tax.
+stdout: pkg.Item  pub struct Item  A thing for sale.
+stdout: pkg.Basket  pub struct Basket  A basket of items.
+# A type: its declaration and documentation, then a row per member. The
+# undocumented field `cents` shows only in the declaration.
+run: hd doc pkg.Item
+stdout: ## `Item`
+stdout:
+stdout: ```hd
+stdout: pub struct Item:
+stdout:     pub name: string
+stdout:     pub cents: i32
+stdout: ```
+stdout:
+stdout: A thing for sale.
+stdout:
+stdout: pkg.Item.name  pub name: string  What the shop calls it.
+stdout: pkg.Item.new  pub fn new(name: string) -> Item  Makes an item that costs nothing.
+stdout: pkg.Item.units  pub fn units(self) -> i32  The price in whole units, rounded down.
+stdout: pkg.Item.restock  pub fn restock(self) -> Item  Adds one to the stock count.
+# --all prints the whole section, as the module page holds it.
+run: hd doc --all pkg.Item
+stdout: ## `Item`
+stdout:
+stdout: ```hd
+stdout: pub struct Item:
+stdout:     pub name: string
+stdout:     pub cents: i32
+stdout: ```
+stdout:
+stdout: A thing for sale.
+stdout:
+stdout: ### `Item.name`
+stdout:
+stdout: ```hd
+stdout: pub name: string
+stdout: ```
+stdout:
+stdout: What the shop calls it.
+stdout:
+stdout: ### `Item.new`
+stdout:
+stdout: ```hd
+stdout: pub fn new(name: string) -> Item
+stdout: ```
+stdout:
+stdout: Makes an item that costs nothing.
+stdout:
+stdout: ### `Item.units`
+stdout:
+stdout: ```hd
+stdout: pub fn units(self) -> i32
+stdout: ```
+stdout:
+stdout: The price in whole units, rounded down.
+stdout:
+stdout: ```hd
+stdout: use pkg.{Item}
+stdout:
+stdout: assert_equal(Item { name: "tea", cents: 250 }.units(), 2)
+stdout: ```
+stdout:
+stdout: ### `Item.restock`
+stdout:
+stdout: ```hd
+stdout: pub fn restock(self) -> Item
+stdout: ```
+stdout:
+stdout: Adds one to the stock count.
+# A member prints its full documentation and examples.
+run: hd doc pkg.Item.units
+stdout: ### `Item.units`
+stdout:
+stdout: ```hd
+stdout: pub fn units(self) -> i32
+stdout: ```
+stdout:
+stdout: The price in whole units, rounded down.
+stdout:
+stdout: ```hd
+stdout: use pkg.{Item}
+stdout:
+stdout: assert_equal(Item { name: "tea", cents: 250 }.units(), 2)
+stdout: ```
+# A unique short name resolves to the same item.
+run: hd doc Item.units
+stdout: ### `Item.units`
+stdout:
+stdout: ```hd
+stdout: pub fn units(self) -> i32
+stdout: ```
+stdout:
+stdout: The price in whole units, rounded down.
+stdout:
+stdout: ```hd
+stdout: use pkg.{Item}
+stdout:
+stdout: assert_equal(Item { name: "tea", cents: 250 }.units(), 2)
+stdout: ```
+# An ambiguous short name lists the full names it matches.
+run: hd doc restock
+stdout: pkg.Basket.restock
+stdout: pkg.Item.restock
+# A missing name is an error that suggests the nearest names.
+run: hd doc --format json Item.unit
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":null,"severity":"error","message":null},{"kind":"summary","errors":1,"status":101}]
+# A child module, by the name its parent's listing prints.
+run: hd doc tax
+stdout: # Module `tax`
+stdout:
+stdout: Sales tax.
+stdout:
+stdout: tax.vat  pub fn vat(cents: i32) -> i32  The tax on `cents`, at 20 percent.
+# `dep` lists each dependency: key, version, root summary.
+run: hd doc dep
+stdout: dep.money  local  Money helpers.
+# `dep.KEY` is the dependency's root module, with no `.pkg`.
+run: hd doc dep.money
+stdout: # Module `dep.money`
+stdout:
+stdout: Money helpers.
+stdout:
+stdout: dep.money.cents  pub fn cents(units: i32) -> i32  Converts whole units to cents.
+run: hd doc dep.money.cents
+stdout: ## `cents`
+stdout:
+stdout: ```hd
+stdout: pub fn cents(units: i32) -> i32
+stdout: ```
+stdout:
+stdout: Converts whole units to cents.

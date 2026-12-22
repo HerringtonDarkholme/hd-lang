@@ -26,7 +26,6 @@ xs.sort()
 assert_equal(&xs, &[1, 2, 3])
 ```
 
-<a id="DriftOrder"></a>
 ## `DriftOrder`
 
 ```hd
@@ -36,9 +35,6 @@ pub trait DriftOrder[T]:
 
 How the sort decides that one item goes before another; it is the plumbing behind `sort` and `sort_by`, not something to implement.
 
-<h3 id="DriftOrder.less"><code>fn less(&amp;mut self, left: &amp;T, right: &amp;T) -&gt; bool</code></h3>
-
-<a id="sort_storage"></a>
 ## `sort_storage`
 
 ```hd
@@ -47,7 +43,6 @@ pub fn sort_storage[T < Ord](items: Ptr[T], size: usize) -> void
 
 Sorts raw storage in place by `Ord`; `List.sort` calls it, so call that instead.
 
-<a id="sort_storage_by"></a>
 ## `sort_storage_by`
 
 ```hd
@@ -60,13 +55,10 @@ pub fn sort_storage_by[T, F < FnMut(&T, &T) -> Ordering](
 
 Sorts raw storage in place with a comparison function; `List.sort_by` calls it, so call that instead.
 
-<a id="drift_sort"></a>
 ## `drift_sort`
 
 ```hd
 pub fn drift_sort[T, O < DriftOrder[T]](items: Ptr[T], size: usize, by: &mut O) -> void
 ```
 
-Sorts raw storage in place with any [`DriftOrder`]; the shared core of the sort functions, not for direct use.
-
-Reference: [std.collections.sort](https://herringtondarkholme.github.io/hd-lang/std/collections.html)
+Sorts raw storage in place with any `std.collections.sort.DriftOrder`; the shared core of the sort functions, not for direct use.

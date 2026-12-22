@@ -4,12 +4,12 @@ Search, capture, replace and split text with regular expressions.
 
 ## Compiling and reusing a pattern
 
-Compile a [`Regex`] once with `Regex::new` and reuse it.
-Use [`escape`] to match user text literally.
+Compile a `std.regex.Regex` once with `Regex::new` and reuse it.
+Use `std.regex.escape` to match user text literally.
 
-- Test for a match with [`Regex.is_match`].
-- Locate a match with [`Regex.find`] or read groups with [`Regex.captures`].
-- Edit all matches with [`Regex.replace_all`].
+- Test for a match with `std.regex.Regex.is_match`.
+- Locate a match with `std.regex.Regex.find` or read groups with `std.regex.Regex.captures`.
+- Edit all matches with `std.regex.Regex.replace_all`.
 
 ## Pattern syntax
 
@@ -39,7 +39,6 @@ assert_equal(caps.get(2).unwrap().text, "12")
 assert_equal(re.replace_all("2026-12 and 2027-01", "\${month}/\${year}"), "12/2026 and 01/2027")
 ```
 
-<a id="Regex"></a>
 ## `Regex`
 
 ```hd
@@ -51,8 +50,8 @@ A compiled regular expression.
 
 It is immutable and cheap to clone, and every search takes time linear in
 the text. Compile once, outside loops. Methods that find things return byte
-offsets and the matched text in a [`Match`]; those with groups return
-[`Captures`].
+offsets and the matched text in a `std.regex.Match`; those with groups return
+`std.regex.Captures`.
 
 ### Examples
 
@@ -64,9 +63,11 @@ assert(re.is_match("room 42"))
 assert_equal(re.find("room 42").unwrap().text, "42")
 ```
 
-`impl Regex`
+### `Regex.new`
 
-<h3 id="Regex.new"><code>pub fn new(pattern: string) -&gt; Result[Regex, RegexError]</code></h3>
+```hd
+pub fn new(pattern: string) -> Result[Regex, RegexError]
+```
 
 Compiles `pattern`.
 
@@ -75,7 +76,7 @@ typed.
 
 #### Errors
 
-Returns a [`RegexError`] with the byte position of the first problem: an
+Returns a `std.regex.RegexError` with the byte position of the first problem: an
 unbalanced paren or bracket, a bad escape, range or repeat count, a
 group form RE2 does not support (such as lookahead), a duplicate group
 name, or a pattern that compiles to too large a program.
@@ -91,7 +92,11 @@ assert_equal(Regex::new("*a").err().unwrap(), RegexError.NothingToRepeat(0))
 assert(Regex::new("(?=a)").is_err())
 ```
 
-<h3 id="Regex.capture_names"><code>pub fn capture_names(&amp;self) -&gt; List[string?]</code></h3>
+### `Regex.capture_names`
+
+```hd
+pub fn capture_names(&self) -> List[string?]
+```
 
 Returns each group's name by index; unnamed groups, and group 0, are
 `.None`.
@@ -105,7 +110,11 @@ re := Regex::new("(?P<a>x)(y)").unwrap()
 assert_equal(re.capture_names(), [.None, .Some("a"), .None])
 ```
 
-<h3 id="Regex.pattern"><code>pub fn pattern(&amp;self) -&gt; string</code></h3>
+### `Regex.pattern`
+
+```hd
+pub fn pattern(&self) -> string
+```
 
 Returns the source text the regex was compiled from.
 
@@ -117,7 +126,11 @@ use std.regex.Regex
 assert_equal(Regex::new("a+").unwrap().pattern(), "a+")
 ```
 
-<h3 id="Regex.is_match"><code>pub fn is_match(&amp;self, text: string) -&gt; bool</code></h3>
+### `Regex.is_match`
+
+```hd
+pub fn is_match(&self, text: string) -> bool
+```
 
 Tells whether the regex matches anywhere in `text`.
 
@@ -134,7 +147,11 @@ assert(re.is_match("123"))
 assert(!re.is_match("12a"))
 ```
 
-<h3 id="Regex.find"><code>pub fn find(&amp;self, text: string) -&gt; Match?</code></h3>
+### `Regex.find`
+
+```hd
+pub fn find(&self, text: string) -> Match?
+```
 
 Returns the leftmost match in `text`, or `.None`.
 
@@ -152,7 +169,11 @@ assert_equal(re.find("xab").unwrap().text, "a")
 assert(Regex::new("z").unwrap().find("abc").is_none())
 ```
 
-<h3 id="Regex.find_at"><code>pub fn find_at(&amp;self, text: string, start: usize) -&gt; Match?</code></h3>
+### `Regex.find_at`
+
+```hd
+pub fn find_at(&self, text: string, start: usize) -> Match?
+```
 
 Returns the first match at or after byte offset `start`, still seeing
 the text before it.
@@ -170,7 +191,11 @@ assert_equal(found.text, "34")
 assert_equal(found.start, 3)
 ```
 
-<h3 id="Regex.find_all"><code>pub fn find_all(&amp;self, text: string) -&gt; Matches</code></h3>
+### `Regex.find_all`
+
+```hd
+pub fn find_all(&self, text: string) -> Matches
+```
 
 Returns an iterator over every non-overlapping match, left to right.
 
@@ -187,11 +212,15 @@ numbers := re.find_all("a1 b22 c333").map(fn(m): m.text).collect::[List[string]]
 assert_equal(numbers, ["1", "22", "333"])
 ```
 
-<h3 id="Regex.captures"><code>pub fn captures(&amp;self, text: string) -&gt; Captures?</code></h3>
+### `Regex.captures`
+
+```hd
+pub fn captures(&self, text: string) -> Captures?
+```
 
 Returns the groups of the leftmost match, or `.None`.
 
-Capturing costs more than [`Regex.find`]; use [`Regex.is_match`] or `find` when you need
+Capturing costs more than `std.regex.Regex.find`; use `std.regex.Regex.is_match` or `find` when you need
 no groups.
 
 #### Examples
@@ -206,7 +235,11 @@ assert_equal(caps.get(1).unwrap().text, "ada")
 assert_equal(caps.get(2).unwrap().text, "example")
 ```
 
-<h3 id="Regex.captures_at"><code>pub fn captures_at(&amp;self, text: string, start: usize) -&gt; Captures?</code></h3>
+### `Regex.captures_at`
+
+```hd
+pub fn captures_at(&self, text: string, start: usize) -> Captures?
+```
 
 Returns the groups of the first match at or after byte offset `start`,
 seeing the whole text.
@@ -221,7 +254,11 @@ caps := re.captures_at("a1 b2", 2).unwrap()
 assert_equal(caps.get(1).unwrap().text, "b")
 ```
 
-<h3 id="Regex.decode"><code>pub fn decode[T &lt; Deserialize](self, text: string) -&gt; Result[T, RegexError]</code></h3>
+### `Regex.decode`
+
+```hd
+pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]
+```
 
 Reads the first match into a record, one named group per field.
 
@@ -234,7 +271,11 @@ Returns `.NoMatch` when the text does not match, `.MissingGroup` when a field
 has no group, and `.WrongType` when a group's text does not convert.
 
 
-<h3 id="Regex.captures_all"><code>pub fn captures_all(&amp;self, text: string) -&gt; CaptureMatches</code></h3>
+### `Regex.captures_all`
+
+```hd
+pub fn captures_all(&self, text: string) -> CaptureMatches
+```
 
 Returns an iterator over the groups of every non-overlapping match.
 
@@ -248,7 +289,11 @@ keys := re.captures_all("a=1, b=2").map(fn(c): c.name("k").unwrap().text).collec
 assert_equal(keys, ["a", "b"])
 ```
 
-<h3 id="Regex.replace"><code>pub fn replace[R &lt; Replacer](&amp;self, text: string, replacement: R) -&gt; string</code></h3>
+### `Regex.replace`
+
+```hd
+pub fn replace[R < Replacer](&self, text: string, replacement: R) -> string
+```
 
 Returns `text` with its first match replaced.
 
@@ -265,7 +310,11 @@ re := Regex::new("([a-z]+) ([a-z]+)").unwrap()
 assert_equal(re.replace("hello world, foo bar", "\$2 \$1"), "world hello, foo bar")
 ```
 
-<h3 id="Regex.replace_all"><code>pub fn replace_all[R &lt; Replacer](&amp;self, text: string, replacement: R) -&gt; string</code></h3>
+### `Regex.replace_all`
+
+```hd
+pub fn replace_all[R < Replacer](&self, text: string, replacement: R) -> string
+```
 
 Returns `text` with every non-overlapping match replaced.
 
@@ -283,7 +332,11 @@ assert_equal(re.replace_all("education", "_"), "_d_c_t__n")
 assert_equal(re.replace_all("education", "\$\$"), "\$d\$c\$t\$\$n")
 ```
 
-<h3 id="Regex.split"><code>pub fn split(&amp;self, text: string) -&gt; Split</code></h3>
+### `Regex.split`
+
+```hd
+pub fn split(&self, text: string) -> Split
+```
 
 Returns an iterator over the pieces of `text` between the matches.
 
@@ -301,7 +354,8 @@ parts := re.split("a , b,c").collect::[List[string]]()
 assert_equal(parts, ["a", "b", "c"])
 ```
 
-<a id="Match"></a>
+- `impl Debug for Regex`
+
 ## `Match`
 
 ```hd
@@ -324,7 +378,6 @@ assert_equal(found.end, 5)
 assert_equal(found.text, "bbb")
 ```
 
-<a id="Match.start"></a>
 ### `Match.start`
 
 ```hd
@@ -333,7 +386,6 @@ pub start: usize
 
 The byte offset where the match starts.
 
-<a id="Match.end"></a>
 ### `Match.end`
 
 ```hd
@@ -342,7 +394,6 @@ pub end: usize
 
 The byte offset one past the match's end.
 
-<a id="Match.text"></a>
 ### `Match.text`
 
 ```hd
@@ -351,7 +402,9 @@ pub text: string
 
 The matched text.
 
-<a id="Captures"></a>
+- `impl Debug for Match` (derived)
+- `impl Eq for Match` (derived)
+
 ## `Captures`
 
 ```hd
@@ -362,7 +415,7 @@ pub struct Captures:
 The groups of one match: group 0 is the whole match, then each `(...)` in
 order.
 
-Read a group by number with [`Captures.get`] or by name with [`Captures.name`]. A group that did
+Read a group by number with `std.regex.Captures.get` or by name with `std.regex.Captures.name`. A group that did
 not take part in the match is `.None`.
 
 ### Examples
@@ -376,28 +429,44 @@ assert_equal(caps.get(1).unwrap().text, "a")
 assert(caps.get(2).is_none())
 ```
 
-`impl Captures`
+### `Captures.len`
 
-<h3 id="Captures.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
+```hd
+pub fn len(&self) -> usize
+```
 
 Returns the number of groups, counting the whole match as group 0.
 
 
-<h3 id="Captures.get"><code>pub fn get(&amp;self, index: usize) -&gt; Match?</code></h3>
+### `Captures.get`
+
+```hd
+pub fn get(&self, index: usize) -> Match?
+```
 
 Returns group `index`, or `.None` when it took no part in the match or does not exist.
 
 
-<h3 id="Captures.name"><code>pub fn name(&amp;self, name: string) -&gt; Match?</code></h3>
+### `Captures.name`
+
+```hd
+pub fn name(&self, name: string) -> Match?
+```
 
 Returns the group called `name`, or `.None` when it took no part or there is no such group.
 
 
-<h3 id="Captures.decode"><code>pub fn decode[T &lt; Deserialize](self) -&gt; Result[T, RegexError]</code></h3>
+### `Captures.decode`
+
+```hd
+pub fn decode[T < Deserialize](self) -> Result[T, RegexError]
+```
 
 Decodes this capture set as a record through its Deserialize implementation.
 
-<a id="Matches"></a>
+- `impl Drop for Captures`
+- `impl Debug for Captures`
+
 ## `Matches`
 
 ```hd
@@ -405,10 +474,11 @@ pub struct Matches:
     # private fields omitted
 ```
 
-The iterator that [`Regex.find_all`] returns, of [`Match`] values.
+The iterator that `std.regex.Regex.find_all` returns, of `std.regex.Match` values.
 
 
-<a id="CaptureMatches"></a>
+- `impl Iterator[Match] for Matches`
+
 ## `CaptureMatches`
 
 ```hd
@@ -416,10 +486,11 @@ pub struct CaptureMatches:
     # private fields omitted
 ```
 
-The iterator that [`Regex.captures_all`] returns, of [`Captures`] values.
+The iterator that `std.regex.Regex.captures_all` returns, of `std.regex.Captures` values.
 
 
-<a id="Split"></a>
+- `impl Iterator[Captures] for CaptureMatches`
+
 ## `Split`
 
 ```hd
@@ -427,10 +498,11 @@ pub struct Split:
     # private fields omitted
 ```
 
-The iterator that [`Regex.split`] returns, of the pieces between matches.
+The iterator that `std.regex.Regex.split` returns, of the pieces between matches.
 
 
-<a id="RegexError"></a>
+- `impl Iterator[string] for Split`
+
 ## `RegexError`
 
 ```hd
@@ -480,7 +552,11 @@ error := Regex::new("(a").err().unwrap()
 assert_equal(error, RegexError.MissingParen(0))
 ```
 
-<a id="Replacer"></a>
+- `impl Display for RegexError`
+- `impl Error for RegexError`
+- `impl Debug for RegexError` (derived)
+- `impl Eq for RegexError` (derived)
+
 ## `Replacer`
 
 ```hd
@@ -489,7 +565,7 @@ pub trait Replacer:
     fn no_expansion(&mut self) -> string?
 ```
 
-What [`Regex.replace`] and [`Regex.replace_all`] accept as a replacement: a template string
+What `std.regex.Regex.replace` and `std.regex.Regex.replace_all` accept as a replacement: a template string
 or a function.
 
 A string is a template. `$1` and `${name}` insert a group, and `$$` inserts
@@ -511,19 +587,26 @@ assert_equal(re.replace_all("1 and 20", doubled), "2 and 40")
 assert_equal(re.replace_all("1 and 20", "<\$0>"), "<1> and <20>")
 ```
 
-<h3 id="Replacer.replace_append"><code>fn replace_append(&amp;mut self, captures: &amp;Captures, output: &amp;mut StringBuilder) -&gt; void</code></h3>
+### `Replacer.replace_append`
+
+```hd
+fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void
+```
 
 Appends the replacement for one match to `output`.
 
 Implement it for a stateful replacer; most code passes a string or a function.
 
 
-<h3 id="Replacer.no_expansion"><code>fn no_expansion(&amp;mut self) -&gt; string?</code></h3>
+### `Replacer.no_expansion`
+
+```hd
+fn no_expansion(&mut self) -> string?
+```
 
 Returns the replacement when it never refers to a group, so the search can skip capture tracking.
 
 
-<a id="escape"></a>
 ## `escape`
 
 ```hd
@@ -546,5 +629,3 @@ assert_equal(pattern, r"a\.b")
 assert(Regex::new(pattern).unwrap().is_match("a.b"))
 assert(!Regex::new(pattern).unwrap().is_match("axb"))
 ```
-
-Reference: [std.regex](https://herringtondarkholme.github.io/hd-lang/std/regex.html)

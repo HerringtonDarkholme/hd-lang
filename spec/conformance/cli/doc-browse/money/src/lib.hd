@@ -1,0 +1,5 @@
+## Money helpers.
+
+## Converts whole units to cents.
+pub fn cents(units: i32) -> i32:
+    units * 100

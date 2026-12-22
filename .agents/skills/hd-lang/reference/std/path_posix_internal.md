@@ -2,7 +2,6 @@
 
 Pure POSIX path operations, independent of the host's path dialect.
 
-<a id="is_absolute"></a>
 ## `is_absolute`
 
 ```hd
@@ -24,7 +23,6 @@ assert(posix.is_absolute(Path("/etc/hosts")))
 assert(!posix.is_absolute(Path("etc/hosts")))
 ```
 
-<a id="join"></a>
 ## `join`
 
 ```hd
@@ -46,7 +44,6 @@ assert_equal(posix.join(Path("/srv"), "app"), Path("/srv/app"))
 assert_equal(posix.join(Path("/srv"), "/etc"), Path("/etc"))
 ```
 
-<a id="parent"></a>
 ## `parent`
 
 ```hd
@@ -68,7 +65,6 @@ assert_equal(posix.parent(Path("/srv/app/a.log")), .Some(Path("/srv/app")))
 assert_equal(posix.parent(Path("/")), .None)
 ```
 
-<a id="file_name"></a>
 ## `file_name`
 
 ```hd
@@ -90,7 +86,6 @@ assert_equal(posix.file_name(Path("/srv/report.csv")), .Some("report.csv"))
 assert_equal(posix.file_name(Path("..")), .None)
 ```
 
-<a id="extension"></a>
 ## `extension`
 
 ```hd
@@ -112,7 +107,6 @@ assert_equal(posix.extension(Path("a.tar.gz")), .Some("gz"))
 assert_equal(posix.extension(Path(".bashrc")), .None)
 ```
 
-<a id="file_stem"></a>
 ## `file_stem`
 
 ```hd
@@ -131,7 +125,6 @@ use std.path.posix
 assert_equal(posix.file_stem(Path("data/report.csv")), .Some("report"))
 ```
 
-<a id="with_extension"></a>
 ## `with_extension`
 
 ```hd
@@ -154,7 +147,6 @@ assert_equal(posix.with_extension(Path("notes/a.md"), "html"), Path("notes/a.htm
 assert_equal(posix.with_extension(Path("notes/a.md"), ""), Path("notes/a"))
 ```
 
-<a id="normalize"></a>
 ## `normalize`
 
 ```hd
@@ -176,7 +168,6 @@ use std.path.posix
 assert_equal(posix.normalize(Path("a/./b/../c")), Path("a/c"))
 ```
 
-<a id="strip_prefix"></a>
 ## `strip_prefix`
 
 ```hd
@@ -198,7 +189,6 @@ assert_equal(posix.strip_prefix(Path("/srv/app/a.log"), Path("/srv/app")), .Some
 assert_equal(posix.strip_prefix(Path("/srv/x"), Path("/srv/app")), .None)
 ```
 
-<a id="relative_to"></a>
 ## `relative_to`
 
 ```hd
@@ -219,10 +209,8 @@ use std.path.posix
 assert_equal(posix.relative_to(Path("/srv/app/a"), Path("/srv/app/b")), .Some(Path("../a")))
 ```
 
-<a id="absolute_at"></a>
 ## `absolute_at`
 
 ```hd
 pub fn absolute_at(path: Path, base: Path) -> Path
 ```
-

@@ -2,7 +2,6 @@
 
 The Windows path prefix and component parser behind `std.path`.
 
-<a id="Prefix"></a>
 ## `Prefix`
 
 ```hd
@@ -13,42 +12,36 @@ pub struct Prefix:
     pub disk: bool = false
 ```
 
-<a id="separator"></a>
 ## `separator`
 
 ```hd
 pub fn separator(byte: u8, verbatim: bool = false) -> bool
 ```
 
-<a id="prefix"></a>
 ## `prefix`
 
 ```hd
 pub fn prefix(text: string) -> Prefix
 ```
 
-<a id="ranges"></a>
 ## `ranges`
 
 ```hd
 pub fn ranges(text: string, head: Prefix) -> List[(usize, usize)]
 ```
 
-<a id="parts"></a>
 ## `parts`
 
 ```hd
 pub fn parts(text: string, head: Prefix) -> List[string]
 ```
 
-<a id="prefix_key"></a>
 ## `prefix_key`
 
 ```hd
 pub fn prefix_key(text: string, head: Prefix) -> string
 ```
 
-<a id="is_absolute"></a>
 ## `is_absolute`
 
 ```hd
@@ -71,7 +64,6 @@ assert(windows.is_absolute(Path("C:\\Users")))
 assert(!windows.is_absolute(Path("C:Users")))
 ```
 
-<a id="join"></a>
 ## `join`
 
 ```hd
@@ -92,7 +84,6 @@ use std.path.windows
 assert_equal(windows.join(Path("C:\\srv"), "app"), Path("C:\\srv\\app"))
 ```
 
-<a id="parent"></a>
 ## `parent`
 
 ```hd
@@ -113,7 +104,6 @@ use std.path.windows
 assert_equal(windows.parent(Path("C:\\srv\\a.log")), .Some(Path("C:\\srv")))
 ```
 
-<a id="file_name"></a>
 ## `file_name`
 
 ```hd
@@ -134,7 +124,6 @@ use std.path.windows
 assert_equal(windows.file_name(Path("C:\\srv\\report.csv")), .Some("report.csv"))
 ```
 
-<a id="extension"></a>
 ## `extension`
 
 ```hd
@@ -155,7 +144,6 @@ use std.path.windows
 assert_equal(windows.extension(Path("C:\\a.tar.gz")), .Some("gz"))
 ```
 
-<a id="file_stem"></a>
 ## `file_stem`
 
 ```hd
@@ -174,7 +162,6 @@ use std.path.windows
 assert_equal(windows.file_stem(Path("C:\\data\\report.csv")), .Some("report"))
 ```
 
-<a id="with_extension"></a>
 ## `with_extension`
 
 ```hd
@@ -196,7 +183,6 @@ use std.path.windows
 assert_equal(windows.with_extension(Path("C:\\a.md"), "html"), Path("C:\\a.html"))
 ```
 
-<a id="normalize"></a>
 ## `normalize`
 
 ```hd
@@ -218,7 +204,6 @@ use std.path.windows
 assert_equal(windows.normalize(Path("C:\\a\\.\\b\\..\\c")), Path("C:\\a\\c"))
 ```
 
-<a id="strip_prefix"></a>
 ## `strip_prefix`
 
 ```hd
@@ -239,7 +224,6 @@ use std.path.windows
 assert_equal(windows.strip_prefix(Path("C:\\srv\\a.log"), Path("C:\\srv")), .Some(Path("a.log")))
 ```
 
-<a id="relative_to"></a>
 ## `relative_to`
 
 ```hd
@@ -259,4 +243,3 @@ use std.path.windows
 
 assert_equal(windows.relative_to(Path("C:\\srv\\a"), Path("C:\\srv\\b")), .Some(Path("..\\a")))
 ```
-

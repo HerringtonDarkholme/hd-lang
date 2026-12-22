@@ -2,7 +2,6 @@
 
 Fixed values of the shop.
 
-<a id="ANSWER"></a>
 ## `ANSWER`
 
 ```hd
@@ -11,7 +10,6 @@ pub let ANSWER: u32
 
 The answer to every question.
 
-<a id="SEPARATOR"></a>
 ## `SEPARATOR`
 
 ```hd

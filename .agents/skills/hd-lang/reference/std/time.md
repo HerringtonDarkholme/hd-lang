@@ -6,21 +6,21 @@ Measure elapsed time, read the clock and work with calendar dates.
 
 | Type | When to use it |
 |---|---|
-| [`Duration`] | Represent a length of time such as `250ms`, `5s` or `1h30min`. |
-| [`Instant`] | Measure elapsed time on the monotonic clock, which only moves forward. |
-| [`Timestamp`] | Store, send or display a point in UTC wall time. |
-| [`Date`], [`DateTime`] | Represent a calendar date, with or without a time. |
+| `std.time.Duration` | Represent a length of time such as `250ms`, `5s` or `1h30min`. |
+| `std.time.Instant` | Measure elapsed time on the monotonic clock, which only moves forward. |
+| `std.time.Timestamp` | Store, send or display a point in UTC wall time. |
+| `std.time.Date`, `std.time.DateTime` | Represent a calendar date, with or without a time. |
 
 ## Reading time and waiting
 
-- Call [`monotonic`] before starting work and [`elapsed`] afterwards to get a [`Duration`].
-- Pass a duration to [`sleep`] to wait.
-- Read the wall clock with [`now`] and display it with [`Timestamp.to_rfc3339`].
+- Call `std.time.monotonic` before starting work and `std.time.elapsed` afterwards to get a `std.time.Duration`.
+- Pass a duration to `std.time.sleep` to wait.
+- Read the wall clock with `std.time.now` and display it with `std.time.Timestamp.to_rfc3339`.
 
 ## Clocks in tests
 
 A function that reads the clock or sleeps declares `$ Clock`. A program
-run by `hd` gets the real [`Clock`]. In a test, install [`ManualClock`].
+run by `hd` gets the real `std.time.Clock`. In a test, install `std.time.ManualClock`.
 It advances only when the code under test sleeps, keeping tests fast and
 repeatable.
 
@@ -41,7 +41,6 @@ $.with(Clock=clock):
     assert_equal(at, "1970-01-01T00:01:30Z")
 ```
 
-<a id="Duration"></a>
 ## `Duration`
 
 ```hd
@@ -54,7 +53,7 @@ A length of time, counted in whole nanoseconds and never negative.
 Write one with a literal suffix (`250ms`, `5s`, `90minutes`, `2h`) or with a
 constructor such as `Duration::from_micros`. Durations add, subtract,
 compare and scale, and they print in a short form such as `1h30min` or
-`250ms`. Use `checked_sub`, [`Duration.saturating_sub`] or [`Duration.abs_diff`] when the order is
+`250ms`. Use `checked_sub`, `std.time.Duration.saturating_sub` or `std.time.Duration.abs_diff` when the order is
 not certain.
 
 ### Panics
@@ -74,11 +73,13 @@ assert_equal(wait * 3, 6s)
 assert_equal("1h30m".parse::[Duration](), .Ok(5400s))
 ```
 
-`impl Duration`
+### `Duration.milliseconds`
 
-<h3 id="Duration.milliseconds"><code>pub fn milliseconds(count: i64) -&gt; Duration</code></h3>
+```hd
+pub fn milliseconds(count: i64) -> Duration
+```
 
-Returns a [`Duration`] of `count` milliseconds.
+Returns a `std.time.Duration` of `count` milliseconds.
 
 Use it when the count is a variable. For a fixed length, the literal
 `250ms` reads better.
@@ -97,9 +98,13 @@ use std.time.{Duration, ms}
 assert_equal(Duration::milliseconds(250), 250ms)
 ```
 
-<h3 id="Duration.seconds"><code>pub fn seconds(count: i64) -&gt; Duration</code></h3>
+### `Duration.seconds`
 
-Returns a [`Duration`] of `count` seconds.
+```hd
+pub fn seconds(count: i64) -> Duration
+```
+
+Returns a `std.time.Duration` of `count` seconds.
 
 Use it when the count is a variable. For a fixed length, the literal
 `5s` reads better.
@@ -119,9 +124,13 @@ timeout := Duration::seconds(30)
 assert_equal(timeout, 30s)
 ```
 
-<h3 id="Duration.from_secs_f64"><code>pub fn from_secs_f64(secs: f64) -&gt; Duration</code></h3>
+### `Duration.from_secs_f64`
 
-Returns the [`Duration`] nearest to `secs` seconds, rounded to a
+```hd
+pub fn from_secs_f64(secs: f64) -> Duration
+```
+
+Returns the `std.time.Duration` nearest to `secs` seconds, rounded to a
 nanosecond.
 
 Use it when the length comes from a floating-point calculation. Ties
@@ -141,7 +150,11 @@ use std.time.{Duration, ms}
 assert_equal(Duration::from_secs_f64(1.5), 1500ms)
 ```
 
-<h3 id="Duration.checked_add"><code>pub fn checked_add(self, rhs: Duration) -&gt; Duration?</code></h3>
+### `Duration.checked_add`
+
+```hd
+pub fn checked_add(self, rhs: Duration) -> Duration?
+```
 
 Adds two durations, or returns `.None` when the sum does not fit.
 
@@ -158,9 +171,13 @@ use std.time.{ms, s}
 assert_equal(2s.checked_add(500ms), .Some(2500ms))
 ```
 
-<h3 id="Duration.saturating_add"><code>pub fn saturating_add(self, rhs: Duration) -&gt; Duration</code></h3>
+### `Duration.saturating_add`
 
-Adds two durations, stopping at the largest length a [`Duration`] can
+```hd
+pub fn saturating_add(self, rhs: Duration) -> Duration
+```
+
+Adds two durations, stopping at the largest length a `std.time.Duration` can
 hold.
 
 #### Panics
@@ -174,7 +191,11 @@ use std.time.{s}
 assert_equal(1s.saturating_add(1s), 2s)
 ```
 
-<h3 id="Duration.checked_mul"><code>pub fn checked_mul(self, rhs: u32) -&gt; Duration?</code></h3>
+### `Duration.checked_mul`
+
+```hd
+pub fn checked_mul(self, rhs: u32) -> Duration?
+```
 
 Multiplies by a whole number, or returns `.None` when the result does
 not fit.
@@ -186,7 +207,11 @@ use std.time.{ms, s}
 assert_equal(250ms.checked_mul(4), .Some(1s))
 ```
 
-<h3 id="Duration.checked_div"><code>pub fn checked_div(self, rhs: u32) -&gt; Duration?</code></h3>
+### `Duration.checked_div`
+
+```hd
+pub fn checked_div(self, rhs: u32) -> Duration?
+```
 
 Divides by a whole number, or returns `.None` when dividing by zero.
 
@@ -200,7 +225,11 @@ assert_equal(1s.checked_div(4), .Some(250ms))
 assert_equal(1s.checked_div(0), .None)
 ```
 
-<h3 id="Duration.abs_diff"><code>pub fn abs_diff(self, rhs: Duration) -&gt; Duration</code></h3>
+### `Duration.abs_diff`
+
+```hd
+pub fn abs_diff(self, rhs: Duration) -> Duration
+```
 
 Returns the gap between two durations, whichever is longer.
 
@@ -214,7 +243,11 @@ assert_equal(2s.abs_diff(5s), 3s)
 assert_equal(5s.abs_diff(2s), 3s)
 ```
 
-<h3 id="Duration.as_secs_f64"><code>pub fn as_secs_f64(self) -&gt; f64</code></h3>
+### `Duration.as_secs_f64`
+
+```hd
+pub fn as_secs_f64(self) -> f64
+```
 
 Returns the length in seconds as a floating-point number.
 
@@ -228,7 +261,11 @@ use std.time.{ms}
 assert_equal(1500ms.as_secs_f64(), 1.5)
 ```
 
-<h3 id="Duration.div_duration"><code>pub fn div_duration(self, rhs: Duration) -&gt; f64</code></h3>
+### `Duration.div_duration`
+
+```hd
+pub fn div_duration(self, rhs: Duration) -> f64
+```
 
 Returns how many times `rhs` fits in this duration, as a float.
 
@@ -246,7 +283,11 @@ use std.time.{s}
 assert_equal(3s.div_duration(2s), 1.5)
 ```
 
-<h3 id="Duration.checked_sub"><code>pub fn checked_sub(self, rhs: Duration) -&gt; Duration?</code></h3>
+### `Duration.checked_sub`
+
+```hd
+pub fn checked_sub(self, rhs: Duration) -> Duration?
+```
 
 Subtracts `rhs`, or returns `.None` when `rhs` is longer.
 
@@ -262,7 +303,11 @@ assert_equal(5s.checked_sub(2s), .Some(3s))
 assert_equal(2s.checked_sub(5s), .None)
 ```
 
-<h3 id="Duration.saturating_sub"><code>pub fn saturating_sub(self, rhs: Duration) -&gt; Duration</code></h3>
+### `Duration.saturating_sub`
+
+```hd
+pub fn saturating_sub(self, rhs: Duration) -> Duration
+```
 
 Subtracts `rhs`, or returns zero when `rhs` is longer.
 
@@ -276,7 +321,11 @@ assert_equal(5s.saturating_sub(2s), 3s)
 assert_equal(2s.saturating_sub(5s), 0s)
 ```
 
-<h3 id="Duration.as_milliseconds"><code>pub fn as_milliseconds(self) -&gt; i64</code></h3>
+### `Duration.as_milliseconds`
+
+```hd
+pub fn as_milliseconds(self) -> i64
+```
 
 Returns the whole milliseconds in the duration, dropping any smaller
 part.
@@ -290,11 +339,13 @@ use std.time.{Duration}
 assert_equal(Duration::from_micros(1999).as_milliseconds(), 1)
 ```
 
-`impl Duration`
+### `Duration.from_micros`
 
-<h3 id="Duration.from_micros"><code>pub fn from_micros(count: i64) -&gt; Duration</code></h3>
+```hd
+pub fn from_micros(count: i64) -> Duration
+```
 
-Returns a [`Duration`] of `count` microseconds.
+Returns a `std.time.Duration` of `count` microseconds.
 
 #### Panics
 
@@ -310,9 +361,13 @@ use std.time.{Duration, ms}
 assert_equal(Duration::from_micros(1500), 1500ms.checked_div(1000).unwrap())
 ```
 
-<h3 id="Duration.from_nanos"><code>pub fn from_nanos(count: i64) -&gt; Duration</code></h3>
+### `Duration.from_nanos`
 
-Returns a [`Duration`] of `count` nanoseconds.
+```hd
+pub fn from_nanos(count: i64) -> Duration
+```
+
+Returns a `std.time.Duration` of `count` nanoseconds.
 
 #### Panics
 
@@ -328,7 +383,11 @@ use std.time.{Duration, ms}
 assert_equal(Duration::from_nanos(1_000_000), 1ms)
 ```
 
-<h3 id="Duration.as_micros"><code>pub fn as_micros(self) -&gt; i64</code></h3>
+### `Duration.as_micros`
+
+```hd
+pub fn as_micros(self) -> i64
+```
 
 Returns the whole microseconds in the duration, dropping any smaller
 part.
@@ -340,7 +399,11 @@ use std.time.{Duration}
 assert_equal(Duration::from_nanos(2500).as_micros(), 2)
 ```
 
-<h3 id="Duration.as_nanos"><code>pub fn as_nanos(self) -&gt; i64</code></h3>
+### `Duration.as_nanos`
+
+```hd
+pub fn as_nanos(self) -> i64
+```
 
 Returns the whole length in nanoseconds.
 
@@ -351,7 +414,11 @@ use std.time.{Duration}
 assert_equal(Duration::from_micros(2).as_nanos(), 2000)
 ```
 
-<h3 id="Duration.subsec_millis"><code>pub fn subsec_millis(self) -&gt; u32</code></h3>
+### `Duration.subsec_millis`
+
+```hd
+pub fn subsec_millis(self) -> u32
+```
 
 Returns the whole milliseconds past the last whole second.
 
@@ -362,7 +429,11 @@ use std.time.{ms}
 assert_equal(2750ms.subsec_millis(), 750)
 ```
 
-<h3 id="Duration.subsec_micros"><code>pub fn subsec_micros(self) -&gt; u32</code></h3>
+### `Duration.subsec_micros`
+
+```hd
+pub fn subsec_micros(self) -> u32
+```
 
 Returns the whole microseconds past the last whole second.
 
@@ -373,7 +444,11 @@ use std.time.{Duration}
 assert_equal(Duration::from_micros(1500500).subsec_micros(), 500500)
 ```
 
-<h3 id="Duration.subsec_nanos"><code>pub fn subsec_nanos(self) -&gt; u32</code></h3>
+### `Duration.subsec_nanos`
+
+```hd
+pub fn subsec_nanos(self) -> u32
+```
 
 Returns the nanoseconds past the last whole second.
 
@@ -384,7 +459,11 @@ use std.time.{Duration}
 assert_equal(Duration::from_nanos(1000000500).subsec_nanos(), 500)
 ```
 
-<h3 id="Duration.is_zero"><code>pub fn is_zero(self) -&gt; bool</code></h3>
+### `Duration.is_zero`
+
+```hd
+pub fn is_zero(self) -> bool
+```
 
 Tells whether the duration is zero.
 
@@ -396,7 +475,11 @@ assert(0s.is_zero())
 assert(!Duration::from_nanos(1).is_zero())
 ```
 
-<h3 id="Duration.mul_f64"><code>pub fn mul_f64(self, factor: f64) -&gt; Duration</code></h3>
+### `Duration.mul_f64`
+
+```hd
+pub fn mul_f64(self, factor: f64) -> Duration
+```
 
 Multiplies by a float, rounding to the nearest nanosecond.
 
@@ -415,7 +498,11 @@ use std.time.{s}
 assert_equal(2s.mul_f64(1.5), 3s)
 ```
 
-<h3 id="Duration.div_f64"><code>pub fn div_f64(self, divisor: f64) -&gt; Duration</code></h3>
+### `Duration.div_f64`
+
+```hd
+pub fn div_f64(self, divisor: f64) -> Duration
+```
 
 Divides by a float, rounding to the nearest nanosecond.
 
@@ -432,7 +519,21 @@ use std.time.{ms, s}
 assert_equal(3s.div_f64(2.0), 1500ms)
 ```
 
-<a id="Timestamp"></a>
+- `impl Cli for Duration`
+- `impl Parse for Duration`
+- `impl Add[Duration] for Duration`
+- `impl Mul[u32] for Duration`
+- `impl Div[u32] for Duration`
+- `impl Sub[Duration] for Duration`
+- `impl Display for Duration`
+- `impl Debug for Duration`
+- `impl Eq for Duration`
+- `impl Hash for Duration`
+- `impl PartialOrd for Duration`
+- `impl Ord for Duration`
+- `impl Serialize for Duration`
+- `impl Deserialize for Duration`
+
 ## `Timestamp`
 
 ```hd
@@ -444,9 +545,9 @@ A point on the UTC wall clock, kept to the nanosecond since the Unix epoch.
 
 Use it for a time you store, send, compare or show, such as a file's change
 time or the time of a log line. Subtracting two timestamps gives a
-[`Duration`] through `since`, and adding a [`Duration`] moves one forward. Show
-a timestamp with [`Timestamp.to_rfc3339`], or split it into calendar fields with
-[`Timestamp.to_datetime`]. To measure how long something took, use [`Instant`], which does
+`std.time.Duration` through `since`, and adding a `std.time.Duration` moves one forward. Show
+a timestamp with `std.time.Timestamp.to_rfc3339`, or split it into calendar fields with
+`std.time.Timestamp.to_datetime`. To measure how long something took, use `std.time.Instant`, which does
 not jump when the system time changes.
 
 ### Examples
@@ -460,11 +561,13 @@ assert_equal(later.since(start), 90s)
 assert_equal("$start", "2023-11-14T22:13:20Z")
 ```
 
-`impl Timestamp`
+### `Timestamp.from_unix_milliseconds`
 
-<h3 id="Timestamp.from_unix_milliseconds"><code>pub fn from_unix_milliseconds(millis: i64) -&gt; Timestamp</code></h3>
+```hd
+pub fn from_unix_milliseconds(millis: i64) -> Timestamp
+```
 
-Returns the [`Timestamp`] `millis` milliseconds after the Unix epoch.
+Returns the `std.time.Timestamp` `millis` milliseconds after the Unix epoch.
 
 A negative count gives a time before 1970-01-01.
 
@@ -477,7 +580,11 @@ assert_equal(Timestamp::from_unix_milliseconds(0).to_rfc3339(), "1970-01-01T00:0
 assert_equal(Timestamp::from_unix_milliseconds(-1000).to_rfc3339(), "1969-12-31T23:59:59Z")
 ```
 
-<h3 id="Timestamp.unix_milliseconds"><code>pub fn unix_milliseconds(self) -&gt; i64</code></h3>
+### `Timestamp.unix_milliseconds`
+
+```hd
+pub fn unix_milliseconds(self) -> i64
+```
 
 Returns the whole milliseconds since the Unix epoch, rounding down.
 
@@ -491,13 +598,17 @@ use std.time.Timestamp
 assert_equal(Timestamp::from_unix_milliseconds(1234).unix_milliseconds(), 1234)
 ```
 
-<h3 id="Timestamp.checked_since"><code>pub fn checked_since(self, earlier: Timestamp) -&gt; Duration?</code></h3>
+### `Timestamp.checked_since`
+
+```hd
+pub fn checked_since(self, earlier: Timestamp) -> Duration?
+```
 
 Returns the time from `earlier` to this timestamp, or `.None` when
 `earlier` is later.
 
 Use it when you need to know that the order was wrong.
-[`Timestamp.since`] gives zero instead.
+`std.time.Timestamp.since` gives zero instead.
 
 #### Examples
 
@@ -510,13 +621,17 @@ assert_equal(b.checked_since(a), .Some(2500ms))
 assert_equal(a.checked_since(b), .None)
 ```
 
-<h3 id="Timestamp.since"><code>pub fn since(self, earlier: Timestamp) -&gt; Duration</code></h3>
+### `Timestamp.since`
+
+```hd
+pub fn since(self, earlier: Timestamp) -> Duration
+```
 
 Returns the time from `earlier` to this timestamp, or zero when
 `earlier` is later.
 
 The wall clock can step backwards, so a zero is a normal answer. Use
-[`Timestamp.checked_since`] to tell zero apart from a reversed pair.
+`std.time.Timestamp.checked_since` to tell zero apart from a reversed pair.
 
 #### Examples
 
@@ -529,7 +644,11 @@ assert_equal(b.since(a), 2500ms)
 assert_equal(a.since(b), 0s)
 ```
 
-<h3 id="Timestamp.checked_add"><code>pub fn checked_add(self, duration: Duration) -&gt; Timestamp?</code></h3>
+### `Timestamp.checked_add`
+
+```hd
+pub fn checked_add(self, duration: Duration) -> Timestamp?
+```
 
 Returns the timestamp `duration` later, or `.None` if it is out of
 range.
@@ -545,7 +664,11 @@ t := Timestamp::from_unix_milliseconds(0)
 assert_equal(t.checked_add(1h).unwrap().to_rfc3339(), "1970-01-01T01:00:00Z")
 ```
 
-<h3 id="Timestamp.checked_sub"><code>pub fn checked_sub(self, duration: Duration) -&gt; Timestamp?</code></h3>
+### `Timestamp.checked_sub`
+
+```hd
+pub fn checked_sub(self, duration: Duration) -> Timestamp?
+```
 
 Returns the timestamp `duration` earlier, or `.None` if it is out of
 range.
@@ -559,7 +682,11 @@ t := Timestamp::from_unix_milliseconds(3_600_000)
 assert_equal(t.checked_sub(1h).unwrap().to_rfc3339(), "1970-01-01T00:00:00Z")
 ```
 
-<h3 id="Timestamp.date"><code>pub fn date(self) -&gt; Date</code></h3>
+### `Timestamp.date`
+
+```hd
+pub fn date(self) -> Date
+```
 
 Returns the calendar day of the timestamp in UTC.
 
@@ -576,7 +703,11 @@ t := Timestamp::from_unix_milliseconds(86_400_000)
 assert_equal(t.date(), Date { year: 1970, month: 1, day: 2 })
 ```
 
-<h3 id="Timestamp.to_rfc3339"><code>pub fn to_rfc3339(self) -&gt; string</code></h3>
+### `Timestamp.to_rfc3339`
+
+```hd
+pub fn to_rfc3339(self) -> string
+```
 
 Returns the timestamp as RFC 3339 text in UTC, such as
 `2026-12-19T14:30:00Z`.
@@ -594,13 +725,17 @@ assert_equal(Timestamp::from_unix_milliseconds(1500).to_rfc3339(), "1970-01-01T0
 assert_equal("1970-01-01T00:00:01.500Z".parse::[Timestamp](), .Ok(Timestamp::from_unix_milliseconds(1500)))
 ```
 
-<h3 id="Timestamp.format"><code>pub fn format(self, layout: string) -&gt; string</code></h3>
+### `Timestamp.format`
+
+```hd
+pub fn format(self, layout: string) -> string
+```
 
 Formats the timestamp in UTC with a strftime layout, such as
 `%Y-%m-%d %H:%M`.
 
 Directives are in the fixed C locale, so month and day names are
-English. Use [`Timestamp.to_rfc3339`] for machine-readable text.
+English. Use `std.time.Timestamp.to_rfc3339` for machine-readable text.
 
 #### Examples
 
@@ -611,7 +746,11 @@ t := Timestamp::from_unix_milliseconds(1_700_000_000_000)
 assert_equal(t.format("%Y-%m-%d %H:%M"), "2023-11-14 22:13")
 ```
 
-<h3 id="Timestamp.to_datetime"><code>pub fn to_datetime(self, offset: UtcOffset) -&gt; DateTime</code></h3>
+### `Timestamp.to_datetime`
+
+```hd
+pub fn to_datetime(self, offset: UtcOffset) -> DateTime
+```
 
 Splits the timestamp into calendar fields at a fixed UTC offset.
 
@@ -630,7 +769,17 @@ assert_equal(local.hour, 1)
 assert_equal(local.day, 1)
 ```
 
-<a id="Date"></a>
+- `impl Add[Duration] for Timestamp`
+- `impl Parse for Timestamp`
+- `impl Display for Timestamp`
+- `impl Debug for Timestamp`
+- `impl Eq for Timestamp`
+- `impl Hash for Timestamp`
+- `impl PartialOrd for Timestamp`
+- `impl Ord for Timestamp`
+- `impl Serialize for Timestamp`
+- `impl Deserialize for Timestamp`
+
 ## `Date`
 
 ```hd
@@ -660,7 +809,6 @@ assert_equal(d.to_iso8601(), "2026-12-19")
 assert(d < Date { year: 2027, month: 1, day: 1 })
 ```
 
-<a id="Date.year"></a>
 ### `Date.year`
 
 ```hd
@@ -669,7 +817,6 @@ pub year: i32
 
 The year, with a year 0.
 
-<a id="Date.month"></a>
 ### `Date.month`
 
 ```hd
@@ -678,7 +825,6 @@ pub month: i32
 
 The month, from 1 to 12.
 
-<a id="Date.day"></a>
 ### `Date.day`
 
 ```hd
@@ -687,9 +833,11 @@ pub day: i32
 
 The day of the month.
 
-`impl Date`
+### `Date.to_iso8601`
 
-<h3 id="Date.to_iso8601"><code>pub fn to_iso8601(self) -&gt; string</code></h3>
+```hd
+pub fn to_iso8601(self) -> string
+```
 
 Returns the date as ISO 8601 text, such as `2026-10-17`.
 
@@ -701,7 +849,11 @@ use std.time.Date
 assert_equal(Date { year: 2026, month: 10, day: 17 }.to_iso8601(), "2026-10-17")
 ```
 
-<h3 id="Date.from_ordinal"><code>pub fn from_ordinal(year: i32, ordinal: u16) -&gt; Result[Date, TimeError]</code></h3>
+### `Date.from_ordinal`
+
+```hd
+pub fn from_ordinal(year: i32, ordinal: u16) -> Result[Date, TimeError]
+```
 
 Returns the date of day `ordinal` of `year`, where January 1 is day 1.
 
@@ -720,7 +872,11 @@ assert_equal(Date::from_ordinal(2024, 60), .Ok(Date { year: 2024, month: 2, day:
 assert_equal(Date::from_ordinal(2023, 366), .Err(TimeError.InvalidField("ordinal")))
 ```
 
-<h3 id="Date.weekday"><code>pub fn weekday(self) -&gt; Weekday</code></h3>
+### `Date.weekday`
+
+```hd
+pub fn weekday(self) -> Weekday
+```
 
 Returns the day of the week, Monday first.
 
@@ -736,7 +892,11 @@ use std.time.{Date, Weekday}
 assert_equal(Date { year: 2026, month: 12, day: 3 }.weekday(), Weekday.Thursday)
 ```
 
-<h3 id="Date.iso_week"><code>pub fn iso_week(self) -&gt; (i64, u8)</code></h3>
+### `Date.iso_week`
+
+```hd
+pub fn iso_week(self) -> (i64, u8)
+```
 
 Returns the ISO 8601 week-numbering year and week number, from 1 to 53.
 
@@ -755,7 +915,12 @@ assert_equal(Date { year: 2021, month: 1, day: 3 }.iso_week(), (2020, 53))
 assert_equal(Date { year: 2019, month: 12, day: 30 }.iso_week(), (2020, 1))
 ```
 
-<a id="UtcOffset"></a>
+- `impl Debug for Date` (derived)
+- `impl Eq for Date` (derived)
+- `impl Hash for Date` (derived)
+- `impl PartialOrd for Date` (derived)
+- `impl Ord for Date` (derived)
+
 ## `UtcOffset`
 
 ```hd
@@ -765,7 +930,7 @@ pub struct UtcOffset:
 
 A fixed number of seconds east of UTC, such as `+01:00` or `-05:00`.
 
-Use it with [`Timestamp.to_datetime`] and [`DateTime`]. It is a fixed offset,
+Use it with `std.time.Timestamp.to_datetime` and `std.time.DateTime`. It is a fixed offset,
 not a zone: it does not know about daylight saving time.
 
 ### Examples
@@ -777,9 +942,11 @@ assert_equal(UtcOffset::utc().seconds, 0)
 assert_equal(UtcOffset::from_seconds(-18000).unwrap().seconds, -18000)
 ```
 
-`impl UtcOffset`
+### `UtcOffset.utc`
 
-<h3 id="UtcOffset.utc"><code>pub fn utc() -&gt; UtcOffset</code></h3>
+```hd
+pub fn utc() -> UtcOffset
+```
 
 Returns the zero offset.
 
@@ -791,7 +958,11 @@ use std.time.UtcOffset
 assert_equal(UtcOffset::utc().seconds, 0)
 ```
 
-<h3 id="UtcOffset.from_seconds"><code>pub fn from_seconds(seconds: i32) -&gt; Result[UtcOffset, TimeError]</code></h3>
+### `UtcOffset.from_seconds`
+
+```hd
+pub fn from_seconds(seconds: i32) -> Result[UtcOffset, TimeError]
+```
 
 Returns an offset of `seconds` east of UTC; negative is west.
 
@@ -811,7 +982,10 @@ assert(UtcOffset::from_seconds(19800).is_ok())
 assert_equal(UtcOffset::from_seconds(86400), .Err(TimeError.InvalidField("offset")))
 ```
 
-<a id="DateTime"></a>
+- `impl Debug for UtcOffset` (derived)
+- `impl Eq for UtcOffset` (derived)
+- `impl Hash for UtcOffset` (derived)
+
 ## `DateTime`
 
 ```hd
@@ -830,10 +1004,10 @@ pub struct DateTime:
 A calendar date and clock time with a fixed UTC offset, split into fields.
 
 Use it to read or change calendar parts: the hour, the day of the month, or
-"the same time next month". Get one from [`Timestamp.to_datetime`] or by
-parsing text with [`DateTime.parse`]. Compare two with `<`; the order follows
+"the same time next month". Get one from `std.time.Timestamp.to_datetime` or by
+parsing text with `std.time.DateTime.parse`. Compare two with `<`; the order follows
 the instant they name. To store or send a point in time, convert it back
-with [`DateTime.to_timestamp`].
+with `std.time.DateTime.to_timestamp`.
 
 ### Examples
 
@@ -845,18 +1019,20 @@ next := start.add_months(1).unwrap()
 assert_equal(next.format("%F %R"), "2026-02-28 09:00")
 ```
 
-`impl DateTime`
+### `DateTime.parse`
 
-<h3 id="DateTime.parse"><code>pub fn parse(text: string, layout: string) -&gt; Result[DateTime, ParseTimeError]</code></h3>
+```hd
+pub fn parse(text: string, layout: string) -> Result[DateTime, ParseTimeError]
+```
 
 Parses text with a strftime layout, such as `%Y-%m-%d %H:%M`.
 
 Use it for dates in a known, fixed shape. For RFC 3339 text, parse a
-[`Timestamp`] instead.
+`std.time.Timestamp` instead.
 
 #### Errors
 
-Returns a [`ParseTimeError`] with the byte position of the first mismatch.
+Returns a `std.time.ParseTimeError` with the byte position of the first mismatch.
 
 #### Examples
 
@@ -869,13 +1045,17 @@ assert_equal(parsed.minute, 30)
 assert(DateTime::parse("not a date", "%F").is_err())
 ```
 
-<h3 id="DateTime.to_timestamp"><code>pub fn to_timestamp(self) -&gt; Result[Timestamp, TimeError]</code></h3>
+### `DateTime.to_timestamp`
 
-Converts the fields to a [`Timestamp`], keeping the nanoseconds.
+```hd
+pub fn to_timestamp(self) -> Result[Timestamp, TimeError]
+```
+
+Converts the fields to a `std.time.Timestamp`, keeping the nanoseconds.
 
 #### Errors
 
-Returns a [`TimeError`] when a field is invalid, such as day 31 of April.
+Returns a `std.time.TimeError` when a field is invalid, such as day 31 of April.
 
 #### Examples
 
@@ -886,7 +1066,11 @@ moment := DateTime::parse("1970-01-01T01:00:00+0100", "%FT%T%z").unwrap()
 assert_equal(moment.to_timestamp().unwrap().unix_milliseconds(), 0)
 ```
 
-<h3 id="DateTime.weekday"><code>pub fn weekday(self) -&gt; Weekday</code></h3>
+### `DateTime.weekday`
+
+```hd
+pub fn weekday(self) -> Weekday
+```
 
 Returns the day of the week of the date, Monday first.
 
@@ -898,7 +1082,11 @@ use std.time.{DateTime, Weekday}
 assert_equal(DateTime::parse("2026-12-19", "%F").unwrap().weekday(), Weekday.Saturday)
 ```
 
-<h3 id="DateTime.day_of_year"><code>pub fn day_of_year(self) -&gt; u16</code></h3>
+### `DateTime.day_of_year`
+
+```hd
+pub fn day_of_year(self) -> u16
+```
 
 Returns the day of the year, where January 1 is day 1.
 
@@ -910,13 +1098,17 @@ use std.time.DateTime
 assert_equal(DateTime::parse("2024-03-01", "%F").unwrap().day_of_year(), 61)
 ```
 
-<h3 id="DateTime.to_offset"><code>pub fn to_offset(self, offset: UtcOffset) -&gt; Result[DateTime, TimeError]</code></h3>
+### `DateTime.to_offset`
+
+```hd
+pub fn to_offset(self, offset: UtcOffset) -> Result[DateTime, TimeError]
+```
 
 Returns the same instant shown at another fixed offset.
 
 #### Errors
 
-Returns a [`TimeError`] when the fields are invalid or the result is out
+Returns a `std.time.TimeError` when the fields are invalid or the result is out
 of range.
 
 #### Examples
@@ -929,13 +1121,17 @@ moved := start.to_offset(UtcOffset::from_seconds(3600).unwrap()).unwrap()
 assert_equal(moved.format("%FT%T%z"), "2027-01-01T05:30:00+0100")
 ```
 
-<h3 id="DateTime.to_utc"><code>pub fn to_utc(self) -&gt; Result[DateTime, TimeError]</code></h3>
+### `DateTime.to_utc`
+
+```hd
+pub fn to_utc(self) -> Result[DateTime, TimeError]
+```
 
 Returns the same instant shown in UTC.
 
 #### Errors
 
-Returns a [`TimeError`] when the fields are invalid or the result is out
+Returns a `std.time.TimeError` when the fields are invalid or the result is out
 of range.
 
 #### Examples
@@ -947,7 +1143,11 @@ start := DateTime::parse("2026-01-01T00:30:00+0100", "%FT%T%z").unwrap()
 assert_equal(start.to_utc().unwrap().format("%FT%T%z"), "2025-12-31T23:30:00+0000")
 ```
 
-<h3 id="DateTime.add_days"><code>pub fn add_days(self, days: i64) -&gt; Result[DateTime, TimeError]</code></h3>
+### `DateTime.add_days`
+
+```hd
+pub fn add_days(self, days: i64) -> Result[DateTime, TimeError]
+```
 
 Moves the calendar date by `days`, keeping the clock time and offset.
 
@@ -956,7 +1156,7 @@ It moves by calendar days, not by 24-hour steps. Use
 
 #### Errors
 
-Returns a [`TimeError`] when the fields are invalid or the result is out
+Returns a `std.time.TimeError` when the fields are invalid or the result is out
 of range.
 
 #### Examples
@@ -969,14 +1169,18 @@ assert_equal(start.add_days(1).unwrap().format("%F %R"), "2024-02-29 09:00")
 assert_equal(start.add_days(-59).unwrap().format("%F %R"), "2023-12-31 09:00")
 ```
 
-<h3 id="DateTime.add_months"><code>pub fn add_months(self, months: i64) -&gt; Result[DateTime, TimeError]</code></h3>
+### `DateTime.add_months`
+
+```hd
+pub fn add_months(self, months: i64) -> Result[DateTime, TimeError]
+```
 
 Moves the calendar month by `months`, using the last day of the month
 when the day does not exist.
 
 #### Errors
 
-Returns a [`TimeError`] when the fields are invalid or the result is out
+Returns a `std.time.TimeError` when the fields are invalid or the result is out
 of range.
 
 #### Examples
@@ -989,7 +1193,11 @@ assert_equal(start.add_months(1).unwrap().format("%F"), "2024-02-29")
 assert_equal(start.add_months(-2).unwrap().format("%F"), "2023-11-30")
 ```
 
-<h3 id="DateTime.days_until"><code>pub fn days_until(self, other: DateTime) -&gt; Result[i64, TimeError]</code></h3>
+### `DateTime.days_until`
+
+```hd
+pub fn days_until(self, other: DateTime) -> Result[i64, TimeError]
+```
 
 Returns the calendar days from this date to `other`'s, ignoring clock
 times and offsets.
@@ -999,7 +1207,7 @@ is one day.
 
 #### Errors
 
-Returns a [`TimeError`] when either value has an invalid field.
+Returns a `std.time.TimeError` when either value has an invalid field.
 
 #### Examples
 
@@ -1011,7 +1219,11 @@ assert_equal(start.days_until(DateTime::parse("2027-01-01 00:00", "%F %R").unwra
 assert_equal(start.days_until(DateTime::parse("2026-12-01 12:00", "%F %R").unwrap()), .Ok(-30))
 ```
 
-<h3 id="DateTime.format"><code>pub fn format(self, layout: string) -&gt; string</code></h3>
+### `DateTime.format`
+
+```hd
+pub fn format(self, layout: string) -> string
+```
 
 Formats the fields with a strftime layout, such as `%Y-%m-%d %H:%M`.
 
@@ -1026,7 +1238,12 @@ moment := DateTime::parse("2026-12-19 14:30", "%F %R").unwrap()
 assert_equal(moment.format("%d/%m/%Y"), "19/12/2026")
 ```
 
-<a id="Instant"></a>
+- `impl Eq for DateTime`
+- `impl Hash for DateTime`
+- `impl PartialOrd for DateTime`
+- `impl Ord for DateTime`
+- `impl Debug for DateTime` (derived)
+
 ## `Instant`
 
 ```hd
@@ -1038,7 +1255,7 @@ A reading of the monotonic clock, used to measure how long something took.
 
 An `Instant` only means something next to another one from the same clock;
 it is not a date. Take one with `monotonic()`, then subtract with `since` or
-call [`elapsed`]. It never goes backwards, unlike [`Timestamp`].
+call `std.time.elapsed`. It never goes backwards, unlike `std.time.Timestamp`.
 
 ### Examples
 
@@ -1051,11 +1268,13 @@ assert_equal(b.since(a), 250ms)
 assert_equal(a.since(b), 0s)
 ```
 
-`impl Instant`
+### `Instant.from_milliseconds`
 
-<h3 id="Instant.from_milliseconds"><code>pub fn from_milliseconds(millis: i64) -&gt; Instant</code></h3>
+```hd
+pub fn from_milliseconds(millis: i64) -> Instant
+```
 
-Returns the [`Instant`] `millis` milliseconds from the clock's origin.
+Returns the `std.time.Instant` `millis` milliseconds from the clock's origin.
 
 Use it in tests. Real readings come from `monotonic()`.
 
@@ -1067,7 +1286,11 @@ use std.time.Instant
 assert_equal(Instant::from_milliseconds(5).as_milliseconds(), 5)
 ```
 
-<h3 id="Instant.as_milliseconds"><code>pub fn as_milliseconds(self) -&gt; i64</code></h3>
+### `Instant.as_milliseconds`
+
+```hd
+pub fn as_milliseconds(self) -> i64
+```
 
 Returns the whole milliseconds from the clock's origin, rounding down.
 
@@ -1079,7 +1302,11 @@ use std.time.Instant
 assert_equal(Instant::from_milliseconds(1500).as_milliseconds(), 1500)
 ```
 
-<h3 id="Instant.checked_since"><code>pub fn checked_since(self, earlier: Instant) -&gt; Duration?</code></h3>
+### `Instant.checked_since`
+
+```hd
+pub fn checked_since(self, earlier: Instant) -> Duration?
+```
 
 Returns the time from `earlier`, or `.None` when `earlier` is later.
 
@@ -1094,7 +1321,11 @@ assert_equal(b.checked_since(a), .Some(750ms))
 assert_equal(a.checked_since(b), .None)
 ```
 
-<h3 id="Instant.since"><code>pub fn since(self, earlier: Instant) -&gt; Duration</code></h3>
+### `Instant.since`
+
+```hd
+pub fn since(self, earlier: Instant) -> Duration
+```
 
 Returns the time from `earlier`, or zero when `earlier` is later.
 
@@ -1109,7 +1340,11 @@ assert_equal(b.since(a), 750ms)
 assert_equal(a.since(b), 0s)
 ```
 
-<h3 id="Instant.checked_add"><code>pub fn checked_add(self, duration: Duration) -&gt; Instant?</code></h3>
+### `Instant.checked_add`
+
+```hd
+pub fn checked_add(self, duration: Duration) -> Instant?
+```
 
 Returns the instant `duration` later, or `.None` if it is out of range.
 
@@ -1121,7 +1356,11 @@ use std.time.{Instant, s}
 assert_equal(Instant::from_milliseconds(0).checked_add(2s), .Some(Instant::from_milliseconds(2000)))
 ```
 
-<h3 id="Instant.checked_sub"><code>pub fn checked_sub(self, duration: Duration) -&gt; Instant?</code></h3>
+### `Instant.checked_sub`
+
+```hd
+pub fn checked_sub(self, duration: Duration) -> Instant?
+```
 
 Returns the instant `duration` earlier, or `.None` if it is out of
 range.
@@ -1134,7 +1373,16 @@ use std.time.{Instant, s}
 assert_equal(Instant::from_milliseconds(2000).checked_sub(2s), .Some(Instant::from_milliseconds(0)))
 ```
 
-<a id="ManualClock"></a>
+- `impl Add[Duration] for Instant`
+- `impl Sub[Duration] for Instant`
+- `impl Debug for Instant`
+- `impl Eq for Instant`
+- `impl Hash for Instant`
+- `impl PartialOrd for Instant`
+- `impl Ord for Instant`
+- `impl Serialize for Instant`
+- `impl Deserialize for Instant`
+
 ## `ManualClock`
 
 ```hd
@@ -1144,7 +1392,7 @@ pub struct ManualClock:
 
 A clock for tests that moves only when the code under test sleeps.
 
-Install it as the [`Clock`] and a test that waits for hours finishes at once.
+Install it as the `std.time.Clock` and a test that waits for hours finishes at once.
 Time jumps to the earliest wake-up time when every task is waiting, so
 sleeps end in the order of their deadlines and every run gives the same
 answer. Create one with `ManualClock::new` at a chosen start time.
@@ -1163,11 +1411,13 @@ $.with(Clock=clock):
     assert_equal(hours_later!(), "1970-01-03T00:00:00Z")
 ```
 
-`impl ManualClock`
+### `ManualClock.new`
 
-<h3 id="ManualClock.new"><code>pub fn new(start: Timestamp) -&gt; *mut ManualClock</code></h3>
+```hd
+pub fn new(start: Timestamp) -> *mut ManualClock
+```
 
-Returns a [`ManualClock`] whose time starts at `start`.
+Returns a `std.time.ManualClock` whose time starts at `start`.
 
 #### Examples
 
@@ -1182,7 +1432,9 @@ $.with(Clock=clock):
     assert_equal(today!(), "2027-01-15")
 ```
 
-<a id="Weekday"></a>
+- `impl Debug for ManualClock`
+- `impl Clock for ManualClock`
+
 ## `Weekday`
 
 ```hd
@@ -1207,7 +1459,10 @@ d := Date { year: 2026, month: 12, day: 19 }
 assert_equal(d.weekday(), Weekday.Saturday)
 ```
 
-<a id="TimeError"></a>
+- `impl Debug for Weekday` (derived)
+- `impl Eq for Weekday` (derived)
+- `impl Hash for Weekday` (derived)
+
 ## `TimeError`
 
 ```hd
@@ -1234,7 +1489,11 @@ use std.time.{Date, TimeError}
 assert_equal(Date::from_ordinal(2023, 400), .Err(TimeError.InvalidField("ordinal")))
 ```
 
-<a id="ParseTimeError"></a>
+- `impl Display for TimeError`
+- `impl Error for TimeError`
+- `impl Debug for TimeError` (derived)
+- `impl Eq for TimeError` (derived)
+
 ## `ParseTimeError`
 
 ```hd
@@ -1258,7 +1517,7 @@ pub enum ParseTimeError:
 
 Why time text failed to parse, with the byte position of the problem.
 
-Both [`Duration`] and [`Timestamp`] parsing, and [`DateTime.parse`], return it.
+Both `std.time.Duration` and `std.time.Timestamp` parsing, and `std.time.DateTime.parse`, return it.
 
 ### Examples
 
@@ -1270,7 +1529,11 @@ assert(match "5x".parse::[Duration]():
     .Ok(_) => false)
 ```
 
-<a id="Clock"></a>
+- `impl Display for ParseTimeError`
+- `impl Error for ParseTimeError`
+- `impl Debug for ParseTimeError` (derived)
+- `impl Eq for ParseTimeError` (derived)
+
 ## `Clock`
 
 ```hd
@@ -1282,7 +1545,7 @@ pub trait Clock:
 
 The capability to read the time and to wait.
 
-A function that calls [`now`], [`monotonic`], [`elapsed`] or [`sleep`]
+A function that calls `std.time.now`, `std.time.monotonic`, `std.time.elapsed` or `std.time.sleep`
 declares `$ Clock`. Most code calls those free functions. Implement the
 trait only to provide a different clock.
 
@@ -1299,13 +1562,6 @@ $.with(Clock=clock):
     assert_equal(stamp!(), "1970-01-02T00:00:00Z")
 ```
 
-<h3 id="Clock.now"><code>fn now(&amp;self) -&gt; Timestamp</code></h3>
-
-<h3 id="Clock.monotonic"><code>fn monotonic(&amp;self) -&gt; Instant</code></h3>
-
-<h3 id="Clock.sleep"><code>fn sleep!(&amp;mut self, duration: Duration) -&gt; void</code></h3>
-
-<a id="ms"></a>
 ## `ms`
 
 ```hd
@@ -1323,7 +1579,6 @@ assert_equal(250ms, 250ms)
 assert_equal(1000ms, 1s)
 ```
 
-<a id="s"></a>
 ## `s`
 
 ```hd
@@ -1340,7 +1595,6 @@ use std.time.{ms, s}
 assert_equal(5s, 5000ms)
 ```
 
-<a id="minutes"></a>
 ## `minutes`
 
 ```hd
@@ -1348,7 +1602,7 @@ assert_equal(5s, 5000ms)
 pub fn minutes(count: i64) -> Duration
 ```
 
-The `minutes` literal suffix: `90minutes` is a [`Duration`] of 90 minutes.
+The `minutes` literal suffix: `90minutes` is a `std.time.Duration` of 90 minutes.
 
 ### Examples
 
@@ -1357,7 +1611,6 @@ use std.time.{minutes, s}
 assert_equal(2minutes, 120s)
 ```
 
-<a id="h"></a>
 ## `h`
 
 ```hd
@@ -1365,7 +1618,7 @@ assert_equal(2minutes, 120s)
 pub fn h(count: i64) -> Duration
 ```
 
-The `h` literal suffix: `2h` is a [`Duration`] of 2 hours.
+The `h` literal suffix: `2h` is a `std.time.Duration` of 2 hours.
 
 ### Examples
 
@@ -1374,18 +1627,17 @@ use std.time.{h, minutes}
 assert_equal(2h, 120minutes)
 ```
 
-<a id="now"></a>
 ## `now`
 
 ```hd
 pub fn now() -> Timestamp $ Clock
 ```
 
-Returns the current wall-clock time as a [`Timestamp`].
+Returns the current wall-clock time as a `std.time.Timestamp`.
 
 Use it for a time you store or show. The wall clock can jump when the system
 time is changed, so do not use it to measure how long something took. Use
-[`monotonic`] for that.
+`std.time.monotonic` for that.
 
 ### Examples
 
@@ -1400,14 +1652,13 @@ $.with(Clock=clock):
     assert_equal(year!(), 2027)
 ```
 
-<a id="monotonic"></a>
 ## `monotonic`
 
 ```hd
 pub fn monotonic() -> Instant $ Clock
 ```
 
-Returns the current reading of the monotonic clock as an [`Instant`].
+Returns the current reading of the monotonic clock as an `std.time.Instant`.
 
 Use it to mark the start of something you will time. Readings only mean
 something compared with each other.
@@ -1427,7 +1678,6 @@ $.with(Clock=clock):
     assert_equal(pause!(), 2s)
 ```
 
-<a id="elapsed"></a>
 ## `elapsed`
 
 ```hd
@@ -1454,7 +1704,6 @@ $.with(Clock=clock):
     assert_equal(timed!(), 250ms)
 ```
 
-<a id="sleep"></a>
 ## `sleep`
 
 ```hd
@@ -1465,7 +1714,7 @@ Waits until `duration` has passed on the clock.
 
 Only the calling task suspends. A zero duration returns at once.
 
-When every task is waiting, a [`ManualClock`] jumps to the earliest
+When every task is waiting, a `std.time.ManualClock` jumps to the earliest
 pending deadline. This task wakes only when the clock reaches its own
 deadline. Other tasks may wake first.
 
@@ -1482,5 +1731,3 @@ clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
 $.with(Clock=clock):
     assert_equal(nap!(), "1970-01-01T01:00:00Z")
 ```
-
-Reference: [std.time](https://herringtondarkholme.github.io/hd-lang/std/time.html)

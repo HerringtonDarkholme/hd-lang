@@ -1,6 +1,6 @@
 # std's module documentation includes `option.md` from the installed std
 # tree; the page shows the included text, not the include line.
-run: hd doc std.option
+run: hd doc --all std.option
 stdout: # Module `std.option`
 stdout:
 stdout: Methods for optional values: a `T?` that holds `.Some(value)` or `.None`.
@@ -30,6 +30,4 @@ stdout: ```
 stdout:
 stdout: ## Structs
 stdout:
-stdout: - [`OptionIter`](https://herringtondarkholme.github.io/hd-lang/std/iter/struct.OptionIter.html): A cursor yielding an optional's payload once, if present.
-stdout:
-stdout: Reference: [std.option](https://herringtondarkholme.github.io/hd-lang/std/option.html)
+stdout: - `std.option.OptionIter`: A cursor yielding an optional's payload once, if present.

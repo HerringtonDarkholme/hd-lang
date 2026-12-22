@@ -3,13 +3,13 @@
 Durable steps: functions whose results a run keeps, so a resumed run does
 not repeat them.
 
-Mark a `!` function with `@step`, or wrap a block in [`step_do!`], and each
+Mark a `!` function with `@step`, or wrap a block in `step_do!`, and each
 call runs as one named step. A host that supports durable runs saves each
 step's result and runs it in an instance of its own; anywhere else the step
 runs in place, so the same code works in a test. A step's parameters and
-result are [`Wire`]. A step may not start another step.
+result are `std.meta.Wire`. A step may not start another step.
 
-Most code needs `@step` on the functions that must run once, and [`step_key`]
+Most code needs `@step` on the functions that must run once, and `std.durable.step_key`
 to build idempotency keys for outside services.
 
 ## Examples
@@ -22,7 +22,6 @@ total := step_do!("add", fn!() -> i32: 2 + 3)
 assert_equal(total, 5)
 ```
 
-<a id="Step"></a>
 ## `Step`
 
 ```hd
@@ -40,7 +39,6 @@ The fact that `@step` attaches to a step function.
 
 A value of this type is a fact: it annotates functions and methods, written as a decorator on the target. Its values are not checked against the target's type.
 
-<a id="step"></a>
 ## `step`
 
 ```hd
@@ -50,10 +48,9 @@ pub fn step() -> Step
 The `@step` decorator: it makes a `!` function or method a step.
 
 Each call runs its body as one step named by the function's path, and its
-parameters and result must be [`Wire`].
+parameters and result must be `std.meta.Wire`.
 
 
-<a id="step_do"></a>
 ## `step_do`
 
 ```hd
@@ -78,7 +75,6 @@ total := step_do!("add", fn!() -> i32: 2 + 3)
 assert_equal(total, 5)
 ```
 
-<a id="step_key"></a>
 ## `step_key`
 
 ```hd
@@ -99,5 +95,3 @@ use std.durable.step_key
 
 assert_equal(step_key(), .None)
 ```
-
-Reference: [std.durable](https://herringtondarkholme.github.io/hd-lang/std/durable.html)

@@ -9,21 +9,21 @@ cannot happen.
 
 - Declare an enum with `@error`. Use `@from` to let `?` convert one error
   into another.
-- Use [`message`] for a one-off error with just a text message.
+- Use `std.error.message` for a one-off error with just a text message.
 
 An `@error` enum and `?` are usually enough. `main` prints the report for you.
 
 ## Inspecting a failure
 
-Every error implements [`Error`]. Its message is its `Display` text.
+Every error implements `std.error.Error`. Its message is its `Display` text.
 It can also name a source, the error that caused it.
 
 | Goal | Use |
 |---|---|
-| Walk the chain of causes | [`dyn.chain`] |
-| Reach the root cause | [`dyn.root_cause`] |
-| Find a cause of a given type | [`dyn.find`] |
-| Build a printable [`ErrorReport`] | [`report_of`] |
+| Walk the chain of causes | `dyn.chain` |
+| Reach the root cause | `dyn.root_cause` |
+| Find a cause of a given type | `dyn.find` |
+| Build a printable `std.error.ErrorReport` | `std.error.report_of` |
 
 ## Examples
 
@@ -38,7 +38,6 @@ assert_equal(report.message, "could not start")
 assert(report.sources.is_empty())
 ```
 
-<a id="ErrorReport"></a>
 ## `ErrorReport`
 
 ```hd
@@ -62,7 +61,6 @@ report := ErrorReport { message: "load failed", sources: ["file not found"] }
 assert_equal("$report", "load failed\nsource: file not found")
 ```
 
-<a id="ErrorReport.message"></a>
 ### `ErrorReport.message`
 
 ```hd
@@ -71,7 +69,6 @@ pub message: string
 
 The error's own message.
 
-<a id="ErrorReport.sources"></a>
 ### `ErrorReport.sources`
 
 ```hd
@@ -80,7 +77,9 @@ pub sources: List[string]
 
 The messages of the error's sources, in chain order.
 
-<a id="Error"></a>
+- `impl Display for ErrorReport`
+- `impl Debug for ErrorReport` (derived)
+
 ## `Error`
 
 ```hd
@@ -94,7 +93,7 @@ You do not implement it by hand. Put `@error` on an enum or struct and give
 each variant a message with `@error("...")`; the message can use the
 variant's fields, as in `"port $port is out of range"`. Mark a field with
 `@from` to convert from another error with `?`, or `@source` to keep it as
-the cause. [`Error.source`] returns that cause, or `.None`.
+the cause. `std.error.Error.source` returns that cause, or `.None`.
 
 ### Examples
 
@@ -106,11 +105,14 @@ assert_equal(error.source().is_none(), true)
 assert_equal("$error", "disk full")
 ```
 
-<h3 id="Error.source"><code>fn source(&amp;self) -&gt; (&amp;dyn Error)?</code></h3>
+### `Error.source`
+
+```hd
+fn source(&self) -> (&dyn Error)?
+```
 
 The error this one wraps, borrowed from it, or `.None`.
 
-<a id="report_of"></a>
 ## `report_of`
 
 ```hd
@@ -147,7 +149,6 @@ assert_equal(report.message, "sync failed")
 assert_equal(report.sources, ["cannot save notes.txt", "disk full"])
 ```
 
-<a id="message"></a>
 ## `message`
 
 ```hd
@@ -172,5 +173,3 @@ fn check(ok: bool) -> Result[void, *dyn Error]:
 assert_equal(check(true).is_ok(), true)
 assert_equal(check(false).unwrap_err().to_string(), "check failed")
 ```
-
-Reference: [std.error](https://herringtondarkholme.github.io/hd-lang/std/error.html)

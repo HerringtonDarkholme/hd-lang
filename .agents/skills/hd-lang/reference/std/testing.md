@@ -4,22 +4,22 @@ Write assertions, table tests, property tests and snapshots.
 
 ## Choosing a test
 
-Start with `it("name"):` and a body. Use [`assert_equal`] to compare
-the result with an expected value or [`assert`] to check a condition.
+Start with `it("name"):` and a body. Use `std.testing.assert_equal` to compare
+the result with an expected value or `std.testing.assert` to check a condition.
 Both fail the test with a clear message.
 
 | When you need to | Use |
 |---|---|
-| Run the same body for each row of a table | [`it_each`] |
-| Try many generated inputs and shrink a failure to a small example | [`it_prop`] |
-| Generate inputs with a shape the type's default does not provide | [`it_prop_with`] and a function over [`Choices`] |
-| Compare text with a copy in the source | [`snapshot`] |
+| Run the same body for each row of a table | `std.testing.it_each` |
+| Try many generated inputs and shrink a failure to a small example | `std.testing.it_prop` |
+| Generate inputs with a shape the type's default does not provide | `std.testing.it_prop_with` and a function over `std.testing.Choices` |
+| Compare text with a copy in the source | `std.testing.snapshot` |
 
 Run `hd test --update` to rewrite snapshots in the source.
 
 ## Files and other effects
 
-- Give a test its own scratch directory with [`temp_dir`].
+- Give a test its own scratch directory with `std.testing.temp_dir`.
 - Declare the capability for any files, clock or network access in the
   test body. A program run by `hd` gets the real provider. In tests,
   install a provider such as `MemoryFs`.
@@ -33,7 +33,6 @@ assert_equal(1 + 1, 2)
 assert("hd".len() == 2, "two letters")
 ```
 
-<a id="CaseRequest"></a>
 ## `CaseRequest`
 
 ```hd
@@ -50,7 +49,6 @@ The case the property engine chose for an execution instance.
 The runner reads it; tests do not use it.
 
 
-<a id="CaseRequest.example"></a>
 ### `CaseRequest.example`
 
 ```hd
@@ -59,7 +57,6 @@ pub example: usize?
 
 The index of the example that the case runs, or `.None` for a generated case.
 
-<a id="CaseRequest.seed"></a>
 ### `CaseRequest.seed`
 
 ```hd
@@ -68,7 +65,6 @@ pub seed: i64
 
 The seed of the case's fresh draws.
 
-<a id="CaseRequest.size"></a>
 ### `CaseRequest.size`
 
 ```hd
@@ -77,7 +73,6 @@ pub size: i32
 
 How far the case's fresh draws reach, which grows from case to case.
 
-<a id="CaseRequest.replay"></a>
 ### `CaseRequest.replay`
 
 ```hd
@@ -86,7 +81,6 @@ pub replay: List[i64]
 
 The recorded draws that the case replays or shrinks, in order; empty for a fresh case.
 
-<a id="CaseRequest.mode"></a>
 ### `CaseRequest.mode`
 
 ```hd
@@ -95,7 +89,8 @@ pub mode: i32
 
 How the case reads `replay`: 0 draws fresh, 1 guided by node keys, 2 exactly, node by node.
 
-<a id="Choices"></a>
+- `impl Debug for CaseRequest` (derived)
+
 ## `Choices`
 
 ```hd
@@ -106,8 +101,8 @@ pub struct Choices:
 The source of generated values for a property test.
 
 A generator is a function over `&mut Choices` that draws the pieces of its
-input: [`Choices.int`], [`Choices.float`], [`Choices.bool`], [`Choices.choose`], [`Choices.list`], [`Choices.map`] and [`Choices.string`], or
-[`Choices.draw`] for any type with [`Arbitrary`]. The runner records the draws, replays
+input: `std.testing.Choices.int`, `std.testing.Choices.float`, `std.testing.Choices.bool`, `std.testing.Choices.choose`, `std.testing.Choices.list`, `std.testing.Choices.map` and `std.testing.Choices.string`, or
+`std.testing.Choices.draw` for any type with `std.testing.Arbitrary`. The runner records the draws, replays
 a failing case and shrinks it by moving the draws toward their simplest
 values, so draw through `Choices` and not through `std.random`.
 
@@ -129,9 +124,11 @@ tests:
     )
 ```
 
-`impl Choices`
+### `Choices.int`
 
-<h3 id="Choices.int"><code>pub fn int[N &lt; Integer](&amp;mut self, range: Range[N]) -&gt; N</code></h3>
+```hd
+pub fn int[N < Integer](&mut self, range: Range[N]) -> N
+```
 
 Draws an integer in `range`, such as `0..10` or `0..=255`.
 
@@ -155,7 +152,11 @@ tests:
     )
 ```
 
-<h3 id="Choices.float"><code>pub fn float[F &lt; Float](&amp;mut self, range: Range[F]) -&gt; F</code></h3>
+### `Choices.float`
+
+```hd
+pub fn float[F < Float](&mut self, range: Range[F]) -> F
+```
 
 Draws a finite float in `range`.
 
@@ -175,7 +176,11 @@ tests:
     )
 ```
 
-<h3 id="Choices.bool"><code>pub fn bool(&amp;mut self) -&gt; bool</code></h3>
+### `Choices.bool`
+
+```hd
+pub fn bool(&mut self) -> bool
+```
 
 Draws a bool; `false` is simpler, so it is what a failure shrinks
 toward.
@@ -194,7 +199,11 @@ tests:
     )
 ```
 
-<h3 id="Choices.choose"><code>pub fn choose[T](&amp;mut self, mut items: List[T]) -&gt; T</code></h3>
+### `Choices.choose`
+
+```hd
+pub fn choose[T](&mut self, mut items: List[T]) -> T
+```
 
 Draws one of `items`; earlier items are simpler, so list the simplest
 first.
@@ -217,7 +226,11 @@ tests:
     )
 ```
 
-<h3 id="Choices.list"><code>pub fn list[T](&amp;mut self, max: usize, item: fn(&amp;mut Choices) -&gt; T) -&gt; List[T]</code></h3>
+### `Choices.list`
+
+```hd
+pub fn list[T](&mut self, max: usize, item: fn(&mut Choices) -> T) -> List[T]
+```
 
 Draws a list of at most `max` items, each drawn by `item`.
 
@@ -237,16 +250,24 @@ tests:
     )
 ```
 
-<h3 id="Choices.map"><code>pub fn map[K &lt; Copy &amp; Eq &amp; Hash, V](
-    &amp;mut self,
+### `Choices.map`
+
+```hd
+pub fn map[K < Copy & Eq & Hash, V](
+    &mut self,
     max: usize,
-    key: fn(&amp;mut Choices) -&gt; K,
-    value: fn(&amp;mut Choices) -&gt; V,
-) -&gt; Map[K, V]</code></h3>
+    key: fn(&mut Choices) -> K,
+    value: fn(&mut Choices) -> V,
+) -> Map[K, V]
+```
 
 Draws at most `max` entries, each key drawn by `key` and its value by `value`.
 
-<h3 id="Choices.string"><code>pub fn string(&amp;mut self, max_chars: usize) -&gt; string</code></h3>
+### `Choices.string`
+
+```hd
+pub fn string(&mut self, max_chars: usize) -> string
+```
 
 Draws a string of at most `max_chars` chars.
 
@@ -264,7 +285,11 @@ tests:
     )
 ```
 
-<h3 id="Choices.assume"><code>pub fn assume(&amp;mut self, ok: bool) -&gt; bool</code></h3>
+### `Choices.assume`
+
+```hd
+pub fn assume(&mut self, ok: bool) -> bool
+```
 
 Discards the case when `ok` is false, and returns `ok`.
 
@@ -287,9 +312,13 @@ tests:
     )
 ```
 
-<h3 id="Choices.draw"><code>pub fn draw[T &lt; Arbitrary](&amp;mut self) -&gt; T</code></h3>
+### `Choices.draw`
 
-Draws a `T` with the type's own [`Arbitrary`] generator.
+```hd
+pub fn draw[T < Arbitrary](&mut self) -> T
+```
+
+Draws a `T` with the type's own `std.testing.Arbitrary` generator.
 
 #### Examples
 
@@ -305,7 +334,6 @@ tests:
     )
 ```
 
-<a id="TestRunner"></a>
 ## `TestRunner`
 
 ```hd
@@ -319,20 +347,9 @@ pub trait TestRunner:
 
 The capability the test runner provides to a test case.
 
-Most code uses it through [`temp_dir`], [`skip`] and [`snapshot_file`], not directly.
+Most code uses it through `std.testing.temp_dir`, `std.testing.skip` and `std.testing.snapshot_file`, not directly.
 
 
-<h3 id="TestRunner.row"><code>fn row(&amp;mut self, count: usize) -&gt; usize</code></h3>
-
-<h3 id="TestRunner.report_timeout"><code>fn report_timeout(&amp;mut self, millis: i64) -&gt; void</code></h3>
-
-<h3 id="TestRunner.snapshot_check"><code>fn snapshot_check(&amp;mut self, text: string) -&gt; string</code></h3>
-
-<h3 id="TestRunner.temp_dir"><code>fn temp_dir(&amp;mut self) -&gt; string</code></h3>
-
-<h3 id="TestRunner.skip"><code>fn skip(&amp;mut self, reason: string) -&gt; never</code></h3>
-
-<a id="TestExecution"></a>
 ## `TestExecution`
 
 ```hd
@@ -347,13 +364,6 @@ The capability a property test's execution instance uses to read its case.
 The runner provides it; tests do not call it.
 
 
-<h3 id="TestExecution.request"><code>fn request(&amp;mut self, cases: usize, shrink: usize, examples: usize) -&gt; CaseRequest</code></h3>
-
-<h3 id="TestExecution.buffer"><code>fn buffer(&amp;mut self, address: usize) -&gt; void</code></h3>
-
-<h3 id="TestExecution.show"><code>fn show(&amp;mut self, text: string) -&gt; void</code></h3>
-
-<a id="Arbitrary"></a>
 ## `Arbitrary`
 
 ```hd
@@ -361,7 +371,7 @@ pub trait Arbitrary:
     fn arbitrary(c: &mut Choices) -> Self
 ```
 
-A type's default generator, used by [`it_prop`] and [`Choices.draw`].
+A type's default generator, used by `std.testing.it_prop` and `std.testing.Choices.draw`.
 
 Numbers, bool, char, string, List, Map, Option, Result and tuples have one.
 Derive it for your own struct or enum with `@derive(Arbitrary)`, and the
@@ -384,9 +394,6 @@ tests:
     )
 ```
 
-<h3 id="Arbitrary.arbitrary"><code>fn arbitrary(c: &amp;mut Choices) -&gt; Self</code></h3>
-
-<a id="it_each"></a>
 ## `it_each`
 
 ```hd
@@ -426,7 +433,6 @@ tests:
     )
 ```
 
-<a id="it_prop"></a>
 ## `it_prop`
 
 ```hd
@@ -449,7 +455,7 @@ On a failure the runner shrinks the input to a small one and reports it. By
 default it runs 100 cases and spends up to 500 steps shrinking; change them
 with `cases` and `shrink`. `examples` lists inputs that always run first,
 such as past failures. After half the draw limit, derived recursive members
-take their simplest values. Use [`it_prop_with`] for a custom generator. It
+take their simplest values. Use `std.testing.it_prop_with` for a custom generator. It
 registers cases at the top level of a test module only.
 
 ### Examples
@@ -466,7 +472,6 @@ tests:
     )
 ```
 
-<a id="it_prop_with"></a>
 ## `it_prop_with`
 
 ```hd
@@ -484,10 +489,10 @@ pub fn it_prop_with[T < Clone & Debug, R < Termination, $ Q](
 ```
 
 Registers a property test whose inputs come from `gen`, a function over
-[`Choices`].
+`std.testing.Choices`.
 
-Use it when the type's [`Arbitrary`] is too wide, such as a list that must be
-sorted or a string in a format. It takes the same options as [`it_prop`]. Each
+Use it when the type's `std.testing.Arbitrary` is too wide, such as a list that must be
+sorted or a string in a format. It takes the same options as `std.testing.it_prop`. Each
 generated case is limited to 256 draws or 16,384 bytes of draws; an overrun
 drops the case, and the result reports the count. It registers cases at the
 top level of a test module only.
@@ -506,7 +511,6 @@ tests:
     )
 ```
 
-<a id="assert"></a>
 ## `assert`
 
 ```hd
@@ -516,7 +520,7 @@ pub fn assert(condition: bool, reason: string = "") -> void
 Fails the test when `condition` is false.
 
 `reason` is shown in the failure message; an empty reason is allowed. Use
-[`assert_equal`] to compare two values, so the failure shows both.
+`std.testing.assert_equal` to compare two values, so the failure shows both.
 
 ### Examples
 
@@ -527,7 +531,6 @@ assert("hd".starts_with("h"))
 assert(1 < 2, "one is less than two")
 ```
 
-<a id="assert_equal"></a>
 ## `assert_equal`
 
 ```hd
@@ -548,7 +551,6 @@ assert_equal(2 * 3, 6)
 assert_equal("a" + "b", "ab", "concatenation")
 ```
 
-<a id="snapshot"></a>
 ## `snapshot`
 
 ```hd
@@ -570,7 +572,6 @@ use std.testing.snapshot
 snapshot("a\nb", expect="a\nb")
 ```
 
-<a id="snapshot_file"></a>
 ## `snapshot_file`
 
 ```hd
@@ -583,7 +584,6 @@ Use it for large output. A mismatch or a missing file fails the test;
 `hd test --update` records the file.
 
 
-<a id="hd_run"></a>
 ## `hd_run`
 
 ```hd
@@ -599,7 +599,6 @@ Use it to test a command-line program end to end.
 Panics when the package has no program named `command.program`, or it did not start.
 
 
-<a id="temp_dir"></a>
 ## `temp_dir`
 
 ```hd
@@ -620,7 +619,6 @@ dir := temp_dir()
 assert(dir.is_absolute())
 ```
 
-<a id="skip"></a>
 ## `skip`
 
 ```hd
@@ -642,7 +640,6 @@ tests:
         skip("no network in this environment")
 ```
 
-<a id="commands"></a>
 ## `commands`
 
 ```hd
@@ -660,7 +657,7 @@ Draws a bounded history of commands, advancing a model as it goes.
 `next` chooses a command that is valid for the model, or `.None` to stop,
 and `advance` applies it. Use it for model-based tests: replay the history
 against the system and the model and compare. The same recipe can be written
-directly with [`Choices`] and [`it_prop_with`].
+directly with `std.testing.Choices` and `std.testing.it_prop_with`.
 
 ### Examples
 
@@ -679,12 +676,14 @@ tests:
     )
 ```
 
+## Modules
+
+- `std.testing.arbitrary`: The fact that a derived `Arbitrary` reads.
+
 ## Structs
 
-- [`With`](https://herringtondarkholme.github.io/hd-lang/std/testing/arbitrary/struct.With.html): The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
+- `std.testing.With`: The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
 
 ## Functions
 
-- [`with`](https://herringtondarkholme.github.io/hd-lang/std/testing/arbitrary/fn.with.html): Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.
-
-Reference: [std.testing](https://herringtondarkholme.github.io/hd-lang/std/testing.html)
+- `std.testing.with`: Returns the `@arbitrary.with(gen)` fact: the member is drawn by `gen` instead of its type's `Arbitrary`.

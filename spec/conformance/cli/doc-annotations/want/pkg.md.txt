@@ -1,6 +1,5 @@
 # Module `pkg`
 
-<a id="Route"></a>
 ## `Route`
 
 ```hd
@@ -10,7 +9,6 @@ pub struct Route:
 
 Where a handler answers.
 
-<a id="Route.path"></a>
 ### `Route.path`
 
 ```hd
@@ -19,7 +17,6 @@ pub path: string
 
 The path it answers.
 
-<a id="Label"></a>
 ## `Label`
 
 ```hd
@@ -31,11 +28,12 @@ A function's label in the menu.
 
 **Fact type.**
 
-<pre><code class="language-hd">@<a href="https://herringtondarkholme.github.io/hd-lang/std/meta/fn.annotate.html">annotate</a>::[F](.Fn)</code></pre>
+```hd
+@annotate::[F](.Fn)
+```
 
 A value of this type is a fact: it annotates functions, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Label.text"></a>
 ### `Label.text`
 
 ```hd
@@ -44,7 +42,6 @@ pub text: string
 
 The text shown.
 
-<a id="Failure"></a>
 ## `Failure`
 
 ```hd
@@ -58,7 +55,6 @@ pub enum Failure:
 
 Why a read failed.
 
-<a id="Failure.Missing"></a>
 ### `Failure.Missing`
 
 ```hd
@@ -73,7 +69,6 @@ Nothing is at the path.
 - `impl Eq for Failure` (derived)
 - `impl Debug for Failure` (derived)
 
-<a id="read"></a>
 ## `read`
 
 ```hd
@@ -83,18 +78,20 @@ pub fn read() -> i32
 
 Reads a number.
 
-<a id="route"></a>
 ## `route`
 
-<pre><code class="language-hd">pub fn route(path: string) -&gt; <a href="#Route">Route</a></code></pre>
+```hd
+pub fn route(path: string) -> Route
+```
 
 Makes a route.
 
-<a id="home"></a>
 ## `home`
 
-<pre><code class="language-hd">@<a href="#route">route</a>(&quot;/&quot;)
-pub fn home() -&gt; string</code></pre>
+```hd
+@route("/")
+pub fn home() -> string
+```
 
 Answers the home page.
 

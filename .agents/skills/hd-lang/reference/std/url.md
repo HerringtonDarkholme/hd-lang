@@ -4,14 +4,14 @@ Parse, build and compare URLs, and percent-encode text for them.
 
 Use it to take an address apart (host, path, query), to resolve a link
 against a base, or to build a URL from pieces without gluing strings.
-`Url::parse` reads text into a [`Url`], and `Display` writes it back. Use
-[`encode_component`] and [`decode_component`] for text that goes inside a URL,
+`Url::parse` reads text into a `std.url.Url`, and `Display` writes it back. Use
+`std.url.encode_component` and `std.url.decode_component` for text that goes inside a URL,
 so spaces and symbols are escaped for the part they are in. A `Url` is a
 value: the fields are plain data you can read, and changing the path or
 query is done with its methods.
 
-Most programs only need [`Url.parse`] and the fields of the result. Use
-[`Url.resolve`] for relative links and [`encode_component`] for user text.
+Most programs only need `std.url.Url.parse` and the fields of the result. Use
+`std.url.Url.resolve` for relative links and `std.url.encode_component` for user text.
 
 ## Examples
 
@@ -27,7 +27,6 @@ assert_equal(url.fragment, .Some("top"))
 assert_equal("$url", "https://example.com:8080/a/b?x=1&y=two#top")
 ```
 
-<a id="Url"></a>
 ## `Url`
 
 ```hd
@@ -48,8 +47,8 @@ fragment.
 The fields are plain values: `scheme`, `host` and `port` can be missing,
 `path` is decoded, `query` is a list of decoded name and value pairs, and
 `fragment` is the part after `#`. Writing a `Url` with `Display` gives the
-escaped text. Read pairs with [`Url.param`] or a typed struct with [`Url.query_as`], and
-change the URL with [`Url.push_segment`], [`Url.add_param`] and [`Url.set_query_as`].
+escaped text. Read pairs with `std.url.Url.param` or a typed struct with `std.url.Url.query_as`, and
+change the URL with `std.url.Url.push_segment`, `std.url.Url.add_param` and `std.url.Url.set_query_as`.
 
 ### Examples
 
@@ -62,15 +61,17 @@ url.add_param("page", 2)
 assert_equal("$url", "https://example.com/docs/my%20file.txt?page=2")
 ```
 
-`impl Url`
+### `Url.parse`
 
-<h3 id="Url.parse"><code>pub fn parse(text: string) -&gt; Result[Url, UrlError]</code></h3>
+```hd
+pub fn parse(text: string) -> Result[Url, UrlError]
+```
 
 Reads `text` as a URL or relative reference.
 
 It accepts an absolute URL such as `https://host/path`, and a relative
 reference such as `/a/b` or `../c`. A relative reference has no scheme
-or host; use [`Url.resolve`] to join it to a base.
+or host; use `std.url.Url.resolve` to join it to a base.
 
 #### Errors
 
@@ -89,7 +90,11 @@ relative := Url::parse("../x").unwrap()
 assert_equal(relative.host, .None)
 ```
 
-<h3 id="Url.resolve"><code>pub fn resolve(&amp;self, reference: string) -&gt; Result[Url, UrlError]</code></h3>
+### `Url.resolve`
+
+```hd
+pub fn resolve(&self, reference: string) -> Result[Url, UrlError]
+```
 
 Resolves `reference` against this URL, as a browser resolves a link.
 
@@ -99,7 +104,7 @@ Use it to follow a redirect or a link in a page:
 
 #### Errors
 
-Returns a [`UrlError`] when `reference` is not a valid URL reference.
+Returns a `std.url.UrlError` when `reference` is not a valid URL reference.
 
 #### Examples
 
@@ -112,7 +117,11 @@ assert_equal("${base.resolve("/root").unwrap()}", "https://example.com/root")
 assert_equal("${base.resolve("https://other.test/").unwrap()}", "https://other.test/")
 ```
 
-<h3 id="Url.push_segment"><code>pub fn push_segment(&amp;mut self, text: string) -&gt; void</code></h3>
+### `Url.push_segment`
+
+```hd
+pub fn push_segment(&mut self, text: string) -> void
+```
 
 Adds `text` as one more path segment, escaping it.
 
@@ -130,7 +139,11 @@ url.push_segment("a/b")
 assert_equal("$url", "https://example.com/files/a%2Fb")
 ```
 
-<h3 id="Url.path_segments"><code>pub fn path_segments(&amp;self) -&gt; List[string]</code></h3>
+### `Url.path_segments`
+
+```hd
+pub fn path_segments(&self) -> List[string]
+```
 
 Returns the decoded segments of the path, keeping empty ones.
 
@@ -146,16 +159,20 @@ url := Url::parse("https://example.com/a/b%2Fc/").unwrap()
 assert_equal(url.path_segments(), ["a", "b/c", ""])
 ```
 
-<h3 id="Url.query_as"><code>pub fn query_as[T &lt; Deserialize](&amp;self) -&gt; Result[T, FormError]</code></h3>
+### `Url.query_as`
+
+```hd
+pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]
+```
 
 Reads the query pairs into a `T`.
 
-Use a struct that derives [`Deserialize`]; its fields are read from the pairs by
+Use a struct that derives `std.encoding.Deserialize`; its fields are read from the pairs by
 name.
 
 #### Errors
 
-Returns a [`FormError`] when a pair is missing or does not fit its field.
+Returns a `std.http.FormError` when a pair is missing or does not fit its field.
 
 #### Examples
 
@@ -173,11 +190,15 @@ assert_equal(url.query_as::[Search](), .Ok(Search { q: "tea", page: 3 }))
 assert(Url::parse("https://example.com/search?page=3").unwrap().query_as::[Search]().is_err())
 ```
 
-<h3 id="Url.set_query_as"><code>pub fn set_query_as[T &lt; Serialize](&amp;mut self, value: T) -&gt; void</code></h3>
+### `Url.set_query_as`
+
+```hd
+pub fn set_query_as[T < Serialize](&mut self, value: T) -> void
+```
 
 Replaces the query with the pairs of `value`.
 
-Use a struct that derives [`Serialize`]; its fields become the pairs.
+Use a struct that derives `std.encoding.Serialize`; its fields become the pairs.
 
 #### Examples
 
@@ -195,11 +216,15 @@ url.set_query_as(Search { q: "green tea", page: 1 })
 assert_equal(url.to_string(), "https://example.com/search?q=green%20tea&page=1")
 ```
 
-<h3 id="Url.param"><code>pub fn param(&amp;self, name: string) -&gt; string?</code></h3>
+### `Url.param`
+
+```hd
+pub fn param(&self, name: string) -> string?
+```
 
 Returns the first query value named `name`, or `.None`.
 
-Use it for a single value. For several, read `query` or use [`Url.query_as`].
+Use it for a single value. For several, read `query` or use `std.url.Url.query_as`.
 
 #### Examples
 
@@ -211,7 +236,11 @@ assert_equal(url.param("a"), .Some("1"))
 assert_equal(url.param("c"), .None)
 ```
 
-<h3 id="Url.add_param"><code>pub fn add_param[T &lt; Display](&amp;mut self, name: string, value: T) -&gt; void</code></h3>
+### `Url.add_param`
+
+```hd
+pub fn add_param[T < Display](&mut self, name: string, value: T) -> void
+```
 
 Adds a query pair, writing `value` as text.
 
@@ -229,7 +258,11 @@ url.add_param("page", 3)
 assert_equal("$url", "https://example.com/search?q=a%20b&page=3")
 ```
 
-<a id="UrlError"></a>
+- `impl UrlWire for Url`
+- `impl Display for Url`
+- `impl Debug for Url` (derived)
+- `impl Eq for Url` (derived)
+
 ## `UrlError`
 
 ```hd
@@ -258,7 +291,39 @@ assert(Url::parse("http://[::1").is_err())
 assert_equal(Url::parse("/just/a/path").is_ok(), true)
 ```
 
-<a id="encode_component"></a>
+- `impl Display for UrlError`
+- `impl Error for UrlError`
+- `impl Debug for UrlError` (derived)
+- `impl Eq for UrlError` (derived)
+
+## `UrlComponent`
+
+```hd
+pub enum UrlComponent:
+    Path
+    PathSegment
+    Query
+    Fragment
+```
+
+The part of a URL that text is being encoded for.
+
+Each part allows different characters unescaped. `Path` keeps `/`,
+`PathSegment` escapes it, `Query` escapes everything except letters, digits
+and `-._~`, and `Fragment` also keeps `?`. Pass one to `encode_component`.
+
+### Examples
+
+```hd
+use std.url.{UrlComponent, encode_component}
+
+assert_equal(encode_component("a/b?c", UrlComponent.Path), "a/b%3Fc")
+assert_equal(encode_component("a/b?c", UrlComponent.Fragment), "a/b?c")
+```
+
+- `impl Debug for UrlComponent` (derived)
+- `impl Eq for UrlComponent` (derived)
+
 ## `encode_component`
 
 ```hd
@@ -282,7 +347,6 @@ assert_equal(encode_component("dir/file", .PathSegment), "dir%2Ffile")
 assert_equal(encode_component("dir/file", .Path), "dir/file")
 ```
 
-<a id="decode_component"></a>
 ## `decode_component`
 
 ```hd
@@ -306,9 +370,3 @@ use std.url.{UrlError, decode_component}
 assert_equal(decode_component("a%20b+c"), .Ok("a b+c"))
 assert(decode_component("%zz").is_err())
 ```
-
-## Enums
-
-- [`UrlComponent`](https://herringtondarkholme.github.io/hd-lang/std/url/enum.UrlComponent.html): The part of a URL that text is being encoded for.
-
-Reference: [std.url](https://herringtondarkholme.github.io/hd-lang/std/url.html)

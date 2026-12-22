@@ -16,10 +16,12 @@ exit: 101
 run: hd doc pkg.build
 stdout: ## `make`
 stdout:
-stdout: <pre><code class="language-hd">pub fn make() -&gt; <a href="#Thing">Thing</a></code></pre>
+stdout: ```hd
+stdout: pub fn make() -> Thing
+stdout: ```
 stdout:
 stdout: Makes a thing called `thing`.
-run: hd doc pkg.Chained
+run: hd doc --all pkg.Chained
 stdout: ## `Chained`
 stdout:
 stdout: ```hd
@@ -29,12 +31,18 @@ stdout: ```
 stdout:
 stdout: The end of a re-export chain.
 run: hd doc pkg.Thing.new
-stdout: <h3 id="Thing.new"><code>pub fn new(name: string) -&gt; <a href="#Thing">Thing</a></code></h3>
+stdout: ### `Thing.new`
+stdout:
+stdout: ```hd
+stdout: pub fn new(name: string) -> Thing
+stdout: ```
 stdout:
 stdout: Makes a thing from its name.
 run: hd doc pkg.Deep
 exit: 101
 run: hd doc std.url.UrlComponent
+stdout: ## `UrlComponent`
+stdout:
 stdout: ```hd
 stdout: pub enum UrlComponent:
 stdout:     Path
@@ -45,5 +53,16 @@ stdout: ```
 stdout:
 stdout: The part of a URL that text is being encoded for.
 stdout:
-stdout: Reference: [std.url.UrlComponent](https://herringtondarkholme.github.io/hd-lang/std/url/enum.UrlComponent.html)
+stdout: Each part allows different characters unescaped. `Path` keeps `/`,
+stdout: `PathSegment` escapes it, `Query` escapes everything except letters, digits
+stdout: and `-._~`, and `Fragment` also keeps `?`. Pass one to `encode_component`.
+stdout:
+stdout: ### Examples
+stdout:
+stdout: ```hd
+stdout: use std.url.{UrlComponent, encode_component}
+stdout:
+stdout: assert_equal(encode_component("a/b?c", UrlComponent.Path), "a/b%3Fc")
+stdout: assert_equal(encode_component("a/b?c", UrlComponent.Fragment), "a/b?c")
+stdout: ```
 run: hd doc std.hash.Hash

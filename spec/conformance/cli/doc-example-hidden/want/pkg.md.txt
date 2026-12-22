@@ -2,7 +2,6 @@
 
 Prices for the shop.
 
-<a id="with_tax"></a>
 ## `with_tax`
 
 ```hd

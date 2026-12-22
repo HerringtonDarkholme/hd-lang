@@ -851,6 +851,7 @@ version = "0.0.12"
 dependencies = [
  "hd_base",
  "hd_cache",
+ "hd_diag",
  "hd_driver",
  "hd_intern",
  "hd_project",

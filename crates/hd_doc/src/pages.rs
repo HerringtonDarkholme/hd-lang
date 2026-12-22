@@ -1002,6 +1002,7 @@ mod tests {
             .find(|it| it.section.anchor == "Line")
             .expect("fixture has Line");
         let cx = Cx {
+            source: None,
             links: None,
             module: "shop".into(),
             dir: String::new(),

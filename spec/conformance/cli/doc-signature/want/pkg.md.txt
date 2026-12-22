@@ -1,14 +1,16 @@
 # Module `pkg`
 
-<a id="Order"></a>
 ## `Order`
 
-<pre><code class="language-hd">pub struct Order:
-    pub link: <a href="https://herringtondarkholme.github.io/hd-lang/std/url/struct.Url.html">Url</a>
-    pub price: Price</code></pre>
+```hd
+pub struct Order:
+    pub link: Url
+    pub price: Price
+```
 
-<a id="order"></a>
 ## `order`
 
-<pre><code class="language-hd">pub fn order(link: <a href="https://herringtondarkholme.github.io/hd-lang/std/url/struct.Url.html">Url</a>, price: Price) -&gt; <a href="#Order">Order</a></code></pre>
+```hd
+pub fn order(link: Url, price: Price) -> Order
+```
 

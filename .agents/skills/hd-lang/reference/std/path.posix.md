@@ -5,9 +5,9 @@ Paths written in the POSIX style, on any machine.
 Use `std.path.posix` when the paths belong to Linux or macOS even if the
 program runs elsewhere: parsing a Unix path from a log or a config file, or
 building a path for a remote host. It offers the same operations as the
-methods of [`Path`], as functions that take the path first, and always applies
+methods of `std.path.Path`, as functions that take the path first, and always applies
 the POSIX rules: `/` separates components and only a leading `/` makes a
-path absolute. For paths of the machine the program runs on, use [`Path`] and
+path absolute. For paths of the machine the program runs on, use `std.path.Path` and
 its methods.
 
 Most code needs `Path.join`, `Path.parent` and `Path.extension`, which
@@ -25,7 +25,6 @@ assert_equal(posix.file_name(remote), .Some("today.log"))
 assert_equal(posix.relative_to(Path("/var/log/app/today.log"), Path("/var/log")), .Some(Path("app/today.log")))
 ```
 
-<a id="is_separator"></a>
 ## `is_separator`
 
 ```hd
@@ -44,7 +43,6 @@ assert(posix.is_separator('/'))
 assert(!posix.is_separator('\\'))
 ```
 
-<a id="components"></a>
 ## `components`
 
 ```hd
@@ -66,7 +64,6 @@ parts := posix.components(Path("/a/b")).collect::[List[Component]]()
 assert_equal(parts, [.RootDir, .Normal("a"), .Normal("b")])
 ```
 
-<a id="ancestors"></a>
 ## `ancestors`
 
 ```hd
@@ -86,7 +83,6 @@ found := posix.ancestors(Path("/a/b")).map(fn(path): "$path").collect::[List[str
 assert_equal(found, ["/a/b", "/a", "/"])
 ```
 
-<a id="starts_with"></a>
 ## `starts_with`
 
 ```hd
@@ -105,7 +101,6 @@ assert(posix.starts_with(Path("/srv/app/log"), Path("/srv/app")))
 assert(!posix.starts_with(Path("/srv/app2"), Path("/srv/app")))
 ```
 
-<a id="ends_with"></a>
 ## `ends_with`
 
 ```hd
@@ -124,7 +119,6 @@ assert(posix.ends_with(Path("src/util/io.hd"), Path("util/io.hd")))
 assert(!posix.ends_with(Path("src/util/io.hd"), Path("o.hd")))
 ```
 
-<a id="matches"></a>
 ## `matches`
 
 ```hd
@@ -149,7 +143,6 @@ use std.path.posix
 assert_equal(posix.matches(Path("src/a/b.hd"), "src/**/*.hd"), .Ok(true))
 ```
 
-<a id="file_prefix"></a>
 ## `file_prefix`
 
 ```hd
@@ -168,7 +161,6 @@ use std.path.posix
 assert_equal(posix.file_prefix(Path("dist/archive.tar.gz")), .Some("archive"))
 ```
 
-<a id="with_file_name"></a>
 ## `with_file_name`
 
 ```hd
@@ -186,7 +178,6 @@ use std.path.posix
 assert_equal(posix.with_file_name(Path("logs/today.txt"), "old.txt"), Path("logs/old.txt"))
 ```
 
-<a id="add_extension"></a>
 ## `add_extension`
 
 ```hd
@@ -205,7 +196,213 @@ use std.path.posix
 assert_equal(posix.add_extension(Path("a.tar"), "gz"), Path("a.tar.gz"))
 ```
 
-<a id="MAIN_SEPARATOR"></a>
+## `is_absolute`
+
+```hd
+pub fn is_absolute(path: Path) -> bool
+```
+
+Tells whether the path starts at the root of the file system instead of at
+the working directory.
+
+Only a leading `/` makes a POSIX path absolute.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert(posix.is_absolute(Path("/etc/hosts")))
+assert(!posix.is_absolute(Path("etc/hosts")))
+```
+
+## `join`
+
+```hd
+pub fn join(path: Path, part: string) -> Path
+```
+
+Returns `path` with `part` appended after a separator.
+
+Use it instead of gluing strings together. If `part` is itself absolute, it
+replaces the whole path. Nothing is checked on disk.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.join(Path("/srv"), "app"), Path("/srv/app"))
+assert_equal(posix.join(Path("/srv"), "/etc"), Path("/etc"))
+```
+
+## `parent`
+
+```hd
+pub fn parent(path: Path) -> Path?
+```
+
+Returns the path without its last component, or `.None` when there is
+nothing above it.
+
+The root has no parent. A single relative name has the parent `""`.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.parent(Path("/srv/app/a.log")), .Some(Path("/srv/app")))
+assert_equal(posix.parent(Path("/")), .None)
+```
+
+## `file_name`
+
+```hd
+pub fn file_name(path: Path) -> string?
+```
+
+Returns the last component, or `.None` when the path ends in `..` or has no
+name, like the root.
+
+A trailing separator is ignored.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.file_name(Path("/srv/report.csv")), .Some("report.csv"))
+assert_equal(posix.file_name(Path("..")), .None)
+```
+
+## `extension`
+
+```hd
+pub fn extension(path: Path) -> string?
+```
+
+Returns the text after the last dot of the file name, or `.None` when the
+name has no dot or only a leading one.
+
+The result has no dot, and only the last extension counts.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.extension(Path("a.tar.gz")), .Some("gz"))
+assert_equal(posix.extension(Path(".bashrc")), .None)
+```
+
+## `file_stem`
+
+```hd
+pub fn file_stem(path: Path) -> string?
+```
+
+Returns the file name without its extension, or `.None` when the path has no
+file name.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.file_stem(Path("data/report.csv")), .Some("report"))
+```
+
+## `with_extension`
+
+```hd
+pub fn with_extension(path: Path, value: string) -> Path
+```
+
+Returns the path with the extension of its file name replaced by `value`, or
+removed when `value` is empty.
+
+Give the extension without a dot. A path with no file name is returned
+unchanged.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.with_extension(Path("notes/a.md"), "html"), Path("notes/a.html"))
+assert_equal(posix.with_extension(Path("notes/a.md"), ""), Path("notes/a"))
+```
+
+## `normalize`
+
+```hd
+pub fn normalize(path: Path) -> Path
+```
+
+Tidies the path by removing `.` components, repeated separators and any `..`
+that follows a name.
+
+It works on the text only and does not check the disk. Leading `..`
+components of a relative path stay.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.normalize(Path("a/./b/../c")), Path("a/c"))
+```
+
+## `strip_prefix`
+
+```hd
+pub fn strip_prefix(path: Path, base: Path) -> Path?
+```
+
+Removes `base` from the front of the path and returns the rest, or `.None`
+when `base` is not a prefix.
+
+It compares whole components.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.strip_prefix(Path("/srv/app/a.log"), Path("/srv/app")), .Some(Path("a.log")))
+assert_equal(posix.strip_prefix(Path("/srv/x"), Path("/srv/app")), .None)
+```
+
+## `relative_to`
+
+```hd
+pub fn relative_to(path: Path, base: Path) -> Path?
+```
+
+Returns the path that leads from the directory `base` to `path`, using `..`
+where it must climb, or `.None` when no such path exists.
+
+It works on the text only. Paths with different roots give `.None`.
+
+### Examples
+
+```hd
+use std.path.Path
+use std.path.posix
+
+assert_equal(posix.relative_to(Path("/srv/app/a"), Path("/srv/app/b")), .Some(Path("../a")))
+```
+
 ## `MAIN_SEPARATOR`
 
 ```hd
@@ -213,18 +410,3 @@ pub let MAIN_SEPARATOR: char
 ```
 
 The separator of POSIX paths, `/`.
-
-## Functions
-
-- [`is_absolute`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.is_absolute.html): Tells whether the path starts at the root of the file system instead of at the working directory.
-- [`join`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.join.html): Returns `path` with `part` appended after a separator.
-- [`parent`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.parent.html): Returns the path without its last component, or `.None` when there is nothing above it.
-- [`file_name`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.file_name.html): Returns the last component, or `.None` when the path ends in `..` or has no name, like the root.
-- [`extension`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.extension.html): Returns the text after the last dot of the file name, or `.None` when the name has no dot or only a leading one.
-- [`file_stem`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.file_stem.html): Returns the file name without its extension, or `.None` when the path has no file name.
-- [`with_extension`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.with_extension.html): Returns the path with the extension of its file name replaced by `value`, or removed when `value` is empty.
-- [`normalize`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.normalize.html): Tidies the path by removing `.` components, repeated separators and any `..` that follows a name.
-- [`strip_prefix`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.strip_prefix.html): Removes `base` from the front of the path and returns the rest, or `.None` when `base` is not a prefix.
-- [`relative_to`](https://herringtondarkholme.github.io/hd-lang/std/path/posix/fn.relative_to.html): Returns the path that leads from the directory `base` to `path`, using `..` where it must climb, or `.None` when no such path exists.
-
-Reference: [std.path.posix](https://herringtondarkholme.github.io/hd-lang/std/path/posix.html)

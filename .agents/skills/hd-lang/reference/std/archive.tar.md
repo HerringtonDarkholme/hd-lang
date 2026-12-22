@@ -2,12 +2,12 @@
 
 Tar streams, read and written in order.
 
-An [`Archive`] reads a stream: [`Archive.next`] returns the next entry's header, and
-the archive itself is the [`Read`] source of that entry's body. A [`Builder`]
-writes one: [`Builder.append`] a header and body per entry, then [`Builder.finish`]. It reads
+An `std.archive.tar.Archive` reads a stream: `std.archive.tar.Archive.next` returns the next entry's header, and
+the archive itself is the `std.io.Read` source of that entry's body. A `std.archive.tar.Builder`
+writes one: `std.archive.tar.Builder.append` a header and body per entry, then `std.archive.tar.Builder.finish`. It reads
 ustar, PAX, GNU long names and the older GNU and star headers, and writes
 ustar with a PAX record when a field does not fit. Wrap the stream in
-`compress.Decoder` for `.tar.gz`. [`Archive.unpack`] writes entries under a directory
+`compress.Decoder` for `.tar.gz`. `std.archive.tar.Archive.unpack` writes entries under a directory
 and refuses names that leave it.
 
 ## Examples
@@ -33,7 +33,6 @@ fn pack_and_list!() -> void:
 pack_and_list!()
 ```
 
-<a id="Header"></a>
 ## `Header`
 
 ```hd
@@ -53,9 +52,11 @@ Names and sizes have no length limit; the writer adds a PAX record when the
 ustar fields are too small.
 
 
-`impl Header`
+### `Header.new`
 
-<h3 id="Header.new"><code>pub fn new(name: string, kind: Kind, size: u64) -&gt; Header</code></h3>
+```hd
+pub fn new(name: string, kind: Kind, size: u64) -> Header
+```
 
 Returns a header with mode 0o644 for a file or 0o755 otherwise, owner 0
 and time 0.
@@ -72,7 +73,9 @@ assert_equal(header.mode, 0o755)
 assert_equal(header.name, "dir/")
 ```
 
-<a id="Archive"></a>
+- `impl Debug for Header` (derived)
+- `impl Eq for Header` (derived)
+
 ## `Archive`
 
 ```hd
@@ -82,32 +85,46 @@ pub struct Archive[R < Read]:
 
 A tar stream read in order.
 
-[`Archive.next`] moves to the next entry and returns its header; read the body from the
-archive itself, as a [`Read`] source. Skipping an entry skips its body.
+`std.archive.tar.Archive.next` moves to the next entry and returns its header; read the body from the
+archive itself, as a `std.io.Read` source. Skipping an entry skips its body.
 
 
-`impl[R < Read] Archive[R]`
+### `Archive.new`
 
-<h3 id="Archive.new"><code>pub fn new(inner: R) -&gt; Archive[R]</code></h3>
+```hd
+pub fn new(inner: R) -> Archive[R]
+```
 
 Returns an archive read from `inner`, such as a `compress.Decoder` for `.tar.gz`.
 
 
-<h3 id="Archive.next"><code>pub fn next!(&amp;mut self) -&gt; Result[Header, TarError]?</code></h3>
+### `Archive.next`
+
+```hd
+pub fn next!(&mut self) -> Result[Header, TarError]?
+```
 
 Skips what is left of the current body, then returns the next header, or `.None` after the last entry.
 
 #### Errors
 
-Returns a [`TarError`] for a damaged header or a stream that ends early.
+Returns a `std.archive.tar.TarError` for a damaged header or a stream that ends early.
 
 
-<h3 id="Archive.into_inner"><code>pub fn into_inner(self) -&gt; R</code></h3>
+### `Archive.into_inner`
+
+```hd
+pub fn into_inner(self) -> R
+```
 
 Returns `inner`, positioned after what was read.
 
 
-<h3 id="Archive.unpack"><code>pub fn unpack!(&amp;mut self, dest: Path) -&gt; Result[void, TarError] $ FsRead + FsWrite</code></h3>
+### `Archive.unpack`
+
+```hd
+pub fn unpack!(&mut self, dest: Path) -> Result[void, TarError] $ FsRead + FsWrite
+```
 
 Writes every remaining entry under `dest`, creating parent directories.
 
@@ -116,7 +133,7 @@ An entry whose name or link target leaves `dest` stops it with
 
 #### Errors
 
-Returns a [`TarError`] for a damaged stream, an insecure path, or a file
+Returns a `std.archive.tar.TarError` for a damaged stream, an insecure path, or a file
 system failure.
 
 #### Examples
@@ -141,7 +158,8 @@ $.with(FsRead=fs, FsWrite=fs):
     extract!()
 ```
 
-<a id="Builder"></a>
+- `impl Read for Archive[R]`
+
 ## `Builder`
 
 ```hd
@@ -151,18 +169,24 @@ pub struct Builder[W < Write]:
 
 A tar stream written in order.
 
-[`Builder.append`] adds one entry; [`Builder.finish`] writes the two end blocks and returns
+`std.archive.tar.Builder.append` adds one entry; `std.archive.tar.Builder.finish` writes the two end blocks and returns
 `inner`. Forgetting `finish!` leaves an archive that readers reject.
 
 
-`impl[W < Write] Builder[W]`
+### `Builder.new`
 
-<h3 id="Builder.new"><code>pub fn new(inner: W) -&gt; Builder[W]</code></h3>
+```hd
+pub fn new(inner: W) -> Builder[W]
+```
 
 Returns a builder that writes into `inner`.
 
 
-<h3 id="Builder.append"><code>pub fn append![B &lt; Read](&amp;mut self, header: Header, body: &amp;mut B) -&gt; Result[void, TarError]</code></h3>
+### `Builder.append`
+
+```hd
+pub fn append![B < Read](&mut self, header: Header, body: &mut B) -> Result[void, TarError]
+```
 
 Writes `header`, then exactly `header.size` bytes read from `body`, padded to a block.
 
@@ -172,7 +196,11 @@ Returns `SizeMismatch` when `body` has fewer than `header.size` bytes, or an
 I/O error from either side.
 
 
-<h3 id="Builder.append_dir_all"><code>pub fn append_dir_all!(&amp;mut self, name: string, path: Path) -&gt; Result[void, TarError] $ FsRead</code></h3>
+### `Builder.append_dir_all`
+
+```hd
+pub fn append_dir_all!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead
+```
 
 Adds the directory tree at `path` under `name`.
 
@@ -180,12 +208,15 @@ Regular files stream, and FIFOs carry their metadata. A kind that tar cannot
 represent reports an I/O error.
 
 
-<h3 id="Builder.finish"><code>pub fn finish!(self) -&gt; Result[W, TarError]</code></h3>
+### `Builder.finish`
+
+```hd
+pub fn finish!(self) -> Result[W, TarError]
+```
 
 Writes the end of the archive, flushes `inner`, and returns it.
 
 
-<a id="Kind"></a>
 ## `Kind`
 
 ```hd
@@ -200,7 +231,9 @@ pub enum Kind:
 What a tar entry is: a file, directory, symlink or hard link, or another kind by its flag.
 
 
-<a id="TarError"></a>
+- `impl Debug for Kind` (derived)
+- `impl Eq for Kind` (derived)
+
 ## `TarError`
 
 ```hd
@@ -224,7 +257,12 @@ Why a tar stream could not be read or written.
 
 `InvalidHeader` and `UnexpectedEnd` mean the stream is damaged. `InsecurePath`
 means an entry's name or link target would leave the destination of
-[`Archive.unpack`]. `SizeMismatch` means a body was shorter than its header said.
+`std.archive.tar.Archive.unpack`. `SizeMismatch` means a body was shorter than its header said.
 
 
-Reference: [std.archive.tar](https://herringtondarkholme.github.io/hd-lang/std/archive/tar.html)
+- `impl Display for TarError`
+- `impl Error for TarError`
+- `impl From[IoError] for TarError`
+- `impl From[FsError] for TarError`
+- `impl Debug for TarError` (derived)
+- `impl Eq for TarError` (derived)

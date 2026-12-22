@@ -3,7 +3,7 @@
 Cryptography: hashes, HMAC, AES, authenticated encryption and secure random
 bytes.
 
-`sha256` and `sha512` hash bytes to a [`Digest`]; `Sha256::hmac` and
+`sha256` and `sha512` hash bytes to a `std.crypto.Digest`; `Sha256::hmac` and
 `Sha512::hmac` add a secret key to make a message authentication code. `md5`
 and `sha1` exist for old formats and checksums, and are broken for security.
 `Aes` is the block cipher, and `Gcm` on top of it encrypts and authenticates
@@ -24,7 +24,6 @@ assert(digest == sha256(&"abc".to_utf8()))
 assert_equal(digest.to_hex(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 ```
 
-<a id="Digest"></a>
 ## `Digest`
 
 ```hd
@@ -35,7 +34,7 @@ pub struct Digest:
 The result of a hash: its bytes.
 
 Compare two digests with `==`, which runs in the same time wherever they
-differ, so it does not leak how much of a secret matched. Use [`Digest.to_hex`] to
+differ, so it does not leak how much of a secret matched. Use `std.crypto.Digest.to_hex` to
 show one.
 
 ### Examples
@@ -49,9 +48,11 @@ assert(a != b)
 assert_equal(a.bytes.len(), 32)
 ```
 
-`impl Digest`
+### `Digest.to_hex`
 
-<h3 id="Digest.to_hex"><code>pub fn to_hex(self) -&gt; string</code></h3>
+```hd
+pub fn to_hex(self) -> string
+```
 
 Returns the digest as lowercase hex, two digits per byte.
 
@@ -63,4 +64,14 @@ use std.crypto.md5.md5
 assert_equal(md5(&"abc".to_utf8()).to_hex(), "900150983cd24fb0d6963f7d28e17f72")
 ```
 
-Reference: [std.crypto](https://herringtondarkholme.github.io/hd-lang/std/crypto.html)
+- `impl Eq for Digest`
+
+## Modules
+
+- `std.crypto.sha256`: The SHA-256 hash, 32 bytes, from FIPS 180-4.
+- `std.crypto.sha512`: The SHA-512 hash, 64 bytes, from FIPS 180-4.
+- `std.crypto.md5`: The MD5 hash, 16 bytes.
+- `std.crypto.sha1`: The SHA-1 hash, 20 bytes.
+- `std.crypto.aes`: The AES block cipher: encrypts and decrypts one 16-byte block, in constant time.
+- `std.crypto.cipher`: Authenticated encryption with AES-GCM, and AES counter mode.
+- `std.crypto.rand`: Secure random bytes for keys, nonces and salts.

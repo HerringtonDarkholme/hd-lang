@@ -2,7 +2,6 @@
 
 The fact that a derived `Arbitrary` reads.
 
-<a id="With"></a>
 ## `With`
 
 ```hd
@@ -20,7 +19,6 @@ The typed fact type of `@arbitrary.with(gen)`: it holds the generator `gen`.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="With.gen"></a>
 ### `With.gen`
 
 ```hd
@@ -29,7 +27,6 @@ pub gen: fn(&mut Choices) -> F
 
 The generator that draws the member instead of its type's `Arbitrary`.
 
-<a id="with"></a>
 ## `with`
 
 ```hd
@@ -58,5 +55,3 @@ tests:
         assert(grid.width >= 0 && grid.width < 10)
     )
 ```
-
-Reference: [std.testing.arbitrary](https://herringtondarkholme.github.io/hd-lang/std/testing/arbitrary.html)

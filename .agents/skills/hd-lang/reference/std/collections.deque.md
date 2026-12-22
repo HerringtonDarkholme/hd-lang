@@ -2,12 +2,12 @@
 
 A queue with fast access to both ends.
 
-Use [`Deque`] as a work queue ([`Deque.push_back`] and [`Deque.pop_front`]), or when you add
+Use `std.collections.deque.Deque` as a work queue (`std.collections.deque.Deque.push_back` and `std.collections.deque.Deque.pop_front`), or when you add
 and remove at the front as well as the back. A `List` is better for indexed
 access and for sorting; taking from the front of a long `List` is slow.
 
-Most code needs [`Deque.push_back`] and [`Deque.pop_front`] for a queue, and
-[`Deque.push_front`] and [`Deque.pop_back`] to work at both ends.
+Most code needs `std.collections.deque.Deque.push_back` and `std.collections.deque.Deque.pop_front` for a queue, and
+`std.collections.deque.Deque.push_front` and `std.collections.deque.Deque.pop_back` to work at both ends.
 
 ## Examples
 
@@ -23,7 +23,6 @@ assert_equal(queue.pop_front(), .Some("first"))
 assert_equal(queue.len(), 1)
 ```
 
-<a id="Deque"></a>
 ## `Deque`
 
 ```hd
@@ -33,10 +32,10 @@ pub struct Deque[T]:
 
 A queue you can add to and take from at both ends.
 
-Use it for first-in-first-out work queues ([`Deque.push_back`], [`Deque.pop_front`]), and
+Use it for first-in-first-out work queues (`std.collections.deque.Deque.push_back`, `std.collections.deque.Deque.pop_front`), and
 for stacks or sliding windows at the front or the back. Taking from the
 front of a `List` is slow; a `Deque` does it quickly. Items can still be
-read by position with [`Deque.get`].
+read by position with `std.collections.deque.Deque.get`.
 
 ### Examples
 
@@ -52,33 +51,59 @@ assert_equal(queue.pop_back(), .Some(2))
 assert_equal(queue.len(), 1)
 ```
 
-`impl[T] Deque[T]`
+### `Deque.new`
 
-<h3 id="Deque.new"><code>pub fn new() -&gt; Deque[T]</code></h3>
+```hd
+pub fn new() -> Deque[T]
+```
 
 Returns an empty deque.
 
-<h3 id="Deque.with_capacity"><code>pub fn with_capacity(capacity: usize) -&gt; Deque[T]</code></h3>
+### `Deque.with_capacity`
+
+```hd
+pub fn with_capacity(capacity: usize) -> Deque[T]
+```
 
 Returns an empty deque with room for `capacity` items.
 
-<h3 id="Deque.reserve"><code>pub fn reserve(&amp;mut self, additional: usize) -&gt; void</code></h3>
+### `Deque.reserve`
+
+```hd
+pub fn reserve(&mut self, additional: usize) -> void
+```
 
 Makes room for `additional` more items, keeping the order.
 
-<h3 id="Deque.capacity"><code>pub fn capacity(&amp;self) -&gt; usize</code></h3>
+### `Deque.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
 
 Returns how many items the deque can hold before it must grow.
 
-<h3 id="Deque.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
+### `Deque.len`
+
+```hd
+pub fn len(&self) -> usize
+```
 
 Returns how many items the deque holds.
 
-<h3 id="Deque.is_empty"><code>pub fn is_empty(&amp;self) -&gt; bool</code></h3>
+### `Deque.is_empty`
+
+```hd
+pub fn is_empty(&self) -> bool
+```
 
 Tells whether the deque has no items.
 
-<h3 id="Deque.iter"><code>pub fn iter['a](&amp;'a self) -&gt; DequeBorrowIter[T, 'a]</code></h3>
+### `Deque.iter`
+
+```hd
+pub fn iter['a](&'a self) -> DequeBorrowIter[T, 'a]
+```
 
 Iterates over references to the items from front to back, without
 removing them.
@@ -95,7 +120,11 @@ let total: i32 = d.iter().map(fn(x): *x).sum()
 assert_equal(total, 3)
 ```
 
-<h3 id="Deque.push_back"><code>pub fn push_back(&amp;mut self, value: T) -&gt; void</code></h3>
+### `Deque.push_back`
+
+```hd
+pub fn push_back(&mut self, value: T) -> void
+```
 
 Adds `value` after the last item.
 
@@ -113,7 +142,11 @@ d.push_back(2)
 assert_equal(d.back(), .Some(2))
 ```
 
-<h3 id="Deque.push_front"><code>pub fn push_front(&amp;mut self, value: T) -&gt; void</code></h3>
+### `Deque.push_front`
+
+```hd
+pub fn push_front(&mut self, value: T) -> void
+```
 
 Adds `value` before the first item.
 
@@ -131,7 +164,11 @@ d.push_front(0)
 assert_equal(d.front(), .Some(0))
 ```
 
-<h3 id="Deque.pop_front"><code>pub fn pop_front(&amp;mut self) -&gt; T?</code></h3>
+### `Deque.pop_front`
+
+```hd
+pub fn pop_front(&mut self) -> T?
+```
 
 Removes the first item and returns it, or returns `.None` when the deque
 is empty.
@@ -153,7 +190,11 @@ assert_equal(d.pop_front(), .Some("job2"))
 assert_equal(d.pop_front(), .None)
 ```
 
-<h3 id="Deque.pop_back"><code>pub fn pop_back(&amp;mut self) -&gt; T?</code></h3>
+### `Deque.pop_back`
+
+```hd
+pub fn pop_back(&mut self) -> T?
+```
 
 Removes the last item and returns it, or returns `.None` when the deque
 is empty.
@@ -173,15 +214,27 @@ assert_equal(d.pop_back(), .Some(2))
 
 `impl[T < Clone] Deque[T]`
 
-<h3 id="Deque.front"><code>pub fn front(&amp;self) -&gt; T?</code></h3>
+### `Deque.front`
+
+```hd
+pub fn front(&self) -> T?
+```
 
 Returns a copy of the first item without removing it, or `.None` when the deque is empty.
 
-<h3 id="Deque.back"><code>pub fn back(&amp;self) -&gt; T?</code></h3>
+### `Deque.back`
+
+```hd
+pub fn back(&self) -> T?
+```
 
 Returns a copy of the last item without removing it, or `.None` when the deque is empty.
 
-<h3 id="Deque.get"><code>pub fn get(&amp;self, index: usize) -&gt; T?</code></h3>
+### `Deque.get`
+
+```hd
+pub fn get(&self, index: usize) -> T?
+```
 
 Returns a copy of the item `index` places from the front, or `.None`
 when there is no such item.
@@ -202,13 +255,19 @@ assert_equal(d.get(1), .Some(20))
 assert_equal(d.get(2), .None)
 ```
 
-<h3 id="Deque.resize"><code>pub fn resize(&amp;mut self, len: usize, value: T) -&gt; void</code></h3>
+### `Deque.resize`
+
+```hd
+pub fn resize(&mut self, len: usize, value: T) -> void
+```
 
 Makes the deque `len` long: it removes items from the back, or adds copies of `value` there.
 
-`impl[T] Deque[T]`
+### `Deque.insert`
 
-<h3 id="Deque.insert"><code>pub fn insert(&amp;mut self, index: usize, value: T) -&gt; void</code></h3>
+```hd
+pub fn insert(&mut self, index: usize, value: T) -> void
+```
 
 Inserts `value` so that `get(index)` returns it, moving the items on the
 shorter side.
@@ -217,7 +276,7 @@ Takes O(n) time, because the elements on one side shift.
 
 #### Panics
 
-`index` may equal [`Deque.len`] to add at the back; a larger index panics.
+`index` may equal `std.collections.deque.Deque.len` to add at the back; a larger index panics.
 
 #### Examples
 
@@ -232,13 +291,17 @@ assert_equal(d.get(1), .Some(2))
 assert_equal(d.len(), 3)
 ```
 
-<h3 id="Deque.remove"><code>pub fn remove(&amp;mut self, index: usize) -&gt; T?</code></h3>
+### `Deque.remove`
+
+```hd
+pub fn remove(&mut self, index: usize) -> T?
+```
 
 Removes the item at `index` and returns it, or returns `.None` and
 changes nothing when there is no such item.
 
 Takes O(n) time, because the elements on one side shift. Prefer
-[`Deque.pop_front`] and [`Deque.pop_back`] at the ends.
+`std.collections.deque.Deque.pop_front` and `std.collections.deque.Deque.pop_back` at the ends.
 
 #### Examples
 
@@ -252,15 +315,27 @@ assert_equal(d.remove(0), .Some(1))
 assert_equal(d.remove(5), .None)
 ```
 
-<h3 id="Deque.clear"><code>pub fn clear(&amp;mut self) -&gt; void</code></h3>
+### `Deque.clear`
+
+```hd
+pub fn clear(&mut self) -> void
+```
 
 Removes every element, keeping the storage.
 
-<h3 id="Deque.truncate"><code>pub fn truncate(&amp;mut self, len: usize) -&gt; void</code></h3>
+### `Deque.truncate`
+
+```hd
+pub fn truncate(&mut self, len: usize) -> void
+```
 
 Keeps the first `len` items and removes the rest; a larger `len` does nothing.
 
-<h3 id="Deque.extend"><code>pub fn extend[I &lt; Iterable[T]](&amp;mut self, other: I) -&gt; void</code></h3>
+### `Deque.extend`
+
+```hd
+pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
+```
 
 Adds every item of `other` after the last, in order.
 
@@ -274,11 +349,19 @@ d.extend([1, 2, 3])
 assert_equal(d.len(), 3)
 ```
 
-<h3 id="Deque.append"><code>pub fn append(&amp;mut self, other: &amp;mut Deque[T]) -&gt; void</code></h3>
+### `Deque.append`
+
+```hd
+pub fn append(&mut self, other: &mut Deque[T]) -> void
+```
 
 Moves every item of `other` after the last item of this deque, leaving `other` empty.
 
-<h3 id="Deque.split_off"><code>pub fn split_off(&amp;mut self, at: usize) -&gt; Deque[T]</code></h3>
+### `Deque.split_off`
+
+```hd
+pub fn split_off(&mut self, at: usize) -> Deque[T]
+```
 
 Cuts the deque at `at` and returns the items from `at` on; this deque
 keeps the first `at`.
@@ -287,9 +370,13 @@ Takes O(n) time in the number of elements moved.
 
 #### Panics
 
-An `at` larger than [`Deque.len`] panics.
+An `at` larger than `std.collections.deque.Deque.len` panics.
 
-<h3 id="Deque.retain"><code>pub fn retain[F &lt; FnMut(&amp;T) -&gt; bool](&amp;mut self, mut keep: F) -&gt; void</code></h3>
+### `Deque.retain`
+
+```hd
+pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+```
 
 Keeps the items for which `keep` is true, in order, and removes the
 rest.
@@ -305,7 +392,11 @@ d.retain(fn(x): *x % 2 == 0)
 assert_equal(d.len(), 2)
 ```
 
-<h3 id="Deque.swap"><code>pub fn swap(&amp;mut self, a: usize, b: usize) -&gt; void</code></h3>
+### `Deque.swap`
+
+```hd
+pub fn swap(&mut self, a: usize, b: usize) -> void
+```
 
 Exchanges the items at two positions.
 
@@ -313,7 +404,11 @@ Exchanges the items at two positions.
 
 A position past the end panics.
 
-<h3 id="Deque.drain"><code>pub fn drain(&amp;mut self, range: Range[usize]) -&gt; DequeDrain[T]</code></h3>
+### `Deque.drain`
+
+```hd
+pub fn drain(&mut self, range: Range[usize]) -> DequeDrain[T]
+```
 
 Removes the items in `range` and iterates over them, front first.
 
@@ -337,13 +432,16 @@ assert_equal(d.len(), 2)
 
 `impl[T < Eq] Deque[T]`
 
-<h3 id="Deque.contains"><code>pub fn contains(&amp;self, value: &amp;T) -&gt; bool</code></h3>
+### `Deque.contains`
+
+```hd
+pub fn contains(&self, value: &T) -> bool
+```
 
 Tells whether some item equals `value`.
 
 Takes O(n) time.
 
-<a id="DequeDrain"></a>
 ## `DequeDrain`
 
 ```hd
@@ -351,9 +449,8 @@ pub struct DequeDrain[T]:
     # private fields omitted
 ```
 
-The cursor [`Deque.drain`] returns: the removed elements, front first.
+The cursor `std.collections.deque.Deque.drain` returns: the removed elements, front first.
 
-<a id="DequeIter"></a>
 ## `DequeIter`
 
 ```hd
@@ -363,7 +460,6 @@ pub struct DequeIter[T]:
 
 The cursor of a deque's `into_iter`: its elements front to back.
 
-<a id="DequeBorrowIter"></a>
 ## `DequeBorrowIter`
 
 ```hd
@@ -372,5 +468,3 @@ pub struct DequeBorrowIter[T, 'a]:
 ```
 
 A cursor borrowing a deque's elements from front to back.
-
-Reference: [std.collections.deque](https://herringtondarkholme.github.io/hd-lang/std/collections.html)

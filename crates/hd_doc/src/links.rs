@@ -274,6 +274,34 @@ impl<'a> Links<'a> {
     /// when it resolves, else by NAME in code.
     pub(crate) fn resolve(&self, text: &str, at: &Site<'_>) -> String {
         let mut out = String::new();
+        if at.ext == "md" {
+            return crate::markup::plain(text, |name| {
+                let target = self.locate(at.module, name)?;
+                if matches!(self.outcome(&target), Outcome::Broken { .. }) {
+                    return None;
+                }
+                Some(match target {
+                    At::Module(m) => self.ex.argument(&m),
+                    At::Item {
+                        module,
+                        name,
+                        member,
+                    } => {
+                        let (home, public) = self
+                            .ex
+                            .home(&module, &name)
+                            .cloned()
+                            .unwrap_or((module, name));
+                        let mut path = format!("{}.{public}", self.ex.argument(&home));
+                        if let Some(member) = member {
+                            path.push('.');
+                            path.push_str(&member);
+                        }
+                        path
+                    }
+                })
+            });
+        }
         let mut fenced = false;
         for (i, line) in text.split('\n').enumerate() {
             if i > 0 {
@@ -289,7 +317,7 @@ impl<'a> Links<'a> {
             }
         }
         if self.p.root == "std" {
-            stdref::spec_paths(&out, true)
+            stdref::spec_paths(&out)
         } else {
             out
         }
@@ -353,22 +381,14 @@ impl<'a> Links<'a> {
 
     /// Signature paths are implicit. A type parameter or a private type
     /// with no page is plain code and produces no broken-link finding.
-    pub(crate) fn signature(
-        &self,
-        name: &str,
-        md: &Site<'_>,
-        html: &Site<'_>,
-    ) -> Option<(String, String)> {
-        match self.walk(md.module, name) {
+    pub(crate) fn signature(&self, name: &str, html: &Site<'_>) -> Option<String> {
+        match self.walk(html.module, name) {
             Outcome::Page {
                 stem,
                 anchor: Some(a),
                 kind,
-            } => Some((
-                href(&stem, Some(&a), kind, md),
-                href(&stem, Some(&a), kind, html),
-            )),
-            Outcome::Std(url) => Some((url.clone(), url)),
+            } => Some(href(&stem, Some(&a), kind, html)),
+            Outcome::Std(url) => Some(url),
             _ => None,
         }
     }
@@ -486,6 +506,19 @@ impl<'a> Links<'a> {
                 },
                 At::Item { .. } => return None,
             };
+        }
+        // A built-in type's method is documented under the std module whose
+        // `impl` block declares it: `string.split` is `std.text.string.split`.
+        if let At::Item {
+            module,
+            name,
+            member: Some(member),
+        } = &mut at
+            && module.split('.').next() == Some("std")
+            && !self.ex.documents(module, &format!("{name}.{member}"))
+            && let Some(home) = self.ex.builtin_home(name, member)
+        {
+            *module = home;
         }
         Some(at)
     }

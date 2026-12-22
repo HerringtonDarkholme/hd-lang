@@ -21,7 +21,6 @@ assert_equal(token, "dXNlcjpzZWNyZXQ_")
 assert_equal(Base64.Url.decode(token), .Ok("user:secret?".to_utf8()))
 ```
 
-<a id="Base64"></a>
 ## `Base64`
 
 ```hd
@@ -52,9 +51,11 @@ assert_equal(Base64.Url.encode(&data), "-_8=")
 assert_equal(Base64.UrlNoPad.encode(&data), "-_8")
 ```
 
-`impl Base64`
+### `Base64.encode`
 
-<h3 id="Base64.encode"><code>pub fn encode(self, bytes: &amp;List[u8]) -&gt; string</code></h3>
+```hd
+pub fn encode(self, bytes: &List[u8]) -> string
+```
 
 Writes the bytes as base64 text in this variant.
 
@@ -69,7 +70,11 @@ assert_equal(Base64.Standard.encode(&"hi!".to_utf8()), "aGkh")
 assert_equal(Base64.Standard.encode(&"hi".to_utf8()), "aGk=")
 ```
 
-<h3 id="Base64.decode"><code>pub fn decode(self, text: string) -&gt; Result[List[u8], DecodeError]</code></h3>
+### `Base64.decode`
+
+```hd
+pub fn decode(self, text: string) -> Result[List[u8], DecodeError]
+```
 
 Reads base64 text in this variant into bytes, or returns the first
 error.
@@ -91,4 +96,5 @@ assert_equal(Base64.StandardNoPad.decode("aGk"), .Ok([104, 105]))
 assert(Base64.Standard.decode("a!kh").is_err())
 ```
 
-Reference: [std.encoding.base64](https://herringtondarkholme.github.io/hd-lang/std/encoding/base64.html)
+- `impl Debug for Base64` (derived)
+- `impl Eq for Base64` (derived)

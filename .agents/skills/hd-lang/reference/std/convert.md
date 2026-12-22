@@ -1,7 +1,7 @@
 # Module `std.convert`
 
-Converting one type to another: [`From`] for conversions that always work,
-[`TryFrom`] for those that can fail.
+Converting one type to another: `std.convert.From` for conversions that always work,
+`std.convert.TryFrom` for those that can fail.
 
 Implement `From[T]` for your type when every `T` has a natural `Self`. Then
 `Self::from(value)` builds it, and the `?` operator uses it to turn one
@@ -23,7 +23,6 @@ assert(u8::try_from(300i32).is_err())
 assert(u8::try_from(-1i32).is_err())
 ```
 
-<a id="CharTryFromError"></a>
 ## `CharTryFromError`
 
 ```hd
@@ -36,7 +35,11 @@ The error of `char::try_from(u32)`: the number is not a Unicode scalar value.
 Surrogates (0xD800 to 0xDFFF) and values above 0x10FFFF are rejected.
 
 
-<a id="From"></a>
+- `impl Display for CharTryFromError`
+- `impl Error for CharTryFromError`
+- `impl Debug for CharTryFromError` (derived)
+- `impl Eq for CharTryFromError` (derived)
+
 ## `From`
 
 ```hd
@@ -48,7 +51,7 @@ A conversion from a `T` that always succeeds.
 
 `Self::from(value)` builds the result. The `?` operator calls it to convert
 an error into the function's error type, with no import needed. Use
-[`TryFrom`] when a value can be unrepresentable.
+`std.convert.TryFrom` when a value can be unrepresentable.
 
 ### Examples
 
@@ -71,9 +74,6 @@ let failure = read("")
 assert_equal(failure.err().unwrap().reason, "empty")
 ```
 
-<h3 id="From.from"><code>fn from(value: T) -&gt; Self</code></h3>
-
-<a id="TryFrom"></a>
 ## `TryFrom`
 
 ```hd
@@ -85,8 +85,8 @@ pub trait TryFrom[T]:
 A conversion from a `T` that fails when the value cannot be represented.
 
 `Self::try_from(value)` returns `Result[Self, Self::Error]`. Integer
-conversions fail with [`TryFromIntError`] when the number is out of range, and
-`char::try_from(u32)` fails with [`CharTryFromError`] when the number is not a
+conversions fail with `std.num.TryFromIntError` when the number is out of range, and
+`char::try_from(u32)` fails with `std.convert.CharTryFromError` when the number is not a
 Unicode scalar value. Use it instead of `T(x)` when the input is not known
 to fit.
 
@@ -104,9 +104,3 @@ assert(i8::try_from(200i64).is_err())
 assert_equal(char::try_from(65u32).unwrap(), 'A')
 assert(char::try_from(u32(0xD800)).is_err())
 ```
-
-<h3 id="TryFrom.Error"><code>type Error</code></h3>
-
-<h3 id="TryFrom.try_from"><code>fn try_from(value: T) -&gt; Result[Self, Self::Error]</code></h3>
-
-Reference: [std.convert](https://herringtondarkholme.github.io/hd-lang/std/convert.html)

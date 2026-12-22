@@ -2,14 +2,14 @@
 
 A set of distinct values.
 
-Use [`Set`] to remove duplicates, to check "have I seen this before", or to
-compare two groups of values with [`Set.union`], [`Set.intersection`] and [`Set.difference`].
+Use `std.collections.set.Set` to remove duplicates, to check "have I seen this before", or to
+compare two groups of values with `std.collections.set.Set.union`, `std.collections.set.Set.intersection` and `std.collections.set.Set.difference`.
 Values are kept in the order they were first added. They must be comparable
 and hashable, as strings and numbers are. For values with data attached, use
 a `Map`; to keep duplicates and order, use a `List`.
 
-Most code needs [`Set.insert`] and [`Set.contains`], and [`Set.union`] or
-[`Set.intersection`] to combine sets.
+Most code needs `std.collections.set.Set.insert` and `std.collections.set.Set.contains`, and `std.collections.set.Set.union` or
+`std.collections.set.Set.intersection` to combine sets.
 
 ## Examples
 
@@ -26,7 +26,6 @@ common := words.intersection(&other).map(fn(word): *word).collect::[List[string]
 assert_equal(&common, &["a"])
 ```
 
-<a id="Set"></a>
 ## `Set`
 
 ```hd
@@ -38,7 +37,7 @@ A collection of distinct values, kept in the order they were first added.
 
 Use it to ask "have I seen this?", to remove duplicates, or to compare
 groups of values. Adding a value that is already there does nothing. Each
-lookup is fast, unlike [`Set.contains`] on a `List`. The values must be comparable
+lookup is fast, unlike `std.collections.set.Set.contains` on a `List`. The values must be comparable
 and hashable, as strings and numbers are.
 
 ### Examples
@@ -54,9 +53,11 @@ assert_equal(seen.len(), 2)
 assert(seen.contains(&"b"))
 ```
 
-`impl[T < Eq & Hash] Set[T]`
+### `Set.new`
 
-<h3 id="Set.new"><code>pub fn new() -&gt; Set[T]</code></h3>
+```hd
+pub fn new() -> Set[T]
+```
 
 Returns an empty set.
 
@@ -69,19 +70,35 @@ let seen: Set[i32] = Set::new()
 assert(seen.is_empty())
 ```
 
-<h3 id="Set.with_capacity"><code>pub fn with_capacity(capacity: usize) -&gt; Set[T]</code></h3>
+### `Set.with_capacity`
+
+```hd
+pub fn with_capacity(capacity: usize) -> Set[T]
+```
 
 Returns an empty set with room for `capacity` values, so adding that many does not regrow it.
 
-<h3 id="Set.reserve"><code>pub fn reserve(&amp;mut self, additional: usize) -&gt; void</code></h3>
+### `Set.reserve`
+
+```hd
+pub fn reserve(&mut self, additional: usize) -> void
+```
 
 Makes room for `additional` more values, so adding that many does not regrow the set.
 
-<h3 id="Set.capacity"><code>pub fn capacity(&amp;self) -&gt; usize</code></h3>
+### `Set.capacity`
+
+```hd
+pub fn capacity(&self) -> usize
+```
 
 Returns how many values the set can hold before it must grow.
 
-<h3 id="Set.clear"><code>pub fn clear(&amp;mut self) -&gt; void</code></h3>
+### `Set.clear`
+
+```hd
+pub fn clear(&mut self) -> void
+```
 
 Removes every value.
 
@@ -96,7 +113,11 @@ s.clear()
 assert(s.is_empty())
 ```
 
-<h3 id="Set.retain"><code>pub fn retain[F &lt; FnMut(&amp;T) -&gt; bool](&amp;mut self, mut keep: F) -&gt; void</code></h3>
+### `Set.retain`
+
+```hd
+pub fn retain[F < FnMut(&T) -> bool](&mut self, mut keep: F) -> void
+```
 
 Keeps the values for which `keep` is true and removes the rest.
 
@@ -114,7 +135,11 @@ assert_equal(s.len(), 2)
 assert(!s.contains(&1))
 ```
 
-<h3 id="Set.extend"><code>pub fn extend[I &lt; Iterable[T]](&amp;mut self, other: I) -&gt; void</code></h3>
+### `Set.extend`
+
+```hd
+pub fn extend[I < Iterable[T]](&mut self, other: I) -> void
+```
 
 Adds every value of `other`, in order, skipping those already present.
 
@@ -130,7 +155,11 @@ s.extend([3, 1, 3, 2, 1])
 assert_equal(s.len(), 3)
 ```
 
-<h3 id="Set.drain"><code>pub fn drain['a](&amp;'a mut self) -&gt; SetDrain[T, 'a]</code></h3>
+### `Set.drain`
+
+```hd
+pub fn drain['a](&'a mut self) -> SetDrain[T, 'a]
+```
 
 Removes every value and iterates over the values removed.
 
@@ -146,7 +175,11 @@ assert_equal(&moved, &[1, 2])
 assert(s.is_empty())
 ```
 
-<h3 id="Set.iter"><code>pub fn iter['a](&amp;'a self) -&gt; SetIter[T, 'a]</code></h3>
+### `Set.iter`
+
+```hd
+pub fn iter['a](&'a self) -> SetIter[T, 'a]
+```
 
 Iterates over references to the values, in the order they were added.
 
@@ -163,7 +196,11 @@ names := s.iter().map(fn(name): *name).collect::[List[string]]()
 assert_equal(&names, &["b", "a"])
 ```
 
-<h3 id="Set.difference"><code>pub fn difference['a](&amp;'a self, other: &amp;'a Set[T]) -&gt; Difference[T, 'a]</code></h3>
+### `Set.difference`
+
+```hd
+pub fn difference['a](&'a self, other: &'a Set[T]) -> Difference[T, 'a]
+```
 
 Iterates over the values in this set that are not in `other`.
 
@@ -182,7 +219,11 @@ rest := a.difference(&b).map(fn(x): *x).collect::[List[i32]]()
 assert_equal(&rest, &[1, 3])
 ```
 
-<h3 id="Set.symmetric_difference"><code>pub fn symmetric_difference['a](&amp;'a self, other: &amp;'a Set[T]) -&gt; SymmetricDifference[T, 'a]</code></h3>
+### `Set.symmetric_difference`
+
+```hd
+pub fn symmetric_difference['a](&'a self, other: &'a Set[T]) -> SymmetricDifference[T, 'a]
+```
 
 Iterates over the values that are in exactly one of the two sets.
 
@@ -199,7 +240,11 @@ only := a.symmetric_difference(&b).map(fn(x): *x).collect::[List[i32]]()
 assert_equal(&only, &[1, 3])
 ```
 
-<h3 id="Set.is_subset"><code>pub fn is_subset(&amp;self, other: &amp;Set[T]) -&gt; bool</code></h3>
+### `Set.is_subset`
+
+```hd
+pub fn is_subset(&self, other: &Set[T]) -> bool
+```
 
 Tells whether every value of this set is also in `other`.
 
@@ -218,11 +263,19 @@ assert(small.is_subset(&big))
 assert(!big.is_subset(&small))
 ```
 
-<h3 id="Set.is_superset"><code>pub fn is_superset(&amp;self, other: &amp;Set[T]) -&gt; bool</code></h3>
+### `Set.is_superset`
+
+```hd
+pub fn is_superset(&self, other: &Set[T]) -> bool
+```
 
 Tells whether every value of `other` is also in this set.
 
-<h3 id="Set.is_disjoint"><code>pub fn is_disjoint(&amp;self, other: &amp;Set[T]) -&gt; bool</code></h3>
+### `Set.is_disjoint`
+
+```hd
+pub fn is_disjoint(&self, other: &Set[T]) -> bool
+```
 
 Tells whether the two sets have no value in common.
 
@@ -238,7 +291,11 @@ b.extend([3])
 assert(a.is_disjoint(&b))
 ```
 
-<h3 id="Set.union"><code>pub fn union['a](&amp;'a self, other: &amp;'a Set[T]) -&gt; Union[T, 'a]</code></h3>
+### `Set.union`
+
+```hd
+pub fn union['a](&'a self, other: &'a Set[T]) -> Union[T, 'a]
+```
 
 Iterates over every value that is in either set, each once.
 
@@ -259,7 +316,11 @@ all := a.union(&b).map(fn(x): *x).collect::[List[i32]]()
 assert_equal(&all, &[1, 2, 3])
 ```
 
-<h3 id="Set.intersection"><code>pub fn intersection['a](&amp;'a self, other: &amp;'a Set[T]) -&gt; Intersection[T, 'a]</code></h3>
+### `Set.intersection`
+
+```hd
+pub fn intersection['a](&'a self, other: &'a Set[T]) -> Intersection[T, 'a]
+```
 
 Iterates over the values that are in both sets.
 
@@ -276,15 +337,27 @@ both := a.intersection(&b).map(fn(x): *x).collect::[List[i32]]()
 assert_equal(&both, &[2])
 ```
 
-<h3 id="Set.len"><code>pub fn len(&amp;self) -&gt; usize</code></h3>
+### `Set.len`
+
+```hd
+pub fn len(&self) -> usize
+```
 
 Returns how many distinct values the set holds.
 
-<h3 id="Set.is_empty"><code>pub fn is_empty(&amp;self) -&gt; bool</code></h3>
+### `Set.is_empty`
+
+```hd
+pub fn is_empty(&self) -> bool
+```
 
 Tells whether the set has no values.
 
-<h3 id="Set.contains"><code>pub fn contains(&amp;self, value: &amp;T) -&gt; bool</code></h3>
+### `Set.contains`
+
+```hd
+pub fn contains(&self, value: &T) -> bool
+```
 
 Tells whether the set has a value equal to `value`.
 
@@ -301,7 +374,11 @@ assert(s.contains(&"a"))
 assert(!s.contains(&"b"))
 ```
 
-<h3 id="Set.insert"><code>pub fn insert(&amp;mut self, value: T) -&gt; bool</code></h3>
+### `Set.insert`
+
+```hd
+pub fn insert(&mut self, value: T) -> bool
+```
 
 Adds `value` and returns true when it was new, or returns false and
 changes nothing when it was already there.
@@ -321,7 +398,11 @@ assert(s.insert(5))
 assert(!s.insert(5))
 ```
 
-<h3 id="Set.remove"><code>pub fn remove(&amp;mut self, value: &amp;T) -&gt; bool</code></h3>
+### `Set.remove`
+
+```hd
+pub fn remove(&mut self, value: &T) -> bool
+```
 
 Removes the value equal to `value` and returns true, or returns false
 when there was none.
@@ -339,7 +420,6 @@ assert(s.remove(&5))
 assert(!s.remove(&5))
 ```
 
-<a id="SetIter"></a>
 ## `SetIter`
 
 ```hd
@@ -349,7 +429,6 @@ pub struct SetIter[T < Eq & Hash, 'a]:
 
 The cursor of a borrowed set: its elements in the set's order.
 
-<a id="SetIntoIter"></a>
 ## `SetIntoIter`
 
 ```hd
@@ -359,7 +438,6 @@ pub struct SetIntoIter[T < Eq & Hash]:
 
 The consuming cursor of a set: its elements in the set's order.
 
-<a id="Union"></a>
 ## `Union`
 
 ```hd
@@ -369,7 +447,6 @@ pub struct Union[T < Eq & Hash, 'a]:
 
 The lazy union of two borrowed sets.
 
-<a id="Intersection"></a>
 ## `Intersection`
 
 ```hd
@@ -379,7 +456,6 @@ pub struct Intersection[T < Eq & Hash, 'a]:
 
 The lazy intersection of two borrowed sets.
 
-<a id="Difference"></a>
 ## `Difference`
 
 ```hd
@@ -389,7 +465,6 @@ pub struct Difference[T < Eq & Hash, 'a]:
 
 The lazy difference of two borrowed sets.
 
-<a id="SymmetricDifference"></a>
 ## `SymmetricDifference`
 
 ```hd
@@ -399,7 +474,6 @@ pub struct SymmetricDifference[T < Eq & Hash, 'a]:
 
 The lazy symmetric difference of two borrowed sets.
 
-<a id="SetDrain"></a>
 ## `SetDrain`
 
 ```hd
@@ -407,6 +481,4 @@ pub struct SetDrain[T < Eq & Hash, 'a]:
     # private fields omitted
 ```
 
-A borrowed cursor over all elements removed by [`Set.drain`].
-
-Reference: [std.collections.set](https://herringtondarkholme.github.io/hd-lang/std/collections.html)
+A borrowed cursor over all elements removed by `std.collections.set.Set.drain`.

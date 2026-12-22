@@ -2,11 +2,10 @@
 
 Included package summary. More detail.
 
-See [`answer`](#answer).
+See `pkg.answer`.
 
 @include("docs/nested.md")
 
-<a id="answer"></a>
 ## `answer`
 
 ```hd

@@ -25,7 +25,7 @@ Once exhausted, they are empty.
 
 ## Implementing an iterator
 
-Implement [`Iterator.next`] for your type. Return one item at a time
+Implement `std.iter.Iterator.next` for your type. Return one item at a time
 and `.None` when finished. The other iterator methods come with it.
 
 ## Examples
@@ -40,7 +40,6 @@ lengths := ["a", "bb", "ccc"].iter().map(fn(word): word.len()).sum::[usize]()
 assert_equal(lengths, 6)
 ```
 
-<a id="ByRef"></a>
 ## `ByRef`
 
 ```hd
@@ -50,7 +49,10 @@ pub struct ByRef[I]:
 
 A cursor that borrows another cursor and shares its progress.
 
-<a id="Peekable"></a>
+- `impl Iterator[T] for ByRef[I]`
+- `impl DoubleEndedIterator[T] for ByRef[I]`
+- `impl ExactSizeIterator[T] for ByRef[I]`
+
 ## `Peekable`
 
 ```hd
@@ -60,9 +62,11 @@ pub struct Peekable[I < Iterator[T], T]:
 
 A cursor with one cached next result, including a cached exhausted result.
 
-`impl[I < Iterator[T], T] Peekable[I, T]`
+### `Peekable.peek`
 
-<h3 id="Peekable.peek"><code>pub fn peek(&amp;mut self) -&gt; (&amp;T)?</code></h3>
+```hd
+pub fn peek(&mut self) -> (&T)?
+```
 
 Returns a reference to the next item without consuming it, or `.None` at
 the end.
@@ -77,7 +81,11 @@ assert_equal(source.peek().copied(), .Some(5))
 assert_equal(source.peek().copied(), .Some(5))
 ```
 
-<h3 id="Peekable.next_if"><code>pub fn next_if[F &lt; FnMut(&amp;T) -&gt; bool](&amp;mut self, mut predicate: F) -&gt; T?</code></h3>
+### `Peekable.next_if`
+
+```hd
+pub fn next_if[F < FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?
+```
 
 Consumes and returns the next item only when `predicate` accepts it.
 
@@ -94,7 +102,8 @@ assert_equal(source.next_if(fn(n): *n < 5), .Some(2))
 assert_equal(source.next_if(fn(n): *n < 5), .None)
 ```
 
-<a id="DynIterator"></a>
+- `impl Iterator[T] for Peekable[I, T]`
+
 ## `DynIterator`
 
 ```hd
@@ -104,7 +113,8 @@ pub struct DynIterator[T]:
 
 A concrete cursor forwarding to an erased iterator reference.
 
-<a id="StepBy"></a>
+- `impl Iterator[T] for DynIterator[T]`
+
 ## `StepBy`
 
 ```hd
@@ -114,7 +124,8 @@ pub struct StepBy[I < Iterator[T], T]:
 
 A cursor yielding the first item of its source, then every `skip + 1`th.
 
-<a id="Fuse"></a>
+- `impl Iterator[T] for StepBy[I, T]`
+
 ## `Fuse`
 
 ```hd
@@ -124,7 +135,8 @@ pub struct Fuse[I < Iterator[T], T]:
 
 A cursor that stays exhausted after its source's first `.None`.
 
-<a id="Scan"></a>
+- `impl Iterator[T] for Fuse[I, T]`
+
 ## `Scan`
 
 ```hd
@@ -134,7 +146,8 @@ pub struct Scan[I < Iterator[T], T, S, U, F < FnMut(&mut S, T) -> U?]:
 
 A cursor threading a state through `step` for each source item.
 
-<a id="SkipWhile"></a>
+- `impl Iterator[U] for Scan[I, T, S, U, F]`
+
 ## `SkipWhile`
 
 ```hd
@@ -144,7 +157,8 @@ pub struct SkipWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]
 
 A cursor skipping a leading run of items its callback accepts.
 
-<a id="MapWhile"></a>
+- `impl Iterator[T] for SkipWhile[I, T, F]`
+
 ## `MapWhile`
 
 ```hd
@@ -154,7 +168,8 @@ pub struct MapWhile[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
 
 A cursor mapping items while its callback returns `.Some`.
 
-<a id="Inspect"></a>
+- `impl Iterator[U] for MapWhile[I, T, U, F]`
+
 ## `Inspect`
 
 ```hd
@@ -164,7 +179,8 @@ pub struct Inspect[I < Iterator[T], T, F < FnMut(&T) -> void = fn(&T) -> void]:
 
 A cursor that shows each item to a callback before yielding it.
 
-<a id="FromFn"></a>
+- `impl Iterator[T] for Inspect[I, T, F]`
+
 ## `FromFn`
 
 ```hd
@@ -172,9 +188,10 @@ pub struct FromFn[T, F < FnMut() -> T? = fn() -> T?]:
     # private fields omitted
 ```
 
-An iterator built by [`from_fn`]: it calls a closure for each item.
+An iterator built by `std.iter.from_fn`: it calls a closure for each item.
 
-<a id="Copied"></a>
+- `impl Iterator[T] for FromFn[T, F]`
+
 ## `Copied`
 
 ```hd
@@ -184,7 +201,11 @@ pub struct Copied[I < Iterator[R], R, U < Copy]:
 
 A lazy cursor returning owned copied values from borrowed items.
 
-<a id="Cloned"></a>
+- `impl Iterator[U] for Copied[I, R, U]`
+- `impl DoubleEndedIterator[U] for Copied[I, R, U]`
+- `impl ExactSizeIterator[U] for Copied[I, R, U]`
+- `impl Clone for Copied[I, R, U]`
+
 ## `Cloned`
 
 ```hd
@@ -194,7 +215,11 @@ pub struct Cloned[I < Iterator[R], R, U < Clone]:
 
 A lazy cursor returning owned cloned values from borrowed items.
 
-<a id="MapIter"></a>
+- `impl Iterator[U] for Cloned[I, R, U]`
+- `impl DoubleEndedIterator[U] for Cloned[I, R, U]`
+- `impl ExactSizeIterator[U] for Cloned[I, R, U]`
+- `impl Clone for Cloned[I, R, U]`
+
 ## `MapIter`
 
 ```hd
@@ -202,9 +227,12 @@ pub struct MapIter[I < Iterator[T], T, U, F < FnMut(T) -> U = fn(T) -> U]:
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.map`]: it applies a function to each item.
+An iterator returned by `std.iter.Iterator.map`: it applies a function to each item.
 
-<a id="FilterMap"></a>
+- `impl Iterator[U] for MapIter[I, T, U, F]`
+- `impl DoubleEndedIterator[U] for MapIter[I, T, U, F]`
+- `impl ExactSizeIterator[U] for MapIter[I, T, U, F]`
+
 ## `FilterMap`
 
 ```hd
@@ -214,7 +242,9 @@ pub struct FilterMap[I < Iterator[T], T, U, F < FnMut(T) -> U? = fn(T) -> U?]:
 
 A lazy cursor yielding the present results of a value-consuming callback.
 
-<a id="Filter"></a>
+- `impl Iterator[U] for FilterMap[I, T, U, F]`
+- `impl DoubleEndedIterator[U] for FilterMap[I, T, U, F]`
+
 ## `Filter`
 
 ```hd
@@ -222,9 +252,11 @@ pub struct Filter[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]:
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.filter`]: it yields the items a test accepts.
+An iterator returned by `std.iter.Iterator.filter`: it yields the items a test accepts.
 
-<a id="Take"></a>
+- `impl Iterator[T] for Filter[I, T, F]`
+- `impl DoubleEndedIterator[T] for Filter[I, T, F]`
+
 ## `Take`
 
 ```hd
@@ -232,9 +264,12 @@ pub struct Take[I < Iterator[T], T]:
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.take`]: it yields at most a number of items.
+An iterator returned by `std.iter.Iterator.take`: it yields at most a number of items.
 
-<a id="Enumerate"></a>
+- `impl Iterator[T] for Take[I, T]`
+- `impl DoubleEndedIterator[T] for Take[I, T]`
+- `impl ExactSizeIterator[T] for Take[I, T]`
+
 ## `Enumerate`
 
 ```hd
@@ -242,9 +277,12 @@ pub struct Enumerate[I < Iterator[T], T]:
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.enumerate`]: it yields each item with its index.
+An iterator returned by `std.iter.Iterator.enumerate`: it yields each item with its index.
 
-<a id="Skip"></a>
+- `impl Iterator[(usize, T)] for Enumerate[I, T]`
+- `impl DoubleEndedIterator[(usize, T)] for Enumerate[I, T]`
+- `impl ExactSizeIterator[(usize, T)] for Enumerate[I, T]`
+
 ## `Skip`
 
 ```hd
@@ -252,9 +290,12 @@ pub struct Skip[I < Iterator[T], T]:
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.skip`]: it drops a number of leading items.
+An iterator returned by `std.iter.Iterator.skip`: it drops a number of leading items.
 
-<a id="TakeWhile"></a>
+- `impl Iterator[T] for Skip[I, T]`
+- `impl DoubleEndedIterator[T] for Skip[I, T]`
+- `impl ExactSizeIterator[T] for Skip[I, T]`
+
 ## `TakeWhile`
 
 ```hd
@@ -262,9 +303,10 @@ pub struct TakeWhile[I < Iterator[T], T, F < FnMut(&T) -> bool = fn(&T) -> bool]
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.take_while`]: it yields items until a test first fails.
+An iterator returned by `std.iter.Iterator.take_while`: it yields items until a test first fails.
 
-<a id="Zip"></a>
+- `impl Iterator[T] for TakeWhile[I, T, F]`
+
 ## `Zip`
 
 ```hd
@@ -272,9 +314,12 @@ pub struct Zip[I < Iterator[T], T, U, J < Iterable[U]]:
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.zip`]: it yields pairs from two sources.
+An iterator returned by `std.iter.Iterator.zip`: it yields pairs from two sources.
 
-<a id="Chain"></a>
+- `impl Iterator[(T, U)] for Zip[I, T, U, J]`
+- `impl DoubleEndedIterator[(T, U)] for Zip[I, T, U, J]`
+- `impl ExactSizeIterator[(T, U)] for Zip[I, T, U, J]`
+
 ## `Chain`
 
 ```hd
@@ -282,9 +327,11 @@ pub struct Chain[I < Iterator[T], T, J < Iterable[T]]:
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.chain`]: it yields one source and then another.
+An iterator returned by `std.iter.Iterator.chain`: it yields one source and then another.
 
-<a id="FlatMap"></a>
+- `impl Iterator[T] for Chain[I, T, J]`
+- `impl DoubleEndedIterator[T] for Chain[I, T, J]`
+
 ## `FlatMap`
 
 ```hd
@@ -292,9 +339,11 @@ pub struct FlatMap[I < Iterator[T], T, U, J < Iterable[U], F < FnMut(T) -> J = f
     # private fields omitted
 ```
 
-An iterator returned by [`Iterator.flat_map`]: it yields every item of each mapped collection.
+An iterator returned by `std.iter.Iterator.flat_map`: it yields every item of each mapped collection.
 
-<a id="Rev"></a>
+- `impl Iterator[U] for FlatMap[I, T, U, J, F]`
+- `impl DoubleEndedIterator[U] for FlatMap[I, T, U, J, F]`
+
 ## `Rev`
 
 ```hd
@@ -304,7 +353,10 @@ pub struct Rev[I, T]:
 
 A lazy reversal of a double-ended cursor.
 
-<a id="DynDoubleEndedIterator"></a>
+- `impl Iterator[T] for Rev[I, T]`
+- `impl DoubleEndedIterator[T] for Rev[I, T]`
+- `impl ExactSizeIterator[T] for Rev[I, T]`
+
 ## `DynDoubleEndedIterator`
 
 ```hd
@@ -314,7 +366,9 @@ pub struct DynDoubleEndedIterator[T]:
 
 An iterator that runs from either end, behind a `dyn` reference.
 
-<a id="OptionIter"></a>
+- `impl Iterator[T] for DynDoubleEndedIterator[T]`
+- `impl DoubleEndedIterator[T] for DynDoubleEndedIterator[T]`
+
 ## `OptionIter`
 
 ```hd
@@ -324,7 +378,10 @@ pub struct OptionIter[T]:
 
 A cursor yielding an optional's payload once, if present.
 
-<a id="Iterator"></a>
+- `impl Iterator[T] for OptionIter[T]`
+- `impl DoubleEndedIterator[T] for OptionIter[T]`
+- `impl ExactSizeIterator[T] for OptionIter[T]`
+
 ## `Iterator`
 
 ```hd
@@ -389,7 +446,7 @@ pub trait Iterator[T]:
     fn is_sorted(self) -> bool where T < PartialOrd
 ```
 
-A source of items, produced one at a time by [`Iterator.next`].
+A source of items, produced one at a time by `std.iter.Iterator.next`.
 
 `next` returns `.Some(item)` until the iterator is exhausted, then `.None`.
 Implement it for your own type and all the provided methods work on it. The
@@ -417,11 +474,19 @@ impl Iterator[i32] for Countdown:
 assert_equal(Countdown { left: 3 }.collect::[List[i32]](), [3, 2, 1])
 ```
 
-<h3 id="Iterator.next"><code>fn next(&amp;mut self) -&gt; T?</code></h3>
+### `Iterator.next`
+
+```hd
+fn next(&mut self) -> T?
+```
 
 Advances the iterator and returns the next item, or `.None` if exhausted.
 
-<h3 id="Iterator.size_hint"><code>fn size_hint(&amp;self) -&gt; (usize, usize?)</code></h3>
+### `Iterator.size_hint`
+
+```hd
+fn size_hint(&self) -> (usize, usize?)
+```
 
 Returns bounds on how many items remain: a lower bound and an upper
 bound that may be unknown.
@@ -437,7 +502,11 @@ let source = [1, 2, 3].iter()
 assert_equal(source.size_hint(), (3, .Some(3)))
 ```
 
-<h3 id="Iterator.sum"><code>fn sum[S &lt; Sum[T]](self) -&gt; S</code></h3>
+### `Iterator.sum`
+
+```hd
+fn sum[S < Sum[T]](self) -> S
+```
 
 Adds up the items.
 
@@ -452,7 +521,11 @@ assert_equal([1, 2, 3].iter().copied().sum::[i32](), 6)
 assert_equal((1..5).into_iter().sum::[i32](), 10)
 ```
 
-<h3 id="Iterator.product"><code>fn product[P &lt; Product[T]](self) -&gt; P</code></h3>
+### `Iterator.product`
+
+```hd
+fn product[P < Product[T]](self) -> P
+```
 
 Multiplies the items together.
 
@@ -466,7 +539,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((1..5).into_iter().product::[i32](), 24)
 ```
 
-<h3 id="Iterator.by_ref"><code>fn by_ref(*mut self) -&gt; ByRef[Self]</code></h3>
+### `Iterator.by_ref`
+
+```hd
+fn by_ref(*mut self) -> ByRef[Self]
+```
 
 Borrows the iterator, so an adapter can take some items and leave the
 rest.
@@ -483,7 +560,11 @@ assert_equal(firsts, [1, 2])
 assert_equal(rest, [3, 4, 5])
 ```
 
-<h3 id="Iterator.peekable"><code>fn peekable(self) -&gt; Peekable[Self, T]</code></h3>
+### `Iterator.peekable`
+
+```hd
+fn peekable(self) -> Peekable[Self, T]
+```
 
 Returns an iterator that can look at the next item without consuming it.
 
@@ -499,12 +580,16 @@ assert_equal(source.peek().copied(), .Some(1))
 assert_equal(source.next(), .Some(1))
 ```
 
-<h3 id="Iterator.map"><code>fn map[U, F &lt; FnMut(T) -&gt; U](self, transform: F) -&gt; MapIter[Self, T, U, F]</code></h3>
+### `Iterator.map`
+
+```hd
+fn map[U, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]
+```
 
 Returns an iterator of `transform(item)` for each item.
 
 It is lazy: nothing runs until the result is consumed. To keep only some
-items as well, use [`Iterator.filter_map`].
+items as well, use `std.iter.Iterator.filter_map`.
 
 #### Examples
 
@@ -515,7 +600,11 @@ doubled := (1..4).into_iter().map(fn(n): n * 2).collect::[List[i32]]()
 assert_equal(doubled, [2, 4, 6])
 ```
 
-<h3 id="Iterator.copied"><code>fn copied[U &lt; Copy](self) -&gt; Copied[Self, T, U] where T &lt; CopyItem[U]</code></h3>
+### `Iterator.copied`
+
+```hd
+fn copied[U < Copy](self) -> Copied[Self, T, U] where T < CopyItem[U]
+```
 
 Returns an iterator that copies each borrowed item into an owned value.
 
@@ -529,7 +618,11 @@ use std.iter.{Iterator}
 assert_equal([1, 2].iter().copied().sum::[i32](), 3)
 ```
 
-<h3 id="Iterator.cloned"><code>fn cloned[U &lt; Clone](self) -&gt; Cloned[Self, T, U] where T &lt; CloneItem[U]</code></h3>
+### `Iterator.cloned`
+
+```hd
+fn cloned[U < Clone](self) -> Cloned[Self, T, U] where T < CloneItem[U]
+```
 
 Returns an iterator that clones each borrowed item into an owned value.
 
@@ -545,7 +638,11 @@ names := ["a", "b"].iter().cloned().collect::[List[string]]()
 assert_equal(names, ["a", "b"])
 ```
 
-<h3 id="Iterator.filter"><code>fn filter[F &lt; FnMut(&amp;T) -&gt; bool](self, keep: F) -&gt; Filter[Self, T, F]</code></h3>
+### `Iterator.filter`
+
+```hd
+fn filter[F < FnMut(&T) -> bool](self, keep: F) -> Filter[Self, T, F]
+```
 
 Returns an iterator of the items that `keep` accepts.
 
@@ -560,7 +657,11 @@ big := (1..8).into_iter().filter(fn(n): *n > 5).collect::[List[i32]]()
 assert_equal(big, [6, 7])
 ```
 
-<h3 id="Iterator.filter_map"><code>fn filter_map[U, F &lt; FnMut(T) -&gt; U?](self, transform: F) -&gt; FilterMap[Self, T, U, F]</code></h3>
+### `Iterator.filter_map`
+
+```hd
+fn filter_map[U, F < FnMut(T) -> U?](self, transform: F) -> FilterMap[Self, T, U, F]
+```
 
 Returns an iterator of the values `transform` produces, skipping the
 items for which it gives `.None`.
@@ -576,7 +677,11 @@ numbers := ["1", "x", "3"].iter().filter_map(fn(text): text.parse::[i32]().ok())
 assert_equal(numbers, [1, 3])
 ```
 
-<h3 id="Iterator.take"><code>fn take(self, count: usize) -&gt; Take[Self, T]</code></h3>
+### `Iterator.take`
+
+```hd
+fn take(self, count: usize) -> Take[Self, T]
+```
 
 Returns an iterator of at most the first `count` items.
 
@@ -588,7 +693,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((0..100).into_iter().take(3).collect::[List[i32]](), [0, 1, 2])
 ```
 
-<h3 id="Iterator.enumerate"><code>fn enumerate(self) -&gt; Enumerate[Self, T]</code></h3>
+### `Iterator.enumerate`
+
+```hd
+fn enumerate(self) -> Enumerate[Self, T]
+```
 
 Returns an iterator of `(index, item)` pairs, counting from zero.
 
@@ -601,7 +710,11 @@ pairs := ["a", "b"].iter().enumerate().map(fn(pair): "${pair._0}${pair._1}").col
 assert_equal(pairs, ["0a", "1b"])
 ```
 
-<h3 id="Iterator.skip"><code>fn skip(self, count: usize) -&gt; Skip[Self, T]</code></h3>
+### `Iterator.skip`
+
+```hd
+fn skip(self, count: usize) -> Skip[Self, T]
+```
 
 Returns an iterator that drops the first `count` items.
 
@@ -613,7 +726,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((0..5).into_iter().skip(3).collect::[List[i32]](), [3, 4])
 ```
 
-<h3 id="Iterator.take_while"><code>fn take_while[F &lt; FnMut(&amp;T) -&gt; bool](self, keep: F) -&gt; TakeWhile[Self, T, F]</code></h3>
+### `Iterator.take_while`
+
+```hd
+fn take_while[F < FnMut(&T) -> bool](self, keep: F) -> TakeWhile[Self, T, F]
+```
 
 Returns an iterator of the items until `keep` first rejects one.
 
@@ -625,7 +742,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((1..10).into_iter().take_while(fn(n): *n < 4).collect::[List[i32]](), [1, 2, 3])
 ```
 
-<h3 id="Iterator.zip"><code>fn zip[U, J &lt; Iterable[U]](self, other: J) -&gt; Zip[Self, T, U, J]</code></h3>
+### `Iterator.zip`
+
+```hd
+fn zip[U, J < Iterable[U]](self, other: J) -> Zip[Self, T, U, J]
+```
 
 Returns an iterator of pairs from this iterator and `other`, ending when
 either ends.
@@ -639,7 +760,11 @@ pairs := (1..4).into_iter().zip(["a", "b"]).collect::[List[(i32, string)]]()
 assert_equal(pairs, [(1, "a"), (2, "b")])
 ```
 
-<h3 id="Iterator.chain"><code>fn chain[J &lt; Iterable[T]](self, other: J) -&gt; Chain[Self, T, J]</code></h3>
+### `Iterator.chain`
+
+```hd
+fn chain[J < Iterable[T]](self, other: J) -> Chain[Self, T, J]
+```
 
 Returns an iterator of this iterator's items followed by those of
 `other`.
@@ -652,10 +777,14 @@ use std.iter.{Iterable, Iterator}
 assert_equal((1..3).into_iter().chain(5..7).collect::[List[i32]](), [1, 2, 5, 6])
 ```
 
-<h3 id="Iterator.flat_map"><code>fn flat_map[U, J &lt; Iterable[U], F &lt; FnMut(T) -&gt; J](
+### `Iterator.flat_map`
+
+```hd
+fn flat_map[U, J < Iterable[U], F < FnMut(T) -> J](
     self,
     transform: F,
-) -&gt; FlatMap[Self, T, U, J, F]</code></h3>
+) -> FlatMap[Self, T, U, J, F]
+```
 
 Transforms each item into an iterable and yields its items in order.
 
@@ -676,7 +805,11 @@ assert_equal(
 )
 ```
 
-<h3 id="Iterator.any"><code>fn any[F &lt; FnMut(&amp;T) -&gt; bool](self, mut test: F) -&gt; bool</code></h3>
+### `Iterator.any`
+
+```hd
+fn any[F < FnMut(&T) -> bool](self, mut test: F) -> bool
+```
 
 Tells whether `test` accepts at least one item, stopping at the first.
 
@@ -689,7 +822,11 @@ assert((1..5).into_iter().any(fn(n): *n == 3))
 assert(!(1..5).into_iter().any(fn(n): *n == 9))
 ```
 
-<h3 id="Iterator.all"><code>fn all[F &lt; FnMut(&amp;T) -&gt; bool](self, mut test: F) -&gt; bool</code></h3>
+### `Iterator.all`
+
+```hd
+fn all[F < FnMut(&T) -> bool](self, mut test: F) -> bool
+```
 
 Tells whether `test` accepts every item, stopping at the first it
 rejects.
@@ -705,7 +842,11 @@ assert((1..5).into_iter().all(fn(n): *n > 0))
 assert(!(1..5).into_iter().all(fn(n): *n > 1))
 ```
 
-<h3 id="Iterator.find"><code>fn find[F &lt; FnMut(&amp;T) -&gt; bool](self, mut test: F) -&gt; T?</code></h3>
+### `Iterator.find`
+
+```hd
+fn find[F < FnMut(&T) -> bool](self, mut test: F) -> T?
+```
 
 Returns the first item `test` accepts, or `.None`.
 
@@ -717,7 +858,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((1..9).into_iter().find(fn(n): *n * *n > 20), .Some(5))
 ```
 
-<h3 id="Iterator.last"><code>fn last(self) -&gt; T?</code></h3>
+### `Iterator.last`
+
+```hd
+fn last(self) -> T?
+```
 
 Returns the final item, or `.None` when there are none.
 
@@ -731,7 +876,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((1..4).into_iter().last(), .Some(3))
 ```
 
-<h3 id="Iterator.position"><code>fn position[F &lt; FnMut(T) -&gt; bool $ R, $ R](&amp;mut self, mut test: F) -&gt; usize? $ R</code></h3>
+### `Iterator.position`
+
+```hd
+fn position[F < FnMut(T) -> bool $ R, $ R](&mut self, mut test: F) -> usize? $ R
+```
 
 Returns the index of the first item `test` accepts, counting from the
 current position.
@@ -747,7 +896,11 @@ let mut source = (10..20).into_iter()
 assert_equal(source.position(fn(n): n == 13), .Some(3))
 ```
 
-<h3 id="Iterator.for_each"><code>fn for_each[F &lt; FnMut(T) -&gt; void $ R, $ R](self, mut visit: F) -&gt; void $ R</code></h3>
+### `Iterator.for_each`
+
+```hd
+fn for_each[F < FnMut(T) -> void $ R, $ R](self, mut visit: F) -> void $ R
+```
 
 Calls `visit` on every item, in order.
 
@@ -763,7 +916,11 @@ let mut total = 0
 assert_equal(total, 6)
 ```
 
-<h3 id="Iterator.count"><code>fn count(self) -&gt; usize</code></h3>
+### `Iterator.count`
+
+```hd
+fn count(self) -> usize
+```
 
 Returns how many items there are, consuming the iterator.
 
@@ -775,7 +932,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((0..7).into_iter().filter(fn(n): *n % 2 == 0).count(), 4)
 ```
 
-<h3 id="Iterator.min"><code>fn min(self) -&gt; T? where T &lt; Ord</code></h3>
+### `Iterator.min`
+
+```hd
+fn min(self) -> T? where T < Ord
+```
 
 Returns the smallest item, or `.None` when empty; among equals, the
 first.
@@ -788,7 +949,11 @@ use std.iter.{Iterator}
 assert_equal([3, 1, 2].iter().copied().min(), .Some(1))
 ```
 
-<h3 id="Iterator.max"><code>fn max(self) -&gt; T? where T &lt; Ord</code></h3>
+### `Iterator.max`
+
+```hd
+fn max(self) -> T? where T < Ord
+```
 
 Returns the largest item, or `.None` when empty; among equals, the last.
 
@@ -800,12 +965,16 @@ use std.iter.{Iterator}
 assert_equal([3, 1, 2].iter().copied().max(), .Some(3))
 ```
 
-<h3 id="Iterator.fold"><code>fn fold[A, F &lt; FnMut(A, T) -&gt; A $ R, $ R](self, initial: A, mut step: F) -&gt; A $ R</code></h3>
+### `Iterator.fold`
+
+```hd
+fn fold[A, F < FnMut(A, T) -> A $ R, $ R](self, initial: A, mut step: F) -> A $ R
+```
 
 Combines the items into one value, starting from `initial` and applying
 `step(accumulator, item)`.
 
-Use it for any reduction that [`Iterator.sum`] and [`Iterator.count`] do not cover.
+Use it for any reduction that `std.iter.Iterator.sum` and `std.iter.Iterator.count` do not cover.
 
 #### Examples
 
@@ -816,7 +985,11 @@ text := ["a", "b", "c"].iter().fold("", fn(acc, item): acc + *item)
 assert_equal(text, "abc")
 ```
 
-<h3 id="Iterator.collect"><code>fn collect[C &lt; FromIterator[T]](self) -&gt; C</code></h3>
+### `Iterator.collect`
+
+```hd
+fn collect[C < FromIterator[T]](self) -> C
+```
 
 Gathers the items into a collection, such as a `List`, `Set` or `Map`.
 
@@ -835,7 +1008,11 @@ unique := [1, 1, 2].iter().copied().collect::[Set[i32]]()
 assert_equal(unique.len(), 2)
 ```
 
-<h3 id="Iterator.step_by"><code>fn step_by(self, step: usize) -&gt; StepBy[Self, T]</code></h3>
+### `Iterator.step_by`
+
+```hd
+fn step_by(self, step: usize) -> StepBy[Self, T]
+```
 
 Returns an iterator of the first item, then every `step`th item after
 it.
@@ -852,7 +1029,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((0..10).into_iter().step_by(3).collect::[List[i32]](), [0, 3, 6, 9])
 ```
 
-<h3 id="Iterator.fuse"><code>fn fuse(self) -&gt; Fuse[Self, T]</code></h3>
+### `Iterator.fuse`
+
+```hd
+fn fuse(self) -> Fuse[Self, T]
+```
 
 Returns an iterator that keeps returning `.None` once the source has.
 
@@ -869,7 +1050,11 @@ assert_equal(source.next(), .None)
 assert_equal(source.next(), .None)
 ```
 
-<h3 id="Iterator.scan"><code>fn scan[S, U, F &lt; FnMut(&amp;mut S, T) -&gt; U?](self, initial: S, step: F) -&gt; Scan[Self, T, S, U, F]</code></h3>
+### `Iterator.scan`
+
+```hd
+fn scan[S, U, F < FnMut(&mut S, T) -> U?](self, initial: S, step: F) -> Scan[Self, T, S, U, F]
+```
 
 Returns an iterator of `step(&mut state, item)`, keeping a state between
 items, until a step gives `.None`.
@@ -889,7 +1074,11 @@ totals := (1..5).into_iter().scan(0, running).collect::[List[i32]]()
 assert_equal(totals, [1, 3, 6, 10])
 ```
 
-<h3 id="Iterator.skip_while"><code>fn skip_while[F &lt; FnMut(&amp;T) -&gt; bool](self, skip: F) -&gt; SkipWhile[Self, T, F]</code></h3>
+### `Iterator.skip_while`
+
+```hd
+fn skip_while[F < FnMut(&T) -> bool](self, skip: F) -> SkipWhile[Self, T, F]
+```
 
 Returns an iterator that drops the leading items `skip` accepts, then
 yields the rest.
@@ -902,7 +1091,11 @@ use std.iter.{Iterable, Iterator}
 assert_equal((1..7).into_iter().skip_while(fn(n): *n < 4).collect::[List[i32]](), [4, 5, 6])
 ```
 
-<h3 id="Iterator.map_while"><code>fn map_while[U, F &lt; FnMut(T) -&gt; U?](self, transform: F) -&gt; MapWhile[Self, T, U, F]</code></h3>
+### `Iterator.map_while`
+
+```hd
+fn map_while[U, F < FnMut(T) -> U?](self, transform: F) -> MapWhile[Self, T, U, F]
+```
 
 Returns an iterator of `transform(item)` that ends at the first `.None`.
 
@@ -915,7 +1108,11 @@ numbers := ["1", "2", "x", "4"].iter().map_while(fn(t): t.parse::[i32]().ok()).c
 assert_equal(numbers, [1, 2])
 ```
 
-<h3 id="Iterator.inspect"><code>fn inspect[F &lt; FnMut(&amp;T) -&gt; void](self, observe: F) -&gt; Inspect[Self, T, F]</code></h3>
+### `Iterator.inspect`
+
+```hd
+fn inspect[F < FnMut(&T) -> void](self, observe: F) -> Inspect[Self, T, F]
+```
 
 Returns an iterator that shows each item to `observe` before yielding
 it.
@@ -933,7 +1130,11 @@ assert_equal(total, 6)
 assert_equal(seen, 6)
 ```
 
-<h3 id="Iterator.nth"><code>fn nth(&amp;mut self, n: usize) -&gt; T?</code></h3>
+### `Iterator.nth`
+
+```hd
+fn nth(&mut self, n: usize) -> T?
+```
 
 Returns the item `n` places ahead, using up that item and the ones
 before it.
@@ -951,7 +1152,11 @@ assert_equal(source.nth(2), .Some(12))
 assert_equal(source.next(), .Some(13))
 ```
 
-<h3 id="Iterator.min_by"><code>fn min_by[F &lt; FnMut(&amp;T, &amp;T) -&gt; Ordering $ R, $ R](self, mut compare: F) -&gt; T? $ R</code></h3>
+### `Iterator.min_by`
+
+```hd
+fn min_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R
+```
 
 Returns the least item by `compare`, or `.None` when empty; among
 equals, the first.
@@ -965,7 +1170,11 @@ shortest := ["bb", "a", "ccc"].iter().min_by(fn(a, b): a.len().cmp(&b.len()))
 assert_equal(shortest.copied(), .Some("a"))
 ```
 
-<h3 id="Iterator.max_by"><code>fn max_by[F &lt; FnMut(&amp;T, &amp;T) -&gt; Ordering $ R, $ R](self, mut compare: F) -&gt; T? $ R</code></h3>
+### `Iterator.max_by`
+
+```hd
+fn max_by[F < FnMut(&T, &T) -> Ordering $ R, $ R](self, mut compare: F) -> T? $ R
+```
 
 Returns the greatest item by `compare`, or `.None` when empty; among
 equals, the last.
@@ -979,28 +1188,44 @@ longest := ["bb", "a", "ccc"].iter().max_by(fn(a, b): a.len().cmp(&b.len()))
 assert_equal(longest.copied(), .Some("ccc"))
 ```
 
-<h3 id="Iterator.partition"><code>fn partition[C &lt; FromIterator[T], F &lt; FnMut(&amp;T) -&gt; bool $ R, $ R](
+### `Iterator.partition`
+
+```hd
+fn partition[C < FromIterator[T], F < FnMut(&T) -> bool $ R, $ R](
     self,
     mut keep: F,
-) -&gt; (C, C) $ R</code></h3>
+) -> (C, C) $ R
+```
 
 Two collections: the items `keep` accepts, and the rest, each in order.
 
-<h3 id="Iterator.unzip"><code>fn unzip[A, B, CA &lt; FromIterator[A], CB &lt; FromIterator[B]](
+### `Iterator.unzip`
+
+```hd
+fn unzip[A, B, CA < FromIterator[A], CB < FromIterator[B]](
     self,
-) -&gt; (CA, CB) where T &lt; PairItem[A, B]</code></h3>
+) -> (CA, CB) where T < PairItem[A, B]
+```
 
 Two collections: the first and the second halves of each pair item, in order.
 
-<h3 id="Iterator.try_fold"><code>fn try_fold[A, E, F &lt; FnMut(A, T) -&gt; Result[A, E] $ R, $ R](
-    &amp;mut self,
+### `Iterator.try_fold`
+
+```hd
+fn try_fold[A, E, F < FnMut(A, T) -> Result[A, E] $ R, $ R](
+    &mut self,
     initial: A,
     mut step: F,
-) -&gt; Result[A, E] $ R</code></h3>
+) -> Result[A, E] $ R
+```
 
 Folds items with `step` until it returns `.Err`, which it returns at once; the rest stay unread.
 
-<h3 id="Iterator.find_map"><code>fn find_map[U, F &lt; FnMut(T) -&gt; U? $ R, $ R](&amp;mut self, mut transform: F) -&gt; U? $ R</code></h3>
+### `Iterator.find_map`
+
+```hd
+fn find_map[U, F < FnMut(T) -> U? $ R, $ R](&mut self, mut transform: F) -> U? $ R
+```
 
 Returns the first `.Some` that `transform` produces, without reading the
 rest.
@@ -1014,12 +1239,16 @@ let mut source = ["a", "7", "8"].iter()
 assert_equal(source.find_map(fn(t): t.parse::[i32]().ok()), .Some(7))
 ```
 
-<h3 id="Iterator.reduce"><code>fn reduce[F &lt; FnMut(T, T) -&gt; T $ R, $ R](self, mut step: F) -&gt; T? $ R</code></h3>
+### `Iterator.reduce`
+
+```hd
+fn reduce[F < FnMut(T, T) -> T $ R, $ R](self, mut step: F) -> T? $ R
+```
 
 Combines the items with `step`, starting from the first; `.None` when
 empty.
 
-Use it instead of [`Iterator.fold`] when there is no natural starting value.
+Use it instead of `std.iter.Iterator.fold` when there is no natural starting value.
 
 #### Examples
 
@@ -1032,7 +1261,11 @@ fn larger(a: i32, b: i32) -> i32:
 assert_equal([3, 9, 4].iter().copied().reduce(larger), .Some(9))
 ```
 
-<h3 id="Iterator.eq"><code>fn eq[J &lt; Iterable[T]](self, other: J) -&gt; bool where T &lt; Eq</code></h3>
+### `Iterator.eq`
+
+```hd
+fn eq[J < Iterable[T]](self, other: J) -> bool where T < Eq
+```
 
 Tells whether this iterator and `other` yield equal items, the same
 number of them.
@@ -1045,11 +1278,19 @@ use std.iter.{Iterable, Iterator}
 assert((1..4).into_iter().eq([1, 2, 3]))
 ```
 
-<h3 id="Iterator.cmp"><code>fn cmp[J &lt; Iterable[T]](self, other: J) -&gt; Ordering where T &lt; Ord</code></h3>
+### `Iterator.cmp`
+
+```hd
+fn cmp[J < Iterable[T]](self, other: J) -> Ordering where T < Ord
+```
 
 The lexicographic order of the items of `self` against those of `other`.
 
-<h3 id="Iterator.is_sorted"><code>fn is_sorted(self) -&gt; bool where T &lt; PartialOrd</code></h3>
+### `Iterator.is_sorted`
+
+```hd
+fn is_sorted(self) -> bool where T < PartialOrd
+```
 
 Tells whether each item is less than or equal to the next.
 
@@ -1062,7 +1303,6 @@ assert([1, 2, 2, 5].iter().copied().is_sorted())
 assert(![2, 1].iter().copied().is_sorted())
 ```
 
-<a id="Sum"></a>
 ## `Sum`
 
 ```hd
@@ -1072,9 +1312,6 @@ pub trait Sum[T]:
 
 A total built from the items of a cursor.
 
-<h3 id="Sum.sum"><code>fn sum[I &lt; Iterator[T]](items: I) -&gt; Self</code></h3>
-
-<a id="Product"></a>
 ## `Product`
 
 ```hd
@@ -1084,9 +1321,6 @@ pub trait Product[T]:
 
 A product built from the items of a cursor.
 
-<h3 id="Product.product"><code>fn product[I &lt; Iterator[T]](items: I) -&gt; Self</code></h3>
-
-<a id="FromIterator"></a>
 ## `FromIterator`
 
 ```hd
@@ -1096,9 +1330,6 @@ pub trait FromIterator[T]:
 
 What `collect` builds: a target that gathers items of `T`.
 
-<h3 id="FromIterator.from_iter"><code>fn from_iter[I &lt; Iterator[T]](items: I) -&gt; Self</code></h3>
-
-<a id="FromListLiteral"></a>
 ## `FromListLiteral`
 
 ```hd
@@ -1112,26 +1343,41 @@ pub trait FromListLiteral[T]:
 A type a list literal builds: an empty value with room for the written
 items, then each item and each spread in order.
 
-<h3 id="FromListLiteral.literal_with_capacity"><code>fn literal_with_capacity(capacity: usize) -&gt; Self</code></h3>
+### `FromListLiteral.literal_with_capacity`
+
+```hd
+fn literal_with_capacity(capacity: usize) -> Self
+```
 
 An empty value with room for `capacity` written items.
 
-<h3 id="FromListLiteral.literal_push"><code>fn literal_push(&amp;mut self, item: T) -&gt; void</code></h3>
+### `FromListLiteral.literal_push`
+
+```hd
+fn literal_push(&mut self, item: T) -> void
+```
 
 Adds one written item at the end.
 
-<h3 id="FromListLiteral.literal_extend"><code>fn literal_extend[I &lt; Iterable[T]](&amp;mut self, items: I) -&gt; void</code></h3>
+### `FromListLiteral.literal_extend`
+
+```hd
+fn literal_extend[I < Iterable[T]](&mut self, items: I) -> void
+```
 
 Adds a spread's items at the end, in order: by default, one
-[`FromListLiteral.literal_push`] each.
+`std.iter.FromListLiteral.literal_push` each.
 
-<h3 id="FromListLiteral.literal_extend_run"><code>fn literal_extend_run(&amp;mut self, run: Run[T]) -&gt; void</code></h3>
+### `FromListLiteral.literal_extend_run`
+
+```hd
+fn literal_extend_run(&mut self, run: Run[T]) -> void
+```
 
 Moves a run's items in at the end, in order: by default, one
-[`FromListLiteral.literal_push`] each. A host boundary builds a decoded sequence
+`std.iter.FromListLiteral.literal_push` each. A host boundary builds a decoded sequence
 through it, so a contiguous collection moves them in one copy.
 
-<a id="FromMapLiteral"></a>
 ## `FromMapLiteral`
 
 ```hd
@@ -1143,15 +1389,22 @@ pub trait FromMapLiteral[K, V]:
 A type a map literal builds: an empty value with room for the written
 entries, then each entry in order.
 
-<h3 id="FromMapLiteral.literal_with_capacity"><code>fn literal_with_capacity(capacity: usize) -&gt; Self</code></h3>
+### `FromMapLiteral.literal_with_capacity`
+
+```hd
+fn literal_with_capacity(capacity: usize) -> Self
+```
 
 An empty value with room for `capacity` written entries.
 
-<h3 id="FromMapLiteral.literal_insert"><code>fn literal_insert(&amp;mut self, key: K, value: V) -&gt; void</code></h3>
+### `FromMapLiteral.literal_insert`
+
+```hd
+fn literal_insert(&mut self, key: K, value: V) -> void
+```
 
 Adds one written entry; a later entry with an equal key wins.
 
-<a id="Iterable"></a>
 ## `Iterable`
 
 ```hd
@@ -1160,13 +1413,8 @@ pub trait Iterable[T]:
     fn into_iter(self) -> Self::IntoIter
 ```
 
-What `for` iterates: a type whose [`Iterable.into_iter`] returns its cursor type `IntoIter`, an iterator of its items.
+What `for` iterates: a type whose `std.iter.Iterable.into_iter` returns its cursor type `IntoIter`, an iterator of its items.
 
-<h3 id="Iterable.IntoIter"><code>type IntoIter &lt; Iterator[T]</code></h3>
-
-<h3 id="Iterable.into_iter"><code>fn into_iter(self) -&gt; Self::IntoIter</code></h3>
-
-<a id="DoubleEndedIterator"></a>
 ## `DoubleEndedIterator`
 
 ```hd
@@ -1177,13 +1425,14 @@ pub trait DoubleEndedIterator[T] < Iterator[T]:
 
 A cursor whose front and back share the same remaining sequence.
 
-<h3 id="DoubleEndedIterator.next_back"><code>fn next_back(&amp;mut self) -&gt; T?</code></h3>
+### `DoubleEndedIterator.rev`
 
-<h3 id="DoubleEndedIterator.rev"><code>fn rev(self) -&gt; Rev[Self, T]</code></h3>
+```hd
+fn rev(self) -> Rev[Self, T]
+```
 
 Reverses the remaining sequence without advancing or buffering it.
 
-<a id="ExactSizeIterator"></a>
 ## `ExactSizeIterator`
 
 ```hd
@@ -1193,9 +1442,6 @@ pub trait ExactSizeIterator[T] < Iterator[T]:
 
 A cursor with a constant-time exact remaining item count.
 
-<h3 id="ExactSizeIterator.len"><code>fn len(&amp;self) -&gt; usize</code></h3>
-
-<a id="from_fn"></a>
 ## `from_fn`
 
 ```hd
@@ -1219,5 +1465,3 @@ source := from_fn(fn() -> i32?:
 )
 assert_equal(source.collect::[List[i32]](), [1, 2, 3])
 ```
-
-Reference: [std.iter](https://herringtondarkholme.github.io/hd-lang/std/iter.html)

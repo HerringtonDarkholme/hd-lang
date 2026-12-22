@@ -355,6 +355,50 @@ pub(crate) fn code_block(code: &str, lang: Option<&str>, class: &str) -> String 
     format!("<pre class=\"{class}\"><code{lang}>{body}</code></pre>\n")
 }
 
+/// Keep the author's Markdown, dropping destinations and replacing doc
+/// shortcuts with CLI names. Parser offsets leave example source untouched.
+/// cost: one `CommonMark` pass and one copy of each retained text range.
+pub(super) fn plain(text: &str, resolve: impl Fn(&str) -> Option<String>) -> String {
+    use pulldown_cmark::{Event, Parser, Tag};
+    if !text.contains('[') {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (event, range) in Parser::new(text).into_offset_iter() {
+        if range.start < at {
+            continue;
+        }
+        match event {
+            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => {
+                let raw = &text[range.clone()];
+                let Some(label) = raw.strip_prefix('!').unwrap_or(raw).strip_prefix('[') else {
+                    continue;
+                };
+                let Some(end) = label.find("](") else {
+                    continue;
+                };
+                out.push_str(&text[at..range.start]);
+                out.push_str(&label[..end]);
+                at = range.end;
+            }
+            Event::Code(name)
+                if range.start > at
+                    && text[..range.start].ends_with('[')
+                    && text[range.end..].starts_with(']')
+                    && !name.contains([' ', '[', ']', '`']) =>
+            {
+                out.push_str(&text[at..range.start - 1]);
+                let _ = write!(out, "`{}`", resolve(&name).as_deref().unwrap_or(&name));
+                at = range.end + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{blocks, example, inline, nest_headings, unmark};

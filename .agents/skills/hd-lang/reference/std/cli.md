@@ -7,26 +7,26 @@ Parse command-line options, flags and positional arguments and show usage.
 For a command such as `tool --verbose -n 3 input.txt`, choose how to
 describe the arguments.
 
-- For a typed interface, derive [`Cli`] on a struct and call `parse_args`
+- For a typed interface, derive `std.cli.Cli` on a struct and call `parse_args`
   on it. The fields define the options.
-- To build an [`ArgParser`], start with `ArgParser::new` and add each
-  [`Arg`] with [`ArgParser.arg`]. Add a nested parser with `command`
+- To build an `std.cli.ArgParser`, start with `ArgParser::new` and add each
+  `std.cli.Arg` with `std.cli.ArgParser.arg`. Add a nested parser with `command`
   for each subcommand.
 
 ## Reading the result
 
-Call `parse_args` for the real command line. On the returned [`Parsed`],
-use [`Parsed.flag`] for flags, [`Parsed.value`] for option values,
-[`Parsed.value_as`] for typed reads and [`Parsed.positionals`] for
+Call `parse_args` for the real command line. On the returned `std.cli.Parsed`,
+use `std.cli.Parsed.flag` for flags, `std.cli.Parsed.value` for option values,
+`std.cli.Parsed.value_as` for typed reads and `std.cli.Parsed.positionals` for
 positional arguments.
 
-A bad command line gives a [`CliError`]. The `--help` flag requests usage
-text. [`CliError.exit`] prints the error or help and returns the exit status.
+A bad command line gives a `std.cli.CliError`. The `--help` flag requests usage
+text. `std.cli.CliError.exit` prints the error or help and returns the exit status.
 
 ## Arguments in tests
 
 A function that reads arguments declares `$ Args`. A program run by `hd`
-gets real arguments. In a test, install [`ScriptedArgs`] or call `parse`
+gets real arguments. In a test, install `std.cli.ScriptedArgs` or call `parse`
 with a list.
 
 ## Examples
@@ -42,7 +42,6 @@ assert(parsed.flag("shout"))
 assert_equal(parsed.value("name"), .Some("ada"))
 ```
 
-<a id="Arg"></a>
 ## `Arg`
 
 ```hd
@@ -59,7 +58,7 @@ pub struct Arg:
 The declaration of one argument: its name, kind, help text and rules.
 
 `name` is the long name (`--name`) or, for a positional, the label in usage.
-Set [`short`] for a one-letter form, `required` to make it mandatory,
+Set `std.cli.short` for a one-letter form, `required` to make it mandatory,
 `choices` to limit the values, and `repeated` to allow it more than once.
 
 ### Examples
@@ -73,7 +72,8 @@ assert_equal(parser.parse(["--mode", "release"]).unwrap().value("mode"), .Some("
 assert(parser.parse(["--mode", "fast"]).is_err())
 ```
 
-<a id="ArgParser"></a>
+- `impl Debug for Arg` (derived)
+
 ## `ArgParser`
 
 ```hd
@@ -81,10 +81,10 @@ pub struct ArgParser:
     # private fields omitted
 ```
 
-A command line's declarations, built up with [`ArgParser.arg`] and `command`.
+A command line's declarations, built up with `std.cli.ArgParser.arg` and `command`.
 
 Create one with `ArgParser::new`, add arguments, then call `parse` or
-`parse_args`. [`ArgParser.usage`] gives the help text, which `--help` also returns. A
+`parse_args`. `std.cli.ArgParser.usage` gives the help text, which `--help` also returns. A
 parser is mutable and shared, so the builder calls chain.
 
 ### Examples
@@ -99,9 +99,11 @@ parsed := parser.parse(["a.txt", "b.txt"]).unwrap()
 assert_equal(parsed.positionals(), ["a.txt", "b.txt"])
 ```
 
-`impl ArgParser`
+### `ArgParser.new`
 
-<h3 id="ArgParser.new"><code>pub fn new(program: string, about: string = &quot;&quot;) -&gt; *mut ArgParser</code></h3>
+```hd
+pub fn new(program: string, about: string = "") -> *mut ArgParser
+```
 
 Returns a parser for `program` with an optional one-line description.
 
@@ -116,7 +118,11 @@ parser := ArgParser::new("tool", "Does a thing")
 assert(parser.usage().contains("tool"))
 ```
 
-<h3 id="ArgParser.arg"><code>pub fn arg(*mut self, arg: Arg) -&gt; *mut ArgParser</code></h3>
+### `ArgParser.arg`
+
+```hd
+pub fn arg(*mut self, arg: Arg) -> *mut ArgParser
+```
 
 Adds an argument declaration and returns the parser, so calls chain.
 
@@ -133,12 +139,16 @@ parser := ArgParser::new("tool").arg(Arg { name: "quiet", kind: .Flag })
 assert(parser.parse(["--quiet"]).unwrap().flag("quiet"))
 ```
 
-<h3 id="ArgParser.command"><code>pub fn command(*mut self, name: string, parser: ArgParser) -&gt; *mut ArgParser</code></h3>
+### `ArgParser.command`
+
+```hd
+pub fn command(*mut self, name: string, parser: ArgParser) -> *mut ArgParser
+```
 
 Adds a subcommand with its own parser, as in `git commit`.
 
 The subcommand's options belong to it alone. Read the chosen one with
-[`Parsed.command`]. A parser with positional arguments cannot take
+`std.cli.Parsed.command`. A parser with positional arguments cannot take
 commands.
 
 #### Panics
@@ -160,16 +170,20 @@ assert_equal(name, "build")
 assert(sub.flag("release"))
 ```
 
-<h3 id="ArgParser.parse"><code>pub fn parse(&amp;self, arguments: List[string]) -&gt; Result[Parsed, CliError]</code></h3>
+### `ArgParser.parse`
+
+```hd
+pub fn parse(&self, arguments: List[string]) -> Result[Parsed, CliError]
+```
 
 Parses a list of arguments, not including the program name.
 
 Use it in tests, or when the arguments come from somewhere other than
-the process. Use [`ArgParser.parse_args`] to read the real command line.
+the process. Use `std.cli.ArgParser.parse_args` to read the real command line.
 
 #### Errors
 
-Returns a [`CliError`] for an unknown option, a missing value or argument,
+Returns a `std.cli.CliError` for an unknown option, a missing value or argument,
 a value outside `choices`, or `--help`, which is `.Help(usage)`.
 
 #### Examples
@@ -183,15 +197,19 @@ assert_equal(parser.parse(["--count", "3"]).unwrap().value("count"), .Some("3"))
 assert(parser.parse(["--bogus"]).is_err())
 ```
 
-<h3 id="ArgParser.parse_args"><code>pub fn parse_args(&amp;self) -&gt; Result[Parsed, CliError] $ Args</code></h3>
+### `ArgParser.parse_args`
+
+```hd
+pub fn parse_args(&self) -> Result[Parsed, CliError] $ Args
+```
 
 Parses the program's real command line.
 
-It is [`ArgParser.parse`] applied to the arguments from the [`Args`] capability.
+It is `std.cli.ArgParser.parse` applied to the arguments from the `std.cli.Args` capability.
 
 #### Errors
 
-Returns a [`CliError`], as `parse` does.
+Returns a `std.cli.CliError`, as `parse` does.
 
 #### Examples
 
@@ -204,7 +222,11 @@ $.with(Args=ScriptedArgs::new("tool", ["--name", "ada"])):
     assert_equal(parser.parse_args().unwrap().value("name"), .Some("ada"))
 ```
 
-<h3 id="ArgParser.usage"><code>pub fn usage(&amp;self) -&gt; string</code></h3>
+### `ArgParser.usage`
+
+```hd
+pub fn usage(&self) -> string
+```
 
 Returns the help text: the program, its description, and each argument.
 
@@ -220,7 +242,8 @@ assert(usage.contains("--count"))
 assert(usage.contains("How many"))
 ```
 
-<a id="Parsed"></a>
+- `impl Debug for ArgParser`
+
 ## `Parsed`
 
 ```hd
@@ -248,9 +271,11 @@ assert(parsed.flag("v"))
 assert_equal(parsed.positionals(), ["extra"])
 ```
 
-`impl Parsed`
+### `Parsed.command`
 
-<h3 id="Parsed.command"><code>pub fn command(&amp;self) -&gt; (string, Parsed)?</code></h3>
+```hd
+pub fn command(&self) -> (string, Parsed)?
+```
 
 Returns the selected subcommand's name and its parsed arguments, or
 `.None`.
@@ -264,7 +289,11 @@ parser := ArgParser::new("tool")
 assert(parser.parse([]).unwrap().command().is_none())
 ```
 
-<h3 id="Parsed.positionals"><code>pub fn positionals(&amp;self) -&gt; List[string]</code></h3>
+### `Parsed.positionals`
+
+```hd
+pub fn positionals(&self) -> List[string]
+```
 
 Returns the positional arguments in the order given, including extra
 ones.
@@ -278,7 +307,11 @@ parsed := ArgParser::new("tool").parse(["a", "b"]).unwrap()
 assert_equal(parsed.positionals(), ["a", "b"])
 ```
 
-<h3 id="Parsed.flag"><code>pub fn flag(&amp;self, name: string) -&gt; bool</code></h3>
+### `Parsed.flag`
+
+```hd
+pub fn flag(&self, name: string) -> bool
+```
 
 Tells whether the flag `name` was given.
 
@@ -292,12 +325,16 @@ assert(parser.parse(["--force"]).unwrap().flag("force"))
 assert(!parser.parse([]).unwrap().flag("force"))
 ```
 
-<h3 id="Parsed.value"><code>pub fn value(&amp;self, name: string) -&gt; string?</code></h3>
+### `Parsed.value`
+
+```hd
+pub fn value(&self, name: string) -> string?
+```
 
 Returns the value of the option or positional `name`, or `.None` when it
 was not given.
 
-For a repeated option this is the last value; use [`Parsed.values`] for all of
+For a repeated option this is the last value; use `std.cli.Parsed.values` for all of
 them.
 
 #### Examples
@@ -310,7 +347,11 @@ assert_equal(parser.parse(["--out", "x"]).unwrap().value("out"), .Some("x"))
 assert_equal(parser.parse([]).unwrap().value("out"), .None)
 ```
 
-<h3 id="Parsed.values"><code>pub fn values(&amp;self, name: string) -&gt; List[string]</code></h3>
+### `Parsed.values`
+
+```hd
+pub fn values(&self, name: string) -> List[string]
+```
 
 Returns every value of the option or positional `name`, in the order
 given.
@@ -327,7 +368,11 @@ parsed := parser.parse(["--include", "a", "--include", "b"]).unwrap()
 assert_equal(parsed.values("include"), ["a", "b"])
 ```
 
-<h3 id="Parsed.value_as"><code>pub fn value_as[T &lt; Parse[Error = E], E &lt; Display](&amp;self, name: string) -&gt; Result[T?, CliError]</code></h3>
+### `Parsed.value_as`
+
+```hd
+pub fn value_as[T < Parse[Error = E], E < Display](&self, name: string) -> Result[T?, CliError]
+```
 
 Reads the value of `name` as a `T`, such as a number.
 
@@ -349,7 +394,9 @@ assert_equal(parser.parse(["--count", "3"]).unwrap().value_as::[i32]("count"), .
 assert(parser.parse(["--count", "x"]).unwrap().value_as::[i32]("count").is_err())
 ```
 
-<a id="Short"></a>
+- `impl Debug for Parsed`
+- `impl Eq for Parsed` (derived)
+
 ## `Short`
 
 ```hd
@@ -367,7 +414,6 @@ A field's short option spelling; its long name stays unchanged.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="Positional"></a>
 ## `Positional`
 
 ```hd
@@ -384,7 +430,6 @@ Marks a CLI-readable field as positional.
 
 A value of this type is a fact: it annotates fields, written as a decorator on the target. `F` is inferred as the target's type.
 
-<a id="ScriptedArgs"></a>
 ## `ScriptedArgs`
 
 ```hd
@@ -392,7 +437,7 @@ pub struct ScriptedArgs:
     # private fields omitted
 ```
 
-The test [`Args`] provider: a fixed program name and argument list.
+The test `std.cli.Args` provider: a fixed program name and argument list.
 
 ### Examples
 
@@ -403,9 +448,11 @@ $.with(Args=ScriptedArgs::new("tool", ["go"])):
     assert_equal(args(), ["go"])
 ```
 
-`impl ScriptedArgs`
+### `ScriptedArgs.new`
 
-<h3 id="ScriptedArgs.new"><code>pub fn new(program: string, values: List[string]) -&gt; ScriptedArgs</code></h3>
+```hd
+pub fn new(program: string, values: List[string]) -> ScriptedArgs
+```
 
 Returns a provider whose program is `program` and whose arguments are
 `values`.
@@ -419,7 +466,9 @@ $.with(Args=ScriptedArgs::new("tool", [])):
     assert(args().is_empty())
 ```
 
-<a id="ArgKind"></a>
+- `impl Args for ScriptedArgs`
+- `impl Debug for ScriptedArgs` (derived)
+
 ## `ArgKind`
 
 ```hd
@@ -429,10 +478,10 @@ pub enum ArgKind:
     Positional
 ```
 
-What kind of argument an [`Arg`] is.
+What kind of argument an `std.cli.Arg` is.
 
 A `Flag` is on or off (`--verbose`). An `Option` takes a value
-(`--count 3`). A [`Positional`] is given by its place, with no name on the
+(`--count 3`). A `std.cli.Positional` is given by its place, with no name on the
 command line. The default for an `Arg` is `Option`.
 
 ### Examples
@@ -444,7 +493,9 @@ flag := Arg { name: "verbose", kind: .Flag }
 assert(flag.kind == ArgKind.Flag)
 ```
 
-<a id="CliError"></a>
+- `impl Debug for ArgKind`
+- `impl Eq for ArgKind` (derived)
+
 ## `CliError`
 
 ```hd
@@ -486,9 +537,11 @@ match parser.parse(["--help"]):
     _ => panic("expected help")
 ```
 
-`impl CliError`
+### `CliError.exit_code`
 
-<h3 id="CliError.exit_code"><code>pub fn exit_code(self) -&gt; ExitCode</code></h3>
+```hd
+pub fn exit_code(self) -> ExitCode
+```
 
 Returns the status to exit with: 0 for help, 2 for a usage error.
 
@@ -503,7 +556,11 @@ error := parser.parse(["--bogus"]).unwrap_err()
 assert_equal(error.exit_code(), ExitCode(2))
 ```
 
-<h3 id="CliError.exit"><code>pub fn exit(self) -&gt; ExitCode $ Console</code></h3>
+### `CliError.exit`
+
+```hd
+pub fn exit(self) -> ExitCode $ Console
+```
 
 Prints the help to standard output, or the error to standard error, and
 returns the status.
@@ -526,7 +583,11 @@ $.with(Console=console):
 assert_equal(console.error_output().len(), 1)
 ```
 
-<a id="Cli"></a>
+- `impl Display for CliError`
+- `impl Error for CliError`
+- `impl Debug for CliError` (derived)
+- `impl Eq for CliError` (derived)
+
 ## `Cli`
 
 ```hd
@@ -543,8 +604,8 @@ A type that can be read from a command line, usually by deriving it.
 Put `@derive(Cli)` on a struct: each field becomes an option, a bool field is a
 flag, and `Option`, `List` and numeric fields work as you would expect. Then
 `MyArgs::parse_args()` reads the real command line and `MyArgs::parse(list)`
-reads a list in a test. Use [`short`] and [`positional`] annotations on fields to
-choose their form. For a one-off, use [`ArgParser`] directly.
+reads a list in a test. Use `std.cli.short` and `std.cli.positional` annotations on fields to
+choose their form. For a one-off, use `std.cli.ArgParser` directly.
 
 ### Examples
 
@@ -565,17 +626,6 @@ assert_equal(Compress::parse(["notes.txt"]).unwrap().level, 6)
 assert(Compress::parse([]).is_err())
 ```
 
-<h3 id="Cli.declare"><code>fn declare(parser: *mut ArgParser, arg: Arg) -&gt; void</code></h3>
-
-<h3 id="Cli.read"><code>fn read(parsed: Parsed, arg: Arg) -&gt; Result[Self, CliError]</code></h3>
-
-<h3 id="Cli.parser"><code>fn parser() -&gt; *mut ArgParser</code></h3>
-
-<h3 id="Cli.parse"><code>fn parse(arguments: List[string]) -&gt; Result[Self, CliError]</code></h3>
-
-<h3 id="Cli.parse_args"><code>fn parse_args() -&gt; Result[Self, CliError] $ Args</code></h3>
-
-<a id="Args"></a>
 ## `Args`
 
 ```hd
@@ -587,7 +637,7 @@ pub trait Args:
 The capability to read the process's command-line arguments.
 
 A function that reads them declares `$ Args`. Most code calls `args()` or
-[`ArgParser.parse_args`]. In a test, install [`ScriptedArgs`].
+`std.cli.ArgParser.parse_args`. In a test, install `std.cli.ScriptedArgs`.
 
 ### Examples
 
@@ -601,11 +651,6 @@ $.with(Args=ScriptedArgs::new("tool", ["a", "b"])):
     assert_equal(count_args!(), 2)
 ```
 
-<h3 id="Args.program"><code>fn program(&amp;self) -&gt; string</code></h3>
-
-<h3 id="Args.list"><code>fn list(&amp;self) -&gt; List[string]</code></h3>
-
-<a id="short"></a>
 ## `short`
 
 ```hd
@@ -614,7 +659,7 @@ pub fn short[F < Cli](letter: char) -> Short[F]
 
 Gives a field a one-letter option, such as `-n`, as well as its long name.
 
-Use it as a field annotation on a type that derives [`Cli`].
+Use it as a field annotation on a type that derives `std.cli.Cli`.
 
 ### Examples
 
@@ -630,7 +675,6 @@ assert_equal(Compress::parse(["-l", "1"]).unwrap().level, 1)
 assert_equal(Compress::parse(["--level", "2"]).unwrap().level, 2)
 ```
 
-<a id="positional"></a>
 ## `positional`
 
 ```hd
@@ -639,7 +683,7 @@ pub fn positional[F < Cli]() -> Positional[F]
 
 Makes a field a positional argument, given by its place on the command line.
 
-Use it as a field annotation on a type that derives [`Cli`].
+Use it as a field annotation on a type that derives `std.cli.Cli`.
 
 ### Examples
 
@@ -655,7 +699,6 @@ assert_equal(Show::parse(["notes.txt"]).unwrap().file, "notes.txt")
 assert(Show::parse(["--file", "notes.txt"]).is_err())
 ```
 
-<a id="args"></a>
 ## `args`
 
 ```hd
@@ -664,7 +707,7 @@ pub fn args() -> List[string] $ Args
 
 Returns the command-line arguments after the program name.
 
-Use [`ArgParser`] for anything more than a quick look.
+Use `std.cli.ArgParser` for anything more than a quick look.
 
 ### Examples
 
@@ -674,5 +717,3 @@ use std.cli.{Args, ScriptedArgs, args}
 $.with(Args=ScriptedArgs::new("tool", ["--x"])):
     assert_equal(args(), ["--x"])
 ```
-
-Reference: [std.cli](https://herringtondarkholme.github.io/hd-lang/std/cli.html)

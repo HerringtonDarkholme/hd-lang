@@ -18,7 +18,6 @@ block := [for n in 0..16 => u8(n)]
 assert_equal(aes.decrypt_block(aes.encrypt_block(block.clone())), block)
 ```
 
-<a id="Aes"></a>
 ## `Aes`
 
 ```hd
@@ -32,9 +31,11 @@ It is immutable and can be shared. Use it with `Gcm` for authenticated
 encryption.
 
 
-`impl Aes`
+### `Aes.new`
 
-<h3 id="Aes.new"><code>pub fn new(key: List[u8]) -&gt; Result[Aes, AesError]</code></h3>
+```hd
+pub fn new(key: List[u8]) -> Result[Aes, AesError]
+```
 
 Expands a key of 16, 24 or 32 bytes, for AES-128, AES-192 or AES-256.
 
@@ -51,12 +52,20 @@ assert(Aes::new([for _ in 0..32 => u8(1)]).is_ok())
 assert_equal(Aes::new([1u8]).err().unwrap(), AesError.InvalidKeyLength(1))
 ```
 
-<h3 id="Aes.block_size"><code>pub fn block_size(&amp;self) -&gt; usize</code></h3>
+### `Aes.block_size`
+
+```hd
+pub fn block_size(&self) -> usize
+```
 
 Returns 16, the size of every AES block.
 
 
-<h3 id="Aes.encrypt_block"><code>pub fn encrypt_block(&amp;self, block: List[u8]) -&gt; List[u8]</code></h3>
+### `Aes.encrypt_block`
+
+```hd
+pub fn encrypt_block(&self, block: List[u8]) -> List[u8]
+```
 
 Encrypts one 16-byte block and returns the 16 bytes.
 
@@ -74,14 +83,22 @@ sealed := aes.encrypt_block([for _ in 0..16 => u8(0)])
 assert_equal(sealed.len(), 16)
 ```
 
-<h3 id="Aes.encrypt_block_into"><code>pub fn encrypt_block_into(&amp;self, block: &amp;mut List[u8], offset: usize) -&gt; void</code></h3>
+### `Aes.encrypt_block_into`
+
+```hd
+pub fn encrypt_block_into(&self, block: &mut List[u8], offset: usize) -> void
+```
 
 Encrypts the 16 bytes at `offset` in `block`, in place.
 
 Use it to avoid allocating a list per block.
 
 
-<h3 id="Aes.decrypt_block"><code>pub fn decrypt_block(&amp;self, block: List[u8]) -&gt; List[u8]</code></h3>
+### `Aes.decrypt_block`
+
+```hd
+pub fn decrypt_block(&self, block: List[u8]) -> List[u8]
+```
 
 Decrypts one 16-byte block and returns the 16 bytes.
 
@@ -90,7 +107,8 @@ Decrypts one 16-byte block and returns the 16 bytes.
 Panics when `block` is not 16 bytes.
 
 
-<a id="AesError"></a>
+- `impl Block for Aes`
+
 ## `AesError`
 
 ```hd
@@ -103,4 +121,7 @@ pub enum AesError:
 Why an AES key was rejected: its length was not 16, 24 or 32 bytes.
 
 
-Reference: [std.crypto.aes](https://herringtondarkholme.github.io/hd-lang/std/crypto/aes.html)
+- `impl Display for AesError`
+- `impl Error for AesError`
+- `impl Debug for AesError` (derived)
+- `impl Eq for AesError` (derived)
