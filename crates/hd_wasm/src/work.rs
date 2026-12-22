@@ -26,6 +26,28 @@ thread_local! {
     static TAIL_LOOPS: Cell<Option<u64>> = const { Cell::new(None) };
     static BYTE_SEARCHES: Cell<Option<u64>> = const { Cell::new(None) };
     static SHRINK_WRAPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static LINK_REWRITES: Cell<Option<u64>> = const { Cell::new(None) };
+    static ENCODED: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts the bodies the link rewrites for its cold calls and drain
+/// markers on this thread: only those that hold one (#3342).
+pub fn count_link_rewrites<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&LINK_REWRITES, run)
+}
+
+pub(crate) fn link_rewrite() {
+    add(&LINK_REWRITES, 1);
+}
+
+/// Counts the instructions the link encodes on this thread: each once,
+/// into its function's object (`module::object`, #3342).
+pub fn count_encoded<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&ENCODED, run)
+}
+
+pub(crate) fn encoded(n: usize) {
+    add(&ENCODED, n);
 }
 
 /// Counts the loops [`crate::opt::byte_search`] skips ahead 16 bytes at
