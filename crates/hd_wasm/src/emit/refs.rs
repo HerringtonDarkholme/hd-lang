@@ -1068,7 +1068,9 @@ impl Em<'_, '_, '_> {
         // borrows a pattern payload rather than storing a Variant path.
         debug_assert!(tag != Tag::Store || !rooted || last.is_some());
         let at = match (p.root, last) {
-            _ if rooted => return Ok(None),
+            // A direct payload borrow needs the local cell itself. The
+            // general walk loads the enum into values and loses its address.
+            _ if rooted && (tag != Tag::Ref || last.is_some()) => return Ok(None),
             (root, Some((0, through)))
                 if tag == Tag::Store || tag == Tag::Read && matches!(through, Some((_, false))) =>
             {

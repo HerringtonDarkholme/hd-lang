@@ -16,22 +16,18 @@
 
 use super::{OwnCx, splice};
 use crate::ir::{
-    Body, BodyKind, CaptureMode, NONE, Nest, Op, Proj, Root, Storage, Tag, Topology, box_word,
+    Body, BodyKind, CaptureMode, NONE, Nest, Op, Root, Storage, Tag, Topology, box_word,
     local_flags, ref_word, u32_of,
 };
 use hd_base::{LocalId, SubId};
 use hd_types::Ty;
 
 /// The local `Ref` `i` of `b` takes a reference to the storage of, or to
-/// a field path of.
+/// a field or variant payload path of.
 fn field_ref(b: &Body, i: usize) -> Option<usize> {
-    let p = (b.tags[i] == Tag::Ref).then(|| b.view(b.data[i][0]))?;
-    let Root::Local(l) = p.root else {
-        return None;
-    };
-    p.steps(b)
-        .all(|s| matches!(s, Proj::Field(_)))
-        .then_some(l as usize)
+    (b.tags[i] == Tag::Ref)
+        .then(|| b.local_in_place(b.data[i][0]))?
+        .map(LocalId::idx)
 }
 
 /// [`field_ref`] of a thin reference, a root of a cell or a slot.
@@ -68,14 +64,12 @@ impl RecursiveBindings {
             if b.tags[i] != Tag::Ref {
                 continue;
             }
-            let Some(place) = b.decode_place(b.data[i][0]) else {
-                continue;
-            };
-            crate::ir::flow::charge(place.proj.len());
-            if let crate::ir::PlaceRoot::Local(l) = place.root
-                && place.proj.iter().all(|s| matches!(s, Proj::Field(_)))
+            let place = b.view(b.data[i][0]);
+            crate::ir::flow::charge((place.to - place.from) as usize);
+            if let Root::Local(l) = place.root
+                && place.in_place(b)
             {
-                addressed[l.idx()] = true;
+                addressed[l as usize] = true;
             }
         }
         let mut recursive = vec![false; b.local_ty.len()];
