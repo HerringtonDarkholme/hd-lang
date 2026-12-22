@@ -16,6 +16,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -72,6 +73,18 @@ jobs:
           path: target/metrics-num-hd
           persist-credentials: false
 
+      - name: Import Test summaries for this commit
+        if: ${{ inputs.only == '' || contains(inputs.only, 'conformance') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          report="$RUNNER_TEMP/conformance.json"
+          if timeout 60 bash scripts/metrics-ci.sh > "$report"; then
+            echo "HD_METRICS_CI=$report" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No complete Test evidence for $GITHUB_SHA"
+          fi
+
       - name: Measure
         id: metrics
         continue-on-error: true
@@ -82,7 +95,8 @@ jobs:
           METRICS_ONLY: ${{ inputs.only }}
         run: |
           flags=(--hd target/dist/hd --json metrics.json)
-          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); else flags+=(--suite); fi
+          flags+=(--suite)
+          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); fi
           pnpm run metrics -- "${flags[@]}"
 
       - name: Verify repeatability on the same compiler and runner
@@ -94,7 +108,8 @@ jobs:
           METRICS_ONLY: ${{ inputs.only }}
         run: |
           flags=(--hd target/dist/hd --json metrics-repeat.json)
-          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); else flags+=(--suite); fi
+          flags+=(--suite)
+          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); fi
           status=0
           pnpm run metrics -- "${flags[@]}" || status=$?
           test "$status" -le 1

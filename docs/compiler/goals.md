@@ -170,7 +170,7 @@ Rules that shape runtime work:
 
 | Script | Measures | Target |
 |---|---|---|
-| `conformance` | portable conformance suite pass rate | 100% minus listed known failures; known failures → 0 |
+| `conformance` | pass rate per CI driver mode and CLI for this exact commit, unknown without matching results | 100% minus listed known failures; known failures → 0 |
 | `incremental-soundness` | random edit sequences: the incremental result equals a clean build every time | 100% |
 
 Reproducible builds across machines are parked by the owner.

@@ -323,7 +323,7 @@ Node worker across the TypeScript measurements.
 
 `metrics-conformance [--suite] [--keep-temp]` emits the conformance metric
 results as JSON. The main metrics controller calls its module directly. The
-optional suite mode runs the two Cargo tiers with their deadlines.
+optional suite mode imports exact-commit Test summaries from `HD_METRICS_CI`.
 
 The `answer-size` goal metric runs directly in the HD metrics controller.
 Its shared capture helper retains partial stdout/stderr at a deadline; its JSON

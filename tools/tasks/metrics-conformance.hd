@@ -20,7 +20,7 @@ pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Pro
         .Err(error) =>
             eprintln("$error")
             return ExitCode(2)
-    match run!(root, parsed.flag("suite"), parsed.flag("keep-temp")):
+    match run!(root, parsed.flag("suite")):
         .Ok(results) =>
             println(encode(results).expect("metric rows contain only strings"))
             ExitCode(0)

@@ -26,7 +26,7 @@ pnpm run metrics -- --pillar 1                    # one pillar
 pnpm run metrics -- --list                        # list the metrics
 pnpm run metrics -- --hd "/path/to/hd" --only cold-check
 pnpm run metrics -- --pillar 2 --max              # with the large runs
-pnpm run metrics -- --pillar gate --suite         # the correctness gate, with conformance
+pnpm run metrics -- --pillar gate --suite         # the gate, importing CI conformance
 pnpm run metrics -- --only long-run-memory --long # the 10-minute soak
 ```
 
@@ -42,8 +42,11 @@ pnpm run metrics -- --only long-run-memory --long # the 10-minute soak
   timestamp; `machine` records runner, CPU count and CPU model. Target
   failures still exit 1 after the file is written.
 - `--keep-temp` keeps the temporary directories, for debugging a script.
-- `--suite` runs the `conformance` pass rate, which takes minutes;
-  without it, that line is `n/a` with "run with --suite".
+- `--suite` reads the Test workflow summaries from the file named by
+  `HD_METRICS_CI`. The daily job collects them with `scripts/metrics-ci.sh`.
+  Each mode needs the exact checkout commit, all its partitions and the
+  expected case count. Missing evidence gives `unknown` (status `n/a`).
+  The local known-failure count is always available.
 - `--max` adds the largest scale: 64 concurrent checks in `concurrency`.
 - `--long` runs `long-run-memory` for 10 minutes instead of 60 s.
 
@@ -309,7 +312,7 @@ Notes on the choices:
 
 | Script                  | Measures                                                                                                                                                                                                                     | Target                 | n/a when                                         |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------------------------ |
-| `conformance`           | the rows of the root `KNOWN_FAILURES.tsv`; with `--suite`, the cargo conformance tiers (`hd_driver --test conformance`, `hd_command --test cli_conformance --features wasmtime`): passed / unlisted cases                    | 100%; 0 known failures | pass rate: without `--suite`                     |
+| `conformance` | Test run for this commit, unlisted pass rate per driver mode and CLI, plus the root `KNOWN_FAILURES.tsv` count | 100% per mode, 0 known | missing or mismatched CI evidence |
 | `incremental-soundness` | a seeded script of 16 edits to the small package: after each, `hd check --tests --format json` in the working copy, with its own cache, against a fresh copy with an empty cache; `hd test --format json` too every 4th edit | 100% match             | no compilation cache: a 4-edit sample still runs |
 
 - **Conformance** reads the tiers' summary lines, so the listed known
