@@ -52,8 +52,10 @@
 //! (`Packages::verify_own`) even when CI builds the suite in release, so
 //! a release-only pass that leaves a body broken, on either pipeline,
 //! fails its case as `unsupported:Collect` (#851). Validated std owned-body
-//! and emitted-unit cache hits are audited again in the determinism quarter
-//! and every checked build; other cases trust their keys and dependencies.
+//! and emitted-unit cache hits are audited again in the determinism quarter,
+//! checked or not; other cases trust their keys and dependencies (#3130,
+//! amended 2026-12-22: checked builds no longer audit every hit). The
+//! `hd` command audits every hit.
 
 //! `HD_TEST_TIMINGS=1` logs each case's wall time for profiling, with its
 //! split: each build's wall time and stage times by task kind, and the

@@ -214,6 +214,22 @@ fn each_read_kind_left_out_of_the_record_reuses_a_stale_reader() {
 }
 
 fn reach(store: &MemoryStore, n: usize, note: &str, checked: bool) -> Output {
+    // A checked build here audits every hit, as `hd`'s do.
+    let audit = if checked {
+        hd_driver::CacheVerification::Always
+    } else {
+        hd_driver::CacheVerification::TrustValidated
+    };
+    reach_with(store, n, note, checked, audit)
+}
+
+fn reach_with(
+    store: &MemoryStore,
+    n: usize,
+    note: &str,
+    checked: bool,
+    cache_verification: hd_driver::CacheVerification,
+) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in super::emitted_unit_edit::program(n, note, "x + 1") {
         src.insert(&path, &text);
@@ -221,7 +237,7 @@ fn reach(store: &MemoryStore, n: usize, note: &str, checked: bool) -> Output {
     let host = hd_testkit::serial_host(&src, store);
     let packages = Packages {
         checked,
-        cache_verification: hd_driver::CacheVerification::TrustValidated,
+        cache_verification,
         ..Packages::default()
     };
     build_packages(
@@ -254,6 +270,33 @@ fn one_body_edit_scans_one_reachable_instance() {
             assert!(warm.wasm == cold.wasm, "stale effects changed the module");
         }
     }
+}
+
+/// A checked build that trusts validated hits, as the conformance
+/// harness's outside its determinism quarter, reuses stored effects
+/// unscanned; one that audits scans each again (#3130, amended).
+#[cfg(feature = "checked-builds")]
+#[test]
+fn a_trusting_checked_build_reuses_effects_unverified() {
+    use hd_driver::CacheVerification::{Always, TrustValidated};
+    let store = MemoryStore::default();
+    let initial = reach_with(&store, 8, "\"a\"", true, TrustValidated);
+    assert!(initial.wasm.is_some(), "{}", initial.render());
+    let trusted = reach_with(&store, 8, "\"b\"", true, TrustValidated);
+    assert!(trusted.wasm.is_some(), "{}", trusted.render());
+    assert!(trusted.counters.effects_reused > 0);
+    assert_eq!(trusted.counters.effects_verified, 0);
+    let audited = reach_with(&store, 8, "\"c\"", true, Always);
+    assert!(audited.counters.effects_reused > 0);
+    assert_eq!(
+        audited.counters.effects_verified,
+        audited.counters.effects_reused
+    );
+    let cold = reach_with(&MemoryStore::default(), 8, "\"b\"", true, Always);
+    assert!(
+        trusted.wasm == cold.wasm,
+        "trusted effects changed the module"
+    );
 }
 
 #[cfg(feature = "checked-builds")]
