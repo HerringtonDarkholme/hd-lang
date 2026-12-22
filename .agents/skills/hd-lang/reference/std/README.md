@@ -23,8 +23,8 @@ For a body or an edge case, read the std source
 | [`std.archive.zip`](archive.zip.md) | Zip archives, read through their central directory and written one entry at a time. |
 | [`std.arena`](arena.md) | Arenas: values of any type that live and die together. |
 | [`std.cli`](cli.md) | Parse command-line options, flags and positional arguments and show usage. |
-| [`std.cmp`](cmp.md) | Comparing and ordering values: [`Eq`], [`PartialOrd`], [`Ord`] and [`Ordering`]. |
-| [`std.collections`](collections.md) | The collection types: [`List`], [`Map`], [`Set`], [`Deque`], [`Heap`], and the views [`Span`] and [`SpanMut`]. |
+| [`std.cmp`](cmp.md) | Comparing and ordering values: `std.cmp.Eq`, `std.cmp.PartialOrd`, `std.cmp.Ord` and `std.cmp.Ordering`. |
+| [`std.collections`](collections.md) | The collection types: `std.collections.List`, `std.collections.Map`, `std.collections.Set`, `std.collections.Deque`, `std.collections.Heap`, and the views `std.collections.Span` and `std.collections.SpanMut`. |
 | [`std.collections.deque`](collections.deque.md) | A queue with fast access to both ends. |
 | [`std.collections.heap`](collections.heap.md) | A priority queue that gives the largest item first. |
 | [`std.collections.list`](collections.list.md) | A growable list of values, in order. |
@@ -38,7 +38,7 @@ For a body or an edge case, read the std source
 | [`std.compress.inflate`](compress.inflate.md) | The DEFLATE decoder (RFC 1951) behind `std.compress`. |
 | [`std.console`](console.md) | Print text, read from standard input, and test programs that do both. |
 | [`std.contract`](contract.md) | State what a function needs and what it promises with runtime checks. |
-| [`std.convert`](convert.md) | Converting one type to another: [`From`] for conversions that always work, [`TryFrom`] for those that can fail. |
+| [`std.convert`](convert.md) | Converting one type to another: `std.convert.From` for conversions that always work, `std.convert.TryFrom` for those that can fail. |
 | [`std.core`](core.md) | The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name. |
 | [`std.crypto`](crypto.md) | Cryptography: hashes, HMAC, AES, authenticated encryption and secure random bytes. |
 | [`std.crypto.aes`](crypto.aes.md) | The AES block cipher: encrypts and decrypts one 16-byte block, in constant time. |
@@ -55,12 +55,12 @@ For a body or an edge case, read the std source
 | [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
 | [`std.encoding.codec`](encoding.codec.md) | The parts that the hex and base64 decoders share. |
 | [`std.encoding.hex`](encoding.hex.md) | Bytes as hexadecimal text, and back. |
-| [`std.encoding.inline_keys`](encoding.inline_keys.md) |  |
+| [`std.encoding.inline_keys`](encoding.inline_keys.md) | std.encoding.inline_keys.InlineFactory  pub type InlineFactory = fn(usize?) -> (InlineShape?)  Makes the key description of a type, or of one of its variants, for a format that checks flattened keys; for format authors. std.encoding.inline_keys.InlineFields  pub struct InlineFields  The key names a flattened type contributes to its parent object, and the descriptions of its own flattened parts; for format authors. std.encoding.inline_keys.InlineShape  pub struct InlineShape  A static description of the keys a derived type can write, used by formats to catch duplicate keys; for format authors. std.encoding.inline_keys.InlineCache  pub struct InlineCache |
 | [`std.encoding.json`](encoding.json.md) | Read and write JSON text. |
 | [`std.encoding.serde`](encoding.serde.md) | Serialization that does not depend on a format: the traits, the field attributes and the enum styles. |
 | [`std.error`](error.md) | Define errors, inspect their causes and prepare a report to print. |
 | [`std.float_text_internal`](float_text_internal.md) | Float text and float reading, private to std: `Display` for `f64` and `f32`, `to_fixed`, `to_precision`, and the rounding of `f64.parse`. |
-| [`std.format`](format.md) | Turning values into text: [`Display`] for people, [`Debug`] for programmers. |
+| [`std.format`](format.md) | Turning values into text: `std.format.Display` for people, `std.format.Debug` for programmers. |
 | [`std.fs`](fs.md) | Read and write files and directories. |
 | [`std.hash`](hash.md) | Hash map keys and compute CRC-32 and Adler-32 checksums. |
 | [`std.hash_crc32_internal`](hash_crc32_internal.md) | The slicing-by-8 tables of `std.hash.crc32`. |
@@ -68,7 +68,7 @@ For a body or an edge case, read the std source
 | [`std.http`](http.md) | Send HTTP requests, handle HTTP requests, and test both without a network. |
 | [`std.io`](io.md) | Read and write bytes: the traits every stream shares, and tools to buffer and copy them. |
 | [`std.iter`](iter.md) | Transform lazy sequences with iterators. |
-| [`std.mem`](mem.md) | Moving values in and out of places: [`replace`], [`swap`] and [`take`]. |
+| [`std.mem`](mem.md) | Moving values in and out of places: `std.mem.replace`, `std.mem.swap` and `std.mem.take`. |
 | [`std.meta`](meta.md) | Inspect runtime types, locate callers and work with compiler metadata. |
 | [`std.net`](net.md) | Open TCP and UDP sockets and look up host names. |
 | [`std.num`](num.md) | Work with integer overflow, bit operations and floating-point math. |
@@ -88,13 +88,13 @@ For a body or an edge case, read the std source
 | [`std.remote`](remote.md) | Call remote objects over a transport or run work in another program instance. |
 | [`std.result`](result.md) | Handle a success value or an error with `Result[T, E]`. |
 | [`std.simd`](simd.md) | SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together. |
-| [`std.sync`](sync.md) | Share data between threads with [`Arc`], atomics, locks, condition variables and one-time cells. |
+| [`std.sync`](sync.md) | Share data between threads with `std.sync.Arc`, atomics, locks, condition variables and one-time cells. |
 | [`std.task`](task.md) | Run waits together, with deadlines, retries and channels. |
 | [`std.testing`](testing.md) | Write assertions, table tests, property tests and snapshots. |
 | [`std.testing.arbitrary`](testing.arbitrary.md) | The fact that a derived `Arbitrary` reads. |
 | [`std.testing.engine`](testing.engine.md) | The property-test engine that `hd test` runs beside the test module. |
 | [`std.text`](text.md) | Work with text: search, split, trim, convert and build `string` values. |
-| [`std.thread`](thread.md) | Threads that share one heap: [`scope`] for parallel work that borrows, [`background!`] for work off the main thread. |
+| [`std.thread`](thread.md) | Threads that share one heap: `std.thread.scope` for parallel work that borrows, `background!` for work off the main thread. |
 | [`std.time`](time.md) | Measure elapsed time, read the clock and work with calendar dates. |
 | [`std.url`](url.md) | Parse, build and compare URLs, and percent-encode text for them. |
 | [`std.url_internal`](url_internal.md) | The URI and form implementation that `std.url` and `std.http` share. |

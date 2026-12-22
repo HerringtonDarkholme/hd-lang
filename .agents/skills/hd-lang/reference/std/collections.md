@@ -1,95 +1,35 @@
 # Module `std.collections`
 
-The collection types: [`List`], [`Map`], [`Set`], [`Deque`], [`Heap`], and the views
-[`Span`] and [`SpanMut`].
+The collection types: `std.collections.List`, `std.collections.Map`, `std.collections.Set`, `std.collections.Deque`, `std.collections.Heap`, and the views `std.collections.Span` and `std.collections.SpanMut`.
 
-## Choosing one
-
-Most programs use `List` and `Map`. Pick by how you use the data:
-
-| Type | Use it to |
-|---|---|
-| [`List`] | keep items in order; the default |
-| [`Map`] | find a value by key |
-| [`Set`] | hold each value once and ask "is it in there" |
-| [`Deque`] | take and give items at both ends, as a queue |
-| [`Heap`] | always take the largest item first |
-| [`Span`], [`SpanMut`] | borrow part of a list |
-
-## Ownership
-
-Each collection has one owner:
-
-- assigning or passing it moves it;
-- `.clone()` copies it;
-- `&c` and `&mut c` borrow it.
-
-## Imports
-
-`List`, `Map` and `Set` literals need no import. Import the others from
-`std.collections`.
-
-## Examples
-
-```hd
-use std.collections.{Deque, Heap, Set, counts}
-
-# Work queue: take from the front, add at the back.
-let mut queue: Deque[string] = Deque::new()
-queue.push_back("a")
-queue.push_back("b")
-assert_equal(queue.pop_front(), .Some("a"))
-
-# Seen-set: each value once.
-let mut seen: Set[i32] = Set::new()
-assert(seen.insert(3))
-assert(!seen.insert(3))
-
-# Priority: the largest comes out first.
-let mut jobs: Heap[i32] = Heap::new()
-jobs.push(2)
-jobs.push(9)
-assert_equal(jobs.pop(), .Some(9))
-
-# Tally: how often each value occurs.
-assert_equal(counts(["x", "y", "x"])[&"x"], 2)
-```
-
-## Structs
-
-- [`List`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.List.html): An ordered, growable list of `T` values.
-- [`ListIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.ListIter.html): A cursor that borrows a [`List`] and yields its elements by reference.
-- [`ListIterMut`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.ListIterMut.html): A cursor that borrows a [`List`] mutably and yields a writable reference to each element.
-- [`ListDrain`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.ListDrain.html): A borrowing cursor that moves a list range out and restores the remaining tail on drop.
-- [`ListIntoIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.ListIntoIter.html): The consuming cursor of a [`List`]; it moves the elements out in order.
-- [`Map`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Map.html): A table from keys to values, with at most one value per key.
-- [`MapIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.MapIter.html): A cursor that borrows a [`Map`] and yields its keys and value references.
-- [`MapIterMut`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.MapIterMut.html): A cursor that borrows a [`Map`] mutably and yields its keys and writable value references.
-- [`MapKeys`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.MapKeys.html): A cursor that borrows a [`Map`] and yields its keys.
-- [`MapValues`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.MapValues.html): A cursor that borrows a [`Map`] and yields references to its values.
-- [`MapDrain`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.MapDrain.html): A borrowing cursor that moves all entries out and drops any unvisited entries.
-- [`MapIntoIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.MapIntoIter.html): The consuming cursor of a [`Map`]; it moves each key and value out.
-- [`Span`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Span.html): A read-only view of part of a list, without copying it.
-- [`SpanMut`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.SpanMut.html): A view of part of a list that can change its elements, without copying.
-- [`SpanIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.SpanIter.html): The cursor of a span's [`Span.iter`]: the span's elements in order, each borrowed from its list.
-- [`Deque`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Deque.html): A queue you can add to and take from at both ends.
-- [`DequeBorrowIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.DequeBorrowIter.html): A cursor borrowing a deque's elements from front to back.
-- [`DequeDrain`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.DequeDrain.html): The cursor [`Deque.drain`] returns: the removed elements, front first.
-- [`DequeIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.DequeIter.html): The cursor of a deque's `into_iter`: its elements front to back.
-- [`Set`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Set.html): A collection of distinct values, kept in the order they were first added.
-- [`SetIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.SetIter.html): The cursor of a borrowed set: its elements in the set's order.
-- [`SetIntoIter`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.SetIntoIter.html): The consuming cursor of a set: its elements in the set's order.
-- [`Union`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Union.html): The lazy union of two borrowed sets.
-- [`Intersection`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Intersection.html): The lazy intersection of two borrowed sets.
-- [`Difference`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Difference.html): The lazy difference of two borrowed sets.
-- [`SymmetricDifference`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.SymmetricDifference.html): The lazy symmetric difference of two borrowed sets.
-- [`SetDrain`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.SetDrain.html): A borrowed cursor over all elements removed by [`Set.drain`].
-- [`Heap`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.Heap.html): A collection that always gives you its largest item first.
-- [`HeapDrain`](https://herringtondarkholme.github.io/hd-lang/std/collections/struct.HeapDrain.html): The cursor [`Heap.drain`] returns: the removed elements, in an unspecified order.
-
-## Functions
-
-- [`counts`](https://herringtondarkholme.github.io/hd-lang/std/collections/fn.counts.html): Counts how often each distinct item occurs and returns a map from item to count.
-- [`list_extend_run`](https://herringtondarkholme.github.io/hd-lang/std/collections/fn.list_extend_run.html): Moves the run's items in at the end of `items` with one reservation and one copy.
-
-Reference: [std.collections](https://herringtondarkholme.github.io/hd-lang/std/collections.html)
+std.collections.List  pub struct List[T]  An ordered, growable list of `T` values.
+std.collections.ListIter  pub struct ListIter[T, 'a]  A cursor that borrows a `std.collections.List` and yields its elements by reference.
+std.collections.ListIterMut  pub struct ListIterMut[T, 'a]  A cursor that borrows a `std.collections.List` mutably and yields a writable reference to each element.
+std.collections.ListDrain  pub struct ListDrain[T, 'a]  A borrowing cursor that moves a list range out and restores the remaining tail on drop.
+std.collections.ListIntoIter  pub struct ListIntoIter[T]  The consuming cursor of a `std.collections.List`; it moves the elements out in order.
+std.collections.counts  pub fn counts[T < Copy & Eq & Hash](items: List[T]) -> Map[T, usize]  Counts how often each distinct item occurs and returns a map from item to count.
+std.collections.list_extend_run  pub fn list_extend_run[T](items: &mut List[T], run: Run[T]) -> void  Moves the run's items in at the end of `items` with one reservation and one copy.
+std.collections.Map  pub struct Map[K < Eq & Hash, V]  A table from keys to values, with at most one value per key.
+std.collections.MapIter  pub struct MapIter[K < Eq & Hash, V, 'a]  A cursor that borrows a `std.collections.Map` and yields its keys and value references.
+std.collections.MapIterMut  pub struct MapIterMut[K < Eq & Hash, V, 'a]  A cursor that borrows a `std.collections.Map` mutably and yields its keys and writable value references.
+std.collections.MapKeys  pub struct MapKeys[K < Eq & Hash, V, 'a]  A cursor that borrows a `std.collections.Map` and yields its keys.
+std.collections.MapValues  pub struct MapValues[K < Eq & Hash, V, 'a]  A cursor that borrows a `std.collections.Map` and yields references to its values.
+std.collections.MapDrain  pub struct MapDrain[K < Eq & Hash, V, 'a]  A borrowing cursor that moves all entries out and drops any unvisited entries.
+std.collections.MapIntoIter  pub struct MapIntoIter[K < Eq & Hash, V]  The consuming cursor of a `std.collections.Map`; it moves each key and value out.
+std.collections.Span  pub struct Span[T, 'a]  A read-only view of part of a list, without copying it.
+std.collections.SpanMut  pub struct SpanMut[T, 'a]  A view of part of a list that can change its elements, without copying.
+std.collections.SpanIter  pub struct SpanIter[T, 'a]  The cursor of a span's `std.collections.Span.iter`: the span's elements in order, each borrowed from its list.
+std.collections.Deque  pub struct Deque[T]  A queue you can add to and take from at both ends.
+std.collections.DequeBorrowIter  pub struct DequeBorrowIter[T, 'a]  A cursor borrowing a deque's elements from front to back.
+std.collections.DequeDrain  pub struct DequeDrain[T]  The cursor `std.collections.Deque.drain` returns: the removed elements, front first.
+std.collections.DequeIter  pub struct DequeIter[T]  The cursor of a deque's `into_iter`: its elements front to back.
+std.collections.Set  pub struct Set[T < Eq & Hash]  A collection of distinct values, kept in the order they were first added.
+std.collections.SetIter  pub struct SetIter[T < Eq & Hash, 'a]  The cursor of a borrowed set: its elements in the set's order.
+std.collections.SetIntoIter  pub struct SetIntoIter[T < Eq & Hash]  The consuming cursor of a set: its elements in the set's order.
+std.collections.Union  pub struct Union[T < Eq & Hash, 'a]  The lazy union of two borrowed sets.
+std.collections.Intersection  pub struct Intersection[T < Eq & Hash, 'a]  The lazy intersection of two borrowed sets.
+std.collections.Difference  pub struct Difference[T < Eq & Hash, 'a]  The lazy difference of two borrowed sets.
+std.collections.SymmetricDifference  pub struct SymmetricDifference[T < Eq & Hash, 'a]  The lazy symmetric difference of two borrowed sets.
+std.collections.SetDrain  pub struct SetDrain[T < Eq & Hash, 'a]  A borrowed cursor over all elements removed by `std.collections.Set.drain`.
+std.collections.Heap  pub struct Heap[T < Ord]  A collection that always gives you its largest item first.
+std.collections.HeapDrain  pub struct HeapDrain[T]  The cursor `std.collections.Heap.drain` returns: the removed elements, in an unspecified order.
