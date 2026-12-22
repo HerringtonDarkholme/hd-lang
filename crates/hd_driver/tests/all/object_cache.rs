@@ -16,7 +16,16 @@ use hd_project::MemorySources;
 use hd_wasm::work::{ObjectRead, count_object_keys, forget_object_reads};
 
 fn build(store: &MemoryStore, files: &[(&str, &str)], verify: bool) -> Output {
-    let mut src = MemorySources::default();
+    build_in(store, MemorySources::default(), files, verify)
+}
+
+/// [`build`] of the files in `src`, a set named or not.
+fn build_in(
+    store: &MemoryStore,
+    mut src: MemorySources,
+    files: &[(&str, &str)],
+    verify: bool,
+) -> Output {
     for (path, text) in files {
         src.insert(path, text);
     }
@@ -42,12 +51,17 @@ fn build(store: &MemoryStore, files: &[(&str, &str)], verify: bool) -> Output {
 /// `n` functions `f0` .. that `main` calls, none inlined; `f0` adds
 /// `first`.
 fn calls(n: usize, first: usize) -> String {
+    calls_by(n, first, "+")
+}
+
+/// [`calls`] whose functions apply `op`.
+fn calls_by(n: usize, first: usize, op: &str) -> String {
     let mut s = String::from("use std.meta.inline\n");
     for i in 0..n {
         let add = if i == 0 { first } else { i };
         let _ = write!(
             s,
-            "\n@inline(.Never)\nfn f{i}(x: i64) -> i64:\n    x + {add}\n"
+            "\n@inline(.Never)\nfn f{i}(x: i64) -> i64:\n    x {op} {add}\n"
         );
     }
     s.push_str("\npub fn main() -> void $ Console:\n    let t: i64 = 0\n");
@@ -65,6 +79,48 @@ fn own_made(out: &Output) -> Vec<&str> {
         .map(String::as_str)
         .filter(|p| p.starts_with("own/"))
         .collect()
+}
+
+/// #3342: two programs whose exports agree (`main` each), every function
+/// of one unlike the other's, alternate in one store, as two projects do
+/// in the default cache. Each keeps a pack of its own: a warm build after
+/// an edit to `f0` makes `f0`'s and `main`'s objects and reuses the rest,
+/// at 8 and at 32 functions. One pack for both was replaced by the other
+/// program's at each build, and each warm build reused none of its own.
+#[test]
+fn two_programs_with_one_entry_keep_their_objects_apart_in_one_store() {
+    for n in [8, 32] {
+        let store = MemoryStore::default();
+        let named = |name: &str, text: &str| {
+            build_in(
+                &store,
+                MemorySources::named(name),
+                &[("main.hd", text)],
+                false,
+            )
+        };
+        let cold = [
+            named("a", &calls_by(n, 100, "+")),
+            named("b", &calls_by(n, 100, "-")),
+        ];
+        let warm = [
+            named("a", &calls_by(n, 200, "+")),
+            named("b", &calls_by(n, 200, "-")),
+        ];
+        for (which, (cold, warm)) in ["a", "b"].iter().zip(cold.iter().zip(&warm)) {
+            assert!(warm.wasm.is_some(), "{which}: {}", warm.render());
+            assert_eq!(
+                own_made(warm),
+                ["own/main/f0#0", "own/main/main#0"],
+                "{which}, n = {n}"
+            );
+            assert_eq!(
+                warm.counters.objects_reused + warm.counters.objects_made.len(),
+                cold.counters.objects_made.len(),
+                "{which}, n = {n}"
+            );
+        }
+    }
 }
 
 /// A cold build makes every object; an edit to `f0`'s body makes `f0`'s

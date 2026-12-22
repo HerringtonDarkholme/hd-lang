@@ -448,6 +448,10 @@ pub trait UnitStore: Sync {
     /// What a dev link's object cache did: the names of the functions
     /// whose objects it made, and how many it took from the store.
     fn report_objects(&self, made: Vec<String>, reused: usize);
+    /// Which program the link makes, across runs: its root package's
+    /// identity and its entry. A dev link's object pack is kept under it,
+    /// so two programs whose exports agree keep packs of their own.
+    fn program(&self) -> Hash128;
 }
 
 /// One stored unit ([`UnitStore`]).

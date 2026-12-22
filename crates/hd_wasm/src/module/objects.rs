@@ -194,11 +194,16 @@ fn settings(m: &Module, store: &dyn crate::UnitStore, original: &crate::Runtime)
     h.finish()
 }
 
-/// The pack's key: the program's, by the store's fingerprint and the
-/// link's exports. `None` when an export has no content.
+/// The pack's key: the program's, by its identity across runs
+/// ([`crate::UnitStore::program`]), the store's fingerprint and the link's
+/// exports. Keyed by the exports alone, every `main` program shared one
+/// pack, and two that alternated in a store replaced each other's, so
+/// each warm link lost its hits (#3342). `None` when an export has no
+/// content.
 fn pack_key(m: &Module, store: &dyn crate::UnitStore) -> Option<Hash128> {
     let mut h = StableHasher::new("dev-object-pack");
     h.u32(VERSION);
+    h.hash(store.program());
     h.hash(store.fingerprint());
     for (name, id) in &m.exports {
         h.str(name);
