@@ -2740,10 +2740,10 @@ impl Ck<'_, '_> {
             .to_fn(ls, skip)
     }
 
-    /// The map a trait implementation's method `sig` must share with the
-    /// trait's `tsig` (`trait.impl.lifetime`): the trait's, with its opaque
-    /// types opened over the implementation's result, which may take
-    /// their place (`trait.opaque.impl-result`).
+    /// The dependencies `tsig` permits. The implementation's `sig` may
+    /// use a subset (`trait.impl.lifetime.subtype`). Open the trait's
+    /// opaque types over the implementation's result
+    /// (`trait.opaque.impl-result`).
     pub(crate) fn trait_fn_deps(
         &self,
         tsig: &hd_resolve::FnSig,

@@ -1590,22 +1590,21 @@ fn build_programs(
         };
         // A child whose every root trait has a C provider runs on
         // Wasmtime, with its libraries (`cli.host.c.file`).
-        let (providers, c) = if kind == crate::engine::EngineKind::Node {
-            let providers = crate::node::manifest_providers(contract.as_ref(), Some(&p), &grants)
-                .map_err(|r| refused(r, rep))?;
-            (providers, Vec::new())
-        } else {
-            let c =
-                crate::node::manifest_c_libraries(contract.as_ref(), &tables, Some(&p), &grants)
-                    .map_err(|r| refused(r, rep))?;
-            (Vec::new(), c)
-        };
+        let providers = crate::node::select(
+            kind,
+            contract.as_ref(),
+            &tables,
+            crate::node::ProviderSource::Package(Some(&p)),
+            &grants,
+        )
+        .map_err(|r| refused(r, rep))?;
         list.push(crate::engine::TestProgram {
             name: r.name,
             wasm,
             grants,
-            providers,
-            c,
+            providers: providers.0,
+            #[cfg(feature = "wasmtime")]
+            c: providers.1,
             #[cfg(feature = "wasmtime")]
             engine: kind,
         });

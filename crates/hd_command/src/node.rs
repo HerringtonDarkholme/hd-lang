@@ -139,8 +139,6 @@ impl From<String> for Refusal {
 /// The library of one C-bound root trait, selected from its declaring
 /// package's `native/<target-triple>/` folder (`cli.host.c.file`).
 #[derive(Clone, Debug)]
-// A build without Wasmtime selects them only to refuse a missing file.
-#[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
 pub struct CLibrary {
     pub module: String,
     pub path: PathBuf,

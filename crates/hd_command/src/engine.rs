@@ -45,7 +45,7 @@ pub(crate) struct TestProgram {
     pub(crate) grants: hd_run::Grants,
     pub(crate) providers: Vec<crate::node::HostProvider>,
     /// The libraries of its C-bound root traits, when it runs on Wasmtime.
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
+    #[cfg(feature = "wasmtime")]
     pub(crate) c: Vec<crate::node::CLibrary>,
     #[cfg(feature = "wasmtime")]
     pub(crate) engine: EngineKind,
