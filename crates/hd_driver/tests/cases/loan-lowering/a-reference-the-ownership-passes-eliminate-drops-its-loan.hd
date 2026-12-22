@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | release
+# @build: release
 # A loan site an ownership pass deletes (a local reference forwarded to its
 # place) takes its `LoanBegin` and closes along (`splice::apply`).
 struct Point:

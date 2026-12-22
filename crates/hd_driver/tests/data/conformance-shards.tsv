@@ -8435,13 +8435,6 @@ std/http/named-status-codes/http-status-codes.hd	749129	0
 std/http/parsed-urls/http-url-parts.hd	2224282	0
 std/http/read-once-bodies/http-body-read-once.hd	2669068	1
 std/http/read-once-bodies/http-body-serialize-removed.hd	50602	0
-std/http/request-builder/http-form-map-number.hd	1150154	1
-std/http/request-builder/http-form-nested-list.hd	2474878	1
-std/http/request-builder/http-form-nested-map.hd	1767366	1
-std/http/request-builder/http-form-payload-enum.hd	2092616	1
-std/http/request-builder/http-form-root-enum.hd	1524256	1
-std/http/request-builder/http-form-root-list.hd	789963	0
-std/http/request-builder/http-form-root-scalar.hd	983754	1
 std/http/request-builder/http-request-builder.hd	4753777	0
 std/http/request-builder/http-request-send-missing-provider.hd	65285	1
 std/http/request-builder/http-send-validation.hd	9559121	1

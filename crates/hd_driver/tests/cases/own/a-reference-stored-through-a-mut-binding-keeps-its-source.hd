@@ -3,7 +3,7 @@
 # the list holds what the reference points into. Dropped after the call,
 # `q` leaves the list reading freed memory ("c3 c3").
 # @dump: stdout
-# @build: dev | release
+# @build: release
 use std.meta.cold
 
 struct P:

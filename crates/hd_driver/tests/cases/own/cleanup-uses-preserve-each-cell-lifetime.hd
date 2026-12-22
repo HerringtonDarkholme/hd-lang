@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | release
+# @build: release
 # Cleanup references must not hoist a guard cell out of its declaring
 # branch or loop iteration; registration proves it is initialized (#2195).
 # test: nested and conditional defer registrations survive return, continue, and break

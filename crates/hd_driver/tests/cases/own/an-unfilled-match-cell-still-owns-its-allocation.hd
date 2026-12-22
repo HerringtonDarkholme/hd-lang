@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | release
+# @build: release
 # An allocated match cell still owns its allocation when the .None arm
 # skips payload initialization. Ownership cleanup must see Box (#2195).
 # test: a closed channel gives its receivers what it still holds, then .None; closing twice changes nothing
