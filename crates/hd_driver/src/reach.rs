@@ -79,7 +79,7 @@ impl<'a> Pack<'a> {
                 &run.pool,
                 &run.paths,
                 &run.syms,
-                run.pool.list_items(input.args),
+                run.pool.list_items(run.fingerprint_args(input.args)),
             )
             .ok()?;
             hd_tir::wire::content_hash(&bytes)
