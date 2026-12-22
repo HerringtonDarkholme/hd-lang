@@ -1,0 +1,11 @@
+## Sales tax.
+
+## The tax on `cents`, at 20 percent.
+##
+## ```hd
+## use pkg.{vat}
+##
+## assert_equal(vat(10), 2)
+## ```
+pub fn vat(cents: i32) -> i32:
+    cents / 5

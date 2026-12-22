@@ -1,0 +1,5 @@
+## The till.
+
+## How many sales the till holds.
+pub fn count() -> i32:
+    0
