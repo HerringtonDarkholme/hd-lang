@@ -87,14 +87,9 @@ mod owned_cache_tests {
                 trusted.counters.elaborated_verified,
                 trusted.counters.miss("owned") + trusted.counters.uncached_owned
             );
-            if checked {
-                assert_eq!(
-                    trusted.counters.stored_verified,
-                    trusted.counters.hit("owned")
-                );
-            } else {
-                assert_eq!(trusted.counters.stored_verified, 0);
-            }
+            // A checked build trusts them too (#3130, amended): its
+            // fresh work is verified above, and none of its hits.
+            assert_eq!(trusted.counters.stored_verified, 0, "checked={checked}");
             let reference = build_on(
                 &MemoryStore::default(),
                 &program("second"),

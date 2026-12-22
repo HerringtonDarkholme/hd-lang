@@ -113,7 +113,7 @@ impl Store for Pack<'_> {
             .map(|(old, range)| &old[range.clone()])
             && let Some(hit) = Effects::read(bytes, input.body, unchanged)
         {
-            if env.run.checked() || env.run.verifies_cache_hits() {
+            if env.run.verifies_cache_hits() {
                 self.verified += 1;
                 if input.run(guard) != hit {
                     return Err(NotImplemented::bug(

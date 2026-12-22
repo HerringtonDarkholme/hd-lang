@@ -2315,11 +2315,14 @@ pub struct Dependency<'a> {
 /// Fresh work keeps its ordinary verification policy in either mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CacheVerification {
-    /// Recheck eligible hits whenever ownership verification is enabled.
+    /// Recheck eligible hits whenever ownership verification is enabled,
+    /// in checked builds too: the `hd` command's policy.
     #[default]
     Always,
-    /// Trust validated hits outside allocation/count-audit builds.
-    /// Checked builds always recheck, regardless of this selection.
+    /// Trust validated hits, in checked builds too: the conformance
+    /// harness outside its determinism quarter (#3130, amended by the
+    /// owner on 2026-12-22). A checked build still verifies its fresh
+    /// work and audits its counts at run time.
     TrustValidated,
 }
 
@@ -4701,8 +4704,7 @@ impl Run<'_> {
     /// Cache hits share the fresh artifact's key; the audit selection
     /// itself is not an input to compilation or dependency validation.
     fn verifies_cache_hits(&self) -> bool {
-        self.verifies_own()
-            && (self.checked() || self.cache_verification == CacheVerification::Always)
+        self.verifies_own() && self.cache_verification == CacheVerification::Always
     }
 
     /// Whether the output renders the body with stable path `path`
