@@ -130,6 +130,10 @@ pub struct Counters {
     /// a build that verifies the ownership passes or one a test armed to
     /// (`testing::verify_stored_bodies`).
     pub stored_verified: usize,
+    /// Cold and invalidated reachability lists, validated hits and audits.
+    pub effects_scanned: usize,
+    pub effects_reused: usize,
+    pub effects_verified: usize,
     /// The bodies a release walk decoded from their stored inlined form
     /// because their component's passes ran, by item path, sorted
     /// (#2826): the walk reads a stored body's callees and memory

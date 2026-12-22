@@ -130,6 +130,7 @@ fn edit(kind: ReadKind) -> Option<Edit> {
         // names tells to `tag`'s instances, a lifted generic local
         // function's, made from `main`'s body: their forms name no
         // `Outer`, so they are in fact the same, as the left-out run shows.
+        ReadKind::ThreadGuard => return None, // exercised by the reach pack test below
         ReadKind::BodyDecls => instance(
             [
                 include_str!("programs/forgotten_reads/decl_plain.hd"),
@@ -210,4 +211,82 @@ fn each_read_kind_left_out_of_the_record_reuses_a_stale_reader() {
             e.reader
         );
     }
+}
+
+fn reach(store: &MemoryStore, n: usize, note: &str, checked: bool) -> Output {
+    let mut src = MemorySources::default();
+    for (path, text) in super::emitted_unit_edit::program(n, note, "x + 1") {
+        src.insert(&path, &text);
+    }
+    let host = hd_testkit::serial_host(&src, store);
+    let packages = Packages {
+        checked,
+        cache_verification: hd_driver::CacheVerification::TrustValidated,
+        ..Packages::default()
+    };
+    build_packages(
+        &host,
+        "own",
+        &packages,
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    )
+}
+
+#[test]
+fn one_body_edit_scans_one_reachable_instance() {
+    for width in [8, 64] {
+        let store = MemoryStore::default();
+        let initial = reach(&store, width, "\"a\"", false);
+        assert!(initial.wasm.is_some(), "{}", initial.render());
+        assert!(initial.counters.effects_scanned > width);
+        for text in ["\"b\"", "\"c\""] {
+            let warm = reach(&store, width, text, false);
+            assert!(warm.wasm.is_some(), "{}", warm.render());
+            assert_eq!(warm.counters.effects_scanned, 1);
+            assert_eq!(warm.counters.effects_verified, 0);
+            assert_eq!(
+                warm.counters.effects_reused + 1,
+                initial.counters.effects_scanned
+            );
+            let cold = reach(&MemoryStore::default(), width, text, false);
+            assert!(warm.wasm == cold.wasm, "stale effects changed the module");
+        }
+    }
+}
+
+#[cfg(feature = "checked-builds")]
+#[test]
+fn forgotten_thread_guard_reuses_stale_effects() {
+    use hd_driver::testing::hide_thread_guards;
+    // Only the intrinsic flag changes for the runtime callers. Editing
+    // note forces a collection instead of a whole-program cache hit.
+    let edited = |forget| {
+        let store = MemoryStore::default();
+        let initial = reach(&store, 2, "\"a\"", true);
+        assert!(initial.wasm.is_some(), "{}", initial.render());
+        hide_thread_guards(true);
+        forget_reads(forget);
+        let out = reach(&store, 2, "\"b\"", true);
+        forget_reads(None);
+        hide_thread_guards(false);
+        out
+    };
+    let warm = edited(None);
+    assert!(warm.wasm.is_some(), "{}", warm.render());
+    assert!(warm.counters.effects_scanned > 1);
+    assert!(warm.counters.effects_verified > 0);
+    assert_eq!(warm.counters.effects_verified, warm.counters.effects_reused);
+    hide_thread_guards(true);
+    let cold = reach(&MemoryStore::default(), 2, "\"b\"", true);
+    hide_thread_guards(false);
+    assert!(warm.wasm == cold.wasm, "stale effects changed the module");
+    let stale = edited(Some(ReadKind::ThreadGuard));
+    assert!(stale.wasm.is_none());
+    assert!(
+        stale.render().contains("stored reachability effects"),
+        "{}",
+        stale.render()
+    );
 }

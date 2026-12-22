@@ -16,7 +16,7 @@ use hd_project::MemorySources;
 
 /// `n` functions `step0` .. in `fs`, each calling `util.bump`, whose body is
 /// `bump`; `main` calls each and `note()`, whose body is `note`.
-fn program(n: usize, note: &str, bump: &str) -> Vec<(String, String)> {
+pub(super) fn program(n: usize, note: &str, bump: &str) -> Vec<(String, String)> {
     let util = format!("pub fn bump(x: i64) -> i64:\n    {bump}\n");
     let mut fs = String::from("use pkg.util.bump\n");
     for i in 0..n {

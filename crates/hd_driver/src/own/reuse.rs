@@ -104,11 +104,13 @@ pub enum Kind {
     /// or read names, by the body's path hash, answered by their digest
     /// ([`Run::body_decls`], #3342).
     BodyDecls,
+    /// A direct call's `threads_reachable` intrinsic flag (reach pack only).
+    ThreadGuard,
 }
 
 impl Kind {
     /// Every kind, in its wire order.
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -121,6 +123,7 @@ impl Kind {
         Kind::Caller,
         Kind::Decl,
         Kind::BodyDecls,
+        Kind::ThreadGuard,
     ];
 
     /// Whether the passes over a component write this entry of a member:
@@ -454,6 +457,7 @@ fn unchanged(
     then: Hash128,
 ) -> bool {
     let now = match ask.kind {
+        Kind::ThreadGuard => None,
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
         Kind::Caller => Some(env.caller_answer(ask.id).1),
         Kind::Decl => env.run.decls(p).deep_at(ask.id),

@@ -76,6 +76,7 @@ mod own;
 mod package_result;
 pub use own::copy_report_label;
 mod positions;
+mod reach;
 mod remote;
 mod report;
 mod rows;
@@ -15784,6 +15785,9 @@ impl ProgramEnv for Env<'_> {
         body.map_or_else(Vec::new, |(b, _)| {
             hd_tir::ir::local_function_scopes(b, &self.run.pool)
         })
+    }
+    fn effect_store(&self, root: DefId) -> Option<Box<dyn hd_mono::effects::Store + '_>> {
+        Some(Box::new(reach::Pack::new(self, root)))
     }
     fn instance_body(&self, def: DefId, args: TyList) -> StageResult<Option<Arc<Body>>> {
         // A non-generic item's own body is its one instance's.

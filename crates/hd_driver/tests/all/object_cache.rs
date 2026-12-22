@@ -109,6 +109,13 @@ fn two_programs_with_one_entry_keep_their_objects_apart_in_one_store() {
         ];
         for (which, (cold, warm)) in ["a", "b"].iter().zip(cold.iter().zip(&warm)) {
             assert!(warm.wasm.is_some(), "{which}: {}", warm.render());
+            // The caller's own TIR stays unchanged. Only the edited
+            // callee needs another reachability scan in its program.
+            assert_eq!(warm.counters.effects_scanned, 1, "{which}, n = {n}");
+            assert_eq!(
+                warm.counters.effects_reused + 1,
+                cold.counters.effects_scanned
+            );
             assert_eq!(
                 own_made(warm),
                 ["own/main/f0#0", "own/main/main#0"],
