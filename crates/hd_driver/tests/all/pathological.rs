@@ -5867,6 +5867,7 @@ fn link_rewrites_only_bodies_that_change_and_encodes_each_once() {
                 hd_wasm::work::count_link_rewrites(|| compile(&calls_and_one_cold(n), &goal))
             });
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            assert_eq!(out.counters.objects_reused, 0, "n = {n}");
             (rewrites, encoded)
         };
         work(1);

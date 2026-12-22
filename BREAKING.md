@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- Panic traces now include file and line information for frames in modules
+  that define a function separately for `@cfg(.Debug)` and `@cfg(.Release)`.
+  This also restores other frames in the same module, such as
+  `std.contract.EnsureGuard.dispose`. Update snapshots that match panic
+  output to include the restored frames and their source locations.
+
 - `to_json`, `encode` and `encode_pretty` now report a tagged enum's
   write errors at the call that causes them, as the variant streams. Only
   a call sequence that has two errors can see a different first error:

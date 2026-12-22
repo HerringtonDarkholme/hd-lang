@@ -22,7 +22,7 @@ use hd_base::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, Hash128, NodeIdx, PathId, SliceSort as _};
+use hd_base::{BuildProfile, DefId, FileId, Hash128, NodeIdx, PathId, SliceSort as _};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
 use hd_resolve::{Generic, Names, Src, show_ty_full};
 use hd_syntax::{Parse, parse};
@@ -76,6 +76,9 @@ pub struct ModuleSource {
 /// a warm link need not decode TIR or parse modules solely to retain them.
 #[derive(Default)]
 pub struct ModuleInput {
+    /// Check entries contain both configured bodies. The linked program
+    /// uses just one of them, selected by this profile.
+    pub profile: BuildProfile,
     pub parse: Option<Arc<Parse>>,
     pub bodies: HashMap<Hash128, (String, Body)>,
     /// The LF line each of the file's code lines starts (its skim's),
@@ -191,10 +194,12 @@ impl PositionPool {
         input: &Arc<ModuleInput>,
     ) -> Arc<ModuleSource> {
         let same = self.by_path.entry(path.to_owned()).or_default();
-        if let Some(m) = same
-            .iter()
-            .find(|m| m.file == file && m.hash == hash && m.check.as_deref() == check.map(|c| &**c))
-        {
+        if let Some(m) = same.iter().find(|m| {
+            m.file == file
+                && m.hash == hash
+                && m.input.profile == input.profile
+                && m.check.as_deref() == check.map(|c| &**c)
+        }) {
             return Arc::clone(m);
         }
         let m = Arc::new(ModuleSource {
@@ -439,30 +444,39 @@ impl ModuleSource {
     fn read(&self) -> Option<Module> {
         let sections = crate::split_sections(self.check.as_ref()?)?;
         let (rows, sites) = read_frames(sections.get(7)?)?;
-        let order: Vec<&str> = rows.iter().map(|(path, ..)| path.as_str()).collect();
-        let mut names: HashMap<String, (String, bool)> = HashMap::default();
-        for (path, name, hidden) in &rows {
-            names.insert(path.clone(), (name.clone(), *hidden));
-        }
         let mut bodies = HashMap::default();
         let mut r = Reader::new(sections.get(3)?);
-        for i in 0..r.count() {
-            // The item's path hash, then the body.
+        // Cost: consume the parallel columns in body order, once. A path
+        // identifies a frame in the linked program, not a unique row of
+        // the check entry: both @cfg profiles can have the same path.
+        let count = r.count();
+        for (i, row) in rows.into_iter().take(count).enumerate() {
             let hash = r.hash();
             let bytes = r.blob();
-            let (path, mut body) = if let Some((path, body)) = self.input.bodies.get(&hash) {
-                (path.clone(), body.clone())
+            if !r.ok() {
+                break;
+            }
+            let Some((path, name, flags)) = row else {
+                continue;
+            };
+            let profile = flags & !HIDDEN;
+            if profile != 0 && profile != profile_flag(self.input.profile) {
+                continue;
+            }
+            let mut body = if let Some((retained, body)) = self.input.bodies.get(&hash) {
+                if *retained != path {
+                    continue;
+                }
+                body.clone()
             } else {
-                // An entry with frame sites marks a derived instance, so the
-                // tables are read only for fallback rows' local names.
+                // A bad length-delimited body cannot invalidate later rows.
                 let marked = sites.as_ref().and_then(|s| s.get(i)).map(|s| s.0);
-                let at = hd_tir::wire::read_locations(bytes, marked.is_none())?;
+                let Some(at) = hd_tir::wire::read_locations(bytes, marked.is_none()) else {
+                    continue;
+                };
                 let derived =
                     marked.unwrap_or(at.kind == Some(hd_tir::ir::BodyKind::DeriveInstance));
-                (
-                    (*order.get(i)?).to_owned(),
-                    Body::from_locations(at, derived),
-                )
+                Body::from_locations(at, derived)
             };
             if let (Some(lines), Some(sites)) = (
                 &self.input.code_lines,
@@ -477,8 +491,10 @@ impl ModuleSource {
                     })
                     .collect();
             }
-            (body.name, body.hidden) = names.remove(&path)?;
-            bodies.insert(path, body);
+            body.name = name;
+            body.hidden = flags & HIDDEN != 0;
+            // An unexpected duplicate cannot overwrite a valid earlier row.
+            bodies.entry(path).or_insert(body);
         }
         Some(Module {
             bodies,
@@ -564,6 +580,17 @@ pub fn path_of(paths: &PathTable, d: DefId) -> String {
     paths.display(PathId::from_raw(d.raw())).to_string()
 }
 
+// The existing byte holds the hidden bit and, for configured bodies,
+// the profile that uses this row. Ordinary rows keep their encoding.
+pub(crate) const HIDDEN: u8 = 1;
+
+fn profile_flag(profile: BuildProfile) -> u8 {
+    match profile {
+        BuildProfile::Checked => 2,
+        BuildProfile::Release => 4,
+    }
+}
+
 /// Writes the frame names of a module's bodies, a section of its `check`
 /// entry: per body, its stable path and the segments of its name in the
 /// module (`["List", "remove"]`). An item's segment is its name, an
@@ -578,11 +605,12 @@ pub fn write_frame_names(
     w: &mut Writer,
     paths: &PathTable,
     items: &[DefId],
+    configured: &HashMap<usize, BuildProfile>,
     impl_type: &dyn Fn(DefId) -> Option<String>,
     hidden: &dyn Fn(DefId) -> bool,
 ) {
     w.len_of(items);
-    for &item in items {
+    for (index, &item) in items.iter().enumerate() {
         let mut segs = Vec::new();
         let mut p = PathId::from_raw(item.raw());
         while let Some(q) = p.get() {
@@ -604,13 +632,14 @@ pub fn write_frame_names(
         for s in &segs {
             w.str(s);
         }
-        w.u8(u8::from(hidden(item)));
+        let profile = configured.get(&index).copied().map_or(0, profile_flag);
+        w.u8(profile | u8::from(hidden(item)));
     }
 }
 
 /// Each body's frame name row: its path, its name, and whether its frames
-/// are left out.
-pub type FrameRows = Vec<(String, String, bool)>;
+/// are left out, with the optional profile in the same flags byte.
+pub type FrameRows = Vec<Option<(String, String, u8)>>;
 
 /// Each body's frame sites, in the bodies' order: whether it is a derived
 /// instance, whose nodes belong to its template's source and name no
@@ -624,11 +653,32 @@ pub type FrameSites = Vec<(bool, Vec<(u32, u32, u32)>)>;
 pub(crate) fn read_frames(bytes: &[u8]) -> Option<(FrameRows, Option<FrameSites>)> {
     let mut r = Reader::new(bytes);
     let mut rows = Vec::new();
-    for _ in 0..r.count() {
-        let path = r.str().to_owned();
-        let segs: Vec<&str> = (0..r.count()).map(|_| r.str()).collect();
-        let hidden = r.u8() != 0;
-        rows.push((path, segs.join("."), hidden));
+    let count = r.count();
+    if !r.ok() {
+        return None;
+    }
+    for _ in 0..count {
+        // A bad string still has a length. Consume all segments so the
+        // next row remains aligned with its body and sites.
+        let path = std::str::from_utf8(r.blob()).ok();
+        let mut name = String::new();
+        let mut valid = true;
+        for i in 0..r.count() {
+            if i != 0 {
+                name.push('.');
+            }
+            match std::str::from_utf8(r.blob()) {
+                Ok(segment) => name.push_str(segment),
+                Err(_) => valid = false,
+            }
+        }
+        let flags = r.u8();
+        if !r.ok() {
+            // A truncated row has no reliable successor. Earlier names
+            // still work with the parse fallback for missing sites.
+            return Some((rows, None));
+        }
+        rows.push(path.filter(|_| valid).map(|p| (p.to_owned(), name, flags)));
     }
     let sites = (!r.at_end()).then(|| {
         (0..r.count())
@@ -641,7 +691,7 @@ pub(crate) fn read_frames(bytes: &[u8]) -> Option<(FrameRows, Option<FrameSites>
             })
             .collect()
     });
-    r.ok().then_some((rows, sites))
+    Some((rows, sites.filter(|_| r.ok())))
 }
 
 /// Writes each body's frame sites ([`FrameSites`]) after its frame names:
