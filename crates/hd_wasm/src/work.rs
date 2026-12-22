@@ -33,6 +33,7 @@ thread_local! {
     /// [`ObjectRead`] ([`forget_object_reads`]).
     static FORGOTTEN: Cell<u8> = const { Cell::new(0) };
     static SHIMS_EMITTED: Cell<Option<u64>> = const { Cell::new(None) };
+    static BOUNDARY_PLANS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the bodies the link rewrites for its cold calls and drain
@@ -74,6 +75,16 @@ pub fn count_shims_emitted<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn shim_emitted() {
     add(&SHIMS_EMITTED, 1);
+}
+
+/// Counts the boundaries the link plans on this thread: one per group of
+/// sub-bodies it emits a unit of (`emit::promote::Settle::boundary`).
+pub fn count_boundary_plans<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&BOUNDARY_PLANS, run)
+}
+
+pub(crate) fn boundary_plan() {
+    add(&BOUNDARY_PLANS, 1);
 }
 
 /// An input of a function's object key (`module::objects`).

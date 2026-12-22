@@ -309,9 +309,6 @@ fn body_func<'i>(
         .and_then(|id| m.body_facts.remove(&id))
         .unwrap_or_default();
     let settled = inst.and_then(|id| (input.boundary)(id));
-    if let Some(settle) = &settled {
-        crate::absorb(input, &settle.reads);
-    }
     let boundary = settled.map_or_else(
         || {
             let inputs =
@@ -322,7 +319,7 @@ fn body_func<'i>(
             promote::short_loans(input, b, &topo, &mut boundary);
             std::sync::Arc::new(boundary)
         },
-        |s| s.boundary,
+        |s| s.boundary(input, b),
     );
     // Sibling sub-bodies share these facts, made by the first that asks.
     let (facts, reads) = body_cell.get_or_init(|| {
