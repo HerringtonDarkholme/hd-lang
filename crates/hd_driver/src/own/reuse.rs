@@ -983,7 +983,7 @@ impl Run<'_> {
     /// has its answer.
     pub(crate) fn unchanged_link(&self, p: &ProgramTables, env: &Env<'_>, reads: &[u8]) -> bool {
         let mut r = Reader::new(reads);
-        let all = self.summaries.as_ref();
+        let all = self.summaries.as_deref();
         read_asks(&mut r).is_some_and(|asks| {
             r.at_end() && (asks.into_iter()).all(|(ask, then)| unchanged(p, env, all, ask, then))
         })
