@@ -2813,10 +2813,43 @@ object files.
   digest, not its number in the run's pool, so a stored unit's shim keys
   hold in a later build.
 
-Where hd does worse than rustc: the unit is stored before `finish`, which
-still runs over the whole module, because `finish` makes whole-module
-choices (reachability, the acyclic runtime, cold calls, the function
-table and static layout).
+- Count shims are stored units too. A shim's key is the link's
+  program-wide part, the shim's shape, and the asking type's `canon`
+  digest with the declarations it names. Types of one shape share a
+  shim, but its code belongs to the type that asked first.
+- A stored entry names the types its key already pins by position
+  (`hd_types::wire::TableWriter::knowing`), not by writing their rows
+  again. rustc's on-disk cache does the same with a back reference
+  (`encode_with_shorthand`). So a nest's entries cost one row per level.
+- Finished objects (`module/object.rs`, `module/objects.rs`): `finish`
+  encodes each body once, into a relocated object that folding and the
+  code section read. A warm link reuses a function's object while its
+  key is unchanged, as Cranelift's incremental cache does. The key holds
+  the unit's emission digest or the rewritten code, the callees' keys,
+  the data it names and the link's settings. A checked or verifying
+  build makes every object again and compares.
+- Loan facts (`emit/loan_facts/store.rs`): each instance's pointer locals
+  and accesses, kept as a vector in instruction order. They are stored
+  under the instance's unit base, which is its unit content without its
+  loan rows, plus the reads made while deriving them: which bindings are
+  objects, the payload types of each trait it is called through, and what
+  each callee key resolves to. A warm link derives only the instances an
+  edit reaches. A verifying build derives every instance and compares.
+- A program's objects, and its loan facts, each live in one store entry
+  with an index, after rustc's on-disk query cache. Each entry is keyed
+  by the program's identity: the root package's canonical path or name,
+  plus the entry. The loan-facts entry is not written again when every
+  entry is reused.
+
+Where hd does worse than rustc and Cranelift:
+- `finish` still makes whole-module choices over every function:
+  reachability, the acyclic runtime, cold calls, the function table and
+  static layout.
+- An edit remakes its function's callers' objects, because a caller's key
+  holds its callees' keys.
+- Helpers the link's own steps create, such as the bulk memory helpers,
+  have no key, so every link makes them again.
+- A warm link writes the object pack again (#3346).
 
 ### 23.42 Tail Calls
 

@@ -464,9 +464,13 @@ A worklist walk, as rustc's collector does:
 
 1. Push the roots with no type arguments.
 2. Pop an instance. Map its module's TIR (a section of its `check`
-   entry). Scan the body's `tags`
-   column for calls, closures, coercions and host calls, substituting the
-   instance's type arguments into each one's types.
+   entry). Scan the body (`effects::scan`): a pure pass over the `tags`
+   column that returns the body's ordered requests. They are its calls,
+   closures, coercions and host calls, and each type's first live
+   occurrence. The scan touches no collection state, as rustc's
+   `items_of_instance` returns an instance's items. The drain applies the
+   requests in order, substituting the instance's type arguments into
+   each one's types.
 3. For each `Item` callee, push the callee with the substituted
    arguments.
 4. For each `TraitMethod` callee, read its choice. An `Impl` choice

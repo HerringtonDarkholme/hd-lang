@@ -174,7 +174,7 @@ The prototype ran the package's examples and the cases below.
 | average cost `10 / 3` | 28 digits reach the screen | display after `round` or `divide` |
 | gross margin `40 / 120 * 100` | `33.3%` after `round(1)` | works |
 | sum a list | needs `impl Sum[Decimal]` | included |
-| derived JSON record with a `Decimal` | +72 KB until the impl declared `regular()` | declared; any hand-written `Serialize` pays this |
+| derived JSON record with a `Decimal` | about 12 KB more without `regular()`: the checking writer an unverified impl needs | declared; any hand-written `Serialize` without it pays this |
 
 | Adversarial case | Result |
 | --- | --- |
@@ -193,7 +193,7 @@ The prototype ran the package's examples and the cases below.
 | JSON `12.5`, `1e-3`, `1e300`, `18446744073709551616` | an error asking for a string |
 | JSON `1e400`, `1e20000000` | the reader's `NumberOutOfRange`; nothing is expanded |
 
-What broke: fixed-digit formatting, silent loss at the limits, the `regular()` size cost (#3334), exact JSON fractions (question 2), and a rate-first interest formula that was a cent off.
+What broke: fixed-digit formatting, silent loss at the limits, the `regular()` size cost, exact JSON fractions (question 2), and a rate-first interest formula that was a cent off.
 
 ## Appendix B: Prior art
 
