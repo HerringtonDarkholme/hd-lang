@@ -2,11 +2,254 @@
 
 The property-test engine that `hd test` runs beside the test module.
 
-std.testing.engine.TestEngine  pub trait TestEngine  The host capability of the property engine: the host's input for one step, and the engine's answer.
-std.testing.engine.PropertySpec  pub struct PropertySpec  A property the engine starts: its caps and example count, which its first execution reports, its base seed, its saved regression file, and what the test command says about it.
-std.testing.engine.CaseRecord  pub struct CaseRecord  How one run of a case ended, as the host saw it: the request it ran, `.None` when it never asked for one; its draw buffer's bytes, header first, `.None` when the heap could not be read; whether it trapped or exited nonzero; whether it found no case left to run; its panic; its trap's frames, innermost first, each `function << 32 | offset`; its input's text; and whether it ran in an instance an earlier run had used.
-std.testing.engine.BatchResult  pub struct BatchResult  How a batch of generated cases ended: the cases that passed, and the run that stopped it, `.None` when every case passed.
-std.testing.engine.PropertyReport  pub struct PropertyReport  A property's report: the record the test command judges.
-std.testing.engine.RunRequest  pub struct RunRequest  A case to run: its request, whether it needs a fresh instance, whether the host keeps the run that just ended (each kept run is numbered from 0, in order), and the report to give if the worker stops before shrinking ends.
-std.testing.engine.EngineInput  pub enum EngineInput  One input of a step.
-std.testing.engine.EngineStep  pub enum EngineStep  The engine's answer: a case to run, a batch of generated cases, or the property's report.
+## `PropertySpec`
+
+```hd
+pub struct PropertySpec:
+    pub cases: usize
+    pub shrink: usize
+    pub examples: usize
+    pub seed: i64
+    pub saved: string?
+    pub expect_panic: string?
+    pub classes: string
+    pub strict: bool
+```
+
+A property the engine starts: its caps and example count, which its first execution reports, its base seed, its saved regression file, and what the test command says about it.
+
+### `PropertySpec.cases`
+
+```hd
+pub cases: usize
+```
+
+The number of generated cases that must pass.
+
+### `PropertySpec.shrink`
+
+```hd
+pub shrink: usize
+```
+
+The property's `shrink` cap.
+
+### `PropertySpec.examples`
+
+```hd
+pub examples: usize
+```
+
+The number of explicit examples, which run first.
+
+### `PropertySpec.seed`
+
+```hd
+pub seed: i64
+```
+
+The base seed (`cli.test.seed`).
+
+### `PropertySpec.saved`
+
+```hd
+pub saved: string?
+```
+
+The text of the property's regression file, `.None` when it has none.
+
+### `PropertySpec.expect_panic`
+
+```hd
+pub expect_panic: string?
+```
+
+The panic category the property expects (`expect_panic`).
+
+### `PropertySpec.classes`
+
+```hd
+pub classes: string
+```
+
+The program's frame classes, one byte per function: `h` hidden, `s` std, `p` the property's case, `u` user code.
+
+### `PropertySpec.strict`
+
+```hd
+pub strict: bool
+```
+
+`hd test --shrink-fresh`: every shrink attempt runs fresh.
+
+## `CaseRecord`
+
+```hd
+pub struct CaseRecord:
+    pub request: CaseRequest?
+    pub buffer: List[u8]?
+    pub failed: bool
+    pub ended: bool
+    pub skipped: string? = .None
+    pub category: string?
+    pub message: string?
+    pub frames: List[i64]
+    pub shown: string?
+    pub reused: bool
+```
+
+How one run of a case ended, as the host saw it: the request it ran, `.None` when it never asked for one; its draw buffer's bytes, header first, `.None` when the heap could not be read; whether it trapped or exited nonzero; whether it found no case left to run; its panic; its trap's frames, innermost first, each `function << 32 | offset`; its input's text; and whether it ran in an instance an earlier run had used.
+
+### `CaseRecord.skipped`
+
+```hd
+pub skipped: string? = .None
+```
+
+A runtime ignored outcome, distinct from exhausting the case plan.
+
+## `BatchResult`
+
+```hd
+pub struct BatchResult:
+    pub passed: usize
+    pub stopped: CaseRecord?
+```
+
+How a batch of generated cases ended: the cases that passed, and the run that stopped it, `.None` when every case passed.
+
+## `PropertyReport`
+
+```hd
+pub struct PropertyReport:
+    pub keep: bool
+    pub failed: bool
+    pub run: usize?
+    pub panicked: bool
+    pub stderr: string
+    pub input: string?
+    pub skipped: string? = .None
+    pub failure: string?
+    pub notice: string?
+    pub overruns: string? = .None
+    pub regression: string?
+    pub shrink: string?
+```
+
+A property's report: the record the test command judges. A passing report is the property's first run's, passed; a failing one shows the kept run `run`, with its panic when `panicked`, or the stderr text alone when `run` is `.None`.
+
+### `PropertyReport.keep`
+
+```hd
+pub keep: bool
+```
+
+Keep the run that just ended before reporting, as for `RunRequest.keep`.
+
+### `PropertyReport.stderr`
+
+```hd
+pub stderr: string
+```
+
+Text before the run's standard error.
+
+### `PropertyReport.skipped`
+
+```hd
+pub skipped: string? = .None
+```
+
+The reason when the property ended with a runtime skip.
+
+### `PropertyReport.overruns`
+
+```hd
+pub overruns: string? = .None
+```
+
+Cases dropped past the draw limit, when any occurred in this run.
+
+### `PropertyReport.regression`
+
+```hd
+pub regression: string?
+```
+
+The regression file's new text, `.None` to leave the file alone.
+
+### `PropertyReport.shrink`
+
+```hd
+pub shrink: string?
+```
+
+The shrink session's counters (`std-testing.prop.counters`).
+
+## `RunRequest`
+
+```hd
+pub struct RunRequest:
+    pub request: CaseRequest
+    pub fresh: bool
+    pub keep: bool
+    pub fallback: PropertyReport?
+```
+
+A case to run: its request, whether it needs a fresh instance, whether the host keeps the run that just ended (each kept run is numbered from 0, in order), and the report to give if the worker stops before shrinking ends.
+
+## `EngineInput`
+
+```hd
+pub enum EngineInput:
+    Start(spec: PropertySpec)
+    Ran(record: CaseRecord)
+    Batched(result: BatchResult)
+```
+
+One input of a step.
+
+### `EngineInput.Ran`
+
+```hd
+Ran(record: CaseRecord)
+```
+
+How the run the last answer named ended.
+
+### `EngineInput.Batched`
+
+```hd
+Batched(result: BatchResult)
+```
+
+How the batch the last answer named ended.
+
+## `EngineStep`
+
+```hd
+pub enum EngineStep:
+    Run(run: RunRequest)
+    Batch(request: CaseRequest, count: usize)
+    Report(report: PropertyReport)
+```
+
+The engine's answer: a case to run, a batch of generated cases, or the property's report.
+
+### `EngineStep.Batch`
+
+```hd
+Batch(request: CaseRequest, count: usize)
+```
+
+Run up to `count` generated cases: the `i`th is `request` with its seed and its size `i` more, and the first that does not pass stops the batch.
+
+## `TestEngine`
+
+```hd
+pub trait TestEngine:
+    fn input(&mut self) -> EngineInput
+    fn answer(&mut self, step: EngineStep) -> void
+```
+
+The host capability of the property engine: the host's input for one step, and the engine's answer.

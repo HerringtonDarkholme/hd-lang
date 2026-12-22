@@ -1,6 +1,6 @@
 # The Standard Library, One Page Per Module
 
-Each page is exactly what `hd doc std.MODULE` prints: every public item of
+Each page is exactly what `hd doc --all std.MODULE` prints: every public item of
 the module, with its signature and its whole documentation. Generated from
 the std sources by `bash scripts/hd-tools.sh gen-std-api`; don't edit by
 hand. Search them all for a name or a job word:
@@ -23,7 +23,7 @@ For a body or an edge case, read the std source
 | [`std.archive.zip`](archive.zip.md) | Zip archives, read through their central directory and written one entry at a time. |
 | [`std.arena`](arena.md) | Arenas: values of any type that live and die together. |
 | [`std.cli`](cli.md) | Parse command-line options, flags and positional arguments and show usage. |
-| [`std.cmp`](cmp.md) | Comparing and ordering values: `std.cmp.Eq`, `std.cmp.PartialOrd`, `std.cmp.Ord` and `std.cmp.Ordering`. |
+| [`std.cmp`](cmp.md) | Comparing and ordering values: `std.core.Eq`, `std.cmp.PartialOrd`, `std.cmp.Ord` and `std.cmp.Ordering`. |
 | [`std.collections`](collections.md) | The collection types: `std.collections.List`, `std.collections.Map`, `std.collections.Set`, `std.collections.Deque`, `std.collections.Heap`, and the views `std.collections.Span` and `std.collections.SpanMut`. |
 | [`std.collections.deque`](collections.deque.md) | A queue with fast access to both ends. |
 | [`std.collections.heap`](collections.heap.md) | A priority queue that gives the largest item first. |
@@ -55,7 +55,7 @@ For a body or an edge case, read the std source
 | [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
 | [`std.encoding.codec`](encoding.codec.md) | The parts that the hex and base64 decoders share. |
 | [`std.encoding.hex`](encoding.hex.md) | Bytes as hexadecimal text, and back. |
-| [`std.encoding.inline_keys`](encoding.inline_keys.md) | std.encoding.inline_keys.InlineFactory  pub type InlineFactory = fn(usize?) -> (InlineShape?)  Makes the key description of a type, or of one of its variants, for a format that checks flattened keys; for format authors. std.encoding.inline_keys.InlineFields  pub struct InlineFields  The key names a flattened type contributes to its parent object, and the descriptions of its own flattened parts; for format authors. std.encoding.inline_keys.InlineShape  pub struct InlineShape  A static description of the keys a derived type can write, used by formats to catch duplicate keys; for format authors. std.encoding.inline_keys.InlineCache  pub struct InlineCache |
+| [`std.encoding.inline_keys`](encoding.inline_keys.md) |  |
 | [`std.encoding.json`](encoding.json.md) | Read and write JSON text. |
 | [`std.encoding.serde`](encoding.serde.md) | Serialization that does not depend on a format: the traits, the field attributes and the enum styles. |
 | [`std.error`](error.md) | Define errors, inspect their causes and prepare a report to print. |
