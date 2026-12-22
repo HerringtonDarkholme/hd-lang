@@ -184,3 +184,87 @@ fn check(level: hd_driver::OptLevel, build_profile: hd_driver::BuildProfile) {
         "{level:?}: one import each"
     );
 }
+
+/// The Disk signature uses references permitted by its C provider.
+/// Changing to a script must recover the cold boundary diagnostic, but
+/// neither the unrelated root module nor its dependency should recheck.
+#[test]
+fn provider_changes_recheck_only_the_boundary() -> Result<(), String> {
+    let mut sources = MemorySources::default();
+    sources.insert(
+        "src/main.hd",
+        include_str!("programs/provider_change/main.hd"),
+    );
+    let (disk, _) = SOURCE
+        .split_once("pub fn main")
+        .ok_or("missing Disk fixture entry")?;
+    sources.insert("src/disk/mod.hd", disk);
+    sources.insert(
+        "src/other/mod.hd",
+        include_str!("programs/track_caller_dependency/main.hd"),
+    );
+    let mut place = MemorySources::default();
+    place.insert(
+        "src/lib.hd",
+        include_str!("programs/track_caller_dependency/place.hd"),
+    );
+    let run = |store: &hd_cache::MemoryStore, binding: &str| -> Result<_, String> {
+        let declarations =
+            hd_project::parse_manifest(&format!("[host]\n\"disk.Disk\" = {binding}\n"))
+                .map_err(|e| format!("{e:?}"))?
+                .host;
+        Ok(hd_driver::build_packages(
+            &hd_testkit::serial_host(&sources, store),
+            "app",
+            &Packages {
+                requires: vec![("place".into(), 1)],
+                deps: vec![hd_driver::Dependency {
+                    name: "place".into(),
+                    identity: "/w/place".into(),
+                    sources: &place,
+                    requires: Vec::new(),
+                    fetched: false,
+                }],
+                host_packages: vec![hd_driver::HostPackage {
+                    package: 0,
+                    identity: "c-tables".into(),
+                    versioned_source: None,
+                    manifest: "hd.toml".into(),
+                    declarations,
+                }],
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        ))
+    };
+    let c = r#"{ c = "hd_disk" }"#;
+    let script = r#""disk.ts""#;
+    for (a, b) in [(c, script), (script, c)] {
+        let store = hd_cache::MemoryStore::default();
+        let first = run(&store, a)?;
+        let second = run(&store, b)?;
+        let cold = run(&hd_cache::MemoryStore::default(), b)?;
+        let checked = &first.counters.modules_checked;
+        eprintln!(
+            "provider change: {} -> {:?}",
+            checked.len(),
+            second.counters.modules_checked
+        );
+        for name in ["app.main", "app.other", "place"] {
+            assert!(checked.iter().any(|m| m == name), "{checked:?}");
+        }
+        assert!(checked.len() > 4, "the cold build also checks std");
+        assert_eq!(second.counters.modules_checked, ["app.disk"]);
+        assert_eq!(second.render(), cold.render());
+        assert_eq!(second.wasm, cold.wasm);
+        assert_eq!(
+            second.diags.has_errors(),
+            b == script,
+            "{}",
+            second.render()
+        );
+    }
+    Ok(())
+}

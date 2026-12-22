@@ -1,0 +1,5 @@
+use pkg.disk.Disk
+use pkg.other.main as other
+
+pub fn main() -> void $ Disk + Console:
+    other()
