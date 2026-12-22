@@ -24,6 +24,17 @@ pub fn task_threads() -> usize {
     1
 }
 
+/// The threads of the run's map pool this thread maps on, as a graph
+/// thread, or works for, as a map worker; 1 on any other thread. A table
+/// the run's maps share sizes its shards by it (`hd_base::sharded`).
+#[must_use]
+pub fn map_width() -> usize {
+    #[cfg(feature = "threads")]
+    return pool::width();
+    #[cfg(not(feature = "threads"))]
+    1
+}
+
 /// The fewest items of one map job when `helpers` borrowed turns join the
 /// caller's: one job per turn while some turns are busy elsewhere, so a
 /// map keeps no more workers busy than it holds turns (one, the caller's,

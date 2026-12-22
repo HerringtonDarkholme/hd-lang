@@ -119,9 +119,24 @@ The string and path interners lock one shard per lookup. Per-thread
 columns with owner bits in the ID, a compiled table of pre-seeded names
 and a read-through table are not used: interning is off the hottest path.
 
-An ID's value depends on which thread interned first, and on what else
-the run interned first. That is harmless because no ID is printed,
-sorted or hashed, and no string or path ID picks a shard or a slot.
+Interning order depends on thread scheduling. Only content determines
+published hashes, cache keys, output order and diagnostics. String and
+path interners also use content to pick their shards and read-through
+slots, so scheduling cannot change which entries collide.
+
+A link can use a type ID or body address to choose a lock for a
+run-local lookup. The table compares the full key, retains all entries
+and never exposes shard order. The type memos for canonical digests,
+closure sets and declarations share computed answers through
+reader-writer locks (`hd_base::sharded`, after rustc's `Sharded`).
+Only a miss takes the underlying memo's lock. The owned-form map
+partitions its entries directly by body address.
+
+A single worker uses the underlying type memos directly and one
+owned-form shard, preserving repeatable serial work counts. With
+multiple map workers the count rounds four times the
+width up to a power of two, capped at 64. Shard growth can vary with
+scheduling. It must never change an answer or evict another key.
 
 ### 3.4 Types
 

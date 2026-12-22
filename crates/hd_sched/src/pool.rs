@@ -27,6 +27,17 @@ thread_local! {
     static MAPS: RefCell<Option<Arc<Maps>>> = const { RefCell::new(None) };
     /// Whether this thread is a map pool's worker.
     static MAP_WORKER: Cell<bool> = const { Cell::new(false) };
+    /// A map worker's pool width.
+    static MAP_WIDTH: Cell<usize> = const { Cell::new(1) };
+}
+
+/// The width of the map pool this thread maps on or works for; 1 on any
+/// other thread.
+pub(crate) fn width() -> usize {
+    if MAP_WORKER.get() {
+        return MAP_WIDTH.get();
+    }
+    maps().map_or(1, |m| m.pool().current_num_threads())
 }
 
 #[cfg(test)]
@@ -259,7 +270,10 @@ pub fn run_pool(graph: TaskGraph, threads: usize, exec: &Exec<'_>) -> (TaskGraph
         .num_threads(threads)
         .thread_name(|k| format!("hd-map-{k}"))
         .stack_size(WORKER_STACK)
-        .start_handler(|_| MAP_WORKER.set(true))
+        .start_handler(move |_| {
+            MAP_WORKER.set(true);
+            MAP_WIDTH.set(threads);
+        })
         .build()
     else {
         return run_on_caller(graph, exec, SerialOrder::Priority);

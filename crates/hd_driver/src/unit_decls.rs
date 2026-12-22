@@ -32,12 +32,14 @@
 
 use std::cell::{Cell, RefCell};
 
+use hd_base::sharded::Memo;
 use hd_base::wire::Writer;
 use hd_base::{DefId, Hash128, HashMap, PathId, SliceSort as _, StableHasher};
 use hd_resolve::{ItemData, Names};
 use hd_types::part_sets::PartSets;
 use hd_types::wire::TableWriter;
 use hd_types::{InternPool, Ty, TyData};
+use std::sync::Arc;
 
 /// The deep hash of each of the program's non-std declarations.
 pub(crate) struct Decls {
@@ -451,23 +453,31 @@ fn component_hash(
 /// times for each body that names it (#3342). rustc's `EncodeContext`
 /// shares a type's encoding by its interned id within its output, as
 /// this shares a type's declarations within a run.
+/// Each type's set is kept in shards by type (`hd_base::sharded`), so
+/// the link's threads read the sets made before without waiting on each
+/// other; a type no thread asked about yet takes the whole memo's lock.
 /// Cost: [`PartSets`], then per call a merge of the sets `tys` name.
-#[derive(Default)]
-struct TypeDefs(std::sync::Mutex<PartSets<DefId>>);
+struct TypeDefs(Memo<Ty, Arc<[DefId]>, PartSets<DefId>>);
+
+impl Default for TypeDefs {
+    fn default() -> Self {
+        TypeDefs(Memo::new(hd_sched::map_width()))
+    }
+}
 
 impl TypeDefs {
     /// The declarations `tys` name, at any depth, each once, by id.
     fn of(&self, pool: &InternPool, tys: &[Ty]) -> Vec<DefId> {
-        let mut sets = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = sets.made();
         let mut out = Vec::new();
         for &t in tys {
-            out.extend_from_slice(&sets.of(pool, t, own_defs));
+            let set = self.0.get(t, u64::from(t.0), |sets| {
+                let before = sets.made();
+                let set = sets.of(pool, t, own_defs);
+                crate::work::type_def_visits(sets.made() - before);
+                set
+            });
+            out.extend_from_slice(&set);
         }
-        crate::work::type_def_visits(sets.made() - before);
         out.sort_stable_by_key(|d| d.raw());
         out.dedup();
         out
