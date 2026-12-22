@@ -115,10 +115,57 @@ fn case_4!() -> void $ FsWrite + Process:
     commit!(root, "fix the wrong answer in b", ["crates/hd_wasm/src/a.rs"])
     assert(check!(root).stderr.contains("NO TEST FOR A FIX"))
 
+fn case!(root: Path, name: string) -> void $ FsWrite:
+    create_dir_all!(root.join("spec/conformance/cli/$name")).expect("case directory")
+    write_text!(root.join("spec/conformance/cli/$name/cmd"), "hd run\n").expect("case")
+
+fn land!(root: Path, branch: string) -> void $ Process:
+    git!(root, ["checkout", "-q", "main"])
+    _ := git!(root, ["merge", "-q", "--no-ff", "-m", "Merge $branch", branch])
+
+# A batched push lands several branches at once. One branch's compiler
+# edit and another's new CLI case are two changes, each passing alone;
+# in one commit, or in one landed branch, they need a price.
+fn case_5!() -> void $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    initialize!(root, PLAIN)
+    _ := git!(root, ["tag", "start"])
+    git!(root, ["checkout", "-qb", "emitter"])
+    source!(root, PLAIN + "fn b() {}\n")
+    commit!(root, "emitter edit", ["crates/hd_wasm/src/a.rs"])
+    git!(root, ["checkout", "-q", "-b", "cli", "start"])
+    case!(root, "new-case")
+    commit!(root, "cli case", ["spec/conformance/cli/new-case/cmd"])
+    land!(root, "emitter")
+    land!(root, "cli")
+    batched := audit!(root, "start", "main").expect("gate")
+    assert_equal(batched.stderr, "")
+    assert_equal(batched.status, 0)
+    assert(batched.stdout.contains("(2 changes)"))
+    git!(root, ["checkout", "-q", "-b", "both", "start"])
+    write_text!(root.join("crates/hd_wasm/src/b.rs"), PLAIN).expect("source")
+    case!(root, "other-case")
+    commit!(
+        root,
+        "emitter edit and cli case",
+        ["crates/hd_wasm/src/b.rs", "spec/conformance/cli/other-case/cmd"],
+    )
+    together := audit!(root, "start", "both").expect("gate")
+    assert_equal(together.status, 1)
+    assert(together.stderr.contains("PRICE MISSING"))
+    land!(root, "both")
+    three := audit!(root, "start", "main").expect("gate")
+    assert_equal(three.status, 1)
+    assert(three.stderr.contains("PRICE MISSING"))
+    assert(three.stderr.contains("(3 changes)"))
+    assert(!three.stderr.contains("new-case"))
+
 pub fn main!() -> void $ FsWrite + Process + Console:
     case_0!()
     case_1!()
     case_2!()
     case_3!()
     case_4!()
-    println("check-change Git fixtures: 5 passed")
+    case_5!()
+    println("check-change Git fixtures: 6 passed")

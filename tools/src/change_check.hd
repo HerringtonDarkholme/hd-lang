@@ -35,6 +35,11 @@ struct Change:
     status: string
     path: string
 
+## One change the checks judge on its own: `base...head`.
+struct Step:
+    base: string
+    head: string
+
 struct Context:
     root: Path
     base: string
@@ -165,8 +170,99 @@ pub fn prefix(text: string, limit: usize) -> string:
 fn show(row: &Added) -> string:
     "${row.file}: ${prefix(row.body.trim(), 120)}"
 
+## Whether `commit` is `base` or one of its ancestors.
+fn reached!(root: Path, commit: string, base: string) -> Result[bool, ToolError] $ Process:
+    # cost: one ancestry query, made once per first-parent merge of the range.
+    command := Command::new("git")
+        .args(["merge-base", "--is-ancestor", commit, base])
+        .current_dir(root)
+    output := command.run!().map_err(fn(error): ToolError.Host("$error"))?
+    match output.status:
+        0 => .Ok(true)
+        1 => .Ok(false)
+        status => .Err(.Host("git merge-base failed ($status): ${output.stderr.trim()}"))
+
+## The changes `base..head` holds. A push of hourly batched landings is one
+## range but several changes: each first-parent merge whose second parent
+## `base` does not reach is a landed branch, judged alone as `M^1...M`, so
+## one branch's compiler edit is never paired with another's new programs.
+## The first-parent commits between such merges form one change each run.
+## A range without a landed merge, as a branch push or one landing, is one
+## change: `base...head`, as before, so a branch that merged main in is
+## still judged against main.
+fn steps!(root: Path, base: string, head: string) -> Result[List[Step], ToolError] $ Process:
+    # cost: one rev-list of the range's first-parent chain, plus one ancestry
+    # query per first-parent merge: O(merges in the push).
+    context := Context { root, base, head }
+    chain := context.git!(["rev-list", "--first-parent", "--reverse", "--parents", "$base..$head"])?
+    let mut found: List[Step] = []
+    # The open run of first-parent commits that land no branch: its
+    # first commit's parent, and its last commit.
+    let run_start = ""
+    let run_end = ""
+    let landed = false
+    for line in chain.split("\n"):
+        if line.is_empty():
+            continue
+        fields := [for piece in line.split(" ") => piece]
+        commit := fields[0]
+        parent := if fields.len() > 1: fields[1] else: base
+        let lands = false
+        if fields.len() > 2:
+            lands = !reached!(root, fields[2], base)?
+        if lands:
+            if !run_start.is_empty():
+                found.push(Step { base: run_start, head: run_end })
+                run_start = ""
+            found.push(Step { base: parent, head: commit })
+            landed = true
+        else:
+            if run_start.is_empty():
+                run_start = parent
+            run_end = commit
+    if !landed:
+        return .Ok([Step { base, head }])
+    if !run_start.is_empty():
+        found.push(Step { base: run_start, head: run_end })
+    .Ok(found)
+
 pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolError] $ Process:
-    let mut context = Context { root, base, head }
+    changes := steps!(root, base, head)?
+    let mut stdout: List[string] = []
+    let mut stderr: List[string] = []
+    let failures: usize = 0
+    for step in &changes:
+        let mut context = Context { root, base: step.base, head: step.head }
+        audit_step!(&mut context)?
+        # Several changes: say which one each finding belongs to.
+        label := if changes.len() > 1:
+            "in ${prefix(step.base, 9)}..${prefix(step.head, 9)}:\n"
+        else:
+            ""
+        if !context.stdout.is_empty():
+            stdout.push(label + context.stdout.join(""))
+        if !context.stderr.is_empty():
+            stderr.push(label + context.stderr.join(""))
+        failures += context.failures
+    scope := if changes.len() > 1: " (${changes.len()} changes)" else: ""
+    if failures > 0:
+        stderr.push(
+            "\ncheck-change: $failures check(s) failed on ${prefix(base, 9)}..$head$scope\n",
+        )
+    else:
+        stdout.push("check-change: ok on ${prefix(base, 9)}..$head$scope\n")
+    .Ok(
+        Report {
+            stdout: stdout.join(""),
+            stderr: stderr.join(""),
+            status: if failures > 0: 1 else: 0
+        }
+    )
+
+## Every check, on one change.
+fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
+    base := context.base.clone()
+    head := context.head.clone()
     context.messages = context.git!(["log", "--format=%B%x00", "$base..$head"])?
     unsupported := pattern(r"\bunsupported\(|Code::Unsupported")?
     lines := context.added!(["crates/*/src/**"])?
@@ -246,26 +342,13 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
         && !comment(row.body) => show(&row)],
         "Known-item-OK",
     )?
-    check_fixes!(&mut context)?
-    check_price!(&mut context)?
-    programs := added_programs!(&context)?
+    check_fixes!(context)?
+    check_price!(context)?
+    programs := added_programs!(context)?
     context.report(
         "HD PROGRAM IN A RUST STRING: move it to a stage case, a conformance case, or a .hd file read with include_str! (#2312)",
         programs,
         "Rust-string-OK",
-    )?
-    if context.failures > 0:
-        context.stderr.push(
-            "\ncheck-change: ${context.failures} check(s) failed on ${prefix(base, 9)}..$head\n",
-        )
-    else:
-        context.stdout.push("check-change: ok on ${prefix(base, 9)}..$head\n")
-    .Ok(
-        Report {
-            stdout: context.stdout.join(""),
-            stderr: context.stderr.join(""),
-            status: if context.failures > 0: 1 else: 0
-        }
     )
 
 fn check_fixes!(context: &mut Context) -> Result[void, ToolError] $ Process:
