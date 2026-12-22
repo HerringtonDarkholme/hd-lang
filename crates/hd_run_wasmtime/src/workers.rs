@@ -168,7 +168,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
         engine: Arc::clone(&spawn.engine),
         profile: spawn.profile,
     };
-    let module = crate::engine::Module(Arc::clone(&spawn.module), None, None);
+    let module = crate::engine::Module(Arc::clone(&spawn.module), None, spawn.package.clone());
     std::thread::Builder::new()
         .name("hd-worker".into())
         .stack_size(crate::engine::thread_stack(&spawn.config))
@@ -200,9 +200,10 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// caller waits for that. Cost: one thread and one instance per thread.
 pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: usize) -> bool {
     let (tx, rx) = mpsc::channel();
-    let (engine, module, test) = (
+    let (engine, module, package, test) = (
         Arc::clone(&spawn.engine),
         Arc::clone(&spawn.module),
+        spawn.package.clone(),
         spawn.test,
     );
     let profile = spawn.profile;
@@ -224,14 +225,19 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: u
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
                     let mut linker = wasmtime::Linker::new(&engine);
-                    match test {
-                        Some(kind) => crate::host::define_test(&mut linker, &module, kind)?,
-                        None => crate::host::define(
+                    if let Some(kind) = test {
+                        crate::host::define_test(&mut linker, &module, kind)?;
+                    } else {
+                        // The package's provider imports link as the main
+                        // instance's do, with no provider behind them.
+                        let mut defined = hd_base::HashSet::default();
+                        crate::host::package::define_absent(
                             &mut linker,
                             &module,
-                            profile,
-                            &mut hd_base::HashSet::default(),
-                        )?,
+                            package.as_deref(),
+                            &mut defined,
+                        )?;
+                        crate::host::define(&mut linker, &module, profile, &mut defined)?;
                     }
                     crate::engine::link_heap(&mut linker, &mut store, &module)?;
                     let instance = linker
@@ -244,10 +250,17 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: u
                     let held = instance.get_global(&mut store, "hd.held_locks");
                     Ok((store, start, held))
                 });
-            let Ok((mut store, start, held)) = run else {
-                // ruled out: the parent stopped waiting only when it ended.
-                let _ = tx.send(false);
-                return;
+            let (mut store, start, held) = match run {
+                Ok(run) => run,
+                Err(error) => {
+                    // This host starts threads, so a thread whose instance
+                    // does not start is a host error: say so, rather than
+                    // let `std.thread` run the closure here unannounced.
+                    eprintln!("hd: a thread's instance did not start: {error}");
+                    // ruled out: the parent stopped waiting only when it ended.
+                    let _ = tx.send(false);
+                    return;
+                }
             };
             let _ = tx.send(true);
             // A wasm32 address crosses back as the `i32` of its bits.
