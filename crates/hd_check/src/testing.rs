@@ -629,14 +629,14 @@ pub use crate::reported_bounds::{Reported, closed_report_root};
 /// Storage widths for the prerequisite-error cost audit (bytes).
 #[must_use]
 pub fn reported_bound_storage_sizes() -> [usize; 7] {
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "only the old pending goal layout is measured")]
     struct Before {
         region_source: Option<crate::body::RegionSource>,
         tref: hd_types::solver::TraitRef,
         at: hd_base::NodeIdx,
         kind: crate::body::Waiting,
     }
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "only the old literal target layout is measured")]
     struct BeforeTarget {
         ty: Ty,
         targs: Option<Vec<Ty>>,

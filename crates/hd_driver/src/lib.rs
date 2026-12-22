@@ -1373,7 +1373,7 @@ fn skim_module(
     // closure they join.
     let mut test_uses = written_test_uses(&file.test_uses, &roots);
     // Test code has the prelude's `std.testing` row
-    // (`module.prelude.test-only`), and its test cases run bodies of
+    // (`module.prelude.test-assertions`), and its test cases run bodies of
     // `std.testing` (`case_timeout` for a `timeout`), so that unit
     // joins its closure; std's own test code makes no such edge. A test
     // module is test code as a whole, in a unit no library code uses;

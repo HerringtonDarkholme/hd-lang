@@ -131,7 +131,7 @@ fn run!(
     print(dead_report(&dead, true, false))
     if dead.any(fn(found): found.failing):
         eprintln(
-            "spec check failed: a dead rule citation in spec/, a fixture, website/guide/, or lib/std (pnpm run spec refs --dead)",
+            "spec check failed: a dead rule citation in spec/, a fixture, website/guide/, lib/std, or crates/ (pnpm run spec refs --dead)",
         )
         return .Ok(ExitCode(1))
     duplicate_terms := glossary_duplicates(load_glossary!(root.join("spec"))?)

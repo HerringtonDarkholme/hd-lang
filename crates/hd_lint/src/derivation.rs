@@ -224,7 +224,7 @@ struct Derived {
 struct Written {
     trait_name: String,
     target_name: String,
-    /// Each member line's drift signature (`annot.line.drift`): the member
+    /// Each member line's drift signature (`annot.line.drift.lint`): the member
     /// it names, whether it extends (`+=`), and the right side's tokens
     /// (`pass` for an omit).
     lines: Vec<(String, bool, Vec<String>)>,

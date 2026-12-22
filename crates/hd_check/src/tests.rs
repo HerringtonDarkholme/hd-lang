@@ -177,7 +177,7 @@ fn registration_kind(cx: &BodyCx<'_>, callee: NodeRef<'_>) -> Option<&'static st
                 Some(b) if b.kind == hd_resolve::BindingKind::Item => DefId::from_raw(b.value),
                 Some(_) => return None,
                 // A prelude name of test code, which registration
-                // statements are (`module.prelude.test-only`).
+                // statements are (`module.prelude.test-assertions`).
                 None => hd_resolve::test_prelude_item(&cx.names, src.text(src.first(callee)))?,
             }
         }

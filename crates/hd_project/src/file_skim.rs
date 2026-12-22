@@ -153,7 +153,7 @@ pub struct FileSkim {
     /// A documentation include may hold tests even without a source fence.
     pub doc_includes: bool,
     /// The header span of a top-level `pub fn main` or `main!`, which
-    /// `cli.exe.unselected-main` is about.
+    /// `cli.exe.unselected-main.lint` is about.
     pub public_main: Option<(u32, u32)>,
     /// The header span of a top-level `main` or `main!` that is not
     /// `pub` (`module.entry.private-main.lint`).

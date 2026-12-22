@@ -359,7 +359,7 @@ pub fn dead_citations(index: &Index) -> List[DeadCitation]:
                 reason = "anchor names ${citation.target}, but the rule is in spec/$chapter"
             .None => reason = retired_label(index, citation.id)
         failing := (
-            ["spec", "fixtures", "guide", "lib-std"].contains(&citation.area)
+            ["spec", "fixtures", "guide", "lib-std", "crates"].contains(&citation.area)
             && !citation.history
         )
         output.push(DeadCitation { citation, reason, failing })
@@ -531,14 +531,14 @@ tests:
         assert_equal(dead[1].reason, "retired in commit abc1234 \"Retire widgets\"")
         assert_equal(dead[3].reason, "retired (in git history)")
         assert_equal(dead[4].reason, "never a rule ID in the chapters' history")
-        assert_equal(dead.map(fn(found): found.failing), [true, true, false, false, false])
+        assert_equal(dead.map(fn(found): found.failing), [true, true, false, false, true])
         brief := dead_report(&dead, true, false)
         assert(
             brief.contains(
-                "dead citations: 2 failing (spec 1, fixtures 0, guide 1, lib-std 0, records 0, crates 0)",
+                "dead citations: 3 failing (spec 1, fixtures 0, guide 1, lib-std 0, records 0, crates 1)",
             ),
         )
-        assert(brief.contains("dead citations: 2 warnings"))
+        assert(brief.contains("records 1, crates 0)"))
         assert(brief.contains("dead citations: 1 allowed as history"))
         assert(!brief.contains("allowed history: dead"))
         assert(dead_report(&dead, false, true).contains("allowed history: dead"))
