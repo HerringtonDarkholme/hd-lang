@@ -526,8 +526,7 @@ fn encode(
     w.u8(b.kind as u8);
     // Locations, after the hashed prefix: moving a body in its file
     // changes node indices, not the body (`crates/hd_cache/DESIGN.md` §5.3).
-    // ruled out: a body of 4 GiB; its columns' u32 word counts overflow first.
-    let hashed = u32::try_from(w.bytes.len() + hashed_columns).expect("body over 4 GiB");
+    let hashed = wire_length(w.bytes.len().checked_add(hashed_columns))?;
     let mut out = Vec::with_capacity(4 + w.bytes.len() + columns.bytes.len());
     out.extend_from_slice(&hashed.to_le_bytes());
     out.extend_from_slice(&w.bytes);
@@ -661,21 +660,27 @@ trait Field {
 /// instructions in O(1). A nonempty blob begins with the word count.
 struct Col<R>(std::marker::PhantomData<R>);
 
+/// Both word counts and byte lengths occupy one u32 on the wire.
+/// Compression makes neither count a bound on the whole body.
+fn wire_length(length: Option<usize>) -> StageResult<u32> {
+    length
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or_else(|| NotImplemented::bug(Stage::ModuleFinish, "TIR wire length exceeds u32"))
+}
+
 fn write_col<R: Row>(x: &[R], t: &mut TableWriter<'_>, w: &mut Writer) -> StageResult<()> {
     let offset = w.bytes.len();
     w.u32(0);
     if !x.is_empty() {
-        let words = x.len() * R::N;
-        // ruled out: a column larger than the u32-sized body.
-        w.u32(u32::try_from(words).expect("column words"));
-        w.bytes.reserve(words);
+        let words = wire_length(x.len().checked_mul(R::N))?;
+        w.u32(words);
+        w.bytes.reserve(words as usize);
         // cost: one bounded write per word. Patch the byte count in
         // place instead of staging a second copy or sizing in a prepass.
         for row in x {
             row.put(t, w)?;
         }
-        // ruled out: the enclosing body blob itself has a u32 byte length.
-        let bytes = u32::try_from(w.bytes.len() - offset - 4).expect("column bytes");
+        let bytes = wire_length(Some(w.bytes.len() - offset - 4))?;
         w.bytes[offset..offset + 4].copy_from_slice(&bytes.to_le_bytes());
     }
     Ok(())
@@ -1209,6 +1214,14 @@ mod tests {
     use hd_base::NodeIdx;
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::{InternPool, Ty, TyData};
+
+    #[test]
+    fn wire_lengths_check_arithmetic_and_the_u32_boundary() {
+        let max = u32::MAX as usize;
+        assert_eq!(super::wire_length(Some(max)).ok(), Some(u32::MAX));
+        assert!(super::wire_length(max.checked_add(1)).is_err());
+        assert!(super::wire_length(usize::MAX.checked_mul(2)).is_err());
+    }
 
     #[test]
     fn packed_word_boundaries_and_truncation() {
