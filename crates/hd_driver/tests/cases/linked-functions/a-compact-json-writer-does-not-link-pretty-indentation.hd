@@ -1,7 +1,8 @@
 # @dump: functions
 # @build: dev | release
 # Compact JSON has no call edge to PrettyLayout's checked indentation
-# product, including through the canonical tree renderer (#3012).
+# product (#3012). The dev build folds no layout branch, so it also links
+# the tree layout's `JsonTree`; the release build links none of it.
 use std.encoding.Serialize
 use std.encoding.json.{encode, parse}
 
