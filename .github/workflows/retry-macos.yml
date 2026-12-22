@@ -58,8 +58,11 @@ jobs:
           current=$(gh api "$run" --jq '[.path, .conclusion, .run_attempt] | @tsv')
           [[ "$current" == $'.github/workflows/test.yml\tfailure\t'"$ATTEMPT" ]] || exit 0
           if (( ATTEMPT >= 3 )); then
-            echo "::error::Test run $RUN_ID still has no macOS runner after two retries (job $job)"
-            exit 1
+            # Test owns the failure. This workflow reports on the default branch.
+            message="Test run $RUN_ID still has no macOS runner after two retries (job $job)"
+            echo "::warning::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           gh api --method POST "$api/actions/jobs/$job/rerun" --silent
           echo "Retried macOS job $job in Test run $RUN_ID (retry $ATTEMPT of 2)." >> "$GITHUB_STEP_SUMMARY"
