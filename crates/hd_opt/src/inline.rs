@@ -2136,6 +2136,7 @@ impl dyn OptEnv + '_ {
                     prepared,
                     &Stack::new((def, Some(targs)), true, self.inline_hint(def)),
                 );
+                crate::fact_specialize::after_inline(self, &mut b);
                 hd_mono::defaults::specialize(&b, &[]).unwrap_or(b)
             });
             let mut mine = Vec::new();

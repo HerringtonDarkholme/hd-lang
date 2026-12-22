@@ -148,6 +148,7 @@ app/main/Row.structure handle 0#1
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 app/main/Row.structure describe#0 [std.encoding.serde.InlineFieldChildren[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]]
 std/encoding.json/impl Parser.escaped#0
+std/encoding.serde/impl[S] Describer[S] for RestProbe.member#0 [app.main.Row, string]
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/text/replace_text#0
 std/encoding.serde/write_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i64]
@@ -350,6 +351,7 @@ std/collections.map/impl[K < Eq & Hash, V, 'a] Iterable[(&'a K, &'a V)] for &'a 
 std/core/impl[T < Hash] Hash for &T.hash#0 [usize, std.rt.hash.FoldHasher]
 std/encoding.serde/enum_tagging#0
 std/rt.alloc/claim#0
+std/result/impl[T, E] Result[T, E].is_err#0 [(), ()]
 std/meta/Structure.walk#0 [(usize, usize?), std.core.HashWalker[(usize, usize?), std.rt.hash.FoldHasher, &()]]
 std/rt.bytes/collection_capacity_sum#0
 std/encoding.json/scalar_text#0
@@ -519,6 +521,7 @@ std/rt.hash/impl FoldHasher.write_long_str#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/num/Integer.max_value#0 [usize]
+app/main/Row.structure describe#0 [std.encoding.serde.RestProbe]
 std/encoding.serde/write_inline#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout], i64]
 app/main/Row.structure walk#0 [std.encoding.serde.SerializeWalker[app.main.Row, std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout], &()]]
 std/encoding.serde/impl[S, W < Serializer] Describer[S] for InlineFieldChildren[W].member#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i64]

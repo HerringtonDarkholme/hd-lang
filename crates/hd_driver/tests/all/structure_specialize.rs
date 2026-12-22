@@ -331,3 +331,75 @@ fn changing_a_factory_downcast_proof_keeps_warm_code_identical_to_cold() {
         }
     }
 }
+
+/// The linked function names and the fact work of a release build of a
+/// user template whose records have `width` fields, one of them marked
+/// by a fact function's call (#3337).
+fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
+    use std::fmt::Write as _;
+    let mut fields = String::new();
+    for i in 0..width {
+        // ruled out: writing to a `String` cannot fail.
+        let _ = writeln!(fields, "    f{i}: i64");
+    }
+    let source = include_str!("programs/structure_specialize/handle_lookups.hd")
+        .replace("@PLAIN@\n", &fields)
+        .replace("@MARKED@\n", &fields);
+    let mut sources = MemorySources::default();
+    sources.insert("main.hd", &source);
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let (output, work) = hd_mono::work::count_fact_work(|| {
+        build_packages(
+            &host,
+            "app",
+            &Packages {
+                build_profile: BuildProfile::Release,
+                level: OptLevel::Optimized,
+                verify_own: true,
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        )
+    });
+    assert!(!output.diags.has_errors(), "{}", output.render());
+    let mut names = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(output.wasm.as_ref().expect("wasm")) {
+        if let wasmparser::Payload::CustomSection(c) = payload.expect("payload")
+            && let wasmparser::KnownCustom::Name(reader) = c.as_known()
+        {
+            for name in reader {
+                if let wasmparser::Name::Function(map) = name.expect("name") {
+                    names.extend(map.into_iter().map(|f| f.expect("name").name.to_owned()));
+                }
+            }
+        }
+    }
+    (names, work)
+}
+
+#[test]
+fn user_template_lookups_through_handles_fold_with_linear_proof_work() {
+    let (small_names, small) = handle_lookups(8);
+    let (large_names, large) = handle_lookups(32);
+    for names in [&small_names, &large_names] {
+        // `fact` and `find` through a member or a variant handle fold, so
+        // each flag picks its branch and no lookup is linked, though one
+        // fact is a call's value the proof does not hold.
+        for gone in ["Facts.find", "plain_marked", "marked_plain", "shape_plain"] {
+            assert!(
+                !names.iter().any(|n| n.contains(gone)),
+                "{gone} is linked: {names:?}"
+            );
+        }
+    }
+    // The post-inline folds analyse each body once: proof work grows with
+    // the fields, not with fields times lookups.
+    assert!(small.proof_rows > 0, "{small:?}");
+    assert!(
+        large.proof_rows <= 4 * small.proof_rows,
+        "{small:?} → {large:?}"
+    );
+}

@@ -1,0 +1,93 @@
+# @dump: functions stdout
+# @build: release
+# A user template asks for a member fact with `fact`, and for a member or
+# variant fact with `find`. Each lookup folds in release once inlining puts
+# the handle in place (#3337): the flag picks its branch at compile time,
+# and no `Facts.find` is linked, though `mark(7)` is a call whose value the
+# proof does not hold.
+use std.meta.{annotate, cold, Structure, Field, Variant, Describer}
+
+@annotate(.Field, .Variant)
+struct Mark:
+    n: i64
+
+fn mark(n: i64) -> Mark:
+    Mark { n: n }
+
+trait Probe:
+    fn marked() -> bool
+    fn count() -> i64
+
+struct AnyMark: pass
+
+struct CountMarks:
+    n: i64
+
+impl[S] Describer[S] for AnyMark:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        if v.info.facts.find::[Mark]().is_none(): .Ok(()) else: .Err(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        if h.fact::[Mark]().is_none(): .Ok(()) else: .Err(())
+
+impl[S] Describer[S] for CountMarks:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        if v.info.facts.find::[Mark]().is_some():
+            self.n += 1
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        if h.info.facts.find::[Mark]().is_some():
+            self.n += 1
+        .Ok(())
+
+impl[T] Probe for T by Structure:
+    fn marked() -> bool:
+        T::describe(&mut AnyMark {}).is_err()
+
+    fn count() -> i64:
+        let mut marks = CountMarks { n: 0 }
+        _ := T::describe(&mut marks)
+        marks.n
+
+@derive(Probe)
+struct Plain:
+    f0: i64
+    f1: i64
+
+@derive(Probe)
+struct Marked:
+    @mark(7)
+    f0: i64
+    f1: i64
+
+@derive(Probe)
+enum Shape:
+    Dot
+    @mark(3)
+    Ring(r: i64)
+
+@cold
+fn plain_marked() -> void $ Console:
+    println("plain marked")
+
+@cold
+fn marked_plain() -> void $ Console:
+    println("marked plain")
+
+@cold
+fn shape_plain() -> void $ Console:
+    println("shape plain")
+
+pub fn main() -> void $ Console:
+    if Plain::marked():
+        plain_marked()
+    if !Marked::marked():
+        marked_plain()
+    if !Shape::marked():
+        shape_plain()
+    println("${Plain::count()} ${Marked::count()} ${Shape::count()}")

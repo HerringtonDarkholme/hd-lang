@@ -22,9 +22,9 @@
 //!   one: deleting it would run the hook earlier, where a `Weak` the
 //!   program still holds would already be gone. Those stay.
 //! - A `Scope` is an expression whose block may hold statements. One
-//!   whose block runs only reads, constructors, coercions, blocks and
-//!   `Break`s to blocks inside it has no effect, and goes whole when its
-//!   value is unused.
+//!   whose block runs only reads, constructors, coercions, quiet calls,
+//!   blocks and `Break`s to blocks inside it has no effect, and goes whole
+//!   when its value is unused.
 //! - An unused no-drop Scope/If/Match result is a dead PHI even when its
 //!   computation has effects. Only its carried values go; the same worklist
 //!   releases those operands while all control, suites and statements stay.
@@ -296,6 +296,10 @@ pub fn run(
                 charge_n(captures(b, i).len());
                 inert[i] = d.uses[i] > 0 && inert_value(b, i, drops, access);
             }
+            // A quiet call (a fact lookup) writes nothing, so a block
+            // that runs one has no effect for it; its result must hold
+            // nothing to drop, as any inert value's.
+            Tag::Call => inert[i] = quiet(b, i) && !drops(b.ty[i]),
             _ => inert[i] = inert_value(b, i, drops, access),
         }
     }

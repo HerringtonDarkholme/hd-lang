@@ -376,3 +376,38 @@ fn an_unused_allocation_goes_with_dead_reads_writes_and_its_free() {
         assert!(private_rooms(1000, obs) <= 10 * small + 8);
     }
 }
+
+/// `$a := { f() }` as an inlined lookup leaves it, `$a` never read: with
+/// a quiet `f`, the block has no effect, so its scope, the call and the
+/// store go (#3337); otherwise the call stays.
+fn scoped_call_left(quiet: bool) -> usize {
+    let mut b = TirBuilder::new(DefId::from_raw(3), BodyKind::Fn);
+    let root = b.open_block();
+    let a = b.local(Ty::I32, Symbol::from_raw(0), local_flags::ASSIGNED, N);
+    let block = b.open_block();
+    let made = b.call(
+        &Callee::Item {
+            def: DefId::from_raw(7),
+            targs: TyList::EMPTY,
+        },
+        &[],
+        Providers::None,
+        Ty::I32,
+        N,
+    );
+    let block = b.close_block(block, Some(made), Ty::I32, N);
+    let empty = b.refs_record(&[]);
+    let scope = b.emit(Tag::Scope, block.0, empty, Ty::I32, N);
+    b.set(a, scope, N);
+    let root = b.close_block(root, None, Ty::VOID, N);
+    // ruled out: the local is only stored.
+    let mut body = b.finish(root, &[]).expect("the body builds");
+    run(&mut body, &|_, _| quiet, &|_| false);
+    body.tags.iter().filter(|&&t| t == Tag::Call).count()
+}
+
+#[test]
+fn a_quiet_call_in_an_unused_scope_goes_with_it() {
+    assert_eq!(scoped_call_left(true), 0);
+    assert_eq!(scoped_call_left(false), 1);
+}
