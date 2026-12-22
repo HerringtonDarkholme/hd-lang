@@ -43,6 +43,9 @@ pub struct Conversion {
 pub trait Context {
     fn order(&self) -> &[InstId];
     fn body(&self, id: InstId) -> Option<&Body>;
+    /// Dense identities of the distinct bodies in order, shared with emission.
+    fn body_count(&self) -> usize;
+    fn indexed_body(&self, id: InstId) -> Option<(usize, &Body)>;
     /// Original-order instructions belonging to this instance's sub-body.
     fn instructions(&self, id: InstId) -> &[usize];
     fn source(&self, id: InstId) -> Option<(DefId, TyList, u16)>;
@@ -530,33 +533,18 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let dyn_types = dyn_types(cx);
     let order = cx.order();
     // Each distinct body's read roots and shared locals, once.
-    let mut bodies: Vec<&Body> = Vec::new();
-    let mut body_at: HashMap<usize, usize> = HashMap::default();
-    for id in order {
-        if let (Some(b), Some(_)) = (cx.body(*id), cx.source(*id)) {
-            body_at
-                .entry(std::ptr::from_ref(b).addr())
-                .or_insert_with(|| {
-                    bodies.push(b);
-                    bodies.len() - 1
-                });
-        }
-    }
     // Made on first use: an instance whose facts a store kept reads its
     // body's only when it lends.
-    let prepared: Vec<std::sync::OnceLock<Prepared>> =
-        bodies.iter().map(|_| std::sync::OnceLock::new()).collect();
-    let prepared_of = |b: &Body| {
-        prepared[body_at[&std::ptr::from_ref(b).addr()]]
-            .get_or_init(|| prepare(cx, b))
-            .clone()
-    };
+    let prepared: Vec<std::sync::OnceLock<Prepared>> = (0..cx.body_count())
+        .map(|_| std::sync::OnceLock::new())
+        .collect();
+    let prepared_of = |at: usize, b: &Body| prepared[at].get_or_init(|| prepare(cx, b)).clone();
     // Each instance's root facts and accesses.
     let facts = cx.map(order, |id| {
-        let b = cx.body(*id)?;
+        let (at, b) = cx.indexed_body(*id)?;
         cx.source(*id)?;
         let derive = || {
-            let (storage, shared, owners) = prepared_of(b);
+            let (storage, shared, owners) = prepared_of(at, b);
             let r = Roots {
                 storage,
                 shared,
@@ -578,6 +566,7 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     // One table probe per instance: each instance keeps its source's
     // number, which the fold reads back without a second probe.
     let mut numbers: HashMap<(DefId, TyList, u16), usize> = HashMap::default();
+    numbers.reserve(order.len());
     let mut copies: Vec<u32> = Vec::new();
     let source_of: Vec<usize> = (order.iter())
         .map(|id| {
@@ -611,8 +600,8 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let mut count_w: HashMap<Ty, u32> = HashMap::default();
     let mut count_r: HashMap<Ty, u32> = HashMap::default();
     for ((id, fact), &number) in order.iter().zip(facts).zip(&source_of) {
-        let (Some(b), Some((item, args, sub_body)), Some(fact)) =
-            (cx.body(*id), cx.source(*id), fact)
+        let (Some((at, b)), Some((item, args, sub_body)), Some(fact)) =
+            (cx.indexed_body(*id), cx.source(*id), fact)
         else {
             continue;
         };
@@ -655,7 +644,7 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
             }
         }
         if fact.borrows {
-            let (storage, shared, owners) = prepared_of(b);
+            let (storage, shared, owners) = prepared_of(at, b);
             let r = Roots {
                 storage,
                 shared,

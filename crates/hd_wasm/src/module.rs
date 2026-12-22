@@ -2247,7 +2247,7 @@ pub struct Module {
     retained: Vec<SymId>,
     /// All count boundaries of an immutable body, shared by its instances
     /// and sub-bodies rather than rescanned for each parameter or closure.
-    pub(crate) body_facts: hd_base::HashMap<hd_base::InstId, crate::emit::BodyFactCell>,
+    pub(crate) body_fact: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
     /// Lazy body loan facts shared by collected sub-bodies through stable IDs.
     /// Each suspending instance's frame payload size.
     pub frames: hd_base::HashMap<Hash128, u32>,
@@ -2394,7 +2394,7 @@ impl Module {
             exports: Vec::default(),
             input_entries: hd_base::HashSet::default(),
             retained: Vec::default(),
-            body_facts: hd_base::HashMap::default(),
+            body_fact: None,
             frames: hd_base::HashMap::default(),
             frame_spills: hd_base::HashMap::default(),
             stored: BTreeMap::default(),
@@ -2637,7 +2637,7 @@ impl Module {
         let mut unit = Self::new(&facts.runtime);
         unit.facts = Arc::clone(facts);
         unit.symbols = Symbols::unit();
-        unit.body_facts.extend(cell.clone());
+        unit.body_fact.clone_from(&cell);
         let mut f = emit(&mut unit);
         // Dev shares each function's locals here, on the task's threads,
         // and the unit store keeps the result (Cranelift's per-function
@@ -2694,7 +2694,7 @@ impl Module {
         let Emitted {
             symbols, unit, f, ..
         } = if emitted.unit.serial {
-            self.body_facts.extend(emitted.cell);
+            self.body_fact = emitted.cell;
             // Its view reads the module as it stands, so a vtable entry
             // takes the id an earlier unit gave its symbol and the table
             // deduplicates as it would have.

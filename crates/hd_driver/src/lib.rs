@@ -13935,21 +13935,27 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn body_hash(&self, id: hd_base::InstId) -> Option<(Hash128, Vec<DefId>)> {
         let r = self.run;
         let body = (self.body)(id)?;
-        let encoded = || {
-            let (bytes, paths) =
-                hd_tir::wire::write_body_named(body, &r.pool, &r.paths, &r.syms).ok()?;
+        let encoded = |args| {
+            let (bytes, paths) = hd_tir::wire::write_body_knowing(
+                body,
+                &r.pool,
+                &r.paths,
+                &r.syms,
+                r.pool.list_items(args),
+            )
+            .ok()?;
             let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
             Some((hd_tir::wire::content_hash(&bytes), defs))
         };
         let at = std::ptr::from_ref(body).addr();
         let wired = (self.p.wires.read(at as u64))
             .get(&at)
-            .map(|w| (w.named.0, w.named.1.to_vec()));
-        let Some(wired) = wired else {
-            return encoded();
+            .map(|w| ((w.named.0, w.named.1.to_vec()), w.named.2));
+        let Some((wired, args)) = wired else {
+            return encoded(TyList::EMPTY);
         };
         debug_assert!(
-            encoded().as_ref() == Some(&wired),
+            encoded(args).as_ref() == Some(&wired),
             "an owned form's stored hash is not its encoding's"
         );
         Some(wired)

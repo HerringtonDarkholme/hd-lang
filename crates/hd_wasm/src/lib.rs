@@ -1074,15 +1074,15 @@ fn link_prepared(
     let written = address_globals(input, &mut m, session.is_some(), previous, layouts)?;
     const_globals(input, &mut m, session.is_some(), previous, &written)?;
     drive::collect(input, &mut m);
+    let groups = emit::BodyGroups::new(input.collected.table.item.len(), input.order, input.body);
     // A dev or release link takes each unit whose key and reads are
     // unchanged from the store, and stores each unit it emits (#2423,
     // §23.41); its loan facts start from the same instance bases.
     let bases = input
         .units
         .filter(|_| session.is_none() && previous.is_none())
-        .map(|store| units::Bases::new(input, store));
-    emit::collect_loans(input, &mut m, layouts, bases.as_ref())?;
-    emit::prepare_body_facts(input, &mut m);
+        .map(|store| units::Bases::new(input, store, &groups));
+    emit::collect_loans(input, &mut m, layouts, bases.as_ref(), &groups)?;
     emit::prepare_indirect(input, &mut m);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
@@ -1091,11 +1091,23 @@ fn link_prepared(
     // emission would have (`Module::merge`), so the bytes do not depend
     // on the thread count.
     let facts = m.shared_facts();
+    let cells = (0..groups.distinct.len())
+        .map(|_| emit::BodyFactCell::default())
+        .collect::<Vec<_>>();
     let mut units: Vec<_> = input
         .order
         .iter()
-        .map(|&id| (id, m.body_facts.remove(&id), None, false, None))
+        .map(|&id| {
+            (
+                id,
+                groups.index(id).map(|k| cells[k].clone()),
+                None,
+                false,
+                None,
+            )
+        })
         .collect();
+    drop(cells);
     let keys = bases.map(|bases| units::Keys::new(bases, &facts, targets.as_deref()));
     // The link's init constants fold rewrites an init's locals first
     // (`opt::constants`), so an init's unit leaves them to the link.

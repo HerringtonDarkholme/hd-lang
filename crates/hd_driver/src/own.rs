@@ -5779,14 +5779,24 @@ impl Run<'_> {
 
     /// The owned form stored under `key` ([`Run::owned_key`]), when every
     /// body its passes read still has the TIR hash they read.
-    pub(super) fn stored_owned(&self, p: &ProgramTables, key: Hash128) -> Option<Stored> {
+    pub(super) fn stored_owned(
+        &self,
+        p: &ProgramTables,
+        key: Hash128,
+        args: TyList,
+    ) -> Option<Stored> {
         let sections = self.lookup(hd_cache::EntryKind::Owned, key)?;
-        self.owned_from(p, &sections)
+        self.owned_from(p, &sections, args)
     }
 
     /// The owned form an `owned` entry's sections hold, while the bodies
     /// it read are unchanged.
-    fn owned_from(&self, p: &ProgramTables, sections: &[super::CacheSection]) -> Option<Stored> {
+    fn owned_from(
+        &self,
+        p: &ProgramTables,
+        sections: &[super::CacheSection],
+        args: TyList,
+    ) -> Option<Stored> {
         let [hash, wire, reads, decls, bodies] = sections else {
             return None;
         };
@@ -5805,9 +5815,16 @@ impl Run<'_> {
             }
         }
         let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
-        let (body, names) =
-            hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)?;
-        Some((body, hash, named(wire, &names)))
+        let (body, names) = hd_tir::wire::read_body_knowing(
+            wire,
+            &self.pool,
+            &self.paths,
+            &self.syms,
+            self.pool.list_items(args),
+        )?;
+        #[cfg(feature = "testing")]
+        test_hooks::verify_wire(self, &body, args, wire);
+        Some((body, hash, named(wire, &names, args)))
     }
 
     /// Stores node `n`'s owned form under `key`, with the bodies its
@@ -5857,8 +5874,14 @@ impl Run<'_> {
         // Ruled out: a refusal. The wire form maps every tag the passes
         // write, and `every_std_body_owned_form_round_trips` encodes each
         // std body's owned form.
-        let (wire, names) =
-            hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms).ok()?;
+        let (wire, names) = hd_tir::wire::write_body_knowing(
+            body,
+            &self.pool,
+            &self.paths,
+            &self.syms,
+            self.pool.list_items(n.1),
+        )
+        .ok()?;
         let [decls, bodies] = self
             .decl_rows(p, &[n], &reads, &self.path_hashes(&names))?
             .sections();
@@ -5867,7 +5890,7 @@ impl Run<'_> {
             key,
             &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies],
         );
-        Some(named(&wire, &names))
+        Some(named(&wire, &names, n.1))
     }
 
     /// The stable hashes of the paths inlined body `form` names: its
@@ -5998,7 +6021,7 @@ impl Run<'_> {
         Some(OwnedProbe {
             key: Some(key),
             hit: Some(sections.is_some()),
-            stored: sections.and_then(|s| self.owned_from(env.p, &s)),
+            stored: sections.and_then(|s| self.owned_from(env.p, &s, n.1)),
         })
     }
 
@@ -6193,7 +6216,7 @@ impl Run<'_> {
                     counters.owned_serial_probes += 1;
                     drop(counters);
                     let key = self.owned_key(env, n);
-                    (key, key.and_then(|key| self.stored_owned(p, key)))
+                    (key, key.and_then(|key| self.stored_owned(p, key, n.1)))
                 };
                 let Some(key) = key else {
                     return false;
@@ -6623,7 +6646,9 @@ pub(super) type Stored = (Body, Hash128, Named);
 /// the declarations its tables name, from the bytes the store holds or
 /// was just given: a dev link's unit key reads them ([`Wire`]) instead of
 /// encoding the body again.
-pub(super) type Named = (Hash128, Box<[DefId]>);
+/// The final field records which types the key supplies for the debug
+/// re-encoding check. Reach and unit keys include the instance identity.
+pub(super) type Named = (Hash128, Box<[DefId]>, TyList);
 
 /// The declarations an owned form's passes could read ([`Run::decl_rows`]):
 /// those it names by deep hash, and the bodies it was made from by the
@@ -6660,9 +6685,9 @@ fn hash_rows(section: &[u8]) -> Option<impl Iterator<Item = (Hash128, Hash128)> 
     })
 }
 
-fn named(wire: &[u8], paths: &[hd_base::PathId]) -> Named {
+fn named(wire: &[u8], paths: &[hd_base::PathId], args: TyList) -> Named {
     let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
-    (hd_tir::wire::content_hash(wire), defs)
+    (hd_tir::wire::content_hash(wire), defs, args)
 }
 
 /// The [`Named`] of a body the run keeps, by its address

@@ -465,12 +465,27 @@ pub fn write_body_named(
     paths: &PathTable,
     syms: &ShardedInterner,
 ) -> StageResult<(Vec<u8>, Vec<PathId>)> {
+    write_body_knowing(b, pool, paths, syms, &[])
+}
+
+/// As [`write_body_named`], with types pinned by the entry key. An
+/// instance owns its type arguments by position, so its body can refer
+/// to one without writing its transitive type table again. Consumers
+/// must include the argument identities in keys derived from the bytes
+/// and account for the arguments' declarations separately.
+pub fn write_body_knowing(
+    b: &Body,
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+    known: &[Ty],
+) -> StageResult<(Vec<u8>, Vec<PathId>)> {
     let (body, words) = compact(b)?;
-    let out = encode(&body, words, pool, paths, syms)?;
+    let out = encode(&body, words, pool, paths, syms, known)?;
     debug_assert!(
         matches!(
-            read_body(&out.0, pool, paths, syms).map(|back| {
-                encode(&back, body_id_words(&back)?, pool, paths, syms)
+            read_body_knowing(&out.0, pool, paths, syms, known).map(|(back, _)| {
+                encode(&back, body_id_words(&back)?, pool, paths, syms, known)
             }),
             Some(Ok(again)) if again.0 == out.0
         ),
@@ -490,8 +505,9 @@ fn encode(
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
+    known: &[Ty],
 ) -> StageResult<(Vec<u8>, Vec<PathId>)> {
-    let mut t = TableWriter::new(pool, paths, syms);
+    let mut t = TableWriter::new(pool, paths, syms).knowing(known);
     let mut extra = b.extra.clone();
     for i in 0..b.len() {
         if b.tags[i] == Tag::Coerce {
@@ -1125,8 +1141,21 @@ pub fn read_body_named(
     paths: &PathTable,
     syms: &ShardedInterner,
 ) -> Option<(Body, Vec<PathId>)> {
+    read_body_knowing(bytes, pool, paths, syms, &[])
+}
+
+/// Decode [`write_body_knowing`] using this run's types in key order.
+/// An out-of-range argument is a cache miss.
+#[must_use]
+pub fn read_body_knowing(
+    bytes: &[u8],
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+    known: &[Ty],
+) -> Option<(Body, Vec<PathId>)> {
     let mut r = Reader::new(bytes.get(4..)?);
-    let t = Tables::read(&mut r, pool, paths, syms)?;
+    let t = Tables::read_knowing(&mut r, pool, paths, syms, known)?;
     let item = t.def(r.u32())?;
     let kind = *KINDS.get(r.u8() as usize)?;
     let mut b = Body::new(item, kind);
@@ -1293,6 +1322,43 @@ mod tests {
                     assert!(super::read_locations(&bytes[..end], read_kind).is_none());
                 }
             }
+        }
+    }
+
+    #[test]
+    fn instance_tables_stop_at_the_type_supplied_by_the_key() {
+        let pool = InternPool::new();
+        let paths = PathTable::new();
+        let syms = ShardedInterner::default();
+        let f = paths.item("app", "main", "wrap");
+        let w = hd_types::AdtId::Declared(paths.item("app", "main", "W"));
+        for depth in [7, 28] {
+            let mut arg = Ty::I32;
+            let mut rows = 0;
+            for _ in 0..depth {
+                let ty = pool.intern_ty(&TyData::Adt(w, pool.list(&[arg])));
+                let mut b = TirBuilder::new(f, BodyKind::Fn);
+                let n = NodeIdx::from_raw(0);
+                let blk = b.open_block();
+                let x = b.local(ty, syms.intern("p"), local_flags::PARAM, n);
+                let get = b.get(x, crate::ir::ReadMode::Use, ty, n);
+                b.emit(Tag::Return, get.0, crate::ir::NONE, Ty::NEVER, n);
+                let root = b.close_block(blk, None, Ty::NEVER, n);
+                let body = b.finish(root, &[]).expect("verifies");
+                let (bytes, _) =
+                    super::write_body_knowing(&body, &pool, &paths, &syms, &[arg]).expect("write");
+                let mut r = super::Reader::new(&bytes[4..]);
+                let tables = super::Tables::read_knowing(&mut r, &pool, &paths, &syms, &[arg])
+                    .expect("tables");
+                rows += tables.rows.len();
+                let (back, _) =
+                    super::read_body_knowing(&bytes, &pool, &paths, &syms, &[arg]).expect("read");
+                assert_eq!(back.local_ty, body.local_ty);
+                assert!(read_body(&bytes, &pool, &paths, &syms).is_none());
+                arg = ty;
+            }
+            // One wrapper, its argument list, a positional reference and never.
+            assert!(rows <= 4 * depth, "{rows} rows at depth {depth}");
         }
     }
 
