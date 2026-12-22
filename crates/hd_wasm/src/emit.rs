@@ -38,7 +38,7 @@ use crate::rt::Helper;
 
 mod body_facts;
 pub(crate) mod borrow;
-pub(crate) use body_facts::{BodyFactCell, prepare as prepare_body_facts};
+pub(crate) use body_facts::{BodyFactCell, BodyGroups};
 pub(crate) use indirect::prepare as prepare_indirect;
 mod loan_facts;
 pub(crate) use borrow::lent_receiver_reads;
@@ -310,7 +310,11 @@ fn body_func<'i>(
     // the shared body facts end after the last sibling emitter, rather
     // than retaining every body's analysis until the module links.
     let body_cell = inst
-        .and_then(|id| m.body_facts.remove(&id))
+        .and_then(|id| {
+            m.body_fact
+                .take_if(|(key, _)| *key == id)
+                .map(|(_, cell)| cell)
+        })
         .unwrap_or_default();
     let settled = inst.and_then(|id| (input.boundary)(id));
     let boundary = settled.map_or_else(

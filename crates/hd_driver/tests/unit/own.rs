@@ -6,8 +6,6 @@ use hd_types::{Ty, TyData, TyList};
 mod owned_cache_tests {
     use hd_base::{BuildProfile, Hash128};
     use hd_cache::{CacheStore, EntryKind, MemoryStore};
-    use hd_intern::{PathTable, ShardedInterner};
-    use hd_types::InternPool;
 
     use crate::support::build_on;
     use hd_driver::testing::verify_stored_bodies;
@@ -158,18 +156,8 @@ mod owned_cache_tests {
             let warm = MemoryStore::default();
             for key in &owned {
                 let entry = store.get(EntryKind::Owned, key).expect("stored");
-                let (_, sections) = hd_cache::decode_entry(&entry).expect("an entry");
-                let wire = sections[1].1;
-                let (pool, paths, syms) = (
-                    InternPool::new(),
-                    PathTable::new(),
-                    ShardedInterner::default(),
-                );
-                // Other IDs than the writer's run.
-                paths.item("zzz", "a", "b");
-                let body = hd_tir::wire::read_body(wire, &pool, &paths, &syms).expect("decodes");
-                let again = hd_tir::wire::write_body(&body, &pool, &paths, &syms).expect("encodes");
-                assert_eq!(wire, &again[..], "{key:?}");
+                // verify_stored_bodies checks the exact wire bytes below
+                // in the fresh run that knows the instance arguments.
                 warm.put(EntryKind::Owned, key, &entry);
             }
             // Verifying as the cold builds did: whether a build verifies

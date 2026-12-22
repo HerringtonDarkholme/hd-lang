@@ -23,7 +23,7 @@ struct Facts<'a, 'b, 's> {
     /// ([`hd_layout::cached_for_run`]).
     layouts: u64,
     /// Each instance's body, by instance number, which every fact reads.
-    bodies: Vec<Option<&'a Body>>,
+    bodies: &'a super::BodyGroups<'a>,
     rows: Vec<Arc<[usize]>>,
     /// The store each instance's facts come from while unchanged.
     store: Option<&'s store::Store<'a, 's, 'b>>,
@@ -36,45 +36,25 @@ pub(super) fn decide<'a>(
     module: &Module,
     layouts: u64,
     bases: Option<&crate::units::Bases<'_, 'a>>,
+    bodies: &super::BodyGroups<'_>,
 ) -> hd_base::StageResult<pointer::Decisions> {
-    let mut bodies = vec![None; input.collected.table.item.len()];
-    // The retained body references keep these identities live throughout
-    // preparation; no pointer key survives in Module. A generic body's
-    // instruction groups are built once, shared by all its instances.
-    // Each distinct body, numbered in first-use order, whose groups are
-    // built on the link's threads.
-    // Each instance keeps its body's number, so the rows below take its
-    // groups with no second table probe.
-    let mut at: HashMap<*const Body, usize> = HashMap::default();
-    let mut distinct: Vec<&Body> = Vec::new();
-    let mut number = vec![usize::MAX; input.collected.table.item.len()];
-    for &id in input.order {
-        let Some(b) = (input.body)(id) else {
-            continue;
-        };
-        bodies[id.idx()] = Some(b);
-        number[id.idx()] = *at.entry(std::ptr::from_ref(b)).or_insert_with(|| {
-            distinct.push(b);
-            distinct.len() - 1
-        });
-    }
-    let grouped: Vec<Vec<Arc<[usize]>>> = hd_sched::par_map(&distinct, |b| {
+    let grouped: Vec<Vec<Arc<[usize]>>> = hd_sched::par_map(&bodies.distinct, |b| {
         let mut rows = vec![Vec::new(); b.sub_root.len()];
         for (i, sub) in b.inst_subs().into_iter().enumerate() {
             rows[sub as usize].push(i);
         }
         rows.into_iter().map(Arc::from).collect()
     });
-    for b in &distinct {
+    for b in &bodies.distinct {
         crate::work::use_facts(b.len());
     }
     let mut rows: Vec<Arc<[usize]>> = vec![Arc::from([]); input.collected.table.item.len()];
     for &id in input.order {
-        let (Some(_), Sub::Body(scope)) = (bodies[id.idx()], input.collected.table.sub[id.idx()])
+        let (Some(at), Sub::Body(scope)) = (bodies.index(id), input.collected.table.sub[id.idx()])
         else {
             continue;
         };
-        let groups = &grouped[number[id.idx()]];
+        let groups = &grouped[at];
         rows[id.idx()] = Arc::clone(&groups[usize::from(scope)]);
     }
     let store = bases.map(|bases| store::Store::new(input, module, bases));
@@ -106,7 +86,18 @@ impl Context for Facts<'_, '_, '_> {
     }
 
     fn body(&self, id: InstId) -> Option<&Body> {
-        self.bodies[id.idx()].or_else(|| (self.input.body)(id))
+        self.indexed_body(id)
+            .map(|(_, b)| b)
+            .or_else(|| (self.input.body)(id))
+    }
+
+    fn body_count(&self) -> usize {
+        self.bodies.distinct.len()
+    }
+
+    fn indexed_body(&self, id: InstId) -> Option<(usize, &Body)> {
+        let at = self.bodies.index(id)?;
+        Some((at, self.bodies.distinct[at]))
     }
 
     fn instructions(&self, id: InstId) -> &[usize] {

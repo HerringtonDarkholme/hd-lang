@@ -334,51 +334,55 @@ fn an_edit_to_a_local_type_in_a_private_body_owns_its_readers() {
 fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
     use hd_cache::{CacheStore, EntryKind};
     use hd_intern::{PathTable, ShardedInterner};
-    let store = MemoryStore::default();
     let src = MemorySources::default();
-    let host = hd_testkit::serial_host(&src, &store);
     let pool = hd_types::InternPool::new();
     let paths = PathTable::new();
     let syms = ShardedInterner::default();
-    let entries = |optimized: bool| {
-        let mut keys = hd_base::HashMap::default();
+    // Compare all owned keys from independent cold stores. Otherwise a
+    // collision can turn a write into a hit and vanish from drain_new.
+    let entries = |store: &MemoryStore, optimized: bool| {
+        let mut keys = hd_base::HashSet::default();
+        let mut reserve = false;
         for (kind, key) in store.drain_new() {
             if kind != EntryKind::Owned {
                 continue;
             }
+            keys.insert(key);
+            if reserve {
+                continue;
+            }
             let bytes = store.get(kind, &key).ok_or("missing owned entry")?;
             let (_, sections) = hd_cache::decode_entry(&bytes).map_err(|_| "bad owned entry")?;
-            // A dev entry has one body and a read list. The optimized
-            // component can hold several bodies after its metadata.
             let count = if optimized { sections.len() - 1 } else { 1 };
             for (_, wire) in sections.iter().skip(1).take(count) {
-                let Some(body) = hd_tir::wire::read_body(wire, &pool, &paths, &syms) else {
+                // Only inspect the item name. List's single type parameter
+                // needs a slot in dev, but its value lives in the key.
+                let Some((body, _)) = hd_tir::wire::read_body_knowing(
+                    wire,
+                    &pool,
+                    &paths,
+                    &syms,
+                    &[hd_types::Ty::VOID],
+                ) else {
                     continue;
                 };
                 let path = hd_base::PathId::from_raw(body.item.raw());
-                if paths.segment(path) == "reserve_for" {
-                    let params = hd_tir::own::params(&body);
-                    if let Some(&receiver) = params.first() {
-                        keys.insert((body.item, body.local_ty[receiver as usize]), key);
-                    }
-                }
+                reserve |= paths.segment(path) == "reserve_for";
             }
         }
+        assert!(reserve, "missing List.reserve_for, optimized={optimized}");
         Ok::<_, String>(keys)
     };
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&src, &store);
     let dev = build_packages(&host, "engine", &Packages::default(), &Goal::Engine);
     assert!(dev.wasm.is_some(), "{}", dev.render());
-    let first = entries(false)?;
-    hd_driver::engine_wasm(&host)?;
-    let optimized = entries(true)?;
-    let mut common = 0;
-    for (instance, key) in first {
-        if let Some(other) = optimized.get(&instance) {
-            assert_ne!(&key, other);
-            common += 1;
-        }
-    }
-    assert!(common > 0);
+    let first = entries(&store, false)?;
+    let cold = MemoryStore::default();
+    let engine = hd_driver::engine_wasm(&hd_testkit::serial_host(&src, &cold))?;
+    let optimized = entries(&cold, true)?;
+    assert!(first.is_disjoint(&optimized));
+    assert_eq!(hd_driver::engine_wasm(&host)?, engine);
     Ok(())
 }
 

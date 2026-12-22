@@ -39,7 +39,7 @@ pub(crate) struct Bases<'i, 'a> {
     /// sub-bodies share their body, which is hashed once
     /// ([`Bases::body_hash`]), so n closures of one body hash it once, not
     /// n times.
-    body_of: Vec<u32>,
+    groups: &'i crate::emit::BodyGroups<'i>,
     /// Each distinct body's hash and the declarations it names, made on
     /// first use.
     bodies: Vec<OnceLock<BodyNames>>,
@@ -79,8 +79,12 @@ pub(crate) struct Keys<'i, 'a> {
 
 impl<'i, 'a> Bases<'i, 'a> {
     /// The bases of a link of `input`'s instances. Cost: one pass over
-    /// the instances, numbering their distinct bodies.
-    pub(crate) fn new(input: &'i Input<'a>, store: &'a dyn UnitStore) -> Self {
+    /// the instances and distinct bodies.
+    pub(crate) fn new(
+        input: &'i Input<'a>,
+        store: &'a dyn UnitStore,
+        groups: &'i crate::emit::BodyGroups<'i>,
+    ) -> Self {
         let roots = match &input.entry {
             Entry::Main { main, .. } | Entry::Scenario { main, .. } => {
                 [*main].into_iter().collect()
@@ -90,22 +94,16 @@ impl<'i, 'a> Bases<'i, 'a> {
                 hd_base::HashSet::default()
             }
         };
-        let mut body_of = vec![u32::MAX; input.collected.table.key.len()];
-        let mut seen: HashMap<usize, u32> = HashMap::default();
-        for &id in input.order {
-            if let Some(b) = (input.body)(id) {
-                let next = u32::try_from(seen.len()).unwrap_or(u32::MAX);
-                body_of[id.idx()] = *seen.entry(std::ptr::from_ref(b).addr()).or_insert(next);
-            }
-        }
         Bases {
             input,
             store,
             made: (0..input.collected.table.key.len())
                 .map(|_| OnceLock::new())
                 .collect(),
-            body_of,
-            bodies: (0..seen.len()).map(|_| OnceLock::new()).collect(),
+            groups,
+            bodies: (0..groups.distinct.len())
+                .map(|_| OnceLock::new())
+                .collect(),
             roots,
             canons: Memo::new(hd_sched::map_width()),
             reprs: Memo::new(hd_sched::map_width()),
@@ -162,6 +160,11 @@ impl<'i, 'a> Bases<'i, 'a> {
             let item = t.item[id.idx()];
             let mut h = StableHasher::new("emit-unit-base-v1");
             let (body, names) = self.body_hash(id)?;
+            // A generic owned form can name its arguments by position.
+            // Keep their stable identities even when a caller reads this
+            // base without the unit key. The declaration walk below also
+            // includes the arguments independently of the body tables.
+            h.hash(t.key[id.idx()]);
             h.hash(body);
             let mut defs = names.to_vec();
             defs.push(item);
@@ -202,7 +205,7 @@ impl<'i, 'a> Bases<'i, 'a> {
     /// The hash of instance `id`'s body and the declarations it names,
     /// once per distinct body.
     pub(crate) fn body_hash(&self, id: InstId) -> Option<(Hash128, &[DefId])> {
-        let at = *self.body_of.get(id.idx())? as usize;
+        let at = self.groups.index(id)?;
         let (hash, names) = self
             .bodies
             .get(at)?

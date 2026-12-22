@@ -827,7 +827,7 @@ impl Run<'_> {
         let decode = |wire: &CacheSection| {
             let (body, names) =
                 hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)?;
-            Some((body, named(wire, &names)))
+            Some((body, named(wire, &names, hd_types::TyList::EMPTY)))
         };
         let mut bodies = Vec::with_capacity(members.len());
         for w in &wrote {

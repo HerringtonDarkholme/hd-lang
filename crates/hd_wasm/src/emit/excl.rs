@@ -78,8 +78,9 @@ pub(crate) fn collect_loans<'a>(
     m: &mut Module,
     layouts: u64,
     bases: Option<&crate::units::Bases<'_, 'a>>,
+    bodies: &super::BodyGroups<'_>,
 ) -> hd_base::StageResult<()> {
-    let decisions = super::loan_facts::decide(input, m, layouts, bases)?;
+    let decisions = super::loan_facts::decide(input, m, layouts, bases, bodies)?;
     let facts = m.facts_mut();
     facts.returned_loans = decisions.returned;
     facts.kept_sites = decisions
