@@ -4,12 +4,11 @@ This page lists the std calls by what you want to do: the `use` line, the calls 
 checked example, and the mistakes that cost a compile. For anything else, look the name up in this
 order:
 
-1. **The std pages**: grep [reference/std/](reference/std/README.md) for a name
-   or a job word, as in `grep -n 'fn trim' reference/std/*.md`. Each page
-   is what `hd doc` prints for one std module.
+1. **`hd doc`**: `hd doc std` lists the std modules, `hd doc std.text` one
+   module's items, and `hd doc string.trim` prints one item. Each listing
+   gives the full names for the next command ([more](cli.md#find-out-instead-of-guessing)).
 2. **The std source**, for bodies and edge cases: `grep -rn 'fn trim' "$STD"`,
    with `$STD` from the line in [explore](reference/explore.md#the-std-source).
-3. **`hd doc NAME`** for your own package, inside it: `hd doc pkg.cart.total`.
 
 Methods of `string`, `List`, `Map`, `Option` and `Result` come with the type. Everything else is
 `use std.MODULE.name` or `use std.MODULE.{a, b}`. Import a bang function by its plain name and call it with

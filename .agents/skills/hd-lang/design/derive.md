@@ -216,7 +216,7 @@ The pieces:
 - **`T::facts()`** inside a template reads a type-level fact, written as
   a decorator before the struct.
 
-The [std.meta page](../reference/std/meta.md) lists the rest: `describe` and `build` for templates
+`hd doc std.meta` lists the rest: `describe` and `build` for templates
 that need no value or construct one.
 
 ## Rules

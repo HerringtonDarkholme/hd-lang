@@ -29,12 +29,11 @@ right.
 Two tries at most per error. Then find out instead of guessing: pipe a
 probe to `hd`, or look the name up, in this order:
 
-1. **The std pages**: grep [reference/std/](reference/std/README.md) for a name
-   or a job word, as in `grep -n 'fn trim' reference/std/*.md`. Each page
-   is what `hd doc` prints for one std module.
+1. **`hd doc`**: `hd doc std` lists the std modules, `hd doc std.text` one
+   module's items, and `hd doc string.trim` prints one item. Each listing
+   gives the full names for the next command ([more](cli.md#find-out-instead-of-guessing)).
 2. **The std source**, for bodies and edge cases: `grep -rn 'fn trim' "$STD"`,
    with `$STD` from the line in [explore](reference/explore.md#the-std-source).
-3. **`hd doc NAME`** for your own package, inside it: `hd doc pkg.cart.total`.
 
 ## What hd Is
 
@@ -83,7 +82,7 @@ loop or `if` another language would need.
 | For | Read |
 | --- | --- |
 | the everyday language, and what differs from Python, Rust, Go | [language.md](language.md) |
-| a std function for a job: text, collections, files, time, JSON, ... | [std.md](std.md); every item, one page per module: [reference/std/](reference/std/README.md) |
+| a std function for a job: text, collections, files, time, JSON, ... | [std.md](std.md); every item: `hd doc std` |
 | the `hd` command, its flags, and reading its output | [cli.md](cli.md) |
 | a diagnostic code | [diagnostics.md](reference/diagnostics.md) |
 | something hd can't do yet | [limitations.md](reference/limitations.md) |

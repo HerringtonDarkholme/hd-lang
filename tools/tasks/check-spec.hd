@@ -1,5 +1,4 @@
 use pkg.spec_audit.{load as load_audit, report as audit_report}
-use pkg.std_api_files.{available as available_std_api, stale as stale_std_api}
 use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
@@ -24,8 +23,6 @@ use std.process.{Command, ExitCode, Process, Stdio}
 ## Check specification links, tiers, style and example coverage.
 @derive(Cli)
 struct Options:
-    ## Omit the reference check when a preceding CI job ran gen-std-api --check.
-    skip_std_api: bool
     ## Check links in the spec, guide and design docs without building the Rust formatter.
     anchors_only: bool
 
@@ -71,24 +68,6 @@ fn run!(
     println("specification links and anchors passed")
     if options.anchors_only:
         return .Ok(ExitCode(0))
-    if options.skip_std_api:
-        println("std API reference check omitted (--skip-std-api)")
-    else:
-        match available_std_api!(root)?:
-            .None =>
-                println(
-                    "std API reference check skipped: no SDK matches lib/std (strict check runs in Test / Build)",
-                )
-            .Some(reference_output) =>
-                stale_references := stale_std_api!(root, &reference_output)
-                if !stale_references.is_empty():
-                    for file in stale_references:
-                        eprintln("stale std page: $file")
-                    eprintln(
-                        "spec check failed: run bash scripts/hd-tools.sh gen-std-api with a current-main SDK",
-                    )
-                    return .Ok(ExitCode(1))
-                println("std pages current (${reference_output.len() - 1} modules)")
     if report(opening!(root.join("spec"))?):
         return .Ok(ExitCode(1))
     # Run spec audit --strict in process. Format individual warnings only on failure.
