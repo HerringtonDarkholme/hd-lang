@@ -1,0 +1,217 @@
+## The proposed `std.decimal`: signatures only, so every body panics.
+
+use std.convert.From
+use std.encoding.{Serialize, Serializer, Deserialize, Deserializer}
+use std.format.DebugWriter
+use std.hash.Hasher
+use std.iter.{Iterator, Sum}
+use std.ops.{Add, Sub, Mul, Div, Rem, Neg, Default}
+use std.text.Parse
+
+## A base-10 number: a 96-bit coefficient, a sign, and a scale from 0 through 28.
+##
+## Its value is `coefficient / 10^scale`. It is 16 bytes and copies like a
+## number. Equality and order compare values, so `1.0 == 1.00`, while each
+## keeps its own scale for `Display`.
+pub struct Decimal:
+    low: u64
+    high: u32
+    places: u8
+    negative: bool
+
+## How an operation picks a value when it drops digits.
+@derive(Debug, Eq)
+pub enum RoundingMode:
+    NearestEven
+    NearestAwayFromZero
+    TowardZero
+    TowardNegativeInfinity
+    TowardPositiveInfinity
+
+## Why a text is not an exact `Decimal`.
+@derive(Debug, Eq)
+@error
+pub enum ParseDecimalError:
+    @error("cannot parse a decimal from empty text")
+    Empty
+    @error("invalid decimal syntax at byte $position")
+    Invalid(position: usize)
+    @error("decimal is out of range")
+    OutOfRange
+
+impl Decimal:
+    ## `coefficient / 10^scale`, as in `new(825, 4)` for `0.0825`. Panics above scale 28.
+    pub fn new(coefficient: i64, scale: u8) -> Decimal:
+        panic("todo")
+
+    ## The number of digits after the point.
+    pub fn scale(self) -> u8:
+        panic("todo")
+
+    ## The value without its sign, at the same scale.
+    pub fn abs(self) -> Decimal:
+        panic("todo")
+
+    ## The value with exactly `scale` digits after the point, padding or rounding.
+    ## Panics when `scale` is above 28 or the padded value does not fit.
+    pub fn round(self, scale: u8, mode: RoundingMode = .NearestEven) -> Decimal:
+        panic("todo")
+
+    ## The quotient with exactly `scale` digits after the point, rounded once.
+    pub fn divide(self, rhs: Decimal, scale: u8, mode: RoundingMode = .NearestEven) -> Decimal:
+        panic("todo")
+
+    ## `self + rhs`, or `.None` on overflow. Like the operators, it drops low digits
+    ## past the 28th without reporting it: `max + 0.4` is `.Some(max)`.
+    pub fn checked_add(self, rhs: Decimal) -> Decimal?:
+        panic("todo")
+
+    ## `self - rhs`, or `.None` on overflow.
+    pub fn checked_sub(self, rhs: Decimal) -> Decimal?:
+        panic("todo")
+
+    ## `self * rhs`, or `.None` on overflow.
+    pub fn checked_mul(self, rhs: Decimal) -> Decimal?:
+        panic("todo")
+
+    ## `self / rhs`, or `.None` on overflow and for a zero `rhs`.
+    pub fn checked_div(self, rhs: Decimal) -> Decimal?:
+        panic("todo")
+
+    ## `self % rhs`, or `.None` for a zero `rhs`.
+    pub fn checked_rem(self, rhs: Decimal) -> Decimal?:
+        panic("todo")
+
+    ## [`Decimal.round`], or `.None` where it would panic: `scale` above 28, or no room to pad.
+    pub fn checked_round(self, scale: u8, mode: RoundingMode = .NearestEven) -> Decimal?:
+        panic("todo")
+
+    ## [`Decimal.divide`], or `.None` where it would panic, and for a zero `rhs`.
+    pub fn checked_divide(
+        self,
+        rhs: Decimal,
+        scale: u8,
+        mode: RoundingMode = .NearestEven,
+    ) -> Decimal?:
+        panic("todo")
+
+    ## The same value at the smallest scale that holds it: `3.0000` becomes `3`.
+    pub fn normalize(self) -> Decimal:
+        panic("todo")
+
+    ## The value as a whole count of `10^-scale` units, as payment APIs take cents:
+    ## `12.34.to_units(2)` and `12.3400.to_units(2)` are `.Some(1234)`. `.None` when
+    ## the value is not a whole number of units, or the count does not fit an `i64`.
+    pub fn to_units(self, scale: u8) -> i64?:
+        panic("todo")
+
+    ## Splits the value into one part per ratio, at `scale` digits, so the parts sum
+    ## exactly to the value.
+    ##
+    ## Each part starts as its share rounded toward zero. The units left over go one
+    ## each to the parts with the largest dropped remainder (the largest remainder
+    ## method); a tie goes to the larger ratio, then the earlier part. So two equal
+    ## ratios are the only ones whose order matters. A zero ratio gets zero. A
+    ## negative value splits its magnitude, and every nonzero part is negative.
+    ##
+    ## Panics in every profile when no ratio is positive, when the value is not a
+    ## whole number of units at `scale`, or when it has no room to pad to `scale`.
+    pub fn allocate(self, ratios: &List[u32], scale: u8) -> List[Decimal]:
+        if !ratios.iter().any(fn(ratio): *ratio > 0):
+            panic("allocate needs a positive ratio")
+        match self.checked_round(scale):
+            .None => panic("allocate has no room to pad to the asked scale")
+            .Some(units) =>
+                if units != self:
+                    panic("allocate splits whole units at the asked scale")
+        panic("todo")
+
+impl Default for Decimal:
+    fn default() -> Decimal:
+        panic("todo")
+
+impl From[i64] for Decimal:
+    fn from(value: i64) -> Decimal:
+        panic("todo")
+
+impl Parse for Decimal:
+    type Error = ParseDecimalError
+
+    fn parse(text: string) -> Result[Decimal, ParseDecimalError]:
+        panic("todo")
+
+impl Display for Decimal:
+    fn to_string(&self) -> string:
+        panic("todo")
+
+impl Debug for Decimal:
+    fn debug(&self, out: *mut DebugWriter) -> void:
+        panic("todo")
+
+impl Eq for Decimal:
+    fn eq(&self, other: &Decimal) -> bool:
+        panic("todo")
+
+impl PartialOrd for Decimal:
+    fn partial_cmp(&self, other: &Decimal) -> Ordering?:
+        panic("todo")
+
+impl Ord for Decimal:
+    fn cmp(&self, other: &Decimal) -> Ordering:
+        panic("todo")
+
+impl Hash for Decimal:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        panic("todo")
+
+impl Add for Decimal:
+    type Out = Decimal
+
+    fn add(self, rhs: Decimal) -> Decimal:
+        panic("todo")
+
+impl Sub for Decimal:
+    type Out = Decimal
+
+    fn sub(self, rhs: Decimal) -> Decimal:
+        panic("todo")
+
+impl Mul for Decimal:
+    type Out = Decimal
+
+    fn mul(self, rhs: Decimal) -> Decimal:
+        panic("todo")
+
+impl Div for Decimal:
+    type Out = Decimal
+
+    fn div(self, rhs: Decimal) -> Decimal:
+        panic("todo")
+
+impl Rem for Decimal:
+    type Out = Decimal
+
+    fn rem(self, rhs: Decimal) -> Decimal:
+        panic("todo")
+
+impl Neg for Decimal:
+    type Out = Decimal
+
+    fn neg(self) -> Decimal:
+        panic("todo")
+
+impl Sum[Decimal] for Decimal:
+    fn sum[I < Iterator[Decimal]](items: I) -> Decimal:
+        panic("todo")
+
+impl Serialize for Decimal:
+    # Without this, a derived type holding a `Decimal` links the slow JSON walk.
+    fn regular() -> bool:
+        true
+
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        panic("todo")
+
+impl Deserialize for Decimal:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Decimal, R::Error]:
+        panic("todo")
