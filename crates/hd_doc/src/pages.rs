@@ -180,8 +180,16 @@ pub(super) fn page(shell: &Shell<'_>, body: &str) -> String {
         } else {
             format!("<span class=\"ns\">{ns}</span>{leaf}")
         };
+        // A module or package page carries a label row too, so a shared
+        // title prefix sits at the same place on every page.
         view!(
             "intro",
+            icon = icon("module"),
+            kind = if shell.here.is_some() {
+                "Module"
+            } else {
+                "Package"
+            },
             title = format!("{title}{}", shell.marks),
             docs = shell.intro
         )

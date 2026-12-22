@@ -288,7 +288,7 @@ pre.decl .fold > summary::before { content: "›"; display: inline-block; width:
 pre.decl .fold[open] > summary::before { transform: rotate(90deg); }
 pre.decl .fold[open] .show, pre.decl .fold:not([open]) .hide { display: none; }
 
-.docIntro h1 { margin: 2px 0 0; }
+.docIntro h1 { margin: 6px 0 0; }
 
 .docIntro h1 + p { margin-top: 10px; }
 .docIntro p { margin: 14px 0 0; }
@@ -937,8 +937,17 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
   ::view-transition-old(root) { display: none; }
   ::view-transition-new(root) { animation-name: arrive; mix-blend-mode: normal; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--motion); animation-timing-function: var(--ease); }
+  /* The reading area changes visibly: the old page leaves, then the new one
+     rises in. The two never overlap, so no glyphs blend. The area's box
+     snaps to the new page rather than stretching the snapshots. */
+  main { view-transition-name: page; }
+  ::view-transition-group(page) { animation-duration: 0s; }
+  ::view-transition-old(page) { animation: leave var(--motion-quick) var(--ease) both; }
+  ::view-transition-new(page) { animation: enter var(--motion-move) var(--ease) var(--motion-quick) both; mix-blend-mode: normal; }
 }
 #tip[hidden] { pointer-events: none; }
 @keyframes arrive { from { opacity: 0.82; } }
+@keyframes leave { to { opacity: 0; translate: 0 -4px; } }
+@keyframes enter { from { opacity: 0; translate: 0 8px; } }
 @keyframes rise { from { opacity: 0; translate: 0 -6px; scale: 0.98; } }
 @keyframes fade { from { opacity: 0; } }

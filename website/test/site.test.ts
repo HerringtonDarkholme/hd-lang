@@ -52,7 +52,7 @@ async function checkStdPages() {
     expected,
   );
   assert.doesNotMatch(index, /class="symbol module" href="[^"]+" data-name="[^"]*\./);
-  assert.match(index, /class="docIntro"><h1>std<\/h1>/);
+  assert.match(index, /class="docIntro"><div class="label">.*?Package<\/div><h1>std<\/h1>/);
   assert.ok(!actual.some((name) => name.includes("_internal") || name.startsWith("rt/")));
   assert.ok(!modules.includes("archive/names.html"));
   assert.ok(!modules.includes("collections/list.html"));
