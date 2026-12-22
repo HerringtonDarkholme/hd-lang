@@ -2849,7 +2849,8 @@ Where hd does worse than rustc and Cranelift:
   holds its callees' keys.
 - Helpers the link's own steps create, such as the bulk memory helpers,
   have no key, so every link makes them again.
-- A warm link writes the object pack again (#3346).
+- A warm link writes the object pack again. The pack it replaces is
+  reclaimed at once (`hd_cache` DESIGN, replaceable program packs).
 
 ### 23.42 Tail Calls
 
