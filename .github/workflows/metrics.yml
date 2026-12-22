@@ -2,7 +2,8 @@ name: Daily goal metrics
 
 on:
   schedule:
-    - cron: "0 0 * * *"
+    - cron: "0 0 * * 1-6"
+    - cron: "0 0 * * 0"
     - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
@@ -93,8 +94,11 @@ jobs:
           HD_METRICS_RUNNER: ubuntu-latest
           HD_METRICS_NUM_HD: ${{ github.workspace }}/target/metrics-num-hd
           METRICS_ONLY: ${{ inputs.only }}
+          HD_METRICS_SHORT: ${{ github.event_name == 'schedule' && github.event.schedule != '0 0 * * 0' }}
+          WEEKLY: ${{ github.event.schedule == '0 0 * * 0' }}
         run: |
           flags=(--hd target/dist/hd --json metrics.json)
+          if [[ "$WEEKLY" == true ]]; then flags+=(--long); fi
           flags+=(--suite)
           if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); fi
           pnpm run metrics -- "${flags[@]}"

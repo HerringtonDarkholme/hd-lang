@@ -1,7 +1,7 @@
 {
   "edit-latency": {
     "pillar": 1,
-    "summary": "one-function edit in a 10k-line package, then hd check; p50/p95 over 20 edits",
+    "summary": "hd check p50/p95 for 20 body and 20 public signature edits on a 10k-line package",
     "task": "edit-latency"
   },
   "cold-check": {
@@ -106,7 +106,7 @@
   },
   "cache-contention": {
     "pillar": 2,
-    "summary": "8 processes filling one cache at once: no corruption, each entry computed once",
+    "summary": "8 concurrent checks: cache integrity, pack bytes and modules checked cold and warm",
     "task": "cache-contention"
   },
   "cache-growth": {
@@ -151,7 +151,7 @@
   },
   "size-startup-heap": {
     "pillar": 3,
-    "summary": "release Wasm size, start to first output, and peak heap against Node",
+    "summary": "release Wasm size, start to first output, and incremental peak process RSS against Node",
     "task": "size-startup-heap"
   },
   "host-call-overhead": {

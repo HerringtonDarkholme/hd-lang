@@ -53,6 +53,11 @@ pub fn run!(
         ]
         print(table(&rows)? + "\n")
         return .Ok(0)
+    short := (
+        env("HD_METRICS_SHORT") == .Some("true")
+        && !options.long_run
+        && options.only.is_empty()
+    )
     selected := select(&definitions, options.only, options.pillar)?
     if selected.is_empty():
         return .Err(.Host("no metric selected"))
@@ -79,6 +84,18 @@ pub fn run!(
     patterns := Patterns::new()?
     let mut results: List[Target] = []
     for definition in selected:
+        if short && definition.name == "long-run-memory":
+            results.push(
+                Target {
+                    metric: definition.name,
+                    name: "RSS growth after warm-up, 10 min",
+                    value: "-",
+                    target: "≤ 10.0 MB",
+                    status: "n/a",
+                    note: .Some("scheduled weekly on Sunday at 00 UTC"),
+                },
+            )
+            continue
         started := monotonic()
         eprintln("running ${definition.name} (pillar ${definition.pillar})")
         found := native!(

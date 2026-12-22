@@ -19,6 +19,8 @@ pub fn lines(
     toolchain: Toolchain,
     toolchain_bytes: f64,
     cache_bytes: f64,
+    four_private: f64,
+    four_shared: f64,
 ) -> List[Target]:
     where := match &toolchain:
         .Modules(path) => "node_modules is the toolchain ($path)"
@@ -31,11 +33,11 @@ pub fn lines(
         Target {
             metric: "disk",
             name: "artifacts per worktree",
-            value: megabytes(artifacts),
+            value: "${artifacts.to_fixed(0)} B",
             target: "≤ 10.0 MB",
             status: if artifacts.is_finite() && artifacts <= 10485760.0: "pass" else: "fail",
             note: .Some(
-                "$count files; HD_CACHE ${megabytes(cache_bytes)}, shared per user, not counted",
+                "$count files, shared ${cache_bytes.to_fixed(0)} B. Four trees: private ${four_private.to_fixed(0)} B, shared ${four_shared.to_fixed(0)} B, shared growth ${(four_shared - cache_bytes).to_fixed(0)} B",
             ),
         },
         Target {
@@ -78,58 +80,82 @@ pub fn run!(
     let mut catalog = Catalog::new(root)?
     let mut package = generate_package!(&mut catalog, "disk", 1000)?
     package.files["src/main.hd"] = executable!(&mut catalog)?
-    write_tree!(directory.path, &package.files)?
-    let mut source: Map[string, bool] = {}
-    for path in files!(directory.path, regular_only=false)?:
-        source[string(path)] = true
     toolchain := toolchain_of!(&hd.argv)?
-    for command in ["check", "test", "build"]:
-        output := match invoke_timed!(
-            hd,
-            &[command],
-            directory.path,
-            &[("HD_CACHE", .Some(string(cache.path)))],
-            seconds=120,
-        ):
-            .Ok(result) => result
-            .Err(.Deadline(_)) => return .Ok(failed("hd $command timed out after 120 s"))
-            .Err(.Start(error)) => return .Err(.Host("$error"))
-        if output.status != 0 || output.signal.is_some():
-            status := if output.signal.is_some(): "null" else: "${output.status}"
-            return .Ok(
-                failed("hd $command exited $status: ${problem(output.stdout + output.stderr)?}"),
-            )
     let artifacts = 0.0
     let count: usize = 0
-    # cost: one source-membership index and one artifact walk, O(entries + path bytes).
-    for path in files!(directory.path, regular_only=false)?:
-        if !source.contains_key(&string(path)):
-            entry := lstat!(path)
-                .map_err(fn(error): ToolError.Host("$error"))?
-                .ok_or(ToolError.Host("artifact disappeared: $path"))?
-            artifacts += f64(entry.size)
-            count += 1
+    let first = 0.0
+    let first_count: usize = 0
+    let shared = 0.0
+    # cost: four independent roots, three commands and two file walks per
+    # root. Two shared cache snapshots. Linear in entries and path bytes.
+    for index in 0..4:
+        tree := directory.path.join("tree-$index")
+        write_tree!(tree, &package.files)?
+        let mut source: Map[string, bool] = {}
+        for path in files!(tree, regular_only=false)?:
+            source[string(path)] = true
+        for command in ["check", "test", "build"]:
+            output := match invoke_timed!(
+                hd,
+                &[command],
+                tree,
+                &[("HD_CACHE", .Some(string(cache.path)))],
+                seconds=120,
+            ):
+                .Ok(result) => result
+                .Err(.Deadline(_)) => return .Ok(failed("hd $command timed out after 120 s"))
+                .Err(.Start(error)) => return .Err(.Host("$error"))
+            if output.status != 0 || output.signal.is_some():
+                status := if output.signal.is_some(): "null" else: "${output.status}"
+                return .Ok(
+                    failed(
+                        "hd $command exited $status: ${problem(output.stdout + output.stderr)?}",
+                    ),
+                )
+        for path in files!(tree, regular_only=false)?:
+            if !source.contains_key(&string(path)):
+                entry := lstat!(path)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                    .ok_or(ToolError.Host("artifact disappeared: $path"))?
+                artifacts += f64(entry.size)
+                count += 1
+        if index == 0:
+            first = artifacts
+            first_count = count
+            shared = tree_bytes!(cache.path)?._0
     let toolchain_bytes = 0.0
     match &toolchain:
         .Modules(path) => toolchain_bytes = tree_bytes!(path)?._0
         .Files(paths) =>
             for path in paths:
                 toolchain_bytes += tree_bytes!(*path)?._0
-    .Ok(lines(artifacts, count, toolchain, toolchain_bytes, tree_bytes!(cache.path)?._0))
+    .Ok(
+        lines(
+            first,
+            first_count,
+            toolchain,
+            toolchain_bytes,
+            shared,
+            artifacts,
+            tree_bytes!(cache.path)?._0,
+        ),
+    )
 
 tests:
     it("disk rows distinguish per-worktree artifacts from the shared cache and toolchain"):
-        rows := lines(1048576.0, 3, .Files([Path("/bin/hd")]), 2097152.0, 3145728.0)
-        assert_equal(rows[0].value, "1.0 MB")
-        assert_equal(lines(262144.0, 1, .Files([]), 0.0, 0.0)[0].value, "0.3 MB")
-        assert_equal(lines(786432.0, 1, .Files([]), 0.0, 0.0)[0].value, "0.8 MB")
-        assert_equal(lines(-262144.0, 1, .Files([]), 0.0, 0.0)[0].value, "-0.3 MB")
-        assert_equal(rows[0].note, .Some("3 files; HD_CACHE 3.0 MB, shared per user, not counted"))
+        rows := lines(17.0, 3, .Files([Path("/bin/hd")]), 2097152.0, 3145728.0, 68.0, 3145729.0)
+        assert_equal(rows[0].value, "17 B")
+        assert_equal(
+            rows[0].note,
+            .Some(
+                "3 files, shared 3145728 B. Four trees: private 68 B, shared 3145729 B, shared growth 1 B",
+            ),
+        )
         assert_equal(rows[1].name, "toolchain, once per machine")
         assert_equal(rows[1].note, .Some("toolchain files: /bin/hd"))
 
-        assert_equal(lines(11534336.0, 1, .Files([]), 0.0, 0.0)[0].status, "fail")
+        assert_equal(lines(11534336.0, 1, .Files([]), 0.0, 0.0, 0.0, 0.0)[0].status, "fail")
         assert_equal(
-            lines(0.0, 0, .Modules(Path("/app/node_modules")), 0.0, 0.0)[1].name,
+            lines(0.0, 0, .Modules(Path("/app/node_modules")), 0.0, 0.0, 0.0, 0.0)[1].name,
             "toolchain (node_modules), once per machine",
         )

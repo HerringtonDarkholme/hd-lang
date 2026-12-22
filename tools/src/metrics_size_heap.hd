@@ -123,7 +123,7 @@ fn heap!(
         return .Ok(
             [for name in names => Target {
                 metric: NAME,
-                name: "peak heap, $name: hd / Node",
+                name: "peak RSS above baseline, $name: hd / Node",
                 value: "-",
                 target: "≤ 2.00x",
                 status: "n/a",
@@ -163,25 +163,32 @@ fn heap!(
                             .map_err(fn(error): ToolError.Host("$error"))?
                         node_peak := peak!(&timer, [node, string(file)], node_dir, "node $name.mjs")
                         measured = node_peak.map(fn(peak):
-                            judge(
-                                NAME,
-                                "peak heap, $name: hd / Node",
-                                (value - base_hd)
-                                / (if peak - base_node > 1048576.0:
-                                    peak - base_node
-                                else:
-                                    1048576.0),
-                                2.0,
-                                "x",
-                                note=.Some(
-                                    "hd +${format(value - base_hd, "MB")}, Node +${format(peak - base_node, "MB")} over an empty program",
-                                ),
-                            )
+                            label := "peak RSS above baseline, $name: hd / Node"
+                            note := "process RSS above empty program: hd ${format(value - base_hd, "MB")}, Node ${format(peak - base_node, "MB")}. Guest heap unavailable."
+                            if peak <= base_node || value <= base_hd:
+                                Target {
+                                    metric: NAME,
+                                    name: label,
+                                    value: "noise",
+                                    target: "≤ 2.00x",
+                                    status: "n/a",
+                                    note: .Some(note),
+                                }
+                            else:
+                                judge(
+                                    NAME,
+                                    label,
+                                    (value - base_hd) / (peak - base_node),
+                                    2.0,
+                                    "x",
+                                    note=.Some(note),
+                                )
                         )
         rows.push(
             match measured:
                 .Ok(row) => row
-                .Err(error) => failed(NAME, "peak heap, $name: hd / Node", "≤ 2.00x", "$error")
+                .Err(error) =>
+                    failed(NAME, "peak RSS above baseline, $name: hd / Node", "≤ 2.00x", "$error")
         )
     .Ok(rows)
 
@@ -208,7 +215,7 @@ pub fn run!(
         .Err(error) =>
             [for name in ["map", "string-build"] => failed(
                 NAME,
-                "peak heap, $name: hd / Node",
+                "peak RSS above baseline, $name: hd / Node",
                 "≤ 2.00x",
                 "$error",
             )]

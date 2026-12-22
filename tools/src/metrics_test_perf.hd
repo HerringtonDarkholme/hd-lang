@@ -59,34 +59,39 @@ fn units!(
     dirs: &Directories,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
     metric := "unit-test-perf"
-    timing := command_times!(
-        hd,
-        dirs,
-        &suites!("unit", [1000, 100], root, dirs)?,
-        &["test"],
-        cache,
-        "the unit tests",
-    )?
+    packages := suites!("unit", [1000, 100], root, dirs)?
+    timing := command_times!(hd, dirs, &packages, &["test"], cache, "the unit tests")?
     large := &timing.samples[0]
     small := &timing.samples[1]
+    if passed(timing.outputs[0]) != 1000 || passed(timing.outputs[1]) != 100:
+        return .Err(.Host("unexpected unit benchmark test count"))
+    blank := command_times!(
+        hd,
+        dirs,
+        &[packages[0]],
+        &["test", "--filter", "no-matching-unit"],
+        cache,
+        "empty selection",
+    )?
+    if passed(blank.outputs[0]) != 0:
+        return .Err(.Host("expected an empty unit selection"))
+    baseline := percentile(&blank.samples[0])
+    slope := difference(large, small) * 1000.0 / 900.0
+    note := "0 selected: ${format(baseline, "ms")}, 100 tests: ${format(percentile(small), "ms")}"
     .Ok(
         [
-            judge(
-                metric,
-                "1,000 unit tests, warm",
-                percentile(large),
-                1000.0,
-                "ms",
-                note=.Some("the run reports ${passed(timing.outputs[0])} of 1000 passed"),
-            ),
-            judge(
-                metric,
-                "overhead per unit test",
-                (if difference(large, small) > 0.0: difference(large, small) / 900.0 else: 0.0),
-                1.0,
-                "ms",
-                note=.Some("100 tests: ${format(percentile(small), "ms")}"),
-            )
+            judge(metric, "1,000 unit tests, warm", percentile(large), 1000.0, "ms"),
+            if slope > 0.0:
+                judge(metric, "overhead per unit test", slope, 1000.0, "us", note=.Some(note))
+            else:
+                Target {
+                    metric,
+                    name: "overhead per unit test",
+                    value: "noise",
+                    target: "≤ 1000 µs",
+                    status: "n/a",
+                    note: .Some(note),
+                }
         ]
     )
 
@@ -187,13 +192,11 @@ fn property!(
         &[("HD_CACHE", .Some(string(cache)))],
         seconds=30,
     )
-    args := match help:
-        .Ok(result) =>
-            if result.status == .Some(0) && result.stdout.contains("--seed"):
-                ["test", "--seed", "7"]
-            else:
-                ["test"]
-        .Err(_) => ["test"]
+    let .Ok(support) = help else:
+        return .Err(.Host("could not inspect hd test seed support"))
+    if support.status != .Some(0) || !support.stdout.contains("--seed"):
+        return .Err(.Host("property measurements require a reproducible --seed"))
+    args := ["test", "--seed", "7"]
     let mut rows: List[Target] = []
     for (kind, sizes, label, target) in [
         ("prop", [2100, 100], "property cases per second", "≥ 100k/s"),
@@ -240,18 +243,36 @@ fn property!(
                                 ),
                             ),
                         )
+                else if (
+                    !t.outputs.all(fn(output): output.contains("prices stay under 1000"))
+                    || !t.outputs[0].contains("input: Item { name: \"\", price: 1000, count: 0 }")
+                ):
+                    rows.push(
+                        failed("proptest-perf", label, target, "unexpected minimal counterexample"),
+                    )
+                else if ms <= 0.0:
+                    rows.push(
+                        Target {
+                            metric: "proptest-perf",
+                            name: label,
+                            value: "noise",
+                            target,
+                            status: "n/a",
+                            note: .Some("no positive median shrink time"),
+                        },
+                    )
                 else:
                     rows.push(
                         judge(
                             "proptest-perf",
                             label,
-                            (if ms > 0.0: ms else: 0.0),
+                            ms,
                             1000.0,
                             "ms",
                             note=.Some(
-                                "shrink=500 minus shrink=0, median of 3${(if t.outputs[0].contains("prices stay under 1000"): "" else: "; the failure did not name the property")}"
-                            )
-                        )
+                                "seed 7, minimum price 1000, shrink=500 minus shrink=0, median of 3",
+                            ),
+                        ),
                     )
     .Ok(rows)
 

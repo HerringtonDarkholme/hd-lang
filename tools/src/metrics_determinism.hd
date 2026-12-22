@@ -42,14 +42,28 @@ pub fn run!(
     let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
     help := capture!(hd, &["help", "doc"], dir, &environment)?
     if !help.timed_out && help.status == .Some(0):
-        inputs.push(("doc", ["doc", "m001.Item1"], dir))
+        inputs.push(("doc", ["doc", "--private", "m001.Item1"], dir))
     let mut differing: List[string] = []
     for (label, args, cwd) in &inputs:
-        _ := capture!(hd, args, cwd, &environment)?
+        warm := capture!(hd, args, cwd, &environment)?
+        if (
+            warm.timed_out
+            || warm.status.is_none()
+            || (
+                label == "doc"
+                && (warm.status != .Some(0) || !warm.stdout.contains("struct Item1"))
+            )
+        ):
+            differing.push("$label (invalid warm-up)")
+            continue
         let mut outputs: Map[string, bool] = {}
         for _ in 0..10:
-            outputs[outcome(capture!(hd, args, cwd, &environment)?)] = true
-        if outputs.len() > 1:
+            sample := capture!(hd, args, cwd, &environment)?
+            if sample.timed_out || sample.status != warm.status:
+                outputs = {}
+                break
+            outputs[outcome(sample)] = true
+        if outputs.len() != 1:
             differing.push("$label (${outputs.len()} variants)")
     .Ok(
         [

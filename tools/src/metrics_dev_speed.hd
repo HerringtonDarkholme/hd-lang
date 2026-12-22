@@ -113,7 +113,7 @@ fn measure!(
         )?
             .samples[0],
     )
-    let mut ratios: List[(string, f64)] = []
+    let mut ratios: List[(string, f64, f64)] = []
     let mut noisy: List[string] = []
     for name in micro_names():
         let mut repeat = 30
@@ -123,12 +123,14 @@ fn measure!(
             times = case_times!(&mut catalog, root, hd, cache, dirs, name, repeat)?
         dev := times._0 - baseline_dev
         optimized := times._1 - baseline_opt
-        if optimized < NOISE_MS:
-            noisy.push("$name (${optimized.to_fixed(1)} ms at $repeat runs)")
+        if optimized < NOISE_MS || dev < NOISE_MS:
+            noisy.push(
+                "$name (dev ${dev.to_fixed(1)} ms, optimized ${optimized.to_fixed(1)} ms at $repeat runs)",
+            )
         else:
-            ratios.push((name, dev / optimized))
+            ratios.push((name, dev / optimized, (dev - optimized) / f64(repeat)))
     if !noisy.is_empty():
-        reason := "optimized work is within noise: ${noisy.join(", ") }"
+        reason := "work is within noise: ${noisy.join(", ") }"
         return .Ok(
             [
                 failed("dev-speed", "geomean dev / optimized", "≤ 4.00x", reason),
@@ -138,11 +140,11 @@ fn measure!(
     let worst = ratios[0]
     let logs = 0.0
     let mut labels: List[string] = []
-    for (name, ratio) in &ratios:
+    for (name, ratio, delta) in &ratios:
         logs += ratio.ln()
-        labels.push("$name ${fixed_two(ratio)}x")
+        labels.push("$name ${fixed_two(ratio)}x (dev minus optimized ${delta.to_fixed(2)} ms/run)")
         if ratio > worst._1:
-            worst = (name, ratio)
+            worst = (name, ratio, delta)
     .Ok(
         [
             judge(

@@ -105,10 +105,10 @@ here.
 
 | Script | Measures | Target |
 |---|---|---|
-| `edit-latency` | scripted one-function edit in a generated 10k-line package, then `hd check`; p50/p95 over 20 edits | p50 ≤ 50 ms, p95 ≤ 200 ms |
+| `edit-latency` | `hd check` on a generated 10k-line package, p50/p95 separately for 20 body and 20 public signature edits | p50 ≤ 50 ms, p95 ≤ 200 ms |
 | `cold-check` | cold `hd check` of the 10k-line package | ≤ 1 s |
 | `test-latency` | edit, then `hd test --filter one` | ≤ 300 ms |
-| `mistakes` | corpus of single-mistake programs, each with its expected code: diagnostics per mistake, output bytes, and whether applying the `--format json` fix-it in a temporary copy makes `hd check` pass | 1 diagnostic in ≥ 95%; fix-it resolves ≥ 80%; diagnostic ≤ 60 tokens |
+| `mistakes` | corpus of single-mistake programs, each with its expected code: diagnostics per mistake, output bytes, and whether applying the `--format json` fix-it in a temporary copy makes `hd check` pass | 1 diagnostic in ≥ 95%; fix-it resolves ≥ 80%; diagnostic text and JSON each ≤ 240 B per program (provisional) |
 | `answer-size` | bytes of `hd doc ITEM`, one failing `hd test`, `--format json` records on fixed inputs | fixed budgets, regression-gated |
 | `determinism` | same inputs run 10 times | byte-identical output |
 | `pathological` | compile-time stress cases, each with a time and memory budget: overlapping impls, deep nesting, long method and iterator chains, wide literals, large enums and matches, deep generic instantiation, long `?` chains, big files | each case within budget; time grows near-linearly with size |
@@ -116,7 +116,7 @@ here.
 | `recheck-precision` | edit a private function body, count modules rechecked; edit a public signature, check only dependents recheck | 1 module for a private body edit; dependents only for a signature edit |
 | `errors-per-run` | a file with N independent mistakes | all N reported, each once |
 | `diag-location` | mistake corpus: share of diagnostics whose line is the mistake's line | ≥ 95% |
-| `fixit-safety` | applying a fix-it (in a temporary copy) never adds a new error | 100% |
+| `fixit-safety` | checking each alternative independently on the original program adds no new errors | 100% |
 | `fmt` | `hd fmt` time on the 10k-line package, and idempotence | ≤ 200 ms; idempotent |
 | `check-cost` | runtime cost of overflow and shift checks: the same suite in the optimized pipeline with checks on (`hd test --release`) vs off (the wrapping release profile) | checked ≤ 1.3x unchecked |
 | `dev-speed` | the same suite in one profile, dev pipeline vs optimized pipeline, so tests don't crawl | ≤ 4x geomean; no case > 10x |
@@ -129,9 +129,9 @@ here.
 | `long-session` | RSS across 1,000 REPL inputs or incremental rechecks | flat (no growth beyond a fixed bound) |
 | `startup` | `hd --version` and checking an empty file: wall time, CPU, RSS | ≤ 20 ms, ≤ 10 MB |
 | `concurrency` | N = 1, 4, 16, 64 concurrent `hd check` processes; p95 latency vs N = 1, total CPU vs N | ≤ 1.5x at N = cores; total CPU sublinear in N with a shared cache |
-| `disk` | artifacts per worktree; the toolchain's size, installed once per machine, is recorded apart | ≤ 10 MB of artifacts |
+| `disk` | private and shared bytes after one and four worktrees, with toolchain size recorded separately | ≤ 10 MB of artifacts |
 | `parallel-speedup` | checking a 50k-line package on 1 thread vs all hardware threads (one process) | ≥ 0.6 × physical cores speedup, up to 8 cores |
-| `cache-contention` | N processes writing the same cache entries at once | no corruption; each entry computed once |
+| `cache-contention` | concurrent pack payload bytes and total modules checked cold and warm, compared with one check | no corruption; each entry computed once |
 | `cache-growth` | cache size after a scripted day of edits; eviction | bounded by a configured cap |
 | `io-per-check` | files read per warm check; with no daemon, every source file is still stat'ed | reads proportional to what changed; stats proportional to the source file count |
 | `fetch-dedup` | a dependency fetched by N worktrees | fetched once |
@@ -147,13 +147,13 @@ The artifact is the program built from the user's code.
 | `integration-test-perf` | a generated `tests/` suite and doc tests: time per test and setup cost per test program | e.g. ≤ 20 ms setup per test program |
 | `runtime` | the default bench workloads on wasmtime `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
 | `allocations` | allocations per iteration in counted loops and iterator chains | 0 for counted loops; ≤ 1 for chains |
-| `size-startup-heap` | release Wasm size of user programs, instantiate to first output, peak heap | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node |
+| `size-startup-heap` | release Wasm size of user programs, start to first output, peak RSS above an empty process as a proxy for heap | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node |
 | `host-call-overhead` | cost per crossing for Console, Fs and serde-boundary calls | e.g. ≤ 1 µs for a scalar call |
 | `suspension-overhead` | cost per `!` await; `join!`/`race!` task throughput | budget per await; tasks/s target |
 | `serde-throughput` | JSON encode/decode MB/s on fixed documents | within 2x of Node's JSON |
 | `text-throughput` | string building, splitting and regex MB/s on fixed inputs | within 2x of Node |
 | `dead-code` | Wasm bytes per 1,000 lines; unused std excluded | no unused std in the binary |
-| `long-run-memory` | a simulated service for 10 minutes: heap over time, GC pauses, p99 latency of its request loop | flat after warm-up; pause and p99 reported |
+| `long-run-memory` | weekly 10-minute service, sampled peak and retained RSS after warm-up | flat after warm-up |
 
 Rules that shape runtime work:
 

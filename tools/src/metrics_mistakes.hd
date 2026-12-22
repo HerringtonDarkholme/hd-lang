@@ -80,10 +80,15 @@ fn safety(outcomes: &List[Outcome]) -> List[Target]:
         return unavailable("fixit-safety", "no fix-it field in --format json")
     let applied: usize = 0
     let mut unsafe: List[string] = []
+    let clean: usize = 0
     for item in outcomes:
-        if item.fix_applied && item.after_fix.is_some():
+        if item.problem.is_some():
+            return unavailable("fixit-safety", "incomplete probe for ${item.mistake.name}")
+        for rows in &item.repairs:
+            if rows.is_empty():
+                clean += 1
             applied += 1
-            added := new_errors(&item.diagnostics, item.after_fix.as_ref().expect("after fix"))
+            added := new_errors(&item.diagnostics, rows)
             if !added.is_empty():
                 unsafe.push("${item.mistake.name} (+${added.join(" +")})")
     if applied == 0:
@@ -95,25 +100,37 @@ fn safety(outcomes: &List[Outcome]) -> List[Target]:
             "fix-its that add no error",
             f64(safe) / f64(applied),
             1.0,
-            "$safe of $applied safe${(if unsafe.is_empty(): "" else: "; unsafe: ${first(&unsafe, 5).join(", ")}")}"
+            "$safe of $applied alternatives safe, $clean clean${(if unsafe.is_empty(): "" else: "; unsafe: ${first(&unsafe, 5).join(", ")}")}"
         )
     ]
 
-fn tokens(bytes: usize) -> usize:
-    bytes / 4 + (if bytes % 4 == 0: 0 else: 1)
-
-fn median(values: &List[usize]) -> usize:
-    ordered := values.sorted()
-    ordered[(ordered.len() - 1) / 2]
-
-fn budget(name: string, amount: usize?, note: string) -> Target:
+fn transport(name: string, sizes: &List[usize], resolved: usize) -> Target:
+    if sizes.is_empty():
+        return Target {
+            metric: "mistakes",
+            name,
+            value: "-",
+            target: "≤ 240 B",
+            status: "fail",
+            note: .Some("missing diagnostic output"),
+        }
+    ordered := sizes.sorted()
+    amount := ordered[ordered.len() - 1]
+    p50 := ordered[(ordered.len() - 1) / 2]
+    p95 := ordered[ordered.len() - 1 - ordered.len() / 20]
+    let total: usize = 0
+    for size in sizes:
+        total += *size
+    rate := (1000.0 * f64(resolved) / f64(total)).to_fixed(2)
     Target {
         metric: "mistakes",
         name,
-        value: amount.map(fn(value): "$value tokens").unwrap_or("NaN"),
-        target: "≤ 60 tokens",
-        status: if amount.map(fn(value): value <= 60).unwrap_or(false): "pass" else: "fail",
-        note: .Some(note),
+        value: "$amount B",
+        target: "≤ 240 B",
+        status: if amount <= 240: "pass" else: "fail",
+        note: .Some(
+            "p50 $p50 B, p95 $p95 B, $rate first repairs/kB across ${sizes.len()} responses",
+        ),
     }
 
 fn mistakes(outcomes: &List[Outcome]) -> Result[List[Target], ToolError]:
@@ -123,14 +140,10 @@ fn mistakes(outcomes: &List[Outcome]) -> Result[List[Target], ToolError]:
     let mut broken: List[string] = []
     let resolved: usize = 0
     let offered: usize = 0
-    let mut text_tokens: List[usize] = []
     let mut text_bytes: List[usize] = []
-    let mut json_tokens: List[usize] = []
     let mut json_bytes: List[usize] = []
-    let largest_text: (string, usize)? = .None
-    let largest_json: (string, usize)? = .None
     engine := Engine::new()?
-    # cost: one outcome pass and four nearest-rank sorts; membership uses hash counts.
+    # cost: one outcome pass and two nearest-rank sorts; membership uses hash counts.
     for item in outcomes:
         if item.problem.map(fn(value): !value.is_empty()).unwrap_or(false):
             broken.push(item.mistake.name)
@@ -145,21 +158,17 @@ fn mistakes(outcomes: &List[Outcome]) -> Result[List[Target], ToolError]:
             coded += 1
         else:
             wrong.push(item.mistake.name)
-        if item.fix_applied:
+        if !item.repairs.is_empty():
             offered += 1
-        if item.after_fix.as_ref().map(fn(rows): rows.is_empty()).unwrap_or(false):
+        if item.repairs.get_ref(0).map(fn(rows): rows.is_empty()).unwrap_or(false):
             resolved += 1
         if !engine.trim(item.text).is_empty():
-            amount := tokens(item.text.len())
-            text_tokens.push(amount)
             text_bytes.push(item.text.len())
-            if largest_text.map(fn(value): amount > value._1).unwrap_or(true):
-                largest_text = .Some((item.mistake.name, amount))
+        let json_size: usize = 0
         for bytes in &item.diagnostic_json_bytes:
-            json_bytes.push(*bytes)
-            json_tokens.push(tokens(*bytes))
-            if largest_json.map(fn(value): bytes > value._1).unwrap_or(true):
-                largest_json = .Some((item.mistake.name, *bytes))
+            json_size += *bytes
+        if json_size > 0:
+            json_bytes.push(json_size)
     denominator := f64(outcomes.len())
     let mut results = [
         percentage(
@@ -180,38 +189,22 @@ fn mistakes(outcomes: &List[Outcome]) -> Result[List[Target], ToolError]:
     if !outcomes.any(fn(item): item.fix_field_seen):
         results.extend(unavailable("mistakes", "no fix-it field in --format json"))
     else:
+        conditional := if offered == 0:
+            "unknown"
+        else:
+            (100.0 * f64(resolved) / f64(offered)).to_fixed(1) + "%"
+        coverage := (100.0 * f64(offered) / denominator).to_fixed(1)
         results.push(
             percentage(
                 "mistakes",
                 "fix-it makes hd check pass",
                 f64(resolved) / denominator,
                 0.8,
-                "$resolved of ${outcomes.len()} resolved; $offered offered a fix-it",
+                "$resolved of ${outcomes.len()} resolved; offer coverage $coverage% ($offered), first repair success $conditional",
             ),
         )
-    let text_note = "no program printed a diagnostic"
-    if (best := largest_text).is_some():
-        value := best.expect("largest text")
-        within := text_tokens.iter().filter(fn(value): *value <= 60).count()
-        text_note = "largest: ${value._0}; median ${median(&text_tokens)} tokens, ${median(&text_bytes)} B; $within of ${text_tokens.len()} within"
-    results.push(
-        budget(
-            "largest diagnostic text (bytes / 4)",
-            largest_text.map(fn(value): value._1),
-            text_note,
-        )
-    )
-    let json_note = "no JSON diagnostic"
-    if (json_best := largest_json).is_some():
-        value := json_best.expect("largest JSON")
-        json_note = "largest: ${value._0}, ${value._1} B; median ${median(&json_tokens)} tokens, ${median(&json_bytes)} B; ${json_bytes.len()} diagnostics"
-    results.push(
-        budget(
-            "largest diagnostic JSON (bytes / 4)",
-            largest_json.map(fn(value): tokens(value._1)),
-            json_note,
-        )
-    )
+    results.push(transport("largest diagnostic text", &text_bytes, resolved))
+    results.push(transport("largest diagnostic JSON per program", &json_bytes, resolved))
     .Ok(results)
 
 pub fn judge(name: string, outcomes: &List[Outcome]) -> Result[List[Target], ToolError]:

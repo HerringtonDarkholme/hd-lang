@@ -20,7 +20,7 @@ struct Checked:
     problem: string?
     count: f64?
 
-fn count(text: string) -> Result[f64?, ToolError]:
+pub fn count(text: string) -> Result[f64?, ToolError]:
     let result: f64? = .None
     # cost: one scan of parsed records, retaining only the last summary field.
     for record in records(text)?:
@@ -66,14 +66,11 @@ fn judged(index: usize, checked: Checked, allowed: usize, note: string?) -> Targ
             target,
             .Some(checked.problem.unwrap_or("no modules_checked")),
         )
-    # The reference judges a numeric summary even if that edited run exited nonzero.
-    row(
-        index,
-        if value.is_finite() && value <= f64(allowed): "pass" else: "fail",
-        count_label(value),
-        target,
-        note,
-    )
+    if checked.problem.is_some():
+        return row(index, "fail", "-", target, checked.problem)
+    if !value.is_finite() || value < 1.0 || value.floor() != value:
+        return row(index, "fail", "-", target, .Some("invalid recheck count for a changed module"))
+    row(index, if value <= f64(allowed): "pass" else: "fail", count_label(value), target, note)
 
 fn allowed(modules: &List[GeneratedModule], name: string) -> usize:
     1 + modules.iter().filter(fn(module): module.imports.contains(&name)).count()
@@ -154,10 +151,15 @@ tests:
             .Some(-1.5),
         )
 
-    it("recheck precision retains numeric-summary precedence and JS count rounding"):
+    it("recheck precision rejects failed runs and invalid counts"):
         result := judged(0, Checked { problem: .Some("failed run"), count: .Some(1.0) }, 1, .None)
-        assert_equal(result.status, "pass")
-        assert_equal(result.note, .None)
+        assert_equal(result.status, "fail")
+        assert_equal(result.note, .Some("failed run"))
+        for invalid in [-1.0, 0.0, 1.5]:
+            assert_equal(
+                judged(1, Checked { problem: .None, count: .Some(invalid) }, 2, .None).status,
+                "fail",
+            )
         assert_equal(count_label(-1.5), "-1")
         assert_equal(count_label(-0.5), "0")
         assert_equal(count_label(2.5), "3")

@@ -62,7 +62,8 @@ fn measure!(
     if growth.is_nan():
         return .Ok(failed("long-run-memory", label, "≤ 10.0 MB", "ps reported too few RSS samples"))
     known := [for value in &result.rss_samples if value.is_some() => value.expect("known sample")]
-    note := "${served.expect("served")} requests; RSS ${format(known[known.len() / 4], "MB")} after warm-up, ${format(known[known.len() - 1], "MB")} at the end; ${how_note(&program)}"
+    peak := percentile(&known, 100.0)
+    note := "sampled peak RSS ${format(peak, "MB")}, ${known.len()} samples; ${served.expect("served")} requests; RSS ${format(known[known.len() / 4], "MB")} after warm-up, ${format(known[known.len() - 1], "MB")} at the end; ${how_note(&program)}"
     .Ok(judge("long-run-memory", label, growth, 10485760.0, "MB", note=.Some(note)))
 
 pub fn run!(

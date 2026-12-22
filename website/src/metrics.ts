@@ -59,6 +59,7 @@ function loadSeries(dir: string) {
   const commit = columns.get("commit")!;
   rows.sort((left, right) => left[finished].localeCompare(right[finished]));
   const daily = join(dir, "daily");
+  // cost: list D snapshots once and sort their fixed-width names in O(D log D).
   const newest = existsSync(daily)
     ? readdirSync(daily)
         .filter((name) => name.endsWith(".json"))

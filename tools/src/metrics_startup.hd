@@ -38,18 +38,28 @@ fn judged(label: string, kind: usize, samples: List[f64]) -> Target:
     value := samples.sorted_by(fn(a, b):
         (if a < b: .Less else if a > b: .Greater else: .Equal)
     )[(samples.len() - 1) / 2]
+    if kind == 1 && value == 0.0:
+        return row(label, kind, "n/a", "noise", .Some("below timer resolution over 20 launches"))
+    display := if !value.is_finite():
+        number_label(value)
+    else if kind == 2:
+        megabytes(value)
+    else if value < 10.0:
+        "${value.to_fixed(1)} ms"
+    else:
+        "${value.to_fixed(0)} ms"
+    let note: string? = if kind == 1:
+        .Some("CPU per launch including shell overhead, 20 sequential invocations")
+    else if kind == 2:
+        .Some("peak resident set including shared pages")
+    else:
+        .None
     row(
         label,
         kind,
         if value.is_finite() && value <= (if kind == 2: 10485760.0 else: 20.0): "pass" else: "fail",
-        if !value.is_finite():
-            number_label(value)
-        else if kind == 2:
-            megabytes(value)
-        else if value < 10.0:
-            "${value.to_fixed(1)} ms"
-        else:
-            "${value.to_fixed(0)} ms"
+        display,
+        note,
     )
 
 fn measure!(
@@ -63,8 +73,8 @@ fn measure!(
     let mut walls: List[f64] = []
     let mut cpus: List[f64] = []
     let mut rss: List[f64] = []
-    # cost: original warm prime plus five samples, each report removed before
-    # the next call; three sorts of at most five values.
+    # cost: one prime and five wall/RSS samples, then one fixed batch of
+    # 20 launches. The time utility rounds user and system CPU separately.
     for index in 0..6:
         result := timer.run!(hd, args, cwd, environment, 10)?
         if (failure := problem(&result.output, 10, "$label, run ${index + 1}")?).is_some():
@@ -74,8 +84,30 @@ fn measure!(
         walls.push(result.wall_ms)
         if (usage := result.usage).is_some():
             values := usage.expect("usage")
-            cpus.push(values.cpu_ms)
             rss.push(values.rss_bytes)
+    if !rss.is_empty():
+        # Pass argv verbatim through positional parameters, including paths with spaces.
+        batch := HdCommand {
+            display: hd.display,
+            argv: [
+                "/bin/sh",
+                "-c",
+                """for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do "\$@" || exit \$?; done""",
+                "startup",
+                [for arg in &hd.argv => *arg]...,
+            ],
+        }
+        result := timer.run!(&batch, args, cwd, environment, 30)?
+        if (failure := problem(&result.output, 30, "$label CPU batch")?).is_some():
+            return .Ok(
+                [
+                    judged(label, 0, walls),
+                    row(label, 1, "fail", "-", failure),
+                    judged(label, 2, rss),
+                ],
+            )
+        if (usage := result.usage).is_some():
+            cpus.push(usage.expect("batch usage").cpu_ms / 20.0)
     .Ok([judged(label, 0, walls), judged(label, 1, cpus), judged(label, 2, rss)])
 
 fn run_groups!(
@@ -137,5 +169,6 @@ tests:
         assert_equal(judged("version", 2, [10485760.0]).value, "10.0 MB")
         assert_equal(judged("version", 2, [10485760.0]).status, "pass")
         assert_equal(judged("version", 2, [10485761.0]).status, "fail")
+        assert_equal(judged("version", 1, [0.0]).status, "n/a")
         assert_equal(judged("version", 1, []).status, "n/a")
         assert_equal(judged("version", 1, [0.0 / 0.0]).value, "NaN")

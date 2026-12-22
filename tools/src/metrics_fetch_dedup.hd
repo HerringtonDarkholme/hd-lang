@@ -5,7 +5,7 @@ use pkg.metrics_process.HdCommand
 use pkg.metrics_remote.{Remote, prepare}
 use pkg.metrics_run.{run as capture, problem}
 use pkg.metrics_temp.Directories
-use std.fs.{FsRead, FsWrite}
+use std.fs.{FsRead, FsWrite, stat}
 use std.path.Path
 use std.process.Process
 use std.time.Clock
@@ -43,12 +43,18 @@ fn check_worktrees!(
     directories: &Directories,
 ) -> Result[Target, ToolError] $ FsRead + Process + Clock:
     cache := directories.create!("cache")?
+    # Git's packfile trace records received object bytes without protocol
+    # framing. The mock remote has one immutable package revision.
+    trace := remote.root.join("received.pack")
     let environment: List[(string, string?)] = [
         [for pair in &remote.env => *pair]...,
+        ("GIT_TRACE_PACKFILE", .Some(string(trace))),
         ("HD_CACHE", .Some(string(cache))),
     ]
     start := remote.connections!()?
     let first = 0
+    let initial = 0.0
+    let received = 0.0
     # cost: the original four sequential checks, one fresh copy each and one
     # shared empty cache. Three connection-log reads, linear in their bytes.
     for index in 0..4:
@@ -61,9 +67,23 @@ fn check_worktrees!(
         )?
         if (reason := problem(&output, 60, "hd check in worktree ${index + 1}")?).is_some():
             return .Ok(unavailable("fail", reason.expect("failed check")))
+        if (file := stat!(trace).map_err(fn(error): ToolError.Host("$error"))?).is_some():
+            received = f64(file.expect("pack trace").size)
         if index == 0:
+            initial = received
             first = remote.connections!()? - start
-    .Ok(judged(first, remote.connections!()? - start))
+    result := judged(first, remote.connections!()? - start)
+    if initial == 0.0 && result.status == "pass":
+        return .Ok(unavailable("n/a", "no Git pack payload trace"))
+    .Ok(
+        Target {
+            ...result,
+            status: if received > initial: "fail" else: result.status,
+            note: .Some(
+                "first tree $first connections, ${initial.to_fixed(0)} pack bytes. Four trees ${received.to_fixed(0)} pack bytes.",
+            ),
+        }
+    )
 
 pub fn run!(
     root: Path,
