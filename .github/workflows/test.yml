@@ -288,13 +288,6 @@ jobs:
           test -x "$conformance"
           tar -cf - "$conformance" target/ci-tests.tsv target/tools/lib/std | zstd -T0 -3 -q -o target/conformance.tar.zst
 
-      # The commit’s compiler runs both the generator and hd doc.
-      # Keep this strict even when local doc-only check-spec skips for no SDK.
-      - name: Check generated std API references
-        env:
-          HD: hd
-        run: time bash scripts/hd-tools.sh gen-std-api --check --hd target/tools/hd
-
       - name: Smoke test the native SDK archive
         env:
           HD: hd
@@ -656,10 +649,9 @@ jobs:
       # The specification's own check. Spec and doc examples are checked
       # by the conformance test binary in the Rust tests job.
       # It runs under its time budget (scripts/check-budgets.tsv).
-      # Build already checked std references strictly; do not repeat that scan.
       - name: Spec check
         if: ${{ !cancelled() }}
-        run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec --skip-std-api
+        run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec
 
       # The native gates: Build's exact native compiler and count probes,
       # on this job's checkout, Node packages and build (their own job spent
