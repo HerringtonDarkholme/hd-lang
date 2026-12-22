@@ -274,6 +274,49 @@ impl Summaries {
     }
 }
 
+/// As in rustc’s `SelectionCache`, key the answer by the entire question.
+/// The impl environment is fixed during one body's synchronous passes.
+/// Each body must record its own declaration reads, so even a negative
+/// answer expires before the next body. Restore any outer scope on unwind.
+/// Expected O(1) per probe, O(distinct interned trait calls) space.
+type TargetMap = HashMap<Callee, Option<Node>>;
+
+thread_local! {
+    static TARGETS: RefCell<Option<TargetMap>> = const { RefCell::new(None) };
+}
+
+struct Targets(Option<TargetMap>);
+
+impl Targets {
+    fn enter() -> Self {
+        Self(TARGETS.replace(Some(TargetMap::default())))
+    }
+
+    fn lookup(callee: &Callee, resolve: impl FnOnce() -> Option<Node>) -> Option<Node> {
+        let Some(hit) = TARGETS.with_borrow(|slot| slot.as_ref().map(|m| m.get(callee).copied()))
+        else {
+            return resolve();
+        };
+        crate::work::target_probe(hit.is_none());
+        if let Some(answer) = hit {
+            return answer;
+        }
+        let answer = resolve();
+        TARGETS.with_borrow_mut(|slot| {
+            if let Some(map) = slot {
+                map.insert(callee.clone(), answer);
+            }
+        });
+        answer
+    }
+}
+
+impl Drop for Targets {
+    fn drop(&mut self) {
+        TARGETS.set(self.0.take());
+    }
+}
+
 thread_local! {
     /// The passes' tables, reused across every body a thread runs them on.
     static SCRATCH: RefCell<OwnScratch> = RefCell::new(OwnScratch::default());
@@ -2327,6 +2370,7 @@ impl Env<'_> {
         let census = gates.runs(Step::Census);
         let mut decided = None;
         let (refused, summary) = self.owning(|| {
+            let _targets = Targets::enter();
             let refused = hd_tir::own::run(&mut body, self, &mut scratch);
             if census && refused.is_ok() {
                 decided = Some(hd_tir::own::census::Census::of(&body));
@@ -3233,28 +3277,30 @@ impl OptEnv for Env<'_> {
         else {
             return None;
         };
-        let (pool, impl_) = (&self.run.pool, DefId::from_raw(d));
-        // A trait value receiver dispatches through its table, and a
-        // derived newtype impl forwards to its base's, whatever the choice.
-        if hd_mono::dispatches_through_table(pool, self, self_ty, trait_)
-            || self.intrinsic(method).is_some()
-            || self.is_derived_newtype_impl(impl_)
-        {
-            return None;
-        }
-        let items = pool.list_items(targs);
-        let Some(m) = self.impl_method(impl_, method) else {
-            return Some((method, pool.list(&[&[self_ty], items].concat())));
-        };
-        let (trait_args, own) = items.split_at(self.trait_arity(trait_).min(items.len()));
-        let at = self.impl_row(impl_)?;
-        let table = self.impls.table(at.module)?;
-        let types = pool.types();
-        let row = at.row as usize;
-        let mut all =
-            hd_types::solver::impl_args(types, self.impls, table, row, self_ty, trait_args)?;
-        all.extend_from_slice(own);
-        Some((m, pool.list(&all)))
+        Targets::lookup(callee, || {
+            let (pool, impl_) = (&self.run.pool, DefId::from_raw(d));
+            // A trait value receiver dispatches through its table, and a
+            // derived newtype impl forwards to its base's, whatever the choice.
+            if hd_mono::dispatches_through_table(pool, self, self_ty, trait_)
+                || self.intrinsic(method).is_some()
+                || self.is_derived_newtype_impl(impl_)
+            {
+                return None;
+            }
+            let items = pool.list_items(targs);
+            let Some(m) = self.impl_method(impl_, method) else {
+                return Some((method, pool.list(&[&[self_ty], items].concat())));
+            };
+            let (trait_args, own) = items.split_at(self.trait_arity(trait_).min(items.len()));
+            let at = self.impl_row(impl_)?;
+            let table = self.impls.table(at.module)?;
+            let types = pool.types();
+            let row = at.row as usize;
+            let mut all =
+                hd_types::solver::impl_args(types, self.impls, table, row, self_ty, trait_args)?;
+            all.extend_from_slice(own);
+            Some((m, pool.list(&all)))
+        })
     }
 
     /// The impl of `trait_` at a concrete receiver and trait arguments, as

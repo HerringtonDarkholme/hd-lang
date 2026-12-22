@@ -7209,3 +7209,27 @@ fn frame_environments_are_planned_in_work_linear_in_the_call_chain() {
         );
     });
 }
+
+/// Repeating one call adds ownership queries, but only the first query
+/// per body may bind the implementation's arguments (#3345).
+#[test]
+fn ownership_resolves_a_repeated_trait_call_once_per_body() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let measure = |n| {
+            let source = include_str!("ownership_targets.hd")
+                .replace("    # calls\n", &"    t = t + s.m()\n".repeat(n));
+            let (out, probes, misses) = hd_driver::work::count_targets(|| compile(&source, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            eprintln!("{n} statements: {probes} probes, {misses} resolutions");
+            (probes, misses)
+        };
+        measure(1);
+        let (small, first) = measure(10);
+        let (large, second) = measure(1000);
+        assert!(small >= 10 && large >= 1000 && large <= 100 * small);
+        assert_eq!((first, second), (1, 1));
+    });
+}

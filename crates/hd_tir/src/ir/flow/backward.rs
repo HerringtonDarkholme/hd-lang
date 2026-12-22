@@ -1,7 +1,7 @@
 //! Backward generated/keep dataflow. Structural control builds edges once;
 //! loop convergence schedules predecessors instead of re-entering children.
 
-use hd_base::{HashMap, HashSet};
+use hd_base::HashMap;
 use std::collections::VecDeque;
 
 use super::{Backward, Flow, Role, charge, operands};
@@ -25,16 +25,57 @@ enum Task {
     Finish(u32),
 }
 
+/// Nearly every action falls through to just one successor. As in
+/// LLVM `SmallVector`, keep that edge inline and spill only at a fork.
+/// Cost: amortized O(1) per edge, no heap allocation per straight-line
+/// action. The slice keeps branch order (including repeated targets).
+#[derive(Default)]
+enum Edges {
+    #[default]
+    Empty,
+    One(usize),
+    Many(Vec<usize>),
+}
+
+impl Edges {
+    fn push(&mut self, to: usize) {
+        match self {
+            Self::Empty => *self = Self::One(to),
+            Self::One(first) => *self = Self::Many(vec![*first, to]),
+            Self::Many(rest) => rest.push(to),
+        }
+    }
+
+    fn slice(&self) -> &[usize] {
+        match self {
+            Self::Empty => &[],
+            Self::One(to) => std::slice::from_ref(to),
+            Self::Many(rest) => rest,
+        }
+    }
+}
+
+#[derive(Default)]
 struct Graph {
-    index: HashMap<u32, usize>,
+    index: Vec<usize>,
+    visited: Vec<bool>,
+    outside: HashMap<u32, usize>,
     actions: Vec<Action>,
-    next: Vec<Vec<usize>>,
+    next: Vec<Edges>,
     catalog: Vec<usize>,
 }
 
 impl Graph {
+    fn known(&self, x: u32) -> Option<usize> {
+        match self.index.get(x as usize) {
+            Some(&usize::MAX) => None,
+            Some(&node) => Some(node),
+            None => self.outside.get(&x).copied(),
+        }
+    }
+
     fn node(&mut self, b: &Body, x: u32) -> usize {
-        if let Some(&node) = self.index.get(&x) {
+        if let Some(node) = self.known(x) {
             return node;
         }
         let node = self.actions.len();
@@ -44,23 +85,41 @@ impl Graph {
         } else {
             [Action::Finish(x), Action::Stmt(x)]
         });
-        self.next.extend([Vec::new(), Vec::new()]);
+        self.next.extend([Edges::Empty, Edges::Empty]);
         if !block {
             self.next[node].push(node + 1);
         }
-        self.index.insert(x, node);
+        if let Some(slot) = self.index.get_mut(x as usize) {
+            *slot = node;
+        } else {
+            // Malformed targets must not size the dense table.
+            self.outside.insert(x, node);
+        }
         node
     }
 
-    fn new(b: &Body, roots: &[u32]) -> Self {
-        let mut graph = Self {
-            index: HashMap::default(),
-            actions: Vec::new(),
-            next: Vec::new(),
-            catalog: Vec::new(),
-        };
-        let mut tasks: Vec<_> = roots.iter().rev().map(|&r| Task::Block(r, None)).collect();
-        let mut visited = HashSet::default();
+    fn build(&mut self, b: &Body, roots: &[u32], tasks: &mut Vec<Task>) {
+        // Cost: initialize the index once per body, then reset only
+        // entries touched by the previous sub-body. Walking many closures
+        // must not clear a whole body's worth of slots for each one.
+        // Enter and Stmt keep their keys even when ToArm suppresses Finish.
+        for &action in &self.actions {
+            if let Action::Enter(x) | Action::Stmt(x) = action
+                && let Some(slot) = self.index.get_mut(x as usize)
+            {
+                *slot = usize::MAX;
+                self.visited[x as usize] = false;
+            }
+        }
+        self.index.resize(b.len(), usize::MAX);
+        self.visited.resize(b.len(), false);
+        self.outside = HashMap::default();
+        self.actions.clear();
+        self.next.clear();
+        self.catalog.clear();
+        let graph = self;
+        tasks.clear();
+        tasks.extend(roots.iter().rev().map(|&r| Task::Block(r, None)));
         while let Some(task) = tasks.pop() {
             charge(1);
             match task {
@@ -70,7 +129,9 @@ impl Graph {
                 }
                 Task::Block(blk, arms) => {
                     let i = blk as usize;
-                    if b.tags.get(i) != Some(&Tag::Block) || !visited.insert(blk) {
+                    if b.tags.get(i) != Some(&Tag::Block)
+                        || std::mem::replace(&mut graph.visited[i], true)
+                    {
                         continue;
                     }
                     let node = graph.node(b, blk);
@@ -84,7 +145,7 @@ impl Graph {
                     if tail != NONE && Ref(tail).as_inst().is_some() {
                         end = graph.actions.len();
                         graph.actions.push(Action::Tail(tail));
-                        graph.next.push(vec![node + 1]);
+                        graph.next.push(Edges::One(node + 1));
                         graph.catalog.push(end);
                     }
                     for &x in b.record(b.data[i][0]).iter().rev() {
@@ -126,7 +187,7 @@ impl Graph {
                             tasks.push(Task::Block(child, arms));
                         }
                         Tag::Loop => {
-                            graph.next[node].clear();
+                            graph.next[node] = Edges::Empty;
                             if b.tags.get(p as usize) == Some(&Tag::Block) {
                                 let child = graph.node(b, p);
                                 graph.next[node].push(child);
@@ -137,7 +198,7 @@ impl Graph {
                         Tag::Match => {
                             let r = b.record(w);
                             if let Some((&decision, children)) = r.split_first() {
-                                graph.next[node].clear();
+                                graph.next[node] = Edges::Empty;
                                 if b.tags.get(decision as usize) == Some(&Tag::Block) {
                                     let decision = graph.node(b, decision);
                                     graph.next[node].push(decision);
@@ -165,7 +226,9 @@ impl Graph {
                             if b.tags.get(p as usize) == Some(&Tag::Block) {
                                 let child = graph.node(b, p);
                                 graph.next[node].push(child);
-                                graph.next[child + 1].extend(children);
+                                for &to in children.slice() {
+                                    graph.next[child + 1].push(to);
+                                }
                             } else {
                                 graph.next[node] = children;
                             }
@@ -175,7 +238,7 @@ impl Graph {
                             }
                         }
                         Tag::Break | Tag::Continue => {
-                            graph.next[node + 1].clear();
+                            graph.next[node + 1] = Edges::Empty;
                             if let Some(&target) = b.label_inst.get(p as usize) {
                                 if b.tags[i] == Tag::Continue {
                                     if b.tags.get(target as usize) == Some(&Tag::Loop) {
@@ -195,7 +258,7 @@ impl Graph {
                         // before its value is made (`own::scopes`).
                         tag if tag.is_await() => {
                             if halts(b, x) {
-                                graph.next[node + 1].clear();
+                                graph.next[node + 1] = Edges::Empty;
                             }
                             if let Some(c) = b.cancel_block(x) {
                                 let to = graph.node(b, c);
@@ -205,7 +268,7 @@ impl Graph {
                         }
                         Tag::ToArm => {
                             graph.actions[node] = Action::None;
-                            graph.next[node + 1].clear();
+                            graph.next[node + 1] = Edges::Empty;
                             if let Some(owner) = arms {
                                 let r = b.record(b.data[owner as usize][1]);
                                 if let Some(&arm) = r.get(p as usize + 1) {
@@ -219,12 +282,12 @@ impl Graph {
                         // each linked once: a node already in the graph
                         // has its way on.
                         Tag::Return if b.exits.binary_search_by_key(&x, |r| r.0).is_ok() => {
-                            graph.next[node + 1].clear();
+                            graph.next[node + 1] = Edges::Empty;
                             let mut from = node + 1;
                             for blk in b.exit_chain(x) {
-                                let known = graph.index.contains_key(&blk);
+                                let known = graph.known(blk).is_some();
                                 let to = graph.node(b, blk);
-                                if !graph.next[from].contains(&to) {
+                                if !graph.next[from].slice().contains(&to) {
                                     graph.next[from].push(to);
                                 }
                                 if known {
@@ -234,18 +297,17 @@ impl Graph {
                                 from = to + 1;
                             }
                         }
-                        _ if halts(b, x) => graph.next[node + 1].clear(),
+                        _ if halts(b, x) => graph.next[node + 1] = Edges::Empty,
                         _ => {}
                     }
                 }
             }
         }
-        graph
     }
 
     fn branches(&mut self, b: &Body, x: u32, children: &[u32]) {
         let node = self.node(b, x);
-        self.next[node].clear();
+        self.next[node] = Edges::Empty;
         for &child in children {
             if b.tags.get(child as usize) == Some(&Tag::Block) {
                 let child = self.node(b, child);
@@ -284,60 +346,88 @@ impl Graph {
 /// Straight-line actions coalesce only when adjacent in the lexical backward
 /// order. This keeps scope callbacks balanced while storing bitsets at control
 /// boundaries, rather than at every instruction.
+#[derive(Default)]
 struct Blocks {
-    actions: Vec<Vec<usize>>,
-    next: Vec<Vec<usize>>,
+    actions: Vec<std::ops::Range<usize>>,
+    next: Vec<Edges>,
+    incoming: Vec<usize>,
+    group: Vec<usize>,
 }
 
 impl Blocks {
-    fn new(graph: &Graph) -> Self {
-        let mut incoming = vec![0usize; graph.actions.len()];
-        for next in &graph.next {
-            for &to in next {
+    fn build(&mut self, graph: &Graph) {
+        let Self {
+            actions,
+            next,
+            incoming,
+            group,
+        } = self;
+        incoming.clear();
+        incoming.resize(graph.actions.len(), 0);
+        for edges in &graph.next {
+            for &to in edges.slice() {
                 incoming[to] += 1;
             }
         }
-        let mut actions: Vec<Vec<usize>> = Vec::new();
-        let mut group = vec![usize::MAX; graph.actions.len()];
-        for &node in &graph.catalog {
+        actions.clear();
+        group.clear();
+        group.resize(graph.actions.len(), usize::MAX);
+        // Each group is a contiguous slice of the existing catalog.
+        for (i, &node) in graph.catalog.iter().enumerate() {
             charge(1);
-            let merge = actions
-                .last()
-                .and_then(|last| last.last())
-                .is_some_and(|&previous| graph.next[node] == [previous] && incoming[previous] == 1);
-            if !merge {
-                actions.push(Vec::new());
+            if let Some(last) = actions.last_mut()
+                && let [to] = graph.next[node].slice()
+                && *to == graph.catalog[i - 1]
+                && incoming[*to] == 1
+            {
+                last.end += 1;
+            } else {
+                actions.push(i..i + 1);
             }
-            let current = actions.len() - 1;
-            group[node] = current;
-            actions[current].push(node);
+            group[node] = actions.len() - 1;
         }
-        // A malformed jump can name a target outside these sub-body roots.
-        // Such a target has no transfer in this walk, just as an unopened
-        // label in the structured walker carried an empty state.
-        for slot in &mut group {
+        // A malformed jump outside these roots has no transfer.
+        for slot in group.iter_mut() {
             if *slot == usize::MAX {
                 *slot = actions.len();
-                actions.push(Vec::new());
+                actions.push(0..0);
             }
         }
-        let next = actions
-            .iter()
-            .map(|nodes| {
-                nodes.first().map_or_else(Vec::new, |&last| {
-                    graph.next[last].iter().map(|&to| group[to]).collect()
-                })
-            })
-            .collect();
-        Self { actions, next }
+        next.clear();
+        for range in actions {
+            let mut edges = Edges::Empty;
+            if let Some(&last) = graph.catalog[range.clone()].first() {
+                for &to in graph.next[last].slice() {
+                    edges.push(group[to]);
+                }
+            }
+            next.push(edges);
+        }
     }
+}
+
+/// Owned by the worker's Flow. Retain the linear buffers, not the
+/// potentially much larger block-by-word matrices of a previous body.
+#[derive(Default)]
+pub(super) struct Scratch {
+    graph: Graph,
+    blocks: Blocks,
+    tasks: Vec<Task>,
+    stack: Vec<(usize, bool)>,
 }
 
 pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32]) {
     s.reset(b);
     s.arena.free(0);
-    let graph = Graph::new(b, roots);
-    let blocks = Blocks::new(&graph);
+    let mut buffers = s.backward.take().unwrap_or_default();
+    let Scratch {
+        graph,
+        blocks,
+        tasks,
+        stack,
+    } = &mut *buffers;
+    graph.build(b, roots, tasks);
+    blocks.build(graph);
     let words = s.arena.words;
     let count = blocks.actions.len();
     #[cfg(test)]
@@ -354,7 +444,7 @@ pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32])
             s.arena
                 .row_mut(scratch)
                 .fill(if ones { u64::MAX } else { 0 });
-            for &action in actions {
+            for &action in &graph.catalog[actions.clone()] {
                 graph.apply(action, b, s, a, scratch);
             }
             rows[node * words..(node + 1) * words].copy_from_slice(s.arena.row(scratch));
@@ -362,14 +452,14 @@ pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32])
     }
     let mut predecessors = vec![Vec::new(); count];
     for (node, next) in blocks.next.iter().enumerate() {
-        for &to in next {
+        for &to in next.slice() {
             predecessors[to].push(node);
         }
     }
     let mut postorder = Vec::with_capacity(count);
     let mut seen = vec![false; count];
     for root in 0..count {
-        let mut stack = vec![(root, false)];
+        stack.push((root, false));
         while let Some((node, exit)) = stack.pop() {
             if exit {
                 postorder.push(node);
@@ -379,7 +469,7 @@ pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32])
                 continue;
             }
             stack.push((node, true));
-            for &to in &blocks.next[node] {
+            for &to in blocks.next[node].slice() {
                 if !seen[to] {
                     stack.push((to, false));
                 }
@@ -393,8 +483,9 @@ pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32])
         queued[node] = false;
         let mut changed = false;
         for word in 0..words {
-            charge(1 + blocks.next[node].len());
+            charge(1 + blocks.next[node].slice().len());
             let out = blocks.next[node]
+                .slice()
                 .iter()
                 .fold(0, |out, &to| out | live[to * words + word]);
             let at = node * words + word;
@@ -413,7 +504,7 @@ pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32])
     a.recording(true);
     for (node, actions) in blocks.actions.iter().enumerate() {
         s.arena.clear(scratch);
-        for &to in &blocks.next[node] {
+        for &to in blocks.next[node].slice() {
             charge(words);
             for (dst, src) in s
                 .arena
@@ -424,9 +515,45 @@ pub(super) fn run<A: Backward>(b: &Body, s: &mut Flow, a: &mut A, roots: &[u32])
                 *dst |= *src;
             }
         }
-        for &action in actions {
+        for &action in &graph.catalog[actions.clone()] {
             graph.apply(action, b, s, a, scratch);
         }
     }
     s.arena.free(0);
+    s.backward = Some(buffers);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Edges, Graph};
+    use crate::ir::{BodyKind, ReadMode, TirBuilder, VerifyError, local_flags};
+    use hd_base::{DefId, NodeIdx, Symbol};
+    use hd_types::Ty;
+
+    #[test]
+    fn straight_line_graph_keeps_all_successors_inline() -> Result<(), Vec<VerifyError>> {
+        let mut graph = Graph::default();
+        for size in [10, 1000, 10] {
+            let n = NodeIdx::from_raw(1);
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let root = b.open_block();
+            let local = b.local(Ty::BOOL, Symbol::NONE, local_flags::PARAM, n);
+            for _ in 0..size {
+                b.get(local, ReadMode::Copy, Ty::BOOL, n);
+            }
+            let root = b.close_block(root, None, Ty::VOID, n);
+            let body = b.finish(root, &[])?;
+            let ((), visits) =
+                super::super::work::measure(|| graph.build(&body, &body.sub_root, &mut Vec::new()));
+            assert_eq!(visits, 2 * size + 2);
+            assert_eq!(graph.next.len(), visits);
+            assert!(
+                graph
+                    .next
+                    .iter()
+                    .all(|edges| !matches!(edges, Edges::Many(_)))
+            );
+        }
+        Ok(())
+    }
 }
