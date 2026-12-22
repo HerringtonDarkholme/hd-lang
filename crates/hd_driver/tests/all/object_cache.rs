@@ -21,12 +21,16 @@ fn build(store: &MemoryStore, files: &[(&str, &str)], verify: bool) -> Output {
         src.insert(path, text);
     }
     let host = hd_testkit::serial_host(&src, store);
+    // A verifying build checks its cache hits in a compiler built with or
+    // without debug assertions, as CI's release-built checked conformance
+    // run does (`Packages::verify_own`).
     let packages = Packages {
         cache_verification: if verify {
             CacheVerification::Always
         } else {
             CacheVerification::TrustValidated
         },
+        verify_own: verify,
         ..Packages::default()
     };
     let goal = Goal::Program {
