@@ -112,15 +112,18 @@ impl Decimal:
     ## each to the parts with the largest dropped remainder (the largest remainder
     ## method); a tie goes to the larger ratio, then the earlier part. So two equal
     ## ratios are the only ones whose order matters. A zero ratio gets zero. A
-    ## negative value splits its magnitude, and every part is negative.
+    ## negative value splits its magnitude, and every nonzero part is negative.
     ##
-    ## Panics in every profile when no ratio is positive, or when the value is not a
-    ## whole number of units at `scale`.
+    ## Panics in every profile when no ratio is positive, when the value is not a
+    ## whole number of units at `scale`, or when it has no room to pad to `scale`.
     pub fn allocate(self, ratios: &List[u32], scale: u8) -> List[Decimal]:
         if !ratios.iter().any(fn(ratio): *ratio > 0):
             panic("allocate needs a positive ratio")
-        if self.checked_round(scale) != .Some(self):
-            panic("allocate splits whole units at the asked scale")
+        match self.checked_round(scale):
+            .None => panic("allocate has no room to pad to the asked scale")
+            .Some(units) =>
+                if units != self:
+                    panic("allocate splits whole units at the asked scale")
         panic("todo")
 
 impl Default for Decimal:

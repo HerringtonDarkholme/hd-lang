@@ -114,7 +114,8 @@ It never rounds: a 29th fraction digit or a too-large coefficient is `OutOfRange
 `Serialize` writes that text as a string.
 `Deserialize` reads a string, with `parse`'s grammar, or a JSON integer in the `i64` or `u64` range.
 A JSON fraction or exponent, such as `12.5` or `1e3`, is an error asking for a string: on the `from_json` and `@flatten` paths it already went through `f64`.
-A number the JSON reader itself cannot hold, such as `18446744073709551616` or `1e20000000`, is the reader's `NumberOutOfRange`.
+An integer past the `u64` range, such as `18446744073709551616`, reaches `Deserialize` as an `f64` and gets the same error.
+A number past the `f64` range, such as `1e20000000`, is the reader's own `NumberOutOfRange`.
 So no exponent is ever expanded, which also closes the slow-conversion attack that inputs like `1e20000000` make on `BigDecimal` readers (a reported denial of service in Apache Johnzon).
 The impl declares `regular()`; without it a derived record holding it links the slow JSON walk (appendix A).
 
@@ -189,8 +190,8 @@ The prototype ran the package's examples and the cases below.
 | `""`, `-`, `.5`, `5.`, `+.5`, ` 5`, `1_000`, `1,5`, `1e3` | errors with a byte position |
 | `007`, `-0` | `7`, `0` |
 | 29 fraction digits, even all zeros | `OutOfRange` |
-| JSON `12.5`, `1e-3` | an error asking for a string |
-| JSON `1e20000000`, `18446744073709551616` | the reader's `NumberOutOfRange`; nothing is expanded |
+| JSON `12.5`, `1e-3`, `1e300`, `18446744073709551616` | an error asking for a string |
+| JSON `1e400`, `1e20000000` | the reader's `NumberOutOfRange`; nothing is expanded |
 
 What broke: fixed-digit formatting, silent loss at the limits, the `regular()` size cost (#3334), exact JSON fractions (question 2), and a rate-first interest formula that was a cent off.
 
@@ -297,5 +298,5 @@ The API is stdlib tier: `spec/std/decimal.md`, rules `std-decimal.*`, with fixtu
 | 2. compare, hash, add, subtract | mixed scales, overflow, one rounding |
 | 3. multiply, round, all modes | ties and signs, a table per mode |
 | 4. Algorithm D: `/`, `divide`, `%` | against a slow reference on generated inputs, counted steps |
-| 5. serde, `Sum`, `allocate`, `to_units`, docs | JSON round trip, fractions rejected, allocation sums exactly for generated ratios, `--release` overflow |
+| 5. serde, `Sum`, `allocate`, `to_units`, docs | JSON round trip, fractions rejected, allocation sums exactly for generated ratios, swapping two different ratios never moves a unit, `allocate`'s guards and overflow panic under `--release` |
 | 6. size check | the four programs above, under 12 KiB |
