@@ -26,6 +26,8 @@ use std.process.{Command, ExitCode, Process, Stdio}
 struct Options:
     ## Omit the reference check when a preceding CI job ran gen-std-api --check.
     skip_std_api: bool
+    ## Check links in the spec, guide and design docs without building the Rust formatter.
+    anchors_only: bool
 
 fn report(problem: Failure?) -> bool $ Console:
     match problem:
@@ -61,6 +63,14 @@ fn run!(
     options: Options,
 ) -> Result[ExitCode, ToolError] $ Console + Process + FsRead + FsWrite + Env + Clock:
     root := repository_root!()?
+    anchor_failures := check_anchors!(root.join("spec"), root.join("spec/conformance/cases.tsv"))?
+    if !anchor_failures.is_empty():
+        rows := anchor_failures.map(fn(message): "- $message")
+        eprintln("unresolved specification links:\n${rows.join("\n")}")
+        return .Ok(ExitCode(1))
+    println("specification links and anchors passed")
+    if options.anchors_only:
+        return .Ok(ExitCode(0))
     if options.skip_std_api:
         println("std API reference check omitted (--skip-std-api)")
     else:
@@ -115,12 +125,6 @@ fn run!(
         return .Ok(ExitCode(u8(status)))
     if report(headers!(root.join("spec"), &fixtures.fixtures)?):
         return .Ok(ExitCode(1))
-    anchor_failures := check_anchors!(root.join("spec"), root.join("spec/conformance/cases.tsv"))?
-    if !anchor_failures.is_empty():
-        rows := anchor_failures.map(fn(message): "- $message")
-        eprintln("unresolved specification links:\n${rows.join("\n")}")
-        return .Ok(ExitCode(1))
-    println("specification links and anchors passed")
     citation_failures := check_citations!(root.join("spec"), &fixtures.codes)?
     if !citation_failures.is_empty():
         for problem in citation_failures:

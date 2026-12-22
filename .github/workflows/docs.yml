@@ -1,0 +1,56 @@
+name: Docs
+
+on:
+  push:
+    branches: [main, "lane/**", "claude/**", "codex/**", "tests/**"]
+    paths: ["docs/**"]
+  pull_request:
+    paths: ["docs/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Dead citations use chapter history. Keep the previous push for the diff too.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check changed Markdown and identify docs-only changes
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A new branch has no before SHA. Check all its docs since the fork.
+          if ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+            BASE=$(git merge-base origin/main HEAD)
+          elif ! git diff --quiet --no-renames "$BASE" HEAD -- . ':(exclude)docs/**'; then
+            # Test already covers mixed pushes with the commit's own compiler.
+            echo "mixed=true" >> "$GITHUB_OUTPUT"
+          fi
+          # The prose is hand-wrapped. Check only added lines for whitespace
+          # errors and conflict markers, including files moved into docs.
+          git diff --no-renames --check "$BASE" HEAD -- 'docs/*.md'
+
+      - name: Check paths, removed forms, dead citations and links
+        if: steps.scope.outputs.mixed != 'true'
+        run: |
+          # Run the repository's hd tools with a released SDK, without Cargo.
+          sdk="$RUNNER_TEMP/hd-sdk"
+          mkdir -p "$sdk"
+          curl --fail --silent --show-error --location --retry 2 \
+            https://github.com/HerringtonDarkholme/hd-lang/releases/download/v0.0.12/hd-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$sdk/hd.tar.gz"
+          echo "2d268aa9d11a0238ae8cfe2590e5978e9954735e27bb9ba85d148854da9813b5  $sdk/hd.tar.gz" | sha256sum --check
+          tar -xzf "$sdk/hd.tar.gz" -C "$sdk"
+          export HD="$sdk/hd"
+          # Same pair as check:spec-sync, without installing Node dependencies.
+          bash scripts/hd-tools.sh check-rule-citations
+          bash scripts/hd-tools.sh check-removed-forms
+          bash scripts/hd-tools.sh spec refs --dead
+          bash scripts/hd-tools.sh check-spec --anchors-only
