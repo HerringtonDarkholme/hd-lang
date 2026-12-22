@@ -565,7 +565,7 @@ impl<'a> Cache<'a> {
                 w.u32(offset(len));
             }
             w.bytes.extend_from_slice(&entries);
-            self.store.put_finished(self.pack_key, &w.bytes);
+            self.store.put_object_pack(self.pack_key, &w.bytes);
         }
         drop(hd_base::trace::span("phase", || {
             format!("link: objects made {}, reused {reused}", made.len())

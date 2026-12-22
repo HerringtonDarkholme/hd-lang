@@ -442,6 +442,8 @@ pub trait UnitStore: Sync {
     /// segments' summaries and answers, and the finished function.
     fn finished(&self, key: Hash128) -> Option<Vec<u8>>;
     fn put_finished(&self, key: Hash128, bytes: &[u8]);
+    /// Replace this program's previous object pack as a unit.
+    fn put_object_pack(&self, key: Hash128, bytes: &[u8]);
     /// What the finish did: the names of the functions that ran their
     /// segments, and how many it took from the store.
     fn report_finished(&self, ran: Vec<String>, reused: usize);
