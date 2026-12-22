@@ -277,6 +277,17 @@ impl DiskStore {
         self
     }
 
+    /// The same store, keeping a record of where each entry this run
+    /// reads or writes lies, under `name`, and reading the last run's
+    /// first (#3342): a warm run then reads index pages only for the keys
+    /// it did not use last time. `name` is the caller's, the same for each
+    /// run of one command in one place.
+    #[must_use]
+    pub fn with_record(mut self, name: Hash128) -> Self {
+        self.packed.with_record(name);
+        self
+    }
+
     /// The store's directory. The Windows code cache checks its owner and
     /// DACL (`hd_run_wasmtime::code_cache`, `cfg(windows)`).
     #[must_use]
@@ -552,6 +563,7 @@ impl Drop for DiskStore {
     fn drop(&mut self) {
         // Runs waiting for this one's claims compute what it left.
         self.packed.release_all();
+        self.packed.write_record();
         let mut wanted = self.wrote_loose.load(Ordering::Relaxed);
         if self.packed.was_used() {
             match self.packed.settle(self.cap) {
@@ -948,6 +960,111 @@ mod packed {
     /// one per stalled run.
     const STALL_LOG_CAP: u64 = 64 << 10;
     const PAGE_MAGIC: &[u8; 8] = b"HDPAGE02";
+    /// A run record's magic ([`Record`]).
+    const RECORD_MAGIC: &[u8; 8] = b"HDRUNRC1";
+    /// The kinds a run record holds (#3342): each one's bytes are fixed by
+    /// its key, or its reader checks them against the run's own inputs, so
+    /// a location another run has since replaced under the key costs a
+    /// recompute, never wrong output.
+    ///
+    /// | kind | why a stale location is safe |
+    /// | --- | --- |
+    /// | `check`, `uses`, `lint` | keyed by the module's sources and the interfaces it reads |
+    /// | `graph` | keyed by the rows and coherence inputs it holds |
+    /// | `parse` | an empty marker under the file's content key |
+    /// | `link` | keyed by every module's check entry, or the toolchain's std |
+    /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
+    /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
+    /// | `unit` | its reader checks the reads and summaries it recorded |
+    /// | `finish` | its reader checks its symbols' arities and its segments' answers |
+    ///
+    /// `iface` has no reader or writer, and `clpack` is a loose file.
+    const RECORDED: [EntryKind; 10] = [
+        EntryKind::Check,
+        EntryKind::Uses,
+        EntryKind::Lint,
+        EntryKind::Graph,
+        EntryKind::Parse,
+        EntryKind::Link,
+        EntryKind::Depfiles,
+        EntryKind::Owned,
+        EntryKind::Unit,
+        EntryKind::Finish,
+    ];
+
+    fn recorded(kind: u16) -> bool {
+        RECORDED.iter().any(|&k| k as u16 == kind)
+    }
+
+    /// A run record (#3342): where each entry the last run of one command
+    /// in one directory read or wrote lies, by key, as rustc's on-disk
+    /// query cache keeps each result's position in one index
+    /// (`OnDiskCache::query_result_index`) and ninja loads its deps log
+    /// once per build. A lookup the record answers reads no index page and
+    /// takes no shard lock, so a warm run opens index pages only for the
+    /// keys it did not read last time: the changed units. Without it a
+    /// warm run's keys, spread over the index's buckets, read a page per
+    /// bucket, and the buckets grow with every entry the cache holds,
+    /// other toolchains' included.
+    ///
+    /// A recorded location stays valid while its pack lives: packs are
+    /// immutable, rows never move into an existing pack, and a frame is
+    /// readable once its row committed. A pack a merge or collection
+    /// removed is a miss of the record, and the index answers. A key
+    /// another run wrote again lies elsewhere now; the record still reads
+    /// the old bytes, which [`RECORDED`] admits only for kinds where that
+    /// costs a recompute. Cost: one read of the record, its rows decoded
+    /// once; one write at settlement when the run's set differs from it.
+    pub(super) struct Record {
+        dir: PathBuf,
+        name: String,
+        /// The shard whose running total counts the record's bytes
+        /// ([`shard_of`] of its name), as a pack's home shard counts its.
+        shard: u8,
+        /// The record the last run left, read on the first lookup.
+        loaded: std::sync::OnceLock<Entries>,
+        /// Each key this run read or published, with its location.
+        seen: Mutex<Entries>,
+    }
+
+    impl Record {
+        fn loaded(&self) -> &Entries {
+            self.loaded.get_or_init(|| {
+                let path = self.dir.join(&self.name);
+                // A record in use is marked so, as a pack is
+                // ([`Store::mark_pack`]): a collection removes those no run
+                // used for [`RECORD_AGE`].
+                if let Ok(file) = File::options().write(true).open(&path)
+                    && file
+                        .metadata()
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > USE_MARK_AGE))
+                {
+                    let _ = file.set_modified(SystemTime::now());
+                }
+                read_small(&path, MAX_INDEX)
+                    .ok()
+                    .flatten()
+                    .and_then(|bytes| unframe(*RECORD_MAGIC, &bytes, record_len).ok())
+                    .map_or_else(Entries::new, |(rows, _)| rows)
+            })
+        }
+
+        fn seen(&self) -> MutexGuard<'_, Entries> {
+            self.seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+    }
+
+    /// How long a run record no run used stays: a collection removes it
+    /// after, so records of commands no longer run do not pile up.
+    const RECORD_AGE: std::time::Duration = std::time::Duration::from_hours(7 * 24);
+
+    /// A run record's length for `count` rows.
+    fn record_len(count: usize) -> Option<usize> {
+        count.checked_mul(ROW)?.checked_add(HEADER)
+    }
     const HEAD_MAGIC: &[u8; 8] = b"HDHEAD01";
     const TABLE_MAGIC: &[u8; 8] = b"HDPKTB01";
     const FOOT_MAGIC: &[u8; 8] = b"HDFOOT01";
@@ -1109,6 +1226,8 @@ mod packed {
         /// When the store was made: a pack it reads that was last used
         /// before is marked used ([`Store::mark_pack`]).
         start: SystemTime,
+        /// This run's record ([`Record`]), when the caller names the run.
+        pub(super) record: Option<Record>,
         /// Called at a collection's walk and a rewrite's copy, so a test can
         /// act while one is in progress.
         #[cfg(test)]
@@ -1291,7 +1410,14 @@ mod packed {
         page_bytes: [u64; SHARDS as usize],
         /// Each shard's index bytes.
         index: [u64; SHARDS as usize],
-        /// Managed bytes: final packs and the index's files.
+        /// The run records' bytes ([`Record`]), by the shard that counts
+        /// each.
+        records: [u64; SHARDS as usize],
+        /// The run records no run used for [`RECORD_AGE`], by shard, with
+        /// their bytes: a collection removes them.
+        stale_records: Vec<(u8, u64, PathBuf)>,
+        /// Managed bytes: final packs, the index's files and the run
+        /// records.
         total: u64,
     }
 
@@ -3413,6 +3539,7 @@ mod packed {
                 published: AtomicU32::new(0),
                 active: Mutex::new(None),
                 start: SystemTime::now(),
+                record: None,
                 rooted: AtomicBool::new(false),
                 claims: Mutex::new(BTreeMap::new()),
                 claiming: false,
@@ -3821,6 +3948,9 @@ mod packed {
             use hd_base::trace::{Wait, wait};
             self.used.store(1, Ordering::Relaxed);
             let k = (kind as u16, key.0);
+            if let Some(bytes) = self.recorded_get(k) {
+                return Some(bytes);
+            }
             let (loc, pack) = {
                 let mut guard = wait(Wait::CacheGet, || self.state(shard_of(key.0)));
                 let state = Self::snapshot(&mut guard);
@@ -3831,6 +3961,33 @@ mod packed {
                 }
                 (loc, pack)
             };
+            let bytes = Self::read_at(&pack, loc)?;
+            if let Some(record) = self.record.as_ref().filter(|_| recorded(k.0)) {
+                record.seen().insert(k, loc);
+            }
+            Some(bytes)
+        }
+
+        /// `key`'s entry at the location this run's record holds for it,
+        /// marking its use as [`Store::get`] does; `None` when the record
+        /// has none, or its pack is gone or shorter.
+        fn recorded_get(&self, k: Key) -> Option<Arc<[u8]>> {
+            let record = self.record.as_ref().filter(|_| recorded(k.0))?;
+            let loc = *record.loaded().get(&k)?;
+            let pack = self.pack(loc.pack).ok()?;
+            let bytes = Self::read_at(&pack, loc)?;
+            let at = unix_now();
+            if at.saturating_sub(loc.used) > USE_MARK_AGE.as_secs() {
+                let mut guard = self.state(shard_of(k.1));
+                Self::snapshot(&mut guard).touched.insert(k, at);
+            }
+            record.seen().insert(k, loc);
+            Some(bytes)
+        }
+
+        /// The entry at `loc` in `pack`, read straight into its shared
+        /// buffer.
+        fn read_at(pack: &files::Shared, loc: Location) -> Option<Arc<[u8]>> {
             let end = loc.offset.checked_add(loc.len)?;
             let len = pack.len.load(Ordering::Relaxed);
             // A pack a run beside this one appends to (#2842) may have grown
@@ -4079,6 +4236,13 @@ mod packed {
             new: bool,
         ) -> io::Result<()> {
             let id = lease.id;
+            let published: Vec<(Key, Location)> = match &self.record {
+                Some(_) => (rows.values().flatten())
+                    .filter(|(k, _)| recorded(k.0))
+                    .map(|(k, l)| (*k, *l))
+                    .collect(),
+                None => Vec::new(),
+            };
             let home_rows = rows.remove(&home).unwrap_or_default();
             self.commit_shard(
                 home,
@@ -4106,6 +4270,9 @@ mod packed {
                         Ok(())
                     },
                 )?;
+            }
+            if let Some(record) = &self.record {
+                record.seen().extend(published);
             }
             Ok(())
         }
@@ -4865,6 +5032,32 @@ mod packed {
                     inv.abandoned.push(e.path());
                 }
             }
+            let runs = self.root.join("runs");
+            if is_real_dir(&runs) {
+                count!(dirs_listed, 1);
+                // cost: O(run records), in a collection only.
+                for e in std::fs::read_dir(runs)? {
+                    count!(entries_listed, 1);
+                    let e = e?;
+                    let name = e.file_name();
+                    let Some(id) = name.to_str().and_then(|n| u128::from_str_radix(n, 16).ok())
+                    else {
+                        continue;
+                    };
+                    if e.file_type()?.is_file()
+                        && let Some(meta) = len(&e)?
+                    {
+                        let shard = shard_of(id);
+                        inv.total = inv.total.saturating_add(meta.len());
+                        inv.records[usize::from(shard)] += meta.len();
+                        let stale = (meta.modified())
+                            .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > RECORD_AGE));
+                        if stale {
+                            inv.stale_records.push((shard, meta.len(), e.path()));
+                        }
+                    }
+                }
+            }
             let claims = self.root.join("claims");
             if is_real_dir(&claims) {
                 count!(dirs_listed, 1);
@@ -5478,8 +5671,17 @@ mod packed {
             for shard in self.touched_shards() {
                 self.commit_shard(shard, 0, || Ok(()), |_| Ok(()))?;
             }
-            let inv = self.walk()?;
+            let mut inv = self.walk()?;
             let before = inv.total;
+            // The run records no run used for [`RECORD_AGE`] go, so the
+            // records of commands no longer run do not pile up; the walk's
+            // one listing of `runs/` found them.
+            for (shard, len, path) in std::mem::take(&mut inv.stale_records) {
+                if files::remove(&path).is_ok() {
+                    inv.total = inv.total.saturating_sub(len);
+                    inv.records[usize::from(shard)] -= len;
+                }
+            }
             let (mut entries, consistent) = self.read_all()?;
             // A row past its walked pack is dead for good: packs are
             // immutable. One naming a pack the walk missed may be newer
@@ -5496,7 +5698,10 @@ mod packed {
                 }
                 fits
             });
-            let victims = Self::victims(&entries, cap, &inv.page_bytes);
+            // The run records stay until they age out: the rows fit what
+            // they leave of the cap.
+            let records = inv.records.iter().sum::<u64>();
+            let victims = Self::victims(&entries, cap.saturating_sub(records), &inv.page_bytes);
             for (key, _) in &victims {
                 entries.remove(key);
             }
@@ -5564,14 +5769,16 @@ mod packed {
             let after = self.walk()?;
             let mut total = 0_u64;
             for shard in 0..SHARDS {
-                let homes = after.packs.keys().any(|&id| shard_of(id) == shard);
+                let homes = after.packs.keys().any(|&id| shard_of(id) == shard)
+                    || after.records[usize::from(shard)] > 0;
                 if !homes && !self.log_path(shard).exists() {
                     continue;
                 }
                 let mut txn = self.open_shard(shard)?;
                 // The shard's log and index, the packs it tracks or would,
-                // and the packs published into its table since the walk.
-                let mut bytes = after.index[usize::from(shard)];
+                // the packs published into its table since the walk, and
+                // the run records it counts.
+                let mut bytes = after.index[usize::from(shard)] + after.records[usize::from(shard)];
                 bytes += after
                     .packs
                     .iter()
@@ -5821,6 +6028,66 @@ mod packed {
                 return 0;
             }
             self.walk().map_or(0, |inv| inv.total)
+        }
+
+        /// Names this run for its record ([`Record`]): `name` is the
+        /// caller's, the same for each run of one command in one place.
+        pub(super) fn with_record(&mut self, name: Hash128) {
+            self.record = Some(Record {
+                dir: self.root.join("runs"),
+                name: format!("{:032x}", name.0),
+                shard: shard_of(name.0),
+                loaded: std::sync::OnceLock::new(),
+                seen: Mutex::new(Entries::new()),
+            });
+        }
+
+        /// Writes this run's record when its set of keys and locations
+        /// differs from the one it read, so a warm run that changed
+        /// nothing writes nothing. A failed write leaves the old record,
+        /// which is only ever a hint. Cost: one file of a row per key the
+        /// run used, written whole.
+        pub(super) fn write_record(&self) {
+            let Some(record) = &self.record else { return };
+            let seen = std::mem::take(&mut *record.seen());
+            if seen.is_empty() || record.loaded.get() == Some(&seen) {
+                return;
+            }
+            let Some(len) = record_len(seen.len()).filter(|&l| l <= MAX_INDEX) else {
+                return;
+            };
+            let bytes = frame(*RECORD_MAGIC, &seen, len, 0);
+            let path = record.dir.join(&record.name);
+            let old = std::fs::symlink_metadata(&path).map_or(0, |m| m.len());
+            let written = replace_file(&record.dir, &record.name, &bytes).or_else(|e| {
+                if e.kind() != io::ErrorKind::NotFound {
+                    return Err(e);
+                }
+                std::fs::create_dir_all(&record.dir)?;
+                replace_file(&record.dir, &record.name, &bytes)
+            });
+            if written.is_err() {
+                return;
+            }
+            // The cap counts the record, so settlement and collection
+            // hold the whole cache under it: its shard's total moves by
+            // the bytes the write added or took. Two runs of one command
+            // that write at once may count one write twice; the next
+            // collection's walk sets the total from the files.
+            let new = bytes.len() as u64;
+            let (grew, shrank) = (new.saturating_sub(old), old.saturating_sub(new));
+            let _ = self.commit_shard(
+                record.shard,
+                grew,
+                || Ok(()),
+                |shard| {
+                    if shrank > 0 {
+                        shard.removed(shrank)
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
         }
 
         pub(super) fn was_used(&self) -> bool {
@@ -7998,6 +8265,138 @@ mod packed {
             for counts in [small, large] {
                 assert!(counts.pages_read <= 64 + 2, "{counts:?}");
             }
+        }
+
+        /// A run's record (#3342): a warm run that reads the `n` keys its
+        /// last run read and `NEW` keys an edit made reads index pages for
+        /// the new keys alone, at a program of 200 and 2,000 keys, beside
+        /// no other entries and beside 20,000 of another toolchain. Without
+        /// a record the same run reads a page per bucket its keys reach,
+        /// which grows with the entries the cache holds.
+        #[test]
+        fn a_warm_run_reads_index_pages_only_for_keys_its_record_lacks() {
+            const NEW: u128 = 3;
+            // Keys spread over every shard and bucket, as content hashes are.
+            let spread =
+                |k: u128| Hash128(k.wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835));
+            let entry = |k: u128| (EntryKind::Check, spread(k), Arc::from(&[5_u8; 8][..]));
+            let run = |n: u128, others: u128, record: bool| {
+                let root = scratch(&format!("record-{n}-{others}-{record}"));
+                let other: Vec<_> = (0..others).map(|k| entry(1 << 64 | k)).collect();
+                for part in other.chunks(4096) {
+                    Store::new(&root).publish(part).unwrap();
+                }
+                let program: Vec<_> = (0..n).map(entry).collect();
+                Store::new(&root).publish(&program).unwrap();
+                let open = || {
+                    let disk = DiskStore::new(root.clone());
+                    if record {
+                        disk.with_record(Hash128(7))
+                    } else {
+                        disk
+                    }
+                };
+                {
+                    let disk = open();
+                    for k in 0..n {
+                        assert!(disk.get(EntryKind::Check, &spread(k)).is_some());
+                    }
+                }
+                let edit: Vec<_> = (0..NEW).map(|k| entry(1 << 65 | k)).collect();
+                Store::new(&root).publish(&edit).unwrap();
+                cost::take();
+                {
+                    let disk = open();
+                    for k in (0..n).chain((0..NEW).map(|k| 1 << 65 | k)) {
+                        assert!(disk.get(EntryKind::Check, &spread(k)).is_some());
+                    }
+                }
+                cost::take()
+            };
+            for (n, others) in [(200, 0), (200, 20_000), (2_000, 0), (2_000, 20_000)] {
+                let counts = run(n, others, true);
+                eprintln!("{n} keys, {others} others: {counts:?}");
+                assert!(
+                    counts.pages_read <= u64::try_from(NEW).unwrap(),
+                    "{n} {others}: {counts:?}"
+                );
+            }
+            let without = run(2_000, 20_000, false);
+            eprintln!("no record: {without:?}");
+            assert!(without.pages_read > 100, "{without:?}");
+        }
+
+        /// A collection removes the run records no run used for a week and
+        /// keeps the rest; a run that reads an old record marks it used.
+        #[test]
+        fn a_collection_removes_run_records_no_run_used_for_a_week() {
+            let root = scratch("record-age");
+            Store::new(&root).publish(&[item(1, b"one")]).unwrap();
+            let used = |name: u128| {
+                let disk = DiskStore::new(root.clone()).with_record(Hash128(name));
+                assert!(disk.get(EntryKind::Check, &Hash128(1)).is_some());
+            };
+            for name in [1, 2, 3] {
+                used(name);
+            }
+            let runs = root.join(NAMESPACE).join("runs");
+            let path = |name: u128| runs.join(format!("{name:032x}"));
+            let old = SystemTime::now() - RECORD_AGE - Duration::from_hours(1);
+            for name in [2, 3] {
+                File::options()
+                    .write(true)
+                    .open(path(name))
+                    .unwrap()
+                    .set_modified(old)
+                    .unwrap();
+            }
+            // Run 3 is used again before the collection.
+            used(3);
+            Store::new(&root).collect(u64::MAX).unwrap();
+            assert!(path(1).exists());
+            assert!(!path(2).exists());
+            assert!(path(3).exists());
+        }
+
+        /// A run record counts in the total the cap holds: a run's write
+        /// adds its bytes to its shard's running total, a rewrite that
+        /// shrinks it takes them off, and a collection's walk counts the
+        /// file. The running total also holds the shard logs, which the
+        /// walk leaves out, so the two differ by the same bytes throughout.
+        #[test]
+        fn a_run_record_counts_in_the_total_the_cap_holds() {
+            let root = scratch("record-total");
+            Store::new(&root)
+                .publish(&[item(1, b"one"), item(2, b"two")])
+                .unwrap();
+            // In the entries' shard, whose log exists already.
+            let name = 7_u128;
+            assert_eq!(shard_of(name), shard_of(1));
+            let run = |keys: &[u128]| {
+                let disk = DiskStore::new(root.clone()).with_record(Hash128(name));
+                for &key in keys {
+                    assert!(disk.get(EntryKind::Check, &Hash128(key)).is_some());
+                }
+            };
+            let path = root
+                .join(NAMESPACE)
+                .join("runs")
+                .join(format!("{name:032x}"));
+            let walked = || Store::new(&root).walk().unwrap().total;
+            let logs = || Store::new(&root).total().unwrap() - walked();
+            let (bare, before) = (walked(), logs());
+            run(&[1, 2]);
+            let two = std::fs::metadata(&path).unwrap().len();
+            assert_eq!(walked(), bare + two);
+            assert_eq!(logs(), before);
+            run(&[1]);
+            let one = std::fs::metadata(&path).unwrap().len();
+            assert!(one < two);
+            assert_eq!(walked(), bare + one);
+            assert_eq!(logs(), before);
+            let collected = Store::new(&root).collect(u64::MAX).unwrap();
+            assert_eq!(collected.before, bare + one);
+            assert_eq!(logs(), Store::new(&root).total().unwrap() - collected.after);
         }
 
         /// Sixteen stores publish at once (#1932), each its own keys in
