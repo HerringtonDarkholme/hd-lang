@@ -52,6 +52,7 @@ pub trait Store {
 #[derive(Clone, Copy)]
 pub struct Scan<'a> {
     pub instance: Hash128,
+    pub args: hd_types::TyList,
     pub body: &'a Body,
     pub scope: Option<(u32, &'a [u32])>,
     pub threads: bool,
@@ -238,6 +239,7 @@ mod tests {
             }
             let effects = Scan {
                 instance: Hash128::default(),
+                args: hd_types::TyList::EMPTY,
                 body: b.body(),
                 scope: Some((1, &subs)),
                 threads: false,

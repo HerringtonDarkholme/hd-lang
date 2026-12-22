@@ -4692,6 +4692,17 @@ impl Run<'_> {
         self.gates.verifies()
     }
 
+    /// A fresh fingerprint must use the same dictionary as a cache hit.
+    /// Release stores whole ownership components with standalone bodies
+    /// (`own::reuse`). Only independent dev entries name argument slots.
+    fn fingerprint_args(&self, args: TyList) -> TyList {
+        if self.summarizes() {
+            TyList::EMPTY
+        } else {
+            args
+        }
+    }
+
     /// Whether the ownership summaries are made and read: the summary
     /// step's gate.
     fn summarizes(&self) -> bool {
@@ -13936,7 +13947,11 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     }
     /// An owned form's comes with the bytes the store holds or was given
     /// (`own::Named`); a body the link changed or generated is encoded.
-    fn body_hash(&self, id: hd_base::InstId) -> Option<(Hash128, Vec<DefId>)> {
+    fn body_hash(
+        &self,
+        id: hd_base::InstId,
+        instance_args: TyList,
+    ) -> Option<(Hash128, Vec<DefId>)> {
         let r = self.run;
         let body = (self.body)(id)?;
         let encoded = |args| {
@@ -13956,7 +13971,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             .get(&at)
             .map(|w| ((w.named.0, w.named.1.to_vec()), w.named.2));
         let Some((wired, args)) = wired else {
-            return encoded(TyList::EMPTY);
+            return encoded(r.fingerprint_args(instance_args));
         };
         debug_assert!(
             encoded(args).as_ref() == Some(&wired),

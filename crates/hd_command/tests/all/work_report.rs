@@ -434,3 +434,48 @@ fn a_cold_check_prints_the_same_at_one_job_and_at_eight() {
     assert_ne!(one.0, Some(0), "{one:?}");
     assert_eq!(run("8"), one);
 }
+
+/// #3359. Beyond the owned-entry depth, the reach and link fingerprints
+/// must still stop at the types in the instance key. Measure the actual
+/// compiler with the fixed program cost subtracted, as in metrics scale.
+#[test]
+fn instance_fingerprints_keep_nested_list_build_work_linear() {
+    let measure = |n: usize| {
+        let dir = package(&format!("work-instance-keys-{n}"));
+        let work = dir.join("work.json");
+        let build = || {
+            let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
+                .env("HD_CACHE", dir.cache())
+                .env("HD_JOBS", "1")
+                .env("HD_WORK", &work)
+                .current_dir(&dir)
+                .arg("build")
+                .output()
+                .expect("run hd");
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        build();
+        let (_, template) =
+            include_str!("../../../../bench/metrics/fixtures/scale/list-type-nest.hd.tmpl")
+                .split_once('\n')
+                .expect("scale template header");
+        let source = template
+            .replace("{{rep List[}}", &"List[".repeat(n))
+            .replace("{{rep [}}", &"[".repeat(n))
+            .replace("{{rep ]}}", &"]".repeat(n));
+        std::fs::write(dir.join("src/main.hd"), source).expect("write");
+        build();
+        counter(&std::fs::read_to_string(&work).expect("report"), "hashes")
+    };
+    let fixed = measure(0);
+    let small = measure(16) - fixed;
+    let large = measure(64) - fixed;
+    assert!(
+        large * 2 <= small * 9,
+        "16 levels: {small}, 64 levels: {large}"
+    );
+}

@@ -4097,6 +4097,7 @@ impl Cx<'_> {
         let scope = own_sub.zip(subs.as_ref().map(|s| s.as_slice()));
         let input = effects::Scan {
             instance: self.out.table.key[id.idx()],
+            args,
             body,
             scope,
             threads,
