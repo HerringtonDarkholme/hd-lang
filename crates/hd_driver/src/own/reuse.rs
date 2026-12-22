@@ -98,13 +98,17 @@ pub enum Kind {
     Caller,
     /// A non-std declaration the passes could read, by path hash,
     /// answered by its deep hash (`unit_decls::Decls::rows`, #3342): a
-    /// declaration a body, a body it read or its output names.
+    /// declaration the output names or a type argument reaches.
     Decl,
+    /// The declarations a non-std checked body the passes started from
+    /// or read names, by the body's path hash, answered by their digest
+    /// ([`Run::body_decls`], #3342).
+    BodyDecls,
 }
 
 impl Kind {
     /// Every kind, in its wire order.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -116,6 +120,7 @@ impl Kind {
         Kind::Constants,
         Kind::Caller,
         Kind::Decl,
+        Kind::BodyDecls,
     ];
 
     /// Whether the passes over a component write this entry of a member:
@@ -169,9 +174,9 @@ fn record(kind: Kind, node: Node, id: Hash128, k: u32, answer: impl FnOnce() -> 
 }
 
 /// Records the declarations `rows` ([`Run::decl_rows`]) for the
-/// innermost recording, each with its deep hash; `None`, a declaration
-/// with no wire form, keeps it from being stored.
-fn note_decls(rows: Option<Vec<(Hash128, Hash128)>>) {
+/// innermost recording, each with its deep hash or digest; `None`, a
+/// declaration with no wire form, keeps it from being stored.
+fn note_decls(rows: Option<super::DeclRows>) {
     let Some(rows) = rows else {
         LOGS.with_borrow_mut(|logs| {
             if let Some(log) = logs.last_mut() {
@@ -180,8 +185,11 @@ fn note_decls(rows: Option<Vec<(Hash128, Hash128)>>) {
         });
         return;
     };
-    for (path, deep) in rows {
+    for (path, deep) in rows.decls {
         note_program(Kind::Decl, path, deep);
+    }
+    for (path, digest) in rows.bodies {
+        note_program(Kind::BodyDecls, path, digest);
     }
 }
 
@@ -449,6 +457,7 @@ fn unchanged(
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
         Kind::Caller => Some(env.caller_answer(ask.id).1),
         Kind::Decl => env.run.decls(p).deep_at(ask.id),
+        Kind::BodyDecls => (p.bodies.all.get(&ask.id)).and_then(|b| env.run.body_decls(p, b)),
         Kind::Constants => (p.bodies.all.get(&ask.id))
             .and_then(|b| b.wire.as_ref())
             .and_then(|(m, ..)| env.run.module_constants(*m))

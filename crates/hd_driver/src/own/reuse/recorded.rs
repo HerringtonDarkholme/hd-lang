@@ -251,9 +251,12 @@ impl Recorded {
                 )))
             }
             // Asked of the environment and the program (`unchanged`).
-            Kind::ReturnLoan | Kind::Body | Kind::Constants | Kind::Caller | Kind::Decl => {
-                Hash128::default()
-            }
+            Kind::ReturnLoan
+            | Kind::Body
+            | Kind::Constants
+            | Kind::Caller
+            | Kind::Decl
+            | Kind::BodyDecls => Hash128::default(),
         }
     }
 }

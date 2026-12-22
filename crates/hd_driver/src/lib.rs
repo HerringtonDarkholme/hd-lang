@@ -1285,6 +1285,9 @@ struct BodyForms {
     /// The body's TIR hash, read from its bytes once per run
     /// ([`LazyBody::tir_hash`]).
     tir: OnceLock<Option<Hash128>>,
+    /// The digest of the declarations the body's bytes name, once per run
+    /// ([`Run::body_decls`]).
+    decls: OnceLock<Option<Hash128>>,
 }
 
 impl std::ops::Deref for LazyBody {

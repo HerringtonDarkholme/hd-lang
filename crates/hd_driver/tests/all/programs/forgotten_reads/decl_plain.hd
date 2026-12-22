@@ -1,0 +1,6 @@
+pub struct Outer:
+    pub items: List[i32]
+    pub n: i32
+
+pub fn make() -> Outer:
+    Outer { items: [1], n: 2 }

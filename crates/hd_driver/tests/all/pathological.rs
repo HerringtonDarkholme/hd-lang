@@ -7164,21 +7164,23 @@ fn user_file_is_lexed_once_per_run() {
 /// A call chain `n` levels deep whose every level passes a new closure,
 /// capturing the level's `fn` parameter and a counted string, to the
 /// level below, which only calls it: each closure's environment may live
-/// in its maker's frame (#2918).
+/// in its maker's frame (#2918). Each chain names its levels apart
+/// (`c{n}_level{i}`): the builds share a warm store, and a level the same
+/// in two chains would be owned once, by the first (#3342).
 fn closure_env_chain(n: usize) -> String {
-    let mut s = String::from(
-        "use std.meta.inline\n\n@inline(.Never)\nfn level0(f: fn(i64) -> i64, label: string) -> i64:\n    f(i64(label.len()))\n",
+    let mut s = format!(
+        "use std.meta.inline\n\n@inline(.Never)\nfn c{n}_level0(f: fn(i64) -> i64, label: string) -> i64:\n    f(i64(label.len()))\n",
     );
     for i in 1..=n {
         let _ = write!(
             s,
-            "\n@inline(.Never)\nfn level{i}(f: fn(i64) -> i64, label: string) -> i64:\n    level{}(fn(y: i64) -> i64: f(y) + i64(label.len()), label) + 1\n",
+            "\n@inline(.Never)\nfn c{n}_level{i}(f: fn(i64) -> i64, label: string) -> i64:\n    c{n}_level{}(fn(y: i64) -> i64: f(y) + i64(label.len()), label) + 1\n",
             i - 1
         );
     }
     let _ = write!(
         s,
-        "\npub fn main() -> void $ Console:\n    label := [\"a\", \"b\"].join(\"\")\n    println(level{n}(fn(x: i64) -> i64: x + 1, label))\n"
+        "\npub fn main() -> void $ Console:\n    label := [\"a\", \"b\"].join(\"\")\n    println(c{n}_level{n}(fn(x: i64) -> i64: x + 1, label))\n"
     );
     s
 }

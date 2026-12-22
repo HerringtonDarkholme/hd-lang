@@ -5691,7 +5691,7 @@ impl Run<'_> {
     /// The owned form an `owned` entry's sections hold, while the bodies
     /// it read are unchanged.
     fn owned_from(&self, p: &ProgramTables, sections: &[super::CacheSection]) -> Option<Stored> {
-        let [hash, wire, reads, decls] = sections else {
+        let [hash, wire, reads, decls, bodies] = sections else {
             return None;
         };
         for (path, then) in hash_rows(reads)? {
@@ -5703,6 +5703,11 @@ impl Run<'_> {
         if !decls.is_empty() && !self.decls(p).unchanged(hash_rows(decls)?) {
             return None;
         }
+        for (path, then) in hash_rows(bodies)? {
+            if self.body_decls(p, p.bodies.all.get(&path)?)? != then {
+                return None;
+            }
+        }
         let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
         let (body, names) =
             hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms)?;
@@ -5713,9 +5718,10 @@ impl Run<'_> {
     /// passes read (`reads`) other than std's, which the toolchain hash
     /// covers, and its own, which the key holds: none for a std body.
     /// With them, the declarations those passes could read
-    /// ([`Run::decl_rows`]), each by its deep hash, which a later build
-    /// compares as it compares the bodies. Gives the stored bytes'
-    /// [`Named`], `None` when nothing is stored.
+    /// ([`Run::decl_rows`]), the form's own by deep hash and each body's
+    /// by its digest, which a later build compares as it compares the
+    /// bodies. Gives the stored bytes' [`Named`], `None` when nothing is
+    /// stored.
     pub(super) fn store_owned(
         &self,
         p: &ProgramTables,
@@ -5757,15 +5763,13 @@ impl Run<'_> {
         // std body's owned form.
         let (wire, names) =
             hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms).ok()?;
-        let decls = self.decl_rows(p, &[n], &reads, &self.path_hashes(&names))?;
-        let decls: Vec<u8> = (decls.iter())
-            .flat_map(|(path, then)| [path.0.to_le_bytes(), then.0.to_le_bytes()])
-            .flatten()
-            .collect();
+        let [decls, bodies] = self
+            .decl_rows(p, &[n], &reads, &self.path_hashes(&names))?
+            .sections();
         self.put(
             hd_cache::EntryKind::Owned,
             key,
-            &[&hash.0.to_le_bytes(), &wire, &rows, &decls],
+            &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies],
         );
         Some(named(&wire, &names))
     }
@@ -5793,37 +5797,81 @@ impl Run<'_> {
     }
 
     /// The declarations the passes that made node `n`'s owned form could
-    /// read (#3342), each by path hash and deep hash
-    /// ([`unit_decls::Decls::rows`]): those its checked body, every body
-    /// they read (`reads`, which the inliner and the folds copied from)
-    /// and the form itself (`out`, its wire form's paths) name, and its
-    /// type arguments. A declaration's deep hash covers what it reaches:
-    /// its signature's types, their fields, and each impl that names it
-    /// or them, so impl selection, `has_drop`, layouts and inferred rows
-    /// read nothing outside them. `None` when one has no wire form.
-    /// Cost: one path row per path each body's tables hold, and one
-    /// probe per declaration and ancestor.
+    /// read (#3342), in two parts. `decls`: each declaration the form
+    /// itself names (`out`, its wire form's paths) or its type arguments
+    /// reach, by path hash and deep hash ([`unit_decls::Decls::rows`]).
+    /// `bodies`: each non-std checked body the form was made from, its
+    /// node's and every body the inliner and the folds read (`reads`),
+    /// by path hash and [`Run::body_decls`], the digest of the
+    /// declarations its tables name. A declaration's deep hash covers
+    /// what it reaches: its signature's types, their fields, and each
+    /// impl that names it or them, so impl selection, `has_drop`, layouts
+    /// and inferred rows read nothing outside them. `None` when a
+    /// declaration has no wire form.
+    ///
+    /// A body read stands as one row, not as one per path its tables
+    /// hold: either goes stale on the same edits, and a lifted generic
+    /// local function's instance, whose node is its item's, would
+    /// otherwise copy the item's every path into each instance's record,
+    /// quadratic in a body of n instances (the scale check's
+    /// `generic-local-fns`). rustc's dependency graph does the same: a
+    /// query's record holds the fingerprint of each query it read, not
+    /// that query's own inputs. Cost: one probe per path `out` names and
+    /// per ancestor of a type argument's declaration, and one row per
+    /// body, whose digest is made once per run.
     pub(super) fn decl_rows(
         &self,
         p: &ProgramTables,
         nodes: &[Node],
         reads: &[DefId],
         out: &[Hash128],
-    ) -> Option<Vec<(Hash128, Hash128)>> {
-        let mut named: Vec<Hash128> = out.to_vec();
+    ) -> Option<DeclRows> {
         let mut tys = Vec::new();
         for &(_, args) in nodes {
             tys.extend_from_slice(self.pool.list_items(args));
         }
+        let decls = self
+            .decls(p)
+            .rows(&self.names(), out.iter().copied(), &tys)?;
+        let mut bodies = Vec::new();
         for &d in nodes.iter().map(|(d, _)| d).chain(reads) {
-            let wire = p
-                .body_entry(self.paths.hash(hd_base::PathId::from_raw(d.raw())), d)
-                .and_then(|b| b.wire.as_ref());
-            if let Some((_, entry, at)) = wire {
-                named.extend(hd_tir::wire::body_path_hashes(entry.get(at.clone())?)?);
+            // A std body names only std's declarations, which the
+            // toolchain hash covers, but in a build of std itself.
+            if self.package != "std" && self.is_std_def(d) {
+                continue;
             }
+            let path = self.paths.hash(hd_base::PathId::from_raw(d.raw()));
+            // A bodyless callee is a declaration, and a body built in this
+            // run has no bytes for a later build to find.
+            let Some(lazy) = p.bodies.all.get(&path).filter(|b| b.wire.is_some()) else {
+                continue;
+            };
+            bodies.push((path, self.body_decls(p, lazy)?));
         }
-        self.decls(p).rows(&self.names(), named, &tys)
+        bodies.sort_stable_by_key(|&(path, _)| path.0);
+        bodies.dedup();
+        Some(DeclRows { decls, bodies })
+    }
+
+    /// The digest of the declarations checked body `lazy`'s stored tables
+    /// name, each by its deep hash ([`unit_decls::Decls::rows`]), once per
+    /// run: what a [`DeclRows`] body row records and a later build
+    /// compares. `None` when the body has no bytes or a declaration it
+    /// names has no wire form. Cost: one hash per path row of its tables
+    /// and one probe per path, on its first ask.
+    pub(super) fn body_decls(&self, p: &ProgramTables, lazy: &LazyBody) -> Option<Hash128> {
+        *lazy.decls.get_or_init(|| {
+            let (_, entry, at) = lazy.wire.as_ref()?;
+            let paths = hd_tir::wire::body_path_hashes(entry.get(at.clone())?)?;
+            let rows = self.decls(p).rows(&self.names(), paths, &[])?;
+            let mut k = StableHasher::new("body-declarations-v1");
+            k.len(rows.len());
+            for (path, deep) in rows {
+                k.hash(path);
+                k.hash(deep);
+            }
+            Some(k.finish())
+        })
     }
 
     /// Node `n`'s store probe for [`Run::owned_bottom_up`], or `None` when
@@ -6387,6 +6435,27 @@ pub(super) type Stored = (Body, Hash128, Named);
 /// was just given: a dev link's unit key reads them ([`Wire`]) instead of
 /// encoding the body again.
 pub(super) type Named = (Hash128, Box<[DefId]>);
+
+/// The declarations an owned form's passes could read ([`Run::decl_rows`]):
+/// those it names by deep hash, and the bodies it was made from by the
+/// digest of the declarations each names ([`Run::body_decls`]).
+pub(super) struct DeclRows {
+    pub(super) decls: Vec<(Hash128, Hash128)>,
+    pub(super) bodies: Vec<(Hash128, Hash128)>,
+}
+
+impl DeclRows {
+    /// The rows as two sections of 32-byte rows, for an `owned` entry.
+    fn sections(&self) -> [Vec<u8>; 2] {
+        let bytes = |rows: &[(Hash128, Hash128)]| -> Vec<u8> {
+            (rows.iter())
+                .flat_map(|(path, then)| [path.0.to_le_bytes(), then.0.to_le_bytes()])
+                .flatten()
+                .collect()
+        };
+        [bytes(&self.decls), bytes(&self.bodies)]
+    }
+}
 
 /// [`Named`] of an owned form's bytes `wire`, whose tables name `paths`.
 /// The 32-byte rows of a stored section, each two hashes: a path and
