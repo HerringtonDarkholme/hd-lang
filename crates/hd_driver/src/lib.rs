@@ -5033,12 +5033,16 @@ impl Run<'_> {
     }
 
     fn put(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]]) {
+        self.put_flagged(kind, key, sections, 0);
+    }
+
+    fn put_flagged(&self, kind: EntryKind, key: Hash128, sections: &[&[u8]], flags: u32) {
         if self.host.std.has_read_errors() {
             self.host.store.abandon(kind, &key);
             return;
         }
         let s: Vec<(u16, u32, &[u8])> = (0u16..).zip(sections).map(|(i, b)| (i, 0, *b)).collect();
-        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, 0, &s);
+        let bytes = hd_cache::encode_entry(kind, LAYOUT, key, self.toolchain, flags, &s);
         self.host.store.put(kind, &key, &bytes);
     }
 
@@ -14010,7 +14014,12 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let Some(tys) = self.write_tys(tys, &[]) else {
             return;
         };
-        self.run.put(EntryKind::Finish, key, &[&tys, bytes]);
+        self.run.put_flagged(
+            EntryKind::Finish,
+            key,
+            &[&tys, bytes],
+            hd_cache::store::PROGRAM_PACK,
+        );
     }
     fn report_loans(&self, derived: Vec<String>, reused: usize) {
         let mut c = lock(&self.run.counters);
@@ -14038,6 +14047,14 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     }
     fn put_finished(&self, key: Hash128, bytes: &[u8]) {
         self.run.put(EntryKind::Finish, key, &[bytes]);
+    }
+    fn put_object_pack(&self, key: Hash128, bytes: &[u8]) {
+        self.run.put_flagged(
+            EntryKind::Finish,
+            key,
+            &[bytes],
+            hd_cache::store::PROGRAM_PACK,
+        );
     }
     fn report_finished(&self, ran: Vec<String>, reused: usize) {
         let mut c = lock(&self.run.counters);

@@ -562,6 +562,10 @@ pub enum EntryError {
     Section,
 }
 
+/// A per-program link cache, replaced wholesale on each update. This
+/// storage hint leaves the entry and index formats readable by older hd.
+pub const PROGRAM_PACK: u32 = 1;
+
 fn le<const N: usize>(b: &[u8], at: usize) -> Result<[u8; N], EntryError> {
     b.get(at..at + N)
         .and_then(|s| s.try_into().ok())
@@ -571,8 +575,9 @@ fn le<const N: usize>(b: &[u8], at: usize) -> Result<[u8; N], EntryError> {
 /// Checks and splits an entry into its header and section payloads.
 pub type Sections<'a> = Vec<(SectionEntry, &'a [u8])>;
 
-/// Checks and splits an entry.
-pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryError> {
+/// Reads only the fixed-size header for storage decisions. Consumers
+/// of the payload still validate the entire entry through `decode_entry`.
+pub(crate) fn decode_header(bytes: &[u8]) -> Result<EntryHeader, EntryError> {
     if bytes.len() < HEADER_LEN {
         return Err(EntryError::Short);
     }
@@ -583,7 +588,7 @@ pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryEr
     let kind = *EntryKind::ALL
         .get(kind_n as usize)
         .ok_or(EntryError::Kind)?;
-    let h = EntryHeader {
+    Ok(EntryHeader {
         kind,
         layout: u16::from_le_bytes(le(bytes, 6)?),
         key: Hash128(u128::from_le_bytes(le(bytes, 8)?)),
@@ -592,7 +597,12 @@ pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryEr
         checksum: u64::from_le_bytes(le(bytes, 48)?),
         nsections: u32::from_le_bytes(le(bytes, 56)?),
         flags: u32::from_le_bytes(le(bytes, 60)?),
-    };
+    })
+}
+
+/// Checks and splits an entry.
+pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryError> {
+    let h = decode_header(bytes)?;
     let body = &bytes[HEADER_LEN..];
     if body.len() as u64 != h.payload_len || checksum(body) != h.checksum {
         return Err(EntryError::Checksum);

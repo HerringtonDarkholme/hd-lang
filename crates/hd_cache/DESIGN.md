@@ -917,7 +917,8 @@ reads the files its replayed diagnostics are located in.
 
 ### 5.7 Eviction And The Size Cap
 
-The disk store caps `obj/` at 10 GiB by default, evicting
+The disk store removes idle entries even below the size cap. It caps
+`obj/` at 10 GiB by default, evicting
 least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
 
 - **Entry recency.** A packed entry's last-use timestamp is refreshed when
@@ -928,6 +929,29 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   its available cap. Dead records/orphan bytes alone do not evict a live set
   that already fits. A command's own eviction (below) orders whole packs
   by file mtime instead.
+- **Age before size.** A collection drops ordinary entries only as a
+  group for age. Any use in the last 30 days keeps the toolchain's whole
+  group eligible for reuse. A program's object and loan packs each
+  expire after 30 days without use, even under an active toolchain.
+  Size eviction still applies to the survivors. After age eviction the
+  fold resets each shard to the bucket count a fresh index would need
+  at its normal load, at least one bucket. This avoids paying for a
+  retired toolchain's empty buckets on later lookups.
+- **Finding idle toolchains.** A command requests collection when the
+  last collection is over seven days old, or before the first collection
+  when the index directory is over 30 days old. This takes at most two
+  metadata lookups. Like Cargo's shared-storage collector, hd keeps a
+  group alive while any member is recent. Cargo tracks owners in its
+  database. To avoid a second index, hd pays more at collection time.
+  If any row is old, it sorts rows by pack and offset and reads each
+  frame's fixed header for the toolchain ID. An inconsistent inventory
+  or a failed pack read skips age eviction for this collection.
+- **Replaceable program packs.** Each flagged object or loan entry
+  occupies one immutable frame in its own pack. A zero creation time
+  keeps it out of ordinary merges. The writer publishes the replacement
+  row under the home shard lock before reclaiming the previous pack.
+  It checks that the old footer names only that key. A lease, a failed
+  unlink or an interrupted cleanup leaves the file for a later collection.
 - **Physical accounting.** Final pack files, including dead/unindexed
   records, and the index count toward the compiled-data cap. Pending leased
   writes and the 32-byte lock are not
@@ -953,7 +977,7 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   takes is dropped with its lease. An older reader can retain the old
   descriptor; Windows may postpone deletion until that descriptor closes,
   and a later collection retries it.
-- **Bounded pack count.** Every command that publishes adds a pack, so its
+- **Ordinary pack count.** Each ordinary publication adds a pack, so its
   settlement merges small packs without a walk: the pack table (in the
   index, read only by a publishing run) groups packs under 8 MiB by power
   of two, and once a class holds four, their live frames, found from each
@@ -990,8 +1014,8 @@ least-recently-used entries (`cli.cache.obj.cap`, `cli.cache.obj.evict`).
   this is coarser than the collection's row order. When the index and
   logs alone pass 90% of the cap, no pack eviction reaches it, and the
   command asks for a collection, as it does when the total is unknown.
-  Cost: each pack table and one `stat` per tracked pack, a count the
-  merges bound; the victims' footers and pages, one commit per shard,
+  Cost: each pack table and one `stat` per tracked pack, including the
+  separate program packs; the victims' footers and pages, one commit per shard,
   and an unlink per victim. Nothing when under the cap.
 - **A command never walks.** A command's settlement applies its
   recency marks and, after a publication, one small-pack merge: O(entries

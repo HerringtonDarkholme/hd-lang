@@ -456,7 +456,7 @@ impl DiskStore {
     /// that is collecting. With a spawner installed it only asks for one,
     /// so the command itself never walks.
     fn collect_if_due(&self) {
-        // cost: one 24-byte read, only when the total is over or unknown.
+        // cost: one 24-byte read when collection is requested.
         if std::fs::File::open(self.root.join(GC)).is_ok_and(|file| self.covered(file)) {
             return;
         }
@@ -467,6 +467,24 @@ impl DiskStore {
             return;
         }
         self.collect_due();
+    }
+
+    /// Even a cache below the cap can contain obsolete toolchains.
+    /// A full collection timestamps the GC record. Before the first one,
+    /// the index directory dates the creation of the last shard.
+    /// One metadata lookup (two before the first GC), no directory walk.
+    fn aging_due(&self) -> bool {
+        let (meta, interval) = if let Ok(meta) = std::fs::metadata(self.root.join(GC)) {
+            (meta, Duration::from_hours(7 * 24))
+        } else {
+            let Ok(meta) = std::fs::metadata(self.root.join(packed::NAMESPACE).join("index"))
+            else {
+                return false;
+            };
+            (meta, packed::RETENTION)
+        };
+        meta.modified()
+            .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > interval))
     }
 
     /// Collects when no other process is collecting and no collection
@@ -558,7 +576,7 @@ impl DiskStore {
 impl Drop for DiskStore {
     /// A command's settlement: O(entries written and marked), no walk
     /// (#1932). A packed total over the cap or unknown, or a loose entry
-    /// written, asks for a collection. Loose bytes are known only to a
+    /// written or an age sweep due, asks for a collection. Loose bytes are known only to a
     /// collection, so they may pass the cap by an interval's writes.
     fn drop(&mut self) {
         // Runs waiting for this one's claims compute what it left.
@@ -567,7 +585,7 @@ impl Drop for DiskStore {
         let mut wanted = self.wrote_loose.load(Ordering::Relaxed);
         if self.packed.was_used() {
             match self.packed.settle(self.cap) {
-                Ok(over) => wanted |= over,
+                Ok(over) => wanted |= over || self.aging_due(),
                 Err(error) => self.warn(&error),
             }
         }
@@ -1061,6 +1079,10 @@ mod packed {
     /// after, so records of commands no longer run do not pile up.
     const RECORD_AGE: std::time::Duration = std::time::Duration::from_hours(7 * 24);
 
+    /// A month without a hit expires a toolchain, or one program's
+    /// replaceable data even when its compiler is still in use.
+    pub(super) const RETENTION: std::time::Duration = std::time::Duration::from_hours(30 * 24);
+
     /// A run record's length for `count` rows.
     fn record_len(count: usize) -> Option<usize> {
         count.checked_mul(ROW)?.checked_add(HEADER)
@@ -1492,12 +1514,14 @@ mod packed {
     /// Unix milliseconds of its creation in the next 44, as a `UUIDv7` or a
     /// ULID leads with its time, then 80 unique bits. So a table lists a
     /// shard's packs oldest first, and the packs a group of runs made are
-    /// known by their IDs alone ([`born`]). IDs stay storage addresses.
+    /// known by their IDs alone ([`born`]). Zero is reserved for a
+    /// single replaceable program frame: neither merge combines it with
+    /// other keys. IDs stay storage addresses.
     fn pack_id(home: u8) -> u128 {
         let ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        (u128::from(home) << 124) | ((ms & BORN_MASK) << 80) | (unique() & ((1 << 80) - 1))
+        (u128::from(home) << 124) | ((ms & BORN_MASK).max(1) << 80) | (unique() & ((1 << 80) - 1))
     }
 
     /// The Unix milliseconds pack `id` was made at ([`pack_id`]).
@@ -2683,10 +2707,17 @@ mod packed {
             Ok(())
         }
 
-        /// Merges the last bucket back into its buddy while the rows fit
-        /// half the load, and drops every page once there are none.
-        fn shrink(&mut self) -> io::Result<()> {
-            while self.head.buckets() > 1 && self.head.rows * 2 < LOAD * (self.head.buckets() - 1) {
+        /// Keep the usual split/merge hysteresis on ordinary folds.
+        /// After retiring toolchains, restore the bucket count a new
+        /// index of the surviving rows would have. Each merge removes
+        /// one bucket and visits only its rows and its buddy.
+        fn shrink(&mut self, compact: bool) -> io::Result<()> {
+            let keep = if compact {
+                self.head.rows.div_ceil(LOAD).max(1)
+            } else {
+                self.head.rows * 2 / LOAD + 1
+            };
+            while self.head.buckets() > keep {
                 let previous = self.head.previous();
                 let (from, to) = (self.head.buckets() - 1, previous.split);
                 self.page(from)?;
@@ -3447,6 +3478,10 @@ mod packed {
         /// the pages the log's keys fall in, about one page per change at
         /// worst, once per [`FOLD_AT`] bytes appended.
         fn fold(&mut self) -> io::Result<()> {
+            self.fold_pages(false)
+        }
+
+        fn fold_pages(&mut self, compact: bool) -> io::Result<()> {
             debug_assert!(self.pending.is_empty());
             let changes = self.changes()?;
             self.overlay.rows.clear();
@@ -3463,7 +3498,7 @@ mod packed {
                     None => self.txn()?.untrack(id)?,
                 }
             }
-            self.txn()?.shrink()?;
+            self.txn()?.shrink(compact)?;
             let epoch = self.header.epoch.wrapping_add(1);
             let base = self.header.total;
             #[cfg(test)]
@@ -3742,9 +3777,16 @@ mod packed {
         /// GC never sees an unlocked live marker. The payload stays readable
         /// when it becomes `.pack`, while the lease spans all shard commits.
         fn lease(&self, home: u8) -> io::Result<Lease> {
+            self.lease_pack(home, false)
+        }
+
+        fn lease_pack(&self, home: u8, program: bool) -> io::Result<Lease> {
             self.ensure_root()?;
             loop {
-                let id = pack_id(home);
+                let mut id = pack_id(home);
+                if program {
+                    id &= !(BORN_MASK << 80);
+                }
                 if self.path(id).try_exists()? {
                     continue;
                 }
@@ -4152,7 +4194,7 @@ mod packed {
             Ok(())
         }
 
-        /// Publishes `batch` as one pack (#1932): written with no lock,
+        /// Publishes ordinary runs of `batch` together (#1932): written with no lock,
         /// then committed shard by shard, one shard lock at a time. The
         /// pack's home shard, where the pack table tracks it and which
         /// holds its first row, commits first, renaming the pack into
@@ -4173,11 +4215,31 @@ mod packed {
             }) {
                 return Err(invalid("cache entry exceeds its size limit or is private"));
             }
-            if self.crowded.load(Ordering::Relaxed) {
+            // Publish each replaceable frame separately. All adjoining
+            // ordinary frames keep their existing batch and claim order.
+            let mut start = 0;
+            for (i, (kind, _, bytes)) in batch.iter().enumerate() {
+                if *kind == EntryKind::Finish
+                    && crate::store::decode_header(bytes)
+                        .is_ok_and(|h| h.flags & crate::store::PROGRAM_PACK != 0)
+                {
+                    self.publish_pack(&batch[start..i], false)?;
+                    self.publish_pack(&batch[i..=i], true)?;
+                    start = i + 1;
+                }
+            }
+            self.publish_pack(&batch[start..], false)
+        }
+
+        fn publish_pack(&self, batch: &Batch, program: bool) -> io::Result<()> {
+            if batch.is_empty() {
+                return Ok(());
+            }
+            if !program && self.crowded.load(Ordering::Relaxed) {
                 return self.append(batch);
             }
             let home = shard_of(batch[0].1.0);
-            let mut lease = self.lease(home)?;
+            let mut lease = self.lease_pack(home, program)?;
             let mut frames = Frames::with_capacity(batch.len());
             let (rows, offset) = Self::write_frames(&mut lease, batch, 0, &mut frames)?;
             let foot = footer(&frames);
@@ -4244,12 +4306,22 @@ mod packed {
                 None => Vec::new(),
             };
             let home_rows = rows.remove(&home).unwrap_or_default();
+            let mut replaced = None;
             self.commit_shard(
                 home,
                 added,
                 || if new { self.finish(lease) } else { Ok(()) },
                 |shard| {
                     for (key, loc) in home_rows {
+                        // Read under the publishing lock. A concurrent
+                        // publisher can supersede us after this commit,
+                        // but no writer can point back to the old pack.
+                        if born(id) == 0
+                            && let Some(old) = shard.get(key)?
+                            && born(old.pack) == 0
+                        {
+                            replaced = Some((key, old.pack));
+                        }
                         shard.set(key, loc);
                     }
                     if let Some(len) = len {
@@ -4258,6 +4330,13 @@ mod packed {
                     Ok(())
                 },
             )?;
+            if let Some((key, old)) = replaced
+                && !self.leased(old)
+                && self.footer_keys(old).as_deref() == Some(&[key])
+            {
+                // A failed removal leaves garbage for the next full GC.
+                let _ = self.drop_packs(&[old]);
+            }
             for (shard, rows) in rows {
                 self.commit_shard(
                     shard,
@@ -5221,7 +5300,9 @@ mod packed {
             for (home, ids) in by_home {
                 let mut shard = self.open_shard(home)?;
                 for &id in &ids {
-                    shard.untrack(id)?;
+                    // Remove is idempotent at fold. Probing first would
+                    // copy the entire pack directory for every replacement.
+                    shard.push(Op::Untrack(id));
                 }
                 if shard.dirty() {
                     shard.commit(0, || Ok(()))?;
@@ -5398,7 +5479,7 @@ mod packed {
                     };
                 }
                 for (id, len) in table {
-                    if len < FULL {
+                    if len < FULL && born(id) != 0 {
                         classes.entry(len.max(1).ilog2()).or_default().push(id);
                     }
                 }
@@ -5472,7 +5553,7 @@ mod packed {
             let mut snapshot = Snapshot::default();
             let mut sources = Vec::new();
             for (id, len) in self.tables()? {
-                if born(id) < start || len >= FULL || self.leased(id) {
+                if born(id) == 0 || born(id) < start || len >= FULL || self.leased(id) {
                     continue;
                 }
                 // A pack merged or evicted since, or a crashed run's that
@@ -5701,10 +5782,20 @@ mod packed {
             // The run records stay until they age out: the rows fit what
             // they leave of the cap.
             let records = inv.records.iter().sum::<u64>();
-            let victims = Self::victims(&entries, cap.saturating_sub(records), &inv.page_bytes);
+            let mut victims = if consistent {
+                self.expired(&entries)
+            } else {
+                Vec::new()
+            };
+            let retired = !victims.is_empty();
             for (key, _) in &victims {
                 entries.remove(key);
             }
+            let size = Self::victims(&entries, cap.saturating_sub(records), &inv.page_bytes);
+            for (key, _) in &size {
+                entries.remove(key);
+            }
+            victims.extend(size);
             let mut rows_of = BTreeMap::<u128, Frames>::new();
             for (&key, loc) in &entries {
                 rows_of
@@ -5753,8 +5844,10 @@ mod packed {
             for shard in 0..SHARDS {
                 if self.log_path(shard).exists() {
                     let mut txn = self.open_shard(shard)?;
-                    if txn.end > LOG_HEADER as u64 {
-                        txn.fold()?;
+                    // A large retirement may already have folded the
+                    // tombstones in commit, leaving an empty log.
+                    if txn.end > LOG_HEADER as u64 || retired {
+                        txn.fold_pages(retired)?;
                     }
                     // Segments are written and named under this lock: one the
                     // walk found that the log does not name is a crash's.
@@ -5799,6 +5892,54 @@ mod packed {
                 before,
                 after: total,
             })
+        }
+
+        /// Cargo's shared-storage GC marks recently used manifests before
+        /// sweeping objects. Here a recent row keeps its whole toolchain.
+        /// Only full collection with old rows reads headers, once per row,
+        /// in pack order with one file open. O(n log n) time for n rows
+        /// (as for LRU eviction), O(n) space. Never on the lookup path.
+        fn expired(&self, entries: &Entries) -> Vec<(Key, Location)> {
+            let cutoff = unix_now().saturating_sub(RETENTION.as_secs());
+            if entries.values().all(|loc| loc.used >= cutoff) {
+                return Vec::new();
+            }
+            let mut rows: Vec<_> = entries.iter().collect();
+            rows.sort_stable_by_key(|(_, loc)| (loc.pack, loc.offset));
+            let mut live = BTreeSet::new();
+            let mut old = Vec::new();
+            for pack in rows.chunk_by(|a, b| a.1.pack == b.1.pack) {
+                let Ok(file) = self.open(pack[0].1.pack) else {
+                    // An incomplete inventory cannot establish inactivity.
+                    return Vec::new();
+                };
+                for &(&key, &loc) in pack {
+                    let mut header = [0; crate::store::HEADER_LEN];
+                    if loc.len < header.len() as u64 {
+                        continue;
+                    }
+                    if files::read_exact_at(&file.file, &mut header, loc.offset).is_err() {
+                        return Vec::new();
+                    }
+                    let Ok(h) = crate::store::decode_header(&header) else {
+                        continue;
+                    };
+                    if (h.kind as u16, h.key.0) != key {
+                        continue;
+                    }
+                    let id = h.toolchain.0;
+                    if loc.used >= cutoff {
+                        live.insert(id);
+                    } else {
+                        old.push((id, key, loc));
+                    }
+                }
+            }
+            old.into_iter()
+                .filter_map(|(id, key, loc)| {
+                    (born(loc.pack) == 0 || !live.contains(&id)).then_some((key, loc))
+                })
+                .collect()
         }
 
         /// The least recently used rows to evict, oldest first, ties by
@@ -9819,6 +9960,154 @@ mod packed {
             let collected = store.collect()?;
             assert_eq!(collected.before, before);
             assert_eq!(collected.after, before);
+            Ok(())
+        }
+
+        #[test]
+        fn a_fitting_cache_schedules_aging_only_after_the_grace_period() -> io::Result<()> {
+            let root = scratch("age-schedule");
+            let store = DiskStore::new(root.clone());
+            store.put(EntryKind::Check, &Hash128(1), b"v");
+            assert!(!store.aging_due());
+            let record = File::create(root.join(super::super::GC))?;
+            record.set_modified(SystemTime::now() - Duration::from_hours(8 * 24))?;
+            assert!(store.aging_due());
+            store.collect()?;
+            assert!(!store.aging_due());
+            Ok(())
+        }
+
+        #[test]
+        fn collection_expires_a_toolchain_only_after_its_last_hit() -> std::io::Result<()> {
+            use crate::store::encode_entry;
+            let store = DiskStore::new(scratch("toolchain-age"));
+            let kind = EntryKind::Check;
+            let payload = vec![0; 128 * 1024];
+            let (gone, old, recent) = (Hash128(1), Hash128(2), Hash128(3));
+            for (k, build) in [(gone, 1), (old, 2), (recent, 2)] {
+                store.put(
+                    kind,
+                    &k,
+                    &encode_entry(
+                        kind,
+                        crate::LAYOUT_VERSION,
+                        k,
+                        Hash128(build),
+                        0,
+                        &[(0, 0, &payload)],
+                    ),
+                );
+            }
+            let stale = unix_now() - RETENTION.as_secs() - 1;
+            for k in [gone, old] {
+                assert!(store.set_last_use(kind, &k, stale));
+            }
+            let pack = store
+                .index_entries()
+                .into_iter()
+                .find(|e| e.key == gone)
+                .unwrap()
+                .pack;
+            let sizes = store.collect()?;
+            assert!(sizes.after < sizes.before);
+            assert!(!pack.exists());
+            assert!(store.index_entries().iter().all(|e| e.key != gone));
+            assert!(store.get(kind, &gone).is_none());
+            for k in [old, recent] {
+                assert!(store.get(kind, &k).is_some());
+            }
+            Ok(())
+        }
+
+        #[test]
+        fn retiring_toolchains_restores_the_fresh_bucket_count() -> io::Result<()> {
+            for n in [35_u32, 140] {
+                let store = Store::new(&scratch(&format!("age-buckets-{n}")));
+                let kind = EntryKind::Check;
+                let rows: Vec<_> = (0..n * 4)
+                    .map(|i| {
+                        let k = Hash128(u128::from(i).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                        (
+                            kind,
+                            k,
+                            Arc::from(crate::encode_entry(
+                                kind,
+                                crate::LAYOUT_VERSION,
+                                k,
+                                Hash128(u128::from(i / n)),
+                                0,
+                                &[],
+                            )),
+                        )
+                    })
+                    .collect();
+                store.publish(&rows)?;
+                let mut shard = store.open_shard(0)?;
+                shard.fold()?;
+                for &(_, k, _) in &rows[n as usize..] {
+                    let key = (kind as u16, k.0);
+                    let loc = shard.get(key)?.unwrap();
+                    shard.set(key, Location { used: 1, ..loc });
+                }
+                shard.commit(0, || Ok(()))?;
+                drop(shard);
+                store.collect(u64::MAX)?;
+                let mut shard = store.open_shard(0)?;
+                assert_eq!(shard.txn()?.head.buckets(), u64::from(n) / LOAD);
+                assert_eq!(shard.all()?.len(), n as usize);
+            }
+            Ok(())
+        }
+
+        #[test]
+        fn replaceable_packs_leave_only_the_latest_frame_and_age_independently() -> io::Result<()> {
+            let store = DiskStore::new(scratch("program-age"));
+            let kind = EntryKind::Finish;
+            let (objects, loans, other) = (Hash128(1), Hash128(2), Hash128(3));
+            let frame = |k, byte, flags| {
+                (
+                    kind,
+                    k,
+                    Arc::from(crate::encode_entry(
+                        kind,
+                        crate::LAYOUT_VERSION,
+                        k,
+                        Hash128(9),
+                        flags,
+                        &[(0, 0, &[byte; 64])],
+                    )),
+                )
+            };
+            let program = crate::store::PROGRAM_PACK;
+            store.put_many(&[
+                frame(objects, 1, program),
+                frame(other, 2, 0),
+                frame(loans, 3, program),
+            ]);
+            for i in 1..=16 {
+                let old = store
+                    .index_entries()
+                    .into_iter()
+                    .find(|e| e.key == objects)
+                    .unwrap()
+                    .pack;
+                store.put_many(&[frame(objects, i, program)]);
+                assert!(!old.exists());
+                assert_eq!(store.packed.walk()?.packs.len(), 3);
+                assert_eq!(
+                    store.get(kind, &objects),
+                    Some(frame(objects, i, program).2)
+                );
+            }
+            let stale = unix_now() - RETENTION.as_secs() - 1;
+            for k in [objects, loans] {
+                assert!(store.set_last_use(kind, &k, stale));
+            }
+            store.touch(kind, &loans);
+            store.collect()?;
+            assert!(store.get(kind, &objects).is_none());
+            assert!(store.get(kind, &loans).is_some());
+            assert!(store.get(kind, &other).is_some());
             Ok(())
         }
 
