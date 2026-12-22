@@ -7,6 +7,7 @@
 //! check that puts hd source in and expects diagnostics, output or the
 //! linked functions is a stage case under `tests/cases/` (#1975).
 
+mod address_globals;
 mod all_wakes;
 mod allocator_init;
 mod annotate;
