@@ -1413,6 +1413,9 @@ mod packed {
         /// The run records' bytes ([`Record`]), by the shard that counts
         /// each.
         records: [u64; SHARDS as usize],
+        /// The run records no run used for [`RECORD_AGE`], by shard, with
+        /// their bytes: a collection removes them.
+        stale_records: Vec<(u8, u64, PathBuf)>,
         /// Managed bytes: final packs, the index's files and the run
         /// records.
         total: u64,
@@ -5044,8 +5047,14 @@ mod packed {
                     if e.file_type()?.is_file()
                         && let Some(meta) = len(&e)?
                     {
+                        let shard = shard_of(id);
                         inv.total = inv.total.saturating_add(meta.len());
-                        inv.records[usize::from(shard_of(id))] += meta.len();
+                        inv.records[usize::from(shard)] += meta.len();
+                        let stale = (meta.modified())
+                            .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > RECORD_AGE));
+                        if stale {
+                            inv.stale_records.push((shard, meta.len(), e.path()));
+                        }
                     }
                 }
             }
@@ -5658,13 +5667,21 @@ mod packed {
                     after: 0,
                 });
             }
-            self.collect_records();
             // Eviction sees this run's marks.
             for shard in self.touched_shards() {
                 self.commit_shard(shard, 0, || Ok(()), |_| Ok(()))?;
             }
-            let inv = self.walk()?;
+            let mut inv = self.walk()?;
             let before = inv.total;
+            // The run records no run used for [`RECORD_AGE`] go, so the
+            // records of commands no longer run do not pile up; the walk's
+            // one listing of `runs/` found them.
+            for (shard, len, path) in std::mem::take(&mut inv.stale_records) {
+                if files::remove(&path).is_ok() {
+                    inv.total = inv.total.saturating_sub(len);
+                    inv.records[usize::from(shard)] -= len;
+                }
+            }
             let (mut entries, consistent) = self.read_all()?;
             // A row past its walked pack is dead for good: packs are
             // immutable. One naming a pack the walk missed may be newer
@@ -6011,25 +6028,6 @@ mod packed {
                 return 0;
             }
             self.walk().map_or(0, |inv| inv.total)
-        }
-
-        /// Removes the run records no run used for [`RECORD_AGE`]. Cost:
-        /// one listing of `runs/`, in a collection only.
-        fn collect_records(&self) {
-            let Ok(dir) = std::fs::read_dir(self.root.join("runs")) else {
-                return;
-            };
-            count!(dirs_listed, 1);
-            for e in dir.flatten() {
-                count!(entries_listed, 1);
-                let old = e
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > RECORD_AGE));
-                if old {
-                    let _ = files::remove(&e.path());
-                }
-            }
         }
 
         /// Names this run for its record ([`Record`]): `name` is the

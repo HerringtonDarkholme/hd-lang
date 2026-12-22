@@ -408,12 +408,16 @@ pub(crate) fn cache_cap() -> Result<u64, String> {
 /// walk (`cli.cache.obj.evict`, #1932). Beside other runs it claims what it
 /// misses, which the command's `DeferredStore` publishes as it puts it. A
 /// command that compiles rejects an invalid cap before it gets here.
+/// Opening it is the store's work, not the program's, so it is not
+/// counted (`hd_base::work::uncounted`): the run record's name hashes the
+/// working directory and the executable's path, whose reading allocates
+/// by the place, and two copies of one cache must count the same work.
 pub(crate) fn disk_store() -> work::Store {
-    work::Store::new(
+    work::Store::new(hd_base::work::uncounted(|| {
         open_disk_store()
             .with_claims()
-            .with_record(run_record_name()),
-    )
+            .with_record(run_record_name())
+    }))
 }
 
 /// The name of this command's run record (`DiskStore::with_record`,
