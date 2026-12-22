@@ -1906,6 +1906,9 @@ struct Run<'a> {
     unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
     toolchain: Hash128,
     package_key: Hash128,
+    /// Which program this is across runs ([`hd_wasm::UnitStore::program`]):
+    /// its root source set's identity and its goal's entry.
+    program_identity: Hash128,
     root_settings: Hash128,
     check_package: Hash128,
     host_reads: HostReads,
@@ -3564,6 +3567,7 @@ fn run_setup<'r>(
     let profile = profile.iter().filter_map(|p| def(p)).collect();
     let root_settings = root_settings_key(packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
+    let identity = program_identity(identities[0].0, goal);
     let mut package_key = check_package;
     if let Some(hosts) = host_contract_key {
         let mut key = hd_base::StableHasher::new("package-host-profile-v1");
@@ -3624,6 +3628,7 @@ fn run_setup<'r>(
         unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
         toolchain,
         package_key,
+        program_identity: identity,
         root_settings,
         check_package,
         host_reads,
@@ -3759,6 +3764,43 @@ fn run_setup<'r>(
     }
     drop(setup);
     run
+}
+
+/// Which program a build makes, across runs: its root source set's
+/// identity (`SourceSet::identity`; an unnamed set's is its package
+/// name, as its rows' is) and its goal's entry. Two programs whose
+/// exports agree, as every `main` program's do, keep their objects apart
+/// (#3342), as rustc keeps an incremental directory per crate.
+fn program_identity(root: Hash128, goal: &Goal) -> Hash128 {
+    let mut h = hd_base::StableHasher::new("program-identity-v1");
+    h.hash(root);
+    match goal {
+        Goal::Program { entry } => {
+            h.u8(0);
+            h.str(entry);
+        }
+        Goal::Tests { module, filter } => {
+            h.u8(1);
+            h.str(module.as_deref().unwrap_or(""));
+            h.str(filter.as_deref().unwrap_or(""));
+        }
+        Goal::Scenario { entry, .. } => {
+            h.u8(2);
+            h.str(entry);
+        }
+        Goal::Fixture { module } => {
+            h.u8(3);
+            h.str(module);
+        }
+        Goal::ReplInput { input } => {
+            h.u8(4);
+            h.u32(*input);
+        }
+        Goal::Analyze => h.u8(5),
+        Goal::CheckTests => h.u8(6),
+        Goal::Engine => h.u8(7),
+    }
+    h.finish()
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
@@ -13939,6 +13981,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let mut c = lock(&self.run.counters);
         c.finish_ran.extend(ran);
         c.finish_reused += reused;
+    }
+    fn program(&self) -> Hash128 {
+        self.run.program_identity
     }
     fn report_objects(&self, made: Vec<String>, reused: usize) {
         let mut c = lock(&self.run.counters);

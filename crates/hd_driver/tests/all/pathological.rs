@@ -41,7 +41,27 @@ fn compile(source: &str, goal: &Goal) -> Output {
 }
 
 fn compile_with(source: &str, goal: &Goal, packages: &Packages<'_>) -> Output {
-    let mut src = MemorySources::default();
+    compile_in(MemorySources::default(), source, goal, packages)
+}
+
+/// [`compile`] of a source set named `name`: the program keeps its own
+/// object pack in the shared store, which no other test's build replaces
+/// (an unnamed set's is its package's, `app`, which every test shares).
+fn compile_named(name: &str, source: &str, goal: &Goal) -> Output {
+    compile_in(
+        MemorySources::named(name),
+        source,
+        goal,
+        &Packages::default(),
+    )
+}
+
+fn compile_in(
+    mut src: MemorySources,
+    source: &str,
+    goal: &Goal,
+    packages: &Packages<'_>,
+) -> Output {
     src.insert("main.hd", source);
     let store = crate::warm_store();
     let host = hd_testkit::serial_host(&src, &store);
@@ -5864,7 +5884,9 @@ fn link_rewrites_only_bodies_that_change_and_encodes_each_once() {
         };
         let work = |n: usize| {
             let ((out, rewrites), encoded) = hd_wasm::work::count_encoded(|| {
-                hd_wasm::work::count_link_rewrites(|| compile(&calls_and_one_cold(n), &goal))
+                hd_wasm::work::count_link_rewrites(|| {
+                    compile_named("link-rewrites", &calls_and_one_cold(n), &goal)
+                })
             });
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             assert_eq!(out.counters.objects_reused, 0, "n = {n}");
