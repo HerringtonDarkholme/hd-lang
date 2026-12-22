@@ -416,9 +416,12 @@ pub trait UnitStore: Sync {
     /// declarations. `None` when one has no record the store can hash.
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128>;
     /// The unit stored under `key`: the reads it recorded, its types and
-    /// its bytes.
-    fn get(&self, key: Hash128) -> Option<StoredUnit>;
-    fn put(&self, key: Hash128, unit: &StoredUnit);
+    /// its bytes. `known` are types the key pins, which the entry names
+    /// by position instead of writing them (`hd_types::wire::TableWriter::knowing`):
+    /// an instance's type arguments, or a count shim's type and its
+    /// parts. `put` and `get` of one key pass the same list.
+    fn get(&self, key: Hash128, known: &[Ty]) -> Option<StoredUnit>;
+    fn put(&self, key: Hash128, unit: &StoredUnit, known: &[Ty]);
     /// Runs `f`, recording what it reads of other bodies through the
     /// environment (a release summary, a checked body), each with its
     /// answer; `None` when it cannot be stored.
@@ -1102,7 +1105,9 @@ fn link_prepared(
             *out = Some(emit());
             return;
         };
-        if let Some(stored) = keys.store.get(key)
+        // The instance's key holds its type arguments.
+        let known = input.pool.list_items(input.collected.table.args[id.idx()]);
+        if let Some(stored) = keys.store.get(key, known)
             && keys.fresh(&facts, &stored.reads)
             && keys.store.unchanged(&stored.summaries)
             && let Some(unit) = module::wire::decode(&stored.bytes, &stored.tys)
@@ -1137,7 +1142,7 @@ fn link_prepared(
                     summaries,
                 };
                 *emission = Some(unit.emission(key));
-                keys.store.put(key, &unit);
+                keys.store.put(key, &unit, known);
             }
         }
         *out = Some(emitted);

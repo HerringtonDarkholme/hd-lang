@@ -212,7 +212,11 @@ fn stored_shim(
         crate::work::shim_emitted();
         return emit();
     };
-    if let Some(stored) = keys.store.get(key)
+    // The key holds the shim's type, so its unit names that type and its
+    // parts by position: a nest's shims write a row per part, not their
+    // whole types (#3342).
+    let known = hd_types::wire::with_parts(input.pool, request.0);
+    if let Some(stored) = keys.store.get(key, &known)
         && keys.fresh(&facts, &stored.reads)
         && keys.store.unchanged(&stored.summaries)
         && let Some(unit) = crate::module::wire::decode(&stored.bytes, &stored.tys)
@@ -241,7 +245,7 @@ fn stored_shim(
             bytes,
             summaries: summaries.to_vec(),
         };
-        keys.store.put(key, &unit);
+        keys.store.put(key, &unit, &known);
     }
     emitted
 }

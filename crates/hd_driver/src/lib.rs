@@ -13841,7 +13841,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128> {
         self.run.decls(self.p).of(&self.run.names(), defs, tys)
     }
-    fn get(&self, key: Hash128) -> Option<hd_wasm::StoredUnit> {
+    fn get(&self, key: Hash128, known: &[Ty]) -> Option<hd_wasm::StoredUnit> {
         let r = self.run;
         let sections = r.lookup(EntryKind::Unit, key)?;
         let [reads, tys, bytes, summaries] = &sections[..] else {
@@ -13858,7 +13858,8 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             })
             .collect::<Option<Vec<_>>>()?;
         let mut rd = Reader::new(tys);
-        let tables = hd_types::wire::Tables::read(&mut rd, &r.pool, &r.paths, &r.syms)?;
+        let tables =
+            hd_types::wire::Tables::read_knowing(&mut rd, &r.pool, &r.paths, &r.syms, known)?;
         let n = rd.count();
         let tys = (0..n)
             .map(|_| tables.ty(rd.u32()))
@@ -13870,9 +13871,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             summaries: summaries.to_vec(),
         })
     }
-    fn put(&self, key: Hash128, unit: &hd_wasm::StoredUnit) {
+    fn put(&self, key: Hash128, unit: &hd_wasm::StoredUnit, known: &[Ty]) {
         let r = self.run;
-        let mut t = hd_types::wire::TableWriter::new(&r.pool, &r.paths, &r.syms);
+        let mut t = hd_types::wire::TableWriter::new(&r.pool, &r.paths, &r.syms).knowing(known);
         // ruled out: a refusal. A unit's types are its shim requests',
         // laid out already, so each has a wire form, as a body's do.
         let Ok(rows) = unit
