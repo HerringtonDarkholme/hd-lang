@@ -976,7 +976,9 @@ struct ProgramTables {
     probes: Mutex<own::Probes>,
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
-    wires: Mutex<HashMap<usize, own::Wire>>,
+    /// In shards by address, so the link's threads read it without
+    /// waiting on each other.
+    wires: hd_base::sharded::Sharded<HashMap<usize, own::Wire>>,
     /// The program's non-std declarations' deep hashes ([`Run::decls`]),
     /// made on first use: a stored owned form's recorded declarations
     /// and a stored unit's key read them.
@@ -4481,11 +4483,28 @@ fn walk_uses(
         let roots = table.use_roots(ModuleId::from_raw(u32_of(m)));
         let file = files.get(table, m, || read_text(sources, &table.sources[m].1));
         let uses = written_refs(&file, &roots).0;
-        for u in uses
-            .iter()
-            .map(|r| &r.path)
-            .chain(&written_test_uses(&file.test_uses, &roots))
-        {
+        let mut child = String::new();
+        for r in &uses {
+            if let Some(id) = table.module_of_use(&r.path) {
+                stack.push(id.idx());
+            }
+            // A grouped name may be a module: `pub use pkg.{tax}` publishes
+            // the child `pkg.tax` (`module.use.facade.module`), and any
+            // other `M.{child}` is resolved, and refused, knowing `M.child`
+            // is a module. Either way resolution reads that the module
+            // exists, so the closure keeps it, as the whole-package build
+            // does.
+            for (name, _) in r.names.iter().filter(|_| r.grouped) {
+                child.clear();
+                child.push_str(&r.path);
+                child.push('.');
+                child.push_str(name);
+                if let Some(id) = table.module(&child) {
+                    stack.push(id.idx());
+                }
+            }
+        }
+        for u in &written_test_uses(&file.test_uses, &roots) {
             if let Some(id) = table.module_of_use(u) {
                 stack.push(id.idx());
             }
@@ -11005,7 +11024,7 @@ impl Run<'_> {
             closure_reprs: Mutex::new(HashMap::default()),
             drop_defs: OnceLock::new(),
             probes: Mutex::default(),
-            wires: Mutex::default(),
+            wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)
@@ -13922,8 +13941,9 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
             Some((hd_tir::wire::content_hash(&bytes), defs))
         };
-        let wired = lock(&self.p.wires)
-            .get(&std::ptr::from_ref(body).addr())
+        let at = std::ptr::from_ref(body).addr();
+        let wired = (self.p.wires.read(at as u64))
+            .get(&at)
             .map(|w| (w.named.0, w.named.1.to_vec()));
         let Some(wired) = wired else {
             return encoded();

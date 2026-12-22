@@ -6686,7 +6686,8 @@ pub(super) fn keep_wire(
         named,
         _keep: keep.cloned(),
     };
-    lock(&p.wires).insert(std::ptr::from_ref(body).addr(), wire);
+    let at = std::ptr::from_ref(body).addr();
+    p.wires.write(at as u64).insert(at, wire);
 }
 
 /// The nodes of `callees` no walk or probe has seen yet, now marked.
