@@ -142,6 +142,11 @@ pub struct Counters {
     pub finish_ran: Vec<String>,
     /// How many functions' finish work the link took from the store.
     pub finish_reused: usize,
+    /// The functions whose objects a dev link made, by name, sorted,
+    /// rather than taking them from its object cache (#3342).
+    pub objects_made: Vec<String>,
+    /// How many functions' objects a dev link took from its object cache.
+    pub objects_reused: usize,
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
@@ -209,7 +214,11 @@ impl Counters {
         self.inlined_decoded.sort_stable();
         // A split test link appends these lists one chunk at a time.
         // Sort the complete lists once, after all chunks have joined.
-        for names in [&mut self.units_emitted, &mut self.finish_ran] {
+        for names in [
+            &mut self.units_emitted,
+            &mut self.finish_ran,
+            &mut self.objects_made,
+        ] {
             names.sort_stable();
             #[cfg(feature = "testing")]
             {

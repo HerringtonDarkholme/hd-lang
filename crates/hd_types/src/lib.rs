@@ -7,6 +7,7 @@
 
 pub mod context_map;
 pub mod lookup;
+pub mod part_sets;
 pub mod pool;
 pub mod sealed;
 pub mod solver;

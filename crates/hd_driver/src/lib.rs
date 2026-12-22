@@ -1881,7 +1881,6 @@ struct Run<'a> {
     goal: Goal,
     /// Resolve package interfaces only, for native release consent.
     metadata_only: bool,
-    host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
     /// The host capability traits of the run's runtime profile, by item
     /// path ([`Packages::profile`]).
     profile: Vec<DefId>,
@@ -1902,15 +1901,9 @@ struct Run<'a> {
     /// The compiler-known std items, resolved once for the run.
     known: Arc<hd_resolve::KnownItems>,
     syms: Arc<ShardedInterner>,
-    memo: GlobalMemo,
-    /// Which unit declares what (`crates/hd_check/DESIGN.md` (trait solver) §3.2), built on first use.
-    owners: OnceLock<OwnerMap>,
     /// Per unit: its impl table and `arg_impls` section, built once per
     /// run from its interface on first use.
     unit_impls: Vec<OnceLock<Option<Arc<UnitImpls>>>>,
-    /// The units whose impls were built, in id order: the program view's
-    /// walk (`Run::with_env`), built once per run.
-    built_units: OnceLock<Vec<u32>>,
     toolchain: Hash128,
     package_key: Hash128,
     root_settings: Hash128,
@@ -1937,56 +1930,13 @@ struct Run<'a> {
     /// thread outside a link (`hd_layout::cached_for_run`): unique per
     /// run in the process, so no body reads another run's layouts.
     layout_key: u64,
-    /// The run's layout memo, keyed by type id (`own::TypeFacts`): the
-    /// facts the ownership passes ask of a type, each computed once per run
-    /// from its parts' entries. Whether it holds a counted leaf, whether
-    /// it is a local reference or a counted owning reference, and what
-    /// references it may hold.
-    own_types: Mutex<own::TypeTable>,
-    /// Lazily indexed type edges used to find shared reference fields.
-    own_place_parts: Mutex<HashMap<own::PlacePart, Option<Ty>>>,
-    own_place_substs: Mutex<own::PlaceSubstitutions>,
-    /// Whether a value of a type may be copied, per run (`own.rs`,
-    /// `OwnCx::copies`).
-    copy_types: Mutex<own::CopyFacts>,
-    /// Whether a value of a type holds a `std.rt.Drop` value, per run
-    /// (`Env::holds_drop_value`): each type and its parts answered once,
-    /// however many bodies ask.
-    drop_types: Mutex<HashMap<Ty, bool>>,
-    /// How each parameter of a callee passes its argument, by the
-    /// callee's item, the parameter and the argument count (`own.rs`).
-    own_params: Mutex<HashMap<(DefId, u32, u32), hd_tir::own::Pass>>,
-    /// Selected cold parameter types and whether the slot lends its receiver,
-    /// keyed by the fixed-width callee record.
-    own_cold: Mutex<HashMap<Vec<u32>, Option<own::ColdSignature>>>,
-    /// Checked-body pass-through result facts, independent of summary order.
-    own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
-    /// Borrowed-result layout eligibility at a concrete instance, queried once.
-    own_return_layouts: Mutex<HashMap<own::Node, Arc<OnceLock<Option<u8>>>>>,
     /// The release summaries of the bodies the passes ran over
     /// (`own.rs`); `None` in a dev build, which computes none.
-    summaries: Option<own::Summaries>,
-    /// Each generic instance's body after the passes
-    /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
-    /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
-    instances: Mutex<HashMap<own::Node, Option<Arc<Body>>>>,
-    /// Each lifted generic local function's own template
-    /// (`hd_tir::ir::function_template`), once per item and function.
-    lifted: Mutex<HashMap<(DefId, usize), LiftedTemplate>>,
-    /// Each template's generic local functions (`hd_tir::ir::Lifting`),
-    /// once per item.
-    liftings: Mutex<HashMap<DefId, Arc<hd_tir::ir::Lifting>>>,
-    /// The roots only the entry calls (`OwnCx::entry_root`): `main`, or the
-    /// test cases. Collection sets them before it asks for a body.
-    entry_roots: OnceLock<hd_base::HashSet<DefId>>,
+    summaries: Option<Box<own::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
     /// (`own::Run::instance_owned_key`): a type shared by many instances'
     /// arguments is digested once per run.
     own_canons: Mutex<hd_mono::layout::CanonMemo>,
-    /// Whether each instance argument only names toolchain declarations.
-    std_arguments: Mutex<HashMap<Ty, bool>>,
-    /// [`hd_mono::facts::SourceEnv::fact_start_forwards`], once per run.
-    fact_forwards: OnceLock<Arc<[(DefId, TyList)]>>,
     /// The root package's per-body fuel, when a test sets it
     /// ([`Packages::body_fuel`]).
     body_fuel: Option<u64>,
@@ -2013,14 +1963,11 @@ struct Run<'a> {
     graph: ModuleGraph,
     contexts: contexts::Contexts,
     metadata_contexts: contexts::MetadataContexts,
-    language_metadata: OnceLock<Option<contexts::Metadata>>,
-    context_universes: Mutex<ContextUniverses>,
     iface: Vec<OnceLock<Option<Arc<UnitIface>>>>,
     /// Per unit: what its uses report, found by the interface build this
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
-    iface_index: IfaceIndex,
     /// Per module that declares a derivation template: its items and scope,
     /// lowered once per run for the opt-ins that instantiate it.
     template_mods: Vec<OnceLock<Option<ModOut>>>,
@@ -2028,17 +1975,8 @@ struct Run<'a> {
     /// (declaring module path, trait), found on first use; the trait is
     /// `None` for a tuple template.
     unit_templates: Vec<OnceLock<Vec<UnitTemplate>>>,
-    /// Per tuple template: its member steps (`crates/hd_check/DESIGN.md` (trait solver) §3.9),
-    /// computed once per run from its body on first use.
-    tuple_plans: Mutex<HashMap<DefId, PlanCell>>,
-    /// Definition sites recorded while nominal closure types are created.
-    closure_sources: Mutex<HashMap<(DefId, u32), (FileId, hd_base::NodeIdx)>>,
     body: Vec<OnceLock<Option<BodyOut>>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// The root package's modules, package-relative, that declare a host
-    /// trait its manifest binds to a C provider: their entries stay whole
-    /// for the C tables (`Run::c_tables_read`). Found on first use.
-    c_modules: OnceLock<BTreeSet<String>>,
     /// Per module, in a test run: the checked `tests:` blocks (a miss).
     tests: Vec<OnceLock<TestsOut>>,
     /// Per module, in a test run: the registrations its check entry holds.
@@ -2048,23 +1986,10 @@ struct Run<'a> {
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
-    /// The package's `graph` entry this run fills on a miss.
-    graph_parts: OnceLock<GraphParts>,
-    program: OnceLock<ProgramTables>,
-    collect: OnceLock<CollectOut>,
-    fixture_notes: OnceLock<Vec<String>>,
-    fixture_layouts: OnceLock<Vec<FixtureLayout>>,
-    wasm: OnceLock<Vec<u8>>,
     /// The price a test program's chunks are cut at, when it may split
     /// ([`Packages::test_chunks`]).
     test_chunks: Option<ChunkPrice>,
-    /// A split test program: each chunk's collection, its number of
-    /// running cases, and its program ([`Output::chunks`]).
-    chunk_collects: OnceLock<Vec<CollectOut>>,
-    chunk_cases: OnceLock<Vec<u32>>,
-    chunk_wasm: OnceLock<Vec<Vec<u8>>>,
     map_instructions: bool,
-    instruction_origins: OnceLock<Vec<FunctionOrigins>>,
     /// The session this run links one more module of ([`Packages::session`]).
     session: Option<&'a Session>,
     /// The interfaces an earlier build left in [`Packages::reuse`], which
@@ -2075,17 +2000,6 @@ struct Run<'a> {
     /// The item records the reused interfaces had decoded before this run
     /// took them, which its counters leave out.
     reused_records: Mutex<(usize, usize)>,
-    /// What this run's module adds to that session ([`Output::session_added`]).
-    session_added: OnceLock<Session>,
-    /// The entries of each REPL input this run builds, by number, as it
-    /// reads or writes them, for [`Session::inputs`].
-    input_entries: Mutex<BTreeMap<u32, InputEntries>>,
-    /// Per unit: whether it is an earlier REPL input's, read from the
-    /// session ([`Run::read_kept`]), so it has no task.
-    kept: OnceLock<Vec<bool>>,
-    /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
-    /// inputs' session scopes (`cli.repl.package.lib`).
-    lib_scope: OnceLock<Option<LibScope>>,
     /// Per REPL input: the session scope its own scope is nested in.
     session_scopes: Vec<OnceLock<Arc<hd_resolve::SessionScope>>>,
     /// The REPL input modules of the root package.
@@ -2099,12 +2013,126 @@ struct Run<'a> {
     check_output: CheckOutput,
     /// [`Packages::query`].
     query: Option<ide::Query>,
+    /// Only a references query allocates per-module resolution records.
+    written: Vec<OnceLock<Vec<ide::ResolvedUse>>>,
+    /// Per REPL input: its input interface's top-level bindings, read from
+    /// its `check` entry (`cli.repl.declarations.bindings`).
+    input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
+    /// Per module: the bindings only their statement stores, read from
+    /// its init summary once ([`Run::module_constants`]), with a digest
+    /// of the set that a fold's recorded reads compare across builds;
+    /// and its init body at its instance, made once for the optimizer to
+    /// read their values from (`hd_opt::static_data`).
+    constants: Vec<OnceLock<(HashSet<DefId>, Hash128)>>,
+    init_sources: Vec<OnceLock<Option<InitSource>>>,
+    report: Mutex<PipelineReport>,
+    own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
+    /// The checks a test armed on the thread that started this run,
+    /// which every thread of the run reads (`own::test_hooks`).
+    #[cfg(feature = "testing")]
+    armed: std::sync::Arc<own::test_hooks::Armed>,
+    /// The run's tables that start empty and fill as its tasks run, on
+    /// the heap: `Run` derefs to them, as rustc's `TyCtxt` derefs to its
+    /// `GlobalCtxt`. A `Run` is built once in a frame of the caller's
+    /// thread, and every field it holds inline sits in that frame two or
+    /// three times over (#2423).
+    caches: Box<RunCaches>,
+}
+
+/// The fields of a [`Run`] that start empty: its memo tables, its
+/// once-set results and its counters, built by `Default` on the heap.
+#[derive(Default)]
+struct RunCaches {
+    host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
+    memo: Box<GlobalMemo>,
+    /// Which unit declares what (`crates/hd_check/DESIGN.md` (trait solver) §3.2), built on first use.
+    owners: OnceLock<OwnerMap>,
+    /// The units whose impls were built, in id order: the program view's
+    /// walk (`Run::with_env`), built once per run.
+    built_units: OnceLock<Vec<u32>>,
+    /// The run's layout memo, keyed by type id (`own::TypeFacts`): the
+    /// facts the ownership passes ask of a type, each computed once per run
+    /// from its parts' entries. Whether it holds a counted leaf, whether
+    /// it is a local reference or a counted owning reference, and what
+    /// references it may hold.
+    own_types: Mutex<own::TypeTable>,
+    /// Lazily indexed type edges used to find shared reference fields.
+    own_place_parts: Mutex<HashMap<own::PlacePart, Option<Ty>>>,
+    own_place_substs: Mutex<own::PlaceSubstitutions>,
+    /// Whether a value of a type may be copied, per run (`own.rs`,
+    /// `OwnCx::copies`).
+    copy_types: Mutex<own::CopyFacts>,
+    /// Whether a value of a type holds a `std.rt.Drop` value, per run
+    /// (`Env::holds_drop_value`): each type and its parts answered once,
+    /// however many bodies ask.
+    drop_types: Mutex<HashMap<Ty, bool>>,
+    /// How each parameter of a callee passes its argument, by the
+    /// callee's item, the parameter and the argument count (`own.rs`).
+    own_params: Mutex<HashMap<(DefId, u32, u32), hd_tir::own::Pass>>,
+    /// Selected cold parameter types and whether the slot lends its receiver,
+    /// keyed by the fixed-width callee record.
+    own_cold: Mutex<HashMap<Vec<u32>, Option<own::ColdSignature>>>,
+    /// Checked-body pass-through result facts, independent of summary order.
+    own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
+    /// Borrowed-result layout eligibility at a concrete instance, queried once.
+    own_return_layouts: Mutex<HashMap<own::Node, Arc<OnceLock<Option<u8>>>>>,
+    /// Each generic instance's body after the passes
+    /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
+    /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
+    instances: Mutex<HashMap<own::Node, Option<Arc<Body>>>>,
+    /// Each lifted generic local function's own template
+    /// (`hd_tir::ir::function_template`), once per item and function.
+    lifted: Mutex<HashMap<(DefId, usize), LiftedTemplate>>,
+    /// Each template's generic local functions (`hd_tir::ir::Lifting`),
+    /// once per item.
+    liftings: Mutex<HashMap<DefId, Arc<hd_tir::ir::Lifting>>>,
+    /// The roots only the entry calls (`OwnCx::entry_root`): `main`, or the
+    /// test cases. Collection sets them before it asks for a body.
+    entry_roots: OnceLock<hd_base::HashSet<DefId>>,
+    /// Whether each instance argument only names toolchain declarations.
+    std_arguments: Mutex<HashMap<Ty, bool>>,
+    /// [`hd_mono::facts::SourceEnv::fact_start_forwards`], once per run.
+    fact_forwards: OnceLock<Arc<[(DefId, TyList)]>>,
+    language_metadata: OnceLock<Option<contexts::Metadata>>,
+    context_universes: Mutex<ContextUniverses>,
+    iface_index: IfaceIndex,
+    /// Per tuple template: its member steps (`crates/hd_check/DESIGN.md` (trait solver) §3.9),
+    /// computed once per run from its body on first use.
+    tuple_plans: Mutex<HashMap<DefId, PlanCell>>,
+    /// Definition sites recorded while nominal closure types are created.
+    closure_sources: Mutex<HashMap<(DefId, u32), (FileId, hd_base::NodeIdx)>>,
+    /// The root package's modules, package-relative, that declare a host
+    /// trait its manifest binds to a C provider: their entries stay whole
+    /// for the C tables (`Run::c_tables_read`). Found on first use.
+    c_modules: OnceLock<BTreeSet<String>>,
+    /// The package's `graph` entry this run fills on a miss.
+    graph_parts: OnceLock<GraphParts>,
+    program: OnceLock<Box<ProgramTables>>,
+    collect: OnceLock<Box<CollectOut>>,
+    fixture_notes: OnceLock<Vec<String>>,
+    fixture_layouts: OnceLock<Vec<FixtureLayout>>,
+    wasm: OnceLock<Vec<u8>>,
+    /// A split test program: each chunk's collection, its number of
+    /// running cases, and its program ([`Output::chunks`]).
+    chunk_collects: OnceLock<Vec<CollectOut>>,
+    chunk_cases: OnceLock<Vec<u32>>,
+    chunk_wasm: OnceLock<Vec<Vec<u8>>>,
+    instruction_origins: OnceLock<Vec<FunctionOrigins>>,
+    /// What this run's module adds to that session ([`Output::session_added`]).
+    session_added: OnceLock<Session>,
+    /// The entries of each REPL input this run builds, by number, as it
+    /// reads or writes them, for [`Session::inputs`].
+    input_entries: Mutex<BTreeMap<u32, InputEntries>>,
+    /// Per unit: whether it is an earlier REPL input's, read from the
+    /// session ([`Run::read_kept`]), so it has no task.
+    kept: OnceLock<Vec<bool>>,
+    /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
+    /// inputs' session scopes (`cli.repl.package.lib`).
+    lib_scope: OnceLock<Option<LibScope>>,
     /// For a completion query, the members of the probed receiver's type
     /// and the queried module's bindings, from its fresh check.
     probed: OnceLock<Vec<hd_check::comparison::Member>>,
     bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
-    /// Only a references query allocates per-module resolution records.
-    written: Vec<OnceLock<Vec<ide::ResolvedUse>>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -2117,28 +2145,26 @@ struct Run<'a> {
     /// the runtime's holds it ([`Run::builds`]); `None` for every other
     /// run.
     repl_scope: OnceLock<Option<Vec<bool>>>,
-    /// Per REPL input: its input interface's top-level bindings, read from
-    /// its `check` entry (`cli.repl.declarations.bindings`).
-    input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
-    /// Per module: the bindings only their statement stores, read from
-    /// its init summary once ([`Run::module_constants`]), with a digest
-    /// of the set that a fold's recorded reads compare across builds;
-    /// and its init body at its instance, made once for the optimizer to
-    /// read their values from (`hd_opt::static_data`).
-    constants: Vec<OnceLock<(HashSet<DefId>, Hash128)>>,
-    init_sources: Vec<OnceLock<Option<InitSource>>>,
     diags: Mutex<DiagBuf>,
-    report: Mutex<PipelineReport>,
     source_error_reported: OnceLock<()>,
-    counters: Mutex<Counters>,
+    counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
-    own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The items emitted glue calls by name ([`Run::glue_items`]).
     glue_items: OnceLock<hd_base::HashSet<DefId>>,
-    /// The checks a test armed on the thread that started this run,
-    /// which every thread of the run reads (`own::test_hooks`).
-    #[cfg(feature = "testing")]
-    armed: std::sync::Arc<own::test_hooks::Armed>,
+}
+
+impl std::ops::Deref for Run<'_> {
+    type Target = RunCaches;
+
+    fn deref(&self) -> &RunCaches {
+        &self.caches
+    }
+}
+
+impl std::ops::DerefMut for Run<'_> {
+    fn deref_mut(&mut self) -> &mut RunCaches {
+        &mut self.caches
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -3224,7 +3250,6 @@ fn build_packages_inner(
     // check (`crates/hd_cache/DESIGN.md` §5.5).
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
     let lazy = Texts::lazy(&table.sources, &sets).with_read(read);
-    let mut text = |m: usize| -> Arc<str> { Arc::clone(&lazy[m]) };
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
     let toolchain = toolchain(&format!("a1=bounded;std={:032x}", std_hash.0));
     if !stamped {
@@ -3290,6 +3315,59 @@ fn build_packages_inner(
         );
     }
     drop(stored);
+    let run = run_setup(
+        (host, package, packages, goal),
+        (analysis, consent),
+        &ins,
+        &sets,
+        table,
+        &lazy,
+        toolchain,
+    );
+    {
+        let _span = phase("tasks");
+        let mut g = TaskGraph::default();
+        g.add(TaskKind::UnitGraph, &[]);
+        let _graph_claim = GraphClaim(&run);
+        let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
+        let left = match host.executor {
+            Executor::Serial(order) => SerialScheduler { order }.run(&mut g, &exec),
+            #[cfg(feature = "threads")]
+            Executor::Pool(threads) => hd_sched::pool::run_pool(g, threads, &exec).1,
+        };
+        // A task graph that leaves tasks behind is a scheduling bug.
+        if left > 0 {
+            run.stop(
+                Stage::PackageResult,
+                &NotImplemented::bug(
+                    Stage::PackageResult,
+                    format!("{left} tasks never became ready"),
+                ),
+            );
+        }
+    }
+    let granted = consent.map_or_else(Vec::new, |consent| run.granted_c_providers(consent));
+    (
+        run_output(run, host, packages, result_key, toolchain),
+        granted,
+    )
+}
+
+/// The run of a build whose package result is not stored: its tables,
+/// interners and settings, on the heap. A frame of its own, so its
+/// temporaries never sit under the run's tasks or its output on the
+/// caller's stack (#2423).
+#[inline(never)]
+fn run_setup<'r>(
+    (host, package, packages, goal): (&'r Host<'r>, &str, &Packages<'r>, &Goal),
+    (analysis, consent): (Option<analysis::Sink<'r>>, Option<&HostConsent<'_>>),
+    ins: &[PackageIn<'_>],
+    sets: &'r [&'r dyn SourceSet],
+    mut table: ModuleTable,
+    lazy: &Texts<'r>,
+    toolchain: Hash128,
+) -> Box<Run<'r>> {
+    let mut text = |m: usize| -> Arc<str> { Arc::clone(&lazy[m]) };
     let setup = phase("run setup");
     // Every set keeps its rows, interfaces included, under a name: its
     // own, or its package's for a set with none, as a REPL session's, a
@@ -3312,7 +3390,7 @@ fn build_packages_inner(
         host.store,
         toolchain,
         (package != "std").then_some(ins.len() - 1),
-        &sets,
+        sets,
         table.modules.len(),
         true,
     );
@@ -3525,25 +3603,25 @@ fn build_packages_inner(
         cfg!(debug_assertions)
             || (cfg!(feature = "checked-builds") && (packages.checked || packages.verify_own)),
     );
-    // A `Run` is 10 KiB.
+    // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
+    // each built in a frame of its own that holds it two or three times
+    // over: the caller's stack pays for the larger, not their sum.
+    let caches = hd_base::stack::on_heap(RunCaches::default);
     let run = hd_base::stack::on_heap(|| Run {
+        caches,
         lint: analysis::Lint::new(analysis, n),
         host,
         package: package.to_owned(),
         single_file: packages.single_file,
         goal: goal.clone(),
         metadata_only: consent.is_some(),
-        host_selectors: OnceLock::new(),
         texts,
         span_indexes: (0..n).map(|_| OnceLock::new()).collect(),
         pool,
         paths,
         known,
         syms,
-        memo: GlobalMemo::default(),
-        owners: OnceLock::new(),
         unit_impls: (0..nf).map(|_| OnceLock::new()).collect(),
-        built_units: OnceLock::new(),
         toolchain,
         package_key,
         root_settings,
@@ -3571,23 +3649,8 @@ fn build_packages_inner(
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         },
-        own_types: Mutex::new(own::TypeTable::default()),
-        own_place_parts: Mutex::new(HashMap::default()),
-        own_place_substs: Mutex::new(HashMap::default()),
-        copy_types: Mutex::default(),
-        drop_types: Mutex::new(HashMap::default()),
-        own_params: Mutex::new(HashMap::default()),
-        own_cold: Mutex::new(HashMap::default()),
-        own_return_shapes: Mutex::new(HashMap::default()),
-        own_return_layouts: Mutex::new(HashMap::default()),
-        summaries: gates.runs(Step::Summarize).then(own::Summaries::default),
-        instances: Mutex::new(HashMap::default()),
-        lifted: Mutex::new(HashMap::default()),
-        liftings: Mutex::new(HashMap::default()),
-        entry_roots: OnceLock::new(),
+        summaries: gates.runs(Step::Summarize).then(Box::default),
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
-        std_arguments: Mutex::default(),
-        fact_forwards: OnceLock::new(),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -3601,29 +3664,17 @@ fn build_packages_inner(
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         contexts: contexts::Contexts::new(nf),
         metadata_contexts: contexts::MetadataContexts::new(nf),
-        language_metadata: OnceLock::new(),
-        context_universes: Mutex::default(),
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
-        iface_index: IfaceIndex::default(),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
-        tuple_plans: Mutex::default(),
-        closure_sources: Mutex::default(),
         body: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        c_modules: OnceLock::new(),
         tests: (0..n).map(|_| OnceLock::new()).collect(),
         regs: (0..n).map(|_| OnceLock::new()).collect(),
         dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
-        graph_parts: OnceLock::new(),
-        program: OnceLock::new(),
-        collect: OnceLock::new(),
-        fixture_notes: OnceLock::new(),
-        fixture_layouts: OnceLock::new(),
-        wasm: OnceLock::new(),
         // A mapped, session, or TIR-rendering build is one program.
         test_chunks: packages.test_chunks.filter(|_| {
             matches!(goal, Goal::Tests { .. })
@@ -3631,11 +3682,7 @@ fn build_packages_inner(
                 && packages.session.is_none()
                 && host.render_tir.is_empty()
         }),
-        chunk_collects: OnceLock::new(),
-        chunk_cases: OnceLock::new(),
-        chunk_wasm: OnceLock::new(),
         map_instructions: packages.instruction_origins,
-        instruction_origins: OnceLock::new(),
         session: packages.session,
         reused,
         reusing: (packages.reuse.is_some()
@@ -3645,41 +3692,25 @@ fn build_packages_inner(
             }))
         .then(|| Mutex::new(HashMap::default())),
         reused_records: Mutex::new((0, 0)),
-        session_added: OnceLock::new(),
-        input_entries: Mutex::default(),
-        kept: OnceLock::new(),
-        lib_scope: OnceLock::new(),
         session_scopes: (0..n).map(|_| OnceLock::new()).collect(),
         repl_inputs,
         reached,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
-        probed: OnceLock::new(),
-        bindings: OnceLock::new(),
         written: if matches!(&packages.query, Some(q) if q.ask == ide::Ask::Uses) {
             (0..n).map(|_| OnceLock::new()).collect()
         } else {
             Vec::new()
         },
-        check_scope: OnceLock::new(),
-        language_units: OnceLock::new(),
-        language_context: OnceLock::new(),
-        language_key: OnceLock::new(),
-        repl_scope: OnceLock::new(),
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         constants: (0..n).map(|_| OnceLock::new()).collect(),
         init_sources: (0..n).map(|_| OnceLock::new()).collect(),
-        diags: Mutex::new(DiagBuf::default()),
         report: Mutex::new(PipelineReport {
             package: package.to_owned(),
             ..PipelineReport::default()
         }),
-        source_error_reported: OnceLock::new(),
-        counters: Mutex::new(Counters::default()),
-        tir_text: Mutex::new(std::collections::BTreeMap::new()),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
-        glue_items: OnceLock::new(),
         #[cfg(feature = "testing")]
         armed: own::test_hooks::armed(),
         table,
@@ -3727,33 +3758,7 @@ fn build_packages_inner(
         lock(&run.diags).error(*code, span, message);
     }
     drop(setup);
-    {
-        let _span = phase("tasks");
-        let mut g = TaskGraph::default();
-        g.add(TaskKind::UnitGraph, &[]);
-        let _graph_claim = GraphClaim(&run);
-        let exec = |id: TaskId, kind: TaskKind, sp: &dyn Spawn| run.exec(id, kind, sp);
-        let left = match host.executor {
-            Executor::Serial(order) => SerialScheduler { order }.run(&mut g, &exec),
-            #[cfg(feature = "threads")]
-            Executor::Pool(threads) => hd_sched::pool::run_pool(g, threads, &exec).1,
-        };
-        // A task graph that leaves tasks behind is a scheduling bug.
-        if left > 0 {
-            run.stop(
-                Stage::PackageResult,
-                &NotImplemented::bug(
-                    Stage::PackageResult,
-                    format!("{left} tasks never became ready"),
-                ),
-            );
-        }
-    }
-    let granted = consent.map_or_else(Vec::new, |consent| run.granted_c_providers(consent));
-    (
-        run_output(run, host, packages, result_key, toolchain),
-        granted,
-    )
+    run
 }
 
 /// The output of a finished run, in a frame of its own: its temporaries
@@ -3818,7 +3823,7 @@ fn run_output(
     }
     drop(records);
     let _span = phase("output");
-    let mut counters = std::mem::take(&mut *lock(&run.counters));
+    let mut counters = *std::mem::take(&mut *lock(&run.counters));
     // The interface item records this run decoded from blobs (#213).
     counters.iface_records = run
         .iface
@@ -10924,7 +10929,7 @@ impl Run<'_> {
         let roots: Vec<_> = members.iter().map(|(unit, _)| *unit).collect();
         let metadata = self.context_metadata(&roots, None)?;
         let (universe, extra) = self.metadata_universe(&metadata);
-        let _ = self.program.set(ProgramTables {
+        let _ = self.program.set(Box::new(ProgramTables {
             items,
             supplied_rets: Mutex::new(HashMap::default()),
             supplied_families: Mutex::new(HashMap::default()),
@@ -10945,8 +10950,8 @@ impl Run<'_> {
             probes: Mutex::default(),
             wires: Mutex::default(),
             decls: OnceLock::new(),
-        });
-        self.program.get()
+        }));
+        self.program.get().map(AsRef::as_ref)
     }
 
     /// Whether module `module`'s `check` entry says it has an init body; a module with
@@ -11470,7 +11475,7 @@ impl Run<'_> {
                 let _ = self.chunk_collects.set(chunks);
             } else {
                 self.own_program(p, env, &mut out);
-                let _ = self.collect.set(out);
+                let _ = self.collect.set(Box::new(out));
             }
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
         });
@@ -12104,7 +12109,7 @@ impl Run<'_> {
                 host_refs: Vec::new(),
             };
             self.own_program(p, env, &mut out);
-            let _ = self.collect.set(out);
+            let _ = self.collect.set(Box::new(out));
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
         });
     }
@@ -13919,6 +13924,11 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let mut c = lock(&self.run.counters);
         c.finish_ran.extend(ran);
         c.finish_reused += reused;
+    }
+    fn report_objects(&self, made: Vec<String>, reused: usize) {
+        let mut c = lock(&self.run.counters);
+        c.objects_made.extend(made);
+        c.objects_reused += reused;
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.

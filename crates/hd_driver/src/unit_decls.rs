@@ -35,6 +35,7 @@ use std::cell::{Cell, RefCell};
 use hd_base::wire::Writer;
 use hd_base::{DefId, Hash128, HashMap, PathId, SliceSort as _, StableHasher};
 use hd_resolve::{ItemData, Names};
+use hd_types::part_sets::PartSets;
 use hd_types::wire::TableWriter;
 use hd_types::{InternPool, Ty, TyData};
 
@@ -51,6 +52,9 @@ pub(crate) struct Decls {
     whole: bool,
     /// The type rows the fingerprints wrote: the graph's encoding work.
     pub(crate) rows: usize,
+    /// Each type's declarations at any depth ([`TypeDefs`]), memoized for
+    /// the run over every body's and unit's types.
+    type_defs: TypeDefs,
 }
 
 /// One node of the graph while it is built: `key` names it among its
@@ -172,6 +176,7 @@ impl Decls {
             by_path: HashMap::default(),
             whole: false,
             rows: 0,
+            type_defs: TypeDefs::default(),
         })
     }
 
@@ -273,6 +278,7 @@ impl Decls {
             by_path,
             whole: true,
             rows,
+            type_defs: TypeDefs::default(),
         })
     }
 
@@ -295,7 +301,7 @@ impl Decls {
         }
         let mut all: Vec<Hash128> = paths.into_iter().collect();
         let mut seen = hd_base::HashSet::default();
-        for d in type_defs(names.pool, tys) {
+        for d in self.type_defs.of(names.pool, tys) {
             let mut p = PathId::from_raw(d.raw());
             while p.get().is_some() && seen.insert(p) {
                 all.push(names.paths.hash(p));
@@ -340,7 +346,7 @@ impl Decls {
         let starts = defs
             .iter()
             .copied()
-            .chain(type_defs(names.pool, tys))
+            .chain(self.type_defs.of(names.pool, tys))
             .map(|d| PathId::from_raw(d.raw()));
         for start in starts {
             let mut p = start;
@@ -437,37 +443,57 @@ fn component_hash(
     Some(h.finish())
 }
 
-/// Every declaration `tys` name, at any depth: each type's own, its
+/// Each interned type's declarations at any depth: its own, its
 /// arguments', an opaque result's function, an associated type and its
-/// trait, a trait value's bindings. Each distinct type is visited once.
-fn type_defs(pool: &InternPool, tys: &[Ty]) -> Vec<DefId> {
-    let mut defs = Vec::new();
-    let mut stack = tys.to_vec();
-    let mut seen = hd_base::HashSet::default();
-    while let Some(t) = stack.pop() {
-        if !seen.insert(t) {
-            continue;
+/// trait, a trait value's bindings. One [`PartSets`] for the run, so the
+/// types of all the bodies and units of a program cost one visit per
+/// distinct type, where a walk per body visited a type nested n deep n
+/// times for each body that names it (#3342). rustc's `EncodeContext`
+/// shares a type's encoding by its interned id within its output, as
+/// this shares a type's declarations within a run.
+/// Cost: [`PartSets`], then per call a merge of the sets `tys` name.
+#[derive(Default)]
+struct TypeDefs(std::sync::Mutex<PartSets<DefId>>);
+
+impl TypeDefs {
+    /// The declarations `tys` name, at any depth, each once, by id.
+    fn of(&self, pool: &InternPool, tys: &[Ty]) -> Vec<DefId> {
+        let mut sets = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = sets.made();
+        let mut out = Vec::new();
+        for &t in tys {
+            out.extend_from_slice(&sets.of(pool, t, own_defs));
         }
-        match pool.get(t) {
-            TyData::Opaque { owner, .. } => defs.push(owner),
-            TyData::Assoc { assoc, .. } => defs.push(assoc),
-            TyData::TraitValue { bindings, .. } => defs.extend(bindings.iter().map(|b| b.0)),
-            // `ty_parts` reaches each of these one's declarations.
-            TyData::Adt(..)
-            | TyData::Ref { .. }
-            | TyData::Fn { .. }
-            | TyData::Closure { .. }
-            | TyData::Row(_)
-            | TyData::Context(_)
-            | TyData::Param(_)
-            | TyData::Prim(_)
-            | TyData::Never
-            | TyData::Poison
-            | TyData::Const(_)
-            | TyData::Infer(_)
-            | TyData::Canon(_) => {}
-        }
-        hd_resolve::ty_parts(pool, t, &mut defs, &mut stack);
+        crate::work::type_def_visits(sets.made() - before);
+        out.sort_stable_by_key(|d| d.raw());
+        out.dedup();
+        out
     }
-    defs
+}
+
+/// `t`'s own declarations and its parts, for [`TypeDefs`].
+fn own_defs(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, parts: &mut Vec<Ty>) {
+    match pool.get(t) {
+        TyData::Opaque { owner, .. } => defs.push(owner),
+        TyData::Assoc { assoc, .. } => defs.push(assoc),
+        TyData::TraitValue { bindings, .. } => defs.extend(bindings.iter().map(|b| b.0)),
+        // `ty_parts` reaches each of these one's declarations.
+        TyData::Adt(..)
+        | TyData::Ref { .. }
+        | TyData::Fn { .. }
+        | TyData::Closure { .. }
+        | TyData::Row(_)
+        | TyData::Context(_)
+        | TyData::Param(_)
+        | TyData::Prim(_)
+        | TyData::Never
+        | TyData::Poison
+        | TyData::Const(_)
+        | TyData::Infer(_)
+        | TyData::Canon(_) => {}
+    }
+    hd_resolve::ty_parts(pool, t, defs, parts);
 }

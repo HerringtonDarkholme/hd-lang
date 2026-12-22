@@ -219,12 +219,15 @@ use crate::rt::Helper;
 /// the bindings it folded, whose teardown then has nothing to release.
 /// A constant-initialized binding in `starts` (`module.init.constant`,
 /// [`crate::module::Module::const_inits`]) that no function writes holds
-/// the value its global starts with, so its reads read that.
+/// the value its global starts with, so its reads read that. Each
+/// function whose body it rewrites, an init's locals included, goes in
+/// `touched`, by index.
 pub fn constants(
     funcs: &mut [Option<Func>],
     symbols: &Symbols,
     (inits, starts): (&[Hash128], &crate::module::ConstInits),
     arity: &Arity,
+    touched: &mut Vec<usize>,
 ) -> Vec<Global> {
     // The init keys, indexed once: every key the caller and the entry
     // helpers name goes in one set, and each function asks it once, so
@@ -270,6 +273,7 @@ pub fn constants(
     {
         if init_of(id) {
             locals(f, arity);
+            touched.push(id.idx());
         }
     }
     let mut sets: BTreeMap<Global, (u32, Option<Write>)> = BTreeMap::new();
@@ -347,11 +351,13 @@ pub fn constants(
     // 0, so it keeps no literal.
     for (id, f) in funcs.iter_mut().enumerate() {
         let Some(f) = f else { continue };
+        let mut read = false;
         for (k, i) in f.body.iter_mut().enumerate() {
             if let Ins::GlobalGet(g) = i
                 && let Some(c) = start(&symbols.global(*g))
             {
                 *i = c;
+                read = true;
             } else if let Ins::GlobalGet(g) = i
                 && let Some(&(init, store, _, c)) = known.get(&symbols.global(*g))
             {
@@ -364,7 +370,11 @@ pub fn constants(
                 } else {
                     c
                 };
+                read = true;
             }
+        }
+        if read {
+            touched.push(id);
         }
     }
     let folded = known.keys().copied().chain(unwritten).collect();
@@ -374,10 +384,13 @@ pub fn constants(
     }
     for (id, ks) in drops.iter_mut().enumerate() {
         ks.sort_stable();
-        if let Some(f) = &mut funcs[id] {
+        if let Some(f) = &mut funcs[id]
+            && !ks.is_empty()
+        {
             for &k in ks.iter().rev() {
                 f.remove(k);
             }
+            touched.push(id);
         }
     }
     folded
