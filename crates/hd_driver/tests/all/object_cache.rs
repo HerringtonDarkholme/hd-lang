@@ -109,6 +109,13 @@ fn two_programs_with_one_entry_keep_their_objects_apart_in_one_store() {
         ];
         for (which, (cold, warm)) in ["a", "b"].iter().zip(cold.iter().zip(&warm)) {
             assert!(warm.wasm.is_some(), "{which}: {}", warm.render());
+            // The caller's own TIR stays unchanged. Only the edited
+            // callee needs another reachability scan in its program.
+            assert_eq!(warm.counters.effects_scanned, 1, "{which}, n = {n}");
+            assert_eq!(
+                warm.counters.effects_reused + 1,
+                cold.counters.effects_scanned
+            );
             assert_eq!(
                 own_made(warm),
                 ["own/main/f0#0", "own/main/main#0"],
@@ -119,6 +126,44 @@ fn two_programs_with_one_entry_keep_their_objects_apart_in_one_store() {
                 cold.counters.objects_made.len(),
                 "{which}, n = {n}"
             );
+        }
+    }
+}
+
+/// Even when clients omit a source identity (as in-memory programs can),
+/// a new collection replaces the previous lists. Alternating large and
+/// small programs detects keeping an older program's unreachable entries.
+/// Named programs in the same store see only their own previous lists.
+#[test]
+fn reach_pack_reads_only_one_previous_program() {
+    for count in [4, 16] {
+        let store = MemoryStore::default();
+        let mut previous = 0;
+        let mut named = Vec::new();
+        for round in 0..2 {
+            for i in 0..count {
+                let width = if i % 2 == 0 { 16 } else { 2 };
+                let text = calls_by(width, 100 + count * round + i, "+");
+                let name = format!("program-{i}");
+                let files = [("main.hd", text.as_str())];
+                let out = build_in(&store, MemorySources::named(&name), &files, true);
+                assert!(out.wasm.is_some(), "{}", out.render());
+                let c = &out.counters;
+                assert!(c.effects_bytes_built > 0);
+                if round == 0 {
+                    assert_eq!(c.effects_bytes_read, 0);
+                    named.push(c.effects_bytes_built);
+                } else {
+                    assert_eq!(c.effects_bytes_read, named[i]);
+                    assert!(c.effects_verified > 0);
+                }
+                let other = calls_by(width, 500 + count * round + i, "-");
+                let shared = build(&store, &[("main.hd", &other)], true);
+                assert!(shared.wasm.is_some(), "{}", shared.render());
+                assert_eq!(shared.counters.effects_bytes_read, previous);
+                assert_eq!(shared.counters.effects_bytes_built, c.effects_bytes_built);
+                previous = c.effects_bytes_built;
+            }
         }
     }
 }

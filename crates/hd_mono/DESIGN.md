@@ -470,7 +470,15 @@ A worklist walk, as rustc's collector does:
    occurrence. The scan touches no collection state, as rustc's
    `items_of_instance` returns an instance's items. The drain applies the
    requests in order, substituting the instance's type arguments into
-   each one's types.
+   each one's types. A build keeps each instance's list in one store entry
+   per program (`hd_driver/src/reach.rs`, after the dev link's object
+   pack). The list is keyed by the instance, its body and the thread
+   setting, and it records the guard answers it read, negative ones too.
+   The next build reuses the list while the instance's key is unchanged
+   and each guard answer still holds, and scans only the instances an
+   edit reached. Cost: one index pass over the previous entry, then one
+   lookup per instance. A checked build, or one that verifies cache hits,
+   scans every reused instance again and compares.
 3. For each `Item` callee, push the callee with the substituted
    arguments.
 4. For each `TraitMethod` callee, read its choice. An `Impl` choice
