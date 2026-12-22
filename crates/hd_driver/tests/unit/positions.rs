@@ -12,6 +12,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_duplicate_or_bad_frame_does_not_hide_other_bodies() {
+        let mut input = ModuleInput::default();
+        let mut names = Writer::default();
+        let mut bodies = Writer::default();
+        let rows = ["first", "first", "broken", "invalid", "last"];
+        names.len_of(&rows);
+        bodies.len_of(&rows);
+        for (i, name) in rows.into_iter().enumerate() {
+            let path = format!("pkg/{name}");
+            let hash = hd_base::hash128(path.as_bytes());
+            names.str(&path);
+            names.u32(1);
+            names.blob(if name == "invalid" {
+                &[0xff]
+            } else {
+                name.as_bytes()
+            });
+            names.u8(u8::from(i == 1));
+            bodies.hash(hash);
+            bodies.blob(&[]);
+            if name != "broken" {
+                input.bodies.insert(
+                    hash,
+                    (
+                        path,
+                        Body {
+                            syn: Arc::from([NodeIdx::from_raw(0)]),
+                            name: String::new(),
+                            hidden: false,
+                            fallback: Arc::from([]),
+                            sites: Some(Arc::from([(0, 7)])),
+                        },
+                    ),
+                );
+            }
+        }
+        let mut entry = Writer::default();
+        entry.u32(8);
+        for section in 0..8 {
+            entry.blob(match section {
+                3 => &bodies.bytes,
+                7 => &names.bytes,
+                _ => &[],
+            });
+        }
+        let source = ModuleSource {
+            file: "lib.hd".into(),
+            hash: hd_base::hash128(b""),
+            texts: hd_driver::testing::texts_ready(vec!["".into()]),
+            index: 0,
+            check: Some(entry.bytes.into()),
+            input: Arc::new(input),
+            read: OnceLock::new(),
+        };
+        let positions = positions_of(
+            vec![("pkg".into(), "pkg".into(), Arc::new(source))],
+            HashMap::default(),
+        );
+        assert_eq!(positions.line("pkg/first", 0), Some(("lib.hd", 7)));
+        assert!(!positions.hidden("pkg/first"));
+        assert_eq!(positions.line("pkg/broken", 0), None);
+        assert_eq!(positions.line("pkg/invalid", 0), None);
+        assert_eq!(positions.line("pkg/last", 0), Some(("lib.hd", 7)));
+    }
+
+    #[test]
     fn anchor_lines_preserve_lf_positions_for_all_syntax_nodes() {
         for text in [
             "",
@@ -235,7 +301,9 @@ mod tests {
         };
         let items = [generic_method, derived_method, inherent_method, free];
         let mut w = Writer::default();
-        write_frame_names(&mut w, &paths, &items, &record, &|d| d == free);
+        write_frame_names(&mut w, &paths, &items, &HashMap::default(), &record, &|d| {
+            d == free
+        });
         let names = read_frame_names(&w.bytes).expect("record");
         let of = |d: DefId| names[&super::path_of(&paths, d)].clone();
         assert_eq!(of(generic_method), ("List.remove".to_owned(), false));

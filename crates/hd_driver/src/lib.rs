@@ -3955,7 +3955,10 @@ fn run_output(
         })
         .collect();
     let mut position_inputs: Vec<_> = (0..run.table.modules.len())
-        .map(|_| positions::ModuleInput::default())
+        .map(|_| positions::ModuleInput {
+            profile: run.build_profile,
+            ..positions::ModuleInput::default()
+        })
         .collect();
     // Keep only source columns, not the whole checked TIR. A cold build
     // already has them in BodyOut; a relink has its decoded raw bodies.
@@ -3964,7 +3967,7 @@ fn run_output(
     // locations from the check entry as on a warm hit (#3214).
     if !run.analyze() {
         for (m, slot) in run.body.iter().enumerate() {
-            let Some(Some((bodies, ..))) = slot.get() else {
+            let Some(Some((bodies, configured, ..))) = slot.get() else {
                 continue;
             };
             if run.check[m]
@@ -3974,10 +3977,20 @@ fn run_output(
             {
                 continue;
             }
-            for body in bodies {
+            // BodyOut records configured indices in append order. Retain
+            // only the active profile under the same key as write_bodies.
+            let mut profiles = configured.iter().copied().peekable();
+            for (index, body) in bodies.iter().enumerate() {
                 let path = PathId::from_raw(body.item.raw());
+                let mut hash = run.paths.hash(path);
+                if let Some((_, profile)) = profiles.next_if(|&(i, _)| i == index) {
+                    if profile != run.build_profile {
+                        continue;
+                    }
+                    hash = cfg_body_key(hash, profile);
+                }
                 position_inputs[m].insert(
-                    run.paths.hash(path),
+                    hash,
                     run.paths.display(path).to_string(),
                     body,
                     &run.syms,
@@ -10215,6 +10228,7 @@ impl Run<'_> {
             &mut fw,
             &self.paths,
             &body_items,
+            &cfg_bodies,
             &|d| {
                 let &(generics, self_ty) = impls.get(&d)?;
                 Some(positions::self_type_name(&names, generics, self_ty))
