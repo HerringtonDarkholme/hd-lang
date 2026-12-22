@@ -357,7 +357,9 @@ fn role_packages(tier: &str) -> Vec<(String, MemorySources)> {
 fn fixture(case: &Case) -> Result<Fixture, String> {
     let file = suite_root().join(&case.path);
     let text = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
-    let mut sources = MemorySources::default();
+    // Cases share one store and usually the same package and entry.
+    // Keep each program's packs for its own determinism rebuilds only.
+    let mut sources = MemorySources::named(&case.path);
     let mut tree = false;
     let mut deps = Vec::new();
     let mut package = "fixture";

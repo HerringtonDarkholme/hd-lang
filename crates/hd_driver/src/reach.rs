@@ -144,6 +144,8 @@ impl Store for Pack<'_> {
             run.put(EntryKind::Unit, self.key, &[&self.next.bytes]);
         }
         let mut c = lock(&run.counters);
+        c.effects_bytes_read += self.old.as_ref().map_or(0, |bytes| bytes.len());
+        c.effects_bytes_built += self.next.bytes.len();
         c.effects_scanned += self.scanned;
         c.effects_reused += self.reused;
         c.effects_verified += self.verified;
