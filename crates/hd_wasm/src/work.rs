@@ -32,6 +32,7 @@ thread_local! {
     /// The object key inputs left out on this thread, one bit each by
     /// [`ObjectRead`] ([`forget_object_reads`]).
     static FORGOTTEN: Cell<u8> = const { Cell::new(0) };
+    static SHIMS_EMITTED: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the bodies the link rewrites for its cold calls and drain
@@ -63,6 +64,16 @@ pub fn count_object_keys<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn object_keys(n: usize) {
     add(&OBJECT_KEYS, n);
+}
+
+/// Counts the count shims the link emits on this thread rather than
+/// takes from the unit store (`emit::shims`).
+pub fn count_shims_emitted<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&SHIMS_EMITTED, run)
+}
+
+pub(crate) fn shim_emitted() {
+    add(&SHIMS_EMITTED, 1);
 }
 
 /// An input of a function's object key (`module::objects`).

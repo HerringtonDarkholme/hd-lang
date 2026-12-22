@@ -891,3 +891,50 @@ fn a_release_module_is_the_same_at_any_thread_count() {
         assert_eq!(serial.wasm, build(Some(threads)).wasm, "{threads} threads");
     }
 }
+
+/// `n` structs `S0` .., each with `i + 1` integers before a list, so each
+/// has a shape of its own and its own count shims, which `main` makes
+/// and drops, then prints `note`.
+fn shim_program(n: usize, note: &str) -> Vec<(String, String)> {
+    let mut main = String::new();
+    for i in 0..n {
+        let _ = writeln!(main, "struct S{i}:");
+        for k in 0..=i {
+            let _ = writeln!(main, "    a{k}: i64");
+        }
+        main += "    xs: List[i64]\n\n";
+    }
+    main += "pub fn main() -> void $ Console:\n    let total: usize = 0\n";
+    for i in 0..n {
+        let fields: Vec<String> = (0..=i).map(|k| format!("a{k}: {k}")).collect();
+        let _ = writeln!(
+            main,
+            "    s{i} := S{i} {{ {}, xs: [1, 2] }}\n    total = total + s{i}.xs.len()",
+            fields.join(", ")
+        );
+    }
+    let _ = writeln!(main, "    println(\"$total {note}\")");
+    main_file(&main)
+}
+
+/// The link stores each count shim as a unit (#3342): an edit that
+/// leaves every type as it was emits no shim, at 4 and at 16 shapes, and
+/// the warm module is a cold build's.
+#[test]
+fn an_edit_that_keeps_the_types_emits_no_count_shim() {
+    for n in [4, 16] {
+        let store = MemoryStore::default();
+        let (cold, made) =
+            hd_wasm::work::count_shims_emitted(|| build(&store, &shim_program(n, "a")));
+        assert!(made >= n as u64, "n = {n}: {made} shims at a cold build");
+        let edited = shim_program(n, "b");
+        let (warm, made) = hd_wasm::work::count_shims_emitted(|| build(&store, &edited));
+        assert_eq!(made, 0, "n = {n}: shims emitted at a warm build");
+        assert_eq!(
+            warm.wasm,
+            build(&MemoryStore::default(), &edited).wasm,
+            "n = {n}"
+        );
+        assert!(cold.wasm.is_some());
+    }
+}

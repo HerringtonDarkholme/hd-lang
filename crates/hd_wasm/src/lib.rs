@@ -1191,7 +1191,7 @@ fn link_prepared(
     drop(span);
     let span = hd_base::trace::span("phase", || "link: entry, shims".to_owned());
     rt::entry(input, &mut m)?;
-    emit::shims(input, &mut m)?;
+    emit::shims(input, &mut m, keys.as_ref())?;
     #[cfg(feature = "checked-report")]
     if let Some(r) = m.runtime.report()
         && m.count_audit
