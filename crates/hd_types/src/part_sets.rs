@@ -95,7 +95,7 @@ impl<K: Item> PartSets<K> {
                 let memo = &self.memo;
                 stack.extend(
                     (parts.iter())
-                        .filter(|p| !memo.contains_key(p))
+                        .filter(|&&p| !memo.contains_key(&p))
                         .map(|&p| (p, false)),
                 );
                 continue;
