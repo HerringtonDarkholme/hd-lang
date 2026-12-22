@@ -1,0 +1,13 @@
+use std.meta.inline
+
+struct Cell:
+    n: i64
+
+@inline(.Never)
+fn touch(c: *mut Cell) -> i64:
+    c.n = c.n + 1
+    c.n
+
+pub fn main() -> void $ Console:
+    c := box(Cell { n: 3 })
+    println("${touch(c)} ${c.n}")

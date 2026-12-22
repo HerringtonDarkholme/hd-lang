@@ -344,7 +344,7 @@ fn split_link_moves_programs_and_sorts_each_list_once() {
         assert_eq!(out.counters.units_emitted, expected.units_emitted);
         assert_eq!(out.counters.finish_ran, expected.finish_ran);
         assert_eq!(out.counters.objects_made, expected.objects_made);
-        assert_eq!(out.counters.link_sorts, 3, "one sort per list");
+        assert_eq!(out.counters.link_sorts, 4, "one sort per list");
         assert_eq!(out.counters.copied_output_bytes, 0);
     }
 }

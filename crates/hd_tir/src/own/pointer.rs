@@ -63,6 +63,20 @@ pub trait Context {
     fn dyn_receiver(&self, id: InstId, value: usize) -> Option<DefId>;
     fn param_locals(&self, id: InstId) -> Vec<usize>;
     fn conversions(&self) -> Vec<Conversion>;
+    /// Instance `id`'s facts: `derive`'s, or those a store kept from an
+    /// earlier link while their key and every program-wide answer
+    /// `derive` read are unchanged, as the context records them. `types`
+    /// are the program's trait payload types, which `derive` reads for
+    /// each trait the instance receives through. By default, `derive`'s.
+    fn instance_facts(
+        &self,
+        id: InstId,
+        types: &HashMap<DefId, Vec<Ty>>,
+        derive: &dyn Fn() -> InstanceFacts,
+    ) -> InstanceFacts {
+        let _ = (id, types);
+        derive()
+    }
     /// Maps `items`, the output in item order. A context whose link runs
     /// on several threads maps them there; by default, on this thread.
     fn map<T: Sync, R: Send>(&self, items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
@@ -84,16 +98,42 @@ pub struct Decisions {
     pub dyn_types: HashMap<DefId, Vec<Ty>>,
 }
 
-/// One instruction's own accesses through a counted pointer.
-#[derive(Default, Clone)]
-struct Acc {
-    w: Vec<Ty>,
-    r: Vec<Ty>,
-    any: bool,
-    callees: Vec<InstId>,
-    crossed: Crossed,
-    owned_w: Vec<u32>,
-    owned_r: Vec<u32>,
+/// One instruction's own accesses through a counted pointer: the types
+/// it writes and reads, each with the owner label of the place it
+/// crosses them at (`owned_w`, `owned_r`, one per type), whether it may
+/// access anything (`any`), the instances it calls, and the objects its
+/// place crosses.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct Access {
+    pub w: Vec<Ty>,
+    pub r: Vec<Ty>,
+    pub any: bool,
+    pub callees: Vec<InstId>,
+    pub crossed: Crossed,
+    pub owned_w: Vec<u32>,
+    pub owned_r: Vec<u32>,
+}
+
+/// What [`decide`] derives of one instance on its own: the local
+/// references that hold only whole `*T` values ([`pointer_locals`]),
+/// sorted; each access instruction's [`Access`], in instruction order;
+/// and whether it begins a loan. A function of the instance's body and
+/// sub-body, its layouts and call targets, and the program-wide facts the
+/// context answers: which bindings are objects, the callees, and the
+/// payload types of each trait it receives through. A store may keep it
+/// from one link to the next ([`Context::instance_facts`]).
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct InstanceFacts {
+    pub pointers: Vec<usize>,
+    pub accesses: Vec<(u32, Access)>,
+    pub borrows: bool,
+}
+
+/// The access of instruction `at` in `accesses`, which are in
+/// instruction order. Cost: a binary search.
+fn access_at(accesses: &[(u32, Access)], at: u32) -> Option<&Access> {
+    let k = accesses.binary_search_by_key(&at, |&(i, _)| i).ok()?;
+    Some(&accesses[k].1)
 }
 
 /// What a range may access through a `*T`.
@@ -131,15 +171,13 @@ struct EffectIndex<'a> {
 }
 
 impl<'a> EffectIndex<'a> {
-    fn new(accesses: &HashMap<u32, Acc>, summaries: &'a HashMap<InstId, Eff>) -> Self {
+    /// The index of an instance's `accesses`, in instruction order.
+    fn new(accesses: &[(u32, Access)], summaries: &'a HashMap<InstId, Eff>) -> Self {
         let mut index = Self::default();
         let mut writes: HashMap<Ty, Vec<(u32, u32)>> = HashMap::default();
         let mut reads: HashMap<Ty, Vec<(u32, u32)>> = HashMap::default();
         let mut calls: HashMap<InstId, Vec<u32>> = HashMap::default();
-        let mut positions: Vec<_> = accesses.keys().copied().collect();
-        positions.sort_stable();
-        for position in positions {
-            let acc = &accesses[&position];
+        for &(position, ref acc) in accesses {
             crate::ir::flow::charge(1 + acc.callees.len());
             if acc.any
                 || acc
@@ -250,6 +288,110 @@ impl<'a> EffectIndex<'a> {
     }
 }
 
+/// An instance's accesses as [`accesses`] makes them: a row per access
+/// instruction, in instruction order, with no table. The instructions
+/// come in order, so each one's own parts go to the last row; a lend to
+/// an earlier read finds that read's row by binary search. A lend to a
+/// read with no row yet waits in `late`, and one to a later read in
+/// `early`: each row then takes its parts in the order the walk gives
+/// them, as a table's entry did. Cost: O(log rows) per lend, and a sort
+/// of the waiting lends, which are rare.
+#[derive(Default)]
+struct Rows {
+    done: Vec<(u32, Access)>,
+    /// Lends to an earlier instruction with no row, in lend order.
+    late: Vec<(u32, bool, Ty)>,
+    /// Lends to a later instruction, by its position, then lend order:
+    /// each names its lend in `ahead`.
+    early: std::collections::BinaryHeap<std::cmp::Reverse<(u32, usize)>>,
+    ahead: Vec<(bool, Ty)>,
+}
+
+/// Lends `target` to an access, exclusively when `mutable`, once.
+fn lend_into(acc: &mut Access, mutable: bool, target: Ty) {
+    let (seen, owned) = if mutable {
+        (&mut acc.w, &mut acc.owned_w)
+    } else {
+        (&mut acc.r, &mut acc.owned_r)
+    };
+    if !seen.contains(&target) {
+        seen.push(target);
+        owned.push(0);
+    }
+}
+
+impl Rows {
+    /// Starts instruction `at`: the lends that wait for it go to its row,
+    /// and those to a position the walk passed by, which has no row, wait
+    /// with the late ones, ahead of every later lend to it.
+    fn reach(&mut self, at: u32) {
+        while let Some(&std::cmp::Reverse((pos, seq))) = self.early.peek()
+            && pos <= at
+        {
+            self.early.pop();
+            let (mutable, target) = self.ahead[seq];
+            if pos == at {
+                lend_into(self.row(at), mutable, target);
+            } else {
+                self.late.push((pos, mutable, target));
+            }
+        }
+    }
+
+    /// The row of instruction `at`, the walk's current one.
+    fn row(&mut self, at: u32) -> &mut Access {
+        if self.done.last().is_none_or(|&(i, _)| i != at) {
+            self.done.push((at, Access::default()));
+        }
+        let last = self.done.len() - 1;
+        &mut self.done[last].1
+    }
+
+    /// A lend, at instruction `now`, of the read at `v`.
+    fn lend(&mut self, now: u32, v: u32, mutable: bool, target: Ty) {
+        if v == now {
+            lend_into(self.row(now), mutable, target);
+            return;
+        }
+        if v > now {
+            self.early.push(std::cmp::Reverse((v, self.ahead.len())));
+            self.ahead.push((mutable, target));
+            return;
+        }
+        match self.done.binary_search_by_key(&v, |&(i, _)| i) {
+            Ok(k) => lend_into(&mut self.done[k].1, mutable, target),
+            Err(_) => self.late.push((v, mutable, target)),
+        }
+    }
+
+    /// The rows, with the waiting lends merged in at their positions.
+    fn finish(mut self) -> Vec<(u32, Access)> {
+        while let Some(std::cmp::Reverse((pos, seq))) = self.early.pop() {
+            let (mutable, target) = self.ahead[seq];
+            self.late.push((pos, mutable, target));
+        }
+        if self.late.is_empty() {
+            return self.done;
+        }
+        // Stable: one position's lends keep their order.
+        self.late.sort_stable_by_key(|&(pos, ..)| pos);
+        let mut out = Vec::with_capacity(self.done.len() + self.late.len());
+        let mut rows = self.done.into_iter().peekable();
+        for (pos, mutable, target) in self.late {
+            while let Some(row) = rows.next_if(|&(i, _)| i <= pos) {
+                out.push(row);
+            }
+            if out.last().is_none_or(|&(i, _)| i != pos) {
+                out.push((pos, Access::default()));
+            }
+            let last = out.len() - 1;
+            lend_into(&mut out[last].1, mutable, target);
+        }
+        out.extend(rows);
+        out
+    }
+}
+
 /// The accesses of each instruction, from TIR operations and resolved facts.
 fn accesses(
     cx: &impl Context,
@@ -257,29 +399,16 @@ fn accesses(
     id: InstId,
     b: &Body,
     roots: &Roots,
-) -> HashMap<u32, Acc> {
-    let mut out: HashMap<u32, Acc> = HashMap::default();
+) -> Vec<(u32, Access)> {
+    let mut rows = Rows::default();
     // The sites whose shared loan becomes exclusive at their call.
     let activated: HashSet<u32> = (cx.instructions(id).iter())
         .filter(|&&i| b.tags[i] == Tag::LoanBegin && b.data[i][1] & loan_word::ACTIVATE != 0)
         .map(|&i| b.data[i][0])
         .collect();
-    // ruled out: instruction ids are u32 (`Ref`), so a body has fewer than
-    // 2^32 instructions.
-    let lend = |out: &mut HashMap<u32, Acc>, v: usize, mutable: bool, target: Ty| {
-        let acc = out.entry(u32::try_from(v).expect("insts")).or_default();
-        let (seen, owned) = if mutable {
-            (&mut acc.w, &mut acc.owned_w)
-        } else {
-            (&mut acc.r, &mut acc.owned_r)
-        };
-        if !seen.contains(&target) {
-            seen.push(target);
-            owned.push(0);
-        }
-    };
     for &i in cx.instructions(id) {
-        let iu = u32::try_from(i).expect("insts");
+        let iu = crate::ir::u32_of(i);
+        rows.reach(iu);
         match b.tags[i] {
             // A call's loan on a `*T` it lends is an access of the whole
             // object at the pointer's read, whether or not the call is
@@ -298,7 +427,7 @@ fn accesses(
                     }) = cx.reference(b.ty[v])
                 {
                     let mutable = word & loan_word::EXCL != 0 || activated.contains(&site);
-                    lend(&mut out, v, mutable, target);
+                    rows.lend(iu, site, mutable, target);
                 }
             }
             Tag::Store | Tag::Ref | Tag::Read => {
@@ -323,7 +452,7 @@ fn accesses(
                     None
                 };
                 let last = crossed.steps.len().wrapping_sub(1);
-                let acc = out.entry(iu).or_default();
+                let acc = rows.row(iu);
                 if let Some(payloads) = erased.and_then(|tr| types.get(&tr)) {
                     let (seen, owned) = if write {
                         (&mut acc.w, &mut acc.owned_w)
@@ -350,7 +479,7 @@ fn accesses(
                 }
             }
             Tag::Await | Tag::AwaitValue | Tag::AwaitAll => {
-                out.entry(iu).or_default().any = true;
+                rows.row(iu).any = true;
             }
             _ => {}
         }
@@ -361,12 +490,12 @@ fn accesses(
                 Some(edges) => {
                     for edge in edges {
                         match edge {
-                            Some(c) => out.entry(iu).or_default().callees.push(c),
-                            None => out.entry(iu).or_default().any = true,
+                            Some(c) => rows.row(iu).callees.push(c),
+                            None => rows.row(iu).any = true,
                         }
                     }
                 }
-                None => out.entry(iu).or_default().any = true,
+                None => rows.row(iu).any = true,
             }
         }
         // A pointer lent to a local-reference parameter is accessed at its read.
@@ -382,12 +511,12 @@ fn accesses(
                 for (mutable, target) in
                     lent_objects(cx, types, id, b, params.get(k), v, k, receiver)
                 {
-                    lend(&mut out, v, mutable, target);
+                    rows.lend(iu, crate::ir::u32_of(v), mutable, target);
                 }
             }
         }
     }
-    out
+    rows.finish()
 }
 
 /// Compute the complete link-time loan table, preserving content/source order.
@@ -413,25 +542,36 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
                 });
         }
     }
-    let prepared = cx.map(&bodies, |b| prepare(cx, b));
+    // Made on first use: an instance whose facts a store kept reads its
+    // body's only when it lends.
+    let prepared: Vec<std::sync::OnceLock<Prepared>> =
+        bodies.iter().map(|_| std::sync::OnceLock::new()).collect();
+    let prepared_of = |b: &Body| {
+        prepared[body_at[&std::ptr::from_ref(b).addr()]]
+            .get_or_init(|| prepare(cx, b))
+            .clone()
+    };
     // Each instance's root facts and accesses.
     let facts = cx.map(order, |id| {
         let b = cx.body(*id)?;
         cx.source(*id)?;
-        let (storage, shared, owners) = prepared[body_at[&std::ptr::from_ref(b).addr()]].clone();
-        let r = Roots {
-            storage,
-            shared,
-            owners,
-            pointers: pointer_locals(cx, b, cx.instructions(*id)),
+        let derive = || {
+            let (storage, shared, owners) = prepared_of(b);
+            let r = Roots {
+                storage,
+                shared,
+                owners,
+                pointers: pointer_locals(cx, b, cx.instructions(*id)),
+            };
+            let accesses = accesses(cx, &dyn_types, *id, b, &r);
+            let borrows = (cx.instructions(*id).iter()).any(|&i| b.tags[i] == Tag::LoanBegin);
+            InstanceFacts {
+                pointers: r.pointers,
+                accesses,
+                borrows,
+            }
         };
-        let a = accesses(cx, &dyn_types, *id, b, &r);
-        // Its access instructions in order, sorted here on the mapping
-        // threads rather than in the fold below.
-        let mut at: Vec<u32> = a.keys().copied().collect();
-        at.sort_stable();
-        let borrows = (cx.instructions(*id).iter()).any(|&i| b.tags[i] == Tag::LoanBegin);
-        Some((r, a, at, borrows))
+        Some(cx.instance_facts(*id, &dyn_types, &derive))
     });
     // The instances of each source body: one that is its source's only
     // instance meets no copy of its accesses.
@@ -471,15 +611,15 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
     let mut count_w: HashMap<Ty, u32> = HashMap::default();
     let mut count_r: HashMap<Ty, u32> = HashMap::default();
     for ((id, fact), &number) in order.iter().zip(facts).zip(&source_of) {
-        let (Some(b), Some((item, args, sub_body)), Some((r, a, at, borrows))) =
+        let (Some(b), Some((item, args, sub_body)), Some(fact)) =
             (cx.body(*id), cx.source(*id), fact)
         else {
             continue;
         };
         let only = copies.get(number) == Some(&1);
         let mut rank: HashMap<hd_base::NodeIdx, u32> = HashMap::default();
-        for j in at {
-            let acc = &a[&j];
+        for (j, acc) in &fact.accesses {
+            let j = *j;
             if !acc.crossed.steps.is_empty() {
                 out.crossed.insert((*id, j), acc.crossed.clone());
             }
@@ -514,11 +654,18 @@ pub fn decide(cx: &(impl Context + Sync)) -> Decisions {
                 }
             }
         }
-        if borrows {
+        if fact.borrows {
+            let (storage, shared, owners) = prepared_of(b);
+            let r = Roots {
+                storage,
+                shared,
+                owners,
+                pointers: fact.pointers,
+            };
             borrowers.push((ids.len(), b, r));
         }
         ids.push(*id);
-        accs.push(a);
+        accs.push(fact.accesses);
     }
     // Crossings are complete even without loans. Only kept_loans uses
     // transitive summaries, which still include non-borrowing callees.
@@ -572,7 +719,7 @@ fn program(
     count_r: &HashMap<Ty, u32>,
     t: Ty,
     excl: bool,
-    own: Option<&Acc>,
+    own: Option<&Access>,
 ) -> bool {
     let less = |list: Option<&Vec<Ty>>| usize::from(list.is_some_and(|l| l.contains(&t)));
     let w = count_w.get(&t).copied().unwrap_or(0) as usize - less(own.map(|a| &a.w));
@@ -590,8 +737,8 @@ fn kept_loans<'a>(
     b: &Body,
     topo: &crate::ir::Topology,
     r: &Roots,
-    accs: &HashMap<u32, Acc>,
-    program: &dyn Fn(Ty, bool, Option<&Acc>) -> bool,
+    accs: &[(u32, Access)],
+    program: &dyn Fn(Ty, bool, Option<&Access>) -> bool,
     effects: &dyn Fn() -> EffectIndex<'a>,
 ) -> (Vec<(LoanSite, Ty, bool)>, bool) {
     let mut returned = false;
@@ -650,7 +797,7 @@ fn kept_loans<'a>(
             l = topo.loop_of[l as usize];
         }
         let excl = word & loan_word::EXCL != 0 || activated.contains(&v);
-        let own = accs.get(&v);
+        let own = access_at(accs, v);
         let before = kept.len();
         let mut last = None;
         ref_sites(cx, b, id, v, r, |site, object, x| {
@@ -701,7 +848,7 @@ fn kept_loans<'a>(
 /// interprocedural mod/ref summaries are. Cost: O(instances + call edges)
 /// set unions, where a round-robin fixed point re-copied every callee's
 /// summary every round, about the call graph's depth in rounds.
-fn summaries(ids: &[InstId], accs: &[HashMap<u32, Acc>]) -> HashMap<InstId, Eff> {
+fn summaries(ids: &[InstId], accs: &[Vec<(u32, Access)>]) -> HashMap<InstId, Eff> {
     let at: HashMap<InstId, u32> = ids
         .iter()
         .enumerate()
@@ -715,7 +862,7 @@ fn summaries(ids: &[InstId], accs: &[HashMap<u32, Acc>]) -> HashMap<InstId, Eff>
         .enumerate()
         .map(|(k, row)| {
             let mut out = Vec::new();
-            for c in row.values().flat_map(|a| &a.callees) {
+            for c in row.iter().flat_map(|(_, a)| &a.callees) {
                 match at.get(c) {
                     Some(&j) => out.push(j),
                     None => unknown[k] = true,
@@ -730,7 +877,7 @@ fn summaries(ids: &[InstId], accs: &[HashMap<u32, Acc>]) -> HashMap<InstId, Eff>
         let mut e = Eff::default();
         for &m in members {
             let m = m as usize;
-            for acc in accs[m].values() {
+            for (_, acc) in &accs[m] {
                 e.w.extend(acc.w.iter().copied());
                 e.r.extend(acc.r.iter().copied());
                 e.any |= acc.any;
@@ -931,21 +1078,22 @@ pub fn root_ty(b: &Body, root: PlaceRoot) -> Option<Ty> {
 struct Roots {
     storage: std::sync::Arc<Vec<Root>>,
     shared: std::sync::Arc<HashSet<usize>>,
-    pointers: HashSet<usize>,
+    /// Sorted ([`InstanceFacts::pointers`]).
+    pointers: Vec<usize>,
     owners: std::sync::Arc<Owners>,
 }
+
+/// A body's shared root facts ([`prepare`]).
+type Prepared = (
+    std::sync::Arc<Vec<Root>>,
+    std::sync::Arc<HashSet<usize>>,
+    std::sync::Arc<Owners>,
+);
 
 /// Each body's shared root facts: its read roots and its shared locals.
 /// A body's read roots and the locals its closures share, which every
 /// instance of the body reads.
-fn prepare(
-    cx: &impl Context,
-    b: &Body,
-) -> (
-    std::sync::Arc<Vec<Root>>,
-    std::sync::Arc<HashSet<usize>>,
-    std::sync::Arc<Owners>,
-) {
+fn prepare(cx: &impl Context, b: &Body) -> Prepared {
     cx.shared_census();
     let recursive = super::RecursiveBindings::new(b);
     let shared = (0..b.len())
@@ -992,8 +1140,8 @@ fn storage_roots(b: &Body) -> Vec<Root> {
 /// whole store of one, among `instructions`, stores a `*T` read, as an
 /// inlined callee's `&T` parameter bound to a `*T` argument does. Such a
 /// reference is the address of the object, so a place through it
-/// crosses that object.
-fn pointer_locals(cx: &impl Context, b: &Body, instructions: &[usize]) -> HashSet<usize> {
+/// crosses that object. Sorted.
+fn pointer_locals(cx: &impl Context, b: &Body, instructions: &[usize]) -> Vec<usize> {
     let thin_local = |t: Ty| cx.reference(t).is_some_and(|r| !r.whole && !r.fat);
     let whole_ptr = |t: Ty| cx.reference(t).is_some_and(|r| r.whole && !r.fat);
     let mut ok: HashMap<usize, bool> = HashMap::default();
@@ -1010,7 +1158,9 @@ fn pointer_locals(cx: &impl Context, b: &Body, instructions: &[usize]) -> HashSe
             .is_some_and(|v| whole_ptr(b.ty[v]));
         *ok.entry(l).or_insert(true) &= pointer;
     }
-    ok.into_iter().filter(|(_, y)| *y).map(|(l, _)| l).collect()
+    let mut out: Vec<usize> = ok.into_iter().filter(|(_, y)| *y).map(|(l, _)| l).collect();
+    out.sort_stable();
+    out
 }
 
 /// The objects place `p` crosses: its root's (a shared variable's cell,
@@ -1036,7 +1186,7 @@ fn place_crossings(cx: &impl Context, b: &Body, roots: &Roots, p: &Place) -> Cro
     }
     if let PlaceRoot::Local(l) = p.root
         && p.proj.first() == Some(&Proj::Deref)
-        && roots.pointers.contains(&l.idx())
+        && roots.pointers.binary_search(&l.idx()).is_ok()
         && let Some(r) = cx.reference(b.local_ty[l.idx()])
     {
         out.steps.push((0, r.target));
@@ -1127,6 +1277,46 @@ mod tests {
         }
     }
 
+    /// [`Rows`] gives each instruction's row the parts a table entry
+    /// takes in walk order: its own, and lends to it from before it, from
+    /// after it, and to positions the walk passes by.
+    #[test]
+    fn rows_take_their_parts_in_walk_order_as_a_table_does() {
+        let mut seed = 0x9e37_79b9_u32;
+        let mut next = |m: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % m
+        };
+        for _ in 0..500 {
+            let walk: Vec<u32> = (0..40).filter(|_| next(3) != 0).collect();
+            let mut rows = Rows::default();
+            let mut table: HashMap<u32, Access> = HashMap::default();
+            for &at in &walk {
+                rows.reach(at);
+                for _ in 0..next(4) {
+                    let t = Ty(next(4));
+                    if next(3) == 0 {
+                        let row = rows.row(at);
+                        row.r.push(t);
+                        row.owned_r.push(at);
+                        let entry = table.entry(at).or_default();
+                        entry.r.push(t);
+                        entry.owned_r.push(at);
+                    } else {
+                        let (v, mutable) = (next(40), next(2) == 0);
+                        rows.lend(at, v, mutable, t);
+                        lend_into(table.entry(v).or_default(), mutable, t);
+                    }
+                }
+            }
+            let mut expected: Vec<(u32, Access)> = table.into_iter().collect();
+            expected.sort_stable_by_key(|&(i, _)| i);
+            assert_eq!(rows.finish(), expected);
+        }
+    }
+
     #[test]
     fn effect_index_matches_a_scan_with_excluded_sources() {
         let repeated = InstId::from_raw(1);
@@ -1152,67 +1342,65 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        let accesses: HashMap<_, _> = [
+        let accesses: Vec<(u32, Access)> = vec![
             (
                 0,
-                Acc {
+                Access {
                     callees: vec![repeated],
-                    ..Acc::default()
+                    ..Access::default()
                 },
             ),
             (
                 1,
-                Acc {
+                Access {
                     r: vec![first],
-                    ..Acc::default()
+                    ..Access::default()
                 },
             ),
             (
                 2,
-                Acc {
+                Access {
                     callees: vec![rare],
-                    ..Acc::default()
+                    ..Access::default()
                 },
             ),
             (
                 3,
-                Acc {
+                Access {
                     callees: vec![repeated],
-                    ..Acc::default()
+                    ..Access::default()
                 },
             ),
             (
                 4,
-                Acc {
+                Access {
                     callees: vec![missing],
-                    ..Acc::default()
+                    ..Access::default()
                 },
             ),
             (
                 5,
-                Acc {
+                Access {
                     any: true,
-                    ..Acc::default()
+                    ..Access::default()
                 },
             ),
             (
                 6,
-                Acc {
+                Access {
                     callees: vec![repeated],
                     w: vec![second],
-                    ..Acc::default()
+                    ..Access::default()
                 },
             ),
-        ]
-        .into_iter()
-        .collect();
+        ];
         let index = EffectIndex::new(&accesses, &summaries);
         for from in 0..=7 {
             for to in from..=7 {
                 for excluded in [vec![], vec![0], vec![3, 6], vec![4, 5]] {
                     for ty in [first, second, Ty::STRING] {
                         for exclusive in [false, true] {
-                            let expected = accesses.iter().any(|(&i, acc)| {
+                            let expected = accesses.iter().any(|&(i, ref acc)| {
                                 (from..to).contains(&i)
                                     && !excluded.contains(&i)
                                     && (acc.any
@@ -1239,13 +1427,13 @@ mod tests {
     fn wide_calls_share_one_deep_effect_summary() {
         let width = 1000u32;
         let callee = InstId::from_raw(1);
-        let accesses: HashMap<_, _> = (0..width)
+        let accesses: Vec<(u32, Access)> = (0..width)
             .map(|position| {
                 (
                     position,
-                    Acc {
+                    Access {
                         callees: vec![callee],
-                        ..Acc::default()
+                        ..Access::default()
                     },
                 )
             })

@@ -13867,6 +13867,45 @@ impl<'a> Run<'a> {
     }
 }
 
+impl LinkUnits<'_, '_, '_> {
+    /// The types a stored section names, as `hd_types::wire` tables then
+    /// a row per type; `known` are those the key pins
+    /// ([`hd_wasm::UnitStore::get`]).
+    fn read_tys(&self, section: &[u8], known: &[Ty]) -> Option<Vec<Ty>> {
+        let r = self.run;
+        let mut rd = Reader::new(section);
+        let tables =
+            hd_types::wire::Tables::read_knowing(&mut rd, &r.pool, &r.paths, &r.syms, known)?;
+        let n = rd.count();
+        let tys = (0..n)
+            .map(|_| tables.ty(rd.u32()))
+            .collect::<Option<Vec<_>>>()?;
+        (rd.ok() && rd.at_end()).then_some(tys)
+    }
+
+    /// [`LinkUnits::read_tys`]'s section of `tys`; `None` when one has no
+    /// wire form.
+    fn write_tys(&self, tys: &[Ty], known: &[Ty]) -> Option<Vec<u8>> {
+        let r = self.run;
+        let mut t = hd_types::wire::TableWriter::new(&r.pool, &r.paths, &r.syms).knowing(known);
+        // ruled out: a refusal. A unit's types are its shim requests',
+        // laid out already, and a loan fact's are its body's layouts, so
+        // each has a wire form, as a body's do.
+        let rows = tys
+            .iter()
+            .map(|&ty| t.ty(ty))
+            .collect::<StageResult<Vec<u32>>>()
+            .ok()?;
+        let mut w = Writer::default();
+        t.write(&mut w);
+        w.len_of(&rows);
+        for &row in &rows {
+            w.u32(row);
+        }
+        Some(w.bytes)
+    }
+}
+
 impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn fingerprint(&self) -> Hash128 {
         self.fingerprint
@@ -13898,8 +13937,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         self.run.decls(self.p).of(&self.run.names(), defs, tys)
     }
     fn get(&self, key: Hash128, known: &[Ty]) -> Option<hd_wasm::StoredUnit> {
-        let r = self.run;
-        let sections = r.lookup(EntryKind::Unit, key)?;
+        let sections = self.run.lookup(EntryKind::Unit, key)?;
         let [reads, tys, bytes, summaries] = &sections[..] else {
             return None;
         };
@@ -13913,47 +13951,44 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
                 Some((Hash128(k), Hash128(c)))
             })
             .collect::<Option<Vec<_>>>()?;
-        let mut rd = Reader::new(tys);
-        let tables =
-            hd_types::wire::Tables::read_knowing(&mut rd, &r.pool, &r.paths, &r.syms, known)?;
-        let n = rd.count();
-        let tys = (0..n)
-            .map(|_| tables.ty(rd.u32()))
-            .collect::<Option<Vec<_>>>()?;
-        (rd.ok() && rd.at_end()).then(|| hd_wasm::StoredUnit {
+        Some(hd_wasm::StoredUnit {
             reads,
-            tys,
+            tys: self.read_tys(tys, known)?,
             bytes: bytes.to_vec(),
             summaries: summaries.to_vec(),
         })
     }
     fn put(&self, key: Hash128, unit: &hd_wasm::StoredUnit, known: &[Ty]) {
-        let r = self.run;
-        let mut t = hd_types::wire::TableWriter::new(&r.pool, &r.paths, &r.syms).knowing(known);
-        // ruled out: a refusal. A unit's types are its shim requests',
-        // laid out already, so each has a wire form, as a body's do.
-        let Ok(rows) = unit
-            .tys
-            .iter()
-            .map(|&ty| t.ty(ty))
-            .collect::<StageResult<Vec<u32>>>()
-        else {
+        let Some(tys) = self.write_tys(&unit.tys, known) else {
             return;
         };
-        let mut w = Writer::default();
-        t.write(&mut w);
-        w.len_of(&rows);
-        for &row in &rows {
-            w.u32(row);
-        }
         let reads: Vec<u8> = unit
             .reads
             .iter()
             .flat_map(|(k, c)| [k.0.to_le_bytes(), c.0.to_le_bytes()])
             .flatten()
             .collect();
-        let sections: [&[u8]; 4] = [&reads, &w.bytes, &unit.bytes, &unit.summaries];
-        r.put(EntryKind::Unit, key, &sections);
+        let sections: [&[u8]; 4] = [&reads, &tys, &unit.bytes, &unit.summaries];
+        self.run.put(EntryKind::Unit, key, &sections);
+    }
+    /// Kept beside the object pack, under a key of its own.
+    fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)> {
+        let sections = self.run.lookup(EntryKind::Finish, key)?;
+        let [tys, bytes] = &sections[..] else {
+            return None;
+        };
+        Some((bytes.to_vec(), self.read_tys(tys, &[])?))
+    }
+    fn put_loan_pack(&self, key: Hash128, bytes: &[u8], tys: &[Ty]) {
+        let Some(tys) = self.write_tys(tys, &[]) else {
+            return;
+        };
+        self.run.put(EntryKind::Finish, key, &[&tys, bytes]);
+    }
+    fn report_loans(&self, derived: Vec<String>, reused: usize) {
+        let mut c = lock(&self.run.counters);
+        c.loans_derived.extend(derived);
+        c.loans_reused += reused;
     }
     fn record(&self, f: &mut dyn FnMut()) -> hd_wasm::SummaryReads {
         self.run.record_link(self.p, f).map(Into::into)

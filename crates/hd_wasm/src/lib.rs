@@ -448,6 +448,14 @@ pub trait UnitStore: Sync {
     /// What a dev link's object cache did: the names of the functions
     /// whose objects it made, and how many it took from the store.
     fn report_objects(&self, made: Vec<String>, reused: usize);
+    /// The loan facts pack stored under `key` (`emit::loan_facts`): its
+    /// bytes, and the types they name by number, which the store keeps as
+    /// `hd_types::wire` tables, as a unit's.
+    fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)>;
+    fn put_loan_pack(&self, key: Hash128, bytes: &[u8], tys: &[Ty]);
+    /// What the link's loan facts did: the item paths of the instances
+    /// whose facts it derived, and how many it took from the store.
+    fn report_loans(&self, derived: Vec<String>, reused: usize);
     /// Which program the link makes, across runs: its root package's
     /// identity and its entry. A dev link's object pack is kept under it,
     /// so two programs whose exports agree keep packs of their own.
@@ -1066,7 +1074,14 @@ fn link_prepared(
     let written = address_globals(input, &mut m, session.is_some(), previous, layouts)?;
     const_globals(input, &mut m, session.is_some(), previous, &written)?;
     drive::collect(input, &mut m);
-    emit::collect_loans(input, &mut m, layouts);
+    // A dev or release link takes each unit whose key and reads are
+    // unchanged from the store, and stores each unit it emits (#2423,
+    // §23.41); its loan facts start from the same instance bases.
+    let bases = input
+        .units
+        .filter(|_| session.is_none() && previous.is_none())
+        .map(|store| units::Bases::new(input, store));
+    emit::collect_loans(input, &mut m, layouts, bases.as_ref())?;
     emit::prepare_body_facts(input, &mut m);
     emit::prepare_indirect(input, &mut m);
     drop(span);
@@ -1081,12 +1096,7 @@ fn link_prepared(
         .iter()
         .map(|&id| (id, m.body_facts.remove(&id), None, false, None))
         .collect();
-    // A dev link takes each unit whose key and reads are unchanged from
-    // the store, and stores each unit it emits (#2423, §23.41).
-    let keys = input
-        .units
-        .filter(|_| session.is_none() && previous.is_none())
-        .map(|store| units::Keys::new(input, store, &facts, targets.as_deref()));
+    let keys = bases.map(|bases| units::Keys::new(bases, &facts, targets.as_deref()));
     // The link's init constants fold rewrites an init's locals first
     // (`opt::constants`), so an init's unit leaves them to the link.
     let inits: hd_base::HashSet<_> = facts.init_insts.iter().copied().collect();

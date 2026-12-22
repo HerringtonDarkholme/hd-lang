@@ -25,31 +25,23 @@ use crate::{Entry, Input, UnitStore};
 /// wire form.
 type BodyNames = Option<(Hash128, Box<[DefId]>)>;
 
-/// One link's unit keys.
-pub(crate) struct Keys<'i, 'a> {
+/// What each instance's unit key holds of the instance itself, before the
+/// link decides its loans ([`Bases::base`]): the loan facts' store keys
+/// on it (`emit::loan_facts`), and the unit's key adds the loans.
+pub(crate) struct Bases<'i, 'a> {
     input: &'i Input<'a>,
-    pub(crate) store: &'a dyn UnitStore,
-    /// The run's and the link's program-wide part of every key.
-    link: Hash128,
-    /// Each instance's content, by id, made on first use; `None` for an
+    store: &'a dyn UnitStore,
+    /// Each instance's base, by id, made on first use; `None` for an
     /// instance whose body has no wire form, whose unit is not stored.
-    contents: Vec<OnceLock<Option<Hash128>>>,
+    made: Vec<OnceLock<Option<Hash128>>>,
     /// Each instance's body, by number: the instances of one item's
     /// sub-bodies share their body, which is hashed once
-    /// ([`Keys::body_hash`]), so n closures of one body hash it once, not
+    /// ([`Bases::body_hash`]), so n closures of one body hash it once, not
     /// n times.
     body_of: Vec<u32>,
     /// Each distinct body's hash and the declarations it names, made on
     /// first use.
     bodies: Vec<OnceLock<BodyNames>>,
-    /// Each instance's kept loans and crossed objects (`Facts::kept`,
-    /// `Facts::crossed`), hashed, with the types the crossed steps name.
-    loans: HashMap<InstId, (Hash128, Vec<Ty>)>,
-    /// Each trait's hash of the types the program converts to a `*dyn`
-    /// of it (`Facts::dyn_types`): an instance reads it only through the
-    /// traits its body receives through, so a conversion of another trait
-    /// leaves its unit's key as it was (#2618).
-    dyn_lends: HashMap<DefId, Hash128>,
     /// The entry's roots and held item ([`Entry::root`], [`Entry::held`]).
     roots: hd_base::HashSet<DefId>,
     /// Each type's `canon` digest, for the link: every instance's content
@@ -63,17 +55,164 @@ pub(crate) struct Keys<'i, 'a> {
     reprs: std::sync::Mutex<PartSets<Ty>>,
 }
 
+/// One link's unit keys.
+pub(crate) struct Keys<'i, 'a> {
+    bases: Bases<'i, 'a>,
+    input: &'i Input<'a>,
+    pub(crate) store: &'a dyn UnitStore,
+    /// The run's and the link's program-wide part of every key.
+    link: Hash128,
+    /// Each instance's content, by id, made on first use; `None` for an
+    /// instance whose body has no wire form, whose unit is not stored.
+    contents: Vec<OnceLock<Option<Hash128>>>,
+    /// Each instance's kept loans and crossed objects (`Facts::kept`,
+    /// `Facts::crossed`), hashed, with the types the crossed steps name.
+    loans: HashMap<InstId, (Hash128, Vec<Ty>)>,
+    /// Each trait's hash of the types the program converts to a `*dyn`
+    /// of it (`Facts::dyn_types`): an instance reads it only through the
+    /// traits its body receives through, so a conversion of another trait
+    /// leaves its unit's key as it was (#2618).
+    dyn_lends: HashMap<DefId, Hash128>,
+}
+
+impl<'i, 'a> Bases<'i, 'a> {
+    /// The bases of a link of `input`'s instances. Cost: one pass over
+    /// the instances, numbering their distinct bodies.
+    pub(crate) fn new(input: &'i Input<'a>, store: &'a dyn UnitStore) -> Self {
+        let roots = match &input.entry {
+            Entry::Main { main, .. } | Entry::Scenario { main, .. } => {
+                [*main].into_iter().collect()
+            }
+            Entry::Tests { case_items, .. } => case_items.clone(),
+            Entry::Script { .. } | Entry::Inputs(_) | Entry::Fixture { .. } => {
+                hd_base::HashSet::default()
+            }
+        };
+        let mut body_of = vec![u32::MAX; input.collected.table.key.len()];
+        let mut seen: HashMap<usize, u32> = HashMap::default();
+        for &id in input.order {
+            if let Some(b) = (input.body)(id) {
+                let next = u32::try_from(seen.len()).unwrap_or(u32::MAX);
+                body_of[id.idx()] = *seen.entry(std::ptr::from_ref(b).addr()).or_insert(next);
+            }
+        }
+        Bases {
+            input,
+            store,
+            made: (0..input.collected.table.key.len())
+                .map(|_| OnceLock::new())
+                .collect(),
+            body_of,
+            bodies: (0..seen.len()).map(|_| OnceLock::new()).collect(),
+            roots,
+            canons: std::sync::Mutex::new(CanonMemo::default()),
+            reprs: std::sync::Mutex::default(),
+        }
+    }
+
+    /// The store the bases are made for.
+    pub(crate) fn store(&self) -> &'a dyn UnitStore {
+        self.store
+    }
+
+    /// Type `t`'s `canon` digest, from the link's memo.
+    pub(crate) fn canon(&self, t: Ty) -> Hash128 {
+        let env = self.input.env;
+        let mut memo = (self.canons.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        hd_mono::layout::canon(self.input.pool, &|d| env.path_hash(d), &mut memo, t)
+    }
+
+    /// The closure representations `tys` reach ([`closure_reprs`]).
+    fn reprs(&self, tys: &[Ty]) -> Hash128 {
+        let input = self.input;
+        let mut canon = |t: Ty| self.canon(t);
+        let mut reprs = (self.reprs.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        closure_reprs(input.pool, input.env, tys, &mut canon, &mut reprs)
+    }
+
+    /// Instance `id`'s base: the body emission reads, without its node
+    /// indices; its sub-body, default mask and lends; whether it is an
+    /// entry root or the held item; its call targets; its slot facts; and
+    /// the program's declarations its emission can read
+    /// ([`UnitStore::decls`]): those its body, its type arguments and its
+    /// call targets name, each by its fingerprint, as rustc keys a query
+    /// on its inputs' fingerprints. So adding or changing a declaration no
+    /// unit reaches re-emits none. Its loans are the unit content's
+    /// ([`Keys::content`]), as the link decides them from the bases.
+    /// Cost: one wire encoding of its body, on first use, and one probe
+    /// per declaration it names.
+    pub(crate) fn base(&self, id: InstId) -> Option<Hash128> {
+        *self.made[id.idx()].get_or_init(|| {
+            let input = self.input;
+            let t = &input.collected.table;
+            let env = input.env;
+            let item = t.item[id.idx()];
+            let mut h = StableHasher::new("emit-unit-base-v1");
+            let (body, names) = self.body_hash(id)?;
+            h.hash(body);
+            let mut defs = names.to_vec();
+            defs.push(item);
+            let mut tys = input.pool.list_items(t.args[id.idx()]).to_vec();
+            h.str(&format!("{:?}", t.sub[id.idx()]));
+            h.u64(hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]));
+            h.u64(t.lent(id));
+            h.u8(u8::from(self.roots.contains(&item)));
+            h.str(&format!("{:?}", input.entry.held(item)));
+            let mut canon = |t: Ty| self.canon(t);
+            let mut calls: Vec<_> = input.collected.calls[id.idx()].iter().collect();
+            calls.sort_stable_by_key(|(at, _)| **at);
+            h.len(calls.len());
+            for (&at, target) in calls {
+                h.u32(at);
+                target_hash(&mut h, target, &mut canon, env);
+                target_names(input.pool, target, &mut defs, &mut tys);
+            }
+            // The kept slots of each trait whose table layout its code
+            // reads and the final digest of each table it builds
+            // (`Collected::slot_facts`, #2415): a table keeps only the
+            // slots some trait-value call names, so these depend on the
+            // whole program's calls.
+            h.hash(
+                input
+                    .collected
+                    .slot_facts
+                    .get(id.idx())
+                    .copied()
+                    .unwrap_or_default(),
+            );
+            h.hash(self.reprs(&tys));
+            h.hash(self.store.decls(&defs, &tys)?);
+            Some(h.finish())
+        })
+    }
+
+    /// The hash of instance `id`'s body and the declarations it names,
+    /// once per distinct body.
+    pub(crate) fn body_hash(&self, id: InstId) -> Option<(Hash128, &[DefId])> {
+        let at = *self.body_of.get(id.idx())? as usize;
+        let (hash, names) = self
+            .bodies
+            .get(at)?
+            .get_or_init(|| {
+                let (hash, names) = self.store.body_hash(id)?;
+                Some((hash, names.into_boxed_slice()))
+            })
+            .as_ref()?;
+        Some((*hash, names))
+    }
+}
+
 impl<'i, 'a> Keys<'i, 'a> {
     /// The keys of a link whose prepared facts are `facts`, and whose
     /// units emit under the closed-world mutation `targets`
     /// (`cycle::mutation_targets`).
     /// Cost: one pass over the program-wide facts and the loan facts.
     pub(crate) fn new(
-        input: &'i Input<'a>,
-        store: &'a dyn UnitStore,
+        bases: Bases<'i, 'a>,
         facts: &Facts,
         targets: Option<&hd_base::HashSet<Ty>>,
     ) -> Self {
+        let (input, store) = (bases.input, bases.store);
         // No `..`: adding a link fact must audit its effect on stored units.
         let Facts {
             track_origins,
@@ -247,87 +386,34 @@ impl<'i, 'a> Keys<'i, 'a> {
                 (id, (k.finish(), tys))
             })
             .collect();
-        let roots = match &input.entry {
-            Entry::Main { main, .. } | Entry::Scenario { main, .. } => {
-                [*main].into_iter().collect()
-            }
-            Entry::Tests { case_items, .. } => case_items.clone(),
-            Entry::Script { .. } | Entry::Inputs(_) | Entry::Fixture { .. } => {
-                hd_base::HashSet::default()
-            }
-        };
-        // Number the distinct bodies: one pass over the instances.
-        let mut body_of = vec![u32::MAX; input.collected.table.key.len()];
-        let mut seen: HashMap<usize, u32> = HashMap::default();
-        for &id in input.order {
-            if let Some(b) = (input.body)(id) {
-                let next = u32::try_from(seen.len()).unwrap_or(u32::MAX);
-                body_of[id.idx()] = *seen.entry(std::ptr::from_ref(b).addr()).or_insert(next);
-            }
-        }
-        let bodies = (0..seen.len()).map(|_| OnceLock::new()).collect();
         Keys {
-            body_of,
-            bodies,
-            input,
-            store,
-            link,
             contents: (0..input.collected.table.key.len())
                 .map(|_| OnceLock::new())
                 .collect(),
+            bases,
+            input,
+            store,
+            link,
             loans,
             dyn_lends,
-            roots,
-            canons: std::sync::Mutex::new(CanonMemo::default()),
-            reprs: std::sync::Mutex::default(),
         }
     }
 
-    /// Instance `id`'s content: the body emission reads, without its node
-    /// indices; its sub-body, default mask and lends; whether it is an
-    /// entry root or the held item; its call targets; its loan rows; its
-    /// slot facts; and the program's declarations its emission can read
-    /// ([`UnitStore::decls`]): those its body, its type arguments, its
-    /// call targets and its loan rows name, each by its fingerprint, as
-    /// rustc keys a query on its inputs' fingerprints. So adding or
-    /// changing a declaration no unit reaches re-emits none.
-    /// Cost: one wire encoding of its body, on first use, and one probe
-    /// per declaration it names.
+    /// Instance `id`'s content: its base ([`Bases::base`]); its loan
+    /// rows, with the declarations and closure representations of the
+    /// types they name; and the conversions to each `*dyn` trait its body
+    /// receives through.
+    /// Cost: its base, on first use, and one pass over its body.
     pub(crate) fn content(&self, id: InstId) -> Option<Hash128> {
         *self.contents[id.idx()].get_or_init(|| {
             let input = self.input;
-            let t = &input.collected.table;
             let env = input.env;
-            let item = t.item[id.idx()];
-            let mut h = StableHasher::new("emit-unit-content-v2");
-            let (body, names) = self.body_hash(id)?;
-            h.hash(body);
-            let mut defs = names.to_vec();
-            defs.push(item);
-            let mut tys = input.pool.list_items(t.args[id.idx()]).to_vec();
-            h.str(&format!("{:?}", t.sub[id.idx()]));
-            h.u64(hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]));
-            h.u64(t.lent(id));
-            h.u8(u8::from(self.roots.contains(&item)));
-            h.str(&format!("{:?}", input.entry.held(item)));
-            let mut canon = |t: Ty| {
-                let mut memo = self
-                    .canons
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                hd_mono::layout::canon(input.pool, &|d| env.path_hash(d), &mut memo, t)
-            };
-            let mut calls: Vec<_> = input.collected.calls[id.idx()].iter().collect();
-            calls.sort_stable_by_key(|(at, _)| **at);
-            h.len(calls.len());
-            for (&at, target) in calls {
-                h.u32(at);
-                target_hash(&mut h, target, &mut canon, env);
-                target_names(input.pool, target, &mut defs, &mut tys);
-            }
+            let mut h = StableHasher::new("emit-unit-content-v3");
+            h.hash(self.bases.base(id)?);
             if let Some((loans, crossed)) = self.loans.get(&id) {
                 h.hash(*loans);
-                tys.extend_from_slice(crossed);
+                h.hash(self.bases.reprs(crossed));
+                h.hash(self.store.decls(&[], crossed)?);
             } else {
                 h.hash(Hash128::default());
             }
@@ -347,43 +433,8 @@ impl<'i, 'a> Keys<'i, 'a> {
                 h.hash(env.path_hash(tr));
                 h.hash(self.dyn_lends.get(&tr).copied().unwrap_or_default());
             }
-            // The kept slots of each trait whose table layout its code
-            // reads and the final digest of each table it builds
-            // (`Collected::slot_facts`, #2415): a table keeps only the
-            // slots some trait-value call names, so these depend on the
-            // whole program's calls.
-            h.hash(
-                input
-                    .collected
-                    .slot_facts
-                    .get(id.idx())
-                    .copied()
-                    .unwrap_or_default(),
-            );
-            let mut reprs = self
-                .reprs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            h.hash(closure_reprs(input.pool, env, &tys, &mut canon, &mut reprs));
-            drop(reprs);
-            h.hash(self.store.decls(&defs, &tys)?);
             Some(h.finish())
         })
-    }
-
-    /// The hash of instance `id`'s body and the declarations it names,
-    /// once per distinct body.
-    fn body_hash(&self, id: InstId) -> Option<(Hash128, &[DefId])> {
-        let at = *self.body_of.get(id.idx())? as usize;
-        let (hash, names) = self
-            .bodies
-            .get(at)?
-            .get_or_init(|| {
-                let (hash, names) = self.store.body_hash(id)?;
-                Some((hash, names.into_boxed_slice()))
-            })
-            .as_ref()?;
-        Some((*hash, names))
     }
 
     /// The content of the instance keyed `key`; for a key the link has
@@ -410,19 +461,10 @@ impl<'i, 'a> Keys<'i, 'a> {
     /// its code is that type's (a sum's variant test reads its
     /// declaration). `None` when a declaration has no digest.
     pub(crate) fn shim_key(&self, shim: Hash128, t: Ty) -> Option<Hash128> {
-        let env = self.input.env;
         let mut h = StableHasher::new("emit-shim-v1");
         h.hash(self.link);
         h.hash(shim);
-        {
-            let mut memo = (self.canons.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
-            h.hash(hd_mono::layout::canon(
-                self.input.pool,
-                &|d| env.path_hash(d),
-                &mut memo,
-                t,
-            ));
-        }
+        h.hash(self.bases.canon(t));
         h.hash(self.store.decls(&[], &[t])?);
         Some(h.finish())
     }

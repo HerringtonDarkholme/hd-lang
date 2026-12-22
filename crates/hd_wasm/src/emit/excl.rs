@@ -69,9 +69,17 @@ pub(super) fn call_info(
     }
 }
 
-/// Install the TIR link pass's pointer-loan tables for emission.
-pub(crate) fn collect_loans(input: &Input<'_>, m: &mut Module, layouts: u64) {
-    let decisions = super::loan_facts::decide(input, m, layouts);
+/// Install the TIR link pass's pointer-loan tables for emission. With
+/// `bases`, each instance's facts come from the store while unchanged
+/// (`loan_facts`); a stored entry that differs from its facts derived
+/// again, in a build that verifies its hits, fails the link.
+pub(crate) fn collect_loans<'a>(
+    input: &Input<'a>,
+    m: &mut Module,
+    layouts: u64,
+    bases: Option<&crate::units::Bases<'_, 'a>>,
+) -> hd_base::StageResult<()> {
+    let decisions = super::loan_facts::decide(input, m, layouts, bases)?;
     let facts = m.facts_mut();
     facts.returned_loans = decisions.returned;
     facts.kept_sites = decisions
@@ -83,4 +91,5 @@ pub(crate) fn collect_loans(input: &Input<'_>, m: &mut Module, layouts: u64) {
     facts.crossed = decisions.crossed;
     facts.lent = decisions.lent;
     facts.dyn_types = decisions.dyn_types;
+    Ok(())
 }

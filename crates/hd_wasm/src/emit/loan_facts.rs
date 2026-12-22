@@ -13,7 +13,9 @@ use crate::Input;
 use crate::layout::{self, Kind};
 use crate::module::{self, Module};
 
-struct Facts<'a, 'b> {
+mod store;
+
+struct Facts<'a, 'b, 's> {
     input: &'a Input<'b>,
     /// The module's prepared facts, which the threads read.
     module: &'a module::Facts,
@@ -23,9 +25,18 @@ struct Facts<'a, 'b> {
     /// Each instance's body, by instance number, which every fact reads.
     bodies: Vec<Option<&'a Body>>,
     rows: Vec<Arc<[usize]>>,
+    /// The store each instance's facts come from while unchanged.
+    store: Option<&'s store::Store<'a, 's, 'b>>,
 }
 
-pub(super) fn decide(input: &Input<'_>, module: &Module, layouts: u64) -> pointer::Decisions {
+/// The link's pointer-loan decisions; with `bases`, each instance's facts
+/// from the store while unchanged ([`store`]).
+pub(super) fn decide<'a>(
+    input: &Input<'a>,
+    module: &Module,
+    layouts: u64,
+    bases: Option<&crate::units::Bases<'_, 'a>>,
+) -> hd_base::StageResult<pointer::Decisions> {
     let mut bodies = vec![None; input.collected.table.item.len()];
     // The retained body references keep these identities live throughout
     // preparation; no pointer key survives in Module. A generic body's
@@ -66,23 +77,30 @@ pub(super) fn decide(input: &Input<'_>, module: &Module, layouts: u64) -> pointe
         let groups = &grouped[number[id.idx()]];
         rows[id.idx()] = Arc::clone(&groups[usize::from(scope)]);
     }
+    let store = bases.map(|bases| store::Store::new(input, module, bases));
     let facts = Facts {
         input,
         module,
         layouts,
         bodies,
         rows,
+        store: store.as_ref(),
     };
-    pointer::decide(&facts)
+    let decisions = pointer::decide(&facts);
+    drop(facts);
+    if let Some(store) = store {
+        store.finish()?;
+    }
+    Ok(decisions)
 }
 
-impl Facts<'_, '_> {
+impl Facts<'_, '_, '_> {
     fn target(&self, id: InstId, instruction: u32) -> Option<&Target> {
         self.input.collected.calls[id.idx()].get(&instruction)
     }
 }
 
-impl Context for Facts<'_, '_> {
+impl Context for Facts<'_, '_, '_> {
     fn order(&self) -> &[InstId] {
         self.input.order
     }
@@ -125,7 +143,10 @@ impl Context for Facts<'_, '_> {
     }
 
     fn object(&self, def: DefId) -> bool {
-        self.module.objects.contains(&self.input.env.path_hash(def))
+        let path = self.input.env.path_hash(def);
+        let object = self.module.objects.contains(&path);
+        store::read_object(path, object);
+        object
     }
 
     fn type_crossings(&self, root: Ty, steps: &[Proj]) -> Vec<(usize, Ty)> {
@@ -151,6 +172,7 @@ impl Context for Facts<'_, '_> {
             callees: keys.map(|keys| {
                 keys.into_iter()
                     .map(|k| {
+                        store::read_callee(k);
                         self.module.instance(k).filter(|id| {
                             matches!(self.input.collected.table.sub[id.idx()], Sub::Body(_))
                         })
@@ -170,11 +192,29 @@ impl Context for Facts<'_, '_> {
     }
 
     fn params(&self, id: InstId, instruction: u32) -> Vec<Ty> {
-        borrow::call_params(self.input, self.module, self.target(id, instruction))
+        let target = self.target(id, instruction);
+        if let Some(Target::Call(c) | Target::CrossingNumber { call: c, .. }) = target {
+            store::read_callee(c.key);
+        }
+        borrow::call_params(self.input, self.module, target)
     }
 
     fn dyn_receiver(&self, id: InstId, value: usize) -> Option<DefId> {
-        borrow::dyn_receiver(self.input.pool, self.input.env, self.body(id)?, value)
+        let tr = borrow::dyn_receiver(self.input.pool, self.input.env, self.body(id)?, value)?;
+        store::read_trait(tr);
+        Some(tr)
+    }
+
+    fn instance_facts(
+        &self,
+        id: InstId,
+        types: &HashMap<DefId, Vec<Ty>>,
+        derive: &dyn Fn() -> pointer::InstanceFacts,
+    ) -> pointer::InstanceFacts {
+        match self.store {
+            Some(store) => store.facts(id, types, derive),
+            None => derive(),
+        }
     }
 
     fn param_locals(&self, id: InstId) -> Vec<usize> {
