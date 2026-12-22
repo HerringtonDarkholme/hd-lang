@@ -165,13 +165,11 @@ fn a_large_recursion_group_and_long_chains_of_types() {
     assert_eq!(output_of("long", &long_chains(1500)), "2\n4\n1\n");
 }
 
-/// #2423: a pool build runs its tasks on its own threads, and its serial
-/// steps before and after them on a thread of its own, each at the bottom
-/// of a `hd_sched::pool::WORKER_STACK` stack, wherever its caller runs.
-/// Here the caller is a 64 KiB rayon worker, and the long chains' build
-/// needs about 100 KiB: a run that stayed on a rayon caller, as nested
-/// runs do, overflowed it. Its setup alone, which builds a 12 KiB `Run`,
-/// took about 27 KiB of the caller's stack before it moved.
+/// #2423: a pool build runs its tasks on its own threads, each at the
+/// bottom of a `hd_sched::pool::WORKER_STACK` stack, wherever its caller
+/// runs. Here the caller is a 64 KiB rayon worker, and the long chains'
+/// build needs about 100 KiB: a run that stayed on a rayon caller, as
+/// nested runs do, overflowed it.
 #[test]
 fn a_pool_build_from_a_small_rayon_worker_runs_on_the_pool_stacks()
 -> Result<(), rayon::ThreadPoolBuildError> {
