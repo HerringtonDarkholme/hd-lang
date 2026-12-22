@@ -5749,6 +5749,47 @@ fn generic_nest_builds_walk_each_level_once() {
     });
 }
 
+// Driver and emitter: #3342, the declarations a body's or a unit's
+// fingerprint names were found by a walk of its types, and the closures an
+// emit unit's key reads by a walk of its instance's types, each walk with
+// a visited set of its own. The instance of `wrap` at level i names
+// `W^i`, so each walk went i deep: O(depth^2) type visits. Now each
+// type's set is made once for the run (declarations) or the link
+// (closures), from its parts' sets.
+#[test]
+fn generic_nest_fingerprints_visit_each_type_once() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let work = |n: usize| {
+            let ((out, closures), decls) = hd_driver::work::count_type_def_visits(|| {
+                hd_wasm::work::count_closure_type_visits(|| compile(&generic_nest(n), &goal))
+            });
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            (decls, closures)
+        };
+        // Depth 1 warms what the run's caches keep; no other test builds
+        // these programs, so each is built for the first time.
+        work(1);
+        let base = work(4);
+        let (small, large) = (work(7), work(28));
+        for (name, small, large) in [
+            ("declaration sets", small.0 - base.0, large.0 - base.0),
+            ("closure sets", small.1 - base.1, large.1 - base.1),
+        ] {
+            // 24 levels over the base against 3: 8x when linear, 64x
+            // when each level walks the levels below it. A set per walk
+            // visited 30 and 789 types for the declarations, 21 and 420
+            // for the closures; each is one per level now.
+            assert!(
+                small > 0 && large <= 10 * small,
+                "{name}: types visited at depth 7 and 28 over 4: {small} and {large}"
+            );
+        }
+    });
+}
+
 /// `n` functions kept calls, each called once from `main`, and one `@cold`
 /// function `main` calls.
 fn calls_and_one_cold(n: usize) -> String {
