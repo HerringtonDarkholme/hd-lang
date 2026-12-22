@@ -222,16 +222,16 @@ fn a_private_body_edit_owns_only_its_readers_at_20_types() {
 }
 
 /// An edit to `note`'s body that changes its inferred row, from none to
-/// `Console`, changes `main`'s checked items: its readers are owned again
-/// (all of the program's, until recorded reads, `INSTANCE_TIR.md` at 421bcec83, step
-/// 6b), and the warm module is the cold build's.
+/// `Console`, changes `note`'s declaration: the bodies that name it,
+/// `main` among them, are owned again, and the `keep` instances, which
+/// name neither, are not (#3342). The warm module is the cold build's.
 #[test]
 fn an_edit_that_changes_an_inferred_row_owns_its_readers() {
     let store = MemoryStore::default();
     build(&store, &private_note(3, "1"));
     let edited = private_note(3, "println(\"n\")\n    1");
     let warm = build(&store, &edited);
-    assert_eq!(owned(&warm, "own/gen/keep"), 3);
+    assert_eq!(owned(&warm, "own/gen/keep"), 0);
     let bodies = &warm.counters.bodies_owned;
     assert!(bodies.iter().any(|b| b == "own/main/main"), "{bodies:?}");
     assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);

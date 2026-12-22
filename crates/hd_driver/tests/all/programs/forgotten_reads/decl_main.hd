@@ -1,0 +1,10 @@
+use std.meta.inline
+use pkg.m1.make
+
+@inline(.Never)
+fn keep[T](a: T) -> T:
+    a
+
+pub fn main() -> void $ Console:
+    kept := keep(make())
+    println("${kept.items.len()}")

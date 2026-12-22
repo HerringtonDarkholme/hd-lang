@@ -556,6 +556,26 @@ pub struct Tables {
 }
 
 impl Tables {
+    /// The stable hashes of the paths of the tables `r` starts at
+    /// ([`PathTable::hash`]), reading nothing past them and interning
+    /// nothing: what the bytes name, each with its ancestors (a path's
+    /// parent is a row before it). `None` when a row is malformed.
+    pub fn read_path_hashes(r: &mut Reader<'_>) -> Option<Vec<Hash128>> {
+        let mut out: Vec<Hash128> = Vec::new();
+        for _ in 0..r.count() {
+            let parent = r.u32();
+            let kind = PathKind::from_u8(r.u8())?;
+            let seg = r.str();
+            let parent = if parent == NONE {
+                Hash128(0)
+            } else {
+                *out.get(parent as usize)?
+            };
+            out.push(PathTable::child_hash(parent, kind, seg));
+        }
+        r.ok().then_some(out)
+    }
+
     /// Reads the tables; `None` when a row is malformed (a cache miss).
     pub fn read(
         r: &mut Reader<'_>,

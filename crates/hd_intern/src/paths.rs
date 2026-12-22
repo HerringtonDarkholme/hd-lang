@@ -250,11 +250,7 @@ impl PathTable {
             remember(self.uid, key_hash, id.raw());
             return id;
         }
-        let mut h = StableHasher::new("path");
-        h.hash(parent.get().map_or(Hash128(0), |p| self.hash(p)));
-        h.u8(kind as u8);
-        h.str(seg);
-        let hash = h.finish();
+        let hash = Self::child_hash(parent.get().map_or(Hash128(0), |p| self.hash(p)), kind, seg);
         let append = self.append.lock().expect("path append");
         let row = self.parent.push(parent);
         let id = PathId::from_raw(row);
@@ -316,6 +312,18 @@ impl PathTable {
     #[must_use]
     pub fn hash(&self, id: PathId) -> Hash128 {
         self.hash[id.raw()]
+    }
+    /// The stable hash of the path `seg` of kind `kind` under the path
+    /// whose hash is `parent` (`Hash128(0)` for a root), as [`Self::hash`]
+    /// gives it once interned: a reader can hash a stored path without
+    /// interning it.
+    #[must_use]
+    pub fn child_hash(parent: Hash128, kind: PathKind, seg: &str) -> Hash128 {
+        let mut h = StableHasher::new("path");
+        h.hash(parent);
+        h.u8(kind as u8);
+        h.str(seg);
+        h.finish()
     }
     #[must_use]
     pub fn segment(&self, id: PathId) -> &str {

@@ -1,0 +1,10 @@
+use pkg.m1.make
+
+pub fn main() -> void $ Console:
+    fn tag[T](x: T, k: i32) -> i32:
+        if k <= 0:
+            0
+        else:
+            tag(x, k - 1) + k
+    o := make()
+    println("${o.n} ${tag(o.n, 9)} ${tag(true, o.n)}")

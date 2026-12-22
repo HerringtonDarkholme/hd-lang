@@ -15,12 +15,14 @@ use hd_project::MemorySources;
 
 /// An edit and the reader it makes again: `before` then `after` as the
 /// program's files, the reader's path, and whether the walk inlines it
-/// again (else the passes own it again).
+/// again (else the passes own it again), and whether the reader is an
+/// instance (else an item's own body).
 struct Edit {
     before: Vec<(&'static str, &'static str)>,
     after: Vec<(&'static str, &'static str)>,
     reader: &'static str,
     inlined: bool,
+    instance: bool,
     /// Built as the release profile for Wasmtime, which gives a sole
     /// caller its bonus.
     release: bool,
@@ -38,7 +40,12 @@ fn edit(kind: ReadKind) -> Option<Edit> {
         after: vec![(M1, m1[1]), (MAIN, main)],
         reader,
         inlined: false,
+        instance: false,
         release: false,
+    };
+    let instance = |m1: [&'static str; 2], main: &'static str, reader| Edit {
+        instance: true,
+        ..owned(m1, main, reader)
     };
     let inlined = |m1: [&'static str; 2], main: &'static str, reader| Edit {
         inlined: true,
@@ -105,8 +112,32 @@ fn edit(kind: ReadKind) -> Option<Edit> {
             after: vec![(MAIN, include_str!("programs/forgotten_reads/caller_two.hd"))],
             reader: "own/main/main",
             inlined: true,
+            instance: false,
             release: true,
         },
+        // `Outer`, which `keep[Outer]` gets as its type argument and its
+        // generic body never names, gets a field with drop glue beside
+        // the one `main` reads, so what the instance drops changes.
+        ReadKind::Decl => instance(
+            [
+                include_str!("programs/forgotten_reads/decl_plain.hd"),
+                include_str!("programs/forgotten_reads/decl_dropped.hd"),
+            ],
+            include_str!("programs/forgotten_reads/decl_main.hd"),
+            "own/main/keep",
+        ),
+        // The same edit, which only the digest of the declarations `main`
+        // names tells to `tag`'s instances, a lifted generic local
+        // function's, made from `main`'s body: their forms name no
+        // `Outer`, so they are in fact the same, as the left-out run shows.
+        ReadKind::BodyDecls => instance(
+            [
+                include_str!("programs/forgotten_reads/decl_plain.hd"),
+                include_str!("programs/forgotten_reads/decl_dropped.hd"),
+            ],
+            include_str!("programs/forgotten_reads/body_decls_main.hd"),
+            "own/main/main",
+        ),
         // The exclusive copy's mask moves with the lent bit, the `lent`
         // entry is read with it, and a `read` entry is a recursive
         // component's own.
@@ -146,6 +177,8 @@ fn made(out: &Output, e: &Edit) -> bool {
     let c = &out.counters;
     let made = if e.inlined {
         &c.bodies_inlined
+    } else if e.instance {
+        &c.instances_owned
     } else {
         &c.bodies_owned
     };

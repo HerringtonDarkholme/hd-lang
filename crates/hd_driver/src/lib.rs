@@ -925,12 +925,6 @@ struct CheckOut {
     has_init: bool,
     /// Offset of the promise locations in check metadata, zero if absent.
     inline_offset: usize,
-    /// The hash of the module's checked items (the entry's items section,
-    /// inferred results and rows written in), hashed once when the module
-    /// is checked and read back from the entry's meta on a hit: what
-    /// `own::Run::program_api_hash` holds of the module. `None` for an
-    /// entry whose meta ends before it.
-    items: Option<Hash128>,
 }
 
 /// One cached generated traversal and its immutable handle dependencies.
@@ -982,6 +976,10 @@ struct ProgramTables {
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
     wires: Mutex<HashMap<usize, own::Wire>>,
+    /// The program's non-std declarations' deep hashes ([`Run::decls`]),
+    /// made on first use: a stored owned form's recorded declarations
+    /// and a stored unit's key read them.
+    decls: OnceLock<unit_decls::Decls>,
 }
 
 /// Immutable late-program naming metadata. The fixed prelude is resolved
@@ -1287,6 +1285,9 @@ struct BodyForms {
     /// The body's TIR hash, read from its bytes once per run
     /// ([`LazyBody::tir_hash`]).
     tir: OnceLock<Option<Hash128>>,
+    /// The digest of the declarations the body's bytes name, once per run
+    /// ([`Run::body_decls`]).
+    decls: OnceLock<Option<Hash128>>,
 }
 
 impl std::ops::Deref for LazyBody {
@@ -1975,9 +1976,6 @@ struct Run<'a> {
     /// The roots only the entry calls (`OwnCx::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
-    /// The hash of every non-std module's checked declarations, once per
-    /// run (`own::Run::program_api_hash`).
-    program_api: OnceLock<Hash128>,
     /// Each type's `canon` digest, for the instance store keys
     /// (`own::Run::instance_owned_key`): a type shared by many instances'
     /// arguments is digested once per run.
@@ -3521,7 +3519,6 @@ fn build_packages_inner(
         lifted: Mutex::new(HashMap::default()),
         liftings: Mutex::new(HashMap::default()),
         entry_roots: OnceLock::new(),
-        program_api: OnceLock::new(),
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
         std_arguments: Mutex::default(),
         fact_forwards: OnceLock::new(),
@@ -10388,7 +10385,11 @@ impl Run<'_> {
         let content = meta_reader.hash();
         let has_opaque = !meta_reader.at_end() && meta_reader.u8() != 0;
         let has_init = !meta_reader.at_end() && meta_reader.u8() != 0;
-        let items = (!meta_reader.at_end()).then(|| meta_reader.hash());
+        // The items section's hash, which the content holds: no reader
+        // past the content needs it (#3342).
+        if !meta_reader.at_end() {
+            meta_reader.hash();
+        }
         let has_inline_always = !meta_reader.at_end() && meta_reader.u8() != 0;
         // Like rustc's should_codegen, gate the work on the requested output.
         // Fresh bodies recorded closure origins during checking. A fetched
@@ -10419,7 +10420,6 @@ impl Run<'_> {
             } else {
                 0
             },
-            items,
         }));
     }
 
@@ -10882,6 +10882,7 @@ impl Run<'_> {
             drop_defs: OnceLock::new(),
             probes: Mutex::default(),
             wires: Mutex::default(),
+            decls: OnceLock::new(),
         });
         self.program.get()
     }
@@ -11008,7 +11009,7 @@ impl Run<'_> {
             .get_or_init(|| {
                 let (owned, reads) = own::reading(|| self.own_body(p, raw.clone(), *hash));
                 if let (Some(key), Some(owned)) = (key, &owned) {
-                    named = self.store_owned(p, def, key, owned, reads);
+                    named = self.store_owned(p, (def, TyList::EMPTY), key, owned, reads);
                 }
                 owned
             })
@@ -13695,11 +13696,25 @@ struct LinkUnits<'r, 'a, 'b> {
     env: &'r Env<'r>,
     body: &'b (dyn Fn(hd_base::InstId) -> Option<&'b hd_tir::ir::Body> + Sync),
     fingerprint: Hash128,
-    /// The program's non-std declarations' deep hashes, made on first use.
-    decls: OnceLock<unit_decls::Decls>,
 }
 
 impl<'a> Run<'a> {
+    /// The deep hash of each of program `p`'s non-std declarations
+    /// (`unit_decls`), made once per program: a stored unit's key and a
+    /// stored owned form's recorded declarations read them. std's are the
+    /// toolchain's, in every key, but in a build whose root package is
+    /// std: its std leaf (`Packages::std_leaf`) stays out of the
+    /// toolchain key, so there std's declarations count as the
+    /// program's, and two such builds that declare a type and its impls
+    /// at one path record them apart (#3118).
+    fn decls<'p>(&self, p: &'p ProgramTables) -> &'p unit_decls::Decls {
+        p.decls.get_or_init(|| {
+            let _span = phase("declarations: deep hashes");
+            let std = |d| self.package != "std" && self.is_std_def(d);
+            unit_decls::Decls::new(&self.names(), p.items.program_items(&std))
+        })
+    }
+
     /// The unit store a link of this run reads and fills. A release
     /// unit's emission reads callee summaries (`lent_mask`, the
     /// return-loan layouts, `call_writes`), which it records with their
@@ -13725,7 +13740,6 @@ impl<'a> Run<'a> {
             env,
             body,
             fingerprint: k.finish(),
-            decls: OnceLock::new(),
         })
     }
 }
@@ -13758,14 +13772,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         Some(wired)
     }
     fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128> {
-        let r = self.run;
-        let names = r.names();
-        self.decls
-            .get_or_init(|| {
-                let _span = phase("link: unit declarations");
-                unit_decls::Decls::new(&names, self.p.items.program_items(&|d| r.is_std_def(d)))
-            })
-            .of(&names, defs, tys)
+        self.run.decls(self.p).of(&self.run.names(), defs, tys)
     }
     fn get(&self, key: Hash128) -> Option<hd_wasm::StoredUnit> {
         let r = self.run;
@@ -13856,7 +13863,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let mut c = lock(&self.run.counters);
         c.units_emitted.extend(emitted);
         c.units_reused += reused;
-        c.decl_rows = c.decl_rows.max(self.decls.get().map_or(0, |d| d.rows));
+        c.decl_rows = c.decl_rows.max(self.p.decls.get().map_or(0, |d| d.rows));
     }
 }
 

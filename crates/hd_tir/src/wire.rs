@@ -1053,6 +1053,17 @@ pub fn read_body(
     read_body_named(bytes, pool, paths, syms).map(|(b, _)| b)
 }
 
+/// The stable hashes of the paths a body's bytes name
+/// ([`read_body_named`]'s), each with its ancestors, read without
+/// decoding the body or interning a path: the declarations a stored owned
+/// form records of the bodies its passes read (#3342). Interning none
+/// keeps the run's path numbers as a run without the read gives them.
+/// Cost: one hash per path row.
+#[must_use]
+pub fn body_path_hashes(bytes: &[u8]) -> Option<Vec<Hash128>> {
+    Tables::read_path_hashes(&mut Reader::new(bytes.get(4..)?))
+}
+
 /// [`read_body`], with the paths its tables name: the ones
 /// [`write_body_named`] gave for these bytes, in the same order.
 #[must_use]
