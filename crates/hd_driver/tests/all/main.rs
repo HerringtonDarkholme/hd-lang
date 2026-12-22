@@ -192,10 +192,11 @@ pub fn add_facades(src: &mut hd_project::MemorySources) {
 }
 
 /// One content-addressed store shared by every test that only checks what
-/// a build produces: std compiles once for the process. It keeps no
-/// emitted unit (#2423): the tests that count emission work measure the
-/// emission of their own build, which a unit another test stored would
-/// skip; `emitted_unit_edit` tests the unit store with stores of its own.
+/// a build produces: std compiles once for the process.
+/// Keep neither emitted units (#2423) nor finished objects (#3342).
+/// Otherwise a concurrent build with the same exports can replace the
+/// object pack between measurements and change the work a test counts.
+/// Cache reuse tests use their own stores.
 pub struct Shared(&'static hd_cache::MemoryStore);
 
 pub fn warm_store() -> Shared {
@@ -210,19 +211,26 @@ impl std::ops::Deref for Shared {
     }
 }
 
+impl Shared {
+    fn keeps(kind: hd_cache::EntryKind) -> bool {
+        use hd_cache::EntryKind::{Finish, Unit};
+        !matches!(kind, Unit | Finish)
+    }
+}
+
 impl hd_cache::CacheStore for Shared {
     fn get(
         &self,
         kind: hd_cache::EntryKind,
         key: &hd_base::Hash128,
     ) -> Option<std::sync::Arc<[u8]>> {
-        if kind == hd_cache::EntryKind::Unit {
+        if !Self::keeps(kind) {
             return None;
         }
         self.0.get(kind, key)
     }
     fn put(&self, kind: hd_cache::EntryKind, key: &hd_base::Hash128, bytes: &[u8]) {
-        if kind != hd_cache::EntryKind::Unit {
+        if Self::keeps(kind) {
             self.0.put(kind, key, bytes);
         }
     }

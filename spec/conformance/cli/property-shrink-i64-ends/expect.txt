@@ -34,6 +34,7 @@ run: hd test --filter seed-3 --seed 3
 exit: 1
 stdout: PANIC src/lib.hd:19: seed-3
 stdout:     panic: explicit-panic: the shares add up to the bill
+stdout:     <std>/contract.hd:LINE std.contract.EnsureGuard.dispose
 stdout:     src/lib.hd:9 ends.split
 stdout:     src/lib.hd:19 test "seed-3"
 stdout:     <std>/testing.hd:LINE std.testing.prop_case
@@ -47,6 +48,7 @@ run: hd test --filter seed-4 --seed 4
 exit: 1
 stdout: PANIC src/lib.hd:20: seed-4
 stdout:     panic: explicit-panic: the shares add up to the bill
+stdout:     <std>/contract.hd:LINE std.contract.EnsureGuard.dispose
 stdout:     src/lib.hd:9 ends.split
 stdout:     src/lib.hd:20 test "seed-4"
 stdout:     <std>/testing.hd:LINE std.testing.prop_case
