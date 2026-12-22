@@ -5642,6 +5642,7 @@ lang/functions/declarations/local-const-generics/a-local-const-function-value-ne
 lang/functions/declarations/local-const-generics/an-invalid-local-const-declaration-poisons-dependent-uses.hd	type	reject	lang/04-type-system.md#r-types.generic.const.type-error
 lang/functions/declarations/generic-local-identity-call.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
 lang/functions/declarations/generic-local-multiple-instantiations.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/generic-local-loops.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
 std/text/joining-and-building/generic-local-captures-and-parameters.hd	runtime	accept	std/text.md#joining-and-building
 lang/functions/declarations/generic-local-bound-dispatch.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
 lang/functions/declarations/generic-local-recursion-through-closure.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare

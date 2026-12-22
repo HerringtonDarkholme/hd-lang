@@ -1,0 +1,25 @@
+# test: a generic local function's loops run at each instance
+# Rules: fn.local.declare, flow.for.iterable.into-iter, flow.loop.else.break-value.
+# expect-stdout: 182063 19 8 4 27 11
+fn loops() -> string:
+    fn steps[T](tag: T, k: i32) -> i32:
+        let mut t = k
+        for i in 0..k:
+            t = t * 3 + i
+        t
+    fn first_over[T](tag: T, k: i32) -> i32:
+        let found = for i in 0..100:
+            if i * i > k:
+                break i
+        else:
+            -1
+        found
+    fn listed[T](tag: T, k: i32) -> i32:
+        let mut t = k
+        for v in [1, 2, 3]:
+            t = t * 2 + v
+        t
+    "${steps(4, 9)} ${steps(true, 2)} ${first_over(1, 50)} ${first_over("s", 9)} ${listed(1, 2)} ${listed('c', 0)}"
+
+pub fn main() -> void $ Console:
+    println(loops())
