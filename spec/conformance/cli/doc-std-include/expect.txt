@@ -31,4 +31,3 @@ stdout:
 stdout: ## Structs
 stdout:
 stdout: - `std.option.OptionIter`: A cursor yielding an optional's payload once, if present.
-stdout:

@@ -94,7 +94,7 @@ pub(crate) fn lookup(p: &Package<'_>, name: &str) -> Result<String, Vec<String>>
     };
     let rendered = page(module);
     if k == parts.len() {
-        return Ok(rendered.md);
+        return Ok(format!("{}\n", rendered.md.trim_end()));
     }
     let item = parts[k..].join(".");
     if let Some(found) = item_section(&rendered, &item) {

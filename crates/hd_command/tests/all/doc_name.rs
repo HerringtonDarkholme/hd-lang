@@ -144,18 +144,24 @@ fn a_std_name_prints_the_lib_std_declaration() {
     plain(&page);
     let collections = hd_cached(&root, &cache, &["doc", "std.collections"]);
     assert!(text(&collections.stdout).contains("`std.collections.List`"));
-    // `--all` prints the page `hd doc --std` writes, byte for byte.
+    // `--all` prints the page `hd doc --std` writes, ending in one newline.
     let out = hd_cached(&root, &cache, &["doc", "--all", "std.collections"]);
     assert!(out.status.success());
     let site = hd_cached(&root, &cache, &["doc", "--std"]);
     let dir = text(&site.stdout);
     let written = std::fs::read_to_string(Path::new(dir.trim()).join("collections.md"));
-    assert_eq!(text(&out.stdout), written.expect("collections.md"));
+    let written = written.expect("collections.md");
+    assert_eq!(text(&out.stdout), format!("{}\n", written.trim_end()));
     plain(&text(&out.stdout));
     let out = hd_cached(&root, &cache, &["doc", "--all", "std.collections.List"]);
     assert!(text(&out.stdout).starts_with("## `List`\n"));
     assert!(text(&out.stdout).contains("- `impl Eq for List[T]`"));
     assert!(!text(&out.stdout).contains("## `ListIter`"));
+    // A module the std page set has no page for gets one from its source.
+    let out = hd_cached(&root, &cache, &["doc", "--all", "std.collections.list"]);
+    assert!(out.status.success());
+    assert!(text(&out.stdout).starts_with("# Module `std.collections.list`\n"));
+    plain(&text(&out.stdout));
     let out = hd_cached(&root, &cache, &["doc", "std.text.splt"]);
     assert_eq!(out.status.code(), Some(101));
     assert_eq!(text(&out.stdout), "");

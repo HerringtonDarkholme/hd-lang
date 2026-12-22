@@ -403,11 +403,11 @@ pub fn browse(
     };
     let std = module.strip_prefix("std.");
     if all && !item.contains('.') {
-        return match std {
-            Some(path) => std_section(&super::page_stem(path), &item, std_page)
-                .ok_or_else(|| super::rank(dir.names(&item, Some(&module)).1, &item)),
-            None => super::lookup(p, &query),
-        };
+        // A std module with no page of its own in the set, as the hidden
+        // `std.collections.list`, gets its page from its source alone.
+        return std
+            .and_then(|path| std_section(&super::page_stem(path), &item, std_page))
+            .map_or_else(|| super::lookup(p, &query), Ok);
     }
     if item.is_empty() {
         return Ok(dir.listing(&module));
@@ -443,7 +443,7 @@ fn std_section(
 ) -> Option<String> {
     let md = std_page(stem)?;
     if item.is_empty() {
-        return Some(md);
+        return Some(format!("{}\n", md.trim_end()));
     }
     let head = format!("## `{item}`");
     let (mut start, mut at, mut fenced) = (None, 0, false);

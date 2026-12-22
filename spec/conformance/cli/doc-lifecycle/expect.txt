@@ -56,4 +56,3 @@ stdout:     pub side: i32
 stdout: ```
 stdout:
 stdout: A square.
-stdout:

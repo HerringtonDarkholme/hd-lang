@@ -106,7 +106,7 @@ pub(crate) fn page(p: &Package<'_>, ex: &Exports<'_>, rest: &str) -> Result<Stri
         };
         let lines = impls::impl_lines(p.root, &[]);
         let (page, _) = module_page(&doc, p, ex, &lines, None, false, true, None);
-        return Ok(page.md);
+        return Ok(format!("{}\n", page.md.trim_end()));
     }
     let item = parts[k..].join(".");
     let (items, local) = home(p, ex, m, &item);

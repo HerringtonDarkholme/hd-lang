@@ -550,8 +550,10 @@ fn name_prints_an_item_section() {
 #[test]
 fn name_prints_a_whole_module_page() {
     let files = site(false);
-    assert_eq!(name(false, "pkg").unwrap(), file(&files, "pkg.md"));
-    assert_eq!(name(false, "text").unwrap(), file(&files, "text.md"));
+    // The page as written, ending in one newline.
+    let page = |path: &str| format!("{}\n", file(&files, path).trim_end());
+    assert_eq!(name(false, "pkg").unwrap(), page("pkg.md"));
+    assert_eq!(name(false, "text").unwrap(), page("text.md"));
 }
 
 #[test]

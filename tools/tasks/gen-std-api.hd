@@ -7,7 +7,7 @@ use std.host.Env
 use std.process.{ExitCode, Process}
 use std.time.Clock
 
-## Regenerate the skill's std pages, one `hd doc std.MODULE` page per module, and their index.
+## Regenerate the skill's std pages, one `hd doc --all std.MODULE` page per module, and their index.
 @derive(Cli)
 struct Options:
     ## Fail when a page or the index differs, is missing or is extra; change nothing.
