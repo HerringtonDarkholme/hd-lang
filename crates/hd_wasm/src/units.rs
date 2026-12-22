@@ -210,7 +210,15 @@ impl<'i, 'a> Bases<'i, 'a> {
             .bodies
             .get(at)?
             .get_or_init(|| {
-                let (hash, names) = self.store.body_hash(id)?;
+                // An instantiated body belongs to one argument list,
+                // shared by its closure sub-bodies. A template can serve
+                // unrelated lists, so its encoding stays standalone.
+                let args = if self.groups.distinct[at].instance {
+                    self.input.collected.table.args[id.idx()]
+                } else {
+                    hd_types::TyList::EMPTY
+                };
+                let (hash, names) = self.store.body_hash(id, args)?;
                 Some((hash, names.into_boxed_slice()))
             })
             .as_ref()?;

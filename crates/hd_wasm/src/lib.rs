@@ -407,8 +407,9 @@ pub trait UnitStore: Sync {
     fn fingerprint(&self) -> Hash128;
     /// The hash of everything instance `id`'s body holds but its node
     /// indices (`hd_tir::wire::content_hash`), as emission reads it, and
-    /// every declaration the body names, with its ancestors.
-    fn body_hash(&self, id: InstId) -> Option<(Hash128, Vec<DefId>)>;
+    /// every declaration the body names, with its ancestors. The key
+    /// supplies the concrete instance's arguments and their declarations.
+    fn body_hash(&self, id: InstId, args: hd_types::TyList) -> Option<(Hash128, Vec<DefId>)>;
     /// The hash of every non-std declaration that `defs` and the
     /// declarations `tys` name reach (each declaration's record, the
     /// declarations it names, and the impls that name it), by stable

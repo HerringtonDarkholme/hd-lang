@@ -13932,7 +13932,11 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     }
     /// An owned form's comes with the bytes the store holds or was given
     /// (`own::Named`); a body the link changed or generated is encoded.
-    fn body_hash(&self, id: hd_base::InstId) -> Option<(Hash128, Vec<DefId>)> {
+    fn body_hash(
+        &self,
+        id: hd_base::InstId,
+        instance_args: TyList,
+    ) -> Option<(Hash128, Vec<DefId>)> {
         let r = self.run;
         let body = (self.body)(id)?;
         let encoded = |args| {
@@ -13952,7 +13956,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             .get(&at)
             .map(|w| ((w.named.0, w.named.1.to_vec()), w.named.2));
         let Some((wired, args)) = wired else {
-            return encoded(TyList::EMPTY);
+            return encoded(instance_args);
         };
         debug_assert!(
             encoded(args).as_ref() == Some(&wired),

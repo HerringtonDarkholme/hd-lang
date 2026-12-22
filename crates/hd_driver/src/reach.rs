@@ -69,11 +69,20 @@ impl<'a> Pack<'a> {
         let run = self.env.run;
         let at = std::ptr::from_ref(input.body).addr();
         let wired = self.env.p.wires.read(at as u64).get(&at).map(|w| w.named.0);
-        let body = match wired {
-            Some(hash) => hash,
-            None => hd_tir::wire::content_hash(
-                &hd_tir::wire::write_body(input.body, &run.pool, &run.paths, &run.syms).ok()?,
-            ),
+        let body = if let Some(hash) = wired {
+            hash
+        } else {
+            // Generated bodies can lack an owned entry. Their reach
+            // keys still pin the instance arguments.
+            let (bytes, _) = hd_tir::wire::write_body_knowing(
+                input.body,
+                &run.pool,
+                &run.paths,
+                &run.syms,
+                run.pool.list_items(input.args),
+            )
+            .ok()?;
+            hd_tir::wire::content_hash(&bytes)
         };
         let mut h = StableHasher::new("reach-instance-v1");
         h.hash(input.instance);
