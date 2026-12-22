@@ -1059,7 +1059,7 @@ fn link_prepared(
         1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
-    let written = address_globals(input, &mut m, session.is_some(), previous)?;
+    let written = address_globals(input, &mut m, session.is_some(), previous, layouts)?;
     const_globals(input, &mut m, session.is_some(), previous, &written)?;
     drive::collect(input, &mut m);
     emit::collect_loans(input, &mut m, layouts);
@@ -1328,6 +1328,7 @@ fn address_globals(
     m: &mut module::Module,
     session: bool,
     previous: Option<&Session>,
+    layouts: u64,
 ) -> StageResult<hd_base::HashSet<Hash128>> {
     // The bindings a place writes: a store, a change in place or a `&mut`,
     // through the binding or a read of it. An init's store of a whole
@@ -1337,110 +1338,143 @@ fn address_globals(
     // object, and threads that lend it, as every `std.sync` global, take
     // no loan on it (#2503): a loan's count is a plain add on the slot's
     // header, which threads would race on.
+    //
+    // Each body's read roots, and each instance's writes and the bindings
+    // it addresses, are its own: they are found on the link's threads,
+    // each with the link's layout cache, and taken in instance order (as
+    // rustc maps its codegen units, then merges them in a fixed order),
+    // so the slots are the same at any thread count (#3342).
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
-    let mut written = hd_base::HashSet::default();
-    let mut storage = hd_base::HashMap::default();
-    for id in input.order {
-        let Some(b) = (input.body)(*id) else {
+    let mut at = hd_base::HashMap::<*const hd_tir::ir::Body, usize>::default();
+    let mut distinct: Vec<&hd_tir::ir::Body> = Vec::new();
+    let mut instances: Vec<(InstId, &hd_tir::ir::Body, usize)> = Vec::new();
+    for &id in input.order {
+        let Some(b) = (input.body)(id) else {
             continue;
         };
-        let init = (input.collected.table.key.get(id.idx())).is_some_and(|k| inits.contains(k));
-        let roots = storage
-            .entry(std::ptr::from_ref(b))
-            .or_insert_with(|| b.read_roots());
-        for i in 0..b.len() {
-            let write = match b.tags[i] {
-                hd_tir::ir::Tag::Store => true,
-                hd_tir::ir::Tag::Ref => layout::ref_mutable(input.pool, input.env, b.ty[i]),
-                _ => false,
-            };
-            if let Some(p) = write.then(|| b.decode_place(b.data[i][0])).flatten()
-                && !(init
-                    && b.tags[i] == hd_tir::ir::Tag::Store
-                    && p.proj.is_empty()
-                    && matches!(p.root, hd_tir::ir::PlaceRoot::Global(..)))
-                && let Some((def, _)) = emit::global_root(roots, &p)
-            {
-                written.insert(input.env.path_hash(def));
-            }
-        }
+        let k = *at.entry(std::ptr::from_ref(b)).or_insert_with(|| {
+            distinct.push(b);
+            distinct.len() - 1
+        });
+        instances.push((id, b, k));
     }
-    for id in input.order {
-        let Some(b) = (input.body)(*id) else {
-            continue;
-        };
-        let roots = storage
-            .entry(std::ptr::from_ref(b))
-            .or_insert_with(|| b.read_roots());
-        let receivers = emit::lent_receiver_reads(input, *id, b);
-        for i in 0..b.len() {
-            // Every thread reads the program's bindings, so a program that
-            // starts threads keeps them on its shared heap; the runtime's
-            // are each instance's own (`fn.crossing.global.runtime`). One
-            // that no code reads is seen by no thread: it stays a global,
-            // which the init constant fold can take.
-            let global = if match b.tags[i] {
-                hd_tir::ir::Tag::Read => session || input.collected.threads,
-                hd_tir::ir::Tag::Store => session,
-                _ => false,
-            } {
-                b.decode_place(b.data[i][0]).and_then(|p| match p.root {
-                    hd_tir::ir::PlaceRoot::Global(def, ty)
-                        if session || !runtime_item(&(input.path)(def)) =>
-                    {
-                        Some((def, ty))
-                    }
-                    _ => None,
-                })
-            } else if receivers.contains(&i) {
-                // A receiver read lends the pointer it reads from a
-                // written binding, which its call loan then holds.
-                b.decode_place(b.data[i][0])
-                    .and_then(|p| emit::global_root(roots, &p))
-                    .filter(|(def, _)| written.contains(&input.env.path_hash(*def)))
-            } else {
-                referenced_global(input.env, b, roots, i, &written)
-            };
-            let Some((def, ty)) = global else {
-                continue;
-            };
-            let h = input.env.path_hash(def);
-            if m.addressed.contains_key(&h) {
-                continue;
-            }
-            if session && m.track_origins {
-                m.storage_names.insert(h, (input.path)(def));
-            }
-            // An object's slot follows a zero header (`ref.excl.alias.global`).
-            // A session's bindings all have one, as a later input may write
-            // one that this one only reads.
-            let object = session || written.contains(&h);
-            let header = if object { module::HEADER } else { 0 };
-            let address = if session {
-                if !previous.is_some_and(|p| p.has_binding(h)) {
-                    let lay = layout::mem(input.pool, input.env, ty).map_err(|error| {
-                        locate_layout_error(error, || global_source_span(input, def))
-                    })?;
-                    let at = m.static_slot(header + lay.size, lay.align.max(4)) + header;
-                    m.facts_mut().binding_slots.insert(h, at);
-                    m.label_static(at, &(input.path)(def));
+    let storage = hd_sched::par_map(&distinct, |b| {
+        crate::work::global_scans(b.len());
+        b.read_roots()
+    });
+    let writes = hd_sched::par_map(&instances, |&(id, b, k)| {
+        hd_layout::cached_for_run(layouts, || {
+            let roots = &storage[k];
+            let init = (input.collected.table.key.get(id.idx())).is_some_and(|k| inits.contains(k));
+            crate::work::global_scans(b.len());
+            let mut out = Vec::new();
+            for i in 0..b.len() {
+                let write = match b.tags[i] {
+                    hd_tir::ir::Tag::Store => true,
+                    hd_tir::ir::Tag::Ref => layout::ref_mutable(input.pool, input.env, b.ty[i]),
+                    _ => false,
+                };
+                if let Some(p) = write.then(|| b.decode_place(b.data[i][0])).flatten()
+                    && !(init
+                        && b.tags[i] == hd_tir::ir::Tag::Store
+                        && p.proj.is_empty()
+                        && matches!(p.root, hd_tir::ir::PlaceRoot::Global(..)))
+                    && let Some((def, _)) = emit::global_root(roots, &p)
+                {
+                    out.push(input.env.path_hash(def));
                 }
-                module::Address::Binding(h)
-            } else {
+            }
+            out
+        })
+    });
+    let written: hd_base::HashSet<Hash128> = writes.into_iter().flatten().collect();
+    let globals = hd_sched::par_map(&instances, |&(id, b, k)| {
+        hd_layout::cached_for_run(layouts, || {
+            addressed(input, session, &written, &storage[k], id, b)
+        })
+    });
+    for (def, ty) in globals.into_iter().flatten() {
+        let h = input.env.path_hash(def);
+        if m.addressed.contains_key(&h) {
+            continue;
+        }
+        if session && m.track_origins {
+            m.storage_names.insert(h, (input.path)(def));
+        }
+        // An object's slot follows a zero header (`ref.excl.alias.global`).
+        // A session's bindings all have one, as a later input may write
+        // one that this one only reads.
+        let object = session || written.contains(&h);
+        let header = if object { module::HEADER } else { 0 };
+        let address = if session {
+            if !previous.is_some_and(|p| p.has_binding(h)) {
                 let lay = layout::mem(input.pool, input.env, ty).map_err(|error| {
                     locate_layout_error(error, || global_source_span(input, def))
                 })?;
                 let at = m.static_slot(header + lay.size, lay.align.max(4)) + header;
+                m.facts_mut().binding_slots.insert(h, at);
                 m.label_static(at, &(input.path)(def));
-                module::Address::Static(at)
-            };
-            if object {
-                m.facts_mut().objects.insert(h);
             }
-            m.facts_mut().addressed.insert(h, address);
+            module::Address::Binding(h)
+        } else {
+            let lay = layout::mem(input.pool, input.env, ty)
+                .map_err(|error| locate_layout_error(error, || global_source_span(input, def)))?;
+            let at = m.static_slot(header + lay.size, lay.align.max(4)) + header;
+            m.label_static(at, &(input.path)(def));
+            module::Address::Static(at)
+        };
+        if object {
+            m.facts_mut().objects.insert(h);
         }
+        m.facts_mut().addressed.insert(h, address);
     }
     Ok(written)
+}
+
+/// The bindings instance `id`, of body `b` with read roots `roots`,
+/// gives an address to, in its instruction order ([`address_globals`]).
+fn addressed(
+    input: &Input<'_>,
+    session: bool,
+    written: &hd_base::HashSet<Hash128>,
+    roots: &[hd_tir::ir::Root],
+    id: InstId,
+    b: &hd_tir::ir::Body,
+) -> Vec<(DefId, Ty)> {
+    let receivers = emit::lent_receiver_reads(input, id, b);
+    crate::work::global_scans(b.len());
+    let mut out = Vec::new();
+    for i in 0..b.len() {
+        // Every thread reads the program's bindings, so a program that
+        // starts threads keeps them on its shared heap; the runtime's
+        // are each instance's own (`fn.crossing.global.runtime`). One
+        // that no code reads is seen by no thread: it stays a global,
+        // which the init constant fold can take.
+        let global = if match b.tags[i] {
+            hd_tir::ir::Tag::Read => session || input.collected.threads,
+            hd_tir::ir::Tag::Store => session,
+            _ => false,
+        } {
+            b.decode_place(b.data[i][0]).and_then(|p| match p.root {
+                hd_tir::ir::PlaceRoot::Global(def, ty)
+                    if session || !runtime_item(&(input.path)(def)) =>
+                {
+                    Some((def, ty))
+                }
+                _ => None,
+            })
+        } else if receivers.contains(&i) {
+            // A receiver read lends the pointer it reads from a
+            // written binding, which its call loan then holds.
+            b.decode_place(b.data[i][0])
+                .and_then(|p| emit::global_root(roots, &p))
+                .filter(|(def, _)| written.contains(&input.env.path_hash(*def)))
+        } else {
+            referenced_global(input.env, b, roots, i, written)
+        };
+        out.extend(global);
+    }
+    out
 }
 
 /// The constant-initialized bindings (`module.init.constant`): one in a

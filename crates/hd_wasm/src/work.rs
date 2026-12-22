@@ -35,6 +35,19 @@ thread_local! {
     static FORGOTTEN: Cell<u8> = const { Cell::new(0) };
     static SHIMS_EMITTED: Cell<Option<u64>> = const { Cell::new(None) };
     static BOUNDARY_PLANS: Cell<Option<u64>> = const { Cell::new(None) };
+    static GLOBAL_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts the instructions the link scans on this thread to give the
+/// program's bindings their addresses (`address_globals`): each distinct
+/// body's once for its read roots, and each instance's twice, for its
+/// writes and for the bindings it addresses (#3342).
+pub fn count_global_scans<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&GLOBAL_SCANS, run)
+}
+
+pub(crate) fn global_scans(n: usize) {
+    add(&GLOBAL_SCANS, n);
 }
 
 /// Counts the bodies the link rewrites for its cold calls and drain
