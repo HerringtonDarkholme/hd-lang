@@ -1422,7 +1422,7 @@ impl ModuleGraph {
     /// Builds the graph from each module's uses and groups `table`'s units
     /// into its strongly connected components. `declares` tells, per
     /// module, whether its text may declare an item: `false` only when
-    /// every code line is a `use` line.
+    /// every line holding a token is a `use` line (`FileSkim::only_uses`).
     pub fn build(table: &mut ModuleTable, uses: &[Vec<UseRef>], declares: &[bool]) -> Self {
         let n = table.modules.len();
         let mut g = ModuleGraph {

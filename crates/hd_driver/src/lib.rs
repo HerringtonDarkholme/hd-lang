@@ -4332,7 +4332,7 @@ fn module_graph(
     let declares: Vec<bool> = skims
         .iter()
         .enumerate()
-        .map(|(m, s)| !unread(m) && !s.file.only_uses())
+        .map(|(m, s)| !unread(m) && !s.file.only_uses)
         .collect();
     let graph = ModuleGraph::build(table, &refs, &declares);
     let cycles = graph

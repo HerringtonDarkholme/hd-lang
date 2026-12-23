@@ -152,6 +152,9 @@ pub struct FileSkim {
     pub fences: bool,
     /// A documentation include may hold tests even without a source fence.
     pub doc_includes: bool,
+    /// Whether every line holding a token is part of a `use` line, so the
+    /// file declares nothing ([`only_uses`]).
+    pub only_uses: bool,
     /// The header span of a top-level `pub fn main` or `main!`, which
     /// `cli.exe.unselected-main.lint` is about.
     pub public_main: Option<(u32, u32)>,
@@ -166,26 +169,26 @@ pub struct FileSkim {
     pub entry: OnceLock<EntryFacts>,
 }
 
-impl FileSkim {
-    /// Whether every code line is part of a `use` line, so the file
-    /// declares nothing: the line holding each use's start through its
-    /// end, a group continued on later lines included. Comment lines are
-    /// no code lines; a documentation comment is one, so it counts as a
-    /// declaration. Cost: two binary searches per `use` line.
-    #[must_use]
-    pub fn only_uses(&self) -> bool {
-        let lines = &self.code_lines;
-        let covered: usize = self
-            .use_lines
-            .iter()
-            .map(|&(lo, hi)| {
-                let first = lines.partition_point(|&c| c <= lo).saturating_sub(1);
-                lines.partition_point(|&c| c < hi).saturating_sub(first)
-            })
-            .sum();
-        covered >= lines.len()
-    }
+/// Whether every line of `lines`, the starts of the lines on which a token
+/// starts, is part of one of `use_lines`, so the file declares nothing:
+/// the line holding each use's start through its end, a group continued
+/// on later lines included. A documentation comment declares nothing
+/// either: a module's documentation (`lex.doc.module.v2`) is for tools,
+/// and any other attaches to a declaration on a later line, which counts.
+/// So a facade's documentation never gives it items the module graph's
+/// parent edges read (#3368). Cost: two binary searches per `use` line.
+fn only_uses(lines: &[u32], use_lines: &[(u32, u32)]) -> bool {
+    let covered: usize = use_lines
+        .iter()
+        .map(|&(lo, hi)| {
+            let first = lines.partition_point(|&c| c <= lo).saturating_sub(1);
+            lines.partition_point(|&c| c < hi).saturating_sub(first)
+        })
+        .sum();
+    covered >= lines.len()
+}
 
+impl FileSkim {
     #[must_use]
     pub fn of(text: &str) -> FileSkim {
         Self::of_lexed(text, &lex(text.as_bytes()))
@@ -216,6 +219,11 @@ impl FileSkim {
         let use_paths = sk.uses.iter().map(path_of).collect();
         let use_shapes = sk.uses.iter().map(|&r| UseShape::of(text, r)).collect();
         let docs = doc_key(text, lexed);
+        let tokens = &lexed.tokens;
+        let token_lines: Vec<u32> = (tokens.line_start.iter().zip(&tokens.line_tok))
+            .filter(|(_, first)| first.get().is_some())
+            .map(|(&start, _)| start)
+            .collect();
         FileSkim {
             source_hash: sk.source_hash,
             api_text_hash: sk.api_text_hash,
@@ -228,6 +236,7 @@ impl FileSkim {
             derives: text.contains("derive") || text.contains("Structure"),
             fences: text.contains("```"),
             doc_includes: docs.2,
+            only_uses: only_uses(&token_lines, &sk.uses),
             public_main: main_header(true),
             private_main: main_header(false),
             newlines: (text.contains("it(") || text.contains("it_")).then(|| {
@@ -277,7 +286,9 @@ impl FileSkim {
         w.u8(u8::from(self.has_tests_block));
         w.u8(u8::from(self.host_marker));
         w.u8(u8::from(self.derives));
-        w.u8(u8::from(self.fences) | (u8::from(self.doc_includes) << 1));
+        w.u8(u8::from(self.fences)
+            | (u8::from(self.doc_includes) << 1)
+            | (u8::from(self.only_uses) << 2));
         let span = |w: &mut Writer, span: Option<(u32, u32)>| match span {
             Some((lo, hi)) => {
                 w.u8(1);
@@ -327,6 +338,7 @@ impl FileSkim {
         let docs = r.u8();
         let fences = docs & 1 != 0;
         let doc_includes = docs & 2 != 0;
+        let only_uses = docs & 4 != 0;
         let span = |r: &mut Reader<'_>| (r.u8() != 0).then(|| (r.u32(), r.u32()));
         let public_main = span(r);
         let private_main = span(r);
@@ -359,6 +371,7 @@ impl FileSkim {
             derives,
             fences,
             doc_includes,
+            only_uses,
             public_main,
             private_main,
             newlines,
@@ -479,6 +492,27 @@ mod tests {
         let (small, large) = (hashed(100), hashed(1_000));
         // `x` joined by newlines: 2n - 1 bytes.
         assert_eq!((small, large), (199, 1_999));
+    }
+
+    /// A file declares nothing when every line holding a token is a `use`
+    /// line: a module's documentation, a plain comment and a multi-line
+    /// group keep that, and the skim's wire keeps the answer. A
+    /// documented declaration ends it (#3368).
+    #[test]
+    fn documentation_declares_nothing() {
+        let only_uses = |text: &str| {
+            let skim = super::FileSkim::of(text);
+            let mut w = hd_base::wire::Writer::default();
+            skim.write(&mut w);
+            let mut r = hd_base::wire::Reader::new(&w.bytes);
+            let restored = super::FileSkim::read(&mut r);
+            assert!(r.ok() && r.at_end());
+            assert_eq!(restored.only_uses, skim.only_uses, "{text}");
+            skim.only_uses
+        };
+        assert!(only_uses(include_str!("file_skim_facade.hd")));
+        assert!(only_uses(include_str!("file_skim_documented_facade.hd")));
+        assert!(!only_uses(include_str!("file_skim_facade_with_item.hd")));
     }
 
     fn names(line: &str) -> Vec<(String, String)> {

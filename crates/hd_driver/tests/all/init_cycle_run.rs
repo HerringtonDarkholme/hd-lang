@@ -13,7 +13,7 @@ use std::path::Path;
 
 use hd_cache::MemoryStore;
 use hd_diag::Code;
-use hd_driver::{Goal, Output, build};
+use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::Scratch;
 
@@ -220,4 +220,55 @@ fn a_script_in_a_cycle_runs_its_statements_among_another_modules() {
     );
     let stderr = String::from_utf8_lossy(&ran.stderr);
     assert!(stderr.contains("zed after 21"), "script: {stderr}");
+}
+
+/// A module's documentation declares nothing (`lex.doc.module.v2`), so
+/// documenting std's root, a facade that re-exports its children, gives
+/// it no item a single use's parent edge reads: the units and their init
+/// order stay as they were (#3368). The program reaches several modules
+/// of std's init cycle; with and without documentation on the root it
+/// builds cold and warm to the same Wasm and prints the same line.
+///
+/// Cost: four std builds, two from each of two stores, and one Node run.
+#[test]
+fn documentation_on_std_root_leaves_its_init_order() {
+    use hd_project::SourceSet as _;
+    let main = include_str!("programs/init_cycle_run/documented_root/main.hd");
+    let mut sources = hd_testkit::std_sources();
+    sources.insert("main.hd", main);
+    // ruled out: std's sources always hold its root module.
+    let root = sources.read("mod.hd").expect("std's root module");
+    // ruled out: std's sources are UTF-8.
+    let root = std::str::from_utf8(&root).expect("UTF-8").to_owned();
+    let mut plain = String::new();
+    for line in root.lines().filter(|l| !l.starts_with("##")) {
+        plain.push_str(line);
+        plain.push('\n');
+    }
+    let documented =
+        format!("## The standard library.\n##\n## Its prelude is in every module.\n\n{plain}");
+    let packages = Packages {
+        std_leaf: Some("main.hd"),
+        ..Packages::default()
+    };
+    let goal = Goal::Program {
+        entry: "main".into(),
+    };
+    let mut linked: Vec<Vec<u8>> = Vec::new();
+    for root in [&plain, &documented] {
+        sources.insert("mod.hd", root);
+        let store = MemoryStore::default();
+        for warm in [false, true] {
+            let host = hd_testkit::serial_host(&sources, &store);
+            let out = build_packages(&host, "std", &packages, &goal);
+            assert!(out.diags.is_empty(), "warm {warm}: {}", out.render());
+            if warm {
+                assert_eq!(out.counters.computed("InitOrder"), 0);
+            }
+            // ruled out: a Program build without diagnostics emits its Wasm.
+            linked.push(out.wasm.expect("wasm"));
+        }
+    }
+    assert!(linked.windows(2).all(|w| w[0] == w[1]));
+    assert_eq!(run_wasm("documented-root", &linked[0]), "3.75 3ms\n");
 }
