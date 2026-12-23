@@ -1665,8 +1665,7 @@ impl dyn OptEnv + '_ {
                         // explicit provenance removes only their own interference.
                         0
                     } else if body.kind != hd_tir::ir::BodyKind::Init
-                        && let Some((refs, needs)) =
-                            self.forwarded_refs(&copy, Some(self.lends(def, targs)))
+                        && let Some((refs, needs)) = self.forwarded_refs(&copy, Some((def, targs)))
                     {
                         let statics = loan_statics.get_or_init(|| {
                             RefCell::new(crate::static_data::Statics::new(
@@ -3260,11 +3259,11 @@ impl dyn OptEnv + '_ {
     /// wrapper, and rustc's MIR inliner on a forwarding shim. `None` for
     /// any other copy. A module's init runs once, so a copy there would
     /// save one call, once: the call stays, as GCC's inliner, in a
-    /// function executed once, copies only what shrinks it. `lent` is a
-    /// call site's outer lent parameters ([`ProgramEnv::lends`]); `None`
-    /// asks only whether a copy is a forwarder, its references aside.
-    fn forwarded_refs(&self, copy: &Body, lent: Option<u64>) -> Option<(u64, u64)> {
-        self.reference_extents(copy, true, lent)
+    /// function executed once, copies only what shrinks it. `outer` is the
+    /// call site's callee and type arguments. `None` asks only whether a
+    /// copy is a forwarder, its references aside.
+    fn forwarded_refs(&self, copy: &Body, outer: Option<(DefId, TyList)>) -> Option<(u64, u64)> {
+        self.reference_extents(copy, true, outer)
     }
 
     /// The reference parameters of `copy` (bit k: parameter k),
@@ -3277,9 +3276,8 @@ impl dyn OptEnv + '_ {
     /// where a write (a call that may write among them) follows the last
     /// use, the argument must take no loan at the site
     /// (`Self::loan_free`). A use of another kind ends nowhere the copy
-    /// can see, so any write asks the same. With `forwarder`, `lent` is
-    /// the outer call's lent parameters, and every use must be a read
-    /// through the parameter, or a whole read or a reborrow through it
+    /// can see, so any write asks the same. With `forwarder`, every use
+    /// must be a read through the parameter, a whole read or a reborrow
     /// passed once as a call's argument. `None` for a release copy with a
     /// loop, a mutable reference parameter (but a forwarder's uncounted
     /// one), a dev build, or, with `forwarder`, a use of another kind.
@@ -3290,7 +3288,7 @@ impl dyn OptEnv + '_ {
         &self,
         copy: &Body,
         forwarder: bool,
-        lent: Option<u64>,
+        outer: Option<(DefId, TyList)>,
     ) -> Option<(u64, u64)> {
         use hd_tir::ir::{Role, Word};
         if self.memo().is_none() || copy.tags.contains(&Tag::Loop) {
@@ -3380,15 +3378,20 @@ impl dyn OptEnv + '_ {
                 });
                 !borrow && u32::try_from(k).is_ok_and(|k| !self.lends_argument(copy, call, k))
             };
+            // Only forwarding a counted pointer can depend on the outer
+            // call's lent mask. Reading it earlier records a dependency
+            // even for a rejected copy, invalidating its caller when
+            // the summary becomes available on the next build (#3342).
+            let lent = OnceCell::new();
             for (k, &a) in hd_tir::inline::arguments(copy, call).iter().enumerate() {
-                if let Some(lent) = lent
+                if let Some((def, args)) = outer
                     && let Some(p) = param_of(a)
                     && p < 64
-                    && lent & (1 << p) == 0
                     && matches!(
                         self.pool().get(copy.local_ty[params[p] as usize]),
                         TyData::Ref { counted: true, .. }
                     )
+                    && *lent.get_or_init(|| self.lends(def, args)) & (1 << p) == 0
                     && keeps(k, a)
                 {
                     moved |= 1 << p;
