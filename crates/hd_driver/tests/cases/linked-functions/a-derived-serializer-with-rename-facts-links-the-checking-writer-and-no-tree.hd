@@ -1,17 +1,18 @@
 # @dump: functions
 # @build: release
-# Two members renamed to one key make an irregular walk, so the derived
-# serializer writes through the checking writer, which finds the duplicate
-# key with no `JsonTree` (#3334), and searches for
-# `std.encoding.Rename`.
+# A computed rename can alias a literal key. The checking writer must
+# still handle that collision without linking JsonTree (#3334, #3337).
 use std.encoding.json.encode
 use std.encoding.{Serialize, rename}
+
+fn key() -> string:
+    "same"
 
 @derive(Serialize)
 struct Pair:
     @rename("same")
     left: i64
-    @rename("same")
+    @rename(key())
     right: i64
 
 pub fn main() -> void $ Console:
