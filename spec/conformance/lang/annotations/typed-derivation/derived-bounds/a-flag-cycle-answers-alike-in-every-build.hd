@@ -9,7 +9,7 @@
 # so it is `false`; `B` and `C` negate each other, so each is `true` when
 # asked first. A recursive derived type is regular unless a member is not.
 use std.encoding.json.encode
-use std.encoding.{Serialize, rename}
+use std.encoding.{Serialize, skip_none}
 
 trait On:
     fn on() -> bool
@@ -38,8 +38,8 @@ struct Node:
 
 @derive(Serialize)
 struct Bad:
-    @rename("label")
-    name: string
+    @skip_none()
+    label: string?
 
 @derive(Serialize)
 struct Mixed:
@@ -50,4 +50,6 @@ pub fn main() -> void $ Console:
     println("${A::on()} ${B::on()} ${C::on()}")
     println("${Node::regular()} ${Mixed::regular()}")
     println(encode(Node { kids: [Node { kids: [] }] }).expect("JSON value is writable"))
-    println(encode(Mixed { kids: [], bad: Bad { name: "x" } }).expect("JSON value is writable"))
+    println(
+        encode(Mixed { kids: [], bad: Bad { label: .Some("x") } }).expect("JSON value is writable"),
+    )

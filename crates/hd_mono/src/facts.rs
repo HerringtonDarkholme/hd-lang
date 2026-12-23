@@ -648,6 +648,19 @@ impl Origins {
         params: &[Origin],
         sources: &HashMap<(hd_base::DefId, TyList), Origin>,
     ) -> Vec<Origin> {
+        self.analyze_loads(pool, shapes, type_hash, (body, None), params, sources)
+    }
+
+    pub(crate) fn analyze_loads(
+        &mut self,
+        pool: &InternPool,
+        shapes: &Shapes,
+        type_hash: &dyn Fn(Ty) -> Hash128,
+        (body, env): (&Body, Option<&dyn crate::ProgramEnv>),
+        params: &[Origin],
+        sources: &HashMap<(hd_base::DefId, TyList), Origin>,
+    ) -> Vec<Origin> {
+        let scalars = std::cell::OnceCell::new();
         crate::work::fact_work(|work| work.proof_rows += 2 * body.len() as u64);
         let (items_ty, facts_ty, factory) = (shapes.items, shapes.facts, shapes.factory);
         let stores = LocalStores::new(body);
@@ -848,6 +861,20 @@ impl Origins {
                 {
                     self.items(&[])
                 }
+                Tag::Call
+                    if let (Some(env), Some(items)) = (env, items_ty)
+                        && let Some((local, slot)) =
+                            indexed(env, body, i, (pool, items), (&from, &breaks), &scalars) =>
+                {
+                    let list = self.dereference(locals[local]);
+                    if let Some(Node::Items(elements)) = self.nodes.get(list as usize)
+                        && let Some(&item) = elements.get(slot)
+                    {
+                        self.reference(item)
+                    } else {
+                        UNKNOWN
+                    }
+                }
                 Tag::Call => match body.callee(i) {
                     Some(Callee::Item { def, targs }) => {
                         sources.get(&(def, targs)).copied().unwrap_or(UNKNOWN)
@@ -1019,6 +1046,83 @@ fn built_lists(
         );
     }
     out
+}
+
+/// List indexing in owned TIR borrows the element at a pointer offset.
+/// As in `hd_opt::static_data::element`, require the exact buffer base and
+/// an exact constant offset. Effects and the index bounds check stay.
+/// The only extra forwarding here is a scope with one exit, introduced
+/// by inlining the pointer helper.
+fn indexed(
+    env: &dyn crate::ProgramEnv,
+    body: &Body,
+    call: usize,
+    (pool, items): (&InternPool, Ty),
+    exits: (&[u32], &[u32]),
+    scalars: &std::cell::OnceCell<Vec<Option<u64>>>,
+) -> Option<(usize, usize)> {
+    use hd_tir::ir::Root;
+    let operation = |i: usize| {
+        if body.tags[i] != Tag::Call {
+            return None;
+        }
+        let Callee::Item { def, .. } = hd_tir::inline::plain_call(body, i)? else {
+            return None;
+        };
+        env.intrinsic(def)
+    };
+    if body.call_args(call).len() != 1
+        || !matches!(pool.get(body.ty[call]), TyData::Ref { mutable: false, .. })
+        || operation(call).as_deref() != Some("ptr_ref")
+    {
+        return None;
+    }
+    let &[pointer] = body.call_args(call) else {
+        return None;
+    };
+    let mut off = Ref(pointer).as_inst()?.0 as usize;
+    if body.tags[off] == Tag::Scope {
+        let block = body.data[off][0] as usize;
+        let (from, breaks) = exits;
+        let v = match (
+            body.data[block][1],
+            &breaks[from[block] as usize..from[block + 1] as usize],
+        ) {
+            (NONE, [k]) => body.data[*k as usize][1],
+            (v, []) => v,
+            _ => return None,
+        };
+        off = Ref(v).as_inst()?.0 as usize;
+    }
+    if operation(off).as_deref() != Some("ptr_offset") {
+        return None;
+    }
+    let &[base, index] = body.call_args(off) else {
+        return None;
+    };
+    let projection = |i: usize, tag: Tag| {
+        if body.tags[i] != tag {
+            return None;
+        }
+        let p = body.view(body.data[i][0]);
+        (p.to - p.from == 2 && p.steps(body).eq([Proj::Deref, Proj::Field(0)])).then_some(p.root)
+    };
+    let Root::Value(buffer) = projection(Ref(base).as_inst()?.0 as usize, Tag::Read)? else {
+        return None;
+    };
+    let Root::Local(list) = projection(buffer as usize, Tag::Ref)? else {
+        return None;
+    };
+    if !matches!(pool.get(body.local_ty[list as usize]), TyData::Ref{inner,mutable:false,..} if inner==items)
+    {
+        return None;
+    }
+    let bits = if let Some(row) = Ref(index).as_inst() {
+        scalars.get_or_init(|| crate::defaults::known_scalars(body))[row.0 as usize]?
+    } else {
+        body.consts.get((index & !Ref::CONST_BIT) as usize)?.1
+    };
+    Some((list as usize, usize::try_from(bits).ok()?))
 }
 
 #[cfg(test)]

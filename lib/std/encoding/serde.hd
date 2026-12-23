@@ -912,7 +912,17 @@ impl[T] Serialize for T by Structure:
         InlineFields { names: names.names, children: children.children }
 
     fn regular() -> bool:
-        T::facts().items.is_empty() && T::describe(&mut RegularProbe {}).is_ok()
+        (
+            T::facts().items.is_empty()
+            && T::describe(&mut RegularProbe {}).is_ok()
+            && (
+                T::describe(&mut PlainNames {}).is_ok()
+                || (if T::describe(&mut SmallVariants {}).is_ok():
+                    T::describe(&mut UniqueNames { used: 0 }).is_ok()
+                else:
+                    T::describe(&mut WideNames { names: Set::new() }).is_ok())
+            )
+        )
 
     fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         let mut walker = SerializeWalker::[T, W] {
@@ -964,7 +974,17 @@ impl[T < UnionType] Serialize for T by Structure:
         InlineFields { names: names.names, children: children.children }
 
     fn regular() -> bool:
-        T::facts().items.is_empty() && T::describe(&mut RegularProbe {}).is_ok()
+        (
+            T::facts().items.is_empty()
+            && T::describe(&mut RegularProbe {}).is_ok()
+            && (
+                T::describe(&mut PlainNames {}).is_ok()
+                || (if T::describe(&mut SmallVariants {}).is_ok():
+                    T::describe(&mut UniqueNames { used: 0 }).is_ok()
+                else:
+                    T::describe(&mut WideNames { names: Set::new() }).is_ok())
+            )
+        )
 
     fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
         let mut walker = SerializeWalker::[T, W] {
@@ -1071,10 +1091,8 @@ impl[S, W < Serializer] Describer[S] for InlineFieldChildren[W]:
             .None => pass
         .Ok(())
 
-# The describer of a derived `regular` (r-std-serde.regular): a variant
-# or member with facts, which may rename or skip it, or a member whose
-# type is not regular, stops the description. Each hook only answers, so
-# a release build folds the whole description to its one result.
+# A field can change its key without changing the shape of the walk.
+# Ask each child for regularity once, even when a rename needs a key check.
 struct RegularProbe: pass
 
 @skips::[Skip]()
@@ -1085,7 +1103,108 @@ impl[S] Describer[S] for RegularProbe:
         if v.info.facts.items.is_empty(): .Ok(()) else: .Err(())
 
     fn member[F < Serialize](&mut self, h: Field[S, F]) -> Result[void, void]:
-        if h.info.facts.items.is_empty() && F::regular(): .Ok(()) else: .Err(())
+        if F::regular(): .Ok(()) else: .Err(())
+
+# Source names are already distinct. Keep plain walks allocation-free.
+struct PlainNames: pass
+
+@skips::[Skip]()
+impl[S] Describer[S] for PlainNames:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        if h.info.facts.items.is_empty(): .Ok(()) else: .Err(())
+
+# Decide once per type, before creating mutable state. If any variant
+# is wide, the set still gives expected linear work over all variants.
+struct SmallVariants: pass
+
+@skips::[Skip]()
+impl[S] Describer[S] for SmallVariants:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        if v.info.named <= 8: .Ok(()) else: .Err(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        .Ok(())
+
+@inline(.Always)
+fn regular_name[S, F](h: Field[S, F]) -> Result[string, void]:
+    if h.info.facts.items.is_empty():
+        return .Ok(h.info.name)
+    if h.info.facts.items.len() != 1:
+        return .Err(())
+    match h.fact::[Rename]():
+        .Some(fact) => .Ok(fact.name)
+        .None => .Err(())
+
+# A computed rename can still collide. Each variant has its own keys.
+# At most seven earlier keys can precede the current key. Keep them
+# inline, newest first. Resetting used also handles empty string keys.
+# cost: at most seven string comparisons per named member.
+struct UniqueNames:
+    used: usize
+    last1: string = ""
+    last2: string = ""
+    last3: string = ""
+    last4: string = ""
+    last5: string = ""
+    last6: string = ""
+    last7: string = ""
+
+@skips::[Skip]()
+impl[S] Describer[S] for UniqueNames:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        self.used = 0
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        name := regular_name(h)?
+        if h.info.positional:
+            return .Ok(())
+        n := self.used
+        if (
+            (n > 0 && name == self.last1)
+            || (n > 1 && name == self.last2)
+            || (n > 2 && name == self.last3)
+            || (n > 3 && name == self.last4)
+            || (n > 4 && name == self.last5)
+            || (n > 5 && name == self.last6)
+            || (n > 6 && name == self.last7)
+        ):
+            return .Err(())
+        self.last7 = self.last6
+        self.last6 = self.last5
+        self.last5 = self.last4
+        self.last4 = self.last3
+        self.last3 = self.last2
+        self.last2 = self.last1
+        self.last1 = name
+        self.used = n + 1
+        .Ok(())
+
+struct WideNames:
+    names: Set[string]
+
+@skips::[Skip]()
+impl[S] Describer[S] for WideNames:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        # clear() retains the widest capacity and would rebuild that table
+        # for every following variant, even one with a single key.
+        self.names = Set::[string].with_capacity(v.info.named)
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        name := regular_name(h)?
+        if h.info.positional || self.names.insert(name): .Ok(()) else: .Err(())
 
 # Finds a rest member (r-std-serde.rest.write). Whether a type has one
 # is a static question, so a release build folds it and a type with none

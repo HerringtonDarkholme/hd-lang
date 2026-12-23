@@ -450,3 +450,42 @@ fn flag_fields_keep_the_previous_member_of_a_user_walk() {
         previous = work.flag_rows;
     }
 }
+
+#[test]
+fn indexed_fact_load_proves_the_direct_downcast_in_a_template() {
+    let mut previous = 0;
+    for width in [2, 8] {
+        let source = field_program(
+            include_str!("programs/structure_specialize/direct.hd"),
+            width,
+        );
+        let (_, _, work) = linked(&source.replace("@INDEX@", "0"));
+        // The neighboring item is a Mark and must keep its type check.
+        let (_, _, other) = linked(&source.replace("@INDEX@", "1"));
+        assert_eq!(other.proven_downcasts, 0, "{other:?}");
+        assert_eq!(work.proven_downcasts, 1, "{work:?}");
+        assert!(previous == 0 || work.proof_rows <= previous * 4, "{work:?}");
+        previous = work.proof_rows;
+    }
+}
+
+#[test]
+fn flag_fields_select_one_writer_at_both_widths() {
+    let mut previous = 0;
+    for width in [2, 8] {
+        let source = field_program(include_str!("programs/structure_specialize/row.hd"), width);
+        let (_, plain, _) = linked(&source.replace("@RENAME@", ""));
+        let (names, renamed, work) =
+            linked(&source.replace("@RENAME@", "    @rename(\"row_id\")\n"));
+        assert!(work.flag_equalities >= width as u64, "{work:?}");
+        assert!(renamed <= plain + 5000, "{plain} → {renamed}, {work:?}");
+        for gone in ["CheckedFrame", "inline_keys", "UniqueNames", ".regular"] {
+            assert!(
+                !names.iter().any(|n| n.contains(gone)),
+                "{gone} linked, {work:?}"
+            );
+        }
+        assert!(previous == 0 || work.flag_rows <= 4 * previous, "{work:?}");
+        previous = work.flag_rows;
+    }
+}

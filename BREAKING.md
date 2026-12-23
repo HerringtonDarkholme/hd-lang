@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A derived `Serialize.regular()` can now return `true` for a record with
+  distinct renamed fields. Code that used a `false` result to detect field
+  annotations should inspect the field facts instead. Encoded keys stay
+  the same.
+
 - Derived `Serialize` and `Deserialize` now reject two fields with the
   same statically known wire name in one record or named variant.
   A field named `id` and a second field marked `@rename("id")` used to

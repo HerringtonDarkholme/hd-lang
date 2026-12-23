@@ -1,7 +1,8 @@
 # test: serde regular answers per type
 # Rules: std-serde.regular, std-serde.regular.std.total-values, std-serde.regular.std.pairs, std-serde.regular.derive, std-serde.regular.distinct, std-serde.regular.recursive.
 # expect-stdout: true true true
-# expect-stdout: false false false false
+# expect-stdout: true false false false
+# expect-stdout: true false true false
 # expect-stdout: true {"v":1,"kids":[{"v":2,"kids":[]}]}
 # expect-stdout: {"name":"a"}
 use std.encoding.json.encode
@@ -15,6 +16,45 @@ struct Point:
 @derive(Serialize)
 struct Renamed:
     @rename("label")
+    name: string
+
+fn computed_key() -> string:
+    "label"
+
+@derive(Serialize)
+struct Computed:
+    id: i32
+    @rename(computed_key())
+    name: string
+
+@derive(Serialize)
+struct Collision:
+    label: i32
+    a: i32
+    b: i32
+    c: i32
+    d: i32
+    e: i32
+    f: i32
+    @rename(computed_key())
+    name: string
+
+@derive(Serialize)
+enum Separate:
+    First(@rename("label") value: i32)
+    Second(label: i32)
+
+@derive(Serialize)
+struct WideCollision:
+    label: i32
+    a: i32
+    b: i32
+    c: i32
+    d: i32
+    e: i32
+    f: i32
+    g: i32
+    @rename(computed_key())
     name: string
 
 struct Hand:
@@ -55,6 +95,8 @@ pub fn main() -> void $ Console:
     f := List::[Hand]::regular()
     g := Map::[Code, i32]::regular()
     println("$d $e $f $g")
+    wide := WideCollision::regular()
+    println("${Computed::regular()} ${Collision::regular()} ${Separate::regular()} $wide")
     tree := Tree { v: 1, kids: [Tree { v: 2, kids: [] }] }
     println("${Tree::regular()} ${encode(tree).expect("JSON value is writable")}")
     println(encode(Named { name: "a" }).expect("JSON value is writable"))

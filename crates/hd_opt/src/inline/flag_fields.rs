@@ -13,6 +13,7 @@ use hd_tir::ir::{
 // caps time and memory per node independent of the record width.
 const MAX_PLACES: usize = 32;
 
+// String equality gates the cost of the walk. Transfer works on any constant word.
 pub(super) fn candidate(b: &Body) -> bool {
     b.tags
         .iter()

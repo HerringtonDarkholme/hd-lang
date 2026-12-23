@@ -17,6 +17,7 @@ pub struct FactWork {
     pub flag_rows: u64,
     pub flag_equalities: u64,
     pub proven_receivers: u64,
+    pub proven_downcasts: u64,
     pub candidate_rows: u64,
     pub candidate_edges: u64,
     pub productivity_edges: u64,

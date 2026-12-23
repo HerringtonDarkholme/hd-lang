@@ -3957,11 +3957,11 @@ impl Cx<'_> {
                         .is_some_and(|&p| p != facts::UNKNOWN)
                 })
             {
-                self.fact_origins.analyze(
+                self.fact_origins.analyze_loads(
                     self.pool,
                     &shapes,
                     &|ty| source_env.fact_type_hash(ty),
-                    body,
+                    (body, Some(self.env)),
                     &params,
                     &self.fact_sources,
                 )
@@ -4391,6 +4391,7 @@ impl Cx<'_> {
                     {
                         // Internal call-target proof, not a source intrinsic:
                         // ownership and the ordinary downcast signature stay.
+                        crate::work::fact_work(|w| w.proven_downcasts += 1);
                         t.kind = TargetKind::Intrinsic("downcast_ref_proven".into());
                         // A source factory can change the proof without changing
                         // this caller's body or the intrinsic's public signature.
