@@ -536,6 +536,11 @@ impl Origins {
 
     #[must_use]
     pub fn items_empty(&self, origin: Origin) -> Option<bool> {
+        self.items_length(origin).map(|n| n == 0)
+    }
+
+    #[must_use]
+    pub fn items_length(&self, origin: Origin) -> Option<usize> {
         // The list itself, or a reference to it: a `*List` field's value
         // and a borrow of either.
         let mut origin = origin;
@@ -543,7 +548,7 @@ impl Origins {
             origin = *inner;
         }
         match self.nodes.get(origin as usize)? {
-            Node::Items(items) => Some(items.is_empty()),
+            Node::Items(items) => Some(items.len()),
             _ => None,
         }
     }
