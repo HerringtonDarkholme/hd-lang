@@ -1,0 +1,16 @@
+# @dump: functions stdout
+# @build: release
+# A known rename keeps the regular writer and emits its wire name.
+use std.encoding.{Serialize, rename}
+use std.encoding.json.encode
+
+@derive(Serialize)
+struct Row:
+    @rename("row_id")
+    id: i32
+    name: string
+
+pub fn main() -> void $ Console:
+    match encode(Row { id: 1, name: "two" }):
+        .Ok(text) => println(text)
+        .Err(error) => println(error.to_string())
