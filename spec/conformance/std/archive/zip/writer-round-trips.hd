@@ -17,18 +17,15 @@ fn stored(mode: u32, millis: i64) -> FileOptions:
 fn read_all!(archive: &Archive) -> List[(string, List[u8])]:
     [for e in archive.entries() => (e.name, archive.read!(e, 1 << 20).unwrap())]
 
-# Whether `bytes` holds the four bytes of `signature`, little-endian.
-fn has_signature(bytes: &List[u8], signature: u32) -> bool:
-    for at in 0..(bytes.len() - 3):
-        word := (
-            u32(bytes[at])
-            | (u32(bytes[at + 1]) << 8)
-            | (u32(bytes[at + 2]) << 16)
-            | (u32(bytes[at + 3]) << 24)
-        )
-        if word == signature:
-            return true
-    false
+# With no comment the trailer is the optional Zip64 end (56 bytes)
+# and locator (20), then the ordinary end (22). Check their positions.
+fn word_at(bytes: &List[u8], at: usize) -> u32:
+    (
+        u32(bytes[at])
+        | (u32(bytes[at + 1]) << 8)
+        | (u32(bytes[at + 2]) << 16)
+        | (u32(bytes[at + 3]) << 24)
+    )
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -104,20 +101,24 @@ tests:
 
     it("65,535 entries or more take Zip64 end records, which Archive reads"):
         let mut writer = Writer::new(Cursor::new([]))
-        for i in 0..70000:
+        for i in 0..65535:
             writer.start_file!("f$i", stored(0o644, 315532800000)).unwrap()
             if i % 10000 == 0:
                 writer.write!([u8(i / 10000)]).unwrap()
         bytes := writer.finish!().unwrap().into_inner()
-        assert(has_signature(&bytes, 0x06064b50), reason="a Zip64 end record")
-        assert(has_signature(&bytes, 0x07064b50), reason="its locator")
+        assert(word_at(&bytes, bytes.len() - 98) == 0x06064b50, reason="a Zip64 end record")
+        assert(word_at(&bytes, bytes.len() - 42) == 0x07064b50, reason="its locator")
         archive := Archive::new!(box(Cursor::new(bytes))).unwrap()
-        assert_equal(archive.entries().len(), 70000)
+        assert_equal(archive.entries().len(), 65535)
         last := archive.by_name("f60000").unwrap()
         assert_equal(archive.read!(last, 10), .Ok([6]))
         let mut small = Writer::new(Cursor::new([]))
         for i in 0..65534:
             small.start_file!("f$i", stored(0o644, 315532800000)).unwrap()
         plain := small.finish!().unwrap().into_inner()
-        assert(!has_signature(&plain, 0x06064b50), reason="65,534 entries fit the 16-bit count")
+        # The central directory ends immediately before the ordinary end.
+        end := plain.len() - 22
+        size := word_at(&plain, end + 12)
+        start := word_at(&plain, end + 16)
+        assert_equal(usize(start + size), end, reason="65,534 entries fit the 16-bit count")
         assert_equal(Archive::new!(box(Cursor::new(plain))).unwrap().entries().len(), 65534)

@@ -657,15 +657,17 @@ fn result_text[T < Debug](result: Result[T, JsonError]) -> string:
 
 # Where parse differs from the old parser, or "".
 fn parse_disagreement(text: string) -> string:
-    old := result_text(old_parse(text))
-    now := result_text(parse(text))
-    if now != old:
-        return "parse ${debug(text)}: new $now, old $old"
-    match (old_parse(text), parse(text)):
+    reference := old_parse(text)
+    actual := parse(text)
+    match (reference.as_ref(), actual.as_ref()):
         (.Ok(left), .Ok(right)) =>
             if left != right:
                 return "parse ${debug(text)}: values differ"
         _ => pass
+    old := result_text(reference)
+    now := result_text(actual)
+    if now != old:
+        return "parse ${debug(text)}: new $now, old $old"
     ""
 
 # Where from_json differs from the old reader, or "".
