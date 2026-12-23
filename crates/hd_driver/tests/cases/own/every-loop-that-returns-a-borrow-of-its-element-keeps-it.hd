@@ -1,0 +1,77 @@
+# @dump: stdout
+# @build: release
+# Each loop returns a borrow of an element of a list that the caller holds
+# (#3375): through a match binding behind `*self`, a field behind `&self`,
+# a local reference bound to that field, a reference parameter, and a
+# map's values. Each finds a hit and misses another key.
+pub enum Node:
+    Leaf(n: i64)
+    Branch(kids: List[(string, Node)])
+
+impl Node:
+    fn child(&self, key: string) -> (&Node)?:
+        match self:
+            .Branch(kids) =>
+                for (k, kid) in kids:
+                    if k == key:
+                        return .Some(kid)
+                .None
+            .Leaf(_) => .None
+
+struct Book:
+    title: string
+    pages: i64
+
+struct Shelf:
+    books: List[Book]
+
+impl Shelf:
+    fn find(&self, title: string) -> (&Book)?:
+        for book in &self.books:
+            if book.title == title:
+                return .Some(book)
+        .None
+
+    fn find_by_index(&self, title: string) -> (&Book)?:
+        books := &self.books
+        for i in 0..books.len():
+            if books[i].title == title:
+                return .Some(&books[i])
+        .None
+
+fn first_long(words: &List[string], length: usize) -> (&string)?:
+    for word in words:
+        if word.len() >= length:
+            return .Some(word)
+    .None
+
+fn value_of(map: &Map[string, Node], key: string) -> (&Node)?:
+    for (k, v) in map:
+        if k == key:
+            return .Some(v)
+    .None
+
+pub fn main() -> void $ Console:
+    tree := Node.Branch([("a", Node.Leaf(1)), ("b", Node.Branch([("c", Node.Leaf(3))]))])
+    println(tree.child("b").is_some())
+    println(tree.child("z").is_some())
+    match tree.child("b"):
+        .Some(b) => println(b.child("c").is_some())
+        .None => println("missing")
+    shelf := Shelf { books: [Book { title: "dune", pages: 412 }, Book { title: "emma", pages: 474 }] }
+    match shelf.find("emma"):
+        .Some(book) => println(book.pages)
+        .None => println("missing")
+    println(shelf.find("zola").is_some())
+    match shelf.find_by_index("dune"):
+        .Some(book) => println(book.pages)
+        .None => println("missing")
+    println(shelf.find_by_index("zola").is_some())
+    words := ["ox", "heron", "ant"]
+    match first_long(&words, 4):
+        .Some(word) => println(word)
+        .None => println("missing")
+    println(first_long(&words, 9).is_some())
+    let map: Map[string, Node] = {"k": Node.Leaf(5)}
+    println(value_of(&map, "k").is_some())
+    println(value_of(&map, "q").is_some())

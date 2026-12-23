@@ -1311,8 +1311,9 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         }
     }
     let ends = crate::own::derive::silent_reference_ends(b, own);
-    for (silent, end) in silent_drops.iter_mut().zip(ends) {
-        *silent |= end;
+    let lent_ends = crate::own::derive::lent_reference_ends(b, own);
+    for ((silent, end), lent_end) in silent_drops.iter_mut().zip(ends).zip(lent_ends) {
+        *silent |= end || lent_end;
     }
     let trivial = (0..n)
         .map(|i| crate::own::derive::trivial_store(b, own, i))
@@ -1528,7 +1529,8 @@ struct Live<'a> {
     /// Per instruction: a `Drop` that writes nothing: one that never runs,
     /// as the forwarded parameter of a borrowed result is lent
     /// (`return_loan::lent_drop`), or the end of a local reference, which
-    /// counts nothing (`own::derive::silent_reference_ends`).
+    /// counts nothing (`own::derive::silent_reference_ends`), or of one
+    /// into storage the caller holds (`own::derive::lent_reference_ends`).
     silent_drops: Vec<bool>,
     /// Per instruction: a `Store` that changes no read of one counted
     /// address (`own::derive::trivial_store`), and a read of one counted
@@ -3327,5 +3329,7 @@ mod await_tests;
 mod frozen_tests;
 #[cfg(test)]
 mod instance_tests;
+#[cfg(test)]
+mod lent_end_tests;
 #[cfg(test)]
 mod part_tests;

@@ -1907,6 +1907,59 @@ fn silent_ends(b: &Body, cx: &dyn OwnCx, origins: Option<&ReferenceOrigins>) -> 
     silent
 }
 
+/// Per instruction, for the verifier's invariant 23: a `Drop` that writes
+/// nothing a borrow reads, as the end of a whole local of a local
+/// reference type (`&T`, `&mut T`) that one whole store fills with a
+/// reference made behind a dereference ([`ReferenceOrigins::place`]),
+/// into storage the caller holds: the chain from it reaches a parameter
+/// of a local reference type, a global or a constant ([`holder_origin`]).
+/// A match that binds `entries` to a field of `*self`'s payload makes one;
+/// a loop over it that returns a borrow of an element passes its end on
+/// the way out (#3375). The end counts nothing (`ref.count.local`), and no
+/// instruction of the body releases what it points into; a write there
+/// goes behind the dereference, a write the walk already sees. MIR's
+/// `StorageDead` of a `&T` local likewise ends no borrow of its referent.
+/// The derivation keeps reading this end as a write
+/// ([`silent_reference_ends`] does not include it), which keeps it a
+/// `move` point and changes no code: only the check accepts more.
+/// Cost: O(n), and nothing without a candidate.
+pub(crate) fn lent_reference_ends(b: &Body, cx: &dyn OwnCx) -> Vec<bool> {
+    let n = b.len();
+    let mut ends = vec![false; n];
+    let Some(pool) = cx.pool() else { return ends };
+    let candidate = |i: usize| {
+        let p = b.view(b.data[i][0]);
+        match p.root {
+            Root::Local(l)
+                if b.tags[i] == Tag::Drop
+                    && p.whole()
+                    && b.local_flags[l as usize] & local_flags::PARAM == 0
+                    && matches!(
+                        pool.get(b.local_ty[l as usize]),
+                        hd_types::TyData::Ref { counted: false, .. }
+                    ) =>
+            {
+                Some(l as usize)
+            }
+            _ => None,
+        }
+    };
+    if !(0..n).any(|i| candidate(i).is_some()) {
+        return ends;
+    }
+    let origins = reference_origins(b, &element_room_reads(b, cx));
+    for (i, end) in ends.iter_mut().enumerate() {
+        if let Some(l) = candidate(i)
+            && let Some(&place) = origins.place.get(n + l)
+            && place != NONE
+        {
+            let p = b.view(place);
+            *end = p.derefs(b) > 0 && holder_origin(b, pool, &origins, p.root, true);
+        }
+    }
+    ends
+}
+
 /// Where the references a body holds point, and what its locals hold: its
 /// [`reference_origins`].
 #[derive(Default)]
@@ -2004,6 +2057,21 @@ fn owned_origin(
     origins: &ReferenceOrigins,
     root: Root,
 ) -> bool {
+    holder_origin(b, pool, origins, root, false)
+}
+
+/// [`owned_origin`]'s walk. With `caller_held`, only storage this body
+/// can never release passes: the chain must reach a parameter of a local
+/// reference type, whose referent its caller holds for the whole call, a
+/// global or a constant, not a parameter or local that owns what it
+/// reaches.
+fn holder_origin(
+    b: &Body,
+    pool: &hd_types::InternPool,
+    origins: &ReferenceOrigins,
+    root: Root,
+    caller_held: bool,
+) -> bool {
     let n = b.len();
     let lent = |ty| matches!(pool.get(ty), hd_types::TyData::Ref { counted: false, .. });
     let inst = |v: u32| Ref(v).as_inst().map(|r| r.0).filter(|&r| (r as usize) < n);
@@ -2012,7 +2080,9 @@ fn owned_origin(
     // store: no chain is longer than the rows.
     for _ in 0..origins.place.len() {
         let (key, ty) = match root {
-            Root::Local(l) if b.local_flags[l as usize] & local_flags::PARAM != 0 => return true,
+            Root::Local(l) if b.local_flags[l as usize] & local_flags::PARAM != 0 => {
+                return !caller_held || lent(b.local_ty[l as usize]);
+            }
             Root::Local(l) => (n + l as usize, b.local_ty[l as usize]),
             Root::Value(v) => (v as usize, b.ty[v as usize]),
             Root::Global(..) | Root::Const(_) => return true,
@@ -2042,7 +2112,7 @@ fn owned_origin(
         };
         match next {
             Some(next) => root = next,
-            None => return !lent(ty),
+            None => return !caller_held && !lent(ty),
         }
     }
     false

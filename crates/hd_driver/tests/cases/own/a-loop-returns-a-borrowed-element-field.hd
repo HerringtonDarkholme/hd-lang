@@ -1,0 +1,32 @@
+# @dump: own stdout
+# @build: release
+# `get` returns `v`, a borrow of an element of the list `entries` that a
+# match binds behind `*self`. Its way out ends `entries`, a local
+# reference that counts nothing (`ref.count.local`), made behind the
+# dereference of the parameter whose caller holds the list: that end,
+# `Drop [$2]`, writes nothing, so the borrow it passes lives on (#3375).
+pub enum Value:
+    Int(n: i64)
+    Table(entries: List[(string, Value)])
+
+impl Value:
+    # subject
+    pub fn get(&self, key: string) -> (&Value)?:
+        match self:
+            .Table(entries) =>
+                for (k, v) in entries:
+                    if k == key:
+                        return .Some(v)
+                .None
+            _ => .None
+
+pub fn main() -> void $ Console:
+    value := Value.Table([("abc", Value.Int(42)), ("t", Value.Table([("x", Value.Int(7))]))])
+    println(value.get("abc").is_some())
+    println(value.get("zzz").is_some())
+    match value.get("abc"):
+        .Some(.Int(n)) => println(n)
+        _ => println("no int")
+    match value.get("t"):
+        .Some(inner) => println(inner.get("x").is_some())
+        .None => println("no table")
