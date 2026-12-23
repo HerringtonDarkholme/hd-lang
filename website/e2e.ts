@@ -962,7 +962,9 @@ try {
     await page.context().close();
   });
   await docExampleSteps(step, openPage);
-  await step("soft navigation paints a single reading surface", async () => {
+  // The reading area cross-fades (owner, 2026-12-22): the old page stays
+  // painted while the new one fades in, so no frame shows an empty area.
+  await step("soft navigation cross-fades the reading area", async () => {
     const { page } = await openPage("std/collections.html", { width: 1440 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const oldLayer = await page.evaluate(async () => {
@@ -970,9 +972,9 @@ try {
       const ready = new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("missing page transition")), 4000);
         document.addEventListener("animationstart", (event) => {
-          if (event.pseudoElement === "::view-transition-new(root)") {
+          if (event.pseudoElement === "::view-transition-new(page)") {
             clearTimeout(timer);
-            resolve(getComputedStyle(root, "::view-transition-old(root)").display);
+            resolve(getComputedStyle(root, "::view-transition-old(page)").display);
           }
         });
       });
@@ -981,7 +983,7 @@ try {
         .click();
       return ready;
     });
-    assert.equal(oldLayer, "none");
+    assert.equal(oldLayer, "block");
     await page.waitForURL("**/struct.List.html");
     await page.evaluate(async () => {
       await Promise.allSettled(
