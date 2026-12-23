@@ -1,7 +1,7 @@
 /**
  * The Daily Metrics page, from the metrics-data branch
  * (bench/metrics/README.md): the pillars and their philosophy, one trend
- * chart of targets met per pillar, one goal-distance chart per pillar (a
+ * chart of metrics met per pillar, one goal-distance chart per pillar (a
  * bar per metric), and a table of every target.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -19,49 +19,21 @@ const BRANCH = `${REPOSITORY_URL}/tree/metrics-data`;
 
 type Status = "pass" | "fail" | "n/a";
 
-interface Point {
-  readonly finished: string;
-  readonly commit: string;
-  readonly value: string;
-  readonly status: Status;
-  /** The value's first quantity in its normalized unit, when it has one. */
-  readonly amount: number | null;
+interface Comparison {
+  readonly amount: number;
+  readonly unit: string;
+  readonly direction: "max" | "min";
+  readonly limit: number;
 }
 
 interface Series {
   readonly metric: string;
   readonly name: string;
   readonly target: string;
-  readonly unit: string | null;
-  readonly goal: number | null;
-  readonly points: readonly Point[];
-}
-
-// The units the metrics runner prints, scaled to one unit per kind, as the
-// runner's own comparison does.
-const UNITS: Record<string, [number, string]> = {
-  s: [1000, "ms"],
-  ms: [1, "ms"],
-  µs: [0.001, "ms"],
-  ns: [0.000001, "ms"],
-  B: [1, "B"],
-  MB: [1048576, "B"],
-  "M/s": [1000000, "/s"],
-  "k/s": [1000, "/s"],
-};
-
-/** The first number of `text` and its normalized unit, or null when it has none. */
-function quantity(text: string): { amount: number; unit: string } | null {
-  const match =
-    /(-?(?:\d+(?:\.\d*)?|\.\d+))\s*(ms|s|ns|µs|MB\/s|M\/s|k\/s|\/s|MB|B|tokens|%|x|B\/iter)?/.exec(
-      text.split(", ")[0] ?? "",
-    );
-  if (!match) {
-    return null;
-  }
-  const unit = match[2] ?? "";
-  const [scale, normalized] = UNITS[unit] ?? [1, unit];
-  return { amount: Number(match[1]) * scale, unit: normalized };
+  readonly comparison?: Comparison;
+  readonly note?: string;
+  readonly status: Status;
+  readonly value: string;
 }
 
 function parseHistory(text: string): { header: string[]; rows: string[][] } {
@@ -72,68 +44,65 @@ function parseHistory(text: string): { header: string[]; rows: string[][] } {
   return { header, rows };
 }
 
-/** Every target's values across the recorded runs, oldest first. */
-function loadSeries(dir: string): { series: Series[]; latest: string } {
+/** Historical rows supply only status. Goals and measurements always come
+ * from a single snapshot. Legacy display strings have no numeric meaning. */
+function loadSeries(dir: string) {
   const { header, rows } = parseHistory(readFileSync(join(dir, "history.tsv"), "utf8"));
-  const col = (key: string): number => header.indexOf(key);
-  rows.sort((left, right) =>
-    (left[col("finished")] ?? "").localeCompare(right[col("finished")] ?? ""),
-  );
-  // Goals live in the run files; the newest one names the current targets.
-  // cost: one listing per website build; the directory gains one name a day, names only.
+  const columns = new Map(header.map((name, index) => [name, index]));
+  const finished = columns.get("finished")!;
+
+  rows.sort((left, right) => left[finished].localeCompare(right[finished]));
   const daily = join(dir, "daily");
+  // cost: list D snapshots once and sort their fixed-width names in O(D log D).
   const newest = existsSync(daily)
     ? readdirSync(daily)
         .filter((name) => name.endsWith(".json"))
         .sort()
         .at(-1)
     : undefined;
-  const goals = new Map<string, string>();
-  if (newest) {
-    const run = JSON.parse(readFileSync(join(daily, newest), "utf8")) as {
-      results: { metric: string; name: string; target: string }[];
-    };
-    for (const result of run.results) {
-      goals.set(JSON.stringify([result.metric, result.name]), result.target);
+  const snapshot: {
+    finished: string;
+    results: Series[];
+  } = newest
+    ? JSON.parse(readFileSync(join(daily, newest), "utf8"))
+    : { finished: "", results: [] };
+  // A site build can precede the first new daily run. Identify the retired
+  // probes by catalogue key, never by parsing measurements or goal text.
+  const series = snapshot.results.filter(
+    ({ metric, name }) =>
+      !(metric === "allocations" && name.endsWith(", bytes per iteration")) &&
+      !(metric === "runtime" && name.endsWith("hd / Node")),
+  );
+  if (series.length !== snapshot.results.length) {
+    const current = new Set(series.map((item) => item.metric));
+    // cost: one linear scan for legacy-only families, one placeholder each.
+    for (const { metric } of snapshot.results) {
+      if (!current.has(metric)) {
+        current.add(metric);
+        series.push({
+          metric,
+          name: metric === "allocations" ? "Guest allocator events" : "Wasmtime vs Rust and Go",
+          value: "unknown",
+          status: "n/a",
+          target: "—",
+          note: "This run predates the current measurement.",
+        });
+      }
     }
   }
-  const series: Series[] = [];
-  for (const key of header) {
-    if (!key.startsWith("value ")) {
-      continue;
-    }
-    const id = key.slice(6);
-    const [metric, name] = JSON.parse(id) as [string, string];
-    const statusCol = col("status " + id);
-    const points = rows
-      .filter((row) => (row[col(key)] ?? "") !== "")
-      .map((row): Point => {
-        const value = row[col(key)] ?? "-";
-        const parsed = value === "-" ? null : quantity(value);
-        return {
-          finished: row[col("finished")] ?? "",
-          commit: (row[col("commit")] ?? "").slice(0, 9),
-          value,
-          status: (row[statusCol] as Status) ?? "n/a",
-          amount: parsed?.amount ?? null,
-        };
-      });
-    const target = goals.get(id) ?? "";
-    const units = new Set(
-      points.map((point) => quantity(point.value)?.unit).filter((unit) => unit !== undefined),
-    );
-    const unit = units.size === 1 ? [...units][0]! : null;
-    const goal = quantity(target);
-    series.push({
-      metric,
-      name,
-      target,
-      unit,
-      goal: goal && goal.unit === unit ? goal.amount : null,
-      points,
-    });
-  }
-  return { series, latest: rows.at(-1)?.[col("finished")] ?? "" };
+  const active = new Set(series.map((item) => JSON.stringify([item.metric, item.name])));
+  // A rotated target can disappear from the snapshot without retiring its family.
+  // cost: one header scan and one lookup per stored family per run.
+  const votes = header.flatMap((key, index) =>
+    key.startsWith("family ") ? [{ metric: key.slice(7), index }] : [],
+  );
+  const history = rows.filter(
+    (row) => row[finished] <= snapshot.finished && votes.some(({ index }) => Boolean(row[index])),
+  );
+  const retired = header
+    .filter((key) => key.startsWith("value ") && !active.has(key.slice(6)))
+    .map((key) => (JSON.parse(key.slice(6)) as string[]).join(" / "));
+  return { series, latest: snapshot.finished, retired, history, votes, finished };
 }
 
 const STATUS_LABEL: Record<Status, string> = { pass: "✓ met", fail: "✗ missed", "n/a": "– n/a" };
@@ -167,7 +136,7 @@ export const PILLARS: readonly Pillar[] = [
     title: "Artifact quality",
     question: "How good is the program the agents produced?",
     explain:
-      "The user's program, not the compiler: test speed, runtime against Node, allocations, binary size, host-call and serde cost, memory over time.",
+      "Compare Wasmtime runtime with native Rust and Go, and track guest allocations, binary size, host calls, serialization and memory growth.",
   },
   {
     key: "gate",
@@ -184,13 +153,24 @@ const PILLAR_COLOUR = ["metric-c1", "metric-c2", "metric-c3", "metric-c4"];
 
 /** How far a value is from its goal: 1 is the goal, below 1 meets it. */
 function goalRatio(series: Series): number | null {
-  const last = series.points.at(-1);
-  if (!last || last.amount === null || series.goal === null || series.goal === 0) {
+  const comparison = series.comparison;
+  if (
+    !comparison ||
+    !comparison.unit ||
+    !(comparison.limit > 0) ||
+    !(comparison.amount >= 0) ||
+    !Number.isFinite(comparison.limit) ||
+    !Number.isFinite(comparison.amount)
+  ) {
     return null;
   }
-  const atLeast = series.target.trim().startsWith("≥");
-  const ratio = atLeast ? series.goal / last.amount : last.amount / series.goal;
-  return Number.isFinite(ratio) ? ratio : null;
+  if (comparison.direction === "max") {
+    return comparison.amount / comparison.limit;
+  }
+  if (comparison.direction === "min" && comparison.amount > 0) {
+    return comparison.limit / comparison.amount;
+  }
+  return null;
 }
 
 interface Group {
@@ -202,45 +182,54 @@ interface Group {
   readonly worst: Series;
 }
 
-/** One row per metric script: missed if any target missed, its worst target's ratio. */
-function groups(series: readonly Series[]): Group[] {
-  const by = new Map<string, Series[]>();
-  for (const target of series) {
-    by.set(target.metric, [...(by.get(target.metric) ?? []), target]);
+// Every required member must pass before a family can count as met.
+function combine(left: Status, right: Status): Status {
+  if (left === "fail" || right === "fail") {
+    return "fail";
   }
-  return [...by.entries()].map(([metric, targets]) => {
-    const statuses = targets.map((item) => item.points.at(-1)?.status ?? "n/a");
-    let status: Status = "n/a";
-    if (statuses.includes("fail")) {
-      status = "fail";
-    } else if (statuses.includes("pass")) {
-      status = "pass";
-    }
-    let worst = targets[0]!;
-    let ratio: number | null = null;
-    for (const target of targets) {
-      const targetRatio = goalRatio(target);
-      if (targetRatio !== null && (ratio === null || targetRatio > ratio)) {
-        ratio = targetRatio;
-        worst = target;
+  return left === "pass" && right === "pass" ? "pass" : "n/a";
+}
+
+function groups(series: readonly Series[]): Group[] {
+  const by = Map.groupBy(series, (item) => item.metric);
+  return [...by].map(([metric, targets]) => {
+    const status = targets.reduce<Status>((prior, item) => combine(prior, item.status), "pass");
+    const candidates = targets.filter((item) => item.status === status);
+    // An absent reading must not look like a passing bar from its neighbour.
+    const error = candidates.find((item) => item.value === "-");
+    let worst = error ?? candidates[0];
+    let ratio = goalRatio(worst);
+    if (!error && status !== "n/a") {
+      for (const target of candidates) {
+        const next = goalRatio(target);
+        if (next !== null && (ratio === null || next > ratio)) {
+          ratio = next;
+          worst = target;
+        }
       }
-    }
-    if (ratio === null) {
-      worst = targets.find((item) => item.points.at(-1)?.status === "fail") ?? worst;
+    } else {
+      ratio = null;
     }
     return { metric, targets, status, ratio, worst };
   });
 }
 
-/** Share of a pillar's targets met in each run, oldest first. */
-function metShare(series: readonly Series[], runs: readonly string[]): (number | null)[] {
-  return runs.map((run) => {
-    const statuses = series
-      .map((item) => item.points.find((item) => item.finished === run)?.status)
-      .filter((item): item is Status => item === "pass" || item === "fail");
-    return statuses.length === 0
-      ? null
-      : (100 * statuses.filter((item) => item === "pass").length) / statuses.length;
+/** A family has one vote regardless of how many shapes it generates. */
+function metShare(history: string[][], indices: number[]): (number | null)[] {
+  // cost: visit each family column once per run across all pillars.
+  return history.map((row) => {
+    let measured = 0;
+    let passed = 0;
+    for (const index of indices) {
+      const status = row[index];
+      if (status === "pass" || status === "fail") {
+        measured++;
+      }
+      if (status === "pass") {
+        passed++;
+      }
+    }
+    return measured ? (100 * passed) / measured : null;
   });
 }
 
@@ -289,7 +278,7 @@ function trendChart(
         .map((percent, i) =>
           percent === null
             ? ""
-            : `<g class="metric-point ${colour}"><circle class="metric-hit" cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="9"/><circle cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="4"/><title>${escapeHtml(`${pillar.title}, ${shortDate(runs[i]!)}: ${Math.round(percent)}% of targets met`)}</title></g>`,
+            : `<g class="metric-point ${colour}"><circle class="metric-hit" cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="9"/><circle cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="4"/><title>${escapeHtml(`${pillar.title}, ${shortDate(runs[i]!)}: ${Math.round(percent)}% of metrics met`)}</title></g>`,
         )
         .join("");
       if (last >= 0) {
@@ -313,7 +302,7 @@ function trendChart(
         `<text class="metric-label" x="${item.x.toFixed(1)}" y="${item.y.toFixed(1)}">${escapeHtml(item.text)}</text>`,
     )
     .join("");
-  return `<svg class="metric-trend" viewBox="0 0 ${width} ${height}" role="img" aria-label="Share of targets met per pillar, per run">${grid}${axis}${marks}${text}</svg>`;
+  return `<svg class="metric-trend" viewBox="0 0 ${width} ${height}" role="img" aria-label="Share of metrics met per pillar, per run">${grid}${axis}${marks}${text}</svg>`;
 }
 
 /** One bar per metric script: its worst target's distance from the goal. */
@@ -330,14 +319,14 @@ function goalChart(rows: readonly Group[]): string {
   const bars = rows
     .map((row, i) => {
       const top = 8 + i * rowHeight;
-      const value = row.worst.points.at(-1)?.value ?? "-";
+      const value = row.worst.value;
       let note: string;
       if (row.ratio !== null) {
         note = `${value} vs ${row.worst.target}${row.ratio > cap ? ` (${row.ratio.toFixed(1)}× goal)` : ""}`;
       } else if (row.status === "pass") {
         note = "met";
       } else if (row.status === "fail") {
-        note = "missed";
+        note = value === "-" ? "measurement failed" : "missed";
       } else {
         note = "n/a";
       }
@@ -366,26 +355,24 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
     return `<h${level} id="${id}">${escapeHtml(text)}</h${level}>`;
   };
   const intro = `${heading(1, "daily-goal-metrics", "Daily goal metrics")}
-<p>hd is built for programs written by coding agents, so we judge it with the <a href="https://x.com/hd_nvim/status/2107634125083451468"><em>Agentic Programming Language Arena</em></a>: three pillars that ask what agent-driven development actually costs and produces. Each pillar is kept on its own and compared on a Pareto frontier rather than folded into one score, because a faster compiler that makes agents retry more is not a win. Compiler correctness is a gate in front of all three. Every metric is a script with a fixed target; no AI or agent run is involved, and the same scripts run against any <code>hd</code> binary. They run twice a day, at 00:00 and 12:00 UTC.</p>`;
+<p>hd is built for programs written by coding agents, so we judge it with the <a href="https://x.com/hd_nvim/status/2107634125083451468"><em>Agentic Programming Language Arena</em></a>: three pillars that ask what agent-driven development actually costs and produces. Each pillar is kept on its own and compared on a Pareto frontier rather than folded into one score, because a faster compiler that makes agents retry more is not a win. Compiler correctness is a gate in front of all three. Automated measurements run at 00:00 and 12:00 UTC. The Sunday 00:00 UTC run includes the longer weekly probes.</p>`;
   if (!dir || !existsSync(join(dir, "history.tsv"))) {
     return {
       headings,
       body: `${intro}<p>This build has no metrics data. The runs are on the <a href="${BRANCH}#readme">metrics-data branch</a>.</p>`,
     };
   }
-  const { series, latest } = loadSeries(dir);
+  const { series, latest, retired, history, votes, finished } = loadSeries(dir);
   const pillarOf = new Map(METRICS.map((metric) => [metric.name, String(metric.pillar)]));
   const inPillar = (key: string): Series[] =>
     series.filter((item) => (pillarOf.get(item.metric) ?? "") === key);
-  const runs = [
-    ...new Set(series.flatMap((item) => item.points.map((item) => item.finished))),
-  ].sort();
+  const runs = history.map((row) => row[finished]!);
   const parts = [intro];
 
   const card = (pillar: Pillar, i: number): string => {
-    const targets = inPillar(pillar.key);
-    const met = targets.filter((item) => item.points.at(-1)?.status === "pass").length;
-    return `<div class="metric-pillar"><dt><span class="metric-swatch ${PILLAR_COLOUR[i]}"></span>${escapeHtml(pillar.title)}<span class="metric-count">${met} of ${targets.length} met</span></dt><dd><strong>${escapeHtml(pillar.question)}</strong> ${escapeHtml(pillar.explain)}</dd></div>`;
+    const targets = groups(inPillar(pillar.key));
+    const met = targets.filter((item) => item.status === "pass").length;
+    return `<div class="metric-pillar"><dt><span class="metric-swatch ${PILLAR_COLOUR[i]}"></span>${escapeHtml(pillar.title)}<span class="metric-count">${met} of ${targets.length} metrics met</span></dt><dd><strong>${escapeHtml(pillar.question)}</strong> ${escapeHtml(pillar.explain)}</dd></div>`;
   };
   const gate = PILLARS.findIndex((item) => item.key === "gate");
   parts.push(
@@ -397,15 +384,25 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
 
   parts.push(
     heading(2, "trend", "Trend"),
-    `<p class="metric-explain">The share of each pillar's targets that the run met. A line going up is progress; a drop after a commit is a regression worth reading. Hover a point for its run.</p>`,
-    trendChart(
-      PILLARS.map((pillar, i) => ({
-        pillar,
-        colour: PILLAR_COLOUR[i]!,
-        values: metShare(inPillar(pillar.key), runs),
-      })),
-      runs,
-    ),
+    `<p class="metric-explain">Each metric has one vote per run. The trend shows the share met among measured metrics in the current catalogue. Missing results are excluded from the trend and remain visible in the table. Hover a point for its run.</p>`,
+    runs.length
+      ? `<p class="metric-explain">Recorded family votes begin ${escapeHtml(runs[0]!.slice(0, 16).replace("T", " "))} UTC. Earlier runs have no stored votes.</p>`
+      : "<p>Waiting for the first run with recorded family votes.</p>",
+    runs.length
+      ? trendChart(
+          PILLARS.map((pillar, i) => ({
+            pillar,
+            colour: PILLAR_COLOUR[i]!,
+            values: metShare(
+              history,
+              votes
+                .filter(({ metric }) => pillarOf.get(metric) === pillar.key)
+                .map(({ index }) => index),
+            ),
+          })),
+          runs,
+        )
+      : "",
   );
 
   PILLARS.forEach((pillar) => {
@@ -417,7 +414,7 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
     }
     parts.push(
       heading(2, `pillar-${pillar.key}`, pillar.title),
-      `<p class="metric-explain">${escapeHtml(pillar.question)} Each bar is one metric, drawn at its worst target's distance from the goal: left of the dashed line meets it, right of it misses by that multiple. Metrics without a numeric goal show only met or missed. The full list of targets is in the table below.</p>`,
+      `<p class="metric-explain">${escapeHtml(pillar.question)} Each bar is one metric, drawn at its worst target's distance from the goal: left of the dashed line meets it, right of it misses by that multiple. Metrics without a comparable numeric goal show their status. Unavailable readings appear as n/a. The full list of targets is in the table below.</p>`,
       goalChart(rows),
     );
   });
@@ -425,14 +422,18 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
   headings.push({ level: 2, id: "all-targets", text: "All targets" });
   const rows = series
     .map((target) => {
-      const last = target.points.at(-1);
       const pillar =
         PILLARS.find((item) => item.key === (pillarOf.get(target.metric) ?? ""))?.title ?? "Other";
-      return `<tr><td>${escapeHtml(pillar)}</td><td>${escapeHtml(target.metric)}</td><td>${escapeHtml(target.name)}</td><td>${escapeHtml(last?.value ?? "-")}</td><td>${escapeHtml(target.target)}</td><td>${STATUS_LABEL[last?.status ?? "n/a"]}</td></tr>`;
+      return `<tr><td>${escapeHtml(pillar)}</td><td>${escapeHtml(target.metric)}</td><td>${escapeHtml(target.name)}</td><td>${escapeHtml(target.value)}</td><td>${escapeHtml(target.target)}</td><td>${STATUS_LABEL[target.status]}</td><td>${escapeHtml(target.note ?? "")}</td></tr>`;
     })
     .join("");
   parts.push(
-    `<h2 id="all-targets">All targets</h2><p class="metric-explain">Latest run: ${escapeHtml(latest.replace("T", " ").slice(0, 16))} UTC. History and raw data: the <a href="${BRANCH}#readme">metrics-data branch</a>.</p><details><summary>Every target, latest run</summary><table><thead><tr><th>Pillar</th><th>Metric</th><th>Target</th><th>Value</th><th>Goal</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></details>`,
+    `<h2 id="all-targets">All targets</h2><p class="metric-explain">Latest run: ${escapeHtml(latest.replace("T", " ").slice(0, 16))} UTC. History and raw data: the <a href="${BRANCH}#readme">metrics-data branch</a>.</p><details><summary>Every target, latest run</summary><table><thead><tr><th>Pillar</th><th>Metric</th><th>Target</th><th>Value</th><th>Goal</th><th>Status</th><th>Note</th></tr></thead><tbody>${rows}</tbody></table></details>`,
   );
+  if (retired.length) {
+    parts.push(
+      `<details><summary>Historical targets absent from this run (${retired.length})</summary><ul>${retired.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>`,
+    );
+  }
   return { body: parts.join("\n"), headings };
 }

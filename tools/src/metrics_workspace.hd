@@ -1,0 +1,122 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.{Directories, settle}
+use pkg.metrics_bench.passed
+use pkg.metrics_resources.edit
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+
+pub fn changed(text: string, test: bool) -> Result[string, ToolError]:
+    if test:
+        return edit(text)
+    before := "n := 10_000_000"
+    if !text.contains(before):
+        return .Err(.Host("num-hd bench changed, update the workspace edit"))
+    .Ok(text.replacen(before, "n := 10_000_004", 1))
+
+fn observation(
+    metric: string,
+    label: string,
+    value: string,
+    status: string,
+    detail: string,
+) -> Target:
+    Target {
+        metric,
+        name: label,
+        value,
+        target: "successful completion",
+        status,
+        note: .Some(detail),
+    }
+
+fn series!(
+    source: Path,
+    hd: &HdCommand,
+    keep: bool,
+    test: bool,
+    release: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    root := dirs.copy!(source, "num-hd")?
+    cache := dirs.create!("cache")?
+    cwd := if test: root else: root.join("bench")
+    let environment: List[(string, string?)] = [
+        ("HD_CACHE", .Some(string(cache))),
+        ("HD_TEST_JOBS", .Some("2")),
+    ]
+    command := if test: "test" else: "build"
+    metric := if test: "test-latency" else: "build-latency"
+    profile := if release: "release" else: "dev"
+    args := if release: [command, "--release", "--jobs=2"] else: [command, "--jobs=2"]
+    let mut rows: List[Target] = []
+    let expected: usize = 0
+    settle!(&[root])?
+    # cost: one copy and cache per profile. Exactly three timed commands.
+    # The edit touches one file in the disposable copy, outside the timer.
+    for phase in ["cold", "warm", "edit"]:
+        label := "num-hd $profile $phase"
+        if phase == "edit":
+            file := if test: root.join("complex/src/lib.hd") else: cwd.join("src/main.hd")
+            text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
+            write_text!(file, changed(text, test)?).map_err(fn(error): ToolError.Host("$error"))?
+        start := monotonic()
+        result := capture!(hd, &args, cwd, &environment, seconds=150)?
+        ms := elapsed(start).as_milliseconds()
+        if (reason := problem(&result, 150, label)?).is_some():
+            rows.push(observation(metric, label, "-", "fail", reason.expect("command failed")))
+            break
+        let detail = "bench executable, two workers, wall time"
+        if test:
+            count := passed(result.stdout + result.stderr)
+            if phase == "cold":
+                expected = count
+            if count == 0 || count != expected:
+                rows.push(
+                    observation(
+                        metric,
+                        label,
+                        "-",
+                        "fail",
+                        "$count tests passed, expected $expected nonzero",
+                    ),
+                )
+                break
+            detail = "full workspace, $count passed, two workers, wall time including execution"
+        rows.push(observation(metric, label, "$ms ms", "pass", detail))
+    .Ok(rows)
+
+pub fn run!(
+    hd: &HdCommand,
+    keep: bool,
+    test: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Env:
+    let .Some(source) = env("HD_METRICS_NUM_HD") else:
+        metric := if test: "test-latency" else: "build-latency"
+        return .Ok(
+            [
+                observation(
+                    metric,
+                    "num-hd",
+                    "-",
+                    "n/a",
+                    "set HD_METRICS_NUM_HD to the pinned workspace",
+                ),
+            ],
+        )
+    let mut rows = series!(Path(source), hd, keep, test, false)?
+    if test && env("HD_METRICS_LONG") == .Some("true"):
+        rows.extend(series!(Path(source), hd, keep, test, true)?)
+    .Ok(rows)
+
+tests:
+    it("num-hd benchmark body edit is checked against the pinned fixture"):
+        text := "    n := 10_000_000"
+        after := changed(text, false).expect("edit")
+        assert_equal(after, "    n := 10_000_004")
+        assert(changed(after, false).is_err())

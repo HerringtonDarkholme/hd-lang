@@ -27,7 +27,9 @@ pub fn has_fix_field(diagnostic: &Json) -> bool:
 pub fn fix_of(diagnostic: &Json) -> List[Edit]?:
     let .Some(.Array(fixes)) = diagnostic.get("fixes") else:
         return .None
-    first := fixes.get(0)?
+    alternative(diagnostic, &fixes.get(0)?)
+
+pub fn alternative(diagnostic: &Json, first: &Json) -> List[Edit]?:
     _ := first.get("message").and_then(fn(value): value.as_text())?
     let .Some(.Array(raw)) = first.get("edits") else:
         return .None

@@ -14,6 +14,15 @@ pub struct Target:
     pub status: string
     @skip_none()
     pub note: string?
+    @skip_none()
+    pub comparison: Comparison? = .None
+
+@derive(Deserialize, Serialize)
+pub struct Comparison:
+    pub amount: f64
+    pub unit: string
+    pub direction: string
+    pub limit: f64
 
 @derive(Deserialize, Serialize)
 pub struct Machine:
@@ -87,6 +96,33 @@ impl Patterns:
             result.push(Quantity { amount: amount * scale, unit: normalized })
         .Some(result)
 
+    # Convert only complete scalar measurements with an explicit bound.
+    # Multiple quantities, completion deadlines and invariants have a
+    # status but no meaningful ratio to a single numeric goal.
+    pub fn comparison(&self, value: string, target: string) -> Comparison?:
+        let (direction, bound) = if (upper := target.strip_prefix("≤ ")).is_some():
+            ("max", upper.expect("upper bound"))
+        else if (lower := target.strip_prefix("≥ ")).is_some():
+            ("min", lower.expect("lower bound"))
+        else:
+            return .None
+        values := self.quantities(value)?
+        limits := self.quantities(bound)?
+        if values.len() != 1 || limits.len() != 1:
+            return .None
+        measured := values[0]
+        goal := limits[0]
+        if measured.unit != goal.unit || !measured.amount.is_finite() || !goal.amount.is_finite():
+            return .None
+        .Some(
+            Comparison {
+                amount: measured.amount,
+                unit: measured.unit,
+                direction,
+                limit: goal.amount,
+            },
+        )
+
     ## Largest symmetric change between comparable, finite numeric quantities.
     pub fn relative_change(&self, before: string, after: string) -> f64?:
         left := self.quantities(before)?
@@ -157,6 +193,19 @@ pub fn changes(run: &Run, previous: &(List[Target]?), patterns: &Patterns) -> st
     lines.join("\n")
 
 tests:
+    it("goal ratios require a whole measurement and matching units"):
+        patterns := Patterns::new().expect("patterns")
+        assert(patterns.comparison("1 ms, 7 MB", "≤ 1 ms").is_none())
+        assert(patterns.comparison("1 ms", "completes ≤ 1 ms").is_none())
+        assert(patterns.comparison("5 B/iter", "≤ 5 B").is_none())
+        assert(patterns.comparison("1 KB", "≤ 1 ms").is_none())
+        assert(patterns.comparison("-", "≤ 1 ms").is_none())
+        comparison := patterns.comparison("1 s", "≥ 250 ms").expect("durations")
+        assert_equal(comparison.direction, "min")
+        assert_equal(comparison.amount, 1000.0)
+        assert_equal(comparison.limit, 250.0)
+        assert_equal(comparison.unit, "ms")
+
     it("repeatability normalizes units, treats zero symmetrically, and rejects missing numbers"):
         patterns := Patterns::new().expect("patterns")
         assert(

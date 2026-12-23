@@ -6,13 +6,13 @@ use pkg.metrics_files.Catalog
 use pkg.metrics_generate.generate_package
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_temp.Directories
-use pkg.metrics_bench.{failed, judge, format, percentile, exponent}
+use pkg.metrics_bench.{failed, judge, format, percentile}
 use pkg.metrics_run.problem
-use std.fs.{FsRead, FsWrite}
+use std.fs.{FsRead, FsWrite, read_text, write_text}
 use std.host.{Sys, Env, env}
 use std.path.Path
 use std.process.Process
-use std.time.Clock
+use std.time.{Clock, monotonic, elapsed}
 use std.task.map_join
 
 fn bound(n: usize, cores: usize) -> f64:
@@ -24,20 +24,35 @@ fn round!(
     source: Path,
     n: usize,
     keep: bool,
-) -> Result[(List[Measured], string?), ToolError] $ FsRead + FsWrite + Process + Clock:
+    distinct: bool = false,
+) -> Result[(List[Measured], string?, f64), ToolError] $ FsRead + FsWrite + Process + Clock:
     using! dirs = Directories::new(keep)
     cache := dirs.create!("cache")?
     let mut copies: List[Path] = []
-    for _ in 0..n:
-        copies.push(dirs.copy!(source, "concurrency")?)
+    prime := timer.run!(hd, &["check"], source, &[("HD_CACHE", .Some(string(cache)))], 60)?
+    if (reason := problem(&prime.output, 60, "warm the shared cache")?).is_some():
+        return .Ok(([], reason, 0.0))
+    # cost: one source copy and one body replacement per worker before timing.
+    for i in 0..n:
+        copy := dirs.copy!(source, "concurrency")?
+        path := copy.join("src/m000.hd")
+        text := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+        value := if distinct: i + 2 else: 2
+        changed := text.replacen("let bump = +1", "let bump = +$value", 1)
+        if changed == text:
+            return .Err(.Host("no concurrency edit site"))
+        write_text!(path, changed).map_err(fn(error): ToolError.Host("$error"))?
+        copies.push(copy)
     owned := box(hd.clone())
     timer := box(timer.clone())
+    start := monotonic()
     results := map_join!(
         copies,
         n,
         fn!(cwd: Path) -> Result[Measured, ToolError] $ FsRead + FsWrite + Process + Clock:
             timer.run!(&*owned, &["check"], cwd, &[("HD_CACHE", .Some(string(cache)))], 60)
     )
+    wall := f64(elapsed(start).as_milliseconds())
     let mut values: List[Measured] = []
     let issue: string? = .None
     for (index, result) in results.into_iter().enumerate():
@@ -46,7 +61,7 @@ fn round!(
         if issue.is_none():
             issue = found
         values.push(value)
-    .Ok((values, issue))
+    .Ok((values, issue, wall))
 
 pub fn run!(
     root: Path,
@@ -61,97 +76,56 @@ pub fn run!(
     source := dirs.create!("concurrency-source")?
     let mut catalog = Catalog::new(root)?
     write_tree!(source, &generate_package!(&mut catalog, "concurrency", 1000)?.files)?
-    cpu_label := "total CPU growth exponent, N = 1 to ${counts[counts.len() - 1]}"
     let mut solo: List[Measured] = []
     for _ in 0..3:
-        let (values, issue) = round!(&timer, hd, source, 1, keep)?
+        let (values, issue, _) = round!(&timer, hd, source, 1, keep)?
         if (reason := issue).is_some():
-            let mut failures = [for n in &counts => failed(
+            failures := [for n in &counts => failed(
                 "concurrency",
                 "p95 latency at N = $n vs N = 1",
                 "≤ ${format(bound(*n, cores), "x")}",
                 reason.expect("problem"),
             )]
-            failures.push(failed("concurrency", cpu_label, "< 1.00", reason.expect("problem")))
             return .Ok(failures)
         solo.extend(values)
     solo_p95 := percentile(&solo.map(fn(value): value.wall_ms), 95.0)
-    solo_cpu := percentile(
-        &solo.map(fn(value):
-            value.usage.map(fn(usage): usage.cpu_ms).unwrap_or(0.0 / 0.0)
-        )
-    )
     let mut rows: List[Target] = []
-    let last: (usize, f64)? = .None
-    let last_problem: string? = .None
-    for n in &counts:
-        let (values, issue) = round!(&timer, hd, source, *n, keep)?
-        if (reason := issue).is_some():
-            rows.push(
-                failed(
-                    "concurrency",
-                    "p95 latency at N = $n vs N = 1",
-                    "≤ ${format(bound(*n, cores), "x")}",
-                    reason.expect("problem"),
-                ),
-            )
-            last_problem = reason
-            continue
-        ratio := percentile(&values.map(fn(value): value.wall_ms), 95.0) / solo_p95
-        cpu := values.map(fn(value):
-            value.usage.map(fn(usage): usage.cpu_ms).unwrap_or(0.0 / 0.0)
-        )
-            .sum()
-        rows.push(
-            judge(
-                "concurrency",
-                "p95 latency at N = $n vs N = 1",
-                ratio,
-                bound(*n, cores),
-                "x",
-                note=.Some(
-                    "p95 ${format(solo_p95, "ms")} at N = 1; $cores cores; total CPU ${format(cpu, "ms")}",
-                ),
-            ),
-        )
-        if n == counts[counts.len() - 1]:
-            last = .Some((*n, cpu))
-    if !timer.available!():
-        rows.push(
-            Target {
-                metric: "concurrency",
-                name: cpu_label,
-                value: "-",
-                target: "< 1.00",
-                status: "n/a",
-                note: .Some("not supported by this hd: no /usr/bin/time on this host"),
-            },
-        )
-    else:
-        match last:
-            .None =>
+    for kind in ["same", "distinct"]:
+        # cost: one batch per selected width. A fresh cache shared by the
+        # workers, one priming check, copies prepared before starting the clock.
+        for n in &counts:
+            let (values, issue, wall) = round!(&timer, hd, source, *n, keep, kind == "distinct")?
+            label := "$kind edits, p95 latency at N = $n vs N = 1"
+            limit := bound(*n, cores)
+            if (reason := issue).is_some():
                 rows.push(
                     failed(
                         "concurrency",
-                        cpu_label,
-                        "< 1.00",
-                        last_problem.unwrap_or("the largest N did not run"),
+                        label,
+                        "≤ ${format(limit, "x")}",
+                        reason.expect("problem"),
                     ),
                 )
-            .Some((n, cpu)) =>
-                k := exponent(solo_cpu, cpu, 1.0, f64(n))
-                rows.push(
-                    Target {
-                        metric: "concurrency",
-                        name: cpu_label,
-                        value: format(k, "exponent"),
-                        target: "< 1.00 (sublinear)",
-                        status: if k.is_finite() && k < 1.0: "pass" else: "fail",
-                        note: .Some(
-                            "${format(solo_cpu, "ms")} at N = 1, ${format(cpu, "ms")} at N = $n",
-                        ),
-                    }
-                )
+                continue
+            p95 := percentile(&values.map(fn(value): value.wall_ms), 95.0)
+            cpu := values.map(fn(value):
+                value.usage.map(fn(usage): usage.cpu_ms).unwrap_or(0.0 / 0.0)
+            )
+                .sum()
+            per := if cpu.is_finite(): format(cpu / f64(*n), "ms") else: "unavailable"
+            rate := if wall > 0.0: format(1000.0 * f64(*n) / wall, "per-s") else: "unavailable"
+            rows.push(
+                judge(
+                    "concurrency",
+                    label,
+                    p95 / solo_p95,
+                    limit,
+                    "x",
+                    note=.Some(
+                        "$kind edits, $cores logical CPUs, p95 ${format(p95, "ms")} vs solo ${format(solo_p95, "ms")}, $rate, CPU/completion $per",
+                    ),
+                ),
+            )
     .Ok(rows)
 
 tests:

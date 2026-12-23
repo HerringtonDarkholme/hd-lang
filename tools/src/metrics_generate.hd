@@ -80,6 +80,7 @@ pub fn generate_package!(
     seed: string,
     lines: usize,
     name: string = "gen",
+    independent: bool = false,
 ) -> Result[GeneratedPackage, ToolError] $ FsRead:
     random := Random::new(seed)
     let mut files: Map[string, string] = {}
@@ -88,7 +89,7 @@ pub fn generate_package!(
     let k = 0
     # cost: one render per module, bounded by emitted lines; no package rescans.
     while lines > 20 && total < lines - 20:
-        let deps: List[usize] = if k == 0:
+        let deps: List[usize] = if independent || k == 0:
             []
         else if k >= 3 && random.integer(0.0, 1.0) == 1.0:
             [k - 1, k - 3]

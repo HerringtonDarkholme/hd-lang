@@ -1,6 +1,6 @@
 use pkg.doc_files.{ToolError, invocation_directory}
 use pkg.metrics_runner.{Options, Definition, catalogue, select, table, status_label, result_line}
-use pkg.metrics_model.{Target, Run}
+use pkg.metrics_model.{Target, Run, Patterns}
 use pkg.metrics_process.{HdCommand, parse_command, invoke}
 use pkg.metrics_errors
 use pkg.metrics_conformance
@@ -26,11 +26,11 @@ fn native!(
     suite: bool,
     builder: &Builder,
     tasks: &Tasks,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Sys:
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Sys + Env:
     match definition.task:
         .Some("dead-code") => .Ok(metrics_dead_code.run!(root, hd, builder))
         .Some("answer-size") => metrics_answer_size.run!(root, hd, cache, keep)
-        .Some("conformance") => metrics_conformance.run!(root, suite, keep)
+        .Some("conformance") => metrics_conformance.run!(root, suite)
         .Some("errors") =>
             using! directory = temp_dir!("hd-metrics-${definition.name}-")
                 .map_err(fn(error): ToolError.Host("$error"))?
@@ -53,6 +53,11 @@ pub fn run!(
         ]
         print(table(&rows)? + "\n")
         return .Ok(0)
+    short := (
+        env("HD_METRICS_SHORT") == .Some("true")
+        && !options.long_run
+        && options.only.is_empty()
+    )
     selected := select(&definitions, options.only, options.pillar)?
     if selected.is_empty():
         return .Err(.Host("no metric selected"))
@@ -76,8 +81,33 @@ pub fn run!(
         long=options.long_run,
         suite=options.suite,
     )
+    patterns := Patterns::new()?
     let mut results: List[Target] = []
     for definition in selected:
+        if short && definition.name == "long-session":
+            results.push(
+                Target {
+                    metric: definition.name,
+                    name: "RSS growth, REPL inputs 100 to 1000",
+                    value: "-",
+                    target: "weekly",
+                    status: "n/a",
+                    note: .Some("scheduled weekly on Sunday at 00 UTC"),
+                },
+            )
+            continue
+        if short && definition.name == "long-run-memory":
+            results.push(
+                Target {
+                    metric: definition.name,
+                    name: "RSS growth after warm-up, 10 min",
+                    value: "-",
+                    target: "≤ 10.0 MB",
+                    status: "n/a",
+                    note: .Some("scheduled weekly on Sunday at 00 UTC"),
+                },
+            )
+            continue
         started := monotonic()
         eprintln("running ${definition.name} (pillar ${definition.pillar})")
         found := native!(
@@ -105,7 +135,8 @@ pub fn run!(
                 ]
         for result in current:
             println(result_line(&result))
-            results.push(result)
+            comparison := patterns.comparison(result.value, result.target)
+            results.push(Target { ...result, comparison })
         spent := f64(elapsed(started).as_milliseconds()) / 1000.0
         eprintln("  ${definition.name} took ${spent.to_fixed(1)} s")
     rows := [

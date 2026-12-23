@@ -96,15 +96,16 @@ fn judged(page: f64, output: Captured, parser: &Parser) -> Target:
     samples := parser.parse(output.stdout)
     if output.timed_out:
         return failed(page, "fail", "the session test timed out")
-    let .Some(last) = samples.last() else:
+    let .Some(last) = samples.find(fn(sample): sample.inputs == 1000.0) else:
         return failed(page, "fail", "the session test failed: ${suffix(output.stderr, 300)}")
     if output.status != .Some(0):
         return failed(page, "fail", "the session test failed: ${suffix(output.stderr, 300)}")
-    let .Some(amount) = growth(&samples, 100.0) else:
+    let .Some(peak) = growth(&samples, 100.0) else:
         return failed(page, "fail", "no sample at the baseline input")
     baseline := samples.find(fn(sample): sample.inputs == 100.0)
+    amount := last.rss_bytes - baseline.expect("measured input 100").rss_bytes
     early := samples.find(fn(sample): sample.inputs == 50.0)
-    detail := "RSS ${memory(baseline)} at input 100, ${memory(.Some(last))} at input ${number_text(last.inputs)}; build per input ${build_time(early)} at 50, ${build_time(.Some(last))} at ${number_text(last.inputs)}; ${number_text(page / 1024.0)} KiB pages"
+    detail := "peak growth ${megabytes(peak)}, retained ${megabytes(amount)}, RSS ${memory(baseline)} at input 100, ${memory(.Some(last))} at input ${number_text(last.inputs)}; build per input ${build_time(early)} at 50, ${build_time(.Some(last))} at ${number_text(last.inputs)}; ${number_text(page / 1024.0)} KiB pages"
     Target {
         ...failed(page, "fail", ""),
         value: megabytes(amount),
@@ -193,7 +194,7 @@ tests:
         assert_equal(bound(100.0, 1000.0, 16384.0), 92160000.0)
         assert_equal(bound(100.0, 1000.0, 4096.0), 23040000.0)
 
-    it("long session uses first baseline maximum later RSS and last reported detail"):
+    it("long session uses the 1000 input endpoint and reports the maximum separately"):
         parser := Parser::new().expect("patterns")
         text := "LONG-SESSION inputs=100 rss_kib=1000 mean_build_us=500 mean_run_us=8 journal=9\nLONG-SESSION inputs=1000 rss_kib=1600 mean_build_us=2500 mean_run_us=8 journal=9\nLONG-SESSION inputs=100 rss_kib=1200 mean_build_us=500 mean_run_us=8 journal=9"
         samples := parser.parse(text)
@@ -205,7 +206,7 @@ tests:
             &parser,
         )
         assert_equal(result.status, "pass")
-        assert(result.note.expect("detail").contains("at input 100; build per input"))
+        assert(result.note.expect("detail").contains("at input 1000; build per input"))
         assert_equal(
             parser.parse("LONG-SESSION inputs=1 rss_kib=2 mean_build_us=3 mean_run_us=4").len(),
             0,

@@ -2,7 +2,8 @@ name: Daily goal metrics
 
 on:
   schedule:
-    - cron: "0 0 * * *"
+    - cron: "0 0 * * 1-6"
+    - cron: "0 0 * * 0"
     - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
@@ -16,6 +17,7 @@ on:
         default: false
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -64,13 +66,25 @@ jobs:
           cargo build --release -p hd_syntax --example parse_check
 
       - name: Check out the pinned workspace for resources
-        if: ${{ inputs.only == '' || contains(inputs.only, 'resources') }}
+        if: ${{ inputs.only == '' || contains(inputs.only, 'resources') || contains(inputs.only, 'build-latency') || contains(inputs.only, 'test-latency') }}
         uses: actions/checkout@v7
         with:
           repository: HerringtonDarkholme/num-hd
           ref: ae72a4879709d039a02516654f6c7a50d10a45b2
           path: target/metrics-num-hd
           persist-credentials: false
+
+      - name: Import Test summaries for this commit
+        if: ${{ inputs.only == '' || contains(inputs.only, 'conformance') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          report="$RUNNER_TEMP/conformance.json"
+          if timeout 60 bash scripts/metrics-ci.sh > "$report"; then
+            echo "HD_METRICS_CI=$report" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No complete Test evidence for $GITHUB_SHA"
+          fi
 
       - name: Measure
         id: metrics
@@ -80,9 +94,13 @@ jobs:
           HD_METRICS_RUNNER: ubuntu-latest
           HD_METRICS_NUM_HD: ${{ github.workspace }}/target/metrics-num-hd
           METRICS_ONLY: ${{ inputs.only }}
+          HD_METRICS_SHORT: ${{ github.event_name == 'schedule' && github.event.schedule != '0 0 * * 0' }}
+          WEEKLY: ${{ github.event.schedule == '0 0 * * 0' }}
         run: |
           flags=(--hd target/dist/hd --json metrics.json)
-          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); else flags+=(--suite); fi
+          if [[ "$WEEKLY" == true ]]; then flags+=(--long); fi
+          flags+=(--suite)
+          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); fi
           pnpm run metrics -- "${flags[@]}"
 
       - name: Verify repeatability on the same compiler and runner
@@ -94,7 +112,8 @@ jobs:
           METRICS_ONLY: ${{ inputs.only }}
         run: |
           flags=(--hd target/dist/hd --json metrics-repeat.json)
-          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); else flags+=(--suite); fi
+          flags+=(--suite)
+          if [[ -n "$METRICS_ONLY" ]]; then flags+=(--only "$METRICS_ONLY"); fi
           status=0
           pnpm run metrics -- "${flags[@]}" || status=$?
           test "$status" -le 1

@@ -3,7 +3,7 @@ use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
 use pkg.metrics_usage.{Timer, Measured, Usage}
 use pkg.metrics_files.Catalog
-use pkg.metrics_generate.{generate_package, executable}
+use pkg.metrics_generate.{generate_package, reach_every_module}
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_temp.{Directories, settle}
 use pkg.metrics_run.problem
@@ -31,7 +31,7 @@ fn measured(label: string, value: Measured, seconds: i64) -> Target:
     }
 
 # Change a test body without changing the expected answer or exported interface.
-fn edit(text: string) -> Result[string, ToolError]:
+pub fn edit(text: string) -> Result[string, ToolError]:
     before := "Complex::new(2.0, 3.0) * i, Complex::new(-3.0, 2.0)"
     after := "Complex::new(4.0, 3.0) * i, Complex::new(-3.0, 4.0)"
     if !text.contains(before):
@@ -123,8 +123,10 @@ pub fn run!(
     ]:
         using! source_dirs = Directories::new(keep)
         source := source_dirs.create!("resources-source")?
-        let mut files = generate_package!(&mut catalog, "resources", lines)?.files
-        files["src/main.hd"] = executable!(&mut catalog)?
+        package := generate_package!(&mut catalog, "resources", lines)?
+        main := reach_every_module!(&mut catalog, &package)?
+        let mut files = package.files
+        files["src/main.hd"] = main
         write_tree!(source, &files)?
         for command in ["check", "test", "build"]:
             target := "completes ≤ $seconds s"

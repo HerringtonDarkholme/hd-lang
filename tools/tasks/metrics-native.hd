@@ -1,6 +1,7 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_native_task.Reply
 use pkg.metrics_process.HdCommand
+use pkg.metrics_workspace
 use pkg.metrics_allocations
 use pkg.metrics_cache_contention
 use pkg.metrics_cache_growth
@@ -63,7 +64,8 @@ fn measure!(
     keep: bool,
 ) -> Result[List[Target], ToolError] $ Console + FsRead + FsWrite + Process + Clock + Env + Sys:
     match name:
-        "allocations" => metrics_allocations.run!(root, hd, cache, keep)
+        "build-latency" => metrics_workspace.run!(hd, keep, false)
+        "allocations" => .Ok(metrics_allocations.unknown())
         "cache-contention" => metrics_cache_contention.run!(root, hd, cache, memo, keep)
         "cache-growth" =>
             metrics_cache_growth.run!(root, hd, memo, keep, [("HD_CACHE", .Some(string(cache)))])

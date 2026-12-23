@@ -41,10 +41,25 @@ fn rebuild(history: string, run: &Run) -> Rebuilt:
         ("cpus", "${run.machine.cpus}"),
         ("cpu", run.machine.cpu.unwrap_or("")),
     ]
+    # Like Prometheus recording rules (rules/recording.go), materialize each
+    # aggregate at collection time. Keep first-seen order for stable columns.
+    let mut families: List[string] = []
+    let mut votes: Map[string, string] = {}
     for target in &run.results:
+        if !votes.contains_key(&target.metric):
+            families.push(target.metric)
+        prior := votes.get(&target.metric).copied().unwrap_or("pass")
+        votes[target.metric] = if prior == "fail" || target.status == "fail":
+            "fail"
+        else if prior == "pass" && target.status == "pass":
+            "pass"
+        else:
+            "unknown"
         target_key := key(target)
         values.push(("value $target_key", target.value))
         values.push(("status $target_key", target.status))
+    for metric in &families:
+        values.push(("family $metric", votes.get(metric).copied().unwrap_or("unknown")))
     let mut header: List[string] = []
     let mut seen: Map[string, bool] = {}
     let mut current: Map[string, string] = {}
@@ -124,8 +139,13 @@ tests:
             results,
         }
 
-    fn target(metric: string, value: string) -> Target:
-        Target { metric, name: "latency", value, target: "≤ 200 ms", status: "pass", note: .None }
+    fn target(
+        metric: string,
+        value: string,
+        status: string = "pass",
+        name: string = "latency",
+    ) -> Target:
+        Target { metric, name, value, target: "≤ 200 ms", status, note: .None }
 
     it(
         "daily history retains same day rows expands columns and replaces an identical finished row",
@@ -160,3 +180,25 @@ tests:
         history := append_history("", &run(results=[value]))
         assert_equal(rows(history).len(), 2)
         assert(history.contains("one two  three"))
+
+    it("family votes retain failures and unknowns across target rotation without backfill"):
+        first := run(
+            results=[
+                target("runtime", "2x", "fail", "a"),
+                target("runtime", "1x", "pass", "b"),
+                target("runtime", "-", "n/a", "c"),
+                target("size", "-", "n/a"),
+                target("size", "1 B", "pass", "d"),
+            ],
+        )
+        second := run("2026-10-25T07:00:00.000Z", [target("runtime", "1x", "pass", "d")])
+        legacy := "finished\n2026-10-24T06:00:00.000Z\n"
+        data := rows(append_history(append_history(legacy, &first), &second))
+        header := indexes(&data[0])
+        runtime := header.get(&"family runtime").copied()
+        size := header.get(&"family size").copied()
+        assert_equal(cell(&data[1], runtime), "")
+        assert_equal(cell(&data[2], runtime), "fail")
+        assert_equal(cell(&data[2], size), "unknown")
+        assert_equal(cell(&data[3], runtime), "pass")
+        assert_equal(cell(&data[3], size), "")

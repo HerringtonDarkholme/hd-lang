@@ -2,7 +2,7 @@ use pkg.doc_files.ToolError
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_files.Catalog
 use pkg.metrics_format.multiple
-use pkg.metrics_bench.percentile
+use pkg.metrics_bench.{passed, percentile}
 use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
 use pkg.metrics_programs.{load_programs, program_files}
@@ -31,8 +31,13 @@ fn unavailable(status: string, reason: string) -> Target:
     }
 
 fn judged(checked: f64, unchecked: f64) -> Target:
-    if unchecked < 50.0:
-        return unavailable("fail", "unchecked work is within noise (${unchecked.to_fixed(1)} ms)")
+    if checked < 50.0 || unchecked < 50.0:
+        return Target {
+            ...unavailable("n/a", ""),
+            note: .Some(
+                "below 50 ms noise floor: checked ${checked.to_fixed(1)} ms, unchecked ${unchecked.to_fixed(1)} ms",
+            ),
+        }
     ratio := checked / unchecked
     Target {
         ...unavailable("fail", ""),
@@ -40,6 +45,23 @@ fn judged(checked: f64, unchecked: f64) -> Target:
         status: if ratio.is_finite() && ratio <= 1.3: "pass" else: "fail",
         note: .Some("checked ${checked.to_fixed(0)} ms, unchecked ${unchecked.to_fixed(0)} ms"),
     }
+
+# Successful exit alone also admits an empty test suite or an incorrect sum.
+fn validate(
+    command: string,
+    rounds: i64,
+    stdout: string,
+    stderr: string,
+) -> Result[void, ToolError]:
+    if command == "test":
+        if passed(stdout + stderr) != 1:
+            return .Err(.Host("expected one passing sum test for $rounds rounds"))
+    else:
+        # 3 * sum(0..1000) per round minus 1000 * sum(0..rounds).
+        expected := rounds * (1498500 - 500 * (rounds - 1))
+        if stdout.trim() != "$expected":
+            return .Err(.Host("wrong sum for $rounds rounds, expected $expected"))
+    .Ok(())
 
 fn timings!(
     hd: &HdCommand,
@@ -73,11 +95,12 @@ fn timings!(
                 "hd $command --release ($rounds rounds) ${round + 1}",
             )?).is_some():
                 return .Err(.Host(failure.expect("failed run")))
+            validate(command, i64(rounds), output.stdout, output.stderr)?
             times[index] = milliseconds
         if round > 0:
             a := times[1] - times[0]
             b := times[3] - times[2]
-            if b < 50.0:
+            if a < 50.0 || b < 50.0:
                 return .Ok(judged(a, b))
             checked.push(a)
             unchecked.push(b)
@@ -139,8 +162,18 @@ tests:
         assert_equal(judged(131.0, 100.0).status, "fail")
         assert_equal(judged(65.0, 50.0).value, "1.30x")
         assert_equal(judged(65.0, 50.0).status, "pass")
-        assert_equal(judged(0.0, 49.0).note, .Some("unchecked work is within noise (49.0 ms)"))
-        assert_equal(judged(-1.0, 100.0).status, "pass")
+        assert_equal(judged(100.0, 49.0).status, "n/a")
+        assert_equal(judged(-1.0, 100.0).status, "n/a")
+        assert_equal(judged(49.0, 100.0).status, "n/a")
+
+    it("both arithmetic profiles must execute the expected work"):
+        assert(validate("test", 100, "1 passed; 0 failed", "").is_ok())
+        assert(validate("test", 100, "0 passed; 0 failed", "").is_err())
+        assert(validate("test", 100, "2 passed; 0 failed", "").is_err())
+        assert(validate("run", 100, "144900000\n", "").is_ok())
+        assert(validate("run", 200100, "-19720055100000\n", "").is_ok())
+        assert(validate("run", 200100, "144900000", "").is_err())
+        assert(validate("run", 100, "", "").is_err())
 
     use std.console.MemoryConsole
     use std.process.{ScriptedProcess, ProcessOutput}
@@ -148,7 +181,7 @@ tests:
 
     it("check cost stops on a failed size/profile run and preserves its ordinal"):
         process := ScriptedProcess::new()
-        process.reply("compiler", .Ok(ProcessOutput {}))
+        process.reply("compiler", .Ok(ProcessOutput { stdout: "1 passed" }))
         process.reply("compiler", .Ok(ProcessOutput { status: 17, stdout: "first\nsecond\nthird" }))
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         $.with(Process=process, Clock=clock, Console=MemoryConsole::new()):

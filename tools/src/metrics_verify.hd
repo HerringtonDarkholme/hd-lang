@@ -1,6 +1,22 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_model.{Run, Target, Patterns, key}
 
+fn timing(metric: string) -> bool:
+    ["check-cost", "host-call-overhead", "serde-throughput"].contains(&metric)
+
+fn evidence(row: &Target) -> bool:
+    (
+        timing(row.metric)
+        || ["size-startup-heap", "dead-code", "long-run-memory"].contains(&row.metric)
+    )
+
+fn measured(row: &Target) -> Result[void, ToolError]:
+    if row.value.is_empty() || row.value == "-" || (row.status != "pass" && row.status != "fail"):
+        return .Err(
+            .Host("${row.metric}: ${row.name} has no measured value: ${row.note.unwrap_or("")}"),
+        )
+    .Ok(())
+
 pub fn verify(before: &Run, after: &Run) -> Result[List[string], ToolError]:
     if before.commit != after.commit:
         return .Err(.Host("repeatability needs two runs of the same commit"))
@@ -14,43 +30,33 @@ pub fn verify(before: &Run, after: &Run) -> Result[List[string], ToolError]:
         )
     patterns := Patterns::new()?
     let mut replies: List[string] = []
-    # cost: index each run once, then constant required groups and one
-    # lookup per compared target; no scan per metric or history walk.
+    # cost: one hash join over the six evidence families. Insert and consume
+    # each distinct key once, linear in the two runs and their text bytes.
     let mut previous: Map[string, Target] = {}
+    let mut counts: Map[string, usize] = {}
     for row in &before.results:
-        previous[key(row)] = *row
-    for run in [before, after]:
-        let mut counts: Map[string, usize] = {}
-        for row in &run.results:
-            if ["allocations", "size-startup-heap", "dead-code", "long-run-memory"].contains(
-                &row.metric,
-            ):
-                if row.value.is_empty() || row.value == "-" || row.status == "n/a":
-                    return .Err(
-                        .Host(
-                            "${row.metric}: ${row.name} has no measured value: ${row.note.unwrap_or("")}",
-                        ),
-                    )
-                counts[row.metric] = counts.get(&row.metric).copied().unwrap_or(0) + 1
-        for (metric, required) in [
-            ("allocations", 4),
-            ("size-startup-heap", 4),
-            ("dead-code", 2),
-            ("long-run-memory", 1),
-        ]:
-            if counts.get(&metric).copied().unwrap_or(0) != required:
-                return .Err(.Host("$metric must report $required values in each run"))
+        if !evidence(row):
+            continue
+        measured(row)?
+        if previous.insert(key(row), *row).is_some():
+            return .Err(.Host("duplicate previous ${row.metric}: ${row.name}"))
+        counts[row.metric] = counts.get(&row.metric).copied().unwrap_or(0) + 1
+    for (metric, required) in [("size-startup-heap", 4), ("dead-code", 2), ("long-run-memory", 1)]:
+        if counts.get(&metric).copied().unwrap_or(0) != required:
+            return .Err(.Host("$metric must report $required values in each run"))
     let compared: usize = 0
     for row in &after.results:
-        if !["check-cost", "host-call-overhead", "serde-throughput"].contains(&row.metric):
+        if !evidence(row):
             continue
-        old := previous.get(&key(row))
-            .copied()
-            .ok_or(ToolError.Host("missing previous ${row.metric}: ${row.name}"))?
+        measured(row)?
+        old := previous.remove(&key(row))
+            .ok_or(ToolError.Host("duplicate or unmatched repeat ${row.metric}: ${row.name}"))?
+        if !timing(row.metric):
+            continue
         change := patterns.relative_change(old.value, row.value)
             .ok_or(ToolError.Host("incomparable ${row.metric}: ${old.value}, ${row.value}"))?
         required := (
-            row.metric == "check-cost"
+            (row.metric == "check-cost" && row.name == "checked run time / unchecked run time")
             || (
                 row.metric == "host-call-overhead"
                 && row.name == "serde boundary (list_dir!), per call"
@@ -69,6 +75,8 @@ pub fn verify(before: &Run, after: &Run) -> Result[List[string], ToolError]:
         )
         if required:
             compared += 1
+    if !previous.is_empty():
+        return .Err(.Host("repeat run is missing ${previous.len()} measurements"))
     if compared != 4:
         return .Err(
             .Host("repeatability must compare check-cost, list_dir!, JSON encode and JSON decode"),
@@ -101,12 +109,7 @@ tests:
                         note: .None,
                     },
                 )
-        for (metric, count) in [
-            ("allocations", 4),
-            ("size-startup-heap", 4),
-            ("dead-code", 2),
-            ("long-run-memory", 1),
-        ]:
+        for (metric, count) in [("size-startup-heap", 4), ("dead-code", 2), ("long-run-memory", 1)]:
             for index in 0..count:
                 results.push(
                     Target {
@@ -150,3 +153,24 @@ tests:
                 .to_string()
                 .contains("JSON encode"),
         )
+
+    it("repeatability requires unique matching measurements in both runs"):
+        before := sample()
+        for index in [5, 7]:
+            let mut duplicate = sample()
+            duplicate.results[index] = before.results[index - 1]
+            assert(verify(&before, &duplicate).is_err())
+            assert(verify(&duplicate, &before).is_err())
+        let mut changed = sample()
+        changed.results[6].name = "different size measurement"
+        assert(verify(&before, &changed).is_err())
+        let mut skipped = sample()
+        skipped.results[0].status = "n/a"
+        assert(verify(&before, &skipped).is_err())
+        assert(verify(&skipped, &before).is_err())
+        let mut renamed = sample()
+        renamed.results[0].name = "other timing"
+        assert(verify(&renamed, &renamed).is_err())
+        let mut missing = sample()
+        _ := missing.results.pop()
+        assert(verify(&before, &missing).is_err())

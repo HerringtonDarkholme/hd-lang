@@ -1,6 +1,6 @@
 use pkg.doc_files.ToolError
 use pkg.metrics_corpus.{Mistake, Parser}
-use pkg.metrics_fixit.{fix_of, has_fix_field, apply_edits}
+use pkg.metrics_fixit.{alternative, has_fix_field, apply_edits}
 use pkg.metrics_capture.run as capture
 use pkg.metrics_process.{HdCommand, invoke_timed}
 use pkg.metrics_template.Engine
@@ -21,8 +21,7 @@ pub struct Outcome:
     pub text: string = ""
     pub reported: Json? = .None
     pub fix_field_seen: bool = false
-    pub fix_applied: bool = false
-    pub after_fix: List[Json]? = .None
+    pub repairs: List[List[Json]] = []
     pub problem: string? = .None
 
 pub fn diagnostic_rows(
@@ -59,7 +58,10 @@ fn check_json!(
         .Ok(output) => output
         .Err(.Deadline(_)) => return .Err(.Host("hd $tool timed out after 30 s"))
         .Err(.Start(error)) => return .Err(.Host("$error"))
-    diagnostic_rows(engine, result.stdout + result.stderr)
+    rows := diagnostic_rows(engine, result.stdout + result.stderr)?
+    if result.status != 0 && rows._0.is_empty():
+        return .Err(.Host("hd $tool exited ${result.status} without diagnostics"))
+    .Ok(rows)
 
 fn check_case!(
     hd: &HdCommand,
@@ -89,7 +91,6 @@ fn check_case!(
     )
         .or(diagnostics.get(0))
     fix_field_seen := diagnostics.any(fn(item): has_fix_field(item))
-    edits := reported.as_ref().and_then(fix_of)
     let mut result = Outcome {
         mistake: mistake.clone(),
         diagnostics,
@@ -98,15 +99,22 @@ fn check_case!(
         reported,
         fix_field_seen,
     }
-    if (offered := edits).is_some():
-        changes := offered.expect("offered edits")
-        if !changes.is_empty():
-            updated := apply_edits(mistake.text, changes)?
-            write_text!(directory.join(file), updated).map_err(fn(error): ToolError.Host("$error"))?
-            result.after_fix = .Some(
-                check_json!(hd, directory, file, mistake.tool, cache, engine)?._0,
-            )
-            result.fix_applied = true
+    if (row := result.reported.as_ref()).is_some():
+        diagnostic := row.expect("reported diagnostic")
+        if (options := diagnostic.get("fixes")).is_some():
+            let .Array(fixes) = options.expect("fixes") else:
+                return .Err(.Host("invalid fixes"))
+            # Each alternative starts from the original text. Never retry a repair.
+            for choice in fixes:
+                edits := alternative(diagnostic, &choice).ok_or(ToolError.Host("invalid fix"))?
+                if edits.is_empty():
+                    return .Err(.Host("empty fix"))
+                updated := apply_edits(mistake.text, edits)?
+                write_text!(directory.join(file), updated)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                result.repairs.push(
+                    check_json!(hd, directory, file, mistake.tool, cache, engine)?._0,
+                )
     .Ok(result)
 
 fn run_one!(
@@ -148,7 +156,7 @@ fn run_all!(
         text := read_text!(file).map_err(fn(error): ToolError.Host("$error"))?
         corpus.push(parser.parse(name.slice(0, name.len() - 3), string(file), text)?)
     eprintln("  mistake corpus: checking ${corpus.len()} programs")
-    # cost: each corpus case runs twice, plus once if it offers a fix; width is the old pool of four.
+    # cost: each corpus case runs twice, plus once per offered alternative; width is the old pool of four.
     found := map_join!(
         corpus,
         4,

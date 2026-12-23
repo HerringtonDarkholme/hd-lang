@@ -12,7 +12,8 @@ use pkg.metrics_format.multiple
 use pkg.spec_rules.{pattern, group}
 use pkg.metrics_template.space
 use std.fs.{FsRead, FsWrite}
-use std.host.Sys
+use std.host.{Sys, Env, env}
+use pkg.metrics_scaling
 use std.path.Path
 use std.process.{Command, Process}
 use std.time.{Clock, monotonic, elapsed}
@@ -196,7 +197,9 @@ pub fn run!(
     suite: Path,
     memo: Path,
     keep: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Console:
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Console + Env:
+    if env("HD_METRICS_LONG") == .Some("true"):
+        return metrics_scaling.run!(root, hd, keep)
     using! directories = Directories::new(keep)
     result := measure!(root, hd, suite, memo, keep, &directories)
     directories.close!()?

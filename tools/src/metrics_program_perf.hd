@@ -45,6 +45,7 @@ pub fn node!(
     directories: &Directories,
     name: string,
     body: string,
+    operation: string = "",
 ) -> Result[Json, ToolError] $ FsRead + FsWrite + Process + Clock + Env:
     prelude := """const WARMUP=3, RUNS=1, MIN_MS=$MIN_SAMPLE_MS;
 function measure(fn) {
@@ -68,7 +69,7 @@ function measure(fn) {
             argv: [env("HD_METRICS_NODE").unwrap_or("node"), string(file)],
             display: "node $name.ts",
         },
-        &[],
+        &(if operation.is_empty(): [] else: [operation]),
         dir,
         seconds=120,
     )?
@@ -132,13 +133,13 @@ fn throughput_one!(
     for round in 0..8:
         let reference: Json = .Null
         if round % 2 == 0:
-            reference = node!(root, directories, name, body)?
+            reference = node!(root, directories, name, body, op)?
         first := if round % 2 == 0: &b else: &a
         second := if round % 2 == 0: &a else: &b
         let (out_first, time_first) = run_program!(first, label, cache)?
         let (out_second, time_second) = run_program!(second, label, cache)?
         if round % 2 != 0:
-            reference = node!(root, directories, name, body)?
+            reference = node!(root, directories, name, body, op)?
         let (big, little) = if round % 2 == 0: (out_first, out_second) else: (out_second, out_first)
         milliseconds := (
             (if round % 2 == 0: time_first - time_second else: time_second - time_first)
@@ -151,21 +152,20 @@ fn throughput_one!(
         js_ms := node_median(reference, op)?
         if milliseconds <= 0.0 || js_ms <= 0.0:
             return .Err(.Host("no work measured beyond start-up"))
-        if name == "text-throughput" && bytes != js_bytes:
-            return .Err(
-                .Host(
-                    "hd built ${number_text(bytes)} bytes per text; Node built ${number_text(js_bytes)}",
-                ),
-            )
+        if bytes != js_bytes || printed(little.stdout, "bytes")? != bytes:
+            return .Err(.Host("different fixture sizes: hd $bytes B, Node $js_bytes B"))
+        expected := match op:
+            "build" => bytes
+            "encode" => bytes
+            "decode" => 200.0
+            "split" => 100001.0
+            "regex" => 100000.0
+            _ => return .Err(.Host("unknown operation $op"))
         if (
-            op == "build"
-            && (
-                printed(little.stdout, "bytes")? != bytes
-                || printed(little.stdout, "total")? != bytes * small
-                || printed(big.stdout, "total")? != bytes * large
-            )
+            printed(little.stdout, "total")? != expected * small
+            || printed(big.stdout, "total")? != expected * large
         ):
-            return .Err(.Host("string builds did not repeat the same-sized text"))
+            return .Err(.Host("$op output differs from the expected work per repetition"))
         if round > 0:
             hd_rate := bytes / 1048576.0 / (milliseconds / 1000.0)
             js_rate := js_bytes / 1048576.0 / (js_ms / 1000.0)
@@ -182,7 +182,7 @@ fn throughput_one!(
             "x",
             true,
             .Some(
-                "median of 7 interleaved paired ratios; hd ${format(percentile(&hd_rates), "MB/s")} (${number_text(bytes)} B document), Node ${format(percentile(&node_rates), "MB/s")}; HD work ${format(percentile(&windows), "ms")} over ${number_text(large - small)} repetitions, Node batches ≥${format(MIN_SAMPLE_MS, "ms")}; ${how_note(&b)}",
+                "7 paired ratios, p25 ${format(percentile(&ratios, 25.0), "x")}, p75 ${format(percentile(&ratios, 75.0), "x")}; hd ${format(percentile(&hd_rates), "MB/s")} (${number_text(bytes)} B document), Node ${format(percentile(&node_rates), "MB/s")}; HD work ${format(percentile(&windows), "ms")} over ${number_text(large - small)} repetitions, Node batches ≥${format(MIN_SAMPLE_MS, "ms")}; ${how_note(&b)}",
             ),
         ),
     )
@@ -295,15 +295,34 @@ fn calls!(
                             difference(&timing.samples[0], &timing.samples[1], count)
                             * (if name == "host-call-overhead": 1000.0 else: 1000000.0)
                         )
-                        value := if tasks:
-                            2000000000.0 / (if cost > 0.01: cost else: 0.01)
+                        if (
+                            name == "suspension-overhead"
+                            && (
+                                timing.outputs[0].trim() != number_text(count * count)
+                                || timing.outputs[1].trim() != timing.outputs[0].trim()
+                            )
+                        ):
+                            result = .Err(.Host("ready-task checksum mismatch"))
+                        else if cost <= 0.0:
+                            result = .Ok(
+                                Target {
+                                    metric: name,
+                                    name: label,
+                                    target,
+                                    status: "n/a",
+                                    value: "noise",
+                                    note: .Some(
+                                        "no positive median difference from the empty loop",
+                                    ),
+                                },
+                            )
                         else:
-                            (if cost > 0.0: cost else: 0.0)
-                        note := if name == "host-call-overhead":
-                            "${number_text(count)} calls; ${how_note(&*first)}"
-                        else:
-                            "${format(cost, "ns")} per iteration; ${how_note(&*first)}"
-                        result = .Ok(judge(name, label, value, limit, unit, tasks, .Some(note)))
+                            value := if tasks: 2000000000.0 / cost else: cost
+                            note := if name == "host-call-overhead":
+                                "${number_text(count)} calls including I/O, less baseline; ${how_note(&*first)}"
+                            else:
+                                "${format(cost, "ns")} per iteration; ${how_note(&*first)}"
+                            result = .Ok(judge(name, label, value, limit, unit, tasks, .Some(note)))
         rows.push(
             match result:
                 .Ok(row) => row

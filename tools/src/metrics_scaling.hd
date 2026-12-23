@@ -1,0 +1,91 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_bench.{format, percentile}
+use pkg.metrics_dependency.write_tree
+use pkg.metrics_files.Catalog
+use pkg.metrics_format.multiple
+use pkg.metrics_generate.{generate_package, reach_every_module}
+use pkg.metrics_model.Target
+use pkg.metrics_process.HdCommand
+use pkg.metrics_run.{run as capture, problem}
+use pkg.metrics_temp.{Directories, settle}
+use pkg.metrics_workspace.changed
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, monotonic, elapsed}
+
+pub fn run!(
+    root: Path,
+    hd: &HdCommand,
+    keep: bool,
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Env:
+    source := env("HD_METRICS_NUM_HD").ok_or(ToolError.Host("weekly scaling needs pinned num-hd"))?
+    let mut catalog = Catalog::new(root)?
+    let mut rows: List[Target] = []
+    phases := ["cold", "warm", "edit"]
+    # cost: three projects x three samples x three worker counts x three
+    # phases. Rotate worker order across samples. One copy per triplet.
+    for project in ["chain", "independent", "num-hd"]:
+        using! sources = Directories::new(keep)
+        let base = Path(source)
+        if project != "num-hd":
+            base = sources.create!("scaling")?
+            package := generate_package!(
+                &mut catalog,
+                "scale",
+                50000,
+                independent=project == "independent",
+            )?
+            main := reach_every_module!(&mut catalog, &package)?
+            let mut files = package.files
+            files["src/main.hd"] = main
+            write_tree!(base, &files)?
+        let mut samples: List[List[f64]] = [[], [], [], [], [], [], [], [], []]
+        for repeat in +0..3:
+            for step in +0..3:
+                index := (repeat + step) % 3
+                jobs := [1, 2, 4][index]
+                using! dirs = Directories::new(keep)
+                copy := dirs.copy!(base, "build")?
+                cache := dirs.create!("cache")?
+                cwd := if project == "num-hd": copy.join("bench") else: copy
+                settle!(&[copy])?
+                for phase in 0..phases.len():
+                    if phases[phase] == "edit":
+                        path := cwd.join(if project == "num-hd": "src/main.hd" else: "src/m000.hd")
+                        text := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+                        next := if project == "num-hd":
+                            changed(text, false)?
+                        else:
+                            text.replacen("let bump = +1", "let bump = +2", 1)
+                        if next == text:
+                            return .Err(.Host("missing body edit in $project"))
+                        write_text!(path, next).map_err(fn(error): ToolError.Host("$error"))?
+                    args := ["build", "--jobs=$jobs"]
+                    let environment: List[(string, string?)] = [("HD_CACHE", .Some(string(cache)))]
+                    start := monotonic()
+                    output := capture!(hd, &args, cwd, &environment, seconds=150)?
+                    ms := f64(elapsed(start).as_milliseconds())
+                    if (failure := problem(&output, 150, "$project build")?).is_some():
+                        return .Err(.Host(failure.expect("failed build")))
+                    samples[index * 3 + phase].push(ms)
+        for index in +0..3:
+            jobs := [1, 2, 4][index]
+            for phase in 0..phases.len():
+                label := phases[phase]
+                one := percentile(&samples[phase])
+                time := percentile(&samples[index * 3 + phase])
+                if time <= 0.0 || one <= 0.0:
+                    return .Err(.Host("unresolved build duration for $project"))
+                rows.push(
+                    Target {
+                        metric: "parallel-speedup",
+                        name: "$project dev build, $label, $jobs workers",
+                        value: format(time, "ms"),
+                        status: "pass",
+                        target: "successful completion",
+                        note: .Some("median of 3, ${multiple(one / time)} vs 1 worker"),
+                    },
+                )
+    .Ok(rows)

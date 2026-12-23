@@ -1,7 +1,7 @@
 {
   "edit-latency": {
     "pillar": 1,
-    "summary": "one-function edit in a 10k-line package, then hd check; p50/p95 over 20 edits",
+    "summary": "hd check p50/p95 for 20 body and 20 public signature edits on a 10k-line package",
     "task": "edit-latency"
   },
   "cold-check": {
@@ -9,9 +9,14 @@
     "summary": "cold hd check of a 10k-line package, median of 3 fresh copies",
     "task": "cold-check"
   },
+  "build-latency": {
+    "pillar": 1,
+    "summary": "cold, warm and edited dev builds of the pinned num-hd bench executable",
+    "task": "build-latency"
+  },
   "test-latency": {
     "pillar": 1,
-    "summary": "edit, then hd test --filter for one test case in a 10k-line package; median of 5",
+    "summary": "full num-hd workspace tests cold, warm and edited, plus a generated filtered edit",
     "task": "test-latency"
   },
   "mistakes": {
@@ -81,7 +86,7 @@
   },
   "long-session": {
     "pillar": 2,
-    "summary": "RSS across 1,000 REPL inputs on the session API (in-process, cargo test)",
+    "summary": "weekly retained and peak RSS across 1,000 REPL inputs on the session API (in-process, cargo test)",
     "task": "long-session"
   },
   "startup": {
@@ -91,7 +96,7 @@
   },
   "concurrency": {
     "pillar": 2,
-    "summary": "N = 1, 4, 16 (64 with --max) concurrent hd check: p95 latency and total CPU",
+    "summary": "N = 1, 4, 16 (64 with --max) concurrent hd check: same and distinct edits, p95 latency, throughput and CPU per check",
     "task": "concurrency"
   },
   "disk": {
@@ -101,12 +106,12 @@
   },
   "parallel-speedup": {
     "pillar": 2,
-    "summary": "check of the 50k-line package with 1 thread against all cores",
+    "summary": "daily 50k check and weekly 1, 2 and 4 worker dev builds across three projects and phases",
     "task": "parallel-speedup"
   },
   "cache-contention": {
     "pillar": 2,
-    "summary": "8 processes filling one cache at once: no corruption, each entry computed once",
+    "summary": "8 concurrent checks: cache integrity, pack bytes and modules checked cold and warm",
     "task": "cache-contention"
   },
   "cache-growth": {
@@ -125,33 +130,33 @@
     "task": "fetch-dedup"
   },
   "proptest-perf": {
-    "pillar": 3,
+    "pillar": 1,
     "summary": "property-test cases per second with derived Arbitrary, and time to shrink a failure",
     "task": "proptest-perf"
   },
   "unit-test-perf": {
-    "pillar": 3,
+    "pillar": 1,
     "summary": "hd test of 1,000 generated unit tests, warm, and the overhead per test",
     "task": "unit-test-perf"
   },
   "integration-test-perf": {
-    "pillar": 3,
-    "summary": "setup cost per integration test program and per doc test; growth in programs",
+    "pillar": 1,
+    "summary": "fitted startup and marginal cost per integration program and doc test",
     "task": "integration-test-perf"
   },
   "runtime": {
     "pillar": 3,
-    "summary": "microbenchmarks of user programs: median and spread, against Node",
+    "summary": "rotating native workloads on Wasmtime vs Go and Rust, with output validation",
     "task": "runtime"
   },
   "allocations": {
     "pillar": 3,
-    "summary": "bytes allocated per iteration of counted, list and map loops and an iterator chain (V8 heap stats)",
+    "summary": "guest allocation events per iteration in loops and iterator chains (checked audit runtime only)",
     "task": "allocations"
   },
   "size-startup-heap": {
     "pillar": 3,
-    "summary": "release Wasm size, start to first output, and peak heap against Node",
+    "summary": "release Wasm size, start to first output, and incremental peak process RSS against Node",
     "task": "size-startup-heap"
   },
   "host-call-overhead": {

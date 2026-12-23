@@ -74,16 +74,27 @@ pub fn run!(
             },
         )
     else:
-        doc := capture!(hd, &["doc", "m001.Item1"], package_dir.path, &environment)?
-        results.push(
-            if doc.status == .Some(0) && !doc.timed_out:
-                judged("hd doc of a data type", 1000, (doc.stdout + doc.stderr).len())
-            else:
-                failed("hd doc of a data type", 1000, "hd doc failed: ${first_lines(&doc)?}")
-        )
+        # The generated leaf modules aren't exported by the package root.
+        for (name, label, declaration, field) in [
+            ("m001.Item1", "hd doc of a data type", "struct Item1", "price: i64"),
+            ("m001.Status1", "hd doc of a payload enum", "enum Status1", "Shipped("),
+        ]:
+            doc := capture!(hd, &["doc", "--private", name], package_dir.path, &environment)?
+            results.push(
+                if doc.status == .Some(0)
+                && !doc.timed_out
+                && doc.stdout.contains(declaration)
+                && doc.stdout.contains(field):
+                    judged(label, 1000, (doc.stdout + doc.stderr).len())
+                else:
+                    failed(label, 1000, "missing $name: ${first_lines(&doc)?}")
+            )
     text := capture!(hd, &["test", "--filter", filter], package_dir.path, &environment)?
     results.push(
-        if text.status != .Some(0) && !text.timed_out:
+        if text.status == .Some(1)
+        && !text.timed_out
+        && (text.stdout + text.stderr).contains(filter)
+        && (text.stdout + text.stderr).contains("1 failed"):
             judged("one failing hd test, text", 800, (text.stdout + text.stderr).len())
         else:
             failed("one failing hd test, text", 800, "expected one failure: ${first_lines(&text)?}")
@@ -99,6 +110,14 @@ pub fn run!(
             (
                 item.get("kind").and_then(fn(value): value.as_text()) == .Some("test")
                 && item.get("outcome").and_then(fn(value): value.as_text()) == .Some("failed")
+                && item.get("name")
+                    .and_then(fn(value): value.as_text())
+                    .map(fn(name): name.contains(filter))
+                    .unwrap_or(false)
+                && item.get("message")
+                    .and_then(fn(value): value.as_text())
+                    .map(fn(message): !message.is_empty())
+                    .unwrap_or(false)
             )
         )
     results.push(
@@ -117,7 +136,16 @@ pub fn run!(
     )?
     diagnostic := records(checked.stdout)?
         .find(fn(item):
-            item.get("kind").and_then(fn(value): value.as_text()) == .Some("diagnostic")
+            (
+                item.get("kind").and_then(fn(value): value.as_text()) == .Some("diagnostic")
+                && item.get("code").and_then(fn(value): value.as_text()) == .Some("type-mismatch")
+                && item.get("line").is_some()
+                && item.get("column").is_some()
+                && item.get("message")
+                    .and_then(fn(value): value.as_text())
+                    .map(fn(message): !message.is_empty())
+                    .unwrap_or(false)
+            )
         )
     results.push(
         record_target("one diagnostic, JSON object", 600, diagnostic, "no diagnostic object"),

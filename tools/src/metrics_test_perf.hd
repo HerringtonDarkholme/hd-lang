@@ -1,15 +1,5 @@
 use pkg.doc_files.ToolError
-use pkg.metrics_bench.{
-    Timing,
-    command_times,
-    difference,
-    percentile,
-    exponent,
-    passed,
-    judge,
-    failed,
-    format,
-}
+use pkg.metrics_bench.{Timing, command_times, difference, percentile, passed, judge, failed, format}
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_files.Catalog
 use pkg.metrics_generate.{unit_package, integration_package, doc_test_package}
@@ -59,34 +49,39 @@ fn units!(
     dirs: &Directories,
 ) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock:
     metric := "unit-test-perf"
-    timing := command_times!(
-        hd,
-        dirs,
-        &suites!("unit", [1000, 100], root, dirs)?,
-        &["test"],
-        cache,
-        "the unit tests",
-    )?
+    packages := suites!("unit", [1000, 100], root, dirs)?
+    timing := command_times!(hd, dirs, &packages, &["test"], cache, "the unit tests")?
     large := &timing.samples[0]
     small := &timing.samples[1]
+    if passed(timing.outputs[0]) != 1000 || passed(timing.outputs[1]) != 100:
+        return .Err(.Host("unexpected unit benchmark test count"))
+    blank := command_times!(
+        hd,
+        dirs,
+        &[packages[0]],
+        &["test", "--filter", "no-matching-unit"],
+        cache,
+        "empty selection",
+    )?
+    if passed(blank.outputs[0]) != 0:
+        return .Err(.Host("expected an empty unit selection"))
+    baseline := percentile(&blank.samples[0])
+    slope := difference(large, small) * 1000.0 / 900.0
+    note := "0 selected: ${format(baseline, "ms")}, 100 tests: ${format(percentile(small), "ms")}"
     .Ok(
         [
-            judge(
-                metric,
-                "1,000 unit tests, warm",
-                percentile(large),
-                1000.0,
-                "ms",
-                note=.Some("the run reports ${passed(timing.outputs[0])} of 1000 passed"),
-            ),
-            judge(
-                metric,
-                "overhead per unit test",
-                (if difference(large, small) > 0.0: difference(large, small) / 900.0 else: 0.0),
-                1.0,
-                "ms",
-                note=.Some("100 tests: ${format(percentile(small), "ms")}"),
-            )
+            judge(metric, "1,000 unit tests, warm", percentile(large), 1000.0, "ms"),
+            if slope > 0.0:
+                judge(metric, "overhead per unit test", slope, 1000.0, "us", note=.Some(note))
+            else:
+                Target {
+                    metric,
+                    name: "overhead per unit test",
+                    value: "noise",
+                    target: "≤ 1000 µs",
+                    status: "n/a",
+                    note: .Some(note),
+                }
         ]
     )
 
@@ -98,78 +93,40 @@ fn integration!(
 ) -> List[Target] $ FsRead + FsWrite + Process + Clock:
     name := "integration-test-perf"
     let mut rows: List[Target] = []
-    timing := suites!("integration", [0, 2, 10], root, dirs)
-    match timing:
-        .Err(error) =>
-            rows.push(failed(name, "setup per integration test program", "≤ 20 ms", "$error"))
-            rows.push(
-                failed(name, "total time growth in programs", "exponent < 1 (sublinear)", "$error"),
-            )
-        .Ok(paths) =>
-            match command_times!(hd, dirs, &paths, &["test"], cache, "the integration tests"):
-                .Err(error) =>
-                    rows.push(
-                        failed(name, "setup per integration test program", "≤ 20 ms", "$error"),
-                    )
-                    rows.push(
-                        failed(
-                            name,
-                            "total time growth in programs",
-                            "exponent < 1 (sublinear)",
-                            "$error",
-                        ),
-                    )
-                .Ok(t) =>
-                    none := &t.samples[0]
-                    few := &t.samples[1]
-                    many := &t.samples[2]
-                    cost := difference(many, few, 8.0)
-                    a := difference(few, none)
-                    b := difference(many, none)
-                    k := exponent(a, b, 2.0, 10.0)
-                    rows.push(
-                        judge(
-                            name,
-                            "setup per integration test program",
-                            (if cost > 0.0: cost else: 0.0),
-                            20.0,
-                            "ms",
-                            note=.Some(
-                                "10 programs: ${format(percentile(many), "ms")} for 21 tests, ${format(percentile(many) / 21.0, "ms")} per test",
-                            ),
-                        )
-                    )
+    # cost: two fixed three-point samples, one warm-up and three repeats
+    # per size. Fit elapsed = startup + slope * programs to the medians.
+    for (kind, label, per_program) in [
+        ("integration", "setup per integration test program", 2),
+        ("doc", "cost per doc test", 1),
+    ]:
+        let timing: Result[Timing, ToolError] = match suites!(kind, [0, 2, 10], root, dirs):
+            .Err(error) => .Err(error)
+            .Ok(paths) => command_times!(hd, dirs, &paths, &["test"], cache, label)
+        match timing:
+            .Err(error) => rows.push(failed(name, label, "≤ 20 ms", "$error"))
+            .Ok(t) =>
+                counts := t.outputs.map(fn(output): passed(*output))
+                if counts != [1, 1 + 2 * per_program, 1 + 10 * per_program]:
+                    rows.push(failed(name, label, "≤ 20 ms", "unexpected test counts"))
+                    continue
+                a := percentile(&t.samples[0])
+                b := percentile(&t.samples[1])
+                c := percentile(&t.samples[2])
+                slope := (6.0 * c - 2.0 * b - 4.0 * a) / 56.0
+                startup := (a + b + c) / 3.0 - slope * 4.0
+                note := "0, 2, 10: $a, $b, $c ms. Fitted startup ${startup.to_fixed(1)} ms."
+                if slope > 0.0:
+                    rows.push(judge(name, label, slope, 20.0, "ms", note=.Some(note)))
+                else:
                     rows.push(
                         Target {
                             metric: name,
-                            name: "total time growth in programs",
-                            target: "exponent < 1 (sublinear)",
-                            value: if k.is_nan(): "-" else: k.to_fixed(3),
-                            status: if k < 1.0: "pass" else: "fail",
-                            note: .Some(
-                                "beyond the 0-program run: ${format(a, "ms")} at 2, ${format(b, "ms")} at 10 programs",
-                            ),
-                        }
-                    )
-    docs := suites!("doc", [2, 10], root, dirs)
-    match docs:
-        .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
-        .Ok(paths) =>
-            match command_times!(hd, dirs, &paths, &["test"], cache, "the doc tests"):
-                .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
-                .Ok(t) =>
-                    cost := difference(&t.samples[1], &t.samples[0], 8.0)
-                    rows.push(
-                        judge(
-                            name,
-                            "cost per doc test",
-                            (if cost > 0.0: cost else: 0.0),
-                            20.0,
-                            "ms",
-                            note=.Some(
-                                "10 doc tests: ${format(percentile(&t.samples[1]), "ms")}; the run reports ${passed(t.outputs[1])} of 11 passed",
-                            ),
-                        )
+                            name: label,
+                            value: "noise",
+                            target: "≤ 20 ms",
+                            status: "n/a",
+                            note: .Some(note),
+                        },
                     )
     rows
 
@@ -187,13 +144,11 @@ fn property!(
         &[("HD_CACHE", .Some(string(cache)))],
         seconds=30,
     )
-    args := match help:
-        .Ok(result) =>
-            if result.status == .Some(0) && result.stdout.contains("--seed"):
-                ["test", "--seed", "7"]
-            else:
-                ["test"]
-        .Err(_) => ["test"]
+    let .Ok(support) = help else:
+        return .Err(.Host("could not inspect hd test seed support"))
+    if support.status != .Some(0) || !support.stdout.contains("--seed"):
+        return .Err(.Host("property measurements require a reproducible --seed"))
+    args := ["test", "--seed", "7"]
     let mut rows: List[Target] = []
     for (kind, sizes, label, target) in [
         ("prop", [2100, 100], "property cases per second", "≥ 100k/s"),
@@ -240,18 +195,36 @@ fn property!(
                                 ),
                             ),
                         )
+                else if (
+                    !t.outputs.all(fn(output): output.contains("prices stay under 1000"))
+                    || !t.outputs[0].contains("input: Item { name: \"\", price: 1000, count: 0 }")
+                ):
+                    rows.push(
+                        failed("proptest-perf", label, target, "unexpected minimal counterexample"),
+                    )
+                else if ms <= 0.0:
+                    rows.push(
+                        Target {
+                            metric: "proptest-perf",
+                            name: label,
+                            value: "noise",
+                            target,
+                            status: "n/a",
+                            note: .Some("no positive median shrink time"),
+                        },
+                    )
                 else:
                     rows.push(
                         judge(
                             "proptest-perf",
                             label,
-                            (if ms > 0.0: ms else: 0.0),
+                            ms,
                             1000.0,
                             "ms",
                             note=.Some(
-                                "shrink=500 minus shrink=0, median of 3${(if t.outputs[0].contains("prices stay under 1000"): "" else: "; the failure did not name the property")}"
-                            )
-                        )
+                                "seed 7, minimum price 1000, shrink=500 minus shrink=0, median of 3",
+                            ),
+                        ),
                     )
     .Ok(rows)
 

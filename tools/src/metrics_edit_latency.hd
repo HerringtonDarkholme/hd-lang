@@ -15,29 +15,30 @@ use std.console.eprintln
 
 NAME := "edit-latency"
 
-fn failed(note: string?) -> List[Target]:
+fn failed(note: string?, kind: string = "body") -> List[Target]:
     [for index in 0..2 => Target {
         metric: NAME,
-        name: if index == 0: "p50 check after an edit" else: "p95 check after an edit",
+        name: if index == 0: "p50 check after a $kind edit" else: "p95 check after a $kind edit",
         target: if index == 0: "≤ 50 ms" else: "≤ 200 ms",
         value: "-",
         status: "fail",
         note,
     }]
 
-fn judged(samples: List[i64]) -> List[Target]:
+fn judged(samples: List[i64], kind: string = "body") -> List[Target]:
     ordered := samples.sorted()
+    times := [for sample in &samples => "$sample"].join(", ")
     # Nearest-rank p50/p95 of the reference's twenty successful edits.
     [for index in [9, 18] => Target {
         metric: NAME,
-        name: if index == 9: "p50 check after an edit" else: "p95 check after an edit",
+        name: if index == 9: "p50 check after a $kind edit" else: "p95 check after a $kind edit",
         target: if index == 9: "≤ 50 ms" else: "≤ 200 ms",
         value: (if ordered[index] < 10:
             "${f64(ordered[index]).to_fixed(1)} ms"
         else:
             "${ordered[index]} ms"),
         status: if ordered[index] <= (if index == 9: 50 else: 200): "pass" else: "fail",
-        note: .None,
+        note: .Some("$kind edits in order (ms): $times"),
     }]
 
 fn measure!(
@@ -57,21 +58,26 @@ fn measure!(
     if (reason := problem(&warm, 60, "the warm-up check")?).is_some():
         return .Ok(failed(reason))
     editors := Editors::new()?
-    let mut samples: List[i64] = []
-    # cost: the original twenty sequential edits/checks; one selected module
-    # read/write per edit and a fixed twenty-sample sort. No whole-tree reread.
-    for index in 0..20:
-        module := &package.modules[(index * package.modules.len()) / 20]
-        path := directory.join(module.file)
-        original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
-        write_text!(path, editors.body(original)?).map_err(fn(error): ToolError.Host("$error"))?
-        start := monotonic()
-        output := capture!(hd, &["check"], directory, &environment, seconds=10)?
-        milliseconds := elapsed(start).as_milliseconds()
-        if (failure := problem(&output, 10, "check after edit ${index + 1}")?).is_some():
-            return .Ok(failed(failure))
-        samples.push(milliseconds)
-    .Ok(judged(samples))
+    let mut results: List[Target] = []
+    # cost: two fixed cohorts of twenty edits each, one file and check per
+    # edit. Body and API changes hit the same module indices.
+    for kind in ["body", "signature"]:
+        let mut samples: List[i64] = []
+        for index in 0..20:
+            module := &package.modules[(index * package.modules.len()) / 20]
+            path := directory.join(module.file)
+            original := read_text!(path).map_err(fn(error): ToolError.Host("$error"))?
+            edit := if kind == "body": editors.body(original)? else: editors.signature(original)?
+            write_text!(path, edit).map_err(fn(error): ToolError.Host("$error"))?
+            start := monotonic()
+            output := capture!(hd, &["check"], directory, &environment, seconds=10)?
+            milliseconds := elapsed(start).as_milliseconds()
+            if (failure := problem(&output, 10, "check after $kind edit ${index + 1}")?).is_some():
+                results.extend(failed(failure, kind))
+                return .Ok(results)
+            samples.push(milliseconds)
+        results.extend(judged(samples, kind))
+    .Ok(results)
 
 pub fn run!(
     root: Path,

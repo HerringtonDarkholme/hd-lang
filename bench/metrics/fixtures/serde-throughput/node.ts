@@ -2,6 +2,13 @@
 declare function measure(body: () => void): number[];
 export {};
 
+// The collector compares one operation per pair. Timing its siblings here
+// would discard those samples and warm unrelated operations.
+const selected = process.argv[2];
+function sample(operation: string, body: () => void) {
+  return selected === operation ? measure(body) : [];
+}
+
 type Order = {
   id: number;
   customer: string;
@@ -28,12 +35,12 @@ for (let i = 0; i < 200; i++) {
 const text = JSON.stringify(orders);
 const REPS = 50;
 let sink = 0;
-const encode = measure(() => {
+const encode = sample("encode", () => {
   for (let repeat = 0; repeat < REPS; repeat++) {
     sink += JSON.stringify(orders).length;
   }
 }).map((ms) => ms / REPS);
-const decode = measure(() => {
+const decode = sample("decode", () => {
   for (let repeat = 0; repeat < REPS; repeat++) {
     sink += JSON.parse(text).length;
   }
