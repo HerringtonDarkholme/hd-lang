@@ -1,0 +1,32 @@
+# @dump: wat
+# @build: release tests
+# expected: as `hd test --release` builds them, a counter below a constant
+# bound keeps `i * 31`, `(i + j) * (i + j + 1)` and each counter's `+ 1`
+# within `usize`, so none tests for overflow (#3370): each is a native
+# `i32.mul` or `i32.add`. `unbounded` keeps its test on `i * 31`, since `n`
+# may pass `u32::MAX / 31`, but not on its counter's `+ 1`, which stays
+# below `n`.
+pub fn scaled() -> usize:
+    let mut h: usize = 0
+    for i in 0..1000:
+        h = h ^ (i * 31)
+    h
+
+pub fn triangle() -> usize:
+    let mut h: usize = 0
+    for i in 0..2800:
+        for j in 0..2800:
+            h = h ^ ((i + j) * (i + j + 1) / 2)
+    h
+
+pub fn unbounded(n: usize) -> usize:
+    let mut h: usize = 0
+    for i in 0..n:
+        h = h ^ (i * 31)
+    h
+
+tests:
+    it("hashes counters"):
+        assert_equal(scaled() > 0, true)
+        assert_equal(triangle() > 0, true)
+        assert_equal(unbounded(4), 0 ^ 31 ^ 62 ^ 93)

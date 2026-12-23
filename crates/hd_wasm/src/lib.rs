@@ -1645,8 +1645,10 @@ fn const_globals(
 }
 
 /// Whether the item at `path` is in a runtime module, `std.rt` or one
-/// under it (`module.rt.std-only`).
-fn runtime_item(path: &str) -> bool {
+/// under it (`module.rt.std-only`), whose arithmetic wraps in every
+/// profile.
+#[must_use]
+pub fn runtime_item(path: &str) -> bool {
     ["std/rt/", "std/rt."].iter().any(|p| path.starts_with(p))
 }
 

@@ -8,7 +8,10 @@
 //! proof here does.
 //!
 //! In release, each signed `/` and `%` whose operands an integer range
-//! proof shows nonnegative divides unsigned ([`signs`], #2922).
+//! proof shows nonnegative divides unsigned ([`signs`], #2922). Where
+//! arithmetic is checked, each integer `+`, `-`, `*` and unary `-` whose
+//! exact result the same proof keeps within its type loses its overflow
+//! check ([`PrimOp::EXACT`], #3370).
 //!
 //! In release, a loop that writes no memory then reads each load through
 //! a reference once before it, and loses each `if i >= n: panic` guard
@@ -83,6 +86,22 @@ pub trait Cx {
     fn room_pointer(&self, _b: &Body, _word: u32) -> bool {
         false
     }
+    /// Whether `b`'s integer `+`, `-`, `*` and unary `-` panic on overflow
+    /// (`types.arith.checked`) rather than wrap: a debug or test build,
+    /// outside the runtime modules, whose arithmetic always wraps.
+    /// A value after such an operation is then its exact result.
+    fn checked_arithmetic(&self, _b: &Body) -> bool {
+        false
+    }
+    /// The largest value field `k` of a value of type `t` can hold, where a
+    /// library invariant bounds it below its type's range; `None` for any
+    /// other field. A `List[T]`'s `len` is at most its capacity, whose
+    /// room of `size_of[T]()` bytes each fits the heap (`std.rt.memory`'s
+    /// `room`), as Rust's `RawVec` keeps a capacity of at most `isize::MAX`
+    /// bytes.
+    fn field_max(&self, _t: Ty, _k: u32) -> Option<u64> {
+        None
+    }
 }
 
 /// Clears the bounds check of each access `b` proves in range.
@@ -96,11 +115,19 @@ pub trait Cx {
 /// The splice of the header statements failing, a malformed body.
 pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     let mut proven = Vec::new();
-    let divides = release && signs::divides(b);
-    let facts = (divides || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
+    let (divides, sums) = if release {
+        signs::census(b)
+    } else {
+        (false, false)
+    };
+    // Checked arithmetic's proofs read the profile, and a runtime module
+    // wraps in every profile, so ask only for a body with something to
+    // prove.
+    let checked = sums && cx.checked_arithmetic(b);
+    let facts = (divides || checked || b.tags.contains(&Tag::Loop)).then(|| BodyFacts::new(b));
     if let Some(f) = &facts {
-        if divides {
-            signs::run(b, f);
+        if divides || checked {
+            signs::run(b, f, cx, divides, checked);
         }
         for l in (0..b.len()).filter(|&l| b.tags[l] == Tag::Loop) {
             let sub = f.topo.sub[l];
@@ -265,6 +292,9 @@ struct Induction {
     cond: u32,
     /// The store of `i + 1`.
     step: u32,
+    /// The `i + 1` it stores, which cannot overflow: `i` is below a bound
+    /// of its own type.
+    increment: u32,
     /// The bound's source.
     len: u32,
 }
@@ -577,10 +607,18 @@ impl Lists<'_> {
         (ty == usize_ty()).then_some(bits & 0xffff_ffff)
     }
 
+    /// Whether `r` is a `tag` instruction of operation word `op`; a
+    /// `Prim`'s, past the bits a proof sets ([`PrimOp::from_u32`]).
     fn is_op(&self, r: u32, tag: Tag, op: u32) -> bool {
-        Ref(r).as_inst().is_some()
-            && self.b.tags[r as usize] == tag
-            && self.b.data[r as usize][0] == op
+        if Ref(r).as_inst().is_none() || self.b.tags[r as usize] != tag {
+            return false;
+        }
+        let word = self.b.data[r as usize][0];
+        if tag == Tag::Prim {
+            PrimOp::from_u32(word).is_some_and(|w| w as u32 == op)
+        } else {
+            word == op
+        }
     }
 
     /// Whether read `i` projects a struct or newtype field of a value.
@@ -827,7 +865,7 @@ impl Lists<'_> {
         let b = self.b;
         let i = Ref(v).as_inst()?.0 as usize;
         let [r, one] = match b.tags[i] {
-            Tag::Prim if b.data[i][0] == PrimOp::Sub as u32 => {
+            Tag::Prim if PrimOp::from_u32(b.data[i][0]) == Some(PrimOp::Sub) => {
                 *b.record(b.data[i][1]).first_chunk::<2>()?
             }
             // A call's record ends with three words past its arguments.
@@ -1767,5 +1805,98 @@ mod tests {
                     && body.data[i][0] == PrimOp::Ge as u32
                     && body.record(body.data[i][1]).len() == 1)
         );
+    }
+
+    /// [`Facts`] where `+`, `-` and `*` panic on overflow.
+    struct Checked;
+    impl Cx for Checked {
+        fn tracked(&self, ty: Ty) -> bool {
+            Facts.tracked(ty)
+        }
+        fn load_name(&self) -> Symbol {
+            Facts.load_name()
+        }
+        fn tuple(&self, ty: Ty) -> bool {
+            Facts.tuple(ty)
+        }
+        fn ref_target(&self, ty: Ty) -> Option<(Ty, bool)> {
+            Facts.ref_target(ty)
+        }
+        fn intrinsic(&self, callee: &Callee) -> Option<String> {
+            Facts.intrinsic(callee)
+        }
+        fn call_writes(&self, callee: &Callee) -> bool {
+            Facts.call_writes(callee)
+        }
+        fn checked_arithmetic(&self, _: &Body) -> bool {
+            true
+        }
+    }
+
+    /// `k` loops one after another, `i = 0; while i < 1000: i * 31;
+    /// i * 31 + p; i += 1`, `p` a parameter. Each loop's product, sum and
+    /// increment, in that order.
+    fn scaled_loops(k: usize) -> (Body, Vec<[u32; 3]>) {
+        let mut b = build();
+        let root = b.open_block();
+        let p = local(&mut b, usize_ty());
+        let zero = b.const_value(usize_ty(), 0);
+        let one = b.const_value(usize_ty(), 1);
+        let bound = b.const_value(usize_ty(), 1000);
+        let scale = b.const_value(usize_ty(), 31);
+        let mut ops = Vec::new();
+        for _ in 0..k {
+            let index = b.local(usize_ty(), Symbol::NONE, local_flags::ASSIGNED, AT);
+            b.set(index, zero, AT);
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let current = b.get(index, ReadMode::Copy, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[current, bound], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), condition);
+            let at = b.get(index, ReadMode::Copy, usize_ty(), AT);
+            let product = b.prim(PrimOp::Mul as u32, &[at, scale], usize_ty(), AT);
+            let param = b.get(p, ReadMode::Copy, usize_ty(), AT);
+            let sum = b.prim(PrimOp::Add as u32, &[product, param], usize_ty(), AT);
+            let before = b.get(index, ReadMode::Copy, usize_ty(), AT);
+            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+            b.set(index, step, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            b.close_loop(lp, block, Ty::VOID, AT);
+            ops.push([product.0, sum.0, step.0]);
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        (finish(b, root), ops)
+    }
+
+    /// A counter below a constant bound keeps `i * 31` and `i + 1` within
+    /// `usize`, so neither keeps its overflow check; a sum with a
+    /// parameter may overflow and keeps it (#3370). Four times the loops
+    /// cost about four times the work: the ranges are decided once per
+    /// body, and each operation reads its operands' once.
+    #[test]
+    fn counter_arithmetic_below_a_constant_bound_is_exact_in_linear_work() {
+        let mut work = Vec::new();
+        for k in [16, 64] {
+            let (mut body, ops) = scaled_loops(k);
+            let before = body.len();
+            let ((), scanned) = count_scans(|| run(&mut body, &Checked, true).expect("no splice"));
+            work.push(scanned);
+            assert_eq!(body.len(), before, "nothing is spliced");
+            for [product, sum, step] in ops {
+                let exact = |r: u32| PrimOp::exact(body.data[r as usize][0]);
+                assert!(exact(product), "{k} loops: i * 31");
+                assert!(!exact(sum), "{k} loops: i * 31 + p");
+                assert!(exact(step), "{k} loops: i + 1");
+            }
+            // Wrapping arithmetic marks nothing: its checks are not there.
+            let (mut body, ops) = scaled_loops(k);
+            run(&mut body, &Facts, true).expect("no splice");
+            assert!(
+                ops.iter()
+                    .flatten()
+                    .all(|&r| !PrimOp::exact(body.data[r as usize][0]))
+            );
+        }
+        assert!(work[1] <= 4 * work[0] + 64, "{work:?}");
     }
 }

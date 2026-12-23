@@ -520,6 +520,11 @@ pub(super) struct CopyFacts {
     normal: hd_types::solver::ConcreteNorm,
 }
 
+/// The most bytes `std.rt.memory`'s `room` allows a room: a list's length
+/// is at most this over its element size ([`hd_opt::prove::Cx::field_max`]).
+/// `room_bytes_match_std` fails when std's limit differs.
+const ROOM_BYTES: u64 = 0xfffe_0000;
+
 /// The check proofs' type and call facts (`hd_opt::prove`), from the
 /// backend's layout and the call record.
 impl hd_opt::prove::Cx for Env<'_> {
@@ -579,6 +584,22 @@ impl hd_opt::prove::Cx for Env<'_> {
     }
     fn vector_lanes(&self, t: Ty) -> Option<u32> {
         Some(self.lane_shape(t)?.lanes)
+    }
+    fn checked_arithmetic(&self, b: &Body) -> bool {
+        !self.run.gates.reads(Step::Prove, Release)
+            && !hd_wasm::runtime_item(&self.run.names().path(b.item))
+    }
+    fn field_max(&self, t: Ty, k: u32) -> Option<u64> {
+        let list = self.run.known.list;
+        let elem = self.run.pool.sole_arg(self.strip(t), list)?;
+        let hd_resolve::ItemData::Struct(fields, _) = &self.p.items.get(list)?.data else {
+            return None;
+        };
+        if self.run.names().text(fields.get(k as usize)?.name) != "len" {
+            return None;
+        }
+        let size = hd_layout::mem(&self.run.pool, self, elem).ok()?.size;
+        (size > 0).then(|| ROOM_BYTES / u64::from(size))
     }
 }
 
@@ -6790,5 +6811,38 @@ impl CleanupEnv for Env<'_> {
     }
     fn dead_access(&self, b: &Body, word: u32) -> bool {
         self.checked_dead_access(b, word)
+    }
+}
+
+#[cfg(test)]
+mod room_bytes_tests {
+    /// The range proofs bound a list's length by [`super::ROOM_BYTES`]; std's
+    /// `room` is what enforces it. A change to either side alone fails here,
+    /// rather than leave a proof that removes a check which can fire.
+    #[test]
+    fn room_bytes_match_std() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/memory.hd");
+        let text = std::fs::read_to_string(path).expect("std's memory module");
+        let start = text.find("pub fn room(").expect("std.rt.memory has `room`");
+        // The function's body: its indented lines, up to the next item.
+        let body = text[start..]
+            .lines()
+            .skip(1)
+            .take_while(|l| l.is_empty() || l.starts_with(' '))
+            .collect::<Vec<_>>();
+        let limits: Vec<u64> = body
+            .iter()
+            .filter_map(|l| l.trim().strip_prefix("if bytes > "))
+            .filter_map(|rest| rest.strip_suffix(':'))
+            .map(|hex| {
+                let digits = hex.trim_start_matches("0x").replace('_', "");
+                u64::from_str_radix(&digits, 16).expect("a hexadecimal byte limit")
+            })
+            .collect();
+        assert_eq!(
+            limits,
+            [super::ROOM_BYTES],
+            "`room` must refuse more than ROOM_BYTES bytes, in one `if bytes > LIMIT:` test"
+        );
     }
 }

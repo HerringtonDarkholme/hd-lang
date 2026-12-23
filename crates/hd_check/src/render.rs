@@ -361,6 +361,9 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                         if hd_tir::ir::PrimOp::nonneg(word) {
                             ops.push("nonneg".into());
                         }
+                        if hd_tir::ir::PrimOp::exact(word) {
+                            ops.push("exact".into());
+                        }
                     }
                     Op::Meta
                         if tag == Tag::Intrinsic

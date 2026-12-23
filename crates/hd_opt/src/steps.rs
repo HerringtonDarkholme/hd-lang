@@ -222,7 +222,7 @@ steps! {
     /// What the body's code says of its parameters.
     Summarize: Own, gate [Flag(flags::SUMMARIES)], reads [], Always;
     /// Bounds checks proved in range.
-    Prove: Own, gate [], reads [Flag(flags::RELEASE_PROOFS)], Always;
+    Prove: Own, gate [], reads [Flag(flags::RELEASE_PROOFS), Release], Always;
     /// Conditional updates and two-way values as selects.
     Select: Own, gate [Flag(flags::SELECT)], reads [Release], Always;
     /// The owned verifier on the passes' output.
