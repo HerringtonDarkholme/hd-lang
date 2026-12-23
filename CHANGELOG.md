@@ -1,5 +1,1357 @@
 # Changelog
 
+## v0.0.13 — 2026-12-23
+
+Changes since v0.0.12.
+
+### Breaking
+
+- Retired `lex.doc.module` (lang/01-lexical-structure.md).
+- Retired `grammar.annot.alias-no-decorator` (lang/02-grammar.md).
+- Retired `types.literal.local.obligation.single` (lang/04-type-system.md).
+- Retired `trait.error.reference-source.counted` (lang/09-traits.md).
+- Retired `ref.local.pointer` (lang/13-values-and-references.md).
+- Retired `ref.dep.origin.counted` (lang/13-values-and-references.md).
+- Retired `ref.dep.origin.lend` (lang/13-values-and-references.md).
+- Retired `ref.result.path.counted` (lang/13-values-and-references.md).
+- Retired `annot.decorator.no-module` (lang/14-annotations.md).
+- Retired `std-iter.double-ended.concrete-rev` (std/iter.md).
+- Retired `cli.doc.package` (cli/command-line.md).
+- Retired `cli.doc.workspace` (cli/command-line.md).
+- Retired `cli.doc.items` (cli/command-line.md).
+- Retired `cli.doc.private` (cli/command-line.md).
+- Retired `cli.doc.reexport` (cli/command-line.md).
+- Retired `cli.doc.dir` (cli/command-line.md).
+- Retired `cli.doc.html` (cli/command-line.md).
+- Retired `cli.doc.page` (cli/command-line.md).
+- Retired `cli.doc.item` (cli/command-line.md).
+- Retired `cli.doc.signature` (cli/command-line.md).
+- Retired `cli.doc.impls` (cli/command-line.md).
+
+### [#2994](https://github.com/HerringtonDarkholme/hd-lang/issues/2994) Remove the derived inline budget: one inline policy for all code
+
+- Price shared reference inputs alike in the TIR inliner (`bf84f74cf`).
+
+### [#3174](https://github.com/HerringtonDarkholme/hd-lang/issues/3174) False conflicting-access names a reference bound after the reassignment
+
+- Count a binding's store before a read on every path as ending its hold (#3174) (`e3f68dc37`).
+
+### [#3176](https://github.com/HerringtonDarkholme/hd-lang/issues/3176) route-search runs 1.65x Rust on .cwasm
+
+- Choose the larger heap child with an index offset (`c025f200f`).
+
+### [#3177](https://github.com/HerringtonDarkholme/hd-lang/issues/3177) regex-scan runs 1.74x Rust on .cwasm
+
+- Seek a required inner byte before running the regex DFA (`d6f922c23`).
+
+### [#3175](https://github.com/HerringtonDarkholme/hd-lang/issues/3175) hd fmt replaces a symlinked source file with a formatted copy
+
+- Preserve symlinks when hd fmt rewrites a source file (`35cb3acef`).
+
+### [#3178](https://github.com/HerringtonDarkholme/hd-lang/issues/3178) brainfuck runs 1.71x Rust on .cwasm
+
+- Use direct Wasm branches below four jump-table entries (`cc4aad8f9`).
+
+### [#3179](https://github.com/HerringtonDarkholme/hd-lang/issues/3179) langarena-life runs 1.65x Rust on .cwasm
+
+- Inline a private loop leaf at its only loop call (#3179) (`e78d97121`).
+
+### [#3181](https://github.com/HerringtonDarkholme/hd-lang/issues/3181) structure-walk runs 1.6x Rust on .cwasm (2.2x by instructions)
+
+- Borrow the signup throughout structure-walk validation (`c65c39773`).
+
+### [#3182](https://github.com/HerringtonDarkholme/hd-lang/issues/3182) awfy-havlak runs 1.6x Rust on .cwasm (1.9x by instructions)
+
+- Match Havlak's vector growth and dense storage to Rust (`f495ad0e0`).
+
+### [#3184](https://github.com/HerringtonDarkholme/hd-lang/issues/3184) Count fresh strings without the block_of owner lookup
+
+- Count fresh buffers through known payload starts in Wasm (`47adc44e0`).
+
+### [#3185](https://github.com/HerringtonDarkholme/hd-lang/issues/3185) Derived code runs within 1.2x of hand-written for every template: fold facts and inline closed Structure walks
+
+- Specialize repeated walker hooks and fold literal member facts (`ffc146564`).
+- Specialize validation rules and trim nested Structure walks (`9a4260936`).
+- Stop validation lookups when every attached fact has matched (`bdfb3470a`).
+
+### [#3187](https://github.com/HerringtonDarkholme/hd-lang/issues/3187) list-sort runs 2.4x MoonBit: insertion-sort loop checks
+
+- Prove descending list indices and carry adjacent element addresses (`4ede9db0a`).
+
+### [#3191](https://github.com/HerringtonDarkholme/hd-lang/issues/3191) Range analysis panics on products of unconstrained u64 operands
+
+- Keep wide products conservative in integer range analysis (`467ece2a4`).
+
+### [#3192](https://github.com/HerringtonDarkholme/hd-lang/issues/3192) Inlining a boxed Map write in Drop triggers a false borrow conflict
+
+- Carry a receiver loan through nested inlined parameters (`6ddc4c50c`).
+
+### [#3188](https://github.com/HerringtonDarkholme/hd-lang/issues/3188) integer-map-count runs 2.3x MoonBit: Map get and insert
+
+- Inline Map probes and replace only the matched value (`a67dd2667`).
+- Inline the Map assignment boundary after loan forwarding (`40b20b8f2`).
+
+### [#3183](https://github.com/HerringtonDarkholme/hd-lang/issues/3183) json runs 1.87x Rust by cycles: the JSON format layer's frames and layout
+
+- Reuse the JSON delimiter peek and save reused frames together (`deca863df`).
+
+### [#3193](https://github.com/HerringtonDarkholme/hd-lang/issues/3193) json runs 1.86x Rust: path tracking, rollback trail and field dispatch in the format layer
+
+- Inline the plain data field read and share the general member hook (`fb827b7f6`).
+
+### [#3194](https://github.com/HerringtonDarkholme/hd-lang/issues/3194) plb2-sudoku runs 1.54x Rust: attribute the hot loop and close the gap generally
+
+- wasm: test wrapping counters against the original narrow load (`b13513e3a`).
+
+### [#3196](https://github.com/HerringtonDarkholme/hd-lang/issues/3196) Specialize derived walks against their concrete visitor's hooks (json 1.83x Rust)
+
+- opt: specialize the next concrete visitor hook in derived walks (`962a928eb`).
+- opt: charge each repeated visitor hook against the copy budget (`b6f686cdc`).
+
+### [#3197](https://github.com/HerringtonDarkholme/hd-lang/issues/3197) json runs 1.76x Rust: split the JSON writer's 17% into its parts and remove them generally
+
+- json: write single-byte delimiters directly to the text room (`c3e8b1777`).
+
+### [#3198](https://github.com/HerringtonDarkholme/hd-lang/issues/3198) Derived Clone runs 1.68x a hand-written clone (inventory): fold the structural build
+
+- Specialize ordered Structure builds into counted cursor loops (`f39bd9cc4`).
+
+### [#3189](https://github.com/HerringtonDarkholme/hd-lang/issues/3189) hd doc: re-exports show their summary, items group by kind, signature types link
+
+- Group hd doc entries and link signature types (`0505ac1dd`).
+- Skip signature indexing for standalone std lookups (`232d1bda1`).
+
+### [#3201](https://github.com/HerringtonDarkholme/hd-lang/issues/3201) Derived builds of enums and nested derives run 1.37–1.74x hand-written
+
+- Select structural variants once and specialize one nested derive (`5d093b347`).
+
+### [#3203](https://github.com/HerringtonDarkholme/hd-lang/issues/3203) hd doc layout: content first, rustdoc sidebar kinds, derived impls last, signature as the method heading
+
+- Lead hd doc pages with declarations and use signature headings (`f0e8af156`).
+- Match module declaration order to the documentation outline (`0c6028601`).
+- Refresh the std example inventory for method headings (`dfe1dc785`).
+
+### [#3204](https://github.com/HerringtonDarkholme/hd-lang/issues/3204) Website hosts std's hd doc pages (like docs.rs); spec reference stays, collapsed
+
+- Publish checked standard library pages with hd doc --std (`9ddd4b183`).
+
+### [#3199](https://github.com/HerringtonDarkholme/hd-lang/issues/3199) Cold spills write only saved values, then turn cold_spill on for Wasmtime
+
+- Omit cell headers on loop-local stack slots with static drops (`a14276b2c`).
+
+### [#3205](https://github.com/HerringtonDarkholme/hd-lang/issues/3205) Site std sidebar: module hierarchy instead of a flat list; hide internal modules
+
+- Group std modules in the sidebar and fold trait declarations (`1950cd008`).
+- Publish visible modules and inline hidden re-exports (`0391c1b0d`).
+- Use the checker's visibility result for documentation pages (`b10fdbd7b`).
+
+### [#3200](https://github.com/HerringtonDarkholme/hd-lang/issues/3200) Return a reference made through a pointer: the loan travels to the caller (Rc<RefCell<T>>)
+
+- Keep counted pointer loans through dependent returns (`31337a562`).
+- Only transfer guards for results with exposed borrow slots (`7155b2723`).
+
+### [#3207](https://github.com/HerringtonDarkholme/hd-lang/issues/3207) Docs: returning a reference through a pointer, and the borrow-conflict panic (skill and guide)
+
+- Show when a returned reference through a box stops borrowing (`d75e6087a`).
+
+### [#3208](https://github.com/HerringtonDarkholme/hd-lang/issues/3208) Inferred top-level bindings can store local references
+
+- Check inferred top-level references against static storage (`409a9f4ee`).
+- Preserve the source of lifetime arguments through chained calls (`b586738ad`).
+
+### [#3209](https://github.com/HerringtonDarkholme/hd-lang/issues/3209) A getter on a global can pass a local borrow as static
+
+- Check dependent call results at every static destination (`8f1f90c31`).
+
+### [#3211](https://github.com/HerringtonDarkholme/hd-lang/issues/3211) Site std pages: implement the owner's doc page mockup (sidebar groups, method filter, per-type outline)
+
+- Group std outlines by type and filter methods on module pages (`e49afa719`).
+
+### [#3206](https://github.com/HerringtonDarkholme/hd-lang/issues/3206) Field read from a boxed list element loses its value at last use
+
+- Keep a collection alive through a read of its element's fields (`36fdf6eb4`).
+
+### [#3215](https://github.com/HerringtonDarkholme/hd-lang/issues/3215) hd doc for every package: top-level module index, the mockup's design, one typography across the site
+
+- Align std overview and item lists and share local site fonts (`24d6238db`).
+- Render package-wide module indexes and outlines in hd doc (`a2eb945d5`).
+- Link one stylesheet and script per hd doc output directory (`09b0e8d27`).
+
+### [#3218](https://github.com/HerringtonDarkholme/hd-lang/issues/3218) HTTP server: early rejections (431 and others) are lost to a TCP reset on Windows; use a lingering close
+
+- Drain unread HTTP uploads after the response FIN (`6abcf24b5`).
+
+### [#3319](https://github.com/HerringtonDarkholme/hd-lang/issues/3319) hd doc: the generator writes the approved static pages
+
+- Generate hd doc pages from the approved static templates (`8ce162f1e`).
+- Refresh the generated contract reference for #3319 (`18af245a0`).
+- Skip method-name indexing when a declaration has no inline anchors (`92ce3db1b`).
+- Sync the contract example inventory with the generated reference (`caaa53358`).
+
+### [#3320](https://github.com/HerringtonDarkholme/hd-lang/issues/3320) hd doc: one query parser for search and the method filter
+
+- doc: match search and method filters against resolved type paths (`1a8a3439b`).
+
+### [#3321](https://github.com/HerringtonDarkholme/hd-lang/issues/3321) @deprecated and @experimental decorators: grammar and targets
+
+- doc and LSP: show lifecycle marks on search hits, previews and editor suggestions (`fdf31bb26`).
+
+### [#3327](https://github.com/HerringtonDarkholme/hd-lang/issues/3327) hd doc Run: send the example as written, no if true: wrapper
+
+- Run documentation examples directly in fresh inline REPL sessions (`08c77de80`).
+
+### [#3325](https://github.com/HerringtonDarkholme/hd-lang/issues/3325) REPL: a binding from an earlier input loses its type's methods
+
+- Keep the defining modules of earlier REPL binding types reachable (`c0aa60d03`).
+
+### [#3326](https://github.com/HerringtonDarkholme/hd-lang/issues/3326) REPL: an input ending in an if without else fails as a value
+
+- Run REPL conditionals without a final else as statements (`3b052b0f5`).
+
+### [#3274](https://github.com/HerringtonDarkholme/hd-lang/issues/3274) Move language-rule checks out of hd_driver into hd_check
+
+- Move package diagnostics to hd_check and retain resolved inline sites (`69e04ea95`).
+- Handle declared result shapes explicitly in the opaque walker (`729e4ea88`).
+
+### [#3275](https://github.com/HerringtonDarkholme/hd-lang/issues/3275) Move TIR rewrite passes out of hd_driver
+
+- Move SIMD constructors and post-inline TIR cleanup to hd_opt (`604aec12e`).
+- Point the lowering catalog at the moved SIMD pass (`595862d17`).
+- Merge main into #3275 and retain the ordered pipeline from #3300 (`762eb0070`).
+
+### [#3276](https://github.com/HerringtonDarkholme/hd-lang/issues/3276) Wasm optimizer passes each rebuild the block structure
+
+- Share Wasm block and branch indexing across optimizer rules (`770749367`).
+
+### [#3291](https://github.com/HerringtonDarkholme/hd-lang/issues/3291) Drop the # expect: header that restates cases.tsv in 378 fixtures
+
+- Use cases.tsv as the only phase declaration for conformance fixtures (`01b15bef4`).
+
+### [#3290](https://github.com/HerringtonDarkholme/hd-lang/issues/3290) cases.tsv repeats each fixture's diagnostic or panic code
+
+- Read diagnostic and panic codes at their fixture markers (`b55baa320`).
+
+### [#3292](https://github.com/HerringtonDarkholme/hd-lang/issues/3292) examples.tsv numbers spec code blocks by hand
+
+- Classify specification examples on their opening fences (`107656a5e`).
+- Merge main's fixture marker codes into inline spec examples (`4b14de129`).
+
+### [#3306](https://github.com/HerringtonDarkholme/hd-lang/issues/3306) Generate host panic and status texts from one catalogue
+
+- Generate both hosts' panic and status messages from one catalogue (`7290a97fd`).
+
+### [#3305](https://github.com/HerringtonDarkholme/hd-lang/issues/3305) One RunEnd record decides how a run ended, mapped once
+
+- Carry one RunEnd from Node and Wasmtime to the caller (`b753935c4`).
+- Use RunEnd for suspension scenarios and native parity (`0ebf55582`).
+
+### [#3307](https://github.com/HerringtonDarkholme/hd-lang/issues/3307) One place-path table with two named overlap relations
+
+- Use the specification overlap relation for exclusive access (`e0a9f1475`).
+
+### [#3286](https://github.com/HerringtonDarkholme/hd-lang/issues/3286) Collapse the 38 metrics-*.hd tasks into one
+
+- Dispatch isolated metric groups through one metrics-native task (`b6125f72c`).
+
+### [#3289](https://github.com/HerringtonDarkholme/hd-lang/issues/3289) Integer methods in num.hd are copied once per width
+
+- Share signed and unsigned integer methods across widths (`53175cc5d`).
+
+### [#3288](https://github.com/HerringtonDarkholme/hd-lang/issues/3288) Add DoubleEndedIterator to the prelude and drop 29 copied rev methods?
+
+- Put DoubleEndedIterator and ExactSizeIterator in the prelude (`9c42bce0e`).
+
+### [#3272](https://github.com/HerringtonDarkholme/hd-lang/issues/3272) Checker repeats the call-check steps for each call form
+
+- Share fixed argument checking across positional and named calls (`50eadd5be`).
+
+### [#3265](https://github.com/HerringtonDarkholme/hd-lang/issues/3265) hd lsp: a language server on the compiler's analysis, shared with the REPL
+
+- Show editor hover documentation in the terminal REPL (`90139d4f1`).
+
+### [#3311](https://github.com/HerringtonDarkholme/hd-lang/issues/3311) One deferred-obligation queue in the checker?
+
+- Drive deferred checker obligations from one ordered queue (`90018a0d4`).
+- Skip resolved parameters and measure queue visits independently (`150f3f387`).
+- Merge main into the deferred queue after local row solving (`0f71daf3f`).
+
+### [#3312](https://github.com/HerringtonDarkholme/hd-lang/issues/3312) Move definite-init and mutability tracking to a TIR post-pass?
+
+- Check binding initialization after selecting method candidates (`eb30c1c37`).
+- Merge the ordered queue and count typed binding queries (`29153a07d`).
+
+### [#3330](https://github.com/HerringtonDarkholme/hd-lang/issues/3330) Review the generated API documentation audit
+
+- Give phone examples the width used by their action gutter (`3d7746e00`).
+
+### [#3332](https://github.com/HerringtonDarkholme/hd-lang/issues/3332) Spec: clear the 859 STYLE.md audit warnings and gate them in check-spec
+
+- Enforce the strict chapter audit in check-spec (`822905b35`).
+
+### [#3336](https://github.com/HerringtonDarkholme/hd-lang/issues/3336) CI: macOS runtime host tests lose the runner at 15 minutes with no log
+
+- Share one macOS host runner and time out individual runtime tests (`a9236e445`).
+
+### [#3338](https://github.com/HerringtonDarkholme/hd-lang/issues/3338) Compiler code still cites 10 retired spec rules; 10 dead_code allows outside tests
+
+- Reject dead crate citations and narrow dead-code exemptions (`21a771fde`).
+
+### [#3339](https://github.com/HerringtonDarkholme/hd-lang/issues/3339) background! runs on the calling thread in any program with a C host provider
+
+- Link package provider imports in thread and worker instances (#3339) (`42a2a7e88`).
+
+### [#3340](https://github.com/HerringtonDarkholme/hd-lang/issues/3340) std.compress: a deflate block with no matches has an empty distance table, which Ghostty rejects
+
+- std.compress: every Huffman code a dynamic block declares is complete (#3340) (`a1604fbe5`).
+
+### [#3341](https://github.com/HerringtonDarkholme/hd-lang/issues/3341) Doc outline: a pending hashchange after a rail click clears a filter typed in the meantime
+
+- Reveal a doc outline click before a new filter can hide it (`31839fad9`).
+
+### [#3343](https://github.com/HerringtonDarkholme/hd-lang/issues/3343) CI: a docs-only push runs no check, so a broken doc path lands on main and fails the next code branch
+
+- Check docs-only pushes with the released hd SDK (`1cad90b06`).
+
+### [#3344](https://github.com/HerringtonDarkholme/hd-lang/issues/3344) Compile speed: check costs 0.88 s CPU and writes 190 KB a module, which every warm build reads back (md-reader)
+
+- Pack TIR column words and reuse type decoding storage (`230ba42d6`).
+- Check the TIR wire lengths before narrowing to u32 (`03cf53fa7`).
+
+### [#3345](https://github.com/HerringtonDarkholme/hd-lang/issues/3345) Compile speed: ownership passes cost 250 µs a body, the largest phase of a clean build (md-reader)
+
+- Reuse backward flow storage and resolve trait calls once per body (`45cd63b7a`).
+- Index loan facts once in call graph order (`85919b90e`).
+
+### [#3347](https://github.com/HerringtonDarkholme/hd-lang/issues/3347) A generic local function with a for loop emits invalid Wasm in release
+
+- A lifted generic local function keeps its loops in release (#3347) (`76b601bd5`).
+
+### [#3348](https://github.com/HerringtonDarkholme/hd-lang/issues/3348) Compile speed: rank every phase of md-reader's dev build, clean and warm, and cut the largest one #3342 doesn't own
+
+- Key module checks on the host inputs they read (`a8a6619a3`).
+
+### [#3349](https://github.com/HerringtonDarkholme/hd-lang/issues/3349) CI: macOS jobs are cancelled at exactly 15 minutes with no runner, turning main red (4 today)
+
+- Retry macOS jobs GitHub could not assign to a runner (`8dab7f6a4`).
+- Warn on exhausted macOS retries without failing main (`e1a66a57e`).
+
+### [#3351](https://github.com/HerringtonDarkholme/hd-lang/issues/3351) Parallelize independent dev inlining and skip unused SCC ordering
+
+- Batch independent dev inlining without ordering recursive groups (`66721e03f`).
+
+### [#3352](https://github.com/HerringtonDarkholme/hd-lang/issues/3352) Positions: a duplicated frame-name row drops a whole std module's file and line from traces
+
+- Resolve frame positions by body row and active profile (`e5d1e6d83`).
+- Isolate link work counts and expect restored contract frames (`9cce5e355`).
+
+### [#3353](https://github.com/HerringtonDarkholme/hd-lang/issues/3353) Link: call_retains_directly looks up a symbol per direct call; resolve the two helper ids once
+
+- Resolve retain helper IDs once per Wasm link (`a3813c7e7`).
+
+### [#3354](https://github.com/HerringtonDarkholme/hd-lang/issues/3354) Collect: make collect: reach incremental by storing per-instance effect lists (rustc items_of_instance)
+
+- Reuse each reachable instance's ordered requests across edits (`a0a7dfcb9`).
+- Keep conformance reach packs local to their fixture (`933a98fdd`).
+
+### [#3355](https://github.com/HerringtonDarkholme/hd-lang/issues/3355) hd doc: Markdown output carries HTML tags, escaped entities and links
+
+- Render hd doc Markdown without HTML or link destinations (`2578d21bf`).
+
+### [#3357](https://github.com/HerringtonDarkholme/hd-lang/issues/3357) Wasm dev build panics when taking a payload reference in nippo/smoke
+
+- Keep a local enum addressable when a guard borrows its payload (`e1926d590`).
+
+### [#3350](https://github.com/HerringtonDarkholme/hd-lang/issues/3350) Compile work: deep generic nests still cost superlinear hashing in cache type tables and link (generic-nest 4.55× of 5×)
+
+- Reuse instance arguments and number link bodies once (#3350) (`07325ab48`).
+
+### [#3359](https://github.com/HerringtonDarkholme/hd-lang/issues/3359) Avoid re-encoding nested types in uncached instance bodies
+
+- Reuse instance type slots in fallback fingerprints (#3359) (`649cb0e06`).
+- Match fresh fingerprints to the stored ownership encoding (#3359) (`d3a97acc4`).
+
+### [#3346](https://github.com/HerringtonDarkholme/hd-lang/issues/3346) Cache keeps other hd builds' entries until the size cap; warm builds slow as it grows
+
+- Reclaim unused toolchains and superseded program packs (#3346) (`ed1f56825`).
+
+### [#3360](https://github.com/HerringtonDarkholme/hd-lang/issues/3360) CI: prune and slim test cases by measured cost
+
+- Cut repeated conformance work and scale the field-stack test (`66e5011cf`).
+
+### [#3362](https://github.com/HerringtonDarkholme/hd-lang/issues/3362) Enumerating an inferred integer list fails at Link
+
+- Interpolating a reference to a defaulted literal writes its type (`39173bf7f`).
+
+### [#3361](https://github.com/HerringtonDarkholme/hd-lang/issues/3361) Evaluate the goal metrics: are they measuring the right things, then optimize or replace
+
+- Freeze family votes before benchmark samples rotate (`2cb940c91`).
+- Keep retired heap and Node probes out of current metric scores (`f030b33db`).
+
+### [#3368](https://github.com/HerringtonDarkholme/hd-lang/issues/3368) A module doc on std's root module breaks std init order
+
+- A module's documentation declares nothing: std's intro is back (#3368) (`783ac7785`).
+
+### [#3135](https://github.com/HerringtonDarkholme/hd-lang/issues/3135) Should opaque result bounds infer hidden literal element types?
+
+- An opaque result's bound types its hidden result's literals (#3135) (`ca731f0df`).
+
+### Other changes
+
+- Rotate innermost loops with a proven first iteration (`f4004d742`).
+- Merge commit 'f4004d7426d0bce24b234909a76a22354b1de460' (`9bb0567ca`).
+- Merge commit 'e3f68dc375af30eda4f92c9229163acdd81d94d1' (`1841976fe`).
+- Test set membership without constructing a value reference (`a0db340c2`).
+- Merge commit 'c025f200fe8ac2f462c650335dd95f6eca8dfa35' (`759166ef7`).
+- ci: run the CLI and host tests in separate shards (`595a8b79b`).
+- Account for regex-scan's fixed inner-search setup cost (`afbcac942`).
+- Keep plain hd fmt paths relative when Windows expands a name (`baa6dc544`).
+- Merge commit 'afbcac942ca05703123fbc87921a6a9b8a52e589' (`533b13ab5`).
+- Merge commit 'baa6dc544a69a97280c1b32ba74eedc809f1a308' (`c712c11be`).
+- Advance borrowed list iterators by pointer and remaining length (`1e819bdc4`).
+- bench: add MoonBit ports for 14 programs (`9a76acacc`).
+- bench: port regex-scan to MoonBit on moonbitlang/regexp (`0cd9e947a`).
+- Merge commit 'cc4aad8f9d83659a543e6eecb317498222206257' (`016ab9cc6`).
+- Hoist shared scalar loads across disjoint counted field stores (`32d19ccbc`).
+- bench: port merkletrees to the trait-object shape in Rust and MoonBit (`6c64a2e02`).
+- Let a function value's result borrow an input another type parameter fills (#3173) (`e891444f6`).
+- bench: build MoonBit with its cycle collector (`bf8b76e33`).
+- Merge commit '32d19ccbc0f689bf67697d97a847877d8a174767' (`c132e6e3c`).
+- Merge commit 'e891444f647329d825f2e3e60c1bb21470583cfa' (`e561a3f00`).
+- Merge commit 'bf8b76e3362d829837cbb37f5d2556f7b8a80b4b' (`a3c7ff515`).
+- Cleanup: refresh the bench goal in compiler-tests (`da3ccf081`).
+- Merge commit 'e78d9712191e13ead10f437053ebe59c67679e8f' (`706dde5e5`).
+- Merge commit 'c65c3977397b0433802d7ffa1f3d075305ae50d8' (`9f60d921b`).
+- Account for Havlak's dense indexed pointer reads (`50f2d792b`).
+- Scan short JSON strings and expected names by words (`0573a70ca`).
+- Import JSON word loads through std.rt (`102c013cf`).
+- Keep JSON expected fields off the generic key path (`1d4346da1`).
+- Account for the empty Facts slot after JSON field fallback (`c18f47df8`).
+- Merge commit 'c18f47df82cf06f4dc0d7f66a772f2c511ba03da' (`425684e19`).
+- Match PLB2 Sudoku's contiguous u16 tables to Rust (`bcc51c79c`).
+- Port awfy-cd's and brainfuck's Rust without unsafe (`25ffc900e`).
+- Merge commit '47adc44e01c4f40bab985ae7fc12377898721803' (`00fd135ce`).
+- Cleanup: record compile-time evaluation as not planned (`d806f5b22`).
+- Merge commit 'ffc146564aa23903f1306c7e52899f8c62046e52' (`3d7ad7617`).
+- Borrow arena node reads across stores, reference ends and panicking arms (#3170) (`0c635d3fe`).
+- Merge commit '4ede9db0a0e87c84c921d197cd80490240eae67f' (`1f3b60ea6`).
+- Merge commit 'bdfb3470ac8962c5023555b3ada495a88556e14f' (`a94f2fca8`).
+- Merge remote-tracking branch 'origin/main' into codex/3188-map-assignment (`55a622979`).
+- Merge commit 'a67dd26674c0ab649d4c9b80e93ff886fd79a72b' (`dd0ecd30a`).
+- Merge commit '40b20b8f25f24862d2452392fec2105d43db99a3' (`cc1860854`).
+- Keep a scalar store's pass to reads whose source is one counted address (#3170) (`73fd041c3`).
+- Merge commit 'deca863df2d81bf69a1915990c01e31fd53d68e3' (`a00ca69ea`).
+- test(driver): cover regex in the lowered cost sample (`4bd89eb2f`).
+- bench: match PLB2 Sudoku counter widths to Rust (`b4f28482a`).
+- Merge commit '4bd89eb2f11a79696f02fba4a907a42983b23e76' (`61959c007`).
+- Merge commit 'b4f28482a395718af1b66d1600a3760c4e2558b7' (`c92ae4ff9`).
+- Merge origin/main into lane/3170-awfy-cd (`620d920aa`).
+- Merge commit 'b13513e3a7935d8b78441561ffed9fc0e48f79dc' (`41560adfc`).
+- Merge commit '620d920aaf87d398928c9567424841315d176e5a' (`c94e5fbb3`).
+- Merge commit 'b6f686cdc9b6c835be77d8a016c338c3f80c3c5d' (`952fe7ab9`).
+- own: a direct call on an exclusively loaned receiver runs the exclusive copy (`e22e8c85d`).
+- bench: merkletrees back to upstream 1.rs's one-struct shape in every port (`181ecdc4b`).
+- Revert "bench: merkletrees back to upstream 1.rs's one-struct shape in every port" (`000bac896`).
+- Merge remote-tracking branch 'origin/main' into lane/3180-merkletrees (`de367fd77`).
+- json: consume immediate open delimiters and inline field positioning (`350eadeb4`).
+- Merge commit 'de367fd770fcbdc7fec5ea302ef0475ed63b1884' (`a96e1ee79`).
+- Merge commit '350eadeb4e03fa9c68eb8b212c0374a421cd4479' (`8eb65f46a`).
+- json: read checked integer tokens directly for every integer target (`d6e75d539`).
+- Merge commit 'd6e75d539c53420e679a9ee84ad9982a13871946' (`f0744bbb5`).
+- Merge commit 'f39bd9cc42cd0aca651f4238f4bef9319f43d73a' (`2609509bf`).
+- Cleanup: drop a closed-issue reference; prune merged branches (`48f5f22bc`).
+- Merge commit '232d1bda16809c7b1f20e2627948db167ab7d1ac' (`f9242ba11`).
+- Merge commit '5d093b3472af11fbc384365a83dacb0dd605966c' (`e291e0731`).
+- Merge branch 'codex/3203-doc-layout' into codex/3204-std-doc (`b57d7eb92`).
+- Separate std page rendering and checks to meet website lint rules (`e809f9a56`).
+- website: scope the phone menu test to the Spec section's Overview (`a99bfc932`).
+- Merge commit 'a14276b2c635c22124e068320faa3dee7d56d118' (`bca0334df`).
+- Inline leaf calls at the link (`afc34848c`).
+- Bless hd_driver stage baselines for link-time leaf inlining (`32c4a78f6`).
+- Key a unit's header check on what it reads of its closure (`137b57015`).
+- website: put Project last in the sidebar, closed by default (`f74679b76`).
+- Merge commit 'f74679b767d3700bff6b98e3af3201c88d9fcd25' (`800d1e8b4`).
+- Merge commit 'b10fdbd7b463b73c2e3ac2d876bd77e23f5ca15f' (`42e2ffee9`).
+- Merge commit '7155b2723b1d2e7e9e45b5f0af7a3cb5a8fc60be' (`c2d6b5cf2`).
+- Merge commit 'b586738ad6a4058b462a1d404d80da80c3ee3346' (`3b6d22757`).
+- Show what the element-read cases emit and tidy the origin scan (`496bd8322`).
+- Cover the remaining pointer-root and run-time loan forms (`a1a1cf81d`).
+- Merge commit '496bd832240076fcc5df0be27f60f6138e330d54' (`1d67a60a1`).
+- Drop unused TIR helpers and isolate mono reachability tests (`afd33052f`).
+- Merge commit 'a1a1cf81d7ecc17015e5ad905170ec5f721ea311' (`de40b0fc4`).
+- Remove the unused direct scheduler dependency from hd_web (`094827458`).
+- Merge commit '09b0e8d274d7dff86e678aaedac675ff70d0cb77' (`68f32d411`).
+- Merge commit 'afd33052f810ba1ada36320331a584195ee64664' (`482e76727`).
+- Merge commit '094827458a365445bd4dd9b93ce5088a856911f5' (`071b92544`).
+- Use scalar layout facts for Wasm table rows and task results (`579a6e3e2`).
+- Merge commit '579a6e3e24ef139a1c9093219b4eba3ab7a36900' (`cade85d79`).
+- Share suite recovery and function parameter parsing (`7f164d16a`).
+- Share TIR test fixtures for capture relocation and count verification (`784f89bbc`).
+- Resolve host manifest bindings once per requested interface (`90275f8c9`).
+- Merge commit '7f164d16ab5bdad9d649bef0d9f5d1a51a9cb054' (`e6b66f106`).
+- Merge commit '784f89bbc3fc8c695730405ca35fe96d22268dc5' (`a796e288c`).
+- Merge commit '90275f8c957f7405c338fb12ab4cb7010cc8192c' (`43aa76b22`).
+- Carry the Cranelift loop-hoist fix until wasmtime releases it (`78bb52452`).
+- Skip empty dependency unions in frame use analysis (`187e54126`).
+- Release REPL extensions with their Wasmtime Store (`d36d9b542`).
+- Share the supertrait path index between dispatch and row adapters (`54dd256e1`).
+- Remove the abandoned post-ownership inliner from hd_tir (`8d8f1e4d4`).
+- Reuse validated package interfaces across REPL inputs (`029342467`).
+- Remove the retired implicit enum boxing queries (`1a8d06f06`).
+- Collect TIR ID words during wire compaction (`a15476345`).
+- Limit global interner locking to row publication (`b6dcc5428`).
+- Merge commit '187e541268e05a3a23cd2dba69e01f3705243f3d' (`d48c0f053`).
+- Name the upstream Cranelift fix the patch carries (`b1e3cb7b8`).
+- Merge commit 'a15476345cb63fde66be627c66faa0aef3b0cb49' (`c0315fa74`).
+- Merge commit '8d8f1e4d4022002f3012dceaf3e6ec7384ef27f2' (`3ef76a5fd`).
+- Merge commit '1a8d06f06bccc1b9f897cbfcbe8b9da4459a2c49' (`bddfb0cee`).
+- Merge commit '54dd256e16e7988eabce4b71b109ff9ca4fdad1a' (`c0a03385e`).
+- Merge commit 'b6dcc5428b760053b916e31b71fd3724d721a48d' (`fbc8a3326`).
+- Merge commit '0293424672349e0eb59373273ded24d8bde6e266' (`7f5a5014a`).
+- Merge commit 'd36d9b542af7114ec6207bf025732dec51f67d78' (`7fa2df2de`).
+- Package crates against upstream Cranelift (`fa8a092c1`).
+- Use the doc mockup's palette on every page and drop the doc-page width cap (`0294a6213`).
+- Share the release test build across host CI shards (`6958df854`).
+- Reuse Cranelift functions across hd test edits (`7f021d783`).
+- Preserve the host dependency cache across the CI split (`d2ec07f9e`).
+- Free a leaf object at its last release without the drain (`e060a7324`).
+- Reuse Build's tools SDK in the crate packaging check (`689843655`).
+- Merge remote-tracking branch 'origin/main' into HEAD (`0f6731e9c`).
+- Merge commit '7f021d7839bdc3a719b2435c8c112939fe2c686b' (`a12f235e9`).
+- Accept the leaf free sites in rt:release_ref (#3216) (`c7dadf5e6`).
+- Merge commit '6898436557' into HEAD (`77e39c9f1`).
+- Cleanup: stop cleaning the main checkout, fix a stale inliner mention, prune merged branches (`b3a2e2b53`).
+- Merge commit '0f6731e9c1b6ea7244c0dee7812375cff416c750' (`5892a2c4b`).
+- Merge commit 'c7dadf5e63e22b030f3b7d26b2d1d46e454a7eca' (`cf7d37237`).
+- Move kept interface declarations and encode borrowed headers (`aeb0f3591`).
+- Merge commit 'aeb0f3591bf0efbab0977aeddecc0ed15669dd36' (`5ee32be4f`).
+- Plan joined hd test integrations with one worklist (`aafeda37e`).
+- Reuse host dependencies across Cargo.lock changes on CI (`fc099f343`).
+- Merge remote-tracking branch 'origin/main' into codex/3214-test-discovery (`5903971d0`).
+- Fold trivial callees at the link: leaves that take arguments, and forwarders (#3216) (`b0b28d0c1`).
+- Stream fixed-width TIR rows through the wire codec (`de7444b92`).
+- Merge commit '5903971d0cde91a14d999d1dbb282834299f6563' (`58c7c9f9e`).
+- Merge commit 'de7444b92913e345bf450663b89cd2b5486af8bf' (`64840fd82`).
+- Resolve forwarder chains in one memoized pass (#3216) (`c0146ee6c`).
+- Generate only Structure methods called by derive templates (`bb619bd6d`).
+- Fold only the compiler's glue as forwarders, and keep count leaves (#3216) (`e8dee6ec7`).
+- Merge commit 'e8dee6ec7ee3df9cede5bd538dc6d98e39a29b66' (`b0435af4f`).
+- Reuse validated interfaces and headers within check and test (`6ab24a518`).
+- Merge commit '6ab24a5187db2302005ccac4c5daa88bfa6dca78' (`03c68cba2`).
+- Keep the patched Cranelift build across host CI runs (`093e32781`).
+- Share closed std generic ownership results across programs (`db868f10a`).
+- Free a Buffer's room by size class, as C23's free_sized does (#3216) (`ec9411a96`).
+- Merge commit 'db868f10ad9d0bc2c34b7fc7f8c8bd9b53752662' (`44292e414`).
+- Lower each checked module once against its frozen interface (`d2255cf1e`).
+- Fetch only the driver suite in conformance jobs (`602707f72`).
+- Remove obsolete body and finish tasks from the scheduler (`5f03a57a7`).
+- Give free_room the room's size and drop free_room_sized (#3216) (`c4bc7a5ba`).
+- Reuse module checks across test and ordinary builds without tests blocks (`2f883af79`).
+- Merge commit '5f03a57a7881c552871c7cc79160ac4887b8ab05' (`d6e90b835`).
+- Merge commit 'c4bc7a5ba0dc2ec97bc6ac8191b8f556ad1e038e' (`33c9a3f7f`).
+- Merge commit '2f883af7906bfb87e0c258b74a7c2c83cc11312c' (`331eaef13`).
+- Cleanup: stages, not tasks, in the scheduler docs; cache keys for shared roles and std instances; prune merged branches (`1b2b98f1a`).
+- Skip private codecs for built-in host ABI rows (`ffe1dd6a4`).
+- Merge commit 'ffe1dd6a46a1be063bb1e959d50f0b11772fe384' (`d73917090`).
+- Skip eager body positions for analysis-only builds (`82f7c7c44`).
+- Share dependency unit records across checking roots and roles (`ab99589c1`).
+- Carry the module check key from lookup to publication (`6e16e4a7d`).
+- Decode each std skim on its first request, not at manifest open (`ad68c98b5`).
+- Count physical cores in the parallel-speedup target (`9e679fe48`).
+- Skip retaining full check entries for diagnostics-only callers (`d40025447`).
+- Merge commit 'd40025447b9521790a8dc11b09f6b55363673446' (`7e1e0d01c`).
+- Cleanup: lazy std skims and diagnostics-only rows in the docs; prune merged branches (`243295195`).
+- Place aarch64 functions so small loops stay inside one 4 KiB page (`86cbfc2ee`).
+- Merge commit '86cbfc2ee5fe1b56ccfd0136acbb77f8355494c6' (`ca7f5964e`).
+- Keep identical test pass records in place on full runs (`80b11433d`).
+- Remove spec links from std's user-facing doc comments (`212bef821`).
+- Merge commit '80b11433d85b37c9d5fb2697add8a68601445ffd' (`b5bacea18`).
+- std docs: fs module guide and examples (`c2c624d6d`).
+- std docs: path module guide and examples (`6dc76ecbc`).
+- std docs: text module guide and examples (`1d8f2e1e1`).
+- std docs: fs FileTimes methods (`1907137f1`).
+- std docs: List and Map module guides and examples (`3a68867dd`).
+- std docs: path re-exports documented in the internal dialect files (`55cba682e`).
+- std docs: path Component, Components, Ancestors and GlobError (`830d2337d`).
+- std docs: collections module guides and examples (`8df09554c`).
+- std docs: encoding.json module guide and examples (`76f356143`).
+- Regenerate std API references without spec links (`c482fbd77`).
+- std docs: encoding module guides and examples (`d3a40548d`).
+- Use bounded bit rows for Wasm local coalescing (`a739b796b`).
+- std docs: task module guide and examples (`604e3d845`).
+- std docs: fs examples shaped around the API, provider text only in the guide (`6d45d56ce`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`2c89381a9`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`f578196e4`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`4685cc8c8`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`b1f840adb`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`0c4eaf6a0`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`25ccb9739`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`aa4f89501`).
+- std docs: Rust-std style sections, intra-doc links, API-shaped examples (`a418c9c79`).
+- std docs: cost notes, edge cases and shorter guides (`076e5eba8`).
+- std docs: cost notes, edge cases and shorter guides (`524ff95b3`).
+- std docs: cost notes, edge cases and shorter guides (`9390385f4`).
+- std docs: cost notes, edge cases and shorter guides (`37b9a270b`).
+- Link std names to the std API pages instead of spec citations (`56eb61f5f`).
+- Merge commit 'a739b796b6eb3a348ac5dbbb46145e7504fc41d6' (`36e8109b6`).
+- std docs: time module guide and examples (`76fcd41e9`).
+- Lay out the language server: hd_lsp core, transports and driver hooks (`9f6e8aac7`).
+- std docs: process module guide and examples (`d97765c18`).
+- Nest documentation headings under the item they document (`2a6f79aa4`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`1cf0d69bc`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`a2abeb9ad`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`d33bf5338`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`c962afeee`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`dcbdc85c3`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`628009f96`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`6acd53f9e`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`cd0ca798b`).
+- std docs: http module guide and examples (`0b2845bf0`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`d5198a678`).
+- std docs: short entry-point paragraph instead of a where-to-start list (`bcf02a771`).
+- Drop the doc-test name label above examples in hd doc (`e15433055`).
+- std docs: net module guide and examples (`f187e3468`).
+- std docs: url module guide and examples (`c07545db0`).
+- std docs: console module guide and examples (`9885e85a3`).
+- std docs: io module guide and examples (`071679691`).
+- std docs: error module guide and examples (`894d95838`).
+- std docs: option module guide and examples (`5260a2523`).
+- std docs: result module guide and examples (`4b91549d2`).
+- std docs: iter module guide and examples (`acd895581`).
+- Skeleton: drop citations of spec rules that don't exist yet; ticket the driver stubs (`166ff5af8`).
+- std docs: cli module guide and examples (`5e8f86bf9`).
+- Merge commit 'e15433055a053e86bb5e26a5d1536aa1d59232af' (`b3cc3298a`).
+- std docs: testing module guide and examples (`1e9dba1f3`).
+- std docs: validate module guide and examples (`7d58953a9`).
+- std docs: contract module guide and examples (`9632b2df4`).
+- std docs: regex module guide and examples (`5f82dc813`).
+- std docs: format module guide and examples (`265b8c800`).
+- std docs: convert module guide and examples (`ec1bcc981`).
+- std docs: cmp module guide and examples (`fbacf1039`).
+- Order Live's constructor fields as declared (`a30e1e587`).
+- std docs: ops module guide and examples (`9b7d3f81b`).
+- std docs: hash module guide and examples (`ee8aa0686`).
+- Skip discarded root queries during frame analysis (`cfbcb9a34`).
+- std docs: num module guide and examples (`da90d1f93`).
+- std docs: random module guide and examples (`6cdbf7f44`).
+- std docs: crypto module guide and examples (`8625571b4`).
+- Merge lane/3265-lsp-skeleton: hd_lsp crate skeleton (#3265) (`67323f8ae`).
+- std docs: compress module guide and examples (`fd18320ec`).
+- std docs: archive module guide and examples (`c1c49d279`).
+- std docs: thread module guide and examples (`b7be4ab67`).
+- std docs: arena module guide and examples (`d97a5fcd7`).
+- std docs: sync module guide and examples (`437b66f01`).
+- std docs: mem module guide and examples (`36f6ebb23`).
+- std docs: meta module guide and examples (`154bc2550`).
+- std docs: simd module guide and examples (`c65b08363`).
+- std docs: host module guide and examples (`c5dcf908e`).
+- hd doc: CommonMark prose, member rows for fields, variants and impls (`f19417de8`).
+- Merge branch 'lane/docs-archive' into preview/docs-all (`00917dcbb`).
+- Merge branch 'lane/docs-arena' into preview/docs-all (`42aacdc61`).
+- Merge branch 'lane/docs-cli' into preview/docs-all (`41bbca0a1`).
+- Merge branch 'lane/docs-cmp' into preview/docs-all (`f8f83d40c`).
+- Merge branch 'lane/docs-collections' into preview/docs-all (`bb67b4529`).
+- Merge branch 'lane/docs-compress' into preview/docs-all (`c2ea46fec`).
+- Merge branch 'lane/docs-console' into preview/docs-all (`e61bd5ba1`).
+- Merge branch 'lane/docs-contract' into preview/docs-all (`1592ef652`).
+- Merge branch 'lane/docs-convert' into preview/docs-all (`eaee9114a`).
+- Merge branch 'lane/docs-crypto' into preview/docs-all (`bf8b26d04`).
+- Merge branch 'lane/docs-encoding' into preview/docs-all (`b106ede28`).
+- Merge branch 'lane/docs-error' into preview/docs-all (`d5a625a15`).
+- Merge branch 'lane/docs-format' into preview/docs-all (`82d78cbab`).
+- Merge branch 'lane/docs-fs' into preview/docs-all (`2bbf08367`).
+- Merge branch 'lane/docs-hash' into preview/docs-all (`d731a8c1e`).
+- Merge branch 'lane/docs-host' into preview/docs-all (`b3bd3414e`).
+- Merge branch 'lane/docs-http' into preview/docs-all (`24f7085f4`).
+- Merge branch 'lane/docs-io' into preview/docs-all (`cff734332`).
+- Merge branch 'lane/docs-iter' into preview/docs-all (`5156fd788`).
+- Merge branch 'lane/docs-json' into preview/docs-all (`c607ac4da`).
+- Merge branch 'lane/docs-list-map' into preview/docs-all (`8aa856fce`).
+- Merge branch 'lane/docs-mem' into preview/docs-all (`cc91e9154`).
+- Merge branch 'lane/docs-meta' into preview/docs-all (`98346a12c`).
+- Merge branch 'lane/docs-net' into preview/docs-all (`b3368722d`).
+- Merge branch 'lane/docs-num' into preview/docs-all (`e398a7070`).
+- Merge branch 'lane/docs-ops' into preview/docs-all (`bc0370445`).
+- Merge branch 'lane/docs-option' into preview/docs-all (`902c9ac36`).
+- Merge branch 'lane/docs-path' into preview/docs-all (`0aa91a103`).
+- Merge branch 'lane/docs-process' into preview/docs-all (`7a2d3bef3`).
+- Merge branch 'lane/docs-random' into preview/docs-all (`a0f32e315`).
+- Merge branch 'lane/docs-regex' into preview/docs-all (`31cb6525c`).
+- Merge branch 'lane/docs-result' into preview/docs-all (`216627aa7`).
+- Merge branch 'lane/docs-simd' into preview/docs-all (`d009a8049`).
+- Merge branch 'lane/docs-sync' into preview/docs-all (`f5ceca324`).
+- Merge branch 'lane/docs-task' into preview/docs-all (`a55166876`).
+- Merge branch 'lane/docs-testing' into preview/docs-all (`9e82ef49d`).
+- Merge branch 'lane/docs-text' into preview/docs-all (`08120bc45`).
+- Merge branch 'lane/docs-thread' into preview/docs-all (`3decb77fb`).
+- Merge branch 'lane/docs-time' into preview/docs-all (`c50e78012`).
+- Merge branch 'lane/docs-url' into preview/docs-all (`e5810a86c`).
+- Merge branch 'lane/docs-validate' into preview/docs-all (`617442bad`).
+- Merge codex/3214-frame-uses: one frame walk for ownership uses (#3214) (`93846947e`).
+- hd lsp: hover and go-to-definition from the compiler's analysis (`f3836ceff`).
+- hd lsp: private items, members and std declarations in hover and definition (`fd3d51667`).
+- hd lsp: keep the last requests' cache entries in memory (`2ae4fb10d`).
+- hd doc: Implementations and Trait implementations, a module tree (`a756e79d1`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`f989d06e6`).
+- std.io: document Write.write! (`b934a16f4`).
+- hd doc: show impl block heads, list every trait method (`3804b2021`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`48a12d0e9`).
+- hd doc: one hierarchy for implementations (`b0bc9dcdf`).
+- Merge branches 'claude/doc-page-rows' and 'lane/docs-io' into preview/docs-all (`8e1ca2729`).
+- hd doc: methods flush with their impl head (`a25477633`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`231e08367`).
+- Merge lane/3265-lsp-3: hd lsp hover and go-to-definition (#3265) (`4be201bfa`).
+- hd doc: a rule between consecutive methods and fields (`0e81aec12`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`0267cc5e7`).
+- hd doc: 16px headings inside a member's documentation (`40fffdd42`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`5299be079`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`41d9b176d`).
+- hd doc: signatures above the headings inside their documentation (`a8e9602fe`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`4849d1cae`).
+- hd doc: doc headings 15px, signatures 16px, impl heads 17px (`4197bb016`).
+- Regenerate the std API reference from the documented std (`40a3dfae5`).
+- Measure two-worker workspace checks in the resources suite (`bcd81d19b`).
+- hd doc: no method toggle on a trait with fewer than five methods (`4ad004673`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`7c49a519f`).
+- hd doc: trait methods hidden only from eight up (`e3e6ebb6f`).
+- Merge branch 'claude/doc-page-rows' into preview/docs-all (`521e45518`).
+- Merge codex/3214-workspace-metric: two-worker workspace check metric (#3214) (`574f2acf6`).
+- Check independent workspace members on the same worker budget (`447c32cec`).
+- Follow the documented std in tests and the examples inventory (`55914a3cc`).
+- Publish each waiting cache key once per batch (`daae5eeb1`).
+- Merge codex/3214-workspace-check: two-worker workspace check scheduling (#3214) (`266b548d2`).
+- Expect pad_start's new summary in the std name tests (`9049a6ac1`).
+- Merge codex/3214-publish-once: publish each cache key once per batch (#3214) (`5b3e0ea4d`).
+- Cleanup: cache batch writes once, dateless LSP plan; finished worktrees and branches (`424216043`).
+- Merge claude/std-docs: hd doc renderer and documented std (#3219, #3264) (`4394ed02f`).
+- hd lsp: completion of members, names in scope and module paths (`aa8510219`).
+- hd doc: every trait method gets its row and anchor (`f95a7939d`).
+- hd lsp: completion test programs in an .hd file (`a6aee5d25`).
+- REPL: Tab completes through the language server's analysis (`2f5bcc402`).
+- Ship std documentation includes in the std manifest (`09602f449`).
+- Driver: a query run emits nothing, pinned (`eac9f438b`).
+- website e2e: count a type's own methods for its outline (`1a8ce2a34`).
+- hd doc: item pages, hidden example setup, one build with --site-nav (`cb0351991`).
+- Merge lane/3265-lsp-completion: hd lsp completion (#3265) (`fccf7a410`).
+- Merge lane/3265-lsp-repl: REPL Tab completion through hd_lsp (#3265) (`c96d9943f`).
+- Move a doc test's top-level declarations to its program's module (#3266) (`cb6596c5c`).
+- Merge lane/3220-std-doc-include-3: doc includes in std (#3220) (`1cdb4a2ed`).
+- Playground: hover through hd lsp's server in the compiler wasm (`764fcb2c5`).
+- Hoist every top-level doc-test declaration; from_fn's example captures in a closure (#3266) (`2573c5fc8`).
+- Playground: completion through hd lsp's server in the compiler wasm (`f47854edd`).
+- Merge remote-tracking branch 'origin/main' into lane/3265-lsp-web (`50dd84e2c`).
+- hd doc: hidden-example test programs read from .hd fixtures (`ee92b877b`).
+- stages: re-bless copy-tree-basic for shifted std string offsets (`35d02a12c`).
+- Merge lane/3266-doc-decls-3: doc tests take top-level declarations (#3266) (`2e0e301c2`).
+- hd lsp: find references (textDocument/references) (`b246a6810`).
+- Merge remote-tracking branch 'origin/main' into lane/3265-lsp-web (`2d63daaf2`).
+- website: format e2e.ts and site.test.ts with oxfmt (`27b76104c`).
+- WIP: std doc examples that #3266 unlocks [skip ci] (`28085d078`).
+- Merge lane/3265-lsp-references: find references in hd lsp (#3265) (`c65f7a42d`).
+- Intern resolver paths without probing for each key twice (`2ec5b1ed8`).
+- Playground: one completion source, so its list shows (`c51eeb254`).
+- Keep cache contention checks in one file stamp window (`f8bdd0b06`).
+- Merge codex/3214-pack-race: keep the eight-check cache test inside SETTLE (`b68cb9248`).
+- Completion inside a delimiter left open: `f(p.` completes as `f(p.)` (`94bbe7154`).
+- Merge remote-tracking branch 'origin/lane/3265-lsp-web' into lane/3265-lsp-unclosed (`72317e87d`).
+- Merge codex/3214-intern-once: intern resolver paths in one lookup (#3214) (`2ca913ece`).
+- Playground: `.` in a delimiter left open completes, pinned (`4d8cf40f7`).
+- Merge lane/3265-lsp-web: hover and completion in the playground (#3265) (`ceda02d5d`).
+- Merge origin/main into lane/3267-doc-pages-2: hidden lines with hoisted doc-test declarations (`74eee2b96`).
+- hd lsp: hover and references answer in a module with errors (`534a36000`).
+- Merge lane/3267-doc-pages-2: doc item pages, hidden example setup, site navigation (#3267, #3268) (`53422d997`).
+- Merge lane/3265-lsp-unclosed: completion after an unclosed call (#3265) (`d87d42fd3`).
+- Merge lane/3265-lsp-hover-errors: hover in a module with errors (#3265) (`4df25c250`).
+- hd lsp: a line being typed leaves its function to every request (`15c3d043b`).
+- Resolve the module once when collecting declaration heads (`24848e1da`).
+- Merge lane/3265-lsp-hover-unclosed: every request answers on a half-typed line (#3265) (`46c1760cb`).
+- Merge codex/3214-heads-module: resolve the module once per heads call (#3214) (`2dbcf3fca`).
+- hd lsp: completion items resolve their documentation lazily (`c0b700cd2`).
+- hd lsp: references find uses in other modules with errors (`5edab271e`).
+- hd lsp: a literal's members are those its method call sees (`11d5b7eca`).
+- website e2e: the editor's language steps in their own function (`662358a76`).
+- Merge lane/3265-lsp-references-errors: references find uses in modules with errors (#3265) (`617380c28`).
+- Merge lane/3265-lsp-literal-probe: completion on a literal offers its settled type's members (#3265) (`e0b575eef`).
+- Skip call loan discovery when no runtime site can lend (`075fed9ba`).
+- REPL: one descriptor window per process; warnings above the prompt; method read as a field (`f7d7f8a25`).
+- Merge lane/3265-lsp-completion-docs: completion items carry their docs (#3265) (`0914eddd6`).
+- WIP: std doc examples that #3266 unlocks [skip ci] (`c6a108e62`).
+- Merge lane/repl-fixes: bounded cache descriptors, REPL warnings above the prompt, method-read hint (`193585e13`).
+- Merge codex/3214-skip-empty-loans: skip the lent-argument walk when no site can lend (#3214) (`171f50b41`).
+- WIP: std doc examples for #3266: json, serde attributes, http forms, error chains, cli, derives, env_decode, per_request [skip ci] (`2b1b6aae0`).
+- Merge the earlier WIP of orch/3266-examples, rebased since [skip ci] (`17dbc8161`).
+- Release workspace dependents when library checking finishes (`454a68219`).
+- Cleanup: hd lsp in the Neovim README; drop the deleted REPL word list from the cleanup skill (`a6ef42507`).
+- Merge codex/3214-library-ready: release workspace dependents when a library's check ends (#3214) (`741c94b58`).
+- Doc tests: a block above an item's attributes documents the item (`db1410869`).
+- Doc tests: read the attributed-items case from a .hd file (`450151c2e`).
+- std docs: remote and durable module guides and examples, onto current main (`3e2f29676`).
+- Merge lane/doctest-attributes: run these doc tests with attributed items collected (`9046ef931`).
+- Start the driver task graph after completed skims (`4fdc3bbd7`).
+- Merge codex/3214-skim-tasks: start the driver task graph after completed skims (#3214) (`0737ca565`).
+- std pages: regenerate remote, durable and num.complex, with their examples.tsv rows (`99f1d6f76`).
+- std pages: regenerate num.complex and its index line (`116abb327`).
+- Merge remote-tracking branch 'origin/lane/doctest-attributes' into lane/docs-durable-remote (`62f76fe95`).
+- Grants: an Http, Net or HttpServer entry with a malformed port covers nothing (`b4308744b`).
+- Merge lane/doctest-attributes: a doc block above an item's attributes documents the item (`182db089e`).
+- Merge lane/docs-durable-remote: the attribute doc-test fix and the remote/durable guides (`93c8c5c9e`).
+- Merge lane/docs-durable-remote: std.remote and std.durable module guides and examples (#3262, #3263) (`3926ce9fc`).
+- Merge lane/3270-grant-port: a grant entry with a malformed port covers nothing (#3270) (`3226d3ccd`).
+- std pages: regenerate the pages of the converted and new examples (`f84edaa06`).
+- Merge remote-tracking branch 'origin/main' into orch/3266-examples (`1609970e0`).
+- fix(command): select workspace dependencies once for check and test (`07a3c45e6`).
+- std.remote: the per_request example imports the traits its $.with names (`5990fd8e9`).
+- std pages: remote.md shows the per_request example with its imports (`dd4f30f29`).
+- Merge codex/3214-workspace-selection: select the workspace once per command (#3214) (`cf86f73f6`).
+- LSP CLI cases: build the session root URI without Windows' verbatim prefix (`6ceed29dc`).
+- Merge lane/3266-examples: std examples run as doc tests (#3266) (`b2c710378`).
+- Grants: match host names ignoring ASCII case only, on Node as on Rust (`2d1eab087`).
+- LSP CLI cases: write a Windows drive's colon as %3A in the session URI (`91d75043b`).
+- Merge orch/lsp-windows-uri: LSP CLI cases pass on Windows (`760d6ca47`).
+- Merge lane/3297-host-case: grant host names match ignoring ASCII case only, on both engines (#3297) (`446af1bee`).
+- Checker: a trial's rollback restores never_args, structure_calls and boxes (`c70475ade`).
+- Grants: a wildcard entry's ending ignores ASCII case, as an exact host does (`87cd32dc1`).
+- Ownership: a nested component hands the outer one its assumptions back (`4e32f01f9`).
+- Merge lane/3294-trial-lists: a failed trial gives back its never arguments, structure calls and boxes (#3294) (`23aaf1315`).
+- Hosts: an entry that can never resume panics with suspension-deadlock (`8b0103a31`).
+- CI: the packages filter names the publish task, not the deleted script (`ac0d1321d`).
+- process-stdio: the live-append test waits on a handshake, not a 100 ms window (`ff791345e`).
+- Tests: delete six cases that repeat another case (`6e57f54c1`).
+- Tools: remove the unused lane-gate planner (`6ce9c6ed4`).
+- Merge lane/wildcard-ascii-case: a wildcard grant entry matches its suffix ignoring ASCII case (`370fa8be3`).
+- Clippy: route every canonicalize through hd_base::path::canonicalize (`b103a795b`).
+- Merge lane/3296-own-assume: a nested component gives back the outer component's assumptions (#3296) (`051cdc819`).
+- TIR: one use_counts beside the slot walker (`375592740`).
+- TIR: use_counts reports each slot it walks, so passes charge per slot (`010e99e1f`).
+- Merge lane/3295-suspension-deadlock (`cff7177a1`).
+- Merge lane/3269-process-stdio (`645014c1c`).
+- Merge lane/3271-packages-filter: CI's packages filter names the publish-crates task (#3271) (`b4c0135e6`).
+- Merge lane/3287-lane-gate: remove the unused lane-gate planner (#3287) (`6d48380a2`).
+- Merge lane/3314-canonicalize: every canonicalization goes through hd_base::path, enforced by clippy (#3314) (`8abd19f5a`).
+- Merge lane/3293-duplicate-cases: delete six test cases that duplicate another (#3293) (`a0fe4b17b`).
+- Merge lane/3277-use-counts: one use_counts beside the slot walker (#3277) (`79d6afc28`).
+- Reuse validated library interfaces across workspace check roles (`ab626ad17`).
+- known_variant walks hd_tir's Nest in operand order (`6259b63a0`).
+- Merge commit 'ab626ad17f7686d944ae9de023f1246693f7c340' (`07d757987`).
+- Merge lane/3278-nest: known_variant uses Nest (#3278) (`c61099861`).
+- FnSig records its receiver; the checker stops comparing names with "self" (`343d98953`).
+- Assert that drop_dead_reads moves no drop (#3279) (`ee196886f`).
+- Merge lane/3285-receiver: FnSig carries a receiver flag (#3285) (`13f58192f`).
+- One source for List and Map variance (#3273) (`41ac21164`).
+- Name the language rule behind language_variance (#3273) (`90d3524dc`).
+- Merge lane/3279-invariant: drop_dead_reads asserts it moves no drop (#3279) (`c33dc5ab5`).
+- Share path segment spellings with the driver's symbol interner (`128dea03a`).
+- Merge commit '128dea03a2123614b7ac5adb9dabf6b48563b4cb' (`8dc60acf8`).
+- Merge lane/3273-variance: one source for List and Map variance (#3273) (`7f3bf71be`).
+- One set of test-runner result types in hd_run (#3282) (`7e7aa546d`).
+- Cleanup: interner, variance and List/Map doc lines match today's code (`1d10f5187`).
+- Merge hd_opt's five environment traits into OptEnv (#3281) (`c131fc3b1`).
+- Merge lane/3282-runner-types: one copy of the test runners' result types (#3282) (`11901e399`).
+- Merge lane/3281-opt-env: hd_opt's five env traits become OptEnv (#3281) (`859717033`).
+- Route host calls by their trait (#3283) (`3ad064236`).
+- Compiler docs match the phases and passes the code has (#3308) (`bf381b5bb`).
+- Compiler docs cite functions, not line numbers (#3308) (`2b3d98b90`).
+- Docs: the owner's hd doc spec, as docs/future-work/HD_DOC.md (`c2151749e`).
+- Merge lane/3308-compiler-docs: compiler docs match the passes the code runs (#3308) (`95d6675e3`).
+- Merge lane/3283-host-routing: Wasmtime routes host calls by a generated Trait enum (#3283) (`3b1768d8a`).
+- hd doc: hand-built target pages as static HTML (#3316) (`b4f59db85`).
+- hd doc pages follow the owner's prototype (#3316) (`89e11bc4b`).
+- Docs: hd doc reading column is at most 85ch (`b0b017ec7`).
+- hd doc pages: 85ch reading column, review index on the shared shell (#3316) (`cf0ac08d9`).
+- Docs: no hover preview on struct, enum and trait index rows (`987cd60b3`).
+- Defer hidden fact paths until a declaration has facts (`42430bd75`).
+- hd doc pages: type alias rows and re-exported runtime declarations (#3316) (`573de4d0c`).
+- Docs: module index rows show the bare name; parameters appear on hover (`a987ed3ed`).
+- Docs: repair the module index table in HD_DOC.md (`f13473cde`).
+- hd doc pages: module index rows show the bare name (#3316) (`34bf6f8c3`).
+- hd doc: the interactive layer on the prototype markup (#3317) (`b98214bfe`).
+- Merge commit '42430bd752e2969ee45bdd5a369cc75aaa7cc421' (`9de276410`).
+- Merge lane/3317-doc-frontend: hand-built hd doc pages and their interactive layer (#3316, #3317) (`951b87c08`).
+- Merge codex/3319-doc-pages: hd doc generates the approved pages (#3319) (`20694b5d6`).
+- Build with -j 6, not -j 2 (`1e1932cdb`).
+- Revert "Build with -j 6, not -j 2" (`cac3c38fa`).
+- hd doc page data: data/<page>.json with each shown block's facts (#3318) (`86487dca6`).
+- hd doc search index: a shard per module and the implementor index (#3318) (`1eaa524e9`).
+- hd doc search index: record fields and variants shown inside a declaration (#3318) (`dedfbc01e`).
+- hd doc example facts: each example's names, locals' types and borrows (#3318) (`e6eac90a8`).
+- Merge lane/3318a2-search-index: hd doc writes page data and the search index (#3318) (`65e3dcd04`).
+- Doc tests: methods of generic impl blocks are doc tests (#3318) (`ff08a5dfc`).
+- doc_data: re-bless List now that its methods' examples are doc tests (#3318) (`0155a63d5`).
+- Docs: Show all code expands in place (HD_DOC.md) (`7800187c1`).
+- Read hd doc page facts and search shards in the browser (#3318) (`0e91dc3f1`).
+- Apply documentation facts to plain text in code blocks (`77b2d7780`).
+- Highlight enclosing type parameters on documentation members (`ee624977b`).
+- hd doc data: one block per example, its whole code (#3318) (`f66820cee`).
+- hd doc: reveal omitted example lines in place (#3318) (`0c88d5a65`).
+- Merge codex/doc-in-place: hd doc reader uses the generated page data; Show all code expands in place (#3318) (`b46c70fa0`).
+- hd doc: owner UI feedback on traits, requirements, motion and the rail (`9c36e9c5c`).
+- std docs: sections for collections, http and process; refresh the reference (`404054635`).
+- hd doc: copying a trait declaration leaves out its fold label (`6b49d5f27`).
+- hd doc: following a link swaps only the reading area (`2f951b3e2`).
+- website e2e: the trait fold is inside the declaration block (`a8acca1d8`).
+- @deprecated and @experimental: syntax, checks and interface marks (#3321) (`4213c7c29`).
+- hd doc data: handle each character of an impl head without a catch-all (#3318) (`7dd49441c`).
+- hd doc: one code element per signature in a trait's declaration block (`86c62f453`).
+- hd doc: a trait group's count includes its associated type rows (`1acd41e41`).
+- Move Complex and the imaginary suffix into std.num (#3324) (`03480ffc0`).
+- Share the site theme with generated docs and the playground (#3323) (`dc9366f4c`).
+- Merge lane/3321a-marks: @deprecated and @experimental marks: parser, resolve, interface, spec (#3321) (`f4b1ec68f`).
+- The deprecated lint: a written use of a @deprecated item warns (#3321) (`cf27238c1`).
+- Merge codex/3324-num: Complex and i move from std.num.complex into std.num (#3324) (`0e23b724b`).
+- The deprecated lint: a use of a deprecated module warns; header uses only for lint (#3321) (`213831351`).
+- Merge codex/3323-site-theme: hd doc shares the site's theme; owner UI feedback (traits, requirements, motion, soft navigation) (#3323) (`a523a3960`).
+- Merge example-key into the landed documentation UI (#3318, #3322) (`7aa777a06`).
+- Keep full page loads interactive without JavaScript (#3318) (`d937b6fcb`).
+- Run eligible documentation examples in an isolated browser REPL (#3322) (`5770a255a`).
+- Give the Deque and Map sum examples an explicit result type (#3322) (`f632e2bde`).
+- hd doc: lifecycle marks in pages, search shards and page data (#3321) (`770edd0dc`).
+- facts.rs: name MarkKind by path, so 3321c merges cleanly beside 3321b (#3321) (`5d59a6fe6`).
+- Merge lane/3321b-lint: the deprecated lint (#3321) (`62e9eaf9e`).
+- Keep full page loads interactive without JavaScript (#3318) (`6aa13f29e`).
+- analysis_off: the no-lint stub of lint_reads_uses uses self (#3321) (`87e455188`).
+- Merge codex/3322-site-repl: Copy and Run in REPL on examples; example facts keyed per example (#3322, #3318) (`7e40159d5`).
+- LSP references: read what the checker and lowering resolved, so variants are found (`7a48164ae`).
+- Merge remote-tracking branch 'origin/main' into lane/lsp-variant-refs (`f56f3d180`).
+- Merge remote-tracking branch 'origin/main' into lane/3321c-doc (`a0a2802e7`).
+- Merge lane/lsp-variant-refs: LSP references find enum variants (owner bug) (`ea38c00d5`).
+- Hover and go-to-definition on an enum variant (`cb6bb7ca9`).
+- Merge lane/3321c-doc: hd doc shows deprecated and experimental marks (#3321) (`642bf7802`).
+- Merge lane/lsp-variant-hover: LSP hover and go-to-definition on enum variants (owner bug) (`12c6c76d1`).
+- hd doc: example toolbar, copy what is shown, animated Show all code, header-only hover (owner) (`9190e9596`).
+- Open documentation examples in a lazy-loaded REPL dock (#3322) (`83b9bfd4f`).
+- Check in debug builds that a rolled-back trial restores the body state (#3298) (`fe5f95513`).
+- Merge lane/orch-doc-ui2: example toolbar, copy what is shown, animated Show all code, header-only hover (owner feedback) (`113190a6e`).
+- Merge codex/doc-inline-repl: Run as a play icon in the example toolbar; the REPL opens inside the docs, loaded on demand (owner) (`99ccb13fd`).
+- Merge lane/3298-trial: debug check that a checker trial's rollback restores every field; 17 holes fixed (#3298, step 1) (`2265c069a`).
+- test: document the single render per lifecycle fixture (#3321) (`e50a1c683`).
+- std docs: section the introductions to task, time, remote, cli and testing (`626485d69`).
+- Speculate through one undo log: probe and trial, no Checkpoint (#3298) (`97141e936`).
+- Web REPL keeps no state across reloads and copies without prompts; doc UI owner feedback (`3f0602c84`).
+- std docs: section the introductions to random, json, list, num and error (`3996003f7`).
+- Merge commit '1a8a3439bd3b3167e1f32badd2f4193d64a72a5b' (`fb60a6e88`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-repl (`aba01f718`).
+- Merge commit 'e50a1c6836bc6b2bfc861a04db59348cb9bbb182' (`d661fb571`).
+- std docs: section the introductions to sync, path, validate, iter and contract (`fe1d3dc5d`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-repl (`e6546acbd`).
+- Merge commit '626485d69f5874d72306a347bfa40fa2b4bb95ac' (`8a5d024ed`).
+- std docs: section the introductions to map, regex, net, result, hash and meta (`6f308900e`).
+- hd doc: Show all code keeps the line blocks only while the lines move (`d2b2043e0`).
+- Revert "Merge codex/3321-doc-lsp-marks": the web compiler went over its 3,000,000 B gzip ceiling (`7e520c553`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-repl (`714decbce`).
+- Raise the web compiler's gzip ceiling to 4 MB (owner) (`5e161b590`).
+- Reland #3321: lifecycle marks in doc search, previews and the editor (`bd438d0fd`).
+- Merge origin/main into lane/3298-spec (`0e9873e12`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-repl (`b9cb69604`).
+- Pin every call form in a checker stage case (#3272) (`d24699625`).
+- One call path for every declared callee (#3272) (`aa52f7042`).
+- test: refresh List.drop source locations after sectioning the list docs (`2a7ca8d26`).
+- Merge branch 'codex/std-doc-sections-2' into codex/std-doc-sections-3 (`dd1b10860`).
+- Merge branch 'codex/std-doc-sections-3' into codex/std-doc-sections-4 (`2dbf2228f`).
+- hd test fails with its reason when its report cannot be written (#3269) (`b246251d9`).
+- Merge lane/orch-repl: web REPL keeps no state across reloads and copies without prompts; doc UI owner feedback (hover icon, copy feedback, line-by-line Show all code, fixed rail, target row, icon toggle) (`e16cff6e8`).
+- Site top bar links the std reference; doc search rows show the kind icon (`85224b402`).
+- Merge lane/3298-spec: speculate through one undo log; probe and trial are the only ways (#3298) (`ae024deca`).
+- hd doc: Signatures only moves instead of switching (`17032a445`).
+- Merge commit 'dd1b10860dfedd2efc0d483131f2ab3371995334' (`7c3a031f6`).
+- One ordered body pipeline whose cache key covers every gate (#3300) (`f642f8480`).
+- Merge lane/3269-stdio: Windows stdio handles stay valid across runs (#3269) (`9e5a97ae5`).
+- Merge commit '2dbf2228f24babb8b415de971fd05bef5421a58f' (`273a7ce37`).
+- call_member: name each case its matches leave alone (#3272) (`ecb9222c2`).
+- Merge remote-tracking branch 'origin/main' into lane/3272-call (`e1e63abc5`).
+- Merge remote-tracking branch 'origin/main' into lane/3299-phases (`638301827`).
+- site test: drop a comment that restated its assertion (function line limit) (`eae7eaac1`).
+- site test: check the landing page's Stdlib link beside the std pages' one (`5e2b4f5cf`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-nav (`b851d912c`).
+- Merge commit '08c77de800352414db875a8b9ca3407af0de0035' (`c25e77a7e`).
+- Declare the Wasm cleanup phases and verify bodies between them (#3299) (`efe2d4e56`).
+- Merge lane/3272-call (#3272) (`969a266e7`).
+- Merge remote-tracking branch 'origin/codex/3325-repl-methods' (`931c9aa69`).
+- Merge remote-tracking branch 'origin/codex/3326-repl-statements' (`be0f9b20b`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-nav (`a461bfcc0`).
+- Merge remote-tracking branch 'origin/main' into lane/3300-pipeline (`352ead0cf`).
+- Merge branch 'lane/3300-pipeline' into lane/3299-phases (`2f90af44f`).
+- Merge remote-tracking branch 'origin/codex/3276-wasm-structure' (`65c49dea9`).
+- hd doc: the top bar is the package's own, with its version, repository and links (`882e3b21d`).
+- Merge lane/orch-nav: Stdlib in the site's top bar; kind icons in doc search results; Signatures only moves instead of switching (owner) (`093239ad4`).
+- Document the cleanup phase table and its verifier (#3299) (`3fdf0bf74`).
+- Test a runtime item through the crate's one helper (#3299) (`8e79784e7`).
+- Merge remote-tracking branch 'origin/main' into lane/3299-phases (`5a01cd7e7`).
+- Merge remote-tracking branch 'origin/codex/3274-check-rules' (`e83d94610`).
+- Std pages: GitHub is the top bar's icon on the right, not a site link (`51282e7a5`).
+- Merge lane/3300-pipeline: one ordered body pipeline whose cache key covers every gate (#3300) (`540da19dc`).
+- Read the recorded summaries only through accessors that record (#3303) (`68c78bf9f`).
+- Cleanup: hd_opt design drops a closed issue tag; branches and labels swept (`f4762c54c`).
+- Give the passes' parameter fields back, not through SCRATCH (#3303) (`c8b303376`).
+- Keep a component's assumptions on its Env, not on the thread (#3303) (`6e6dff452`).
+- Merge codex/3291-expect-headers: cases.tsv is the only phase declaration for conformance fixtures (#3291) (`2b30a77f8`).
+- hd doc: one motion system; search preview in its own pane; the rail's highlight slides (`df4fc4d43`).
+- Merge lane/3299-phases: declared Wasm cleanup phases, bodies verified between them (#3299) (`4f4ab9fcf`).
+- hd doc: the version field cites cli.doc.top-bar.version (`035932b38`).
+- Brace the syntax marker reader conditions (#3290) (`a8d3fdebf`).
+- Run the spec fence rendering regression independently (#3292) (`82060ed8a`).
+- Recheck reused release forms, and test each read kind left out (#3303) (`9a2a8a1ae`).
+- Merge remote-tracking branch 'origin/main' into lane/3303-reads (`18c180799`).
+- hd doc: the hover panel starts at the pointer and follows it over its trigger (`026cc8371`).
+- hd doc: interface annotations stand above their declarations (`9320e2d3c`).
+- std.ops: document NumSuffix, StrPrefix and Template (`9c6871da7`).
+- Merge lane/orch-docbar: the doc top bar shows the package, its version and repository; std's GitHub icon on the right (owner) (`5290ef614`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-search (`263de1494`).
+- Merge remote-tracking branch 'origin/main' into lane/3303-reads (`7934acab9`).
+- Merge codex/3290-marker-codes: fixtures' diagnostic and panic codes are read at their markers (#3290) (`93633d168`).
+- Merge codex/3275-tir-passes: SIMD constructors and post-inline TIR cleanup live in hd_opt (#3275) (`7e083c637`).
+- hd-lang skill: regenerate the std reference with annotations and std.ops docs (`92a573eae`).
+- hd doc: the tree runs from the window's left edge; no back link in the header (`1c8c44de4`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-search (`acc09ecbc`).
+- Key the package result by every input: Packages sorted by field (#3304) (`5dd16a3b5`).
+- Merge remote-tracking branch 'origin/main' into lane/3304-inputs (`c2e576518`).
+- Merge codex/3306-host-texts: both hosts' panic and status messages come from one catalogue (#3306) (`bd880ff75`).
+- Merge lane/3303-reads: own summary reads are recorded by construction; checked builds recheck reuse (#3303) (`e9c14f352`).
+- Keep reference counts as Ins::Count until define (#3301) (`9edede5e3`).
+- Intern body paths and index last-use borrow candidates (`c92be4532`).
+- Use interned place IDs when verifying ownership marks (`36dacddc1`).
+- hd doc: the CLI case doc-annotations alone pins annotation rendering (`1651f3de2`).
+- Name what a count's operands are, and count by shims as Ins::Count (#3301) (`38b3c53e0`).
+- Drop null releases by their Ins::Count (#3301) (`4338634eb`).
+- Use the storage relation for last-use move paths (`4d344b5ec`).
+- Check late-read interference through the storage relation (`96edaa46e`).
+- Check derived borrow links with the shared storage relation (`0ba6a93fc`).
+- Share interned prefixes when moving from a referent (`6242a2ac6`).
+- Use the shared place relation in the ownership verifier (`eaf44cdd2`).
+- Key the package result by the instruction sets the build reads (#3304) (`9d7151514`).
+- Merge codex/3292-inline-examples: specification examples are classified on their opening fences (#3292) (`58bd03c26`).
+- Intern local read chains for match guard checks (`1345edc6d`).
+- Merge lane/orch-search: one motion system and a search preview pane; hover follows the pointer; annotations above declarations; std.ops literal docs; the tree at the window's edge (owner) (`7d2f45c7d`).
+- Drop releases of zero by their Ins::Count (#3301) (`b1b4d4509`).
+- Pair and drop static counts by their Ins::Count (#3301) (`d21f2cf28`).
+- Inline the known counts' fast paths from their Ins::Count (#3301) (`d7990d98d`).
+- Merge lane/3304-inputs: the package-result key covers every input by construction (#3304) (`444aec47e`).
+- Merge codex/3307-place-paths: body paths interned once; may_alias_storage and spec_overlap replace nine private overlap checks (#3307) (`8240d5748`).
+- Test counts as Ins::Count and lower them in one late step (#3301) (`1f10bfccb`).
+- Merge codex/3305-run-end: each host produces one RunEnd; hd_command alone maps it to status and stderr (#3305) (`289d0fabd`).
+- Label an inlined count at its store, not by its shape (#3301) (`89c97060f`).
+- Describe counts as instructions in the Wasm design (#3301) (`6559195b0`).
+- Merge origin/main into lane/3301-counts (`4d1d5da60`).
+- Merge codex/3286-metrics-native: one metrics-native task dispatches the isolated metric groups (#3286) (`c3d193e9b`).
+- Refresh the printed example inventory for std.num (`7a78db12e`).
+- Merge lane/3301-counts: reference counts stay an Ins variant until one lowering step (#3301) (`7945a66dc`).
+- Ask one instruction-effect table what an instruction does (#3302) (`022273502`).
+- Merge codex/3288-iterator-prelude: DoubleEndedIterator and ExactSizeIterator in the prelude; 29 copied rev methods gone (#3288) (`654f8bb96`).
+- Ask the effect table for guards, pure pushes, loads and stack effects (#3302) (`30cd43393`).
+- Merge codex/3272-call-steps: every call form runs one shared call-check path (#3272) (`d7e2fa8d4`).
+- Cache resolved references under each module’s check key (`6acd71b2d`).
+- Format open documents through hd fmt in the language server (`b41c25f01`).
+- Merge codex/3265-uses-index: hd lsp references from a per-module uses index (#3265) (`ec14373a3`).
+- Merge main into the numeric family branch and keep both audit logs (`e0e56cecc`).
+- Merge the references index into the formatting branch (`986ac2c95`).
+- Find operand starts and producers in one forward scan (#3302) (`dc10fbf05`).
+- Merge codex/3289-signed: a sealed Signed trait; one generic impl per integer method family; numeric families admit any sealed number trait (#3289) (`02dcc792d`).
+- Merge lane/3302-facts: one instruction-effect table and a per-body operand index for the Wasm optimiser (#3302) (`e3e26a343`).
+- Merge codex/3265-formatting: hd lsp formats a document through hd fmt (#3265) (`c230fe5a9`).
+- Merge codex/3265-repl-doc: the REPL's :doc EXPR shows the shared hover (#3265) (`d73050a9a`).
+- Decide argument lending once and carry it on the call (#3309) (`1b2c28f76`).
+- Assert that lending decided after collection only demotes a lend (#3309) (`032b50b5b`).
+- Merge lane/3309-lend: lending is decided once after own_program and carried on each call target (#3309) (`a9b7563c1`).
+- Check a local function group once and solve its rows at the end (#3313) (`091dedbde`).
+- Merge remote-tracking branch 'origin/main' into lane/3313-rows (`987e76788`).
+- Each local recursive body is checked once (#3313) (`6c4358bd7`).
+- Merge lane/3313-rows: a local function group is checked once, its rows solved at the group's end (#3313 stage 1) (`7b11da432`).
+- Read a recursive group's open rows symbolically, never recheck (#3313) (`d8e0bdf65`).
+- Merge remote-tracking branch 'origin/main' into lane/3313-module-rows (`d26ad5f0f`).
+- One settle and one fit and equality check for group rows (#3313) (`bcc553522`).
+- One least-row solver for local and module groups (#3313) (`02b00df12`).
+- One proxy registry for local group rows and open reads (#3313) (`59080c5f8`).
+- Merge codex/3311-deferred: deferred checker obligations drain from one ordered queue (#3311) (`ab7695cf0`).
+- Settle group rows at the body's end only, one mismatch display (#3313) (`d4985964f`).
+- Run a body's row checks when it is taken (#3313) (`ea1b54b3a`).
+- Doc motion: in-page jumps end within 500 ms; the REPL dock and the rail's text ease (`da1a6607c`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-motion (`0ebcde682`).
+- One entailment wait for open and local rows (#3313) (`9aca7319a`).
+- Merge remote-tracking branch 'origin/main' into codex/3312-tir-init (`178d14197`).
+- Zonk deferred checks in place; the row solver's charge is a bool (#3313) (`6ff1e6a66`).
+- Merge remote-tracking branch 'origin/main' into lane/3313-module-rows (`0b6d47c72`).
+- Hand a body's row checks to the module from the deferred queue (#3313) (`f8ba61591`).
+- Doc motion: name the easing solver's variables for the linter (`07d0d2325`).
+- Merge codex/3312-tir-init: binding initialization and mutation are checked after candidate selection (#3312) (`056dc1e52`).
+- A ready group's edges reach a member or a solved row (#3313) (`9c8377c3e`).
+- Merge remote-tracking branch 'origin/main' into lane/3313-module-rows (`47b927895`).
+- Cleanup: definite initialization is described as the post-selection pass; 26 branches and 4 GB swept (`26bfe8bb2`).
+- Merge remote-tracking branch 'origin/main' into lane/3313-module-rows (`51430211a`).
+- Merge lane/orch-motion: in-page jumps end within 500 ms; the REPL dock and the rail's text ease (owner) (`07aea6a98`).
+- Name the recursive-row capture case for what it pins (#3313) (`e6357a2d2`).
+- Merge remote-tracking branch 'origin/main' into lane/3313-module-rows (`ecfc7cfc0`).
+- Look up the top-level owners by DefId, as wasm32's hashbrown needs (#3313) (`976dc54e7`).
+- Doc type: one heavy element per page, highlighted inline code, structured prose (owner) (`d6053ad62`).
+- Merge lane/3313-module-rows: omitted effect rows are solved by one engine, per SCC, for local and module groups (#3313) (`3952b499e`).
+- Warm std before counting a doubled tuple's layout steps (#3328) (`75f1173c1`).
+- Merge lane/orch-type: one heavy element per doc page, highlighted inline code, structured std.ops prose (owner) (`0373c291a`).
+- Doc: a fact type's @annotate is its own Fact type group, not part of the declaration (owner) (`a831c0536`).
+- A doc block between two decorators attaches to nothing (#3329) (`e2ee67d6d`).
+- Merge lane/3328-layout: the layout-steps test warms the shared store first, as its sibling does (#3328) (`cf54d8d09`).
+- Doc fact type: cite real rules; inventory the new reference blocks (`e8bad7a2b`).
+- Keep the current method and honor native fragment navigation (#3330 N1–N4) (`c4e72c95a`).
+- Synchronize outlines, rank exact spellings and restore keyboard focus (#3330) (`d5477a115`).
+- Merge lane/orch-fact: a fact type's @annotate is its own Fact type group; four std docs reattached (owner) (`9a31b8135`).
+- Merge remote-tracking branch 'origin/main' into lane/3329-doc-attach (`cd5cddd1c`).
+- Distinguish the earliest virtual wake-up from this task’s deadline (#3330 C1) (`d73d38a03`).
+- Show how Iterator.flat_map skips empty iterables (#3330 C2) (`0c0fc9be9`).
+- Consolidate List.insert advice and show the borrowed Field accessor (#3330 C3) (`fac2f8af5`).
+- Merge codex/3330-navigation: the doc site keeps the reader's place and honors native fragments (#3330 N1-N4) (`5db4aa631`).
+- Merge remote-tracking branch 'origin/main' into codex/3330-interaction (`0ba7fd66f`).
+- Name the package index destination and sync CLI HTML fixtures (#3330 A3) (`c4cc24582`).
+- Merge branch 'codex/3330-interaction' into codex/3330-std-docs (`a34251005`).
+- Keep operators intact and indent wrapped example lines (#3330 V2) (`ad15b87f2`).
+- Label Copy with its current example scope (#3330 R2) (`22c340ad5`).
+- Explain confirmed browser REPL limitations on demand (#3330 R3) (`c747dcd88`).
+- Show a single reading surface during page transitions (#3330 V1) (`29fdd7df2`).
+- Keep the generated pointer-loan rows last in cases.tsv (#3329) (`8c7c32693`).
+- Refresh generated std references and the Iterator example inventory (#3330 C1–C3) (`5938bc35c`).
+- Merge the corrected std documentation and regenerate CLI fixtures for wrapped examples (#3330) (`9ff16e845`).
+- Merge lane/3329-doc-attach: a doc comment between two decorators is doc-comment-without-target (#3329) (`979dca54b`).
+- Merge codex/3330-interaction: doc outlines follow filters, exact search spellings rank first, focus returns to its invoker (#3330) (`52e413b9f`).
+- Record the flat_map example in Iterator’s approved page data (#3330) (`fe520cc9b`).
+- Merge the approved Iterator page data into the website fixes (#3330) (`d906a1317`).
+- A doc example's REPL input keeps its body as one function (#3331) (`b92c19994`).
+- Merge remote-tracking branch 'origin/main' into lane/3331-repl-input (`14a149e76`).
+- Read the #3331 REPL input cases from .hd fixtures (#3331) (`f07981b5c`).
+- Merge codex/3330-polish: wrapped doc examples keep operators whole and hang, scoped Copy, confirmed Run limits, one reading layer, std prose fixes (#3330) (`c2d6d2803`).
+- Merge remote-tracking branch 'origin/main' into lane/3331-repl-input (`7b140c2e4`).
+- Merge lane/3331-repl-input: a doc example's REPL input keeps its body's inference (#3331) (`69fb4bb93`).
+- hd_command DESIGN: the scripted REPL runs on Node, a panic keeps its mutations, browser providers (`552f66965`).
+- hd_lsp DESIGN: current features, no plan or status, no missing diagnostics handler (`8ef82d9c3`).
+- hd_sched DESIGN: closures are a shared fold, Spawn::rank, the jobs default, no history (`8674298f0`).
+- hd_syntax DESIGN: TokenBuf's symbols and resync, the two typed views, DynType (`c860d05e5`).
+- hd_web DESIGN: the wire's goal bytes, six exports, Workers, no measurements or plans (`932c971e7`).
+- hd_opt DESIGN: REPL and default engine targets, Summaries::of, no measurements or issue history (`e2f3b753f`).
+- hd_resolve DESIGN: shared closures, ten interface sections, ImplTable's columns, one Coherence task (`782f9e4f0`).
+- hd_run_wasmtime DESIGN: the handle table, runtime imports and providers, no stale byte table or GC heaps (`bf0481ca9`).
+- hd_cache DESIGN: every entry kind, header rows, set-identity depfiles key, no measurements or one-file history (`6c53ad53b`).
+- hd-lang skill: drop the Setup section (owner) (`b8c2e4274`).
+- hd_mono DESIGN: division row per the spec, check-entry TIR, no option names, plans or measurements (`4bea2d70e`).
+- hd-lang skill: leave out running other programs, templates and dependencies (owner) (`e5ae38895`).
+- Merge remote-tracking branch 'origin/main' into lane/orch-design-drift (`e517b439a`).
+- Move finished compiler outputs and sort link reports once (#3214) (`0788fccd0`).
+- hd_tir DESIGN: the Body columns, ClosureToFn, pointer loans, no history or status (`8f229f246`).
+- hd_check DESIGN: the supplied rows, ParamEnv and Answer shapes, no plans, targets or GADT section (`ab042c0cb`).
+- hd_wasm DESIGN: no measurements, issue numbers or plans, the map seed replays (`f733aca90`).
+- docs/compiler ARCHITECTURE, design-overview: the unsafe items and serde users of hd_run and hd_doc (`1992c065d`).
+- hd_check, hd_tir DESIGN: no Mut type, instance TIR bodies, the reserved join slots (`6ac436874`).
+- docs/compiler data-structures: TyData, interface sections, entry kinds, no measurements (`5e999d04c`).
+- docs/compiler std-bootstrap, testing: the prelude, intrinsics, templates and host tables as they are (`63827533c`).
+- docs/compiler goals, tiering: no measurement runs, the inlined frames, the wasmtime flags (`564813d3c`).
+- docs/compiler tir-v2, hd_tir DESIGN: a builder push is forwarded by hd_opt, not checked specially; no measurement runs (`1a6a90e7a`).
+- docs/compiler ownership: no measurement runs or rejected designs (`43b0adf05`).
+- docs/compiler live-execution, durable-runs: no status, date or later plans (`ef7050797`).
+- docs/compiler engines, package hosts: no measurement runs or deferred work (`fb6a2d2a7`).
+- docs/compiler lowering-catalog: excerpts from the current baselines; engine comment cites a live section (`7b8ad054c`).
+- Merge codex/3214-output-moves: move finished compiler outputs and sort link reports once (#3214) (`375d848f2`).
+- Design std.decimal: a 16-byte base-10 number in plain hd (#840) (`cfe493279`).
+- Design std.decimal: read JSON numbers exactly from their text (#840) (`d0ae8a813`).
+- Design std.decimal: ask about decimal128 range and allocate (#840) (`8558810ad`).
+- Check the REPL input segments and gate site changes in Chrome (#3335) (`3b51c016e`).
+- Merge lane/orch-design-drift: design docs state current code, without history (`c331704df`).
+- JSON: the checking writer reports to_json's errors itself, and a derived regular() that is false folds (#3334) (`4258e274f`).
+- Design std.decimal: apply the review (#840) (`44f9bf234`).
+- Merge remote-tracking branch 'origin/main' into lane/3334-json-regular (`ccecc7ea2`).
+- Clarify std/testing and check its examples (#3332) (`32c964cd8`).
+- Clarify std/arena and check its examples (#3332) (`a8dc57443`).
+- Clarify std/crypto and check its examples (#3332) (`2cd9718e5`).
+- Clarify std/hash and check its examples (#3332) (`014da9eac`).
+- Clarify std/mem and check its examples (#3332) (`2329924c2`).
+- Clarify std/random and check its examples (#3332) (`54cd996b6`).
+- Clarify std/result and check its examples (#3332) (`116cf897b`).
+- Clarify std/contract and check its examples (#3332) (`68749d954`).
+- Clarify std/cli and check its examples (#3332) (`6b45daa3f`).
+- Clarify std/complex and check its examples (#3332) (`0e00723da`).
+- Clarify std/console and check its examples (#3332) (`f0cf51f16`).
+- Clarify std/url and check its examples (#3332) (`d641bcaa4`).
+- Clarify std/cmp and check its examples (#3332) (`d0c165076`).
+- Clarify std/ops and check its examples (#3332) (`d9e91bbdf`).
+- Clarify std/thread and check its examples (#3332) (`80aaf923c`).
+- Clarify std/durable and check its examples (#3332) (`640ad96c7`).
+- Clarify std/encoding and check its examples (#3332) (`209413b8c`).
+- Clarify std/option and check its examples (#3332) (`b7e60507f`).
+- Clarify std/host and check its examples (#3332) (`0e2e9f818`).
+- Clarify std/net and check its examples (#3332) (`b3538242f`).
+- Clarify std/validate and check its examples (#3332) (`0ac049bb1`).
+- Clarify std/archive and check its examples (#3332) (`5f504d152`).
+- Clarify lang/03-names-and-scopes and check its examples (#3332) (`117e428c9`).
+- Clarify lang/08-data-and-enums and check its examples (#3332) (`8cab29c49`).
+- Clarify std/sync and check its examples (#3332) (`bab31fe46`).
+- Design std.decimal: apply the second review (#840) (`bf788c9a9`).
+- Clarify std/io and check its examples (#3332) (`28a906b11`).
+- Clarify std/iter and check its examples (#3332) (`3b320615b`).
+- Clarify std/json and check its examples (#3332) (`a02c0ffc1`).
+- Clarify std/regex and check its examples (#3332) (`9b9d0d433`).
+- Clarify std/compress and check its examples (#3332) (`adafa008e`).
+- Clarify std/remote and check its examples (#3332) (`713e4fa22`).
+- Clarify std/task and check its examples (#3332) (`bbc5e8733`).
+- Clarify std/text and check its examples (#3332) (`8349971e9`).
+- Clarify std/path and check its examples (#3332) (`8eafac387`).
+- Clarify std/process and check its examples (#3332) (`097a45411`).
+- Clarify std/num and check its examples (#3332) (`b14a90050`).
+- Clarify std/time and check its examples (#3332) (`b98a4d489`).
+- Clarify std/fs and check its examples (#3332) (`3e713f842`).
+- Clarify std/serde and check its examples (#3332) (`502fd73a4`).
+- Clarify std/simd and check its examples (#3332) (`d05c50a75`).
+- Clarify std/http and check its examples (#3332) (`0e0ca57bd`).
+- Clarify std/collections and check its examples (#3332) (`8a003e5c2`).
+- Merge codex/3335-e2e: check the REPL input segments and gate site changes in Chrome (#3335) (`6fea664ae`).
+- Clarify lang/02-grammar and check its examples (#3332) (`378096e0d`).
+- Clarify lang/04-type-system and check its examples (#3332) (`64c9dfde0`).
+- Clarify lang/05-expressions and check its examples (#3332) (`df8ae554d`).
+- Clarify control flow and read panic categories by rule ID (#3332) (`921e96865`).
+- JSON: stream tagged variants in both writers, with no JsonWriter tree in encode (#3334) (`499f39816`).
+- Merge remote-tracking branch 'origin/main' into lane/3334-json-regular (`a34abf10b`).
+- Merge codex/3332-spec-style: clear STYLE.md warnings in the first 25 std chapters (#3332) (`859a73ae3`).
+- Clarify lang/07-functions and check its examples (#3332) (`96140a91f`).
+- Clarify lang/09-traits and check its examples (#3332) (`139e84570`).
+- Clarify lang/11-requirements-and-suspension and check its examples (#3332) (`42242839c`).
+- Clarify lang/10-modules and check its examples (#3332) (`50b878277`).
+- Clarify lang/14-annotations and check its examples (#3332) (`c3c3eb3a4`).
+- Clarify lang/13-values-and-references and check its examples (#3332) (`98c483fa6`).
+- Clarify cli/command-line and check its examples (#3332) (`a2eba2e34`).
+- Merge codex/3332-spec-style-2: clear STYLE.md warnings in the remaining std chapters (#3332) (`e5ef5eb5a`).
+- Merge remote-tracking branch 'origin/main' into lane/3334-json-regular (`2409cfd20`).
+- Merge codex/3332-spec-style-3: clear STYLE.md warnings in the language and CLI chapters and gate the audit (#3332) (`80a2852e9`).
+- Build to_json on the text writer's checking frames (#3334) (`9fdff057d`).
+- Merge remote-tracking branch 'origin/main' into lane/3334-json-regular (`b9fecb4b9`).
+- Merge codex/3336-macos-runtime: share one macOS host runner and time out individual runtime tests (#3336) (`2198457e4`).
+- Merge lane/3334-json-regular: one JSON writer with one set of checks, tagged variants streamed (#3334) (`8aa0dcf7e`).
+- Design std.decimal: apply the third review (#840) (`b4b686042`).
+- Merge remote-tracking branch 'origin/main' into design/840-decimal (`ad83a3b33`).
+- Merge design/840-decimal: the std.decimal design (#840, PR #3333) (`6c0a687ca`).
+- Fold fact lookups through member and variant handles after inlining (#3337) (`67137f183`).
+- Merge remote-tracking branch 'origin/main' into lane/3337-fact-fold (`acfe0c183`).
+- DECIMAL.md: name the planned spec chapter without a missing path (`28fe73ae4`).
+- Merge origin/main into lane/3340-complete-codes (`78c01bd7e`).
+- Merge origin/main into lane/3339-thread-providers (`51c7737bd`).
+- Merge origin/main into lane/3337-fact-fold (`58626b2a1`).
+- Merge remote-tracking branch 'origin/main' into codex/3341-outline-hash (`1446fb462`).
+- Exercise repeated outline URL pairs before hashchange (#3341) (`4a237c02b`).
+- Merge codex/3338-retired-rules: crate citations of retired rules fail the spec check; dead-code allows narrowed (#3338) (`6da5d6209`).
+- Merge codex/3341-outline-hash: a handled outline click reveals at once and suppresses only its own hashchange (#3341) (`52cb0afeb`).
+- Merge lane/3340-complete-codes: every Huffman code a dynamic block declares is complete (#3340) (`35625ef55`).
+- Merge lane/3337-fact-fold: fact lookups in derived templates fold after inlining (#3337) (`fb6866b13`).
+- Move the #3339 thread test's program to c_providers/thread.hd (`856d95cfb`).
+- Record the declarations an owned form read instead of keying every body on the whole program (#3342) (`e212b1638`).
+- hd-writing-log: two manifest and entry-point mistakes from #3342 (`7cf363346`).
+- Merge lane/3339-thread-providers: thread and worker instances link the package's provider imports (#3339) (`86693181c`).
+- Merge codex/3343-docs-ci: a docs-only push runs the doc checks in a light workflow (#3343) (`f1f104b18`).
+- Cleanup: hd doc's built design moves beside its code; 30 branches, 2 worktrees and 38 GB swept (`7d50cfe86`).
+- Record a read body's declarations as one digest row, and fix two tests the shared stores confound (#3342) (`c65d7c43f`).
+- Keep a per-run record of where each entry lies, so a warm build reads index pages only for changed units (#3342) (`80e40c3b7`).
+- Merge lane/3342-incremental: owned forms record the declarations they read, not the whole program's hash (#3342) (`006c10b49`).
+- Merge codex/3344-check-entries: TIR wire columns pack small words; check entries 31% smaller (#3344) (`70e0f077f`).
+- Price the #3347 fix: the release Wasm of a lifted function's loop (`c70eaf3f9`).
+- Merge remote-tracking branch 'origin/main' into lane/3342-dev-link (`e0df8cc17`).
+- Run records: one listing per collection; opening the store is uncounted (`66bdcb985`).
+- Merge lane/3347-local-for: a lifted generic local function keeps its loops in release (#3347) (`bcbb7fa26`).
+- Merge lane/3342-dev-link: a per-run record of where entries lie, so a warm build reads index pages only for changed units (#3342) (`a1112161a`).
+- Merge codex/3345-own-passes: ownership passes reuse backward-flow storage and resolve trait calls once per body (#3345) (`b500740cd`).
+- Type sets made once per run: unit fingerprints and emit keys walk each type once (#3342) (`11f91f21e`).
+- Merge codex/3348-dev-profile: module checks key on the host inputs they read, so std is shared across projects (#3348) (`9dc9c66b5`).
+- part_sets: pass a Ty, not &&Ty, to contains_key so the browser build's hash map accepts it (`d0b77053e`).
+- Link finish: rewrite only bodies that change; encode each body once into an object (#3342) (`1f7066a80`).
+- part_sets: name the test for d0b77053ea (`d3b3572fc`).
+- Merge remote-tracking branch 'origin/main' into lane/3342-dev-link (`9d91457cc`).
+- Merge lane/3342-dev-link: link finish rewrites only bodies that change and encodes each body once (#3342) (`5f9c1f774`).
+- Dev link: keep each function's object across links and reuse it while its key is unchanged (#3342) (`8c9d8b187`).
+- Merge commit '5f9c1f7746' into lane/3342-dev-link (`1b4895aa4`).
+- Merge codex/3349-macos-queue: a Test run whose only failure is an unassigned macOS job retries that job, at most twice (#3349) (`1b613a864`).
+- Object cache test: verify hits in a release-built compiler too (#3342) (`aea5ea3bc`).
+- Link loan decision: group bodies on the link's threads, and probe the source set only for copied bodies (#3342) (`1fbb49aaf`).
+- Merge lane/3342-dev-link: a warm dev link reuses each function's finished object while its key is unchanged (#3342) (`51a435bc8`).
+- Merge remote-tracking branch 'origin/main' into lane/3342-dev-link (`060606254`).
+- Dev link: store each count shim as a unit and reuse it while its key and reads are unchanged (#3342) (`b181e87fd`).
+- Merge remote-tracking branch 'origin/main' into tw-merge (`7361bc520`).
+- Dev link: plan a body's boundary when one of its units emits, not at settle (#3342) (`f3f2ff6e5`).
+- Loan decision: one table probe per instance for its source and its body (#3342) (`43d12e603`).
+- Positions: find an item's module by an index, and a function's body once for all its rows (#3342) (`fc5b2b8d1`).
+- A pool build runs its serial steps on a worker's stack too, not its caller's (#2423, #3342) (`b6275c638`).
+- Revert "A pool build runs its serial steps on a worker's stack too, not its caller's (#2423, #3342)" (`a147b86f1`).
+- A pool build's caller frames shrink: Run's empty tables move to a boxed RunCaches, run setup gets its own frame (#2423, #3342) (`228ef213c`).
+- Merge lane/3342-type-walk: each type's declaration and closure set is made once per run; a build keeps its large run state on the heap (#3342) (`210702569`).
+- Merge remote-tracking branch 'origin/main' into lane/3342-dev-link (`f68682448`).
+- Merge remote-tracking branch 'origin/main' into codex/3351-dev-parallel (`47a857a6f`).
+- Unit store: an entry names the types its key pins by position, so a nest's shims stop writing whole types (#3342) (`2b793c484`).
+- Merge codex/3351-dev-parallel: a dev build inlines independent bodies in parallel batches (#3351) (`54d092286`).
+- Merge remote-tracking branch 'origin/main' into codex/3352-frame-positions (`ff4376f2a`).
+- Link: give the program's bindings their addresses on the link's threads (#3342) (`d57acab91`).
+- Merge lane/3342-dev-link: warm dev links reuse count shims, plan boundaries on demand, decide loans on the link's threads, and find positions by index (#3342) (`24160aeed`).
+- Merge remote-tracking branch 'origin/main' into codex/3352-frame-positions (`9170a3a70`).
+- Merge remote-tracking branch 'origin/main' into e5/3342-address-globals (`43c01d19d`).
+- Object cache: key a program's pack by its identity, not its exports alone (#3342) (`2b1d5302c`).
+- Merge codex/3352-frame-positions: a frame in a std function defined once per profile keeps its file and line (#3352) (`6eac933a2`).
+- Merge lane/3342-dev-link: a link finds each binding's writes and address on its threads (#3342) (`812344f14`).
+- Merge remote-tracking branch 'origin/main' into e5/3342-loan-facts (`54eece491`).
+- Merge codex/3353-retain-ids: the link resolves the two retain helpers once, not a symbol per call (#3353) (`732ba5723`).
+- Merge codex/3349-retry-exhaust: a branch run that uses up its macOS retries warns instead of marking main red (#3349) (`d2f9f630e`).
+- Separate instance reachability requests from their worklist (`6dc4800c4`).
+- Merge lane/3342-dev-link: the object pack is keyed by program identity, so programs with one entry keep their objects apart (#3342) (`c2b024fdf`).
+- Merge codex/3354-collect-reach: a collection scan returns an instance's ordered requests and a drain applies them (#3354 part 1) (`1a4024a90`).
+- A link takes each instance's loan facts from the store while unchanged (#3342) (`38204cdee`).
+- Merge remote-tracking branch 'origin/main' into e5/3342-loan-facts (`6d7d38c59`).
+- Merge lane/3342-dev-link: a warm link reuses each instance's loan facts while its unit base and reads are unchanged (#3342) (`b90c0f8ae`).
+- Cleanup: design docs describe today's dev link and collector; 17 branches and 6.3 GB swept (`7273af5d5`).
+- Merge codex/3354-collect-reach: a link reuses each reachable instance's ordered requests across edits (#3354) (`cbfeb1854`).
+- hd_mono DESIGN: the collector keeps each instance's request list across builds (#3354) (`a1746ff8f`).
+- hd doc NAME browses one level at a time; Markdown drops what a declaration shows (#3356) (`fb5de6bfd`).
+- Merge remote-tracking branch 'origin/main' into e5/doc-cli (`d6402a06e`).
+- Regenerate the skill's std pages from the browsing hd doc (#3356) (`c5ba16adb`).
+- A build's use closure keeps the modules a grouped use names (#3358) (`567b496d6`).
+- Merge codex/3357-guard-payload: a local enum stays addressable when a guard borrows its payload (#3357) (`f690c0ad0`).
+- CLI cases for #3358 cite only cli rules (`ba561078b`).
+- gen-std-api writes each skill page with hd doc --all (#3356) (`80d04ca2d`).
+- Regenerate the skill's std pages with hd doc --all (#3356) (`ae084eefd`).
+- Shard the dev link's type memos and owned-body lookups (#3342) (`4371025c2`).
+- Merge lane/3358-doctest-reexport: a file's use closure keeps each module a grouped use names (#3358) (`1794351ea`).
+- Merge codex/3342-shard-memos: the dev link's type memos and owned-body lookups are sharded (#3342) (`865f97285`).
+- Merge remote-tracking branch 'origin/main' into e5/doc-cli (`3cf87cd17`).
+- Compare all cold dev and engine ownership keys (#3350) (`fc938199c`).
+- Merge codex/3350-generic-work: owned entries reuse instance arguments and link bodies are numbered once (#3350) (`7a2cdae46`).
+- perf(driver): checked conformance builds audit hits in the determinism quarter only (#3130) (`f58fa0b91`).
+- ci: fold Host scope into Already tested and Native gates into Checks (`95bff436c`).
+- ci: each Rust test shard fetches only its own test binaries (`e1613eb0e`).
+- Merge lane/doc-cli: hd doc navigates std, std.MODULE, items and dep.KEY, and its Markdown is plain (#3355, #3356) (`056a30949`).
+- Merge codex/3346-cache-retention: shared cache storage ages out like Cargo's, per pack and per toolchain (#3346) (`d1fdb0098`).
+- Merge codex/3359-instance-keys: dev instance keys name argument slots; release keeps standalone fingerprints (#3359) (`03ef1e036`).
+- Merge lane/ci-minutes: checked conformance audits cache hits in the determinism quarter only; Host scope and Native gates fold into neighbours; each Rust test shard fetches its own binaries (#3130) (`b59631d24`).
+- skill: send agents to `hd doc` instead of copied std pages (`2a21b8154`).
+- ci: drop the std page check, whose pages and generator are gone (`ad407890d`).
+- hd doc: restore the declaration's mint-to-rose gradient (`5ac40a40a`).
+- hd doc: titles stay put across pages, and page changes are visible (`600d5299c`).
+- Reuse exact-commit CI conformance results in metrics (`920013b17`).
+- check-change judges each landed branch of a batched push on its own (`b7888b7b9`).
+- Cleanup: hd doc's design states the page labels and page motion; 7 worktrees and 84 GB swept (`569ec6f27`).
+- CLI doc cases expect the module page's kind label row (`ed3124bb5`).
+- Merge origin/main into lane/check-change-steps: the CLI doc cases' fixed pages (ed3124bb5f) (`ec9c5f280`).
+- Merge lane/skill-hd-doc-2: the hd-lang skill sends agents to hd doc (std, std.MODULE, the item, dep.KEY) instead of 83 copied std pages; the skill shrinks from 339,573 to 73,946 tokens (`5a6963348`).
+- Merge remote-tracking branch 'origin/main' into codex/3361-import (`861bf5711`).
+- Score metrics by family and store comparable measurements with explicit units (`774efe827`).
+- BREAKING: v0.0.13's entries move under their version (`2ffc7b444`).
+- Measure compiler work, validate probe outputs and cut redundant reference batches (`565cf4ec7`).
+- hd doc: pages cross-fade, every page has one reading width, std has an intro (`e4e9a732f`).
+- Measure real dev builds, full test latency and weekly scaling (`0846086b9`).
+- ci: run the driver shards only on changes that can reach them (`a22df82a1`).
+- ci: JS lint gates the test jobs from beside Build (`94108098a`).
+- Revert std's root module intro: a doc comment there breaks std init order (`fe2f52e6b`).
+- Site e2e: soft navigation cross-fades the reading area (`43d6d4d24`).
+- Merge lane/check-change-steps: check-change judges each first-parent merge as its own change, so a batched push no longer reads one branch's compiler change against another's cases (`3099a239b`).
+- Merge codex/3360-slim-tests: merged HTTP form cases, dropped duplicate stage runs, slimmer compress, ZIP, JSON and regex inputs; Linux runner minutes per run 94.1 to 84.7 (#3360) (`b988923c4`).
+- Merge origin/main into lane/ci-scope: the revert of the std intro (fe2f52e6b9) (`6f537853d`).
+- Verify both arithmetic results before accepting check-cost timings (`7e21c9de0`).
+- Site e2e: keep e2e.ts within the 1,500-line lint limit (`5c103072b`).
+- Merge origin/main into lane/ci-scope: main's e2e.ts fix (5c103072b0) clears the JS lint gate (`1139d8088`).
+- Reject duplicate or missing repeatability measurements (`6dd0f62fb`).
+- Merge origin/main into lane/3368: main's e2e.ts lint fix (5c103072b0) (`69cc211fd`).
+- Merge codex/3361-review: metrics redesign (#3361) — CI conformance imported per exact commit, scored by family with typed units, real dev builds and full hd test on a pinned project, weekly scaling on the standard runner, frozen family votes, V8 heap proxy retired (`3a22723ad`).
+- Merge lane/3368: a doc comment declares nothing, so a module doc on std's root no longer joins std's init cycle; the std index intro is back (#3368) (`c6ddb3206`).
+- Merge lane/ci-scope: driver jobs skip changes outside hd_driver's crate closure, std, conformance, vendor, Cargo files and CI; JS lint gates the heavy jobs (doc-only change: 77-95 to 33 runner minutes) (`e0ec8ab70`).
+- Merge lane/3135: an opaque result's bound supplies the expected type for its hidden result, so `fn nums() -> impl Iterable[i32]: [1, 2, 3]` types the literals as i32 (#3135) (`14fe923b2`).
+- hd writing log: two syntax rows from the Blood comparison cards (`1e8e0677d`).
+- Cleanup: a broken spec link fixed, 17 branches and 8.3 GiB swept, #3342 marked P1 (`4e0d41c5c`).
+- Release tool: a member's exact pins on workspace crates move with the version (`bd64acb05`).
+- BREAKING: v0.0.13 is dated the day it is cut (`e45859a99`).
+
 ## v0.0.12 — 2026-12-16
 
 Changes since v0.0.11.

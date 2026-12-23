@@ -17,7 +17,7 @@ description = "The language server's core: LSP requests to responses over a sour
 [dependencies]
 hd_base = { workspace = true }
 hd_doc = { workspace = true }
-hd_driver = { path = "../hd_driver", version = "=0.0.12", default-features = false }
+hd_driver = { path = "../hd_driver", version = "=0.0.13", default-features = false }
 hd_fmt = { workspace = true }
 hd_project = { workspace = true }
 hd_syntax = { workspace = true }
