@@ -17,4 +17,6 @@ pub fn sum_loop() -> i64:
 
 tests:
     it("sums by index"):
-        assert(sum_loop() != 1, reason="the loop ran")
+        # Sum 3*j over 0..1000, then subtract 1000 times each round index.
+        let rounds: i64 = 100 # param: rounds
+        assert_equal(sum_loop(), rounds * (1498500 - 500 * (rounds - 1)))

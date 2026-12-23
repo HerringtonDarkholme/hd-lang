@@ -2,7 +2,7 @@ use pkg.doc_files.ToolError
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_files.Catalog
 use pkg.metrics_format.multiple
-use pkg.metrics_bench.percentile
+use pkg.metrics_bench.{passed, percentile}
 use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
 use pkg.metrics_programs.{load_programs, program_files}
@@ -46,6 +46,23 @@ fn judged(checked: f64, unchecked: f64) -> Target:
         note: .Some("checked ${checked.to_fixed(0)} ms, unchecked ${unchecked.to_fixed(0)} ms"),
     }
 
+# Successful exit alone also admits an empty test suite or an incorrect sum.
+fn validate(
+    command: string,
+    rounds: i64,
+    stdout: string,
+    stderr: string,
+) -> Result[void, ToolError]:
+    if command == "test":
+        if passed(stdout + stderr) != 1:
+            return .Err(.Host("expected one passing sum test for $rounds rounds"))
+    else:
+        # 3 * sum(0..1000) per round minus 1000 * sum(0..rounds).
+        expected := rounds * (1498500 - 500 * (rounds - 1))
+        if stdout.trim() != "$expected":
+            return .Err(.Host("wrong sum for $rounds rounds, expected $expected"))
+    .Ok(())
+
 fn timings!(
     hd: &HdCommand,
     small: Path,
@@ -78,6 +95,7 @@ fn timings!(
                 "hd $command --release ($rounds rounds) ${round + 1}",
             )?).is_some():
                 return .Err(.Host(failure.expect("failed run")))
+            validate(command, i64(rounds), output.stdout, output.stderr)?
             times[index] = milliseconds
         if round > 0:
             a := times[1] - times[0]
@@ -148,13 +166,22 @@ tests:
         assert_equal(judged(-1.0, 100.0).status, "n/a")
         assert_equal(judged(49.0, 100.0).status, "n/a")
 
+    it("both arithmetic profiles must execute the expected work"):
+        assert(validate("test", 100, "1 passed; 0 failed", "").is_ok())
+        assert(validate("test", 100, "0 passed; 0 failed", "").is_err())
+        assert(validate("test", 100, "2 passed; 0 failed", "").is_err())
+        assert(validate("run", 100, "144900000\n", "").is_ok())
+        assert(validate("run", 200100, "-19720055100000\n", "").is_ok())
+        assert(validate("run", 200100, "144900000", "").is_err())
+        assert(validate("run", 100, "", "").is_err())
+
     use std.console.MemoryConsole
     use std.process.{ScriptedProcess, ProcessOutput}
     use std.time.{ManualClock, Timestamp}
 
     it("check cost stops on a failed size/profile run and preserves its ordinal"):
         process := ScriptedProcess::new()
-        process.reply("compiler", .Ok(ProcessOutput {}))
+        process.reply("compiler", .Ok(ProcessOutput { stdout: "1 passed" }))
         process.reply("compiler", .Ok(ProcessOutput { status: 17, stdout: "first\nsecond\nthird" }))
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         $.with(Process=process, Clock=clock, Console=MemoryConsole::new()):
