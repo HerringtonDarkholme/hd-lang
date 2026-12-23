@@ -312,6 +312,7 @@ pub(super) fn fold(b: &mut Body) {
         .enumerate()
         .map(|(i, s)| *words.entry(s).or_insert(i))
         .collect();
+    drop(words);
     let topo = Topology::new(b);
     let fields = FieldStores::with_nest(b, &topo, &Nest::new(b, &topo), &mut || {});
     let mut walk = Walk {
