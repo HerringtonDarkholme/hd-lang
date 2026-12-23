@@ -38,17 +38,16 @@ impl BodyFacts {
             return None;
         }
         let (test, pair, exits, target) = induction_guard(b, l, &self.conditions)?;
-        self.recurrence(b, l, test, pair, exits, target)
+        self.recurrence(b, l, (test, exits, target), pair, PrimOp::Add)
     }
 
     pub(super) fn recurrence(
         &self,
         b: &Body,
         l: u32,
-        test: u32,
+        (test, exits, target): (u32, bool, u32),
         [cur, end]: [u32; 2],
-        exits: bool,
-        target: u32,
+        operation: PrimOp,
     ) -> Option<Induction> {
         let read = row(cur, b.len())?;
         let ty = b.ty[read];
@@ -71,7 +70,7 @@ impl BodyFacts {
             || b.value_ty(initial) != Some(ty)
             || b.tags[add] != Tag::Prim
             || b.ty[add] != ty
-            || PrimOp::from_u32(b.data[add][0]) != Some(PrimOp::Add)
+            || PrimOp::from_u32(b.data[add][0]) != Some(operation)
         {
             return None;
         }
@@ -82,7 +81,7 @@ impl BodyFacts {
         let [a, c] = [counters.source(a), counters.source(c)];
         let before = if is_one(b, c, ty) {
             a
-        } else if is_one(b, a, ty) {
+        } else if operation == PrimOp::Add && is_one(b, a, ty) {
             c
         } else {
             return None;

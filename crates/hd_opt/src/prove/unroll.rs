@@ -16,11 +16,13 @@ pub struct Index<'a> {
     facts: BodyFacts,
 }
 
-/// Zero-based iterations and the actual reads to substitute when copying.
+/// Iteration ordinals and the actual reads to substitute when copying.
 /// The final header visit still executes; its reads have ordinal `trips`.
 pub struct Trip {
     pub at: u32,
     pub trips: u32,
+    /// Read trips minus the ordinal for a countdown.
+    pub descending: bool,
     pub test: u32,
     pub exits_on_true: bool,
     /// A header may route its exit through a constructor and a later
@@ -141,32 +143,20 @@ impl<'a> Index<'a> {
         }) {
             return None;
         }
-        let (ind, route) = match self.facts.induction_of(b, l) {
-            Some(ind) if ind.exit_block.is_none() => (ind, None),
+        let (guard, route) = match super::loop_guard(b, l) {
+            Some(g @ (_, _, target)) if target == l => (g, None),
             _ => {
                 let route = self.continuation(l)?;
-                let cond = b.data[route.test as usize][0];
-                let pair = self.facts.conditions.strict(b, (cond, !route.exits))?;
-                let ind = self
-                    .facts
-                    .recurrence(b, l, route.test, pair, route.exits, route.join)?;
-                if !self
-                    .facts
-                    .nest
-                    .dominates(&self.facts.topo, ind.step, route.other)
-                {
-                    return None;
-                }
-                (ind, Some(route))
+                ((route.test, route.exits, route.join), Some(route))
             }
         };
-        // Counters::place uses FieldStores' current exposure census
-        // (captures, Ref, RefDyn). The checker's CAPTURED bit can
-        // outlive the closure or borrow eliminated during inlining.
-        if b.ty[ind.test as usize] != Ty::VOID {
+        let (test, exits, _) = guard;
+        if b.ty[test as usize] != Ty::VOID
+            || self.facts.awaits[self.facts.topo.sub[l as usize] as usize]
+        {
             return None;
         }
-        let at = row(ind.cond, b.len())?;
+        let at = row(b.data[test as usize][0], b.len())?;
         if b.tags[at] != Tag::Prim {
             return None;
         }
@@ -175,21 +165,34 @@ impl<'a> Index<'a> {
         };
         // Bounds proofs may use a comparison implied by a conjunction.
         // An exact count cannot: require that the entire exiting test is
-        // precisely this strict comparison, with the recorded polarity.
-        let (current, bound) = match (PrimOp::from_u32(b.data[at][0])?, ind.outcome) {
-            (PrimOp::Lt, true) | (PrimOp::Ge, false) => (a, z),
-            (PrimOp::Gt, true) | (PrimOp::Le, false) => (z, a),
+        // the comparison itself. A usize countdown taking the nonzero
+        // edge can subtract one without wrapping.
+        let (current, bound, descending) = match (PrimOp::from_u32(b.data[at][0])?, !exits) {
+            (PrimOp::Lt, true) | (PrimOp::Ge, false) => (a, z, false),
+            (PrimOp::Gt, true) | (PrimOp::Le, false) => (z, a, false),
+            (PrimOp::Eq, false) | (PrimOp::Ne, true) if literal(b, z) == Some(0) => (a, z, true),
+            (PrimOp::Eq, false) | (PrimOp::Ne, true) if literal(b, a) == Some(0) => (z, a, true),
             _ => return None,
         };
-        let counters = self.facts.counters(b);
-        if b.value_ty(current) != Some(Ty::prim(Prim::Usize))
-            || counters.place(b, current) != Some(ind.current)
-            || counters.source(bound) != ind.len
-            || literal(b, ind.initial) != Some(0)
+        if b.value_ty(current) != Some(Ty::prim(Prim::Usize)) {
+            return None;
+        }
+        let step = if descending { PrimOp::Sub } else { PrimOp::Add };
+        let ind = self.facts.recurrence(b, l, guard, [current, bound], step)?;
+        if !descending && literal(b, ind.initial) != Some(0) {
+            return None;
+        }
+        if let Some(route) = &route
+            && !self
+                .facts
+                .nest
+                .dominates(&self.facts.topo, ind.step, route.other)
         {
             return None;
         }
-        let trips = u32::try_from(literal(b, ind.len)?).ok()?;
+        let counters = self.facts.counters(b);
+        let trips =
+            u32::try_from(literal(b, if descending { ind.initial } else { ind.len })?).ok()?;
         let arms = b.record(b.data[ind.test as usize][1]);
         let exit = arms.get(usize::from(ind.outcome)).copied().unwrap_or(NONE);
         if b.data[b.data[l as usize][0] as usize][1] != NONE {
@@ -199,11 +202,16 @@ impl<'a> Index<'a> {
         for &i in own {
             scans(1);
             let tag = b.tags[i as usize];
-            if matches!(tag, Tag::Loop | Tag::Continue | Tag::Return) || tag.is_await() {
+            if matches!(tag, Tag::Loop | Tag::Continue) || tag.is_await() {
                 return None;
             }
             if tag == Tag::Break {
                 let &target = b.label_inst.get(b.data[i as usize][0] as usize)?;
+                // Like Return, an enclosing exit cannot reach the
+                // next copy. Regions preserves its original target.
+                if target != l && !self.facts.nest.in_loop(target, l) {
+                    continue;
+                }
                 if target == l {
                     let block = self.facts.topo.blk[i as usize];
                     if block != route.as_ref().map_or(exit, |r| r.exit_arm) {
@@ -218,20 +226,18 @@ impl<'a> Index<'a> {
                     // Only the certified failure may jump past the
                     // increment. A transfer after it cannot bypass
                     // a future iteration's increment.
-                    if !self.facts.nest.in_loop(target, l)
-                        || (i != route.transfer
-                            && self.facts.nest.child_above(target, ind.step).is_some()
-                            && !self.facts.nest.dominates(&self.facts.topo, ind.step, i)
-                            && !self.facts.nest.dominates(&self.facts.topo, route.join, i))
+                    if i != route.transfer
+                        && self.facts.nest.child_above(target, ind.step).is_some()
+                        && !self.facts.nest.dominates(&self.facts.topo, ind.step, i)
+                        && !self.facts.nest.dominates(&self.facts.topo, route.join, i)
                     {
                         return None;
                     }
-                } else if !self.facts.nest.in_loop(target, l)
-                    || (!self
-                        .facts
-                        .nest
-                        .dominates(&self.facts.topo, target, ind.step)
-                        && !self.facts.nest.dominates(&self.facts.topo, ind.step, i))
+                } else if !self
+                    .facts
+                    .nest
+                    .dominates(&self.facts.topo, target, ind.step)
+                    && !self.facts.nest.dominates(&self.facts.topo, ind.step, i)
                 {
                     // An internal exit must rejoin before the update or
                     // be dominated by it. Neither can skip the step.
@@ -239,8 +245,16 @@ impl<'a> Index<'a> {
                 }
             } else if tag == Tag::Read && counters.place(b, i) == Some(ind.current) {
                 let after = self.facts.nest.dominates(&self.facts.topo, ind.step, i);
-                if !after && !self.facts.nest.dominates(&self.facts.topo, i, ind.step) {
-                    return None;
+                // An early return can read the counter inside an arm
+                // before the update. The read need not dominate the
+                // update when its enclosing statement precedes it.
+                let topo = &self.facts.topo;
+                if !after && !self.facts.nest.dominates(topo, i, ind.step) {
+                    let block = topo.blk[ind.step as usize];
+                    let parent = self.facts.nest.child_above(block, i)?;
+                    if topo.pos[parent as usize] >= topo.pos[ind.step as usize] {
+                        return None;
+                    }
                 }
                 reads.push((i, u32::from(after)));
             }
@@ -248,6 +262,7 @@ impl<'a> Index<'a> {
         Some(Trip {
             at: l,
             trips,
+            descending,
             test: ind.test,
             exits_on_true: !ind.outcome,
             terminal: route.map(|r| (self.facts.topo.owner[r.exit_arm as usize], r.exit_arm)),
@@ -318,7 +333,8 @@ mod tests {
             bound = b.coerce(hd_tir::ir::Coercion::Identity, NONE, bound, ty, at);
         }
         let observed = b.local(ty, Symbol::NONE, 0, at);
-        b.set(local, zero, at);
+        let down = matches!(op, PrimOp::Eq | PrimOp::Ne);
+        b.set(local, if down { bound } else { zero }, at);
         if captured {
             b.body_mut().cap_local.push(local);
             b.body_mut().cap_mode.push(hd_tir::ir::CaptureMode::Shared);
@@ -328,7 +344,12 @@ mod tests {
         let outer_block = outer.map(|_| b.open_block());
         let before = b.get(local, ReadMode::Copy, ty, at);
         b.set(observed, before, at);
-        let cond = b.prim(op as u32, &[before, bound], Ty::BOOL, at);
+        let cond = b.prim(
+            op as u32,
+            &[before, if down { zero } else { bound }],
+            Ty::BOOL,
+            at,
+        );
         let exit = b.open_block();
         b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, at);
         let exit = b.close_block(exit, None, Ty::NEVER, at);
@@ -340,7 +361,12 @@ mod tests {
         let arms = b.refs_record(&arms);
         b.emit(Tag::If, cond.0, arms, Ty::VOID, at);
         let branch = conditional.then(|| b.open_block());
-        let plus = b.prim(PrimOp::Add as u32, &[before, one], ty, at);
+        let plus = b.prim(
+            if down { PrimOp::Sub } else { PrimOp::Add } as u32,
+            &[before, one],
+            ty,
+            at,
+        );
         b.set(local, plus, at);
         if let Some(branch) = branch {
             let child = b.close_block(branch, None, Ty::VOID, at);
@@ -387,11 +413,17 @@ mod tests {
 
     #[test]
     fn exact_trip_preserves_polarity_and_before_after_values() {
-        for (op, exits) in [(PrimOp::Lt, false), (PrimOp::Ge, true)] {
+        for (op, exits) in [
+            (PrimOp::Lt, false),
+            (PrimOp::Ge, true),
+            (PrimOp::Eq, true),
+            (PrimOp::Ne, false),
+        ] {
             for count in [0, 1, 19, u64::from(u32::MAX)] {
                 let (b, l, before, after) = body(op, exits, count, false);
                 let trip = Index::new(&b).exact(l).expect("exact induction");
                 assert_eq!(u64::from(trip.trips), count);
+                assert_eq!(trip.descending, matches!(op, PrimOp::Eq | PrimOp::Ne));
                 assert!(trip.reads.contains(&(before, 0)));
                 assert!(trip.reads.contains(&(after, 1)));
             }
@@ -402,6 +434,25 @@ mod tests {
             (PrimOp::Lt, false, true),
         ] {
             let (b, l, _, _) = body(op, exits, 3, captured);
+            assert!(Index::new(&b).exact(l).is_none());
+        }
+    }
+
+    #[test]
+    fn countdown_rejects_reversed_subtraction_and_a_nonzero_exit() {
+        for wrong_step in [true, false] {
+            let (mut b, l, _, _) = body(PrimOp::Eq, true, 3, false);
+            let target = if wrong_step { PrimOp::Sub } else { PrimOp::Eq };
+            let i = (0..b.len())
+                .find(|&i| b.tags[i] == Tag::Prim && PrimOp::from_u32(b.data[i][0]) == Some(target))
+                .expect("fixture operator");
+            let mut pair = b.record(b.data[i][1]).to_vec();
+            if wrong_step {
+                pair.reverse();
+            } else {
+                pair[1] = pair[0];
+            }
+            b.data[i][1] = b.push_record(&pair);
             assert!(Index::new(&b).exact(l).is_none());
         }
     }
@@ -547,6 +598,7 @@ mod tests {
     #[derive(Clone, Copy)]
     enum RouteChange {
         Good,
+        Countdown,
         WrongTag,
         ExtraStore,
         Escape,
@@ -566,7 +618,8 @@ mod tests {
         let result = b.local(enum_ty, Symbol::NONE, local_flags::ASSIGNED, at);
         let zero = b.const_value(ty, 0);
         let one = b.const_value(ty, 1);
-        b.set(counter, zero, at);
+        let down = matches!(change, RouteChange::Countdown);
+        b.set(counter, if down { one } else { zero }, at);
         let saved =
             matches!(change, RouteChange::Snapshot).then(|| b.get(counter, ReadMode::Copy, ty, at));
         let lp = b.open_loop();
@@ -588,7 +641,11 @@ mod tests {
         let scope = b.open_scope();
         let inner = b.open_block();
         let current = b.get(counter, ReadMode::Copy, ty, at);
-        let cond = b.prim(PrimOp::Ge as u32, &[current, one], Ty::BOOL, at);
+        let cond = if down {
+            b.prim(PrimOp::Eq as u32, &[zero, current], Ty::BOOL, at)
+        } else {
+            b.prim(PrimOp::Ge as u32, &[current, one], Ty::BOOL, at)
+        };
         let fail = b.open_block();
         let empty = b.refs_record(&[]);
         let none = b.emit(Tag::NewVariant, 0, empty, enum_ty, at);
@@ -598,7 +655,8 @@ mod tests {
         let arms = b.refs_record(&[fail, Ref(NONE)]);
         b.emit(Tag::If, cond.0, arms, Ty::VOID, at);
         let update = matches!(change, RouteChange::ConditionalStep).then(|| b.open_block());
-        let next = b.prim(PrimOp::Add as u32, &[saved.unwrap_or(current), one], ty, at);
+        let op = if down { PrimOp::Sub } else { PrimOp::Add };
+        let next = b.prim(op as u32, &[saved.unwrap_or(current), one], ty, at);
         b.set(counter, next, at);
         if let Some(update) = update {
             let update = b.close_block(update, None, Ty::VOID, at);
@@ -650,24 +708,26 @@ mod tests {
 
     #[test]
     fn routed_constructor_exit_proves_trip_and_retains_continuation_effects() {
-        let (mut b, lp) = routed_fixture(4, RouteChange::Good);
-        assert_eq!(Index::new(&b).exact(lp).expect("routed exit").trips, 1);
-        assert!(crate::unroll::run(&mut b).expect("copy route"));
-        assert!(!b.tags.contains(&Tag::Loop));
-        let effects = (0..b.len())
-            .filter(|&i| {
-                b.tags[i] == Tag::Call
-                    && matches!(b.callee(i),
+        for direction in [RouteChange::Good, RouteChange::Countdown] {
+            let (mut b, lp) = routed_fixture(4, direction);
+            assert_eq!(Index::new(&b).exact(lp).expect("routed exit").trips, 1);
+            assert!(crate::unroll::run(&mut b).expect("copy route"));
+            assert!(!b.tags.contains(&Tag::Loop));
+            let effects = (0..b.len())
+                .filter(|&i| {
+                    b.tags[i] == Tag::Call
+                        && matches!(b.callee(i),
         Some(Callee::Item { def, .. }) if def == DefId::from_raw(9001))
-            })
-            .count();
-        assert_eq!(
-            effects, 2,
-            "continuation effect retained in ordinary and final copy"
-        );
-        let after = (0..b.len()).filter(|&i| b.tags[i] == Tag::Call &&
+                })
+                .count();
+            assert_eq!(
+                effects, 2,
+                "continuation effect retained in ordinary and final copy"
+            );
+            let after = (0..b.len()).filter(|&i| b.tags[i] == Tag::Call &&
             matches!(b.callee(i), Some(Callee::Item {def,..}) if def == DefId::from_raw(9002))).count();
-        assert_eq!(after, 1, "the final exit skips the rest of the body");
+            assert_eq!(after, 1, "the final exit skips the rest of the body");
+        }
     }
 
     #[test]
