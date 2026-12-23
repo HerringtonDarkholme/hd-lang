@@ -963,21 +963,22 @@ fn smallest(items: List[i32]) -> i32?:
 8. r[std-collections.heap.min] `std` has no separate min-heap: a `Heap[Reverse[T]]` pops the smallest `T` first, by [`std-cmp.reverse.order`](cmp.md#r-std-cmp.reverse.order).
 9. r[std-collections.heap.collect] A heap implements `FromIterator[T]`, collecting every element into a max-heap.
 10. r[std-collections.heap.collect.linear] Heapification of `n` collected elements performs O(n) comparisons, by sifting non-leaves from the bottom up.
-11. r[std-collections.heap.with-capacity] `with_capacity(capacity)` returns an empty `Heap` whose first `capacity` pushes need no growth.
-12. r[std-collections.heap.reserve] `reserve(additional)` makes room for at least `additional` more heap pushes without disturbing the elements or their order.
-13. r[std-collections.heap.capacity] The heap's `capacity()` gives the maximum element count its current storage supports without growth.
-14. r[std-collections.heap.clear] `clear()` empties the heap while preserving its capacity. Its resulting `len()` is zero.
-15. r[std-collections.heap.extend] `extend(other)` adds each element of `other` to the heap, as `push` does.
-16. r[std-collections.heap.extend.cost] `extend` and `append` restore heap order using the strategy with fewer comparisons. Adding `k` elements to `n` by sifting each up costs O(k log n). Rebuilding the heap costs O(n + k).
-17. r[std-collections.heap.append] `append(other)` adds every element of `other` to the heap and leaves `other` empty.
-18. r[std-collections.heap.retain] `retain(keep)` keeps the elements for which `keep` returns true and removes the rest. `keep` runs once per element, in an unspecified order.
-19. r[std-collections.heap.drain] `drain()` empties the heap immediately, even if nobody advances the returned cursor. Capacity stays unchanged. The `HeapDrain[T]` cursor has private fields declared by `std.collections`. It is double-ended, knows its length and yields the elements in unspecified order.
-20. r[std-collections.heap.into-list] `into_list()` returns a list of every element, in an unspecified order, as Rust's `into_vec` does.
+11. r[std-collections.heap.pop.cost] `pop` performs at most 2 ⌊log2 n⌋ comparisons on a heap of `n` elements. It follows the larger child to a leaf, one comparison per level. It then raises the former last element from that leaf, as Floyd's method does. A typical `pop` performs about ⌊log2 n⌋ + 2 comparisons.
+12. r[std-collections.heap.with-capacity] `with_capacity(capacity)` returns an empty `Heap` whose first `capacity` pushes need no growth.
+13. r[std-collections.heap.reserve] `reserve(additional)` makes room for at least `additional` more heap pushes without disturbing the elements or their order.
+14. r[std-collections.heap.capacity] The heap's `capacity()` gives the maximum element count its current storage supports without growth.
+15. r[std-collections.heap.clear] `clear()` empties the heap while preserving its capacity. Its resulting `len()` is zero.
+16. r[std-collections.heap.extend] `extend(other)` adds each element of `other` to the heap, as `push` does.
+17. r[std-collections.heap.extend.cost] `extend` and `append` restore heap order using the strategy with fewer comparisons. Adding `k` elements to `n` by sifting each up costs O(k log n). Rebuilding the heap costs O(n + k).
+18. r[std-collections.heap.append] `append(other)` adds every element of `other` to the heap and leaves `other` empty.
+19. r[std-collections.heap.retain] `retain(keep)` keeps the elements for which `keep` returns true and removes the rest. `keep` runs once per element, in an unspecified order.
+20. r[std-collections.heap.drain] `drain()` empties the heap immediately, even if nobody advances the returned cursor. Capacity stays unchanged. The `HeapDrain[T]` cursor has private fields declared by `std.collections`. It is double-ended, knows its length and yields the elements in unspecified order.
+21. r[std-collections.heap.into-list] `into_list()` returns a list of every element, in an unspecified order, as Rust's `into_vec` does.
 
-21. r[std-collections.heap.iter.borrowed] `iter` yields read-only references; the cursor and each yielded reference keep the heap read-borrowed for their lifetimes.
-22. r[std-collections.heap.iter.order] `iter` yields each element once in storage order and leaves the heap unchanged.
-23. r[std-collections.heap.iter.deterministic] For the same sequence of heap operations, iteration order is identical on every host, engine, and build mode.
-24. r[std-collections.heap.iter.cursor] The returned `SpanIter[T, 'a]` implements `Iterator[&'a T]`, `DoubleEndedIterator[&'a T]`, and `ExactSizeIterator[&'a T]`.
+22. r[std-collections.heap.iter.borrowed] `iter` yields read-only references; the cursor and each yielded reference keep the heap read-borrowed for their lifetimes.
+23. r[std-collections.heap.iter.order] `iter` yields each element once in storage order and leaves the heap unchanged.
+24. r[std-collections.heap.iter.deterministic] For the same sequence of heap operations, iteration order is identical on every host, engine, and build mode.
+25. r[std-collections.heap.iter.cursor] The returned `SpanIter[T, 'a]` implements `Iterator[&'a T]`, `DoubleEndedIterator[&'a T]`, and `ExactSizeIterator[&'a T]`.
 
 > **Note.** `lib/std` keeps the elements in a `List[T]` in heap order,
 > so `push` and `pop` take logarithmic time and `peek` constant time.

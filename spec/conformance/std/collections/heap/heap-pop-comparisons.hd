@@ -1,0 +1,53 @@
+# test: pop compares about once per level, and at most twice per level
+# Spec std/collections Heap: std-collections.heap.pop, std-collections.heap.pop.cost.
+use std.collections.Heap
+use std.num.Integer
+
+struct Counter:
+    comparisons: usize
+
+struct Counted:
+    value: u64
+    counter: *mut Counter
+
+impl Eq for Counted:
+    fn eq(&self, other: &Counted) -> bool:
+        self.value == other.value
+
+impl PartialOrd for Counted:
+    fn partial_cmp(&self, other: &Counted) -> Ordering?:
+        .Some(self.cmp(other))
+
+impl Ord for Counted:
+    fn cmp(&self, other: &Counted) -> Ordering:
+        self.counter.comparisons += 1
+        self.value.cmp(&other.value)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("popping every element costs about log2(n) + 2 comparisons each"):
+        for size in [1024, 4096]:
+            counter := box(Counter { comparisons: 0 })
+            let mut heap: Heap[Counted] = Heap::new()
+            let mut state: u64 = 12345
+            for _ in 0..size:
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+                heap.push(Counted { value: state >> 33, counter: counter })
+            levels := usize(size.ilog2())
+            let mut previous: u64 = u64::max_value()
+            let mut worst: usize = 0
+            let mut total: usize = 0
+            while true:
+                counter.comparisons = 0
+                match heap.pop():
+                    .Some(item) =>
+                        assert(item.value <= previous, reason="pop gives the largest first")
+                        previous = item.value
+                    .None => break
+                total += counter.comparisons
+                if counter.comparisons > worst:
+                    worst = counter.comparisons
+            assert_equal(heap.len(), 0)
+            assert(worst <= 2 * levels, reason="at most two comparisons per level")
+            assert(total <= size * (levels + 2), reason="about one comparison per level")
