@@ -205,7 +205,12 @@ fn std_pages_ignore_the_project_and_reuse_the_versioned_cache()
     let cached = hd_cached(&root, &cache, &["doc", "--std"]);
     assert_eq!(
         text(&cached.stdout),
-        format!("std documentation: {}\n", index.display())
+        format!(
+            "std documentation: {}\n",
+            index
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/")
+        )
     );
     let second = generate();
     assert!(second.status.success());

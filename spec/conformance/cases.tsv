@@ -3698,6 +3698,12 @@ std/serde/standard-implementations/json-map-key-not-implemented.hd	type	reject	s
 lang/traits/dynamic-trait-values/key-assoc-function-an-associated-function-through-a-dyn-value-is-unavailable-once-at-the-call.hd	type	reject	lang/09-traits.md#r-trait.dyn.member.unavailable.error
 lang/traits/dynamic-trait-values/key-assoc-function-an-associated-function-through-a-key-is-unavailable-once-at-the-call.hd	type	reject	lang/09-traits.md#r-trait.dyn.member.unavailable.error
 std/serde/derived-implementations/serde-adjacent-tag-content-conflict.hd	type	reject	std/serde.md#r-std-serde.enum-tagging.adjacent-distinct
+std/serde/derived-implementations/wire-name-two-renames.hd	type	reject	std/serde.md#r-std-serde.member-name.precedence
+std/serde/derived-implementations/wire-name-source-name.hd	type	reject	std/serde.md#r-std-serde.member-name.precedence
+lang/annotations/serialization/wire-name-rename-all.hd	type	reject	lang/14-annotations.md#r-annot.serde.unique-wire-name
+std/serde/derived-implementations/wire-name-tagged.hd	type	reject	std/serde.md#r-std-serde.member-name.precedence
+std/serde/derived-implementations/wire-name-view.hd	type	reject	std/serde.md#r-std-serde.member-name.precedence
+std/serde/derived-implementations/wire-name-exclusions.hd	type	accept	std/serde.md#r-std-serde.member-name.precedence
 lang/annotations/serialization/serde-derive-member-not-serialize.hd	type	reject	lang/14-annotations.md#r-annot.serde.members.error
 lang/annotations/typed-derivation/facts/serde-duplicate-enum-tagging.hd	type	reject	lang/14-annotations.md#r-annot.fact.duplicate-decorator
 std/serde/derived-implementations/serde-enum-tagging-deserialize-view.hd	type	reject	std/serde.md#r-std-serde.enum-tagging.declaration-fact
@@ -3744,6 +3750,7 @@ std/time/dates/time-rfc3339-parse.hd	runtime	accept	std/time.md#r-std-time.rfc33
 std/time/dates/time-parse-errors.hd	runtime	accept	std/time.md#r-std-time.parse-error.order
 std/collections/deque/deque-ends.hd	runtime	accept	std/collections.md#r-std-collections.deque.pop
 std/collections/heap/heap-order.hd	runtime	accept	std/collections.md#r-std-collections.heap.pop
+std/collections/heap/heap-pop-comparisons.hd	runtime	accept	std/collections.md#r-std-collections.heap.pop.cost
 std/collections/heap/heap-iter-deterministic.hd	runtime	accept	std/collections.md#r-std-collections.heap.iter.deterministic
 std/collections/heap/heap-iter-order.hd	runtime	accept	std/collections.md#r-std-collections.heap.iter.order
 std/collections/heap/heap-iter-borrowed.hd	runtime	accept	std/collections.md#r-std-collections.heap.iter.borrowed

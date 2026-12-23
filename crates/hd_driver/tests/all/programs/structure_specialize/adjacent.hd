@@ -1,0 +1,62 @@
+use std.meta.{annotate, cold, Structure, Field, Variant, Describer}
+
+@annotate(.Field)
+struct Label:
+    name: string
+
+fn label(name: string) -> Label:
+    Label { name: name }
+
+trait Probe:
+    fn distinct_neighbors() -> bool
+
+struct Previous:
+    name: string
+
+impl[S] Describer[S] for Previous:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        self.name = ""
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        key := match h.fact::[Label]():
+            .Some(fact) => fact.name
+            .None => h.info.name
+        if self.name == key:
+            return .Err(())
+        self.name = key
+        .Ok(())
+
+impl[T] Probe for T by Structure:
+    fn distinct_neighbors() -> bool:
+        T::describe(&mut Previous { name: "" }).is_ok()
+
+@derive(Probe)
+struct Good:
+    @label("first")
+    id: i32
+    name: string
+@FIELDS@
+
+@derive(Probe)
+struct Repeated:
+    @label("name")
+    id: i32
+    name: string
+
+@cold
+fn wrong_distinct() -> void $ Console:
+    println("missed repeat")
+
+@cold
+fn wrong_repeat() -> void $ Console:
+    println("unexpected repeat")
+
+pub fn main() -> void $ Console:
+    if !Good::distinct_neighbors():
+        wrong_repeat()
+    if Repeated::distinct_neighbors():
+        wrong_distinct()
+    println("ok")

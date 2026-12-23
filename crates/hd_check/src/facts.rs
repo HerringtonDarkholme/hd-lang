@@ -492,6 +492,20 @@ fn concrete_fact(cx: &BodyCx<'_>, value: WrittenFact<'_>, expected: DefId) -> bo
     )
 }
 
+fn rename_argument<'t>(
+    cx: &BodyCx<'t>,
+    value: WrittenFact<'t>,
+    constructor: DefId,
+) -> Option<NodeRef<'t>> {
+    if expression_def(cx, value.node) == Some(constructor) {
+        expression_arguments(cx, value.node)
+            .first()
+            .map(|(_, argument)| *argument)
+    } else {
+        data_field(cx, value.node, "name")
+    }
+}
+
 fn rename_name(
     cx: &BodyCx<'_>,
     value: WrittenFact<'_>,
@@ -502,13 +516,7 @@ fn rename_name(
     if !concrete_fact(cx, value, rename) {
         return None;
     }
-    let argument = if expression_def(cx, value.node) == Some(constructor) {
-        expression_arguments(cx, value.node)
-            .first()
-            .map(|(_, argument)| *argument)
-    } else {
-        data_field(cx, value.node, "name")
-    };
+    let argument = rename_argument(cx, value, constructor);
     let Some(argument) = argument else {
         diags.error(
             Code::EnumTagNameNotStatic,
@@ -552,6 +560,15 @@ fn rename_style_value(
     if !concrete_fact(cx, value, rename_all) {
         return None;
     }
+    static_style(cx, value, constructor, rename_case)
+}
+
+fn static_style(
+    cx: &BodyCx<'_>,
+    value: WrittenFact<'_>,
+    constructor: DefId,
+    rename_case: DefId,
+) -> Option<String> {
     let style = rename_style_argument(cx, value, constructor)?;
     (style.kind() == SyntaxKind::VariantExpr
         || expression_variant_def(cx, style, rename_case).is_some())
@@ -563,6 +580,90 @@ fn rename_style_value(
             .map(|token| cx.src.text(token).to_owned())
     })
     .flatten()
+}
+
+pub(crate) fn static_naming(
+    cx: &BodyCx<'_>,
+    owner: DefId,
+    node: NodeRef<'_>,
+    def: DefId,
+) -> crate::dupfacts::Naming {
+    use crate::dupfacts::Naming;
+    let value = WrittenFact { owner, node };
+    let known = cx.names.known;
+    let name = if def == known.rename_type {
+        rename_argument(cx, value, known.rename)
+            .and_then(|arg| crate::expr::literal_text(&cx.src, arg))
+    } else {
+        static_style(cx, value, known.rename_all, known.rename_case)
+    };
+    name.map_or(Naming::Dynamic, Naming::Static)
+}
+
+/// One effective trait view at a time. Each named payload has its own
+/// key space, and only a field that emits its own key can collide.
+/// cost: one lookup per member and one insertion per static key, linear
+/// in the number of members and the bytes of their names.
+pub(crate) fn check_wire_names(
+    cx: &BodyCx<'_>,
+    opt: &crate::derive::OptIn,
+    decl: NodeRef<'_>,
+    types: &crate::SlotTypes,
+    diags: &mut DiagBuf,
+) {
+    use crate::dupfacts::Naming;
+    use std::borrow::Cow;
+    // Distinct source identifiers are already checked. Most derivations
+    // have no naming facts and need neither a site table nor a key set.
+    if !types
+        .values()
+        .any(|f| matches!(f.naming, Naming::Static(_)))
+    {
+        return;
+    }
+    let Some(item) = cx.lookup.item(opt.data) else {
+        return;
+    };
+    let Some(container) = types.get(&Slot::Type) else {
+        return;
+    };
+    let sites = crate::structure::member_sites(item, decl);
+    let mut seen = HashMap::default();
+    for member in &opt.members {
+        let (v, m) = member.place;
+        let Some(facts) = types.get(&Slot::Member(v, m)) else {
+            continue;
+        };
+        if member.positional || facts.no_key || facts.opaque {
+            continue;
+        }
+        let name = member.label.rsplit('.').next().unwrap_or(&member.label);
+        let wire = match &facts.naming {
+            Naming::Static(s) => Cow::Borrowed(s.as_str()),
+            Naming::Dynamic => continue,
+            Naming::Absent => match &container.naming {
+                Naming::Static(style) => Cow::Owned(renamed(name, Some(style))),
+                Naming::Dynamic => continue,
+                Naming::Absent if container.opaque => continue,
+                Naming::Absent => Cow::Borrowed(name),
+            },
+        };
+        let key = (v, wire);
+        let Some(first) = seen.get(&key) else {
+            seen.insert(key, name);
+            continue;
+        };
+        if let Some((node, _)) = sites.get(v).and_then(|(_, fields)| fields.get(m)) {
+            let wire = &key.1;
+            let site = node
+                .name(&cx.src.parse.tokens)
+                .map_or_else(|| cx.src.span(*node), |name| cx.src.token_span(name));
+            diags.error(Code::DuplicateWireName, site, &format!(
+                "fields `{first}` and `{name}` both use the wire name `{wire}` when deriving {}",
+                cx.names.display_name(opt.trait_)
+            ));
+        }
+    }
 }
 
 /// Validates std.encoding's internal and adjacent enum shapes against the

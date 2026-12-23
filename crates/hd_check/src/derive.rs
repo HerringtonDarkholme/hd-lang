@@ -168,12 +168,9 @@ impl OptIn {
     pub fn set_fact_types(&mut self, types: &crate::SlotTypes) {
         for m in &mut self.members {
             let (v, i) = m.place;
-            if let Some((_, ts, opaque)) = types
-                .iter()
-                .find(|(s, ..)| *s == crate::structure::Slot::Member(v, i))
-            {
-                m.facts.clone_from(ts);
-                m.opaque_facts = *opaque;
+            if let Some(facts) = types.get(&crate::structure::Slot::Member(v, i)) {
+                m.facts.clone_from(&facts.types);
+                m.opaque_facts = facts.opaque;
             }
         }
     }

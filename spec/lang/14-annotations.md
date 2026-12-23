@@ -2241,6 +2241,7 @@ struct Session:
 5. r[annot.serde.members.error] A member that does not is an error, reported at the opt-in and naming the member. Error: `member-not-derivable`.
 6. r[annot.serde.by-hand] A type may implement either trait by hand instead. A written implementation opts in too.
 7. r[annot.serde.no-dyn] No format selects a type from the data: deserialization never constructs a polymorphic or `dyn` value from a payload. A payload that names its own type is data, not instructions: Java's gadget chains show where trusting it leads.
+8. r[annot.serde.unique-wire-name] Within a derived record or a single named variant, two fields with the same statically known [wire name](../std/serde.md#r-std-serde.member-name.precedence) are an error at the later field. The check applies separately to the effective `Serialize` and `Deserialize` views. Error: `duplicate-wire-name`.
 
 ```text mixed lang/annotations/serialization/serde-derive-member-not-serialize.hd
 use std.encoding.Serialize

@@ -1,0 +1,19 @@
+use std.text.StringBuilder
+
+# ---
+fn labelN(input: string) -> string:
+    out := StringBuilder::new()
+    for i in 0..100:
+        out.push(input)
+    out.push("!")
+    input
+
+# ---
+pub fn main() -> void $ Console:
+    println(label0("one"))
+# ---
+    let fsN: List[fn(string) -> string] = [labelN]
+    for f in fsN:
+        println(f("two"))
+# ---
+    println(labelN("other"))

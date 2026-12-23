@@ -46,6 +46,15 @@ struct Cycle:
 struct Other:
     z: string
 
+fn computed_name() -> string:
+    "wire"
+
+@derive(Serialize)
+struct Computed:
+    wire: i32
+    @rename(computed_name())
+    other: i32
+
 fn collision[T < Serialize](value: &T, path: string) -> void:
     error := JsonWriteError.DuplicateKey(path)
     assert_equal(to_json(value).err(), .Some(error), reason="tree collision")
@@ -53,6 +62,9 @@ fn collision[T < Serialize](value: &T, path: string) -> void:
     assert_equal(encode_pretty(value).err(), .Some(error), reason="pretty collision")
 
 tests:
+    it("a computed rename can still collide at run time"):
+        collision(&Computed { wire: 1, other: 2 }, "\$.wire")
+
     it("named members reserve their renamed keys even when omitted"):
         collision(&Omitted { name: .None, extra: { "wire": "x" } }, "\$.wire")
         collision(&Omitted { name: .Some("a"), extra: { "wire": "x" } }, "\$.wire")

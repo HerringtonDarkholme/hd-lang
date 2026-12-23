@@ -1,0 +1,9 @@
+# @dump: diagnostics
+use std.encoding.{Serialize, rename}
+
+@derive(Serialize)
+struct Pair:
+    @rename("same")
+    left: i64
+    @rename("same")
+    right: i64

@@ -257,6 +257,10 @@ pub struct KnownItems {
     /// and the `Rename`, `RenameAll` and `RenameCase` types with the
     /// `rename` and `rename_all` constructors.
     pub skip_none: DefId,
+    /// Facts that remove the field's own key from a derived record.
+    pub serde_skip: DefId,
+    pub serde_flatten: DefId,
+    pub serde_rest: DefId,
     pub enum_tagging: DefId,
     pub tag: DefId,
     pub untagged: DefId,
@@ -651,6 +655,9 @@ impl KnownItems {
             serialize: item("std.encoding.serde", "Serialize"),
             deserialize: item("std.encoding.serde", "Deserialize"),
             skip_none: item("std.encoding.serde", "SkipNone"),
+            serde_skip: item("std.encoding.serde", "Skip"),
+            serde_flatten: item("std.encoding.serde", "Flatten"),
+            serde_rest: item("std.encoding.serde", "Rest"),
             enum_tagging: item("std.encoding.serde", "EnumTagging"),
             tag: item("std.encoding.serde", "tag"),
             untagged: item("std.encoding.serde", "untagged"),

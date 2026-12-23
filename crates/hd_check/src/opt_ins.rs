@@ -152,6 +152,11 @@ pub fn opt_ins<'t>(
                 && let Some(types) = derivation_fact_types(cx, &hx, (&opt, &lines), &mut decl_types)
             {
                 opt.set_fact_types(&types);
+                if (*trait_ == names.known.serialize || *trait_ == names.known.deserialize)
+                    && let Some(head) = hx.first(opt.data)
+                {
+                    crate::facts::check_wire_names(cx, &opt, head.node, &types, diags);
+                }
             }
             let facts = if hx.first(opt.data).is_some() {
                 derivation_facts(cx, &hx, (&opt, &lines), &mut decl, &mut derived)

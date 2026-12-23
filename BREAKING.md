@@ -29,6 +29,18 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A derived `Serialize.regular()` can now return `true` for a record with
+  distinct renamed fields. Code that used a `false` result to detect field
+  annotations should inspect the field facts instead. Encoded keys stay
+  the same.
+
+- Derived `Serialize` and `Deserialize` now reject two fields with the
+  same statically known wire name in one record or named variant.
+  A field named `id` and a second field marked `@rename("id")` used to
+  compile and could fail during encoding. Give the second field a distinct
+  name such as `@rename("externalId")`. The check includes names produced
+  by `@rename_all` and runs separately for each trait.
+
 - `hd doc --std` in text mode now prints `std documentation: PATH`, where
   PATH is the entry page `index.html`, not the bare output directory.
   A script that read the directory from standard output should use

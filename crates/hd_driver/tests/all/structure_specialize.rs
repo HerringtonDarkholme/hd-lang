@@ -345,8 +345,13 @@ fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
     let source = include_str!("programs/structure_specialize/handle_lookups.hd")
         .replace("@PLAIN@\n", &fields)
         .replace("@MARKED@\n", &fields);
+    let (names, _, work) = linked(&source);
+    (names, work)
+}
+
+fn linked(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
     let mut sources = MemorySources::default();
-    sources.insert("main.hd", &source);
+    sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
     let (output, work) = hd_mono::work::count_fact_work(|| {
@@ -377,7 +382,7 @@ fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
             }
         }
     }
-    (names, work)
+    (names, output.wasm.as_ref().expect("wasm").len(), work)
 }
 
 #[test]
@@ -397,9 +402,90 @@ fn user_template_lookups_through_handles_fold_with_linear_proof_work() {
     }
     // The post-inline folds analyse each body once: proof work grows with
     // the fields, not with fields times lookups.
+    // The inlined walk copies the literal from the constructor. A wide
+    // walk can instead share its out-of-line hook with a known-slot read.
+    // Neither path may make a copy per unmarked field.
+    assert!(small.copied_fact_strings > 0, "{small:?}");
+    assert!(
+        large.copied_fact_strings <= small.copied_fact_strings,
+        "{small:?} → {large:?}"
+    );
     assert!(small.proof_rows > 0, "{small:?}");
     assert!(
         large.proof_rows <= 4 * small.proof_rows,
         "{small:?} → {large:?}"
     );
+}
+
+fn field_program(template: &str, width: usize) -> String {
+    use std::fmt::Write as _;
+    let mut fields = String::new();
+    let mut args = String::new();
+    for i in 2..width {
+        let _ = writeln!(fields, "    f{i}: i32");
+        let _ = write!(args, ", f{i}: {i}");
+    }
+    template
+        .replace("@FIELDS@", &fields)
+        .replace("@ARGS@", &args)
+}
+
+#[test]
+fn flag_fields_keep_the_previous_member_of_a_user_walk() {
+    let mut previous = 0;
+    for width in [2, 8] {
+        let source = field_program(
+            include_str!("programs/structure_specialize/adjacent.hd"),
+            width,
+        );
+        let (names, _, work) = linked(&source);
+        assert!(work.flag_equalities >= width as u64, "{work:?}");
+        for gone in ["wrong_repeat", "wrong_distinct", "distinct_neighbors"] {
+            assert!(
+                !names.iter().any(|n| n.contains(gone)),
+                "{gone} linked, {work:?}"
+            );
+        }
+        assert!(previous == 0 || work.flag_rows <= 4 * previous, "{work:?}");
+        previous = work.flag_rows;
+    }
+}
+
+#[test]
+fn indexed_fact_load_proves_the_direct_downcast_in_a_template() {
+    let mut previous = 0;
+    for width in [2, 8] {
+        let source = field_program(
+            include_str!("programs/structure_specialize/direct.hd"),
+            width,
+        );
+        let (_, _, work) = linked(&source.replace("@INDEX@", "0"));
+        // The neighboring item is a Mark and must keep its type check.
+        let (_, _, other) = linked(&source.replace("@INDEX@", "1"));
+        assert_eq!(other.proven_downcasts, 0, "{other:?}");
+        assert_eq!(work.proven_downcasts, 1, "{work:?}");
+        assert!(previous == 0 || work.proof_rows <= previous * 4, "{work:?}");
+        previous = work.proof_rows;
+    }
+}
+
+#[test]
+fn flag_fields_select_one_writer_at_both_widths() {
+    let mut previous = 0;
+    for width in [2, 8] {
+        let source = field_program(include_str!("programs/structure_specialize/row.hd"), width);
+        let (_, plain, _) = linked(&source.replace("@RENAME@", ""));
+        let (names, renamed, work) =
+            linked(&source.replace("@RENAME@", "    @rename(\"row_id\")\n"));
+        assert!(work.flag_equalities >= width as u64, "{work:?}");
+        assert!(renamed <= plain + 5000, "{plain} → {renamed}, {work:?}");
+        for gone in ["CheckedFrame", "inline_keys", "UniqueNames", ".regular"] {
+            assert!(
+                !names.iter().any(|n| n.contains(gone)),
+                "{gone} linked, {work:?}"
+            );
+        }
+        assert!(previous == 0 || work.flag_rows <= 4 * previous, "{work:?}");
+        previous = work.flag_rows;
+    }
 }

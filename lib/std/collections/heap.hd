@@ -125,10 +125,32 @@ impl[T < Ord] Heap[T]:
         last := self.items.pop()?
         if self.items.len() == 0:
             return .Some(last)
-        destination := self.down_destination(0, &last)
+        destination := self.pop_destination(&last)
         top := self.items.span_base().read()
         self.fill_down(0, destination, last)
         .Some(top)
+
+    # Floyd's pop, as Rust's `BinaryHeap::pop` (`sift_down_to_bottom`):
+    # follow the larger child to a leaf with one comparison per level, then
+    # climb back while `value` is larger. The last element usually belongs
+    # near the bottom, so pop costs about log2(n) + 2 comparisons, where
+    # comparing `value` at every level costs 2 * log2(n). Every comparison
+    # runs before `fill_down` moves anything, as in `down_destination`.
+    fn pop_destination(&self, value: &T) -> usize:
+        size := self.items.len()
+        data := self.items.span_base()
+        let bottom: usize = 0
+        while 2 * bottom + 2 < size:
+            left := 2 * bottom + 1
+            order := data.offset(left).as_ref().cmp(data.offset(left + 1).as_ref())
+            bottom = left + right_offset(order)
+        if 2 * bottom + 1 < size:
+            bottom = 2 * bottom + 1
+        while bottom > 0:
+            match data.offset(bottom).as_ref().cmp(value):
+                .Less => bottom = (bottom - 1) / 2
+                _ => break
+        bottom
 
     # Restore heap order by moving each larger child into the hole, then
     # placing `value` once at its final position.

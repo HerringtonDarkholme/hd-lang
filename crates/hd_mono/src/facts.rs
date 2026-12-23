@@ -180,6 +180,18 @@ pub fn prepare_sources(
     env: &dyn SourceEnv,
     body: &Body,
 ) {
+    prepare_sources_with(origins, sources, env, body, &mut |_| {});
+}
+
+/// Like [`prepare_sources`], with a local simplification on the private
+/// factory copy before reading its facts. No executable body changes.
+pub fn prepare_sources_with(
+    origins: &mut Origins,
+    sources: &mut HashMap<(hd_base::DefId, TyList), Origin>,
+    env: &dyn SourceEnv,
+    body: &Body,
+    simplify: &mut dyn FnMut(&mut Body),
+) {
     let mut stack: Vec<_> = factory_calls(body)
         .into_iter()
         .map(|key| (key, None))
@@ -212,11 +224,12 @@ pub fn prepare_sources(
             sources.insert(key, UNKNOWN);
             continue;
         }
-        let Some(source) = env.fact_source(key.0, key.1) else {
+        let Some(mut source) = env.fact_source(key.0, key.1) else {
             sources.insert(key, UNKNOWN);
             visiting.remove(&key);
             continue;
         };
+        simplify(&mut source);
         let children = factory_calls(&source);
         stack.push((key, Some(source)));
         stack.extend(children.into_iter().map(|key| (key, None)));
@@ -264,12 +277,23 @@ enum Node {
     Items(Vec<Origin>),
     Reference(Origin),
     Dynamic(u32),
-    Literal(u32, Ty, Vec<(Ty, u64)>),
+    Literal(u32, Ty, Vec<LiteralField>),
+}
+
+/// An exact fact field. String indices belong to this proof until
+/// [`Origins::copy_field`] gives them a destination in the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LiteralField {
+    Bits(Ty, u64),
+    Text(usize),
 }
 
 #[derive(Default)]
 pub struct Origins {
     local_literals: bool,
+    // Payload string slots are local to this proof. Hash their text once,
+    // never the order in which the proof visited their factories.
+    strings: Vec<(Box<str>, Hash128)>,
     nodes: Vec<Node>,
     ids: HashMap<Node, Origin>,
     hashes: Vec<Hash128>,
@@ -292,14 +316,15 @@ impl Origins {
         }
     }
 
-    /// A fully literal record from a declaration factory. Ignore strings:
-    /// their constant bits index a body-local table.
+    /// A fully literal record from a declaration factory. Remap each
+    /// source string once, even across repeated references to its slot.
     fn literal(
         &mut self,
         pool: &InternPool,
         type_hash: &dyn Fn(Ty) -> Hash128,
         body: &Body,
         i: usize,
+        strings: &mut HashMap<u64, usize>,
     ) -> Option<Origin> {
         let args = body.record(body.data[i][1]);
         let mut fields = Vec::with_capacity(args.len());
@@ -308,27 +333,70 @@ impl Origins {
                 return None;
             }
             let &(ty, bits) = body.consts.get((arg & !Ref::CONST_BIT) as usize)?;
-            if ty == Ty::STRING || !matches!(pool.get(ty), TyData::Prim(_)) {
+            if !matches!(pool.get(ty), TyData::Prim(_)) {
                 return None;
             }
-            fields.push((ty, bits));
+            let field = if ty == Ty::STRING {
+                let text = body.strings.get(usize::try_from(bits).ok()?)?;
+                LiteralField::Text(*strings.entry(bits).or_insert_with(|| {
+                    let id = self.strings.len();
+                    let mut hash = StableHasher::new("fact-text-v1");
+                    hash.str(text);
+                    self.strings.push((text.clone(), hash.finish()));
+                    id
+                }))
+            } else {
+                LiteralField::Bits(ty, bits)
+            };
+            fields.push(field);
         }
         let ty = body.ty[i];
         let id = self.type_identity(type_hash, ty);
-        let mut h = StableHasher::new("local-fact-literal-v1");
+        let mut h = StableHasher::new("local-fact-literal-v2");
         h.hash(self.type_hashes[id as usize]);
         h.len(fields.len());
-        for &(t, bits) in &fields {
-            h.hash(type_hash(t));
-            h.u64(bits);
+        for &field in &fields {
+            match field {
+                LiteralField::Text(at) => {
+                    h.hash(type_hash(Ty::STRING));
+                    h.hash(self.strings[at].1);
+                }
+                LiteralField::Bits(t, bits) => {
+                    h.hash(type_hash(t));
+                    h.u64(bits);
+                }
+            }
         }
         Some(self.intern(Node::Literal(id, ty, fields), h.finish()))
+    }
+
+    /// Copy an origin field to a caller. All reads of the same source
+    /// string share one destination slot. Scalar bits need no translation.
+    #[must_use]
+    pub fn copy_field(
+        &self,
+        field: LiteralField,
+        body: &mut Body,
+        copied: &mut HashMap<usize, u64>,
+    ) -> (Ty, u64) {
+        match field {
+            LiteralField::Bits(ty, bits) => (ty, bits),
+            LiteralField::Text(at) => {
+                let index = *copied.entry(at).or_insert_with(|| {
+                    crate::work::fact_work(|work| work.copied_fact_strings += 1);
+                    let index = body.strings.len() as u64;
+                    body.strings.push(self.strings[at].0.clone());
+                    index
+                });
+                (Ty::STRING, index)
+            }
+        }
     }
 
     /// Borrow the exact payload at the first matching slot. Never use
     /// the bits for another type, even one with the same erased identity.
     #[must_use]
-    pub fn literal_fields(&self, origin: Origin, slot: usize, want: Ty) -> Option<&[(Ty, u64)]> {
+    pub fn literal_fields(&self, origin: Origin, slot: usize, want: Ty) -> Option<&[LiteralField]> {
         let Node::Items(items) = self.nodes.get(self.shared_items(origin) as usize)? else {
             return None;
         };
@@ -468,6 +536,11 @@ impl Origins {
 
     #[must_use]
     pub fn items_empty(&self, origin: Origin) -> Option<bool> {
+        self.items_length(origin).map(|n| n == 0)
+    }
+
+    #[must_use]
+    pub fn items_length(&self, origin: Origin) -> Option<usize> {
         // The list itself, or a reference to it: a `*List` field's value
         // and a borrow of either.
         let mut origin = origin;
@@ -475,7 +548,7 @@ impl Origins {
             origin = *inner;
         }
         match self.nodes.get(origin as usize)? {
-            Node::Items(items) => Some(items.is_empty()),
+            Node::Items(items) => Some(items.len()),
             _ => None,
         }
     }
@@ -575,6 +648,19 @@ impl Origins {
         params: &[Origin],
         sources: &HashMap<(hd_base::DefId, TyList), Origin>,
     ) -> Vec<Origin> {
+        self.analyze_loads(pool, shapes, type_hash, (body, None), params, sources)
+    }
+
+    pub(crate) fn analyze_loads(
+        &mut self,
+        pool: &InternPool,
+        shapes: &Shapes,
+        type_hash: &dyn Fn(Ty) -> Hash128,
+        (body, env): (&Body, Option<&dyn crate::ProgramEnv>),
+        params: &[Origin],
+        sources: &HashMap<(hd_base::DefId, TyList), Origin>,
+    ) -> Vec<Origin> {
+        let scalars = std::cell::OnceCell::new();
         crate::work::fact_work(|work| work.proof_rows += 2 * body.len() as u64);
         let (items_ty, facts_ty, factory) = (shapes.items, shapes.facts, shapes.factory);
         let stores = LocalStores::new(body);
@@ -638,6 +724,7 @@ impl Origins {
                 *local = UNKNOWN;
             }
         }
+        let mut strings = HashMap::default();
         // Each built list's items so far, and whether its local's origin
         // lags them; a read brings it up to date.
         let mut built: HashMap<usize, (Vec<Origin>, bool)> = HashMap::default();
@@ -707,7 +794,7 @@ impl Origins {
                     if self.local_literals
                         && factory
                         && body.kind == hd_tir::BodyKind::Fact
-                        && let Some(lit) = self.literal(pool, type_hash, body, i) =>
+                        && let Some(lit) = self.literal(pool, type_hash, body, i, &mut strings) =>
                 {
                     lit
                 }
@@ -773,6 +860,20 @@ impl Origins {
                             .is_some_and(|bd| bd.starts(body, i, &copies)) =>
                 {
                     self.items(&[])
+                }
+                Tag::Call
+                    if let (Some(env), Some(items)) = (env, items_ty)
+                        && let Some((local, slot)) =
+                            indexed(env, body, i, (pool, items), (&from, &breaks), &scalars) =>
+                {
+                    let list = self.dereference(locals[local]);
+                    if let Some(Node::Items(elements)) = self.nodes.get(list as usize)
+                        && let Some(&item) = elements.get(slot)
+                    {
+                        self.reference(item)
+                    } else {
+                        UNKNOWN
+                    }
                 }
                 Tag::Call => match body.callee(i) {
                     Some(Callee::Item { def, targs }) => {
@@ -947,11 +1048,129 @@ fn built_lists(
     out
 }
 
+/// List indexing in owned TIR borrows the element at a pointer offset.
+/// As in `hd_opt::static_data::element`, require the exact buffer base and
+/// an exact constant offset. Effects and the index bounds check stay.
+/// The only extra forwarding here is a scope with one exit, introduced
+/// by inlining the pointer helper.
+fn indexed(
+    env: &dyn crate::ProgramEnv,
+    body: &Body,
+    call: usize,
+    (pool, items): (&InternPool, Ty),
+    exits: (&[u32], &[u32]),
+    scalars: &std::cell::OnceCell<Vec<Option<u64>>>,
+) -> Option<(usize, usize)> {
+    use hd_tir::ir::Root;
+    let operation = |i: usize| {
+        if body.tags[i] != Tag::Call {
+            return None;
+        }
+        let Callee::Item { def, .. } = hd_tir::inline::plain_call(body, i)? else {
+            return None;
+        };
+        env.intrinsic(def)
+    };
+    if body.call_args(call).len() != 1
+        || !matches!(pool.get(body.ty[call]), TyData::Ref { mutable: false, .. })
+        || operation(call).as_deref() != Some("ptr_ref")
+    {
+        return None;
+    }
+    let &[pointer] = body.call_args(call) else {
+        return None;
+    };
+    let mut off = Ref(pointer).as_inst()?.0 as usize;
+    if body.tags[off] == Tag::Scope {
+        let block = body.data[off][0] as usize;
+        let (from, breaks) = exits;
+        let v = match (
+            body.data[block][1],
+            &breaks[from[block] as usize..from[block + 1] as usize],
+        ) {
+            (NONE, [k]) => body.data[*k as usize][1],
+            (v, []) => v,
+            _ => return None,
+        };
+        off = Ref(v).as_inst()?.0 as usize;
+    }
+    if operation(off).as_deref() != Some("ptr_offset") {
+        return None;
+    }
+    let &[base, index] = body.call_args(off) else {
+        return None;
+    };
+    let projection = |i: usize, tag: Tag| {
+        if body.tags[i] != tag {
+            return None;
+        }
+        let p = body.view(body.data[i][0]);
+        (p.to - p.from == 2 && p.steps(body).eq([Proj::Deref, Proj::Field(0)])).then_some(p.root)
+    };
+    let Root::Value(buffer) = projection(Ref(base).as_inst()?.0 as usize, Tag::Read)? else {
+        return None;
+    };
+    let Root::Local(list) = projection(buffer as usize, Tag::Ref)? else {
+        return None;
+    };
+    if !matches!(pool.get(body.local_ty[list as usize]), TyData::Ref{inner,mutable:false,..} if inner==items)
+    {
+        return None;
+    }
+    let bits = if let Some(row) = Ref(index).as_inst() {
+        scalars.get_or_init(|| crate::defaults::known_scalars(body))[row.0 as usize]?
+    } else {
+        body.consts.get((index & !Ref::CONST_BIT) as usize)?.1
+    };
+    Some((list as usize, usize::try_from(bits).ok()?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_tir::ir::{BodyKind, Place, TirBuilder, local_flags};
+
+    #[test]
+    fn literal_text_is_remapped_once_per_factory_and_caller() {
+        let pool = InternPool::default();
+        let mut origins = Origins::for_local_folding();
+        let mut caller = body(1, 1, false);
+        caller.strings.push("occupied".into());
+        let mut copied = HashMap::default();
+        let mut hashes = Vec::new();
+        for text in ["first", "second", "first"] {
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fact);
+            let value = b.const_str(text);
+            let record = b.refs_record(&[value; 64]);
+            let row = b.emit(Tag::NewStruct, NONE, record, Ty::I32, NodeIdx::NONE);
+            let source = b.finish(row, &[]).expect("literal record");
+            let origin = origins
+                .literal(
+                    &pool,
+                    &|_| Hash128(1),
+                    &source,
+                    row.0 as usize,
+                    &mut HashMap::default(),
+                )
+                .expect("constant fields");
+            hashes.push(origins.signature(&[origin]));
+            let list = origins.items(&[origin]);
+            let fact = origins.parts(vec![list]);
+            for &field in origins.literal_fields(fact, 0, Ty::I32).expect("fields") {
+                let (_, slot) = origins.copy_field(field, &mut caller, &mut copied);
+                assert_eq!(
+                    &*caller.strings[usize::try_from(slot).expect("string index")],
+                    text
+                );
+            }
+        }
+        assert_eq!(origins.strings.len(), 3);
+        assert_eq!(caller.strings.len(), 4);
+        assert_eq!(&*caller.strings[0], "occupied");
+        assert_ne!(hashes[0], hashes[1]);
+        assert_eq!(hashes[0], hashes[2]);
+    }
 
     fn facts(origins: &mut Origins) -> Origin {
         let dynamic = origins.dynamic(&|t| Hash128(u128::from(t.0)), Ty::I32);

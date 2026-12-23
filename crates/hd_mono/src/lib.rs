@@ -3609,10 +3609,16 @@ impl Cx<'_> {
             return hit.clone();
         }
         let (planner, env) = (self.planner, self.env);
-        let params = env
-            .shape_body(def)
-            .and_then(|body| planner.plan(def, body, env))
-            .and_then(|plan| plan.spec_params.clone());
+        // closure_spec never specializes an intrinsic. Asking for its
+        // shape first would inline and own the placeholder body just to
+        // discard the plan. Cache the negative answer per item (#3342).
+        let params = if env.intrinsic(def).is_some() {
+            None
+        } else {
+            env.shape_body(def)
+                .and_then(|body| planner.plan(def, body, env))
+                .and_then(|plan| plan.spec_params.clone())
+        };
         self.spec_params.insert(def, params.clone());
         params
     }
@@ -3951,11 +3957,11 @@ impl Cx<'_> {
                         .is_some_and(|&p| p != facts::UNKNOWN)
                 })
             {
-                self.fact_origins.analyze(
+                self.fact_origins.analyze_loads(
                     self.pool,
                     &shapes,
                     &|ty| source_env.fact_type_hash(ty),
-                    body,
+                    (body, Some(self.env)),
                     &params,
                     &self.fact_sources,
                 )
@@ -4385,6 +4391,7 @@ impl Cx<'_> {
                     {
                         // Internal call-target proof, not a source intrinsic:
                         // ownership and the ordinary downcast signature stay.
+                        crate::work::fact_work(|w| w.proven_downcasts += 1);
                         t.kind = TargetKind::Intrinsic("downcast_ref_proven".into());
                         // A source factory can change the proof without changing
                         // this caller's body or the intrinsic's public signature.
