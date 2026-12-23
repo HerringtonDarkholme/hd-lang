@@ -156,6 +156,38 @@ jobs:
           git diff --no-renames --name-only "$base" HEAD
           bash scripts/ci-scope.sh "$base" HEAD | tee -a "$GITHUB_OUTPUT"
 
+  # JS lint and format, beside Build: they need no compiler, and every
+  # job that runs tests needs this one, so a run they fail stops after
+  # Build instead of spending about 80 runner minutes on tests. On
+  # 2026-12-21, 4 of 114 branch runs failed only on oxlint. It ends
+  # before Build does, so the tests start no later.
+  lint:
+    name: JS lint
+    needs: dedupe
+    if: needs.dedupe.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint and format JS/TS
+        run: |
+          pnpm exec oxlint .
+          pnpm run -s format:check
+
   build:
     name: Build
     needs: dedupe
@@ -419,7 +451,7 @@ jobs:
   # Checks and native gates reuse the commit's one release build.
   checks:
     name: Checks
-    needs: build
+    needs: [build, lint]
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -564,11 +596,10 @@ jobs:
           fi
           bash scripts/hd-tools.sh check-change "$base" HEAD
 
-      - name: Lint and format JS/TS
+      # oxlint and the formatter run in the JS lint job, before this one.
+      - name: Check JS/TS sources
         if: ${{ !cancelled() }}
         run: |
-          pnpm exec oxlint .
-          pnpm run -s format:check
           for check in types host-sources spec-sync cost typescript-sources; do
             bash scripts/hd-tools.sh check-budget "check:$check" -- pnpm run -s "check:$check"
           done
@@ -818,7 +849,7 @@ jobs:
   # Conformance's suite runs in its own jobs below.
   test:
     name: Rust tests (${{ matrix.shard }})
-    needs: build
+    needs: [build, lint]
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -887,10 +918,10 @@ jobs:
   # build writes none.
   package:
     name: Crate packages
-    needs: [dedupe, build]
+    needs: [dedupe, build, lint]
     # Scheduled coverage skips Build. Keep running the package check there.
     if: >-
-      !cancelled() && needs.dedupe.outputs.packages == 'true' &&
+      !cancelled() && needs.dedupe.outputs.packages == 'true' && needs.lint.result == 'success' &&
       (needs.build.result == 'success' || github.event_name == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -972,7 +1003,7 @@ jobs:
   # restore the main-branch dependencies after the split.
   hosts:
     name: Build host crates on ${{ matrix.os }}
-    needs: dedupe
+    needs: [dedupe, lint]
     if: needs.dedupe.outputs.run == 'true'
     strategy:
       fail-fast: false
@@ -1251,7 +1282,7 @@ jobs:
   # mode runs the Build job's conformance binary.
   conformance:
     name: Driver conformance (${{ matrix.mode }}, ${{ matrix.partition }})
-    needs: [dedupe, build]
+    needs: [dedupe, build, lint]
     env:
       HD_VERIFY: "1"
     # Only in the driver scope (Already tested, scripts/ci-scope.sh).
