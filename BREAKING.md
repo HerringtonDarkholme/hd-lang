@@ -29,7 +29,7 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-## v0.0.13 — 2026-12-22
+## v0.0.13 — 2026-12-23
 
 - `hd doc NAME` now lists one level at a time: a module's items, or a
   type's members, one line each. Use `hd doc --all NAME` for the whole
