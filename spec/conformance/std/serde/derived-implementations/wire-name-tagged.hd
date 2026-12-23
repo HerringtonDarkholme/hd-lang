@@ -1,0 +1,12 @@
+# test: derived wire names, tagged
+# Rules: std-serde.member-name.precedence, annot.serde.unique-wire-name.
+use std.encoding.{Serialize, rename, tag}
+
+@derive(Serialize)
+@tag("kind")
+enum Event:
+    Added(id: i32)
+    Moved(
+        id: i32,
+        @rename("id") target: i32, # diagnostic: duplicate-wire-name
+    )

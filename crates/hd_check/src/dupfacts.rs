@@ -46,16 +46,16 @@ fn report_repeats(
     cx: &BodyCx<'_>,
     owner: DefId,
     target: FactTarget,
-    (elems, prior): (&[Elem<'_>], Option<&[Ty]>),
+    (elems, prior): (&[Elem<'_>], Option<(Slot, &[Ty])>),
     diags: Option<&mut DiagBuf>,
-) -> Vec<Ty> {
+) -> SlotFacts {
     let needed = if prior.is_some() {
         !elems.is_empty()
     } else {
         elems.len() >= 2 && elems.iter().any(|e| e.report)
     };
     if !needed {
-        return Vec::new();
+        return SlotFacts::default();
     }
     let def = cx.names.member(owner, PathKind::Hidden, "duplicate facts");
     let local = hd_types::LocalPool::new();
@@ -70,17 +70,29 @@ fn report_repeats(
         &mut scratch,
     );
     let mut seen: HashMap<Ty, u32> = HashMap::default();
-    for ty in prior.unwrap_or_default() {
+    for ty in prior.map_or(&[][..], |(_, tys)| tys) {
         *seen.entry(*ty).or_insert(0) += 1;
     }
     let mut found = Vec::new();
-    let mut types = Vec::new();
+    let mut facts = SlotFacts::default();
     for e in elems {
         ck.move_to(cx.src.span(e.node).lo);
         let Some(ty) = ck.fact_type(e.node, (target, owner), e.single) else {
             continue;
         };
-        types.push(ty);
+        facts.types.push(ty);
+        if let Some((slot, _)) = prior
+            && let Some((def, _)) = cx.names.pool.adt(ty)
+        {
+            let known = cx.names.known;
+            if [known.serde_skip, known.serde_flatten, known.serde_rest].contains(&def) {
+                facts.no_key = true;
+            } else if (matches!(slot, Slot::Member(..)) && def == known.rename_type)
+                || (slot == Slot::Type && def == known.rename_all_type)
+            {
+                facts.naming = crate::facts::static_naming(cx, owner, e.node, def);
+            }
+        }
         let count = seen.entry(ty).or_insert(0);
         *count += 1;
         if *count == 2 && e.report {
@@ -96,7 +108,7 @@ fn report_repeats(
             diags.error(Code::DuplicateFact, cx.src.span(node), &msg);
         }
     }
-    types
+    facts
 }
 
 /// The facts of `sources` that are known before the program runs: values,
@@ -141,7 +153,25 @@ fn literal_elems<'t>(
 /// holds, in order, after the layers so far, and whether some fact is known
 /// only at run time. The latter is true for a non-literal member-line list or
 /// a spread in a literal (`annot.line.duplicate`).
-pub type SlotTypes = Vec<(Slot, Vec<Ty>, bool)>;
+pub type SlotTypes = HashMap<Slot, SlotFacts>;
+
+#[derive(Clone, Default)]
+pub struct SlotFacts {
+    pub(crate) types: Vec<Ty>,
+    pub(crate) opaque: bool,
+    pub(crate) no_key: bool,
+    pub(crate) naming: Naming,
+}
+
+/// The literal argument known when checking `Rename` or `RenameAll`. The
+/// absence of a fact permits fallback, a dynamic argument does not.
+#[derive(Clone, Default)]
+pub(crate) enum Naming {
+    #[default]
+    Absent,
+    Static(String),
+    Dynamic,
+}
 
 fn has_opaque_source(sources: &[FactSource<'_>]) -> bool {
     sources.iter().any(|source| match *source {
@@ -161,8 +191,15 @@ pub fn declaration_types(cx: &BodyCx<'_>, data: DefId, view: &FactLines<'_>) -> 
         .into_iter()
         .map(|(slot, sources)| {
             let elems = literal_elems(cx, sources, None);
-            let types = report_repeats(cx, data, view.target(slot), (&elems, Some(&[])), None);
-            (slot, types, has_opaque_source(sources))
+            let mut facts = report_repeats(
+                cx,
+                data,
+                view.target(slot),
+                (&elems, Some((slot, &[]))),
+                None,
+            );
+            facts.opaque = has_opaque_source(sources);
+            (slot, facts)
         })
         .collect()
 }
@@ -182,27 +219,29 @@ pub fn layer_types<'t>(
     let (view, replaced) = crate::structure::layer_facts(cx, h.def, h.node)?;
     let mine = cx.src.span(h.node);
     let mut diags = diags;
-    let mut out = SlotTypes::new();
+    let mut out = SlotTypes::default();
+    let replaced: hd_base::HashSet<_> = replaced.into_iter().collect();
     for (slot, sources) in view.slots() {
-        let prior = prior.iter().find(|(s, ..)| *s == slot);
-        let held: &[Ty] = match prior {
-            Some((_, types, _)) if !replaced.contains(&slot) => types,
-            _ => &[],
-        };
-        let held_opaque = !replaced.contains(&slot) && prior.is_some_and(|(_, _, opaque)| *opaque);
+        let mut held = prior
+            .get(&slot)
+            .filter(|_| !replaced.contains(&slot))
+            .cloned()
+            .unwrap_or_default();
         let elems = literal_elems(cx, sources, Some(mine));
         let new = report_repeats(
             cx,
             h.def,
             view.target(slot),
-            (&elems, Some(held)),
+            (&elems, Some((slot, &held.types))),
             diags.as_deref_mut(),
         );
-        out.push((
-            slot,
-            [held, new.as_slice()].concat(),
-            held_opaque || has_opaque_source(sources),
-        ));
+        held.types.extend(new.types);
+        held.opaque |= has_opaque_source(sources);
+        held.no_key |= new.no_key;
+        if !matches!(new.naming, Naming::Absent) {
+            held.naming = new.naming;
+        }
+        out.insert(slot, held);
     }
     Some(out)
 }

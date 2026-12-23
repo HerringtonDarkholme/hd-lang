@@ -1,0 +1,10 @@
+# test: derived wire names, two renames
+# Rules: std-serde.member-name.precedence, annot.serde.unique-wire-name.
+use std.encoding.{Serialize, rename}
+
+@derive(Serialize)
+struct Pair:
+    @rename("value")
+    left: i32
+    @rename("value")
+    right: i32 # diagnostic: duplicate-wire-name

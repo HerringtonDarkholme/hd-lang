@@ -1,0 +1,9 @@
+# test: derived wire names, rename all
+# Rule: annot.serde.unique-wire-name.
+use std.encoding.{Serialize, rename_all}
+
+@derive(Serialize)
+@rename_all(.CamelCase)
+struct Record:
+    user_id: i32
+    user__id: i32 # diagnostic: duplicate-wire-name
