@@ -3569,3 +3569,4 @@ impl Iterator[u16] for EncodeUtf16:
         rest := point - 65536
         self.low = u16(56320 + rest % 1024)
         .Some(u16(55296 + rest / 1024))
+# probe: a lib/std change (lane/ci-scope measurement)
