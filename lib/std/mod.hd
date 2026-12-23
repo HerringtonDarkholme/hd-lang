@@ -1,12 +1,3 @@
-## The standard library: collections, text, files, time, encoding,
-## concurrency and more, all written in hd.
-##
-## The prelude names the everyday items in every module without a `use`:
-## `List`, `Map`, `Option`, `Result`, `println` and the rest of
-## `std.prelude`. Anything else is one `use` away, such as
-## `use std.collections.Deque`. Each module below lists its items; in a
-## terminal, `hd doc std` prints this list and `hd doc std.MODULE` one module.
-
 # std's root module: the top-level modules another package may use
 # (spec/lang/10-modules.md#r-module.vis.parent). Every public top-level
 # module is re-exported as it is; internal shared modules and `std.rt` stay std's own
