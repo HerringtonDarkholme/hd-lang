@@ -89,14 +89,8 @@ lang/control-flow/using-bindings/host-drive-slot-shielded-await.hd	runtime	accep
 std/time/clock/host-driver-turns.hd	runtime	accept	std/time.md#clock
 std/time/duration-nanoseconds.hd	runtime	accept	std/time.md#r-std-time.duration.nanosecond-storage
 std/http/read-once-bodies/http-body-read-once.hd	runtime	accept	std/http.md#read-once-bodies
-std/http/request-builder/http-form-map-number.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
-std/http/request-builder/http-form-nested-list.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
-std/http/request-builder/http-form-nested-map.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
+std/http/request-builder/http-form-preparation-errors.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
 std/http/typed-query-and-form-values/http-form-nested-record.hd	runtime	accept	std/http.md#r-std-http.form-codec.deep-object
-std/http/request-builder/http-form-payload-enum.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
-std/http/request-builder/http-form-root-enum.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
-std/http/request-builder/http-form-root-list.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
-std/http/request-builder/http-form-root-scalar.hd	runtime	accept	std/http.md#r-std-http.request.form-preparation-error
 std/http/request-builder/http-send-validation.hd	runtime	accept	std/http.md#r-std-http.request.send-query-error
 std/http/transport-settings/http-settings-default-unsupported.hd	runtime	accept	std/http.md#r-std-http.settings.default-unsupported
 std/http/transport-settings/http-settings-values.hd	runtime	accept	std/http.md#setting-values

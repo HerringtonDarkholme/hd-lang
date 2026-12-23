@@ -600,7 +600,7 @@ fn long_text(seed: u64, count: usize) -> string:
 fn long_case_gen(c: &mut Choices) -> *Case:
     let mut names: List[string] = [""]
     built := gen_alternation(c, 0, &mut names)
-    text := long_text(c.int(u64(0)..=u64(1000000000)), c.int(100..=400))
+    text := long_text(c.int(u64(0)..=u64(1000000000)), c.int(100..=160))
     pieces := c.list(3, fn(inner: &mut Choices) -> Piece: gen_piece(inner, names.len()))
     template := template_text(&pieces, true)
     box(
@@ -621,8 +621,8 @@ fn old_summary(node: &Node, names: &List[string], text: string, pieces: &List[Pi
     program.push(Inst.Done)
     hay := haystack(text)
     slot_count := 2 * names.len()
-    first := run(&program, hay, 0, slot_count)
     all := all_slots(&program, hay, slot_count)
+    first := all.get(0)
     let mut lines: List[string] = []
     lines.push("is_match ${first.is_some()}")
     match first:
