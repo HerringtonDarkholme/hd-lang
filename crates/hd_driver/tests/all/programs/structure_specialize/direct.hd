@@ -1,0 +1,54 @@
+use std.meta.{annotate, Structure, Field, Variant, Describer}
+
+@annotate(.Field)
+struct Label:
+    name: string
+
+@annotate(.Field)
+struct Mark:
+    n: i64
+
+fn label(name: string) -> Label:
+    Label { name: name }
+
+fn mark(n: i64) -> Mark:
+    Mark { n: n }
+
+trait Probe:
+    fn count() -> i64
+
+struct Count:
+    n: i64
+
+impl[S] Describer[S] for Count:
+    type Error = void
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, void]:
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
+        if !h.info.facts.items.is_empty():
+            item := h.info.facts.items[@INDEX@]
+            match item.downcast_ref::[Label]():
+                .Some(found) =>
+                    if found.name == "flag":
+                        self.n += 1
+                .None => pass
+        .Ok(())
+
+impl[T] Probe for T by Structure:
+    fn count() -> i64:
+        let mut count = Count { n: 0 }
+        _ := T::describe(&mut count)
+        count.n
+
+@derive(Probe)
+struct Marked:
+    @label("flag")
+    @mark(7)
+    f0: i32
+    f1: i32
+@FIELDS@
+
+pub fn main() -> void $ Console:
+    println("${Marked::count()}")

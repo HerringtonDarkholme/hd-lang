@@ -450,3 +450,21 @@ fn flag_fields_keep_the_previous_member_of_a_user_walk() {
         previous = work.flag_rows;
     }
 }
+
+#[test]
+fn indexed_fact_load_proves_the_direct_downcast_in_a_template() {
+    let mut previous = 0;
+    for width in [2, 8] {
+        let source = field_program(
+            include_str!("programs/structure_specialize/direct.hd"),
+            width,
+        );
+        let (_, _, work) = linked(&source.replace("@INDEX@", "0"));
+        // The neighboring item is a Mark and must keep its type check.
+        let (_, _, other) = linked(&source.replace("@INDEX@", "1"));
+        assert_eq!(other.proven_downcasts, 0, "{other:?}");
+        assert_eq!(work.proven_downcasts, 1, "{work:?}");
+        assert!(previous == 0 || work.proof_rows <= previous * 4, "{work:?}");
+        previous = work.proof_rows;
+    }
+}
