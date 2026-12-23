@@ -1,0 +1,9 @@
+# A std program whose closure reaches several modules of std's init
+# cycle: lists (`std.rt.alloc`), float text (`std.float_text_internal`)
+# and a clock (`std.time`).
+use std.time.Duration
+
+pub fn main() -> void $ Console:
+    xs := [1.5, 2.25]
+    wait := Duration.milliseconds(3)
+    println("${xs[0] + xs[1]} ${wait}")
