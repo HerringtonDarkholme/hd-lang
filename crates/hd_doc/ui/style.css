@@ -942,3 +942,4 @@ pre:has(> .tools .allcode ~ .run-example) { padding-right: 112px; }
 #tip[hidden] { pointer-events: none; }
 @keyframes rise { from { opacity: 0; translate: 0 -6px; scale: 0.98; } }
 @keyframes fade { from { opacity: 0; } }
+/* probe: an hd_doc-only change (lane/ci-scope measurement) */
