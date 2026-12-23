@@ -1,0 +1,16 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime release
+# expected: an interpolated `&T` whose `T` came from an unsuffixed literal
+# writes with the defaulted type's `Display` (#3362), as the suffixed
+# list does: through `enumerate`, `iter`, a further reference, a float and
+# a negative literal.
+pub fn main() -> void $ Console:
+    for (index, jobs) in [1, 2, 4].enumerate():
+        println("$index $jobs")
+    for (index, jobs) in [1i32, 2, 4].enumerate():
+        println("$index $jobs")
+    for x in [-1, 2].iter():
+        y := &x
+        println("$x $y")
+    for (index, f) in [1.5, 2.5].enumerate():
+        println("$index $f")
