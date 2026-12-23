@@ -14,6 +14,8 @@ use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
+mod flag_fields;
+
 use crate::structure_specialize::{GeneratedHandle, Traversal};
 use hd_base::{DefId, Hash128, HashMap, HashSet, LocalId, SliceSort, StableHasher};
 use hd_mono::ProgramEnv;
@@ -2129,15 +2131,25 @@ impl dyn OptEnv + '_ {
         let mut sites: Vec<Vec<(u32, u32)>> = Vec::new();
         let (mut from, mut callees) = (vec![0u32], Vec::new());
         while let Some(&(def, targs)) = nodes.get(bodies.len()) {
-            let body = self.prepared(def, targs).map(|(mut b, _, prepared)| {
-                run_inline(
+            let body = self.prepared(def, targs).and_then(|(mut b, _, prepared)| {
+                let hash = run_inline(
                     self,
                     &mut b,
                     prepared,
                     &Stack::new((def, Some(targs)), true, self.inline_hint(def)),
                 );
                 crate::fact_specialize::after_inline(self, &mut b);
-                hd_mono::defaults::specialize(&b, &[]).unwrap_or(b)
+                let candidate = flag_fields::candidate(&b);
+                if candidate {
+                    flag_fields::lengths(self, &mut b);
+                }
+                let mut b = hd_mono::defaults::specialize(&b, &[]).unwrap_or(b);
+                if candidate && flag_fields::candidate(&b) {
+                    self.clean_copy(&mut b);
+                    self.simplify(&mut b, true, hash)?;
+                    flag_fields::fold(&mut b);
+                }
+                Some(b)
             });
             let mut mine = Vec::new();
             for c in 0..body.as_ref().map_or(0, Body::len) {

@@ -1,0 +1,23 @@
+# @dump: stdout
+# @build: release
+# A computed key can collide. The write checks it and evaluates the fact once.
+use std.encoding.{Serialize, rename}
+use std.encoding.json.encode
+
+let evaluations = +0
+
+fn key() -> string:
+    evaluations += 1
+    "name"
+
+@derive(Serialize)
+struct Row:
+    @rename(key())
+    id: i32
+    name: string
+
+pub fn main() -> void $ Console:
+    match encode(Row { id: 1, name: "two" }):
+        .Ok(text) => println(text)
+        .Err(error) => println(error.to_string())
+    println("$evaluations")
