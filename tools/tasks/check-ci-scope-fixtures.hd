@@ -1,0 +1,248 @@
+# The CI scopes of scripts/ci-scope.sh: which pushes run the driver jobs,
+# on a small crate graph in a scratch repository, then a guard that the
+# real driver closure names no repository path the script leaves out.
+use pkg.doc_files.repository_root
+use std.fs.{FsWrite, create_dir_all, write_text, temp_dir}
+use std.path.Path
+use std.process.{Command, Process}
+use std.regex.Regex
+use std.testing.{assert, assert_equal}
+
+fn git!(root: Path, args: List[string]) -> string $ Process:
+    # cost: one Git operation over the fixture's own repository.
+    command := Command::new("git")
+        .args(["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", args...])
+        .current_dir(root)
+    output := command.run!().expect("Git starts")
+    output.ok().expect("Git succeeds").stdout
+
+fn write!(root: Path, path: string, text: string) -> void $ FsWrite:
+    file := root.join(path)
+    create_dir_all!(file.parent().unwrap_or(root)).expect("directory")
+    write_text!(file, text).expect("file")
+
+fn manifest(name: string, rest: string = "") -> string:
+    "[package]\nname = \"$name\"\ndescription = \"a crate — with a multibyte dash\"\n\n$rest"
+
+# hd_driver -> hd_base (normal), hd_testkit (dev); hd_testkit ->
+# hd_node (a [dependencies.NAME] table); hd_base -> hd_sched (a target
+# table) and hd_lsp (dev, so not followed past the root); hd_doc depends
+# on hd_driver and is outside the closure.
+GRAPH := [
+    (
+        "crates/hd_driver/Cargo.toml",
+        manifest(
+            "hd_driver",
+            "[dependencies]\nhd_base = { workspace = true }\n\n[dev-dependencies]\nhd_driver = { path = \".\" }\nhd_testkit = { path = \"../hd_testkit\" }\n",
+        ),
+    ),
+    (
+        "crates/hd_base/Cargo.toml",
+        manifest(
+            "hd_base",
+            "[target.'cfg(unix)'.dependencies]\nhd_sched.workspace = true\n\n[dev-dependencies]\nhd_lsp = { path = \"../hd_lsp\" }\n",
+        ),
+    ),
+    (
+        "crates/hd_testkit/Cargo.toml",
+        manifest("hd_testkit", "[dependencies.hd_node]\nworkspace = true\n"),
+    ),
+    ("crates/hd_node/Cargo.toml", manifest("hd_node")),
+    ("crates/hd_sched/Cargo.toml", manifest("hd_sched")),
+    ("crates/hd_lsp/Cargo.toml", manifest("hd_lsp")),
+    (
+        "crates/hd_doc/Cargo.toml",
+        manifest("hd_doc", "[dependencies]\nhd_driver = { workspace = true }\n"),
+    ),
+    ("crates/README.md", "not a crate\n"),
+]
+
+struct Scope:
+    run: string
+    packages: string
+    conformance: string
+    driver_tests: string
+
+fn scope!(script: Path, root: Path, base: string) -> Scope $ Process:
+    # cost: one scope run over the fixture's one-commit range.
+    output := Command::new("bash")
+        .args([string(script), base, "HEAD"])
+        .current_dir(root)
+        .run!()
+        .expect("scope starts")
+    text := output.ok().expect("scope succeeds").stdout
+    value := fn(key: string) -> string:
+        for line in text.split("\n"):
+            if line.starts_with("$key="):
+                return line.slice(key.len() + 1, line.len())
+        panic("no $key in: $text")
+    Scope {
+        run: value("run"),
+        packages: value("packages"),
+        conformance: value("conformance"),
+        driver_tests: value("driver-tests"),
+    }
+
+## Commit one change on top of `base` and return its scope.
+fn change!(script: Path, root: Path, path: string) -> Scope $ FsWrite + Process:
+    git!(root, ["checkout", "-q", "--detach", "base"])
+    write!(root, path, "changed\n")
+    _ := git!(root, ["add", "--", path])
+    _ := git!(root, ["commit", "-qm", "change $path"])
+    scope!(script, root, "base")
+
+## The verdict of `--each` for every path: (conformance, driver tests).
+fn each!(script: Path, root: Path, paths: List[string]) -> Map[string, (string, string)] $ Process:
+    # cost: one scope run over all the paths at once.
+    output := Command::new("bash")
+        .args([string(script), "--each", "HEAD"])
+        .current_dir(root)
+        .stdin(paths.join("\n") + "\n")
+        .run!()
+        .expect("scope starts")
+    let mut verdicts: Map[string, (string, string)] = {}
+    for line in output.ok().expect("scope succeeds").stdout.split("\n"):
+        fields := [for field in line.split("\t") => field]
+        if fields.len() == 3:
+            verdicts[fields[0]] = (fields[1], fields[2])
+    verdicts
+
+fn fixtures!(script: Path) -> void $ FsWrite + Process:
+    using! directory = temp_dir!("ci-scope-").expect("directory")
+    root := directory.path
+    git!(root, ["init", "-q", "-b", "main"])
+    for (path, text) in &GRAPH:
+        write!(root, path, text)
+    _ := git!(root, ["add", "-A"])
+    _ := git!(root, ["commit", "-qm", "base"])
+    _ := git!(root, ["tag", "base"])
+    # A doc-only change and an hd_doc-only change skip both driver scopes.
+    for path in ["docs/notes.md", "crates/hd_doc/src/lib.rs"]:
+        found := change!(script, root, path)
+        assert_equal((found.conformance, found.driver_tests), ("false", "false"), reason=path)
+    # A std, lockfile or workflow change runs every driver shard.
+    for path in ["lib/std/text.hd", "Cargo.lock", ".github/workflows/test.yml"]:
+        found := change!(script, root, path)
+        assert_equal((found.conformance, found.driver_tests), ("true", "true"), reason=path)
+    lock := change!(script, root, "Cargo.lock")
+    assert_equal((lock.run, lock.packages), ("true", "true"))
+    docs := change!(script, root, "docs/notes.md")
+    assert_equal((docs.run, docs.packages), ("false", "false"))
+    host := change!(script, root, "crates/hd_command/src/main.rs")
+    assert_equal((host.run, host.conformance, host.driver_tests), ("true", "false", "false"))
+    verdicts := each!(
+        script,
+        root,
+        [
+            "crates/hd_driver/tests/stages.rs",
+            "crates/hd_base/src/lib.rs",
+            "crates/hd_testkit/src/lib.rs",
+            "crates/hd_node/src/lib.rs",
+            "crates/hd_sched/src/lib.rs",
+            "crates/hd_lsp/src/lib.rs",
+            "crates/hd_doc/src/lib.rs",
+            "spec/lang/01-lexical.md",
+            "spec/conformance/lang/a.hd",
+            "spec/conformance/cli/doc-layout/cmd",
+            "crates/hd_command/tests/cases/samples/arith/main.hd",
+            "scripts/ci-tests.sh",
+            "scripts/hd-tools.sh",
+            "website/guide/01-start.md",
+            "website/src/page.ts",
+            "tools/src/a.hd",
+        ],
+    )
+    expected := [
+        ("crates/hd_driver/tests/stages.rs", ("true", "true")),
+        ("crates/hd_base/src/lib.rs", ("true", "true")),
+        ("crates/hd_testkit/src/lib.rs", ("true", "true")),
+        ("crates/hd_node/src/lib.rs", ("true", "true")),
+        ("crates/hd_sched/src/lib.rs", ("true", "true")),
+        ("crates/hd_lsp/src/lib.rs", ("false", "false")),
+        ("crates/hd_doc/src/lib.rs", ("false", "false")),
+        # Spec chapters and CLI cases feed only the driver tests: the
+        # examples inventory, and the CLI files driver tests include.
+        ("spec/lang/01-lexical.md", ("false", "true")),
+        ("spec/conformance/lang/a.hd", ("true", "true")),
+        ("spec/conformance/cli/doc-layout/cmd", ("false", "true")),
+        ("crates/hd_command/tests/cases/samples/arith/main.hd", ("false", "true")),
+        ("scripts/ci-tests.sh", ("true", "true")),
+        ("scripts/hd-tools.sh", ("false", "false")),
+        ("website/guide/01-start.md", ("false", "true")),
+        ("website/src/page.ts", ("false", "false")),
+        ("tools/src/a.hd", ("false", "false")),
+    ]
+    for (path, verdict) in &expected:
+        assert_equal(verdicts.get(&path).map(fn(v): v.clone()), .Some(verdict), reason=path)
+    assert_equal(verdicts.len(), expected.len())
+
+# Literal paths in the real closure that are not repository paths, or
+# that only a shard outside the driver scope reads.
+NOT_INPUTS := [
+    # crates/hd_project/src/edit.rs: a manifest key.
+    "tools",
+    # crates/hd_driver/tests/count_reasons.rs walks crates/*/tests/cases;
+    # it is its own test target, in the workspace remainder shard, which
+    # every run runs.
+    "crates",
+]
+
+## Every repository path the driver closure names in a string literal
+## is an input of the driver tests scope.
+fn guard!(script: Path, root: Path) -> void $ Process:
+    tops := [for name in git!(root, ["ls-tree", "--name-only", "HEAD"])
+        .split("\n") if !name.is_empty() => name]
+    crates := [for name in git!(root, ["ls-tree", "--name-only", "HEAD", "crates/"])
+        .split("\n") if !name.is_empty() => name]
+    verdicts := each!(script, root, [for dir in &crates => "$dir/src/lib.rs"])
+    closure := [for dir in &crates if verdicts.get(&"$dir/src/lib.rs")
+        .map(fn(v): v._0 == "true")
+        .unwrap_or(false) =>
+    dir.clone()]
+    assert(closure.contains(&"crates/hd_driver"), reason="the closure starts at hd_driver")
+    escaped := [for name in &tops => name.replace(".", "\\.")].join("|")
+    # cost: one git grep over the closure's sources.
+    found := Command::new("git")
+        .args(
+            [
+                "grep",
+                "-h",
+                "-o",
+                "-E",
+                "\"(\\.\\./)*($escaped)(/[^\"]*)?\"",
+                "--",
+                "crates/hd_driver",
+                [for dir in &closure => "$dir/src"]...,
+            ],
+        )
+        .current_dir(root)
+        .run!()
+        .expect("git grep starts")
+    prefix := Regex::new("^\"(\\.\\./)*").expect("prefix")
+    # A literal naming a directory stands for the files under it.
+    let mut trees: Map[string, bool] = {}
+    for tree in git!(root, ["ls-tree", "-r", "-d", "--name-only", "HEAD"]).split("\n"):
+        trees[tree] = true
+    let mut paths: List[string] = []
+    for literal in found.stdout.split("\n"):
+        if literal.is_empty():
+            continue
+        named := prefix.replace(literal, "").trim_end_matches("\"").trim_end_matches("/")
+        path := if trees.contains_key(&named): "$named/" else: named
+        if !NOT_INPUTS.contains(&named) && !paths.contains(&path):
+            paths.push(path)
+    assert(paths.len() > 10, reason="the closure names repository paths: ${debug(&paths)}")
+    named := each!(script, root, paths.clone())
+    for path in &paths:
+        assert_equal(
+            named.get(path).map(fn(v): v._1),
+            .Some("true"),
+            reason="$path is named in the driver closure; add it to scripts/ci-scope.sh",
+        )
+
+pub fn main!() -> void $ FsWrite + Process + Console:
+    root := repository_root!().expect("repository")
+    script := root.join("scripts/ci-scope.sh")
+    fixtures!(script)
+    guard!(script, root)
+    println("CI scope fixtures: passed")

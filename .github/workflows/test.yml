@@ -74,6 +74,15 @@ jobs:
       # staging scripts, CI) and on the twice-daily schedule. Run 46590442899:
       # the job costs 8 runner-minutes, about 15% of a run's total.
       packages: ${{ steps.scope.outputs.packages }}
+      # Whether this commit runs the eight driver conformance shards and
+      # the three driver Rust test shards: only on changes to a crate in
+      # hd_driver's dependency closure or a file those tests read
+      # (scripts/ci-scope.sh). On 2026-12-21, 32 runs of 183 touched
+      # neither, 989 runner minutes of conformance; 16 of them, 176 more
+      # of driver tests. Skipped conformance jobs report success, and the
+      # driver Rust shards leave Build's shard list.
+      conformance: ${{ steps.scope.outputs.conformance }}
+      driver-tests: ${{ steps.scope.outputs.driver-tests }}
     steps:
       # The scope diffs against the merge base with main. History without
       # blobs: the few files it reads are fetched on demand.
@@ -129,6 +138,8 @@ jobs:
           if [ "$EVENT" != push ] && [ "$EVENT" != pull_request ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "packages=true" >> "$GITHUB_OUTPUT"
+            echo "conformance=true" >> "$GITHUB_OUTPUT"
+            echo "driver-tests=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" = pull_request ]; then
@@ -142,18 +153,8 @@ jobs:
             base_key=$(dependency_key "$base")
             echo "base-deps=$base_key" >> "$GITHUB_OUTPUT"
           fi
-          changed="$(git diff --no-renames --name-only "$base" HEAD)"
-          echo "$changed"
-          if echo "$changed" | grep -qE '(^|/)(Cargo\.toml|Cargo\.lock|build\.rs)$|^(tools/(tasks/publish-crates|src/publish_crates)\.hd$|scripts/ship-host\.ts|host/|\.github/|rust-toolchain)'; then
-            echo "packages=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "packages=false" >> "$GITHUB_OUTPUT"
-          fi
-          if echo "$changed" | grep -qE '^(crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
+          git diff --no-renames --name-only "$base" HEAD
+          bash scripts/ci-scope.sh "$base" HEAD | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: Build
@@ -301,6 +302,8 @@ jobs:
       - name: Pack the build
         id: pack
         shell: bash
+        env:
+          DRIVER_TESTS: ${{ needs.dedupe.outputs.driver-tests }}
         run: |
           set -euo pipefail
           tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-common.tar.zst
@@ -321,7 +324,9 @@ jobs:
             echo "::error::test binaries in no Rust test shard: $missing"
             exit 1
           fi
-          echo "test-shards=$(jq -c 'map(. + {id: (.shard | gsub(" "; "-"))})' <<< "$RUST_TEST_SHARDS")" >> "$GITHUB_OUTPUT"
+          # The driver shards run only in the driver scope (Already
+          # tested); their archives are still packed, for Checks.
+          echo "test-shards=$(jq -c --arg driver "$DRIVER_TESTS" 'map(select($driver != "false" or (.shard | startswith("driver ") | not)) | . + {id: (.shard | gsub(" "; "-"))})' <<< "$RUST_TEST_SHARDS")" >> "$GITHUB_OUTPUT"
 
       - name: Store the build
         uses: actions/upload-artifact@v7
@@ -595,7 +600,7 @@ jobs:
       # Tool regressions move with their implementations out of the Node suite.
       - name: Repository tool tests
         if: ${{ !cancelled() }}
-        timeout-minutes: 2
+        timeout-minutes: 3
         working-directory: tools
         env:
           HD_CACHE: ${{ github.workspace }}/target/tools-tests-cache
@@ -605,6 +610,7 @@ jobs:
         run: |
           timeout 100 hd test --release --engine wasmtime
           timeout 100 hd run check-change-fixtures --release --engine wasmtime
+          timeout 100 hd run check-ci-scope-fixtures --release --engine wasmtime
 
       - name: Check formatting
         if: ${{ !cancelled() }}
@@ -1245,10 +1251,11 @@ jobs:
   # mode runs the Build job's conformance binary.
   conformance:
     name: Driver conformance (${{ matrix.mode }}, ${{ matrix.partition }})
-    needs: build
+    needs: [dedupe, build]
     env:
       HD_VERIFY: "1"
-    if: github.event_name != 'schedule'
+    # Only in the driver scope (Already tested, scripts/ci-scope.sh).
+    if: github.event_name != 'schedule' && needs.dedupe.outputs.conformance != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
