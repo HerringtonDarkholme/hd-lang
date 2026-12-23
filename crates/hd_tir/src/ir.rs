@@ -548,12 +548,32 @@ impl PrimOp {
     /// operands of a signed `/` or `%` nonnegative (`hd_opt::prove`'s
     /// `signs`, #2922): the quotient and remainder are then the unsigned
     /// ones, so a backend divides unsigned, with no sign correction and
-    /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past it.
+    /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past
+    /// it and past [`PrimOp::EXACT`].
     pub const NONNEG: u32 = 1 << 31;
+    /// The bit of a `Prim` operator word that says a range proof showed
+    /// the exact result of an integer `+`, `-`, `*` or unary `-` within
+    /// its type (`hd_opt::prove`'s `signs`, #3370), as LLVM's `nsw` and
+    /// `nuw` flags do: a checked build then needs no overflow test
+    /// (`types.arith.checked`), and the native operation is exact.
+    pub const EXACT: u32 = 1 << 30;
 
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get((v & !Self::NONNEG) as usize).copied()
+        Self::ALL
+            .get((v & !(Self::NONNEG | Self::EXACT)) as usize)
+            .copied()
+    }
+
+    /// Whether operator word `v` is an integer `+`, `-`, `*` or unary `-`
+    /// a proof showed exact ([`PrimOp::EXACT`]).
+    #[must_use]
+    pub fn exact(v: u32) -> bool {
+        v & Self::EXACT != 0
+            && matches!(
+                Self::from_u32(v),
+                Some(Self::Add | Self::Sub | Self::Mul | Self::Neg)
+            )
     }
 
     /// Whether operator word `v` is a division a proof gave nonnegative

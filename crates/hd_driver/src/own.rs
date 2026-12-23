@@ -580,6 +580,24 @@ impl hd_opt::prove::Cx for Env<'_> {
     fn vector_lanes(&self, t: Ty) -> Option<u32> {
         Some(self.lane_shape(t)?.lanes)
     }
+    fn checked_arithmetic(&self, b: &Body) -> bool {
+        !self.run.gates.reads(Step::Prove, Release)
+            && !hd_wasm::runtime_item(&self.run.names().path(b.item))
+    }
+    fn field_max(&self, t: Ty, k: u32) -> Option<u64> {
+        // `std.rt.memory`'s `room` refuses a room of more bytes.
+        const ROOM_BYTES: u64 = 0xfffe_0000;
+        let list = self.run.known.list;
+        let elem = self.run.pool.sole_arg(self.strip(t), list)?;
+        let hd_resolve::ItemData::Struct(fields, _) = &self.p.items.get(list)?.data else {
+            return None;
+        };
+        if self.run.names().text(fields.get(k as usize)?.name) != "len" {
+            return None;
+        }
+        let size = hd_layout::mem(&self.run.pool, self, elem).ok()?.size;
+        (size > 0).then(|| ROOM_BYTES / u64::from(size))
+    }
 }
 
 impl Env<'_> {

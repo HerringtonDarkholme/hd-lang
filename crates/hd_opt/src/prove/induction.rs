@@ -124,6 +124,7 @@ impl BodyFacts {
             current,
             initial,
             step,
+            increment,
             test,
             cond,
             outcome: !exits,
@@ -602,7 +603,7 @@ mod tests {
             );
             let mut body = input.body.clone();
             let facts = BodyFacts::new(&body);
-            super::super::signs::run(&mut body, &facts);
+            super::super::signs::run(&mut body, &facts, &super::super::tests::Facts, true, false);
             assert!(
                 PrimOp::nonneg(body.data[input.remainder[0] as usize][0]),
                 "{kind:?}: signed remainder uses the proven nonnegative snapshot"
@@ -640,7 +641,13 @@ mod tests {
             for (change, safe) in [(Change::ExitScope, true), (Change::RejoinBeforeStep, false)] {
                 let mut input = fixture(kind, 1, 3, change);
                 let facts = BodyFacts::new(&input.body);
-                super::super::signs::run(&mut input.body, &facts);
+                super::super::signs::run(
+                    &mut input.body,
+                    &facts,
+                    &super::super::tests::Facts,
+                    true,
+                    false,
+                );
                 assert_eq!(
                     PrimOp::nonneg(input.body.data[input.remainder[0] as usize][0]),
                     safe,
@@ -661,7 +668,13 @@ mod tests {
             ] {
                 let mut input = fixture(kind, 1, 1, change);
                 let facts = BodyFacts::new(&input.body);
-                super::super::signs::run(&mut input.body, &facts);
+                super::super::signs::run(
+                    &mut input.body,
+                    &facts,
+                    &super::super::tests::Facts,
+                    true,
+                    false,
+                );
                 assert!(
                     !PrimOp::nonneg(input.body.data[input.remainder[0] as usize][0]),
                     "{kind:?}"

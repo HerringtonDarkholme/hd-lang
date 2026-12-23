@@ -1,18 +1,31 @@
-//! Integer ranges for division (#2922): which signed `/` and `%` divide
-//! two nonnegative operands, so that the backend divides unsigned
-//! ([`PrimOp::NONNEG`]). Go's `prove` does the same: where its fact
-//! table shows both operands of an `OpDiv64` or `OpMod64` nonnegative it
-//! rewrites them to `OpDiv64u` and `OpMod64u` (`prove.go`,
-//! `simplifyBlock`), and the lowering then needs no sign correction.
+//! Integer ranges, and the two proofs that read them.
+//! - Division (#2922): which signed `/` and `%` divide two nonnegative
+//!   operands, so that the backend divides unsigned ([`PrimOp::NONNEG`]).
+//!   Go's `prove` does the same: where its fact table shows both operands
+//!   of an `OpDiv64` or `OpMod64` nonnegative it rewrites them to
+//!   `OpDiv64u` and `OpMod64u` (`prove.go`, `simplifyBlock`), and the
+//!   lowering then needs no sign correction.
+//! - Overflow (#3370): where arithmetic is checked, which integer `+`,
+//!   `-`, `*` and unary `-` have an exact result within their type, so
+//!   that the backend writes no overflow test ([`PrimOp::EXACT`]). This is
+//!   LLVM's `nsw`/`nuw` inference from `ConstantRange`
+//!   (`InstCombine`'s `willNotOverflowSignedAdd` and its kin, and
+//!   `CorrelatedValuePropagation`'s `processBinOp`), and what Go's
+//!   `prove` does for a bounds check from an induction variable's limits.
 //!
 //! Each integer value gets a range of exact values, as Go's `flowLimit`
 //! and LLVM's `ConstantRange` compute one from their operands' ranges:
 //! `+`, `-`, `*` and unary `-` keep the exact interval when it fits the
-//! type (release arithmetic wraps, so one that may not fit is the
-//! type's whole range); a product of a value with itself is never
-//! negative; `x % c` lies within `c`'s magnitude with `x`'s sign; `x /
-//! c`, `&`, `|`, `^`, `>>`, conversions, selects and the value a block
-//! or an `if` yields follow from their operands.
+//! type. Where arithmetic wraps (release, and the runtime modules), one
+//! that may not fit is the type's whole range; where it is checked, a
+//! value after it is its exact result, so the interval is clamped to the
+//! type, as LLVM narrows the range of an `add nsw`. A product of a value
+//! with itself is never negative; `x % c` lies within `c`'s magnitude
+//! with `x`'s sign; `x / c`, `&`, `|`, `^`, `>>`, conversions, selects
+//! and the value a block or an `if` yields follow from their operands.
+//! A load of a field a library invariant bounds is at most that bound
+//! ([`Cx::field_max`]): a list's length is below the most elements of
+//! its type the heap holds.
 //!
 //! A local's range is the hull of every value stored to it, which reads
 //! other locals' ranges. The locals a store reads form a graph; its
@@ -32,18 +45,35 @@
 //! A loop's canonical test `i < n` (or `i <= n`) bounds the `i + c` an
 //! iteration stores first, with no store of `i` between the test and
 //! it: `i + 1 <= n` cannot wrap. This is Go's `findIndVar`'s induction
-//! fact, which proves `for i := 0; i < n; i++` nonnegative.
+//! fact, which proves `for i := 0; i < n; i++` nonnegative. A unit
+//! induction over a local or a field ([`BodyFacts::induction_of`], the
+//! form a `for` over a range takes) is read in its loop between its
+//! initial value's least and the greater of that value's and the
+//! bound's largest, as SCEV's range of an `{start,+,1}` recurrence
+//! bounded by its exit count; its increment is always exact, since
+//! the old value is below a bound of its own type.
 //!
-//! Cost: one pass over the body's instructions for the divisions, and
-//! only for a body with a signed one: each store's value walked once for
-//! the graph, Tarjan over the locals, and at most three evaluations of
-//! each instruction (a component's two rounds and a refused round's
-//! recomputation), each instruction's operands read once per evaluation.
+//! Where hd differs: the ranges are per local, the hull of its stores,
+//! not per SSA value at each use, so a test refines only the guarded
+//! increment and the induction's reads, not every read it dominates (Go
+//! and LLVM's `LazyValueInfo` keep facts per block). No program in
+//! `bench/programs` lost a check to that; a per-use refinement would
+//! need the dominator walk this pass does not make.
+//!
+//! Cost: one pass over the body's instructions for the divisions and
+//! sums, and only for a body with one of them: each store's value walked
+//! once for the graph, Tarjan over the locals, and at most three
+//! evaluations of each instruction (a component's two rounds and a
+//! refused round's recomputation), each instruction's operands read once
+//! per evaluation; then each candidate's operands read once.
 
-use hd_tir::ir::{Body, Coercion, LocalStores, NONE, PrimOp, Ref, Step, Tag, local_flags};
+use hd_base::SliceSort as _;
+use hd_tir::ir::{
+    Body, Coercion, LocalStores, NONE, PrimOp, Proj, Ref, Root, Step, Tag, local_flags,
+};
 use hd_types::{Prim, Ty};
 
-use super::{BodyFacts, scans};
+use super::{BodyFacts, Cx, scans};
 
 /// A closed interval of exact integer values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,17 +167,33 @@ struct Entry {
 }
 
 /// A loop's first store of `i + c` after its test `i < n` (`strict`) or
-/// `i <= n`: the store and the bound `n`.
+/// `i <= n`: the local, the test, the store and its value, and the bound
+/// `n`.
 #[derive(Clone, Copy)]
 struct Guard {
+    local: usize,
+    test: u32,
     store: u32,
+    value: u32,
     bound: u32,
     strict: bool,
+}
+
+/// A unit induction's facts ([`BodyFacts::induction_of`]): its loop, its
+/// initial value and its bound.
+#[derive(Clone, Copy)]
+struct Rise {
+    l: u32,
+    initial: u32,
+    len: u32,
 }
 
 struct Signs<'a> {
     b: &'a Body,
     f: &'a BodyFacts,
+    cx: &'a dyn Cx,
+    /// Whether arithmetic panics on overflow rather than wraps.
+    checked: bool,
     /// Each candidate local's component, `NONE` for any other local.
     comp: Vec<u32>,
     /// Each local's decided span.
@@ -158,9 +204,11 @@ struct Signs<'a> {
     /// The values each block's `Break`s carry out of it: compressed rows.
     exits: (Vec<u32>, Vec<u32>),
     guards: Vec<Guard>,
-    /// Places with a nonnegative initializer and one guarded unit step.
-    /// Keep the loop id so this fact never leaks to another use of storage.
-    rising: hd_base::HashMap<super::Counter, u32>,
+    /// Places with one guarded unit step. Keep the loop id so this fact
+    /// never leaks to another use of storage.
+    rising: hd_base::HashMap<super::Counter, Rise>,
+    /// Each unit induction's increment `i + 1`.
+    increments: Vec<u32>,
     /// The component being decided, its first round and this round.
     scc: u32,
     first: u32,
@@ -181,36 +229,71 @@ fn division(b: &Body, i: usize) -> bool {
         && Int::of(b.ty[i]).is_some_and(|t| t.signed)
 }
 
-/// Whether `b` has a signed `/` or `%`. One pass over its instructions.
-pub(super) fn divides(b: &Body) -> bool {
+/// Whether instruction `i` is an integer `+`, `-`, `*` or unary `-`: the
+/// operations a checked build tests for overflow.
+fn sum(b: &Body, i: usize) -> bool {
+    b.tags[i] == Tag::Prim
+        && matches!(
+            PrimOp::from_u32(b.data[i][0]),
+            Some(PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Neg)
+        )
+        && Int::of(b.ty[i]).is_some()
+}
+
+/// Whether `b` has a signed `/` or `%`, and whether it has an integer
+/// `+`, `-`, `*` or unary `-`. One pass over its instructions.
+pub(super) fn census(b: &Body) -> (bool, bool) {
     scans(b.len());
-    (0..b.len()).any(|i| division(b, i))
+    let (mut divides, mut sums) = (false, false);
+    for i in 0..b.len() {
+        divides |= division(b, i);
+        sums |= sum(b, i);
+        if divides && sums {
+            break;
+        }
+    }
+    (divides, sums)
 }
 
 /// Marks each signed `/` and `%` of `b` whose operands are nonnegative
-/// ([`PrimOp::NONNEG`]).
-pub(super) fn run(b: &mut Body, f: &BodyFacts) {
-    let divisions: Vec<usize> = (0..b.len()).filter(|&i| division(b, i)).collect();
-    let mut s = Signs::new(b, f);
+/// ([`PrimOp::NONNEG`]) when `divisions`; and where arithmetic is
+/// `checked`, each `+`, `-`, `*` and unary `-` whose exact result is within
+/// its type ([`PrimOp::EXACT`]).
+pub(super) fn run(b: &mut Body, f: &BodyFacts, cx: &dyn Cx, divisions: bool, checked: bool) {
+    let mut s = Signs::new(b, f, cx, checked);
     s.decide();
     s.scc = NONE;
     s.first = NONE;
-    let proven: Vec<usize> = divisions
-        .into_iter()
-        .filter(|&i| {
+    let mut nonneg = Vec::new();
+    let mut exact = Vec::new();
+    let mut guard_of = hd_base::HashMap::default();
+    if checked {
+        for g in &s.guards {
+            guard_of.insert(g.value, *g);
+        }
+    }
+    for i in 0..b.len() {
+        if divisions && division(b, i) {
             let [x, y] = *b.record(b.data[i][1]) else {
-                return false;
+                continue;
             };
-            s.eval(x).is_some_and(Span::nonneg) && s.eval(y).is_some_and(Span::nonneg)
-        })
-        .collect();
-    for i in proven {
+            if s.eval(x).is_some_and(Span::nonneg) && s.eval(y).is_some_and(Span::nonneg) {
+                nonneg.push(i);
+            }
+        } else if checked && sum(b, i) && s.exact(i, guard_of.get(&hd_tir::ir::u32_of(i))) {
+            exact.push(i);
+        }
+    }
+    for i in nonneg {
         b.data[i][0] |= PrimOp::NONNEG;
+    }
+    for i in exact {
+        b.data[i][0] |= PrimOp::EXACT;
     }
 }
 
 impl<'a> Signs<'a> {
-    fn new(b: &'a Body, f: &'a BodyFacts) -> Self {
+    fn new(b: &'a Body, f: &'a BodyFacts, cx: &'a dyn Cx, checked: bool) -> Self {
         let n = b.len();
         let locals = b.local_ty.len();
         let stores: &LocalStores = &f.sets.stores;
@@ -241,6 +324,8 @@ impl<'a> Signs<'a> {
         let mut s = Signs {
             b,
             f,
+            cx,
+            checked,
             comp,
             fact: vec![None; locals],
             assumed: vec![None; locals],
@@ -248,6 +333,7 @@ impl<'a> Signs<'a> {
             exits,
             guards: Vec::new(),
             rising: hd_base::HashMap::default(),
+            increments: Vec::new(),
             scc: NONE,
             first: NONE,
             round: 0,
@@ -272,10 +358,16 @@ impl<'a> Signs<'a> {
             if f.awaits[f.topo.sub[l as usize] as usize] {
                 continue;
             }
-            if let Some(ind) = f.induction_of(b, l)
-                && self.konst(ind.initial).is_some_and(|n| n >= 0)
-            {
-                self.rising.insert(ind.current, l);
+            if let Some(ind) = f.induction_of(b, l) {
+                self.rising.insert(
+                    ind.current,
+                    Rise {
+                        l,
+                        initial: ind.initial,
+                        len: ind.len,
+                    },
+                );
+                self.increments.push(ind.increment);
             }
             let Some(t) = hd_tir::own::entry_test(b, &f.topo, l) else {
                 continue;
@@ -317,13 +409,17 @@ impl<'a> Signs<'a> {
                 && self.increment(v, local).is_some()
             {
                 out.push(Guard {
+                    local,
+                    test: t.test,
                     store,
+                    value: v,
                     bound,
                     strict,
                 });
             }
         }
         scans(out.len());
+        self.increments.sort_stable();
         out
     }
 
@@ -423,6 +519,8 @@ impl<'a> Signs<'a> {
             }
             Tag::Prim => out.extend_from_slice(b.record(w)),
             Tag::Read if let Some(v) = self.struct_field(i) => out.push(v),
+            // An induction's read follows from its initial value and bound.
+            Tag::Read if let Some(r) = self.rise_of(i) => out.extend([r.initial, r.len]),
             Tag::Coerce if b.record(w).first() == Some(&(Coercion::Identity as u32)) => out.push(a),
             Tag::Block => {
                 if w != NONE {
@@ -435,6 +533,48 @@ impl<'a> Signs<'a> {
             _ => return false,
         }
         true
+    }
+
+    /// The induction read `i` reads in its loop, unless it reads a field
+    /// of a just-built struct ([`Self::struct_field`]).
+    fn rise_of(&self, i: usize) -> Option<Rise> {
+        let b = self.b;
+        if b.tags[i] != Tag::Read || self.rising.is_empty() || self.struct_field(i).is_some() {
+            return None;
+        }
+        let place = self.f.counters(b).place(b, hd_tir::ir::u32_of(i))?;
+        let r = *self.rising.get(&place)?;
+        self.f.nest.in_loop(hd_tir::ir::u32_of(i), r.l).then_some(r)
+    }
+
+    /// The bound a library invariant puts on the field load `i`
+    /// ([`Cx::field_max`]): the type of the value holding the last field
+    /// of its place, from its root's through each step.
+    fn field_max(&self, i: usize) -> Option<u64> {
+        let b = self.b;
+        let view = b.view(b.data[i][0]);
+        let mut t = match view.root {
+            Root::Local(l) => *b.local_ty.get(l as usize)?,
+            Root::Value(v) => *b.ty.get(v as usize)?,
+            _ => return None,
+        };
+        let mut last = None;
+        for step in view.steps(b) {
+            scans(1);
+            match step {
+                Proj::Field(k) => {
+                    last = Some((t, k));
+                    t = self.cx.field(t, k)?;
+                }
+                Proj::Deref => {
+                    last = None;
+                    t = self.cx.ref_target(t)?.0;
+                }
+                Proj::Variant(_) => return None,
+            }
+        }
+        let (holder, k) = last?;
+        self.cx.field_max(holder, k)
     }
 
     /// The value a read of a field of a just-built struct reads.
@@ -491,6 +631,11 @@ impl<'a> Signs<'a> {
                     scans(1);
                     if let Some(m) = self.candidate_read(r) {
                         pairs.push((tag, hd_tir::ir::u32_of(m)));
+                        // An induction's read also reads its initial value
+                        // and bound.
+                        if self.operands(i, &mut ops) {
+                            stack.extend_from_slice(&ops);
+                        }
                         continue;
                     }
                     self.operands(i, &mut ops);
@@ -630,20 +775,111 @@ impl<'a> Signs<'a> {
     /// `n`'s largest value plus `c` does. An empty span when the test
     /// never holds.
     fn guarded(&mut self, local: usize, v: u32, g: Guard) -> Option<Span> {
-        let c = self.increment(v, local)?;
         let t = Int::of(self.b.local_ty[local])?;
-        let n = self.eval(g.bound)?;
-        let i = self.local(local);
-        let hi = i.hi.min(n.hi - i128::from(g.strict));
-        let s = Span {
-            lo: i.lo + c,
-            hi: hi + c,
-        };
+        let s = self.guarded_sum(local, v, g)?;
         Some(if s.lo > s.hi || s.within(t.full()) {
             s
         } else {
             self.eval(v)?
         })
+    }
+
+    /// The exact interval of the guarded `i + c`, or `None` when `v` is
+    /// not that sum.
+    fn guarded_sum(&mut self, local: usize, v: u32, g: Guard) -> Option<Span> {
+        let c = self.increment(v, local)?;
+        let n = self.eval(g.bound)?;
+        let i = self.local(local);
+        let hi = i.hi.min(n.hi - i128::from(g.strict));
+        Some(Span {
+            lo: i.lo + c,
+            hi: hi + c,
+        })
+    }
+
+    /// Whether `+`, `-`, `*` or unary `-` instruction `i`'s exact result is
+    /// within its type, after [`Self::decide`]: a unit induction's
+    /// increment; the sum a loop's test guards (`g`), where the test
+    /// dominates it; or one whose operands' ranges keep it in range.
+    fn exact(&mut self, i: usize, g: Option<&Guard>) -> bool {
+        let b = self.b;
+        let Some(t) = Int::of(b.ty[i]) else {
+            return false;
+        };
+        let at = hd_tir::ir::u32_of(i);
+        if self.increments.binary_search(&at).is_ok() {
+            return true;
+        }
+        if let Some(&g) = g
+            && self.f.nest.dominates(&self.f.topo, g.test, at)
+            && let Some(s) = self.guarded_sum(g.local, at, g)
+            && (s.lo > s.hi || s.within(t.full()))
+        {
+            return true;
+        }
+        let Some(op) = PrimOp::from_u32(b.data[i][0]) else {
+            return false;
+        };
+        let ops = b.record(b.data[i][1]);
+        let mut spans = [None; 2];
+        for (k, &o) in ops.iter().take(2).enumerate() {
+            spans[k] = self.eval(o);
+        }
+        let (x, y) = match (ops.len(), spans) {
+            (1, [Some(x), _]) => (x, x),
+            (2, [Some(x), Some(y)]) => (x, y),
+            _ => return false,
+        };
+        let s = self.sum_range(op, ops, x, y);
+        s.is_some_and(|s| s.within(t.full()))
+    }
+
+    /// The exact interval of `+`, `-`, `*` or unary `-` on operands in `x`
+    /// and `y` (`x` twice for unary `-`), in exact integers: like LLVM's
+    /// `ConstantRange::multiply`, the endpoints are widened. A `u64`
+    /// product can still exceed signed `i128`; saturation stays outside
+    /// every hd integer range, so it never fits a type.
+    fn sum_range(&self, op: PrimOp, ops: &[u32], x: Span, y: Span) -> Option<Span> {
+        let corners = |f: &dyn Fn(i128, i128) -> i128| {
+            let c = [f(x.lo, y.lo), f(x.lo, y.hi), f(x.hi, y.lo), f(x.hi, y.hi)];
+            Span {
+                lo: c.iter().copied().min().unwrap_or(0),
+                hi: c.iter().copied().max().unwrap_or(0),
+            }
+        };
+        Some(match op {
+            PrimOp::Add => Span {
+                lo: x.lo.saturating_add(y.lo),
+                hi: x.hi.saturating_add(y.hi),
+            },
+            PrimOp::Sub => Span {
+                lo: x.lo.saturating_sub(y.hi),
+                hi: x.hi.saturating_sub(y.lo),
+            },
+            PrimOp::Neg => Span {
+                lo: x.hi.saturating_neg(),
+                hi: x.lo.saturating_neg(),
+            },
+            // A value times itself is never negative.
+            PrimOp::Mul if self.same(ops) => {
+                let (a, c) = (x.lo.saturating_mul(x.lo), x.hi.saturating_mul(x.hi));
+                let lo = if x.lo <= 0 && x.hi >= 0 { 0 } else { a.min(c) };
+                Span { lo, hi: a.max(c) }
+            }
+            PrimOp::Mul => corners(&i128::saturating_mul),
+            _ => return None,
+        })
+    }
+
+    /// The range of an arithmetic result whose exact interval is `s`: the
+    /// interval within the type where an overflow panics, else the whole
+    /// type when it may not fit, as wrapping arithmetic may leave it.
+    fn arith(&self, t: Int, s: Span) -> Span {
+        if self.checked {
+            t.clamp(s.lo, s.hi)
+        } else {
+            t.fit(s.lo, s.hi)
+        }
     }
 
     /// Local `l`'s span where it is read: its decided span, a member's
@@ -744,6 +980,7 @@ impl<'a> Signs<'a> {
             dep |= d;
             spans.push(s);
         }
+        let rise = self.rise_of(i);
         let span = if let Some(l) = b.local_read(i) {
             let l = l.idx();
             dep |= self.member(l);
@@ -752,8 +989,12 @@ impl<'a> Signs<'a> {
             } else {
                 self.local(l)
             }
-        } else if !derived || spans.is_empty() {
-            t.full()
+        } else if !derived || spans.is_empty() || rise.is_some() {
+            // A load: its type's range, or a field's invariant bound.
+            let max = (b.tags[i] == Tag::Read)
+                .then(|| self.field_max(i))
+                .flatten();
+            max.map_or(t.full(), |m| t.clamp(0, i128::from(m)))
         } else if b.tags[i] == Tag::Prim {
             self.prim(i, t, &ops, &spans)
         } else {
@@ -768,15 +1009,15 @@ impl<'a> Signs<'a> {
                 .flatten()
                 .map_or(t.full(), |s| t.clamp(s.lo, s.hi))
         };
-        let span = if b.tags[i] == Tag::Read
-            && !self.rising.is_empty()
-            && let Some(place) = self.f.counters(b).place(b, hd_tir::ir::u32_of(i))
-            && let Some(&l) = self.rising.get(&place)
-            && self.f.nest.in_loop(hd_tir::ir::u32_of(i), l)
-        {
-            t.clamp(span.lo.max(0), span.hi)
-        } else {
-            span
+        // An induction is read between its initial value's least and the
+        // greater of that value's largest and the bound's: each step adds
+        // one to a value below the bound.
+        let span = match (rise, spans.as_slice()) {
+            (Some(_), &[Some(init), Some(len)]) => {
+                let (lo, hi) = (span.lo.max(init.lo), span.hi.min(init.hi.max(len.hi)));
+                if lo <= hi { Span { lo, hi } } else { span }
+            }
+            _ => span,
         };
         Entry {
             span,
@@ -807,22 +1048,9 @@ impl<'a> Signs<'a> {
             )
         };
         match op {
-            PrimOp::Add => t.fit(x.lo + y.lo, x.hi + y.hi),
-            PrimOp::Sub => t.fit(x.lo - y.hi, x.hi - y.lo),
-            PrimOp::Neg => t.fit(-x.hi, -x.lo),
-            // Like LLVM ConstantRange::multiply, widen the endpoints.
-            // A u64 product can still exceed signed i128. Saturation
-            // stays outside every hd integer range, so fit returns the
-            // full type just as it would for the exact wide product.
-            PrimOp::Mul if self.same(ops) => {
-                let (a, c) = (x.lo.saturating_mul(x.lo), x.hi.saturating_mul(x.hi));
-                let lo = if x.lo <= 0 && x.hi >= 0 { 0 } else { a.min(c) };
-                t.fit(lo, a.max(c))
-            }
-            PrimOp::Mul => {
-                let (lo, hi) = corners(&i128::saturating_mul);
-                t.fit(lo, hi)
-            }
+            PrimOp::Add | PrimOp::Sub | PrimOp::Neg | PrimOp::Mul => self
+                .sum_range(op, ops, x, y)
+                .map_or(full, |s| self.arith(t, s)),
             // Below the divisor's magnitude, with the dividend's sign.
             PrimOp::Rem => {
                 let m = y.lo.abs().max(y.hi.abs()) - 1;
@@ -929,7 +1157,7 @@ mod tests {
             .expect("structural TIR");
         let ((), scanned) = super::super::count_scans(|| {
             let f = BodyFacts::new(&body);
-            run(&mut body, &f);
+            run(&mut body, &f, &super::super::tests::Facts, true, false);
         });
         let marked = [proven, kept]
             .iter()

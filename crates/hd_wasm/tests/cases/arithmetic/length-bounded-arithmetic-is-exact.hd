@@ -1,0 +1,38 @@
+# @dump: wat
+# @build: release tests
+# expected: as `hd test --release` builds them, an index below a list's
+# length is below the most elements the heap holds (#3370): 0x7fff000 of
+# 32 bytes, so `i * 31` fits `usize`; 0x1fffc000 of 8 bytes, so `i + j`
+# and `i64(i) * 31` fit. None tests for overflow. `total`'s sum of loaded
+# values keeps its test: a value may be any `i64`.
+pub fn scaled(xs: &List[(i64, i64, i64, i64)]) -> usize:
+    let mut h: usize = 0
+    for i in 0..xs.len():
+        h = h ^ (i * 31)
+    h
+
+pub fn pairs(xs: &List[i64]) -> usize:
+    let mut h: usize = 0
+    for i in 0..xs.len():
+        for j in 0..xs.len():
+            h = h ^ (i + j)
+    h
+
+pub fn widened(xs: &List[i64]) -> i64:
+    let mut h: i64 = 0
+    for i in 0..xs.len():
+        h = h ^ (i64(i) * 31)
+    h
+
+pub fn total(xs: &List[i64]) -> i64:
+    let mut t: i64 = 0
+    for i in 0..xs.len():
+        t = t + xs[i]
+    t
+
+tests:
+    it("bounds by length"):
+        assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
+        assert_equal(pairs(&[1, 2]), 0 ^ 1 ^ 1 ^ 2)
+        assert_equal(widened(&[1, 2]), 31)
+        assert_equal(total(&[1, 2, 3]), 6)

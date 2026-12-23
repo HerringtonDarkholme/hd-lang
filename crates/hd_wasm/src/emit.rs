@@ -5106,10 +5106,9 @@ impl Em<'_, '_, '_> {
         self.f.helper(Helper::Panic(msg.to_owned()));
     }
 
-    fn prim(&mut self, i: u32, op: u32, rec: u32) -> StageResult<()> {
-        // The checker writes a `PrimOp` word.
-        let nonneg = PrimOp::nonneg(op);
-        let op = PrimOp::from_u32(op).expect("an operator");
+    fn prim(&mut self, i: u32, word: u32, rec: u32) -> StageResult<()> {
+        // The checker writes a `PrimOp` word, and the proofs its bits.
+        let op = PrimOp::from_u32(word).expect("an operator");
         let ops = self.rec(rec);
         if let Some(&x) = ops.first()
             && hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(x)).is_some()
@@ -5119,7 +5118,7 @@ impl Em<'_, '_, '_> {
         if op == PrimOp::Select {
             self.select_value(&ops, self.ty(i))?;
         } else {
-            self.prim_value_of(op, &ops, self.ty(i), nonneg)?;
+            self.prim_value_of(op, &ops, self.ty(i), word)?;
         }
         self.store(i)
     }
@@ -5170,12 +5169,14 @@ impl Em<'_, '_, '_> {
     /// primitives' operator and comparison impls
     /// (`expr.op.std.intrinsic-method`) share it.
     fn prim_value(&mut self, op: PrimOp, ops: &[u32], ty: Ty) -> StageResult<()> {
-        self.prim_value_of(op, ops, ty, false)
+        self.prim_value_of(op, ops, ty, 0)
     }
 
-    /// [`Self::prim_value`] of a `Prim` whose word may say its operands
-    /// are nonnegative (`nonneg`, [`PrimOp::NONNEG`]).
-    fn prim_value_of(&mut self, op: PrimOp, ops: &[u32], ty: Ty, nonneg: bool) -> StageResult<()> {
+    /// [`Self::prim_value`] of a `Prim` whose operator word `word` may
+    /// carry a proof: operands that are nonnegative ([`PrimOp::NONNEG`]),
+    /// or a result exact in its type ([`PrimOp::EXACT`]).
+    fn prim_value_of(&mut self, op: PrimOp, ops: &[u32], ty: Ty, word: u32) -> StageResult<()> {
+        let nonneg = PrimOp::nonneg(word);
         let t0 = ops.first().map_or(Ty::I32, |r| self.ty_of(*r));
         let (bits, signed, float) = self.num(t0);
         let v0 = self.vals(t0)?;
@@ -5190,6 +5191,11 @@ impl Em<'_, '_, '_> {
         match op {
             PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Neg if self.wraps() => {
                 self.wrapping(op, ops, bits, signed)?;
+            }
+            // A proven result is in range: the native operation is exact,
+            // and a sub-word one is already in canonical form.
+            PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Neg if PrimOp::exact(word) => {
+                self.native(op, ops, bits)?;
             }
             PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Div | PrimOp::Rem | PrimOp::Neg => {
                 self.checked(op, ops, bits, signed, nonneg)?;
@@ -5602,6 +5608,14 @@ impl Em<'_, '_, '_> {
     /// the native operation, brought back to a sub-word type's canonical
     /// form. Division and remainder stay checked (`types.arith.always`).
     fn wrapping(&mut self, op: PrimOp, ops: &[u32], bits: u8, signed: bool) -> StageResult<()> {
+        self.native(op, ops, bits)?;
+        self.wrap_to(bits, signed);
+        Ok(())
+    }
+
+    /// `+`, `-`, `*` or unary `-` as the native operation at the operands'
+    /// Wasm width, with no overflow test and no repair of a sub-word result.
+    fn native(&mut self, op: PrimOp, ops: &[u32], bits: u8) -> StageResult<()> {
         let wide = bits == 64;
         if op == PrimOp::Neg {
             self.f.op(if wide {
@@ -5622,7 +5636,6 @@ impl Em<'_, '_, '_> {
             (PrimOp::Mul, false) => I::I32Mul,
             (_, false) => I::I32Sub,
         });
-        self.wrap_to(bits, signed);
         Ok(())
     }
 
