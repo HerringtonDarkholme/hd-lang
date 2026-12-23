@@ -173,3 +173,23 @@ fn removing_direct_calls_does_not_reinline_the_callbacks() -> Result<(), &'stati
     }
     Ok(())
 }
+
+/// A direct call that forwards an argument can ask for closure
+/// specialization. Intrinsics cannot specialize, so even the cold build
+/// must not run the ownership passes on their placeholder bodies.
+#[test]
+fn intrinsic_placeholders_are_not_owned() {
+    let cold = build(&MemoryStore::default(), &program(1, "", "one"), true);
+    let placeholders: Vec<_> = cold
+        .counters
+        .bodies_owned
+        .iter()
+        .filter(|name| {
+            matches!(
+                name.as_str(),
+                "std/rt.memory/store_u32" | "std/rt.memory/load_u32" | "std/rt.memory/grow"
+            )
+        })
+        .collect();
+    assert!(placeholders.is_empty(), "{placeholders:?}");
+}

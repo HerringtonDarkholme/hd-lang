@@ -3609,10 +3609,16 @@ impl Cx<'_> {
             return hit.clone();
         }
         let (planner, env) = (self.planner, self.env);
-        let params = env
-            .shape_body(def)
-            .and_then(|body| planner.plan(def, body, env))
-            .and_then(|plan| plan.spec_params.clone());
+        // closure_spec never specializes an intrinsic. Asking for its
+        // shape first would inline and own the placeholder body just to
+        // discard the plan. Cache the negative answer per item (#3342).
+        let params = if env.intrinsic(def).is_some() {
+            None
+        } else {
+            env.shape_body(def)
+                .and_then(|body| planner.plan(def, body, env))
+                .and_then(|plan| plan.spec_params.clone())
+        };
         self.spec_params.insert(def, params.clone());
         params
     }
