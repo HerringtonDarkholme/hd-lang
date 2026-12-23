@@ -148,8 +148,13 @@ fn a_std_name_prints_the_lib_std_declaration() {
     let out = hd_cached(&root, &cache, &["doc", "--all", "std.collections"]);
     assert!(out.status.success());
     let site = hd_cached(&root, &cache, &["doc", "--std"]);
-    let dir = text(&site.stdout);
-    let written = std::fs::read_to_string(Path::new(dir.trim()).join("collections.md"));
+    let line = text(&site.stdout);
+    let index = line
+        .trim()
+        .strip_prefix("std documentation: ")
+        .expect("labelled");
+    let dir = Path::new(index).parent().expect("index.html's directory");
+    let written = std::fs::read_to_string(dir.join("collections.md"));
     let written = written.expect("collections.md");
     assert_eq!(text(&out.stdout), format!("{}\n", written.trim_end()));
     plain(&text(&out.stdout));
@@ -196,8 +201,12 @@ fn std_pages_ignore_the_project_and_reuse_the_versioned_cache()
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))?;
     let before = file.metadata()?.modified()?;
     drop(file);
+    // Text mode labels the entry page, on a cache hit too.
     let cached = hd_cached(&root, &cache, &["doc", "--std"]);
-    assert_eq!(text(&cached.stdout).trim(), dir.to_string_lossy());
+    assert_eq!(
+        text(&cached.stdout),
+        format!("std documentation: {}\n", index.display())
+    );
     let second = generate();
     assert!(second.status.success());
     assert_eq!(first.stdout, second.stdout);

@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `hd doc --std` in text mode now prints `std documentation: PATH`, where
+  PATH is the entry page `index.html`, not the bare output directory.
+  A script that read the directory from standard output should use
+  `--format json`, whose `path` field is still the directory.
+
 ## v0.0.13 — 2026-12-23
 
 - `hd doc NAME` now lists one level at a time: a module's items, or a

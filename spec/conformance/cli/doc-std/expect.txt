@@ -3,6 +3,9 @@ run: hd doc --std
 no-file: build/doc/index.html
 run: hd doc --std
 no-file: build/doc/index.html
+run: hd doc --std --out text-site
+stdout: std documentation: text-site/index.html
+file: text-site/index.html
 run: hd doc --std --out site --format json
 stdout-json: [{"kind":"doc","path":"site"},{"kind":"summary","errors":0,"status":0}]
 file: site/index.html

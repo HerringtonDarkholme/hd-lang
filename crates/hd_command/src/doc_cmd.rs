@@ -405,7 +405,9 @@ fn finish(
     if o.std && rep.json {
         rep.json_line(&serde_json::json!({"kind":"doc", "path": dir}).to_string());
     } else if o.std {
-        println!("{}", dir.display());
+        // Says what the path is, and names the page to open
+        // (`cli.doc.std.json`); scripts read the JSON form.
+        println!("std documentation: {}", dir.join("index.html").display());
     }
     if o.open {
         let page = dir.join("index.html");
