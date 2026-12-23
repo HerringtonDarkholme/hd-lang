@@ -110,3 +110,36 @@ test("rotating today's sample preserves recorded votes and leaves legacy runs un
     assert.match(body, /1 of 1 metrics met/);
   }
 });
+
+test("legacy allocation and runtime proxies cannot satisfy the new targets", (context) => {
+  const dir = mkdtempSync(join(tmpdir(), "hd-legacy-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "daily"));
+  writeFileSync(join(dir, "history.tsv"), "finished\tcommit\n");
+  const file = join(dir, "daily", "2026-12-22T19.json");
+  const old = [
+    { metric: "allocations", name: "map loop, bytes per iteration", value: "0.60 B/iter" },
+    { metric: "allocations", name: "list loop, bytes per iteration", value: "0.45 B/iter" },
+    { metric: "runtime", name: "geomean hd / Node", value: "0.19x" },
+    { metric: "runtime", name: "fib: hd / Node", value: "0.38x" },
+    { metric: "serde-throughput", name: "JSON encode, hd / Node MB/s", value: "0.96x" },
+  ].map((item) => ({ ...item, status: "pass", target: "goal" }));
+  const snapshot = { finished: "2026-12-22T19:00:00Z", results: old };
+  writeFileSync(file, JSON.stringify(snapshot));
+  const { body } = metricsPage(dir);
+  assert.match(body, /1 of 3 metrics met/);
+  assert.doesNotMatch(body, /B\/iter|0\.19x|0\.38x|runtime against Node/);
+  assert.match(body, /0\.96x/);
+  assert.equal(body.match(/<td>unknown<\/td>/g)?.length, 2);
+  old.push({
+    metric: "runtime",
+    name: "nbody: Wasmtime / rust",
+    value: "1.02x",
+    target: "≤ 1.5x",
+    status: "pass",
+  });
+  writeFileSync(file, JSON.stringify(snapshot));
+  const updated = metricsPage(dir).body;
+  assert.match(updated, /2 of 3 metrics met/);
+  assert.equal(updated.match(/<td>unknown<\/td>/g)?.length, 1);
+});

@@ -66,7 +66,30 @@ function loadSeries(dir: string) {
   } = newest
     ? JSON.parse(readFileSync(join(daily, newest), "utf8"))
     : { finished: "", results: [] };
-  const series = snapshot.results;
+  // A site build can precede the first new daily run. Identify the retired
+  // probes by catalogue key, never by parsing measurements or goal text.
+  const series = snapshot.results.filter(
+    ({ metric, name }) =>
+      !(metric === "allocations" && name.endsWith(", bytes per iteration")) &&
+      !(metric === "runtime" && name.endsWith("hd / Node")),
+  );
+  if (series.length !== snapshot.results.length) {
+    const current = new Set(series.map((item) => item.metric));
+    // cost: one linear scan for legacy-only families, one placeholder each.
+    for (const { metric } of snapshot.results) {
+      if (!current.has(metric)) {
+        current.add(metric);
+        series.push({
+          metric,
+          name: metric === "allocations" ? "Guest allocator events" : "Wasmtime vs Rust and Go",
+          value: "unknown",
+          status: "n/a",
+          target: "—",
+          note: "This run predates the current measurement.",
+        });
+      }
+    }
+  }
   const active = new Set(series.map((item) => JSON.stringify([item.metric, item.name])));
   // A rotated target can disappear from the snapshot without retiring its family.
   // cost: one header scan and one lookup per stored family per run.
@@ -113,7 +136,7 @@ export const PILLARS: readonly Pillar[] = [
     title: "Artifact quality",
     question: "How good is the program the agents produced?",
     explain:
-      "The user's program, not the compiler: test speed, runtime against Node, allocations, binary size, host-call and serde cost, memory over time.",
+      "Compare Wasmtime runtime with native Rust and Go, and track guest allocations, binary size, host calls, serialization and memory growth.",
   },
   {
     key: "gate",
@@ -332,7 +355,7 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
     return `<h${level} id="${id}">${escapeHtml(text)}</h${level}>`;
   };
   const intro = `${heading(1, "daily-goal-metrics", "Daily goal metrics")}
-<p>hd is built for programs written by coding agents, so we judge it with the <a href="https://x.com/hd_nvim/status/2107634125083451468"><em>Agentic Programming Language Arena</em></a>: three pillars that ask what agent-driven development actually costs and produces. Each pillar is kept on its own and compared on a Pareto frontier rather than folded into one score, because a faster compiler that makes agents retry more is not a win. Compiler correctness is a gate in front of all three. Every metric is a script with a fixed target; no AI or agent run is involved, and the same scripts run against any <code>hd</code> binary. They run twice a day, at 00:00 and 12:00 UTC.</p>`;
+<p>hd is built for programs written by coding agents, so we judge it with the <a href="https://x.com/hd_nvim/status/2107634125083451468"><em>Agentic Programming Language Arena</em></a>: three pillars that ask what agent-driven development actually costs and produces. Each pillar is kept on its own and compared on a Pareto frontier rather than folded into one score, because a faster compiler that makes agents retry more is not a win. Compiler correctness is a gate in front of all three. Automated measurements run at 00:00 and 12:00 UTC. The Sunday 00:00 UTC run includes the longer weekly probes.</p>`;
   if (!dir || !existsSync(join(dir, "history.tsv"))) {
     return {
       headings,
@@ -391,7 +414,7 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
     }
     parts.push(
       heading(2, `pillar-${pillar.key}`, pillar.title),
-      `<p class="metric-explain">${escapeHtml(pillar.question)} Each bar is one metric, drawn at its worst target's distance from the goal: left of the dashed line meets it, right of it misses by that multiple. Metrics without a numeric goal show only met or missed. The full list of targets is in the table below.</p>`,
+      `<p class="metric-explain">${escapeHtml(pillar.question)} Each bar is one metric, drawn at its worst target's distance from the goal: left of the dashed line meets it, right of it misses by that multiple. Metrics without a comparable numeric goal show their status. Unavailable readings appear as n/a. The full list of targets is in the table below.</p>`,
       goalChart(rows),
     );
   });
