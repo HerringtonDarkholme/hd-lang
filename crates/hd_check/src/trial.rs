@@ -678,7 +678,7 @@ impl Ck<'_, '_> {
     }
 
     /// A waiting bound that one implementation alone can satisfy takes
-    /// that implementation's head (`types.literal.local.obligation.single`):
+    /// that implementation's head (`types.literal.local.obligation.one-impl`):
     /// an open literal class, or the unknown parts of a known type, take
     /// the types the head gives them. None decides anything while several
     /// heads fit, or while the bound may also hold another way: by a

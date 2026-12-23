@@ -1,0 +1,11 @@
+# expect-stdout: a 5000000000 a 1
+# Spec 04 Opaque Result Types: types.opaque.expected. The bound names the
+# function's generic parameter and an `i64`, which types the literals.
+fn tagged[K < Copy](key: K) -> impl Iterable[(K, i64)]:
+    [(key, 5000000000), (key, 1)]
+
+pub fn main() -> void $ Console:
+    let mut text = ""
+    for (key, n) in tagged("a"):
+        text = text + " ${key} ${n}"
+    println(text.trim())

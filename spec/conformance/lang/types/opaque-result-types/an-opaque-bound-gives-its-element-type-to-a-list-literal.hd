@@ -1,0 +1,11 @@
+# expect-stdout: 5000000001
+# Spec 04 Opaque Result Types: types.opaque.expected. `5000000000` fits
+# the bound's `i64`, but neither the `i32` nor the `usize` default.
+fn sizes() -> impl Iterable[i64]:
+    [5000000000, 1]
+
+pub fn main() -> void $ Console:
+    let mut total: i64 = 0
+    for n in sizes():
+        total += n
+    println("${total}")

@@ -303,7 +303,7 @@ fn total(price: i64, items: List[string]) -> i64:
 8. r[types.literal.local.statement] A binding of an open class keeps the class. A later statement that meets a type decides the binding's type and every literal of its class.
 9. r[types.literal.local.method] A method call whose receiver is an open class settles the class at the call, to its default type. A requirement key that names an open class settles it the same way, where the key is required. A later statement does not change it.
 10. r[types.literal.local.obligation] When a call argument is an open class, its trait bound waits until the class's type is decided. That happens where the class meets a type or at the end of the body.
-11. r[types.literal.local.obligation.single] Suppose exactly one implementation can satisfy such a bound on the callee's generic parameter. Its types decide the open classes and the unknown parts of the argument's type. Consider `generic(&[1, 2])` for `fn generic[L < Like[i32]](x: &L)` and the one `impl[T] Like[T] for List[T]`. A signed literal takes no unsigned type this way. A method call's receiver and an opaque result type take no type this way. With zero or multiple implementations, the bound waits. It also waits if an enclosing generic function's bound may satisfy it. See [`types.literal.local.obligation`](#r-types.literal.local.obligation).
+11. r[types.literal.local.obligation.one-impl] Suppose exactly one implementation can satisfy such a bound on the callee's generic parameter. Its types decide the open classes and the unknown parts of the argument's type. Consider `generic(&[1, 2])` for `fn generic[L < Like[i32]](x: &L)` and the one `impl[T] Like[T] for List[T]`. A signed literal takes no unsigned type this way. A method call's receiver takes no type this way; an opaque result's bound does, by [`types.opaque.expected`](#r-types.opaque.expected). With zero or multiple implementations, the bound waits. It also waits if an enclosing generic function's bound may satisfy it. See [`types.literal.local.obligation`](#r-types.literal.local.obligation).
 12. r[types.literal.local.block] A block of two or more statements inside an expression is not part of it. A branch, arm, or closure body that is one expression is part of it.
 
 ```text mixed lang/types/literal-types/literal-first-use-conflict.hd
@@ -2730,6 +2730,8 @@ its concrete result type in the defining body.
 7. r[types.opaque.representation] The hidden concrete type is a code-generation fact, not part of a caller's checking dependencies.
 8. r[types.opaque.codegen] An opaque result does not introduce a trait value or dynamic trait dispatch.
 9. r[types.opaque.recursive] A hidden result type that recursively contains itself is an error. Error: `recursive-value-type`.
+10. r[types.opaque.expected] An opaque result's bound is an expected type for the hidden result. An open literal class in the result's type takes its type from the bound's one implementation. This applies [`types.literal.local.obligation.one-impl`](#r-types.literal.local.obligation.one-impl) to the hidden result.
+11. r[types.opaque.expected.default] A class that the bound decides nothing for takes its [default type](#r-types.literal.local.default) at the end of the body, by [`types.literal.local.class.open`](#r-types.literal.local.class.open).
 
 ```hd complete
 fn answer() -> impl Display:
@@ -2742,6 +2744,21 @@ pub fn main() -> void $ Console:
 ```text mixed lang/types/opaque-result-types/impl-trait-recursive.hd
 fn recursive() -> impl Display:  # error: recursive-value-type
     recursive()
+```
+
+The bound types a list literal's elements as a declared `-> List[i64]`
+would, and a bound that names no element type leaves them to the
+default:
+
+```text mixed lang/types/opaque-result-types/an-opaque-bound-gives-its-element-type-to-a-list-literal.hd|lang/types/opaque-result-types/an-opaque-bound-without-an-element-type-leaves-the-usize-default.hd|lang/types/opaque-result-types/an-opaque-bound-gives-no-unsigned-type-to-a-signed-literal.hd
+fn sizes() -> impl Iterable[i64]:  # valid: the literals are i64
+    [5000000000, 1]
+
+fn shown() -> impl Debug:
+    [4294967296]                    # error: integer-literal-range
+
+fn bytes() -> impl Iterable[u8]:   # error: unsatisfied-trait-bound
+    [-1, 2]
 ```
 
 > **Why.** The written bound keeps checking independent of the body. Code

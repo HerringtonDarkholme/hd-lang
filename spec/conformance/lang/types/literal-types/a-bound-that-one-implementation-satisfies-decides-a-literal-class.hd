@@ -1,5 +1,5 @@
 # test: a call's bound that one implementation alone satisfies gives an open literal class that implementation's type
-# Spec 04 Local Literal Types: types.literal.local.obligation.single.
+# Spec 04 Local Literal Types: types.literal.local.obligation.one-impl.
 # expect-stdout: 2
 # expect-stdout: 6000000000
 # expect-stdout: 8

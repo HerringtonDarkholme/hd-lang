@@ -2309,13 +2309,27 @@ impl Ck<'_, '_> {
             bindings,
         } = self.pool().get(bound)
         {
-            // The public bound checks the hidden body result. It supplies
-            // no expected type for its still-open literal classes
-            // (types.literal.local.class.open).
+            // The public bound checks the hidden body result, and is its
+            // expected type (`types.opaque.expected`): where one
+            // implementation alone can satisfy it, that implementation's
+            // head decides the result's open literal classes, as at a call
+            // (`types.literal.local.obligation.one-impl`). What it leaves
+            // open takes its default (`types.literal.local.class.open`).
+            let fill = |ret: Ty| {
+                self.cx.lookup.item(def).map_or(args, |it| {
+                    hd_resolve::fill_trait_args(pool, def, &it.generics, args, Some(ret))
+                })
+            };
+            let open = self.infer.resolve(pool, ret);
+            if pool.has_infer(open) {
+                let _ = self.single_impl_fixes(hd_types::solver::TraitRef {
+                    trait_: def,
+                    self_ty: open,
+                    args: fill(open),
+                });
+            }
             let ret = self.settle_literals_in(ret);
-            let args = self.cx.lookup.item(def).map_or(args, |it| {
-                hd_resolve::fill_trait_args(pool, def, &it.generics, args, Some(ret))
-            });
+            let args = fill(ret);
             let bound = pool.intern_ty(&TyData::TraitValue {
                 def,
                 args,
@@ -4209,9 +4223,10 @@ impl Ck<'_, '_> {
         }
         let mut answer = self.solve(tref)?;
         // One implementation alone may fix what a generic parameter's
-        // bound at a call waits on (`types.literal.local.obligation.single`);
+        // bound at a call waits on (`types.literal.local.obligation.one-impl`);
         // the bound is then solved once more, and what still waits waits as
-        // before. A receiver's or an opaque result's bound is no such bound.
+        // before. A receiver's bound is no such bound; an opaque result's
+        // takes the same step where its body ends (`check_opaque_result`).
         if matches!(answer, Answer::Stalled { .. })
             && matches!(source, Some(RegionSource::Bound(..)))
             && self.single_impl_fixes(tref)

@@ -1,0 +1,5 @@
+# test: a bound that names no element type leaves a list literal's elements to the usize default, so 2^32 is out of range
+# Spec 04 Opaque Result Types: types.opaque.expected; types.literal.local.default.
+
+fn shown() -> impl Debug:
+    [4294967296] # diagnostic: integer-literal-range

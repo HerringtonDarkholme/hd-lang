@@ -1,0 +1,12 @@
+# expect-stdout: 5000000003
+# Spec 04 Opaque Result Types: types.opaque.expected. The bound's
+# `List[i64]` reaches the inner literals' elements.
+fn rows() -> impl Iterable[List[i64]]:
+    [[5000000000], [1, 2]]
+
+pub fn main() -> void $ Console:
+    let mut total: i64 = 0
+    for row in rows():
+        for n in row:
+            total += n
+    println("${total}")
