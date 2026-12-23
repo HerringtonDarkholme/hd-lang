@@ -56,6 +56,7 @@ fn with_arguments(prefix: List[string], tail: &List[string]) -> List[string]:
     result
 
 struct Options:
+    gnu_time: bool = false
     runs: usize = 5
     engines: List[string] = ["node", "wasmtime"]
     refs: bool = true
@@ -192,22 +193,33 @@ fn required!(
         return .Err(.Host(result.stderr + result.stdout))
     .Ok(result.stdout)
 
+fn peak_rss(text: string, gnu: bool) -> Result[f64?, ToolError]:
+    expression := if gnu:
+        "Maximum resident set size [(]kbytes[)]: ([0-9]+)"
+    else:
+        "([0-9]+)\\s+maximum resident set size"
+    divisor := if gnu: 1024.0 else: 1048576.0
+    .Ok(
+        pattern(expression)?
+            .captures(text)
+            .map(fn(found): group(&found, 1).parse::[f64]().unwrap_or(0.0) / divisor)
+    )
+
 fn timed!(
     root: Path,
     argv: &List[string],
     environment: &List[(string, string?)],
+    gnu_time: bool,
 ) -> Result[Sample, ToolError] $ Process + Clock:
     start := monotonic()
     let mut measured: List[string] = List::with_capacity(argv.len() + 2)
     measured.push("/usr/bin/time")
-    measured.push("-l")
+    measured.push(if gnu_time: "-v" else: "-l")
     for value in argv:
         measured.push(*value)
     output := command!(root, measured, environment)?
     ms := f64(elapsed(start).as_milliseconds())
-    rss := pattern("([0-9]+)\\s+maximum resident set size")?
-        .captures(output.stderr)
-        .map(fn(found): group(&found, 1).parse::[f64]().unwrap_or(0.0) / 1048576.0)
+    rss := peak_rss(output.stderr, gnu_time)?
     .Ok(
         Sample {
             ms,
@@ -248,15 +260,16 @@ fn measure!(
     expected: string?,
     environment: List[(string, string?)] = [],
     preflight: bool = true,
+    gnu_time: bool = false,
 ) -> Result[Measurement, ToolError] $ Process + Clock:
-    first := timed!(root, &argv, &environment)?
+    first := timed!(root, &argv, &environment, gnu_time)?
     wanted_output := expected.unwrap_or(first.out)
     if (error := validate(&first, wanted_output)).is_some():
         return .Ok(Measurement { error })
     let mut samples: List[Sample] = if !preflight: [first] else: []
     count := runs
     while samples.len() < count:
-        value := timed!(root, &argv, &environment)?
+        value := timed!(root, &argv, &environment, gnu_time)?
         if (failure := validate(&value, wanted_output)).is_some():
             return .Ok(Measurement { error: failure })
         samples.push(value)
@@ -313,6 +326,7 @@ fn rust_reference!(
         with_arguments([string(bin)], &item.referenceArgs),
         opts.runs,
         expected,
+        gnu_time=opts.gnu_time,
     )?
     .Ok(Measurement { ...measurement, buildMs: .Some(build_ms) })
 
@@ -548,7 +562,8 @@ pub fn run!(
     args: List[string],
 ) -> Result[(string, i32), ToolError] $ FsRead + FsWrite + Process + Clock + Env + Sys + Console:
     started := monotonic()
-    opts := options(root, args)?
+    let mut opts = options(root, args)?
+    opts.gnu_time = $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))? == "linux"
     catalogue := load_catalogue!(root)?
     let mut selected: Map[string, bool] = {}
     let mut known: Map[string, bool] = {}
@@ -603,7 +618,15 @@ pub fn run!(
             if item.js.is_some() && opts.languages.contains(&"js"):
                 row.set(
                     "js",
-                    json_value(&measure!(root, js_command(root, &item), opts.runs, expected)?)?,
+                    json_value(
+                        &measure!(
+                            root,
+                            js_command(root, &item),
+                            opts.runs,
+                            expected,
+                            gnu_time=opts.gnu_time,
+                        )?,
+                    )?,
                 )
             if (go := item.go).is_some() && opts.languages.contains(&"go"):
                 build_start := monotonic()
@@ -630,6 +653,7 @@ pub fn run!(
                             with_arguments([string(bin)], &item.referenceArgs),
                             opts.runs,
                             expected,
+                            gnu_time=opts.gnu_time,
                         )?,
                     )?,
                 )
@@ -697,6 +721,7 @@ pub fn run!(
                         with_arguments([string(executable)], &item.referenceArgs),
                         opts.runs,
                         expected,
+                        gnu_time=opts.gnu_time,
                     )?,
                 )?,
             )
@@ -748,6 +773,7 @@ pub fn run!(
                 opts.runs,
                 expected,
                 [("NODE_COMPILE_CACHE", .Some(string(opts.work.join("node-cache"))))],
+                gnu_time=opts.gnu_time,
             )?
             row.set(engine, json_value(&measurement)?)
             if engine == "node" && opts.warm && measurement.error.is_none():
@@ -842,6 +868,16 @@ pub fn run!(
     .Ok((lines.join("\n") + "\n", if failed: 1 else: 0))
 
 tests:
+    it("bench peak RSS normalizes GNU KiB and BSD bytes"):
+        assert_equal(
+            peak_rss("Maximum resident set size (kbytes): 2048", true).expect("GNU"),
+            .Some(2.0),
+        )
+        assert_equal(
+            peak_rss("2097152  maximum resident set size", false).expect("BSD"),
+            .Some(2.0),
+        )
+
     it("MoonBit native artifact metadata preserves paths and rejects other targets"):
         assert_equal(
             native_artifact(

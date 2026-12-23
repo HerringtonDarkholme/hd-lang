@@ -1,170 +1,108 @@
+use pkg.bench
+use pkg.bench_catalogue.load
 use pkg.doc_files.ToolError
 use pkg.metrics_model.Target
 use pkg.metrics_process.HdCommand
-use pkg.metrics_artifact.{Builder, how_note}
-use pkg.metrics_bench.{run_program, percentile, failed, judge, format}
-use pkg.metrics_program_perf.{node, node_median}
-use pkg.metrics_files.manifest
-use pkg.metrics_programs.micro_names
+use pkg.metrics_bench.{judge, format}
 use pkg.metrics_temp.Directories
-use pkg.spec_rules.pattern
+use std.encoding.json.{Json, decode}
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.{Sys, Env}
 use std.path.Path
 use std.process.Process
-use std.time.Clock
-use std.text.{Parse, r}
+use std.time.{Clock, now}
 
-fn milliseconds(value: f64) -> string:
-    if value < 10.0: value.to_fixed(1) else: format(value, "count")
-
-pub fn timed_source(source: string, runs: usize) -> Result[string, ToolError]:
-    main := pattern(r"(?m)^pub fn main\(\) -> void:$")?
-    if !main.is_match(source):
-        return .Err(.Host("a micro case needs `pub fn main() -> void:`"))
-    body := main.replace(source, "fn case_main() -> void:").trim_end()
-    .Ok(
-        """use std.time.{Clock, elapsed, monotonic}
-$body
-
-pub fn main() -> void \$ Console + Clock:
-    for _ in 0..3:
-        case_main()
-    let batch: i64 = 1
-    while true:
-        start := monotonic()
-        for _ in 0..batch:
-            case_main()
-        if elapsed(start).as_milliseconds() >= 50:
-            break
-        batch *= 2
-    for _ in 0..$runs:
-        start := monotonic()
-        for _ in 0..batch:
-            case_main()
-        println("\$batch \${elapsed(start).as_milliseconds()}")
-""",
-    )
-
-pub fn node_body(source: string, runs: usize) -> Result[string, ToolError]:
-    tail := source.find("\nmain();").ok_or(ToolError.Host("not a micro case program"))?
-    if !source.contains("function main("):
-        return .Err(.Host("not a micro case program"))
-    body := source.slice(0, tail).trim_end()
-    .Ok(
-        """$body
-
-for (let i = 0; i < 3; i++) main();
-let batch = 1;
-while (true) {
-  const start = performance.now();
-  for (let i = 0; i < batch; i++) main();
-  if (performance.now() - start >= 50) break;
-  batch *= 2;
-}
-const ms = [];
-for (let run = 0; run < $runs; run++) {
-  const start = performance.now();
-  for (let i = 0; i < batch; i++) main();
-  ms.push((performance.now() - start) / batch);
-}
-console.log(JSON.stringify({ ms }));
-""",
-    )
-
-pub fn batches(text: string) -> Result[List[f64], ToolError]:
-    let mut values: List[f64] = []
-    for line in text.trim().split("\n"):
-        parts := line.trim().split(" ").collect::[List[string]]()
-        calls := parts.get(0).and_then(fn(value): f64::parse(value).ok()).unwrap_or(0.0)
-        ms := parts.get(1).and_then(fn(value): f64::parse(value).ok()).unwrap_or(0.0 / 0.0)
-        if calls <= 0.0 || !ms.is_finite():
-            return .Err(.Host("not a timed batch: $line"))
-        values.push(ms / calls)
-    .Ok(values)
-
-fn case!(
-    root: Path,
-    hd: &HdCommand,
-    cache: Path,
-    name: string,
-    builder: &Builder,
-    dirs: &Directories,
-) -> Result[(Target, f64?), ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
-    source := read_text!(root.join("bench/programs/$name/main.hd"))
-        .map_err(fn(error): ToolError.Host("$error"))?
-    program := builder.build!(
-        hd,
-        {
-            "hd.toml": manifest("bench", &["Console", "Clock"]),
-            "src/main.hd": timed_source(source, 7)?,
-        },
-        "runtime-$name",
-    )?
-    let (output, _) = run_program!(&program, name, cache, seconds=60)?
-    times := batches(output.stdout)?
-    p50 := percentile(&times)
-    p10 := percentile(&times, 10.0)
-    p90 := percentile(&times, 90.0)
-    js := read_text!(root.join("bench/programs/$name/main.js"))
-        .map_err(fn(error): ToolError.Host("$error"))?
-    js_ms := node_median(node!(root, dirs, name, node_body(js, 7)?)?, "ms")?
-    note := "hd ${format(p50, "ms")} (p10 ${milliseconds(p10)}, p90 ${milliseconds(p90)}), Node ${format(js_ms, "ms")}; ${how_note(&program)}"
-    if p50 <= 0.0:
-        return .Ok(
-            (
-                failed(
-                    "runtime",
-                    "$name: hd / Node",
-                    "≤ 3.00x",
-                    "the timed batches read 0 ms; $note",
-                ),
-                .None,
-            ),
-        )
-    ratio := p50 / (if js_ms > 0.01: js_ms else: 0.01)
-    .Ok((judge("runtime", "$name: hd / Node", ratio, 3.0, "x", note=.Some(note)), .Some(ratio)))
+fn measured(row: &Json, key: string) -> Result[f64, ToolError]:
+    sample := row.get(key).ok_or(ToolError.Host("missing $key measurement"))?
+    if (error := sample.get("error").and_then(fn(value): value.as_text())).is_some():
+        return .Err(.Host("$key: ${error.expect("error")}"))
+    sample.get("ms")
+        .and_then(fn(value): value.as_f64())
+        .filter(fn(ms): ms.is_finite() && *ms > 0.0)
+        .ok_or(ToolError.Host("missing or unresolved $key time"))
 
 pub fn run!(
     root: Path,
     hd: &HdCommand,
-    cache: Path,
+    _cache: Path,
     keep: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env:
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Sys + Env + Console:
+    if hd.argv.len() != 1:
+        return .Ok(
+            [
+                Target {
+                    metric: "runtime",
+                    name: "native comparison",
+                    status: "n/a",
+                    value: "-",
+                    target: "≤ 1.50x",
+                    note: .Some("bench requires a single hd executable"),
+                },
+            ],
+        )
     using! dirs = Directories::new(keep)
-    using! builder = Builder::new(cache, keep)
+    work := dirs.create!("runtime")?
+    catalogue := load!(root)?
+    let mut kernels: List[string] = []
+    let mut other: List[string] = []
+    # cost: one catalogue pass, one workload per stratum per UTC day.
+    # bench checks stdout on each preflight and each of three timed runs.
+    for item in catalogue.cases:
+        if item.go.is_none() || item.rust.is_none() || item.expected.is_none():
+            continue
+        if item.tags.contains(&"kernel"):
+            kernels.push(item.name)
+        else:
+            other.push(item.name)
+    if kernels.is_empty() || other.is_empty():
+        return .Err(.Host("missing native reference workload group"))
+    day := usize(now().unix_milliseconds() / 86400000)
+    names := [kernels[day % kernels.len()], other[day % other.len()]]
+    let (_, status) = bench.run!(
+        root,
+        [
+            "--only",
+            names.join(","),
+            "--engines",
+            "wasmtime",
+            "--lang",
+            "hd,go,rs",
+            "--runs",
+            "3",
+            "--hd",
+            hd.argv[0],
+            "--work",
+            string(work),
+        ],
+    )?
+    if status != 0:
+        return .Err(.Host("native benchmark validation failed for ${names.join(", ")}"))
+    text := read_text!(work.join("results.json")).map_err(fn(error): ToolError.Host("$error"))?
+    data := decode::[List[Json]](text).map_err(fn(error): ToolError.Host("$error"))?
     let mut rows: List[Target] = []
-    let mut ratios: List[f64] = []
-    for name in micro_names():
-        match case!(root, hd, cache, name, &builder, &dirs):
-            .Err(error) => rows.push(failed("runtime", "$name: hd / Node", "≤ 3.00x", "$error"))
-            .Ok((row, ratio)) =>
-                rows.push(row)
-                if (value := ratio).is_some():
-                    ratios.push(value.expect("ratio"))
-    summary := if ratios.len() == micro_names().len():
-        judge(
-            "runtime",
-            "geomean hd / Node",
-            (ratios.map(fn(value): value.ln()).sum() / f64(ratios.len())).exp(),
-            1.5,
-            "x",
-            note=.Some("${ratios.len()} cases"),
+    for name in names:
+        row := data.find(fn(item):
+            item.get("name").and_then(fn(v): v.as_text()) == .Some(name)
         )
-    else:
-        failed(
-            "runtime",
-            "geomean hd / Node",
-            "≤ 1.50x",
-            "${micro_names().len() - ratios.len()} of ${micro_names().len()} cases not measured",
-        )
-    .Ok([summary, rows...])
+            .ok_or(ToolError.Host("missing result for $name"))?
+        elapsed := measured(&row, "wasmtime")?
+        for key in ["go", "rust"]:
+            reference := measured(&row, key)?
+            rows.push(
+                judge(
+                    "runtime",
+                    "$name: Wasmtime / $key",
+                    elapsed / reference,
+                    1.5,
+                    "x",
+                    note=.Some(
+                        "validated output, median of 3 fresh processes, hd ${format(elapsed, "ms")}, $key ${format(reference, "ms")}. Sampled 2 of ${kernels.len() + other.len()} matched workloads.",
+                    ),
+                ),
+            )
+    .Ok(rows)
 
 tests:
-    it("runtime batches exclude startup and divide elapsed by call count"):
-        assert_equal(batches("2 100\n4 120\n").expect("batches"), [50.0, 30.0])
-        assert(batches("0 100").is_err())
-        generated := timed_source("pub fn main() -> void:\n    pass\n", 7).expect("source")
-        assert(generated.contains("println(\"\$batch \${elapsed(start).as_milliseconds()}\")"))
-        assert(generated.contains("for _ in 0..7:"))
-        assert(node_body("function main() {}\nmain();", 7).expect("node").contains("run < 7"))
+    it("native runtime comparisons require positive times and matching output"):
+        for data in ["{}", """{"go":{"ms":0}}""", """{"go":{"ms":10,"error":"wrong answer"}}"""]:
+            assert(measured(&decode::[Json](data).expect("JSON"), "go").is_err())

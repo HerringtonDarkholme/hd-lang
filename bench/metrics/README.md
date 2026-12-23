@@ -53,7 +53,7 @@ pnpm run metrics -- --only long-run-memory --long # the 10-minute soak
   The local known-failure count is always available.
 - `--max` adds the largest scale: 64 concurrent checks in `concurrency`.
 - `--long` runs `long-run-memory` for 10 minutes instead of 60 s.
-  Scheduled jobs run it on Sundays at 00 UTC and mark it unavailable
+  Scheduled jobs run it, the REPL session and the release test comparison on Sundays at 00 UTC and mark it unavailable
   between samples. Explicit selections still run on demand.
 - Startup wall time and peak RSS use five samples. CPU uses one timed
   batch of 20 sequential launches, including shell overhead. A zero CPU
@@ -99,7 +99,7 @@ comma-separated metric groups. Focused runs upload evidence when
 `verify-repeatability` is enabled and do not append partial rows to daily
 history. The repeatability mode runs the same built compiler twice on one
 runner, then applies `metrics-verify FIRST.json SECOND.json`: every restored
-allocation, size, dead-code and memory row must have a value, and the
+size, dead-code and memory row must have a value, and the
 paired targets (check-cost, `list_dir!`, JSON encode and JSON decode)
 must agree within 15%. Other paired timing changes remain visible in the report.
 A target may exceed its unchanged goal and still be a valid measurement.
@@ -139,7 +139,11 @@ target, so a slow `hd` fails fast instead of holding the run for minutes.
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
 | `edit-latency`      | 10k-line package, settled: warm-up `hd check`, then 20 body edits and 20 signature edits, each followed by `hd check`                                                                                               | p50 ≤ 50 ms, p95 ≤ 200 ms                                                                                                            | never                                    |
 | `cold-check`        | `hd check` of a fresh copy of the 10k-line package with an empty `HD_CACHE`, median of 3                                                                                                                           | ≤ 1 s                                                                                                                                | never                                    |
-| `test-latency`      | 10k-line package: edit one module, then `hd test --filter NAME` of one of its test cases, median of 5                                                                                                              | ≤ 300 ms                                                                                                                             | never                                    |
+| `build-latency` | Pinned num-hd bench executable, dev build with two workers, cold, warm and after a main body edit | Record successful wall time | pinned workspace unavailable |
+| `test-latency` | Full num-hd workspace, cold, warm and after a test body edit, plus five generated filtered edits. Weekly release comparison | Record full suite wall time and passing count. Filtered median ≤ 300 ms | pinned workspace unavailable |
+| `proptest-perf`         | `hd test` of 3 `it_prop` properties over derived `Arbitrary` types, at 100 and 2,100 `cases`; a failing property with `shrink=500` against `shrink=0`                                                                  | ≥ 100k cases/s; shrink ≤ 1 s                                                                                        | never                                              |
+| `unit-test-perf`        | warm `hd test` of 0 selected, 100 and 1,000 generated unit tests, half in `tests:` blocks, half in `_test.hd` modules                                                                                                              | 1,000 tests ≤ 1 s; ≤ 1 ms per test                                                                                  | never                                              |
+| `integration-test-perf` | Separate startup and marginal time fits for 0, 2 and 10 integration programs or doc tests, with passing counts checked | ≤ 20 ms per additional program or doc test | unresolved slope |
 | `mistakes`          | the [mistake corpus](#mistake-corpus): diagnostics per program, the expected code, the fix-it, the text / JSON size                                                                                                | one diagnostic in ≥ 95%; expected code in ≥ 95%; fix-it resolves ≥ 80%; text / JSON ≤ 240 B                                      | fix-it line: no `fix` field              |
 | `answer-size`       | bytes of `hd doc --private` on a struct and payload enum, one failing `hd test`, its JSON test object, one JSON diagnostic object                                                                                                              | doc ≤ 1,000 B; failing test ≤ 800 B; test object ≤ 400 B; diagnostic object ≤ 600 B                                                  | doc line: no `hd doc`                    |
 | `determinism`       | 8 or 9 fixed inputs, each run 10 times: exit status, stdout and stderr                                                                                                                                             | byte-identical                                                                                                                       | never                                    |
@@ -151,7 +155,7 @@ target, so a slow `hd` fails fast instead of holding the run for minutes.
 | `fixit-safety`      | the mistake corpus: errors after applying each offered fix-it                                                                                                                                                      | 100% add no new error code                                                                                                           | no `fix` field, or no fix-it offered     |
 | `fmt`               | `hd fmt` on a copy of the 10k-line package, then a second `hd fmt`                                                                                                                                                 | ≤ 200 ms; the second run changes nothing                                                                                             | no `hd fmt`                              |
 | `check-cost`        | a checked-arithmetic loop in the optimized pipeline with checks on (a test case run by `hd test --release`) and off (an executable run by `hd run --release`), at two sizes; each time is large minus small        | checked ≤ 1.3x unchecked                                                                                                             | `hd help test` names no `--release`      |
-| `dev-speed`         | the `runtime` micro cases as test cases in the test profile, each run 30 times by one test, under `hd test` (dev pipeline) and `hd test --release` (optimized pipeline); each time is the case minus an empty test | dev ≤ 4x optimized, geomean; no case > 10x                                                                                           | `hd help test` names no `--release`      |
+| `dev-speed`         | five micro cases as test cases in the test profile, each run 30 times by one test, under `hd test` (dev pipeline) and `hd test --release` (optimized pipeline); each time is the case minus an empty test | dev ≤ 4x optimized, geomean; no case > 10x                                                                                           | `hd help test` names no `--release`      |
 
 Notes on the choices:
 
@@ -192,6 +196,17 @@ Notes on the choices:
   Every offered alternative on the primary diagnostic is checked from the
   original source. Resolution measures the first choice over all programs.
 
+### Real project timings
+
+Set `HD_METRICS_NUM_HD` to a clean num-hd checkout. CI pins
+`ae72a4879709d039a02516654f6c7a50d10a45b2`. The workspace consists of
+libraries, so `build-latency` builds its separate `bench` executable.
+`test-latency` runs the full workspace. Each command and profile has its
+own copy and empty cache. The second run reuses both. The third changes
+one body before timing. Copying, settling and editing are outside the
+timer. The full test time includes compilation and execution. The test
+count must be positive and remain unchanged across phases.
+
 ## Pillar 2 Metrics
 
 | Script             | Measures                                                                                                                                                                                                                                         | Target                                                                                                              | n/a when                                                                                   |
@@ -199,7 +214,7 @@ Notes on the choices:
 | `resources`        | CPU time and peak RSS of `hd check`, `hd test` and `hd build` on the small, 10k and 50k packages, each cold (fresh copy, empty `HD_CACHE`) then warm; one line per run                                                                           | warm check of 10k lines ≤ 0.2 CPU-s and ≤ 50 MB; every other run completes within its timeout                       | no `/usr/bin/time`                                                                         |
 | `long-session`     | RSS of one REPL session over 1,000 inputs, sampled with `ps` every 50 inputs, driven in process by `cargo test -p hd_command --features wasmtime long_session_plain -- --ignored` (the session API the REPL uses; the `--hd` command is not run) | growth from input 100 to 1,000 under 100 KiB per input on 16 KiB pages, scaled by the page size (owner) | no cargo                                                                                   |
 | `startup`          | wall time, CPU time and peak RSS of `hd --version` (or `hd version`, else `hd help`) and of `hd check empty.hd` just written and settled, CPU averaged over 20 launches                                                                                            | ≤ 20 ms; ≤ 10 MB                                                                                                    | CPU and RSS lines: no `/usr/bin/time`                                                      |
-| `concurrency`      | N = 1, 4, 16 (and 64 with `--max`) `hd check` processes at once, each in its own copy of the small package, one shared empty `HD_CACHE`                                                                                                          | p95 ≤ 1.5x of N = 1 up to N = cores; total CPU sublinear in N                                                       | CPU line: no `/usr/bin/time`                                                               |
+| `concurrency` | Same and distinct edits in copies sharing a primed cache, N = 1, 4, 16 (64 with `--max`). Per-agent p95, completions/s and CPU per completion | p95 ≤ 1.5× solo, scaled above the core count | CPU details require system time statistics |
 | `disk`             | files `hd check`, `hd test` and `hd build` add to the small package; the toolchain's size is a second line with no target                                                                                                                        | ≤ 10 MB                                                                                                             | never                                                                                      |
 | `parallel-speedup` | cold check of the 50k package (10k when 50k times out) with 1 thread, then with one per hardware thread                                                                                                                                          | ≥ 0.6 × physical cores, up to 8                                                                                     | no documented thread count                                                                 |
 | `cache-contention` | 8 checks at once that fetch one dependency into one empty cache; the same for a compilation cache                                                                                                                                                | intact cache, same pack bytes and checked modules as one cold check, no warm rechecks                                                                              | no git or `hd add`; an `hd add` that writes nothing under `HD_CACHE`; no compilation cache |
@@ -213,6 +228,11 @@ Notes on the choices:
   150 s at 50k. A command is skipped, as a failing line, at a size above
   one where it timed out. Every command is skipped at a size where
   `hd check` timed out, since test and build type-check too.
+- **Weekly scaling** uses three repeats of cold, warm and edited dev builds
+  at 1, 2 and 4 workers on two generated 50k packages (chain and independent
+  modules) and the pinned num-hd bench. Each triplet has a private cache.
+  Compare medians within project and phase. The 81 launches replace the
+  daily cold check on the Sunday midnight run on ubuntu-latest.
 - **Bounds this harness proposes.** `long-session` allows 100 KiB per kept input
   (scaled by the page size), and `concurrency` scales its bound past the core count to
   1.5x × N / cores. The owner may change both.
@@ -266,11 +286,8 @@ Notes on the choices:
 
 | Script                  | Measures                                                                                                                                                                                                               | Target                                                                                                              | n/a when                                           |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `proptest-perf`         | `hd test` of 3 `it_prop` properties over derived `Arbitrary` types, at 100 and 2,100 `cases`; a failing property with `shrink=500` against `shrink=0`                                                                  | ≥ 100k cases/s; shrink ≤ 1 s                                                                                        | never                                              |
-| `unit-test-perf`        | warm `hd test` of 0 selected, 100 and 1,000 generated unit tests, half in `tests:` blocks, half in `_test.hd` modules                                                                                                              | 1,000 tests ≤ 1 s; ≤ 1 ms per test                                                                                  | never                                              |
-| `integration-test-perf` | warm `hd test` with 0, 2 and 10 `tests/` programs that use `temp_dir()` and the real file system; 2 and 10 doc tests                                                                                                   | ≤ 20 ms setup per program and per doc test; total sublinear in programs                                             | never                                              |
-| `runtime`               | the bench/programs cases, each timed inside one warm process: 3 warm-up calls, then 7 batches of at least 50 ms (std.time reads ms); median, p10 and p90 per call; Node times each case's `main` by the same batch method | geomean ≤ 1.5x Node; each case ≤ 3x                                                                                 | never                                              |
-| `allocations`           | V8 bytes allocated per iteration of a counted loop, a loop over a list and over a map, and an iterator chain, from 1,000 to 1,000,000 iterations                                                                       | 0 allocations (< 1 B/iter); ≤ 1 allocation (≤ 32 B/iter)                                                            | programs that do not run on Node                   |
+| `runtime` | Two matched programs per UTC day, one kernel and one other workload. Wasmtime AOT vs Go and Rust. Median of three fresh processes after a preflight | Each ≤ 1.5× native | hd command requires a wrapper |
+| `allocations` | Guest allocation events per iteration | Zero for loops, at most one for a chain | Guest allocator events unavailable |
 | `size-startup-heap`     | release Wasm size of a tiny program and of the micro cases; start to first output; peak RSS of two micro cases beyond a no-work program, against Node                                                                  | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node                                                                                      | size: no `.wasm` written; heap: no `/usr/bin/time` |
 | `host-call-overhead`    | a loop of `println`, `read_text!` or `FsRead.list_dir!` minus the same loop without the call                                                                                                                           | ≤ 1 µs; ≤ 10 µs; ≤ 5 µs                                                                                             | never                                              |
 | `suspension-overhead`   | a loop of `echo!(i)`, `join!` or `race!` of two ready tasks minus a loop of plain calls                                                                                                                                | ≤ 100 ns per await; ≥ 1M tasks/s                                                                                    | never                                              |
@@ -296,22 +313,20 @@ Notes on the choices:
   median of the paired differences.
 - **Node comparisons** are self-timing JavaScript programs. Throughput
   takes one warmed, duration-normalized sample per paired HD run; the
-  outer seven pairs supply the median. Runtime microbenchmarks warm up
-  three times and report seven self-timed batches in one process.
+  outer seven pairs supply the median. The separate native runtime probe
+  uses the bench catalogue and validates every output against expected.out.
+  It needs Go, Rust, Node and Python 3.11 or newer.
 - **Heap.** No portable heap counter exists, so `size-startup-heap` and
   `long-run-memory` use RSS, from `/usr/bin/time` or `ps`. A nonpositive baseline-adjusted peak on either side yields n/a.
 - **Artifacts** use the compiler's native `.cwasm` output for execution.
   Portable Wasm size and dead-code measurements explicitly build with
   `--format wasm`; native image bytes are never reported as Wasm bytes.
-- **Allocations** explicitly select Node for the measured fixture, regardless
-  of the compiler's default engine. They come from V8. A module preloaded through `NODE_OPTIONS`
-  turns on `--trace-gc-nvp` and writes `v8.getHeapStatistics()` at exit;
-  the bytes a run allocated are the heap in use at exit plus what every
-  collection freed. A count needs an object size, so the bounds are bytes.
+- **Allocations** count guest events only in a checked audit runtime.
+  Report unknown until the counters are available. Host heap deltas and
+  garbage collections cannot establish guest allocation counts.
 - **Bounds this harness proposes.** The architecture gives examples, or no
   number, for these: the Fs (10 µs) and serde-boundary (5 µs) call budgets,
-  100 ns per await and 1M tasks/s, 10 KB per 1,000 lines, 32 B for one
-  allocation, the 20 ms doc test budget, and 10 MB of long-run growth. The
+  100 ns per await and 1M tasks/s, 10 KB per 1,000 lines, the 20 ms doc test budget, and 10 MB of long-run growth. The
   owner may change them.
 - **Unused std** is judged two ways: unused `use` declarations must not
   change the program's size, and the std-free program's Wasm import and
@@ -500,7 +515,6 @@ fails.
 | `../../tools/src/metrics_io.hd` | file tracing and parsing |
 | `../../tools/src/metrics_temp.hd` | temporary trees and cleanup |
 | `../../tools/src/metrics_capability.hd` | compiler capability probes |
-| `../../host/metrics-heap.ts` | V8 heap-statistics capability |
 | `fixtures/` | measured programs and templates |
 | `programs.json` | program package definitions |
 | `pillars.json` | ordered task catalogue |

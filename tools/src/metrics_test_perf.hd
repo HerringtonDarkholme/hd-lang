@@ -1,15 +1,5 @@
 use pkg.doc_files.ToolError
-use pkg.metrics_bench.{
-    Timing,
-    command_times,
-    difference,
-    percentile,
-    exponent,
-    passed,
-    judge,
-    failed,
-    format,
-}
+use pkg.metrics_bench.{Timing, command_times, difference, percentile, passed, judge, failed, format}
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_files.Catalog
 use pkg.metrics_generate.{unit_package, integration_package, doc_test_package}
@@ -103,78 +93,40 @@ fn integration!(
 ) -> List[Target] $ FsRead + FsWrite + Process + Clock:
     name := "integration-test-perf"
     let mut rows: List[Target] = []
-    timing := suites!("integration", [0, 2, 10], root, dirs)
-    match timing:
-        .Err(error) =>
-            rows.push(failed(name, "setup per integration test program", "≤ 20 ms", "$error"))
-            rows.push(
-                failed(name, "total time growth in programs", "exponent < 1 (sublinear)", "$error"),
-            )
-        .Ok(paths) =>
-            match command_times!(hd, dirs, &paths, &["test"], cache, "the integration tests"):
-                .Err(error) =>
-                    rows.push(
-                        failed(name, "setup per integration test program", "≤ 20 ms", "$error"),
-                    )
-                    rows.push(
-                        failed(
-                            name,
-                            "total time growth in programs",
-                            "exponent < 1 (sublinear)",
-                            "$error",
-                        ),
-                    )
-                .Ok(t) =>
-                    none := &t.samples[0]
-                    few := &t.samples[1]
-                    many := &t.samples[2]
-                    cost := difference(many, few, 8.0)
-                    a := difference(few, none)
-                    b := difference(many, none)
-                    k := exponent(a, b, 2.0, 10.0)
-                    rows.push(
-                        judge(
-                            name,
-                            "setup per integration test program",
-                            (if cost > 0.0: cost else: 0.0),
-                            20.0,
-                            "ms",
-                            note=.Some(
-                                "10 programs: ${format(percentile(many), "ms")} for 21 tests, ${format(percentile(many) / 21.0, "ms")} per test",
-                            ),
-                        )
-                    )
+    # cost: two fixed three-point samples, one warm-up and three repeats
+    # per size. Fit elapsed = startup + slope * programs to the medians.
+    for (kind, label, per_program) in [
+        ("integration", "setup per integration test program", 2),
+        ("doc", "cost per doc test", 1),
+    ]:
+        let timing: Result[Timing, ToolError] = match suites!(kind, [0, 2, 10], root, dirs):
+            .Err(error) => .Err(error)
+            .Ok(paths) => command_times!(hd, dirs, &paths, &["test"], cache, label)
+        match timing:
+            .Err(error) => rows.push(failed(name, label, "≤ 20 ms", "$error"))
+            .Ok(t) =>
+                counts := t.outputs.map(fn(output): passed(*output))
+                if counts != [1, 1 + 2 * per_program, 1 + 10 * per_program]:
+                    rows.push(failed(name, label, "≤ 20 ms", "unexpected test counts"))
+                    continue
+                a := percentile(&t.samples[0])
+                b := percentile(&t.samples[1])
+                c := percentile(&t.samples[2])
+                slope := (6.0 * c - 2.0 * b - 4.0 * a) / 56.0
+                startup := (a + b + c) / 3.0 - slope * 4.0
+                note := "0, 2, 10: $a, $b, $c ms. Fitted startup ${startup.to_fixed(1)} ms."
+                if slope > 0.0:
+                    rows.push(judge(name, label, slope, 20.0, "ms", note=.Some(note)))
+                else:
                     rows.push(
                         Target {
                             metric: name,
-                            name: "total time growth in programs",
-                            target: "exponent < 1 (sublinear)",
-                            value: if k.is_nan(): "-" else: k.to_fixed(3),
-                            status: if k < 1.0: "pass" else: "fail",
-                            note: .Some(
-                                "beyond the 0-program run: ${format(a, "ms")} at 2, ${format(b, "ms")} at 10 programs",
-                            ),
-                        }
-                    )
-    docs := suites!("doc", [2, 10], root, dirs)
-    match docs:
-        .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
-        .Ok(paths) =>
-            match command_times!(hd, dirs, &paths, &["test"], cache, "the doc tests"):
-                .Err(error) => rows.push(failed(name, "cost per doc test", "≤ 20 ms", "$error"))
-                .Ok(t) =>
-                    cost := difference(&t.samples[1], &t.samples[0], 8.0)
-                    rows.push(
-                        judge(
-                            name,
-                            "cost per doc test",
-                            (if cost > 0.0: cost else: 0.0),
-                            20.0,
-                            "ms",
-                            note=.Some(
-                                "10 doc tests: ${format(percentile(&t.samples[1]), "ms")}; the run reports ${passed(t.outputs[1])} of 11 passed",
-                            ),
-                        )
+                            name: label,
+                            value: "noise",
+                            target: "≤ 20 ms",
+                            status: "n/a",
+                            note: .Some(note),
+                        },
                     )
     rows
 

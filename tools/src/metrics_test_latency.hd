@@ -1,4 +1,6 @@
 use pkg.doc_files.ToolError
+use pkg.metrics_workspace
+use std.host.Env
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_edit.Editors
 use pkg.metrics_files.Catalog
@@ -93,11 +95,13 @@ pub fn run!(
     _suite: Path,
     _memo: Path,
     keep: bool,
-) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+) -> Result[List[Target], ToolError] $ FsRead + FsWrite + Process + Clock + Console + Env:
     using! directories = Directories::new(keep)
     result := measure!(root, hd, &directories)
     directories.close!()?
-    .Ok([result?])
+    let mut rows = [result?]
+    rows.extend(metrics_workspace.run!(hd, keep, true)?)
+    .Ok(rows)
 
 tests:
     it("test latency requires exactly one passed test while ignoring other output"):

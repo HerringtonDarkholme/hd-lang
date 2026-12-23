@@ -22,9 +22,7 @@ pub fn verify(before: &Run, after: &Run) -> Result[List[string], ToolError]:
     for run in [before, after]:
         let mut counts: Map[string, usize] = {}
         for row in &run.results:
-            if ["allocations", "size-startup-heap", "dead-code", "long-run-memory"].contains(
-                &row.metric,
-            ):
+            if ["size-startup-heap", "dead-code", "long-run-memory"].contains(&row.metric):
                 if row.value.is_empty() || row.value == "-" || row.status == "n/a":
                     return .Err(
                         .Host(
@@ -33,7 +31,6 @@ pub fn verify(before: &Run, after: &Run) -> Result[List[string], ToolError]:
                     )
                 counts[row.metric] = counts.get(&row.metric).copied().unwrap_or(0) + 1
         for (metric, required) in [
-            ("allocations", 4),
             ("size-startup-heap", 4),
             ("dead-code", 2),
             ("long-run-memory", 1),
@@ -101,12 +98,7 @@ tests:
                         note: .None,
                     },
                 )
-        for (metric, count) in [
-            ("allocations", 4),
-            ("size-startup-heap", 4),
-            ("dead-code", 2),
-            ("long-run-memory", 1),
-        ]:
+        for (metric, count) in [("size-startup-heap", 4), ("dead-code", 2), ("long-run-memory", 1)]:
             for index in 0..count:
                 results.push(
                     Target {

@@ -107,7 +107,11 @@ here.
 |---|---|---|
 | `edit-latency` | `hd check` on a generated 10k-line package, p50/p95 separately for 20 body and 20 public signature edits | p50 ≤ 50 ms, p95 ≤ 200 ms |
 | `cold-check` | cold `hd check` of the 10k-line package | ≤ 1 s |
-| `test-latency` | edit, then `hd test --filter one` | ≤ 300 ms |
+| `build-latency` | Pinned num-hd bench executable, dev build with two workers, cold, warm and after a main body edit | Record successful wall time |
+| `test-latency` | Full num-hd workspace, cold, warm and after a test body edit, plus five generated filtered edits. Weekly release comparison | Record full suite wall time and passing count. Filtered median ≤ 300 ms |
+| `proptest-perf` | a fixed property-test suite of user-style code: cases per second, time to shrink a known failure | e.g. ≥ 100k cases/s for simple generators; shrink ≤ 1 s |
+| `unit-test-perf` | a generated suite of unit tests: time for `hd test` per 1,000 tests, warm, plus per-test overhead | e.g. ≤ 1 ms of overhead per test; 1,000 unit tests ≤ 1 s |
+| `integration-test-perf` | Separate startup and marginal time fits for 0, 2 and 10 integration programs or doc tests, with passing counts checked | ≤ 20 ms per additional program or doc test |
 | `mistakes` | corpus of single-mistake programs, each with its expected code: diagnostics per mistake, output bytes, and whether applying the `--format json` fix-it in a temporary copy makes `hd check` pass | 1 diagnostic in ≥ 95%; fix-it resolves ≥ 80%; diagnostic text and JSON each ≤ 240 B per program (provisional) |
 | `answer-size` | bytes of `hd doc ITEM`, one failing `hd test`, `--format json` records on fixed inputs | fixed budgets, regression-gated |
 | `determinism` | same inputs run 10 times | byte-identical output |
@@ -126,11 +130,11 @@ here.
 | Script | Measures | Target |
 |---|---|---|
 | `resources` | CPU-seconds and peak RSS for check, test and build on generated small, 10k- and 50k-line packages, cold and warm | warm check of 10k lines ≤ 0.2 CPU-s and ≤ 50 MB |
-| `long-session` | RSS across 1,000 REPL inputs or incremental rechecks | flat (no growth beyond a fixed bound) |
+| `long-session` | weekly retained RSS from input 100 to 1,000, with peak growth reported separately | flat (no growth beyond a fixed bound) |
 | `startup` | `hd --version` and checking an empty file: wall time, CPU, RSS | ≤ 20 ms, ≤ 10 MB |
-| `concurrency` | N = 1, 4, 16, 64 concurrent `hd check` processes; p95 latency vs N = 1, total CPU vs N | ≤ 1.5x at N = cores; total CPU sublinear in N with a shared cache |
+| `concurrency` | Same and distinct edits in copies sharing a primed cache, N = 1, 4, 16 (64 with `--max`). Per-agent p95, completions/s and CPU per completion | p95 ≤ 1.5× solo, scaled above the core count |
 | `disk` | private and shared bytes after one and four worktrees, with toolchain size recorded separately | ≤ 10 MB of artifacts |
-| `parallel-speedup` | checking a 50k-line package on 1 thread vs all hardware threads (one process) | ≥ 0.6 × physical cores speedup, up to 8 cores |
+| `parallel-speedup` | daily 50k cold check, weekly cold, warm and edited dev builds at 1, 2 and 4 workers on deep, independent and num-hd projects | ≥ 0.6 × physical cores speedup, up to 8 cores |
 | `cache-contention` | concurrent pack payload bytes and total modules checked cold and warm, compared with one check | no corruption; each entry computed once |
 | `cache-growth` | cache size after a scripted day of edits; eviction | bounded by a configured cap |
 | `io-per-check` | files read per warm check; with no daemon, every source file is still stat'ed | reads proportional to what changed; stats proportional to the source file count |
@@ -142,11 +146,8 @@ The artifact is the program built from the user's code.
 
 | Script | Measures | Target |
 |---|---|---|
-| `proptest-perf` | a fixed property-test suite of user-style code: cases per second, time to shrink a known failure | e.g. ≥ 100k cases/s for simple generators; shrink ≤ 1 s |
-| `unit-test-perf` | a generated suite of unit tests: time for `hd test` per 1,000 tests, warm, plus per-test overhead | e.g. ≤ 1 ms of overhead per test; 1,000 unit tests ≤ 1 s |
-| `integration-test-perf` | a generated `tests/` suite and doc tests: time per test and setup cost per test program | e.g. ≤ 20 ms setup per test program |
-| `runtime` | the default bench workloads on wasmtime `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
-| `allocations` | allocations per iteration in counted loops and iterator chains | 0 for counted loops; ≤ 1 for chains |
+| `runtime` | a daily sample of matched bench workloads on Wasmtime `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
+| `allocations` | guest allocations per iteration in counted loops and iterator chains (unknown until measured in the checked audit runtime) | 0 for counted loops; ≤ 1 for chains |
 | `size-startup-heap` | release Wasm size of user programs, start to first output, peak RSS above an empty process as a proxy for heap | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node |
 | `host-call-overhead` | cost per crossing for Console, Fs and serde-boundary calls | e.g. ≤ 1 µs for a scalar call |
 | `suspension-overhead` | cost per `!` await; `join!`/`race!` task throughput | budget per await; tasks/s target |
