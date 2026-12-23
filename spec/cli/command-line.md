@@ -1434,7 +1434,7 @@ hd doc --std --out std-docs
 2. r[cli.doc.std.visible] The [output](#output) covers the [public modules](#r-cli.doc.public-modules) of the standard library except the root. Paths omit the `std.` prefix. HTML signatures and documentation link to documented standard library items within this output. Markdown names include `std.`.
 3. r[cli.doc.std.cache] By default the first run generates the files under the [cache directory](#r-cli.cache.directory). Later runs with the same hd version and standard library reuse them. `--out DIR` generates the files in DIR instead.
 4. r[cli.doc.std.options] [`--open`](#r-cli.doc.open) opens the generated or cached index. With `--std`, a NAME, `-p` or `--private` is an error.
-5. r[cli.doc.std.json] In text mode, a successful `hd doc --std` prints one line, `std documentation: PATH`, where PATH is the output's entry page `index.html`, including on a cache hit. With `--format json`, a successful `hd doc --std` prints a JSON object before the summary. Its `kind` is `"doc"` and its `path` is the output directory.
+5. r[cli.doc.std.json] In text mode, a successful `hd doc --std` prints one line, `std documentation: PATH`, where PATH is the output's entry page `index.html`, written with `/` separators on every host, including on a cache hit. With `--format json`, a successful `hd doc --std` prints a JSON object before the summary. Its `kind` is `"doc"` and its `path` is the output directory.
 
 ### Looking Up One Item
 

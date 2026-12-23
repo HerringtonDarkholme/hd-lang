@@ -406,8 +406,13 @@ fn finish(
         rep.json_line(&serde_json::json!({"kind":"doc", "path": dir}).to_string());
     } else if o.std {
         // Says what the path is, and names the page to open
-        // (`cli.doc.std.json`); scripts read the JSON form.
-        println!("std documentation: {}", dir.join("index.html").display());
+        // (`cli.doc.std.json`); scripts read the JSON form. The path uses
+        // `/` on every host, as `hd clean` and `hd test` print theirs.
+        let page = dir.join("index.html");
+        let page = page
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        println!("std documentation: {page}");
     }
     if o.open {
         let page = dir.join("index.html");
