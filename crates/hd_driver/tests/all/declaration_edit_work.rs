@@ -134,3 +134,42 @@ fn a_literal_edit_makes_its_body_and_its_inliners_at_any_size() {
         assert_eq!(sizes[0], sizes[1], "release {release}");
     }
 }
+
+/// Removing the direct calls moves the callbacks to a later walk, when
+/// StringBuilder.push has a lent summary. No counted pointer is forwarded
+/// by push, so that summary cannot change the callbacks' inlining (#3342).
+#[test]
+fn removing_direct_calls_does_not_reinline_the_callbacks() -> Result<(), &'static str> {
+    // Repeat the helper, indirect call and direct call sections together.
+    let template =
+        include_str!("programs/declaration_edit_work/callbacks.hd").replace("\r\n", "\n");
+    let parts: Vec<_> = template.split("# ---\n").collect();
+    let [imports, helper, main, indirect, direct] = parts[..] else {
+        return Err("expected five callback fixture sections");
+    };
+    for count in [1, 10] {
+        let mut src = imports.to_owned();
+        for i in 0..=count {
+            src += &helper.replace('N', &i.to_string());
+        }
+        src += main;
+        for i in 1..=count {
+            src += &indirect.replace('N', &i.to_string());
+        }
+        let edited = [("main.hd".into(), src.clone())];
+        for i in 1..=count {
+            src += &direct.replace('N', &i.to_string());
+        }
+        let store = MemoryStore::default();
+        build(&store, &[("main.hd".into(), src)], true);
+        let warm = build(&store, &edited, true);
+        let fresh = build(&MemoryStore::default(), &edited, true);
+        assert!(warm.wasm == fresh.wasm, "callbacks = {count}");
+        let changed: Vec<_> = made(&warm)
+            .into_iter()
+            .filter(|name| name.starts_with("own/main/"))
+            .collect();
+        assert_eq!(changed, ["own/main/main"], "callbacks = {count}");
+    }
+    Ok(())
+}
