@@ -1,0 +1,12 @@
+# test: derived wire names, view
+# Rules: std-serde.member-name.precedence, annot.serde.unique-wire-name.
+use std.encoding.{Serialize, Deserialize, rename}
+use std.meta.Structure
+
+@derive(Serialize)
+struct Row:
+    id: i32
+    key: i32 # diagnostic: duplicate-wire-name
+
+impl Deserialize for Row by Structure:
+    key = [rename("id")]

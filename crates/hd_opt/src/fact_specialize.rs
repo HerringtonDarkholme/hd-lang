@@ -7,6 +7,41 @@ use hd_types::Ty;
 
 use crate::inline::OptEnv;
 
+/// A transparent record constructor. Each field is a direct read of
+/// the corresponding parameter. Reject stores, calls and control flow:
+/// even a constant result cannot justify discarding an effect.
+fn constructor(body: &Body) -> Option<(Ty, usize)> {
+    let &[root] = body.sub_root.as_slice() else {
+        return None;
+    };
+    let mut i = root as usize;
+    while body.tags.get(i) == Some(&Tag::Block) {
+        i = Ref(body.data[i][1]).as_inst()?.0 as usize;
+    }
+    if body.tags.get(i) != Some(&Tag::NewStruct)
+        || body.tags.iter().enumerate().any(|(k, tag)| match tag {
+            Tag::Block => false,
+            Tag::Read => body.local_read(k).is_none(),
+            Tag::NewStruct => k != i,
+            _ => true,
+        })
+    {
+        return None;
+    }
+    let fields = body.record(body.data[i][1]);
+    let params = hd_tir::own::params(body);
+    if fields.len() != params.len() {
+        return None;
+    }
+    for (&field, param) in fields.iter().zip(params) {
+        let row = Ref(field).as_inst()?.0 as usize;
+        if body.local_read(row)?.idx() != param as usize {
+            return None;
+        }
+    }
+    Some((body.ty[i], fields.len()))
+}
+
 pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
@@ -24,7 +59,38 @@ pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Has
     }
     let mut origins = hd_mono::facts::Origins::for_local_folding();
     let mut sources = HashMap::default();
-    hd_mono::facts::prepare_sources(&mut origins, &mut sources, env, body);
+    let mut constructors = HashMap::default();
+    hd_mono::facts::prepare_sources_with(&mut origins, &mut sources, env, body, &mut |source| {
+        if source.kind != hd_tir::BodyKind::Fact {
+            return;
+        }
+        // cost: one scan per distinct direct constructor in this proof.
+        // Fields map one-to-one onto arguments. Total added words are
+        // bounded by the operand count of these factory calls.
+        for i in 0..source.len() {
+            let Some(Callee::Item {
+                def,
+                targs: hd_types::TyList::EMPTY,
+            }) = hd_tir::inline::plain_call(source, i)
+            else {
+                continue;
+            };
+            let args = source.call_args(i);
+            if args.is_empty() || args.iter().any(|v| v & Ref::CONST_BIT == 0) {
+                continue;
+            }
+            let shape = constructors.entry(def).or_insert_with(|| {
+                env.reads_bodies(&[def]);
+                constructor(&env.checked_body(def)?.0)
+            });
+            if *shape == Some((source.ty[i], args.len())) {
+                let fields = args.to_vec();
+                let record = source.push_record(&fields);
+                source.tags[i] = Tag::NewStruct;
+                source.data[i] = [hd_tir::ir::NONE, record];
+            }
+        }
+    });
     // A lookup may fold through a member or variant handle: the fold
     // keeps the handle's factory call, which builds the handle and so
     // evaluates its facts (`annot.fact.eval.lazy`), and only an inert
@@ -64,6 +130,7 @@ pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Has
     // words by the caller's row count: repeated reads of a wide record
     // cannot multiply that width by the number of callers' lookups.
     let mut room = body.len();
+    let mut strings = HashMap::default();
     let mut erased = vec![false; body.len()];
     let mut uses = vec![0usize; if lookup { body.len() } else { 0 }];
     let mut operands = Vec::new();
@@ -138,7 +205,8 @@ pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Has
                 let mut args = Vec::with_capacity(fields.len());
                 for &field in fields {
                     args.push(Ref::konst(hd_tir::ir::u32_of(body.consts.len())).0);
-                    body.consts.push(field);
+                    let local = origins.copy_field(field, body, &mut strings);
+                    body.consts.push(local);
                 }
                 let rec = body.push_record(&args);
                 body.tags[at] = Tag::NewStruct;

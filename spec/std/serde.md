@@ -182,7 +182,7 @@ struct Bill:
 
 1. r[std-serde.rename.fact] `std.encoding` exports the field fact `Rename` with the public field `name: string`.
 2. r[std-serde.rename.constructor] `rename(name: string) -> Rename` constructs a fact with that name.
-3. r[std-serde.member-name.precedence] A member's wire name uses its `Rename.name` first, its container's `RenameAll` style second, and its source name otherwise.
+3. r[std-serde.member-name.precedence] A member's wire name uses its `Rename.name` first, its container's `RenameAll` style second, and its source name otherwise. Only named members that supply their own keys participate in the [static duplicate check](../lang/14-annotations.md#r-annot.serde.unique-wire-name). This excludes omitted, skipped, flattened and rest members. A name known only at run time keeps the format's run-time duplicate check.
 4. r[std-serde.rename.metadata] `Member.name` retains the source member name, and document formats read `Rename` from `Member.facts`.
 
 5. r[std-serde.member-name.helper.local-ref] `member_name(member: &Member, container: Facts) -> string` returns that member's wire name.

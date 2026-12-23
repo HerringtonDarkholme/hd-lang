@@ -3,8 +3,8 @@
 # A user template asks for a member fact with `fact`, and for a member or
 # variant fact with `find`. Each lookup folds in release once inlining puts
 # the handle in place (#3337): the flag picks its branch at compile time,
-# and no `Facts.find` is linked, though `mark(7)` is a call whose value the
-# proof does not hold.
+# and no `Facts.find` is linked. The direct constructor `mark(7)` also
+# supplies its literal payload to the count.
 use std.meta.{annotate, cold, Structure, Field, Variant, Describer}
 
 @annotate(.Field, .Variant)

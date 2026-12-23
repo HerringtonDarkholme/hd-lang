@@ -1,0 +1,40 @@
+# test: derived wire names, exclusions
+# Rules: std-serde.member-name.precedence, annot.serde.unique-wire-name.
+use std.encoding.{Serialize, Deserialize, skip, rest, flatten, rename}
+use std.encoding.json.Json
+use std.meta.Structure
+
+@derive(Serialize, Deserialize)
+struct Inner:
+    value: i32
+
+@derive(Serialize, Deserialize)
+struct Row:
+    id: i32
+    @skip()
+    @rename("id")
+    skipped: i32 = 0
+    @flatten()
+    @rename("id")
+    nested: Inner
+    @rest()
+    @rename("id")
+    extra: Map[string, Json]
+
+@derive(Serialize, Deserialize)
+enum Event:
+    Added(id: i32)
+    Removed(id: i32)
+
+struct Views:
+    id: i32
+    key: i32
+
+impl Serialize for Views by Structure:
+    id = [rename("wire")]
+
+impl Deserialize for Views by Structure:
+    key = [rename("wire")]
+
+pub fn main() -> void:
+    pass

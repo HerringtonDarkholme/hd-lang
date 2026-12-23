@@ -54,7 +54,7 @@ pub struct FactBodies {
 }
 
 /// One place a fact attaches to (`annot.fact.*`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
     Type,
     Variant(usize),
@@ -156,7 +156,7 @@ pub(crate) fn member_nodes(decl: NodeRef<'_>) -> Vec<NodeRef<'_>> {
 /// declared type, in position order.
 type MemberSites<'t> = Vec<(Option<NodeRef<'t>>, Vec<(NodeRef<'t>, Ty)>)>;
 
-fn member_sites<'t>(item: &Item, decl: NodeRef<'t>) -> MemberSites<'t> {
+pub(crate) fn member_sites<'t>(item: &Item, decl: NodeRef<'t>) -> MemberSites<'t> {
     let nodes = member_nodes(decl);
     match &item.data {
         ItemData::Struct(fields, _) => {
