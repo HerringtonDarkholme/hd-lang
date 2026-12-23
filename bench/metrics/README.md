@@ -76,9 +76,13 @@ contains `daily/YYYY-MM-DDTHH.json`, `history.tsv`, and a regenerated README.
 The workflow runs at 00:00 and 12:00 UTC, and each run keeps its own file,
 named by the UTC date and hour it finished. History retains one row per
 run, including repeated runs that day, with value and status columns per
-target; missing targets have empty cells. Adding a target preserves older
-rows and expands the columns. Republishing the same `finished` timestamp
-is idempotent.
+target. Missing targets have empty cells. Each `family <metric>` column
+records one vote per run. A failure wins over missing measurements,
+which otherwise yield `unknown`. Only a fully passing family earns a pass.
+The trend uses stored votes for current catalogue families, so rotating
+targets cannot rewrite earlier scores. Legacy votes stay blank.
+Adding a target preserves older rows and expands the columns.
+Republishing the same `finished` timestamp is idempotent.
 
 The README groups targets by pillar, records the runner and CPU count, and
 links the last 28 run files. Its comparison and the Actions summary

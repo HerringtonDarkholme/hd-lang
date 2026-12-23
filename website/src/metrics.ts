@@ -1,7 +1,7 @@
 /**
  * The Daily Metrics page, from the metrics-data branch
  * (bench/metrics/README.md): the pillars and their philosophy, one trend
- * chart of targets met per pillar, one goal-distance chart per pillar (a
+ * chart of metrics met per pillar, one goal-distance chart per pillar (a
  * bar per metric), and a table of every target.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -19,13 +19,6 @@ const BRANCH = `${REPOSITORY_URL}/tree/metrics-data`;
 
 type Status = "pass" | "fail" | "n/a";
 
-interface Point {
-  readonly finished: string;
-  readonly commit: string;
-  readonly value: string;
-  readonly status: Status;
-}
-
 interface Comparison {
   readonly amount: number;
   readonly unit: string;
@@ -39,7 +32,8 @@ interface Series {
   readonly target: string;
   readonly comparison?: Comparison;
   readonly note?: string;
-  readonly points: readonly Point[];
+  readonly status: Status;
+  readonly value: string;
 }
 
 function parseHistory(text: string): { header: string[]; rows: string[][] } {
@@ -56,7 +50,7 @@ function loadSeries(dir: string) {
   const { header, rows } = parseHistory(readFileSync(join(dir, "history.tsv"), "utf8"));
   const columns = new Map(header.map((name, index) => [name, index]));
   const finished = columns.get("finished")!;
-  const commit = columns.get("commit")!;
+
   rows.sort((left, right) => left[finished].localeCompare(right[finished]));
   const daily = join(dir, "daily");
   // cost: list D snapshots once and sort their fixed-width names in O(D log D).
@@ -68,43 +62,24 @@ function loadSeries(dir: string) {
     : undefined;
   const snapshot: {
     finished: string;
-    commit: string;
-    results: Array<Omit<Series, "points"> & Pick<Point, "value" | "status">>;
+    results: Series[];
   } = newest
     ? JSON.parse(readFileSync(join(daily, newest), "utf8"))
-    : { finished: "", commit: "", results: [] };
-  const active = new Set<string>();
-  // cost: index columns once and visit each relevant history cell once.
-  const series: Series[] = snapshot.results.map((result) => {
-    const key = JSON.stringify([result.metric, result.name]);
-    active.add(key);
-    const value = columns.get("value " + key);
-    const status = columns.get("status " + key);
-    const points: Point[] = [];
-    if (value !== undefined && status !== undefined) {
-      for (const row of rows) {
-        if (row[finished] < snapshot.finished && row[value]) {
-          points.push({
-            finished: row[finished],
-            commit: row[commit],
-            value: row[value],
-            status: row[status] as Status,
-          });
-        }
-      }
-    }
-    points.push({
-      finished: snapshot.finished,
-      commit: snapshot.commit,
-      value: result.value,
-      status: result.status,
-    });
-    return { ...result, points };
-  });
+    : { finished: "", results: [] };
+  const series = snapshot.results;
+  const active = new Set(series.map((item) => JSON.stringify([item.metric, item.name])));
+  // A rotated target can disappear from the snapshot without retiring its family.
+  // cost: one header scan and one lookup per stored family per run.
+  const votes = header.flatMap((key, index) =>
+    key.startsWith("family ") ? [{ metric: key.slice(7), index }] : [],
+  );
+  const history = rows.filter(
+    (row) => row[finished] <= snapshot.finished && votes.some(({ index }) => Boolean(row[index])),
+  );
   const retired = header
     .filter((key) => key.startsWith("value ") && !active.has(key.slice(6)))
     .map((key) => (JSON.parse(key.slice(6)) as string[]).join(" / "));
-  return { series, latest: snapshot.finished, retired };
+  return { series, latest: snapshot.finished, retired, history, votes, finished };
 }
 
 const STATUS_LABEL: Record<Status, string> = { pass: "✓ met", fail: "✗ missed", "n/a": "– n/a" };
@@ -195,13 +170,10 @@ function combine(left: Status, right: Status): Status {
 function groups(series: readonly Series[]): Group[] {
   const by = Map.groupBy(series, (item) => item.metric);
   return [...by].map(([metric, targets]) => {
-    const status = targets.reduce<Status>(
-      (prior, item) => combine(prior, item.points.at(-1)?.status ?? "n/a"),
-      "pass",
-    );
-    const candidates = targets.filter((item) => item.points.at(-1)?.status === status);
+    const status = targets.reduce<Status>((prior, item) => combine(prior, item.status), "pass");
+    const candidates = targets.filter((item) => item.status === status);
     // An absent reading must not look like a passing bar from its neighbour.
-    const error = candidates.find((item) => item.points.at(-1)?.value === "-");
+    const error = candidates.find((item) => item.value === "-");
     let worst = error ?? candidates[0];
     let ratio = goalRatio(worst);
     if (!error && status !== "n/a") {
@@ -220,21 +192,21 @@ function groups(series: readonly Series[]): Group[] {
 }
 
 /** A family has one vote regardless of how many shapes it generates. */
-function metShare(series: readonly Series[], runs: readonly string[]): (number | null)[] {
-  const byRun = new Map<string, Map<string, Status>>();
-  // cost: aggregate once per recorded point, then once per run and family.
-  for (const item of series) {
-    for (const point of item.points) {
-      const byMetric = byRun.get(point.finished) ?? new Map<string, Status>();
-      byMetric.set(item.metric, combine(byMetric.get(item.metric) ?? "pass", point.status));
-      byRun.set(point.finished, byMetric);
+function metShare(history: string[][], indices: number[]): (number | null)[] {
+  // cost: visit each family column once per run across all pillars.
+  return history.map((row) => {
+    let measured = 0;
+    let passed = 0;
+    for (const index of indices) {
+      const status = row[index];
+      if (status === "pass" || status === "fail") {
+        measured++;
+      }
+      if (status === "pass") {
+        passed++;
+      }
     }
-  }
-  return runs.map((run) => {
-    const statuses = [...(byRun.get(run)?.values() ?? [])].filter((status) => status !== "n/a");
-    return statuses.length
-      ? (100 * statuses.filter((status) => status === "pass").length) / statuses.length
-      : null;
+    return measured ? (100 * passed) / measured : null;
   });
 }
 
@@ -283,7 +255,7 @@ function trendChart(
         .map((percent, i) =>
           percent === null
             ? ""
-            : `<g class="metric-point ${colour}"><circle class="metric-hit" cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="9"/><circle cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="4"/><title>${escapeHtml(`${pillar.title}, ${shortDate(runs[i]!)}: ${Math.round(percent)}% of targets met`)}</title></g>`,
+            : `<g class="metric-point ${colour}"><circle class="metric-hit" cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="9"/><circle cx="${xPosition(i).toFixed(1)}" cy="${yPosition(percent).toFixed(1)}" r="4"/><title>${escapeHtml(`${pillar.title}, ${shortDate(runs[i]!)}: ${Math.round(percent)}% of metrics met`)}</title></g>`,
         )
         .join("");
       if (last >= 0) {
@@ -307,7 +279,7 @@ function trendChart(
         `<text class="metric-label" x="${item.x.toFixed(1)}" y="${item.y.toFixed(1)}">${escapeHtml(item.text)}</text>`,
     )
     .join("");
-  return `<svg class="metric-trend" viewBox="0 0 ${width} ${height}" role="img" aria-label="Share of targets met per pillar, per run">${grid}${axis}${marks}${text}</svg>`;
+  return `<svg class="metric-trend" viewBox="0 0 ${width} ${height}" role="img" aria-label="Share of metrics met per pillar, per run">${grid}${axis}${marks}${text}</svg>`;
 }
 
 /** One bar per metric script: its worst target's distance from the goal. */
@@ -324,7 +296,7 @@ function goalChart(rows: readonly Group[]): string {
   const bars = rows
     .map((row, i) => {
       const top = 8 + i * rowHeight;
-      const value = row.worst.points.at(-1)?.value ?? "-";
+      const value = row.worst.value;
       let note: string;
       if (row.ratio !== null) {
         note = `${value} vs ${row.worst.target}${row.ratio > cap ? ` (${row.ratio.toFixed(1)}× goal)` : ""}`;
@@ -367,13 +339,11 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
       body: `${intro}<p>This build has no metrics data. The runs are on the <a href="${BRANCH}#readme">metrics-data branch</a>.</p>`,
     };
   }
-  const { series, latest, retired } = loadSeries(dir);
+  const { series, latest, retired, history, votes, finished } = loadSeries(dir);
   const pillarOf = new Map(METRICS.map((metric) => [metric.name, String(metric.pillar)]));
   const inPillar = (key: string): Series[] =>
     series.filter((item) => (pillarOf.get(item.metric) ?? "") === key);
-  const runs = [
-    ...new Set(series.flatMap((item) => item.points.map((item) => item.finished))),
-  ].sort();
+  const runs = history.map((row) => row[finished]!);
   const parts = [intro];
 
   const card = (pillar: Pillar, i: number): string => {
@@ -392,14 +362,24 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
   parts.push(
     heading(2, "trend", "Trend"),
     `<p class="metric-explain">Each metric has one vote per run. The trend shows the share met among measured metrics in the current catalogue. Missing results are excluded from the trend and remain visible in the table. Hover a point for its run.</p>`,
-    trendChart(
-      PILLARS.map((pillar, i) => ({
-        pillar,
-        colour: PILLAR_COLOUR[i]!,
-        values: metShare(inPillar(pillar.key), runs),
-      })),
-      runs,
-    ),
+    runs.length
+      ? `<p class="metric-explain">Recorded family votes begin ${escapeHtml(runs[0]!.slice(0, 16).replace("T", " "))} UTC. Earlier runs have no stored votes.</p>`
+      : "<p>Waiting for the first run with recorded family votes.</p>",
+    runs.length
+      ? trendChart(
+          PILLARS.map((pillar, i) => ({
+            pillar,
+            colour: PILLAR_COLOUR[i]!,
+            values: metShare(
+              history,
+              votes
+                .filter(({ metric }) => pillarOf.get(metric) === pillar.key)
+                .map(({ index }) => index),
+            ),
+          })),
+          runs,
+        )
+      : "",
   );
 
   PILLARS.forEach((pillar) => {
@@ -419,10 +399,9 @@ export function metricsPage(dir: string | undefined): { body: string; headings: 
   headings.push({ level: 2, id: "all-targets", text: "All targets" });
   const rows = series
     .map((target) => {
-      const last = target.points.at(-1);
       const pillar =
         PILLARS.find((item) => item.key === (pillarOf.get(target.metric) ?? ""))?.title ?? "Other";
-      return `<tr><td>${escapeHtml(pillar)}</td><td>${escapeHtml(target.metric)}</td><td>${escapeHtml(target.name)}</td><td>${escapeHtml(last?.value ?? "-")}</td><td>${escapeHtml(target.target)}</td><td>${STATUS_LABEL[last?.status ?? "n/a"]}</td><td>${escapeHtml(target.note ?? "")}</td></tr>`;
+      return `<tr><td>${escapeHtml(pillar)}</td><td>${escapeHtml(target.metric)}</td><td>${escapeHtml(target.name)}</td><td>${escapeHtml(target.value)}</td><td>${escapeHtml(target.target)}</td><td>${STATUS_LABEL[target.status]}</td><td>${escapeHtml(target.note ?? "")}</td></tr>`;
     })
     .join("");
   parts.push(

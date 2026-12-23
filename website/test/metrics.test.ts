@@ -80,3 +80,33 @@ test("one vote per metric, typed goal directions and retired probes", (context) 
   assert.match(body, /Historical targets absent from this run \(1\)/);
   assert.doesNotMatch(body, /NaN|Infinity|2 ms, 7 MB vs|<td>retired<\/td>/);
 });
+
+test("rotating today's sample preserves recorded votes and leaves legacy runs unscored", (context) => {
+  const dir = mkdtempSync(join(tmpdir(), "hd-votes-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "daily"));
+  writeFileSync(
+    join(dir, "history.tsv"),
+    [
+      'finished\tfamily runtime\tfamily serde-throughput\tfamily allocations\tfamily retired\tstatus ["runtime","nbody"]',
+      "2026-12-19T12:00:00Z\t\t\t\t\tpass",
+      "2026-12-20T12:00:00Z\tfail\tpass\tunknown\tpass\tpass",
+      "2026-12-21T12:00:00Z\tpass\tpass\t\tpass",
+    ].join("\n"),
+  );
+  for (const name of ["nbody", "regex-scan"]) {
+    writeFileSync(
+      join(dir, "daily", "2026-12-21T12.json"),
+      JSON.stringify({
+        finished: "2026-12-21T12:00:00Z",
+        results: [{ metric: "runtime", name, value: "1x", target: "≤ 1.5x", status: "pass" }],
+      }),
+    );
+    const { body } = metricsPage(dir);
+    assert.match(body, /Recorded family votes begin 2026-12-20 12:00 UTC/);
+    assert.match(body, /Artifact quality, 12-20 12:00: 50% of metrics met/);
+    assert.match(body, /Artifact quality, 12-21 12:00: 100% of metrics met/);
+    assert.doesNotMatch(body, /12-19 12:00/);
+    assert.match(body, /1 of 1 metrics met/);
+  }
+});
