@@ -7,6 +7,13 @@ struct Mark:
 fn mark(n: i64) -> Mark:
     Mark { n: n }
 
+@annotate(.Field)
+struct Label:
+    name: string
+
+fn label(name: string) -> Label:
+    Label { name: name }
+
 trait Probe:
     fn marked() -> bool
     fn count() -> i64
@@ -34,8 +41,11 @@ impl[S] Describer[S] for CountMarks:
         .Ok(())
 
     fn member[F](&mut self, h: Field[S, F]) -> Result[void, void]:
-        if h.info.facts.find::[Mark]().is_some():
-            self.n += 1
+        match h.info.facts.find::[Label]():
+            .Some(found) =>
+                if found.name == "flag":
+                    self.n += 1
+            .None => pass
         .Ok(())
 
 impl[T] Probe for T by Structure:
@@ -53,6 +63,7 @@ struct Plain:
 
 @derive(Probe)
 struct Marked:
+    @label("flag")
     @mark(7)
 @MARKED@
 

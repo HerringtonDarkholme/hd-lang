@@ -180,6 +180,18 @@ pub fn prepare_sources(
     env: &dyn SourceEnv,
     body: &Body,
 ) {
+    prepare_sources_with(origins, sources, env, body, &mut |_| {});
+}
+
+/// Like [`prepare_sources`], with a local simplification on the private
+/// factory copy before reading its facts. No executable body changes.
+pub fn prepare_sources_with(
+    origins: &mut Origins,
+    sources: &mut HashMap<(hd_base::DefId, TyList), Origin>,
+    env: &dyn SourceEnv,
+    body: &Body,
+    simplify: &mut dyn FnMut(&mut Body),
+) {
     let mut stack: Vec<_> = factory_calls(body)
         .into_iter()
         .map(|key| (key, None))
@@ -212,11 +224,12 @@ pub fn prepare_sources(
             sources.insert(key, UNKNOWN);
             continue;
         }
-        let Some(source) = env.fact_source(key.0, key.1) else {
+        let Some(mut source) = env.fact_source(key.0, key.1) else {
             sources.insert(key, UNKNOWN);
             visiting.remove(&key);
             continue;
         };
+        simplify(&mut source);
         let children = factory_calls(&source);
         stack.push((key, Some(source)));
         stack.extend(children.into_iter().map(|key| (key, None)));
@@ -264,12 +277,23 @@ enum Node {
     Items(Vec<Origin>),
     Reference(Origin),
     Dynamic(u32),
-    Literal(u32, Ty, Vec<(Ty, u64)>),
+    Literal(u32, Ty, Vec<LiteralField>),
+}
+
+/// An exact fact field. String indices belong to this proof until
+/// [`Origins::copy_field`] gives them a destination in the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LiteralField {
+    Bits(Ty, u64),
+    Text(usize),
 }
 
 #[derive(Default)]
 pub struct Origins {
     local_literals: bool,
+    // Payload string slots are local to this proof. Hash their text once,
+    // never the order in which the proof visited their factories.
+    strings: Vec<(Box<str>, Hash128)>,
     nodes: Vec<Node>,
     ids: HashMap<Node, Origin>,
     hashes: Vec<Hash128>,
@@ -292,14 +316,15 @@ impl Origins {
         }
     }
 
-    /// A fully literal record from a declaration factory. Ignore strings:
-    /// their constant bits index a body-local table.
+    /// A fully literal record from a declaration factory. Remap each
+    /// source string once, even across repeated references to its slot.
     fn literal(
         &mut self,
         pool: &InternPool,
         type_hash: &dyn Fn(Ty) -> Hash128,
         body: &Body,
         i: usize,
+        strings: &mut HashMap<u64, usize>,
     ) -> Option<Origin> {
         let args = body.record(body.data[i][1]);
         let mut fields = Vec::with_capacity(args.len());
@@ -308,27 +333,70 @@ impl Origins {
                 return None;
             }
             let &(ty, bits) = body.consts.get((arg & !Ref::CONST_BIT) as usize)?;
-            if ty == Ty::STRING || !matches!(pool.get(ty), TyData::Prim(_)) {
+            if !matches!(pool.get(ty), TyData::Prim(_)) {
                 return None;
             }
-            fields.push((ty, bits));
+            let field = if ty == Ty::STRING {
+                let text = body.strings.get(usize::try_from(bits).ok()?)?;
+                LiteralField::Text(*strings.entry(bits).or_insert_with(|| {
+                    let id = self.strings.len();
+                    let mut hash = StableHasher::new("fact-text-v1");
+                    hash.str(text);
+                    self.strings.push((text.clone(), hash.finish()));
+                    id
+                }))
+            } else {
+                LiteralField::Bits(ty, bits)
+            };
+            fields.push(field);
         }
         let ty = body.ty[i];
         let id = self.type_identity(type_hash, ty);
-        let mut h = StableHasher::new("local-fact-literal-v1");
+        let mut h = StableHasher::new("local-fact-literal-v2");
         h.hash(self.type_hashes[id as usize]);
         h.len(fields.len());
-        for &(t, bits) in &fields {
-            h.hash(type_hash(t));
-            h.u64(bits);
+        for &field in &fields {
+            match field {
+                LiteralField::Text(at) => {
+                    h.hash(type_hash(Ty::STRING));
+                    h.hash(self.strings[at].1);
+                }
+                LiteralField::Bits(t, bits) => {
+                    h.hash(type_hash(t));
+                    h.u64(bits);
+                }
+            }
         }
         Some(self.intern(Node::Literal(id, ty, fields), h.finish()))
+    }
+
+    /// Copy an origin field to a caller. All reads of the same source
+    /// string share one destination slot. Scalar bits need no translation.
+    #[must_use]
+    pub fn copy_field(
+        &self,
+        field: LiteralField,
+        body: &mut Body,
+        copied: &mut HashMap<usize, u64>,
+    ) -> (Ty, u64) {
+        match field {
+            LiteralField::Bits(ty, bits) => (ty, bits),
+            LiteralField::Text(at) => {
+                let index = *copied.entry(at).or_insert_with(|| {
+                    crate::work::fact_work(|work| work.copied_fact_strings += 1);
+                    let index = body.strings.len() as u64;
+                    body.strings.push(self.strings[at].0.clone());
+                    index
+                });
+                (Ty::STRING, index)
+            }
+        }
     }
 
     /// Borrow the exact payload at the first matching slot. Never use
     /// the bits for another type, even one with the same erased identity.
     #[must_use]
-    pub fn literal_fields(&self, origin: Origin, slot: usize, want: Ty) -> Option<&[(Ty, u64)]> {
+    pub fn literal_fields(&self, origin: Origin, slot: usize, want: Ty) -> Option<&[LiteralField]> {
         let Node::Items(items) = self.nodes.get(self.shared_items(origin) as usize)? else {
             return None;
         };
@@ -638,6 +706,7 @@ impl Origins {
                 *local = UNKNOWN;
             }
         }
+        let mut strings = HashMap::default();
         // Each built list's items so far, and whether its local's origin
         // lags them; a read brings it up to date.
         let mut built: HashMap<usize, (Vec<Origin>, bool)> = HashMap::default();
@@ -707,7 +776,7 @@ impl Origins {
                     if self.local_literals
                         && factory
                         && body.kind == hd_tir::BodyKind::Fact
-                        && let Some(lit) = self.literal(pool, type_hash, body, i) =>
+                        && let Some(lit) = self.literal(pool, type_hash, body, i, &mut strings) =>
                 {
                     lit
                 }
@@ -952,6 +1021,47 @@ mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_tir::ir::{BodyKind, Place, TirBuilder, local_flags};
+
+    #[test]
+    fn literal_text_is_remapped_once_per_factory_and_caller() {
+        let pool = InternPool::default();
+        let mut origins = Origins::for_local_folding();
+        let mut caller = body(1, 1, false);
+        caller.strings.push("occupied".into());
+        let mut copied = HashMap::default();
+        let mut hashes = Vec::new();
+        for text in ["first", "second", "first"] {
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fact);
+            let value = b.const_str(text);
+            let record = b.refs_record(&[value; 64]);
+            let row = b.emit(Tag::NewStruct, NONE, record, Ty::I32, NodeIdx::NONE);
+            let source = b.finish(row, &[]).expect("literal record");
+            let origin = origins
+                .literal(
+                    &pool,
+                    &|_| Hash128(1),
+                    &source,
+                    row.0 as usize,
+                    &mut HashMap::default(),
+                )
+                .expect("constant fields");
+            hashes.push(origins.signature(&[origin]));
+            let list = origins.items(&[origin]);
+            let fact = origins.parts(vec![list]);
+            for &field in origins.literal_fields(fact, 0, Ty::I32).expect("fields") {
+                let (_, slot) = origins.copy_field(field, &mut caller, &mut copied);
+                assert_eq!(
+                    &*caller.strings[usize::try_from(slot).expect("string index")],
+                    text
+                );
+            }
+        }
+        assert_eq!(origins.strings.len(), 3);
+        assert_eq!(caller.strings.len(), 4);
+        assert_eq!(&*caller.strings[0], "occupied");
+        assert_ne!(hashes[0], hashes[1]);
+        assert_eq!(hashes[0], hashes[2]);
+    }
 
     fn facts(origins: &mut Origins) -> Origin {
         let dynamic = origins.dynamic(&|t| Hash128(u128::from(t.0)), Ty::I32);

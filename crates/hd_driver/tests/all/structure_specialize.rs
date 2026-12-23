@@ -397,6 +397,14 @@ fn user_template_lookups_through_handles_fold_with_linear_proof_work() {
     }
     // The post-inline folds analyse each body once: proof work grows with
     // the fields, not with fields times lookups.
+    // The inlined walk copies the literal from the constructor. A wide
+    // walk can instead share its out-of-line hook with a known-slot read.
+    // Neither path may make a copy per unmarked field.
+    assert!(small.copied_fact_strings > 0, "{small:?}");
+    assert!(
+        large.copied_fact_strings <= small.copied_fact_strings,
+        "{small:?} → {large:?}"
+    );
     assert!(small.proof_rows > 0, "{small:?}");
     assert!(
         large.proof_rows <= 4 * small.proof_rows,
