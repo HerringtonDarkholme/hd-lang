@@ -240,6 +240,14 @@ and the generated host ABI files
 HD_BLESS=1 cargo test -p hd_check --test stages
 ```
 
+`HD_STAGE_ONLY` runs only the stage cases whose path under `tests/cases/`
+starts with one of its comma-separated prefixes. A narrowed run checks and
+blesses only those cases' baselines.
+
+```sh
+HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd cargo test -p hd_driver --test stages
+```
+
 The `checked-report` feature also audits dynamic retain/release pairs. Set
 `HD_COUNT_AUDIT_REPORT` to a JSONL file while running explicitly selected
 checked conformance cases; reports contain function, source line, reason
