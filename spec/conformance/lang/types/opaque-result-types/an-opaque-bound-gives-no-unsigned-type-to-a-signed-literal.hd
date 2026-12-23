@@ -1,0 +1,5 @@
+# test: a signed literal takes no unsigned element type from an opaque result's bound, so the bound fails
+# Spec 04 Opaque Result Types: types.opaque.expected; types.literal.local.obligation.one-impl.
+
+fn bytes() -> impl Iterable[u8]: # diagnostic: unsatisfied-trait-bound
+    [-1, 2]

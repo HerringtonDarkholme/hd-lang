@@ -1,5 +1,5 @@
 # test: a call's bound that one implementation alone satisfies gives an empty list literal its element type
-# Spec 04 Local Literal Types: types.literal.local.obligation.single.
+# Spec 04 Local Literal Types: types.literal.local.obligation.one-impl.
 # expect-stdout: 0
 
 trait Like[T]:

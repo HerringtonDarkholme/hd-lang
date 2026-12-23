@@ -1,5 +1,5 @@
 # test: a signed literal is not given the type of an unsigned type's one implementation of a call's bound
-# Spec 04 Local Literal Types: types.literal.local.obligation.single, types.literal.local.signed.
+# Spec 04 Local Literal Types: types.literal.local.obligation.one-impl, types.literal.local.signed.
 
 trait Twice:
     fn twice(self) -> u64
