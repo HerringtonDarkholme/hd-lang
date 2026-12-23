@@ -5107,8 +5107,11 @@ impl Em<'_, '_, '_> {
     }
 
     fn prim(&mut self, i: u32, word: u32, rec: u32) -> StageResult<()> {
-        // The checker writes a `PrimOp` word, and the proofs its bits.
-        let op = PrimOp::from_u32(word).expect("an operator");
+        // ruled out: the checker writes a `PrimOp` word, and the proofs
+        // only set its NONNEG and EXACT bits, which `from_u32` masks off.
+        let op = PrimOp::from_u32(word).ok_or_else(|| {
+            hd_base::NotImplemented::bug(hd_base::Stage::Emit, "a Prim without an operator")
+        })?;
         let ops = self.rec(rec);
         if let Some(&x) = ops.first()
             && hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(x)).is_some()
