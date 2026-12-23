@@ -34,6 +34,8 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
   - **Reuse (FBIP):** reusing a dead cell needs owned parameters, and a
     caller that keeps the value then pays a retain.
   - **Forward borrow inference:** explicit `&` already avoids the copies.
+    This means inferring `&` parameters. A local copy that only lends
+    borrows its source (#3379), which is the read rule below.
   - **Runtime counting schemes** (deferred, coalesced, biased): counts
     stay exact and non-atomic.
 
@@ -161,6 +163,29 @@ first (`ref.excl.alias.conflict`), and std's raw writes never reach it
 (`module.rt.ptr.write.shared`). A read there borrows across both
 (`own/derive.rs`, `frozen_params`), as a load there leaves a loop that
 writes.
+
+**Elements of a room a local owns.** A buffer room owned by a local or
+an owned value parameter is part of that local's storage. Its room
+pointer is read with no dereference (`[$xs .buffer .ptr]`), and a room has
+one owner (`module.rt.buffer.not-copyable`). So `key := keys[i]`, used
+only by reference, borrows the element as `&keys[i]` would (#3379). These
+change the room while the copy lives:
+
+- a write, drop, move or `&mut` loan of the owner, which the read's
+  source walk already sees at the owner's link;
+- a write through memory, or any raw memory write;
+- a call that may write and is given an address made from a room
+  pointer, or a value that holds one.
+
+`own/derive/rooms.rs` finds the last kind with one forward walk over
+def-use. An address can go where the walk cannot follow: stored through a
+reference, kept by a call, captured, or put in a context. Its owner is then
+exposed, and its room is heap memory as before. The verifier's invariant 23
+ends such a borrow at the same changes, with the same walk. Swift OSSA does
+this with a `load_borrow` of a projection inside its owner's access scope,
+and rustc reads `&v[i]` as a borrow of `v`. Lean 4 treats a projection of
+a borrowed variable as borrowed. hd differs in the scope: it is the copy's
+live range from the existing backward walk, not a lexical scope.
 
 **Parameters.** A value parameter is lent in every build, as Swift's
 normal parameters are; the callee retains what it consumes. The checker's `move` of an argument

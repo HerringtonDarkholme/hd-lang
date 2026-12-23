@@ -1,0 +1,73 @@
+# @dump: counts
+# @build: v8 release
+# A copy of an element of a list a local owns keeps its count when the
+# list may change while the copy lives, or when the copy outlives the
+# list (#3379): a push to the owner, a `&mut` loan, a move or a
+# replacement of it, a raw memory write (a push to another list may grow
+# its buffer), the copy pushed into a list, and the copy returned.
+use std.meta.inline
+
+@inline(.Never)
+fn look(s: &string) -> usize:
+    s.len()
+
+@inline(.Never)
+fn clear(keys: &mut List[string]):
+    keys.clear()
+
+@inline(.Never)
+fn consume(keys: List[string]) -> usize:
+    keys.len()
+
+@inline(.Never)
+fn owner_moved(keys: List[string]) -> usize:
+    key := keys[0]
+    n := consume(keys)
+    look(&key) + n
+
+@inline(.Never)
+fn owner_replaced(k: usize) -> usize:
+    let mut keys: List[string] = ["a$k", "bb$k"]
+    key := keys[0]
+    keys = ["c$k"]
+    look(&key) + keys.len()
+
+@inline(.Never)
+fn owner_pushed(k: usize) -> usize:
+    let mut keys: List[string] = ["a$k", "bb$k"]
+    key := keys[0]
+    keys.push("c")
+    look(&key)
+
+@inline(.Never)
+fn owner_loaned(k: usize) -> usize:
+    let mut keys: List[string] = ["a$k", "bb$k"]
+    key := keys[0]
+    clear(&mut keys)
+    look(&key)
+
+@inline(.Never)
+fn raw_write(keys: List[string], k: usize) -> usize:
+    let mut other: List[string] = []
+    key := keys[0]
+    other.push("c$k")
+    look(&key) + other.len()
+
+@inline(.Never)
+fn copy_pushed(keys: List[string]) -> List[string]:
+    let mut out: List[string] = []
+    key := keys[0]
+    out.push(key)
+    out
+
+@inline(.Never)
+fn copy_returned(keys: List[string]) -> string:
+    key := keys[0]
+    key
+
+pub fn main() -> void:
+    t := owner_pushed(1) + owner_loaned(2) + raw_write(["a"], 3) + owner_replaced(4)
+    if t + owner_moved(["d"]) == 0:
+        panic("bad")
+    if t + copy_pushed(["b"]).len() + copy_returned(["c"]).len() == 0:
+        panic("bad")

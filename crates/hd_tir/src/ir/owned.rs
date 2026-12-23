@@ -1264,6 +1264,26 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         }
     }
     let copies = reference_copies(cx, own, &frame);
+    // A room a local owns is part of its storage (`own::derive::rooms`).
+    // The places of its room pointers are distinct field paths, so their
+    // number per local is bounded by its type, not the body.
+    let rooms = crate::own::derive::rooms::reach(b, own);
+    let mut room_places: Vec<Vec<Place>> = vec![Vec::new(); b.local_ty.len()];
+    for i in 0..n {
+        if b.tags[i] == Tag::Read
+            && own.room_pointer(b, b.data[i][0])
+            && let Some(
+                p @ Place {
+                    root: PlaceRoot::Local(l),
+                    proj,
+                },
+            ) = &cx.places[i]
+            && !proj.contains(&Proj::Deref)
+            && !room_places[l.idx()].contains(p)
+        {
+            room_places[l.idx()].push(p.clone());
+        }
+    }
     // Per local: a `&T` or `&mut T` parameter the body never stores. Two
     // such lend places that never overlap when either is `&mut`
     // (`ref.excl.params.disjoint`), in every body.
@@ -1310,7 +1330,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
             *lent = crate::own::return_loan::lent_drop(b, cx.topo, &starts, source, i);
         }
     }
-    let ends = crate::own::derive::silent_reference_ends(b, own);
+    let ends = crate::own::derive::silent_reference_ends(b, own, &rooms);
     let lent_ends = crate::own::derive::lent_reference_ends(b, own);
     for ((silent, end), lent_end) in silent_drops.iter_mut().zip(ends).zip(lent_ends) {
         *silent |= end || lent_end;
@@ -1347,6 +1367,8 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         may,
         excl,
         disjoint,
+        rooms,
+        room_places,
         copies,
         frame,
         by_ref,
@@ -1544,6 +1566,11 @@ struct Live<'a> {
     /// Per local: a reference parameter whose referent no other such
     /// parameter's overlaps (`ref.excl.params.disjoint`).
     disjoint: Vec<bool>,
+    /// Where an address into a room a local owns may go
+    /// (`own::derive::rooms`), and per local the places its room pointers
+    /// are read from, each once.
+    rooms: crate::own::derive::rooms::Rooms,
+    room_places: Vec<Vec<Place>>,
     /// [`reference_copies`].
     copies: Vec<u32>,
     /// Per local: a parameter the body never stores, which a borrow of all
@@ -1569,6 +1596,20 @@ struct Live<'a> {
     seen: Vec<bool>,
     reported: Vec<bool>,
     errs: Vec<VerifyError>,
+}
+
+/// The local whose room a borrow of `p` lies in, while that room is the
+/// local's storage (`own::derive::rooms`): `p` dereferences an address into
+/// the room of one local, and no address into it goes where the walk
+/// cannot follow.
+fn room_owner(rooms: &crate::own::derive::rooms::Rooms, p: &Place) -> Option<usize> {
+    let root = match p.root {
+        PlaceRoot::Local(l) => crate::ir::Root::Local(l.raw()),
+        PlaceRoot::Value(v) => crate::ir::Root::Value(v.0),
+        _ => return None,
+    };
+    let l = rooms.room_of(root) as usize;
+    (p.proj.contains(&Proj::Deref) && rooms.exposed.get(l) == Some(&false)).then_some(l)
 }
 
 /// Per value, then per local at `b.len() + local`: the `&T` parameter that
@@ -1773,6 +1814,38 @@ impl Live<'_> {
             }
         }
     }
+
+    /// The writes that change a room a local owns, besides those to an
+    /// overlapping place, which the caller checks: one at a place a room
+    /// pointer of the owner is read from (a `Store`, `Drop`, move or
+    /// `&mut` loan), and an instruction [`crate::own::derive::rooms::reach`]
+    /// marks, a raw memory write or a call given an address into a room.
+    fn room_writes(&mut self, i: usize, writes: bool, x: u32, s: &mut BitArena, live: usize) {
+        let at = self.rooms.at.get(i).copied().unwrap_or(false);
+        let owner = match &self.cx.places[i] {
+            Some(
+                q @ Place {
+                    root: PlaceRoot::Local(l),
+                    ..
+                },
+            ) if writes
+                && self.room_places[l.idx()]
+                    .iter()
+                    .any(|p| p.may_alias_storage(q, self.cx.addressed)) =>
+            {
+                Some(l.idx())
+            }
+            _ => None,
+        };
+        if !at && owner.is_none() {
+            return;
+        }
+        let rooms = std::mem::take(&mut self.rooms);
+        self.check(x, s, live, |_, p| {
+            room_owner(&rooms, p).is_some_and(|l| at || owner == Some(l))
+        });
+        self.rooms = rooms;
+    }
 }
 
 impl Backward for Live<'_> {
@@ -1877,6 +1950,7 @@ impl Backward for Live<'_> {
                 |_, p| matches!(p.root, PlaceRoot::Local(m) if m.raw() == l),
             );
         }
+        self.room_writes(i, writes, x, s, live);
         if self.may[i] {
             let mut ops = Vec::new();
             operands(b, i, &mut ops);
@@ -3333,3 +3407,5 @@ mod instance_tests;
 mod lent_end_tests;
 #[cfg(test)]
 mod part_tests;
+#[cfg(test)]
+mod room_tests;

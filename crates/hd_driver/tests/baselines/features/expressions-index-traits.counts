@@ -36,6 +36,4 @@ fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
 fn generic_first(xs: List[string]) -> usize:
     first(xs).len()
 > app/main/generic_first
->   retain string (stored)
->   release string (last use)
 >   release List[string] (last use)
