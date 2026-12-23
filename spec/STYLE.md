@@ -319,7 +319,7 @@ Field names must be unique within the struct, and a repeated name is a
 `duplicate-field` error. Every field has an explicit type. `friend: *mut User`
 declares a field whose type grants mutable access through that reference,
 and a field holds a local reference only by writing a lifetime of its struct
-([Lifetime Structs](13-values-and-references.md#lifetime-structs)).
+([Lifetime Structs](lang/13-values-and-references.md#lifetime-structs)).
 An ordinary named field may have a default expression. ...
 ```
 
