@@ -1,0 +1,35 @@
+# @dump: functions stdout
+# @build: release
+use std.meta.cold
+
+@cold
+fn inner_miss() -> void $ Console:
+    println("bad inner")
+
+@cold
+fn scan(rounds: usize) -> usize $ Console:
+    let total: usize = 0
+    let round: usize = 0
+    while round < rounds:
+        let left: usize = 2
+        while left != 0:
+            if left > 2:
+                inner_miss()
+            total = total + left
+            left = left - 1
+        round = round + 1
+    total
+
+@cold
+fn wide() -> usize:
+    let left: usize = 10000
+    let total: usize = 0
+    while left != 0:
+        total = total + left
+        left = left - 1
+    total
+
+pub fn main() -> void $ Console:
+    println(scan(0))
+    println(scan(3))
+    println(wide())

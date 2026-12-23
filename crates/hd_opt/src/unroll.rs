@@ -344,6 +344,7 @@ fn expand(
             sum.saturating_add(side)
         })
         .saturating_mul(2);
+    let limit = budget;
     // Copies share local storage. A named borrowed parameter records
     // exactly one argument in that storage. Repeating its definition
     // would associate the same local with two distinct SSA values.
@@ -386,6 +387,7 @@ fn expand(
             plans.push((at, index, copies));
         }
     }
+    hd_mono::work::unroll_work(limit, budget);
     if plans.is_empty() {
         return Ok(false);
     }

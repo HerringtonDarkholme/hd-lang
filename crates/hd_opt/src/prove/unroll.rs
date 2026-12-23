@@ -45,6 +45,102 @@ impl<'a> Index<'a> {
         (self.facts.topo, self.facts.nest)
     }
 
+    // Cost: only direct statements of this innermost loop are
+    // scanned. The guard and both constructor transfers are unique.
+    // A value-producing scope can route its failure through a Match.
+    // Keep the complete match (including loans and both arms) in each
+    // copy. Prove only that the final header transfers out of the loop.
+    fn matched_exit(&self, l: u32, exit: u32, arm: u32, m: usize) -> Option<Route> {
+        let b = self.body;
+        let f = &self.facts;
+        let top = &f.topo;
+        let root = b.data[l as usize][0];
+        let [value, arms] = b.data[m];
+        let scope = row(value, b.len())?;
+        let [join, suites] = b.data[scope];
+        if b.tags[scope] != Tag::Scope
+            || top.blk[scope] != root
+            || top.blk[m] != root
+            || !b.record(suites).is_empty()
+            || b.data[join as usize][1] != NONE
+            || f.sets.breaks[join as usize] != 2
+            || !f.nest.dominates(top, value, hd_tir::ir::u32_of(m))
+            || b.record(b.data[arm as usize][0]).last() != Some(&exit)
+        {
+            return None;
+        }
+        let &[decision, first, second] = b.record(arms) else {
+            return None;
+        };
+        let &[yes, no, switch, end] = b.record(b.data[decision as usize][0]) else {
+            return None;
+        };
+        if b.tags[end as usize] != Tag::Block
+            || !b.record(b.data[end as usize][0]).is_empty()
+            || b.tags[switch as usize] != Tag::SwitchTag
+            || b.data[switch as usize][0] != value
+        {
+            return None;
+        }
+        let &[tag, left, right] = b.record(b.data[switch as usize][1]) else {
+            return None;
+        };
+        if (left, right) != (yes, no) {
+            return None;
+        }
+        let items = b.record(b.data[join as usize][0]);
+        let &other = items.last()?;
+        let case = |transfer: u32| {
+            let [label, v] = b.data[transfer as usize];
+            if b.tags[transfer as usize] != Tag::Break || b.label_inst[label as usize] != join {
+                return None;
+            }
+            let ctor = row(v, b.len())?;
+            (b.tags[ctor] == Tag::NewVariant).then_some(b.data[ctor][0])
+        };
+        let success = case(other)?;
+        let test = items
+            .iter()
+            .copied()
+            .find(|&i| b.tags[i as usize] == Tag::If)?;
+        let (block, exits) = match *b.record(b.data[test as usize][1]) {
+            [a, NONE] if a != NONE => (a, true),
+            [NONE, a] if a != NONE => (a, false),
+            _ => return None,
+        };
+        let &transfer = b.record(b.data[block as usize][0]).last()?;
+        let fail = case(transfer)?;
+        if (fail == tag) == (success == tag) {
+            return None;
+        }
+        let selected = if fail == tag { left } else { right };
+        let &jump = b.record(b.data[selected as usize][0]).last()?;
+        if b.tags[jump as usize] != Tag::ToArm
+            || [first, second].get(b.data[jump as usize][0] as usize) != Some(&arm)
+        {
+            return None;
+        }
+        // No alternate control flow may skip either transfer.
+        for path in [arm, block, selected] {
+            if b.record(b.data[path as usize][0])
+                .iter()
+                .rev()
+                .skip(1)
+                .any(|&i| !matches!(b.tags[i as usize], Tag::LoanClose | Tag::NewVariant))
+            {
+                return None;
+            }
+        }
+        Some(Route {
+            test,
+            exits,
+            transfer,
+            join,
+            exit_arm: arm,
+            other,
+        })
+    }
+
     // Inlining can leave an exit as a constructor stored before a
     // scope transfer, then a switch on the scope's forwarded result.
     // Follow that single edge only. All effects stay in the copied TIR.
@@ -64,6 +160,9 @@ impl<'a> Index<'a> {
         }
         let exit_arm = top.blk[exit as usize];
         let switch = top.owner[exit_arm as usize] as usize;
+        if b.tags.get(switch) == Some(&Tag::Match) {
+            return self.matched_exit(l, exit, exit_arm, switch);
+        }
         if b.tags.get(switch) != Some(&Tag::SwitchTag)
             || top.blk[switch] != root
             || b.record(b.data[exit_arm as usize][0]) != [exit]
@@ -265,7 +364,10 @@ impl<'a> Index<'a> {
             descending,
             test: ind.test,
             exits_on_true: !ind.outcome,
-            terminal: route.map(|r| (self.facts.topo.owner[r.exit_arm as usize], r.exit_arm)),
+            terminal: route.and_then(|r| {
+                let switch = self.facts.topo.owner[r.exit_arm as usize];
+                (b.tags[switch as usize] == Tag::SwitchTag).then_some((switch, r.exit_arm))
+            }),
             reads,
         })
     }
