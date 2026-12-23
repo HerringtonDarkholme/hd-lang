@@ -117,10 +117,10 @@ struct Saved:
     path: Path
     bytes: List[u8]?
 
-fn save!(root: Path) -> Result[List[Saved], ToolError] $ FsRead:
+fn save!(root: Path, names: &List[string]) -> Result[List[Saved], ToolError] $ FsRead:
     let mut saved: List[Saved] = []
-    for name in ["Cargo.toml", "Cargo.lock", "CHANGELOG.md"]:
-        path := root.join(name)
+    for name in names:
+        path := root.join(name.clone())
         let bytes: List[u8]? = if (
             stat!(path)
                 .map_err(fn(error): ToolError.Host("$error"))?
@@ -145,11 +145,15 @@ fn restore!(saved: List[Saved]) -> Result[void, ToolError] $ FsRead + FsWrite:
 fn commit!(
     root: Path,
     version: string,
+    files: &List[string],
     staged: &mut bool,
     committed: &mut bool,
 ) -> Result[void, ToolError] $ Process + Clock + Console:
     _ := command!(root, "cargo", ["update", "--workspace", "--offline"], 120s)?
-    _ := git!(root, ["add", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"])?
+    let mut add = ["add", "--"]
+    for file in files:
+        add.push(file.clone())
+    _ := git!(root, add)?
     *staged = true
     _ := command!(root, "git", ["commit", "-m", "Release v$version"], 300s)?
     *committed = true
@@ -190,10 +194,30 @@ pub fn cut!(
         return .Err(.Host("v$version must be greater than the last version tag ($previous)"))
     previous := base.expect("a prior release tag was checked")
     _ := git!(root, ["merge-base", "--is-ancestor", previous, "HEAD"])?
-    saved := save!(root)?
+    let mut files = ["Cargo.toml", "Cargo.lock", "CHANGELOG.md"]
+    let mut saved = save!(root, &files)?
     manifest := string::from_utf8_lossy(
         saved[0].bytes.as_ref().map(fn(bytes): bytes.clone()).unwrap_or([])
     )
+    # A member that pins a workspace crate itself, as hd_lsp pins hd_driver
+    # to keep its default features off, moves with the workspace pins.
+    current := patterns.manifest_version(manifest)?
+    members := [for member in patterns.members(manifest) => "$member/Cargo.toml"]
+    let mut bumped: List[(Path, string)] = []
+    member_saved := save!(root, &members)?
+    for index in 0..members.len():
+        entry := &member_saved[index]
+        let .Some(bytes) = entry.bytes.as_ref() else:
+            continue
+        let (next, pins) = patterns.bump_member(
+            string::from_utf8_lossy(bytes.clone()),
+            current,
+            version,
+        )
+        if pins > 0:
+            files.push(members[index].clone())
+            bumped.push((entry.path.clone(), next))
+            saved.push(Saved { path: entry.path.clone(), bytes: entry.bytes.clone() })
     old := string::from_utf8_lossy(
         saved[2].bytes.as_ref().map(fn(bytes): bytes.clone()).unwrap_or("# Changelog\n".to_utf8())
     )
@@ -211,14 +235,18 @@ pub fn cut!(
             "# Changelog\n\n$notes\n${patterns.previous_changelog(old)}",
         )
             .map_err(fn(error): ToolError.Host("$error"))
+    for (path, next) in &bumped:
+        if outcome.is_ok():
+            outcome = write_text!(path.clone(), next.clone())
+                .map_err(fn(error): ToolError.Host("$error"))
     if outcome.is_ok():
-        outcome = commit!(root, version, &mut staged, &mut committed)
+        outcome = commit!(root, version, &files, &mut staged, &mut committed)
     if outcome.is_err() && !committed:
         if staged:
-            _ := git!(
-                root,
-                ["restore", "--staged", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
-            )?
+            let mut unstage = ["restore", "--staged", "--"]
+            for file in &files:
+                unstage.push(file.clone())
+            _ := git!(root, unstage)?
         restore!(saved)?
     outcome?
     .Ok(
@@ -279,9 +307,17 @@ tests:
                 process.reply("git", .Ok(ProcessOutput {}))
             $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Console=console):
                 assert(create_dir_all!(Path("repo")).is_ok())
-                original := "[workspace.package]\nversion = \"0.0.3\"\n[workspace.dependencies]\nx={version=\"=0.0.3\"}\n"
+                original := "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\n[workspace.package]\nversion = \"0.0.3\"\n[workspace.dependencies]\nx={version=\"=0.0.3\"}\n"
                 assert(write_text!(Path("repo/Cargo.toml"), original).is_ok())
                 assert(write_bytes!(Path("repo/Cargo.lock"), [0u8, 255, 13, 10]).is_ok())
+                assert(create_dir_all!(Path("repo/crates/a")).is_ok())
+                assert(create_dir_all!(Path("repo/crates/b")).is_ok())
+                pinned := "[dependencies]\nx = { path = \"../x\", version = \"=0.0.3\" }\n"
+                assert(write_text!(Path("repo/crates/a/Cargo.toml"), pinned).is_ok())
+                assert(
+                    write_text!(Path("repo/crates/b/Cargo.toml"), "[dependencies]\ny = \"1\"\n")
+                        .is_ok(),
+                )
                 assert(cut!(Path("repo"), "0.0.4").is_err())
                 assert_equal(
                     read_bytes!(Path("repo/Cargo.toml")).expect("manifest"),
@@ -292,6 +328,7 @@ tests:
                     [0u8, 255, 13, 10],
                 )
                 assert(stat!(Path("repo/CHANGELOG.md")).expect("changelog").is_none())
+                assert_equal(read_text!(Path("repo/crates/a/Cargo.toml")).expect("member"), pinned)
             git_calls := process.received().filter(fn(call): call.program == "git")
             assert_equal(git_calls.len(), if failing == "cargo": 7 else: 10)
             assert(
@@ -302,7 +339,15 @@ tests:
             if failing == "commit":
                 assert_equal(
                     &git_calls[9].args,
-                    &["restore", "--staged", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
+                    &[
+                        "restore",
+                        "--staged",
+                        "--",
+                        "Cargo.toml",
+                        "Cargo.lock",
+                        "CHANGELOG.md",
+                        "crates/a/Cargo.toml",
+                    ],
                 )
 
     it("keeps prepared files after a successful commit followed by a tag failure"):
@@ -316,9 +361,22 @@ tests:
         process.reply("cargo", .Ok(ProcessOutput {}))
         $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Console=console):
             assert(create_dir_all!(Path("repo")).is_ok())
-            original := "[workspace.package]\nversion = \"0.0.3\"\n[workspace.dependencies]\nx={version=\"=0.0.3\"}\n"
+            original := "[workspace]\nmembers = [\"crates/a\", \"crates/b\"]\n[workspace.package]\nversion = \"0.0.3\"\n[workspace.dependencies]\nx={version=\"=0.0.3\"}\n"
             assert(write_text!(Path("repo/Cargo.toml"), original).is_ok())
             assert(write_text!(Path("repo/Cargo.lock"), "lock").is_ok())
+            assert(create_dir_all!(Path("repo/crates/a")).is_ok())
+            assert(create_dir_all!(Path("repo/crates/b")).is_ok())
+            assert(
+                write_text!(
+                    Path("repo/crates/a/Cargo.toml"),
+                    "[dependencies]\nx = { path = \"../x\", version = \"=0.0.3\" }\nz = \"=0.0.3\"\n",
+                )
+                    .is_ok(),
+            )
+            assert(
+                write_text!(Path("repo/crates/b/Cargo.toml"), "[dependencies]\ny = \"1\"\n")
+                    .is_ok(),
+            )
             assert(
                 write_text!(Path("repo/CHANGELOG.md"), "# Changelog\n\nPrevious notes.\n").is_ok(),
             )
@@ -327,6 +385,30 @@ tests:
             notes := read_text!(Path("repo/CHANGELOG.md")).expect("notes")
             assert(notes.contains("## v0.0.4 — 1970-01-01"))
             assert(notes.ends_with("Previous notes.\n"))
+            assert_equal(
+                read_text!(Path("repo/crates/a/Cargo.toml")).expect("member"),
+                "[dependencies]\nx = { path = \"../x\", version = \"=0.0.4\" }\nz = \"=0.0.3\"\n",
+            )
+            assert_equal(
+                read_text!(Path("repo/crates/b/Cargo.toml")).expect("member"),
+                "[dependencies]\ny = \"1\"\n",
+            )
         calls := process.received()
         assert_equal(calls.filter(fn(call): call.program == "git").len(), 10)
         assert(!calls.any(fn(call): call.args.get(0) == .Some("restore")))
+        assert(
+            calls.any(
+                fn(call):
+                    (
+                        call.args
+                        == [
+                            "add",
+                            "--",
+                            "Cargo.toml",
+                            "Cargo.lock",
+                            "CHANGELOG.md",
+                            "crates/a/Cargo.toml",
+                        ]
+                    )
+            )
+        )
