@@ -962,9 +962,7 @@ try {
     await page.context().close();
   });
   await docExampleSteps(step, openPage);
-  // The reading area cross-fades (owner, 2026-12-22): the old page stays
-  // painted while the new one fades in, so no frame shows an empty area.
-  await step("soft navigation cross-fades the reading area", async () => {
+  await step("soft navigation cross-fades the reading area, never blank", async () => {
     const { page } = await openPage("std/collections.html", { width: 1440 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const oldLayer = await page.evaluate(async () => {

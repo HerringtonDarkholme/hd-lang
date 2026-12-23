@@ -6627,8 +6627,13 @@ impl Ck<'_, '_> {
     /// while the self type was still a literal's variable (`Box { value:
     /// 1 } == ...`, `(1, "b") < (2, "a")`, whose tuple template waits
     /// on its elements, or `"${1.5}"`, whose `Display.write` is std's)
-    /// becomes the impl the solver finds at the defaulted type. A choice
-    /// the solver does not answer with an impl stays.
+    /// becomes the impl the solver finds at the defaulted type. The same
+    /// holds behind references: `for x in [1, 2].iter(): "$x"` writes a
+    /// `&T` whose `T` was the literal's variable (#3362), whose choice
+    /// had no evidence. A choice the solver does not answer with an impl
+    /// stays.
+    /// cost: one walk down the receiver's reference layers, then at most
+    /// one solver query per such call.
     fn settle_choice(
         &mut self,
         trait_: DefId,
@@ -6638,9 +6643,17 @@ impl Ck<'_, '_> {
     ) -> StageResult<(hd_tir::ir::ChoiceKind, u32)> {
         let pool = self.pool();
         let waited = choice == crate::call::PENDING_CHOICE;
+        // Behind references only a choice with no evidence at all is
+        // reselected; builtin evidence there (`&i32: Clone`) stays.
+        let mut base = self_ty;
+        if choice == (hd_tir::ir::ChoiceKind::Builtin, 0) {
+            while let TyData::Ref { inner, .. } = pool.get(base) {
+                base = inner;
+            }
+        }
         if !waited
             && (choice.0 != hd_tir::ir::ChoiceKind::Builtin
-                || !matches!(pool.get(self_ty), TyData::Adt(..) | TyData::Prim(_)))
+                || !matches!(pool.get(base), TyData::Adt(..) | TyData::Prim(_)))
         {
             return Ok(choice);
         }
