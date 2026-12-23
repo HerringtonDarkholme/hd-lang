@@ -917,12 +917,10 @@ impl[T] Serialize for T by Structure:
             && T::describe(&mut RegularProbe {}).is_ok()
             && (
                 T::describe(&mut PlainNames {}).is_ok()
-                || (
-                    if T::describe(&mut SmallVariants {}).is_ok():
-                        T::describe(&mut UniqueNames { used: 0 }).is_ok()
-                    else:
-                        T::describe(&mut WideNames { names: Set::new() }).is_ok()
-                )
+                || (if T::describe(&mut SmallVariants {}).is_ok():
+                    T::describe(&mut UniqueNames { used: 0 }).is_ok()
+                else:
+                    T::describe(&mut WideNames { names: Set::new() }).is_ok())
             )
         )
 
@@ -981,12 +979,10 @@ impl[T < UnionType] Serialize for T by Structure:
             && T::describe(&mut RegularProbe {}).is_ok()
             && (
                 T::describe(&mut PlainNames {}).is_ok()
-                || (
-                    if T::describe(&mut SmallVariants {}).is_ok():
-                        T::describe(&mut UniqueNames { used: 0 }).is_ok()
-                    else:
-                        T::describe(&mut WideNames { names: Set::new() }).is_ok()
-                )
+                || (if T::describe(&mut SmallVariants {}).is_ok():
+                    T::describe(&mut UniqueNames { used: 0 }).is_ok()
+                else:
+                    T::describe(&mut WideNames { names: Set::new() }).is_ok())
             )
         )
 
