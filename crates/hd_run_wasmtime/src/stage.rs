@@ -214,6 +214,8 @@ impl Stage {
         std::thread::Builder::new()
             .name(format!("hd-stage-{}", core.name))
             .stack_size(thread_stack(&core.engine.config))
+            // cost: one thread per process, reused by every call (one per
+            // call made at once, when callers overlap).
             .spawn(move || {
                 while let Ok((input, answer)) = next.recv() {
                     let _ = answer.send(core.call(input));

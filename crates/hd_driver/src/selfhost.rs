@@ -26,6 +26,8 @@
 //! stage until the Rust stage is deleted.
 
 use std::fmt::Write as _;
+
+use hd_base::{NotImplemented, Stage};
 use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
@@ -102,22 +104,27 @@ pub(crate) fn identity() -> Option<&'static str> {
 /// that declines the file (a frame with no column) hands it to the Rust
 /// stage; `HD_WORK`'s `stage_calls` and `stage_declined` count both.
 ///
+/// # Errors
 /// A ported stage that fails, or returns a frame that does not decode,
-/// is a compiler bug, as a panic in the Rust stage is: it stops the run
-/// with an internal error naming the stage and the file.
-pub(crate) fn syntax(text: &str, path: &str) -> Syntax {
+/// is a compiler bug, as a panic in the Rust stage is: the caller records
+/// the stop at [`Stage::Parse`] (`report_stop`), and no Rust stage stands
+/// in for it, which would hide the bug.
+pub(crate) fn syntax(text: &str, path: &str) -> Result<Syntax, NotImplemented> {
     let rust = || Syntax::lexed(hd_syntax::lex(text.as_bytes()));
     let Some(installed) = INSTALLED.get().filter(|i| i.syntax) else {
-        return rust();
+        return Ok(rust());
     };
-    let ported = call_syntax(&*installed.runner, text).unwrap_or_else(|why| {
-        panic!("internal error: the ported `syntax` stage failed on {path}: {why}")
-    });
+    let ported = call_syntax(&*installed.runner, text).map_err(|why| {
+        NotImplemented::bug(
+            Stage::Parse,
+            format!("the ported `syntax` stage failed on {path}: {why}"),
+        )
+    })?;
     hd_base::work::add(Counter::StageCalls, 1);
-    ported.unwrap_or_else(|| {
+    Ok(ported.unwrap_or_else(|| {
         hd_base::work::add(Counter::StageDeclined, 1);
         rust()
-    })
+    }))
 }
 
 /// One call of the syntax stage on `text` through `runner`: its columns,

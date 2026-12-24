@@ -5078,6 +5078,24 @@ impl Run<'_> {
                 .files
                 .take_lexed(m, text)
                 .unwrap_or_else(|| selfhost::syntax(text, &self.table.sources[m].1));
+            let syntax = match syntax {
+                Ok(syntax) => syntax,
+                Err(stop) => {
+                    // A ported stage's bug: reported once, here, at the
+                    // file; the file reads as holding nothing.
+                    let stop = stop.at(Span {
+                        file: FileId::from_raw(u32_of(m)),
+                        lo: 0,
+                        hi: 0,
+                    });
+                    self.report_lock().not_implemented(Stage::Parse, &stop.what);
+                    self.stop(Stage::Parse, &stop);
+                    lock(&self.counters)
+                        .parsed
+                        .push(self.table.modules[m].path.clone());
+                    return Parse::stopped();
+                }
+            };
             let mut p = syntax.into_parse(text.as_bytes());
             p.tokens.intern_symbols(&self.texts[m], &self.syms);
             // A query reads the queried module as written, a line half

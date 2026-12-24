@@ -6,8 +6,11 @@ use std::path::{Path, PathBuf};
 
 use hd_testkit::Scratch;
 
-fn stub() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../hd_driver/tests/programs/selfhost_stub")
+/// The stage packages of stub `name`, as `HD_SELFHOST_PATH` names them.
+fn stubs(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../hd_driver/tests/programs")
+        .join(name)
 }
 
 /// An empty package in a fresh directory, with its own cache.
@@ -20,6 +23,10 @@ fn empty_package(name: &str) -> Scratch {
 }
 
 fn check(dir: &Path, work: &Path) -> std::process::Output {
+    check_with(dir, work, "selfhost_stub")
+}
+
+fn check_with(dir: &Path, work: &Path, stub: &str) -> std::process::Output {
     // Its own object store: the toolchain key differs anyway, and the work
     // report counts this run's calls, serially (`hd_base::work::uncounted`
     // is process-wide).
@@ -27,7 +34,7 @@ fn check(dir: &Path, work: &Path) -> std::process::Output {
     crate::own_objects(&cache);
     crate::hd_cmd(dir, &cache)
         .env("HD_SELFHOST", "syntax")
-        .env("HD_SELFHOST_PATH", stub())
+        .env("HD_SELFHOST_PATH", stubs(stub))
         .env("HD_WORK", work)
         .env("HD_JOBS", "1")
         .arg("check")
@@ -77,6 +84,29 @@ fn an_empty_program_checks_through_the_stub_syntax_stage() {
         std::fs::metadata(&images[0]).unwrap().modified().unwrap(),
         built
     );
+}
+
+/// A ported stage that answers bytes that are no frame is a compiler bug:
+/// the run stops with stage Parse's internal error, naming the stage and
+/// the file, and status 101, as any stage's bug does. No Rust stage
+/// stands in for it, and nothing panics.
+#[test]
+fn a_malformed_frame_stops_the_run_with_an_internal_error() {
+    let dir = empty_package("malformed");
+    let work = dir.join("work.json");
+    let out = check_with(&dir, &work, "selfhost_malformed");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(101), "{out:?}");
+    assert!(
+        stderr.contains(
+            "the compiler hit a bug in stage Parse (the ported `syntax` stage failed on src/main.hd: "
+        ),
+        "{out:?}"
+    );
+    assert!(stderr.contains("please report it"), "{out:?}");
+    assert!(!stderr.contains("panicked"), "{out:?}");
+    let report = std::fs::read_to_string(&work).unwrap();
+    assert_eq!(counter(&report, "stage_calls"), 0, "{report}");
 }
 
 #[test]

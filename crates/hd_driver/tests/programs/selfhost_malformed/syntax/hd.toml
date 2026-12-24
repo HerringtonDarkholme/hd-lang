@@ -1,0 +1,5 @@
+[package]
+name = "selfhost-malformed-syntax"
+
+[capabilities]
+Console = true
