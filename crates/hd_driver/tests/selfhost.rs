@@ -597,8 +597,8 @@ fn run_stage(
                     })
                 {
                     failures.push(format!(
-                        "{file} ({view}): the Rust wire form of a body does not round trip: {line}\n"
-                    ));
+                    "{file} ({view}): the Rust wire form of a body does not round trip: {line}\n"
+                ));
                 }
                 // A body whose goals were not recorded is not compared.
                 if let Some(line) = rust.as_deref().filter(|_| *view == "solve").and_then(|t| {
