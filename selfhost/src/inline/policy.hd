@@ -358,7 +358,7 @@ impl[C < RowCost] Policy[C]:
     # Non-removable work on the root's straight-line entry prefix. Nested
     # blocks and instructions past a control transfer have an unproved
     # frequency, so keep their ordinary size cost.
-    fn entry_work(&self, b: &Body) -> usize:
+    pub fn entry_work(&self, b: &Body) -> usize:
         let .Some(root) = b.sub_root.get(0) else:
             return 0
         if b.tags[usize(root)] != BLOCK:
@@ -980,7 +980,7 @@ impl[C < RowCost] Policy[C]:
     # local, whose own reads follow the same rule. A destination that holds
     # the read keeps the declared kind: its type is a local reference,
     # which its drop releases as one.
-    fn keep_parameter_kind(&self, pool: &mut Pool, copy: &mut Body, param: usize) -> void:
+    pub fn keep_parameter_kind(&self, pool: &mut Pool, copy: &mut Body, param: usize) -> void:
         n := copy.len()
         let mut stores: List[u32] = List::filled(copy.local_ty.len(), 0)
         for i in 0..n:

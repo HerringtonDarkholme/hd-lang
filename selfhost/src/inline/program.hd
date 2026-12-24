@@ -9,7 +9,7 @@ use pkg.tir.rechoose.Chosen
 use pkg.types.pool.Pool
 
 ## A declaration's inlining choice.
-@derive(Eq, Debug)
+@derive(Clone, Eq, Debug)
 pub enum Hint:
     ## No decorator: the compiler's ordinary profile-dependent rule.
     Default
