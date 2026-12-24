@@ -3,8 +3,9 @@
 ## `declined COUNT REASON` line for each reason a body was left to the
 ## Rust checker, then `differs NAME` with both text forms for each body
 ## that is not the same, `accepts NAME` for each the Rust checker reported
-## something of and this port did not decline, and `unvisited NAME` for
-## each function body no head of the unit led to.
+## something of and this port did not decline, `unvisited NAME` for each
+## function body no head of the unit led to, and `unreached NAME` for each
+## of a module that is not in the bundle.
 ##
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
@@ -125,7 +126,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         else if in_modules(&modules, *name):
             out.push("unvisited $name\n")
         else:
-            count(&mut declined, "module no program reaches")
+            out.push("unreached $name\n")
     let mut counts = "same $same\n"
     for (why, n) in &declined:
         counts += "declined $n $why\n"

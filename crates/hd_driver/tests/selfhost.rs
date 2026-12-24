@@ -547,7 +547,10 @@ fn run_stage(
         .map(|v| (*v, Counts::default()))
         .collect();
     let mut failures = Vec::new();
-    let mut tally = Tally::default();
+    let mut tally = Tally {
+        partial: std::env::var_os("HD_STAGE_ONLY").is_some(),
+        ..Tally::default()
+    };
     let keep = std::env::var_os("HD_SELFHOST_KEEP").is_some();
     let started = Instant::now();
     run(&image, stage, &args, &mut |output| {
@@ -714,6 +717,8 @@ fn run_stage(
 struct Tally {
     folders: BTreeMap<String, Verdicts>,
     declined: BTreeMap<String, usize>,
+    /// Whether the run has only a part of the corpus.
+    partial: bool,
 }
 
 #[derive(Default)]
@@ -723,7 +728,31 @@ struct Verdicts {
     differs: usize,
     /// Taken by the hd checker, though the Rust checker reported something.
     accepted: usize,
+    /// In a module of [`UNREACHED`].
+    unreached: usize,
 }
+
+/// The bodies that hold no run-time loans, as the Rust checker leaves them
+/// out once an earlier body of the module reported an error
+/// ([`Ending::Unfinished`]): the hd checker, which places them, is right to
+/// differ. By input and body; any other body that differs fails the run.
+const WITHOUT_LOANS: [(&str, &str); 2] = [
+    (
+        "crates/hd_driver/tests/cases/test-plan/test-inits-of-a-shared-fixture-run-once-in-order.hd",
+        "recorded",
+    ),
+    ("tools/src/metrics_worker.hd", "impl Worker.is_started"),
+];
+
+/// The std modules that the compiler adds to a program by name and that no
+/// `use` leads to, so no input's bundle holds them: each body of them is
+/// counted apart. A body of any other module that its input does not hold
+/// fails the run, unless `HD_STAGE_ONLY` left out what uses the module.
+const UNREACHED: [&str; 3] = [
+    "std/testing.engine/",
+    "std/rt.checked_report/",
+    "std/rt.checked_report.pairs/",
+];
 
 /// The part of the corpus `file` counts in: its first folder, and for the
 /// specification's fixtures their tier.
@@ -758,6 +787,13 @@ impl Tally {
                     *self.declined.entry(why.to_owned()).or_default() += n;
                 }
                 (word, ..) => {
+                    if word == Some("unreached")
+                        && let Some(name) = shown.trim_end().strip_prefix("unreached ")
+                        && (self.partial || UNREACHED.iter().any(|m| name.starts_with(m)))
+                    {
+                        of.unreached += 1;
+                        continue;
+                    }
                     match word {
                         Some("differs" | "unwritten") => of.differs += 1,
                         Some("accepts") => of.accepted += 1,
@@ -773,13 +809,13 @@ impl Tally {
     fn report(&self, out: &mut String) {
         let _ = writeln!(
             out,
-            "  the hd checker's bodies: identical, left to the Rust checker, different, wrongly accepted"
+            "  the hd checker's bodies: identical, left to the Rust checker, different, wrongly accepted, not reached"
         );
         for (name, v) in &self.folders {
             let _ = writeln!(
                 out,
-                "    {name}: {}, {}, {}, {}",
-                v.same, v.declined, v.differs, v.accepted
+                "    {name}: {}, {}, {}, {}, {}",
+                v.same, v.declined, v.differs, v.accepted, v.unreached
             );
         }
         let mut reasons: Vec<_> = self.declined.iter().collect();
@@ -1412,8 +1448,8 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
 /// ([`program_inputs`]) with the finished TIR of every body the Rust
 /// checker made of the same modules ([`interface_inputs`]): the bundle,
 /// a body count, then each body's name and bytes (`hd_tir::wire`), empty
-/// for a body the Rust checker reported something of. A body it left
-/// unfinished ([`Ending::Unfinished`]) is no reference, and is left out.
+/// for a body the Rust checker reported something of. The bodies of
+/// [`WITHOUT_LOANS`] are no reference, and are left out.
 ///
 /// Cost: the two input builds, and one copy of each bundle.
 fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
@@ -1438,17 +1474,24 @@ fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             let _ = r.str();
             let _ = r.blob();
         }
-        let bodies = recorded.entry(name).or_default();
+        let bodies = recorded.entry(name.clone()).or_default();
         for _ in 0..r.count() {
             let body = r.str().to_owned();
             let _ = r.blob();
             let _ = r.blob();
             let tir = r.blob().to_vec();
             let ending = r.blob().last().copied();
-            if ending == Some(Ending::Unfinished as u8) {
+            let unfinished = ending == Some(Ending::Unfinished as u8);
+            // A body's name begins with its input's module, which a run numbers.
+            let listed = |(file, tail): &(&str, &str)| {
+                *file == name
+                    && (body.strip_suffix(" Fn").and_then(|b| b.strip_suffix(tail)))
+                        .is_some_and(|b| b.ends_with('/'))
+            };
+            if unfinished && WITHOUT_LOANS.iter().any(listed) {
                 continue;
             }
-            let clean = ending == Some(Ending::Clean as u8) && !tir.is_empty();
+            let clean = (unfinished || ending == Some(Ending::Clean as u8)) && !tir.is_empty();
             // A body the Rust checker reported something of goes in with
             // no TIR: the hd checker must decline it.
             bodies.push((body, if clean { tir } else { Vec::new() }));
