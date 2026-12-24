@@ -2,7 +2,8 @@
 //! what a link gives an emitter written in hd, and the stored units
 //! ([`crate::module::wire`]) that come back.
 //!
-//! A link asks once, for all its instances ([`Link`]): their settled TIR
+//! A link asks once, for each instance whose unit the store does not
+//! hold ([`Link`]): their settled TIR
 //! bodies (`hd_tir::wire`), what the program answers about their types
 //! (`hd_layout::rows`), each call's target, and the link's facts. The
 //! answer is one unit per instance, in the form the unit store keeps, or a
@@ -17,8 +18,22 @@
 //! callees. hd differs in one way: the facts of every callee are in one
 //! table of the link, not repeated per unit.
 //!
-//! cost: O(the distinct bodies' TIR, the types they name, and one row per
-//! call); decoding the answer is O(the units' bytes).
+//! **What a unit read.** The emitter sees the request and nothing else, so
+//! a unit is a function of its instance's part of it, and what making that
+//! part read is all the unit can depend on. [`Link::new`] makes each part
+//! under a recording of its own, as the Rust emitter emits each unit under
+//! one, and lists each instance the part holds a fact of ([`Reads`]); the
+//! unit is stored with both (`crates/hd_wasm/DESIGN.md` §23.44). So the
+//! port reports nothing, and a read it might forget to report cannot
+//! exist. The rows of a type are the one part made for the link and not
+//! recorded: they are a function of the type's declarations and closure
+//! representations and the link's mutation targets, which the unit's key
+//! or a read instance's content holds, as they do for the Rust emitter,
+//! whose layouts are the link's too.
+//!
+//! cost: O(the asked instances' distinct bodies, the types they name, and
+//! one row per call), and one pass over the link's loan facts; decoding
+//! the answer is O(the units' bytes).
 
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
@@ -126,6 +141,15 @@ struct Inst {
     calls: Vec<(u32, Target)>,
 }
 
+/// What an instance's part of a request was made from, beside the
+/// instance itself: what its unit is stored with.
+pub(crate) struct Reads {
+    /// Each instance the part holds a fact of, by key.
+    pub(crate) insts: Vec<Hash128>,
+    /// What making it read of other bodies ([`crate::UnitStore::record`]).
+    pub(crate) summaries: crate::SummaryReads,
+}
+
 /// What one link asks of a ported emitter.
 pub struct Link<'a> {
     options: u32,
@@ -136,7 +160,8 @@ pub struct Link<'a> {
     rows: Vec<Row>,
     bodies: Vec<&'a Body>,
     boundaries: Vec<std::sync::Arc<Boundary>>,
-    callees: Vec<Callee>,
+    /// Each with what making its row read, which every caller's part reads.
+    callees: Vec<(Callee, crate::SummaryReads)>,
     callee_at: HashMap<Hash128, u32>,
     /// The operands each builtin declaration takes by reference, by bit.
     reads: HashMap<DefId, u64>,
@@ -144,6 +169,21 @@ pub struct Link<'a> {
     /// where each lies.
     addressed: Vec<(Hash128, Address)>,
     insts: Vec<Inst>,
+    /// What each instance's part read, in order.
+    reads_of: Vec<Reads>,
+}
+
+/// What a request is made from, and the numbers it gave so far.
+struct Making<'i, 'a> {
+    input: &'i Input<'a>,
+    m: &'i Module,
+    groups: &'i crate::emit::BodyGroups<'a>,
+    /// The instances that keep a loan or check an access.
+    loans: hd_base::HashSet<InstId>,
+    /// Each body's number, by its group.
+    bodies: HashMap<usize, u32>,
+    /// Each boundary's number, by its address.
+    boundaries: HashMap<usize, u32>,
 }
 
 /// One unit's stored bytes and the types they name.
@@ -168,10 +208,14 @@ pub trait Emitter: Sync {
 }
 
 impl<'a> Link<'a> {
-    /// What the link of `input`, prepared in `m`, asks. `groups` numbers
-    /// its distinct bodies.
-    pub(crate) fn new(input: &Input<'a>, m: &Module, groups: &crate::emit::BodyGroups<'a>) -> Self {
-        let t = &input.collected.table;
+    /// What the link of `input`, prepared in `m`, asks of instances `ids`.
+    /// `groups` numbers its distinct bodies.
+    pub(crate) fn new(
+        input: &Input<'a>,
+        m: &Module,
+        groups: &crate::emit::BodyGroups<'a>,
+        ids: &[InstId],
+    ) -> Self {
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         let options = bit(m.target.memory64(), options::WASM64)
             | bit(input.release(), options::RELEASE)
@@ -182,9 +226,6 @@ impl<'a> Link<'a> {
             | bit(input.mul_divide(), options::MUL_DIVIDE)
             | bit(m.open_world, options::OPEN_WORLD)
             | bit(input.features.wide_arithmetic, options::WIDE_ARITHMETIC);
-        let loans: hd_base::HashSet<InstId> = (m.kept_sites.iter().map(|s| s.0))
-            .chain(m.crossed.keys().map(|k| k.0))
-            .collect();
         let mut addressed: Vec<(Hash128, Address)> =
             m.addressed.iter().map(|(&h, &at)| (h, at)).collect();
         addressed.sort_stable_by_key(|a| a.0);
@@ -193,80 +234,43 @@ impl<'a> Link<'a> {
             float_ops: input.float_ops,
             retain: input.runtime.retain,
             rows: Vec::new(),
-            bodies: groups.distinct.clone(),
+            bodies: Vec::new(),
             boundaries: Vec::new(),
             callees: Vec::new(),
             callee_at: HashMap::default(),
             reads: HashMap::default(),
             addressed,
-            insts: Vec::with_capacity(input.order.len()),
+            insts: Vec::with_capacity(ids.len()),
+            reads_of: Vec::with_capacity(ids.len()),
         };
-        let mut boundary_at = HashMap::default();
-        for &id in input.order {
-            let (item, args) = (t.item[id.idx()], t.args[id.idx()]);
-            let key = t.key[id.idx()];
-            let sub = match t.sub[id.idx()] {
-                Sub::Body(sub) => Some(sub),
-                Sub::Adapter => None,
-            };
-            let body = groups.index(id);
-            let boundary = body.and_then(|b| {
-                let b = groups.distinct[b];
-                let plan = (input.boundary)(id)?.boundary(input, b);
-                let at = std::sync::Arc::as_ptr(&plan);
-                Some(*boundary_at.entry(at).or_insert_with(|| {
-                    link.boundaries.push(plan);
-                    hd_tir::ir::u32_of(link.boundaries.len() - 1)
-                }))
+        let mut making = Making {
+            input,
+            m,
+            groups,
+            loans: (m.kept_sites.iter().map(|s| s.0))
+                .chain(m.crossed.keys().map(|k| k.0))
+                .collect(),
+            bodies: HashMap::default(),
+            boundaries: HashMap::default(),
+        };
+        for &id in ids {
+            let mut insts = Vec::new();
+            let (inst, summaries) = crate::recorded(input, || {
+                insts.clear();
+                link.inst(&mut making, id, &mut insts)
             });
-            let mut calls: Vec<(u32, Target)> = input.collected.calls[id.idx()]
-                .iter()
-                .map(|(&i, target)| (i, target.clone()))
-                .collect();
-            calls.sort_stable_by_key(|c| c.0);
-            for (_, target) in &calls {
-                if let Target::Call(ct)
-                | Target::CrossingNumber { call: ct, .. }
-                | Target::Default { call: ct, .. } = target
-                {
-                    match ct.kind {
-                        TargetKind::Instance => link.callee(input, m, ct),
-                        TargetKind::Builtin { .. } => {
-                            let reads = || input.env.builtin_reads(ct.item).unwrap_or(0);
-                            link.reads.entry(ct.item).or_insert_with(reads);
-                        }
-                        TargetKind::Intrinsic(_) => {}
-                    }
-                }
-            }
-            link.insts.push(Inst {
-                key,
-                name: format!("{}#{}", (input.path)(item), sub.unwrap_or(0)),
-                body: body.map(hd_tir::ir::u32_of),
-                sub: sub.map_or(0, u32::from),
-                flags: item_flags(input, m, id, key, item)
-                    | bit(sub.is_none(), flags::ADAPTER)
-                    | bit(loans.contains(&id), flags::LOANS),
-                lends: t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]),
-                boundary,
-                ret: hd_mono::subst(
-                    input.pool,
-                    input.env,
-                    item,
-                    args,
-                    input.env.ret(item).unwrap_or(Ty::VOID),
-                ),
-                args: input.pool.list_items(args).to_vec(),
-                row: hd_mono::declared_row_keys(input.pool, input.env, item, args),
-                by_address: ByAddress::of(m, Some(id)),
-                calls,
-            });
+            link.insts.push(inst);
+            link.reads_of.push(Reads { insts, summaries });
         }
         let named: Vec<Ty> = (link.bodies.iter())
             .flat_map(|b| {
                 (b.ty.iter().chain(&b.local_ty).copied()).chain(b.consts.iter().map(|c| c.0))
             })
-            .chain(link.callees.iter().flat_map(|c| c.params.iter().copied()))
+            .chain(
+                link.callees
+                    .iter()
+                    .flat_map(|(c, _)| c.params.iter().copied()),
+            )
             .chain(link.insts.iter().map(|i| i.ret))
             .chain((link.insts.iter()).flat_map(|i| {
                 i.calls.iter().flat_map(|(_, target)| match target {
@@ -295,26 +299,110 @@ impl<'a> Link<'a> {
         link
     }
 
-    /// Adds `ct`'s callee to the link's table.
+    /// Instance `id`'s part, which names its body, boundary and callees by
+    /// their numbers in the link. Each instance it reads a fact of goes in
+    /// `reads`.
+    fn inst(&mut self, making: &mut Making<'_, 'a>, id: InstId, reads: &mut Vec<Hash128>) -> Inst {
+        let (input, m, groups) = (making.input, making.m, making.groups);
+        let t = &input.collected.table;
+        let bit = |on: bool, b: u32| if on { b } else { 0 };
+        let (item, args) = (t.item[id.idx()], t.args[id.idx()]);
+        let key = t.key[id.idx()];
+        let sub = match t.sub[id.idx()] {
+            Sub::Body(sub) => Some(sub),
+            Sub::Adapter => None,
+        };
+        let at = groups.index(id);
+        let body = at.map(|at| {
+            *making.bodies.entry(at).or_insert_with(|| {
+                self.bodies.push(groups.distinct[at]);
+                hd_tir::ir::u32_of(self.bodies.len() - 1)
+            })
+        });
+        let boundary = at.and_then(|at| {
+            let plan = (input.boundary)(id)?.boundary(input, groups.distinct[at]);
+            let at = std::sync::Arc::as_ptr(&plan) as usize;
+            Some(*making.boundaries.entry(at).or_insert_with(|| {
+                self.boundaries.push(plan);
+                hd_tir::ir::u32_of(self.boundaries.len() - 1)
+            }))
+        });
+        let mut calls: Vec<(u32, Target)> = input.collected.calls[id.idx()]
+            .iter()
+            .map(|(&i, target)| (i, target.clone()))
+            .collect();
+        calls.sort_stable_by_key(|c| c.0);
+        for (_, target) in &calls {
+            if let Target::Call(ct)
+            | Target::CrossingNumber { call: ct, .. }
+            | Target::Default { call: ct, .. } = target
+            {
+                match ct.kind {
+                    TargetKind::Instance => {
+                        reads.push(ct.key);
+                        self.callee(input, m, ct);
+                    }
+                    TargetKind::Builtin { .. } => {
+                        let by_ref = || input.env.builtin_reads(ct.item).unwrap_or(0);
+                        self.reads.entry(ct.item).or_insert_with(by_ref);
+                    }
+                    TargetKind::Intrinsic(_) => {}
+                }
+            }
+        }
+        Inst {
+            key,
+            name: format!("{}#{}", (input.path)(item), sub.unwrap_or(0)),
+            body,
+            sub: sub.map_or(0, u32::from),
+            flags: item_flags(input, m, id, key, item)
+                | bit(sub.is_none(), flags::ADAPTER)
+                | bit(making.loans.contains(&id), flags::LOANS),
+            lends: t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]),
+            boundary,
+            ret: hd_mono::subst(
+                input.pool,
+                input.env,
+                item,
+                args,
+                input.env.ret(item).unwrap_or(Ty::VOID),
+            ),
+            args: input.pool.list_items(args).to_vec(),
+            row: hd_mono::declared_row_keys(input.pool, input.env, item, args),
+            by_address: ByAddress::of(m, Some(id)),
+            calls,
+        }
+    }
+
+    /// Adds `ct`'s callee to the link's table, once; the part being made
+    /// reads what the row was made from.
     fn callee(&mut self, input: &Input<'_>, m: &Module, ct: &hd_mono::CallTarget) {
         let next = hd_tir::ir::u32_of(self.callees.len());
-        if *self.callee_at.entry(ct.key).or_insert(next) != next {
-            return;
+        let at = *self.callee_at.entry(ct.key).or_insert(next);
+        if at == next {
+            let t = &input.collected.table;
+            self.callees.push(crate::recorded(input, || {
+                let id = m.inst(ct.key);
+                Callee {
+                    key: ct.key,
+                    item: ct.item,
+                    flags: id.map_or(0, |id| item_flags(input, m, id, ct.key, ct.item)),
+                    promoted: id.map_or(0, |id| {
+                        hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
+                    }),
+                    args: input.pool.list_items(ct.args).to_vec(),
+                    params: crate::emit::params_of(input, id, ct.item, ct.args),
+                    row: hd_mono::declared_row_keys(input.pool, input.env, ct.item, ct.args),
+                    by_address: ByAddress::of(m, id),
+                }
+            }));
         }
-        let id = m.inst(ct.key);
-        let t = &input.collected.table;
-        self.callees.push(Callee {
-            key: ct.key,
-            item: ct.item,
-            flags: id.map_or(0, |id| item_flags(input, m, id, ct.key, ct.item)),
-            promoted: id.map_or(0, |id| {
-                hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
-            }),
-            args: input.pool.list_items(ct.args).to_vec(),
-            params: crate::emit::params_of(input, id, ct.item, ct.args),
-            row: hd_mono::declared_row_keys(input.pool, input.env, ct.item, ct.args),
-            by_address: ByAddress::of(m, id),
-        });
+        crate::absorb(input, &self.callees[at as usize].1);
+    }
+
+    /// What instance `k`'s part was made from.
+    pub(crate) fn reads_of(&self, k: usize) -> &Reads {
+        &self.reads_of[k]
     }
 
     /// How many instances it asks for.
@@ -364,15 +452,20 @@ impl<'a> Link<'a> {
         hd_layout::rows::write(&self.rows, &mut rows, &mut |t| Some(o.ty(t)));
         o.w.bytes.extend_from_slice(&rows.bytes);
         o.w.len_of(&self.bodies);
+        // The top-level bindings a body can refer to: every path its form
+        // names.
+        let mut named = hd_base::HashSet::default();
         for b in &self.bodies {
-            o.w.blob(&hd_tir::wire::write_body(b, pool, paths, syms)?);
+            let (bytes, paths_of) = hd_tir::wire::write_body_named(b, pool, paths, syms)?;
+            o.w.blob(&bytes);
+            named.extend(paths_of.into_iter().map(|p| paths.hash(p)));
         }
         o.w.len_of(&self.boundaries);
         for b in &self.boundaries {
             put_boundary(b, &mut o);
         }
         o.w.len_of(&self.callees);
-        for c in &self.callees {
+        for (c, _) in &self.callees {
             c.key.put(&mut o);
             def(&mut o, c.item);
             c.flags.put(&mut o);
@@ -382,8 +475,11 @@ impl<'a> Link<'a> {
             c.row.put(&mut o);
             c.by_address.0.put(&mut o);
         }
-        o.w.len_of(&self.addressed);
-        for (h, at) in &self.addressed {
+        let addressed: Vec<_> = (self.addressed.iter())
+            .filter(|(h, _)| named.contains(h))
+            .collect();
+        o.w.len_of(&addressed);
+        for (h, at) in addressed {
             h.put(&mut o);
             at.put(&mut o);
         }

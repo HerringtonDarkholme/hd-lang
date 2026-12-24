@@ -2970,20 +2970,42 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
 ### 23.44 Ported Units
 
 `HD_SELFHOST=emit` has the hd port of the emitter
-(`selfhost/src/emit`, #3384) make a link's units. `link_prepared` asks it
-once, with one request for the whole link, and gets one answer, each
-through the stage frame of `crates/hd_syntax/DESIGN.md` §4.7, so a link
-makes two copies and no host call per function.
+(`selfhost/src/emit`, #3384) make a link's units. `link_prepared` first
+takes each unit the store holds, with the checks of §23.41, then asks the
+port once for the others, in one request with one answer, each through the
+stage frame of `crates/hd_syntax/DESIGN.md` §4.7. So a link makes at most
+two copies and no host call per function, a rebuild sends what the edit
+reaches, and one whose units are all stored makes no call.
 
-- **The request** (`ported::Link`) holds what emission reads outside its
+- **The request** (`ported::Link`) holds the asked instances alone, and
+  what emission reads outside their
   bodies: the options, each type's answers (`hd_layout::rows`), the
   bodies in their wire form, their ownership boundaries, the callees and
   each instance's call targets. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.
 - **The answer** is a unit in its stored form (§23.41) per instance, or
   why the port refuses it. The Rust emitter makes a refused one, so both
-  kinds merge in one module. `HD_WORK` counts them as `stage_units` and
-  `stage_declined`, and `HD_TRACE` names the most common reasons.
+  kinds merge in one module. `HD_WORK` counts the port's units as
+  `stage_units`, its refusals as `stage_declined`, the Rust emitter's units
+  as `units_emitted` and the store's as `units_reused`; `HD_TRACE` names
+  the most common reasons.
+- **What a unit read.** A unit the port made is stored as a Rust one is
+  (§23.41), so it needs the instances and summaries its emission read. Rust
+  derives them; the port reports nothing. The port sees only the request
+  and answers for each instance from that instance's part, so what making
+  the part read is all the unit can depend on. `Link::new` makes each part
+  under a recording of its own (`UnitStore::record`), and lists each callee
+  whose facts it holds. A callee's row, shared by its callers, keeps its
+  own recording, which each caller's part takes in, as `BodyFacts` does. A
+  read set reported by the port would be as sound only while the port
+  forgets none, and a missing read leaves a stale unit. rustc derives a
+  query's dependencies the same way, from what the query asked of its
+  context, not from what the query says it used. This may record a fact
+  the unit did not use, such as a callee whose call is dead; the unit is
+  then made again, never kept stale. A compiler that verifies its cache
+  hits emits each reused unit again in Rust and compares it.
+- **Not asked.** An instance that makes a vtable has no stored form, so the
+  Rust emitter makes it in each link.
 - **What stays in Rust**: sharing a dev unit's locals
   (`Emitted::share_locals`), the merge and every pass after it.
 

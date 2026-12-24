@@ -199,6 +199,117 @@ fn a_program_runs_on_the_units_the_ported_emitter_makes() {
     }
 }
 
+/// A rebuild asks the ported emitter for the units an edit reaches, not
+/// for the program's: the store keeps the ones it made, with what they
+/// read. A rebuild with no change makes no stage call, and neither does
+/// one that adds a function no unit reaches. Each module is the one a
+/// clean build of the same source makes on the Rust stages. This `hd`
+/// checks its cache hits, so each reused unit is also the Rust emitter's.
+#[test]
+fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let dir = empty_package("rebuild");
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"steps\"\n\n[capabilities]\nConsole = true\n",
+    )
+    .unwrap();
+    // `main` calls `note` and six functions that call `util.bump`.
+    let steps = 6;
+    let main = include_str!("programs/selfhost/rebuild_main.hd");
+    let noted = main.replace("x * 7", "x * 9");
+    let unused = format!(
+        "{noted}\n{}",
+        include_str!("programs/selfhost/rebuild_unused.hd")
+    );
+    let util = include_str!("programs/selfhost/rebuild_util.hd");
+    let bumped = util.replace("x + 1", "x + 2");
+    let write = |main: &str, util: &str| {
+        std::fs::write(dir.join("src/main.hd"), main).unwrap();
+        std::fs::write(dir.join("src/util.hd"), util).unwrap();
+    };
+    let cache = dir.join("cache");
+    crate::own_objects(&cache);
+    for (output, profile) in [
+        ("debug", &["build"][..]),
+        ("release", &["build", "--release"][..]),
+    ] {
+        let mut builds = 0;
+        // The module a build makes, and its counters.
+        let mut build = |ported: bool| {
+            let work = dir.join("work.json");
+            let fresh = dir.join(format!("clean-{output}-{builds}"));
+            let mut command = if ported {
+                crate::hd_cmd(&dir, &cache)
+            } else {
+                builds += 1;
+                crate::own_objects(&fresh);
+                crate::hd_cmd(&dir, &fresh)
+            };
+            if ported {
+                command
+                    .env("HD_SELFHOST", "emit")
+                    .env("HD_SELFHOST_PATH", &package);
+            }
+            let out = command
+                .env("HD_WORK", &work)
+                .env("HD_JOBS", "1")
+                .args(profile)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let report = std::fs::read_to_string(&work).unwrap();
+            let out = dir.join(format!("build/{output}/steps.wasm"));
+            (std::fs::read(out).unwrap(), report)
+        };
+        let asked =
+            |report: &str| counter(report, "stage_units") + counter(report, "stage_declined");
+        write(main, util);
+        let (cold, report) = build(true);
+        assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
+        assert!(counter(&report, "stage_units") > steps, "{report}");
+        // The first ported build also builds the stage, so the clean one
+        // counts the program's units.
+        let (clean, report) = build(false);
+        let all = counter(&report, "units_emitted");
+        assert!(cold == clean, "{profile:?}: the first build");
+
+        let (again, report) = build(true);
+        assert_eq!(counter(&report, "stage_calls"), 0, "{report}");
+        assert!(cold == again, "{profile:?}: the unchanged build");
+
+        // `note` and `main`, which reads it.
+        write(&noted, util);
+        let (edited, report) = build(true);
+        assert_eq!(asked(&report), 2, "{report}");
+        assert_eq!(counter(&report, "units_reused"), all - 2, "{report}");
+        assert_eq!(
+            counter(&report, "stage_units") + counter(&report, "units_emitted"),
+            2,
+            "{report}"
+        );
+        assert!(edited == build(false).0, "{profile:?}: the edited build");
+
+        write(&unused, util);
+        let (added, report) = build(true);
+        assert_eq!(counter(&report, "stage_calls"), 0, "{report}");
+        assert!(
+            edited == added,
+            "{profile:?}: the build with an unused function"
+        );
+
+        // `bump` and its callers, each of which read it.
+        write(&unused, &bumped);
+        let (edited, report) = build(true);
+        assert_eq!(asked(&report), steps + 1, "{report}");
+        assert_eq!(counter(&report, "units_reused"), all - steps - 1);
+        assert!(
+            edited == build(false).0,
+            "{profile:?}: the build of the edited callee"
+        );
+    }
+}
+
 #[test]
 fn an_unknown_stage_name_is_refused() {
     let dir = empty_package("unknown");

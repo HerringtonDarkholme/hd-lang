@@ -2132,6 +2132,7 @@ struct RunCaches {
     collect: OnceLock<Box<CollectOut>>,
     fixture_notes: OnceLock<Vec<String>>,
     fixture_layouts: OnceLock<Vec<FixtureLayout>>,
+    fixture_modules: OnceLock<HashSet<String>>,
     wasm: OnceLock<Vec<u8>>,
     /// A split test program: each chunk's collection, its number of
     /// running cases, and its program ([`Output::chunks`]).
@@ -5226,6 +5227,18 @@ impl Run<'_> {
         module.package == 0 && (module.entry || single_file)
     }
 
+    /// The full paths of a fixture's modules, made once per run, as each
+    /// module of the package asks for its own; none for another goal.
+    fn fixture_modules(&self) -> &HashSet<String> {
+        self.fixture_modules.get_or_init(|| {
+            let Goal::Fixture { modules } = &self.goal else {
+                return HashSet::default();
+            };
+            let package = hd_project::package_ident(&self.package);
+            modules.iter().map(|m| format!("{package}.{m}")).collect()
+        })
+    }
+
     /// Whether module `m` runs in its entry context in this run. A script
     /// may use the default profile's row (`module.init.script-profile`);
     /// an entry with `main` still has requirement-free initialization
@@ -5254,9 +5267,7 @@ impl Run<'_> {
             Goal::Program { entry } | Goal::Scenario { entry, .. } => {
                 module.path == format!("{}.{entry}", hd_project::package_ident(&self.package))
             }
-            Goal::Fixture { modules } => modules.iter().any(|entry| {
-                module.path == format!("{}.{entry}", hd_project::package_ident(&self.package))
-            }),
+            Goal::Fixture { .. } => self.fixture_modules().contains(&module.path),
             Goal::Tests { .. } | Goal::ReplInput { .. } | Goal::Engine => false,
             Goal::Analyze => self.entry_module(m) && module.role != Role::Test,
             Goal::CheckTests => {
@@ -11585,10 +11596,7 @@ impl Run<'_> {
             return;
         };
         if let Goal::Fixture { modules } = &self.goal {
-            let modules: Vec<String> = (modules.iter())
-                .map(|m| format!("{}.{m}", hd_project::package_ident(&self.package)))
-                .collect();
-            self.collect_fixture(sp, p, pkey, &modules);
+            self.collect_fixture(sp, p, pkey, modules);
             return;
         }
         if matches!(
@@ -12106,7 +12114,8 @@ impl Run<'_> {
         modules: &[String],
     ) {
         let names = self.names();
-        let module_nodes: HashSet<PathId> = modules.iter().map(|m| names.module(m)).collect();
+        let paths = self.fixture_modules();
+        let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
             let mut layouts = Vec::new();
             for (m, data) in self
@@ -12114,7 +12123,7 @@ impl Run<'_> {
                 .modules
                 .iter()
                 .enumerate()
-                .filter(|(_, m)| modules.contains(&m.path))
+                .filter(|(_, m)| paths.contains(&m.path))
             {
                 let src = self.src(m);
                 for head in hd_resolve::heads(&names, &src, &data.path, false) {
@@ -12193,7 +12202,9 @@ impl Run<'_> {
             let mut inits = Vec::new();
             let mut seen: HashSet<DefId> = HashSet::default();
             let runtime = self.init_runtime();
-            for m in std::iter::once(runtime).chain(modules.iter().map(String::as_str)) {
+            let package = hd_project::package_ident(&self.package);
+            let own: Vec<String> = modules.iter().map(|m| format!("{package}.{m}")).collect();
+            for m in std::iter::once(runtime).chain(own.iter().map(String::as_str)) {
                 let Some(order) = self.stage(
                     Stage::Collect,
                     self.root_init_order(&graph, &mut query, m, &init_of, &has_init),

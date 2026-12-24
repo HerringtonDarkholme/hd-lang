@@ -70,6 +70,8 @@ counters! {
     DiscoveredFiles = "discovered_files",
     LocalProbes = "local_probes",
     LexedBytes = "lexed_bytes",
+    UnitsEmitted = "units_emitted",
+    UnitsReused = "units_reused",
     StageCalls = "stage_calls",
     StageDeclined = "stage_declined",
     StageUnits = "stage_units",

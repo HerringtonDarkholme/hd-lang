@@ -144,15 +144,15 @@ impl Layouts {
     }
 
     /// How many types this table has laid out.
+    pub(crate) fn typed(&self) -> usize {
+        self.by_ty.borrow().len()
+    }
+
     /// The types laid out so far: what a link's recording reads
     /// (`crate::replay`).
     #[cfg(feature = "testing")]
     pub(crate) fn typed_keys(&self) -> Vec<Ty> {
         self.by_ty.borrow().keys().copied().collect()
-    }
-
-    pub(crate) fn typed(&self) -> usize {
-        self.by_ty.borrow().len()
     }
 
     /// `layout`'s id: an equal layout's, or a new one.
