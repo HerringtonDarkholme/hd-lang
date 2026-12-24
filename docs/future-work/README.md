@@ -18,8 +18,8 @@ Parked work is labelled `parked` on its own GitHub issue.
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 - [Decimal](DECIMAL.md): the proposed `std.decimal` money type, with its checked package.
 
-Better native performance is a goal; its route (wasm2c and clang, or
-emitting C directly) is not chosen yet. Lowered TIR
+Better native performance is a goal. A QBE backend is the next route to
+try, after the self-host port (#3384). Lowered TIR
 ([docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads))
 is what a backend reads. Not planned: a general-purpose IR optimizer in
 hd; direct TLS streams; compile-time evaluation (`const fn` or `comptime`),

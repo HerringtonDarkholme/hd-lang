@@ -1,4 +1,4 @@
-## Impl head matching (§3.4 of `crates/hd_types/DESIGN.md`): a port of
+## Impl head matching (§3.4 of `crates/hd_check/DESIGN.md`): a port of
 ## `hd_types::solver`'s `match_nodes`, `match_head` and
 ## `match_row_parts`.
 ##

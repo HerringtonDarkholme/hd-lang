@@ -1,7 +1,7 @@
 ## Canonical goals and the folds over a goal's variables: a port of the
 ## canonicalization half of `hd_types::solver` (`canonicalize`,
 ## `fold_vars`, `canon_answer`'s and `decanon_answer`'s folds, §2.2 and
-## §7.1 of `crates/hd_types/DESIGN.md`).
+## §7.1 of `crates/hd_check/DESIGN.md`).
 ##
 ## A goal's inference variables become placeholders `Canon(i)`, numbered
 ## by first occurrence, so goals that differ only in their variables

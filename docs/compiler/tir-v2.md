@@ -91,7 +91,7 @@ from types and use sites. The ownership passes keep those marks
 
 ## Decisions
 
-**Fixed by the owner.** RC on wasm32 linear memory with the cycle
+**Fixed by the owner.** RC on Wasm linear memory with the cycle
 collector, never Wasm GC. A reference is one thin address. Interior
 references carry no tag: a counted reference always refers to a whole
 object, so a `*T`'s counts read the header (crates/hd_wasm/DESIGN.md
