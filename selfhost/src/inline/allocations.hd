@@ -1,0 +1,148 @@
+## Deletes the raw allocations nothing observes, with the accesses to them:
+## a port of `hd_opt::dead::allocations`, LLVM `InstCombine`'s
+## `isAllocSiteRemovable`. A fresh address is one origin; its uses are
+## walked in instruction order, and the whole group stays when one of them
+## observes or escapes the address. An argument with an effect is still
+## evaluated.
+##
+## Cost: the instructions and operand words, with no search of use chains.
+use pkg.inline.dead.clear_rows
+use pkg.tir.body.{Body, Callee, Slot, word}
+use pkg.tir.facts.call_lends
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{CALL, COERCE, LOAN_BEGIN, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+## What a call does to raw memory (`hd_tir::own::CallMemory`).
+@derive(Eq)
+pub enum CallMemory:
+    ## Nothing known: an ordinary call.
+    None
+    ## Gives a fresh block's address.
+    Allocate
+    ## Gives an address inside the block argument `k` addresses.
+    Derive(k: u32)
+    Load(k: u32)
+    Write(k: u32)
+    ## Gives an address of argument `k`'s own storage.
+    Address(k: u32)
+
+## What the pass asks about a body that only the driver knows.
+pub trait Memory:
+    ## The caller names only operations with no further observable effect:
+    ## an arbitrary writer or an atomic access is no plain write.
+    fn memory(&self, callee: &Callee) -> CallMemory
+    ## Whether a value of type `ty` may hold a `Drop` value.
+    fn drops(&self, ty: u32) -> bool
+
+fn accepts(slot: &Slot, lend: bool, k: u32) -> bool:
+    match slot:
+        .Arg(at) => !lend && at == k
+        .Lend => lend
+        _ => false
+
+## Removes `b`'s unobserved allocations: whether there was any.
+pub fn remove_allocations[M < Memory](b: &mut Body, m: &M) -> bool:
+    n := b.len()
+    let mut operations: Map[u32, CallMemory] = {}
+    let any = false
+    for i in 0..n:
+        if b.tags[i] != CALL || call_lends(b, i) != 0:
+            continue
+        match b.call_providers(i):
+            .None => pass
+            _ => continue
+        match b.callee(i):
+            .Some(callee) =>
+                op := m.memory(&callee)
+                match op:
+                    .None => pass
+                    .Address(_) => pass
+                    _ =>
+                        any = any || op == .Allocate
+                        operations[word(i)] = op
+            .None => pass
+    if !any:
+        return false
+    # The allocation each value is an address of, the one each instruction
+    # goes with, and the allocations something observes.
+    let mut origin: List[u32] = List::filled(n, NONE)
+    let mut member: List[u32] = List::filled(n, NONE)
+    let mut live: List[bool] = List::filled(n, false)
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        # The one operand that may name the address: its value, whether it
+        # is lent, and its argument position.
+        let accepted: (u32, bool, u32)? = .None
+        let result = NONE
+        match operations.get(&word(i)).copied():
+            .Some(op) =>
+                args := b.call_args(i)
+                let ok = !m.drops(b.ty[i])
+                for arg in &args:
+                    ok = ok && plain(b, m, *arg)
+                if ok:
+                    if op == .Allocate:
+                        result = word(i)
+                        member[i] = result
+                    else:
+                        let (k, derives, writes) = shape(op)
+                        address := args.get(usize(k)).unwrap_or(NONE)
+                        root := origin.get(usize(address)).unwrap_or(NONE)
+                        if root != NONE && (!writes || b.ty[i] == VOID):
+                            member[i] = root
+                            accepted = .Some((address, false, k))
+                            if derives:
+                                result = root
+            .None =>
+                if tag == STORE:
+                    match view(b, b.a[i]).root:
+                        .Ptr(address) if plain(b, m, b.b[i]) =>
+                            member[i] = origin.get(usize(address)).unwrap_or(NONE)
+                            accepted = .Some((address, true, 0))
+                        _ => pass
+                else if b.same_value_coercion(i):
+                    result = origin.get(usize(b.a[i])).unwrap_or(NONE)
+                    member[i] = result
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if !op.slot.uses_value() || (result != NONE && tag == COERCE):
+                continue
+            match accepted:
+                .Some((address, lend, k)) =>
+                    if op.value == address && accepts(&op.slot, lend, k):
+                        continue
+                .None => pass
+            root := member.get(usize(op.value)).unwrap_or(NONE)
+            if root != NONE:
+                live[usize(root)] = true
+        origin[i] = result
+    # A loan observes its reference, though the schema names it as an
+    # instruction rather than a value.
+    for i in 0..n:
+        if b.tags[i] == LOAN_BEGIN:
+            root := member.get(usize(b.a[i])).unwrap_or(NONE)
+            if root != NONE:
+                live[usize(root)] = true
+    gone := [for root in &member => *root != NONE && !live[usize(*root)]]
+    if !gone.contains(&true):
+        return false
+    clear_rows(b, &gone)
+    true
+
+fn plain[M < Memory](b: &Body, m: &M, v: u32) -> bool:
+    match b.value_ty(v):
+        .Some(ty) => !m.drops(ty)
+        .None => false
+
+# An access's address argument, whether its result is an address in the
+# same block, and whether it writes.
+fn shape(op: CallMemory) -> (u32, bool, bool):
+    match op:
+        .Derive(k) => (k, true, false)
+        .Load(k) => (k, false, false)
+        .Write(k) => (k, false, true)
+        _ => (NONE, false, false)

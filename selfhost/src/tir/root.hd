@@ -1,0 +1,258 @@
+## Places rooted at the local: a port of `hd_tir::ir::root`. The checker
+## builds each place one step at a time, a read of the base and then a
+## projection rooted at that read's value (`%h = Read [$0]`,
+## `Read [*%h .1]`); [`root_places`] folds every such chain into one place
+## (`Read [*$0 .1]`) when the body is finished.
+##
+## A base read `%v = Read P` folds into its uses when every use is the
+## root of a place of a `Read`, `Store` or `Ref`, in `%v`'s own block, and
+## no statement between them may change what `P` holds: each is inert, or
+## `P` is a part of a local that nothing between names and nothing
+## captures. When only the last rule fails, the `Store`s and `Ref`s among
+## the uses still name their place, and the read stays for the reads.
+##
+## Cost: one pass over the operands, and for each read the statements to
+## its last use. Those spans nest as the source's expressions do, so the
+## total is the body times `grammar.limit.nesting` at most.
+##
+## The driver's second rooting, across calls that write nothing, is not
+## ported: it runs before the ownership passes, which know those calls.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    READ_COPY,
+    READ_MOVE,
+    ROOT_LOCAL,
+    ROOT_PTR,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.slots.{Loc, Operand, Use, operands}
+use pkg.tir.splice.{edits, push_record}
+use pkg.tir.tag.{
+    CALL,
+    COERCE,
+    INTRINSIC,
+    IS,
+    ITEM_REF,
+    I_STR_CONCAT,
+    I_STR_EQ,
+    I_STR_INDEX,
+    I_TAG_MAP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    PRIM,
+    READ,
+    REF,
+    STORE,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, VOID}
+
+# Whether statement `i` leaves every place as it was and calls nothing.
+fn inert(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == INTRINSIC:
+        op := b.a[i]
+        return op == I_STR_INDEX || op == I_STR_CONCAT || op == I_STR_EQ || op == I_TAG_MAP
+    (
+        tag == READ
+        || tag == PRIM
+        || tag == COERCE
+        || tag == NEW_STRUCT
+        || tag == NEW_TUPLE
+        || tag == NEW_VARIANT
+        || tag == IS
+        || tag == ITEM_REF
+    )
+
+fn is_access(tag: u8) -> bool:
+    tag == READ || tag == STORE || tag == REF
+
+# The uses of each value in compressed rows, `at[v]..at[v + 1]`: the
+# instruction, and whether the use is the root of its place.
+struct Uses:
+    at: List[u32]
+    inst: List[u32]
+    root: List[bool]
+
+fn uses(b: &Body) -> Uses:
+    n := b.len()
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    let mut at: List[u32] = List::filled(n + 1, 0)
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            at[usize(op.value) + 1] += 1
+    for v in 0..n:
+        at[v + 1] += at[v]
+    let mut fill = at.clone()
+    let mut inst: List[u32] = List::filled(usize(at[n]), NONE)
+    let mut root: List[bool] = List::filled(usize(at[n]), false)
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        # Not a raw pointer's: its place is what the pointer addresses.
+        placed := is_access(b.tags[i]) && view(b, b.a[i]).at_value()
+        for op in &ops:
+            v := usize(op.value)
+            k := usize(fill[v])
+            inst[k] = word(i)
+            # The place's root value sits at its record's third word.
+            root[k] = match op.at:
+                .Extra(p) => placed && p == usize(b.a[i]) + 2
+                .Data(_) => false
+            fill[v] += 1
+    Uses { at, inst, root }
+
+# Whether local `l` keeps its value from read `v` to its last use `last`,
+# whatever runs between: nothing between but `v`'s own uses, marked in
+# `mark`, names it, and no closure captures it.
+fn unreached(b: &Body, l: u32, v: usize, last: usize, mark: &List[u32]) -> bool:
+    if b.local_flags[usize(l)] & (L_CAPTURED | L_CAPTURED_ASSIGNED) != 0:
+        return false
+    for x in v + 1..last:
+        if mark[x] != word(v) && is_access(b.tags[x]) && view(b, b.a[x]).local() == .Some(l):
+            return false
+    true
+
+## Folds every base read of a local's place into the places rooted at its
+## value, and deletes the reads it folds. An error is a compiler bug.
+pub fn root_places(b: &mut Body) -> Result[void, string]:
+    n := b.len()
+    topo := topology(b)
+    all := uses(b)
+    let mut gone: List[bool] = List::filled(n, false)
+    let mut mark: List[u32] = List::filled(n, NONE)
+    let mut folded = edits()
+    for v in 0..n:
+        # A `move` takes its place's value, which a fold would leave there.
+        if b.tags[v] != READ || b.b[v] == READ_MOVE || topo.blk[v] == NONE:
+            continue
+        p := view(b, b.a[v])
+        deref := p.has_deref(b)
+        # A read through memory from another value folds into its stores
+        # and references alone, which name their place.
+        let valued = false
+        match p.root:
+            .Local(_) => pass
+            .Global(_, _) => pass
+            .Value(_) => valued = true
+            .Const(_) => valued = true
+            _ => continue
+        if valued && !deref:
+            continue
+        lo := usize(all.at[v])
+        hi := usize(all.at[v + 1])
+        if lo == hi:
+            continue
+        let last = topo.pos[v]
+        let ok = true
+        for k in lo..hi:
+            u := usize(all.inst[k])
+            # A `Store` or a `Ref` of the value's own parts would change or
+            # address a copy, which the local does not hold.
+            if (
+                !all.root[k]
+                || topo.blk[u] != topo.blk[v]
+                || topo.pos[u] <= topo.pos[v]
+                || (b.tags[u] != READ && !view(b, b.a[u]).has_deref(b))
+            ):
+                ok = false
+                break
+            if topo.pos[u] > last:
+                last = topo.pos[u]
+            mark[u] = word(v)
+        if !ok:
+            continue
+        quiet := !valued && still(b, &topo, v, usize(last), deref, &gone, &mark)
+        # Each use's place is `P` followed by the use's own steps. Where a
+        # statement between may write, only a `Store`'s or a `Ref`'s: they
+        # use the place as it is when they run.
+        let kept = false
+        for k in lo..hi:
+            u := usize(all.inst[k])
+            if !quiet && b.tags[u] == READ:
+                kept = true
+                continue
+            q := view(b, b.a[u])
+            let mut words: List[u32] = if b.a[v] & BARE_LOCAL != 0:
+                [ROOT_LOCAL, b.a[v] & ~BARE_LOCAL]
+            else:
+                b.extra.slice(usize(b.a[v]) + 1, p.to)
+            for x in q.from..q.to:
+                words.push(b.extra[x])
+            b.a[u] = push_record(b, &words)
+        if !kept:
+            gone[v] = true
+            folded.remove(word(v))
+    if !folded.is_empty():
+        _ := folded.apply(b, &topo)?
+    .Ok(())
+
+# Whether no statement between read `v` and position `last` of its block
+# may change the place it reads.
+fn still(
+    b: &Body,
+    topo: &Topology,
+    v: usize,
+    last: usize,
+    deref: bool,
+    gone: &List[bool],
+    mark: &List[u32],
+) -> bool:
+    members := usize(b.a[usize(topo.blk[v])]) + 1
+    calm := match view(b, b.a[v]).local():
+        .Some(l) => !deref && unreached(b, l, v, usize(b.extra[members + last]), mark)
+        .None => false
+    if calm:
+        return true
+    for k in usize(topo.pos[v]) + 1..last:
+        s := usize(b.extra[members + k])
+        if !gone[s] && mark[s] != word(v) && !inert(b, s):
+            return false
+    true
+
+tests:
+    it("folds a chain of reads into one place"):
+        let mut t = builder(1, 0)
+        block := t.open_block()
+        l := t.local(u32(I32), 0, 0, 0)
+        r := t.get(l, READ_COPY, u32(I32), 0)
+        h := t.field(r, 1, READ_COPY, u32(I32), 0)
+        x := t.field(h, 2, READ_COPY, u32(I32), 0)
+        root := t.close_block(block, x, u32(I32), 0)
+        let mut b = t.finish(root, &[], &[]).unwrap()
+        root_places(&mut b).unwrap()
+        assert_equal(b.len(), 2)
+        assert_equal(b.decode_place(b.a[0]).unwrap().text(), "[\$$l .1 .2]")
+
+    it("keeps a read apart from its use when a store of the local stands between"):
+        let mut t = builder(1, 0)
+        block := t.open_block()
+        l := t.local(u32(I32), 0, 0, 0)
+        r := t.get(l, READ_COPY, u32(I32), 0)
+        one := t.const_value(u32(I32), 1)
+        t.set(l, one, 0)
+        x := t.field(r, 1, READ_COPY, u32(I32), 0)
+        root := t.close_block(block, x, u32(I32), 0)
+        let mut b = t.finish(root, &[], &[]).unwrap()
+        root_places(&mut b).unwrap()
+        assert_equal(b.len(), 4)
+
+    it("keeps the read of a pointer whose memory is read"):
+        let mut t = builder(1, 0)
+        block := t.open_block()
+        l := t.local(u32(I32), 0, 0, 0)
+        p := t.get(l, READ_COPY, u32(I32), 0)
+        at := t.record(&[ROOT_PTR, p])
+        x := t.emit(READ, at, READ_COPY, u32(I32), 0)
+        root := t.close_block(block, x, u32(I32), 0)
+        let mut b = t.finish(root, &[], &[]).unwrap()
+        root_places(&mut b).unwrap()
+        assert_equal(b.len(), 3)

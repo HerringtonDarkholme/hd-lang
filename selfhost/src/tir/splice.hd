@@ -1,0 +1,453 @@
+## The rebuild of a body after a pass: a port of `hd_tir::own::splice` and
+## of the renumbering in `hd_tir::ir::copy`. A pass records its edits, each
+## a new instruction before a position of a block, a deletion, or an
+## operand that names an edit; [`Edits.apply`] then splices them all in at
+## once. A body keeps its instructions in evaluation order, a block's
+## members before the block, so an edit takes the column position before
+## the first instruction of the statement it precedes, and every word that
+## names an instruction is renumbered once, found by the operand schema.
+##
+## Cost: one pass over the columns and the operand words, and a sort of
+## the edits.
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    INLINED,
+    L_PARAM,
+    ROOT_PTR,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.slots.{Loc, Operand, slots}
+use pkg.tir.tag.{BLOCK, DROP, FLAG_CLEAR, FLAG_SET, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, PRIM}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, VOID}
+
+## A new instruction before member `pos` of `block`; the member count means
+## its end. Its operands use the old body's numbers, and edit `k` is
+## `old length + k`.
+pub struct Insert:
+    pub block: u32
+    pub pos: u32
+    pub tag: u8
+    pub a: u32
+    pub b: u32
+    pub ty: u32
+    pub syn: u32
+
+## An operand that is to name an edit's value.
+struct Rewrite:
+    inst: u32
+    at: Loc
+    edit: u32
+
+## The edits of one body.
+pub struct Edits:
+    pub inserts: List[Insert] = []
+    rewrites: List[Rewrite] = []
+    removed: List[u32] = []
+
+pub fn edits() -> Edits:
+    Edits {}
+
+# The first position at or after `pos` of a block that is no `LoanClose`
+# or `OwnLoans`, once for each position asked.
+struct PastCloses:
+    known: Map[(u32, u32), u32] = {}
+
+impl PastCloses:
+    fn find(&mut self, b: &Body, block: u32, pos: u32) -> u32:
+        key := (block, pos)
+        match self.known.get(&key).copied():
+            .Some(p) => return p
+            .None => pass
+        at := usize(b.a[usize(block)]) + 1
+        n := b.record_len(b.a[usize(block)])
+        let p = usize(pos)
+        while p < n && ends_loans(b.tags[usize(b.extra[at + p])]):
+            p += 1
+        self.known[key] = word(p)
+        word(p)
+
+fn ends_loans(tag: u8) -> bool:
+    tag == LOAN_CLOSE || tag == OWN_LOANS
+
+# The call anchor of the inlined copy anchor `a` names; `NONE` for the
+# body's own instructions.
+fn frame(b: &Body, a: u32) -> u32:
+    if a == NONE || a & INLINED == 0:
+        return NONE
+    at := a & ~INLINED
+    k := b.inlined.frames.partition_point(fn(f: &(u32, u32, u32, u32)) -> bool: f._0 <= at)
+    if k == 0: NONE else: b.inlined.frames[k - 1]._3
+
+impl Edits:
+    pub fn insert(&mut self, edit: Insert) -> u32:
+        self.inserts.push(edit)
+        word(self.inserts.len() - 1)
+
+    ## Points operand `at` of instruction `inst` at edit `edit`'s value.
+    pub fn rewrite(&mut self, inst: u32, at: Loc, edit: u32) -> void:
+        self.rewrites.push(Rewrite { inst, at, edit })
+
+    ## Deletes statement `inst`, which no instruction uses.
+    pub fn remove(&mut self, inst: u32) -> void:
+        self.removed.push(inst)
+
+    pub fn is_empty(&self) -> bool:
+        self.inserts.is_empty() && self.removed.is_empty()
+
+    ## Splices the edits into `b`, whose block structure is `topo`, and
+    ## renumbers it: the new number of each old instruction, then of each
+    ## edit; `NONE` for a deleted one. An error is a malformed edit or
+    ## operand, a compiler bug.
+    pub fn apply(self, b: &mut Body, topo: &Topology) -> Result[List[u32], string]:
+        let mut inserts = self.inserts
+        let mut removed = self.removed
+        n := b.len()
+        if inserts.is_empty() && removed.is_empty():
+            return .Ok([for i in 0..n => word(i)])
+        for ed in &inserts:
+            blk := usize(ed.block)
+            if b.tags.get(blk) != .Some(BLOCK) || usize(ed.pos) > b.record_len(b.a[blk]):
+                return .Err("invalid insertion position ${ed.pos} in block %${ed.block}")
+        dead := deleted(b, &mut removed)
+        # A `Drop` inserted where `LoanClose`s stand goes after them: they
+        # end loans on what it may release.
+        let mut past = PastCloses {}
+        for k in 0..inserts.len():
+            if inserts[k].tag == DROP:
+                inserts[k].pos = past.find(b, inserts[k].block, inserts[k].pos)
+        # Each edit's column position: before the first instruction of the
+        # statement it precedes, or after a block's last statement.
+        let mut anchor: List[(u32, u32)] = List::with_capacity(inserts.len())
+        for e in 0..inserts.len():
+            blk := usize(inserts[e].block)
+            at := usize(b.a[blk]) + 1
+            pos := usize(inserts[e].pos)
+            len := b.record_len(b.a[blk])
+            column := if pos < len:
+                topo.first[usize(b.extra[at + pos])]
+            else if len > 0:
+                b.extra[at + len - 1] + 1
+            else:
+                topo.first[blk]
+            anchor.push((column, word(e)))
+        anchor.sort_by_key(fn(x: &(u32, u32)) -> u64: pair_key(x._0, x._1))
+        append(b, &inserts, &mut past)
+        relist(b, topo, &inserts, &removed, &dead, n)
+        for r in &self.rewrites:
+            v := word(n) + r.edit
+            match r.at:
+                .Data(k) =>
+                    if k == 0: b.a[usize(r.inst)] = v else: b.b[usize(r.inst)] = v
+                .Extra(at) => b.extra[at] = v
+        # The new order: each edit before its anchor, in recording order.
+        let mut order: List[u32] = List::with_capacity(b.len())
+        let next: usize = 0
+        for i in 0..n:
+            while next < anchor.len() && usize(anchor[next]._0) == i:
+                order.push(word(n) + anchor[next]._1)
+                next += 1
+            if !dead[i]:
+                order.push(word(i))
+        while next < anchor.len():
+            order.push(word(n) + anchor[next]._1)
+            next += 1
+        reorder(b, &order)
+
+fn pair_key(hi: u32, lo: u32) -> u64:
+    (u64(hi) << 32) | u64(lo)
+
+# The deleted instructions, marked. A deleted loan site takes its loan
+# along: the `LoanBegin` that names it and every `LoanClose` of that
+# begin. Begins come after their site and closes name a begin, so two
+# passes in order find them all.
+fn deleted(b: &Body, removed: &mut List[u32]) -> List[bool]:
+    let mut dead: List[bool] = List::filled(b.len(), false)
+    if removed.is_empty():
+        return dead
+    for x in &*removed:
+        dead[usize(*x)] = true
+    for tag in [LOAN_BEGIN, LOAN_CLOSE]:
+        for i in 0..b.len():
+            if b.tags[i] == tag && !dead[i] && dead.get(usize(b.a[i])) == .Some(true):
+                dead[i] = true
+                removed.push(word(i))
+    dead
+
+# Appends the new instructions, numbered after the old ones. One with a
+# source position that stands before a statement takes the anchor of an
+# instruction at its position in that statement's inlined frame, else the
+# statement's, so a panic it raises names its own line; `LoanClose`s and
+# `OwnLoans` lend no anchor, and one at a block's end keeps none.
+fn append(b: &mut Body, inserts: &List[Insert], past: &mut PastCloses) -> void:
+    anchored := !b.anchors.is_empty() && inserts.any(fn(e: &Insert) -> bool: e.syn != NONE)
+    let mut by_syn: Map[(u32, u32), u32] = {}
+    if anchored:
+        for i in 0..b.len():
+            a := b.anchors[i]
+            if a != NONE && b.syn[i] != NONE:
+                key := (b.syn[i], frame(b, a))
+                if !by_syn.contains_key(&key):
+                    by_syn[key] = a
+    for ed in inserts:
+        let anchor = NONE
+        if anchored && ed.syn != NONE:
+            list := b.a[usize(ed.block)]
+            at := usize(past.find(b, ed.block, ed.pos))
+            if at < b.record_len(list):
+                next := b.anchors[usize(b.extra[usize(list) + 1 + at])]
+                anchor = by_syn.get(&(ed.syn, frame(b, next))).copied().unwrap_or(next)
+        b.tags.push(ed.tag)
+        b.a.push(ed.a)
+        b.b.push(ed.b)
+        b.ty.push(ed.ty)
+        b.syn.push(ed.syn)
+        if !b.anchors.is_empty():
+            b.anchors.push(anchor)
+
+# Writes each block that gains or loses members a new record, the edits
+# numbered from `n`.
+fn relist(
+    b: &mut Body,
+    topo: &Topology,
+    inserts: &List[Insert],
+    removed: &List[u32],
+    dead: &List[bool],
+    n: usize,
+) -> void:
+    let mut per_block: List[u32] = [for e in 0..inserts.len() => word(e)]
+    # A stable sort, so equal positions keep the recording order.
+    per_block.sort_by_key(
+        fn(e: &u32) -> u64: pair_key(inserts[usize(*e)].block, inserts[usize(*e)].pos)
+    )
+    let mut blocks: List[u32] = inserts.map(fn(e: &Insert) -> u32: e.block)
+    for x in removed:
+        blocks.push(topo.blk[usize(*x)])
+    blocks.sort()
+    blocks.dedup()
+    let next: usize = 0
+    for blk in &blocks:
+        at := usize(b.a[usize(*blk)]) + 1
+        len := b.record_len(b.a[usize(*blk)])
+        let mut list: List[u32] = List::with_capacity(len + 1)
+        for p in 0..=len:
+            while next < per_block.len():
+                ed := &inserts[usize(per_block[next])]
+                if ed.block != *blk || (usize(ed.pos) != p && p < len):
+                    break
+                list.push(word(n) + per_block[next])
+                next += 1
+            if p < len:
+                m := b.extra[at + p]
+                if usize(m) >= dead.len() || !dead[usize(m)]:
+                    list.push(m)
+        b.a[usize(*blk)] = push_record(b, &list)
+
+## Appends a record of `words`: its length word's position.
+pub fn push_record(b: &mut Body, words: &List[u32]) -> u32:
+    at := word(b.extra.len())
+    b.extra.push(word(words.len()))
+    for w in words:
+        b.extra.push(*w)
+    at
+
+## Keeps the instructions of `order`, in that order, and renumbers the
+## body: each old instruction's new number, `NONE` when deleted. A kept
+## `LoanClose` of a deleted `LoanBegin` becomes an empty block.
+pub fn reorder(b: &mut Body, order: &List[u32]) -> Result[List[u32], string]:
+    let mut new_of: List[u32] = List::filled(b.len(), NONE)
+    for k in 0..order.len():
+        new_of[usize(order[k])] = word(k)
+    let empty = NONE
+    for old in order:
+        c := usize(*old)
+        if b.tags[c] == LOAN_CLOSE && new_of.get(usize(b.a[c])) == .Some(NONE):
+            if empty == NONE:
+                empty = push_record(b, &[])
+            b.tags[c] = BLOCK
+            b.a[c] = empty
+            b.b[c] = NONE
+            b.ty[c] = VOID
+    permute(&mut b.tags, order)
+    permute(&mut b.a, order)
+    permute(&mut b.b, order)
+    permute(&mut b.ty, order)
+    permute(&mut b.syn, order)
+    if !b.anchors.is_empty():
+        permute(&mut b.anchors, order)
+    renumber(b, &new_of)?
+    .Ok(new_of)
+
+pub fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
+    old := replace(v, List::with_capacity(order.len()))
+    for o in order:
+        v.push(old[usize(*o)])
+
+# Renumbers `b` in place: every operand word, a shared record's once, and
+# every column that names an instruction. A side row whose instruction is
+# deleted goes with it.
+pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
+    let mut seen: List[bool] = List::filled(b.extra.len(), false)
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut ops)
+        # A drop flag statement's path names its root value without using
+        # it; the renumbering maps that name all the same.
+        flag := b.tags[i] == FLAG_SET || b.tags[i] == FLAG_CLEAR
+        if flag && b.a[i] & BARE_LOCAL == 0:
+            root := usize(b.a[i]) + 1
+            kind := b.at(root)
+            if kind == .Some(ROOT_VALUE) || kind == .Some(ROOT_PTR):
+                match b.at(root + 1):
+                    .Some(value) => remap(b, i, .Extra(root + 1), value, new_of, &mut seen)?
+                    .None => pass
+        for op in &ops:
+            remap(b, i, op.at, op.value, new_of, &mut seen)?
+    for k in 0..b.label_inst.len():
+        b.label_inst[k] = moved(new_of, b.label_inst[k])
+    for k in 0..b.sub_root.len():
+        b.sub_root[k] = moved(new_of, b.sub_root[k])
+    # A renumbering keeps the instructions' order, so sorted rows stay so.
+    b.forwarded_reads = pairs(new_of, &b.forwarded_reads)
+    b.tail_calls = [for x in &b.tail_calls if moved(new_of, *x) != NONE => moved(new_of, *x)]
+    b.cancel = [for (at, blk) in &b.cancel => (moved(new_of, at), moved(new_of, blk))]
+    b.exit_tree = [for (sub, blk, up) in &b.exit_tree => (sub, moved(new_of, blk), up)]
+    b.exits = firsts(new_of, &b.exits)
+    b.exits.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
+    b.exit_empty = firsts(new_of, &b.exit_empty)
+    b.exit_empty.sort_by_key(fn(r: &(u32, u32)) -> u64: pair_key(r._0, r._1))
+    # The side rows.
+    b.fallback = firsts(new_of, &b.fallback)
+    b.held_args = pairs(new_of, &b.held_args)
+    let mut borrowed: List[(u32, u32)] = []
+    for (parameter, argument) in &b.inlined.borrowed:
+        if is_const(argument):
+            borrowed.push((parameter, argument))
+        else if moved(new_of, argument) != NONE:
+            borrowed.push((parameter, moved(new_of, argument)))
+    b.inlined.borrowed = borrowed
+    b.loan_slots.retain(fn(s) -> bool: moved(new_of, s.call) != NONE)
+    for k in 0..b.loan_slots.len():
+        b.loan_slots[k].call = moved(new_of, b.loan_slots[k].call)
+    empty_rootless_subs(b)
+    .Ok(())
+
+# A column's word: an instruction's new number; `NONE`, and a word past the
+# body, stay.
+fn moved(new_of: &List[u32], w: u32) -> u32:
+    new_of.get(usize(w)).unwrap_or(w)
+
+# The rows whose first word names a kept instruction, renumbered.
+fn firsts(new_of: &List[u32], rows: &List[(u32, u32)]) -> List[(u32, u32)]:
+    [for (at, x) in rows if moved(new_of, at) != NONE => (moved(new_of, at), x)]
+
+# The rows whose two words both name kept instructions, renumbered.
+fn pairs(new_of: &List[u32], rows: &List[(u32, u32)]) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for (x, y) in rows:
+        row := (moved(new_of, x), moved(new_of, y))
+        if row._0 != NONE && row._1 != NONE:
+            out.push(row)
+    out
+
+# Maps operand `at` of instruction `i`, which holds `value`; a word of
+# `extra` once.
+fn remap(
+    b: &mut Body,
+    i: usize,
+    at: Loc,
+    value: u32,
+    new_of: &List[u32],
+    seen: &mut List[bool],
+) -> Result[void, string]:
+    match at:
+        .Extra(p) =>
+            if seen[p]:
+                return .Ok(())
+            seen[p] = true
+        .Data(_) => pass
+    # A constant's word and `NONE` keep their value.
+    if value & CONST_BIT != 0:
+        return .Ok(())
+    let .Some(new) = new_of.get(usize(value)) else:
+        return .Err("instruction operand %$value out of range while splicing")
+    match at:
+        .Extra(p) => b.extra[p] = new
+        .Data(k) =>
+            if k == 0: b.a[i] = new else: b.b[i] = new
+    .Ok(())
+
+# A sub-body whose root a deletion took went with the `Closure` that made
+# it. It keeps its number as an empty block with no parameters, and its
+# parameter locals stop being parameters, so no pass meets a rootless
+# sub-body. Cost: the sub-bodies, and the emptied ones' parameters.
+fn empty_rootless_subs(b: &mut Body) -> void:
+    let none = NONE
+    for s in 1..b.sub_root.len():
+        if b.sub_root[s] != NONE:
+            continue
+        if none == NONE:
+            none = push_record(b, &[])
+        b.tags.push(BLOCK)
+        b.a.push(none)
+        b.b.push(NONE)
+        b.ty.push(VOID)
+        b.syn.push(NONE)
+        if !b.anchors.is_empty():
+            b.anchors.push(NONE)
+        b.sub_root[s] = word(b.len() - 1)
+        for l in &b.sub_param_locals(s):
+            b.local_flags[usize(*l)] &= ~L_PARAM
+        b.sub_params[s] = (0, 0)
+
+# `n` sums, each of the one before it, and the block that lists them.
+fn chain(n: usize) -> (TirBuilder, u32):
+    let mut t = builder(1, 0)
+    block := t.open_block()
+    let last = t.const_value(u32(I32), 1)
+    for _ in 0..n:
+        last = t.prim(0, &[last, last], u32(I32), 0)
+    root := t.close_block(block, last, u32(I32), 0)
+    (t, root)
+
+tests:
+    it("splices inserts and deletions and renumbers every operand"):
+        let (t, root) = chain(3)
+        let mut b = t.finish(root, &[], &[]).unwrap()
+        # A new instruction before the last sum, which then reads it.
+        let mut e = Edits {}
+        rec := b.b[2]
+        k := e.insert(Insert { block: root, pos: 2, tag: PRIM, a: 1, b: rec, ty: u32(I32), syn: 0 })
+        e.rewrite(root, .Data(1), k)
+        e.remove(2)
+        t2 := topology(&b)
+        new_of := e.apply(&mut b, &t2).unwrap()
+        assert_equal(new_of, [0, 1, NONE, 3, 2])
+        assert_equal(b.record(b.a[3]), [0, 1, 2])
+        assert_equal(b.b[3], 2)
+        assert_equal(b.record(b.b[2]), [1, 1])
+        assert_equal(b.sub_root, [3])
+
+    it("keeps the recording order of edits at one position"):
+        let (t, root) = chain(1)
+        let mut b = t.finish(root, &[], &[]).unwrap()
+        let mut e = Edits {}
+        for op in [5u32, 6, 7]:
+            _ := e.insert(
+                Insert { block: root, pos: 0, tag: PRIM, a: op, b: b.b[0], ty: u32(I32), syn: 0 },
+            )
+        t2 := topology(&b)
+        _ := e.apply(&mut b, &t2).unwrap()
+        assert_equal(b.a.slice(0, 3), [5, 6, 7])
+        let mut bad = Edits {}
+        _ := bad.insert(Insert { block: 0, pos: 0, tag: PRIM, a: 0, b: 0, ty: 0, syn: 0 })
+        t3 := topology(&b)
+        assert(bad.apply(&mut b, &t3).is_err())

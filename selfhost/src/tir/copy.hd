@@ -1,0 +1,504 @@
+## The one copy of a body's instructions into another body, every word
+## renumbered: a port of `hd_tir::ir::copy`. The inliner's copy of a
+## callee and a closure literal's copy both run here, each with its own
+## tables ([`Remap`]). [`pkg.tir.splice`] holds the renumbering in place.
+##
+## What a word names decides how it maps: an instruction or constant word
+## by the operand schema ([`slots`]); a local; a label; a closure's
+## sub-body; a record, copied once a copy; and the side rows that name
+## instructions ([`SideRows`]).
+##
+## Cost: one walk over the copied instructions' words. A record is copied
+## once, found by its source position, and each `extra` word is mapped
+## once, by a mark.
+##
+## Types are kept: a copy that substitutes types maps the body first.
+use std.mem.replace
+use std.ops.Fn
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    CAP_MOVE,
+    CONST_BIT,
+    KIND_FN,
+    LoanSlot,
+    Providers,
+    ROOT_LOCAL,
+    ROOT_PTR,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.anchor
+use pkg.tir.slots.{Loc, Operand, slots}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BLOCK,
+    CLOSURE,
+    FLAG_CLEAR,
+    FLAG_SET,
+    ITEM_REF,
+    OPS_A,
+    OPS_B,
+    OP_BLOCKS,
+    OP_LABEL,
+    OP_META,
+    OP_PLACE,
+    OP_RECORD,
+    OP_VALUES,
+    POISON,
+    PROVIDER_GET,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+## A copy's tables: what each kind of word becomes. `.None` is a word the
+## copy leaves out.
+pub trait Remap:
+    fn inst(&self, w: u32) -> u32?
+    ## Constant row `c`'s row in `out`, which this may append.
+    fn konst(&mut self, out: &mut Body, c: u32) -> u32?
+    fn local(&self, l: u32) -> u32?
+    ## Label `l`'s copy, whose `label_inst` row this may append.
+    fn label(&mut self, out: &mut Body, l: u32) -> u32?
+    ## Where the source's record `w` stands in `out` already, when the
+    ## whole of `extra` was placed there; `.None` copies each record.
+    fn at(&self, w: u32) -> u32?:
+        .None
+    ## Whether block member `m`, which has no copy, may be left out.
+    fn may_drop(&self, m: u32) -> bool:
+        false
+
+## Appends an inlined frame of `callee`, called at anchor `call`, whose
+## rows stand for its body's `rows`, with an origin row for each that is
+## not its own position (`Inlined`).
+pub fn push_frame(out: &mut Body, rows: &List[u32], callee: u32, call: u32) -> void:
+    first := next_frame(out)
+    for k in 0..rows.len():
+        if rows[k] != word(k):
+            out.inlined.origins.push((first + word(k), rows[k]))
+    out.inlined.frames.push((first, word(rows.len()), callee, call))
+
+## The first anchor number no inlined frame of `b` holds.
+pub fn next_frame(b: &Body) -> u32:
+    match b.inlined.frames.last():
+        .Some(f) => f._0 + f._1
+        .None => 0
+
+## Grows `out`'s instruction columns to `len` rows, for a copy to fill.
+pub fn grow(out: &mut Body, len: usize) -> void:
+    out.tags.resize(len, POISON)
+    out.a.resize(len, NONE)
+    out.b.resize(len, NONE)
+    out.ty.resize(len, VOID)
+    out.syn.resize(len, NONE)
+    out.anchors.resize(len, NONE)
+
+# The `extra` words a copy has mapped, from where its records start.
+struct Done:
+    base: usize
+    seen: List[bool] = []
+
+impl Done:
+    # Whether word `at` is mapped for the first time; marks it.
+    fn first(&mut self, at: usize) -> bool:
+        k := at - self.base
+        if self.seen.len() <= k:
+            self.seen.resize(k + 1, false)
+        if self.seen[k]:
+            return false
+        self.seen[k] = true
+        true
+
+fn bad(what: string, w: u32) -> string:
+    "$what $w outside its context"
+
+fn local_of[M < Remap](map: &M, l: u32) -> Result[u32, string]:
+    map.local(l).ok_or("local $l outside its scope")
+
+# The record `w` of `src` in `out`.
+fn record_of[M < Remap](
+    src: &Body,
+    out: &mut Body,
+    map: &M,
+    records: &mut Map[u32, u32],
+    w: u32,
+) -> u32:
+    match map.at(w):
+        .Some(at) => return at
+        .None => pass
+    match records.get(&w).copied():
+        .Some(at) => return at
+        .None => pass
+    at := push_record(out, &src.record(w))
+    records[w] = at
+    at
+
+## Copies the instructions `rows`, each with the row of `out` it takes,
+## whose columns hold those rows already ([`grow`]). Every word is mapped
+## by `map`: first each row's columns and records, then each instruction
+## and constant word, which the operand schema finds in the copied
+## records. An error is a word `map` has no copy for.
+pub fn copy_rows[M < Remap](
+    src: &Body,
+    rows: &List[(u32, u32)],
+    out: &mut Body,
+    map: &mut M,
+) -> Result[void, string]:
+    base := match map.at(0):
+        .Some(at) => usize(at)
+        .None => out.extra.len()
+    let mut done = Done { base }
+    let mut records: Map[u32, u32] = {}
+    for (from, to) in rows:
+        i := usize(from)
+        n := usize(to)
+        tag := src.tags[i]
+        out.tags[n] = tag
+        out.ty[n] = src.ty[i]
+        out.syn[n] = src.syn[i]
+        out.anchors[n] = anchor(src, from)
+        out.a[n] = data_word(
+            src,
+            i,
+            OPS_A[usize(tag)],
+            src.a[i],
+            false,
+            out,
+            map,
+            &mut done,
+            &mut records,
+        )?
+        out.b[n] = data_word(
+            src,
+            i,
+            OPS_B[usize(tag)],
+            src.b[i],
+            true,
+            out,
+            map,
+            &mut done,
+            &mut records,
+        )?
+    let mut ops: List[Operand] = []
+    for (_, to) in rows:
+        match map_slots(out, usize(to), map, &mut done, &mut ops):
+            .Ok(_) => pass
+            .Err(w) => return .Err(bad("instruction", w))
+    .Ok(())
+
+# Data word `w` of source instruction `i` in the copy, its records copied.
+fn data_word[M < Remap](
+    src: &Body,
+    i: usize,
+    op: u8,
+    w: u32,
+    second: bool,
+    out: &mut Body,
+    map: &mut M,
+    done: &mut Done,
+    records: &mut Map[u32, u32],
+) -> Result[u32, string]:
+    tag := src.tags[i]
+    if w == NONE:
+        return .Ok(w)
+    if op == OP_PLACE:
+        if w & BARE_LOCAL != 0:
+            return .Ok(BARE_LOCAL | local_of(map, w & ~BARE_LOCAL)?)
+        at := record_of(src, out, map, records, w)
+        root := usize(at) + 1
+        # A value or pointer root is an instruction, which the schema maps.
+        if out.extra[root] == ROOT_LOCAL && done.first(root + 1):
+            out.extra[root + 1] = local_of(map, out.extra[root + 1])?
+        return .Ok(at)
+    if op == OP_LABEL:
+        return map.label(out, w).ok_or(bad("label", w))
+    if op == OP_META:
+        if tag == ITEM_REF || tag == PROVIDER_GET:
+            return .Ok(record_of(src, out, map, records, w))
+        return .Ok(w)
+    if op == OP_RECORD && tag == CLOSURE:
+        return closure_record(src, i, w, out, map)
+    if op == OP_RECORD && tag == BLOCK:
+        return block_record(src, w, out, map, done)
+    if op == OP_VALUES || op == OP_BLOCKS || op == OP_RECORD:
+        at := record_of(src, out, map, records, w)
+        if second:
+            # A call's provider pairs sit in their own range, which the
+            # record's footer names.
+            match (src.call_footer(i), src.call_providers(i)):
+                (.Some(footer), .Pairs(start, len)) if len > 0 =>
+                    foot := usize(at) + (footer - usize(w))
+                    if done.first(foot + 1):
+                        from := word(out.extra.len())
+                        for k in usize(start)..usize(start + len):
+                            out.extra.push(src.extra[k])
+                        out.extra[foot + 1] = from
+                _ => pass
+        return .Ok(at)
+    .Ok(w)
+
+# A closure's record. Each closure has rows of its own: the passes read a
+# capture's row as that closure's use. The checker's `Move` assumed the
+# one defining closure; each instantiation makes an environment, so it
+# copies.
+fn closure_record[M < Remap](
+    src: &Body,
+    i: usize,
+    w: u32,
+    out: &mut Body,
+    map: &M,
+) -> Result[u32, string]:
+    let mut rec = src.record(w)
+    made := src.is_instantiation(i)
+    first := word(out.cap_local.len())
+    for j in usize(rec[0])..usize(rec[0] + rec[1]):
+        l := local_of(map, src.cap_local[j])?
+        mode := src.cap_mode[j]
+        out.cap_local.push(l)
+        out.cap_mode.push(if made && mode == CAP_MOVE: CAP_COPY else: mode)
+    rec[0] = first
+    if !made:
+        rec.truncate(2)
+    .Ok(push_record(out, &rec))
+
+fn block_record[M < Remap](
+    src: &Body,
+    w: u32,
+    out: &mut Body,
+    map: &M,
+    done: &mut Done,
+) -> Result[u32, string]:
+    n := src.record_len(w)
+    let mut members: List[u32] = List::with_capacity(n)
+    for k in usize(w) + 1..usize(w) + 1 + n:
+        m := src.extra[k]
+        match map.inst(m):
+            .Some(x) => members.push(x)
+            .None =>
+                if !map.may_drop(m):
+                    return .Err(bad("block member", m))
+    # A placed list keeps its place when its length holds.
+    let at: u32 = match map.at(w):
+        .Some(at) if n == members.len() =>
+            for k in 0..n:
+                out.extra[usize(at) + 1 + k] = members[k]
+            at
+        _ => push_record(out, &members)
+    for p in usize(at)..=usize(at) + members.len():
+        _ := done.first(p)
+    .Ok(at)
+
+# Maps every instruction and constant word of row `n` of `b`, each `extra`
+# word once; the error is a word `map` has no entry for.
+fn map_slots[M < Remap](
+    b: &mut Body,
+    n: usize,
+    map: &mut M,
+    done: &mut Done,
+    ops: &mut List[Operand],
+) -> Result[void, u32]:
+    slots(b, n, ops)
+    # A drop flag statement's path names its root value without using it;
+    # a copy maps that name all the same.
+    tag := b.tags[n]
+    if (tag == FLAG_SET || tag == FLAG_CLEAR) && b.a[n] & BARE_LOCAL == 0:
+        root := usize(b.a[n]) + 1
+        kind := b.at(root)
+        if kind == .Some(ROOT_VALUE) || kind == .Some(ROOT_PTR):
+            map_word(b, n, .Extra(root + 1), b.extra[root + 1], map, done)?
+    for op in &*ops:
+        map_word(b, n, op.at, op.value, map, done)?
+    .Ok(())
+
+fn map_word[M < Remap](
+    b: &mut Body,
+    n: usize,
+    at: Loc,
+    w: u32,
+    map: &mut M,
+    done: &mut Done,
+) -> Result[void, u32]:
+    match at:
+        .Extra(p) =>
+            if !done.first(p):
+                return .Ok(())
+        .Data(_) => pass
+    if w == NONE:
+        return .Ok(())
+    let new: u32 = if is_const(w):
+        CONST_BIT | map.konst(b, w & ~CONST_BIT).ok_or(w)?
+    else:
+        map.inst(w).ok_or(w)?
+    match at:
+        .Data(k) =>
+            if k == 0: b.a[n] = new else: b.b[n] = new
+        .Extra(p) => b.extra[p] = new
+    .Ok(())
+
+## Calls `f` with each local instruction `i` names: a place's root, and a
+## closure's captures.
+pub fn local_words(b: &Body, i: usize, f: impl Fn(u32) -> void) -> void:
+    tag := usize(b.tags[i])
+    for (w, op) in [(b.a[i], OPS_A[tag]), (b.b[i], OPS_B[tag])]:
+        if op != OP_PLACE || w == NONE:
+            continue
+        if w & BARE_LOCAL != 0:
+            f(w & ~BARE_LOCAL)
+        else if b.at(usize(w) + 1) == .Some(ROOT_LOCAL):
+            f(b.extra[usize(w) + 2])
+    if b.tags[i] == CLOSURE:
+        rec := usize(b.b[i]) + 1
+        start := usize(b.extra[rec])
+        for k in start..start + usize(b.extra[rec + 1]):
+            f(b.cap_local[k])
+
+## The side rows of a body that name instructions.
+pub struct SideRows:
+    pub borrowed: List[(u32, u32)] = []
+    pub fallback: List[(u32, u32)] = []
+    pub held: List[(u32, u32)] = []
+    pub loan_slots: List[LoanSlot] = []
+
+## `b`'s side rows in `groups` groups, by the group `group` gives the
+## instruction each names. A pending declaration role belongs to the
+## copy's root, group 0.
+pub fn side_groups(b: &Body, groups: usize, group: &List[u32]) -> List[SideRows]:
+    let mut out: List[SideRows] = [for _ in 0..groups => SideRows {}]
+    for row in &b.inlined.borrowed:
+        # `NONE` has the constant bit too.
+        out[if is_const(row._1): 0 else: usize(group[usize(row._1)])].borrowed.push(*row)
+    for row in &b.fallback:
+        out[usize(group[usize(row._0)])].fallback.push(*row)
+    for row in &b.held_args:
+        out[usize(group[usize(row._0)])].held.push(*row)
+    for row in &b.loan_slots:
+        out[usize(group[usize(row.call)])].loan_slots.push(row.clone())
+    out
+
+## `b`'s side rows, taken out of it.
+pub fn take_side(b: &mut Body) -> SideRows:
+    SideRows {
+        borrowed: replace(&mut b.inlined.borrowed, []),
+        fallback: replace(&mut b.fallback, []),
+        held: replace(&mut b.held_args, []),
+        loan_slots: replace(&mut b.loan_slots, []),
+    }
+
+fn kept[M < Remap](map: &M, w: u32) -> u32?:
+    match map.inst(w):
+        .Some(n) if n != NONE => .Some(n)
+        _ => .None
+
+impl SideRows:
+    ## Appends the rows to `out`'s, mapped by `map`; a row whose
+    ## instruction `map` leaves out is dropped. An error is a local `map`
+    ## has no copy for.
+    pub fn copy[M < Remap](&self, out: &mut Body, map: &mut M) -> Result[void, string]:
+        for (parameter, argument) in &self.borrowed:
+            let p = NONE
+            if parameter != NONE:
+                match map.local(parameter):
+                    .Some(l) if l != NONE => p = l
+                    _ => continue
+            let a = NONE
+            if argument != NONE:
+                if is_const(argument):
+                    match map.konst(out, argument & ~CONST_BIT):
+                        .Some(c) => a = CONST_BIT | c
+                        .None => continue
+                else:
+                    match kept(map, argument):
+                        .Some(n) => a = n
+                        .None => continue
+            out.inlined.borrowed.push((p, a))
+        for (i, l) in &self.fallback:
+            match kept(map, i):
+                .Some(n) =>
+                    local := if l == 0: 0 else: local_of(map, l - 1)? + 1
+                    out.fallback.push((n, local))
+                .None => pass
+        for (call, arg) in &self.held:
+            match (kept(map, call), kept(map, arg)):
+                (.Some(c), .Some(a)) => out.held_args.push((c, a))
+                _ => pass
+        for row in &self.loan_slots:
+            match kept(map, row.call):
+                .Some(call) => out.loan_slots.push(LoanSlot { ...row.clone(), call })
+                .None => pass
+        .Ok(())
+
+# Instructions shifted by one, as a copy into a body that holds one row
+# before them; instruction 1 has no copy when `drops`.
+struct Shift:
+    drops: bool
+
+impl Remap for Shift:
+    fn inst(&self, w: u32) -> u32?:
+        if self.drops && w == 1: .None else: .Some(w + 1)
+
+    fn konst(&mut self, _out: &mut Body, c: u32) -> u32?:
+        .Some(c + 10)
+
+    fn local(&self, l: u32) -> u32?:
+        if l == 3: .None else: .Some(l + 5)
+
+    fn label(&mut self, _out: &mut Body, l: u32) -> u32?:
+        .Some(l)
+
+fn empty() -> Body:
+    builder(1, KIND_FN).body.clone()
+
+# A root block of three calls, with a fallback and a held-argument row
+# naming each.
+fn calls() -> Body:
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    for _ in 0..3:
+        _ := t.call(&.Item(7, 0), &[], &Providers.None, VOID, NONE)
+    root := t.close_block(block, NONE, VOID, NONE)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    for i in 0..3:
+        b.fallback.push((word(i), 0))
+        b.held_args.push((word(i), word(i)))
+    b
+
+tests:
+    it("copies each record once and maps each of its words once"):
+        src := calls()
+        let mut out = empty()
+        grow(&mut out, src.len() + 1)
+        rows := [for i in 0..src.len() => (word(i), word(i) + 1)]
+        let mut map = Shift { drops: false }
+        assert(copy_rows(&src, &rows, &mut out, &mut map).is_ok())
+        side := &side_groups(&src, 1, &[0, 0, 0, 0])[0]
+        assert(side.copy(&mut out, &mut map).is_ok())
+        assert_equal(out.record(out.a[src.len()]), [1, 2, 3])
+        assert_equal(out.fallback.clone(), [(1, 0), (2, 0), (3, 0)])
+        assert_equal(out.held_args.clone(), [(1, 1), (2, 2), (3, 3)])
+        # A second copy has records of its own.
+        first := out.extra.len()
+        assert(copy_rows(&src, &rows, &mut out, &mut map).is_ok())
+        assert_equal(out.extra.len(), 2 * first)
+
+    it("keeps a borrow's role and its exact source"):
+        let mut src = calls()
+        constant := CONST_BIT | 1
+        src.inlined.borrowed = [
+            (0, 0),
+            (1, NONE),
+            (2, constant),
+            (3, 0),
+            (NONE, 2),
+            (4, 1),
+            (3, NONE),
+        ]
+        let mut out = empty()
+        let mut map = Shift { drops: true }
+        for group in &side_groups(&src, 2, &[0, 1, 0, 1]):
+            assert(group.copy(&mut out, &mut map).is_ok())
+        assert_equal(out.inlined.borrowed, [(5, 1), (6, NONE), (7, CONST_BIT | 11), (NONE, 3)])

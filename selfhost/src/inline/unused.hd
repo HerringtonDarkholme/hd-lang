@@ -1,0 +1,320 @@
+## Deletes calls and constructors with no effect whose result nothing
+## uses, with the locals, coercions and scopes that only carry it: a port
+## of `hd_opt::unused`. A local is a carrier when the body only reads and
+## stores all of it, by name, and every store forwards a quiet result.
+## Demand then flows back from every other use through the carriers.
+##
+## Cost: the instructions, operand words and locals; each carrier and each
+## value enters a worklist once.
+use std.mem.replace
+use std.ops.Fn
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_CAPTURED,
+    L_PARAM,
+    is_const,
+    word,
+    KIND_FN,
+    L_ASSIGNED,
+    L_READ,
+    Providers,
+    READ_COPY,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.{is_value, local_read}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    C_IDENTITY,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    NEW_VARIANT,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    READ,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.view
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, NEVER, VOID}
+
+# What a value comes from: nothing known (`NONE`), a quiet call or
+# constructor, or a read of the local of that number.
+let QUIET: u32 = 0xFFFFFFFE
+
+struct Census:
+    carrier: List[bool]
+    # Per block the one instruction its value comes from, and whether it
+    # has another way out.
+    incoming: List[u32]
+    blocked: List[bool]
+    lent: List[bool]
+
+fn census(b: &Body) -> Census:
+    n := b.len()
+    let mut c = Census {
+        carrier: [for f in &b.local_flags => *f & (L_PARAM | L_CAPTURED) == 0],
+        incoming: List::filled(n, NONE),
+        blocked: List::filled(n, false),
+        lent: List::filled(n, false),
+    }
+    for l in &b.cap_local:
+        c.carrier[usize(*l)] = false
+    for i in 0..n:
+        tag := b.tags[i]
+        first := b.a[i]
+        tail := b.b[i]
+        if tag == BLOCK && tail != NONE:
+            if c.incoming[i] != NONE:
+                c.blocked[i] = true
+            c.incoming[i] = word(i)
+        else if tag == BREAK:
+            target := usize(b.label_inst[usize(first)])
+            if c.incoming[target] != NONE || tail == NONE:
+                c.blocked[target] = true
+            c.incoming[target] = word(i)
+        else if tag == LOAN_BEGIN && usize(first) < n:
+            c.lent[usize(first)] = true
+        for (op, w) in [(OPS_A[usize(tag)], first), (OPS_B[usize(tag)], tail)]:
+            if op != OP_PLACE || w == NONE:
+                continue
+            match view(b, w).local():
+                .Some(l) =>
+                    if w & BARE_LOCAL == 0 || (tag != READ && tag != STORE):
+                        c.carrier[usize(l)] = false
+                .None => pass
+    c
+
+# Where each value comes from, once for each: a coercion copies its
+# operand's, which stands before it, as rustc's `ssa` pass keeps one
+# representative for a copy class.
+struct Origins:
+    sources: List[u32]
+    # The operand whose value the instruction gives, or `NONE`.
+    forwarded: List[u32]
+    # The scope a `Break` or block tail gives its value to.
+    owner: List[u32]
+
+fn origins(b: &Body, c: &Census, quiet: impl Fn(&Body, usize) -> bool) -> Origins:
+    n := b.len()
+    let mut o = Origins {
+        sources: List::filled(n, NONE),
+        forwarded: List::filled(n, NONE),
+        owner: List::filled(n, NONE),
+    }
+    for i in 0..n:
+        tag := b.tags[i]
+        if b.same_value_coercion(i):
+            o.forwarded[i] = b.a[i]
+            o.sources[i] = o.sources.get(usize(b.a[i])).unwrap_or(NONE)
+        else if (
+            tag == SCOPE
+            && b.record_len(b.b[i]) == 0
+            && !c.lent[i]
+            && b.ty[i] != VOID
+            && b.ty[i] != NEVER
+        ):
+            # A suite-free scope with one incoming result is a block
+            # parameter with one argument: its control flow stays, and the
+            # argument is demanded only through the result.
+            block := usize(b.a[i])
+            at := usize(c.incoming[block])
+            if c.blocked[block] || at >= i:
+                continue
+            value := usize(b.b[at])
+            if value >= i || c.lent[value]:
+                continue
+            o.owner[at] = word(i)
+            o.forwarded[i] = word(value)
+            o.sources[i] = o.sources[value]
+        else if tag == CALL || tag == NEW_VARIANT:
+            if quiet(b, i):
+                o.sources[i] = QUIET
+        else:
+            o.sources[i] = local_read(b, i).unwrap_or(NONE)
+    o
+
+impl Origins:
+    # Value `v`'s source; `NONE` for one read from a local that is no
+    # carrier.
+    fn source(&self, carrier: &List[bool], v: u32) -> u32:
+        s := self.sources.get(usize(v)).unwrap_or(NONE)
+        if s < QUIET && !carrier[usize(s)]: NONE else: s
+
+# The local that `Store` `i` writes whole, by name.
+fn stored(b: &Body, i: usize) -> u32:
+    if b.tags[i] == STORE && b.a[i] & BARE_LOCAL != 0: b.a[i] & ~BARE_LOCAL else: NONE
+
+# A store of anything but a quiet result makes its local an ordinary one,
+# and so every local a read of it was stored into.
+fn lose_carriers(b: &Body, o: &Origins, carrier: &mut List[bool]) -> void:
+    let mut fed: List[List[u32]] = [for _ in 0..carrier.len() => []]
+    let mut lost: List[u32] = []
+    for i in 0..b.len():
+        l := stored(b, i)
+        if l == NONE || !carrier[usize(l)]:
+            continue
+        s := o.source(&*carrier, b.b[i])
+        if s == NONE:
+            lost.push(l)
+        else if s != QUIET:
+            fed[usize(s)].push(l)
+    while !lost.is_empty():
+        l := usize(lost.pop().unwrap_or(0))
+        if carrier[l]:
+            carrier[l] = false
+            lost.append(&mut fed[l])
+
+## Deletes every quiet call or constructor, as `quiet` says, that no
+## remaining instruction uses, the reads, stores and coercions that only
+## carry its result, and the loans of those reads. Whether it deleted
+## anything.
+pub fn drop_unused(b: &mut Body, quiet: impl Fn(&Body, usize) -> bool) -> bool:
+    n := b.len()
+    let mut c = census(b)
+    o := origins(b, &c, quiet)
+    lose_carriers(b, &o, &mut c.carrier)
+    # Demand: a used read demands its local, a demanded local each value
+    # stored into it, a used coercion or scope its incoming value.
+    let mut used: List[bool] = List::filled(n, false)
+    let mut wanted: List[bool] = List::filled(b.local_ty.len(), false)
+    let mut into: List[List[u32]] = [for _ in 0..b.local_ty.len() => []]
+    let mut work: List[u32] = []
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        l := stored(b, i)
+        into_carrier := l != NONE && c.carrier[usize(l)]
+        forwards := o.forwarded[i] != NONE || o.source(&c.carrier, o.owner[i]) != NONE
+        if b.tags[i] == LOAN_BEGIN && o.forwarded.get(usize(b.a[i])).unwrap_or(NONE) != NONE:
+            work.push(b.a[i])
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if !is_value(&op.slot) || is_const(op.value):
+                continue
+            if into_carrier:
+                into[usize(l)].push(op.value)
+            else if !forwards:
+                work.push(op.value)
+    while !work.is_empty():
+        i := usize(work.pop().unwrap_or(0))
+        if i >= n || replace(&mut used[i], true):
+            continue
+        if o.forwarded[i] != NONE:
+            work.push(o.forwarded[i])
+        match local_read(b, i):
+            .Some(l) if c.carrier[usize(l)] =>
+                if !replace(&mut wanted[usize(l)], true):
+                    work.append(&mut into[usize(l)])
+            _ => pass
+    # Delete what nothing demands: the carriers' values and stores, and
+    # the loans their reads began.
+    let mut gone: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        l := stored(b, i)
+        tag := b.tags[i]
+        gone[i] = if l != NONE:
+            c.carrier[usize(l)] && !wanted[usize(l)]
+        else:
+            (
+                !used[i]
+                && (tag == CALL || tag == NEW_VARIANT || tag == READ || o.forwarded[i] != NONE)
+                && o.source(&c.carrier, word(i)) != NONE
+            )
+    for i in 0..n:
+        if b.tags[i] == LOAN_BEGIN || b.tags[i] == LOAN_CLOSE:
+            if gone.get(usize(b.a[i])) == .Some(true):
+                gone[i] = true
+    if !gone.contains(&true):
+        return false
+    empty := push_record(b, &[])
+    for i in 0..n:
+        if !gone[i]:
+            continue
+        if b.tags[i] == SCOPE:
+            block := usize(b.a[i])
+            b.b[usize(c.incoming[block])] = NONE
+            b.ty[i] = VOID
+            if b.ty[block] != NEVER:
+                b.ty[block] = VOID
+            continue
+        b.tags[i] = BLOCK
+        b.a[i] = empty
+        b.b[i] = NONE
+        b.ty[i] = VOID
+    true
+
+let INT: u32 = u32(I32)
+
+# `$0 = f7(); [$0 = f8();] $1 = $0; r = $1; loan(r); 7`, or `r` as the
+# value; `$0`'s read passes a coercion when `coerced`.
+fn record(returned: bool, shared: bool, coerced: bool) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    first := t.local(INT, 0, L_READ | L_ASSIGNED, 1)
+    second := t.local(INT, 1, L_READ | L_ASSIGNED, 1)
+    made := t.call(&.Item(7, 0), &[], &Providers.None, INT, 1)
+    t.set(first, made, 1)
+    if shared:
+        other := t.call(&.Item(8, 0), &[], &Providers.None, INT, 1)
+        t.set(first, other, 1)
+    let copied = t.get(first, READ_COPY, INT, 1)
+    if coerced:
+        copied = t.coerce(C_IDENTITY, NONE, copied, INT, 1)
+    t.set(second, copied, 1)
+    read := t.get(second, READ_COPY, INT, 1)
+    begin := t.emit(LOAN_BEGIN, read, 0, VOID, 1)
+    _ := t.emit(LOAN_CLOSE, begin, NONE, VOID, 1)
+    value := if returned: read else: t.const_value(INT, 7)
+    root := t.close_block(block, value, INT, 1)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
+fn is_seven(b: &Body, i: usize) -> bool:
+    match b.callee(i):
+        .Some(.Item(def, _)) => def == 7
+        _ => false
+
+# `n` coercions of a quiet call's result, the last one unused.
+fn coercions(n: usize) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    let v = t.call(&.Item(7, 0), &[], &Providers.None, INT, 1)
+    for _ in 0..n:
+        v = t.coerce(C_IDENTITY, NONE, v, INT, 1)
+    root := t.close_block(block, NONE, VOID, 1)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
+tests:
+    it("deletes an unread record with its copies and loans"):
+        let mut b = record(false, false, false)
+        assert(drop_unused(&mut b, is_seven))
+        for i in 0..b.len():
+            assert(b.tags[i] == BLOCK)
+        assert_equal(verify_checked(&b).len(), 0)
+
+    it("keeps every carrier of a record something reads"):
+        for (returned, shared, coerced) in [
+            (true, false, false),
+            (false, true, false),
+            (false, true, true),
+        ]:
+            let mut b = record(returned, shared, coerced)
+            before := b.tags.clone()
+            assert(!drop_unused(&mut b, is_seven))
+            assert_equal(b.tags, before)
+
+    it("deletes a deep chain of coercions"):
+        let mut b = coercions(20000)
+        assert(drop_unused(&mut b, is_seven))
+        assert(!b.tags.contains(&CALL))
