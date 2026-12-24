@@ -125,7 +125,7 @@ mod recorder {
         for _ in 0..r.count() {
             r.u32();
             r.u32();
-            r.u8();
+            r.u32();
             for _ in 0..r.count() {
                 for _ in 0..r.count() {
                     r.u32();

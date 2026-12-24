@@ -126,7 +126,7 @@ pub fn layout(bytes: List[u8]) -> string?:
     for _ in 0..r.count():
         ty := t.ty(r.u32())?
         strip := t.ty(r.u32())?
-        flags := r.u8()
+        flags := r.u32()
         n := r.count()
         let mut variants: List[List[u32]] = List::with_capacity(n)
         for _ in 0..n:

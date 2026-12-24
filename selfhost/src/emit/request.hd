@@ -9,6 +9,7 @@
 use pkg.emit.codec.{In, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
 use pkg.emit.sym.Reason
+use pkg.emit.unit.Address
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.Body
 use pkg.tir.wire.read_body
@@ -17,7 +18,7 @@ use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 2
+pub let VERSION: u32 = 4
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -75,6 +76,9 @@ pub struct Callee:
     pub args: List[u32]
     pub params: List[u32]
     pub row: List[u32]
+    ## Whether its worker takes each parameter, then gives its result, by
+    ## address; empty when it has the leaf ABI alone.
+    pub by_address: List[bool]
 
 ## What a call reaches: an instance by its position among the link's
 ## callees, an intrinsic at its type arguments, or a builtin operation at
@@ -114,6 +118,8 @@ pub struct Inst:
     pub ret: u32
     pub args: List[u32]
     pub row: List[u32]
+    ## As [`Callee.by_address`].
+    pub by_address: List[bool]
     pub calls: Map[u32, Target]
 
 ## One link's request.
@@ -121,14 +127,16 @@ pub struct Link:
     pub options: u32
     ## The instances floating power, remainder and `f32` power call.
     pub float_ops: List[Hash128?]
+    ## The instance that retains any address.
+    pub retain: Hash128
     ## The pool, the type answers and the layouts.
     pub cx: Cx
     pub paths: Paths
     bodies: List[List[u8]]
-    pub boundaries: List[Boundary]
+    pub boundaries: List[*Boundary]
     pub callees: List[Callee]
     ## The top-level bindings that live in memory.
-    pub addressed: Map[Hash128, bool]
+    pub addressed: Map[Hash128, Address]
     pub insts: List[Inst]
 
 impl Inst:
@@ -145,6 +153,7 @@ impl Inst:
             ret,
             args: [],
             row: [],
+            by_address: [],
             calls: {},
         }
 
@@ -154,6 +163,7 @@ impl Link:
         Link {
             options: 0,
             float_ops: [.None, .None, .None],
+            retain: Hash128 { lo: 0, hi: 0 },
             cx,
             paths,
             bodies: [],
@@ -183,6 +193,9 @@ impl Asked:
         for _ in 0..n:
             out.push(self.i.ty()?)
         .Some(out)
+
+    fn flags(&mut self) -> List[bool]:
+        [for _ in 0..self.i.r.count() => self.i.r.u8() != 0]
 
     fn def(&mut self) -> u32?:
         self.defs.get(usize(self.i.r.u32()))
@@ -217,7 +230,8 @@ impl Asked:
         args := self.tys()?
         params := self.tys()?
         row := self.tys()?
-        .Some(Callee { key, item, flags, promoted, args, params, row })
+        by_address := self.flags()
+        .Some(Callee { key, item, flags, promoted, args, params, row, by_address })
 
     fn call(&mut self) -> Call?:
         ret := self.i.ty()?
@@ -264,11 +278,12 @@ impl Asked:
         ret := self.i.ty()?
         args := self.tys()?
         row := self.tys()?
+        by_address := self.flags()
         let mut calls: Map[u32, Target] = {}
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
             calls[at] = self.target()?
-        .Some(Inst { key, name, body, sub, flags, lends, boundary, ret, args, row, calls })
+        .Some(Inst { key, name, body, sub, flags, lends, boundary, ret, args, row, by_address, calls })
 
 ## The rows of `t` that a list names, a type each.
 fn named(i: &mut In, t: &Tables) -> List[u32]?:
@@ -299,11 +314,12 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     let mut float_ops: List[Hash128?] = []
     for _ in 0..3:
         float_ops.push(read(&mut a.i)?)
+    retain := a.i.r.hash()
     let mut env = new_env()
     for _ in 0..a.i.r.count():
         ty := a.i.ty()?
         strip := a.i.ty()?
-        flags := a.i.r.u8()
+        flags := a.i.r.u32()
         let mut variants: List[List[u32]] = []
         for _ in 0..a.i.r.count():
             variants.push(a.tys()?)
@@ -312,19 +328,20 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     let mut bodies: List[List[u8]] = []
     for _ in 0..a.i.r.count():
         bodies.push(a.i.r.blob())
-    let mut boundaries: List[Boundary] = []
+    let mut boundaries: List[*Boundary] = []
     for _ in 0..a.i.r.count():
-        boundaries.push(a.boundary()?)
+        boundaries.push(box(a.boundary()?))
     let mut callees: List[Callee] = []
     for _ in 0..a.i.r.count():
         callees.push(a.callee()?)
-    let mut addressed: Map[Hash128, bool] = {}
+    let mut addressed: Map[Hash128, Address] = {}
     for _ in 0..a.i.r.count():
-        addressed[a.i.r.hash()] = true
+        h := a.i.r.hash()
+        addressed[h] = read(&mut a.i)?
     let mut insts: List[Inst] = []
     for _ in 0..a.i.r.count():
         insts.push(a.inst()?)
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
     cx := new_cx(pool, env, options & WASM64 != 0)
-    .Some(Link { options, float_ops, cx, paths, bodies, boundaries, callees, addressed, insts })
+    .Some(Link { options, float_ops, retain, cx, paths, bodies, boundaries, callees, addressed, insts })

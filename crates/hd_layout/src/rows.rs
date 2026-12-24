@@ -16,7 +16,7 @@ pub struct Row {
     pub ty: Ty,
     pub strip: Ty,
     /// [`flags`] bits.
-    pub flags: u8,
+    pub flags: u32,
     pub variants: Vec<Vec<Ty>>,
     pub fields: Vec<Ty>,
 }
@@ -24,19 +24,33 @@ pub struct Row {
 /// The bits of [`Row::flags`].
 pub mod flags {
     /// A declared type whose std kind is `Suspend`.
-    pub const SUSPEND: u8 = 1;
+    pub const SUSPEND: u32 = 1;
     /// A `std.simd` `Simd`.
-    pub const SIMD: u8 = 2;
+    pub const SIMD: u32 = 2;
     /// A `std.simd` `Mask`.
-    pub const MASK: u8 = 4;
+    pub const MASK: u32 = 4;
     /// A declared type that implements `std.rt.Drop`.
-    pub const DROP: u8 = 8;
+    pub const DROP: u32 = 8;
     /// The A1 class reference (`hd_mono::is_class_ref`).
-    pub const CLASS_REF: u8 = 16;
+    pub const CLASS_REF: u32 = 16;
     /// An enum or a sum: [`super::Row::variants`] holds its payloads.
-    pub const ENUM: u8 = 32;
+    pub const ENUM: u32 = 32;
     /// Reached only as a reference's target: its strip is its one answer.
-    pub const SHALLOW: u8 = 64;
+    pub const SHALLOW: u32 = 64;
+    /// A declared newtype: its one field is its value.
+    pub const NEWTYPE: u32 = 1 << 7;
+    /// How a function value takes an input of the type
+    /// (`ProgramEnv::function_input`): the callee owns its counts, the
+    /// native owner transfers, and it holds a thin reference.
+    pub const INPUT_OWNED: u32 = 1 << 8;
+    pub const INPUT_TRANSFER: u32 = 1 << 9;
+    pub const INPUT_THIN: u32 = 1 << 10;
+    /// A counted object of the type can be part of a reference cycle; a
+    /// value of it can hold one; its release may reach its own glue again.
+    /// The backend that asks for the rows answers these.
+    pub const CYCLE_OBJECT: u32 = 1 << 11;
+    pub const CYCLE_VALUE: u32 = 1 << 12;
+    pub const RECURSIVE: u32 = 1 << 13;
 }
 
 /// One type's answers, and the types they name that the layout reads
@@ -63,6 +77,17 @@ fn row(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, shallow: bool) -> (Row, V
     if let TyData::Ref { inner, .. } = pool.get(t) {
         next.push((inner, true));
     }
+    let input = env.function_input(t);
+    for (on, bit) in [
+        (
+            input.mode == hd_tir::own::ParameterMode::Owned,
+            flags::INPUT_OWNED,
+        ),
+        (input.transfer, flags::INPUT_TRANSFER),
+        (input.thin, flags::INPUT_THIN),
+    ] {
+        row.flags |= if on { bit } else { 0 };
+    }
     if let TyData::Adt(id, args) = pool.get(t) {
         if let AdtId::Declared(def) = id {
             if env.std_kind(def) == StdKind::Suspend {
@@ -72,6 +97,9 @@ fn row(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, shallow: bool) -> (Row, V
                 Some(Vector::Simd) => row.flags |= flags::SIMD,
                 Some(Vector::Mask) => row.flags |= flags::MASK,
                 None => {}
+            }
+            if env.newtype_base(def).is_some() {
+                row.flags |= flags::NEWTYPE;
             }
             if env.has_drop(def) {
                 row.flags |= flags::DROP;
@@ -129,7 +157,7 @@ pub fn write(rows: &[Row], w: &mut Writer, ty: &mut dyn FnMut(Ty) -> Option<u32>
     for r in rows {
         w.u32(ty(r.ty)?);
         w.u32(ty(r.strip)?);
-        w.u8(r.flags);
+        w.u32(r.flags);
         w.len_of(&r.variants);
         for v in &r.variants {
             w.len_of(v);

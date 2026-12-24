@@ -21,10 +21,17 @@ use pkg.emit.chain.{Chain, Chains, chain, find_runs, tables}
 use pkg.emit.code.{Code, V128, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
-use pkg.emit.layout.TRACKED
+use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.layout.{COUNTED, TRACKED}
+use pkg.emit.own
+use pkg.emit.own.Facts
+use pkg.emit.place
+use pkg.emit.place.Lazy
+use pkg.emit.value
 use pkg.emit.op
 use pkg.emit.request.{
     ADAPTER,
+    Boundary,
     CHECKED,
     COINDUCTIVE,
     COLD,
@@ -42,7 +49,7 @@ use pkg.emit.request.{
     WASM64,
     read_link,
 }
-use pkg.emit.sym.{Global, Sym}
+use pkg.emit.sym.{Global, Reason, Sym}
 use pkg.emit.unit.{Site, Unit}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -56,26 +63,31 @@ use pkg.tir.body.{
     L_PARAM,
     Proj,
     READ_BORROW,
+    READ_MOVE,
+    RETURN_BORROWED,
+    RETURN_CANCELLED,
     is_const,
 }
-use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
-use pkg.tir.tag.{COERCIONS, INTRINSIC_OPS, I_PARAM_OWNED, TAG_NAMES}
+use pkg.tir.tag.{COERCIONS, INTRINSIC_OPS, I_EMPTY, I_PARAM_OWNED, TAG_NAMES}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, STRING}
 use pkg.types.wire.{table_writer, writer}
 
 ## A branch target of the code being written.
 @derive(Eq, Hash)
-enum Ctl:
+pub enum Ctl:
     ## The end of the block or loop an instruction opened.
     Brk(at: u32)
     ## The start of a loop.
     Cont(at: u32)
+    ## The function's one exit, and a node of its exit chains.
+    Exit
+    ExitNode(at: u32)
     Plain
 
 ## What is left to do, last first (`control::Task`).
-enum Task:
+pub enum Task:
     Block(blk: u32, dest: u32)
     EndBlock(blk: u32, dest: u32, tail: u32, labelled: bool)
     Inst(i: u32)
@@ -107,14 +119,33 @@ pub struct Em:
     ## (`types.arith.release`, `module.rt.std-only`).
     pub wraps: bool
     ## Each value's Wasm locals, and each TIR local's, once made.
-    vals: Map[u32, List[u32]]
-    locals: Map[u32, List[u32]]
-    ## Whether some use takes a value whole; empty until a borrow asks.
-    whole: List[bool]
+    pub vals: Map[u32, List[u32]]
+    pub locals: Map[u32, List[u32]]
+    ## What the body says of itself, by its place in the request.
+    facts_of: Map[u32, *Facts]
+    pub facts: *Facts
+    pub counts: Counts
+    ## Whether the function holds a counted value anywhere, and so leaves
+    ## by its one exit; the locals its result waits in there; and where
+    ## each way out branches to a node of the exit chains.
+    pub counting: bool
+    pub ret: List[u32]
+    pub entered: List[(usize, usize)]
+    pub boundary: *Boundary
+    ## The operands whose counts moved into the instruction that reads
+    ## them, the values and locals that hold a loan and so no count, and
+    ## the local references that own the object they name (`emit/count.rs`).
+    pub moved: Map[u32, bool]
+    pub loans: Map[u32, bool]
+    pub loan_locals: Map[u32, u32]
+    pub owned_refs: Map[u32, bool]
+    pub owned_locals: Map[u32, bool]
+    ## The enums read in place (`place.Lazy`).
+    pub lazies: Map[u32, Lazy]
     guards: Guards
     pub chains: Chains
     ## The parameters this function borrows (`own::boundary`).
-    borrowed: List[u64]
+    pub borrowed: Map[u32, bool]
     ## Each inlined anchor's own anchor in the function, and each frame's
     ## position among the function's.
     frame_of: Map[u32, u32]
@@ -123,7 +154,7 @@ pub struct Em:
     labelled: Map[u32, bool]
     ctl: List[(Ctl, usize?)]
     ctl_at: Map[Ctl, usize]
-    work: List[Task]
+    pub work: List[Task]
 
 ## A link's request in, its answer out: the bytes `read_units` of
 ## `crates/hd_wasm/src/ported.rs` reads. `.None` for bytes that are no
@@ -174,10 +205,22 @@ fn new_em(link: Link) -> Em:
         wraps: false,
         vals: {},
         locals: {},
-        whole: [],
+        facts_of: {},
+        facts: box(own.facts(&Body { item: 0, kind: 0 })),
+        counts: new_counts(),
+        counting: false,
+        ret: [],
+        entered: [],
+        boundary: box(Boundary { consumers: [], subs: [] }),
+        moved: {},
+        loans: {},
+        loan_locals: {},
+        owned_refs: {},
+        owned_locals: {},
+        lazies: {},
         guards: Guards::none(),
         chains: Chains::none(),
-        borrowed: [],
+        borrowed: {},
         frame_of: {},
         frame_index: {},
         labelled: {},
@@ -207,6 +250,16 @@ fn lowers(t: u8) -> bool:
     (
         t == tag.READ
         || t == tag.STORE
+        || t == tag.REF
+        || t == tag.RETAIN
+        || t == tag.RELEASE
+        || t == tag.DROP
+        || t == tag.LOAN_END
+        || t == tag.FLAG_SET
+        || t == tag.FLAG_CLEAR
+        || t == tag.NEW_STRUCT
+        || t == tag.NEW_TUPLE
+        || t == tag.NEW_VARIANT
         || t == tag.PRIM
         || t == tag.AND
         || t == tag.OR
@@ -237,6 +290,7 @@ impl Em:
             return .Err("no body")
         self.b = self.body(at)?
         self.scan(&inst)?
+        self.facts = self.facts_of[&at]
         let mut params: List[u8] = []
         self.locals = {}
         for l in 0..self.b.local_flags.len():
@@ -249,7 +303,7 @@ impl Em:
                 params.push(*v)
         results := self.classes_of(inst.ret)?
         gives := !results.is_empty()
-        self.code = new_code(inst.name, params, results, self.link.on(WASM64))
+        self.code = new_code(inst.name, params, results.clone(), self.link.on(WASM64))
         self.code.f.names_counts = self.link.on(CHECKED)
         self.wraps = (
             self.link.on(RELEASE)
@@ -258,13 +312,19 @@ impl Em:
         )
         self.calls = inst.calls
         self.vals = {}
-        self.whole = []
         self.guards = Guards::new(&*(self.b), &self.calls)
         self.chains = Chains::none()
-        self.borrowed = []
-        match inst.boundary:
-            .Some(k) => self.borrowed = self.link.boundaries[usize(k)].subs[0].borrowed.clone()
-            .None => pass
+        self.counts.start_unit()
+        self.borrowed = {}
+        self.moved = {}
+        self.loans = {}
+        self.loan_locals = {}
+        self.owned_refs = {}
+        self.owned_locals = {}
+        self.lazies = {}
+        self.entered = []
+        self.ret = []
+        self.counting = self.counts_anything()
         self.frame_of = {}
         self.frame_index = {}
         self.ctl = []
@@ -273,14 +333,28 @@ impl Em:
         for l in &self.b.label_inst:
             self.labelled[*l] = true
         root := self.b.sub_root[0]
-        self.work = [.Block(root, NONE)]
+        self.work = []
+        if self.counting:
+            self.ret = [for v in &results => self.code.local(*v)]
+            own.enter(self)?
+            own.open_exit(self)
+            own.bind_loans(self)?
+        self.enter(root, NONE)
         self.run()?
         if gives:
             tail := self.live_tail(root)
             if tail == NONE || self.diverges(tail):
                 self.code.op(op.UNREACHABLE)
+            else if self.counting:
+                # The root consumes its tail: the result leaves with its
+                # count.
+                self.code.f.reason = .Some(Reason.Conservative("return"))
+                _ := own.take(self, tail, root)
+                own.give(self, tail)?
             else:
                 self.push(tail)?
+        if self.counting:
+            own.close_exit(self)?
         done := replace(&mut self.code, new_code("", [], [], false))
         .Ok(done.finish())
 
@@ -293,7 +367,30 @@ impl Em:
             return .Err("a malformed body")
         let b: *Body = box(read)
         self.bodies[at] = b
+        self.facts_of[at] = box(own.facts(&*b))
         .Ok(b)
+
+    ## Whether the function holds a value that ends with work anywhere
+    ## (`Em::counts_anything`).
+    fn counts_anything(&mut self) -> bool:
+        b := self.b
+        for t in &b.local_ty:
+            if self.needs_drop(*t):
+                return true
+        for t in &b.ty:
+            if self.needs_drop(*t):
+                return true
+        false
+
+    pub fn needs_drop(&mut self, t: u32) -> bool:
+        self.link.cx.needs_drop(t)
+
+    pub fn tracked(&mut self, t: u32) -> bool:
+        self.link.cx.holds(t, TRACKED)
+
+    ## The instruction or block that consumes value `r`, `NONE` for none.
+    pub fn consumer(&self, r: u32) -> u32:
+        self.boundary.consumers.get(usize(r)).unwrap_or(NONE)
 
     ## Refuses the function when it holds a tag or a type this port does
     ## not lower. Cost: one pass over the body, and one layout per type.
@@ -307,10 +404,15 @@ impl Em:
             return .Err("a body with closures")
         if !b.storage.is_empty():
             return .Err("a cell")
-        match inst.boundary:
-            .Some(at) =>
-                if !self.link.boundaries[usize(at)].subs[0].promoted.is_empty():
+        self.boundary = match inst.boundary:
+            .Some(at) => self.link.boundaries[usize(at)]
+            .None => box(Boundary { consumers: [], subs: [] })
+        match self.boundary.subs.first_ref():
+            .Some(rows) =>
+                if !rows.promoted.is_empty():
                     return .Err("a promoted argument")
+                if rows.short != 0:
+                    return .Err("short loans")
             .None => pass
         for t in &b.tags:
             if !lowers(*t):
@@ -319,10 +421,12 @@ impl Em:
             _ := self.classes_of(*t)?
         for t in &b.local_ty:
             _ := self.classes_of(*t)?
+        if b.phase == LOWERED && self.counts_anything():
+            return .Err("a lowered body")
         .Ok(())
 
     ## The Wasm classes of a value of type `t`; refused for a type whose
-    ## values are counted, held by address or a vector.
+    ## values run a `Drop` hook, or are held by address or a vector.
     pub fn classes_of(&mut self, t: u32) -> Result[List[u8], string]:
         match self.classes.get(&t):
             .Some(vs) => return .Ok(vs.clone())
@@ -340,8 +444,8 @@ impl Em:
         cx := &mut self.link.cx
         let .Some(m) = cx.mem(t) else:
             return .Err("a type with no layout")
-        if cx.holds(t, TRACKED) || cx.holds_drop(t):
-            return .Err("a counted value")
+        if cx.holds_drop(t):
+            return .Err("a Drop hook")
         match cx.layout(t):
             .Some(l) =>
                 if l.by_address():
@@ -388,7 +492,7 @@ impl Em:
         # A constant has at most one value but for a string's two, which
         # [`Em.konst`] refuses.
         if is_const(r):
-            return self.konst(r)
+            return self.konst_part(r, k)
         if self.constant(r):
             return self.push(r)
         self.code.get(self.computed(r)[k])
@@ -410,7 +514,7 @@ impl Em:
         if self.b.tags[usize(r)] == tag.INTRINSIC && self.b.a[usize(r)] == I_PARAM_OWNED:
             at := self.b.record(self.b.b[usize(r)]).first()?
             let (_, l) = self.b.const_of(at)?
-            return .Some(!self.borrowed.contains(&l))
+            return .Some(!self.borrowed.contains_key(&u32(l)))
         self.no_thread_value(r)
 
     ## The anchor a call at body anchor `at` writes: an inlined copy's is
@@ -448,7 +552,7 @@ impl Em:
 
     ## The locals of instruction `r`'s values: none for a `void` one that
     ## only acts.
-    fn computed(&self, r: u32) -> List[u32]:
+    pub fn computed(&self, r: u32) -> List[u32]:
         match self.vals.get(&r):
             .Some(ls) => ls.clone()
             .None => []
@@ -457,10 +561,29 @@ impl Em:
         let .Some((t, bits)) = self.b.const_of(r) else:
             return .Err("a malformed constant")
         if self.link.cx.strip(t) == u32(STRING):
-            return .Err("a string constant")
+            self.konst_part(r, 0)?
+            return self.string_len(bits)
         match self.classes_of(t)?.first():
             .None => pass
             .Some(v) => self.code.scalar(v, bits)
+        .Ok(())
+
+    ## Pushes value `k` of constant `r`. A string's static data is asked
+    ## for each time one of its two values is, as the Rust stage asks.
+    fn konst_part(&mut self, r: u32, k: usize) -> Result[void, string]:
+        let .Some((t, bits)) = self.b.const_of(r) else:
+            return .Err("a malformed constant")
+        if self.link.cx.strip(t) != u32(STRING):
+            return self.konst(r)
+        let .Some(text) = self.b.strings.get(usize(bits)) else:
+            return .Err("a malformed constant")
+        self.code.string_address(text.to_utf8(), k == 0)
+        if k == 0: .Ok(()) else: self.string_len(bits)
+
+    fn string_len(&mut self, at: u64) -> Result[void, string]:
+        let .Some(text) = self.b.strings.get(usize(at)) else:
+            return .Err("a malformed constant")
+        self.code.addr(u32(text.to_utf8().len()))
         .Ok(())
 
     ## Instruction `i`'s locals, made on first use.
@@ -474,7 +597,7 @@ impl Em:
         .Ok(ls)
 
     ## TIR local `l`'s locals, made on first use.
-    fn local(&mut self, l: u32) -> Result[List[u32], string]:
+    pub fn local(&mut self, l: u32) -> Result[List[u32], string]:
         match self.locals.get(&l):
             .Some(ls) => return .Ok(ls.clone())
             .None => pass
@@ -489,11 +612,16 @@ impl Em:
         self.set_all(&ls)
         .Ok(())
 
-    fn set_all(&mut self, ls: &List[u32]) -> void:
+    pub fn set_all(&mut self, ls: &List[u32]) -> void:
         for k in 0..ls.len():
             self.code.set(ls[ls.len() - 1 - k])
 
     # Control.
+
+    ## Opens `code`, a block or a loop, as target `c`.
+    pub fn begin(&mut self, code: u8, c: Ctl) -> void:
+        self.code.block(code)
+        self.open(c)
 
     fn open(&mut self, c: Ctl) -> void:
         at := self.ctl.len()
@@ -501,7 +629,7 @@ impl Em:
         self.ctl.push((c.clone(), prior))
         self.ctl_at[c] = at
 
-    fn close(&mut self) -> void:
+    pub fn close(&mut self) -> void:
         match self.ctl.pop():
             .Some((c, prior)) =>
                 match prior:
@@ -511,17 +639,19 @@ impl Em:
         self.code.op(op.END)
 
     ## The branch depth of open target `c`.
-    fn depth(&self, c: Ctl) -> Result[u32, string]:
+    pub fn depth(&self, c: Ctl) -> Result[u32, string]:
         match self.ctl_at.get(&c):
             .Some(at) => .Ok(u32(self.ctl.len() - 1 - *at))
             .None => .Err("a branch out of nothing")
 
     ## The instructions of block list `list` that run where they stand: a
-    ## nested block runs at its owner.
+    ## nested block runs at its owner, and a count that its target's
+    ## operation or the function's boundary makes is lowered there.
     pub fn items(&self, list: u32) -> List[u32]:
         let mut out: List[u32] = []
         for i in &self.b.record(list):
-            if self.b.tags[usize(*i)] != tag.BLOCK:
+            t := self.b.tags[usize(*i)]
+            if t != tag.BLOCK && t != tag.RELEASE && !own.is_boundary(&*(self.b), usize(*i)):
                 out.push(*i)
         out
 
@@ -535,7 +665,11 @@ impl Em:
                 continue
             if !self.diverges(i):
                 continue
-            reads := (tail != NONE && tail != i) || k + 1 < items.len()
+            let reads = tail != NONE && tail != i
+            for later in &items.slice(k + 1, items.len()):
+                u := self.b.tags[usize(*later)]
+                if u != tag.DROP && u != tag.LOAN_END && u != tag.RELEASE:
+                    reads = true
             return if reads: .Some(k) else: .None
         .None
 
@@ -547,7 +681,7 @@ impl Em:
             .Some(k) => items[k]
             .None => tail
 
-    fn run(&mut self) -> Result[void, string]:
+    pub fn run(&mut self) -> Result[void, string]:
         while true:
             let .Some(task) = self.work.pop() else:
                 break
@@ -589,7 +723,7 @@ impl Em:
 
     fn end_block(&mut self, blk: u32, dest: u32, tail: u32, labelled: bool) -> Result[void, string]:
         if tail != NONE && dest != NONE:
-            self.tail_into(tail, if labelled: blk else: dest)?
+            self.tail_into(tail, if labelled: blk else: dest, blk)?
         if labelled:
             self.close()
             if dest != NONE && dest != blk && self.vals.contains_key(&blk):
@@ -598,14 +732,16 @@ impl Em:
                 self.store(dest)?
         .Ok(())
 
-    ## Stores value `r` as `dest`'s, or ends the path when `r` diverges.
-    fn tail_into(&mut self, r: u32, dest: u32) -> Result[void, string]:
+    ## Stores value `r`, which `user` reads, as `dest`'s, count and all, or
+    ## ends the path when `r` diverges.
+    fn tail_into(&mut self, r: u32, dest: u32, user: u32) -> Result[void, string]:
         if self.classes_of(self.b.ty[usize(dest)])?.is_empty():
             _ := self.slot(dest)?
             return .Ok(())
         if self.diverges(r):
             self.code.op(op.UNREACHABLE)
             return .Ok(())
+        _ := own.take(self, r, user)
         self.push(r)?
         self.store(dest)
 
@@ -622,7 +758,9 @@ impl Em:
         if t == tag.READ:
             return self.read(i, a, w)
         if t == tag.STORE:
-            return self.store_place(a, w)
+            return self.store_place(i, a, w)
+        if t == tag.REF:
+            return place.refer(self, i, a, w)
         if t == tag.PRIM:
             if a == tag.P_NOT && self.constant(i):
                 return .Ok(())
@@ -689,7 +827,7 @@ impl Em:
         if t == tag.BREAK:
             target := self.b.label_inst[usize(a)]
             if w != NONE:
-                self.tail_into(w, target)?
+                self.tail_into(w, target, i)?
             self.code.op1(op.BR, self.depth(.Brk(target))?)
             return .Ok(())
         if t == tag.CONTINUE:
@@ -699,13 +837,38 @@ impl Em:
             if self.diverges(a):
                 self.code.op(op.UNREACHABLE)
                 return .Ok(())
+            if w == RETURN_CANCELLED:
+                return .Err("a cancelled return")
+            if self.counting:
+                return own.leave(self, i, a, w == RETURN_BORROWED)
             self.push(a)?
             self.code.op(op.RETURN)
             return .Ok(())
+        if t == tag.RETAIN:
+            return own.retain(self, a)
+        if t == tag.DROP:
+            return own.drop(self, i, a, w)
+        if t == tag.LOAN_END:
+            return own.loan_end(self, a)
+        if t == tag.FLAG_SET || t == tag.FLAG_CLEAR:
+            self.code.i32(if t == tag.FLAG_SET: 1 else: 0)
+            self.code.set(self.local(w)?[0])
+            return .Ok(())
+        if t == tag.NEW_STRUCT:
+            return value.new_struct(self, i, &self.b.record(w))
+        if t == tag.NEW_TUPLE:
+            let mut members = self.b.record(w)
+            if a != NONE:
+                members.push(a)
+            return value.new_in_locals(self, i, &members)
+        if t == tag.NEW_VARIANT:
+            return value.new_variant(self, i, a, &self.b.record(w))
         if t == tag.CALL:
             return self.call(i)
         if t == tag.INTRINSIC:
             # Whether a parameter is owned is a constant where it is used.
+            if a == I_EMPTY:
+                return value.empty(self, self.emptied(i))
             if a != I_PARAM_OWNED:
                 return .Err("Intrinsic ${INTRINSIC_OPS[usize(a & 0x7FFF_FFFF)]}")
             return .Ok(())
@@ -715,13 +878,27 @@ impl Em:
                 self.code.op(op.UNREACHABLE)
                 _ := self.slot(i)?
                 return .Ok(())
-            if self.b.same_value_coercion(at):
-                self.push(a)?
-                return self.store(i)
+            if self.b.wraps_some(at):
+                return value.new_variant(self, i, 1, &[a])
+            if self.b.same_value_coercion(at) && kind != tag.C_PROVIDER_AS_REF:
+                return own.same_value(self, i, a)
             return .Err("Coerce ${COERCIONS[usize(kind)]}")
         # `Unreachable`, the last tag [`lowers`] takes.
         self.code.op(op.UNREACHABLE)
         .Ok(())
+
+    ## The place word of the move that `Empty` `i` follows, past that move's
+    ## counts.
+    fn emptied(&self, i: u32) -> u32:
+        blk := self.facts.blk[usize(i)]
+        list := self.b.record(self.b.a[usize(blk)])
+        let k = usize(self.facts.pos[usize(i)])
+        while k > 0:
+            k -= 1
+            t := self.b.tags[usize(list[k])]
+            if t != tag.RETAIN && t != tag.RELEASE:
+                return self.b.a[usize(list[k])]
+        self.b.a[usize(i)]
 
     ## Branches once on chain `c`: one jump table in a block for each
     ## target, then the targets' blocks, whose value is `dest`'s.
@@ -758,22 +935,31 @@ impl Em:
 
     # Places.
 
-    fn read(&mut self, i: u32, place: u32, mode: u32) -> Result[void, string]:
-        if place & BARE_LOCAL != 0:
-            return self.local_read(i, place & ~BARE_LOCAL, mode)
-        let .Some(p) = self.b.decode_place(place) else:
+    fn read(&mut self, i: u32, word: u32, mode: u32) -> Result[void, string]:
+        if word & BARE_LOCAL != 0:
+            return self.local_read(i, word & ~BARE_LOCAL, mode)
+        let .Some(p) = self.b.decode_place(word) else:
             return .Err("a malformed place")
         if !p.proj.is_empty():
-            return .Err("a projection")
+            return value.read_part(self, i, &p, mode)
         match p.root:
             .Local(l) => self.local_read(i, l, mode)
             .Value(v) =>
+                if self.lazies.contains_key(&v):
+                    return place.read(self, i, &p)
                 self.push(v)?
                 self.store(i)
             .Global(def, _) =>
                 h := self.link.paths.hash(def)
-                if self.link.addressed.contains_key(&h):
-                    return .Err("a binding in memory")
+                match self.link.addressed.get(&h).map(fn(at): at.clone()):
+                    .Some(slot) =>
+                        let .Some(m) = self.link.cx.mem(self.b.ty[usize(i)]) else:
+                            return .Err("a type with no layout")
+                        for l in &m.leaves:
+                            self.code.address(&slot)
+                            self.code.load(l, 0)
+                        return self.store(i)
+                    .None => pass
                 vs := self.classes_of(self.b.ty[usize(i)])?
                 for k in 0..vs.len():
                     self.code.global_get(.Storage(h, u32(k), vs[k]))
@@ -783,37 +969,23 @@ impl Em:
     ## `Read [$l]`: a borrow only parts are read of is the local's own
     ## locals (`Em::own_local_read`).
     fn local_read(&mut self, i: u32, l: u32, mode: u32) -> Result[void, string]:
+        if mode == READ_MOVE:
+            own.moved_out(self, i, l)
         ls := self.local(l)?
-        if mode == READ_BORROW && !self.whole_use(i) && !self.vals.contains_key(&i):
+        if mode == READ_BORROW && !self.facts.whole[usize(i)] && !self.vals.contains_key(&i):
             self.vals[i] = ls
             return .Ok(())
         for x in &ls:
             self.code.get(*x)
         self.store(i)
 
-    ## Whether some use takes value `i` whole, not a part of it by a path of
-    ## fields and variants or its tag (`drop_flags::part_read_only`).
-    fn whole_use(&mut self, i: u32) -> bool:
-        if self.whole.is_empty():
-            self.whole = whole_uses(&*(self.b))
-        self.whole[usize(i)]
-
-    fn store_place(&mut self, place: u32, v: u32) -> Result[void, string]:
-        let .Some(p) = self.b.decode_place(place) else:
+    fn store_place(&mut self, i: u32, word: u32, v: u32) -> Result[void, string]:
+        let .Some(p) = self.b.decode_place(word) else:
             return .Err("a malformed place")
-        if !p.proj.is_empty():
-            return .Err("a store to a part")
+        if p.proj.contains(&Proj.Deref):
+            return place.store(self, i, &p, v)
         match p.root:
-            .Local(l) =>
-                ls := self.local(l)?
-                if v == NONE:
-                    return .Ok(())
-                if self.diverges(v):
-                    self.code.op(op.UNREACHABLE)
-                    return .Ok(())
-                self.push(v)?
-                self.set_all(&ls)
-                .Ok(())
+            .Local(l) => value.store_local(self, i, l, &p.proj, v)
             _ => .Err("a store to a binding")
 
     # Calls.
@@ -829,7 +1001,7 @@ impl Em:
                     .Instance(_) => pass
             _ => pass
         start := self.code.f.body.len()
-        let (callee, ret) = self.target(i)?
+        let (callee, ret, lends) = self.target(i)?
         c := &self.link.callees[usize(callee)]
         if c.flags & SUSPENDS != 0:
             return .Err("a call that suspends")
@@ -840,25 +1012,28 @@ impl Em:
         if c.params.len() != args.len():
             return .Err("a call with a spread")
         key := c.key
-        for r in &args:
-            self.push(*r)?
+        lent := lends | c.promoted
+        params := c.params.clone()
+        for k in 0..args.len():
+            own.push_arg(self, i, k, args[k], params[k], lent)?
         self.code.call(Sym.Inst(key))
         if self.b.ty[usize(i)] == NEVER:
             self.code.op(op.UNREACHABLE)
         else:
             if self.classes_of(ret)? != self.classes_of(self.b.ty[usize(i)])?:
                 return .Err("a call of another layout")
+            own.returned(self, i, ret)?
             self.store(i)?
         if self.b.tail_calls.binary_search(&i).is_ok():
             self.mark_tail(start)
         .Ok(())
 
     ## The callee and result type of call `i`, or why it is refused.
-    fn target(&self, i: u32) -> Result[(u32, u32), string]:
+    fn target(&self, i: u32) -> Result[(u32, u32, u64), string]:
         match self.calls.get(&i):
             .Some(.Call(c)) =>
                 match &c.kind:
-                    .Instance(at) => .Ok((at, c.ret))
+                    .Instance(at) => .Ok((at, c.ret, c.lends))
                     # [`Em.call`] lowers the others.
                     _ => .Err("a call of no function")
             .Some(.Dyn) => .Err("a dynamic call")
@@ -875,32 +1050,6 @@ impl Em:
                     self.code.f.body[k] = .Call(to, Site { at: site.at, tail: true })
                     return
                 _ => pass
-
-## Which values a use takes whole. Cost: the body's operand words.
-fn whole_uses(b: &Body) -> List[bool]:
-    let mut whole = List::filled(b.len(), false)
-    let mut words: List[Operand] = []
-    for i in 0..b.len():
-        part := part_root(b, i)
-        slots(b, i, &mut words)
-        for w in &words:
-            if w.slot.uses_value() && !is_const(w.value) && w.value != part:
-                whole[usize(w.value)] = true
-    whole
-
-## The value instruction `i` reads only a part of, `NONE` for none.
-fn part_root(b: &Body, i: usize) -> u32:
-    if b.tags[i] == tag.SWITCH_TAG:
-        return b.a[i]
-    if b.tags[i] != tag.READ || b.a[i] & BARE_LOCAL != 0:
-        return NONE
-    let .Some(p) = b.decode_place(b.a[i]) else:
-        return NONE
-    if p.proj.is_empty() || p.proj.contains(&Proj.Deref):
-        return NONE
-    match p.root:
-        .Value(v) => v
-        _ => NONE
 
 tests:
     use std.testing.assert_equal
@@ -934,9 +1083,51 @@ tests:
         let link = Link::empty(new_cx(new_pool(), new_env(), false), Paths::new())
         let mut em = new_em(link)
         em.bodies[0] = box(nested(depth))
+        em.facts_of[0] = box(own.facts(&nested(depth)))
         match em.instance(Inst::of_body("deep", 0, VOID)):
             .Ok(unit) => unit.main.body.len()
             .Err(why) => 0
+
+    ## A body that holds a string local, and leaves through a chain of
+    ## `nodes` exit nodes that write nothing, once each.
+    fn exits(nodes: u32) -> Body:
+        let mut b = Body { item: 0, kind: 0, phase: ELABORATED }
+        # Block 0 is every node's; the root returns once through each node.
+        b.extra = [0]
+        b.tags.push(tag.BLOCK)
+        b.a.push(0)
+        b.b.push(NONE)
+        for k in 0..nodes:
+            b.tags.push(tag.RETURN)
+            b.a.push(NONE)
+            b.b.push(0)
+            b.exits.push((k + 1, k))
+            b.exit_tree.push((k, 0, if k == 0: NONE else: k - 1))
+        b.extra.push(nodes)
+        for k in 0..nodes:
+            b.extra.push(k + 1)
+        b.tags.push(tag.BLOCK)
+        b.a.push(1)
+        b.b.push(NONE)
+        b.ty = List::filled(b.len(), VOID)
+        b.syn = List::filled(b.len(), NONE)
+        b.local_ty = [u32(STRING)]
+        b.local_flags = [0]
+        b.sub_root = [nodes + 1]
+        b
+
+    it("closes an exit chain in one pass over its nodes and ways in"):
+        for n in [100u32, 100000]:
+            let link = Link::empty(new_cx(new_pool(), new_env(), false), Paths::new())
+            let mut em = new_em(link)
+            em.bodies[0] = box(exits(n))
+            em.facts_of[0] = box(own.facts(&exits(n)))
+            made := match em.instance(Inst::of_body("exits", 0, VOID)):
+                .Ok(unit) => unit.main.body.len()
+                .Err(why) => panic(why)
+            # A block and an end a node and for the one exit, and a branch
+            # a way in: nodes that write nothing keep no branch of theirs.
+            assert_equal(made, 3 * usize(n) + 2)
 
     it("emits blocks of any depth from its work list"):
         # A loop is a block, a loop, a branch back and two ends.

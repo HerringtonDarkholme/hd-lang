@@ -5,7 +5,7 @@
 ##
 ## Cost: O(1) a call.
 use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
-use pkg.emit.code.{F32, I32, I64}
+use pkg.emit.code.{F32, HEAP, I32, I64}
 use pkg.emit.emitter.Em
 use pkg.emit.layout.TRACKED
 use pkg.emit.op
@@ -15,8 +15,6 @@ use pkg.emit.sym.Helper
 use pkg.tir.tag
 use pkg.types.pool
 
-## The heap's memory index.
-let HEAP: u32 = 0
 let LOW32: u64 = 0xFFFF_FFFF
 
 ## The memory intrinsics of one instruction: its code and alignment.
@@ -100,7 +98,7 @@ pub fn intrinsic(
         return .Ok(())
     if key == "panic":
         all(em, args)?
-        em.code.call(.Helper(Helper.PanicWith))
+        em.code.panic_with(Helper.PanicWith, 4)
         return .Ok(())
     if key.starts_with("ptr_"):
         return pointer(em, i, key, targs, args)

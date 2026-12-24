@@ -1,0 +1,413 @@
+## Structs, tuples and enums as values in locals, and their parts: a port
+## of `crates/hd_wasm/src/emit/value.rs`, of the places of `emit/refs.rs`
+## that stay in locals, and of `place_part` in `hd_layout::facts`. A
+## construction pushes its parts' values, a field read picks some, and a
+## value read only by parts names the locals of what it was read from, as
+## rustc's scalar replacement does.
+##
+## Cost: O(steps) a place, and O(values) a construction or a read. A type
+## kept in locals has at most [`INDIRECT`] values.
+use pkg.emit.code.{Code, F32, F64, I32, V128}
+use pkg.emit.emitter.Em
+use pkg.emit.layout.{Disc, Enc, Flat, Leaf}
+use pkg.emit.op
+use pkg.emit.own
+use pkg.emit.place
+use pkg.emit.own.{consume, count_locals, take}
+use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## The bytes before an object's payload (`module::HEADER`).
+let HEADER: u32 = 8
+
+## An enum on a part's way whose niche a move may break: its cell's place
+## among the root's values, its type, the variant, the cell's place among
+## its own values, and the niche's last valid value.
+struct Broken:
+    slot: u32
+    ty: u32
+    variant: u32
+    cell: u32
+    last: u32
+
+## A part of a value in locals: its type and which of the values it is.
+struct PlacePart:
+    ty: u32
+    slots: List[u32]
+    niches: List[Broken]
+
+## The part at `proj` of a `t` value in locals, `.None` where a step
+## leaves them (`facts::place_part`).
+fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
+    cx := &mut em.link.cx
+    let mut part = PlacePart {
+        ty: t,
+        slots: [for k in 0..u32(cx.vals(t).len()) => k],
+        niches: [],
+    }
+    let k: usize = 0
+    while k < proj.len():
+        match proj[k]:
+            .Field(f) =>
+                k += 1
+                match cx.newtype(part.ty):
+                    .Some(base) =>
+                        part.ty = base
+                        continue
+                    .None => pass
+                if !cx.is_value(part.ty):
+                    return .None
+                m := cx.members(part.ty)
+                at := m.parts.get_ref(usize(f))?
+                part.slots = part.slots.slice(at.first, at.first + at.count)
+                part.ty = m.tys[usize(f)]
+            .Variant(v) =>
+                let .Some(.Field(f)) = proj.get(k + 1) else:
+                    return .None
+                k += 2
+                if !cx.is_value(part.ty):
+                    return .None
+                let .Some(vs) = cx.variants(part.ty) else:
+                    return .None
+                flat := cx.flat(part.ty)??
+                match &flat.disc:
+                    .Cell(d) =>
+                        match &d.enc:
+                            .Niche(_, _, _, start, bytes) =>
+                                if d.enc.reads(0) != v:
+                                    mask := 0xFFFF_FFFF >> (32 - 8 * u32(if bytes < 4: bytes else: 4))
+                                    part.niches.push(
+                                        Broken {
+                                            slot: part.slots[usize(d.value)],
+                                            ty: part.ty,
+                                            variant: v,
+                                            cell: d.value,
+                                            last: start.wrapping_sub(1) & mask,
+                                        },
+                                    )
+                            .Direct => pass
+                    .One(_) => pass
+                part.slots = [for s in &flat.positions[usize(v)][usize(f)] => part.slots[usize(*s)]]
+                part.ty = vs[usize(v)][usize(f)]
+            .Deref => return .None
+    .Some(part)
+
+## The type and locals of place `p`'s root, when they hold its value.
+fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, List[u32])?, string]:
+    match p.root:
+        .Local(l) => .Ok(.Some((em.b.local_ty[usize(l)], em.local(l)?)))
+        .Value(v) =>
+            if is_const(v): .Ok(.None) else: .Ok(.Some((em.ty_of(v), em.computed(v))))
+        _ => .Ok(.None)
+
+## Whether read `i` of a part of value `whole` may name that part's own
+## locals (`Em::names_part`): a borrow outlives no part of its value, and
+## one that counts nothing is never released.
+fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
+    em.b.b[usize(i)] == READ_BORROW || !em.needs_drop(em.ty_of(whole))
+
+## `Read` `i` of a part, `p`, of a local or a value.
+pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, string]:
+    if mode == READ_MOVE:
+        match root_locals(em, p)?:
+            .Some((t, ls)) =>
+                match place_part(em, t, &p.proj):
+                    .Some(part) =>
+                        for s in &part.slots:
+                            em.code.get(ls[usize(*s)])
+                        return em.store(i)
+                    .None => pass
+            .None => pass
+    if p.proj.contains(&Proj.Deref):
+        return place.read(em, i, p)
+    match p.root:
+        .Value(v) =>
+            if em.lazies.contains_key(&v):
+                return place.read(em, i, p)
+            t := em.ty_of(v)
+            let .Some(part) = place_part(em, t, &p.proj) else:
+                return .Err("a part out of its value's locals")
+            fields := fields_only(&p.proj)
+            if fields && !newtype_step(em, t, &p.proj) && !is_const(v) && names_part(em, i, v):
+                match em.vals.get(&v).map(fn(x): x.clone()):
+                    .Some(ls) =>
+                        em.vals[i] = [for s in &part.slots => ls[usize(*s)]]
+                        return .Ok(())
+                    .None => pass
+            for s in &part.slots:
+                em.comp(v, usize(*s))?
+            em.store(i)
+        .Local(l) =>
+            ls := em.local(l)?
+            let .Some(part) = place_part(em, em.b.local_ty[usize(l)], &p.proj) else:
+                return .Err("a part out of its local's locals")
+            for s in &part.slots:
+                em.code.get(ls[usize(*s)])
+            em.store(i)
+        _ => .Err("a part of a binding")
+
+fn fields_only(proj: &List[Proj]) -> bool:
+    for s in proj:
+        match s:
+            .Field(_) => pass
+            _ => return false
+    true
+
+## Whether `proj` is the one step into newtype `t`, which is read as a
+## copy (`Em::field`).
+fn newtype_step(em: &Em, t: u32, proj: &List[Proj]) -> bool:
+    proj.len() == 1 && em.link.cx.newtype(t).is_some()
+
+## `Store` of `v` in a local or a part of one, `l` at `proj`
+## (`Em::place_store`, `Em::replace`): the new value's count is taken
+## before the old one's is given up.
+pub fn store_local(
+    em: &mut Em,
+    i: u32,
+    l: u32,
+    proj: &List[Proj],
+    v: u32,
+) -> Result[void, string]:
+    ls := em.local(l)?
+    if proj.is_empty():
+        if v != NONE && em.owned_refs.contains_key(&v):
+            em.owned_locals[l] = true
+        if em.loan_locals.contains_key(&l):
+            _ := take(em, v, i)
+            em.push(v)?
+            em.set_all(&ls)
+            return .Ok(())
+        if v == NONE:
+            return .Ok(())
+    if em.diverges(v):
+        em.code.op(op.UNREACHABLE)
+        return .Ok(())
+    let .Some(part) = place_part(em, em.b.local_ty[usize(l)], proj) else:
+        return .Err("a store through a reference")
+    to := [for s in &part.slots => ls[usize(*s)]]
+    if em.needs_drop(part.ty):
+        consume(em, v, i)?
+        if own.store_releases(em, i):
+            count_locals(em, &to, part.ty, false)?
+    em.push(v)?
+    em.set_all(&to)
+    .Ok(())
+
+## `Empty` of place word `w` (`Em::empty_place`): what a move left there,
+## zeros, with the niches of the enums on its way still saying their
+## variants.
+pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
+    let .Some(p) = em.b.decode_place(w) else:
+        return .Err("a malformed place")
+    # A moved value's locals are read again by no one.
+    match p.root:
+        .Value(_) =>
+            if p.proj.is_empty():
+                return .Ok(())
+        _ => pass
+    let .Some((t, ls)) = root_locals(em, &p)? else:
+        return .Ok(())
+    let .Some(part) = place_part(em, t, &p.proj) else:
+        return .Ok(())
+    if !em.needs_drop(part.ty):
+        return .Ok(())
+    zeroed := overlapped(em, t, &part)
+    for s in &zeroed:
+        em.code.zero(ls[usize(*s)])
+    for n in &part.niches:
+        if !zeroed.contains(&n.slot):
+            continue
+        # The cell needs a drop when its variant holds a reference there.
+        let counted = false
+        for r in &em.link.cx.ref_leaves(n.ty):
+            match r.guards.first():
+                .Some((_, arm, _)) =>
+                    if r.value == n.cell && arm == usize(n.variant):
+                        counted = true
+                .None => pass
+        to := ls[usize(n.slot)]
+        if counted:
+            em.code.empty_buffer(HEADER)
+        else if em.code.class(to) == I32:
+            em.code.i32(n.last)
+        else:
+            em.code.i64(u64(n.last))
+        em.code.set(to)
+    .Ok(())
+
+## The values of a `t` that share a byte with `part`'s, in order.
+fn overlapped(em: &mut Em, t: u32, part: &PlacePart) -> List[u32]:
+    let .Some(m) = em.link.cx.mem(t) else:
+        return []
+    let mut out: List[u32] = []
+    for k in 0..m.leaves.len():
+        a := &m.leaves[k]
+        for s in &part.slots:
+            if meets(a, &m.leaves[usize(*s)]):
+                out.push(u32(k))
+                break
+    out
+
+fn meets(a: &Leaf, b: &Leaf) -> bool:
+    a.offset < b.offset + u32(b.bytes) && b.offset < a.offset + u32(a.bytes)
+
+# Constructions.
+
+## Whether value `v`, a construction or a coercion, only forwards one
+## borrowed read, and so takes no count (`Body::borrowed_alias`).
+pub fn borrowed_alias(b: &Body, v: u32) -> u32?:
+    let x: u32? = if b.same_value_coercion(usize(v)):
+        .Some(b.a[usize(v)])
+    else:
+        b.wrapper_value(usize(v))
+    match x:
+        .Some(r) =>
+            if is_borrow(b, r):
+                return .Some(r)
+        .None => pass
+    match b.forwarded_reads.binary_search_by_key(&v, fn(r): r._0):
+        .Ok(k) =>
+            root := b.forwarded_reads[k]._1
+            if is_borrow(b, root): .Some(root) else: .None
+        .Err(_) => .None
+
+fn is_borrow(b: &Body, v: u32) -> bool:
+    v != NONE && !is_const(v) && b.tags[usize(v)] == tag.READ && b.b[usize(v)] == READ_BORROW
+
+## `NewStruct` `i` of `fields` (`Em::new_data`).
+pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, string]:
+    if em.link.cx.newtype(em.ty_of(i)).is_some():
+        _ := take(em, fields[0], i)
+        em.push(fields[0])?
+        return em.store(i)
+    new_in_locals(em, i, fields)
+
+## Value `i`, a struct or a tuple, made of `parts` (`Em::new_in_locals`):
+## a part moved in keeps its locals as that part of `i`'s, with nothing
+## written, so a nest of literals copies each value once.
+pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
+    borrowed := borrowed_alias(&*(em.b), i).is_some()
+    fresh := !borrowed && !em.vals.contains_key(&i)
+    m := em.link.cx.members(em.ty_of(i))
+    let mut kept: List[bool] = []
+    let any = false
+    for r in parts:
+        moved := !borrowed && take(em, *r, i)
+        if !borrowed && !moved:
+            own.retain_copy(em, *r)?
+        kept.push(moved && fresh)
+        any = any || moved && fresh
+    if !any:
+        for k in 0..parts.len():
+            for c in 0..em.classes_of(m.tys[k])?.len():
+                em.comp(parts[k], c)?
+        return em.store(i)
+    let mut ls: List[u32] = []
+    let mut made: List[u32] = []
+    for k in 0..parts.len():
+        if kept[k]:
+            ls.extend(em.computed(parts[k]))
+            continue
+        vs := em.classes_of(m.tys[k])?
+        for c in 0..vs.len():
+            em.comp(parts[k], c)?
+            l := em.code.local(vs[c])
+            ls.push(l)
+            made.push(l)
+    em.set_all(&made)
+    em.vals[i] = ls
+    .Ok(())
+
+## Value `i`, variant `v` of its enum with payload `fields`
+## (`Em::variant`): each of the enum's values, zero where the variant puts
+## nothing.
+pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
+    if borrowed_alias(&*(em.b), i).is_none():
+        for r in fields:
+            consume(em, *r, i)?
+    let .Some(.Some(flat)) = em.link.cx.flat(em.ty_of(i)) else:
+        return .Err("a variant of no enum")
+    push_variant(em, &flat, usize(v), fields)?
+    em.store(i)
+
+## A leaf of the payload being built: leaf `k` of field `f`.
+struct Piece:
+    f: usize
+    k: usize
+    leaf: Leaf
+
+## Pushes the values of variant `v` with payload `fields`
+## (`layout::variant_steps`).
+fn push_variant(em: &mut Em, flat: &Flat, v: usize, fields: &List[u32]) -> Result[void, string]:
+    n := flat.mem.leaves.len()
+    let mut own: List[Piece] = []
+    let mut at: List[usize?] = List::filled(n, .None)
+    for f in 0..flat.positions[v].len():
+        for k in 0..flat.positions[v][f].len():
+            at[usize(flat.positions[v][f][k])] = .Some(own.len())
+            own.push(Piece { f, k, leaf: flat.leaves[v][f][k].after(0) })
+    # The tag, or the niche value of a tagged variant, in the cell.
+    let written: (usize, u32)? = match &flat.disc:
+        .Cell(d) => d.enc.raw(u32(v)).map(fn(raw): (usize(d.value), raw))
+        .One(_) => .None
+    for c in 0..n:
+        s := &flat.mem.leaves[c]
+        match &written:
+            .Some((cell, raw)) =>
+                if cell == c && (raw != 0 || at[c].is_none()):
+                    # An 8-byte cell is an address, whose niche is null.
+                    if raw != 0: em.code.i32(raw) else: em.code.push_zero(s.val)
+                    continue
+            .None => pass
+        match at[c]:
+            .Some(p) => em.comp(fields[own[p].f], own[p].k)?
+            .None =>
+                parts := [for p in &own if meets(&p.leaf, s) => p]
+                if parts.is_empty():
+                    em.code.push_zero(s.val)
+                else:
+                    if s.val == V128:
+                        return .Err("a vector")
+                    shadow(em, s, &parts, fields)?
+    .Ok(())
+
+## Pushes value `s`, which another variant holds, as a load of it would
+## read the bytes that `parts` put there (`layout::shadow_steps`).
+fn shadow(em: &mut Em, s: &Leaf, parts: &List[&Piece], fields: &List[u32]) -> Result[void, string]:
+    for n in 0..parts.len():
+        l := &parts[n].leaf
+        em.comp(fields[parts[n].f], parts[n].k)?
+        if l.val == I32:
+            if l.signed && l.bytes < 4:
+                em.code.i32(if l.bytes == 1: 0xFF else: 0xFFFF)
+                em.code.op(op.I32_AND)
+            em.code.op(op.I64_EXTEND_I32_U)
+        else if l.val == F32:
+            em.code.op(op.I32_REINTERPRET_F32)
+            em.code.op(op.I64_EXTEND_I32_U)
+        else if l.val == F64:
+            em.code.op(op.I64_REINTERPRET_F64)
+        if l.offset > s.offset:
+            em.code.i64(8 * u64(l.offset - s.offset))
+            em.code.op(op.I64_SHL)
+        else if l.offset < s.offset:
+            em.code.i64(8 * u64(s.offset - l.offset))
+            em.code.op(op.I64_SHR_U)
+        if n > 0:
+            em.code.op(op.I64_OR)
+    if s.bytes < 8:
+        em.code.i64(0xFFFF_FFFF >> u64(32 - 8 * u32(s.bytes)))
+        em.code.op(op.I64_AND)
+    if s.val == I32:
+        em.code.op(op.I32_WRAP_I64)
+        if s.signed && s.bytes == 1:
+            em.code.op(op.I32_EXTEND8_S)
+        else if s.signed && s.bytes == 2:
+            em.code.op(op.I32_EXTEND16_S)
+    else if s.val == F32:
+        em.code.op(op.I32_WRAP_I64)
+        em.code.op(op.F32_REINTERPRET_I32)
+    else if s.val == F64:
+        em.code.op(op.F64_REINTERPRET_I64)
+    .Ok(())

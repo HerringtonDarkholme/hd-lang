@@ -26,17 +26,17 @@ use hd_base::{DefId, Hash128, HashMap, InstId, NotImplemented, Stage, StageResul
 use hd_intern::{PathTable, ShardedInterner};
 use hd_layout::rows::Row;
 use hd_mono::{Sub, Target, TargetKind};
-use hd_tir::ir::Body;
+use hd_tir::ir::{Body, PlaceRoot, Proj, Tag};
 use hd_tir::own::boundary::{Boundary, Entry};
 use hd_types::wire::{TableWriter, Tables};
-use hd_types::{InternPool, Ty};
+use hd_types::{AdtId, InternPool, Ty, TyData};
 
-use crate::module::Module;
 use crate::module::wire::{Out, Wire};
+use crate::module::{Address, Module};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 4;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -85,6 +85,24 @@ struct Callee {
     params: Vec<Ty>,
     /// The keys whose providers it takes, in order.
     row: Vec<Ty>,
+    by_address: ByAddress,
+}
+
+/// What an instance's worker takes and gives by address
+/// (`emit/indirect.rs`): each parameter, then the result. Empty when it
+/// has the leaf ABI alone.
+#[derive(Default)]
+struct ByAddress(Vec<bool>);
+
+impl ByAddress {
+    fn of(m: &Module, id: Option<InstId>) -> Self {
+        let abi = id.and_then(|id| m.indirect_params[id.idx()].as_ref());
+        Self(abi.map_or_default(|abi| {
+            (abi.params.iter().map(Option::is_some))
+                .chain([abi.ret.is_some()])
+                .collect()
+        }))
+    }
 }
 
 /// One instance to emit.
@@ -103,6 +121,7 @@ struct Inst {
     ret: Ty,
     args: Vec<Ty>,
     row: Vec<Ty>,
+    by_address: ByAddress,
     /// Its calls by instruction, in order.
     calls: Vec<(u32, Target)>,
 }
@@ -112,6 +131,8 @@ pub struct Link<'a> {
     options: u32,
     /// The instances floating power and remainder call.
     float_ops: crate::FloatOps,
+    /// The runtime's retain of any address.
+    retain: Hash128,
     rows: Vec<Row>,
     bodies: Vec<&'a Body>,
     boundaries: Vec<std::sync::Arc<Boundary>>,
@@ -119,8 +140,9 @@ pub struct Link<'a> {
     callee_at: HashMap<Hash128, u32>,
     /// The operands each builtin declaration takes by reference, by bit.
     reads: HashMap<DefId, u64>,
-    /// The top-level bindings a reference refers to, by path hash.
-    addressed: Vec<Hash128>,
+    /// The top-level bindings a reference refers to, by path hash, and
+    /// where each lies.
+    addressed: Vec<(Hash128, Address)>,
     insts: Vec<Inst>,
 }
 
@@ -163,11 +185,13 @@ impl<'a> Link<'a> {
         let loans: hd_base::HashSet<InstId> = (m.kept_sites.iter().map(|s| s.0))
             .chain(m.crossed.keys().map(|k| k.0))
             .collect();
-        let mut addressed: Vec<Hash128> = m.addressed.keys().copied().collect();
-        addressed.sort_stable();
+        let mut addressed: Vec<(Hash128, Address)> =
+            m.addressed.iter().map(|(&h, &at)| (h, at)).collect();
+        addressed.sort_stable_by_key(|a| a.0);
         let mut link = Link {
             options,
             float_ops: input.float_ops,
+            retain: input.runtime.retain,
             rows: Vec::new(),
             bodies: groups.distinct.clone(),
             boundaries: Vec::new(),
@@ -234,6 +258,7 @@ impl<'a> Link<'a> {
                 ),
                 args: input.pool.list_items(args).to_vec(),
                 row: hd_mono::declared_row_keys(input.pool, input.env, item, args),
+                by_address: ByAddress::of(m, Some(id)),
                 calls,
             });
         }
@@ -249,9 +274,24 @@ impl<'a> Link<'a> {
                     _ => Vec::new(),
                 })
             }))
+            .chain(link.bodies.iter().flat_map(|b| referents(input, b)))
             .filter(|t| !matches!(input.pool.get(*t), hd_types::TyData::Poison))
             .collect();
         link.rows = hd_layout::rows::rows(input.pool, input.env, named.into_iter());
+        // cost: each type's cycle facts are memoized for the link.
+        for row in &mut link.rows {
+            use hd_layout::rows::flags as shape;
+            if row.flags & shape::SHALLOW != 0 {
+                continue;
+            }
+            let (pool, env, t) = (input.pool, input.env, row.ty);
+            row.flags |= bit(crate::cycle::object(pool, env, t), shape::CYCLE_OBJECT)
+                | bit(crate::cycle::holding(pool, env, &[t]), shape::CYCLE_VALUE)
+                | bit(
+                    crate::cycle::recursive_object(pool, env, t),
+                    shape::RECURSIVE,
+                );
+        }
         link
     }
 
@@ -273,6 +313,7 @@ impl<'a> Link<'a> {
             args: input.pool.list_items(ct.args).to_vec(),
             params: crate::emit::params_of(input, id, ct.item, ct.args),
             row: hd_mono::declared_row_keys(input.pool, input.env, ct.item, ct.args),
+            by_address: ByAddress::of(m, id),
         });
     }
 
@@ -318,6 +359,7 @@ impl<'a> Link<'a> {
         ] {
             key.put(&mut o);
         }
+        self.retain.put(&mut o);
         let mut rows = Writer::default();
         hd_layout::rows::write(&self.rows, &mut rows, &mut |t| Some(o.ty(t)));
         o.w.bytes.extend_from_slice(&rows.bytes);
@@ -338,8 +380,13 @@ impl<'a> Link<'a> {
             c.args.put(&mut o);
             c.params.put(&mut o);
             c.row.put(&mut o);
+            c.by_address.0.put(&mut o);
         }
-        self.addressed.put(&mut o);
+        o.w.len_of(&self.addressed);
+        for (h, at) in &self.addressed {
+            h.put(&mut o);
+            at.put(&mut o);
+        }
         o.w.len_of(&self.insts);
         for i in &self.insts {
             i.key.put(&mut o);
@@ -352,6 +399,7 @@ impl<'a> Link<'a> {
             i.ret.put(&mut o);
             i.args.put(&mut o);
             i.row.put(&mut o);
+            i.by_address.0.put(&mut o);
             o.w.len_of(&i.calls);
             for (at, target) in &i.calls {
                 o.w.u32(*at);
@@ -452,6 +500,65 @@ impl<'a> Link<'a> {
             }
         }
     }
+}
+
+/// The types that the places of `b` reach through a reference. A layout
+/// only strips a reference's target, so its row says no more; a walk
+/// through the reference reads the target's own parts. Cost: O(steps) a
+/// distinct place.
+fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
+    let (pool, env) = (input.pool, input.env);
+    let mut seen = hd_base::HashSet::default();
+    let mut found = Vec::new();
+    for (i, &tag) in b.tags.iter().enumerate() {
+        if !matches!(tag, Tag::Read | Tag::Store | Tag::Ref | Tag::Drop) {
+            continue;
+        }
+        let word = b.data[i][0];
+        if word & hd_tir::ir::place::BARE_LOCAL != 0 || !seen.insert(word) {
+            continue;
+        }
+        let Some(p) = b.decode_place(word) else {
+            continue;
+        };
+        if !p.proj.contains(&Proj::Deref) {
+            continue;
+        }
+        let root = match p.root {
+            PlaceRoot::Local(l) => Some(b.local_ty[l.idx()]),
+            PlaceRoot::Value(r) => b.value_ty(r.0),
+            PlaceRoot::Global(_, t) => Some(t),
+            PlaceRoot::Ptr(_) => None,
+        };
+        let mut at = root;
+        let mut steps = p.proj.iter();
+        while let (Some(t), Some(step)) = (at, steps.next()) {
+            at = match *step {
+                Proj::Deref => match pool.get(hd_layout::strip_newtype(pool, env, t)) {
+                    TyData::Ref { inner, .. } => {
+                        found.push(inner);
+                        Some(inner)
+                    }
+                    _ => None,
+                },
+                Proj::Variant(v) => match steps.next() {
+                    Some(Proj::Field(f)) => hd_layout::variants(pool, env, t)
+                        .and_then(|vs| vs.get(v as usize)?.get(*f as usize).copied()),
+                    _ => None,
+                },
+                Proj::Field(f) => match pool.get(t) {
+                    TyData::Adt(AdtId::Declared(def), args) if env.newtype_base(def).is_some() => {
+                        (env.newtype_base(def))
+                            .map(|base| hd_mono::subst(pool, env, def, args, base))
+                    }
+                    _ => hd_layout::members(pool, env, t)
+                        .ok()
+                        .and_then(|m| m.tys.get(f as usize).copied()),
+                },
+            };
+        }
+    }
+    found
 }
 
 /// The types an intrinsic's or a builtin operation's lowering asks about

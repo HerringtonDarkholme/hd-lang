@@ -71,13 +71,20 @@ pub let SHOWN_MEM: u8 = 1
 pub let SHOWN_FLAT: u8 = 2
 
 ## The bits of a recorded answer's flags (`hd_layout::replay::flags`).
-pub let SUSPEND: u8 = 1
-pub let SIMD: u8 = 2
-pub let MASK: u8 = 4
-pub let DROP: u8 = 8
-pub let CLASS_REF: u8 = 16
-pub let ENUM: u8 = 32
-pub let SHALLOW: u8 = 64
+pub let SUSPEND: u32 = 1
+pub let SIMD: u32 = 2
+pub let MASK: u32 = 4
+pub let DROP: u32 = 8
+pub let CLASS_REF: u32 = 16
+pub let ENUM: u32 = 32
+pub let SHALLOW: u32 = 64
+pub let NEWTYPE: u32 = 128
+pub let INPUT_OWNED: u32 = 256
+pub let INPUT_TRANSFER: u32 = 512
+pub let INPUT_THIN: u32 = 1024
+pub let CYCLE_OBJECT: u32 = 2048
+pub let CYCLE_VALUE: u32 = 4096
+pub let RECURSIVE: u32 = 8192
 
 ## One scalar value of a type: its offset in the value, its class, its
 ## width in memory and whether a narrow load sign-extends it.
@@ -94,6 +101,10 @@ impl Leaf:
     fn key(&self) -> u64:
         let sign: u64 = if self.signed: 1 else: 0
         u64(self.offset) << 32 | u64(self.val) << 16 | u64(self.bytes) << 8 | sign
+
+    ## The leaf of a value that starts `by` bytes later.
+    pub fn after(&self, by: u32) -> Leaf:
+        Leaf { offset: self.offset + by, val: self.val, bytes: self.bytes, signed: self.signed }
 
 ## Bytes of a value with invalid values (rustc's `Niche`): the unsigned
 ## scalar at `offset`, `bytes` wide, whose valid values are
@@ -253,6 +264,29 @@ pub enum Enc:
     ## writes `v - first + start` in the niche.
     Niche(untagged: u32, first: u32, last: u32, start: u32, bytes: u8)
 
+impl Enc:
+    ## The value variant `v` writes in the cell, `.None` for the untagged
+    ## one, which writes nothing.
+    pub fn raw(&self, v: u32) -> u32?:
+        match self:
+            .Direct => .Some(v)
+            .Niche(untagged, first, _, start, bytes) =>
+                if v == untagged: .None else: .Some(niche_value(v.wrapping_sub(first), start, bytes))
+
+    ## The variant a cell holding `raw` says.
+    pub fn reads(&self, raw: u32) -> u32:
+        match self:
+            .Direct => raw
+            .Niche(untagged, first, last, start, bytes) =>
+                rel := niche_value(raw.wrapping_sub(start), 0, bytes)
+                if rel <= last - first: first + rel else: untagged
+
+## The `k`th value from `start` of a niche `bytes` wide. A 4- or 8-byte
+## cell's values wrap at `u32`: an enum has fewer.
+fn niche_value(k: u32, start: u32, bytes: u8) -> u32:
+    wide := if bytes < 4: bytes else: 4
+    start.wrapping_add(k) & (0xFFFF_FFFF >> (32 - 8 * u32(wide)))
+
 ## An enum's discriminant cell: its leaf, the leaf's index among the
 ## enum's values, and how it says the variant.
 @derive(Eq, Hash, Debug)
@@ -352,7 +386,7 @@ pub struct RefLeaf:
 ## The program's answers about types, as a link recorded them.
 pub struct Env:
     strip: Map[u32, u32]
-    flags: Map[u32, u8]
+    flags: Map[u32, u32]
     variants: Map[u32, List[List[u32]]]
     fields: Map[u32, List[u32]]
 
@@ -365,7 +399,7 @@ impl Env:
         &mut self,
         t: u32,
         strip: u32,
-        flags: u8,
+        flags: u32,
         variants: List[List[u32]],
         fields: List[u32],
     ) -> void:
@@ -390,6 +424,12 @@ pub struct Cx:
     local_refs: Map[u32, bool]
     thin_refs: Map[u32, bool]
     drops: Map[u32, bool]
+    members: Map[u32, *Members]
+
+## The members of a struct or a tuple, and where each lies in it.
+pub struct Members:
+    pub tys: List[u32]
+    pub parts: List[Part]
 
 pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
     Cx {
@@ -404,6 +444,7 @@ pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
         local_refs: Map::new(),
         thin_refs: Map::new(),
         drops: Map::new(),
+        members: Map::new(),
     }
 
 ## What a type is to the backend (`hd_layout::Kind`): its values, or a
@@ -414,12 +455,12 @@ enum Kind:
 
 ## Which facts [`Cx.holds`] answers.
 pub let TRACKED: u8 = 0
-let COUNTED: u8 = 1
+pub let COUNTED: u8 = 1
 let LOCAL: u8 = 2
 let THIN: u8 = 3
 
 impl Cx:
-    fn flag(&self, t: u32, bit: u8) -> bool:
+    pub fn flag(&self, t: u32, bit: u32) -> bool:
         match self.env.flags.get(&t):
             .Some(f) => f & bit != 0
             .None => false
@@ -443,7 +484,7 @@ impl Cx:
                 .Ref(target, self.is_trait_value(target), counted)
             _ => .Value
 
-    fn is_value(&self, t: u32) -> bool:
+    pub fn is_value(&self, t: u32) -> bool:
         match self.kind(t):
             .Value => true
             .Ref(_, _, _) => false
@@ -461,7 +502,7 @@ impl Cx:
             _ => []
 
     ## An enum's or a sum's variant payloads, by the recorded answer.
-    fn enum_variants(&self, t: u32) -> List[List[u32]]?:
+    pub fn enum_variants(&self, t: u32) -> List[List[u32]]?:
         match self.env.variants.get(&t):
             .Some(vs) => .Some(vs.clone())
             .None => .None
@@ -503,11 +544,122 @@ impl Cx:
             _ => []
 
     ## The variant payloads of stripped `t` when it is an enum or a sum.
-    fn variants(&self, t: u32) -> List[List[u32]]?:
+    pub fn variants(&self, t: u32) -> List[List[u32]]?:
         u := self.strip(t)
         match self.pool.get(u):
             .Adt(_, _) => self.enum_variants(u)
             _ => .None
+
+    ## Whether `t`, stripped, is an enum or a sum.
+    pub fn is_sum(&self, t: u32) -> bool:
+        self.env.variants.contains_key(&self.strip(t))
+
+    ## The one type a newtype `t` wraps; `.None` for another type.
+    pub fn newtype(&self, t: u32) -> u32?:
+        if !self.flag(t, NEWTYPE):
+            return .None
+        self.env.fields.get(&t)?.first()
+
+    ## The types `t`'s layout is made of, newtypes stripped: a sum's fields
+    ## are every variant's, in order.
+    pub fn parts_of(&self, t: u32) -> List[u32]:
+        self.value_parts(self.strip(t))
+
+    ## Whether stripped `t` is a tuple, a sum, or a declared type held by
+    ## its parts (`shims::value_kind`).
+    pub fn is_aggregate(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(.Sum, _) => true
+            .Adt(.Product(_), _) => true
+            .Adt(.Declared(_), _) => self.std_kind_other(t) && self.is_value(t)
+            _ => false
+
+    ## Whether stripped `t` is counted as one address: whether that is
+    ## known to be a payload's start, and whether it is a thin counted
+    ## reference (`shims::Counts::of`). `.None` for a type of parts, or one
+    ## that counts nothing.
+    pub fn single_address(&self, t: u32) -> (bool, bool)?:
+        match self.pool.get(t):
+            .Prim(p) => if p == STRING: .Some((false, false)) else: .None
+            .TraitValue(_, _, _) => .Some((false, false))
+            .Fn(_, _, _, _, _, _) => .Some((true, false))
+            .Closure(_, _, _, _, _, _) => .Some((true, false))
+            .Context(_) => .Some((true, false))
+            .Canon(_) => if self.flag(t, CLASS_REF): .Some((false, false)) else: .None
+            .Ref(inner, _, counted) =>
+                thin := !self.is_trait_value(self.strip(inner))
+                if counted: .Some((thin, thin)) else: .None
+            .Adt(.Declared(_), _) =>
+                if self.std_kind_other(t): .None else: .Some((true, false))
+            _ => .None
+
+    ## The type a reference `t` names and whether it is a trait value.
+    pub fn reference(&self, t: u32) -> (u32, bool)?:
+        match self.kind(t):
+            .Ref(target, fat, _) => .Some((target, fat))
+            .Value => .None
+
+    ## The type reference `t` refers to, as declared: its newtypes stay, so a
+    ## field path steps into them.
+    pub fn referent(&self, t: u32) -> u32:
+        match self.pool.get(self.strip(t)):
+            .Ref(inner, _, _) => inner
+            _ => t
+
+    ## Whether reference `t` lets its referent change.
+    pub fn ref_mutable(&self, t: u32) -> bool:
+        match self.pool.get(self.strip(t)):
+            .Ref(_, mutable, _) => mutable
+            _ => false
+
+    ## Whether `t` is a local reference, which counts nothing, `fat` or not.
+    pub fn local_ref(&self, t: u32, fat: bool) -> bool:
+        match self.kind(t):
+            .Ref(_, wide, whole) => wide == fat && !whole
+            .Value => false
+
+    ## Whether a value of `t` ends with work: a reference among its parts,
+    ## or a `Drop` hook.
+    pub fn needs_drop(&mut self, t: u32) -> bool:
+        self.holds(t, TRACKED) || self.holds_drop(t)
+
+    ## The classes of a `t` value's values.
+    pub fn vals(&mut self, t: u32) -> List[u8]:
+        match self.mem(t):
+            .Some(m) => [for l in &m.leaves => l.val]
+            .None => []
+
+    ## Whether a `t` value lives by address.
+    pub fn by_address(&mut self, t: u32) -> bool:
+        match self.layout(t):
+            .Some(l) => l.by_address()
+            .None => false
+
+    ## Each of `tys`, placed as a payload: its first value's index and its
+    ## offset.
+    pub fn firsts(&mut self, tys: &List[u32]) -> List[(u32, u32)]:
+        if tys.is_empty():
+            return []
+        match self.payload_mem(tys):
+            .Some((_, parts)) => [for p in &parts => (u32(p.first), p.offset)]
+            .None => []
+
+    ## The members of struct or tuple type `t` (`hd_layout::members`), laid
+    ## out once a link.
+    pub fn members(&mut self, t: u32) -> *Members:
+        u := self.strip(t)
+        match self.members.get(&u):
+            .Some(got) => return *got
+            .None => pass
+        tys := match self.pool.get(u):
+            .Adt(.Product(_), _) => self.tuple_members(u)
+            _ => self.product_fields(u)
+        parts := match self.payload_mem(&tys):
+            .Some((_, parts)) => parts
+            .None => []
+        let made: *Members = box(Members { tys, parts })
+        self.members[u] = made
+        made
 
     ## Stripped `t`'s lanes when it is a `std.simd` vector: `.None` for
     ## another type, a failure for a lane count a rule refuses.

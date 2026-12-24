@@ -1,0 +1,636 @@
+## How a value of each type counts: a port of `hd_layout::shims::Counts`
+## and of `Counted` in `crates/hd_wasm/src/rt.rs`. A value counts nothing,
+## one address among its values, or through its type's count shims, whose
+## keys are digests of the type's shape, so that types of one shape share
+## a shim across units and builds.
+##
+## The model is rustc's drop glue: one body per type, called where a value
+## has more than one counted part, and a test of the discriminant inlined
+## at the call for the variants that count nothing ([`Test`]).
+##
+## Cost: each type's facts are made once per link and portion, parts first,
+## on an explicit stack, from its own parts' facts. Where the Rust stage
+## asks each part's again by recursion, a chain of types held by value
+## costs its length here, and no native depth.
+use pkg.emit.code.{Code, I32}
+use pkg.emit.layout.{Cx, Disc, Flat, Leaf}
+use pkg.emit.op
+use pkg.emit.sym.{Counted, Helper, ShimSyms, Skip, Sym}
+use pkg.emit.unit.{Of, ShimRequest}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.wire.{Writer, writer}
+
+## The portions of a value's counted parts (`shims::Portion`): all, the
+## thin counted references alone, or the rest.
+pub let ALL: u8 = 0
+pub let THIN: u8 = 1
+pub let REST: u8 = 2
+
+## A shim's kinds, as a stored request numbers them (`shims::Shim`).
+let RETAIN: u8 = 0
+let RELEASE: u8 = 1
+
+## The most addresses a small value counts inline in runtime glue
+## (`rt::GLUE_ADDRESSES`).
+let GLUE_ADDRESSES: usize = 5
+
+## The most cell values a [`Test`] reads from its first, and in all.
+let MASK_BITS: u32 = 64
+let CELL_VALUES: u32 = 256
+
+## What counting a value of a type takes (`shims::Count`).
+@derive(Eq, Debug)
+pub enum Count:
+    None
+    ## One counted address, value `index` of the value's.
+    Address(index: u32, known: bool)
+    ## A product kept in values: its parts, in place.
+    Parts
+    ## A sum, or a value kept in memory: its own shim.
+    Call
+
+impl Count:
+    fn counts(&self) -> bool:
+        *self != .None
+
+## One level of the test that skips a shim's call: whether the cell's
+## value, less `lo`, is a bit of `mask`. `raw` is the value of the level
+## above's cell that leads to this one.
+struct Test:
+    raw: u32
+    cell: u32
+    leaf: Leaf
+    lo: u32
+    mask: u64
+
+## What is known of one type at one portion.
+struct Facts:
+    count: Count
+    ## Its shape, or why it has none.
+    shape: Result[Hash128, string]
+    ## The few addresses it counts, when no more than [`GLUE_ADDRESSES`]
+    ## and none under a switch or a hook.
+    small: List[Counted]?
+    ## The test at a count of it, outermost level first; empty for none.
+    skip: List[Test]
+
+pub struct Counts:
+    ## By portion, then type.
+    facts: List[Map[u32, *Facts]]
+    ways: Map[(u32, u8), Counted]
+    ## The shims the unit being made asked for.
+    asked: Map[Hash128, bool]
+
+pub fn new_counts() -> Counts:
+    Counts { facts: [{}, {}, {}], ways: {}, asked: {} }
+
+## A shape being hashed: what `StableHasher` reads.
+fn hasher(tag: string) -> Writer:
+    let mut w = writer()
+    w.str(tag)
+    w
+
+impl Counts:
+    ## Forgets what the last unit asked for.
+    pub fn start_unit(&mut self) -> void:
+        self.asked = {}
+
+    fn facts(&mut self, cx: &mut Cx, t: u32, portion: u8) -> *Facts:
+        match self.facts[usize(portion)].get(&t):
+            .Some(got) => return *got
+            .None => pass
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if self.facts[usize(portion)].contains_key(&u):
+                continue
+            if !ready:
+                stack.push((u, true))
+                for p in &cx.parts_of(u):
+                    if !self.facts[usize(portion)].contains_key(p):
+                        stack.push((*p, false))
+                continue
+            made := self.make(cx, u, portion)
+            self.facts[usize(portion)][u] = box(made)
+        self.facts[usize(portion)][&t]
+
+    ## Part `t`'s facts, made before its holder's.
+    fn part(&self, t: u32, portion: u8) -> *Facts:
+        self.facts[usize(portion)][&t]
+
+    ## What counting `portion` of a `t` value takes (`Counts::of`).
+    pub fn of(&mut self, cx: &mut Cx, t: u32, portion: u8) -> Count:
+        self.facts(cx, t, portion).count.clone()
+
+    fn make(&self, cx: &mut Cx, t: u32, portion: u8) -> Facts:
+        s := cx.strip(t)
+        parts := cx.parts_of(t)
+        flat := cx.flat(t).unwrap_or(.None)
+        count := if portion != THIN && cx.holds_drop(t) && (s != t || cx.is_aggregate(s)):
+            Count.Call
+        else:
+            self.count(cx, s, portion, &parts, &flat)
+        firsts := match &flat:
+            .Some(_) => []
+            .None => cx.firsts(&parts)
+        shape := self.shape(cx, t, portion, &count, &parts, &firsts, &flat)
+        small := self.small(cx, t, portion, &count, &parts, &firsts, flat.is_some())
+        skip := self.skip(cx, t, portion, &parts, &firsts, &flat)
+        Facts { count, shape, small, skip }
+
+    fn count(
+        &self,
+        cx: &mut Cx,
+        s: u32,
+        portion: u8,
+        parts: &List[u32],
+        flat: &(Flat?),
+    ) -> Count:
+        match cx.single_address(s):
+            .Some((known, thin)) =>
+                kept := portion == ALL || (portion == THIN) == thin
+                return if kept: .Address(0, known) else: .None
+            .None => pass
+        let mut found: (usize, Count)? = .None
+        let mut n: usize = 0
+        for k in 0..parts.len():
+            c := self.part(parts[k], portion).count.clone()
+            if c.counts():
+                n += 1
+                found = .Some((k, c))
+        let .Some((k, only)) = found else:
+            return .None
+        match flat:
+            .Some(f) =>
+                match (n, only):
+                    (1, .Address(index, known)) =>
+                        match address_of(cx, s, f, k, index):
+                            .Some(at) => .Address(at, known)
+                            .None => .Call
+                    _ => .Call
+            .None =>
+                match (n, only):
+                    (1, .Address(index, known)) => .Address(cx.firsts(parts)[k]._0 + index, known)
+                    _ =>
+                        if cx.by_address(s): .Call else: .Parts
+
+    ## `t`'s shape (`Counts::shape`).
+    fn shape(
+        &self,
+        cx: &mut Cx,
+        t: u32,
+        portion: u8,
+        count: &Count,
+        parts: &List[u32],
+        firsts: &List[(u32, u32)],
+        flat: &(Flat?),
+    ) -> Result[Hash128, string]:
+        let mut h = hasher("count-shape")
+        h.u32(u32(portion))
+        if cx.holds_drop(t):
+            return .Err("a Drop hook")
+        vals := cx.vals(t)
+        h.len(vals.len())
+        for v in &vals:
+            h.u8(*v)
+        match count:
+            .None => h.u32(0)
+            .Address(index, known) =>
+                h.u32(1)
+                h.u32(index)
+                h.u32(if known: 1 else: 0)
+                h.u32(if flat.is_some(): 1 else: 0)
+            _ =>
+                h.u32(if *count == .Parts: 2 else: 3)
+                match flat:
+                    .Some(f) =>
+                        hash_disc(&f.disc, &mut h)
+                        let mut p: usize = 0
+                        for v in 0..f.positions.len():
+                            for k in 0..f.positions[v].len():
+                                of := self.part(parts[p], portion)
+                                p += 1
+                                if !of.count.counts():
+                                    continue
+                                h.u32(u32(v))
+                                h.u32(u32(k))
+                                h.len(f.positions[v][k].len())
+                                for slot in &f.positions[v][k]:
+                                    h.u32(*slot)
+                                h.hash(of.shape.clone()?)
+                    .None =>
+                        for k in 0..parts.len():
+                            of := self.part(parts[k], portion)
+                            if !of.count.counts():
+                                continue
+                            h.u64(u64(firsts[k]._0))
+                            h.u32(firsts[k]._1)
+                            h.hash(of.shape.clone()?)
+        .Ok(xxh3_128(&h.bytes))
+
+    ## The few addresses a `t` value counts (`rt::addresses`).
+    fn small(
+        &self,
+        cx: &mut Cx,
+        t: u32,
+        portion: u8,
+        count: &Count,
+        parts: &List[u32],
+        firsts: &List[(u32, u32)],
+        sum: bool,
+    ) -> List[Counted]?:
+        match count:
+            .None => return .Some([])
+            .Address(index, known) =>
+                return .Some([if sum: .Optional(index, known) else: .Address(index, known)])
+            _ => pass
+        if sum || cx.holds_drop(t):
+            return .None
+        let mut out: List[Counted] = []
+        for k in 0..parts.len():
+            of := self.part(parts[k], portion)
+            for c in of.small.as_ref()?:
+                out.push(moved(c, firsts[k]._0))
+            if out.len() > GLUE_ADDRESSES:
+                return .None
+        .Some(out)
+
+    ## The test at a count of a `t` value (`rt::skip_of`).
+    fn skip(
+        &self,
+        cx: &mut Cx,
+        t: u32,
+        portion: u8,
+        parts: &List[u32],
+        firsts: &List[(u32, u32)],
+        flat: &(Flat?),
+    ) -> List[Test]:
+        if cx.holds_drop(t):
+            return []
+        let .Some(f) = flat else:
+            let mut only: usize? = .None
+            for k in 0..parts.len():
+                if self.part(parts[k], portion).count.counts():
+                    if only.is_some():
+                        return []
+                    only = .Some(k)
+            let .Some(k) = only else:
+                return []
+            let (first, offset) = firsts[k]
+            return [for s in &self.part(parts[k], portion).skip => Test {
+                raw: s.raw,
+                cell: first + s.cell,
+                leaf: s.leaf.after(offset),
+                lo: s.lo,
+                mask: s.mask,
+            }]
+        let .Cell(d) = &f.disc else:
+            return []
+        let .Some(valid) = &f.mem.niche else:
+            return []
+        if valid.offset != d.leaf.offset:
+            return []
+        let untagged: usize? = match &d.enc:
+            .Niche(u, _, _, _, _) => .Some(usize(u))
+            .Direct => .None
+        let mut own = List::filled(f.positions.len(), false)
+        # The untagged variant whose niche is a nested sum's cell, with
+        # that sum's test; the one tagged variant with a test of its own.
+        let mut shared: (usize, List[Test])? = .None
+        let mut then: (u32, List[Test])? = .None
+        let mut p: usize = 0
+        for v in 0..f.positions.len():
+            let mut n: usize = 0
+            let mut inner: List[Test] = []
+            for k in 0..f.positions[v].len():
+                of := self.part(parts[p], portion)
+                p += 1
+                if !of.count.counts():
+                    continue
+                n += 1
+                inner = []
+                if n == 1:
+                    for s in &of.skip:
+                        inner.push(
+                            Test {
+                                raw: s.raw,
+                                cell: f.positions[v][k][usize(s.cell)],
+                                leaf: s.leaf.after(f.offsets[v][k]),
+                                lo: s.lo,
+                                mask: s.mask,
+                            },
+                        )
+            if n == 0:
+                continue
+            raw := d.enc.raw(u32(v))
+            if inner.is_empty():
+                own[v] = true
+            else if raw.is_none() && untagged == .Some(v) && inner[0].leaf.offset == d.leaf.offset:
+                shared = .Some((v, inner))
+            else if raw.is_some() && then.is_none():
+                then = .Some((raw.unwrap(), inner))
+            else:
+                own[v] = true
+        max := valid.max()
+        # An 8-byte address's valid range is past any test's values.
+        if max > 0xFFFF_FFFF:
+            return []
+        size := valid.end.wrapping_sub(valid.start) & max
+        if size >= u64(CELL_VALUES):
+            return []
+        let mut calls: List[u32] = []
+        for k in 0..size + 1:
+            r := u32(valid.start.wrapping_add(k) & max)
+            v := usize(d.enc.reads(r))
+            yes := match &shared:
+                .Some((u, s)) if u == v =>
+                    bit := r.wrapping_sub(s[0].lo)
+                    (
+                        s.len() > 1 && s[1].raw == r
+                        || bit < MASK_BITS && (s[0].mask >> u64(bit)) & 1 == 1
+                    )
+                _ => own.get(v).unwrap_or(true)
+            if yes:
+                calls.push(r)
+        let mut lo: u32 = calls.first().unwrap_or(0)
+        for r in &calls:
+            lo = if *r < lo: *r else: lo
+        if u64(calls.len()) == size + 1:
+            return []
+        let mut mask: u64 = 0
+        for r in &calls:
+            if *r - lo >= MASK_BITS:
+                return []
+            mask = mask | (1 << u64(*r - lo))
+        let mut out = [Test { raw: 0, cell: d.value, leaf: d.leaf.after(0), lo, mask }]
+        match then:
+            .Some((raw, rest)) if !calls.contains(&raw) =>
+                for k in 0..rest.len():
+                    s := &rest[k]
+                    out.push(
+                        Test {
+                            raw: if k == 0: raw else: s.raw,
+                            cell: s.cell,
+                            leaf: s.leaf.after(0),
+                            lo: s.lo,
+                            mask: s.mask,
+                        },
+                    )
+            _ => pass
+        out
+
+    ## How `portion` of a `t` value counts, the shims it needs asked for in
+    ## `code`'s unit (`rt::counted_of_portion`).
+    pub fn way(
+        &mut self,
+        cx: &mut Cx,
+        code: &mut Code,
+        t: u32,
+        portion: u8,
+    ) -> Result[Counted, string]:
+        way := match self.ways.get(&(t, portion)):
+            .Some(got) => got.clone()
+            .None =>
+                made := self.plan(cx, t, portion)?
+                self.ways[(t, portion)] = made.clone()
+                made
+        match &way:
+            .Shims(s) =>
+                at := self.facts(cx, t, portion).shape.clone()?
+                let mut asks = [(RETAIN, false, s.retain), (RELEASE, false, s.release)]
+                if s.retain_at:
+                    asks.push((RETAIN, true, s.retain_value))
+                if s.release_at && !s.hooked:
+                    asks.push((RELEASE, true, s.release_value))
+                for (kind, by_value, key) in asks:
+                    if self.asked.insert(key, true).is_none():
+                        code.unit.shims.push(
+                            ShimRequest { at, ty: t, kind, portion, by_value, key },
+                        )
+            _ => pass
+        .Ok(way)
+
+    fn plan(&mut self, cx: &mut Cx, t: u32, portion: u8) -> Result[Counted, string]:
+        of := self.facts(cx, t, portion)
+        match &of.count:
+            .None => return .Ok(.None)
+            .Address(index, known) =>
+                return .Ok(
+                    if cx.is_sum(t): .Optional(index, known) else: .Address(index, known),
+                )
+            _ => pass
+        shape := of.shape.clone()?
+        at := cx.by_address(t)
+        vals := cx.vals(t)
+        let in_place: (*(u32, List[Leaf]))? = if at:
+            let .Some(m) = cx.mem(t) else:
+                return .Err("a type with no layout")
+            .Some(box((m.size, m.leaves)))
+        else:
+            .None
+        .Ok(
+            .Shims(
+                box(
+                    ShimSyms {
+                        retain: shim_key(shape, RETAIN, false),
+                        release: shim_key(shape, RELEASE, false),
+                        retain_value: shim_key(shape, RETAIN, at),
+                        release_value: shim_key(shape, RELEASE, at),
+                        width: u32(vals.len()),
+                        hooked: false,
+                        release_at: at,
+                        retain_at: at,
+                        in_place,
+                        small: of.small.clone(),
+                        skip: nested(&of.skip),
+                    },
+                ),
+            ),
+        )
+
+## A shim's key (`Module::shim_key`).
+fn shim_key(shape: Hash128, kind: u8, by_value: bool) -> Hash128:
+    let mut h = hasher("count-shim")
+    h.hash(shape)
+    let word: u32 = if kind == RETAIN: 1 else: 0
+    h.u32(if by_value: word | 2 else: word)
+    xxh3_128(&h.bytes)
+
+## `c`, one address, at value `first` of the value that holds it.
+fn moved(c: &Counted, first: u32) -> Counted:
+    match c:
+        .Address(index, known) => .Address(first + index, known)
+        .Optional(index, known) => .Optional(first + index, known)
+        _ => c.clone()
+
+## The levels of a test as a stored record nests them.
+fn nested(levels: &List[Test]) -> Skip?:
+    let mut inner: (*(u32, Skip))? = .None
+    let mut k = levels.len()
+    while k > 0:
+        k -= 1
+        s := &levels[k]
+        skip := Skip {
+            cell: s.cell,
+            leaf: s.leaf.after(0),
+            lo: s.lo,
+            mask: s.mask,
+            then: inner,
+        }
+        if k == 0:
+            return .Some(skip)
+        inner = .Some(box((s.raw, skip)))
+    .None
+
+## Hashes how an enum's values say its variant into a shape
+## (`shims::hash_disc`).
+fn hash_disc(disc: &Disc, h: &mut Writer) -> void:
+    match disc:
+        .One(v) =>
+            h.u8(1)
+            h.u32(v)
+        .Cell(d) =>
+            h.u8(2)
+            h.u32(d.leaf.offset)
+            h.u8(d.leaf.val)
+            h.u8(d.leaf.bytes)
+            h.u8(if d.leaf.signed: 1 else: 0)
+            h.u32(d.value)
+            match &d.enc:
+                .Direct => h.u8(0)
+                .Niche(untagged, first, last, start, bytes) =>
+                    h.u8(1)
+                    for word in [untagged, first, last, start]:
+                        h.u32(word)
+                    h.u8(bytes)
+
+## Where the one counted address of sum `t` lies among its values, when
+## that address says the variant: the only variant's, or an optional whose
+## empty variant is the address null (`shims::one_variant`, `null_niche`).
+## The address is value `index` of payload field `p`, counted over all
+## variants.
+fn address_of(cx: &mut Cx, t: u32, f: &Flat, p: usize, index: u32) -> u32?:
+    let mut v: usize = 0
+    let k = p
+    while k >= f.positions[v].len():
+        k -= f.positions[v].len()
+        v += 1
+    match &f.disc:
+        .One(w) => if usize(w) == v: .Some(f.positions[v][k][usize(index)]) else: .None
+        .Cell(d) =>
+            if f.positions.len() != 2 || f.positions[v].len() != 1:
+                return .None
+            at := &f.positions[v][0]
+            if at.len() != f.mem.leaves.len() || d.value != index:
+                return .None
+            for i in 0..at.len():
+                if usize(at[i]) != i:
+                    return .None
+            match &d.enc:
+                .Niche(untagged, first, _, start, bytes) =>
+                    # An 8-byte address's test is no value's: its optional
+                    # counts through a shim.
+                    null := bytes != 8 && d.enc.raw(u32(1 - v)) == .Some(0)
+                    if usize(untagged) == v && null: .Some(index) else: .None
+                .Direct => .None
+
+## A count of the value in locals `ls` (`Counted::emit`): one more
+## (`retain`) or one less.
+pub fn emit(code: &mut Code, runtime: Hash128, way: &Counted, ls: &List[u32], retain: bool) -> void:
+    match way:
+        .None => pass
+        .Address(index, known) =>
+            code.get(ls[usize(index)])
+            count_address(code, runtime, known, retain)
+        .Optional(index, known) =>
+            code.get(ls[usize(index)])
+            code.addr_nonzero()
+            code.block(op.IF)
+            code.get(ls[usize(index)])
+            count_address(code, runtime, known, retain)
+            code.op(op.END)
+        .Shims(s) =>
+            match s.skip.as_ref():
+                .Some(skip) =>
+                    guard(code, skip, ls)
+                    code.block(op.IF)
+                .None => pass
+            for k in 0..usize(s.width):
+                code.get(ls[k])
+            key := if retain: s.retain_value else: s.release_value
+            code.count(retain, .Value, s.width, .Shim(key, retain, s.width, false))
+            if s.skip.is_some():
+                code.op(op.END)
+
+## A count of the address on the stack.
+pub fn count_address(code: &mut Code, runtime: Hash128, known: bool, retain: bool) -> void:
+    if known:
+        to := if retain: Helper.RetainKnown else: Helper.ReleaseKnown
+        code.count(retain, .Known, 1, .Helper(to))
+    else if retain:
+        code.count(true, .Address, 1, .Inst(runtime))
+    else:
+        code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
+
+## Pushes whether the value in locals `ls` calls its shim (`Skip::emit`):
+## each level's test, the next one's under an `if` its value says.
+fn guard(code: &mut Code, skip: &Skip, ls: &List[u32]) -> void:
+    let mut results: List[u32] = []
+    let at = skip
+    while true:
+        c := code.local(I32)
+        code.get(ls[usize(at.cell)])
+        code.set(c)
+        run := at.mask.wrapping_add(1) & at.mask == 0
+        if !run:
+            code.i64(at.mask)
+        code.get(c)
+        if at.lo != 0:
+            code.i32(at.lo)
+            code.op(op.I32_SUB)
+        if run:
+            code.i32(at.mask.count_ones())
+            code.op(op.I32_LT_U)
+        else:
+            code.op(op.I64_EXTEND_I32_U)
+            code.op(op.I64_SHR_U)
+            code.op(op.I32_WRAP_I64)
+            code.i32(1)
+            code.op(op.I32_AND)
+        let .Some(then) = at.then.as_ref() else:
+            break
+        go := code.local(I32)
+        code.set(go)
+        code.get(c)
+        code.i32(then._0)
+        code.op(op.I32_EQ)
+        code.block(op.IF)
+        results.push(go)
+        at = &then._1
+    while true:
+        let .Some(go) = results.pop() else:
+            break
+        code.set(go)
+        code.op(op.END)
+        code.get(go)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.code.new_code
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{STRING, new_pool}
+
+    it("counts a type nested 20,000 deep on the heap, each level once"):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        let mut t = u32(STRING)
+        for _ in 0..20000:
+            elems := cx.pool.list(&[t])
+            t = cx.pool.product(elems, NONE)
+        let mut counts = new_counts()
+        let mut code = new_code("deep", [], [], false)
+        for _ in 0..3:
+            assert_equal(counts.way(&mut cx, &mut code, t, ALL).is_ok(), true)
+        # One level a tuple, and the string: asked again, none is made.
+        assert_equal(counts.facts[usize(ALL)].len(), 20001)
