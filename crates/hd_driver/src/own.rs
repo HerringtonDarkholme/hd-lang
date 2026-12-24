@@ -6877,11 +6877,16 @@ mod room_bytes_tests {
         use hd_base::WasmTarget;
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/alloc.hd");
         let text = std::fs::read_to_string(path).expect("std's allocator");
-        let body = format!(
-            "fn shared_pages() -> usize:\n    if word() == 8: {:#x} else: {:#x}\n",
-            hd_wasm::shared_heap_pages(WasmTarget::Wasm64),
-            hd_wasm::shared_heap_pages(WasmTarget::Wasm32),
+        let start = text.find("fn shared_pages(").expect("its `shared_pages`");
+        let body = text[start..].lines().nth(1).expect("a one-line body");
+        let pages: Vec<u64> = body
+            .split_whitespace()
+            .filter_map(|word| u64::from_str_radix(word.strip_prefix("0x")?, 16).ok())
+            .collect();
+        assert_eq!(
+            pages,
+            [WasmTarget::Wasm64, WasmTarget::Wasm32].map(hd_wasm::shared_heap_pages),
+            "a shared heap's pages on Wasm64, then on Wasm32: {body}"
         );
-        assert!(text.contains(&body), "`std.rt.alloc` must have:\n{body}");
     }
 }
