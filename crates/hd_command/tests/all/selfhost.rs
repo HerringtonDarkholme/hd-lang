@@ -141,7 +141,12 @@ fn a_program_checks_through_the_ported_lexer_as_through_the_rust_one() {
     let ported = check_through(&dir, &work, Some(&package));
     let report = std::fs::read_to_string(&work).unwrap();
     let rust = check_through(&dir, &dir.join("rust.json"), None);
-    assert_eq!(ported.status.code(), Some(1), "{ported:?}");
+    // An error `hd` reports exits 101 (cli.exit.hd-failure).
+    assert_eq!(ported.status.code(), Some(101), "{ported:?}");
+    assert!(
+        String::from_utf8_lossy(&ported.stderr).contains("unterminated-string"),
+        "{ported:?}"
+    );
     assert_eq!(ported.status.code(), rust.status.code());
     assert_eq!(
         String::from_utf8_lossy(&ported.stderr),
