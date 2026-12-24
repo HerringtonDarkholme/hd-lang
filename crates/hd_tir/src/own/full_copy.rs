@@ -39,6 +39,12 @@ pub enum Memory {
     Other,
 }
 
+impl crate::replay::Put for Memory {
+    fn put(&self, s: &mut crate::replay::Sink<'_>) {
+        s.word(*self as u32);
+    }
+}
+
 /// A candidate. No motion or deletion is justified by this result alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transfer {

@@ -31,6 +31,11 @@ module = "bin.front_stage"
 name = "check"
 module = "bin.check"
 
+# Not a stage: replays recorded passes through their ports.
+[[executable]]
+name = "passes"
+module = "bin.passes"
+
 [host]
 "host.Compiler" = "provider.ts"
 

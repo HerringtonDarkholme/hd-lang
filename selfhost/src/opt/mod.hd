@@ -4,6 +4,7 @@ pub use self.{
     known_ctor,
     known_variant,
     prove,
+    replay,
     select,
     sroa,
     tag_map,

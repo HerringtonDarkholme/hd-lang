@@ -1,0 +1,215 @@
+## The optimizer's ports on recorded passes (`pkg.bin.passes`). Each asks
+## the recording what the Rust pass asked its environment, under the names
+## `hd_tir::replay` gives.
+use pkg.opt.known_ctor.mapping
+use pkg.opt.known_ctor.thread
+use pkg.opt.known_variant.run as known_variant
+use pkg.opt.known_variant.state.Check
+use pkg.opt.known_variant.walk.Given
+use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.run as prove
+use pkg.opt.select
+use pkg.opt.sroa.{ColdSpill, run as split}
+use pkg.opt.tag_map
+use pkg.opt.types.Types
+use pkg.opt.unroll
+use pkg.tir.body.{Body, Callee}
+use pkg.tir.recording.{Answer, Answers, Port, Recording, question}
+use pkg.types.pool.TyData
+
+## The port of the recorder's pass `name`.
+pub fn ported(name: string) -> Port?:
+    match name:
+        "select" => .Some(run_select)
+        "sroa" => .Some(run_sroa)
+        "map_returns" => .Some(run_map_returns)
+        "known_ctor" => .Some(run_known_ctor)
+        "unroll" => .Some(run_unroll)
+        "tag_map" => .Some(run_tag_map)
+        "known_variant" => .Some(run_known_variant)
+        "known_variant_given" => .Some(run_known_variant_given)
+        "prove" => .Some(run_prove)
+        _ => .None
+
+fn flag(yes: bool) -> List[u32]:
+    [if yes: 1 else: 0]
+
+# A pass's `Result[bool, string]` as the recording words it. An error the
+# recorder has no text for is the caller's to read.
+fn outcome(got: Result[bool, string]) -> Result[List[u32], string]:
+    match got:
+        .Ok(yes) =>
+            .Ok([1, if yes: 1 else: 0])
+        .Err(why) => .Err("the port failed: $why")
+
+# The answer about type `t`.
+fn of_type(a: *mut Answers, name: string, t: u32) -> Answer:
+    let mut a = a
+    let mut q = question(name)
+    q.ty(&*a, t)
+    a.ask(&q)
+
+fn of_callee(a: *mut Answers, name: string, c: &Callee) -> Answer:
+    let mut a = a
+    let mut q = question(name)
+    q.callee(&*a, c)
+    a.ask(&q)
+
+# The types' facts, from the recording and its pool.
+struct Asked:
+    a: *mut Answers
+    # The local references among the body's types.
+    refs: Map[u32, (u32, bool)] = {}
+
+impl Types for Asked:
+    fn local_ref(&self, t: u32) -> (u32, bool)?:
+        self.refs.get(&t).copied()
+
+    fn copies(&self, t: u32) -> bool:
+        of_type(self.a, "copies", t).flag()
+
+    fn no_drop(&self, t: u32) -> bool:
+        of_type(self.a, "plain", t).flag()
+
+    fn variants(&self, t: u32) -> usize?:
+        let mut got = of_type(self.a, "variants", t)
+        if got.some(): .Some(usize(got.word())) else: .None
+
+    fn intrinsic_item(&self, def: u32) -> bool:
+        let mut a = self.a
+        let mut q = question("intrinsic")
+        q.def(&*a, def)
+        a.ask(&q).flag()
+
+fn run_select(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    wraps := r.answers.given("wraps").flag()
+    outcome(select.run(b, wraps, u32(r.width)))
+
+fn run_sroa(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    spill := r.answers.given("spill").word()
+    let mut refs: Map[u32, (u32, bool)] = {}
+    for t in &b.ty:
+        if !refs.contains_key(t):
+            match r.pool.get(*t):
+                .Ref(inner, mutable, false) => refs[*t] = (inner, mutable)
+                _ => pass
+    types := Asked { a: r.answers, refs }
+    let mode: ColdSpill = if spill == 0: .Off else: .On
+    outcome(split(b, &types, mode))
+
+fn run_map_returns(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    .Ok(flag(mapping.run(b, &Asked { a: r.answers }, u32(r.width))))
+
+fn run_known_ctor(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    temp := r.answers.given("temp").sym(&*a)
+    outcome(thread.run(b, &Asked { a }, temp))
+
+fn run_unroll(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    outcome(unroll.run(b, u32(r.width)))
+
+fn run_tag_map(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    outcome(tag_map.run(b, &Asked { a: r.answers }))
+
+fn run_known_variant(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    writes := fn(c: &Callee) -> bool: of_callee(a, "writes", c).flag()
+    access := fn(c: &Callee) -> Check?: check(of_callee(a, "access", c))
+    .Ok(flag(known_variant.run(b, writes, access, u32(r.width))))
+
+fn check(mut got: Answer) -> Check?:
+    if !got.some():
+        return .None
+    match got.word():
+        0 => .Some(.Len)
+        1 => .Some(.At)
+        _ => .Some(.Slice)
+
+fn run_known_variant_given(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    let mut facts = r.answers.given("given")
+    let mut given: List[Given] = []
+    for _ in 0..facts.word():
+        param := facts.word()
+        deref := facts.flag()
+        given.push(Given { param, deref, variant: facts.word() })
+    writes := fn(c: &Callee) -> bool: of_callee(a, "writes", c).flag()
+    .Ok(flag(known_variant.run_given(b, writes, &given, u32(r.width))))
+
+# The proof's questions.
+struct Proof:
+    a: *mut Answers
+    bits: u32
+
+impl Cx for Proof:
+    fn usize_bits(&self) -> u32:
+        self.bits
+
+    fn tracked(&self, t: u32) -> bool:
+        of_type(self.a, "tracked", t).flag()
+
+    fn release_effect(&self, t: u32) -> bool:
+        of_type(self.a, "release_effect", t).flag()
+
+    fn load_name(&self) -> u32:
+        a := self.a
+        let mut asked = self.a
+        asked.given("load_name").sym(&*a)
+
+    fn tuple(&self, t: u32) -> bool:
+        of_type(self.a, "tuple", t).flag()
+
+    fn ref_target(&self, t: u32) -> (u32, bool)?:
+        let mut got = of_type(self.a, "ref_target", t)
+        if !got.some():
+            return .None
+        inner := got.ty(&*self.a)
+        .Some((inner, got.flag()))
+
+    fn field(&self, t: u32, k: u32) -> u32?:
+        let mut got = of_field(self.a, "field", t, k)
+        if got.some(): .Some(got.ty(&*self.a)) else: .None
+
+    fn intrinsic(&self, callee: &Callee) -> string:
+        let mut got = of_callee(self.a, "intrinsic", callee)
+        if got.some(): got.text(&*self.a) else: ""
+
+    fn shared_ref(&self, t: u32) -> bool:
+        of_type(self.a, "shared_ref", t).flag()
+
+    fn mutable_ref(&self, t: u32) -> bool:
+        of_type(self.a, "mutable_ref", t).flag()
+
+    fn call_writes(&self, callee: &Callee) -> bool:
+        of_callee(self.a, "call_writes", callee).flag()
+
+    fn vector_lanes(&self, t: u32) -> u32?:
+        let mut got = of_type(self.a, "vector_lanes", t)
+        if got.some(): .Some(got.word()) else: .None
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        let mut a = self.a
+        let mut q = question("room_pointer")
+        q.place(&*a, b, w)
+        a.ask(&q).flag()
+
+    fn checked_arithmetic(&self, b: &Body) -> bool:
+        let mut a = self.a
+        a.given("checked_arithmetic").flag()
+
+    fn field_max(&self, t: u32, k: u32) -> u64?:
+        let mut got = of_field(self.a, "field_max", t, k)
+        if got.some(): .Some(got.wide()) else: .None
+
+fn of_field(a: *mut Answers, name: string, t: u32, k: u32) -> Answer:
+    let mut a = a
+    let mut q = question(name)
+    q.ty(&*a, t)
+    q.word(k)
+    a.ask(&q)
+
+fn run_prove(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    release := r.answers.given("release").flag()
+    match prove.run(b, box(Proof { a: r.answers, bits: u32(r.width) }), release):
+        .Ok(_) => .Ok([1])
+        .Err(why) => .Err("the port failed: $why")
