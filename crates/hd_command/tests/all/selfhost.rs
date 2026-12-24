@@ -380,6 +380,52 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
 }
 
+/// A match just under `MATCH_WORK` is the port's and builds to the same
+/// bytes; with one arm more it is `match-too-complex`, which the Rust
+/// checker reports. 500 guarded arms and `arms` arms `(0, k, _)` before a
+/// final `_` take `1009 * arms + 4016` steps: `match_of_work` of
+/// `crates/hd_driver/tests/all/match_work.rs`, for these numbers.
+#[test]
+fn a_match_at_the_work_limit_is_the_ported_checkers() {
+    let dir = empty_package("match-work");
+    let write = |arms: u64| {
+        let mut s = String::from(
+            "fn pick(a: i32, b: i32, c: i32, g: bool) -> i32:\n    match (a, b, c):\n",
+        );
+        s.push_str(&"        _ if g => 0\n".repeat(500));
+        for k in 0..arms {
+            s.push_str(&format!("        (0, {k}, _) => {k}\n"));
+        }
+        s.push_str("        _ => 1\n\nfn main() -> void:\n    _ := pick(0, 7, 1, false)\n");
+        std::fs::write(dir.join("src/main.hd"), s).unwrap();
+    };
+    let work = dir.join("work.json");
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let most = (u64::from(hd_base::limits::MATCH_WORK) - 4016) / 1009;
+    write(most);
+    let mut images = Vec::new();
+    for package in [None, Some(package.as_path())] {
+        let out = run_stage(&dir, &work, "check", package, &["build"]);
+        assert!(out.status.success(), "{out:?}");
+        images.push(std::fs::read(built(&dir)).unwrap());
+    }
+    assert!(images[0] == images[1], "the two builds differ");
+    let taken = |report: &Path| counter(&std::fs::read_to_string(report).unwrap(), "stage_bodies");
+    // A check after the build takes the module's bodies anew, once edited.
+    write(most - 1);
+    let out = check_stage(&dir, &work, "check", Some(&package));
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(taken(&work), 2);
+    write(most + 1);
+    let rust = check_stage(&dir, &dir.join("rust.json"), "check", None);
+    let ported = check_stage(&dir, &work, "check", Some(&package));
+    let stderr = String::from_utf8_lossy(&rust.stderr);
+    assert!(stderr.contains("match-too-complex"), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
+    assert_eq!(ported.status.code(), rust.status.code());
+    assert_eq!(taken(&work), 1);
+}
+
 /// The one Wasm module `hd build` left in `dir`.
 fn built(dir: &Path) -> PathBuf {
     let mut dirs = vec![dir.join("build")];
