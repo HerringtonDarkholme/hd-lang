@@ -1,0 +1,296 @@
+## What a type's layout reads, as hashes: a port of `layout_hash` and
+## `declarations_hash` of `hd_mono` (`crates/hd_mono/DESIGN.md` §13.8). A
+## type's layout reads its canonical digest and the declarations of every
+## item it names, and of every item their declared types name, however far;
+## the hash walks declarations, of which a program has finitely many, so
+## it ends on any recursion, a growing one (`E[List[T]]` in `E[T]`)
+## included.
+##
+## Design: a Merkle hash over the type DAG and over the strongly connected
+## components of the declaration graph, as rustc fingerprints a query's
+## dependencies. Cost: each distinct type and each declaration once for a
+## build, on explicit stacks.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.ProgramEnv
+use pkg.mono.keys.Canons
+use pkg.mono.stable.{hash_order, stable}
+use pkg.types.intern.Paths
+use pkg.types.pool.{EMPTY_LIST, Pool, TyData}
+
+## A build's layout hashes, by type and by declaration.
+pub struct Layouts:
+    declared: Map[u32, Hash128] = {}
+    reached: Map[u32, Hash128] = {}
+    ## Types and declarations hashed: the counted tests' work.
+    pub work: usize = 0
+
+# One declaration on the path of Tarjan's algorithm.
+struct Frame:
+    def: u32
+    ## The items its declared types name, and the next to follow.
+    names: List[u32]
+    at: usize
+    low: usize
+
+impl Layouts:
+    ## `layout_hash(t)`.
+    pub fn of(
+        &mut self,
+        pool: &mut Pool,
+        paths: &Paths,
+        env: *dyn ProgramEnv,
+        canons: &mut Canons,
+        t: u32,
+    ) -> Hash128:
+        let mut h = stable("layout-hash")
+        h.hash(canons.of(pool, paths, t))
+        h.hash(self.reach(pool, paths, env, canons, t))
+        h.finish()
+
+    # The declarations `t`'s layout reads: that of the item its own
+    # constructor names, then the reach of each part, in post-order. Each
+    # distinct type is hashed once at any nesting depth.
+    fn reach(
+        &mut self,
+        pool: &mut Pool,
+        paths: &Paths,
+        env: *dyn ProgramEnv,
+        canons: &mut Canons,
+        t: u32,
+    ) -> Hash128:
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if self.reached.contains_key(&u):
+                continue
+            let (own, parts) = type_parts(pool, u)
+            if !ready:
+                stack.push((u, true))
+                for p in parts:
+                    if !self.reached.contains_key(&p):
+                        stack.push((p, false))
+                continue
+            self.work += 1
+            let mut h = stable("layout-reach")
+            match own:
+                .Some(def) =>
+                    h.u8(1)
+                    h.hash(self.declarations(pool, paths, env, canons, def))
+                .None => h.u8(0)
+            h.len(parts.len())
+            for p in parts:
+                h.hash(self.reached[&p])
+            self.reached[u] = h.finish()
+        self.reached[&t]
+
+    ## The hash of `root`'s declaration and of every one it reaches through
+    ## its declared types. Items that reach each other share one hash, over
+    ## their own declarations and the hashes of the items they reach
+    ## outside themselves: Tarjan's algorithm.
+    pub fn declarations(
+        &mut self,
+        pool: &mut Pool,
+        paths: &Paths,
+        env: *dyn ProgramEnv,
+        canons: &mut Canons,
+        root: u32,
+    ) -> Hash128:
+        match self.declared.get(&root):
+            .Some(h) => return *h
+            .None => pass
+        # Each open or finished item's order of discovery, its own hash and
+        # the items it names.
+        let mut order: Map[u32, usize] = {}
+        let mut owns: Map[u32, (Hash128, List[u32])] = {}
+        let mut open: List[u32] = []
+        let mut path: List[Frame] = []
+        let next: u32? = .Some(root)
+        while true:
+            match next:
+                .Some(def) =>
+                    self.work += 1
+                    let (own, names) = declaration(pool, paths, env, canons, def)
+                    k := order.len()
+                    order[def] = k
+                    owns[def] = (own, names.clone())
+                    open.push(def)
+                    path.push(Frame { def, names, at: 0, low: k })
+                    next = .None
+                .None => pass
+            let .Some(mut top) = path.pop() else:
+                break
+            let down: u32? = .None
+            while top.at < top.names.len():
+                n := top.names[top.at]
+                top.at += 1
+                if self.declared.contains_key(&n):
+                    continue
+                match order.get(&n):
+                    # Not hashed yet, so still open.
+                    .Some(k) =>
+                        if *k < top.low:
+                            top.low = *k
+                    .None =>
+                        down = .Some(n)
+                        break
+            if down.is_some():
+                path.push(top)
+                next = down
+                continue
+            match path.last_mut():
+                .Some(up) if top.low < up.low => up.low = top.low
+                _ => pass
+            if top.low == order[&top.def]:
+                self.component(&mut open, &owns, top.def)
+        self.declared[&root]
+
+    # Hashes the component whose first item is `first`: the end of `open`.
+    fn component(
+        &mut self,
+        open: &mut List[u32],
+        owns: &Map[u32, (Hash128, List[u32])],
+        first: u32,
+    ) -> void:
+        let mut members: List[u32] = []
+        while true:
+            let .Some(m) = open.pop() else:
+                break
+            members.push(m)
+            if m == first:
+                break
+        let mut inside: Set[u32] = Set::new()
+        for m in &members:
+            inside.insert(*m)
+        let mut own: List[Hash128] = []
+        let mut outside: List[Hash128] = []
+        for m in &members:
+            let (hash, names) = &owns[m]
+            own.push(hash)
+            for n in names:
+                if !inside.contains(n):
+                    outside.push(self.declared[n])
+        own.sort_by(hash_order)
+        outside.sort_by(hash_order)
+        outside.dedup()
+        let mut h = stable("declarations")
+        h.len(own.len())
+        for x in own:
+            h.hash(x)
+        h.len(outside.len())
+        for x in outside:
+            h.hash(x)
+        hash := h.finish()
+        for m in members:
+            self.declared[m] = hash
+
+# An item's own hash and the items its declared types name, each once.
+fn declaration(
+    pool: &mut Pool,
+    paths: &Paths,
+    env: *dyn ProgramEnv,
+    canons: &mut Canons,
+    def: u32,
+) -> (Hash128, List[u32]):
+    let mut h = stable("declaration")
+    h.hash(env.path_hash(def))
+    # The kind and shape: the declared types flatten an enum's payloads, so
+    # `data D: x: string` and `enum D: V(x: string)` would hash alike,
+    # though their layouts differ.
+    if env.data_fields(def).is_some():
+        h.u8(1)
+    else:
+        match env.enum_declared(def):
+            .Some(variants) =>
+                h.u8(2)
+                h.len(variants.len())
+                for v in &variants:
+                    h.len(v.len())
+            .None => h.u8(3)
+    types := declared_types(pool, env, def)
+    h.len(types.len())
+    for t in &types:
+        h.hash(canons.of(pool, paths, *t))
+    let mut names = named_items(pool, types)
+    names.sort()
+    names.dedup()
+    (h.finish(), names)
+
+# An item's declared types that layouts read: a data type's fields, an
+# enum's payloads, or a trait's supertraits (a vtable's parent fields, with
+# the bindings they fix) and its methods' parameters, results and row keys.
+fn declared_types(pool: &mut Pool, env: *dyn ProgramEnv, def: u32) -> List[u32]:
+    match env.data_fields(def):
+        .Some(fields) => return fields
+        .None => pass
+    let mut out: List[u32] = []
+    match env.enum_declared(def):
+        .Some(variants) =>
+            for v in variants:
+                out.extend(v)
+            return out
+        .None => pass
+    out.extend(env.supertraits(def))
+    for m in env.trait_methods(def):
+        out.extend(env.params(m).unwrap_or([]))
+        match env.ret(m):
+            .Some(t) => out.push(t)
+            .None => pass
+        out.extend(env.row_keys(pool, m, EMPTY_LIST))
+    out
+
+# The items `types` name at any depth: data types, enums and traits, a
+# projection's trait included. A shared type is walked once.
+fn named_items(pool: &Pool, types: List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut seen: Set[u32] = Set::new()
+    let mut todo = types
+    while true:
+        let .Some(t) = todo.pop() else:
+            break
+        if !seen.insert(t):
+            continue
+        let (own, parts) = type_parts(pool, t)
+        match own:
+            .Some(def) => out.push(def)
+            .None => pass
+        todo.extend(parts)
+    out
+
+# The item a type's own constructor names, and the parts whose items its
+# layout also reads.
+fn type_parts(pool: &Pool, t: u32) -> (u32?, List[u32]):
+    match pool.get(t):
+        .Adt(.Declared(def), args) => (.Some(def), pool.list_items(args))
+        .Adt(_, args) => (.None, pool.list_items(args))
+        .TraitValue(def, args, bindings) =>
+            let mut parts = pool.list_items(args)
+            for (_, bound) in bindings:
+                parts.push(bound)
+            (.Some(def), parts)
+        .Assoc(_, trait_def, self_ty, args) =>
+            let mut parts = [self_ty]
+            parts.extend(pool.list_items(args))
+            (.Some(trait_def), parts)
+        .Fn(params, result, _, _, _, _) =>
+            let mut parts = pool.list_items(params)
+            parts.push(result)
+            (.None, parts)
+        .Ref(inner, _, _) => (.None, [inner])
+        _ => (.None, [])
+
+## Adds the data types `t` holds to `out`, by path hash and definition: its
+## own, and those its fields as declared are.
+pub fn note_data(pool: &Pool, env: *dyn ProgramEnv, t: u32, out: &mut Set[u32]) -> void:
+    let mut todo = [t]
+    while true:
+        let .Some(t) = todo.pop() else:
+            break
+        let .Some((def, _)) = pool.adt(t) else:
+            continue
+        match env.data_fields(def):
+            .Some(fields) =>
+                if out.insert(def):
+                    todo.extend(fields)
+            .None => pass

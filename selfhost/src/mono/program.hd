@@ -1,0 +1,556 @@
+## A collected program: every instance, where each of its calls goes, the
+## dispatch tables and the boundary codecs. A port of the output types of
+## `hd_mono` (`crates/hd_mono/DESIGN.md` §11.3), with the questions about
+## one call target that need no collection state.
+use std.collections.Set
+use std.ops.FnMut
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.{Outcome, ProgramEnv, bug}
+use pkg.mono.instance.argument_bindings
+use pkg.mono.instances.{Instances, instances}
+use pkg.mono.keys.is_trait_value
+use pkg.mono.rows.slot_methods
+use pkg.mono.stable.ZERO
+use pkg.mono.subst.subst
+use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, Callee, KIND_FN, L_PARAM, READ_MOVE, is_const}
+use pkg.tir.builder.builder
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    DEFAULT_CALL,
+    READ,
+    REF,
+    RELEASE,
+    SCOPE,
+}
+use pkg.tir.topo.{step, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{AdtId, Pool, STRING, VOID}
+
+## How a call is lowered.
+@derive(Eq, Debug)
+pub enum TargetKind:
+    ## A direct call of a collected instance.
+    Instance
+    ## A compiler lowering of a body-less std function, by key.
+    Intrinsic(key: string)
+    ## A body-less method of a built-in family, or a method of a sealed
+    ## trait's compiler-supplied impl, at a concrete self type.
+    Builtin(self_ty: u32, op: u32?)
+
+## Where one call goes: the callee instance's key, its item, arguments and
+## result type under its own arguments (an erased result is cast back at
+## the caller).
+@derive(Eq, Debug)
+pub struct CallTarget:
+    pub key: Hash128
+    pub item: u32
+    pub args: u32
+    pub ret: u32
+    pub kind: TargetKind
+    ## Bit k: the call passes its value argument k lent, with no count, as
+    ## Swift SIL's `@guaranteed` apply operand. Zero until
+    ## [`Collected.decide_lending`].
+    pub lends: u64 = 0
+
+impl CallTarget:
+    pub fn is_instance(&self) -> bool:
+        self.kind == .Instance
+
+    pub fn with_lends(&self, lends: u64) -> CallTarget:
+        let mut out = *self
+        out.lends = lends
+        out
+
+## What collection recorded for one instruction.
+@derive(Eq, Debug)
+pub enum Target:
+    Call(call: CallTarget)
+    ## The crossing-number helper, with its first scalar argument resolved
+    ## from the lifted code's full instance key.
+    CrossingNumber(call: CallTarget, number: u64)
+    ## An omitted argument's default body (§13.13): its instance, whether
+    ## the body makes a call, so emission brackets it with the
+    ## forbidden-context counter (§12.3), and whether it returns a local
+    ## reference to a new object of its own (`ref.expr.allocate`), which
+    ## the caller releases after the call.
+    Default(call: CallTarget, bracket: bool, owned: bool)
+    ## An omitted argument whose default body is one scalar constant.
+    ConstDefault(bits: u64)
+    ## A coercion to a trait value: its table.
+    VTable(id: u32)
+    ## A trait method call at a trait-value receiver, which dispatches
+    ## through the receiver's table (trait.dyn.bound.reference-dispatch).
+    Dyn
+    ## A closure's code instance.
+    Closure(key: Hash128)
+    ## A call of a value that is a known closure, whose code this is.
+    KnownClosure(key: Hash128)
+    ## An instruction under a `threads_reachable()` guard that does not run
+    ## in this program: it is not built.
+    Dead
+
+impl Target:
+    ## The call the target makes, if it is one.
+    pub fn call(&self) -> CallTarget?:
+        match self:
+            .Call(call) => .Some(call)
+            .CrossingNumber(call, _) => .Some(call)
+            .Default(call, _, _) => .Some(call)
+            _ => .None
+
+    ## The target with its call's lent arguments set.
+    pub fn with_lends(&self, lends: u64) -> Target:
+        match self:
+            .Call(call) => .Call(call.with_lends(lends))
+            .CrossingNumber(call, number) => .CrossingNumber(call.with_lends(lends), number)
+            .Default(call, bracket, owned) => .Default(call.with_lends(lends), bracket, owned)
+            _ => *self
+
+    ## The code instance the target names.
+    pub fn key(&self) -> Hash128?:
+        match self:
+            .Call(call) => .Some(call.key)
+            .CrossingNumber(call, _) => .Some(call.key)
+            .Default(call, _, _) => .Some(call.key)
+            .Closure(key) => .Some(key)
+            .KnownClosure(key) => .Some(key)
+            _ => .None
+
+## How a table slot's adapter passes the trait value's payload to the
+## slot's target: the payload itself, or, for a payload `&T` whose target
+## takes the value, what it refers to.
+@derive(Eq, Debug)
+pub enum SlotRecv:
+    Payload
+    ReadThrough
+
+## One concrete instantiated trait's table (§13.5, §13.16).
+pub struct VTable:
+    pub trait_: u32
+    ## Per method of `slot_methods`, its target, or `.None` for one that
+    ## keeps no slot.
+    pub slots: List[CallTarget?]
+    pub recv: List[SlotRecv]
+    ## Each direct parent's table, which precedes this one.
+    pub parents: List[u32]
+    ## Its own slots' representations and its parents' digests in order.
+    pub digest: Hash128
+
+## The codec instances of a sequence `C` with elements `elem`
+## (`module.boundary.sequence`). Its encoder reads `span_len` elements at
+## `span_base`; its decoder decodes into a scratch `room`, makes it a
+## `run_of_room`, and moves the run into `literal_with_capacity(n)` with
+## one `literal_extend_run`.
+pub struct SeqCodec:
+    pub elem: u32
+    pub span: List[CallTarget] = []
+    pub build: List[CallTarget] = []
+
+## The codec instances of a map (`module.boundary.map-traits`). Its encoder
+## walks the cursor of `&C`: `iter`, `len` and `next`, whose result type is
+## `next`; its decoder makes `literal_with_capacity(n)` and calls
+## `literal_insert` per entry.
+pub struct TableCodec:
+    pub key: u32
+    pub value: u32
+    pub cursor: u32 = NONE
+    pub next: u32 = NONE
+    pub walk: List[CallTarget] = []
+    pub build: List[CallTarget] = []
+
+## The host codec instances of one boundary type, by crossing direction
+## (`module.boundary.direction`).
+pub struct BoundaryCodecs:
+    pub package_encode: Hash128? = .None
+    pub package_decode: Hash128? = .None
+    pub encode: Hash128? = .None
+    pub decode: Hash128? = .None
+    ## For a trait value reference to a host handle entering hd: what puts
+    ## the handle behind a new object (`std-net.handles.ref`).
+    pub handle_ref: Hash128? = .None
+    pub seq: SeqCodec? = .None
+    pub table: TableCodec? = .None
+
+## The output of collection.
+pub struct Collected:
+    pub table: Instances = instances()
+    ## Per instance: each instruction's target.
+    pub calls: List[Map[u32, Target]] = []
+    ## The shared tables, parents before children.
+    pub vtables: List[VTable] = []
+    ## Traits whose tables can come from a host provider or a returned
+    ## handle, supertraits included.
+    pub host_traits: Set[u32] = Set::new()
+    ## The called default bodies a host handle's table may link, by method
+    ## and the handle's trait value.
+    pub host_defaults: Map[(u32, u32), CallTarget] = {}
+    ## Per instance: the hash of what its code reads besides its own TIR.
+    pub callee_reps: List[Hash128] = []
+    ## The data types the program builds or reads.
+    pub data: Set[u32] = Set::new()
+    ## The init bodies' instances, in initialization order.
+    pub inits: List[Hash128] = []
+    ## The extra roots' instances, in the caller's order.
+    pub extra: List[Hash128] = []
+    ## The compiler-supplied bodies reached, by method and self type.
+    pub supplied: Map[(u32, u32), *Body] = {}
+    ## The body each instance runs, where it is not its item's.
+    pub bodies: Map[u32, *Body] = {}
+    pub boundary: Map[u32, BoundaryCodecs] = {}
+    ## The trait methods scanned code calls through a trait value.
+    pub dyn_methods: Set[u32] = Set::new()
+    ## Whether every method keeps its slot: a REPL session's, whose later
+    ## inputs call the tables built earlier.
+    pub all_slots: bool = false
+    ## Per instance, the slot facts its code reads; zero for none.
+    pub slot_facts: List[Hash128] = []
+    ## Concrete types whose release glue calls their `Drop.drop`.
+    pub drop_glue: Map[u32, Hash128] = {}
+    ## `worker_serve` and its instance.
+    pub worker: (u32, Hash128)? = .None
+    ## `step_serve` and its instance at the open row.
+    pub step: (u32, Hash128)? = .None
+    ## Whether the program starts threads, so its heap is shared.
+    pub threads: bool = false
+
+impl Collected:
+    ## The compiler-supplied body of an instance; `build_id`'s, which has
+    ## no type argument, is keyed at `void`.
+    pub fn supplied_body(&self, pool: &Pool, item: u32, args: u32) -> *Body?:
+        t := if pool.list_len(args) > 0: pool.list_at(args, 0) else: VOID
+        self.supplied.get(&(item, t)).copied()
+
+    ## The methods of `trait_` that keep a slot in this program's tables, in
+    ## slot order. Every table of the trait and every call through one
+    ## number their slots by this list.
+    pub fn slots(&self, env: *dyn ProgramEnv, trait_: u32) -> List[u32]:
+        [for m in slot_methods(env, trait_) if self.keeps(env, trait_, m) => m]
+
+    ## Whether method `m` of `trait_` keeps its slot. A call through a
+    ## trait value is what reads one, so a method no such call names has
+    ## none. Kept besides: every slot of a session's, and of a
+    ## compiler-supplied trait, whose `runtime_type` slot intrinsics read
+    ## with no call site (`trait.inspect.dynamic`).
+    pub fn keeps(&self, env: *dyn ProgramEnv, trait_: u32, m: u32) -> bool:
+        self.all_slots || self.dyn_methods.contains(&m) || env.sealed().supplies(trait_)
+
+    ## Decides once how each call passes its arguments and what each
+    ## instance receives lent: `lent` gives what an item's instance at its
+    ## arguments receives lent. Swift SIL fixes `@owned` and `@guaranteed`
+    ## on each apply operand before `IRGen` the same way. Cost: one query
+    ## per instance and per recorded target.
+    pub fn decide_lending[F < FnMut(u32, u32) -> u64](&mut self, mut lent: F) -> void:
+        for k in 0..self.table.len():
+            mask := lent(self.table.item[k], self.table.args[k])
+            if k < self.table.lent.len():
+                self.table.lent[k] = mask
+            else:
+                self.table.lent.push(mask)
+        for k in 0..self.calls.len():
+            for (_, target) in &mut self.calls[k]:
+                match target.call():
+                    .Some(call) => *target = target.with_lends(lent(call.item, call.args))
+                    .None => pass
+        for table in &mut self.vtables:
+            for slot in &mut table.slots:
+                match *slot:
+                    .Some(call) => *slot = .Some(call.with_lends(lent(call.item, call.args)))
+                    .None => pass
+        for (_, call) in &mut self.host_defaults:
+            *call = call.with_lends(lent(call.item, call.args))
+        for (_, codecs) in &mut self.boundary:
+            match &mut codecs.seq:
+                .Some(seq) =>
+                    lend_all(&mut seq.span, &mut lent)
+                    lend_all(&mut seq.build, &mut lent)
+                .None => pass
+            match &mut codecs.table:
+                .Some(table) =>
+                    lend_all(&mut table.walk, &mut lent)
+                    lend_all(&mut table.build, &mut lent)
+                .None => pass
+
+fn lend_all[F < FnMut(u32, u32) -> u64](calls: &mut List[CallTarget], lent: &mut F) -> void:
+    for call in calls:
+        *call = call.with_lends((*lent)(call.item, call.args))
+
+fn is_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, _) => true
+        _ => false
+
+## Whether a call of `method` of `trait_` that dispatches through a table
+## at `Self = self_ty` runs its default body at `self_ty` instead: a member
+## with no slot (`trait.dyn.bound.reference`), or a by-value `self` member
+## at a trait value reference, which cannot move the object out from behind
+## it (`trait.dyn.ref.by-value-self`).
+pub fn runs_at_reference(
+    pool: &Pool,
+    env: *dyn ProgramEnv,
+    self_ty: u32,
+    trait_: u32,
+    method: u32,
+) -> bool:
+    if !slot_methods(env, trait_).contains(&method):
+        return true
+    if !is_ref(pool, self_ty):
+        return false
+    match env.params(method).unwrap_or([]).get(0):
+        .Some(t) => !is_ref(pool, t)
+        .None => false
+
+## Whether a call of a member of `trait_` at `Self = self_ty` goes through
+## a trait value's table (`trait.dyn.bound.reference-dispatch`): `self_ty`
+## is a trait value, or a reference to one whose trait is `trait_` or
+## reaches it. A reference whose trait does not reach `trait_` implements
+## it itself, as every `*dyn Tr` implements `Clone` by copy. Cost: each
+## supertrait once.
+pub fn dispatches_through_table(
+    pool: &Pool,
+    env: *dyn ProgramEnv,
+    self_ty: u32,
+    trait_: u32,
+) -> bool:
+    let mut stack: List[u32] = []
+    match pool.get(self_ty):
+        .TraitValue(_, _, _) => return true
+        .Ref(inner, _, _) =>
+            match pool.get(inner):
+                .TraitValue(def, _, _) => stack.push(def)
+                _ => return false
+        _ => return false
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(t) = stack.pop() else:
+            break
+        if t == trait_:
+            return true
+        if seen.insert(t):
+            for p in env.supertraits(t):
+                match pool.get(p):
+                    .TraitValue(def, _, _) => stack.push(def)
+                    _ => pass
+    false
+
+## Whether a reference coercion reads an erased referent's data and table.
+## Identity erasure describes the immediate referent, a reference value
+## included; it does not peel through that value.
+pub fn trait_value_widens(pool: &Pool, env: *dyn ProgramEnv, from: u32, to: u32) -> bool:
+    sealed := env.sealed()
+    match pool.get(to):
+        .TraitValue(def, _, _) if def == sealed.inspectable || def == sealed.any => return false
+        _ => pass
+    is_trait_value(pool, through(pool, from))
+
+## What reference type `t` refers to through every reference.
+pub fn through(pool: &Pool, t: u32) -> u32:
+    let at = t
+    while true:
+        match pool.get(at):
+            .Ref(inner, _, _) => at = inner
+            _ => break
+    at
+
+## Whether value `v` of `b`, a body of `item` at `args`, reads a place
+## whose last step dereferences a `*mut`: the object an exclusive loan of
+## `v` holds. Cost: one step per projection.
+pub fn behind_mut_pointer(
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    b: &Body,
+    v: u32,
+    item: u32,
+    args: u32,
+) -> bool:
+    if is_const(v) || b.tags[usize(v)] != READ:
+        return false
+    place := view(b, b.a[usize(v)])
+    if place.from == place.to || step(b.extra[place.to - 1]) != .Deref:
+        return false
+    root := match place.root:
+        .Local(l) => b.local_ty[usize(l)]
+        .Global(_, ty) => ty
+        .Value(r) =>
+            if is_const(r):
+                return false
+            b.ty[usize(r)]
+        _ => return false
+    let t = subst(pool, env, item, args, root)
+    for k in place.from..place.to - 1:
+        let next: u32? = .None
+        match step(b.extra[k]):
+            .Deref =>
+                match pool.get(t):
+                    .Ref(inner, _, _) => next = .Some(inner)
+                    _ => pass
+            .Field(f) =>
+                match pool.get(t):
+                    .Adt(.Declared(def), list) =>
+                        match env.data_fields(def):
+                            .Some(fields) if usize(f) < fields.len() =>
+                                next = .Some(subst(pool, env, def, list, fields[usize(f)]))
+                            _ => pass
+                    .Adt(.Product(_), list) if usize(f) < pool.list_len(list) =>
+                        next = .Some(pool.list_at(list, usize(f)))
+                    _ => pass
+            .Variant(_) => pass
+        let .Some(found) = next else:
+            return false
+        t = found
+    match pool.get(t):
+        .Ref(_, true, true) => true
+        _ => false
+
+## The body of one call of `item` at `args` through `target`, a call
+## emission lowers in place: its parameters are `item`'s, at `args`, and
+## its one `Call` takes them and returns the result, so a function
+## reference to such a target lowers as a direct call does (§13.11). A
+## suspending item's call is its cold constructor, whose frame the body
+## returns (`fn.ref.suspending`).
+pub fn adapter_call_body(
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    item: u32,
+    args: u32,
+    target: &Target,
+) -> Outcome[Body]:
+    let callee: Callee = .Item(item, args)
+    if *target == .Dyn:
+        let .Some((trait_, _)) = env.parent(item) else:
+            return bug("a dynamic function reference to a method outside a trait")
+        all := pool.list_items(args)
+        if all.is_empty():
+            return bug("a trait member reference without `Self`")
+        targs := pool.list(&[for k in 1..all.len() => all[k]])
+        callee = .TraitMethod(trait_, item, all[0], targs, CHOICE_TRAIT_VALUE, 0)
+    let ty = subst(pool, env, item, args, env.ret(item).unwrap_or(VOID))
+    if env.suspends(item):
+        one := pool.list(&[ty])
+        ty = pool.intern_ty(&.Adt(.Declared(env.suspend_def()), one))
+    let mut b = builder(item, KIND_FN)
+    let mut params: List[(u32, u32)] = []
+    for p in env.params(item).unwrap_or([]):
+        t := subst(pool, env, item, args, p)
+        params.push((b.local(t, 0, L_PARAM, NONE), t))
+    root := b.open_block()
+    # Each parameter moves into the call, its one use.
+    let mut operands: List[u32] = []
+    for (l, t) in params:
+        operands.push(b.get(l, READ_MOVE, t, NONE))
+    call := b.call(&callee, &operands, &.None, ty, NONE)
+    at := b.close_block(root, call, ty, NONE)
+    match b.finish(at, &[], &[]):
+        .Ok(done) =>
+            let mut body = done
+            # Every type it records is the instance's, substituted.
+            body.instance = true
+            .Ok(body)
+        .Err(_) => bug("a function reference's call body")
+
+## The arguments collection keys a lifted generic local function's instance
+## by: its sub-body at item `item`'s instance arguments `args` followed by
+## its own, `own`, from parameter index `first`. It binds the item's
+## parameters and those of the functions it stands in, `around`, which
+## every call site sees bound; any other stays itself, so the instance owns
+## the function alone. `.None` for a parameter outside the item's owner's.
+pub fn lifted_args(
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    item: u32,
+    args: u32,
+    around: &List[(u32, u32)],
+    first: u32,
+    own: &List[u32],
+    context: u32,
+) -> u32?:
+    owner := env.generics_owner(item)
+    skip := match env.parent(owner):
+        .Some((_, n)) => n
+        .None => 0
+    fixed := env.generic_rows(owner).len()
+    current := pool.list_items(args)
+    start := skip + usize(first)
+    let len = start + own.len()
+    if fixed > len:
+        len = fixed
+    for (f, n) in around:
+        if skip + usize(f + n) > len:
+            len = skip + usize(f + n)
+    # The context is sorted (argument index, bound type) pairs. Identity
+    # slots are omitted rather than becoming live generic types.
+    bindings := argument_bindings(pool, context)?
+    let mut kept: List[bool] = [for p in 0..len => p < fixed]
+    for (f, n) in around:
+        for p in skip + usize(f)..skip + usize(f + n):
+            kept[p] = true
+    let mut all: List[u32] = []
+    let next: usize = 0
+    for p in 0..len:
+        while next < bindings.len() && bindings[next]._0 < p:
+            next += 1
+        let bound = current.get(p)
+        if next < bindings.len() && bindings[next]._0 == p:
+            bound = .Some(bindings[next]._1)
+        if p >= start && p - start < own.len():
+            all.push(own[p - start])
+        else if kept[p] && bound.is_some():
+            all.push(bound.unwrap())
+        else:
+            if p < skip || p - skip > 0xFFFF:
+                return .None
+            all.push(pool.intern_ty(&.Param(owner, u16(p - skip))))
+    .Some(pool.list(&all))
+
+## The bits of a default body that is one scalar constant: a root block
+## with no instruction but its parameters' exit releases, moot when no call
+## passes them, whose value is a constant other than a string (§13.13).
+pub fn scalar_constant(b: &Body) -> u64?:
+    root := usize(b.sub_root.get(0)?)
+    if b.tags.get(root) != .Some(BLOCK) || !is_const(b.b[root]) || b.b[root] == NONE:
+        return .None
+    for s in b.record(b.a[root]):
+        if b.tags[usize(s)] != RELEASE:
+            return .None
+    let (ty, bits) = b.const_of(b.b[root])?
+    if ty == u32(STRING): .None else: .Some(bits)
+
+## Whether a default body's result is a reference to all of one of its own
+## locals: a new object that the reference takes.
+pub fn default_returns_new_object(b: &Body) -> bool:
+    let v = b.sub_root.get(0).unwrap_or(NONE)
+    while !is_const(v):
+        i := usize(v)
+        tag := b.tags[i]
+        if tag == BLOCK:
+            v = b.b[i]
+        else if tag == SCOPE || (tag == COERCE && b.row_adaptation(i).is_none()):
+            v = b.a[i]
+        else if tag == REF:
+            p := view(b, b.a[i])
+            return match p.local():
+                .Some(l) => p.whole() && b.local_flags[usize(l)] & L_PARAM == 0
+                .None => false
+        else:
+            return false
+    false
+
+## Whether evaluating a default needs the runtime guard against `block_on`:
+## a body that makes no call can never reach it (§12.3).
+pub fn default_needs_bracket(b: &Body) -> bool:
+    b.tags.any(fn(t): calls_out(*t))
+
+fn calls_out(tag: u8) -> bool:
+    (
+        tag == CALL
+        || tag == CALL_VALUE
+        || tag == DEFAULT_CALL
+        || tag == AWAIT
+        || tag == AWAIT_VALUE
+        || tag == AWAIT_ALL
+    )
