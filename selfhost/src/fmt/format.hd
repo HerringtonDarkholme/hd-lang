@@ -1,0 +1,2007 @@
+## The hd formatter, as `hd_fmt::format`: one opinionated layout over the
+## green tree. An analysis pass marks each token boundary's gap (none, a
+## space, a soft or fill line, a hard or blank line), the indents, suites
+## and groups; a builder walks the tree once and writes the document that
+## `pkg.fmt.document` prints.
+##
+## Every pass is a loop over the nodes in preorder, the tokens or the
+## comments; the tree walk that writes the document keeps its frames on
+## an explicit stack. Where the Rust formatter walks a node's ancestors
+## for an answer that only depends on the path above it, this port keeps
+## that answer per node, computed top-down once: the outermost binary
+## expression above a binary node, whether a node lies in brackets, the
+## nearest block. A walk that remains is bounded by the suite and
+## bracket nesting (`grammar.limit.nesting`), never by a chain's length.
+use std.mem.take
+use pkg.fmt.document.{
+    ATOM,
+    BLANK_LINE,
+    CLOSE_PAREN,
+    COMMA_TEXT,
+    Document,
+    EMPTY,
+    END_CONDITIONAL_INDENT,
+    END_FLAT,
+    END_GROUP,
+    END_INDENT,
+    END_SUITE,
+    FILL_LINE,
+    HARD_LINE,
+    LINE_SUFFIX,
+    LINE_SUFFIX_SPACED,
+    MODE_TEXT,
+    OPEN_PAREN,
+    SOFT_LINE,
+    SPACE_TEXT,
+    START_CONDITIONAL_INDENT,
+    START_FLAT,
+    START_GROUP,
+    START_INDENT,
+    START_SUITE,
+    TEXT,
+    print,
+}
+use pkg.syntax.lexer.{Diagnostic, NONE, NON_ASCII}
+use pkg.syntax.parser.{Parse, parse}
+use pkg.syntax.kind.{
+    ADDITIVE_EXPR,
+    ARGUMENT,
+    ARGUMENT_LIST,
+    ASSIGNMENT_STMT,
+    ASSOCIATED_TYPE_BINDING,
+    BINDING_EXPR,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    BLOCK,
+    BOUND_LIST,
+    CALL_EXPR,
+    CLOSURE_EXPR,
+    COMPARISON_EXPR,
+    COMPREHENSION_EXPR,
+    CONST_PARAMETER,
+    CONTEXT_ENTRY,
+    CONTEXT_EXPR,
+    CONTEXT_TYPE,
+    DATA_EXPR,
+    DATA_FIELD_INIT,
+    DATA_PATTERN,
+    DECORATOR,
+    DEFAULT_VALUE,
+    DEREF_EXPR,
+    DISCARD_STMT,
+    DYN_TYPE,
+    ELSE_CLAUSE,
+    ELSE_IF_CLAUSE,
+    EXPR_STMT,
+    FIELD_EXPR,
+    FN_DECL,
+    FOR_EXPR,
+    FUNCTION_TYPE,
+    GENERIC_PARAMETER_LIST,
+    IF_EXPR,
+    IMPL_DECL,
+    IMPL_TYPE,
+    INDEX_EXPR,
+    INFER_TYPE,
+    LET_STMT,
+    LIST_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MAP_ENTRY,
+    MAP_EXPR,
+    MARKER_BOUND,
+    MATCH_ARM,
+    MATCH_EXPR,
+    MATCH_GUARD,
+    MULTIPLICATIVE_EXPR,
+    NAMED_ARGUMENT,
+    NAMED_PATTERN,
+    NAMED_TYPE,
+    OPTIONAL_TYPE,
+    PARAMETER,
+    PARAMETER_LIST,
+    PAREN_EXPR,
+    PAREN_TYPE,
+    PATTERN_ARGUMENT_LIST,
+    PIPE_EXPR,
+    POWER_EXPR,
+    PROJECTION_TYPE,
+    RANGE_EXPR,
+    REF_EXPR,
+    REF_TYPE,
+    REQUIREMENT_ROW,
+    REST_TYPE,
+    RETURN_STMT,
+    ROOT,
+    SHIFT_EXPR,
+    SPREAD_EXPR,
+    STRING_EXPR,
+    SUSPEND_EXPR,
+    TRAILING_CALL_EXPR,
+    TRY_EXPR,
+    TUPLE_EXPR,
+    TUPLE_PATTERN,
+    TUPLE_TYPE,
+    TYPE_ARGS_EXPR,
+    TYPE_ARGUMENT_LIST,
+    TYPE_DEFAULT,
+    UNARY_EXPR,
+    UNION_TYPE,
+    USE_GROUP,
+    USING_STMT,
+    VARIANT_EXPR,
+    VARIANT_PATTERN,
+    WHILE_EXPR,
+}
+use pkg.syntax.token.{
+    AMP,
+    AMP_EQ,
+    AND_AND,
+    ARROW,
+    AT,
+    BANG,
+    CARET,
+    CARET_EQ,
+    CHAR,
+    COLON,
+    COLON_COLON,
+    COLON_EQ,
+    COMMA,
+    DOLLAR,
+    DOT,
+    DOT_DOT,
+    DOT_DOT_EQ,
+    ELLIPSIS,
+    EQ,
+    EQ_EQ,
+    FAT_ARROW,
+    GT,
+    GT_EQ,
+    IDENT,
+    KW_FALSE,
+    KW_FN,
+    KW_FOR,
+    KW_IMPL,
+    KW_IN,
+    KW_IS,
+    KW_MUT,
+    KW_PASS,
+    KW_SELF_TYPE,
+    KW_SELF_VALUE,
+    KW_TRUE,
+    LIFETIME,
+    LT,
+    LT_EQ,
+    L_BRACE,
+    L_BRACKET,
+    L_PAREN,
+    MINUS,
+    MINUS_EQ,
+    NOT_EQ,
+    NUMBER,
+    OR_OR,
+    PERCENT,
+    PERCENT_EQ,
+    PIPE,
+    PIPE_EQ,
+    PIPE_GT,
+    PLACEHOLDER,
+    PLUS,
+    PLUS_EQ,
+    QUESTION,
+    RAW_IDENT,
+    R_BRACE,
+    R_BRACKET,
+    R_PAREN,
+    SEMICOLON,
+    SHL,
+    SHL_EQ,
+    SHR,
+    SHR_EQ,
+    SLASH,
+    SLASH_EQ,
+    STAR,
+    STAR_EQ,
+    STAR_STAR,
+    STRING,
+    STR_HEAD,
+    STR_MID,
+    STR_TAIL,
+}
+use pkg.syntax.token.{is_close_delimiter, is_keyword, is_open_delimiter}
+
+# A token boundary's gap, ordered as `hd_fmt`'s `Gap`: a later one wins.
+let AUTO: u8 = 0
+let NO_GAP: u8 = 1
+let SPACE: u8 = 2
+let SOFT_EMPTY: u8 = 3
+let SOFT_SPACE: u8 = 4
+let FILL: u8 = 5
+let HARD: u8 = 6
+let BLANK: u8 = 7
+
+# A node's flags.
+let HAS_ELSE: u8 = 1
+let CONTAINS_SUITE: u8 = 2
+let IN_PIPE: u8 = 4
+let FORCE_FLAT: u8 = 8
+let UNDELIMITED_SUITE: u8 = 16
+let IN_SUITE_HEADER: u8 = 32
+
+# No node.
+let NO_NODE: u32 = 4294967295
+
+## Formats one file, or returns its syntax diagnostics: a file that does
+## not parse is left as it is (`cli.fmt.syntax-error`).
+pub fn format(source: List[u8]) -> Result[string, List[Diagnostic]]:
+    parsed := parse(source)
+    if parsed.diagnostics.len() > 0:
+        return .Err(parsed.diagnostics)
+    .Ok(format_parsed(parsed))
+
+## Formats a file that parsed with no diagnostic.
+pub fn format_parsed(parsed: Parse) -> string:
+    format_counted(parsed)._0
+
+## [`format_parsed`], and the steps its walks took: the tree walks up and
+## down and the token scans that the counted tests bound.
+pub fn format_counted(parsed: Parse) -> (string, u64):
+    let mut f = Formatter::new(parsed)
+    f.analyze()
+    f.build()
+    bytes := print(&f.p.source, &f.doc)
+    (string::from_utf8(bytes).unwrap(), f.work)
+
+# A node the document builder is inside: where its token walk stands,
+# and what it closes after its last token.
+struct Frame:
+    node: usize
+    index: usize
+    last: usize
+    # The next child that holds a token, and the end of the children.
+    child: usize
+    child_end: usize
+    index_open: u32
+    signature_body: u32
+    signature_open: bool
+    emitted: bool
+    wrapped: bool
+    grouped: bool
+    chain_group: bool
+    parenthesized: bool
+    force_flat: bool
+
+struct Formatter:
+    p: Parse
+    doc: Document
+    # The steps of every walk up or down the tree and of every token scan
+    # past a node's own tokens: what the counted tests bound.
+    work: u64
+    parents: List[u32]
+    flags: List[u8]
+    gaps: List[u8]
+    indent_starts: List[u32]
+    indent_ends: List[u32]
+    suite_starts: List[bool]
+    arm_suite_ends: List[u32]
+    suite_indent_end_heads: List[u32]
+    suite_indent_end_next: List[u32]
+    comment_first: List[u32]
+    comment_end: List[u32]
+    comment_owners: List[u32]
+    comment_inline: List[bool]
+    token_owners: List[u32]
+    optional_commas: List[bool]
+    added_group_commas: List[bool]
+    suppressed_commas: List[bool]
+    chain_indents: List[bool]
+    pipe_indents: List[bool]
+    # Each node's nearest Root or Block, itself included.
+    blocks: List[u32]
+    # Each node's number of children that hold a token, at most 2, and
+    # the last of them.
+    token_children: List[u8]
+    last_token_child: List[u32]
+    # Each binary node's outermost binary ancestor, itself included, and
+    # for an outermost one: 1 it lies in brackets, 2 it is breakable.
+    outer_binary: List[u32]
+    binary_facts: List[u8]
+    # For the children of each node, whether brackets lie above them
+    # before any block (`in_delimited_context`): 1 yes, 2 no. Top-down.
+    delimited_below: List[u8]
+    # `if_is_value` of each `if`: 1 no, 2 yes. An `if`'s answer reads only
+    # those of the `if`s above it, so preorder finds each once.
+    if_values: List[u8]
+    # Whether the strict descendants of a node hold a block, and whether
+    # each of those blocks can print inline (`pipe_step_can_flatten`).
+    sub_block: List[bool]
+    sub_inline: List[bool]
+
+impl Formatter:
+    fn new(p: Parse) -> Formatter:
+        count := p.tokens.len()
+        nodes := p.tree.len()
+        comments := p.tokens.com_start.len()
+        Formatter {
+            p,
+            doc: Document {},
+            work: 0,
+            parents: List::filled(nodes, NO_NODE),
+            flags: List::filled(nodes, 0),
+            gaps: List::filled(count + 1, AUTO),
+            indent_starts: List::filled(count + 1, 0),
+            indent_ends: List::filled(count + 1, 0),
+            suite_starts: List::filled(count + 1, false),
+            arm_suite_ends: List::filled(count + 1, 0),
+            suite_indent_end_heads: List::filled(count + 1, NO_NODE),
+            suite_indent_end_next: List::filled(nodes, NO_NODE),
+            comment_first: List::filled(count + 1, NONE),
+            comment_end: List::filled(count + 1, 0),
+            comment_owners: List::filled(comments, 0),
+            comment_inline: List::filled(comments, false),
+            token_owners: List::filled(count, 0),
+            optional_commas: List::filled(count, false),
+            added_group_commas: List::filled(nodes, false),
+            suppressed_commas: List::filled(count, false),
+            chain_indents: List::filled(nodes, false),
+            pipe_indents: List::filled(nodes, false),
+            blocks: List::filled(nodes, 0),
+            token_children: List::filled(nodes, 0),
+            last_token_child: List::filled(nodes, NO_NODE),
+            outer_binary: List::filled(nodes, NO_NODE),
+            binary_facts: List::filled(nodes, 0),
+            delimited_below: List::filled(nodes, 0),
+            if_values: List::filled(nodes, 0),
+            sub_block: [],
+            sub_inline: [],
+        }
+
+    # Tree and token access.
+
+    fn kind(&self, node: usize) -> u16:
+        self.p.tree.kind[node]
+
+    fn tok(&self, token: usize) -> u8:
+        self.p.tokens.kind[token]
+
+    fn first(&self, node: usize) -> u32:
+        self.p.tree.first_token[node]
+
+    fn last(&self, node: usize) -> u32:
+        self.p.tree.last_token[node]
+
+    fn has_tokens(&self, node: usize) -> bool:
+        self.p.tree.first_token[node] != NONE && self.p.tree.last_token[node] != NONE
+
+    fn end(&self, node: usize) -> usize:
+        node + usize(self.p.tree.subtree_len[node])
+
+    fn next_sibling(&self, child: usize) -> usize:
+        child + usize(self.p.tree.subtree_len[child])
+
+    fn parent_kind(&self, node: usize) -> u16:
+        parent := self.parents[node]
+        if parent == NO_NODE: 65535 else: self.kind(usize(parent))
+
+    # Whether `ancestor` holds `node` or is it: preorder intervals.
+    fn contains(&self, ancestor: usize, node: usize) -> bool:
+        ancestor <= node && node < self.end(ancestor)
+
+    # The first direct token of `node` of `kind`, or `NONE`.
+    fn direct_token(&self, node: usize, kind: u8) -> u32:
+        for token in self.p.tree.direct_tokens(node):
+            if self.tok(usize(token)) == kind:
+                return token
+        NONE
+
+    # The first child of `node` of `kind`, or `NO_NODE`.
+    fn child_of_kind(&self, node: usize, kind: u16) -> u32:
+        let child = node + 1
+        end := self.end(node)
+        while child < end:
+            if self.kind(child) == kind:
+                return u32(child)
+            child = self.next_sibling(child)
+        NO_NODE
+
+    fn text_is(&self, lo: usize, hi: usize, word: string) -> bool:
+        bytes := word.to_utf8()
+        if hi - lo != bytes.len():
+            return false
+        for k in 0..bytes.len():
+            if self.p.source[lo + k] != bytes[k]:
+                return false
+        true
+
+    # Whether `lo..hi` of the source holds more than one line break.
+    fn blank_between(&self, lo: usize, hi: usize) -> bool:
+        let seen = false
+        for k in lo..hi:
+            if self.p.source[k] == 0x0A:
+                if seen:
+                    return true
+                seen = true
+        false
+
+    fn has_newline(&self, lo: usize, hi: usize) -> bool:
+        for k in lo..hi:
+            if self.p.source[k] == 0x0A:
+                return true
+        false
+
+    # The column of byte `offset`, in scalars from the last `\n`: through
+    # the line table, scanning only a line with non-ASCII text.
+    fn column(&self, offset: usize) -> usize:
+        tokens := &self.p.tokens
+        line := tokens.line_of(u32(offset))
+        let start = usize(tokens.line_start[line])
+        if start > 0 && self.p.source[start - 1] != 0x0A:
+            # A bare `\r` ended the line before: find the last `\n`.
+            start = offset
+            while start > 0 && self.p.source[start - 1] != 0x0A:
+                start -= 1
+            return self.scalars(start, offset)
+        if tokens.line_flags[line] & NON_ASCII == 0:
+            return offset - start
+        self.scalars(start, offset)
+
+    fn scalars(&self, lo: usize, hi: usize) -> usize:
+        let count: usize = 0
+        for k in lo..hi:
+            if self.p.source[k] & 0xC0 != 0x80:
+                count += 1
+        count
+
+    fn set_gap(&mut self, boundary: usize, gap: u8) -> void:
+        if gap > self.gaps[boundary]:
+            self.gaps[boundary] = gap
+
+    fn force_gap(&mut self, boundary: usize, gap: u8) -> void:
+        current := self.gaps[boundary]
+        if current != HARD && current != BLANK:
+            self.gaps[boundary] = gap
+
+    fn comment_empty(&self, boundary: usize) -> bool:
+        self.comment_first[boundary] == NONE
+
+    # The analysis.
+
+    fn analyze(&mut self) -> void:
+        nodes := self.p.tree.len()
+        if nodes == 0:
+            return
+        # Parents, nearest blocks, and the children that hold tokens.
+        let has_pipe = false
+        for parent in 0..nodes:
+            let child = parent + 1
+            end := self.end(parent)
+            while child < end:
+                self.parents[child] = u32(parent)
+                if self.has_tokens(child):
+                    if self.token_children[parent] < 2:
+                        self.token_children[parent] += 1
+                    self.last_token_child[parent] = u32(child)
+                child = self.next_sibling(child)
+            kind := self.kind(parent)
+            if kind == PIPE_EXPR:
+                has_pipe = true
+            self.blocks[parent] = if kind == ROOT || kind == BLOCK || parent == 0:
+                u32(parent)
+            else:
+                self.blocks[usize(self.parents[parent])]
+            self.delimited_below[parent] = if kind == ROOT || kind == BLOCK:
+                2
+            else if self.delimits(parent):
+                1
+            else if parent == 0:
+                2
+            else:
+                self.delimited_below[usize(self.parents[parent])]
+        self.token_owners_sweep()
+        # Header context, `else`s and pipes, top-down.
+        for node in 1..nodes:
+            kind := self.kind(node)
+            let header_end = NONE
+            if (
+                kind == IF_EXPR
+                || kind == ELSE_IF_CLAUSE
+                || kind == FOR_EXPR
+                || kind == WHILE_EXPR
+                || kind == MATCH_EXPR
+            ):
+                header_end = self.direct_token(node, COLON)
+            else if kind == MATCH_ARM:
+                header_end = self.direct_token(node, FAT_ARROW)
+            else if kind == LET_STMT:
+                clause := self.child_of_kind(node, ELSE_CLAUSE)
+                if clause != NO_NODE:
+                    header_end = self.first(usize(clause))
+            inherited := self.flags[node] & IN_SUITE_HEADER != 0
+            if inherited || header_end != NONE:
+                let child = node + 1
+                end := self.end(node)
+                while child < end:
+                    child_last := self.last(child)
+                    if inherited || (child_last != NONE && child_last < header_end):
+                        self.flags[child] |= IN_SUITE_HEADER
+                    child = self.next_sibling(child)
+            if kind == IF_EXPR:
+                let child = node + 1
+                end := self.end(node)
+                while child < end:
+                    if self.kind(child) == ELSE_CLAUSE || self.kind(child) == ELSE_IF_CLAUSE:
+                        self.flags[node] |= HAS_ELSE
+                        break
+                    child = self.next_sibling(child)
+            parent := usize(self.parents[node])
+            parent_kind := self.kind(parent)
+            if (
+                parent_kind == PIPE_EXPR
+                || (parent_kind != CLOSURE_EXPR && self.flags[parent] & IN_PIPE != 0)
+            ):
+                self.flags[node] |= IN_PIPE
+        # Suites, bottom-up.
+        let node = nodes
+        while node > 1:
+            node -= 1
+            kind := self.kind(node)
+            if (
+                kind == CLOSURE_EXPR
+                || kind == IF_EXPR
+                || kind == FOR_EXPR
+                || kind == WHILE_EXPR
+                || kind == MATCH_EXPR
+                || kind == TRAILING_CALL_EXPR
+                || (kind == CONTEXT_EXPR && self.direct_token(node, COLON) != NONE)
+            ):
+                self.flags[node] |= CONTAINS_SUITE | UNDELIMITED_SUITE
+            if self.flags[node] & CONTAINS_SUITE != 0:
+                parent := usize(self.parents[node])
+                self.flags[parent] |= CONTAINS_SUITE
+                last := self.last(node)
+                delimited := (
+                    kind == PAREN_EXPR
+                    || kind == STRING_EXPR
+                    || (
+                        self.comma_group(node)
+                        && last != NONE
+                        && is_close_delimiter(self.tok(usize(last)))
+                    )
+                )
+                if self.flags[node] & UNDELIMITED_SUITE != 0 && !delimited:
+                    self.flags[parent] |= UNDELIMITED_SUITE
+        self.attach_comments()
+        for n in 1..nodes:
+            if self.kind(n) == IF_EXPR:
+                value := self.find_if_value(n)
+                self.if_values[n] = if value: 2 else: 1
+        if has_pipe:
+            self.pipe_blocks()
+        for n in 0..nodes:
+            self.visit(n)
+
+    # Each token's owner, the innermost node whose span holds it: one sweep
+    # over the tokens beside the nodes in preorder.
+    fn token_owners_sweep(&mut self) -> void:
+        count := self.p.tokens.len()
+        let mut open: List[(u32, u32)] = [(0, NONE)]
+        let cursor: usize = 0
+        for node in 1..self.p.tree.len():
+            if !self.has_tokens(node):
+                continue
+            first := usize(self.first(node))
+            while cursor < first:
+                while open.len() > 1 && usize(open[open.len() - 1]._1) < cursor:
+                    _ := open.pop()
+                self.token_owners[cursor] = open[open.len() - 1]._0
+                cursor += 1
+            open.push((u32(node), self.last(node)))
+        while cursor < count:
+            while open.len() > 1 && usize(open[open.len() - 1]._1) < cursor:
+                _ := open.pop()
+            self.token_owners[cursor] = open[open.len() - 1]._0
+            cursor += 1
+
+    fn attach_comments(&mut self) -> void:
+        comments := self.p.tokens.com_start.len()
+        for c in 0..comments:
+            start := self.p.tokens.com_start[c]
+            boundary := self.p.tokens.end.partition_point(fn(e): *e <= start)
+            if self.comment_first[boundary] == NONE:
+                self.comment_first[boundary] = u32(c)
+            self.comment_end[boundary] = u32(c + 1)
+            previous_end := if boundary > 0: usize(self.p.tokens.end[boundary - 1]) else: 0
+            inline := boundary > 0 && !self.has_newline(previous_end, usize(start))
+            self.comment_inline[c] = inline
+            owner := self.comment_owner(boundary, usize(start), inline)
+            self.comment_owners[c] = owner
+
+    fn comment_owner(&mut self, boundary: usize, start: usize, inline: bool) -> u32:
+        count := self.p.tokens.len()
+        if count == 0:
+            return 0
+        token := if boundary > 0:
+            boundary - 1
+        else:
+            (if boundary < count - 1: boundary else: count - 1)
+        node := self.token_owners[token]
+        if inline:
+            return node
+        comment_column := self.column(start)
+        previous := if boundary > 0: self.token_owners[boundary - 1] else: NO_NODE
+        next := if boundary < count: self.token_owners[boundary] else: NO_NODE
+        let owner: u32 = 0
+        if previous != NO_NODE && next != NO_NODE:
+            # The common ancestor: up from the left until it holds the right.
+            let at = usize(previous)
+            while !self.contains(at, usize(next)):
+                self.work += 1
+                at = usize(self.parents[at])
+            owner = u32(at)
+        owner = self.blocks[usize(owner)]
+        if previous != NO_NODE:
+            deeper := self.deepest_comment_block(usize(previous), owner, comment_column)
+            if deeper != NO_NODE:
+                return deeper
+        if boundary > 0 && self.tok(boundary - 1) == COLON && next != NO_NODE:
+            deeper := self.deepest_comment_block(usize(next), owner, comment_column)
+            if deeper != NO_NODE:
+                return deeper
+        owner
+
+    # The innermost block from `candidate` up to `floor` whose first token
+    # is at or left of the comment's column: up the chain of blocks, so
+    # O(block nesting).
+    fn deepest_comment_block(&mut self, candidate: usize, floor: u32, comment_column: usize) -> u32:
+        let at = self.blocks[candidate]
+        while true:
+            self.work += 1
+            node := usize(at)
+            if self.kind(node) == BLOCK:
+                first := self.first(node)
+                if (
+                    first != NONE
+                    && self.column(usize(self.p.tokens.start[usize(first)])) <= comment_column
+                ):
+                    return at
+            if at == floor:
+                return NO_NODE
+            parent := self.parents[node]
+            if parent == NO_NODE:
+                return NO_NODE
+            at = self.blocks[usize(parent)]
+        NO_NODE
+
+    # `pipe_step_can_flatten` for every node, bottom-up once.
+    fn pipe_blocks(&mut self) -> void:
+        nodes := self.p.tree.len()
+        self.sub_block = List::filled(nodes, false)
+        self.sub_inline = List::filled(nodes, true)
+        let node = nodes
+        while node > 1:
+            node -= 1
+            is_block := self.kind(node) == BLOCK
+            holds := is_block || self.sub_block[node]
+            inline := (!is_block || self.block_can_inline(node)) && self.sub_inline[node]
+            parent := usize(self.parents[node])
+            if holds:
+                self.sub_block[parent] = true
+            if !inline:
+                self.sub_inline[parent] = false
+
+    fn pipe_step_can_flatten(&self, node: usize) -> bool:
+        self.sub_block[node] && self.sub_inline[node]
+
+    fn visit(&mut self, node: usize) -> void:
+        self.mark_sibling_lines(node)
+        kind := self.kind(node)
+        if kind == BLOCK:
+            self.mark_block(node)
+        else if self.comma_group(node):
+            self.mark_comma_group(node)
+        else if is_binary(kind):
+            self.mark_binary(node)
+        else if (
+            kind == ASSIGNMENT_STMT
+            || kind == BINDING_EXPR
+            || kind == DEFAULT_VALUE
+            || kind == TYPE_DEFAULT
+            || kind == ASSOCIATED_TYPE_BINDING
+        ):
+            self.mark_assignment(node)
+        else if kind == NAMED_ARGUMENT || kind == CONTEXT_ENTRY || kind == NAMED_PATTERN:
+            self.mark_named_argument(node)
+        else if kind == USING_STMT:
+            for token in self.p.tree.direct_tokens(node):
+                if self.tok(usize(token)) == BANG:
+                    self.set_gap(usize(token) + 1, SPACE)
+        else if (
+            kind == BOUND_LIST
+            || kind == CONST_PARAMETER
+            || kind == REQUIREMENT_ROW
+            || kind == IMPL_DECL
+            || kind == MARKER_BOUND
+            || kind == IMPL_TYPE
+        ):
+            self.mark_type_spacing(node)
+        else if kind == VARIANT_EXPR || kind == VARIANT_PATTERN:
+            self.mark_variant(node)
+        else if kind == DECORATOR:
+            if self.has_tokens(node):
+                last := usize(self.last(node))
+                marker := self.parent_kind(node) == PARAMETER
+                self.set_gap(last + 1, if marker: SPACE else: HARD)
+        else if kind == ELSE_CLAUSE || kind == ELSE_IF_CLAUSE:
+            self.mark_else(node)
+        else if kind == MATCH_EXPR:
+            self.mark_match(node)
+        else if kind == MATCH_GUARD:
+            if self.has_tokens(node):
+                self.set_gap(usize(self.first(node)), SPACE)
+        else if kind == UNARY_EXPR || kind == REF_EXPR || kind == DEREF_EXPR || kind == SPREAD_EXPR:
+            self.mark_prefix(node)
+        else if kind == REF_TYPE:
+            first := self.first(node)
+            if (
+                first != NONE
+                && first > 0
+                && self.tok(usize(first)) == STAR
+                && self.tok(usize(first) - 1) == KW_MUT
+            ):
+                self.set_gap(usize(first), SPACE)
+        if is_chain(kind) && self.is_outer_chain(node) && self.flags[node] & IN_PIPE == 0:
+            self.mark_chain(node)
+
+    fn mark_sibling_lines(&mut self, node: usize) -> void:
+        kind := self.kind(node)
+        if !(kind == ROOT || kind == BLOCK || kind == MATCH_EXPR || kind == COMPREHENSION_EXPR):
+            return
+        let previous = NO_NODE
+        let child = node + 1
+        end := self.end(node)
+        while child < end:
+            if self.first(child) != NONE:
+                if previous == NO_NODE:
+                    previous = u32(child)
+                else if (
+                    kind == COMPREHENSION_EXPR
+                    && self.flags[usize(previous)] & CONTAINS_SUITE == 0
+                ):
+                    previous = u32(child)
+                else:
+                    boundary := usize(self.first(child))
+                    previous_end := usize(self.p.tokens.end[usize(self.last(usize(previous)))])
+                    next_start := usize(self.p.tokens.start[boundary])
+                    self.set_gap(
+                        boundary,
+                        if self.blank_between(previous_end, next_start): BLANK else: HARD
+                    )
+                    previous = u32(child)
+            child = self.next_sibling(child)
+
+    fn mark_block(&mut self, node: usize) -> void:
+        if !self.has_tokens(node):
+            return
+        first := usize(self.first(node))
+        last := usize(self.last(node))
+        self.suite_starts[first] = true
+        self.suite_indent_end_next[node] = self.suite_indent_end_heads[last + 1]
+        self.suite_indent_end_heads[last + 1] = u32(node)
+        inline_pass := self.block_is_inline_pass(node)
+        force_flat := self.block_in_pipe_step(node) && self.block_can_inline(node)
+        if force_flat:
+            self.flags[node] |= FORCE_FLAT
+        inline := inline_pass || force_flat || self.block_may_inline(node)
+        gap := if inline_pass || force_flat: SPACE else if inline: SOFT_SPACE else: HARD
+        self.set_gap(first, gap)
+        if !inline:
+            self.set_gap(last + 1, HARD)
+
+    fn block_is_inline_pass(&self, node: usize) -> bool:
+        first := self.first(node)
+        (
+            first != NONE
+            && first == self.last(node)
+            && self.tok(usize(first)) == KW_PASS
+            && self.p.tree.subtree_len[node] == 1
+        )
+
+    # The nearest ancestor that owns a suite, or `NO_NODE`.
+    fn suite_owner(&mut self, node: usize) -> u32:
+        let at = self.parents[node]
+        while at != NO_NODE:
+            self.work += 1
+            kind := self.kind(usize(at))
+            if (
+                kind == CLOSURE_EXPR
+                || kind == MATCH_ARM
+                || kind == IF_EXPR
+                || kind == ELSE_CLAUSE
+                || kind == ELSE_IF_CLAUSE
+                || kind == FN_DECL
+                || kind == FOR_EXPR
+                || kind == WHILE_EXPR
+                || kind == MATCH_EXPR
+            ):
+                return at
+            at = self.parents[usize(at)]
+        NO_NODE
+
+    # The nearest `if` above `node`, or `node` when there is none.
+    fn enclosing_if(&mut self, node: usize) -> usize:
+        let at = self.parents[node]
+        while at != NO_NODE:
+            self.work += 1
+            if self.kind(usize(at)) == IF_EXPR:
+                return usize(at)
+            at = self.parents[usize(at)]
+        node
+
+    fn block_may_inline(&mut self, node: usize) -> bool:
+        owner := self.suite_owner(node)
+        if owner == NO_NODE:
+            return false
+        parent := usize(owner)
+        one := self.token_children[node] == 1
+        kind := self.kind(parent)
+        if kind == CLOSURE_EXPR || kind == MATCH_ARM:
+            return one && self.flags[node] & CONTAINS_SUITE == 0
+        if kind == IF_EXPR || kind == ELSE_CLAUSE || kind == ELSE_IF_CLAUSE:
+            if_node := if kind == IF_EXPR: parent else: self.enclosing_if(parent)
+            return one && self.flags[node] & UNDELIMITED_SUITE == 0 && self.if_is_value(if_node)
+        false
+
+    fn block_can_inline(&self, node: usize) -> bool:
+        first := self.first(node)
+        (
+            first != NONE
+            && self.token_children[node] == 1
+            && self.flags[node] & CONTAINS_SUITE == 0
+            && self.comment_empty(usize(first))
+        )
+
+    # Whether an `if` with an `else` is used as a value, as `analyze`
+    # found it for each `if` in preorder.
+    fn if_is_value(&self, node: usize) -> bool:
+        self.if_values[node] == 2
+
+    fn find_if_value(&mut self, node: usize) -> bool:
+        if self.flags[node] & HAS_ELSE == 0:
+            return false
+        let at = self.parents[node]
+        while at != NO_NODE:
+            self.work += 1
+            parent := usize(at)
+            kind := self.kind(parent)
+            if (
+                kind == PAREN_EXPR
+                || kind == BINDING_EXPR
+                || kind == LET_STMT
+                || kind == DISCARD_STMT
+                || kind == ASSIGNMENT_STMT
+                || kind == RANGE_EXPR
+                || kind == LOGICAL_OR_EXPR
+                || kind == LOGICAL_AND_EXPR
+                || kind == COMPARISON_EXPR
+                || kind == PIPE_EXPR
+                || kind == BITWISE_OR_EXPR
+                || kind == BITWISE_XOR_EXPR
+                || kind == BITWISE_AND_EXPR
+                || kind == SHIFT_EXPR
+                || kind == ADDITIVE_EXPR
+                || kind == MULTIPLICATIVE_EXPR
+                || kind == POWER_EXPR
+                || kind == CALL_EXPR
+                || kind == INDEX_EXPR
+                || kind == ARGUMENT
+                || kind == NAMED_ARGUMENT
+                || kind == RETURN_STMT
+                || kind == MATCH_ARM
+                || kind == DATA_FIELD_INIT
+                || kind == MAP_ENTRY
+            ):
+                return true
+            if kind == EXPR_STMT:
+                return self.is_tail_statement(parent)
+            if kind == BLOCK || kind == ROOT:
+                return false
+            at = self.parents[parent]
+        false
+
+    fn is_tail_statement(&mut self, statement: usize) -> bool:
+        block := self.parents[statement]
+        if block == NO_NODE || self.kind(usize(block)) != BLOCK:
+            return false
+        (
+            self.last_token_child[usize(block)] == u32(statement)
+            && self.block_produces_value(usize(block))
+        )
+
+    fn block_produces_value(&mut self, block: usize) -> bool:
+        owner := self.suite_owner(block)
+        if owner == NO_NODE:
+            return false
+        at := usize(owner)
+        kind := self.kind(at)
+        if kind == FN_DECL:
+            return !self.function_returns_void(at)
+        if kind == CLOSURE_EXPR || kind == MATCH_ARM:
+            return true
+        if kind == IF_EXPR:
+            return self.if_is_value(at)
+        if kind == ELSE_CLAUSE || kind == ELSE_IF_CLAUSE:
+            if_node := self.enclosing_if(at)
+            return if_node != at && self.if_is_value(if_node)
+        false
+
+    fn function_returns_void(&self, function: usize) -> bool:
+        let child = function + 1
+        end := self.end(function)
+        while child < end:
+            kind := self.kind(child)
+            if is_type(kind) && kind != REQUIREMENT_ROW:
+                if !self.has_tokens(child):
+                    return false
+                lo := usize(self.p.tokens.start[usize(self.first(child))])
+                hi := usize(self.p.tokens.end[usize(self.last(child))])
+                return self.text_is(lo, hi, "void")
+            child = self.next_sibling(child)
+        false
+
+    fn comma_group(&self, node: usize) -> bool:
+        kind := self.kind(node)
+        group := (
+            kind == PARAMETER_LIST
+            || kind == ARGUMENT_LIST
+            || kind == DATA_EXPR
+            || kind == LIST_EXPR
+            || kind == USE_GROUP
+            || kind == GENERIC_PARAMETER_LIST
+            || kind == TYPE_ARGUMENT_LIST
+            || kind == TUPLE_EXPR
+            || kind == MAP_EXPR
+            || kind == PATTERN_ARGUMENT_LIST
+            || kind == TUPLE_TYPE
+            || kind == TUPLE_PATTERN
+            || kind == DATA_PATTERN
+            || kind == CONTEXT_EXPR
+            || kind == INDEX_EXPR
+        )
+        group && (kind != CONTEXT_EXPR || self.direct_token(node, L_PAREN) != NONE)
+
+    fn mark_comma_group(&mut self, node: usize) -> void:
+        kind := self.kind(node)
+        direct := self.p.tree.direct_tokens(node)
+        let open_at = NONE
+        for token in &direct:
+            if is_open_delimiter(self.tok(usize(*token))):
+                open_at = *token
+                break
+        if open_at == NONE:
+            return
+        close_at := self.last(node)
+        if !is_close_delimiter(self.tok(usize(close_at))):
+            return
+        open := usize(open_at)
+        close := usize(close_at)
+        if kind == DATA_EXPR || kind == DATA_PATTERN:
+            self.set_gap(open, SPACE)
+        if kind == ARGUMENT_LIST && self.mark_hugged_closure(node, open, close, &direct):
+            return
+        if close > open + 1:
+            self.indent_starts[open + 1] += 1
+            self.indent_ends[close] += 1
+        padded := (
+            (kind == DATA_EXPR || kind == DATA_PATTERN || kind == MAP_EXPR)
+            && close > open + 1
+        )
+        self.force_gap(open + 1, if padded: SOFT_SPACE else: SOFT_EMPTY)
+        gap := if kind == LIST_EXPR && self.short_literals(node, open, close): FILL else: SOFT_SPACE
+        let commas: usize = 0
+        let trailing = false
+        for token in &direct:
+            if self.tok(usize(*token)) == COMMA:
+                self.set_gap(usize(*token) + 1, gap)
+                commas += 1
+                if usize(*token) + 1 == close:
+                    trailing = true
+        self.force_gap(close, if padded: SOFT_SPACE else: SOFT_EMPTY)
+        comprehension := kind == LIST_EXPR && self.child_of_kind(node, FOR_EXPR) != NO_NODE
+        if kind == INDEX_EXPR || comprehension || close == 0 || close <= open + 1:
+            return
+        last := close - 1
+        # The last child that ends before the closer.
+        let final_child = NO_NODE
+        let child = node + 1
+        end := self.end(node)
+        while child < end:
+            child_last := self.last(child)
+            if child_last != NONE && usize(child_last) < close:
+                final_child = u32(child)
+            if self.flags[child] & CONTAINS_SUITE != 0 && self.has_tokens(child):
+                e := usize(child_last)
+                if (
+                    e + 1 < last
+                    && self.tok(e + 1) == COMMA
+                    && self.token_owners[e + 1] == u32(node)
+                ):
+                    if self.ends_in_inline_suite(child):
+                        self.flags[child] |= FORCE_FLAT
+                    else if self.ends_in_broken_block(child):
+                        self.force_gap(e + 2, SPACE)
+            child = self.next_sibling(child)
+        suite_final := (
+            final_child != NO_NODE
+            && self.flags[usize(final_child)] & CONTAINS_SUITE != 0
+        )
+        singleton_tuple := (
+            (kind == TUPLE_EXPR || kind == TUPLE_TYPE || kind == TUPLE_PATTERN)
+            && commas == 1
+        )
+        if trailing && singleton_tuple:
+            pass
+        else if suite_final:
+            if trailing:
+                self.suppressed_commas[last] = true
+        else if trailing:
+            self.optional_commas[last] = true
+        else:
+            self.added_group_commas[node] = true
+
+    # Whether every element of the list is a literal or a negated number
+    # of at most 10 columns, with no comment inside its brackets.
+    fn short_literals(&self, node: usize, open: usize, close: usize) -> bool:
+        for boundary in open + 1..close + 1:
+            if !self.comment_empty(boundary):
+                return false
+        let child = node + 1
+        end := self.end(node)
+        while child < end:
+            if self.has_tokens(child):
+                first := usize(self.first(child))
+                last := usize(self.last(child))
+                kind := self.tok(first)
+                literal := if last == first:
+                    (
+                        kind == NUMBER
+                        || kind == STRING
+                        || kind == CHAR
+                        || kind == KW_TRUE
+                        || kind == KW_FALSE
+                    )
+                else:
+                    last == first + 1 && kind == MINUS && self.tok(last) == NUMBER
+                if !literal:
+                    return false
+                let width: usize = 0
+                for token in first..last + 1:
+                    width += self.scalars(
+                        usize(self.p.tokens.start[token]),
+                        usize(self.p.tokens.end[token]),
+                    )
+                if width > 10:
+                    return false
+                if self.has_newline(
+                    usize(self.p.tokens.start[last]),
+                    usize(self.p.tokens.end[last]),
+                ):
+                    return false
+            child = self.next_sibling(child)
+        true
+
+    fn block_in_pipe_step(&self, node: usize) -> bool:
+        owner := self.parents[node]
+        (
+            owner != NO_NODE
+            && self.kind(usize(owner)) == CLOSURE_EXPR
+            && self.flags[usize(owner)] & IN_PIPE != 0
+        )
+
+    fn block_breaks(&mut self, block: usize) -> bool:
+        !(
+            self.block_is_inline_pass(block)
+            || self.block_may_inline(block)
+            || (self.block_in_pipe_step(block) && self.block_can_inline(block))
+        )
+
+    # The last child that holds a token, when it ends where `node` ends.
+    fn closing_child(&self, node: usize, end_token: u32) -> u32:
+        child := self.last_token_child[node]
+        if child != NO_NODE && self.last(usize(child)) == end_token: child else: NO_NODE
+
+    fn ends_in_broken_block(&mut self, node: usize) -> bool:
+        end_token := self.last(node)
+        let at = u32(node)
+        while at != NO_NODE:
+            self.work += 1
+            if self.kind(usize(at)) == BLOCK && self.block_breaks(usize(at)):
+                return true
+            at = self.closing_child(usize(at), end_token)
+        false
+
+    fn ends_in_inline_suite(&mut self, node: usize) -> bool:
+        end_token := self.last(node)
+        let at = u32(node)
+        while at != NO_NODE:
+            self.work += 1
+            n := usize(at)
+            kind := self.kind(n)
+            if kind == IF_EXPR && self.if_is_value(n):
+                return true
+            if kind == CLOSURE_EXPR:
+                let child = n + 1
+                end := self.end(n)
+                while child < end:
+                    if self.kind(child) == BLOCK && self.block_may_inline(child):
+                        return true
+                    child = self.next_sibling(child)
+            at = self.closing_child(n, end_token)
+        false
+
+    fn mark_hugged_closure(
+        &mut self,
+        node: usize,
+        open: usize,
+        close: usize,
+        direct: &List[u32],
+    ) -> bool:
+        if self.flags[node] & CONTAINS_SUITE == 0:
+            return false
+        let hugged = NO_NODE
+        let last_argument = NO_NODE
+        let child = node + 1
+        end := self.end(node)
+        while child < end:
+            kind := self.kind(child)
+            if kind == ARGUMENT || kind == NAMED_ARGUMENT:
+                if self.flags[child] & CONTAINS_SUITE != 0:
+                    if hugged != NO_NODE:
+                        return false
+                    hugged = u32(child)
+                last_argument = u32(child)
+            child = self.next_sibling(child)
+        if hugged == NO_NODE:
+            return false
+        let closure = NO_NODE
+        let c = usize(hugged) + 1
+        hugged_end := self.end(usize(hugged))
+        while c < hugged_end:
+            if self.kind(c) == CLOSURE_EXPR:
+                closure = u32(c)
+            c = self.next_sibling(c)
+        if closure == NO_NODE:
+            return false
+        block := self.child_of_kind(usize(closure), BLOCK)
+        if block == NO_NODE:
+            return false
+        if !self.block_breaks(usize(block)) || !self.comment_empty(open + 1):
+            return false
+        self.force_gap(open + 1, NO_GAP)
+        let trailing = false
+        for token in direct:
+            if self.tok(usize(*token)) == COMMA:
+                self.force_gap(usize(*token) + 1, SPACE)
+                if usize(*token) + 1 == close:
+                    trailing = true
+        if trailing:
+            self.suppressed_commas[close - 1] = true
+        if last_argument == hugged:
+            self.set_gap(close, HARD)
+        else:
+            self.force_gap(close, NO_GAP)
+        true
+
+    fn mark_binary(&mut self, node: usize) -> void:
+        kind := self.kind(node)
+        parent := self.parents[node]
+        # The outermost binary above, and its facts, once per outermost.
+        if parent != NO_NODE && is_binary(self.kind(usize(parent))):
+            self.outer_binary[node] = self.outer_binary[usize(parent)]
+        else:
+            self.outer_binary[node] = u32(node)
+            delimited := self.in_delimited_context(node)
+            breakable := kind == PIPE_EXPR || delimited || self.needs_continuation_wrapper(node)
+            self.binary_facts[node] = (if delimited: 1 else: 0) | (if breakable: 2 else: 0)
+        outer := usize(self.outer_binary[node])
+        breakable := kind == self.kind(outer) && self.binary_facts[outer] & 2 != 0
+        first := self.first(node)
+        for token in self.p.tree.direct_tokens(node):
+            operator := usize(token)
+            op := self.tok(operator)
+            if !is_binary_operator(op):
+                continue
+            range := op == DOT_DOT || op == DOT_DOT_EQ
+            prefix_range_needs_space := (
+                range
+                && token == first
+                && operator > 0
+                && (
+                    is_assignment_operator(self.tok(operator - 1))
+                    || is_keyword(self.tok(operator - 1))
+                )
+            )
+            self.set_gap(
+                operator,
+                if prefix_range_needs_space:
+                    SPACE
+                else if range:
+                    NO_GAP
+                else if breakable:
+                    SOFT_SPACE
+                else:
+                    SPACE
+            )
+            self.set_gap(operator + 1, if range: NO_GAP else: SPACE)
+        if kind == PIPE_EXPR && self.parent_kind(node) != PIPE_EXPR && self.has_tokens(node):
+            last := usize(self.last(node))
+            let pipe = usize(first)
+            while pipe <= last && self.tok(pipe) != PIPE_GT:
+                self.work += 1
+                pipe += 1
+            if pipe <= last:
+                self.indent_starts[pipe] += 1
+                self.pipe_indents[node] = true
+                let child = node + 1
+                end := self.end(node)
+                while child < end:
+                    if self.pipe_step_can_flatten(child):
+                        self.flags[child] |= FORCE_FLAT
+                    child = self.next_sibling(child)
+
+    fn mark_assignment(&mut self, node: usize) -> void:
+        for token in self.p.tree.direct_tokens(node):
+            if is_assignment_operator(self.tok(usize(token))):
+                self.set_gap(usize(token), SPACE)
+                self.set_gap(usize(token) + 1, SPACE)
+
+    fn mark_named_argument(&mut self, node: usize) -> void:
+        for token in self.p.tree.direct_tokens(node):
+            if self.tok(usize(token)) == EQ:
+                self.force_gap(usize(token), NO_GAP)
+                self.force_gap(usize(token) + 1, NO_GAP)
+
+    fn mark_type_spacing(&mut self, node: usize) -> void:
+        kind := self.kind(node)
+        if kind == BOUND_LIST || kind == MARKER_BOUND || kind == IMPL_TYPE:
+            for token in self.p.tree.direct_tokens(node):
+                t := self.tok(usize(token))
+                spaced := if kind == BOUND_LIST:
+                    t == LT || t == AMP
+                else if kind == MARKER_BOUND:
+                    t == PLUS || t == AMP
+                else:
+                    t == AMP
+                if spaced:
+                    self.set_gap(usize(token), SPACE)
+                    self.set_gap(usize(token) + 1, SPACE)
+            return
+        if !self.has_tokens(node):
+            return
+        first := usize(self.first(node))
+        last := usize(self.last(node))
+        let header_end = last
+        if kind == IMPL_DECL:
+            let k = first
+            while k <= last && self.tok(k) != COLON:
+                self.work += 1
+                k += 1
+            if k <= last:
+                header_end = k
+        for index in first..header_end + 1:
+            t := self.tok(index)
+            spaced := if kind == CONST_PARAMETER:
+                t == LT
+            else if kind == REQUIREMENT_ROW:
+                t == PLUS
+            else:
+                kind == IMPL_DECL && t == KW_FOR
+            if spaced:
+                self.set_gap(index, SPACE)
+                self.set_gap(index + 1, SPACE)
+            if kind == IMPL_DECL && t == L_BRACKET:
+                self.force_gap(index, NO_GAP)
+
+    fn mark_variant(&mut self, node: usize) -> void:
+        first := self.first(node)
+        if first == NONE:
+            return
+        at := usize(first)
+        if self.tok(at) == DOT && at > 0 && is_word(self.tok(at - 1)):
+            self.set_gap(at, SPACE)
+
+    fn mark_prefix(&mut self, node: usize) -> void:
+        first := self.first(node)
+        if first == NONE:
+            return
+        at := usize(first)
+        if at > 0 && is_word(self.tok(at - 1)):
+            self.set_gap(at, SPACE)
+        count := self.p.tokens.len()
+        next := if at + 1 < count: self.tok(at + 1) else: 255
+        glued_amp := self.tok(at) == AMP && next == AMP
+        separate_stars := self.tok(at) == STAR && next == STAR
+        self.set_gap(at + 1, if glued_amp || separate_stars: SPACE else: NO_GAP)
+
+    fn mark_else(&mut self, node: usize) -> void:
+        first := self.first(node)
+        if first == NONE:
+            return
+        parent := self.parents[node]
+        gap := if parent != NO_NODE && self.kind(usize(parent)) == IF_EXPR:
+            if self.if_is_value(usize(parent)): SOFT_SPACE else: HARD
+        else:
+            SPACE
+        self.set_gap(usize(first), gap)
+
+    fn mark_match(&mut self, node: usize) -> void:
+        let first_arm = NO_NODE
+        let last_arm = NO_NODE
+        let child = node + 1
+        end := self.end(node)
+        while child < end:
+            if self.kind(child) == MATCH_ARM:
+                if first_arm == NO_NODE:
+                    first_arm = u32(child)
+                last_arm = u32(child)
+            child = self.next_sibling(child)
+        if first_arm == NO_NODE:
+            return
+        first := usize(self.first(usize(first_arm)))
+        last := usize(self.last(usize(last_arm)))
+        self.suite_starts[first] = true
+        self.arm_suite_ends[last + 1] += 1
+        self.set_gap(first, HARD)
+
+    fn mark_chain(&mut self, node: usize) -> void:
+        let mut dots: List[u32] = []
+        let first_call_end = NONE
+        let link = node
+        while true:
+            self.work += 1
+            kind := self.kind(link)
+            if kind == CALL_EXPR:
+                first_call_end = self.last(link)
+            if kind == FIELD_EXPR:
+                for token in self.p.tree.direct_tokens(link):
+                    if self.tok(usize(token)) == DOT:
+                        dots.push(token)
+            # A chain follows only its receiver.
+            receiver := link + 1
+            if receiver >= self.end(link) || !is_chain(self.kind(receiver)):
+                break
+            link = receiver
+        dots.sort()
+        let first_break = NONE
+        for k in 0..dots.len():
+            dot := dots[k]
+            takes := if first_call_end != NONE: dot > first_call_end else: k > 0
+            if takes:
+                first_break = dot
+                break
+        if first_break == NONE:
+            return
+        for dot in &dots:
+            if *dot >= first_break:
+                self.set_gap(usize(*dot), SOFT_EMPTY)
+        self.indent_starts[usize(first_break)] += 1
+        self.chain_indents[node] = true
+
+    fn is_outer_chain(&self, node: usize) -> bool:
+        parent := self.parents[node]
+        !(parent != NO_NODE && is_chain(self.kind(usize(parent))) && usize(parent) + 1 == node)
+
+    fn is_suite_header(&self, node: usize) -> bool:
+        self.flags[node] & IN_SUITE_HEADER != 0
+
+    # `cli.fmt.chain.header`: a broken chain in a suite header gets the
+    # header's continuation wrapper unless something between delimits it.
+    fn chain_needs_header_wrapper(&mut self, node: usize) -> bool:
+        if !self.is_suite_header(node):
+            return false
+        if self.has_preserved_paren_parent(node):
+            return true
+        let at = self.parents[node]
+        while at != NO_NODE:
+            self.work += 1
+            a := usize(at)
+            kind := self.kind(a)
+            if (
+                kind == IF_EXPR
+                || kind == ELSE_IF_CLAUSE
+                || kind == FOR_EXPR
+                || kind == WHILE_EXPR
+                || kind == MATCH_EXPR
+                || kind == MATCH_ARM
+                || kind == LET_STMT
+            ):
+                return true
+            if kind == PAREN_EXPR && self.removable_paren(a) == NO_NODE:
+                return false
+            if is_binary(kind) || self.delimits(a):
+                return false
+            at = self.parents[a]
+        true
+
+    # The child of a parenthesized binary or chain whose parentheses the
+    # formatter drops, or `NO_NODE`.
+    fn removable_paren(&self, node: usize) -> u32:
+        if self.kind(node) != PAREN_EXPR || self.p.tree.subtree_len[node] < 2:
+            return NO_NODE
+        child := node + 1
+        if !is_binary(self.kind(child)) && !is_chain(self.kind(child)):
+            return NO_NODE
+        parent := self.parents[node]
+        if parent == NO_NODE:
+            return NO_NODE
+        pk := self.kind(usize(parent))
+        if !(
+            pk == BINDING_EXPR
+            || pk == LET_STMT
+            || pk == DISCARD_STMT
+            || pk == ASSIGNMENT_STMT
+            || pk == RETURN_STMT
+            || pk == EXPR_STMT
+            || pk == ARGUMENT
+            || pk == NAMED_ARGUMENT
+            || pk == IF_EXPR
+            || pk == ELSE_IF_CLAUSE
+            || pk == FOR_EXPR
+            || pk == WHILE_EXPR
+            || pk == MATCH_EXPR
+        ):
+            return NO_NODE
+        if !self.has_tokens(node):
+            return NO_NODE
+        lo := self.p.tokens.end[usize(self.first(node))]
+        hi := self.p.tokens.start[usize(self.last(node))]
+        comments := &self.p.tokens.com_start
+        at := comments.partition_point(fn(s): *s < lo)
+        if at < comments.len() && comments[at] < hi:
+            return NO_NODE
+        u32(child)
+
+    fn has_preserved_paren_parent(&self, node: usize) -> bool:
+        parent := self.parents[node]
+        (
+            parent != NO_NODE
+            && self.kind(usize(parent)) == PAREN_EXPR
+            && self.removable_paren(usize(parent)) == NO_NODE
+        )
+
+    fn needs_continuation_wrapper(&self, node: usize) -> bool:
+        let parent = self.parents[node]
+        if parent == NO_NODE:
+            return false
+        if self.kind(usize(parent)) == PAREN_EXPR:
+            if self.removable_paren(usize(parent)) == NO_NODE:
+                return true
+            grandparent := self.parents[usize(parent)]
+            if grandparent != NO_NODE:
+                parent = grandparent
+        pk := self.kind(usize(parent))
+        (
+            pk == BINDING_EXPR
+            || pk == LET_STMT
+            || pk == DISCARD_STMT
+            || pk == ASSIGNMENT_STMT
+            || pk == RETURN_STMT
+            || pk == EXPR_STMT
+            || self.is_suite_header(node)
+        )
+
+    # Whether a bracket group lies between `node` and its nearest block.
+    fn in_delimited_context(&self, node: usize) -> bool:
+        parent := self.parents[node]
+        parent != NO_NODE && self.delimited_below[usize(parent)] == 1
+
+    fn delimits(&self, node: usize) -> bool:
+        kind := self.kind(node)
+        if kind == ARGUMENT_LIST:
+            return true
+        if !self.comma_group(node):
+            return false
+        self.direct_token(node, L_BRACKET) != NONE || self.direct_token(node, L_BRACE) != NONE
+
+    fn signature_parameters(&self, node: usize) -> bool:
+        self.kind(node) == PARAMETER_LIST && self.parent_kind(node) == FN_DECL
+
+    # The document.
+
+    fn build(&mut self) -> void:
+        self.emit_gap(0)
+        if self.p.tokens.len() > 0 && self.p.tree.len() > 0:
+            self.emit_tree(0)
+            self.emit_gap(self.p.tokens.len())
+
+    # Writes `root`'s document: a node's commands before its tokens, its
+    # tokens and children with the gaps between them, then its closing
+    # commands, with the open nodes on an explicit stack.
+    fn emit_tree(&mut self, root: usize) -> void:
+        let mut frames: List[Frame] = []
+        let pending = u32(root)
+        while true:
+            if pending != NO_NODE:
+                match self.open_node(usize(pending)):
+                    .Some(frame) => frames.push(frame)
+                    .None => pass
+                pending = NO_NODE
+            if frames.len() == 0:
+                break
+            top := frames.len() - 1
+            let mut f = frames[top]
+            let descend = NO_NODE
+            while f.index <= f.last:
+                index := f.index
+                if f.index_open == u32(index):
+                    self.doc.push(START_GROUP)
+                if f.signature_open && f.signature_body == u32(index):
+                    self.doc.push(END_GROUP)
+                    f.signature_open = false
+                if f.emitted:
+                    if index == f.last && self.added_group_commas[f.node]:
+                        self.doc.push2(MODE_TEXT, EMPTY, COMMA_TEXT)
+                    self.emit_gap(index)
+                f.emitted = true
+                # The next child that holds a token.
+                while f.child < f.child_end && self.first(f.child) == NONE:
+                    f.child = self.next_sibling(f.child)
+                if f.child < f.child_end && usize(self.first(f.child)) == index:
+                    descend = u32(f.child)
+                    f.index = usize(self.last(f.child)) + 1
+                    f.child = self.next_sibling(f.child)
+                    break
+                self.emit_token(index)
+                f.index = index + 1
+            frames[top] = f
+            if descend != NO_NODE:
+                pending = descend
+                continue
+            _ := frames.pop()
+            self.close_node(&f)
+
+    # The commands before `node`'s first token, and its frame; `.None` for
+    # a node written whole here or with no token.
+    fn open_node(&mut self, start: usize) -> Frame?:
+        let node = start
+        while true:
+            if !self.has_tokens(node):
+                return .None
+            if self.kind(node) == STRING_EXPR:
+                lo := self.p.tokens.start[usize(self.first(node))]
+                hi := self.p.tokens.end[usize(self.last(node))]
+                self.doc.push2(TEXT, lo, hi)
+                return .None
+            child := self.removable_paren(node)
+            if child == NO_NODE:
+                break
+            node = usize(child)
+        kind := self.kind(node)
+        parent_kind := self.parent_kind(node)
+        outer_binary := is_binary(kind) && kind != PIPE_EXPR && !is_binary(parent_kind)
+        delimited_binary := outer_binary && self.binary_facts[node] & 1 != 0
+        regular_binary := (
+            outer_binary
+            && (!delimited_binary || self.has_preserved_paren_parent(node))
+            && self.needs_continuation_wrapper(node)
+        )
+        pipe := kind == PIPE_EXPR && parent_kind != PIPE_EXPR
+        chain_group := self.chain_indents[node]
+        wrapped_chain := chain_group && self.chain_needs_header_wrapper(node)
+        grouped := (
+            (kind != INDEX_EXPR && self.comma_group(node))
+            || kind == IF_EXPR
+            || kind == CLOSURE_EXPR
+            || kind == MATCH_ARM
+            || chain_group
+            || delimited_binary
+        )
+        force_flat := self.flags[node] & FORCE_FLAT != 0
+        if force_flat:
+            self.doc.push(START_FLAT)
+        wrapped := regular_binary || wrapped_chain
+        parenthesized := wrapped && self.has_preserved_paren_parent(node)
+        if wrapped:
+            self.doc.push(START_GROUP)
+            if !parenthesized:
+                self.doc.push2(MODE_TEXT, EMPTY, OPEN_PAREN)
+            self.doc.push(START_CONDITIONAL_INDENT)
+            self.doc.push2(SOFT_LINE, EMPTY, 0)
+        else if pipe || grouped:
+            self.doc.push(START_GROUP)
+        # `emit_contents`' state.
+        let index_open = NONE
+        if kind == INDEX_EXPR:
+            index_open = self.direct_token(node, L_BRACKET)
+        let signature_body = NONE
+        let signature_open = false
+        if kind == FN_DECL:
+            block := self.child_of_kind(node, BLOCK)
+            if block != NO_NODE:
+                signature_body = self.first(usize(block))
+            let child = node + 1
+            end := self.end(node)
+            while child < end:
+                if self.signature_parameters(child):
+                    signature_open = true
+                    break
+                child = self.next_sibling(child)
+        .Some(
+            Frame {
+                node,
+                index: usize(self.first(node)),
+                last: usize(self.last(node)),
+                child: node + 1,
+                child_end: self.end(node),
+                index_open,
+                signature_body,
+                signature_open,
+                emitted: false,
+                wrapped,
+                grouped: (pipe || grouped) && !self.signature_parameters(node),
+                chain_group,
+                parenthesized,
+                force_flat,
+            },
+        )
+
+    fn close_node(&mut self, f: &Frame) -> void:
+        if f.index_open != NONE:
+            self.doc.push(END_GROUP)
+        if f.signature_open:
+            self.doc.push(END_GROUP)
+        if f.chain_group:
+            self.doc.push(END_INDENT)
+        if self.pipe_indents[f.node]:
+            self.doc.push(END_INDENT)
+        if f.wrapped:
+            self.doc.push(END_CONDITIONAL_INDENT)
+            self.doc.push2(SOFT_LINE, EMPTY, 0)
+            if !f.parenthesized:
+                self.doc.push2(MODE_TEXT, EMPTY, CLOSE_PAREN)
+            self.doc.push(END_GROUP)
+        else if f.grouped:
+            self.doc.push(END_GROUP)
+        if f.force_flat:
+            self.doc.push(END_FLAT)
+
+    fn emit_token(&mut self, index: usize) -> void:
+        if self.suppressed_commas[index]:
+            return
+        if self.optional_commas[index]:
+            self.doc.push2(MODE_TEXT, EMPTY, COMMA_TEXT)
+            return
+        self.doc.push2(TEXT, self.p.tokens.start[index], self.p.tokens.end[index])
+
+    fn emit_gap(&mut self, boundary: usize) -> void:
+        let mut suite_ends: List[u32] = []
+        let suite = self.suite_indent_end_heads[boundary]
+        while suite != NO_NODE:
+            suite_ends.push(suite)
+            suite = self.suite_indent_end_next[usize(suite)]
+        suite_ends.reverse()
+        for _ in 0..self.indent_ends[boundary]:
+            self.doc.push(END_INDENT)
+        for _ in 0..self.arm_suite_ends[boundary]:
+            self.doc.push(END_SUITE)
+        for _ in 0..self.indent_starts[boundary]:
+            self.doc.push(START_INDENT)
+        if self.suite_starts[boundary]:
+            self.doc.push(START_SUITE)
+        let delayed = suite_ends.len()
+        if self.comment_empty(boundary):
+            self.emit_gap_kind(boundary)
+        else:
+            delayed = self.emit_comments(boundary, &suite_ends)
+        for _ in 0..delayed:
+            self.doc.push(END_SUITE)
+
+    fn emit_gap_kind(&mut self, boundary: usize) -> void:
+        let gap = self.gaps[boundary]
+        if gap == AUTO:
+            gap = self.canonical_gap(boundary)
+        if gap == SPACE:
+            self.doc.push2(ATOM, SPACE_TEXT, 0)
+        else if gap == SOFT_EMPTY:
+            self.doc.push2(SOFT_LINE, EMPTY, 0)
+        else if gap == SOFT_SPACE:
+            self.doc.push2(SOFT_LINE, SPACE_TEXT, 0)
+        else if gap == FILL:
+            self.doc.push2(FILL_LINE, SPACE_TEXT, 0)
+        else if gap == HARD:
+            self.doc.push(HARD_LINE)
+        else if gap == BLANK:
+            self.doc.push(BLANK_LINE)
+
+    fn emit_comments(&mut self, boundary: usize, suite_ends: &List[u32]) -> usize:
+        count := self.p.tokens.len()
+        previous_end := if boundary > 0: usize(self.p.tokens.end[boundary - 1]) else: 0
+        next_start := if boundary < count:
+            usize(self.p.tokens.start[boundary])
+        else:
+            self.p.source.len()
+        let cursor = previous_end
+        let remaining = suite_ends.len()
+        first := usize(self.comment_first[boundary])
+        stop := usize(self.comment_end[boundary])
+        for comment in first..stop:
+            start := self.p.tokens.com_start[comment]
+            end := self.p.tokens.com_end[comment]
+            if comment == first && self.comment_inline[comment]:
+                self.doc.push2(LINE_SUFFIX_SPACED, start, end)
+            else:
+                owner := usize(self.comment_owners[comment])
+                while remaining > 0 && !self.contains(usize(suite_ends[remaining - 1]), owner):
+                    self.doc.push(END_SUITE)
+                    remaining -= 1
+                self.doc.push(
+                    if self.blank_between(cursor, usize(start)): BLANK_LINE else: HARD_LINE
+                )
+                self.doc.push2(LINE_SUFFIX, start, end)
+            cursor = usize(end)
+            following := if comment + 1 < stop:
+                usize(self.p.tokens.com_start[comment + 1])
+            else:
+                next_start
+            self.doc.push(if self.blank_between(cursor, following): BLANK_LINE else: HARD_LINE)
+        remaining
+
+    fn canonical_gap(&mut self, boundary: usize) -> u8:
+        count := self.p.tokens.len()
+        if boundary == 0 || boundary >= count:
+            return NO_GAP
+        previous := self.tok(boundary - 1)
+        next := self.tok(boundary)
+        if (
+            previous == COLON
+            || previous == COMMA
+            || is_assignment_operator(previous)
+            || is_assignment_operator(next)
+            || previous == ARROW
+            || previous == FAT_ARROW
+            || next == ARROW
+            || next == FAT_ARROW
+            || (previous == STAR && next == STAR)
+            || (previous == LIFETIME && !no_space_before(next))
+            || self.negative_impl(boundary)
+            || self.impl_parameters_then_group(boundary)
+            || (
+                is_keyword(previous)
+                && (
+                    (next == L_BRACKET && previous != KW_SELF_VALUE && previous != KW_SELF_TYPE)
+                    || (next == L_PAREN && previous != KW_FN)
+                )
+            )
+        ):
+            return SPACE
+        if no_space_after(previous, next) || no_space_before(next) || self.empty_row(boundary):
+            return NO_GAP
+        if (
+            (is_word(previous) && is_word(next))
+            || previous == DOLLAR
+            || next == DOLLAR
+            || (is_close_delimiter(previous) && is_word(next))
+            || (self.postfix_question(boundary) && is_word(next))
+            || (is_word(previous) && next == L_BRACE)
+        ):
+            return SPACE
+        NO_GAP
+
+    fn postfix_question(&self, boundary: usize) -> bool:
+        if self.tok(boundary - 1) != QUESTION || boundary < 2:
+            return false
+        before := self.tok(boundary - 2)
+        is_word(before) || is_close_delimiter(before) || before == QUESTION
+
+    fn empty_row(&self, boundary: usize) -> bool:
+        (
+            self.tok(boundary - 1) == DOLLAR
+            && self.tok(boundary) == L_PAREN
+            && boundary + 1 < self.p.tokens.len()
+            && self.tok(boundary + 1) == R_PAREN
+        )
+
+    fn impl_parameters_then_group(&mut self, boundary: usize) -> bool:
+        if self.tok(boundary - 1) != R_BRACKET || self.tok(boundary) != L_PAREN:
+            return false
+        let depth: usize = 0
+        let k = boundary
+        while k > 0:
+            self.work += 1
+            k -= 1
+            t := self.tok(k)
+            if t == R_BRACKET:
+                depth += 1
+            else if t == L_BRACKET:
+                depth -= 1
+                if depth == 0:
+                    return k > 0 && self.tok(k - 1) == KW_IMPL
+        false
+
+    fn negative_impl(&self, boundary: usize) -> bool:
+        if self.tok(boundary) != BANG:
+            return false
+        previous := self.tok(boundary - 1)
+        if previous == KW_IMPL:
+            return true
+        if previous != R_BRACKET || boundary + 1 >= self.p.tokens.len():
+            return false
+        next := self.tok(boundary + 1)
+        next == IDENT || next == RAW_IDENT
+
+fn is_type(kind: u16) -> bool:
+    (
+        kind == NAMED_TYPE
+        || kind == DYN_TYPE
+        || kind == IMPL_TYPE
+        || kind == REF_TYPE
+        || kind == OPTIONAL_TYPE
+        || kind == UNION_TYPE
+        || kind == TUPLE_TYPE
+        || kind == PAREN_TYPE
+        || kind == FUNCTION_TYPE
+        || kind == PROJECTION_TYPE
+        || kind == CONTEXT_TYPE
+        || kind == REST_TYPE
+        || kind == INFER_TYPE
+        || kind == REQUIREMENT_ROW
+    )
+
+fn is_binary(kind: u16) -> bool:
+    (
+        kind == RANGE_EXPR
+        || kind == LOGICAL_OR_EXPR
+        || kind == LOGICAL_AND_EXPR
+        || kind == COMPARISON_EXPR
+        || kind == PIPE_EXPR
+        || kind == UNION_TYPE
+        || kind == BITWISE_OR_EXPR
+        || kind == BITWISE_XOR_EXPR
+        || kind == BITWISE_AND_EXPR
+        || kind == SHIFT_EXPR
+        || kind == ADDITIVE_EXPR
+        || kind == MULTIPLICATIVE_EXPR
+        || kind == POWER_EXPR
+    )
+
+# A postfix link of a call chain; a bang call's `!` is one.
+fn is_chain(kind: u16) -> bool:
+    (
+        kind == CALL_EXPR
+        || kind == INDEX_EXPR
+        || kind == FIELD_EXPR
+        || kind == TRY_EXPR
+        || kind == TYPE_ARGS_EXPR
+        || kind == SUSPEND_EXPR
+    )
+
+fn is_binary_operator(kind: u8) -> bool:
+    (
+        kind == PLUS
+        || kind == MINUS
+        || kind == STAR
+        || kind == SLASH
+        || kind == PERCENT
+        || kind == STAR_STAR
+        || kind == AMP
+        || kind == PIPE
+        || kind == CARET
+        || kind == SHL
+        || kind == SHR
+        || kind == AND_AND
+        || kind == OR_OR
+        || kind == PIPE_GT
+        || kind == EQ_EQ
+        || kind == NOT_EQ
+        || kind == LT
+        || kind == LT_EQ
+        || kind == GT
+        || kind == GT_EQ
+        || kind == KW_IN
+        || kind == KW_IS
+        || kind == DOT_DOT
+        || kind == DOT_DOT_EQ
+    )
+
+fn is_assignment_operator(kind: u8) -> bool:
+    (
+        kind == EQ
+        || kind == COLON_EQ
+        || kind == PLUS_EQ
+        || kind == MINUS_EQ
+        || kind == STAR_EQ
+        || kind == SLASH_EQ
+        || kind == PERCENT_EQ
+        || kind == AMP_EQ
+        || kind == PIPE_EQ
+        || kind == CARET_EQ
+        || kind == SHL_EQ
+        || kind == SHR_EQ
+    )
+
+fn is_word(kind: u8) -> bool:
+    (
+        kind == IDENT
+        || kind == RAW_IDENT
+        || kind == PLACEHOLDER
+        || kind == NUMBER
+        || kind == STRING
+        || kind == CHAR
+        || kind == STR_HEAD
+        || kind == STR_MID
+        || kind == STR_TAIL
+        || is_keyword(kind)
+    )
+
+fn no_space_before(kind: u8) -> bool:
+    (
+        kind == R_PAREN
+        || kind == R_BRACKET
+        || kind == R_BRACE
+        || kind == COMMA
+        || kind == DOT
+        || kind == COLON
+        || kind == SEMICOLON
+        || kind == QUESTION
+        || kind == BANG
+        || kind == COLON_COLON
+    )
+
+fn no_space_after(previous: u8, next: u8) -> bool:
+    (
+        previous == L_PAREN
+        || previous == L_BRACKET
+        || previous == L_BRACE
+        || previous == DOT
+        || previous == AT
+        || previous == COLON_COLON
+        || previous == ELLIPSIS
+        || (previous == DOLLAR && next == DOT)
+        || (
+            (
+                previous == IDENT
+                || previous == RAW_IDENT
+                || previous == PLACEHOLDER
+                || previous == KW_SELF_VALUE
+                || previous == KW_SELF_TYPE
+            )
+            && (next == L_PAREN || next == L_BRACKET)
+        )
+        || ((previous == QUESTION || previous == BANG) && next == L_PAREN)
+    )
+
+tests:
+    # The walks' steps for `text`, which must parse, and its token count.
+    fn work_of(text: string) -> (u64, u64):
+        parsed := parse(text.to_utf8())
+        assert_equal(parsed.diagnostics.len(), 0)
+        tokens := u64(parsed.tokens.len())
+        (format_counted(parsed)._1, tokens)
+
+    # Work at most 4 steps a token at size n and at 4n: linear, where the
+    # Rust formatter's walk grows with the square.
+    fn linear(make: fn(usize) -> string) -> void:
+        let (small, small_tokens) = work_of(make(500))
+        let (large, large_tokens) = work_of(make(2000))
+        assert(small <= 4 * small_tokens)
+        assert(large <= 4 * large_tokens)
+
+    it("formats a long binary chain in linear work"):
+        linear(fn(n): "x := 1" + " + 1".repeat(n) + "\n")
+
+    it("formats many tail ifs in one block in linear work"):
+        linear(
+            fn(n):
+                (
+                    "fn f(a: bool) -> i32:\n"
+                    + "    if a: 1 else: 2\n".repeat(n)
+                    + "    if a: 1 else: 2\n"
+                )
+        )
+
+    it("owns many comments in a long chain in linear work"):
+        linear(fn(n): "x := (\n    1\n" + "    # step\n    + 1\n".repeat(n) + ")\n")
+
+    it("formats a call and a block"):
+        parsed := parse("fn  f( a:i32 )->i32 :\n  a+1\n".to_utf8())
+        assert_equal(format_parsed(parsed), "fn f(a: i32) -> i32:\n    a + 1\n")
