@@ -1389,14 +1389,12 @@ impl ImportIndex {
         let mut modules = hd_base::HashSet::default();
         for e in exports {
             crate::work::hint_work(1);
-            let runtime = crate::lower::runtime_module;
-            if !e.module.starts_with("std.") || runtime(&e.module) {
+            // Only the import path must be public. A public re-export
+            // can make a runtime declaration available to user code.
+            if !e.module.starts_with("std.") || crate::lower::runtime_module(&e.module) {
                 continue;
             }
             let declared = names.module_of(e.def);
-            if runtime(&declared) {
-                continue;
-            }
             if modules.insert(e.module.as_str()) {
                 let leaf = e.module.rsplit('.').next().unwrap_or(&e.module);
                 out.by_leaf
@@ -1458,7 +1456,6 @@ impl ImportIndex {
             _ => {
                 let modules: Vec<_> = paths
                     .iter()
-                    .take(3)
                     .map(|p| {
                         format!(
                             "`{}`",

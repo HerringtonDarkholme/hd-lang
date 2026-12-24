@@ -26,7 +26,7 @@
     local.get $s.0
     local.get $s.1
   )
-  (func $reads_element (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (param $index i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $reads_element (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (param $index i32) (result i32) (local $t0 i32)
     ;; 69 |     ident(value[index]).len()
     local.get $index
     local.get $value.len
@@ -49,6 +49,7 @@
     i32.load $heap
     local.get $index
     i32.load $heap offset=4
+    call $ident
     local.set $index
     local.tee $t0
     global.get $heap_floor
@@ -58,28 +59,10 @@
       call $retain
     end
     local.get $t0
-    local.get $index
-    call $ident
-    local.set $index
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $retain
-    end
-    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref'1
-    end
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
       call $rt:release_ref'1
     end
     local.get $value.buffer.ptr

@@ -2,7 +2,6 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
@@ -137,7 +136,7 @@
     local.get $value.1
     i32.store $heap offset=4
   )
-  (func $generic_first (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $generic_first (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32)
     ;; 30 |     first(xs).len()
     i32.const 0
     local.get $xs.len
@@ -152,28 +151,10 @@
       unreachable
     end
     local.get $xs.buffer.ptr
-    i32.load $heap
-    local.get $xs.buffer.ptr
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $retain
-    end
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
     call $rt:release_spilled
-    local.get $t0
   )
 )

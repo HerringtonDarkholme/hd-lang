@@ -1,6 +1,7 @@
 # @dump: counts stdout
 # @build: dev | checked | release
-# expected: first_len and wide_len borrow the indexed value in release.
+# first_len and wide_len borrow the indexed value in release: the list
+# their parameter owns is part of its storage (#3379).
 # A dependent result keeps the constructor's snapshot through later writes.
 use std.ops.Index
 use std.meta.cold

@@ -1415,6 +1415,11 @@ struct Em<'i, 'a, 'm> {
     /// The tests an equality chain's walk has visited, each walked once
     /// (`int_switch`).
     int_walked: hd_base::HashSet<u32>,
+    /// Comparison to first comparison of this length on the same value.
+    text_groups: HashMap<u32, u32>,
+    /// First comparison to its length predicate and one or two loaded words.
+    /// The first comparison is emitted before any of its reuses.
+    text_words: HashMap<u32, [u32; 3]>,
     /// The statement runs on one integer, each by its first test, and
     /// the later tests' instructions, which the run's branch replaces.
     int_runs: HashMap<u32, int_switch::Chain>,
@@ -1721,6 +1726,8 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             ctl: control::Stack::default(),
             deciding: Vec::new(),
             int_walked: hd_base::HashSet::default(),
+            text_groups: HashMap::default(),
+            text_words: HashMap::default(),
             int_runs: HashMap::default(),
             int_skip: hd_base::HashSet::default(),
             loops: 0,
