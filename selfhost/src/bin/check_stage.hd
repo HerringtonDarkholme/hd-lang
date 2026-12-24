@@ -39,6 +39,10 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
             let .Ok(body) = c.body else:
                 continue
+            # gap: the driver takes the least row of a body in the frame to
+            # be empty, so the Rust checker takes one that uses keys.
+            if c.keyed:
+                continue
             # A type with no wire form: the Rust checker takes the body.
             let .Some(bytes) = write_body(&body, &names.pool, &names.paths) else:
                 continue

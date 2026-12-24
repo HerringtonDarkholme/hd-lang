@@ -1,0 +1,46 @@
+## Checks a module on its own, for the checker's tests.
+use std.testing.{assert, assert_equal}
+use pkg.check.body.{Checked, check_module}
+use pkg.resolve.src.Src
+use pkg.resolve.unit.build_unit
+use pkg.resolve.uses.UseRoots
+use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+
+## The bodies of the module `source`, which uses no std item, and what their
+## lookups looked at.
+pub fn checked_alone(source: string) -> (List[Checked], usize):
+    store := new_store()
+    src := box(Src::new(0, source.bytes().collect()))
+    roots := UseRoots { pkg: "app", base: "app", floor: "app" }
+    mods := [ModIn { path: "app", with_tests: false, src, roots }]
+    let mut answers = Answers {}
+    answers.unit["app"] = "app"
+    let mut unit = UnitIn { path: "app", mods, answers }
+    built := build_unit(&mut unit, store)
+    u := built.unit
+    u.work = 0
+    out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
+    (out, u.work)
+
+## The work of the bodies of `source(n)`, which are all taken. A trait's
+## methods are listed too, though these have no body.
+pub fn work_of(source: string) -> usize:
+    let (bodies, work) = checked_alone(source)
+    for c in &bodies:
+        match &c.body:
+            .Err(why) if why != "default method" => assert(false, reason=why)
+            _ => pass
+    work
+
+## Each of `n` more lines adds `per_line` of work to `source(n)`.
+pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
+    works := [for n in [500usize, 1000, 2000] => work_of(source(n))]
+    assert_equal(works[1] - works[0], 500 * per_line)
+    assert_equal(works[2] - works[1], 1000 * per_line)
+
+## What the check says of the last body of `source`.
+pub fn verdict(source: string) -> string:
+    let (bodies, _) = checked_alone(source)
+    match &bodies[bodies.len() - 1].body:
+        .Ok(_) => "taken"
+        .Err(why) => why

@@ -30,7 +30,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.loans.{Holder, Loans, Site}
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, READ, REF, STORE}
+use pkg.tir.tag.{COERCE, READ, REF, REF_DYN, STORE}
 use pkg.tir.topo.{PlaceView, Root, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING}
@@ -186,13 +186,23 @@ fn is_counted(pool: &Pool, t: u32) -> bool:
         .Some((_, counted)) => counted
         .None => false
 
-# The instruction whose value `v` is, through conversions that keep it.
-fn direct(b: &Body, v: u32) -> u32?:
+## The source of a trait value reference and the local that holds it.
+pub type DynSource = (u32, u32)
+
+# The value whose loan `v` passes on: what a conversion that keeps it
+# converts, and the source of a trait value reference.
+fn inner_of(b: &Body, dyns: &Map[u32, DynSource], v: u32) -> u32?:
+    if b.tags[usize(v)] == REF_DYN:
+        return dyns.get(&v).map(fn(d: &DynSource) -> u32: d._0)
+    if b.same_value_coercion(usize(v)): .Some(b.a[usize(v)]) else: .None
+
+# The instruction whose value `v` is, through what passes its loan on.
+fn direct(b: &Body, dyns: &Map[u32, DynSource], v: u32) -> u32?:
     let at = v
     while !is_const(at):
-        if !b.same_value_coercion(usize(at)):
+        let .Some(inner) = inner_of(b, dyns, at) else:
             return .Some(at)
-        at = b.a[usize(at)]
+        at = inner
     .None
 
 # The dereferences of the place's steps after the first `skip`.
@@ -260,16 +270,34 @@ impl Held:
             .None => self.of[v] = [k]
         self.rows.push((.Value(v), k))
 
+impl Held:
+    # The values of the block that makes the trait value reference `v`, from
+    # its tail back to the read of the local that holds its source.
+    fn within(&mut self, b: &Body, v: u32, k: u32) -> void:
+        block := b.a[usize(v)]
+        self.add(block, k)
+        let at = b.b[usize(block)]
+        while !is_const(at):
+            self.add(at, k)
+            if b.tags[usize(at)] == COERCE:
+                at = b.a[usize(at)]
+                continue
+            if b.tags[usize(at)] != READ:
+                break
+            let .Value(x) = view(b, b.a[usize(at)]).root else:
+                break
+            at = x
+
 ## The run-time loans of the body (`Gen::run_loans`). `lent` lists the
 ## references in the order of their calls.
-pub fn run_loans(b: &Body, pool: &Pool, lent: &List[Lent]) -> Loans:
+pub fn run_loans(b: &Body, pool: &Pool, dyns: &Map[u32, DynSource], lent: &List[Lent]) -> Loans:
     sites_of := if lent.is_empty(): [] else: runtime_sites(b, pool)
     let mut index: Map[u32, u32] = {}
     let mut sites: List[Site] = []
     let mut held = Held {}
     let mut lent_reads: Set[u32] = Set::new()
     for x in lent:
-        let .Some(at) = direct(b, x.arg) else:
+        let .Some(at) = direct(b, dyns, x.arg) else:
             continue
         if !sites_of[usize(at)]:
             continue
@@ -294,7 +322,12 @@ pub fn run_loans(b: &Body, pool: &Pool, lent: &List[Lent]) -> Loans:
         let v = x.arg
         while v != at:
             held.add(v, k)
-            v = b.a[usize(v)]
+            match dyns.get(&v):
+                .Some((_, l)) =>
+                    held.rows.push((.Local(l), k))
+                    held.within(b, v, k)
+                .None => pass
+            v = inner_of(b, dyns, v).unwrap_or(at)
         held.add(at, k)
     for k in 0..sites.len():
         at := usize(sites[k].at)
@@ -361,7 +394,7 @@ fn through_pointers(b: &Body, pool: &Pool, lent_reads: &Set[u32], held: &mut Hel
 
 # The binding whose storage each value's place starts from: a local, or a
 # top-level binding's definition with the top bit; `NONE` for any other.
-fn roots(b: &Body) -> List[u32]:
+fn roots(b: &Body, dyns: &Map[u32, DynSource]) -> List[u32]:
     let mut out: List[u32] = List::filled(b.len(), NONE)
     for i in 0..b.len():
         if b.tags[i] == COERCE:
@@ -370,6 +403,10 @@ fn roots(b: &Body) -> List[u32]:
                 out[i] = out[usize(v)]
         else if b.tags[i] == READ || b.tags[i] == REF:
             out[i] = root_of(b, b.a[i], &out)
+        else if b.tags[i] == REF_DYN:
+            match dyns.get(&word(i)):
+                .Some((v, _)) if !is_const(v) => out[i] = out[usize(v)]
+                _ => pass
     out
 
 fn root_of(b: &Body, place: u32, values: &List[u32]) -> u32:
@@ -385,11 +422,18 @@ fn later(last: &Map[u32, u32], root: u32, at: u32) -> bool:
 
 ## Whether a call may change, or use beside a `&mut` of it, a place that
 ## another of its arguments refers to (`ref.excl.call`). `work` counts the
-## arguments looked at, for cost tests.
-pub fn conflicts(b: &Body, pool: &Pool, lent: &List[Lent], work: &mut usize) -> bool:
+## arguments looked at, for cost tests. `dyns` has the source of each trait
+## value reference.
+pub fn conflicts(
+    b: &Body,
+    pool: &Pool,
+    dyns: &Map[u32, DynSource],
+    lent: &List[Lent],
+    work: &mut usize,
+) -> bool:
     if lent.is_empty():
         return false
-    of := roots(b)
+    of := roots(b, dyns)
     # The last instruction that writes or uses each root so far.
     let mut written: Map[u32, u32] = {}
     let mut used: Map[u32, u32] = {}

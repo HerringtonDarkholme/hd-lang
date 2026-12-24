@@ -243,6 +243,7 @@ fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
 ## compiler supplies, by its number (`Builtin`) plus one.
 pub let CHOICE_IMPL: u32 = 0
 pub let CHOICE_BOUND: u32 = 1
+pub let CHOICE_TRAIT_VALUE: u32 = 2
 let CHOICE_BUILTIN: u32 = 3
 let BUILTIN_COPY: u32 = 14
 
