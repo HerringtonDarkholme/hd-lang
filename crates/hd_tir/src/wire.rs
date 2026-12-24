@@ -1228,14 +1228,15 @@ pub fn content_hash(bytes: &[u8]) -> Hash128 {
     let mut r = Reader::new(bytes);
     let n = r.u32() as usize;
     let prefix = bytes.get(4..4 + n).unwrap_or(&[]);
-    // The two node-index columns, each a length and its words.
+    // The two node-index columns, each a byte length and its bytes
+    // (`write_col`).
     let mut at = 4 + n;
     for _ in 0..2 {
         let len = bytes
             .get(at..at + 4)
             .and_then(|b| b.try_into().ok())
             .map_or(0, u32::from_le_bytes) as usize;
-        at = at.saturating_add(4 + 4 * len);
+        at = at.saturating_add(4 + len);
     }
     let mut h = hd_base::StableHasher::new("tir-content");
     h.len(prefix.len());
@@ -1654,6 +1655,52 @@ mod tests {
         );
         body.inlined.borrowed.clear();
         assert_eq!(encode(&body)?, checked);
+        Ok(())
+    }
+
+    /// The location columns' byte lengths, not their word counts, bound
+    /// what the content hash skips: a long body's owned rows stay in it,
+    /// and moving its nodes, which changes a packed column's length,
+    /// stays out.
+    #[test]
+    fn the_content_hash_covers_a_long_bodys_owned_rows() -> Result<(), String> {
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let mut builder = TirBuilder::new(paths.item("app", "main", "f"), BodyKind::Fn);
+        let node = NodeIdx::from_raw(0);
+        let block = builder.open_block();
+        let x = builder.local(Ty::I32, syms.intern("x"), local_flags::PARAM, node);
+        for _ in 0..64 {
+            builder.get(x, crate::ir::ReadMode::Copy, Ty::I32, node);
+        }
+        let root = builder.close_block(block, None, Ty::VOID, node);
+        let mut body = builder
+            .finish(root, &[])
+            .map_err(|error| format!("{error:?}"))?;
+        let hash = |body: &crate::ir::Body| {
+            write_body(body, &pool, &paths, &syms)
+                .map(|bytes| super::content_hash(&bytes))
+                .map_err(|error| format!("{error:?}"))
+        };
+        let mut hashes = vec![hash(&body)?];
+        body.tail_calls = vec![3];
+        hashes.push(hash(&body)?);
+        body.tail_calls = vec![4];
+        hashes.push(hash(&body)?);
+        body.fallback = vec![[5, 0]];
+        hashes.push(hash(&body)?);
+        for (k, h) in hashes.iter().enumerate() {
+            assert!(
+                !hashes[..k].contains(h),
+                "row change {k} left the hash as it was"
+            );
+        }
+        body.syn.fill(NodeIdx::from_raw(70_000));
+        body.local_syn.fill(NodeIdx::from_raw(300));
+        assert_eq!(hash(&body)?, hashes[3], "a moved body keeps its hash");
         Ok(())
     }
 
