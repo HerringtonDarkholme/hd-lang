@@ -4,21 +4,16 @@
 ## test decides, and each outcome continues with the rows it leaves, so no
 ## test repeats on a path.
 ##
-## Rust hd checks separately that the arms cover every value and that each
-## is reached (`usefulness`). Here the tree itself says both: a matrix
-## without rows is a value no arm takes, and an arm that no leaf goes to is
-## never reached. That holds because every path of the tree is one a value
-## can take: a switch drops its column, a literal's other side drops the
-## rows that name it, and the side where both `bool` values failed is
-## marked and counts for nothing. The port declines a match with ranges or
-## with as many literals as the smallest integer type has values, where a
-## path could be one no value takes.
+## `useful.hd` has checked that the arms cover every value and that each is
+## reached, within Rust hd's limit.
 ##
 ## The tree is built from a work stack, so its depth is not the native
 ## stack's. Cost: each step costs the rows it splits and the parts their
 ## patterns have there: a switch groups its rows by variant once, and each
-## case takes only its own rows, as rustc's `sort_candidate` does.
-use std.collections.Set
+## case takes only its own rows, as rustc's `sort_candidate` does. The tree
+## can be larger than the check of its arms: each step takes the body's
+## fuel where Rust hd's takes it (`Ck::matrix`, `Ck::chain`), and the tree
+## stops when that runs out.
 use std.mem.replace
 use pkg.tir.body.{Place, PlaceRoot, Proj, READ_USE, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
@@ -39,11 +34,12 @@ pub enum What:
     ## A name, bound to the local.
     Bind(l: u32)
     Tuple(parts: List[Part])
-    Data(parts: List[Part])
-    ## Variant `k` of the `count` the matched enum has.
-    Variant(k: u32, count: usize, parts: List[Part])
-    ## A literal; equal keys name one value.
-    Literal(key: string)
+    ## A struct of `count` fields.
+    Data(count: u32, parts: List[Part])
+    ## Variant `k`, of `fields` fields, of the `count` the matched enum has.
+    Variant(k: u32, count: usize, fields: u32, parts: List[Part])
+    ## A literal of type `ty`; equal keys name one value.
+    Literal(key: string, ty: u32)
 
 ## A part of a tuple, struct or variant pattern: the field, its type, the
 ## node its value is read at, its pattern, and whether that is the field's
@@ -63,14 +59,13 @@ pub struct Arm:
 
 # A column of a matrix (`Occ`): the value its tests read or, when no row
 # tests it, the word of the place its bindings read; its type, and whether
-# that moves. `failed` has a bit for each `bool` value the path excludes.
+# that moves.
 @derive(Clone)
 struct Column:
     v: u32
     ty: u32
     place: u32 = NONE
     moves: bool
-    failed: u8 = 0
 
 # A row of a matrix (`DRow`): a pattern a column, `NONE` for no test left,
 # the stores its bindings need at its leaf, and its arm.
@@ -97,11 +92,10 @@ fn replaced[T < Clone](list: &List[T], j: usize, new: &List[T]) -> List[T]:
     out.extend(list.slice(j + 1, list.len()))
     out
 
-# A matrix to build the tree of; no value takes the path to a dead one.
+# A matrix to build the tree of.
 struct Matrix:
     columns: List[Column]
     rows: List[Row]
-    dead: bool
 
 # One outcome of a test chain: the variant, or the literal's pattern and
 # the rows its passing leaves; and its node.
@@ -166,12 +160,12 @@ pub struct Decision:
     start: usize
     root: u32
     stack: List[Step] = []
-    ## The rows and the pattern parts looked at so far, for cost tests
-    ## (`work::decision_rows`).
+    ## The rows and the pattern parts looked at so far
+    ## (`work::decision_rows`), for cost tests.
     pub work: usize = 0
-    ## The arms some leaf goes to, and whether some value reaches none.
-    pub reached: Set[usize] = Set::new()
-    pub uncovered: bool = false
+    ## The steps taken, and the fuel there is for them.
+    pub steps: u64 = 0
+    limit: u64
 
 ## The decision on value `v` of type `ty`. `whole` is whether a name binds
 ## all of a value that moves, which `v` reads from a local's place.
@@ -181,6 +175,7 @@ pub fn decision(
     arms: List[Arm],
     moving: Map[u32, bool],
     subject: (u32, u32, bool),
+    limit: u64,
 ) -> Decision:
     let (v, ty, whole) = subject
     rows := [for k in 0..arms.len() => Row { cells: [arms[k].pattern], sets: [], arm: k }]
@@ -189,19 +184,21 @@ pub fn decision(
         arms,
         moving,
         start: b.body.len(),
-        root: if whole: v else: NONE
+        root: if whole: v else: NONE,
+        limit,
     }
     # The root's type is solved, as each key of `moving`.
     moves := d.moving.get(&ty).copied().unwrap_or(false)
     column := Column { v, ty, moves }
-    d.stack.push(.Tree(Matrix { columns: [column], rows, dead: false }))
+    d.stack.push(.Tree(Matrix { columns: [column], rows }))
     d
 
 impl Decision:
     ## Builds on, into the open block, until the tree is done (`.None`) or
-    ## needs a literal's test, which [`Decision.answer`] takes.
+    ## needs a literal's test, which [`Decision.answer`] takes. It also stops
+    ## once its fuel runs out ([`Decision.over`]).
     pub fn run(&mut self, b: &mut TirBuilder, pool: &mut Pool, infer: &mut InferTable) -> Ask?:
-        while true:
+        while !self.over():
             let .Some(step) = self.stack.pop() else:
                 break
             match step:
@@ -217,6 +214,10 @@ impl Decision:
                 .Asked(_) => panic("the test asked for has no answer yet")
         .None
 
+    ## Whether the fuel ran out before the tree was done.
+    pub fn over(&self) -> bool:
+        self.steps > self.limit
+
     ## Takes the value of the test [`Decision.run`] asked for.
     pub fn answer(&mut self, b: &mut TirBuilder, cond: u32) -> void:
         let .Some(.Asked(asked)) = self.stack.pop() else:
@@ -226,7 +227,7 @@ impl Decision:
         at := case.at
         rows := replace(&mut case.rows, [])
         c.open = .Some((cond, b.open_block(), at))
-        m := Matrix { columns: c.m.columns.clone(), rows, dead: c.m.dead }
+        m := Matrix { columns: c.m.columns.clone(), rows }
         self.stack.push(.Links(c))
         self.stack.push(.Tree(m))
 
@@ -248,8 +249,8 @@ impl Decision:
             return []
         match &self.patterns[usize(p)].what:
             .Tuple(parts) => parts.clone()
-            .Data(parts) => parts.clone()
-            .Variant(_, _, parts) => parts.clone()
+            .Data(_, parts) => parts.clone()
+            .Variant(_, _, _, parts) => parts.clone()
             _ => []
 
     # Whether the row matches every value left.
@@ -267,6 +268,7 @@ impl Decision:
         let start: usize = 0
         let settled = false
         while true:
+            self.steps += 1
             if !settled:
                 self.work += m.rows.len()
                 let last = m.rows.len()
@@ -278,8 +280,6 @@ impl Decision:
                 m.rows.truncate(last)
                 settled = true
             if start == m.rows.len():
-                if !m.dead:
-                    self.uncovered = true
                 _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, NONE)
                 return
             let j: usize = 0
@@ -287,7 +287,7 @@ impl Decision:
             while j < cells.len() && cells[j] == NONE:
                 j += 1
             if j == cells.len():
-                match self.leaf(b, &m.rows[start], m.dead):
+                match self.leaf(b, &m.rows[start]):
                     .Some(guard) =>
                         self.stack.push(guard)
                         start += 1
@@ -299,8 +299,8 @@ impl Decision:
             let at = first.at
             let kind: u8 = match &first.what:
                 .Tuple(_) => 0
-                .Data(_) => 0
-                .Variant(_, _, _) => 1
+                .Data(_, _) => 0
+                .Variant(_, _, _, _) => 1
                 _ => 2
             # A struct or tuple pattern projects its parts from the place.
             if kind == 0:
@@ -323,7 +323,7 @@ impl Decision:
                 m.columns[j] = Column { v, ty: t, moves: self.moves(pool, infer, t) }
                 settled = false
                 continue
-            self.stack.push(.Links(if kind == 1: self.switch(m, j) else: self.literals(m, j, t)))
+            self.stack.push(.Links(if kind == 1: self.switch(m, j) else: self.literals(m, j)))
             return
 
     fn moves(&self, pool: &mut Pool, infer: &mut InferTable, t: u32) -> bool:
@@ -346,12 +346,10 @@ impl Decision:
     # The row `first` has no test left: its bindings, then its arm, or its
     # guard's choice between the arm and the rows below, whose tree goes
     # into the block this leaves open.
-    fn leaf(&mut self, b: &mut TirBuilder, first: &Row, dead: bool) -> Step?:
+    fn leaf(&mut self, b: &mut TirBuilder, first: &Row) -> Step?:
         for (l, column, at) in &first.sets:
             v := if column.moves || column.v == NONE: self.reread(b, &column, at) else: column.v
             b.set(l, v, at)
-        if !dead:
-            _ := self.reached.insert(first.arm)
         g := self.arms[first.arm].guard
         arm := word(first.arm)
         if g == NONE:
@@ -511,7 +509,7 @@ impl Decision:
             for (at, l, syn) in &names:
                 row.sets.push((l, columns[at].clone(), syn))
             rows.push(row)
-        Matrix { columns: replaced(&m.columns, j, columns), rows, dead: m.dead }
+        Matrix { columns: replaced(&m.columns, j, columns), rows }
 
     # A switch on the variant in column `j`. A table that names every
     # variant takes its last by default; another's default keeps the rows
@@ -529,7 +527,7 @@ impl Decision:
                 continue
             p := &self.patterns[usize(cell)]
             match &p.what:
-                .Variant(k, all, _) =>
+                .Variant(k, all, _, _) =>
                     count = all
                     match by_tag.get_mut(&k):
                         .Some(rows) => rows.push(i)
@@ -541,7 +539,7 @@ impl Decision:
             .Unreachable
         else:
             left := [for i in &wild => m.rows[*i].with_column(j, &[])]
-            .Tree(Matrix { columns: replaced(&m.columns, j, &[]), rows: left, dead: m.dead })
+            .Tree(Matrix { columns: replaced(&m.columns, j, &[]), rows: left })
         Chain { m, j, switch: true, cases, by_tag, wild, rest }
 
     # The tests of literal column `j`, starting with the first row's: the
@@ -550,7 +548,7 @@ impl Decision:
     # before the column. A test's passing side keeps the rows of its value
     # and those with no test there, up to the first that takes everything.
     # Cost: the rows, and the sides built.
-    fn literals(&mut self, m: Matrix, j: usize, t: u32) -> Chain:
+    fn literals(&mut self, m: Matrix, j: usize) -> Chain:
         self.work += m.rows.len()
         # Each row's value, as the number of its class; the rows of each
         # class, and those with no test here.
@@ -571,7 +569,6 @@ impl Decision:
             keys.push(.Some(k))
         let mut tested: List[bool] = List::filled(groups.len(), false)
         let mut cases: List[Case] = []
-        let mut columns = m.columns.clone()
         for i in 0..m.rows.len():
             let .Some(k) = keys[i] else:
                 break
@@ -581,8 +578,6 @@ impl Decision:
                 break
             tested[k] = true
             p := m.rows[i].cells[j]
-            if t == u32(BOOL):
-                columns[j].failed |= if self.key(p) == .Some("true"): 2 else: 1
             rows := self.passing(&m, j, &groups[k], &wild)
             cases.push(Case { test: p, at: self.patterns[usize(p)].at, rows })
         let mut left: List[Row] = []
@@ -592,8 +587,7 @@ impl Decision:
                 .None => false
             if !gone:
                 left.push(m.rows[i].clone())
-        dead := m.dead || columns[j].failed == 3
-        let rest: Rest = .Tree(Matrix { columns, rows: left, dead })
+        let rest: Rest = .Tree(Matrix { columns: m.columns.clone(), rows: left })
         Chain { m, j, switch: false, cases, rest }
 
     # The rows the passing side of a literal test keeps: its value's, `own`,
@@ -623,7 +617,7 @@ impl Decision:
         if p == NONE:
             return .None
         match &self.patterns[usize(p)].what:
-            .Literal(key) => .Some(key.clone())
+            .Literal(key, _) => .Some(key.clone())
             _ => .None
 
     # One step of a chain: closes the case whose tree is built and opens the
@@ -649,6 +643,9 @@ impl Decision:
             at := c.cases[c.next].at
             c.next += 1
             if !c.switch:
+                # Each test but the first is in the other side of one.
+                if !c.closed.is_empty():
+                    self.steps += 1
                 ask := Ask { pattern: test, v: c.m.columns[c.j].v, ty: c.m.columns[c.j].ty }
                 self.stack.push(.Asked(c))
                 return .Some(ask)
@@ -750,12 +747,10 @@ fn work_of(patterns: List[Pattern], roots: &List[u32]) -> usize:
     v := b.local(u32(U32), 1, 0, NONE)
     arms := [for p in roots => Arm { pattern: *p, guard: NONE }]
     read := b.get(v, READ_USE, u32(U32), NONE)
-    let mut d = decision(&b, patterns, arms, {}, (read, u32(U32), false))
+    let mut d = decision(&b, patterns, arms, {}, (read, u32(U32), false), 1 << 22)
     while d.run(&mut b, &mut pool, &mut infer).is_some():
         cond := b.const_value(u32(BOOL), 0)
         d.answer(&mut b, cond)
-    if d.uncovered || d.reached.len() != roots.len():
-        panic("every arm is reached and every value taken")
     d.work
 
 fn leaf_pattern(what: What) -> Pattern:
@@ -767,7 +762,7 @@ tests:
             let base: usize = 0
             for n in [500usize, 1000, 2000]:
                 # The last of the enum's variants is `_` when `wild`.
-                let mut list = [for k in 0..n => leaf_pattern(.Variant(word(k), n, []))]
+                let mut list = [for k in 0..n => leaf_pattern(.Variant(word(k), n, 0, []))]
                 if wild:
                     list[n - 1] = leaf_pattern(.Wild)
                 work := work_of(list, &[for k in 0..n => word(k)])
@@ -779,7 +774,7 @@ tests:
     it("tests a literal an arm in work linear in the arms"):
         let base: usize = 0
         for n in [500usize, 1000, 2000]:
-            let mut list = [for k in 0..n => leaf_pattern(.Literal("$k"))]
+            let mut list = [for k in 0..n => leaf_pattern(.Literal("$k", 0))]
             list.push(leaf_pattern(.Wild))
             work := work_of(list, &[for k in 0..=n => word(k)])
             if n == 500:
@@ -792,7 +787,7 @@ tests:
         for n in [500usize, 1000, 2000]:
             let mut list = [for k in 0..n => leaf_pattern(.Bind(0))]
             parts := [for k in 0..n => Part { k: word(k), ty: u32(U32), at: 0, pattern: word(k) }]
-            list.push(leaf_pattern(.Variant(0, 1, parts)))
+            list.push(leaf_pattern(.Variant(0, 1, word(n), parts)))
             work := work_of(list, &[word(n)])
             if n == 500:
                 base = work

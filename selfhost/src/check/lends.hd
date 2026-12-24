@@ -22,11 +22,14 @@ use pkg.tir.body.{
     PROJ_DEREF,
     PROJ_KIND,
     READ_MOVE,
+    REF_MUT,
+    PROJ_INDEX,
     is_call,
     is_const,
     word,
 }
 use pkg.tir.loans.{Holder, Loans, Site}
+use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{COERCE, READ, REF, STORE}
 use pkg.tir.topo.{PlaceView, Root, view}
 use pkg.types.intern.NONE
@@ -41,6 +44,131 @@ pub struct Lent:
     pub call: u32
     pub excl: bool
     pub receiver: bool
+
+## The guards of one match: the value it matches, and each guard's first
+## and last instruction.
+pub struct Guards:
+    pub matched: u32
+    pub spans: List[(u32, u32)]
+
+# The place a match reads: its local and steps, and for each read asked
+# about, how many of the steps its place has taken alongside, or `.None` for
+# a place apart from it.
+struct Watched:
+    local: u32
+    steps: List[u32]
+    along: Map[u32, usize?] = {}
+
+# Whether the storage of two steps from one place is apart.
+fn separate(a: u32, b: u32) -> bool:
+    (
+        a & PROJ_KIND == b & PROJ_KIND
+        && a & PROJ_KIND != PROJ_DEREF
+        && a & PROJ_INDEX != b & PROJ_INDEX
+    )
+
+# The place that the read `v` reads, through the reads it starts from.
+fn watched(b: &Body, v: u32) -> Watched?:
+    let mut views: List[PlaceView] = []
+    let at = v
+    while true:
+        if is_const(at) || b.tags[usize(at)] != READ:
+            return .None
+        p := view(b, b.a[usize(at)])
+        root := p.root
+        views.push(p)
+        match root:
+            .Local(local) =>
+                let mut steps: List[u32] = []
+                while true:
+                    let .Some(p) = views.pop() else:
+                        break
+                    steps.extend(b.extra.slice(p.from, p.to))
+                return .Some(Watched { local, steps })
+            .Value(next) => at = next
+            _ => return .None
+    .None
+
+impl Watched:
+    # Whether the place `w` may share storage with this one: one is within
+    # the other. Cost: the steps of the reads not asked about before.
+    fn shares(&mut self, b: &Body, w: u32) -> bool:
+        let mut views = [view(b, w)]
+        let mut reads: List[u32] = []
+        let mut along: usize? = .None
+        while true:
+            match views[views.len() - 1].root:
+                .Local(l) =>
+                    along = if l == self.local: .Some(0) else: .None
+                    break
+                .Value(v) if !is_const(v) && b.tags[usize(v)] == READ =>
+                    match self.along.get(&v):
+                        .Some(known) =>
+                            along = *known
+                            break
+                        .None => pass
+                    reads.push(v)
+                    views.push(view(b, b.a[usize(v)]))
+                _ => break
+        while true:
+            let .Some(p) = views.pop() else:
+                break
+            for k in p.from..p.to:
+                let .Some(n) = along else:
+                    break
+                if n < self.steps.len():
+                    along = if separate(b.extra[k], self.steps[n]): .None else: .Some(n + 1)
+            match reads.pop():
+                .Some(v) => self.along[v] = along
+                .None => pass
+        along.is_some()
+
+# The values of the instructions `start..=end` whose every use makes a shared
+# reference of them (`Ck::only_weakened`).
+fn weakened(b: &Body, pool: &Pool, start: u32, end: u32) -> Set[u32]:
+    let mut only: Map[u32, bool] = {}
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in usize(start)..=usize(end):
+        shared := (
+            b.tags[i] == COERCE
+            && reference(pool, b.ty[i]).is_some_and(fn(r: (bool, bool)): !r._0)
+        )
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            only[op.value] = shared && only.get(&op.value).copied().unwrap_or(true)
+    let mut out: Set[u32] = Set::new()
+    for (v, all) in &only:
+        if *all:
+            _ := out.insert(*v)
+    out
+
+## Whether a guard mutably borrows a place that overlaps the one its match
+## reads, which the next arm matches again when the guard is false
+## (`flow.match.guard.borrow.matched`, `Ck::guard_changes`; rustc's fake
+## borrows). A `&mut` reference read whole is passed on, which borrows what
+## it reaches. Cost: the guards' instructions and the places' steps.
+pub fn guard_changes(b: &Body, pool: &Pool, guards: &List[Guards]) -> bool:
+    for g in guards:
+        let .Some(found) = watched(b, g.matched) else:
+            continue
+        let mut place = found
+        for (start, end) in &g.spans:
+            let mut passed: List[u32] = []
+            for i in usize(start)..=usize(end):
+                tag := b.tags[i]
+                if tag == REF && b.b[i] & REF_MUT != 0:
+                    if place.shares(b, b.a[i]):
+                        return true
+                else if tag == READ:
+                    mutable := reference(pool, b.ty[i]).is_some_and(fn(r: (bool, bool)): r._0)
+                    if mutable && place.shares(b, b.a[i]):
+                        passed.push(word(i))
+            if !passed.is_empty():
+                shared := weakened(b, pool, start, end)
+                if passed.iter().any(fn(v): !shared.contains(*v)):
+                    return true
+    false
 
 # The reference type `t` as whether it is writable and whether counted.
 fn reference(pool: &Pool, t: u32) -> (bool, bool)?:

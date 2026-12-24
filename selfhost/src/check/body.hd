@@ -22,8 +22,9 @@
 use std.collections.Set
 use pkg.check.carried.Carried
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
-use pkg.check.lends.{Lent, conflicts, run_loans}
+use pkg.check.lends.{Guards, Lent, conflicts, guard_changes, run_loans}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
+use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.ty as lower_ty
 use pkg.resolve.heads.{ENUM as ENUM_HEAD, FN as FN_HEAD, Head, body_nodes}
@@ -216,6 +217,7 @@ use pkg.tir.tag.{
     STORE,
     SWITCH_TAG,
 }
+use pkg.types.fuel.{BODY_FUEL, Fuel, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.impls.{HeadKey, head_key}
 use pkg.types.pool.{
@@ -225,14 +227,18 @@ use pkg.types.pool.{
     EMPTY_ROW,
     F32,
     F64,
+    I16,
     I32,
+    I8,
     NEVER,
     POISON,
     PRIMS,
     PRIM_NAMES,
     STRING,
     TyData,
+    U16,
     U32,
+    U8,
     USIZE,
     VOID,
     is_float,
@@ -525,6 +531,11 @@ struct Member:
     # The type arguments written in the call.
     written: List[u32] = []
 
+# The fuel set aside for a node of a body: Rust hd charges one step each
+# time it checks a node, and the goals it asks the trait solver.
+let NODE_FUEL: u64 = 64
+let PAST_FUEL: string = "body past the limit of its checks"
+
 struct Ck:
     m: *Module
     names: *mut Names
@@ -561,6 +572,10 @@ struct Ck:
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     joins: Map[u32, List[Joined]] = {}
+    # The guards of each match.
+    guards: List[Guards] = []
+    # The work Rust hd may still do on the body (`fn.limit.complexity`).
+    fuel: Fuel
 
 # The operator a compound assignment applies, `None` for `=`.
 fn compound_op(token: u8) -> u8?:
@@ -693,7 +708,10 @@ fn fn_body(
         node,
         self_ty,
         params,
+        fuel: fuel(BODY_FUEL),
     }
+    if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
+        return .Err(PAST_FUEL)
     if !omitted:
         _ := ck.carry(sig.ret)?
     root := ck.b.open_block()
@@ -2728,6 +2746,7 @@ impl Ck:
         let mut seen = Patterns {}
         let mut arms: List[Arm] = []
         let mut suites: List[u32] = []
+        let mut spans: List[(u32, u32)] = []
         let all_never = true
         let whole = false
         for arm in kids.slice(1, kids.len()):
@@ -2748,11 +2767,13 @@ impl Ck:
                 # (`flow.match.guard.borrow`).
                 if seen.moves:
                     return .Err("guard over a binding that moves")
+                start := word(self.b.body.len())
                 block := self.b.open_block()
                 cond := self.parts(parts[1])[0]
                 let (g, gt) = self.expr(cond, .Some(u32(BOOL)))?
                 self.expect_ty(gt, u32(BOOL))?
                 guard = self.b.close_block(block, g, u32(BOOL), self.syn(parts[1]))
+                spans.push((start, guard))
             block := self.b.open_block()
             let (tail, ty) = self.block_value(body, .Some(site))?
             all_never = all_never && ty == NEVER
@@ -2764,8 +2785,12 @@ impl Ck:
         if whole && !self.reads_local(sr):
             return .Err("name bound to a computed value that moves")
         count := arms.len()
+        if !spans.is_empty():
+            self.guards.push(Guards { matched: sr, spans })
+        self.covered(&seen.list, &arms)?
         block := self.b.open_block()
-        let mut tree = decision(&self.b, seen.list, arms, seen.moving, (sr, subject, whole))
+        of := (sr, subject, whole)
+        let mut tree = decision(&self.b, seen.list, arms, seen.moving, of, self.fuel.left())
         while true:
             let .Some(ask) = tree.run(&mut self.b, &mut self.names.pool, &mut self.infer) else:
                 break
@@ -2774,8 +2799,8 @@ impl Ck:
                 usize(seen.literals.get(&ask.pattern).copied().unwrap_or(0)),
             )?
             tree.answer(&mut self.b, cond)
-        if tree.uncovered || tree.reached.len() != count:
-            return .Err("arms that miss a value or are never reached")
+        if tree.over() || !self.fuel.charge(tree.steps):
+            return .Err(PAST_FUEL)
         let mut record = [self.b.close_block(block, NONE, NEVER, self.syn(n))]
         record.extend(suites)
         at := self.b.record(&record)
@@ -2784,6 +2809,33 @@ impl Ck:
         if closes:
             self.close_join(site)
         .Ok((r, ty))
+
+    # Whether the arms take every value and are each reached, within the
+    # limit of Rust hd (`Ck::check_match`), whose errors these are.
+    fn covered(&mut self, patterns: &List[Pattern], arms: &List[Arm]) -> Result[void, Declined]:
+        let mut values: Map[u32, u64] = {}
+        for p in patterns:
+            match &p.what:
+                # An open number's literal has no value yet.
+                .Literal(_, t) if self.class(t) == GENERAL =>
+                    solved := self.infer.resolve(&mut self.names.pool, t)
+                    values[t] = if solved == u32(BOOL):
+                        2
+                    else if solved == u32(I8) || solved == u32(U8):
+                        1 << 8
+                    else if solved == u32(I16) || solved == u32(U16):
+                        1 << 16
+                    else:
+                        0
+                _ => pass
+        rows := [for a in arms => (a.pattern, a.guard != NONE)]
+        left := self.fuel.left()
+        limit := if left < MATCH_WORK: left else: MATCH_WORK
+        match usefulness(patterns, &rows, &values, limit):
+            .Covered(work) =>
+                if self.fuel.charge(work): .Ok(()) else: .Err(PAST_FUEL)
+            .Gap => .Err("arms that miss a value or are never reached")
+            .TooComplex => .Err("match past the limit of its checks")
 
     # Whether `v` reads a local or a part of one in place
     # (`Ck::local_place_read`).
@@ -2837,7 +2889,7 @@ impl Ck:
             let (r, lt, key) = self.literal_pattern(p, t)?
             self.expect_ty(lt, t)?
             seen.literals[word(seen.list.len())] = word(p)
-            .Literal(key)
+            .Literal(key, t)
         else if kind == TUPLE_PATTERN:
             self.tuple_pattern(p, t, below, seen)?
         else if kind == VARIANT_PATTERN:
@@ -2994,7 +3046,7 @@ impl Ck:
             ty := self.names.pool.subst_owner(parts[i].ty, def, &types)
             parts[i].ty = ty
             parts[i].pattern = self.pattern(usize(parts[i].at), ty, below, seen)?
-        .Ok(.Variant(word(k), variants.len(), parts))
+        .Ok(.Variant(word(k), variants.len(), word(fields.len()), parts))
 
     fn data_pattern(
         &mut self,
@@ -3003,6 +3055,12 @@ impl Ck:
         below: bool,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
+        let .Some((def, _)) = self.names.pool.adt(t) else:
+            return .Err("struct pattern")
+        let .Some(item) = self.m.u.item(def) else:
+            return .Err("struct pattern")
+        let .Struct(fields, _) = &item.data else:
+            return .Err("struct pattern")
         let mut parts: List[Part] = []
         let mut named: Set[u32] = Set::new()
         for f in self.src.children(p):
@@ -3022,7 +3080,7 @@ impl Ck:
             else:
                 self.pattern(subs[0], ty, below, seen)?
             parts.push(Part { k, ty, at: word(f), pattern, short: subs.is_empty() })
-        .Ok(.Data(parts))
+        .Ok(.Data(word(fields.len()), parts))
 
     # Whether a `break` leaves the loop whose body is `n`.
     fn has_break(&self, n: usize) -> bool:
@@ -3194,6 +3252,8 @@ impl Ck:
             return .Err("use of a moved value")
         if conflicts(&ck.b.body, &ck.names.pool, &ck.lent):
             return .Err("conflicting arguments")
+        if guard_changes(&ck.b.body, &ck.names.pool, &ck.guards):
+            return .Err("guard that changes the matched value")
         ck.open_results()
         loans := run_loans(&ck.b.body, &ck.names.pool, &ck.lent)
         finish_places(&mut ck.b.body, &loans)?
