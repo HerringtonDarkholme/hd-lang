@@ -19,6 +19,7 @@
 ##
 ## Cost: one visit an expression, one more a value where values join, and
 ## the unifier's work.
+use std.mem.replace
 use std.collections.Set
 use pkg.check.carried.Carried
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
@@ -33,7 +34,7 @@ use pkg.resolve.names.Names
 use pkg.resolve.scc.components
 use pkg.resolve.scope.{ITEM, ModuleScope, OWN}
 use pkg.resolve.src.{Src, is_type}
-use pkg.resolve.state.{Lower, STATIC_LIFETIME, TyParam, Unit}
+use pkg.resolve.state.{Gen, Lower, STATIC_LIFETIME, TyParam, Unit}
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
     ARGUMENT,
@@ -549,10 +550,10 @@ struct Ck:
     fn_body: usize
     # What `Self` names, in an implementation.
     self_ty: u32?
+    # The type parameters in scope, lent to the lowering of each type.
+    gn: Gen
     # The locals bound by `let mut` or a `mut` parameter.
     writable: Set[u32] = Set::new()
-    # The type parameters in scope.
-    params: List[TyParam]
     # The computed root of a receiver's place, checked before the place is
     # (`place_root`): its node and value.
     parked: (usize, Value)? = .None
@@ -682,6 +683,11 @@ fn fn_body(
         return .Err("function attribute")
     if !sig.crossing.is_empty() || sig.variadic:
         return .Err("crossing or variadic parameter")
+    let mut gn = Gen::new()
+    gn.self_ty = self_ty
+    m.u.work += params.len()
+    for p in params:
+        _ := gn.tys.push(p)
     let mut ck = Ck {
         m,
         names: m.u.names,
@@ -692,7 +698,7 @@ fn fn_body(
         fn_body: body,
         node,
         self_ty,
-        params,
+        gn,
     }
     if !omitted:
         _ := ck.carry(sig.ret)?
@@ -1097,10 +1103,12 @@ impl Ck:
         m := self.m
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         l.at = self.src.span(n).lo
-        l.gn.self_ty = self.self_ty
-        for p in &self.params:
-            _ := l.gn.tys.push(p.clone())
+        # The body's scope is lent and comes back as it was.
+        scope := self.gn.mark()
+        l.gn = replace(&mut self.gn, Gen::new())
         t := lower_ty(&mut l, n)
+        self.gn = replace(&mut l.gn, Gen::new())
+        self.gn.restore(scope)
         if l.diags.len() != 0:
             return .Err("type error")
         _ := self.carry(t)?
@@ -3192,7 +3200,7 @@ impl Ck:
         # Each `copy` mark is of a type that copies.
         if !verify_marks(&ck.b.body, fn(t: u32) -> bool: t != NONE).is_empty():
             return .Err("use of a moved value")
-        if conflicts(&ck.b.body, &ck.names.pool, &ck.lent):
+        if conflicts(&ck.b.body, &ck.names.pool, &ck.lent, &mut ck.m.u.work):
             return .Err("conflicting arguments")
         ck.open_results()
         loans := run_loans(&ck.b.body, &ck.names.pool, &ck.lent)
@@ -3251,16 +3259,20 @@ tests:
         out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
         (out, u.work)
 
-    # Every body of `source(n)` is taken, and the lookups' work is `n` times
-    # that of one line.
+    # The work of the bodies of `source(n)`, which are all taken.
+    fn work_of(source: string) -> usize:
+        let (bodies, work) = checked_alone(source)
+        for c in &bodies:
+            match &c.body:
+                .Ok(_) => pass
+                .Err(why) => assert(false, reason=why)
+        work
+
+    # Each of `n` more lines adds `per_line` of work to `source(n)`.
     fn linear(source: fn(usize) -> string, per_line: usize) -> void:
-        for n in [500usize, 1000, 2000]:
-            let (bodies, work) = checked_alone(source(n))
-            for c in &bodies:
-                match &c.body:
-                    .Ok(_) => pass
-                    .Err(why) => assert(false, reason=why)
-            assert_equal(work, n * per_line)
+        works := [for n in [500usize, 1000, 2000] => work_of(source(n))]
+        assert_equal(works[1] - works[0], 500 * per_line)
+        assert_equal(works[2] - works[1], 1000 * per_line)
 
     it("negates a literal without a search of the body's others"):
         linear(fn(n: usize) -> string:
@@ -3280,8 +3292,40 @@ tests:
                 s += "    _ := s.m$k()\n"
             s
         ,
-        # One to index the method, one for the call's candidate.
-        2)
+        # One to index the method, one for the call's candidate and one
+        # for its argument.
+        3)
+
+    it("walks nested types that move once, the outermost asked first"):
+        linear(fn(n: usize) -> string:
+            let mut s = "struct S0[T]:\n    x: T\n\n"
+            for k in 1..n:
+                s += "struct S$k[T]:\n    x: S${k - 1}[T]\n\n"
+            s += "fn f[T](a0: S${n - 1}[T]) -> void:\n"
+            for k in 1..n:
+                s += "    a$k := a${k - 1}.x\n"
+            s + "    pass\n"
+        , 1)
+
+    it("lends one scope of type parameters to each written type"):
+        linear(fn(n: usize) -> string:
+            let mut s = "fn f[A, B, C, D, E, F, G, H]() -> void:\n"
+            for k in 0..n:
+                s += "    let x$k: i32 = 1\n"
+            s
+        , 0)
+
+    it("compares the `&mut` arguments of a call in one pass"):
+        # A function has at most 32 parameters (`fn.limit.parameters`).
+        for n in [8usize, 16, 32]:
+            params := [for k in 0..n => "a$k: &mut i32"].join(", ")
+            args := [for k in 0..n => "&mut x$k"].join(", ")
+            lets := [for k in 0..n => "    let mut x$k: i32 = 1\n"].join("")
+            source := "fn g($params) -> void:\n    pass\n\nfn f() -> void:\n$lets    g($args)\n"
+            work := work_of(source)
+            # One to count what each refers to, one to note its write, and
+            # the type `i32` once.
+            assert_equal(work, 2 * n + 1)
 
     it("gives the literals of a body their default types"):
         let (bodies, _) = checked_alone("fn f() -> void:\n    _ := 1 + 2\n")

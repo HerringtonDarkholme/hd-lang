@@ -81,6 +81,7 @@ impl Carried:
                 .None => pass
             if !seen.insert(at):
                 continue
+            u.work += 1
             parts.clear()
             step := match self.refused.get(&at):
                 .Some(why) => Result.Err(*why)
