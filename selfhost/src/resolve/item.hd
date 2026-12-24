@@ -9,6 +9,7 @@
 use std.mem.replace
 use pkg.resolve.names.Names
 use pkg.types.intern.NONE
+use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, TableWriter, Tables, Writer, read_tables, reader, table_writer, writer}
 
 ## One generic parameter (`iface::Generic`).
@@ -286,6 +287,14 @@ impl Item:
 
     ## The index tag (`impl_tag`): an impl's kind, with 0x80 for an
     ## inherent block; 0xFE for a trait; else 0xFF.
+    ## The nominal type this item implements the trait `trait_def` for, when
+    ## it is such an implementation.
+    pub fn implements(&self, trait_def: u32, pool: &Pool) -> u32?:
+        match &self.data:
+            .Impl(data) if data.trait_def == trait_def =>
+                .Some(pool.adt(data.self_ty)?._0)
+            _ => .None
+
     fn index_tag(&self) -> u8:
         match &self.data:
             .Impl(data) =>
@@ -661,6 +670,8 @@ pub struct Records:
     offsets: Map[u32, u32]
     ## The implementations with no trait, in order.
     pub inherent: List[u32]
+    ## The implementations of a trait, in order.
+    pub of_traits: List[u32]
 
 impl Records:
     ## The item `def`, read from its record; `.None` when the unit has no
@@ -669,6 +680,11 @@ impl Records:
         at := self.offsets.get(&def).copied()?
         self.blob.seek(self.base + usize(at))
         get_item(&mut self.blob, &self.tables)
+
+    ## Whether a record names the item `other`. Cost: a scan of the table
+    ## of the paths the records use.
+    pub fn names(&self, other: u32) -> bool:
+        self.tables.paths.contains(&other)
 
 ## Reads a blob's tables, item index and exports, and leaves each item
 ## record to [`Records.item`] (`decode_lazy`). The items' parameter names
@@ -679,6 +695,7 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> (Records, List[Export
     tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[])?
     let mut offsets: Map[u32, u32] = {}
     let mut inherent: List[u32] = []
+    let mut of_traits: List[u32] = []
     for _ in 0..r.count():
         def := tables.def(r.u32())?
         at := r.u32()
@@ -687,6 +704,8 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> (Records, List[Export
         tag := r.u8()
         if tag & 0x80 != 0 && tag < 0xF0:
             inherent.push(def)
+        else if tag < 0x80:
+            of_traits.push(def)
         let index: u16 = 0
         if r.u8() & 1 != 0:
             names.paths.set_param_name(def, 0, "Self")
@@ -708,7 +727,7 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> (Records, List[Export
         exports.push(Export { module, name, def, kind: r.u8() })
     if !r.ok():
         return .None
-    .Some((Records { blob: r, tables, base, offsets, inherent }, exports))
+    .Some((Records { blob: r, tables, base, offsets, inherent, of_traits }, exports))
 
 fn count_u16(r: &mut Reader) -> u16?:
     v := r.u32()

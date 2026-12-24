@@ -7,6 +7,7 @@
 ## context, and rustc between the resolver and `ItemCtxt`; as there, one
 ## unit-wide table answers every lookup and one short-lived context walks
 ## a header. Every lookup is a hash probe.
+use std.collections.Set
 use pkg.resolve.assoc.TraitView
 use pkg.resolve.const_eval.{ConstName, ConstRead, ConstScope, new_const_read}
 use pkg.resolve.diag.Diags
@@ -108,6 +109,8 @@ pub struct Unit:
     pub not_copy: Map[u32, bool] = {}
     pub not_clone: Map[u32, (u32, Span)] = {}
     pub inline_sites: Map[u32, Span] = {}
+    # The unit's own types that implement a trait, by trait.
+    own_heads: Map[u32, *Set[u32]] = {}
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
@@ -169,6 +172,24 @@ impl Unit:
         match self.store.units.get_mut(&unit):
             .Some(i) => i.item(d)
             .None => .None
+
+    ## Whether the nominal type `d` implements the trait `trait_def` in the
+    ## unit that declares it, where an implementation of a foreign trait
+    ## without arguments has to be. Cost: one pass over that unit's
+    ## implementations, once a trait.
+    pub fn implements(&mut self, d: u32, trait_def: u32) -> bool:
+        let .Some(unit) = self.iface_unit(d) else:
+            if self.own_heads.get(&trait_def).is_none():
+                let mut heads: Set[u32] = Set::new()
+                for (_, it) in &self.own:
+                    match it.implements(trait_def, &self.names.pool):
+                        .Some(head) => _ := heads.insert(head)
+                        .None => pass
+                self.own_heads[trait_def] = box(heads)
+            return self.own_heads.get(&trait_def).is_some_and(fn(h: &*Set[u32]): h.contains(&d))
+        match self.store.units.get_mut(&unit):
+            .Some(i) => i.implementers(trait_def, &self.names.pool).contains(&d)
+            .None => false
 
     ## The declared parameters of `d`, when they are known
     ## (`with_generics`).

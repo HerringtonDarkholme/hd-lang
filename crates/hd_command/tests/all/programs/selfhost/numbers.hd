@@ -1,5 +1,4 @@
-## Functions the ported checker takes, and `limit`, which it leaves to
-## the Rust one.
+## Functions the ported checker takes.
 let LIMIT: i32 = 40
 
 ## The greatest common divisor, by Euclid.
@@ -39,3 +38,40 @@ pub fn power_of_two(n: u32) -> u32:
         out = doubled(out)
         left -= 1
     out
+
+# A point, a circle around one and what a line meets of it.
+struct Point:
+    x: i32
+    y: i32 = 0
+
+struct Circle:
+    center: Point
+    radius: i32
+
+enum Meeting:
+    Missed
+    Crossed(at: Point, times: u8)
+
+fn top(c: *Circle) -> Point:
+    Point { x: c.center.x, y: c.center.y + c.radius }
+
+fn meet(c: *Circle, y: i32) -> Meeting:
+    if y > top(c).y:
+        Meeting.Missed
+    else:
+        .Crossed(Point { x: c.center.x, y }, if y == top(c).y: 1 else: 2)
+
+fn middle(a: Point, b: Point) -> (i32, i32)?:
+    if a.x == b.x:
+        return .None
+    ((a.x + b.x) / 2, (a.y + b.y) / 2)
+
+fn half(n: i32) -> i32?:
+    if n % 2 == 0: n / 2 else: .None
+
+pub fn crossings() -> string:
+    c := box(Circle { center: Point { x: 3 }, radius: 4 })
+    times := match meet(c, 1):
+        .Missed => 0
+        .Crossed(at, times) => at.x + i32(times)
+    "$times ${debug(half(6))} ${debug(middle(top(c), c.center))}"

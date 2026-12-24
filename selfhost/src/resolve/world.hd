@@ -5,6 +5,7 @@
 ## not answer is noted, and the view prints it, so it never passes as an
 ## answer. A run inside the compiler asks the driver instead
 ## ([`Questions`]).
+use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
 use pkg.resolve.item.{Generic, Item, Records, decode_items}
@@ -12,6 +13,7 @@ use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
+use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
 
 ## One module of a unit.
@@ -250,6 +252,8 @@ pub struct Iface:
     pub modules: List[string] = []
     ## Its deep hash (`UnitIface::deep_hash`).
     pub deep: Hash128 = Hash128 { lo: 0, hi: 0 }
+    ## The answers of [`Iface.implementers`], by trait.
+    pub heads_of: Map[u32, *Set[u32]] = {}
 
 impl Iface:
     ## The unit's item `def`.
@@ -262,6 +266,31 @@ impl Iface:
         it := box(records.item(def)?)
         self.keep(it)
         .Some(it)
+
+    ## The types the unit implements the trait `trait_def` for, each by its
+    ## head. Cost: the first ask reads each implementation once, and only
+    ## when a record names the trait.
+    pub fn implementers(&mut self, trait_def: u32, pool: &Pool) -> *Set[u32]:
+        match self.heads_of.get(&trait_def):
+            .Some(known) => return *known
+            .None => pass
+        let mut impls: List[*Item] = []
+        match &self.records:
+            .Some(records) =>
+                if records.names(trait_def):
+                    for def in records.of_traits.clone():
+                        match self.item(def):
+                            .Some(it) => impls.push(it)
+                            .None => pass
+            .None => impls = [for (_, it) in &self.items => *it]
+        let mut heads: Set[u32] = Set::new()
+        for it in impls:
+            match it.implements(trait_def, pool):
+                .Some(head) => _ := heads.insert(head)
+                .None => pass
+        found := box(heads)
+        self.heads_of[trait_def] = found
+        found
 
     ## The declared parameters of `def`, when it has some.
     pub fn generics_of(&mut self, def: u32) -> (*List[Generic])?:

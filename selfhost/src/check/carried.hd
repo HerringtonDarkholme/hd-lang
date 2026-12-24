@@ -1,0 +1,127 @@
+## The types whose values the port carries: closed ones, which hold no local
+## reference, function or trait value, and which copy (`ref.copy.structure`),
+## so that no read of one moves and no dependent result or run-time loan
+## follows from it.
+##
+## The Copy rule is `Ck::copies` (`crates/hd_check/src/moves.rs`): a value
+## copies when each type it holds by value does. Only a type that holds
+## none that does not is carried, so the walk is a reachability search
+## rather than Rust's post-order: a type that holds itself is met twice and
+## adds nothing.
+##
+## Cost: one visit a distinct type a module's bodies mention. The answers
+## of the module tier's types are kept for the module; a body's own types
+## leave the pool with the body.
+use std.collections.Set
+use pkg.resolve.state.Unit
+use pkg.types.pool.is_local
+
+## Why the port leaves a type to the Rust checker.
+pub type Refused = string
+
+pub struct Carried:
+    known: Set[u32] = Set::new()
+    refused: Map[u32, Refused] = {}
+
+# The deepest type the walk takes; Rust's `TYPE_DEPTH` is further.
+let DEPTH: u32 = 32
+
+impl Carried:
+    pub fn new() -> Carried:
+        Carried {}
+
+    ## Whether the closed type `t` is carried.
+    pub fn check(&mut self, u: &mut Unit, t: u32) -> Result[void, Refused]:
+        if self.known.contains(&t):
+            return .Ok(())
+        match self.refused.get(&t):
+            .Some(why) => return .Err(*why)
+            .None => pass
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if self.known.contains(&at) || !seen.insert(at):
+                continue
+            match self.step(u, at, &mut work):
+                .Ok(_) => pass
+                .Err(why) =>
+                    if !is_local(t):
+                        self.refused[t] = why
+                    return .Err(why)
+        for s in &seen:
+            if !is_local(*s):
+                _ := self.known.insert(*s)
+        .Ok(())
+
+    # What `t` is by itself; `work` gets the types it holds by value.
+    fn step(&mut self, u: &mut Unit, t: u32, work: &mut List[u32]) -> Result[void, Refused]:
+        names := u.names
+        pool := &names.pool
+        if pool.has_infer(t) || pool.has_poison(t) || pool.has_param(t) || pool.has_assoc(t):
+            return .Err("open type")
+        if pool.has_opaque(t) || pool.has_fn(t):
+            return .Err("function or opaque type")
+        if pool.ref_slots(t) != 0:
+            return .Err("local reference type")
+        if pool.depth(t) > DEPTH:
+            return .Err("deep type")
+        match pool.get(t):
+            .Prim(_) => .Ok(())
+            .Never => .Ok(())
+            .Const(_) => .Ok(())
+            .Ref(inner, _, counted) =>
+                if !counted:
+                    return .Err("local reference type")
+                match pool.get(inner):
+                    .TraitValue(_, _, _) => .Err("trait value")
+                    _ => .Ok(())
+            .Adt(id, args) =>
+                match id:
+                    .Declared(def) => self.declared(u, def, args, work)
+                    .Product(rest) =>
+                        if rest:
+                            return .Err("rest tuple type")
+                        work.extend(pool.list_items(args))
+                        .Ok(())
+                    .Sum => .Err("union type")
+            _ => .Err("type")
+
+    fn declared(
+        &mut self,
+        u: &mut Unit,
+        def: u32,
+        args: u32,
+        work: &mut List[u32],
+    ) -> Result[void, Refused]:
+        if def == u.names.known.suspend:
+            return .Err("suspension type")
+        let .Some(item) = u.item(def) else:
+            return .Err("type without a declaration")
+        # No binding, field or argument takes a value of an auto-closing type
+        # (`flow.auto-closing.binding`).
+        if u.implements(def, u.names.known.auto_closing):
+            return .Err("auto-closing type")
+        let mut members: List[u32] = []
+        match &item.data:
+            .Struct(fields, attrs) =>
+                if attrs.not_copy:
+                    return .Err("type that does not copy")
+                members = [for f in fields => f.ty]
+            .Enum(_, variants, attrs) =>
+                if attrs.not_copy:
+                    return .Err("type that does not copy")
+                for v in variants:
+                    for f in &v.fields:
+                        members.push(f.ty)
+            .Newtype(inner, attrs) =>
+                if attrs.not_copy:
+                    return .Err("type that does not copy")
+                members = [inner]
+            _ => pass
+        pool := &mut u.names.pool
+        types := pool.list_items(args)
+        for m in &members:
+            work.push(pool.subst_owner(*m, def, &types))
+        .Ok(())

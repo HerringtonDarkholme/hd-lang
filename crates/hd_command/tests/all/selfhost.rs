@@ -258,8 +258,8 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     }
     assert!(images[0] == images[1], "the two builds differ");
     let report = std::fs::read_to_string(&work).unwrap();
-    // `numbers.hd`'s six, and what std's modules give.
-    assert!(counter(&report, "stage_bodies") >= 6, "{report}");
+    // `numbers.hd`'s eleven, and what std's modules give.
+    assert!(counter(&report, "stage_bodies") >= 11, "{report}");
 
     std::fs::write(
         dir.join("src/early.hd"),
@@ -275,8 +275,8 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
     assert_eq!(ported.status.code(), rust.status.code());
     let report = std::fs::read_to_string(&work).unwrap();
-    // `through`: `limit` reads a binding and `wrong` reports an error.
-    assert_eq!(counter(&report, "stage_bodies"), 1, "{report}");
+    // `through` and `limit`: `wrong` reports an error.
+    assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
 }
 
 /// The one Wasm module `hd build` left in `dir`.

@@ -1,1 +1,1 @@
-pub use self.{body, view}
+pub use self.{body, carried, view}
