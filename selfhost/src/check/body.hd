@@ -19,7 +19,9 @@
 ##
 ## Cost: one visit an expression, one more a value where values join, and
 ## the unifier's work.
+use std.mem.replace
 use std.collections.Set
+use pkg.check.bounds.{Bounds, CHOICE_BOUND, bounds}
 use pkg.check.carried.Carried
 use pkg.check.conform.conforms
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
@@ -29,14 +31,21 @@ use pkg.check.skipped.Paths
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.ty as lower_ty
-use pkg.resolve.heads.{ENUM as ENUM_HEAD, FN as FN_HEAD, Head, body_nodes}
+use pkg.resolve.heads.{
+    ENUM as ENUM_HEAD,
+    FN as FN_HEAD,
+    Head,
+    IMPL as IMPL_HEAD,
+    TRAIT as TRAIT_HEAD,
+    body_nodes,
+}
 use pkg.resolve.item.{Field, FnAttrs, FnSig, Generic, Item, Variant}
 use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix}
 use pkg.resolve.names.Names
 use pkg.resolve.scc.components
 use pkg.resolve.scope.{ITEM, ModuleScope, OWN}
 use pkg.resolve.src.{Src, is_type}
-use pkg.resolve.state.{Lower, STATIC_LIFETIME, TyParam, Unit}
+use pkg.resolve.state.{Gen, Lower, STATIC_LIFETIME, TyParam, Unit}
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
     ARGUMENT,
@@ -297,8 +306,9 @@ pub struct Module:
     pub scope: *ModuleScope
     pub path: string
     locals: *Locals
-    # The module's private functions with no written result type, and those
-    # with no written row: their bodies decide them.
+    # The module's private functions with no written result type, and the
+    # private functions and inherent methods with no written row: their
+    # bodies decide them.
     open_results: Set[u32] = Set::new()
     open_rows: Set[u32] = Set::new()
     # The module's methods with no written result type.
@@ -307,6 +317,16 @@ pub struct Module:
     results: *mut Map[u32, u32]
     # The types whose values a body may hold.
     carried: *mut Carried
+    # The bounds proved for the module's bodies.
+    bounds: *mut Bounds
+    # The methods of the traits in the module's scope, by name: each trait
+    # and its method (`ScopeTraits`).
+    by_method: Map[u32, List[(u32, u32)]]
+    # Whether every name in the scope could be read, so that `by_method`
+    # misses no trait.
+    knows_traits: bool
+    # Whether a block declares a trait or an implementation.
+    local_traits: bool
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
     fields: *mut Map[u32, Map[u32, u32]]
     # The module's own top-level bindings: each name's statement and, once
@@ -357,12 +377,22 @@ pub fn check_module(
             if !src.is_pub(h.node) && src.child(h.node, REQUIREMENT_ROW).is_none():
                 _ := open_rows.insert(h.def)
         else:
+            # A trait's method, and one that implements it, has the row it
+            # writes (`req.row.omitted.empty-pub`).
+            infers := match u.item(h.def):
+                .Some(item) =>
+                    match &item.data:
+                        .Impl(data) => data.trait_def == NONE
+                        _ => false
+                .None => true
             for (def, node) in body_nodes(u.names, src, h):
                 if src.type_child(node).is_none():
                     _ := open_methods.insert(def)
-                if !src.is_pub(node) && src.child(node, REQUIREMENT_ROW).is_none():
+                if infers && !src.is_pub(node) && src.child(node, REQUIREMENT_ROW).is_none():
                     _ := open_rows.insert(def)
     locals := box(Locals::new(u.names, heads))
+    local_traits := locals.items.iter().any(fn(l): l.kind == TRAIT_HEAD || l.kind == IMPL_HEAD)
+    let (by_method, knows_traits) = trait_methods(u, scope)
     first := callees_first(src, heads, &open_results)
     let results: *mut Map[u32, u32] = box({})
     let globals: *mut Map[string, (u32, u32)?] = box({})
@@ -378,6 +408,10 @@ pub fn check_module(
             open_methods,
             results,
             carried: box(Carried::new()),
+            bounds: box(bounds(u)),
+            by_method,
+            knows_traits,
+            local_traits,
             fields: box({}),
             tops: top_bindings(src),
             globals,
@@ -398,11 +432,40 @@ pub fn check_module(
     let mut times: Map[u32, usize] = {}
     for c in &out:
         times[c.def] = times.get(&c.def).copied().unwrap_or(0) + 1
+    # A type or trait declared twice gives what uses it two meanings, and any
+    # body may use it.
+    let mut types: Set[u32] = Set::new()
+    let unclear = false
+    for h in heads:
+        if h.kind != FN_HEAD && h.kind != IMPL_HEAD && !types.insert(h.def):
+            unclear = true
     for i in 0..out.len():
-        if times.get(&out[i].def).copied().unwrap_or(1) > 1:
+        if unclear || times.get(&out[i].def).copied().unwrap_or(1) > 1:
             out[i].body = .Err("name declared twice")
     withdraw(&mut out)
     out
+
+# The methods of the traits that `scope` binds, by name, and whether each
+# name could be read: one that could not may be a trait. Cost: the bindings
+# and the methods of the traits among them.
+fn trait_methods(u: *mut Unit, scope: *ModuleScope) -> (Map[u32, List[(u32, u32)]], bool):
+    let mut out: Map[u32, List[(u32, u32)]] = {}
+    let mut seen: Set[u32] = Set::new()
+    let all = true
+    for b in &scope.binding:
+        if b.kind != ITEM || !seen.insert(b.value):
+            continue
+        match u.kind_of(b.value):
+            .Some(kind) if kind != TRAIT_HEAD => continue
+            _ => pass
+        let .Some(item) = u.item(b.value) else:
+            all = false
+            continue
+        let .Trait(data) = &item.data else:
+            continue
+        for (name, method) in &data.methods:
+            out.get_or_insert(name, []).push((b.value, method))
+    (out, all)
 
 # The names the module's top-level statements bind, each with its
 # statement. A chain `a := b := e` binds each.
@@ -493,11 +556,11 @@ struct Joined:
     value: u32
     syn: u32
 
-# Whether every parameter of `gs` takes any type: none has a bound or is a
-# lifetime, a row or a constant.
+# Whether every parameter of `gs` takes a type: none is a lifetime, a row
+# or a constant.
 fn plain(gs: &List[Generic]) -> bool:
     for g in gs:
-        if !g.bounds.is_empty() || g.lifetime || g.row || g.const_type.is_some():
+        if g.lifetime || g.row || g.const_type.is_some():
             return false
     true
 
@@ -533,11 +596,15 @@ enum Operand:
     Value(v: u32, t: u32)
 
 # The callee of a call: a function, or a method with the implementation
-# that declares it and that one's type arguments (`fnref::Member`).
+# or trait that declares it and that one's type arguments
+# (`fnref::Member`).
 struct Member:
     def: u32
     owner: u32 = NONE
     owner_args: List[u32] = []
+    # A trait's method: the type it is called on, and what gives that type
+    # the trait.
+    through: Through? = .None
     # The type arguments written in the call.
     written: List[u32] = []
 
@@ -548,6 +615,13 @@ let BODY_TYPE: u32 = NONE - 1
 # time it checks a node, and the goals it asks the trait solver.
 let NODE_FUEL: u64 = 64
 let PAST_FUEL: string = "body past the limit of its checks"
+
+# How a call reaches a trait's method (`fnref::Owner::Trait`): the `Self`
+# type, and the implementation chosen for it (`ChoiceKind` and its value).
+struct Through:
+    self_ty: u32
+    choice: u32
+    value: u32
 
 struct Ck:
     m: *Module
@@ -573,10 +647,10 @@ struct Ck:
     fn_body: usize
     # What `Self` names, in an implementation.
     self_ty: u32?
+    # The type parameters in scope, lent to the lowering of each type.
+    gn: Gen
     # The locals bound by `let mut` or a `mut` parameter.
     writable: Set[u32] = Set::new()
-    # The type parameters in scope.
-    params: List[TyParam]
     # The computed root of a receiver's place, checked before the place is
     # (`place_root`): its node and value.
     parked: (usize, Value)? = .None
@@ -593,6 +667,11 @@ struct Ck:
     paths: Paths = Paths::new()
     # The work Rust hd may still do on the body (`fn.limit.complexity`).
     fuel: Fuel
+    # The bounds the body's uses of generic items have, each a type and a
+    # trait value, proved once its types are solved.
+    owed: List[(u32, u32)] = []
+    # Whether the module's `Bounds` assumes this body's bounds yet.
+    assumes: bool = false
 
 # The operator a compound assignment applies, `None` for `=`.
 fn compound_op(token: u8) -> u8?:
@@ -717,6 +796,11 @@ fn fn_body(
         return .Err("function attribute")
     if !sig.crossing.is_empty() || sig.variadic:
         return .Err("crossing or variadic parameter")
+    let mut gn = Gen::new()
+    gn.self_ty = self_ty
+    m.u.work += params.len()
+    for p in params:
+        _ := gn.tys.push(p)
     let mut ck = Ck {
         m,
         names: m.u.names,
@@ -727,7 +811,7 @@ fn fn_body(
         fn_body: body,
         node,
         self_ty,
-        params,
+        gn,
         fuel: fuel(BODY_FUEL),
     }
     for gs in [outer_generics, &sig.generics]:
@@ -1187,28 +1271,31 @@ impl Ck:
         m := self.m
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         l.at = self.src.span(n).lo
-        l.gn.self_ty = self.self_ty
-        for p in &self.params:
-            _ := l.gn.tys.push(p.clone())
-        # What the type's aliases require of their arguments is recorded
-        # under an item of its own, as the bounds are Rust hd's to prove
+        # The body's scope is lent and comes back as it was. What the type's
+        # aliases require of their arguments is recorded under an item of
+        # its own, and proved with the body's other bounds
         # (`trait.bound.unsatisfied`).
+        scope := self.gn.mark()
         around := (l.u.use_item, l.u.use_slot)
+        l.gn = replace(&mut self.gn, Gen::new())
         l.u.use_item = BODY_TYPE
         t := lower_ty(&mut l, n)
         l.u.use_item = around._0
         l.u.use_slot = around._1
-        if l.u.alias_uses.remove(&BODY_TYPE).is_some():
-            return .Err("bounded type parameter")
+        self.gn = replace(&mut l.gn, Gen::new())
+        self.gn.restore(scope)
+        for used in l.u.alias_uses.remove(&BODY_TYPE).unwrap_or([]):
+            for (_, arg, bound) in &used.goals:
+                self.owed.push((arg, bound))
         if l.diags.len() != 0:
             return .Err("type error")
         _ := self.carry(t)?
-        self.unbounded(t)?
+        self.owe_within(t)?
         .Ok(t)
 
-    # Whether no type that `t` names has a bound on a parameter: a use of
-    # one with a bound proves it (`types.generic.bound.use`).
-    fn unbounded(&self, t: u32) -> Result[void, Declined]:
+    # Owes the bounds of each generic type that `t` names
+    # (`types.generic.bound.use`).
+    fn owe_within(&mut self, t: u32) -> Result[void, Declined]:
         let mut work = [t]
         let mut seen: Set[u32] = Set::new()
         while true:
@@ -1217,12 +1304,42 @@ impl Ck:
             if !seen.insert(at):
                 continue
             match self.names.pool.adt(at):
-                .Some((def, _)) =>
+                .Some((def, args)) =>
                     match self.m.u.generics_of(def):
-                        .Some(gs) if !plain(&*gs) => return .Err("bounded type parameter")
-                        _ => pass
+                        .Some(gs) =>
+                            if !plain(&*gs):
+                                return .Err("lifetime, row or constant parameter")
+                            if gs.iter().any(fn(g): !g.bounds.is_empty()):
+                                self.owe(&*gs, def, &self.names.pool.list_items(args))
+                        .None => pass
                 .None => pass
             self.names.pool.children(at, &mut work)
+        .Ok(())
+
+    # Owes each bound of the parameters `gs` of `def` at the arguments
+    # `args`.
+    fn owe(&mut self, gs: &List[Generic], def: u32, args: &List[u32]) -> void:
+        for k in 0..gs.len():
+            for b in &gs[k].bounds:
+                self.owed.push((args[k], self.names.pool.subst_owner(*b, def, args)))
+
+    # The environment of the body's bounds, built when it is first asked.
+    fn assume(&mut self) -> void:
+        if !self.assumes:
+            self.assumes = true
+            self.m.bounds.assume(self.b.body.item)
+
+    # Proves the bounds the body owes, each distinct one once. Cost: a
+    # solve for each.
+    fn prove_owed(&mut self) -> Result[void, Declined]:
+        if self.owed.is_empty():
+            return .Ok(())
+        self.assume()
+        let mut asked: Set[(u32, u32)] = Set::new()
+        for (t, bound) in replace(&mut self.owed, []):
+            goal := (self.zonk(t)?, self.zonk(bound)?)
+            if asked.insert(goal) && !self.m.bounds.holds(goal._0, goal._1):
+                return .Err("unproved bound")
         .Ok(())
 
     # Binds the pattern `pat`, a plain name of type `want` if one is
@@ -1591,7 +1708,7 @@ impl Ck:
             .Binding(_) => return .Ok(.None)
             .Alias(_, _) => return .Ok(.Some(self.alias(item, &written)?))
             _ => return .Err("member of a type")
-        args := self.type_args(&item.generics, &written)?
+        args := self.type_args(&item.generics, def, &written)?
         .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
 
     # The module that the plain name `base` names.
@@ -1615,30 +1732,41 @@ impl Ck:
             return .Err("alias")
         if !lifetimes.is_empty():
             return .Err("alias of a lifetime")
-        vars := self.type_args(&item.generics, written)?
+        vars := self.type_args(&item.generics, item.def, written)?
         .Ok(self.names.pool.subst_owner(body, item.def, &vars))
 
     # An argument for each parameter of a type's `gs`: those written, then
     # new variables (`Ck::ctor_args`).
-    fn type_args(&mut self, gs: &List[Generic], written: &List[u32]) -> Result[List[u32], Declined]:
+    fn type_args(
+        &mut self,
+        gs: &List[Generic],
+        def: u32,
+        written: &List[u32],
+    ) -> Result[List[u32], Declined]:
         if gs.iter().any(fn(g): g.default.is_some()):
             return .Err("default type argument")
-        self.fresh_vars(gs, written)
+        self.fresh_vars(gs, def, written)
 
-    # An argument for each parameter of `gs`: those written, then new
-    # variables.
+    # An argument for each parameter `gs` of `def`: those written, then new
+    # variables. The body owes their bounds.
     fn fresh_vars(
         &mut self,
         gs: &List[Generic],
+        def: u32,
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
         if !plain(gs):
-            return .Err("bounded type parameter")
+            return .Err("lifetime, row or constant parameter")
         if written.len() > gs.len():
             return .Err("too many type arguments")
+        # Nothing names the parameter of an `impl Trait`
+        # (`types.impl-parameter.explicit`).
+        if !written.is_empty() && gs.iter().any(fn(g): g.anonymous):
+            return .Err("type arguments beside an anonymous parameter")
         let mut out = written.clone()
         while out.len() < gs.len():
             out.push(self.infer.fresh(&mut self.names.pool, GENERAL))
+        self.owe(gs, def, &out)
         .Ok(out)
 
     # Whether the enum type `t` has the variant `name`.
@@ -1887,7 +2015,9 @@ impl Ck:
                     if !written.is_empty():
                         return .Err("type arguments of a variant")
                     return self.named_variant(t, name, args, n, want)
-                c := Member { ...self.inherent(t, name)?, written }
+                let .Some(own) = self.inherent(t, name)? else:
+                    return .Err("function of a trait")
+                c := Member { ...own, written }
                 return self.call_member(&c, .None, args, n, want)
             .None => pass
         if self.src.kind(callee) == PATH_EXPR:
@@ -1908,7 +2038,7 @@ impl Ck:
         vt := self.ref_inner(outer).unwrap_or(outer)
         if self.ref_inner(vt).is_some():
             return .Err("receiver behind two references")
-        c := Member { ...self.inherent(vt, name)?, written }
+        c := Member { ...self.method(vt, name)?, written }
         takes := self.receiver_kind(c.def)?
         recv := match (self.names.pool.get(outer), takes):
             (.Ref(_, writable, counted), .Some((mutable, wants_counted))) =>
@@ -2037,19 +2167,83 @@ impl Ck:
             self.expect_ty(t, u32(F64))?
         .Ok(())
 
-    # The own method or function `name` of the type `t`
-    # (`Ck::find_inherent`). Traits come after it, and the port does not
-    # look there. More than one candidate leaves the choice to Rust.
-    fn inherent(&mut self, t: u32, name: u32) -> Result[Member, Declined]:
+    # The method `name` of a value of the type `t` (`Ck::resolve_method`): a
+    # type parameter's comes from its bounds, another type's is its own.
+    fn method(&mut self, t: u32, name: u32) -> Result[Member, Declined]:
+        solved := self.shallow(t)
+        sym := self.sym(name)
+        let .Param(_, _) = self.names.pool.get(solved) else:
+            match self.inherent(solved, name)?:
+                .Some(own) => return .Ok(own)
+                .None => return self.trait_method(solved, sym)
+        self.assume()
+        let .Some((clause, trait_, args, def)) = self.m.bounds.bound_method(solved, sym) else:
+            return .Err("method of a parameter no bound declares")
+        # Only generated code calls the hooks of a structure's members.
+        known := &self.names.known
+        if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
+            return .Err("method of a structure protocol")
+        .Ok(
+            Member {
+                def,
+                owner: trait_,
+                owner_args: self.names.pool.list_items(args),
+                through: .Some(
+                    Through { self_ty: solved, choice: CHOICE_BOUND, value: word(clause) },
+                ),
+            },
+        )
+
+    # The method `name` that a trait gives the type `t`, which has none of
+    # its own (`Ck::trait_part`). Only one trait in scope may declare the
+    # name: with more, one the port cannot see an implementation of would
+    # make the call ambiguous.
+    fn trait_method(&mut self, t0: u32, name: u32) -> Result[Member, Declined]:
+        t := self.infer.resolve(&mut self.names.pool, t0)
+        if self.names.pool.has_infer(t):
+            return .Err("method of an open type")
+        match self.names.pool.adt(t):
+            .Some((def, _)) =>
+                match self.m.u.item(def):
+                    .Some(item) =>
+                        match &item.data:
+                            .Struct(fields, _) =>
+                                if fields.iter().any(fn(f): f.embedded):
+                                    return .Err("method an embedded field may promote")
+                            _ => pass
+                    .None => pass
+            .None => pass
+        if self.m.local_traits:
+            return .Err("method beside a local trait or implementation")
+        if !self.m.knows_traits:
+            return .Err("trait in scope that cannot be read")
+        let .Some(found) = self.m.by_method.get(&name) else:
+            return .Err("method no trait in scope declares")
+        if found.len() > 1:
+            return .Err("method several traits declare")
+        let (trait_, def) = found[0]
+        if !self.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
+            return .Err("method of a generic trait")
+        self.assume()
+        let .Some((choice, value)) = self.m.bounds.choice(t, trait_) else:
+            return .Err("method of an unproved trait")
+        .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
+
+    # The own method or function `name` of the type `t`, if it has one
+    # (`Ck::find_inherent`). More than one candidate leaves the choice to
+    # Rust.
+    fn inherent(&mut self, t: u32, name: u32) -> Result[Member?, Declined]:
         solved := self.shallow(t)
         head := match head_key(&self.names.pool, solved):
             .Ctor(d) => HeadKey.Ctor(d)
             .Prim(p) => .Prim(p)
             _ => return .Err("method of no declared type")
         sym := self.sym(name)
+        if !self.m.u.reads_inherent(head):
+            return .Err("type whose methods cannot be read")
         found := self.m.u.inherent_named(head, sym)
         if found.is_empty():
-            return .Err("method of a trait")
+            return .Ok(.None)
         if found.len() > 1:
             return .Err("several methods of one name")
         let (block, method) = found[0]
@@ -2064,11 +2258,11 @@ impl Ck:
         # The bound of a numeric family holds for each member.
         vars := match self.names.pool.get(data.self_ty):
             .Param(_, _) => [self.infer.fresh(&mut self.names.pool, GENERAL)]
-            _ => self.fresh_vars(&block.generics, &[])?
+            _ => self.fresh_vars(&block.generics, block.def, &[])?
         target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
         if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
-        .Ok(Member { def: method, owner: block.def, owner_args: vars })
+        .Ok(.Some(Member { def: method, owner: block.def, owner_args: vars }))
 
     fn declared_here(&self, def: u32) -> bool:
         self.names.module_node(def) == self.names.module_node(self.b.body.item)
@@ -2209,7 +2403,7 @@ impl Ck:
         let .Enum(_, variants, _) = &item.data else:
             return .Err("variant of no enum")
         if !plain(&item.generics):
-            return .Err("bounded type parameter")
+            return .Err("lifetime, row or constant parameter")
         sym := self.sym(name)
         for k in 0..variants.len():
             if variants[k].name != sym:
@@ -2243,7 +2437,7 @@ impl Ck:
             return .Err("literal of an unknown type")
         let .Struct(fields, _) = &item.data else:
             return .Err("literal of no struct")
-        types := self.fresh_vars(&item.generics, &written)?
+        types := self.fresh_vars(&item.generics, def, &written)?
         for f in fields:
             if !self.visible(def, f):
                 return .Err("private field")
@@ -2553,7 +2747,7 @@ impl Ck:
             _ => return self.call_member(c, .None, args, n, want)
         if args.len() != 1:
             return .Err("call of a type")
-        vars := self.type_args(&item.generics, &c.written)?
+        vars := self.type_args(&item.generics, c.def, &c.written)?
         t := self.applied(c.def, self.names.pool.list(&vars))
         let .Some(inner) = inner else:
             # Only a newtype's value converts by the name of the type it wraps.
@@ -2612,6 +2806,10 @@ impl Ck:
                 (sig, attrs.call.clone())
             .Method(_, sig, _, call) => (sig, call.clone())
             _ => return .Err("call of another item")
+        # A handle's calls relate its member's type to what they write
+        # (`annot.handle.*`).
+        if self.names.module_of(c.def) == "std.meta":
+            return .Err("call of a structure's handle")
         if call.step || call.configured || call.builtin.is_some():
             return .Err("call of an attributed function")
         boxes := match call.intrinsic:
@@ -2641,7 +2839,13 @@ impl Ck:
         skip := refs.len()
         if args.len() + skip != sig.params.len():
             return .Err("default argument")
-        vars := self.fresh_vars(&sig.generics, &c.written)?
+        owed := self.owed.len()
+        vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
+        # A method's bound may name its implementation's parameters.
+        if c.owner != NONE:
+            for k in owed..self.owed.len():
+                let (t, bound) = self.owed[k]
+                self.owed[k] = (t, self.at_owner(c, bound))
         ret = self.instance(c, ret, &vars)
         formals := [for (_, t) in &sig.params => self.instance(c, t, &vars)]
         # The bare type parameters that the expected type or an earlier
@@ -2673,9 +2877,18 @@ impl Ck:
         # A method's result has the types its arguments solved.
         if c.owner != NONE:
             ret = self.infer.resolve(&mut self.names.pool, ret)
+        # Through a bound, the caller's lifetimes in the trait's arguments
+        # reach the result (`Ck::bound_ids`), which the port does not map.
+        by_bound := c.through.is_some_and(fn(by): by.choice == CHOICE_BOUND)
+        if by_bound && c.owner_args.iter().any(fn(t): self.names.pool.has_param(*(*t))):
+            if self.names.pool.has_param(ret):
+                return .Err("result that names an argument of a bound's trait")
         let mut targs = c.owner_args.clone()
         targs.extend(vars)
-        let callee: Callee = .Item(c.def, self.names.pool.list(&targs))
+        list := self.names.pool.list(&targs)
+        callee := match c.through:
+            .Some(by) => Callee.TraitMethod(c.owner, c.def, by.self_ty, list, by.choice, by.value)
+            .None => .Item(c.def, list)
         let none: Providers = .None
         v := self.b.call(&callee, &refs, &none, ret, self.syn(n))
         for k in 0..refs.len():
@@ -2688,11 +2901,19 @@ impl Ck:
             self.must_use = v
         .Ok((v, ret))
 
+    # `t` at the arguments of what declares the callee `c`.
+    fn at_owner(&mut self, c: &Member, t: u32) -> u32:
+        match c.through:
+            .Some(by) =>
+                self.names.pool.subst_trait_params(t, c.owner, .Some(by.self_ty), &c.owner_args)
+            .None =>
+                if c.owner_args.is_empty():
+                    return t
+                self.names.pool.subst_owner(t, c.owner, &c.owner_args)
+
     # A type of the callee `c`'s declaration at the call's arguments.
     fn instance(&mut self, c: &Member, t: u32, vars: &List[u32]) -> u32:
-        let out = t
-        if !c.owner_args.is_empty():
-            out = self.names.pool.subst_owner(out, c.owner, &c.owner_args)
+        let out = self.at_owner(c, t)
         if !vars.is_empty():
             out = self.names.pool.subst_owner(out, c.def, vars)
         out
@@ -3348,7 +3569,12 @@ impl Ck:
             else:
                 copied.push(ck.carry(z)?)
             if tag == DEFAULT_CALL || tag == CALL:
-                at := usize(ck.b.body.a[i]) + (if tag == CALL: 3usize else: 2usize)
+                # The callee's record (`Callee.words`), then its arguments.
+                from := usize(ck.b.body.a[i]) + (if tag == CALL: 1usize else: 0usize)
+                through := ck.b.body.extra[from] == 1
+                if through:
+                    ck.b.body.extra[from + 3] = ck.zonk(ck.b.body.extra[from + 3])?
+                at := from + (if through: 4usize else: 2usize)
                 args := ck.names.pool.list_items(ck.b.body.extra[at])
                 let mut closed: List[u32] = []
                 for a in args:
@@ -3365,6 +3591,7 @@ impl Ck:
             else:
                 _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
+        ck.prove_owed()?
         ck.check_ranges()?
         ck.fallback_rows(&open)
         ck.b.body.sub_root[0] = root
@@ -3378,7 +3605,7 @@ impl Ck:
         # Each `copy` mark is of a type that copies.
         if !verify_marks(&ck.b.body, fn(t: u32) -> bool: t != NONE).is_empty():
             return .Err("use of a moved value")
-        if conflicts(&ck.b.body, &ck.names.pool, &ck.lent):
+        if conflicts(&ck.b.body, &ck.names.pool, &ck.lent, &mut ck.m.u.work):
             return .Err("conflicting arguments")
         if guard_changes(&ck.b.body, &ck.names.pool, &ck.guards):
             return .Err("guard that changes the matched value")
@@ -3423,7 +3650,10 @@ fn fits(t: u32, bits: u64, negated: bool) -> bool:
 tests:
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
-    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+    use pkg.resolve.iface.write_iface
+    use pkg.resolve.world.{Answers, ModIn, Questions, UnitIn, new_store}
+    use pkg.syntax.file.File
+    use pkg.types.wire.writer
 
     # The bodies of the module `source`, which uses no std item, and what their
     # lookups looked at.
@@ -3432,23 +3662,30 @@ tests:
         src := box(Src::new(0, source.bytes().collect()))
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
         mods := [ModIn { path: "app", with_tests: false, src, roots }]
-        let mut unit = UnitIn { path: "app", mods, answers: Answers {} }
+        let mut answers = Answers {}
+        answers.unit["app"] = "app"
+        let mut unit = UnitIn { path: "app", mods, answers }
         built := build_unit(&mut unit, store)
         u := built.unit
         u.work = 0
         out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
         (out, u.work)
 
-    # Every body of `source(n)` is taken, and the lookups' work is `n` times
-    # that of one line.
+    # The work of the bodies of `source(n)`, which are all taken. A trait's
+    # methods are listed too, though these have no body.
+    fn work_of(source: string) -> usize:
+        let (bodies, work) = checked_alone(source)
+        for c in &bodies:
+            match &c.body:
+                .Err(why) if why != "default method" => assert(false, reason=why)
+                _ => pass
+        work
+
+    # Each of `n` more lines adds `per_line` of work to `source(n)`.
     fn linear(source: fn(usize) -> string, per_line: usize) -> void:
-        for n in [500usize, 1000, 2000]:
-            let (bodies, work) = checked_alone(source(n))
-            for c in &bodies:
-                match &c.body:
-                    .Ok(_) => pass
-                    .Err(why) => assert(false, reason=why)
-            assert_equal(work, n * per_line)
+        works := [for n in [500usize, 1000, 2000] => work_of(source(n))]
+        assert_equal(works[1] - works[0], 500 * per_line)
+        assert_equal(works[2] - works[1], 1000 * per_line)
 
     it("negates a literal without a search of the body's others"):
         linear(fn(n: usize) -> string:
@@ -3468,8 +3705,40 @@ tests:
                 s += "    _ := s.m$k()\n"
             s
         ,
-        # One to index the method, one for the call's candidate.
-        2)
+        # One to index the method, one for the call's candidate and two
+        # for its argument.
+        4)
+
+    it("walks nested types that move once, the outermost asked first"):
+        linear(fn(n: usize) -> string:
+            let mut s = "struct S0[T]:\n    x: T\n\n"
+            for k in 1..n:
+                s += "struct S$k[T]:\n    x: S${k - 1}[T]\n\n"
+            s += "fn f[T](a0: S${n - 1}[T]) -> void:\n"
+            for k in 1..n:
+                s += "    a$k := a${k - 1}.x\n"
+            s + "    pass\n"
+        , 1)
+
+    it("lends one scope of type parameters to each written type"):
+        linear(fn(n: usize) -> string:
+            let mut s = "fn f[A, B, C, D, E, F, G, H]() -> void:\n"
+            for k in 0..n:
+                s += "    let x$k: i32 = 1\n"
+            s
+        , 0)
+
+    it("compares the `&mut` arguments of a call in one pass"):
+        # A function has at most 32 parameters (`fn.limit.parameters`).
+        for n in [8usize, 16, 32]:
+            params := [for k in 0..n => "a$k: &mut i32"].join(", ")
+            args := [for k in 0..n => "&mut x$k"].join(", ")
+            lets := [for k in 0..n => "    let mut x$k: i32 = 1\n"].join("")
+            source := "fn g($params) -> void:\n    pass\n\nfn f() -> void:\n$lets    g($args)\n"
+            work := work_of(source)
+            # One to count what each refers to, one to note its write, and
+            # the type `i32` once.
+            assert_equal(work, 2 * n + 1)
 
     it("gives the literals of a body their default types"):
         let (bodies, _) = checked_alone("fn f() -> void:\n    _ := 1 + 2\n")
@@ -3540,6 +3809,165 @@ tests:
         source = source.replace("c: *C", "c: *mut C")
         assert(verdict("${source}fn f(c: *mut C) -> i32:\n    g(c, &c.n)\n") != "taken")
 
+    it("leaves the bodies beside a type declared twice"):
+        source := "trait T:\n    fn a(&self) -> i32\n\ntrait T:\n    fn a(&self) -> i32\n\n"
+        assert_equal(verdict("${source}fn f() -> i32:\n    1\n"), "name declared twice")
+
+    it("leaves type arguments beside an anonymous parameter"):
+        source := "trait T:\n    fn a(&self) -> i32\n\nimpl T for i32:\n    fn a(&self) -> i32:\n        1\n\nfn g(x: impl T) -> i32:\n    1\n\n"
+        assert_equal(verdict("${source}fn f(x: i32) -> i32:\n    g(x)\n"), "taken")
+        assert_equal(
+            verdict("${source}fn f(x: i32) -> i32:\n    g::[i32](x)\n"),
+            "type arguments beside an anonymous parameter",
+        )
+
     it("leaves both bodies of a name declared twice"):
         source := "fn f() -> i32:\n    1\n\nfn f() -> i32:\n    2\n"
         assert_equal(verdict(source), "name declared twice")
+
+    it("finds a parameter's method without a search of its bounds' others"):
+        linear(fn(n: usize) -> string:
+            let mut s = "trait Tr:\n"
+            for k in 0..n:
+                s += "    fn m$k(&self) -> i32\n"
+            s += "\nfn f[T < Tr](x: T) -> void:\n"
+            for k in 0..n:
+                s += "    _ := x.m$k()\n"
+            s
+        ,
+        # One to index the method, two for the call's argument.
+        3)
+
+    it("calls a trait's method only when one trait in scope declares it"):
+        source := "trait A:\n    fn go(&self) -> i32\n\nstruct S:\n    x: i32\n\nimpl A for S:\n    fn go(&self) -> i32:\n        self.x\n\nfn f(s: &S) -> i32:\n    s.go()\n"
+        let (one, _) = checked_alone(source)
+        assert(one[2].body.is_ok(), reason=one[2].body.clone().err().unwrap_or(""))
+        let (two, _) = checked_alone(source + "\ntrait B:\n    fn go(&self) -> i32\n")
+        assert_equal(two[2].body.clone().err(), .Some("method several traits declare"))
+
+    # Units built one after another, each reading the interfaces of those
+    # before it as the driver gives them.
+    struct Packages:
+        built: Map[string, List[u8]] = {}
+        # The interfaces read, in order.
+        fetched: List[string] = []
+        # A unit that cannot be read once the names are bound.
+        withheld: string = ""
+
+    impl Questions for Packages:
+        fn ask(&mut self, question: string, key: string) -> string:
+            unit := key.split(".").next().unwrap_or("")
+            has := self.built.contains_key(&unit)
+            if question == "unit":
+                return if has: unit else: "-"
+            if question == "outside":
+                return "-"
+            if question == "iface" || question == "usable" || question == "published":
+                return if has && (question != "usable" || key == unit): "1" else: "0"
+            if question == "test": "0" else: ""
+
+        fn file(&mut self, key: string, module: string) -> *File:
+            panic("no file $key of $module")
+
+        fn interface(&mut self, key: string) -> List[u8]:
+            self.fetched.push(key)
+            self.built.get(&key).map(fn(b): b.clone()).unwrap_or([])
+
+    # Checks the unit `name`, the module `source`, which may use `deps`,
+    # and keeps its interface: its bodies, and how many interfaces were
+    # read before the check.
+    fn checked_in(
+        world: *mut Packages,
+        name: string,
+        deps: List[string],
+        source: string,
+    ) -> (List[Checked], usize):
+        store := new_store()
+        src := box(Src::new(0, source.bytes().collect()))
+        let mut roots = UseRoots { pkg: name, base: name, floor: name }
+        roots.deps = [for d in &deps => (*d, *d)]
+        mods := [ModIn { path: name, with_tests: false, src, roots }]
+        let mut answers = Answers { live: .Some(world) }
+        answers.unit[name] = name
+        answers.usable[name] = true
+        answers.test[name] = false
+        let mut unit = UnitIn { path: name, mods, answers }
+        built := build_unit(&mut unit, store)
+        assert_equal([for d in &built.diags.rows => d.code], [])
+        before := world.fetched.len()
+        if world.withheld != "":
+            built.unit.r.world.iface[world.withheld] = false
+        out := check_module(built.unit, src, built.scopes[0].scope, name, &built.heads[0])
+        let .Some(iface) = write_iface(
+            &unit,
+            &built,
+            &mut Answers { live: .Some(world) },
+            store,
+        ) else:
+            panic("no interface")
+        let mut w = writer()
+        w.blob(&iface.blob)
+        for _ in 0..3:
+            w.len(0)
+        w.len(1)
+        w.str(name)
+        w.hash(iface.deep)
+        world.built[name] = w.bytes
+        (out, before)
+
+    it("reads the implementation of a trait that only the proof meets"):
+        world := box(Packages {})
+        _ := checked_in(
+            world,
+            "base",
+            [],
+            "pub trait Tag:\n    fn tag(&self) -> i32\n\nimpl Tag for i32:\n    fn tag(&self) -> i32:\n        1\n",
+        )
+        _ := checked_in(
+            world,
+            "lib",
+            ["base"],
+            "use dep.base.Tag\n\npub trait Show:\n    fn show(&self) -> i32\n\npub struct Wrap[T]:\n    pub x: T\n\nimpl[T < Tag] Show for Wrap[T]:\n    fn show(&self) -> i32:\n        2\n\npub fn need[T < Show](x: T) -> void:\n    pass\n",
+        )
+        world.fetched.clear()
+        let (bodies, before) = checked_in(
+            world,
+            "app",
+            ["lib"],
+            "use dep.lib.{Wrap, need}\n\nfn yes() -> void:\n    need(Wrap { x: 1i32 })\n\nfn no() -> void:\n    need(Wrap { x: 1u64 })\n",
+        )
+        # The check itself is the first to read `base`, once.
+        assert_equal(before, 1)
+        assert_equal(world.fetched.clone(), ["lib", "base"])
+        assert(bodies[0].body.is_ok(), reason=bodies[0].body.clone().err().unwrap_or(""))
+        assert_equal(bodies[1].body.clone().err(), .Some("unproved bound"))
+
+    it("chooses among every trait in scope that declares a method, read or not"):
+        world := box(Packages {})
+        for name in ["one", "two"]:
+            extra := if name == "one": "\n    fn first(&self) -> i32" else: ""
+            source := "pub trait Go:\n    fn go(&self) -> i32$extra\n"
+            _ := checked_in(world, name, [], source)
+        _ := checked_in(
+            world,
+            "lib",
+            ["one", "two"],
+            "use dep.one.Go\nuse dep.two.Go as Other\n\npub struct S:\n    pub x: i32\n\nimpl Go for S:\n    fn go(&self) -> i32:\n        1\n\n    fn first(&self) -> i32:\n        1\n\nimpl Other for S:\n    fn go(&self) -> i32:\n        2\n",
+        )
+        bodies := "\nfn f(s: &S) -> i32:\n    s.first()\n\nfn g(s: &S) -> i32:\n    s.go()\n"
+        both := "use dep.lib.S\nuse dep.one.Go\nuse dep.two.Go as Other\n$bodies"
+        # `f` proves an implementation of `one`'s trait first. `g` still
+        # sees that `two`'s declares the name too.
+        let (out, _) = checked_in(world, "app", ["lib", "one", "two"], both)
+        assert(out[0].body.is_ok(), reason=out[0].body.clone().err().unwrap_or(""))
+        assert_equal(out[1].body.clone().err(), .Some("method several traits declare"))
+        world.withheld = "two"
+        let (out, _) = checked_in(world, "app", ["lib", "one", "two"], both)
+        for c in &out:
+            assert_equal(c.body.clone().err(), .Some("trait in scope that cannot be read"))
+        # With `one`'s trait alone in scope the call has one meaning.
+        world.withheld = ""
+        single := "use dep.lib.S\nuse dep.one.Go\n$bodies"
+        let (out, _) = checked_in(world, "app", ["lib", "one", "two"], single)
+        for c in &out:
+            assert(c.body.is_ok(), reason=c.body.clone().err().unwrap_or(""))

@@ -312,6 +312,18 @@ impl Iface:
         self.heads_of[trait_def] = found
         found
 
+    ## The implementations of a trait. Cost: the first ask reads each once.
+    pub fn trait_impls(&mut self) -> List[*Item]:
+        defs := match &self.records:
+            .Some(records) => records.of_traits.clone()
+            .None => return [for (_, it) in &self.items if it.of_trait() => *it]
+        let mut out: List[*Item] = []
+        for d in defs:
+            match self.item(d):
+                .Some(it) => out.push(it)
+                .None => pass
+        out
+
     ## The implementations without a trait of the types `head`. Cost: the
     ## first ask reads each such implementation of the unit once.
     pub fn inherent_of(&mut self, head: HeadKey, names: &Names) -> List[*Item]:

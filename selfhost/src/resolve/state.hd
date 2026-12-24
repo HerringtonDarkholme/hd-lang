@@ -186,6 +186,49 @@ impl Unit:
         module := self.names.module_node(d)
         self.unit_of(module) == .Some(self.r.unit)
 
+    ## The item `d` when it can be told without opening a unit, and whether it
+    ## can: `.None` is then no declaration. It interns nothing, so a solve
+    ## that holds the pool may ask ([`Pool.take`]).
+    pub fn held_item(&mut self, d: u32) -> (bool, (*Item)?):
+        match self.own.get(&d).copied():
+            .Some(it) => return (true, .Some(it))
+            .None => pass
+        match self.seeds.get(&d).copied():
+            .Some(it) => return (true, .Some(it))
+            .None => pass
+        let .Some(unit) = self.units.get(&self.names.module_node(d)).copied().flatten() else:
+            return (false, .None)
+        if unit == self.r.unit:
+            return (true, .None)
+        match self.store.units.get_mut(&unit):
+            .Some(i) => (true, i.item(d))
+            .None => (false, .None)
+
+    ## The implementations of traits the unit that declares `d` holds, with
+    ## its name and its modules. Cost: the first ask of a unit reads each
+    ## such implementation once.
+    pub fn trait_impls(&mut self, d: u32) -> (string, List[u32], List[*Item])?:
+        node := self.names.module_node(d)
+        unit := self.unit_of(node)?
+        if unit == self.r.unit:
+            let mut modules: Set[u32] = Set::new()
+            for (def, _) in &self.own:
+                _ := modules.insert(self.names.module_node(*def))
+            impls := [for (_, it) in &self.own if it.of_trait() => *it]
+            return .Some((unit, [for m in &modules => *m], impls))
+        if !self.store.open(&mut self.r.world, unit):
+            return .None
+        i := self.store.units.get_mut(&unit)?
+        modules := [for m in &i.modules => self.names.module(*m)]
+        .Some((unit, modules, i.trait_impls()))
+
+    ## The std module that holds a language type's implementations, as a
+    ## definition of it, when the unit is there.
+    pub fn home_of(&mut self, head: HeadKey) -> u32?:
+        module := builtin_home(self.names, head)?
+        _ := self.home_unit(module)?
+        .Some(self.names.item(module, ""))
+
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
         match self.own.get(&d).copied():
@@ -244,6 +287,25 @@ impl Unit:
                 .Some(i) => out.extend(i.inherent_of(head, self.names))
                 .None => pass
         out
+
+    ## Whether the unit that declares `d` can be read.
+    pub fn reads(&mut self, d: u32) -> bool:
+        match self.unit_of(self.names.module_node(d)):
+            .Some(unit) => unit == self.r.unit || self.store.open(&mut self.r.world, unit)
+            .None => false
+
+    ## Whether [`Unit.inherent_of`] sees every implementation of the types
+    ## `head`: each unit it asks can be read.
+    pub fn reads_inherent(&mut self, head: HeadKey) -> bool:
+        match head:
+            .Ctor(d) if !self.reads(d) => return false
+            _ => pass
+        let .Some(path) = builtin_home(self.names, head) else:
+            return true
+        if self.home_unit(path).is_some():
+            return true
+        node := self.names.module(path)
+        self.units.get(&node).copied().flatten() == .Some(self.r.unit)
 
     ## The methods `name` of the implementations without a trait of the types
     ## `head`, each with its block. Cost: the candidates; the first ask of a

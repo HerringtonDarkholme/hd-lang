@@ -589,7 +589,7 @@ tests:
             _ := paths.item("app", "m", "D$i")
         let units: Map[u32, UnitImpls] = {}
         ImplView {
-            paths: box(paths),
+            module_of: fn(d: u32) -> u32: paths.def_module(d),
             owners: owner_map(),
             own: .Some(box(t)),
             units,

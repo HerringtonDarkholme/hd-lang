@@ -384,8 +384,9 @@ fn later(last: &Map[u32, u32], root: u32, at: u32) -> bool:
     last.get(&root).copied().unwrap_or(0) > at
 
 ## Whether a call may change, or use beside a `&mut` of it, a place that
-## another of its arguments refers to (`ref.excl.call`).
-pub fn conflicts(b: &Body, pool: &Pool, lent: &List[Lent]) -> bool:
+## another of its arguments refers to (`ref.excl.call`). `work` counts the
+## arguments looked at, for cost tests.
+pub fn conflicts(b: &Body, pool: &Pool, lent: &List[Lent], work: &mut usize) -> bool:
     if lent.is_empty():
         return false
     of := roots(b)
@@ -417,6 +418,7 @@ pub fn conflicts(b: &Body, pool: &Pool, lent: &List[Lent]) -> bool:
                 shares = {}
                 writable = Set::new()
                 for a in b.call_args(i):
+                    *work += 1
                     if is_const(a):
                         continue
                     of_a := of[usize(a)]
@@ -432,6 +434,7 @@ pub fn conflicts(b: &Body, pool: &Pool, lent: &List[Lent]) -> bool:
                 return true
         if is_call(tag):
             for a in b.call_args(i):
+                *work += 1
                 if !is_const(a) && of[usize(a)] != NONE:
                     match reference(pool, b.ty[usize(a)]):
                         .Some((true, _)) => written[of[usize(a)]] = at
