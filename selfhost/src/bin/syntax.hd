@@ -1,0 +1,63 @@
+# The syntax stage of the self-hosted compiler (#3384).
+#
+#     syntax --view tokens|tree FILE   prints one view of FILE
+#     syntax --batch FILE...           prints every view of every FILE
+#
+# A batch is what the equivalence harness runs
+# (`crates/hd_driver/tests/selfhost.rs`): one process for the whole
+# corpus. Each record is a header line `VIEW STATUS LENGTH`, then LENGTH
+# bytes of view text. STATUS is `ok`, or `todo` when the port cannot
+# render that file yet, and then the text is empty. A read failure is the
+# status `error` with the message as the text.
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.syntax.view
+
+fn usage() -> ExitCode $ Console:
+    eprintln("usage: syntax --view tokens|tree FILE, or syntax --batch FILE...")
+    ExitCode(2)
+
+fn record(name: string, status: string, text: string) -> void $ Console:
+    print("$name $status ${text.len()}\n")
+    print(text)
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead:
+    values := args()
+    if values.len() == 3 && values[0] == "--view":
+        name := values[1]
+        if !view.names().contains(&name):
+            eprintln("syntax: unknown view '$name'")
+            return usage()
+        file := values[2]
+        source := match read_bytes!(Path(file)):
+            .Ok(bytes) => bytes
+            .Err(error) =>
+                eprintln("syntax: $file: $error")
+                return ExitCode(1)
+        return match view.render(&source, name):
+            .Some(text) =>
+                print(text)
+                ExitCode(0)
+            .None =>
+                eprintln("syntax: $file: the port cannot print its $name view yet")
+                ExitCode(3)
+    if values.is_empty() || values[0] != "--batch":
+        return usage()
+    names := view.names()
+    let at: usize = 1
+    while at < values.len():
+        file := values[at]
+        at += 1
+        match read_bytes!(Path(file)):
+            .Ok(source) =>
+                for name in &names:
+                    match view.render(&source, *name):
+                        .Some(text) => record(*name, "ok", text)
+                        .None => record(*name, "todo", "")
+            .Err(error) =>
+                for name in &names:
+                    record(*name, "error", "$error")
+    ExitCode(0)

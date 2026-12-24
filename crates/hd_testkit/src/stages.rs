@@ -122,7 +122,19 @@ impl Program {
     /// An invalid or empty subject marker.
     pub fn new(text: &str) -> Result<Self, String> {
         let span = subject(text)?;
-        Ok(Self {
+        Ok(Self::with_subject(text, span))
+    }
+
+    /// The whole of `text` as the subject, rendered flat as a marked
+    /// subject is: one view row after another, with no source lines and
+    /// no subject comments read (`whole_view`).
+    #[must_use]
+    pub fn whole(text: &str) -> Self {
+        Self::with_subject(text, Some((0, text.len())))
+    }
+
+    fn with_subject(text: &str, span: Option<(usize, usize)>) -> Self {
+        Self {
             text: text.to_owned(),
             subject: span.unwrap_or((0, text.len())),
             files: Vec::new(),
@@ -140,7 +152,7 @@ impl Program {
             std_module: None,
             deps: Vec::new(),
             marked: span.is_some(),
-        })
+        }
     }
 
     #[must_use]
@@ -685,6 +697,20 @@ fn subject(code: &str) -> Result<Option<(usize, usize)>, String> {
         }
     }
     Ok(None)
+}
+
+/// View `name` (`tokens` or `tree`) of the whole of `text`, flat: the
+/// text a ported syntax stage prints for a file (`selfhost/`, #3388), so
+/// the equivalence harness compares it with the stage view's own
+/// rendering. `None` for any other view.
+#[must_use]
+pub fn whole_view(name: &str, text: &str) -> Option<String> {
+    let program = Program::whole(text);
+    match name {
+        "tokens" => Some(tokens(&program)),
+        "tree" => Some(tree(&program)),
+        _ => None,
+    }
 }
 
 /// The tokens view: each token inside the subject, its kind and text.

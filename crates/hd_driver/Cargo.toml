@@ -77,6 +77,14 @@ name = "count_audit"
 # Its test checks that one named program reports its count sites (#2765).
 test = true
 
+# The self-host equivalence harness (#3388): runs the release `.cwasm` of
+# each `selfhost/` stage on Wasmtime, so it needs the `wasmtime` feature.
+# It parses its own arguments (`-- --report`).
+[[test]]
+name = "selfhost"
+harness = false
+required-features = ["wasmtime"]
+
 [lints]
 workspace = true
 

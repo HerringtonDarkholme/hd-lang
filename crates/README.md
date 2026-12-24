@@ -215,6 +215,15 @@ check keys, so it cannot reuse an unchecked result.
   `crates/hd_syntax/tests/`. `.tree` files pair with `.hd` inputs.
   Checker, runtime, incremental, and standard-library tests are under
   `crates/hd_driver/tests/`.
+- The self-hosted compiler's stages are the `selfhost/` hd package
+  (#3384). `cargo test -p hd_driver --features wasmtime --test selfhost`
+  builds each stage once in release to `.cwasm`, runs it once over every
+  stage case and every `.hd` file of `lib/std`, `spec/conformance`,
+  `tools` and `examples`, and compares its output byte for byte with the
+  Rust stage's view (`hd_testkit::stages::whole_view`). A mismatch fails
+  unless `selfhost/KNOWN_MISMATCHES.tsv` names its issue; `-- --report`
+  prints the counts and times without failing. `HD_STAGE_ONLY` filters
+  the corpus by path prefix.
 - CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
   `hd_command/tests/all/run.rs`; documented programs remain in `../examples/`.
 - The implementation-neutral suite is in `spec/conformance/`. Every

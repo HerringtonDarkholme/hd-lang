@@ -8,3 +8,4 @@ mod messages;
 mod parents;
 mod source_boundaries;
 mod stages;
+mod unicode_fixture;
