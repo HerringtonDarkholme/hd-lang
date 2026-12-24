@@ -11,9 +11,12 @@
 ##   its interface bytes in hexadecimal; then each header diagnostic's
 ##   module, code and span, sorted.
 ## - `iface`: each section of the unit's interface entry, and its hashes.
+## - `held` and `module`: the columns of each module, from the unit's build
+##   and lowered over its interface.
 use pkg.resolve.heads.KIND_NAMES
 use pkg.resolve.iface.IfaceOut
 use pkg.resolve.item.encode_items
+use pkg.resolve.module.ModuleOut
 use pkg.resolve.names.Names
 use pkg.resolve.resolver.ScopeStage
 use pkg.resolve.scope.{AMBIGUOUS, ITEM, MODULE, ModuleScope, POISON, PRELUDE}
@@ -108,6 +111,28 @@ pub fn iface_view(
     out.push("visible ${i.visible.hex()}\nnames ${i.names.hex()}\n")
     for q in missing:
         out.push("asked $q\n")
+
+## The `held` or `module` view of one module, given as `out`.
+pub fn module_view(
+    path: string,
+    with_tests: bool,
+    out: &(ModuleOut?),
+    to: *mut StringBuilder,
+) -> void:
+    to.push("module $path ${(if with_tests: "test" else: "lib")}\n")
+    let .Some(m) = out else:
+        to.push("none\n")
+        return
+    for (name, bytes) in &[
+        ("items", &m.items),
+        ("documentation", &m.docs),
+        ("facts", &m.facts),
+        ("uses", &m.use_diags),
+        ("tests", &m.test_diags),
+    ]:
+        to.push("section $name ")
+        hex(bytes, to)
+        to.push("\n")
 
 ## The `items` view of one unit.
 pub fn items_view(

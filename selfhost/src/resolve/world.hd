@@ -81,6 +81,8 @@ pub enum Goal:
     Uses
     ## Its function bodies, for the check stage.
     Bodies
+    ## One module of it, private items and all (`ModOut`).
+    Module
 
 ## The driver, asked while a unit is resolved in the compiler. A question
 ## is a bundle's `ask` word, and its answer the bundle's words after the
@@ -249,6 +251,10 @@ pub struct UnitIn:
     pub path: string
     pub mods: List[ModIn]
     pub answers: Answers
+    ## Whether `mods` are lowered over the unit's finished interface,
+    ## which then answers for the modules left out, and for the public
+    ## names of these. Their private names are in their own scopes.
+    pub over: bool = false
 
 ## A frozen unit interface, as name resolution reads one
 ## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
@@ -514,6 +520,7 @@ pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) ->
         "goal entry" => Goal.Entry
         "goal uses" => Goal.Uses
         "goal bodies" => Goal.Bodies
+        "goal module" => Goal.Module
         _ => panic("expected a goal, found '$line'")
     match read_units(names, &mut c, .Some(live)):
         .Ok(units) =>
