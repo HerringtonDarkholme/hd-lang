@@ -224,7 +224,11 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         recorded::PENDING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((request, units));
+            .push(recorded::Emitted {
+                request,
+                units,
+                names: link.names().collect::<Vec<_>>().join("\n"),
+            });
     }
 }
 
@@ -234,19 +238,28 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
 pub(crate) mod recorded {
     use std::sync::Mutex;
 
-    pub(crate) static PENDING: Mutex<Vec<(Vec<u8>, Vec<u8>)>> = Mutex::new(Vec::new());
+    pub(crate) static PENDING: Mutex<Vec<Emitted>> = Mutex::new(Vec::new());
 
-    /// One link's recording: its layouts, its request and its units, each
-    /// after its length.
+    /// What one link asked the port for, and Rust's answer.
+    pub(crate) struct Emitted {
+        pub(crate) request: Vec<u8>,
+        pub(crate) units: Vec<u8>,
+        /// The units' names, a line each, for the harness's reports.
+        pub(crate) names: String,
+    }
+
+    /// One link's recording: its layouts, its request, its units and their
+    /// names, each after its length.
     pub(crate) fn join(layouts: &[u8]) -> Option<Vec<u8>> {
-        let (request, units) = PENDING
+        let made = PENDING
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pop()?;
         let mut w = hd_base::wire::Writer::default();
         w.blob(layouts);
-        w.blob(&request);
-        w.blob(&units);
+        w.blob(&made.request);
+        w.blob(&made.units);
+        w.str(&made.names);
         Some(w.bytes)
     }
 }

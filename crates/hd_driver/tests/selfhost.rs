@@ -19,7 +19,9 @@
 //! The emit stage links its corpus files, which takes about 1 s per batch
 //! per target. By default it links every [`EMIT_STRIDE`]th file, a fixed
 //! sample across every corpus area. `HD_SELFHOST_EMIT=all`, or an
-//! `HD_STAGE_ONLY` filter, links every file it names.
+//! `HD_STAGE_ONLY` filter, links every file it names. The run counts the
+//! functions the port makes, refuses and gets wrong per corpus folder, and
+//! the files it leaves out. `HD_SELFHOST_KEEP=1` keeps every recording.
 //!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
@@ -489,9 +491,8 @@ struct Counts {
     mismatched: usize,
     known: usize,
     todo: usize,
-    /// The functions of an `unit` view the port refused, and those it
-    /// emitted.
-    declined: (usize, usize),
+    /// What an `unit` view found of each function.
+    units: Tally,
     rust: Duration,
 }
 
@@ -556,6 +557,7 @@ fn run_stage(
                 Input::Source => String::from_utf8(bytes.clone()).ok(),
                 Input::Interfaces | Input::Programs | Input::Links => None,
             };
+            let before = failures.len();
             for view in stage.views {
                 let (name, status, hd_text) = records
                     .next()
@@ -579,7 +581,9 @@ fn run_stage(
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(view, &bytes)),
                     Input::Programs => program_views.get(at).cloned(),
-                    Input::Links => link_view(view, &bytes, &hd_text, &mut count.declined),
+                    Input::Links => {
+                        link_view(view, file, &bytes, &hd_text, files, &mut count.units)
+                    }
                 };
                 // The Rust tables must read back to the bytes they were read
                 // from, or both stages could agree on a lossy round trip.
@@ -648,8 +652,17 @@ fn run_stage(
             // A check input is this run's own (the unifier recordings make the
             // set about 150 MB). Its records are here, so the stage has read it:
             // it goes, and the disk a run leaves stays flat.
-            if stage.input == Input::Interfaces {
-                std::fs::remove_file(path).expect("remove a check input");
+            // A link's recording stays when a unit of it differs, for
+            // `emit --unit`, and all of them stay with `HD_SELFHOST_KEEP`.
+            let done = match stage.input {
+                Input::Interfaces => true,
+                Input::Links => {
+                    failures.len() == before && std::env::var_os("HD_SELFHOST_KEEP").is_none()
+                }
+                Input::Source | Input::Programs => false,
+            };
+            if done {
+                std::fs::remove_file(path).expect("remove a stage input");
             }
         }
         assert!(
@@ -679,12 +692,15 @@ fn run_stage(
             c.todo,
             c.rust.as_millis()
         );
-        if c.declined != (0, 0) {
+        for (folder, u) in &c.units.folders {
             let _ = writeln!(
                 report,
-                "    functions emitted {}, todo {}",
-                c.declined.1, c.declined.0
+                "    {folder}: identical {}, declined {}, different {}",
+                u.identical, u.declined, u.different
             );
+        }
+        for unit in c.units.different.iter().take(40) {
+            let _ = writeln!(report, "    different: {unit}");
         }
     }
     Outcome {
@@ -702,12 +718,21 @@ fn run_stage(
 ///   by reading the unit and writing it again.
 /// - `unit`: the same hash, which the port gives by emitting the unit from
 ///   the request. A line `uK todo REASON` is a function it refuses: that
-///   line stands for the Rust one, and `declined` counts it.
-fn link_view(view: &str, bytes: &[u8], hd: &[u8], declined: &mut (usize, usize)) -> Option<String> {
+///   line stands for the Rust one. `tally` counts each function under the
+///   corpus folder that declares it.
+fn link_view(
+    view: &str,
+    batch: &str,
+    bytes: &[u8],
+    hd: &[u8],
+    files: &[String],
+    tally: &mut Tally,
+) -> Option<String> {
     let mut r = hd_base::wire::Reader::new(bytes);
     let layouts = r.blob();
     let _request = r.blob();
     let units = r.blob();
+    let names = r.str();
     if !r.ok() {
         return None;
     }
@@ -716,11 +741,13 @@ fn link_view(view: &str, bytes: &[u8], hd: &[u8], declined: &mut (usize, usize))
     }
     let hd = std::str::from_utf8(hd).ok()?;
     let mut hd = hd.lines();
+    let mut names = names.lines();
     let r = &mut hd_base::wire::Reader::new(units);
     hd_layout::replay::skip_tables(r)?;
     let mut out = String::new();
     for k in 0..r.count() {
         let line = hd.next().unwrap_or_default();
+        let name = names.next().unwrap_or_default();
         if r.u8() == 0 {
             let _why = r.str();
             let _ = writeln!(out, "u{k} unstored");
@@ -729,18 +756,63 @@ fn link_view(view: &str, bytes: &[u8], hd: &[u8], declined: &mut (usize, usize))
         for _ in 0..r.count() {
             r.u32();
         }
-        let unit = r.blob();
+        let hash = format!("u{k} {:032x}", hd_base::hash128(r.blob()).0);
         if view == "unit" {
+            let folder = tally.folders.entry(unit_folder(name, files)).or_default();
             if line.starts_with(&format!("u{k} todo ")) {
-                declined.0 += 1;
+                folder.declined += 1;
                 let _ = writeln!(out, "{line}");
                 continue;
             }
-            declined.1 += 1;
+            if line == hash {
+                folder.identical += 1;
+            } else {
+                folder.different += 1;
+                tally.different.push(format!("{batch}\t{k}\t{name}"));
+            }
         }
-        let _ = writeln!(out, "u{k} {:032x}", hd_base::hash128(unit).0);
+        let _ = writeln!(out, "{hash}");
     }
     r.ok().then_some(out)
+}
+
+/// The top-level corpus folder of the file that declares unit `name`: a
+/// batch's file `f<k>` is `files[k]`, and any other unit is std's.
+fn unit_folder(name: &str, files: &[String]) -> String {
+    let file = (name.split('/').take(3))
+        .find_map(|part| part.strip_prefix('f')?.parse::<usize>().ok())
+        .and_then(|k| files.get(k));
+    file.map_or_else(|| "lib/std".to_owned(), |f| top_folder(f).to_owned())
+}
+
+/// The corpus folder `file` is in: a [`CORPUS`] entry, or its crate's
+/// stage cases.
+fn top_folder(file: &str) -> &str {
+    if let Some(at) = file.find("/tests/cases/") {
+        return &file[..at];
+    }
+    CORPUS
+        .iter()
+        .find(|d| file.starts_with(*d))
+        .copied()
+        .unwrap_or(file)
+}
+
+/// What the `unit` view found over a run.
+#[derive(Default)]
+struct Tally {
+    folders: BTreeMap<String, Folder>,
+    /// Each unit that differs: its batch, its number and its name.
+    different: Vec<String>,
+}
+
+/// The units of one corpus folder's functions.
+#[derive(Default)]
+struct Folder {
+    identical: usize,
+    /// The ones the port refused.
+    declined: usize,
+    different: usize,
 }
 
 /// The batch records of a stage's output: a header line
@@ -1240,7 +1312,11 @@ fn conformance_linked(root: &Path) -> BTreeSet<String> {
 /// file is one module of the batch's package, `app.f<k>`, and every
 /// module's definitions are roots of the link (`Goal::Fixture`). A file
 /// that does not build leaves its batch: the build's error diagnostics
-/// name it, and the batch builds again without it.
+/// name it, and the batch builds again without it. The run prints how many
+/// files each error left out, and lists them in `left-out.txt` beside the
+/// inputs. A file that uses a runtime module, which only std may
+/// (`module.rt.std-only`), is a module of a std build,
+/// `std.rt_tests.f<k>`, in batches of their own after the others.
 ///
 /// Cost: per target, one fixture build per batch over one store and one
 /// [`Reuse`], plus one per round that drops files with errors; a batch
@@ -1264,12 +1340,16 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
                 .is_none_or(|c| linked.contains(c))
         })
         .enumerate()
-        .filter(|(n, _)| stride == 1 || n % stride == 0)
+        .filter(|(n, (_, f))| n % stride == 0 || EMIT_ALWAYS.contains(&f.as_str()))
         .map(|(_, kf)| kf)
         .filter_map(|(k, f)| Some((k, std::fs::read_to_string(root.join(f)).ok()?)))
         .collect();
+    let (std, app): (Vec<_>, Vec<_>) =
+        (own.into_iter()).partition(|(_, text)| uses_runtime_module(text));
     hd_layout::replay::record_links(true);
     let mut inputs = Vec::new();
+    // Each file left out, by target, with the error that did it.
+    let mut left_out: BTreeMap<(String, &str), String> = BTreeMap::new();
     for target in [hd_driver::WasmTarget::Wasm32, hd_driver::WasmTarget::Wasm64] {
         let name = match target {
             hd_driver::WasmTarget::Wasm32 => "wasm32",
@@ -1277,8 +1357,9 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
         };
         let store = hd_cache::MemoryStore::default();
         let reuse = hd_driver::Reuse::default();
-        let mut pending: Vec<Vec<&(usize, String)>> = own
-            .chunks(emit_batch())
+        // The last is built first.
+        let mut pending: Vec<Vec<&(usize, String)>> = (std.chunks(emit_batch()))
+            .chain(app.chunks(emit_batch()))
             .map(|c| c.iter().collect())
             .collect();
         let mut batch = 0;
@@ -1291,24 +1372,60 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
                     batch += 1;
                 }
                 Linked::Drop(bad) => {
+                    for (k, why) in &bad {
+                        left_out.insert((files[*k].clone(), name), why.clone());
+                    }
                     let kept: Vec<_> = (chunk.into_iter())
-                        .filter(|(k, _)| !bad.contains(k))
+                        .filter(|(k, _)| !bad.contains_key(k))
                         .collect();
                     if !kept.is_empty() {
                         pending.push(kept);
                     }
                 }
-                Linked::Split if chunk.len() > 1 => {
+                Linked::Split | Linked::Panicked if chunk.len() > 1 => {
                     let (a, b) = chunk.split_at(chunk.len() / 2);
                     pending.push(b.to_vec());
                     pending.push(a.to_vec());
                 }
-                Linked::Split => {}
+                stopped => {
+                    let k = chunk[0].0;
+                    let why = match stopped {
+                        Linked::Panicked => PANICKED,
+                        _ => "no Wasm",
+                    };
+                    left_out.insert((files[k].clone(), name), why.to_owned());
+                }
             }
         }
     }
+    // The files left out, by folder and then by the error.
+    let mut why: BTreeMap<&str, BTreeMap<&str, usize>> = BTreeMap::new();
+    let mut list = String::new();
+    for ((file, target), code) in &left_out {
+        let folder = why.entry(top_folder(file)).or_default();
+        *folder.entry(code).or_default() += 1;
+        let _ = writeln!(list, "{file}\t{target}\t{code}");
+    }
+    std::fs::write(dir.join("left-out.txt"), list).expect("write the files left out");
+    eprintln!(
+        "selfhost emit: {} files on 2 targets, {} left out of a link",
+        std.len() + app.len(),
+        left_out.len(),
+    );
+    for (folder, codes) in &why {
+        let n: usize = codes.values().sum();
+        eprintln!("  {folder}: left out {n}: {codes:?}");
+    }
     hd_layout::replay::record_links(false);
     drop(hd_layout::replay::take_recorded());
+    let panicked: Vec<_> = (left_out.iter())
+        .filter(|(_, why)| *why == PANICKED)
+        .map(|((file, target), _)| format!("{file} on {target}"))
+        .collect();
+    assert!(
+        panicked.is_empty(),
+        "the compiler panicked on {panicked:#?}"
+    );
     inputs
 }
 
@@ -1316,23 +1433,43 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
 enum Linked {
     /// The link's recording.
     Recorded(Vec<u8>),
-    /// The files whose errors stopped the build.
-    Drop(BTreeSet<usize>),
+    /// The files whose errors stopped the build, with each one's first.
+    Drop(BTreeMap<usize, String>),
     /// An error that names no file of the batch.
     Split,
+    /// The build panicked.
+    Panicked,
 }
 
-/// One fixture build of `chunk`, each file the module `f<k>`.
+/// Why a file on which the build panicked is left out.
+const PANICKED: &str = "compiler panic";
+
+/// Whether `text` has a `use` of a runtime module, `std.rt` or one under
+/// it, as `hd_resolve::known::runtime_module` names them.
+fn uses_runtime_module(text: &str) -> bool {
+    (text.lines())
+        .filter_map(|line| line.trim_start().strip_prefix("use std.rt"))
+        .any(|rest| rest.is_empty() || rest.starts_with(['.', ' ']))
+}
+
+/// One fixture build of `chunk`, each file the module `f<k>` of a package
+/// of its own, or a runtime test module of std's.
 fn fixture_link(
     store: &hd_cache::MemoryStore,
     reuse: &hd_driver::Reuse,
     target: hd_driver::WasmTarget,
     chunk: &[&(usize, String)],
 ) -> Linked {
-    let mut sources = hd_project::MemorySources::default();
-    sources.insert("main.hd", "");
+    let in_std = chunk.iter().any(|(_, text)| uses_runtime_module(text));
+    let (mut sources, package, dir) = if in_std {
+        (hd_testkit::std_sources(), "std", "rt_tests/")
+    } else {
+        let mut own = hd_project::MemorySources::default();
+        own.insert("main.hd", "");
+        (own, "app", "")
+    };
     for (k, text) in chunk {
-        sources.insert(&format!("f{k}.hd"), text);
+        sources.insert(&format!("{dir}f{k}.hd"), text);
     }
     let host = hd_testkit::serial_host(&sources, store);
     let packages = hd_driver::Packages {
@@ -1341,24 +1478,36 @@ fn fixture_link(
         ..hd_driver::Packages::default()
     };
     let goal = hd_driver::Goal::Fixture {
-        modules: chunk.iter().map(|(k, _)| format!("f{k}")).collect(),
+        modules: (chunk.iter())
+            .map(|(k, _)| format!("{}f{k}", dir.replace('/', ".")))
+            .collect(),
     };
-    let out = hd_driver::build_packages(&host, "app", &packages, &goal);
+    // A build that panics is a compiler bug, which the run reports under
+    // the file it stops on once every other file is linked, and fails on.
+    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        hd_driver::build_packages(&host, package, &packages, &goal)
+    }));
     let mut recorded = hd_layout::replay::take_recorded();
+    let Ok(out) = built else {
+        drop(hd_layout::replay::take_pending());
+        return Linked::Panicked;
+    };
     if out.wasm.is_some()
         && let Some(bytes) = recorded.pop()
     {
         return Linked::Recorded(bytes);
     }
     let d = &out.diags;
-    let bad: BTreeSet<usize> = (0..d.severity.len())
-        .filter(|&i| d.severity[i] == hd_diag::Severity::Error)
-        .filter_map(|i| out.files.get(d.primary[i].file.idx()))
-        .filter_map(|f| {
-            let name = f.rsplit('/').next()?;
-            name.strip_prefix('f')?.strip_suffix(".hd")?.parse().ok()
-        })
-        .collect();
+    let mut bad: BTreeMap<usize, String> = BTreeMap::new();
+    for i in (0..d.severity.len()).filter(|&i| d.severity[i] == hd_diag::Severity::Error) {
+        let file = (out.files.get(d.primary[i].file.idx()))
+            .and_then(|f| f.rsplit('/').next())
+            .and_then(|f| f.strip_prefix('f')?.strip_suffix(".hd")?.parse().ok());
+        if let Some(k) = file {
+            bad.entry(k)
+                .or_insert_with(|| d.code[i].as_str().to_owned());
+        }
+    }
     if bad.is_empty() {
         Linked::Split
     } else {
@@ -1497,6 +1646,11 @@ const BATCH: usize = 64;
 /// The emit stage's default sample: every 32nd file it would link, so
 /// a default run links about 5 batches per target in place of 138.
 const EMIT_STRIDE: usize = 32;
+
+/// The files the default sample links beside every [`EMIT_STRIDE`]th: one
+/// for each unit a run over every file found wrong.
+const EMIT_ALWAYS: [&str; 1] =
+    ["crates/hd_driver/tests/cases/scope/inlined-dispose-copied-per-exit.hd"];
 
 /// The emit stage's batch size: [`BATCH`], or `HD_SELFHOST_BATCH` to
 /// measure a smaller one.

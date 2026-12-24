@@ -31,6 +31,8 @@ struct Parts:
 fn parts(bytes: List[u8]) -> Parts?:
     let mut r = reader(bytes)
     p := Parts { layouts: r.blob(), request: r.blob(), units: r.blob() }
+    # The units' names, which only the harness reads.
+    _ := r.str()
     if r.ok() && r.at_end(): .Some(p) else: .None
 
 ## The text of each view of [`names`] for one recording's bytes.
