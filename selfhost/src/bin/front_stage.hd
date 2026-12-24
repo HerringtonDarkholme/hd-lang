@@ -48,11 +48,11 @@ impl Driver:
         into
 
 impl Questions for Driver:
-    fn file(&mut self, key: string) -> *File:
+    fn file(&mut self, key: string, module: string) -> *File:
         match self.files.get(&key).copied():
             .Some(file) => return file
             .None => pass
-        file := box(File::new(self.read("source $key")))
+        file := box(File::new(self.read("source $module")))
         self.files[key] = file
         file
 
@@ -72,7 +72,7 @@ pub fn main() -> void $ Compiler:
             return
         match file_key(&job):
             .Some(key) =>
-                file := driver.file(key)
+                file := driver.file(key, "-")
                 give(compiler, file.parse, &file.diagnostics)
             .None => resolve(compiler, driver, store, job)
 

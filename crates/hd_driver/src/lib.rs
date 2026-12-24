@@ -5967,7 +5967,7 @@ impl Run<'_> {
             &unit.path,
             || self.unit_job(fi, unit_stage::UnitGoal::Entry),
             &mut |request| {
-                let answer = self.unit_answer(fi, request);
+                let answer = self.unit_answer(request);
                 unbuilt |= request.starts_with("deep ") && answer == b"-";
                 answer
             },
@@ -6239,9 +6239,9 @@ impl Run<'_> {
     }
 
     /// The answer to a request the front stage makes while it resolves
-    /// unit `fi` (`crates/hd_resolve/DESIGN.md` §4.13): what the Rust stage
+    /// a unit (`crates/hd_resolve/DESIGN.md` §4.13): what the Rust stage
     /// reads through [`hd_resolve::World`].
-    fn unit_answer(&self, fi: usize, request: &str) -> Vec<u8> {
+    fn unit_answer(&self, request: &str) -> Vec<u8> {
         use hd_resolve::World as _;
         let (question, key) = request.split_once(' ').unwrap_or((request, ""));
         let path = |u: u32| self.table.units[u as usize].path.clone();
@@ -6249,14 +6249,13 @@ impl Run<'_> {
         let none = || "-".to_owned();
         let unit = || self.table.unit_at(key);
         let answer = match question {
-            // cost: the unit's modules, once per file the stage parses here.
+            // The bundle named the module's file by its key, so the text
+            // is not hashed again to find it.
             "source" => {
-                return self.table.units[fi]
-                    .modules
-                    .iter()
-                    .map(|m| &self.texts[m.idx()])
-                    .find(|text| unit_stage::file_key(text) == key)
-                    .map_or_default(|text| selfhost::source(text));
+                return self
+                    .table
+                    .module(key)
+                    .map_or_default(|m| selfhost::source(&self.texts[m.idx()]));
             }
             "interface" => {
                 return unit()
@@ -6295,7 +6294,7 @@ impl Run<'_> {
         let ported = self.files.stages.resolve(
             &unit.path,
             || self.unit_job(fi, unit_stage::UnitGoal::Uses),
-            &mut |request| self.unit_answer(fi, request),
+            &mut |request| self.unit_answer(request),
         )?;
         if let Some([.., uses]) = ported {
             let uses = uses

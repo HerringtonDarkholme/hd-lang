@@ -266,7 +266,7 @@ impl Session {
     }
 }
 
-/// The answer to the front stage's `source KEY` request: a file it parses
+/// The answer to the front stage's `source` request: a file it parses
 /// now, which it asks for once a run.
 pub(crate) fn source(text: &str) -> Vec<u8> {
     hd_base::work::add(Counter::StageParses, 1);

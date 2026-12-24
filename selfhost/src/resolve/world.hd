@@ -80,8 +80,9 @@ pub enum Goal:
 ## is a bundle's `ask` word, and its answer the bundle's words after the
 ## key.
 pub trait Questions:
-    ## The file the driver calls `key`, parsed once a run.
-    fn file(&mut self, key: string) -> *File
+    ## The file the driver calls `key`, which module `module` holds,
+    ## parsed once a run.
+    fn file(&mut self, key: string, module: string) -> *File
     fn ask(&mut self, question: string, key: string) -> string
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
@@ -499,7 +500,7 @@ fn read_units(
             else if v[0] == "file" && v.len() == 5:
                 let .Some(driver) = live else:
                     return .Err("unit ${w[1]}: no driver holds the file of '$next'")
-                file := driver.file(v[3])
+                file := driver.file(v[3], v[1])
                 mods.push(
                     ModIn {
                         path: v[1],

@@ -587,7 +587,7 @@ flag `0` or `1`:
 
 | Request | Answer |
 | --- | --- |
-| `source KEY` | the file's text |
+| `source M` | the text of module `M`'s file; a `syntax` job's is its only file, asked for as `source -` |
 | `unit M`, `usable M`, `test M`, `published M`, `outside M` | `World`'s answer for module `M` |
 | `iface U` | whether unit `U` has an interface |
 | `interface U` | its item blob, private, looping and broken names, modules and deep hash |

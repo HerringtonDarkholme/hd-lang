@@ -245,6 +245,47 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     assert!(parses > 0 && 4 * parses < files, "{parses} {files}");
 }
 
+/// A unit resolved from cached syntax parses its files then, and each is
+/// asked for by its module: the text hashed to name files grows with the
+/// text of an import cycle, not with its square.
+#[test]
+fn a_cycle_of_modules_with_cached_syntax_names_each_file_once() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    // The cycle's bytes, and what the check after an edit of one module's
+    // interface hashes and parses.
+    let edited = |modules: usize| {
+        let dir = empty_package(&format!("cycle-{modules}"));
+        let module = |k: usize, extra: &str| {
+            let next = (k + 1) % modules;
+            let text = format!(
+                "use pkg.m{next}.{{call{next}}}\n\npub fn call{k}(n: i32) -> i32:\n    if n == 0: 0 else: call{next}(n - 1)\n{extra}"
+            );
+            std::fs::write(dir.join(format!("src/m{k}.hd")), &text).unwrap();
+            text.len() as u64
+        };
+        let text: u64 = (0..modules).map(|k| module(k, "")).sum();
+        let work = dir.join("work.json");
+        let check = || {
+            let out = check_stage(&dir, &work, "syntax,resolve", Some(&package));
+            assert!(out.status.success(), "{out:?}");
+            let report = std::fs::read_to_string(&work).unwrap();
+            ["stage_key_bytes", "stage_parses"].map(|name| counter(&report, name))
+        };
+        check();
+        module(0, "\npub fn more() -> void: pass\n");
+        let [hashed, parses] = check();
+        assert!(parses >= modules as u64, "{parses}");
+        (text, hashed)
+    };
+    let (small, few) = edited(8);
+    let (large, many) = edited(40);
+    // A file is named once for its own columns and once in its unit's job.
+    assert!(
+        many - few <= 3 * (large - small),
+        "{few} bytes hashed for {small}, {many} for {large}"
+    );
+}
+
 /// A front stage that stops fails the job it runs with an internal error
 /// that names the stage and the file, and each job after it: nothing
 /// waits for it and no Rust stage stands in.

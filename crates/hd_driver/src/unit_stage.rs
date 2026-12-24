@@ -106,7 +106,7 @@ pub(crate) enum Source<'a> {
     /// The text itself, for a bundle on disk.
     Text(&'a str),
     /// Its key ([`file_key`]): the stage holds its parse, or asks for the
-    /// text once (`source KEY`). For a module a query asked about, an
+    /// text once (`source PATH`). For a module a query asked about, an
     /// item whose parse errors left its tree whole is an item
     /// (`Run::parse_of`).
     Key { key: &'a str, asked: bool },
@@ -115,7 +115,9 @@ pub(crate) enum Source<'a> {
 /// The name a stage holds a file's parse under for one run: its text's
 /// hash, since a parse is a function of the text alone, so two modules of
 /// one text have one parse.
+/// `HD_WORK`'s `stage_key_bytes` counts the bytes hashed.
 pub(crate) fn file_key(text: &str) -> String {
+    hd_base::work::add(hd_base::work::Counter::StageKeyBytes, text.len() as u64);
     format!("{:032x}", hd_base::hash128(text.as_bytes()).0)
 }
 
