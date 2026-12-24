@@ -6486,6 +6486,13 @@ impl Ck<'_, '_> {
             self.emit_ref_store(reference, rt, value, s.index());
             return Ok(());
         }
+        // A base or key whose type an earlier error poisoned, such as
+        // `m.nope` for a missing field, adds nothing; the value stored
+        // still reports its own errors.
+        if matches!(self.resolved(bt), Ty::NEVER | Ty::POISON) || self.resolved(kt) == Ty::POISON {
+            self.expr(rhs, Some(Ty::POISON))?;
+            return Ok(());
+        }
         let set = self.cx.names.known.index_set;
         self.open_key_choice(set, bt, (kt, key))?;
         self.literal_key_default(set, bt, kt)?;

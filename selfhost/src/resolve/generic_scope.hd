@@ -1,0 +1,124 @@
+## Generic parameters in scope while a header or body is lowered, indexed
+## by name and, for a type parameter, by its type, as
+## `crates/hd_resolve/src/generic_scope.rs` (#1857).
+##
+## Lowering pushes a declaration's parameters, looks names up at each use,
+## and truncates back to the enclosing scope's length when the
+## declaration's signature is done. Push and lookup are one hash probe;
+## truncation costs O(entries removed). Each entry records the previous
+## entry of its name, so truncation restores the innermost one without a
+## scan, where a scan per use would cost O(parameters in scope).
+## Names and types are the interned ids of `pkg.types` (`u32`).
+
+## What an entry is found by: its name, and for a type parameter its type.
+pub trait Entry:
+    fn name(&self) -> u32
+
+    ## The type a type parameter stands for; none for other kinds.
+    fn ty(&self) -> u32?
+
+## Entries in declaration order, outermost first.
+pub struct Scoped[T]:
+    pub items: List[T] = []
+    # Each name's first (outermost) and last (innermost) entry.
+    by_name: Map[u32, (usize, usize)] = {}
+    # Per entry, the previous entry of the same name, if any.
+    shadows: List[usize?] = []
+    # Each type's first entry.
+    by_ty: Map[u32, usize] = {}
+
+impl[T < Entry] Scoped[T]:
+    pub fn len(&self) -> usize:
+        self.items.len()
+
+    ## Appends `item`, the innermost entry of its name; returns its index.
+    pub fn push(&mut self, item: T) -> usize:
+        at := self.items.len()
+        name := item.name()
+        let shadowed: usize? = .None
+        match self.by_name.get(&name).copied():
+            .Some((first, last)) =>
+                shadowed = .Some(last)
+                self.by_name[name] = (first, at)
+            .None => self.by_name[name] = (at, at)
+        match item.ty():
+            .Some(t) =>
+                if !self.by_ty.contains_key(&t):
+                    self.by_ty[t] = at
+            .None => pass
+        self.shadows.push(shadowed)
+        self.items.push(item)
+        at
+
+    ## Drops the entries from `len` on, innermost first, so each name's
+    ## innermost entry is the one it shadowed.
+    pub fn truncate(&mut self, len: usize) -> void:
+        let at = self.items.len()
+        while at > len:
+            at -= 1
+            name := self.items[at].name()
+            shadowed := self.shadows[at]
+            match shadowed:
+                .None => _ := self.by_name.remove(&name)
+                .Some(prev) =>
+                    match self.by_name.get(&name).copied():
+                        .Some((first, _)) => self.by_name[name] = (first, prev)
+                        .None => pass
+            match self.items[at].ty():
+                .Some(t) =>
+                    if self.by_ty.get(&t).copied() == .Some(at):
+                        _ := self.by_ty.remove(&t)
+                .None => pass
+            _ := self.items.pop()
+            _ := self.shadows.pop()
+
+    ## The index of the outermost entry named `name`.
+    pub fn first_index(&self, name: u32) -> usize?:
+        match self.by_name.get(&name).copied():
+            .Some((first, _)) => .Some(first)
+            .None => .None
+
+    ## The index of the innermost entry named `name`, which every use of
+    ## it means.
+    pub fn last_index(&self, name: u32) -> usize?:
+        match self.by_name.get(&name).copied():
+            .Some((_, last)) => .Some(last)
+            .None => .None
+
+    pub fn contains(&self, name: u32) -> bool:
+        self.by_name.contains_key(&name)
+
+    ## The index of the first entry for the type `t`.
+    pub fn of_ty_index(&self, t: u32) -> usize?:
+        self.by_ty.get(&t).copied()
+
+tests:
+    struct E:
+        n: u32
+        t: u32
+
+    impl Entry for E:
+        fn name(&self) -> u32:
+            self.n
+
+        fn ty(&self) -> u32?:
+            .Some(self.t)
+
+    it("truncation restores the shadowed entry"):
+        let mut s: Scoped[E] = Scoped {}
+        assert_equal(s.push(E { n: 1, t: 10 }), 0)
+        _ := s.push(E { n: 2, t: 10 })
+        inner := s.len()
+        _ := s.push(E { n: 1, t: 20 })
+        assert_equal(s.last_index(1), .Some(2usize))
+        assert_equal(s.first_index(1), .Some(0usize))
+        assert_equal(s.of_ty_index(20), .Some(2usize))
+        s.truncate(inner)
+        assert_equal(s.last_index(1), .Some(0usize))
+        assert_equal(s.of_ty_index(20), .None)
+        assert_equal(s.of_ty_index(10), .Some(0usize))
+        s.truncate(1)
+        assert(!s.contains(2))
+        assert_equal(s.first_index(1), .Some(0usize))
+        s.truncate(0)
+        assert(s.len() == 0 && !s.contains(1) && s.of_ty_index(10).is_none())

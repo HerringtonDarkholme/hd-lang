@@ -1,0 +1,227 @@
+## What one unit's resolution reads from outside it: its modules, and the
+## world's answers about other modules and units (`hd_resolve::World`),
+## as the Rust driver writes them in a unit bundle
+## (`crates/hd_driver/src/resolve_trace.rs`). A question the bundle does
+## not answer is noted, and the view prints it, so it never passes as an
+## answer.
+use pkg.resolve.heads.{Def, ITEM}
+use pkg.resolve.src.Src
+use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
+
+## One module of a unit.
+pub struct ModIn:
+    pub path: string
+    pub with_tests: bool
+    pub src: Src
+    pub roots: UseRoots
+
+## The world's answers to one unit's questions.
+pub struct Answers:
+    pub unit: Map[string, string] = {}
+    pub usable: Map[string, bool] = {}
+    pub test: Map[string, bool] = {}
+    ## 0 no, 1 yes, 2 no such module.
+    pub published: Map[string, u8] = {}
+    pub outside: Map[string, string] = {}
+    pub iface: Map[string, bool] = {}
+    ## Each question asked that the bundle does not answer.
+    pub missing: List[string] = []
+
+impl Answers:
+    ## The unit of `module`, if it has one.
+    pub fn module_unit(&mut self, module: string) -> string?:
+        match self.unit.get(&module):
+            .Some(u) =>
+                if *u == "-": .None else: .Some(*u)
+            .None =>
+                self.note("unit", module)
+                .None
+
+    pub fn usable(&mut self, module: string) -> bool:
+        match self.usable.get(&module):
+            .Some(b) => *b
+            .None =>
+                self.note("usable", module)
+                false
+
+    pub fn test_only(&mut self, module: string) -> bool:
+        match self.test.get(&module):
+            .Some(b) => *b
+            .None =>
+                self.note("test", module)
+                false
+
+    pub fn published(&mut self, module: string) -> bool?:
+        match self.published.get(&module).copied():
+            .Some(0) => .Some(false)
+            .Some(1) => .Some(true)
+            .Some(_) => .None
+            .None =>
+                self.note("published", module)
+                .None
+
+    pub fn outside_source(&mut self, module: string) -> string?:
+        match self.outside.get(&module):
+            .Some(o) =>
+                if *o == "-": .None else: .Some(*o)
+            .None =>
+                self.note("outside", module)
+                .None
+
+    ## Whether the world gives unit `unit`'s interface.
+    pub fn has_iface(&mut self, unit: string) -> bool:
+        match self.iface.get(&unit):
+            .Some(b) => *b
+            .None =>
+                self.note("iface", unit)
+                false
+
+    fn note(&mut self, question: string, key: string) -> void:
+        line := "$question $key"
+        if !self.missing.contains(&line):
+            self.missing.push(line)
+
+## One unit of a bundle.
+pub struct UnitIn:
+    pub path: string
+    pub mods: List[ModIn]
+    pub answers: Answers
+
+## A frozen unit interface, as name resolution reads one
+## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
+pub struct Iface:
+    ## (module, name) to the declaration and its head kind.
+    pub exports: Map[(string, string), (Def, u8)] = {}
+    pub private: Map[(string, string), bool] = {}
+    pub loops: Map[(string, string), bool] = {}
+    pub broken: Map[(string, string), bool] = {}
+
+## The interfaces resolved so far, by unit path.
+pub struct Store:
+    pub units: Map[string, Iface] = {}
+
+## A frozen export's declaration.
+pub fn export_def(text: string) -> Def:
+    Def { text, kind: ITEM }
+
+# A cursor over a bundle's bytes.
+struct Cursor:
+    bytes: List[u8]
+    at: usize
+
+impl Cursor:
+    fn done(&self) -> bool:
+        self.at >= self.bytes.len()
+
+    # The next line, without its newline.
+    fn line(&mut self) -> string:
+        start := self.at
+        while self.at < self.bytes.len() && self.bytes[self.at] != 10:
+            self.at += 1
+        text := string::from_utf8_lossy(self.bytes.slice(start, self.at))
+        if self.at < self.bytes.len():
+            self.at += 1
+        text
+
+    # The next `n` bytes and the newline after them.
+    fn block(&mut self, n: usize) -> List[u8]:
+        end := if self.at + n > self.bytes.len(): self.bytes.len() else: self.at + n
+        out := self.bytes.slice(self.at, end)
+        self.at = end
+        if self.at < self.bytes.len() && self.bytes[self.at] == 10:
+            self.at += 1
+        out
+
+# The words of `line`, split at single spaces.
+fn words(line: string) -> List[string]:
+    let mut out: List[string] = []
+    for w in line.split(" "):
+        out.push(w)
+    out
+
+# The words of `line` from the `k`th on, joined again.
+fn rest(line: string, k: usize) -> string:
+    let at: usize = 0
+    let seen: usize = 0
+    while seen < k:
+        match line.slice(at, line.len()).find(" "):
+            .Some(i) => at += i + 1
+            .None => return ""
+        seen += 1
+    line.slice(at, line.len())
+
+## The units of one bundle, in build order.
+pub fn read_bundle(bytes: List[u8]) -> Result[List[UnitIn], string]:
+    let mut c = Cursor { bytes, at: 0 }
+    let mut units: List[UnitIn] = []
+    while !c.done():
+        line := c.line()
+        if line.is_empty():
+            continue
+        w := words(line)
+        if w[0] != "unit" || w.len() < 2:
+            return .Err("expected a unit line, found '$line'")
+        let mut mods: List[ModIn] = []
+        let mut answers = Answers {}
+        while true:
+            if c.done():
+                return .Err("unit ${w[1]}: no end line")
+            next := c.line()
+            v := words(next)
+            if v[0] == "end":
+                break
+            if v[0] == "module" && v.len() == 4:
+                let .Ok(n) = v[3].parse::[usize]() else:
+                    return .Err("bad module line '$next'")
+                source := c.block(n)
+                file := mods.len()
+                mods.push(
+                    ModIn {
+                        path: v[1],
+                        with_tests: v[2] == "1",
+                        src: Src::new(file, source),
+                        roots: UseRoots { pkg: "", base: "", floor: "" },
+                    },
+                )
+            else if v[0] == "roots" && v.len() == 6 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].roots.pkg = v[1]
+                mods[k].roots.base = v[2]
+                mods[k].roots.floor = v[3]
+                mods[k].roots.access = if v[4] == "all":
+                    ACCESS_ALL
+                else if v[4] == "unit":
+                    ACCESS_UNIT
+                else:
+                    ACCESS_NONE
+                mods[k].roots.doc_test = v[5] == "1"
+            else if v[0] == "dep" && v.len() == 3 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].roots.deps.push((v[1], v[2]))
+            else if v[0] == "dev" && v.len() == 4 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].roots.dev.push(DevDep { name: v[1], root: v[2], cyclic: v[3] == "1" })
+            else if v[0] == "ask" && v.len() >= 4:
+                key := v[2]
+                answer := rest(next, 3)
+                if v[1] == "unit":
+                    answers.unit[key] = answer
+                else if v[1] == "usable":
+                    answers.usable[key] = answer == "1"
+                else if v[1] == "test":
+                    answers.test[key] = answer == "1"
+                else if v[1] == "published":
+                    answers.published[key] = if answer == "1":
+                        1u8
+                    else if answer == "0":
+                        0u8
+                    else:
+                        2u8
+                else if v[1] == "outside":
+                    answers.outside[key] = answer
+                else if v[1] == "iface":
+                    answers.iface[key] = answer == "1"
+            else:
+                return .Err("unit ${w[1]}: unexpected line '$next'")
+        units.push(UnitIn { path: w[1], mods, answers })
+    .Ok(units)

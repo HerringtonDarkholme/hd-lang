@@ -1,0 +1,286 @@
+## Literal token decoding shared by header lowering and body checking, as
+## `crates/hd_resolve/src/literal.rs` (`lex.int.forms`, `lex.suffix.form`,
+## `lex.escape.*`): string pieces and their escapes, and the parts of a
+## number token. Every function is one pass over its token's text.
+use std.convert.TryFrom
+use pkg.resolve.src.Src
+use pkg.syntax.kind.STRING_EXPR
+use pkg.syntax.token.{STR_HEAD, STR_MID, STRING}
+
+## A decoded piece of a string token: text, or a `$name` reference.
+pub enum Piece:
+    Text(string)
+    Name(string)
+
+## A piece and its byte range in the token's undecorated text, `$`
+## included for a name. CRLF normalization and escapes move no range.
+pub struct Spanned:
+    pub piece: Piece
+    pub lo: usize
+    pub hi: usize
+
+fn is_name_start(c: char) -> bool:
+    c.is_alphabetic() || c == '_'
+
+fn is_name_char(c: char) -> bool:
+    c.is_alphanumeric() || c == '_'
+
+## Decodes a string piece's text: escapes, and `$name` references, each
+## with its range in `raw` (`decode_piece_spanned`).
+pub fn decode_piece_spanned(raw: string) -> List[Spanned]:
+    # The characters, without the carriage return of each CRLF.
+    let mut chars: List[(usize, char)] = []
+    let mut prev: (usize, char)? = .None
+    for (i, c) in raw.char_indices():
+        match prev:
+            .Some((at, p)) =>
+                if p != '\r' || c != '\n':
+                    chars.push((at, p))
+            .None => pass
+        prev = .Some((i, c))
+    match prev:
+        .Some(last) => chars.push(last)
+        .None => pass
+    let mut out: List[Spanned] = []
+    let text = ""
+    let text_start: usize = 0
+    let k: usize = 0
+    while k < chars.len():
+        let (at, c) = chars[k]
+        k += 1
+        if c == '\\':
+            if k >= chars.len():
+                continue
+            e := chars[k]._1
+            k += 1
+            if e == 'n':
+                text += "\n"
+            else if e == 't':
+                text += "\t"
+            else if e == 'r':
+                text += "\r"
+            else if e == '0':
+                text += "\u{0}"
+            else if e == 'u':
+                let hex = ""
+                if k < chars.len() && chars[k]._1 == '{':
+                    k += 1
+                    while k < chars.len():
+                        h := chars[k]._1
+                        k += 1
+                        if h == '}':
+                            break
+                        hex += "$h"
+                match scalar_of(hex):
+                    .Some(ch) => text += "$ch"
+                    .None => pass
+            else:
+                text += "$e"
+        else if c == '$' && k < chars.len() && is_name_start(chars[k]._1):
+            let name = ""
+            let end = at + 1
+            while k < chars.len() && is_name_char(chars[k]._1):
+                let (i, n) = chars[k]
+                name += "$n"
+                end = i + n.len_utf8()
+                k += 1
+            if !text.is_empty():
+                out.push(Spanned { piece: .Text(text), lo: text_start, hi: at })
+                text = ""
+            out.push(Spanned { piece: .Name(name), lo: at, hi: end })
+            text_start = end
+        else:
+            text += "$c"
+    if !text.is_empty():
+        out.push(Spanned { piece: .Text(text), lo: text_start, hi: raw.len() })
+    out
+
+## The character a `\u{...}` escape's hex digits name, if any (Rust's
+## `u32::from_str_radix(.., 16)` then `char::from_u32`): no digit, a sign,
+## a value past `u32` or no scalar value gives none.
+fn scalar_of(hex: string) -> char?:
+    if hex.is_empty():
+        return .None
+    let value: u64 = 0
+    for c in hex.chars():
+        let .Some(d) = c.to_digit(16) else:
+            return .None
+        value = value * 16 + u64(d)
+        if value > 0xFFFF_FFFF:
+            return .None
+    match char::try_from(u32(value)):
+        .Ok(ch) => .Some(ch)
+        .Err(_) => .None
+
+## The pieces of a string piece's text (`decode_piece`).
+pub fn decode_piece(raw: string) -> List[Piece]:
+    let mut out: List[Piece] = []
+    for s in decode_piece_spanned(raw):
+        out.push(s.piece)
+    out
+
+## The text with each CRLF line ending as one line feed
+## (`lex.multiline.line-feed`).
+pub fn normalize_line_endings(raw: string) -> string:
+    if raw.contains("\r\n"): raw.replace("\r\n", "\n") else: raw
+
+## The token without its leading prefix name, such as `fmt`: Rust's
+## `trim_start_matches` over alphanumeric characters and `_`.
+fn trim_prefix_name(token: string) -> string:
+    let at: usize = token.len()
+    for (i, c) in token.char_indices():
+        if !is_name_char(c):
+            at = i
+            break
+    token.slice(at, token.len())
+
+## The undecorated text of a string token and its starting byte within
+## the token (`strip_piece_offset`).
+pub fn strip_piece_offset(token: string, kind: u8) -> (string, usize):
+    let t = if kind == STR_HEAD || kind == STRING:
+        rest := trim_prefix_name(token)
+        match rest.strip_prefix("\"\"\""):
+            .Some(s) => s
+            .None =>
+                match rest.strip_prefix("\""):
+                    .Some(s) => s
+                    .None => rest
+    else:
+        match token.strip_prefix("}"):
+            .Some(s) => s
+            .None => token
+    offset := token.len() - t.len()
+    let raw = if kind == STR_HEAD || kind == STR_MID:
+        match t.strip_suffix("\${"):
+            .Some(s) => s
+            .None => t
+    else:
+        match t.strip_suffix("\"\"\""):
+            .Some(s) => s
+            .None =>
+                match t.strip_suffix("\""):
+                    .Some(s) => s
+                    .None => t
+    (raw, offset)
+
+## The text of a string token without its delimiters (`strip_piece`).
+pub fn strip_piece(token: string, kind: u8) -> string:
+    strip_piece_offset(token, kind)._0
+
+## The text of a plain string literal without interpolation or prefix, as
+## a test name (`module.testing.it.name`) or a `@must_use` message
+## (`annot.must-use.argument`); none for any other node.
+pub fn literal_text(src: &Src, n: usize) -> string?:
+    if src.kind(n) != STRING_EXPR:
+        return .None
+    toks := src.tokens(n)
+    if toks.len() != 1:
+        return .None
+    text := src.text(toks[0])
+    if src.tkind(toks[0]) != .Some(STRING) || !text.starts_with("\""):
+        return .None
+    let out = ""
+    for p in decode_piece(strip_piece(text, STRING)):
+        match p:
+            .Text(s) => out += s
+            .Name(_) => return .None
+    .Some(out)
+
+## The radix and digits of a prefixed integer literal (`lex.int.forms`):
+## the prefix letter is case-insensitive.
+pub fn radix_digits(text: string) -> (u32, string)?:
+    if text.len() < 2 || !text.starts_with("0"):
+        return .None
+    second := text.slice(1, 2)
+    let radix: u32 = if second == "x" || second == "X":
+        16
+    else if second == "b" || second == "B":
+        2
+    else if second == "o" || second == "O":
+        8
+    else:
+        return .None
+    .Some((radix, text.slice(2, text.len())))
+
+fn is_ascii_digit(b: u8) -> bool:
+    b >= 48 && b <= 57
+
+## Plain decimal digits, underscores allowed (`types.literal.int-range`).
+pub fn decimal_digits(text: string) -> bool:
+    if text.is_empty():
+        return false
+    for b in text.bytes():
+        if !is_ascii_digit(b) && b != 95:
+            return false
+    true
+
+## A number token's digits and its literal suffix (`lex.suffix.form`,
+## `lex.suffix.exponent`). Radix literals have none.
+pub fn split_suffix(text: string) -> (string, string):
+    if radix_digits(text).is_some():
+        return (text, "")
+    let mut b: List[u8] = []
+    for x in text.bytes():
+        b.push(x)
+    let i: usize = 0
+    while i < b.len() && (is_ascii_digit(b[i]) || b[i] == 95 || b[i] == 46):
+        i += 1
+    if i < b.len() && (b[i] == 101 || b[i] == 69):
+        let j = i + 1
+        if j < b.len() && (b[j] == 43 || b[j] == 45):
+            j += 1
+        if j < b.len() && is_ascii_digit(b[j]):
+            while j < b.len() && (is_ascii_digit(b[j]) || b[j] == 95):
+                j += 1
+            i = j
+    (text.slice(0, i), text.slice(i, text.len()))
+
+tests:
+    use pkg.syntax.token.STR_TAIL
+
+    fn shown(raw: string) -> List[string]:
+        let mut out: List[string] = []
+        for s in decode_piece_spanned(raw):
+            source := raw.slice(s.lo, s.hi)
+            match s.piece:
+                .Text(t) => out.push("text|$t|$source")
+                .Name(n) => out.push("name|$n|$source")
+        out
+
+    it("names keep their original UTF-8 spans through escapes and CRLF"):
+        raw := "é \$café\r\n\\\$escaped \\u{24}fake \$next"
+        assert_equal(
+            shown(raw),
+            [
+                "text|é |é ",
+                "name|café|\$café",
+                "text|\n\$escaped \$fake |\r\n\\\$escaped \\u{24}fake ",
+                "name|next|\$next",
+            ],
+        )
+
+    it("source CRLF normalizes before decoding, and an escaped CR stays"):
+        assert_equal(
+            shown("\\\r\n\$name\r\n"),
+            ["text|\n|\\\r\n", "name|name|\$name", "text|\n|\r\n"],
+        )
+        match decode_piece("\\u{d}\n")[0]:
+            .Text(t) => assert_equal(t, "\r\n")
+            .Name(_) => assert(false)
+
+    it("stripping delimiters reports the original token offset"):
+        assert_equal(strip_piece_offset("fmt\"\"\"é \$x\"\"\"", STRING), ("é \$x", 6))
+        assert_equal(strip_piece_offset("fmt\"\"\"a\${", STR_HEAD), ("a", 6))
+        assert_equal(strip_piece_offset("}b\${", STR_MID), ("b", 1))
+        assert_equal(strip_piece_offset("}c\"\"\"", STR_TAIL), ("c", 1))
+
+    it("number tokens split into digits and suffix"):
+        assert_equal(split_suffix("1_000u8"), ("1_000", "u8"))
+        assert_equal(split_suffix("1.5e-3f32"), ("1.5e-3", "f32"))
+        assert_equal(split_suffix("2e"), ("2", "e"))
+        assert_equal(split_suffix("0xFFu8"), ("0xFFu8", ""))
+        assert_equal(radix_digits("0B101"), .Some((2u32, "101")))
+        assert_equal(radix_digits("12"), .None)
+        assert(decimal_digits("1_2"))
+        assert(!decimal_digits(""))
+        assert_equal(normalize_line_endings("a\r\nb"), "a\nb")

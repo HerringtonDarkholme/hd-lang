@@ -1,0 +1,53 @@
+## The views of the resolve stage, as the Rust stage prints them for one
+## unit: `crates/hd_driver/src/resolve_trace.rs`'s `scope_view` is the
+## reference.
+##
+## - `scope`: each module's scope and `tests:` scope, row by row; the
+##   unit's exports; its private, looping and broken names; and each
+##   diagnostic's module, code and span, in report order. A world
+##   question the unit's bundle did not answer prints as an `asked` line,
+##   which the Rust view never has.
+use pkg.resolve.heads.KIND_NAMES
+use pkg.resolve.resolver.ScopeStage
+use pkg.resolve.scope.{AMBIGUOUS, ITEM, MODULE, ModuleScope, POISON, PRELUDE}
+use pkg.resolve.world.UnitIn
+
+let BINDING_NAMES: List[string] = ["item", "module", "prelude", "ambiguous", "poison"]
+let ORIGIN_NAMES: List[string] = ["own", "use", "pub-use", "prelude"]
+
+fn rows(tag: string, scope: &ModuleScope, out: &mut string) -> void:
+    for r in 0..scope.name.len():
+        b := scope.binding[r]
+        target := if b.kind == ITEM || b.kind == PRELUDE:
+            b.def
+        else if b.kind == MODULE:
+            if usize(b.value) < scope.modules.len(): scope.modules[usize(b.value)] else: "?"
+        else if b.kind == AMBIGUOUS:
+            "${b.value}"
+        else:
+            "-"
+        *out += "$tag ${scope.name[r]} ${BINDING_NAMES[usize(b.kind)]} $target ${ORIGIN_NAMES[usize(scope.origin[r])]}\n"
+
+## The `scope` view of one unit.
+pub fn scope_view(unit: &UnitIn, stage: &ScopeStage) -> string:
+    let mut out = "unit ${unit.path}\n"
+    for k in 0..unit.mods.len():
+        out += "module ${unit.mods[k].path}\n"
+        rows("scope", &stage.scopes[k].scope, &mut out)
+        match &stage.scopes[k].test_scope:
+            .Some(inner) => rows("tests", inner, &mut out)
+            .None => pass
+    for e in &stage.exports:
+        out += "export ${e.module} ${e.name} ${e.def.text} ${KIND_NAMES[usize(e.kind)]}\n"
+    for (module, name) in &stage.private_names:
+        out += "private $module $name\n"
+    for (module, name) in &stage.loop_names:
+        out += "loop $module $name\n"
+    for (module, name) in &stage.broken_names:
+        out += "broken $module $name\n"
+    for d in &stage.diags.rows:
+        module := if d.span.file < unit.mods.len(): unit.mods[d.span.file].path else: "?"
+        out += "diag $module ${d.code} ${d.span.lo} ${d.span.hi}\n"
+    for q in &stage.missing:
+        out += "asked $q\n"
+    out
