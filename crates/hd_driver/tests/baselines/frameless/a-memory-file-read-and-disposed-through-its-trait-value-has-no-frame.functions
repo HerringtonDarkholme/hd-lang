@@ -57,7 +57,6 @@ std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].at#0 [string]
 std/fs/impl FsRead for MemoryFs.read_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(usize, usize)]
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, std.fs.FileId]]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Member]
 std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
@@ -156,7 +155,6 @@ std/fs/impl Read for MemoryFile.read#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, u32]
 std/option/impl[T] T?.map#0 [usize, usize, std.text.replace_text#closure2]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [u64, *std.fs.StoredFile]
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, u64]]
 std/meta/Structure.structure tuple.structure handle 0 3#1 [std.fs.StoredFile, usize]
 std/rt.alloc/retain#0
 std/fs/impl MemoryFs.take_record#0
@@ -203,7 +201,6 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/text/impl StringBuilder.text_width#0
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity#0 [string, u32]
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.KeyRecord[std.fs.StoredFile]]
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[u64, *std.fs.StoredFile]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, u32]
 std/text/impl StringBuilder.value_new#0
 std/fs/impl MemoryFs.with_dialect#0
@@ -366,7 +363,6 @@ std/option/impl[T] T?.map#0 [usize, usize, std.text.replace_text#closure1]
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.time.Timestamp]
 std/option/impl[T] T? #2.unwrap#0 [*std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [u64, *std.fs.StoredFile]
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, string]]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0

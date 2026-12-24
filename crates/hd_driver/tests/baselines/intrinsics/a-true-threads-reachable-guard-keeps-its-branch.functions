@@ -35,11 +35,11 @@ std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [usize]
 std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
-std/rt.alloc/move_table#0
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.alloc/record#0
 std/collections.list/impl[T] Drop for ListIntoIter[T].drop#0 [usize]
+std/rt.alloc/registry_pages#0
 std/rt/unique#0 [u32]
 std/rt.alloc/adopted#0
 std/rt.alloc/unlink#0
@@ -84,7 +84,6 @@ std/format/impl Display for string.to_string#0
 std/rt.cycle/hold_room#0
 std/rt.thread/exit#adapter
 std/rt.alloc/lower_hint#0
-std/rt.alloc/publish#0
 std/rt.thread/produce#0 [u32]
 std/num/Integer.max_value#0 [usize]
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
@@ -107,7 +106,6 @@ std/rt.alloc/take#0
 std/rt.alloc/set_head#0
 std/rt.thread/free#0
 std/rt_tests.stage_case/main#2
-std/rt.alloc/owned_pages#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
@@ -160,7 +158,6 @@ std/rt.thread/new_block#0 [u32]
 std/rt.thread/end#0
 std/rt.thread/run#0 [u32]
 std/rt.cycle/defer_candidates#0
-std/rt.alloc/move_table#0
 std/rt.alloc/adopted#0
 std/rt_tests.stage_case/main#1
 std/rt.cycle/detach#0
@@ -178,7 +175,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.thread/exit#adapter
-std/rt.alloc/publish#0
 std/thread/impl[T < Send] Drop for Handle[T].drop#0 [u32]
 std/rt.thread/run#adapter
 std/rt.thread/run_here#0 [u32]

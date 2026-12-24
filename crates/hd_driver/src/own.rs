@@ -6850,7 +6850,7 @@ mod room_bytes_tests {
         let text = std::fs::read_to_string(path).expect("std's memory module");
         let limits: Vec<u64> = text
             .lines()
-            .filter_map(|l| l.strip_prefix("let ROOM_BYTES: u64 = 0x"))
+            .filter_map(|l| l.strip_prefix("pub let ROOM_BYTES: u64 = 0x"))
             .map(|hex| u64::from_str_radix(hex, 16).expect("a hexadecimal byte limit"))
             .collect();
         assert_eq!(limits, [hd_wasm::ROOM_BYTES], "std's room limit");
@@ -6867,5 +6867,21 @@ mod room_bytes_tests {
             ["ROOM_BYTES:"],
             "`room` must refuse more than ROOM_BYTES bytes, in one test"
         );
+    }
+
+    /// The allocator's owner table has an entry for each page a shared heap
+    /// may have, so `owner_entry` needs no bound check: std's
+    /// `shared_pages` is the back end's declared maximum.
+    #[test]
+    fn shared_pages_match_the_declared_heap() {
+        use hd_base::WasmTarget;
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/alloc.hd");
+        let text = std::fs::read_to_string(path).expect("std's allocator");
+        let body = format!(
+            "fn shared_pages() -> usize:\n    if word() == 8: {:#x} else: {:#x}\n",
+            hd_wasm::shared_heap_pages(WasmTarget::Wasm64),
+            hd_wasm::shared_heap_pages(WasmTarget::Wasm32),
+        );
+        assert!(text.contains(&body), "`std.rt.alloc` must have:\n{body}");
     }
 }

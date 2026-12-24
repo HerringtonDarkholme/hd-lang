@@ -549,13 +549,20 @@ fn lower_hint(page_number: usize) -> void:
 
 # The first allocation's set-up: a page for the table, whose entries mark
 # every page the heap had before as static.
+#
+# A heap among threads starts anywhere on the heap they share, and other
+# threads grow that while this one runs. So its table has an entry for
+# every page the shared heap may have, and never moves: 5 pages on Wasm32
+# and 33 on Wasm64, a page of which costs memory once an entry on it is
+# written.
 fn start() -> void:
-    at := grown(1)
+    count := if threaded(): table_pages(shared_pages()) else: 1
+    at := grown(count)
     table = at * PAGE
     heap = if threaded(): joined(heap) else: table
-    capacity = (PAGE - lists()) / word()
+    capacity = (count * PAGE - lists()) / word()
     init_classes()
-    claim(at, 1, small())
+    claim(at, count, small())
     hint = known
 
 # The first of `count` free pages next to each other, first fit; the heap
@@ -599,23 +606,28 @@ fn take(count: usize) -> usize:
 # first.
 fn extend(count: usize) -> usize:
     first := grown(count)
-    if first + count > capacity:
+    if !threaded() && first + count > capacity:
         move_table(first + count)
     claim(first, count, 0)
     first
 
+# The pages of a table with room for `entries` entries.
+@inline(.Always)
+fn table_pages(entries: usize) -> usize:
+    (lists() + word() * entries + PAGE - 1) / PAGE
+
 # Moves the table to new pages with room for twice `need` entries, and
-# frees its old page.
+# frees its old page. Only a heap that no threads share moves it.
 fn move_table(need: usize) -> void:
-    count := (lists() + 2 * word() * need + PAGE - 1) / PAGE
+    count := table_pages(2 * need)
     first := grown(count)
     copy(first * PAGE, table, lists() + word() * known)
     old := table / PAGE
-    old_count := (lists() + word() * capacity + PAGE - 1) / PAGE
-    table = if threaded(): publish(first * PAGE) else: first * PAGE
+    old_count := table_pages(capacity)
+    table = first * PAGE
     capacity = (count * PAGE - lists()) / word()
     claim(first, count, small())
-    claim(old, old_count, if threaded(): small() else: 0)
+    claim(old, old_count, 0)
     lower_hint(old)
 
 # Sets the entries of the `count` pages from `first` to `entry`, and those
@@ -634,15 +646,12 @@ fn claim(first: usize, count: usize, entry: usize) -> void:
         known = first + count
 
 # Grows the heap by `count` pages and gives the first.
-#
-# A heap that threads share grows no page past those the registry's owner
-# table covers (`owner_entry`).
 fn grown(count: usize) -> usize:
     # Page 0 holds static data, so no growth starts there.
     first := match grow(count):
         .Some(first) => first
         .None => 0
-    if first == 0 || (threaded() && first + count > owned_pages()):
+    if first == 0:
         panic_with("heap-exhausted", "an allocation does not fit the heap")
     first
 
@@ -666,7 +675,6 @@ fn panic_with(category: string, message: string) -> never:
 # 32-bit count are `shared_held`, the orphan candidates and
 # `shared_live_bytes`. On Wasm32 a record is 32 bytes.
 RECORDS := 1024
-REGISTRY_PAGES := 3
 
 # The heap word below static data that holds the registry's address, 1
 # while the first allocation makes it: bytes 12 to 16 on Wasm32, and on
@@ -689,11 +697,18 @@ fn owners() -> usize:
 fn owner_entry(at: usize, page_number: usize) -> usize:
     at + owners() + 2 * page_number
 
-# How many pages the owner table covers: 4 GiB of heap on Wasm32 and on
-# Wasm64 alike. `grown` refuses a page past them with `heap-exhausted`
-# like a heap that cannot grow (module.rt.memory.grow.none).
-fn owned_pages() -> usize:
-    (REGISTRY_PAGES * PAGE - owners()) / 2
+# The most pages a heap that threads share declares, 4 GiB on Wasm32 and
+# 16 GiB on Wasm64: `memory.grow` fails past them, so the owner table has
+# an entry for every page there can be. A test in `hd_driver` compares
+# them with the back end's.
+@inline(.Always)
+fn shared_pages() -> usize:
+    if word() == 8: 0x40000 else: 0x10000
+
+# The registry's pages: 3 on Wasm32 and 9 on Wasm64. A page of it costs
+# memory only once an entry on it is written, 2 bytes per heap page.
+fn registry_pages() -> usize:
+    (owners() + 2 * shared_pages() + PAGE - 1) / PAGE
 
 # This instance's heap: the owner of its table's first page, 0 before its
 # first allocation. It needs no storage, which a program without threads
@@ -705,7 +720,7 @@ fn me() -> usize:
 fn registry() -> usize:
     let at = atomic_load_usize(registry_word())
     if at == 0 && atomic_compare_exchange_usize(registry_word(), 0, 1) == 0:
-        at = grown(REGISTRY_PAGES) * PAGE
+        at = grown(registry_pages()) * PAGE
         atomic_store_usize(registry_word(), at)
         _ := atomic_notify(registry_word(), u32(0xffffffff))
     while at <= 1:
@@ -772,14 +787,6 @@ pub fn retire() -> void:
     store_usize(rec + 6 * word(), miss_size)
     store_usize(rec + 7 * word(), miss_end)
     atomic_store(rec, 2)
-
-# Makes `at` this heap's table, which other threads read its blocks
-# through: its first page becomes the heap's, as the table it replaces is.
-fn publish(at: usize) -> usize:
-    id := me()
-    store_u16(owner_entry(registry(), at / PAGE), u16(id))
-    atomic_store_usize(record(id) + word(), at)
-    at
 
 # `claim`'s first page to mark static: the `count` pages from `first`,
 # which this instance grew, become its heap's.

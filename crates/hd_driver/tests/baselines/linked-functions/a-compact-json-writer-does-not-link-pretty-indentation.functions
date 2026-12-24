@@ -160,7 +160,6 @@ std/text/replace_text#0
 std/encoding.serde/write_inline#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i64]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fill_slot#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 app/main/Row.structure handle 0 0#2
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[(usize, usize?), usize]]
 std/meta/Structure.structure tuple.structure handle 0 0#0 [(usize, usize?), usize]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].invalid_flatten#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/push_escaped#0
@@ -243,7 +242,6 @@ std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [(usize,
 std/encoding.serde/impl[S, W < Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i64]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].put#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/write_quoted#0
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, ()]]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].end_checked#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fill_slot#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
@@ -287,7 +285,6 @@ std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [*st
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [std.encoding.json.ObjectIndex]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [usize, bool]
 std/meta/impl[HdS, HdF] FieldRecord[HdS, HdF].fact#0 [app.main.Row, string, std.encoding.serde.Rename]
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[usize, usize]]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/text/replace_text#1
 std/encoding.json/impl Parser.value#0

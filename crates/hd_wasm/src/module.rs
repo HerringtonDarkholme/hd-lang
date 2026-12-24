@@ -72,13 +72,21 @@ pub const EMPTY: u32 = STATIC_BASE;
 const fn shared_heap(target: WasmTarget) -> MemoryType {
     MemoryType {
         minimum: 1,
-        maximum: Some(match target {
-            WasmTarget::Wasm32 => 1 << 16,
-            WasmTarget::Wasm64 => 1 << 18,
-        }),
+        maximum: Some(shared_heap_pages(target)),
         memory64: target.memory64(),
         shared: true,
         page_size_log2: None,
+    }
+}
+
+/// The most pages a shared heap declares ([`shared_heap`]). The owner table
+/// of std's allocator has an entry for each (`shared_pages` in
+/// `std.rt.alloc`); a test in `hd_driver` compares the two.
+#[must_use]
+pub const fn shared_heap_pages(target: WasmTarget) -> u64 {
+    match target {
+        WasmTarget::Wasm32 => 1 << 16,
+        WasmTarget::Wasm64 => 1 << 18,
     }
 }
 

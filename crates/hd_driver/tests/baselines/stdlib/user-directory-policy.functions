@@ -125,7 +125,6 @@ std/rt.bytes/write_unsigned_sized#0
 std/host/impl Sys for ScriptedSys.os#0
 std/text/impl string.starts_with#0
 std/host/impl Env for ScriptedEnv.get#0
-std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, string]]
 std/rt.alloc/take#0
 std/rt.alloc/set_head#0
 std/rt.checked/release_acyclic#0

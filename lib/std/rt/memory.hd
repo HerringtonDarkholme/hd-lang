@@ -405,7 +405,7 @@ impl[T] Drop for Run[T]:
 
 # The most bytes one room holds: its block's pages fit a 4 GiB heap, on
 # Wasm32 and, for now, on Wasm64 too.
-let ROOM_BYTES: u64 = 0xfffe0000
+pub let ROOM_BYTES: u64 = 0xfffe0000
 
 ## The most values of `T` that one room, and so one `List[T]` or `Buffer[T]`, holds: a longer one stops with `heap-exhausted` when it grows. A check that a length fits a list compares with this, not with `usize`'s range.
 pub fn most_values[T]() -> u64:
