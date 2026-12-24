@@ -264,7 +264,8 @@ runtime can change its representation without breaking a program.
   every load and store names its memory, and memory 0's needs no index
   byte: the Wasm is about 2% smaller, and V8's optimizing compiler takes
   less time over it.
-- **Addresses** are `i32`, unsigned (`usize` on wasm32). Address 0 is
+- **Addresses** are `usize`, unsigned: `i32` on wasm32, `i64` on wasm64
+  (`Val::pointer(target)`). Address 0 is
   null: `.None` of `Option[&T]`. The first 16 bytes are never used.
 - **Static data** starts at address 16 in page 0: string literals, the
   one empty string, immortal constants, vtables and type descriptors,

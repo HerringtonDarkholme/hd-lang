@@ -4,7 +4,8 @@
 ##
 ## - `tokens`: each token with bytes, its kind's name and its text.
 ## - `tree`: the outline of the syntax tree, one node per line, indented
-##   by depth, with its own tokens; then each diagnostic's line and code.
+##   by depth (past 64 levels it starts with `@DEPTH` instead), with its
+##   own tokens; then each diagnostic's line and code.
 ## - `lexed`: every column of the lexer's [`TokenBuf`] and every
 ##   diagnostic with its fixes, one record per line.
 ## - `skim`: the header skeleton (`hd_syntax::skim`), its hashes, code
@@ -73,6 +74,10 @@ fn span(parsed: &Parse, node: usize) -> (usize, usize):
         return (0, 0)
     (usize(parsed.tokens.start[usize(first)]), usize(parsed.tokens.end[usize(last)]))
 
+# The deepest level the tree view indents: indenting a chain of n nested
+# nodes would take n * n bytes.
+let INDENT_LEVELS: usize = 64
+
 # The tree view, as `hd_testkit::stages::tree` over a whole file: a node
 # with one child of its own span and no token of its own, or one with an
 # empty span, shows only what is under it. The walk is a stack.
@@ -95,7 +100,10 @@ fn tree(parsed: &Parse) -> string:
         )
         child_depth := if passes: depth else: depth + 1
         if !passes:
-            out += "  ".repeat(depth)
+            if depth > INDENT_LEVELS:
+                out += "@$depth "
+            else:
+                out += "  ".repeat(depth)
             out += KIND_NAMES[usize(parsed.tree.kind[node])]
             if direct.len() > 0:
                 out += " "

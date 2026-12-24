@@ -216,16 +216,17 @@ check keys, so it cannot reuse an unchecked result.
   Checker, runtime, incremental, and standard-library tests are under
   `crates/hd_driver/tests/`.
 - The self-hosted compiler's stages are the `selfhost/` hd package
-  (#3384). `cargo test -p hd_driver --features wasmtime --test selfhost`
-  builds each stage once in release to `.cwasm`, runs it once over every
-  stage case and every `.hd` file of `lib/std`, `spec/conformance`,
-  `tools` and `examples`, and over 4,008 generated lexer inputs, and
-  compares its output byte for byte with the Rust stage's view
-  (`hd_testkit::stages::whole_view`: `tokens`, `tree`, and `lexed`, every
-  lexer column and diagnostic). A mismatch fails unless
+  (#3384). `cargo test -p hd_driver --test selfhost` builds each stage
+  once in release and runs it on Node (with `--features wasmtime`, as in
+  CI, as a `.cwasm` on Wasmtime), once over every stage case and every
+  `.hd` file of `lib/std`, `spec/conformance`, `tools` and `examples`. It
+  compares the output byte for byte with the Rust stage's views, which
+  `STAGES` in `tests/selfhost.rs` lists. The syntax stage also reads 4,008
+  generated lexer inputs. A stage whose front end isn't ported yet reads
+  what the Rust compiler recorded for it. A mismatch fails unless
   `selfhost/KNOWN_MISMATCHES.tsv` names its issue; `-- --report` prints
-  the counts and times, and the two lexers' times on the largest files,
-  without failing. `HD_STAGE_ONLY` filters the corpus by path prefix
+  the counts and times without failing, and on Wasmtime the two lexers'
+  times on the largest files. `HD_STAGE_ONLY` filters the corpus by path prefix
   (`generated/` names the generated inputs).
 - CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
   `hd_command/tests/all/run.rs`; documented programs remain in `../examples/`.

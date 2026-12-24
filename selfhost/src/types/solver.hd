@@ -1,5 +1,5 @@
 ## The trait solver: a port of `hd_types::solver`'s `Search`, its memos
-## and its entry point (§6, §7 and §8 of `crates/hd_types/DESIGN.md`).
+## and its entry point (§6, §7 and §8 of `crates/hd_check/DESIGN.md`).
 ##
 ## [`Solver.solve`] answers one goal in a body's context. As in rustc's
 ## next solver, a goal is canonicalized first ([`canonicalize`]) and
