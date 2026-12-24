@@ -1,0 +1,1082 @@
+## Use resolution and module scopes for one unit: the scope stage of
+## `crates/hd_resolve/src/lower.rs`'s `build_unit` (`scope_stage`), before
+## any header is lowered.
+##
+## Design. A `pub use` has one successor, so the export walk follows a
+## chain once and memoizes every link: each link is walked once per unit,
+## and a loop is found by the link it returns to (`visiting`). rustc's
+## `ImportResolver` and rust-analyzer's `DefMap` collector instead rerun
+## every unresolved import until none changes, O(imports x rounds); hd's
+## grammar has no glob import, so no round can add a name another needs,
+## and one walk per chain is the whole fixpoint. Cost: O(heads + use names
+## + links) per unit, plus one world question per name a use binds.
+use pkg.resolve.diag.Diags
+use pkg.resolve.heads.{
+    BINDING,
+    Def,
+    Head,
+    IMPL,
+    broken_names,
+    child,
+    decl_kind,
+    head_name_span,
+    heads,
+    item_def,
+    module_def,
+    ITEM as ITEM_PATH,
+}
+use pkg.resolve.known.{TEST_PRELUDE, prelude_rows, seeds}
+use pkg.resolve.scope.{
+    AMBIGUOUS,
+    Binding,
+    FROM_PRELUDE,
+    ITEM,
+    MODULE,
+    ModuleScope,
+    NO_ROW,
+    OWN,
+    POISON,
+    PRELUDE,
+    PUB_USE,
+    USE,
+    item,
+    poison,
+}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.uses.{
+    ABOVE_ROOT,
+    CYCLIC_TEST,
+    ROOT_OK,
+    STD_ONLY,
+    TEST_ONLY,
+    UNKNOWN_DEPENDENCY,
+    UNKNOWN_ROOT,
+    UseDecl,
+    UseName,
+    test_use_decls,
+    use_decls,
+}
+use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn, export_def}
+use pkg.syntax.kind.IMPL_DECL
+
+## What an export lookup gives: the declaration and its head kind, or
+## the code of why the module gives no such name.
+@derive(Eq, Debug)
+pub enum Res:
+    Found(def: Def, kind: u8)
+    Failed(code: string)
+
+## The work counters of one unit's resolution, for the tests that bound
+## it: export walk steps, one per link followed.
+pub struct Work:
+    pub links: usize = 0
+
+pub struct Resolver:
+    pub unit: string
+    pub world: Answers
+    ## The unit's own modules, and every module a `pub use` names.
+    module_keys: Map[string, bool] = {}
+    ## Each own top-level declaration by (module, name): its definition,
+    ## kind and whether it is public.
+    own: Map[(string, string), (Def, u8, bool)] = {}
+    ## Own declarations in first-seen order, for the name index.
+    own_order: List[(string, string)] = []
+    broken: Map[(string, string), bool] = {}
+    broken_order: List[(string, string)] = []
+    pub_uses: Map[(string, string), (string, string)] = {}
+    memo: Map[(string, string), Res] = {}
+    visiting: Map[(string, string), bool] = {}
+    loops_reported: Map[string, bool] = {}
+    pub work: Work = Work {}
+
+## Each module's scope and its `tests:` scope.
+pub struct ModScopes:
+    pub scope: ModuleScope
+    pub test_scope: ModuleScope?
+
+## An export of the unit: module, name, declaration and head kind.
+pub struct Export:
+    pub module: string
+    pub name: string
+    pub def: Def
+    pub kind: u8
+
+## What the scope stage gives for one unit (`ScopeStage`).
+pub struct ScopeStage:
+    pub scopes: List[ModScopes]
+    pub exports: List[Export]
+    pub private_names: List[(string, string)]
+    pub loop_names: List[(string, string)]
+    pub broken_names: List[(string, string)]
+    pub diags: Diags
+    pub work: Work
+    ## The world questions the bundle did not answer.
+    pub missing: List[string]
+
+fn found(r: &Res) -> bool:
+    match r:
+        .Found(_, _) => true
+        .Failed(_) => false
+
+fn failed_with(r: &Res, code: string) -> bool:
+    match r:
+        .Found(_, _) => false
+        .Failed(c) => c == code
+
+fn use_origin(u: &UseDecl) -> u8:
+    if u.public: PUB_USE else: USE
+
+fn local_of(g: &UseName) -> string:
+    match g.alias:
+        .Some(a) => a
+        .None => g.name
+
+impl Resolver:
+    ## A resolver over the unit's heads and `pub use` links.
+    fn new(
+        unit: &mut UnitIn,
+        all_heads: &List[List[Head]],
+        all_uses: &List[List[UseDecl]],
+        store: &Store,
+    ) -> Resolver:
+        let mut r = Resolver { unit: unit.path, world: Answers {} }
+        r.world = unit.answers.clone()
+        for k in 0..unit.mods.len():
+            m := &unit.mods[k]
+            r.module_keys[m.path] = true
+            for name in broken_names(&m.src):
+                key := (m.path, name)
+                if !r.broken.contains_key(&key):
+                    r.broken[key] = true
+                    r.broken_order.push(key)
+            for h in &all_heads[k]:
+                if h.kind == IMPL:
+                    continue
+                if h.local.is_none() && h.test.is_none():
+                    key := (m.path, h.name)
+                    if !r.own.contains_key(&key):
+                        r.own[key] = (h.def, h.kind, h.public)
+                        r.own_order.push(key)
+            for s in seeds(m.path):
+                key := (m.path, s.name)
+                if !r.own.contains_key(&key):
+                    r.own[key] = (item_def(m.path, s.name), s.kind, true)
+                    r.own_order.push(key)
+        for k in 0..unit.mods.len():
+            path := unit.mods[k].path
+            for u in &all_uses[k]:
+                for (local, module, name) in r.reexports(store, path, u):
+                    r.module_keys[module] = true
+                    r.pub_uses[(path, local)] = (module, name)
+        r
+
+    fn module_exists(&mut self, module: string) -> bool:
+        self.world.usable(module)
+
+    fn is_own_unit(&mut self, module: string) -> bool:
+        self.world.module_unit(module) == .Some(self.unit)
+
+    ## What `module` exports as `name`, following this unit's own `pub use`
+    ## chains once each and memoizing every link.
+    fn export(&mut self, store: &Store, module0: string, name0: string) -> Res:
+        let module = module0
+        let name = name0
+        let mut chain: List[(string, string)] = []
+        let result = Res.Failed("")
+        while true:
+            let .Some(f) = self.world.module_unit(module) else:
+                result = .Failed("unknown-module")
+                break
+            if !self.world.usable(module):
+                result = .Failed("unknown-module")
+                break
+            if f != self.unit:
+                if self.world.has_iface(f):
+                    result = frozen(store, f, module, name)
+                else if self.world.test_only(module):
+                    result = .Failed("test-only-use")
+                else:
+                    result = .Failed("unknown-module")
+                break
+            if !self.module_keys.contains_key(&module):
+                result = .Failed("unknown-import")
+                break
+            key := (module, name)
+            match self.memo.get(&key):
+                .Some(hit) =>
+                    result = *hit
+                    break
+                .None => pass
+            match self.own.get(&key).copied():
+                .Some((def, kind, public)) =>
+                    result = if public: .Found(def, kind) else: .Failed("private-import")
+                    self.memo[key] = result
+                    break
+                .None => pass
+            let .Some((next, next_name)) = self.pub_uses.get(&key).copied() else:
+                result = .Failed(
+                    if self.broken.contains_key(&key): "syntax-error" else: "unknown-import"
+                )
+                self.memo[key] = result
+                break
+            if self.visiting.contains_key(&key):
+                result = .Failed("re-export-loop")
+                break
+            self.visiting[key] = true
+            self.work.links += 1
+            chain.push(key)
+            module = next
+            name = next_name
+        for key in chain:
+            self.memo[key] = result
+            _ := self.visiting.remove(&key)
+        result
+
+    ## The `pub use` cycle reachable from `key`, in a canonical order, if
+    ## following the chain returns to a link it passed.
+    fn export_cycle(&self, key: (string, string)) -> List[(string, string)]?:
+        let at = key
+        let mut seen: Map[(string, string), usize] = {}
+        let mut chain: List[(string, string)] = []
+        while chain.len() <= self.pub_uses.len():
+            match seen.get(&at).copied():
+                .Some(start) =>
+                    let mut cycle = chain.slice(start, chain.len())
+                    cycle.sort()
+                    return .Some(cycle)
+                .None => pass
+            seen[at] = chain.len()
+            let .Some(next) = self.pub_uses.get(&at).copied() else:
+                return .None
+            chain.push(at)
+            at = next
+        .None
+
+    ## Reports a re-export loop once per cycle. A loop through another
+    ## unit was reported when its interface was built.
+    fn report_loop(&mut self, diags: &mut Diags, span: Span, module: string, name: string) -> void:
+        if !self.is_own_unit(module):
+            return
+        let fresh = true
+        if self.module_keys.contains_key(&module):
+            match self.export_cycle((module, name)):
+                .Some(cycle) =>
+                    let mut parts: List[string] = []
+                    for (m, n) in &cycle:
+                        parts.push("$m $n")
+                    k := parts.join(",")
+                    fresh = !self.loops_reported.contains_key(&k)
+                    self.loops_reported[k] = true
+                .None => pass
+        if fresh:
+            diags.error("re-export-loop", span, "re-export loop through `$name`")
+
+    ## The names `u` exports from its module `importer`: the grouped names
+    ## of a `pub use`, each as (local name, module, declared name).
+    fn reexports(
+        &mut self,
+        store: &Store,
+        importer: string,
+        u: &UseDecl,
+    ) -> List[(string, string, string)]:
+        let mut out: List[(string, string, string)] = []
+        let .Some(group) = &u.group else:
+            return out
+        if !u.public:
+            return out
+        module := u.module()
+        for g in group:
+            child_path := "$module.${g.name}"
+            keep := if module == importer:
+                !self.module_exists(child_path)
+            else:
+                self.declares(store, module, g.name) || !self.module_exists(child_path)
+            if keep:
+                out.push((local_of(g), module, g.name))
+        out
+
+    ## Whether `module` declares `name`: a head of this unit's own module,
+    ## or an export of another unit's frozen interface.
+    fn declares(&mut self, store: &Store, module: string, name: string) -> bool:
+        if self.is_own_unit(module):
+            return self.module_keys.contains_key(&module) && self.own.contains_key(&(module, name))
+        found(&self.export(store, module, name))
+
+# A frozen interface's answer for (`module`, `name`).
+fn frozen(store: &Store, unit: string, module: string, name: string) -> Res:
+    let .Some(i) = store.units.get(&unit) else:
+        return .Failed("unknown-import")
+    key := (module, name)
+    match i.exports.get(&key).copied():
+        .Some((def, kind)) => .Found(def, kind)
+        .None =>
+            if i.private.contains_key(&key):
+                .Failed("private-import")
+            else if i.loops.contains_key(&key):
+                .Failed("re-export-loop")
+            else if i.broken.contains_key(&key):
+                .Failed("syntax-error")
+            else:
+                .Failed("unknown-import")
+
+## The message and code of a use-root failure.
+pub fn use_root_diagnostic(error: u8, path: &List[string]) -> (string, string):
+    dep := if path.len() > 1: path[1] else: ""
+    first := if path.is_empty(): "" else: path[0]
+    if error == ABOVE_ROOT:
+        return ("unknown-module", "the path goes above the root")
+    if error == UNKNOWN_DEPENDENCY:
+        return ("unknown-module", "`dep.$dep` names no dependency of this package")
+    if error == UNKNOWN_ROOT:
+        return (
+            "unknown-module",
+            "`$first` is no use root; a path starts with `pkg`, `std`, `dep`, `self` or `super`",
+        )
+    if error == TEST_ONLY:
+        return (
+            "test-only-use",
+            "`dep.$dep` is a dev dependency, which only test code may use; to use it here, run `hd remove $dep`, then `hd add $dep PATH@VERSION` to put it in [dependencies]",
+        )
+    if error == CYCLIC_TEST:
+        return (
+            "cyclic-test-dependency",
+            "`dep.$dep` depends on this package, so a unit test may not use it; use it from an integration test under tests/",
+        )
+    let mut first3: List[string] = []
+    for k in 0..path.len():
+        if k < 3:
+            first3.push(path[k])
+    (
+        "std-only-use",
+        "`${first3.join(".")}` is a runtime module, which only the standard library may use",
+    )
+
+## The message of a missing module (`missing_module_diagnostic`).
+fn missing_module(r: &mut Resolver, u: &UseDecl, module: string) -> string:
+    let written = u.doc_test
+    for s in module.split("."):
+        if s == "\$tests" || s == "\$tasks":
+            written = true
+    path := if written: u.written_path else: module
+    let message = "no module named `$path`"
+    if u.doc_test && u.written_root == "pkg":
+        message += "; doc tests see only library modules, not the executable's declarations"
+    match r.world.outside_source(module):
+        .Some(file) => message += "; found `$file` at the package root; modules live under `src/`"
+        .None => pass
+    message
+
+fn bind_item(scope: &mut ModuleScope, name: string, def: Def, origin: u8, row: u32) -> void:
+    scope.bind(name, item(def.text), origin, row)
+
+fn bind_poison(scope: &mut ModuleScope, name: string, origin: u8, row: u32) -> void:
+    scope.bind(name, poison(), origin, row)
+
+## Poisons every name a whole `use` would have bound.
+fn poison_use(scope: &mut ModuleScope, u: &UseDecl, row: u32) -> void:
+    match &u.group:
+        .Some(group) =>
+            for g in group:
+                bind_poison(scope, local_of(g), use_origin(u), row)
+        .None =>
+            if !u.path.is_empty():
+                last := u.path[u.path.len() - 1]
+                local := match u.alias:
+                    .Some(a) => a
+                    .None => last
+                bind_poison(scope, local, use_origin(u), row)
+
+# What already binds a name a `use` would import: `NO_ROW` for a
+# declaration of the module, else the earlier use's row.
+fn imported_elsewhere(scope: &ModuleScope, local: string, b: &Binding, module: string?) -> u32?:
+    let .Some(row) = scope.row(local) else:
+        return .None
+    at := usize(row)
+    prev := scope.binding[at]
+    origin := scope.origin[at]
+    if origin == FROM_PRELUDE:
+        return .None
+    bound := if origin == OWN: NO_ROW else: scope.use_row[at]
+    same := if prev.kind == MODULE:
+        match module:
+            .Some(m) =>
+                usize(prev.value) < scope.modules.len() && scope.modules[usize(prev.value)] == m
+            .None => false
+    else if prev.kind == ITEM:
+        match module:
+            .Some(_) => false
+            .None => prev == *b
+    else:
+        true
+    if same: .None else: .Some(bound)
+
+# The written path of what `u` binds as `name`.
+fn imported_path(u: &UseDecl, name: string) -> string:
+    match &u.group:
+        .Some(group) =>
+            for g in group:
+                if local_of(g) == name:
+                    return "${u.written_path}.${g.name}"
+            u.written_path
+        .None => u.written_path
+
+# Reports `u`, at `span`, which imports `name` that `bound` already binds
+# to something else (`names.module.unique`), with a fix-it that imports
+# it under its module's name when it has no alias.
+fn report_reimport(
+    uses: &List[UseDecl],
+    bound: u32,
+    u: &UseDecl,
+    span: Span,
+    name: string,
+    rename: (Span, string)?,
+    diags: &mut Diags,
+) -> void:
+    msg := if bound == NO_ROW:
+        "`$name` is declared in this module; import `${imported_path(u, name)}` under another name"
+    else:
+        earlier := if usize(bound) < uses.len(): imported_path(&uses[usize(bound)], name) else: ""
+        "`$name` already names `$earlier`, imported by an earlier `use`; import one of them under another name"
+    diags.error("duplicate-module-name", span, msg)
+    let .Some((at, written)) = rename else:
+        return
+    path := imported_path(u, name)
+    home := match path.rfind("."):
+        .Some(i) => path.slice(0, i)
+        .None => path
+    segment := match home.rfind("."):
+        .Some(i) => home.slice(i + 1, home.len())
+        .None => home
+    let alias = ""
+    upper_first := match name.chars().next():
+        .Some(c) => c >= 'A' && c <= 'Z'
+        .None => false
+    if upper_first:
+        let first = true
+        for ch in segment.chars():
+            if ch == '_':
+                first = false
+                continue
+            alias += if first: "$ch".upper() else: "$ch"
+            first = false
+        alias += name
+    else:
+        alias = "${segment}_$name"
+    diags.add_fix("import it as `$alias`", false, at, "$written as $alias")
+
+## What the user reads when `module` does not give `name` to an import.
+fn export_failure(code: string, name: string, module: string) -> string:
+    if code == "private-import":
+        return "'$name' is private to module '$module'"
+    if code == "unknown-module":
+        return "no module named '$module'"
+    if code == "re-export-loop":
+        return "re-export loop through `$name`"
+    if code == "test-only-use":
+        return "`$module` is test-only code, which only test code may use"
+    "module '$module' declares no '$name'"
+
+# Reports `code` at `span` for the `name` that `module` does not export.
+# The std import hint of `unknown-import` (#2746) comes with the import
+# index (#3384 milestone 5); its code and span are these.
+fn report_export(code: string, name: string, module: string, span: Span, diags: &mut Diags) -> void:
+    diags.error(code, span, export_failure(code, name, module))
+
+# The written form of the first `k` segments of `u`'s absolute path.
+fn written_prefix(u: &UseDecl, k: usize) -> string:
+    let mut written: List[string] = []
+    for s in u.written_path.split("."):
+        written.push(s)
+    if k + written.len() >= u.path.len():
+        keep := k + written.len() - u.path.len()
+        if keep >= 1 && keep <= written.len():
+            return written.slice(0, keep).join(".")
+    u.path.slice(0, k).join(".")
+
+## Whether module `importer` is `parent` or one of its descendants.
+fn within(importer: string, parent: string) -> bool:
+    importer == parent || importer.starts_with(parent + ".")
+
+## Whether a module path is a package root, or a root of tests or tasks.
+fn is_root_path(parent: string) -> bool:
+    match parent.rfind("."):
+        .Some(i) => parent.slice(i + 1, parent.len()).starts_with("\$")
+        .None => true
+
+# The subtree a child of `parent` is visible in without a re-export.
+fn private_scope(parent: string) -> string:
+    if is_root_path(parent):
+        return match parent.find("."):
+            .Some(i) => parent.slice(0, i)
+            .None => parent
+    parent
+
+# The number of segments of the shortest prefix of `path` that names a
+# module `importer` may not name (`hd_project::hidden_prefix`).
+fn hidden_prefix(r: &mut Resolver, importer: string, path: &List[string]) -> usize?:
+    let prefix = ""
+    for k in 0..path.len():
+        parent := prefix
+        if k > 0:
+            prefix += "."
+        prefix += path[k]
+        if k == 0 || within(importer, private_scope(parent)):
+            continue
+        if r.world.published(prefix) == .Some(false):
+            return .Some(k + 1)
+    .None
+
+# Reports `u` when its path names a module `importer` may not name
+# (`module.vis.parent`), with a fix-it through the parent when the parent
+# re-exports each declaration the use names.
+fn report_private(
+    r: &mut Resolver,
+    store: &Store,
+    importer: string,
+    u: &UseDecl,
+    diags: &mut Diags,
+) -> void:
+    let .Some(k) = hidden_prefix(r, importer, &u.path) else:
+        return
+    hidden := written_prefix(u, k)
+    parent := written_prefix(u, k - 1)
+    owner := u.path.slice(0, k - 1).join(".")
+    let hint = ""
+    if !is_root_path(owner) && !r.module_exists(owner):
+        child_name := u.path[k - 1]
+        hint = "; `$parent` is a directory without `mod.hd`: add one with `pub use self.{$child_name}`"
+    diags.error(
+        "private-module",
+        u.span,
+        "`$hidden` is a child module of `$parent`, which does not re-export it, so only `$parent` and the modules below it may use it$hint",
+    )
+    match reexported_path(r, store, u, k, parent):
+        .Some(path) =>
+            shown := match &u.group:
+                .Some(group) =>
+                    let mut names: List[string] = []
+                    for g in group:
+                        names.push(g.name)
+                    "$path.{${names.join(", ")}}"
+                .None => path
+            diags.add_fix("use `$shown`, which `$parent` re-exports", true, u.path_span, path)
+        .None => pass
+
+fn reexported_path(
+    r: &mut Resolver,
+    store: &Store,
+    u: &UseDecl,
+    k: usize,
+    parent: string,
+) -> string?:
+    owner := u.path.slice(0, k - 1).join(".")
+    let declaring = ""
+    let mut written: List[string] = []
+    match &u.group:
+        .Some(group) =>
+            declaring = u.module()
+            for g in group:
+                written.push(g.name)
+        .None =>
+            if r.module_exists(u.module()):
+                return .None
+            if u.path.is_empty():
+                return .None
+            declaring = u.path.slice(0, u.path.len() - 1).join(".")
+            written.push(u.path[u.path.len() - 1])
+    for name in &written:
+        if r.module_exists("$declaring.$name"):
+            return .None
+        let .Found(d, _) = r.export(store, declaring, *name) else:
+            return .None
+        let .Found(via, _) = r.export(store, owner, *name) else:
+            return .None
+        if d != via:
+            return .None
+    if u.group.is_none() && written.len() == 1:
+        return .Some("$parent.${written[0]}")
+    .Some(parent)
+
+# A grouped name `g` of `u` names a child module that declares no such
+# name: a `pub use` in that module re-exports the child; anything else is
+# an error.
+fn reexport_child(
+    importer: string,
+    scope: &mut ModuleScope,
+    diags: &mut Diags,
+    u: &UseDecl,
+    g: &UseName,
+    row: u32,
+) -> void:
+    local := local_of(g)
+    module := u.module()
+    if !u.public:
+        path := written_prefix(u, u.path.len())
+        diags.error(
+            "unknown-import",
+            g.span,
+            "`$path` declares no `${g.name}`; `${g.name}` is its child module, which `use $path.${g.name}` names",
+        )
+    else if module != importer:
+        diags.error(
+            "private-module",
+            g.span,
+            "only `$module` may re-export its child module `${g.name}`; a module re-exports only its own children",
+        )
+    else:
+        return
+    bind_poison(scope, local, use_origin(u), row)
+
+## Binds the names of `uses` in `scope`, and reports each use that names
+## nothing, whose names stay quiet (poisoned).
+fn bind_uses(
+    r: &mut Resolver,
+    store: &Store,
+    importer: string,
+    scope: &mut ModuleScope,
+    uses: &List[UseDecl],
+    diags: &mut Diags,
+) -> void:
+    for k in 0..uses.len():
+        row := u32(k)
+        u := &uses[k]
+        module := u.module()
+        if u.broken:
+            poison_use(scope, u, row)
+            continue
+        if u.root_error != ROOT_OK:
+            let (code, msg) = use_root_diagnostic(u.root_error, &u.path)
+            diags.error(code, u.span, msg)
+            poison_use(scope, u, row)
+            continue
+        report_private(r, store, importer, u, diags)
+        match &u.group:
+            .Some(group) =>
+                if !r.module_exists(module):
+                    diags.error("unknown-module", u.span, missing_module(r, u, module))
+                    poison_use(scope, u, row)
+                    continue
+                for g in group:
+                    child_path := "$module.${g.name}"
+                    own := u.public && module == importer && r.module_exists(child_path)
+                    result := r.export(store, module, g.name)
+                    if (
+                        own
+                        || (failed_with(&result, "unknown-import") && r.module_exists(child_path))
+                    ):
+                        reexport_child(importer, scope, diags, u, g, row)
+                        continue
+                    local := local_of(g)
+                    match result:
+                        .Found(d, _) =>
+                            b := item(d.text)
+                            match imported_elsewhere(scope, local, &b, .None):
+                                .Some(first) =>
+                                    let rename: (Span, string)? = if g.alias.is_none():
+                                        .Some((g.span, g.name))
+                                    else:
+                                        .None
+                                    report_reimport(uses, first, u, g.span, local, rename, diags)
+                                    continue
+                                .None => pass
+                            bind_item(scope, local, d, use_origin(u), row)
+                        .Failed(code) =>
+                            if code == "re-export-loop":
+                                r.report_loop(diags, g.span, module, g.name)
+                            else if code != "syntax-error":
+                                report_export(code, g.name, module, g.span, diags)
+                            bind_poison(scope, local, use_origin(u), row)
+            .None =>
+                if u.path.is_empty():
+                    continue
+                last := u.path[u.path.len() - 1]
+                parent := u.path.slice(0, u.path.len() - 1).join(".")
+                local := match u.alias:
+                    .Some(a) => a
+                    .None => last
+                let as_decl: Res? = .None
+                if !parent.is_empty():
+                    e := r.export(store, parent, last)
+                    if found(&e):
+                        as_decl = .Some(e)
+                if r.module_exists(module):
+                    if as_decl.is_some():
+                        diags.error(
+                            "ambiguous-import",
+                            u.span,
+                            "'$last' names both the module '$last' and a declaration of module '${u.written_root}'; rename one",
+                        )
+                        bind_poison(scope, local, use_origin(u), row)
+                        continue
+                    as_module := Binding { kind: MODULE, value: 0xFFFFFFFF, def: "" }
+                    match imported_elsewhere(scope, local, &as_module, .Some(module)):
+                        .Some(first) =>
+                            let rename: (Span, string)? = if u.alias.is_none():
+                                .Some((u.path_span, u.written_path))
+                            else:
+                                .None
+                            report_reimport(uses, first, u, u.span, local, rename, diags)
+                            continue
+                        .None => pass
+                    idx := u32(scope.modules.len())
+                    scope.modules.push(module)
+                    scope.bind(local, Binding { kind: MODULE, value: idx, def: "" }, USE, row)
+                else if as_decl.is_some():
+                    let .Some(.Found(d, _)) = as_decl else:
+                        continue
+                    b := item(d.text)
+                    match imported_elsewhere(scope, local, &b, .None):
+                        .Some(first) =>
+                            let rename: (Span, string)? = if u.alias.is_none():
+                                .Some((u.path_span, u.written_path))
+                            else:
+                                .None
+                            report_reimport(uses, first, u, u.span, local, rename, diags)
+                            continue
+                        .None => pass
+                    bind_item(scope, local, d, USE, row)
+                else if parent.is_empty() || !r.module_exists(parent):
+                    missing := if parent.is_empty(): module else: parent
+                    diags.error("unknown-module", u.span, missing_module(r, u, missing))
+                    bind_poison(scope, local, use_origin(u), row)
+                else:
+                    let code = "unknown-import"
+                    match r.export(store, parent, last):
+                        .Failed(c) => code = c
+                        .Found(_, _) => pass
+                    if code == "re-export-loop":
+                        r.report_loop(diags, u.span, parent, last)
+                    else if code != "syntax-error":
+                        report_export(code, last, parent, u.span, diags)
+                    bind_poison(scope, local, use_origin(u), row)
+
+## Binds each prelude name `scope` leaves free, and reports each own
+## declaration that shadows one (`module.prelude.no-shadow`).
+fn prelude(
+    r: &mut Resolver,
+    store: &Store,
+    m: &ModIn,
+    hs: &List[Head],
+    uses: &List[UseDecl],
+    scope: &mut ModuleScope,
+    diags: &mut Diags,
+) -> void:
+    test_module := r.world.test_only(m.path)
+    let mut rows = prelude_rows(m.path)
+    if test_module:
+        for t in &TEST_PRELUDE:
+            rows.push(t.clone())
+    for i in 0..rows.len():
+        module := rows[i]._0
+        list := &rows[i]._1
+        if !r.module_exists(module):
+            continue
+        for name in list:
+            let .Found(d, _) = r.export(store, module, *name) else:
+                continue
+            match scope.lookup(*name):
+                .None => bind_item(scope, *name, d, FROM_PRELUDE, NO_ROW)
+                .Some(b) =>
+                    if !(b.kind == ITEM && b.def == d.text):
+                        diags.error(
+                            "prelude-name-shadow",
+                            shadow_span(m, hs, uses, scope, *name),
+                            "`$name` shadows a prelude name",
+                        )
+            # A local type declaration is subject to the same rule.
+            for h in hs:
+                if h.name == *name && h.local.is_some() && h.kind != IMPL:
+                    diags.error(
+                        "prelude-name-shadow",
+                        m.src.span(h.node),
+                        "`$name` shadows a prelude name",
+                    )
+    if test_module:
+        return
+    for i in 0..TEST_PRELUDE.len():
+        if m.path == TEST_PRELUDE[i]._0:
+            continue
+        for name in &TEST_PRELUDE[i]._1:
+            for h in hs:
+                if h.name == *name && h.local.is_none() && h.test.is_none():
+                    diags.error(
+                        "prelude-name-shadow",
+                        m.src.span(h.node),
+                        "`$name` shadows a prelude name",
+                    )
+
+# Where a name that shadows a prelude name is bound: at its use, else at
+# its declaration, else the whole file.
+fn shadow_span(
+    m: &ModIn,
+    hs: &List[Head],
+    uses: &List[UseDecl],
+    scope: &ModuleScope,
+    name: string,
+) -> Span:
+    match scope.row(name):
+        .Some(row) =>
+            use_row := scope.use_row[usize(row)]
+            if usize(use_row) < uses.len():
+                u := &uses[usize(use_row)]
+                match &u.group:
+                    .Some(group) =>
+                        for g in group:
+                            if local_of(g) == name:
+                                return g.span
+                        return u.span
+                    .None => return u.span
+        .None => pass
+    for h in hs:
+        if h.name == name && h.local.is_none() && h.test.is_none():
+            return m.src.span(h.node)
+    m.src.root_span()
+
+## One module's scope: its own declarations, its broken names, its seeds,
+## its uses, then the prelude.
+fn scope_of(
+    r: &mut Resolver,
+    store: &Store,
+    m: &ModIn,
+    hs: &List[Head],
+    uses: &List[UseDecl],
+    diags: &mut Diags,
+) -> ModuleScope:
+    let mut scope = ModuleScope::new()
+    for h in hs:
+        if h.kind != IMPL && h.local.is_none() && h.test.is_none():
+            bind_item(&mut scope, h.name, h.def, OWN, NO_ROW)
+    for name in broken_names(&m.src):
+        if scope.lookup(name).is_none():
+            bind_poison(&mut scope, name, OWN, NO_ROW)
+    for s in seeds(m.path):
+        if scope.lookup(s.name).is_none():
+            bind_item(&mut scope, s.name, item_def(m.path, s.name), OWN, NO_ROW)
+    bind_uses(r, store, m.path, &mut scope, uses, diags)
+    prelude(r, store, m, hs, uses, &mut scope, diags)
+    scope
+
+## The scope inside a module's `tests:` block: the module's scope with
+## the block's items and uses nested in it.
+fn test_scope_of(
+    r: &mut Resolver,
+    store: &Store,
+    m: &ModIn,
+    hs: &List[Head],
+    scope: &ModuleScope,
+    uses: &List[UseDecl],
+    diags: &mut Diags,
+) -> ModuleScope:
+    let mut inner = ModuleScope::new()
+    for h in hs:
+        if h.test.is_none() || h.local.is_some() || h.kind == IMPL:
+            continue
+        span := m.src.span(h.node)
+        if h.public:
+            diags.error(
+                "public-test-item",
+                span,
+                "`${h.name}` is an item of a `tests:` block, which cannot be `pub`",
+            )
+        match scope.row(h.name):
+            .Some(row) =>
+                o := scope.origin[usize(row)]
+                if o == OWN || o == USE || o == PUB_USE:
+                    diags.error(
+                        "duplicate-module-name",
+                        span,
+                        "the module already declares `${h.name}` outside its `tests:` block",
+                    )
+                    continue
+            .None => pass
+        if inner.lookup(h.name).is_some():
+            diags.error(
+                "duplicate-module-name",
+                span,
+                "`${h.name}` is already declared in the `tests:` block",
+            )
+            continue
+        bind_item(&mut inner, h.name, h.def, OWN, NO_ROW)
+    for u in uses:
+        if u.public:
+            diags.error("public-test-item", u.span, "a use of a `tests:` block cannot be `pub`")
+    bind_uses(r, store, m.path, &mut inner, uses, diags)
+    scope.overlay(&inner)
+
+# Each module's public declaration and re-export names, in order.
+fn public_names(
+    r: &mut Resolver,
+    store: &Store,
+    unit: &UnitIn,
+    all_uses: &List[List[UseDecl]],
+) -> List[List[string]]:
+    # Each module's index in `lists`, so each name is one probe.
+    let mut at: Map[string, usize] = {}
+    let mut lists: List[List[string]] = []
+    for key in &r.own_order:
+        let (module, name) = *key
+        let .Some((_, _, public)) = r.own.get(key).copied() else:
+            continue
+        if public:
+            k := match at.get(&module).copied():
+                .Some(k) => k
+                .None =>
+                    at[module] = lists.len()
+                    lists.push([])
+                    lists.len() - 1
+            lists[k].push(name)
+    let mut out: List[List[string]] = []
+    for k in 0..unit.mods.len():
+        path := unit.mods[k].path
+        let mut names: List[string] = match at.get(&path).copied():
+            .Some(i) => lists[i].clone()
+            .None => []
+        for u in &all_uses[k]:
+            for (local, _, _) in r.reexports(store, path, u):
+                names.push(local)
+        out.push(names)
+    out
+
+## The scope stage of one unit (`hd_resolve::lower::scope_stage`).
+pub fn scope_stage(unit: &mut UnitIn, store: &Store) -> ScopeStage:
+    let mut all_heads: List[List[Head]] = []
+    let mut all_uses: List[List[UseDecl]] = []
+    for m in &unit.mods:
+        all_heads.push(heads(&m.src, m.path, m.with_tests))
+        all_uses.push(use_decls(&m.src, &m.roots))
+    let mut r = Resolver::new(unit, &all_heads, &all_uses, store)
+    let mut diags = Diags::new()
+    let mut scopes: List[ModScopes] = []
+    let mut test_diags = Diags::new()
+    for k in 0..unit.mods.len():
+        m := &unit.mods[k]
+        let mut scoping = Diags::new()
+        scope := scope_of(&mut r, store, m, &all_heads[k], &all_uses[k], &mut scoping)
+        diags.append(scoping)
+        let test_scope: ModuleScope? = if m.with_tests:
+            uses := test_use_decls(&m.src, &m.roots)
+            .Some(test_scope_of(&mut r, store, m, &all_heads[k], &scope, &uses, &mut test_diags))
+        else:
+            .None
+        scopes.push(ModScopes { scope, test_scope })
+    # Every module's `tests:` diagnostics follow every module's own.
+    diags.append(test_diags)
+    r.memo.clear()
+    # The exports, and the public names whose chain loops.
+    let mut exports: List[Export] = []
+    let mut loop_names: List[(string, string)] = []
+    let mut seen: Map[(string, string), bool] = {}
+    publics := public_names(&mut r, store, unit, &all_uses)
+    for k in 0..unit.mods.len():
+        m := &unit.mods[k]
+        for name in &publics[k]:
+            key := (m.path, *name)
+            if seen.contains_key(&key):
+                continue
+            seen[key] = true
+            match r.export(store, m.path, *name):
+                .Found(def, kind) => exports.push(Export { module: m.path, name: *name, def, kind })
+                .Failed(code) =>
+                    if code == "re-export-loop":
+                        loop_names.push(key)
+                        let span = m.src.root_span()
+                        for u in &all_uses[k]:
+                            if u.public:
+                                span = u.span
+                                break
+                        r.report_loop(&mut diags, span, m.path, *name)
+    exports.sort_by_key(fn(e): (e.module, e.name))
+    loop_names.sort()
+    let mut private_names: List[(string, string)] = []
+    for key in &r.own_order:
+        match r.own.get(key).copied():
+            .Some((_, _, public)) =>
+                if !public:
+                    private_names.push(*key)
+            .None => pass
+    private_names.sort()
+    let mut broken: List[(string, string)] = []
+    for key in &r.broken_order:
+        if !r.own.contains_key(key):
+            broken.push(*key)
+    broken.sort()
+    ScopeStage {
+        scopes,
+        exports,
+        private_names,
+        loop_names,
+        broken_names: broken,
+        diags,
+        work: r.work,
+        missing: r.world.missing,
+    }
+
+## The frozen interface a dependent unit reads of a resolved one.
+pub fn iface_of(stage: &ScopeStage) -> Iface:
+    let mut i = Iface {}
+    for e in &stage.exports:
+        i.exports[(e.module, e.name)] = (export_def(e.def.text), e.kind)
+    for key in &stage.private_names:
+        i.private[*key] = true
+    for key in &stage.loop_names:
+        i.loops[*key] = true
+    for key in &stage.broken_names:
+        i.broken[*key] = true
+    i
+
+tests:
+    use pkg.resolve.uses.UseRoots
+    use pkg.resolve.world.{Answers, ModIn, Store, UnitIn}
+
+    # A unit of `n` modules `app.m0` to `app.m{n-1}`, each `pub use`-ing
+    # `x` from the next; the last declares it, or with `looping` re-exports
+    # it from `app.m0`.
+    fn chain(n: usize, looping: bool) -> UnitIn:
+        let mut mods: List[ModIn] = []
+        let mut answers = Answers {}
+        for k in 0..n:
+            path := "app.m$k"
+            last := k + 1 == n
+            text := if last && !looping:
+                "pub fn x() -> void: pass\n"
+            else if last:
+                "pub use pkg.m0.{x}\n"
+            else:
+                "pub use pkg.m${k + 1}.{x}\n"
+            let mut bytes: List[u8] = []
+            for b in text.bytes():
+                bytes.push(b)
+            mods.push(
+                ModIn {
+                    path,
+                    with_tests: false,
+                    src: Src::new(k, bytes),
+                    roots: UseRoots { pkg: "app", base: path, floor: "app" },
+                },
+            )
+            answers.unit[path] = "app"
+            answers.usable[path] = true
+            answers.usable["$path.x"] = false
+            answers.test[path] = false
+        UnitIn { path: "app", mods, answers }
+
+    it("a chain of n re-exports takes a linear number of link steps"):
+        for n in [2usize, 16, 128]:
+            let mut unit = chain(n, false)
+            stage := scope_stage(&mut unit, &Store {})
+            assert(stage.work.links <= 2 * n, reason="$n modules took ${stage.work.links} links")
+            assert_equal(stage.exports.len(), n)
+            assert_equal(stage.exports[0].def.text, "app/m${n - 1}/x")
+            assert_equal(stage.diags.rows.len(), 0)
+
+    it("a loop of n re-exports is reported once and takes a linear number of link steps"):
+        for n in [2usize, 16, 128]:
+            let mut unit = chain(n, true)
+            stage := scope_stage(&mut unit, &Store {})
+            assert(stage.work.links <= 2 * n, reason="$n modules took ${stage.work.links} links")
+            assert_equal(stage.loop_names.len(), n)
+            let loops: usize = 0
+            for d in &stage.diags.rows:
+                if d.code == "re-export-loop":
+                    loops += 1
+            assert_equal(loops, 1)

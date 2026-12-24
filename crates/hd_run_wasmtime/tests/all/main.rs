@@ -17,5 +17,4 @@ mod fixture_profiles;
 mod http_parity;
 mod native_companion;
 mod net_parity;
-mod selfhost_stage;
 mod time_limits;

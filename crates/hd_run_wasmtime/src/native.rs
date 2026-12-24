@@ -390,8 +390,168 @@ impl std::error::Error for Unregistered {}
 /// in `handles`. The companion generates one per trait; it downcasts
 /// `provider` to the trait object it registered, or for a handle trait to
 /// the one a result returned.
-pub type Dispatch =
-    fn(provider: &mut dyn Any, method: usize, args: &[u8], handles: &mut Handles) -> Dispatched;
+///
+/// `borrowed` holds the local references the call lends the provider
+/// (`module.host.package.native-references`), in parameter order.
+pub type Dispatch = fn(
+    provider: &mut dyn Any,
+    method: usize,
+    args: &[u8],
+    borrowed: &mut Borrowed<'_>,
+    handles: &mut Handles,
+) -> Dispatched;
+
+/// The local references a call lends its native provider
+/// (`module.host.package.native-references`): each the bytes of a `&T` or
+/// `&mut T` of a number, or of a list of numbers, in the guest heap, as
+/// the call's import passed them. The companion's dispatch takes each
+/// once, as `&[T]` or `&mut [T]` (`&T` or `&mut T` for one number), whose
+/// lifetime ends with the call: the borrow checker keeps a provider from
+/// holding one after it returns.
+pub struct Borrowed<'a> {
+    spans: Vec<Option<HeapSpan<'a>>>,
+}
+
+/// One lent reference's bytes.
+pub(crate) enum HeapSpan<'a> {
+    Shared(&'a [u8]),
+    Mut(&'a mut [u8]),
+}
+
+/// A number a lent reference may point to: its bytes in the guest heap
+/// are a valid value at any bit pattern, so a span of them is a slice of
+/// it once its address is a multiple of its size.
+pub trait HeapNumber: Copy + sealed::Sealed + 'static {}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+macro_rules! lent_numbers {
+    ($($t:ty),*) => {$(
+        impl sealed::Sealed for $t {}
+        impl HeapNumber for $t {}
+    )*};
+}
+lent_numbers!(i8, i16, i32, i64, u8, u16, u32, u64, f32, f64);
+
+impl<'a> Borrowed<'a> {
+    /// A call that lends nothing.
+    #[must_use]
+    pub fn none() -> Borrowed<'static> {
+        Borrowed { spans: Vec::new() }
+    }
+
+    pub(crate) fn new(spans: Vec<HeapSpan<'a>>) -> Self {
+        Self {
+            spans: spans.into_iter().map(Some).collect(),
+        }
+    }
+
+    fn take(&mut self, k: usize) -> HostResult<HeapSpan<'a>> {
+        self.spans
+            .get_mut(k)
+            .and_then(Option::take)
+            .ok_or_else(|| HostError(format!("package host: no lent reference {k}")))
+    }
+
+    /// Lent reference `k`, a `&List[T]`, as the slice of its elements.
+    ///
+    /// # Errors
+    /// A `host-contract` failure when the call lent no such shared
+    /// reference, or its address is not a multiple of `T`'s size.
+    pub fn slice<T: HeapNumber>(&mut self, k: usize) -> HostResult<&'a [T]> {
+        match self.take(k)? {
+            HeapSpan::Shared(bytes) => cast(bytes),
+            HeapSpan::Mut(bytes) => cast_mut(bytes).map(|s| &*s),
+        }
+    }
+
+    /// Lent reference `k`, a `&mut List[T]`, as the slice of its
+    /// elements, which the provider writes in place.
+    ///
+    /// # Errors
+    /// As [`Self::slice`], and when the reference is not `&mut`.
+    pub fn slice_mut<T: HeapNumber>(&mut self, k: usize) -> HostResult<&'a mut [T]> {
+        match self.take(k)? {
+            HeapSpan::Mut(bytes) => cast_mut(bytes),
+            HeapSpan::Shared(_) => Err(HostError(format!(
+                "package host: lent reference {k} is not mutable"
+            ))),
+        }
+    }
+
+    /// Lent reference `k`, a `&T` of one number.
+    ///
+    /// # Errors
+    /// As [`Self::slice`], and when it does not hold one `T`.
+    pub fn one<T: HeapNumber>(&mut self, k: usize) -> HostResult<&'a T> {
+        one(self.slice(k)?)
+    }
+
+    /// Lent reference `k`, a `&mut T` of one number.
+    ///
+    /// # Errors
+    /// As [`Self::slice_mut`], and when it does not hold one `T`.
+    pub fn one_mut<T: HeapNumber>(&mut self, k: usize) -> HostResult<&'a mut T> {
+        match self.slice_mut(k)? {
+            [x] => Ok(x),
+            _ => Err(HostError(
+                "package host: a lent number of another size".into(),
+            )),
+        }
+    }
+}
+
+fn one<T>(s: &[T]) -> HostResult<&T> {
+    match s {
+        [x] => Ok(x),
+        _ => Err(HostError(
+            "package host: a lent number of another size".into(),
+        )),
+    }
+}
+
+/// The guest heap holds little-endian numbers, which a slice of a
+/// multi-byte number reads in place only on a little-endian host.
+fn endian<T>() -> HostResult<()> {
+    if cfg!(target_endian = "big") && size_of::<T>() > 1 {
+        return Err(HostError(
+            "package host: a lent reference of multi-byte numbers needs a little-endian host"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+fn misaligned() -> HostError {
+    HostError("package host: a misaligned lent reference".into())
+}
+
+#[allow(unsafe_code)]
+fn cast<T: HeapNumber>(bytes: &[u8]) -> HostResult<&[T]> {
+    endian::<T>()?;
+    // SAFETY: every bit pattern is a valid `T` (`HeapNumber`), and
+    // `align_to` keeps the elements at `T`'s alignment.
+    let (head, body, tail) = unsafe { bytes.align_to::<T>() };
+    if head.is_empty() && tail.is_empty() {
+        Ok(body)
+    } else {
+        Err(misaligned())
+    }
+}
+
+#[allow(unsafe_code)]
+fn cast_mut<T: HeapNumber>(bytes: &mut [u8]) -> HostResult<&mut [T]> {
+    endian::<T>()?;
+    // SAFETY: as `cast`; any `T` written back is valid bytes too.
+    let (head, body, tail) = unsafe { bytes.align_to_mut::<T>() };
+    if head.is_empty() && tail.is_empty() {
+        Ok(body)
+    } else {
+        Err(misaligned())
+    }
+}
 
 /// One root provider: its trait's nominal identity, its import module, the
 /// generated trait object (`Box<dyn Trait>`, boxed again as `Any`), and its

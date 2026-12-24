@@ -1,0 +1,9 @@
+[package]
+name = "native_refs"
+
+[host]
+"main.Lend" = "provider.ts"
+
+[capabilities]
+Console = true
+"pkg.main.Lend" = true

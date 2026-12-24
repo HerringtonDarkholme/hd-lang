@@ -1019,6 +1019,18 @@ pub fn host_slot(
     );
     for (pt, c) in params.iter().zip(codecs) {
         let vals = layout::vals(pool, env, *pt)?;
+        // A local reference a package host method lends its native
+        // provider is its address, and a sequence's length through
+        // `AsSpan`, as a C reference is (`c_slot`,
+        // `module.host.package.native-references`).
+        if let Some(param) = lent_param(input, *pt) {
+            args.push(match param {
+                hd_host_abi::c::Param::List { .. } => HostArg::Span(span_of(input, *pt)?),
+                _ => HostArg::Scalar(Val::I32),
+            });
+            types.push(*pt);
+            continue;
+        }
         args.push(match *c {
             // A parameter with no values passes nothing.
             Codec::Void => {
@@ -1173,30 +1185,7 @@ pub fn c_slot(
                 args.push(HostArg::Scalar(one(*pt)?));
             }
             Param::Str => args.extend([HostArg::Scalar(Val::I32), HostArg::Scalar(Val::I32)]),
-            Param::List { .. } => {
-                // A sequence crosses through `AsSpan`, lending its span
-                // (`module.boundary.sequence`); hd_mono's
-                // note_boundary_value recorded its instances.
-                let span = match pool.get(*pt) {
-                    TyData::Ref { inner, .. } => {
-                        let collected = &input.collected.boundary;
-                        let s = layout::strip_newtype(pool, env, inner);
-                        collected
-                            .get(&inner)
-                            .or_else(|| collected.get(&s))
-                            .and_then(|c| c.seq.as_ref()?.span.as_ref())
-                            .map(|[base, len]| [base.key, len.key])
-                    }
-                    _ => None,
-                };
-                let Some(span) = span else {
-                    return Err(hd_base::NotImplemented::bug(
-                        hd_base::Stage::Emit,
-                        "a C list parameter without its `AsSpan` instances",
-                    ));
-                };
-                args.push(HostArg::Span(span));
-            }
+            Param::List { .. } => args.push(HostArg::Span(span_of(input, *pt)?)),
         }
     }
     let module = format!("hd:{key}");
@@ -1248,6 +1237,85 @@ pub fn c_slot(
         area,
         counts: Box::new(counts),
         res,
+    })
+}
+
+/// The `AsSpan` instances through which reference `t` to a sequence
+/// lends its elements (`module.boundary.sequence`): `hd_mono`'s
+/// `note_boundary_value` recorded them for each host parameter.
+fn span_of(input: &Input<'_>, t: Ty) -> StageResult<[hd_base::Hash128; 2]> {
+    let (pool, env) = (input.pool, input.env);
+    let span = match pool.get(t) {
+        TyData::Ref { inner, .. } => {
+            let collected = &input.collected.boundary;
+            let s = layout::strip_newtype(pool, env, inner);
+            collected
+                .get(&inner)
+                .or_else(|| collected.get(&s))
+                .and_then(|c| c.seq.as_ref()?.span.as_ref())
+                .map(|[base, len]| [base.key, len.key])
+        }
+        _ => None,
+    };
+    span.ok_or_else(|| {
+        hd_base::NotImplemented::bug(
+            hd_base::Stage::Emit,
+            "a lent list parameter without its `AsSpan` instances",
+        )
+    })
+}
+
+/// The C number of `t`, when it is a number type.
+fn num_of(input: &Input<'_>, t: Ty) -> Option<hd_host_abi::c::Num> {
+    use hd_host_abi::c::Num;
+    let s = layout::strip_newtype(input.pool, input.env, t);
+    Some(match input.pool.get(s) {
+        TyData::Prim(p) => match p {
+            Prim::I8 => Num::I8,
+            Prim::I16 => Num::I16,
+            Prim::I32 => Num::I32,
+            Prim::I64 => Num::I64,
+            Prim::U8 => Num::U8,
+            Prim::U16 => Num::U16,
+            Prim::U32 => Num::U32,
+            Prim::U64 => Num::U64,
+            Prim::Usize => Num::Usize,
+            Prim::F32 => Num::F32,
+            Prim::F64 => Num::F64,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// The row of host parameter `t` when it is a local reference a package
+/// host method lends its provider (`module.host.package.native-references`):
+/// a `&` or `&mut` of a number, or of a sequence of numbers that crosses
+/// through `AsSpan`. The checker admits no other local reference in a
+/// host method's parameters (`hd_check` header `lent_param`).
+fn lent_param(input: &Input<'_>, t: Ty) -> Option<hd_host_abi::c::Param> {
+    use hd_host_abi::c::Param;
+    let TyData::Ref {
+        inner,
+        mutable,
+        counted: false,
+    } = input.pool.get(t)
+    else {
+        return None;
+    };
+    if let Some(num) = num_of(input, inner) {
+        return Some(Param::Ref { num, mutable });
+    }
+    let collected = &input.collected.boundary;
+    let s = layout::strip_newtype(input.pool, input.env, inner);
+    let seq = collected
+        .get(&inner)
+        .or_else(|| collected.get(&s))
+        .and_then(|c| c.seq.as_ref())?;
+    seq.span.as_ref()?;
+    Some(Param::List {
+        num: num_of(input, seq.elem)?,
+        mutable,
     })
 }
 
@@ -2981,7 +3049,10 @@ pub fn package_method(
                         .get(index + 1)
                         .cloned()
                         .unwrap_or_else(|| "_".into()),
-                    value: package_value(input, t, &mut Binders::new())?,
+                    value: match lent_param(input, t) {
+                        Some(param) => hd_host_abi::schema::Value::Lent(param),
+                        None => package_value(input, t, &mut Binders::new())?,
+                    },
                 })
             })
             .collect::<StageResult<_>>()?,

@@ -9,6 +9,8 @@ pub mod context_map;
 pub mod lookup;
 pub mod part_sets;
 pub mod pool;
+#[cfg(feature = "testing")]
+pub mod replay;
 pub mod sealed;
 pub mod solver;
 pub mod unify;

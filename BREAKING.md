@@ -29,6 +29,21 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- The Rust companion `NAME.host.rs` that `hd build --engine wasmtime`
+  writes now passes a call's borrowed references to each generated
+  `dispatch_*` function, as `borrowed: &mut Borrowed<'_>` before
+  `handles`. A copy of an older companion kept in an embedder's crate
+  stops compiling against `hd_run_wasmtime`. Rerun `hd build --engine
+  wasmtime` and copy the new companion; its provider traits are
+  unchanged. A hand-written dispatch adds the parameter:
+
+  ```rust
+  // before
+  fn dispatch(p: &mut dyn Any, m: usize, args: &[u8], h: &mut Handles) -> Dispatched
+  // after
+  fn dispatch(p: &mut dyn Any, m: usize, args: &[u8], _b: &mut Borrowed<'_>, h: &mut Handles) -> Dispatched
+  ```
+
 - A derived `Serialize.regular()` can now return `true` for a record with
   distinct renamed fields. Code that used a `false` result to detect field
   annotations should inspect the field facts instead. Encoded keys stay

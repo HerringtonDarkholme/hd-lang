@@ -321,6 +321,7 @@ companion!(recursive, "recursive-type");
 companion!(self_handle, "self-returning-handle");
 companion!(union, "union");
 companion!(failing, "failures");
+companion!(lent, "native-references");
 
 struct Service;
 
@@ -520,6 +521,55 @@ fn a_map_crosses_in_its_entry_order() {
         vec![("pkg.main.Surface", provider(p), map::dispatch_Surface)]
     });
     assert_eq!(run.stdout, "3 z=26;b=20;a=10; 10\n");
+}
+
+/// The Rust twin of `host-binding-native-references`'s JS provider: each
+/// lent reference is a borrow of guest memory for the call
+/// (`module.host.package.native-references`).
+struct Lend;
+
+impl lent::Lend for Lend {
+    fn read(&mut self, n: &i64) -> HostResult<i64> {
+        Ok(*n * 2)
+    }
+
+    fn bump(&mut self, n: &mut u16) -> HostResult<()> {
+        *n += 1;
+        Ok(())
+    }
+
+    fn sum(&mut self, data: &[u8]) -> HostResult<i32> {
+        Ok(data.iter().map(|b| i32::from(*b)).sum())
+    }
+
+    fn fill(&mut self, into: &mut [i32]) -> HostResult<()> {
+        into[0] = i32::try_from(into.len()).expect("a short list");
+        into[1] = -1;
+        Ok(())
+    }
+
+    fn total(&mut self, words: &[u32]) -> HostResult<u32> {
+        Ok(words.iter().sum())
+    }
+
+    fn double(&mut self, words: &mut [f64]) -> HostResult<()> {
+        for w in words {
+            *w *= 2.0;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn lent_references_are_borrowed_and_written_in_place() {
+    let run = parity("native-references", "native_refs", || {
+        let p: Box<dyn lent::Lend> = Box::new(Lend);
+        vec![("pkg.main.Lend", provider(p), lent::dispatch_Lend)]
+    });
+    assert_eq!(
+        run.stdout,
+        "read -10000000000, bump 42, sum 6, total 60\nfill 3 -1 7, double 1.0 3.0\n"
+    );
 }
 
 struct Probe;

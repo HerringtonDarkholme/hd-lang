@@ -13,14 +13,18 @@ use hd_intern::{PathKind, PathTable, ShardedInterner};
 
 use crate::pool::{
     ConstValue, FnDeps, Inputs, InternPool, ParamRef, Prim, RowData, RowId, RowParamRef, Ty,
-    TyData, TyList,
+    TyData, TyList, Types,
 };
 
 const NONE: u32 = u32::MAX;
 
 /// Collects the rows of one blob's tables.
 pub struct TableWriter<'a> {
-    pool: &'a InternPool,
+    pool: Types<'a>,
+    /// Whether a type may hold inference variables and canonical
+    /// placeholders ([`TableWriter::with_variables`]): a body's replay
+    /// recording, never a cache entry.
+    variables: bool,
     paths: &'a PathTable,
     syms: &'a ShardedInterner,
     path_rows: Vec<(u32, PathId)>,
@@ -54,7 +58,7 @@ pub struct TableWriter<'a> {
 #[must_use]
 pub fn with_parts(pool: &InternPool, t: Ty) -> Vec<Ty> {
     let mut parts = Vec::new();
-    nested_parts(pool, &HashMap::default(), t, &mut parts);
+    nested_parts(pool.types(), &HashMap::default(), t, &mut parts);
     std::iter::once(t)
         .chain(parts.into_iter().map(|p| p.0))
         .collect()
@@ -63,7 +67,7 @@ pub fn with_parts(pool: &InternPool, t: Ty) -> Vec<Ty> {
 /// Pushes the parts of `t` not `written` yet, unexpanded, in the order
 /// [`TableWriter::ty_row`] writes them: not a row's keys or a trait
 /// value's bindings, which it writes in a content order of their own.
-fn nested_parts(pool: &InternPool, written: &HashMap<u32, u32>, t: Ty, out: &mut Vec<(Ty, bool)>) {
+fn nested_parts(pool: Types<'_>, written: &HashMap<u32, u32>, t: Ty, out: &mut Vec<(Ty, bool)>) {
     let mut push = |p: Ty| {
         if !written.contains_key(&p.0) {
             out.push((p, false));
@@ -110,7 +114,7 @@ fn nested_parts(pool: &InternPool, written: &HashMap<u32, u32>, t: Ty, out: &mut
 }
 
 /// Type-row tags.
-mod tag {
+pub(crate) mod tag {
     pub const PRIM: u8 = 0;
     pub const NEVER: u8 = 1;
     pub const POISON: u8 = 2;
@@ -144,13 +148,43 @@ mod tag {
     /// A type the reader supplies, by its position in the list both sides
     /// hold ([`super::TableWriter::knowing`], [`super::Tables::read_knowing`]).
     pub const KNOWN: u8 = 32;
+    /// An inference variable, `[number]`, in a replay recording only
+    /// ([`super::TableWriter::with_variables`]).
+    pub const INFER: u8 = 33;
+    /// A canonical placeholder below the markers, `[index]`, in a replay
+    /// recording only.
+    pub const CANON: u8 = 34;
 }
 
 impl<'a> TableWriter<'a> {
     #[must_use]
     pub fn new(pool: &'a InternPool, paths: &'a PathTable, syms: &'a ShardedInterner) -> Self {
+        Self::over(pool.types(), false, paths, syms)
+    }
+
+    /// A writer whose types may hold a body's inference variables and
+    /// canonical placeholders, each a row of its number (`INFER`,
+    /// `CANON`): the tables of a unifier replay recording
+    /// ([`crate::replay`]), which [`Tables::read_variables`] reads into a
+    /// body's local pool. A cache entry never holds one.
+    #[must_use]
+    pub fn with_variables(
+        types: Types<'a>,
+        paths: &'a PathTable,
+        syms: &'a ShardedInterner,
+    ) -> Self {
+        Self::over(types, true, paths, syms)
+    }
+
+    fn over(
+        pool: Types<'a>,
+        variables: bool,
+        paths: &'a PathTable,
+        syms: &'a ShardedInterner,
+    ) -> Self {
         Self {
             pool,
+            variables,
             paths,
             syms,
             path_rows: Vec::new(),
@@ -311,7 +345,7 @@ impl<'a> TableWriter<'a> {
         for k in &d.keys {
             let mut tmp = TableWriter {
                 hashed: self.hashed,
-                ..TableWriter::new(self.pool, self.paths, self.syms)
+                ..TableWriter::over(self.pool, self.variables, self.paths, self.syms)
             };
             let at = tmp.ty(*k)?;
             let mut w = Writer::default();
@@ -482,7 +516,7 @@ impl<'a> TableWriter<'a> {
                     inputs.word(suspends),
                 ];
                 // A dependency map follows as its lifetimes, inputs first.
-                if let Some((ins, outs)) = self.pool.types().deps_of(deps) {
+                if let Some((ins, outs)) = self.pool.deps_of(deps) {
                     words.push(crate::word(ins.len()));
                     words.extend_from_slice(ins);
                     words.extend_from_slice(outs);
@@ -546,6 +580,9 @@ impl<'a> TableWriter<'a> {
             }
             // A monomorphized body's marker argument: a finished type.
             TyData::Canon(i) if i >= crate::CANON_MARKERS => self.row(tag::MARKER, &[i]),
+            // A replay recording's variables, by number.
+            TyData::Infer(v) if self.variables => self.row(tag::INFER, &[v.raw()]),
+            TyData::Canon(i) if self.variables => self.row(tag::CANON, &[i]),
             // A cache entry holds finished types: inference variables are
             // solved before a body's facts are written, and the solver's
             // canonical variables live only in its memo keys.
@@ -591,6 +628,10 @@ pub struct Tables {
     pub syms: Vec<Symbol>,
     /// Type rows: a type, or a list for `LIST` rows.
     pub rows: Vec<u32>,
+    /// Each row's tag, for a replay recording's tables only
+    /// ([`Tables::read_variables`]): a type, a list and a row are numbered
+    /// apart, so a replay tells them apart by tag. Empty otherwise.
+    pub tags: Vec<u8>,
 }
 
 impl Tables {
@@ -633,6 +674,29 @@ impl Tables {
         paths: &PathTable,
         syms: &ShardedInterner,
         known: &[Ty],
+    ) -> Option<Tables> {
+        Self::read_in(r, pool.types(), paths, syms, known, false)
+    }
+
+    /// Reads the tables of a replay recording
+    /// ([`TableWriter::with_variables`]) into `types`, whose local pool
+    /// takes the rows that hold a variable.
+    pub fn read_variables(
+        r: &mut Reader<'_>,
+        types: Types<'_>,
+        paths: &PathTable,
+        syms: &ShardedInterner,
+    ) -> Option<Tables> {
+        Self::read_in(r, types, paths, syms, &[], true)
+    }
+
+    fn read_in(
+        r: &mut Reader<'_>,
+        pool: Types<'_>,
+        paths: &PathTable,
+        syms: &ShardedInterner,
+        known: &[Ty],
+        variables: bool,
     ) -> Option<Tables> {
         // Each body carries its own tables. Reserve from the bounded
         // counts and reuse the word buffer across type rows.
@@ -745,9 +809,9 @@ impl Tables {
                             let (ins, outs) = rest.split_at_checked(n as usize)?;
                             if outs.is_empty() {
                                 let open: Vec<bool> = ins.iter().map(|&x| x != 0).collect();
-                                pool.types().fn_deps_open(&open)
+                                pool.fn_deps_open(&open)
                             } else {
-                                pool.types().fn_deps(ins, outs)
+                                pool.fn_deps(ins, outs)
                             }
                         }
                         None => FnDeps::NONE,
@@ -813,11 +877,22 @@ impl Tables {
                     pool.intern_ty(&TyData::Canon(i)).0
                 }
                 tag::KNOWN => known.get(*words.first()? as usize)?.0,
+                tag::INFER if variables => {
+                    pool.intern_ty(&TyData::Infer(hd_base::InferVar::from_raw(*words.first()?)))
+                        .0
+                }
+                tag::CANON if variables => {
+                    let i = Some(*words.first()?).filter(|&i| i < crate::CANON_MARKERS)?;
+                    pool.intern_ty(&TyData::Canon(i)).0
+                }
                 tag::ROW_TY => pool.intern_ty(&TyData::Row(RowId(row(0)?))).0,
                 tag::CONTEXT => pool.intern_ty(&TyData::Context(RowId(row(0)?))).0,
                 _ => return None,
             };
             t.rows.push(v);
+            if variables {
+                t.tags.push(tg);
+            }
         }
         r.ok().then_some(t)
     }

@@ -1,0 +1,13 @@
+pub use self.{
+    canon,
+    context_map,
+    intern,
+    matching,
+    part_sets,
+    pool,
+    replay,
+    unify,
+    view,
+    walk_memo,
+    wire,
+}

@@ -790,12 +790,12 @@ impl Parser<'_> {
             self.complete(marker, SyntaxKind::DataField);
             return;
         }
-        if public {
-            // grammar.data.embedded.no-pub
-            let at = self.pos() - 1;
-            self.error_at(Code::SyntaxError, at, "an embedded field takes no 'pub'");
-        }
         if matches!(self.current(), Some(TokenKind::Ident)) {
+            if public {
+                // grammar.data.embedded.no-pub
+                let at = self.pos() - 1;
+                self.error_at(Code::SyntaxError, at, "an embedded field takes no 'pub'");
+            }
             self.ty();
             self.complete(marker, SyntaxKind::EmbeddedField);
             return;

@@ -772,7 +772,8 @@ fn init_steps(
     } else {
         ck.b.close_block(blk, None, Ty::VOID, NodeIdx::NONE)
     };
-    let body = ck.finish_body(root)?;
+    // The checker's box goes here, before `diags` is borrowed again.
+    let body = { ck }.finish_body(root)?;
     if matches!(top, TopLevel::Module | TopLevel::Entry) {
         // An empty ambient row does not reject a locally supplied scope.
         // Only the initializer's own operations are constrained here;

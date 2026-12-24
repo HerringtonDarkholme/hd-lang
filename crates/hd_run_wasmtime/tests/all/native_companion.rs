@@ -820,16 +820,24 @@ fn every_root_trait_of_a_companion_gets_a_setter() {
     // A suspending `()` method's ready answer is empty; a suspending
     // `never` method can only stay pending.
     let mut window: Box<dyn std::any::Any> = Box::new(Box::new(Window) as Box<dyn forms::Surface3>);
-    let Ok(native::Answer::Ready(empty)) =
-        forms::dispatch_Surface3(window.as_mut(), 1, &[], &mut native::Handles::default())
-    else {
+    let Ok(native::Answer::Ready(empty)) = forms::dispatch_Surface3(
+        window.as_mut(),
+        1,
+        &[],
+        &mut native::Borrowed::none(),
+        &mut native::Handles::default(),
+    ) else {
         panic!("`flush` answers at once")
     };
     assert!(empty.is_empty());
     let mut screen: Box<dyn std::any::Any> = Box::new(Box::new(Screen) as Box<dyn forms::Surface>);
-    let Ok(native::Answer::Pending(_)) =
-        forms::dispatch_Surface(screen.as_mut(), 2, &[], &mut native::Handles::default())
-    else {
+    let Ok(native::Answer::Pending(_)) = forms::dispatch_Surface(
+        screen.as_mut(),
+        2,
+        &[],
+        &mut native::Borrowed::none(),
+        &mut native::Handles::default(),
+    ) else {
         panic!("`halt` stays pending")
     };
     let Err(missing) = forms::Bindings::builder().surface(Screen).build() else {
@@ -1186,7 +1194,13 @@ fn dispatch_values(
     method: usize,
     args: &[u8],
 ) -> Result<Vec<u8>, native::Failure> {
-    match values::dispatch_Values(provider, method, args, &mut native::Handles::default())? {
+    match values::dispatch_Values(
+        provider,
+        method,
+        args,
+        &mut native::Borrowed::none(),
+        &mut native::Handles::default(),
+    )? {
         native::Answer::Ready(bytes) => Ok(bytes),
         native::Answer::Pending(_) => panic!("`Values` has no suspending method"),
     }
@@ -1841,7 +1855,13 @@ fn call_deep(method: usize, args: &[u8]) -> Result<Vec<u8>, native::Failure> {
     let provider: Box<dyn deep::Deep> = Box::new(Deeps);
     let mut provider: Box<dyn std::any::Any> = Box::new(provider);
     let mut handles = native::Handles::default();
-    match deep::dispatch_Deep(provider.as_mut(), method, args, &mut handles)? {
+    match deep::dispatch_Deep(
+        provider.as_mut(),
+        method,
+        args,
+        &mut native::Borrowed::none(),
+        &mut handles,
+    )? {
         native::Answer::Ready(bytes) => Ok(bytes),
         native::Answer::Pending(_) => panic!("`Deep` has no suspending method"),
     }

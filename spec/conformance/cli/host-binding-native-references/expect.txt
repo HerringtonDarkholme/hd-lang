@@ -1,0 +1,8 @@
+# A package host method that returns at once takes local references to numbers and to lists of numbers. Node's provider views each in place, and writes the `&mut` ones.
+run: hd check
+run: hd run --engine node
+stdout: read -10000000000, bump 42, sum 6, total 60
+stdout: fill 3 -1 7, double 1.0 3.0
+# The Rust companion borrows each one for the call: `&T`, `&mut T`, `&[T]` or `&mut [T]`.
+run: hd build --engine wasmtime
+same-text: build/debug/native_refs.host.rs expected.host.rs
