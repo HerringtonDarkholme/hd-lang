@@ -34,6 +34,16 @@ fn check_with(dir: &Path, work: &Path, stub: &str) -> std::process::Output {
 /// `hd check` in `dir`, with `HD_SELFHOST=syntax` from the `selfhost`
 /// package at `package` when one is named, else on the Rust stages.
 fn check_through(dir: &Path, work: &Path, package: Option<&Path>) -> std::process::Output {
+    check_stage(dir, work, "syntax", package)
+}
+
+/// [`check_through`] with stage `stage`.
+fn check_stage(
+    dir: &Path,
+    work: &Path,
+    stage: &str,
+    package: Option<&Path>,
+) -> std::process::Output {
     // Its own object store: the toolchain key differs anyway, and the work
     // report counts this run's calls, serially (`hd_base::work::uncounted`
     // is process-wide).
@@ -43,7 +53,7 @@ fn check_through(dir: &Path, work: &Path, package: Option<&Path>) -> std::proces
     let mut command = crate::hd_cmd(dir, &cache);
     if let Some(package) = package {
         command
-            .env("HD_SELFHOST", "syntax")
+            .env("HD_SELFHOST", stage)
             .env("HD_SELFHOST_PATH", package);
     }
     command
@@ -160,18 +170,61 @@ fn a_program_checks_through_the_ported_lexer_as_through_the_rust_one() {
     assert_eq!(counter(&report, "stage_copies"), calls * 14, "{report}");
 }
 
+/// The real resolve stage: hd writes the interface of every unit, std's
+/// included, and the Rust checker reads those. The check reports what it
+/// reports on the Rust stages, a unit that does not parse included, and a
+/// second run reads the stored entries.
+#[test]
+fn a_program_checks_through_the_interfaces_the_ported_resolver_writes() {
+    let dir = empty_package("resolver");
+    for (file, text) in [
+        (
+            "src/main.hd",
+            include_str!("programs/selfhost/resolver_main.hd"),
+        ),
+        ("src/shapes.hd", include_str!("programs/selfhost/shapes.hd")),
+        ("src/broken.hd", include_str!("programs/selfhost/broken.hd")),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let work = dir.join("work.json");
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let rust = check_stage(&dir, &dir.join("rust.json"), "resolve", None);
+    let stderr = String::from_utf8_lossy(&rust.stderr);
+    for code in [
+        "private-import",
+        "unknown-import",
+        "unknown-type",
+        "syntax-error",
+    ] {
+        assert!(stderr.contains(code), "{stderr}");
+    }
+    let mut calls = [0; 2];
+    for calls in &mut calls {
+        let ported = check_stage(&dir, &work, "resolve", Some(&package));
+        assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
+        assert_eq!(ported.status.code(), rust.status.code());
+        assert_eq!(ported.stdout, rust.stdout);
+        let report = std::fs::read_to_string(&work).unwrap();
+        *calls = counter(&report, "stage_calls");
+        assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
+    }
+    assert!(calls[0] > 10, "{calls:?}");
+    assert_eq!(calls[1], 0, "{calls:?}");
+}
+
 #[test]
 fn an_unknown_stage_name_is_refused() {
     let dir = empty_package("unknown");
     let out = crate::hd_cmd(&dir, &dir.join("cache"))
-        .env("HD_SELFHOST", "resolve")
+        .env("HD_SELFHOST", "link")
         .arg("check")
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `resolve`, which is no ported stage; the stages are: syntax"
+            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve"
         ),
         "{out:?}"
     );

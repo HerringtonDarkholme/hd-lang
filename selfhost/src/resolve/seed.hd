@@ -102,7 +102,12 @@ fn core_items(names: *mut Names) -> List[Item]:
     for n in ["AnyVal", "AnyRef"]:
         out.push(seed(names, module, n, .Trait(TraitData { supers: [any] })))
     message := names.sym("message")
-    panic_sig := FnSig { params: [(message, u32(STRING))], defaults: [false], ret: NEVER, row: EMPTY_ROW }
+    panic_sig := FnSig {
+        params: [(message, u32(STRING))],
+        defaults: [false],
+        ret: NEVER,
+        row: EMPTY_ROW,
+    }
     out.push(seed(names, module, "panic", .Fn(panic_sig, intrinsic_fn(names, "panic_message"))))
     # `'static` (ref.generic.static): a sealed trait no path names, which a
     # type parameter's bound `'static` writes.

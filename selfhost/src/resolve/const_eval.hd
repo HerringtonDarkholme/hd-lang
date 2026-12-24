@@ -18,19 +18,71 @@ use pkg.resolve.literal.{decode_piece, radix_digits, split_suffix, strip_piece}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{
-    ADDITIVE_EXPR, BITWISE_AND_EXPR, BITWISE_OR_EXPR, BITWISE_XOR_EXPR, CALL_EXPR,
-    COMPARISON_EXPR, CONST_ARGUMENT, LITERAL_EXPR, LOGICAL_AND_EXPR, LOGICAL_OR_EXPR,
-    MULTIPLICATIVE_EXPR, NAMED_TYPE, NAME_EXPR, PAREN_EXPR, PAREN_TYPE, POWER_EXPR, SHIFT_EXPR,
-    STRING_EXPR, UNARY_EXPR, UNION_TYPE,
+    ADDITIVE_EXPR,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    CALL_EXPR,
+    COMPARISON_EXPR,
+    CONST_ARGUMENT,
+    LITERAL_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MULTIPLICATIVE_EXPR,
+    NAMED_TYPE,
+    NAME_EXPR,
+    PAREN_EXPR,
+    PAREN_TYPE,
+    POWER_EXPR,
+    SHIFT_EXPR,
+    STRING_EXPR,
+    UNARY_EXPR,
+    UNION_TYPE,
 }
 use pkg.syntax.token.{
-    AMP, BANG, CARET, CHAR as CHAR_TOKEN, EQ_EQ, GT, GT_EQ, IDENT, KW_FALSE, KW_PASS, KW_TRUE, LT,
-    LT_EQ, MINUS, NOT_EQ, NUMBER, PERCENT, PIPE, PLUS, RAW_IDENT, SHL, SLASH, STAR,
-    STRING as STRING_TOKEN, TILDE,
+    AMP,
+    BANG,
+    CARET,
+    CHAR as CHAR_TOKEN,
+    EQ_EQ,
+    GT,
+    GT_EQ,
+    IDENT,
+    KW_FALSE,
+    KW_PASS,
+    KW_TRUE,
+    LT,
+    LT_EQ,
+    MINUS,
+    NOT_EQ,
+    NUMBER,
+    PERCENT,
+    PIPE,
+    PLUS,
+    RAW_IDENT,
+    SHL,
+    SLASH,
+    STAR,
+    STRING as STRING_TOKEN,
+    TILDE,
 }
 use pkg.types.intern.{NONE, TEXT}
 use pkg.types.pool.{
-    BOOL, CHAR, ConstValue, F32, F64, I16, I32, I8, PRIMS, PRIM_NAMES, STRING, U16, U32, U8, USIZE,
+    BOOL,
+    CHAR,
+    ConstValue,
+    F32,
+    F64,
+    I16,
+    I32,
+    I8,
+    PRIMS,
+    PRIM_NAMES,
+    STRING,
+    U16,
+    U32,
+    U8,
+    USIZE,
     is_unsigned,
 }
 
@@ -98,7 +150,9 @@ impl V:
             .Str(_) => STRING
 
 fn failed(what: string) -> Fail:
-    .Error(ConstError { code: "const-evaluation-failed", message: "const evaluation failed: $what" })
+    .Error(
+        ConstError { code: "const-evaluation-failed", message: "const evaluation failed: $what" },
+    )
 
 fn nonconstant(why: string) -> Fail:
     .Error(
@@ -203,7 +257,8 @@ pub fn bare_name(src: &Src, n: usize) -> string?:
     if lo == NONE || lo != hi:
         return .None
     match src.tkind(lo):
-        .Some(k) => if k == IDENT || k == RAW_IDENT: .Some(plain_name(src.text(lo))) else: .None
+        .Some(k) =>
+            if k == IDENT || k == RAW_IDENT: .Some(plain_name(src.text(lo))) else: .None
         .None => .None
 
 fn prim_named(name: string) -> u8?:
@@ -433,7 +488,10 @@ impl Eval:
                     else if k == UNARY_EXPR && first_kind(at, n) == .Some(BANG):
                         found = .Some(BOOL)
                     else if (
-                        k == PAREN_EXPR || k == UNARY_EXPR || k == SHIFT_EXPR || k == POWER_EXPR
+                        k == PAREN_EXPR
+                        || k == UNARY_EXPR
+                        || k == SHIFT_EXPR
+                        || k == POWER_EXPR
                     ):
                         match at.first_child(n):
                             .Some(c) => stack.push(.At(at, c))
@@ -729,12 +787,7 @@ fn compare(op: u8, a: &V, b: &V) -> Result[V, Fail]:
             let .Int(bn, bm, _) = b else:
                 return .Err(.Poison)
             same = an == bn && am == bm
-            less = if an != bn:
-                an
-            else if an:
-                am > bm
-            else:
-                am < bm
+            less = if an != bn: an else if an: am > bm else: am < bm
         .Char(x) =>
             let .Char(y) = b else:
                 return .Err(.Poison)
@@ -952,7 +1005,11 @@ tests:
             ("-4 & 6", I32, "4i32"),
             ("1 / 0", I32, "const evaluation failed: division by zero"),
             ("4294967296", USIZE, "$fits `usize`"),
-            ("0xEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", U64, "const evaluation failed: overflow: the literal is too large"),
+            (
+                "0xEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+                U64,
+                "const evaluation failed: overflow: the literal is too large",
+            ),
             ("\"a\" + \"b\"", STRING, "ab"),
             ("false && 1 / 0 == 1", BOOL, "false"),
             ("!(1 < 2)", BOOL, "false"),

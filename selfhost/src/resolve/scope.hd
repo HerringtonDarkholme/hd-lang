@@ -63,6 +63,14 @@ impl ModuleScope:
     pub fn row(&self, name: string) -> u32?:
         self.index.get(&name).copied()
 
+    ## The path of the module that row `row` names, if it names one.
+    pub fn module_at(&self, row: u32) -> string?:
+        b := &self.binding[usize(row)]
+        if b.kind == MODULE && usize(b.value) < self.modules.len():
+            .Some(self.modules[usize(b.value)])
+        else:
+            .None
+
     ## Binds a name; a second binding from a different origin is
     ## ambiguous. Poison never replaces a binding, and anything replaces
     ## poison.

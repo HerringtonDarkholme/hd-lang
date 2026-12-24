@@ -8,20 +8,28 @@
 ## body then name them as its own. Cost: linear in the header's nodes, and
 ## for a local declaration in the lists around it.
 use pkg.resolve.decorators.{
-    alloc_kind, has_cfg, inline_hint, intrinsic_line, lifecycle_marks, step_function,
+    alloc_kind,
+    has_cfg,
+    inline_hint,
+    intrinsic_line,
+    lifecycle_marks,
+    step_function,
 }
 use pkg.resolve.heads.{FN, Head}
 use pkg.resolve.intrinsics.misfit
 use pkg.resolve.item.{CallAttrs, FnSig, Generic, Item}
-use pkg.resolve.lower.{
-    check_clashes, generics, slot_lists, trait_with_slots, written_type,
-}
+use pkg.resolve.lower.{check_clashes, generics, slot_lists, trait_with_slots, written_type}
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.show.show_ty
 use pkg.resolve.sig.{nodes_of, result_required, sig}
 use pkg.resolve.state.{Gen, Lower, TyParam}
 use pkg.syntax.kind.{
-    ASSOCIATED_TYPE_DECL, BLOCK, BOUND_LIST, FN_DECL, GENERIC_PARAMETER_LIST, NAMED_TYPE,
+    ASSOCIATED_TYPE_DECL,
+    BLOCK,
+    BOUND_LIST,
+    FN_DECL,
+    GENERIC_PARAMETER_LIST,
+    NAMED_TYPE,
     TRAIT_DECL,
 }
 use pkg.types.pool.{EMPTY_LIST, POISON}
@@ -32,9 +40,29 @@ let RUNTIME_TYPE: u8 = 22
 ## The operations a bare `@intrinsic` std method names, by byte
 ## (`hd_base::BuiltinOp`).
 let BUILTIN_OPS: List[string] = [
-    "add", "sub", "mul", "div", "rem", "neg", "bit_and", "bit_or", "bit_xor", "not", "shl", "shr",
-    "eq", "cmp", "partial_cmp", "abs", "trunc", "floor", "ceil", "round_ties_even", "sqrt",
-    "copysign", "runtime_type",
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "rem",
+    "neg",
+    "bit_and",
+    "bit_or",
+    "bit_xor",
+    "not",
+    "shl",
+    "shr",
+    "eq",
+    "cmp",
+    "partial_cmp",
+    "abs",
+    "trunc",
+    "floor",
+    "ceil",
+    "round_ties_even",
+    "sqrt",
+    "copysign",
+    "runtime_type",
 ]
 
 ## Enters head `h`. The local declarations in scope are those visible where

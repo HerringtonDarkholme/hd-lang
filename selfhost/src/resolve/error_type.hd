@@ -142,7 +142,12 @@ pub fn interpolated(src: &Src, msg: usize) -> List[string]:
     let mut out: List[string] = []
     for t in src.direct_tokens(msg):
         k := src.tkind(t)
-        if k == .Some(STRING) || k == .Some(STR_HEAD) || k == .Some(STR_MID) || k == .Some(STR_TAIL):
+        if (
+            k == .Some(STRING)
+            || k == .Some(STR_HEAD)
+            || k == .Some(STR_MID)
+            || k == .Some(STR_TAIL)
+        ):
             dollar_names(src.text(t), &mut out)
     for e in msg..src.end(msg):
         if src.kind(e) == NAME_EXPR:

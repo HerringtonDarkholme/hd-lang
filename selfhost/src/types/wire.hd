@@ -62,6 +62,12 @@ impl Reader:
     pub fn skip(&mut self, n: usize) -> void:
         _ := self.take(n)
 
+    ## Moves to byte `at`, as good as new; past the end, the next read
+    ## marks the reader bad.
+    pub fn seek(&mut self, at: usize) -> void:
+        self.pos = if at < self.bytes.len(): at else: self.bytes.len()
+        self.bad = false
+
     pub fn u8(&mut self) -> u8:
         match self.take(1):
             .Some(at) => self.bytes[at]

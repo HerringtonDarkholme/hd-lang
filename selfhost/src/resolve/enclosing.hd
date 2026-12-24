@@ -78,10 +78,7 @@ impl Enclosing:
                     target = e.captured(names, src, locals, types[0], at, false)
                 lists := e.union(target.lists, tr.lists)
                 own := target.trait_self
-                captures = Captures {
-                    lists,
-                    trait_self: if own.is_some(): own else: tr.trait_self,
-                }
+                captures = Captures { lists, trait_self: if own.is_some(): own else: tr.trait_self }
             else if kind == TRAIT:
                 # A local trait declares its own `Self`.
                 captures.trait_self = .None

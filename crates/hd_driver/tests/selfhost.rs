@@ -14,6 +14,13 @@
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
 //! ```
 //!
+//! `HD_SELFHOST_STAGE=resolve` runs that stage alone. `HD_SELFHOST_VIEWS=1`
+//! also writes the Rust views of each resolve bundle beside it, as the
+//! stage's own `--batch` output, so a port iterates on
+//! `host/run.ts STAGE.wasm --batch N.bundle` without this test.
+//! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
+//! change on a freed block or a leak fails the run.
+//!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
 //! (`--report`).
@@ -155,7 +162,17 @@ fn main() {
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
     let mut wasm_size = 0;
+    let stage_only = std::env::var("HD_SELFHOST_STAGE").ok();
+    assert!(
+        stage_only
+            .as_deref()
+            .is_none_or(|only| STAGES.iter().any(|s| s.name == only)),
+        "HD_SELFHOST_STAGE names no stage"
+    );
     for stage in STAGES {
+        if stage_only.as_deref().is_some_and(|only| only != stage.name) {
+            continue;
+        }
         let inputs = match stage.input {
             Input::Source => &files[..],
             Input::Interfaces | Input::Programs => &files[..corpus_files],
@@ -1172,6 +1189,7 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
             .0
             .resolve_traces
     };
+    let keep_views = std::env::var_os("HD_SELFHOST_VIEWS").is_some();
     let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
         let mut bundle = Vec::new();
         let [mut scope, mut items, mut iface, mut diags] = [const { String::new() }; 4];
@@ -1184,6 +1202,18 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
         }
         let path = dir.join(file);
         std::fs::write(&path, &bundle).expect("write a resolve input");
+        if keep_views {
+            let mut views = String::new();
+            for (view, text) in [
+                ("scope", &scope),
+                ("items", &items),
+                ("iface", &iface),
+                ("diags", &diags),
+            ] {
+                let _ = write!(views, "{view} ok {}\n{text}", text.len());
+            }
+            std::fs::write(path.with_extension("views"), views).expect("write the Rust views");
+        }
         ((name, path), [scope, items, iface, diags])
     };
     let own: Vec<(usize, &String)> = files
@@ -1611,6 +1641,7 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
         target: ENGINE,
         level: hd_driver::OptLevel::Optimized,
         build_profile: hd_driver::BuildProfile::Release,
+        checked: std::env::var_os("HD_SELFHOST_CHECKED").is_some(),
         ..hd_driver::Packages::default()
     };
     let goal = hd_driver::Goal::Program {
@@ -1651,12 +1682,26 @@ fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
 /// nonzero exit fails the run. The first argument is the stage's mode,
 /// which each process gets; the inputs are split over as many processes as
 /// [`ARG_BYTES`] asks for, but for a program stage, whose first input (std)
-/// serves the rest.
+/// serves the rest: its inputs share one directory, so it runs there and
+/// takes their file names, which fit.
 ///
 /// Cost: one Node process per [`ARG_BYTES`] of input paths.
 #[cfg(not(feature = "wasmtime"))]
 fn run(module: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
     let (mode, inputs) = args.split_first().expect("a stage mode");
+    let mut dir = Path::new(".");
+    let mut names = Vec::new();
+    if stage.input == Input::Programs {
+        dir = Path::new(&inputs[0])
+            .parent()
+            .expect("a bundle's directory");
+        for path in inputs {
+            let name = Path::new(path).strip_prefix(dir);
+            let name = name.expect("the bundles share a directory");
+            names.push(name.to_string_lossy().into_owned());
+        }
+    }
+    let inputs = if names.is_empty() { inputs } else { &names };
     let mut out = Vec::new();
     let mut rest = inputs;
     loop {
@@ -1680,6 +1725,7 @@ fn run(module: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
             .arg(module)
             .arg(mode)
             .args(now)
+            .current_dir(dir)
             .output()
             .expect("run the stage on Node");
         assert!(

@@ -127,6 +127,10 @@ impl Unit:
         match self.units.get(&module).copied():
             .Some(found) => found
             .None =>
+                # A definition outside every module, as one that did not
+                # resolve, asks nothing of the world.
+                if module == NONE:
+                    return .None
                 path := self.names.module_of(module)
                 found := self.r.world.module_unit(path)
                 self.units[module] = found
@@ -137,7 +141,7 @@ impl Unit:
     fn iface_unit(&mut self, d: u32) -> string?:
         module := self.names.module_node(d)
         unit := self.unit_of(module)?
-        if unit == self.r.unit || !self.r.world.has_iface(unit):
+        if unit == self.r.unit || !self.store.open(&mut self.r.world, unit):
             return .None
         .Some(unit)
 
@@ -162,8 +166,8 @@ impl Unit:
             .Some(it) => return .Some(it)
             .None => pass
         unit := self.iface_unit(d)?
-        match self.store.units.get(&unit):
-            .Some(i) => i.items.get(&d).copied()
+        match self.store.units.get_mut(&unit):
+            .Some(i) => i.item(d)
             .None => .None
 
     ## The declared parameters of `d`, when they are known
@@ -173,13 +177,16 @@ impl Unit:
             .Some(g) => return .Some(g)
             .None => pass
         unit := self.iface_unit(d)?
-        match self.store.units.get(&unit):
-            .Some(i) => i.generics.get(&d).copied()
+        match self.store.units.get_mut(&unit):
+            .Some(i) => i.generics_of(d)
             .None => .None
 
     ## The head kind of the declaration `d`.
     pub fn kind_of(&mut self, d: u32) -> u8?:
         match self.kinds.get(&d).copied():
+            .Some(k) => return .Some(k)
+            .None => pass
+        match self.r.kinds.get(&d).copied():
             .Some(k) => return .Some(k)
             .None => pass
         match self.item(d):
@@ -376,8 +383,10 @@ pub struct TyParam:
     pub poisoned: bool = false
 
 impl Entry for TyParam:
-    fn name(&self) -> u32: self.name
-    fn ty(&self) -> u32?: .Some(self.ty)
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .Some(self.ty)
 
 ## A row parameter in scope: its name, owner and index.
 pub struct RowEntry:
@@ -386,8 +395,10 @@ pub struct RowEntry:
     pub index: u16
 
 impl Entry for RowEntry:
-    fn name(&self) -> u32: self.name
-    fn ty(&self) -> u32?: .None
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .None
 
 ## A const parameter in scope, with its declared type.
 pub struct ConstEntry:
@@ -398,8 +409,10 @@ pub struct ConstEntry:
     pub span: Span
 
 impl Entry for ConstEntry:
-    fn name(&self) -> u32: self.name
-    fn ty(&self) -> u32?: .None
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .None
 
 ## A lifetime in scope, or a type parameter's declared name.
 pub struct NameEntry:
@@ -407,8 +420,10 @@ pub struct NameEntry:
     pub span: Span
 
 impl Entry for NameEntry:
-    fn name(&self) -> u32: self.name
-    fn ty(&self) -> u32?: .None
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .None
 
 ## The generic parameters in scope while one header is lowered.
 pub struct Gen:
@@ -604,12 +619,13 @@ impl Lower:
 
     ## Where std offers `name`; std itself takes no hint.
     pub fn import_hint(&self, name: string) -> ImportHint:
-        if self.in_std(): ImportHint {} else: self.u.r.world.hints.hint(name)
+        if self.in_std(): ImportHint {} else: self.u.r.world.hint(name)
 
     ## The definition of the item `name` in the module's own scope.
     pub fn scope_def(&self, name: string) -> u32?:
         match self.scope.lookup(name):
-            .Some(b) => if b.kind == ITEM: .Some(b.value) else: .None
+            .Some(b) =>
+                if b.kind == ITEM: .Some(b.value) else: .None
             .None => .None
 
     ## Sets what a local declaration at `self.at` sees around it.
@@ -687,7 +703,8 @@ impl ConstScope for Lower:
                 .Some(d) => kind = self.u.kind_of(d)
                 .None => pass
         match kind:
-            .Some(k) => return if k == FN: .Runtime else: .Type
+            .Some(k) =>
+                return if k == FN: .Runtime else: .Type
             .None => pass
         if self.is_poisoned(sym):
             return .Poison

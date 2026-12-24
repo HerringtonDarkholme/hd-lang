@@ -108,14 +108,10 @@ impl Asked<'_> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert((question, key.to_owned()), answer);
     }
-}
 
-fn flag(b: bool) -> String {
-    if b { "1" } else { "0" }.to_owned()
-}
-
-impl World for Asked<'_> {
-    fn module_unit(&self, module: &str) -> Option<u32> {
+    /// The unit of `module`, which the read list tells of every module
+    /// the lowering asked about (`Run::read_list`).
+    fn note_unit(&self, module: &str) -> Option<u32> {
         let unit = self.world.module_unit(module);
         self.note(
             "unit",
@@ -124,17 +120,30 @@ impl World for Asked<'_> {
         );
         unit
     }
+}
+
+fn flag(b: bool) -> String {
+    if b { "1" } else { "0" }.to_owned()
+}
+
+impl World for Asked<'_> {
+    fn module_unit(&self, module: &str) -> Option<u32> {
+        self.note_unit(module)
+    }
     fn usable(&self, module: &str) -> bool {
+        self.note_unit(module);
         let usable = self.world.usable(module);
         self.note("usable", module, flag(usable));
         usable
     }
     fn test_only(&self, module: &str) -> bool {
+        self.note_unit(module);
         let test = self.world.test_only(module);
         self.note("test", module, flag(test));
         test
     }
     fn published(&self, module: &str) -> Option<bool> {
+        self.note_unit(module);
         let published = self.world.published(module);
         self.note(
             "published",
@@ -188,41 +197,8 @@ pub(crate) fn trace(
     let out = hd_resolve::build_unit(&cx, mods, None, &mut diags);
     let items = items_view(&names, path, mods, &out, &diags);
     let diags = diags_view(path, mods, &out, &diags);
-    let mut bundle = Vec::new();
-    let mut head = format!("unit {path}\n");
-    for m in mods {
-        let _ = writeln!(
-            head,
-            "module {} {} {}",
-            m.path,
-            u8::from(m.tests),
-            m.src.text.len()
-        );
-        bundle.extend_from_slice(head.as_bytes());
-        bundle.extend_from_slice(m.src.text.as_bytes());
-        head.clear();
-        head.push('\n');
-        let r = &m.roots;
-        let access = match r.access {
-            hd_project::DevAccess::None => "none",
-            hd_project::DevAccess::Unit => "unit",
-            hd_project::DevAccess::All => "all",
-        };
-        let _ = writeln!(
-            head,
-            "roots {} {} {} {access} {}",
-            r.pkg,
-            r.base,
-            r.floor,
-            u8::from(r.doc_test)
-        );
-        for (name, root) in &r.deps {
-            let _ = writeln!(head, "dep {name} {root}");
-        }
-        for (name, root, cyclic) in &r.dev {
-            let _ = writeln!(head, "dev {name} {root} {}", u8::from(*cyclic));
-        }
-    }
+    let mut bundle = crate::unit_stage::bundle(&names, path, mods);
+    let mut head = String::new();
     let answers = asked
         .answers
         .into_inner()
@@ -390,7 +366,6 @@ fn hint_rows(path: &str, mods: &[ModIn<'_>], world: &dyn World, out: &mut String
     if path == "std" || path.starts_with("std.") || path.starts_with("std/") {
         return;
     }
-    let hints = world.import_hints();
     let mut names = std::collections::BTreeSet::new();
     for m in mods {
         let toks = &m.src.parse.tokens;
@@ -401,13 +376,8 @@ fn hint_rows(path: &str, mods: &[ModIn<'_>], world: &dyn World, out: &mut String
         }
     }
     for name in names {
-        let (homes, modules) = hints.index().candidates(name);
-        for (module, declared, reexport) in homes {
-            let reexport = u8::from(*reexport);
-            let _ = writeln!(out, "ask home {name} {module} {declared} {reexport}");
-        }
-        for module in modules {
-            let _ = writeln!(out, "ask leaf {name} {module}");
+        for row in crate::unit_stage::hint_rows(world, name).lines() {
+            let _ = writeln!(out, "ask {row}");
         }
     }
 }

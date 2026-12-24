@@ -229,7 +229,7 @@ fn mentioned_defs(pool: &Pool, items: &List[*Item], exports: &List[Export]) -> L
 
 # The other units that hold `defs`, each once, by path. Cost: one path
 # walk per distinct module.
-fn units_of(store: &Store, unit: string, defs: &List[u32]) -> List[string]:
+fn units_of(store: *mut Store, world: &mut Answers, unit: string, defs: &List[u32]) -> List[string]:
     let mut seen: Map[u32, bool] = {}
     let mut units: Map[string, bool] = {}
     for d in defs:
@@ -239,7 +239,7 @@ fn units_of(store: &Store, unit: string, defs: &List[u32]) -> List[string]:
         if seen.contains_key(&module):
             continue
         seen[module] = true
-        match store.module_unit.get(&store.names.module_of(module)).copied():
+        match store.holder(world, store.names.module_of(module)):
             .Some(u) =>
                 if u != unit:
                     units[u] = true
@@ -248,7 +248,8 @@ fn units_of(store: &Store, unit: string, defs: &List[u32]) -> List[string]:
     out.sort()
     out
 
-fn encode_names(rows: &List[(string, string)]) -> List[u8]:
+## A section of names, each under its module (`encode_private_names`).
+pub fn encode_names(rows: &List[(string, string)]) -> List[u8]:
     let mut w = writer()
     w.len(rows.len())
     for (module, name) in rows:
@@ -296,11 +297,12 @@ fn encode_anchors(items: &List[*Item], modules: &List[List[AnchorRow]]) -> List[
 # The read list of the header lowering (`read_list`): each module asked
 # for, by path, and whether its unit's interface was opened; a unit opened
 # through no module of its own counts at its first module.
-fn encode_reads(store: &Store, unit: string, world: &Answers) -> List[u8]:
+fn encode_reads(store: &Store, unit: string, world: &mut Answers) -> List[u8]:
     let mut rows: Map[string, bool] = {}
     let mut covered: Map[string, bool] = {}
-    for (m, _) in &world.read_modules:
-        u := world.unit.get(m).copied().unwrap_or("-")
+    asked := [for (m, _) in &world.read_modules => *m]
+    for m in &asked:
+        u := world.holder(*m).unwrap_or("-")
         opened := u != unit && world.read_units.contains_key(&u)
         if opened:
             covered[u] = true
@@ -342,7 +344,12 @@ fn broken_hash(h: Hash128, rows: Hash128) -> Hash128:
 # The hash of what a unit reads of this one without naming it
 # (`transitive_hash`): every item but a free function and a public
 # binding, and every re-export.
-fn visible_hash(names: *mut Names, items: &List[*Item], exports: &List[Export], uses: &List[u8]) -> Hash128?:
+fn visible_hash(
+    names: *mut Names,
+    items: &List[*Item],
+    exports: &List[Export],
+    uses: &List[u8],
+) -> Hash128?:
     let mut own: Map[u32, bool] = {}
     let mut reached: List[*Item] = []
     for it in items:
@@ -359,15 +366,26 @@ fn visible_hash(names: *mut Names, items: &List[*Item], exports: &List[Export], 
 
 ## The interface of the resolved unit `built`; `.None` when a type of it
 ## has no wire form. `world` is what its lowering read.
-pub fn write_iface(unit: &UnitIn, built: &UnitOut, world: &mut Answers, store: *mut Store) -> IfaceOut?:
+pub fn write_iface(
+    unit: &UnitIn,
+    built: &UnitOut,
+    world: &mut Answers,
+    store: *mut Store,
+) -> IfaceOut?:
     names := store.names
     let mut all: List[*Item] = []
     for list in &built.modules:
         for it in list:
             record_params(names, *it)
             all.push(*it)
-    hidden := private_impl_items(&names.pool, &all)
-    items := interface_items(&names.pool, &all)
+    # A REPL input's interface carries every item it declares, for later
+    # inputs, which see them whatever their `pub`.
+    input := unit.mods.len() == 1 && unit.mods[0].session.is_some()
+    let mut hidden: Map[u32, bool] = {}
+    let mut items = all
+    if !input:
+        hidden = private_impl_items(&names.pool, &items)
+        items = interface_items(&names.pool, &items)
     exports := &built.names.exports
     blob := encode_items(names, &items, exports, &built.module_marks)?
     api_items := [for it in &items if !hidden.contains_key(&it.def) => *it]
@@ -377,19 +395,21 @@ pub fn write_iface(unit: &UnitIn, built: &UnitOut, world: &mut Answers, store: *
     if !hidden.is_empty():
         api = xxh3_128(&encode_items(names, &api_items, exports, &built.module_marks)?)
         hidden_hash.hash(api)
-    # Only a session's input leaves module uses.
-    module_uses := encode_names(&[])
+    module_uses := encode_module_uses(&built.names.module_uses)
+    if !built.names.module_uses.is_empty():
+        heads = uses_hash(heads, &module_uses)
+        api = uses_hash(api, &module_uses)
     let visible = visible_hash(names, &api_items, exports, &module_uses)?
     let mut mentions: List[(string, Hash128)] = []
-    for u in units_of(store, unit.path, &mentioned_defs(&names.pool, &items, exports)):
-        match store.units.get(&u):
-            .Some(i) => mentions.push((u, i.deep))
+    for u in units_of(store, world, unit.path, &mentioned_defs(&names.pool, &items, exports)):
+        match store.deep_of(world, u):
+            .Some(deep) => mentions.push((u, deep))
             .None => pass
     let mut transitive = writer()
     transitive.hash(visible)
     encode_paths(
         &mut transitive,
-        &units_of(store, unit.path, &named_values(&names.pool, &items, exports)),
+        &units_of(store, world, unit.path, &named_values(&names.pool, &items, exports)),
     )
     # The entry lists the units it names in the build's order.
     let mut ranked = [for (u, _) in &mentions => (world.rank_of(u), u)]
@@ -431,6 +451,23 @@ pub fn write_iface(unit: &UnitIn, built: &UnitOut, world: &mut Answers, store: *
         },
     )
 
+# The module-use section (`encode_module_uses`).
+fn encode_module_uses(rows: &List[(string, string, string)]) -> List[u8]:
+    let mut w = writer()
+    w.len(rows.len())
+    for (module, local, target) in rows:
+        w.str(module)
+        w.str(local)
+        w.str(target)
+    w.bytes
+
+# `h` over the modules a REPL input's uses leave in the session.
+fn uses_hash(h: Hash128, uses: &List[u8]) -> Hash128:
+    let mut w = tagged("iface-uses")
+    w.hash(h)
+    w.bytes.extend(uses.clone())
+    finish(&w)
+
 ## The interface a dependent unit reads of a resolved one.
 pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &(IfaceOut?)) -> Iface:
     let mut i = built.names.iface()
@@ -440,16 +477,14 @@ pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &(IfaceOut?)) -> Iface:
         .None => pass
     for list in &built.modules:
         for it in list:
-            if i.items.contains_key(&it.def):
-                continue
-            i.items[it.def] = *it
-            if !it.generics.is_empty():
-                i.generics[it.def] = box(it.generics.clone())
+            if !i.items.contains_key(&it.def):
+                i.keep(*it)
     i
 
 tests:
     use pkg.resolve.item.{Field, TypeAttrs}
     use pkg.resolve.names.new_names
+    use pkg.resolve.world.decode_iface
     use pkg.types.pool.EMPTY_LIST
 
     it("a chain of private types is kept, each type read once"):
@@ -464,7 +499,42 @@ tests:
             if i + 1 < n:
                 tys.push(names.pool.intern_ty(&.Adt(.Declared(defs[i + 1]), EMPTY_LIST)))
             fields := [for t in tys => Field { name: 0, ty: t }]
-            all.push(box(Item { def: defs[i], name: 0, public: i == 0, data: .Struct(fields, TypeAttrs {}) }))
+            all.push(
+                box(
+                    Item {
+                        def: defs[i],
+                        name: 0,
+                        public: i == 0,
+                        data: .Struct(fields, TypeAttrs {}),
+                    },
+                ),
+            )
         lone := names.item("app", "Lone")
         all.push(box(Item { def: lone, name: 0, public: false, data: .Struct([], TypeAttrs {}) }))
         assert_equal(interface_items(&names.pool, &all).len(), n)
+
+    it("a dependency's interface decodes only the items asked for"):
+        names := new_names()
+        let n: usize = 200
+        let mut all: List[*Item] = []
+        for i in 0..n:
+            def := names.item("app", "T$i")
+            name := names.sym("T$i")
+            all.push(box(Item { def, name, public: true, data: .Struct([], TypeAttrs {}) }))
+        let mut w = writer()
+        w.blob(&encode_items(names, &all, &[], &[]).unwrap())
+        for _ in 0..3:
+            w.bytes.extend(encode_names(&[("app", "hidden")]))
+        encode_paths(&mut w, &["app"])
+        w.hash(Hash128 { lo: 1, hi: 2 })
+        # The driver writes the names of another run.
+        other := new_names()
+        let mut i = decode_iface(other, w.bytes).unwrap()
+        assert_equal(i.items.len(), 0)
+        for _ in 0..2:
+            found := i.item(other.item("app", "T7")).unwrap()
+            assert_equal(other.text(found.name), "T7")
+        assert(i.item(other.item("app", "None")).is_none())
+        assert_equal(i.items.len(), 1)
+        assert(i.broken.contains_key(&("app", "hidden")))
+        assert_equal(i.deep.hex(), Hash128 { lo: 1, hi: 2 }.hex())

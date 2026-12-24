@@ -171,12 +171,7 @@ struct Fixed:
 # The arguments of the trait that declares `assoc`, reached from `u`
 # through supertraits: the trait reference of the projection a binding of
 # `assoc` fixes. `u`'s own when no trait on the way declares it.
-fn declaring_args[V < TraitView](
-    names: *mut Names,
-    view: &mut V,
-    u: TraitUse,
-    assoc: u32,
-) -> u32:
+fn declaring_args[V < TraitView](names: *mut Names, view: &mut V, u: TraitUse, assoc: u32) -> u32:
     let mut seen: Map[(u32, u32), bool] = {}
     let mut todo: List[(u32, u32)] = [(u.def, u.args)]
     while true:

@@ -4,7 +4,17 @@
 ## undeclared methods go, a delegating implementation gains its part's
 ## members, and call-site reads follow the unit's calls.
 use pkg.resolve.item.{
-    CallAttrs, DELEGATED, DERIVED, FnAttrs, FnSig, Generic, ImplData, Item, ItemData, TraitData, WRITTEN,
+    CallAttrs,
+    DELEGATED,
+    DERIVED,
+    FnAttrs,
+    FnSig,
+    Generic,
+    ImplData,
+    Item,
+    ItemData,
+    TraitData,
+    WRITTEN,
 }
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.state.Unit
@@ -220,12 +230,7 @@ fn forward_sig(
     names.pool.subst_many(&mut tys, fn(o: u32, index: u16) -> u32?:
         i := usize(index)
         if o == trait_def:
-            if i == 0:
-                .Some(self_ty)
-            else if i - 1 < args.len():
-                .Some(args[i - 1])
-            else:
-                .None
+            if i == 0: .Some(self_ty) else if i - 1 < args.len(): .Some(args[i - 1]) else: .None
         else if o == method && i < own.len():
             .Some(own[i])
         else:

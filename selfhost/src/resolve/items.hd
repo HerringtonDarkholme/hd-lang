@@ -9,19 +9,50 @@
 ## needs no recursion and finds each cycle once. Cost: linear in the
 ## headers' nodes and the names they mention.
 use pkg.resolve.decorators.{
-    auto_closing, has_facts, lifecycle_marks, literal_fn, must_use, track_caller, type_attrs,
+    auto_closing,
+    has_facts,
+    lifecycle_marks,
+    literal_fn,
+    must_use,
+    track_caller,
+    type_attrs,
 }
 use pkg.resolve.diag.Diags
 use pkg.resolve.headers.{
-    call_attrs, duplicate_members, enter, marker_members, members, own_generics, supers,
-    trait_generics, without_edges,
+    call_attrs,
+    duplicate_members,
+    enter,
+    marker_members,
+    members,
+    own_generics,
+    supers,
+    trait_generics,
+    without_edges,
 }
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, Head, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.impls.{derived, error_impls, impl_item}
-use pkg.resolve.item.{Field, FnAttrs, FnSig, Generic, Item, ItemData, Mark, TraitData, TypeAttrs, Variant}
+use pkg.resolve.item.{
+    Field,
+    FnAttrs,
+    FnSig,
+    Generic,
+    Item,
+    ItemData,
+    Mark,
+    TraitData,
+    TypeAttrs,
+    Variant,
+}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.{
-    Found, begin_slots, end_slots, find_path, parameter_nodes, row_of, segments, slot_lists,
+    Found,
+    begin_slots,
+    end_slots,
+    find_path,
+    parameter_nodes,
+    row_of,
+    segments,
+    slot_lists,
     ty_in_slot,
 }
 use pkg.resolve.names.{Names, VARIANT}
@@ -29,15 +60,32 @@ use pkg.resolve.resolver.{ModScopes, Res}
 use pkg.resolve.scc.{components, is_cycle}
 use pkg.resolve.scope.{ITEM, MODULE, ModuleScope, PRELUDE}
 use pkg.resolve.sig.{
-    data_fields, default_order, enum_names, field_variance, fields, member_label, nodes_of,
-    result_required, shared_type_parameters, sig,
+    data_fields,
+    default_order,
+    enum_names,
+    field_variance,
+    fields,
+    member_label,
+    nodes_of,
+    result_required,
+    shared_type_parameters,
+    sig,
 }
 use pkg.resolve.src.{Src, is_type}
 use pkg.resolve.state.{AliasBody, Lower, Unit}
+use pkg.resolve.world.Session
 use pkg.syntax.docs.doc_text
 use pkg.syntax.kind.{
-    BLOCK, BOUND_LIST, DATA_FIELD, EMBEDDED_FIELD, ENUM_VARIANT, GENERIC_PARAMETER_LIST,
-    NAMED_TYPE, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW,
+    BLOCK,
+    BOUND_LIST,
+    DATA_FIELD,
+    EMBEDDED_FIELD,
+    ENUM_VARIANT,
+    GENERIC_PARAMETER_LIST,
+    NAMED_TYPE,
+    PARAMETER,
+    PARAMETER_LIST,
+    REQUIREMENT_ROW,
 }
 use pkg.syntax.token.{DOLLAR, DOT, IDENT, RAW_IDENT}
 use pkg.types.intern.NONE
@@ -88,7 +136,11 @@ fn caller_reads(l: &mut Lower, def: u32, block: usize) -> SiteReads:
             # `m.f(...)` or `m.child.f(...)`: the first segment that names
             # an exported function.
             let module = l.scope.modules[usize(b.value)]
-            while i + 1 < toks.len() && src.tkind(toks[i]) == .Some(DOT) && is_name(src, toks[i + 1]):
+            while (
+                i + 1 < toks.len()
+                && src.tkind(toks[i]) == .Some(DOT)
+                && is_name(src, toks[i + 1])
+            ):
                 seg := src.text(toks[i + 1])
                 i += 2
                 match l.u.export(module, seg):
@@ -365,7 +417,14 @@ fn alias_item(l: &mut Lower, h: &Head, cyclic: bool, out: &mut List[Item]) -> vo
     lifecycle_marks(l, n, &[], &mut marks)
     name := l.names.sym(h.name)
     out.push(
-        Item { def: h.def, name, public: h.public, generics: gs, data: .Alias(t, lifetimes), marks },
+        Item {
+            def: h.def,
+            name,
+            public: h.public,
+            generics: gs,
+            data: .Alias(t, lifetimes),
+            marks,
+        },
     )
 
 fn alias_body(l: &mut Lower, h: &Head, body: usize?) -> u32:
@@ -433,6 +492,8 @@ pub struct Mods:
     pub heads: List[List[Head]]
     pub scopes: List[ModScopes]
     pub locals: List[*Locals]
+    ## The session of each module that is a REPL input.
+    pub sessions: List[(*mut Session)?]
     pub diags: Diags
     ## Each module's diagnostics of its `tests:` block.
     pub test_diags: List[Diags]

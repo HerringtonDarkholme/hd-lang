@@ -26,7 +26,8 @@ pub fn head_key(names: &Names, t: u32) -> HeadKey?:
         .Adt(.Product(rest), elems) =>
             if rest: .None else: .Some((4, u32(names.pool.list_len(elems))))
         .Param(_, _) => .None
-        _ => if names.pool.has_param(t): .None else: .Some((5, t))
+        _ =>
+            if names.pool.has_param(t): .None else: .Some((5, t))
 
 type Var = (u32, u16)
 

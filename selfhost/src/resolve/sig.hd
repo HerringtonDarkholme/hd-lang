@@ -10,18 +10,52 @@
 use pkg.resolve.assoc.TraitView
 use pkg.resolve.item.{Crossing, Field, FnSig, Generic}
 use pkg.resolve.lower.{
-    all_zero, begin_slots, bind_bounds, borrowing_opaques, check_clashes, end_slots, generics,
-    in_trait_block, is_inputs_tuple, is_list, lifetime, lifetime_of, no_structure_bound,
-    prelude_shadow, resize, resolved, row_of, segments, slot_lists, take_fn_written, trait_of,
-    trait_value, trait_with_slots, ty_in_slot, with_held,
+    all_zero,
+    begin_slots,
+    bind_bounds,
+    borrowing_opaques,
+    check_clashes,
+    end_slots,
+    generics,
+    in_trait_block,
+    is_inputs_tuple,
+    is_list,
+    lifetime,
+    lifetime_of,
+    no_structure_bound,
+    prelude_shadow,
+    resize,
+    resolved,
+    row_of,
+    segments,
+    slot_lists,
+    take_fn_written,
+    trait_of,
+    trait_value,
+    trait_with_slots,
+    ty_in_slot,
+    with_held,
 }
 use pkg.resolve.names.Names
 use pkg.resolve.state.{FN_PARAMS, Lower, NameEntry, ResultPaths, STATIC_LIFETIME, TyParam, Unit}
 use pkg.resolve.variance.{Seen, Variances, unseen, walk}
 use pkg.syntax.kind.{
-    BLOCK, BOUND_LIST, DATA_FIELD, DEFAULT_VALUE, EMBEDDED_FIELD, ENUM_VARIANT, FUNCTION_TYPE,
-    GENERIC_PARAMETER_LIST, IMPL_TYPE, MARKER_BOUND, NAMED_TYPE, PARAMETER, PARAMETER_LIST,
-    REQUIREMENT_ROW, WHERE_BOUND, WHERE_CLAUSE,
+    BLOCK,
+    BOUND_LIST,
+    DATA_FIELD,
+    DEFAULT_VALUE,
+    EMBEDDED_FIELD,
+    ENUM_VARIANT,
+    FUNCTION_TYPE,
+    GENERIC_PARAMETER_LIST,
+    IMPL_TYPE,
+    MARKER_BOUND,
+    NAMED_TYPE,
+    PARAMETER,
+    PARAMETER_LIST,
+    REQUIREMENT_ROW,
+    WHERE_BOUND,
+    WHERE_CLAUSE,
 }
 use pkg.syntax.token.{AMP, BANG, ELLIPSIS, IDENT, KW_MUT, KW_SELF_VALUE, LIFETIME, STAR}
 use pkg.types.intern.NONE

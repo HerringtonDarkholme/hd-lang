@@ -7,19 +7,37 @@
 ## and the derive expanders; here a rejected implementation is left out
 ## where its header is lowered, so nothing else is reported about it. Cost:
 ## linear in the header's nodes and the distinct types it names.
-use pkg.resolve.decorators.{
-    decorator_lines, decorators, deco, line_of, skips,
-}
+use pkg.resolve.checks.same_module
+use pkg.resolve.decorators.{decorator_lines, decorators, deco, line_of, skips}
 use pkg.resolve.error_type.{Generated, error_shape, has_cause, interpolated, label}
 use pkg.resolve.headers.{AssocDecl, duplicate_members, members, own_generics}
 use pkg.resolve.heads.{ALIAS, ENUM, Head, IMPL, NEWTYPE, STRUCT, TRAIT, impl_segment}
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.item.{
-    CallAttrs, DELEGATED, DERIVATION, DERIVED, ERROR_IMPL, Field, FnSig, Generic, ImplData, Item,
-    POISON_IMPL, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE, WRITTEN,
+    CallAttrs,
+    DELEGATED,
+    DERIVATION,
+    DERIVED,
+    ERROR_IMPL,
+    Field,
+    FnSig,
+    Generic,
+    ImplData,
+    Item,
+    POISON_IMPL,
+    TEMPLATE,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+    WRITTEN,
 }
 use pkg.resolve.lower.{
-    all_zero, begin_slots, end_slots, find_path, segments, trait_value_from, ty_at,
+    all_zero,
+    begin_slots,
+    end_slots,
+    find_path,
+    segments,
+    trait_value_from,
+    ty_at,
 }
 use pkg.resolve.names.{IMPL_PATH, MEMBER, Names}
 use pkg.resolve.scope.{ITEM, PUB_USE}
@@ -68,7 +86,8 @@ fn ctor_module(names: &Names, t: u32, numeric_family: bool) -> u32?:
         .Ref(_, _, _) => .Some(core)
         # `trait.target.numeric-family.each`: the family stands for
         # primitive types, all declared by the core module.
-        .Param(_, _) => if numeric_family: .Some(core) else: .None
+        .Param(_, _) =>
+            if numeric_family: .Some(core) else: .None
         _ => .None
 
 # `trait.own.fundamental`: a reference is also owned by its referent's
@@ -87,14 +106,10 @@ fn owners_of(names: &Names, t: u32, numeric_family: bool, out: &mut List[u32]) -
 # The std module that holds a built-in type's inherent implementations.
 fn inherent_home(names: &Names, t: u32, numeric_family: bool) -> string:
     match names.pool.get(t):
-        .Param(_, _) => if numeric_family: "std.num" else: ""
+        .Param(_, _) =>
+            if numeric_family: "std.num" else: ""
         .Prim(p) =>
-            if p == BOOL:
-                "std.core"
-            else if p == CHAR || p == STRING:
-                "std.text"
-            else:
-                "std.num"
+            if p == BOOL: "std.core" else if p == CHAR || p == STRING: "std.text" else: "std.num"
         .Adt(.Declared(def), _) =>
             if def == names.known.option:
                 "std.option"
@@ -108,10 +123,12 @@ fn inherent_home(names: &Names, t: u32, numeric_family: bool) -> string:
 ## outside its owners (`trait.own.*`): `orphan-impl` when no owner is in
 ## the module's package, `nonlocal-impl` when one is but not in the module.
 ## `.None` for what is no implementation of its own: a template or a
-## derivation block. A session's modules (a REPL's) come with M6.
+## derivation block. The modules of `session` count as `module_path` too
+## (`Resolver.sessions`): a REPL input's session is one module.
 pub fn impl_placement(
     names: *mut Names,
     module_path: string,
+    session: &List[u32],
     trait_def: u32,
     trait_args: u32,
     self_ty: u32,
@@ -141,13 +158,21 @@ pub fn impl_placement(
         owners_of(names, self_ty, family, &mut owners)
         for a in names.pool.list_items(trait_args):
             owners_of(names, a, family, &mut owners)
-    if owners.contains(&module):
-        return .None
+    for o in &owners:
+        if *o == module || session.contains(o):
+            return .None
     package := names.package_node(module)
     for o in &owners:
         if names.package_node(*o) == package:
             return .Some("nonlocal-impl")
     .Some("orphan-impl")
+
+# The modules of the session of the REPL input being lowered; empty for
+# any other module.
+fn session_of(l: &Lower) -> List[u32]:
+    match l.u.r.sessions.get(&l.module):
+        .Some(nodes) => nodes.clone()
+        .None => []
 
 # --- Head rules ---
 
@@ -358,7 +383,13 @@ fn is_method(it: &Item) -> bool:
 
 # A poisoned implementation of `self_ty`: a member or a bound of that
 # target reports nothing more.
-fn poisoned_impl(h: &Head, name: u32, self_ty: u32, gs: List[Generic], out: &mut List[Item]) -> void:
+fn poisoned_impl(
+    h: &Head,
+    name: u32,
+    self_ty: u32,
+    gs: List[Generic],
+    out: &mut List[Item],
+) -> void:
     out.push(impl_head_item(h.def, name, gs, NONE, EMPTY_LIST, self_ty, POISON_IMPL, []))
 
 fn impl_head_item(
@@ -421,7 +452,9 @@ fn negative_impl(l: &mut Lower, h: &Head, trait_def: u32, self_ty: u32) -> void:
                         target = .Some(def)
                 .None => pass
         .None => pass
-    placed := impl_placement(l.names, l.module, NONE, EMPTY_LIST, self_ty, WRITTEN, false).is_none()
+    session := session_of(l)
+    placed := impl_placement(l.names, l.module, &session, NONE, EMPTY_LIST, self_ty, WRITTEN, false)
+        .is_none()
     why := if !copies && trait_def != l.names.known.clone:
         "only `Copy` and `Clone` have negative implementations, as `impl !Copy for T`"
     else if target.is_none():
@@ -439,10 +472,7 @@ fn negative_impl(l: &mut Lower, h: &Head, trait_def: u32, self_ty: u32) -> void:
         return
     match target:
         .Some(def) =>
-            if copies:
-                l.u.not_copy[def] = true
-            else:
-                l.u.not_clone[def] = (h.def, span)
+            if copies: l.u.not_copy[def] = true else: l.u.not_clone[def] = (h.def, span)
         .None => pass
 
 # Whether the target of an inherent implementation is a tuple or a
@@ -463,7 +493,7 @@ fn tuple_or_alias(l: &mut Lower, target: usize, self_ty: u32, imp: usize) -> boo
 # (`annot.template.module`): the trait's own module, or a module of its
 # package whose scope re-exports it with `pub use`.
 fn template_placed(l: &Lower, def: u32, trait_def: u32) -> bool:
-    if l.names.module_node(def) == l.names.module_node(trait_def):
+    if same_module(l.names, &session_of(l), def, trait_def):
         return true
     if l.names.package_node(def) != l.names.package_node(trait_def):
         return false
@@ -628,14 +658,14 @@ pub fn impl_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> vo
     # implementation; the exceptions are a standard-library numeric family
     # and a trait implementation whose target parameter has a sealed bound.
     let param: usize? = match l.names.pool.get(self_ty):
-        .Param(owner, index) => if owner == h.def: .Some(usize(index)) else: .None
+        .Param(owner, index) =>
+            if owner == h.def: .Some(usize(index)) else: .None
         _ => .None
     bare := param.is_some()
     numeric := bare && !structured && l.in_std() && all_numeric(l, &gs)
     let blanket = false
     match param:
-        .Some(i) =>
-            blanket = by.is_empty() && has_trait && i < gs.len() && sealed_bound(l, &gs[i])
+        .Some(i) => blanket = by.is_empty() && has_trait && i < gs.len() && sealed_bound(l, &gs[i])
         .None => pass
     if bare && !structured && !numeric && !blanket:
         l.error(
@@ -666,7 +696,8 @@ pub fn impl_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> vo
             "a template belongs in the module of its trait or a module of the same package that re-exports it",
         )
         return
-    match impl_placement(l.names, l.module, tr.def, tr.args, self_ty, kind, numeric):
+    session := session_of(l)
+    match impl_placement(l.names, l.module, &session, tr.def, tr.args, self_ty, kind, numeric):
         .Some(code) =>
             shown := l.names.display_name(h.def)
             why := if code == "nonlocal-impl":
@@ -693,7 +724,12 @@ pub fn impl_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> vo
             if !has_trait:
                 impl_variance(l, h.def, &gs, self_ty, b, out, from)
         .None => pass
-    let (assoc, assoc_lifetimes) = assigned_types(l, tr.def, replace(&mut tr.bindings, []), assoc_decls)
+    let (assoc, assoc_lifetimes) = assigned_types(
+        l,
+        tr.def,
+        replace(&mut tr.bindings, []),
+        assoc_decls,
+    )
     out.push(
         Item {
             def: h.def,
@@ -717,9 +753,9 @@ pub fn impl_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> vo
                     literal_default: literal_default(l, h, tr.def, kind),
                     self_head_params,
                     skips: skips(l, n),
-                },
-            ),
-        },
+                }
+            )
+        }
     )
 
 # `ref.lifetime.struct.impl.elided`: a lifetime struct's lifetimes are its
@@ -793,7 +829,7 @@ fn literal_default(l: &mut Lower, h: &Head, trait_def: u32, kind: u8) -> bool:
             "write bare `@literal_default`, without arguments or type arguments"
         else if trait_def == NONE || kind != WRITTEN:
             "`@literal_default` marks a written trait implementation"
-        else if l.names.module_node(h.def) != l.names.module_node(trait_def):
+        else if !same_module(l.names, &session_of(l), h.def, trait_def):
             "a `@literal_default` implementation belongs in the module of its trait"
         else if l.literal_defaults.contains_key(&trait_def):
             "this trait already has a `@literal_default` implementation"
@@ -966,7 +1002,8 @@ pub fn error_impls(
 # The index of `t` among the parameters of `def`.
 fn own_param(names: &Names, def: u32, t: u32) -> usize?:
     match names.pool.get(t):
-        .Param(owner, index) => if owner == def: .Some(usize(index)) else: .None
+        .Param(owner, index) =>
+            if owner == def: .Some(usize(index)) else: .None
         _ => .None
 
 fn mark_role(names: &Names, def: u32, t: u32, role: &mut List[bool]) -> void:
@@ -1042,7 +1079,12 @@ fn error_impl(
     # Without a cause, `Error` keeps the trait's default `source`.
     if tr != names.known.error || caused:
         out.push(
-            Item { def: mdef, name: mname, public: true, data: .Method(def, s, true, CallAttrs {}) },
+            Item {
+                def: mdef,
+                name: mname,
+                public: true,
+                data: .Method(def, s, true, CallAttrs {}),
+            },
         )
         methods.push((mname, mdef))
     name := names.sym(seg)
@@ -1052,7 +1094,8 @@ fn error_impl(
 fn role_bounds(names: &Names, roles: &Roles, g: &Generated, i: usize) -> List[u32]:
     display := names.known.display
     match g:
-        .Display => if roles.shown[i] || roles.transparent[i]: [display] else: []
+        .Display =>
+            if roles.shown[i] || roles.transparent[i]: [display] else: []
         .Error =>
             if roles.cause[i] || roles.transparent[i]:
                 [names.known.error]
@@ -1078,7 +1121,8 @@ tests:
                 bound := names.pool.intern_ty(&.TraitValue(tr, EMPTY_LIST, [(tr, before)]))
                 gs.push(Generic { name: 0, bounds: [bound] })
             let mut found = Constrained { def }
-            found.note(names, names.pool.intern_ty(&.Param(def, u16(n - 1))))
+            last := names.pool.intern_ty(&.Param(def, u16(n - 1)))
+            found.note(names, last)
             read := found.close(names, &gs)
             assert_equal(read, n - 1)
             assert_equal(found.has.len(), n)

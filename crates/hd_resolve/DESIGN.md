@@ -538,3 +538,39 @@ reported as `trait-resolution-depth`.
 - `hd check` runs coherence over the whole graph, not only at link time
   ([`module.interface.coherence`](../../spec/lang/10-modules.md#r-module.interface.coherence)).
   It is cached and cheap, and agents see the error one command earlier.
+
+### 4.13 The Stage Frame
+
+A ported resolve stage (#3389, `hd_driver::selfhost`) stands in for
+`build_unit` and the encoding after it (`Run::unit_iface`). It is the
+`selfhost` package's executable `resolve-stage`, called once per unit
+that no stored entry answers. It gives the unit's interface entry, and
+the driver reads that as it reads a stored one, so a dependent, ported or
+not, sees the bytes hd wrote.
+
+The stage asks with `Compiler.ask`, a line of words, and takes the answer
+with `Compiler.answer` (`hd_driver`'s `unit_stage.rs`,
+`Run::unit_answer`). A path answer is `-` for none, a flag `0` or `1`:
+
+| Request | Answer |
+| --- | --- |
+| `bundle` | the unit: each module's path, source, use roots and session |
+| `unit M`, `usable M`, `test M`, `published M`, `outside M` | `World`'s answer for module `M` |
+| `iface U` | whether unit `U` has an interface |
+| `interface U` | its item blob, private, looping and broken names, modules and deep hash |
+| `deep U`, `rank U` | its deep hash; its place in the build order |
+| `hints N` | std's exports and modules named `N` |
+
+The columns of `Compiler.bytes` are, from 1: the read list; the entry's
+ten sections (items, diagnostics, anchors, private names, looping names,
+module uses, hidden hash, mentions, documentation, transitive hash); the
+broken names; and the uses' diagnostics. A stage that gives none declines
+the unit, and one that gives some but not all is a compiler bug.
+
+- **Cost.** One request per module or unit asked about, never per token,
+  node or item: each interface crosses once per unit that opens it, and
+  its records decode when asked for (`selfhost/src/resolve/item.hd`,
+  `Records`), as `decode_lazy_in`'s do.
+- **Sessions.** A REPL input's bundle also gives the scope its own is
+  nested in (`SessionScope`), which the driver keeps for the session, a
+  row per name.
