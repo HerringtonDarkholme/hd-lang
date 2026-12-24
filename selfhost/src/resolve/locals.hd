@@ -1,0 +1,143 @@
+## A module's block-local declarations, indexed for the lookups name
+## resolution makes at each use, as `crates/hd_resolve/src/locals.rs`
+## (#1878).
+##
+## A local declaration is visible from its first byte to the end of its
+## suite, so the one a use finds is the innermost extent of that name
+## which holds the use: the latest start. The extents of one name are cut
+## once into segments that each have one owner, so a lookup is a binary
+## search, not a filter over every local of the module.
+use pkg.resolve.heads.{Head, IMPL}
+use pkg.resolve.names.Names
+
+## The innermost of one name's extents at each byte.
+pub struct Innermost:
+    ## Each segment's first byte and its owner, in order.
+    segments: List[(u32, usize?)]
+
+impl Innermost:
+    ## Cuts `extents`, each an owner with the bytes `lo..hi` it holds. The
+    ## extents of one name nest or follow one another, so the open ones
+    ## form a stack: O(n log n) for the sorts, then one push and one pop
+    ## per extent.
+    pub fn new(extents: &List[(usize, u32, u32)]) -> Innermost:
+        let mut ends: List[u32] = []
+        let mut order: List[(u32, usize)] = []
+        for i in 0..extents.len():
+            let (_, lo, hi) = extents[i]
+            ends.push(lo)
+            ends.push(hi)
+            order.push((lo, i))
+        ends.sort()
+        order.sort()
+        let mut segments: List[(u32, usize?)] = []
+        # The open extents by start: the last pushed starts last.
+        let mut open: List[usize] = []
+        let next: usize = 0
+        for k in 0..ends.len():
+            at := ends[k]
+            if k > 0 && ends[k - 1] == at:
+                continue
+            while next < order.len() && order[next]._0 <= at:
+                i := order[next]._1
+                if extents[i]._1 < extents[i]._2:
+                    open.push(i)
+                next += 1
+            while !open.is_empty() && extents[open[open.len() - 1]]._2 <= at:
+                _ := open.pop()
+            let owner: usize? = if open.is_empty():
+                .None
+            else:
+                .Some(extents[open[open.len() - 1]]._0)
+            if segments.is_empty() || segments[segments.len() - 1]._1 != owner:
+                segments.push((at, owner))
+        Innermost { segments }
+
+    ## The owner of the innermost extent that holds byte `at`.
+    pub fn at(&self, at: u32) -> usize?:
+        let low: usize = 0
+        let high = self.segments.len()
+        while low < high:
+            middle := low + (high - low) / 2
+            if self.segments[middle]._0 <= at:
+                low = middle + 1
+            else:
+                high = middle
+        if low == 0: .None else: self.segments[low - 1]._1
+
+## One block-local declaration.
+pub struct LocalItem:
+    pub def: u32
+    pub name: u32
+    pub kind: u8
+    pub lo: u32
+    pub hi: u32
+    pub suite: usize
+
+pub struct Locals:
+    pub items: List[LocalItem] = []
+    by_name: Map[u32, Innermost] = {}
+    ## The first declaration of each name in each suite.
+    first_in_suite: Map[(usize, u32), usize] = {}
+
+impl Locals:
+    ## The block-local declarations among `heads`, indexed.
+    pub fn new(names: *mut Names, heads: &List[Head]) -> Locals:
+        let mut out = Locals {}
+        let mut named: Map[u32, List[(usize, u32, u32)]] = {}
+        for h in heads:
+            let .Some(l) = &h.local else:
+                continue
+            name := names.sym(h.name)
+            i := out.items.len()
+            item := LocalItem { def: h.def, name, kind: h.kind, lo: l.lo, hi: l.hi, suite: l.suite }
+            out.items.push(item)
+            if h.kind == IMPL:
+                continue
+            if !named.contains_key(&name):
+                named[name] = []
+            named[&name].push((i, l.lo, l.hi))
+            key := (l.suite, name)
+            if !out.first_in_suite.contains_key(&key):
+                out.first_in_suite[key] = i
+        for (name, extents) in &named:
+            out.by_name[*name] = Innermost::new(extents)
+        out
+
+    ## The declaration `name` finds at byte `at`: its definition and kind.
+    pub fn at(&self, name: u32, at: u32) -> (u32, u8)?:
+        i := self.index_at(name, at)?
+        .Some((self.items[i].def, self.items[i].kind))
+
+    ## The index of the declaration `name` finds at byte `at`.
+    pub fn index_at(&self, name: u32, at: u32) -> usize?:
+        match self.by_name.get(&name):
+            .Some(m) => m.at(at)
+            .None => .None
+
+    ## Whether an earlier declaration of its suite has the same name.
+    pub fn declared_earlier(&self, i: usize) -> bool:
+        l := &self.items[i]
+        match self.first_in_suite.get(&(l.suite, l.name)).copied():
+            .Some(first) => self.items[first].lo < l.lo
+            .None => false
+
+tests:
+    it("the innermost extent is the latest start holding the byte"):
+        # 0 holds 10..100; 1 and 2 nest in it, 2 ends where 3 starts; 4 is
+        # empty and owns nothing.
+        m := Innermost::new(&[(0, 10, 100), (1, 20, 50), (2, 30, 40), (3, 40, 45), (4, 60, 60)])
+        let want: List[(u32, usize?)] = [
+            (9, .None),
+            (10, .Some(0)),
+            (25, .Some(1)),
+            (39, .Some(2)),
+            (40, .Some(3)),
+            (45, .Some(1)),
+            (60, .Some(0)),
+            (100, .None),
+        ]
+        for (at, owner) in &want:
+            assert_equal(m.at(at), owner)
+        tie := Innermost::new(&[(7, 5, 9), (8, 5, 9)])
+        assert_equal(tie.at(6), .Some(8usize))

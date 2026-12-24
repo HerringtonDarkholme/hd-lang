@@ -20,6 +20,13 @@ module = "bin.resolve"
 name = "syntax-stage"
 module = "bin.syntax_stage"
 
+# The parser and the resolver in one program, which `hd` runs in place of
+# `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
+# lexer and parser when it names `syntax` too.
+[[executable]]
+name = "front-stage"
+module = "bin.front_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

@@ -79,6 +79,8 @@ pub(crate) struct FileSkims<'a> {
     /// empty skim, which the set's record never holds, so a later run
     /// asks the stage again and reports the stop again.
     failed: Vec<AtomicBool>,
+    /// The run's ported stages, which its parses and resolutions share.
+    pub(crate) stages: crate::selfhost::Session,
 }
 
 impl<'a> FileSkims<'a> {
@@ -112,6 +114,7 @@ impl<'a> FileSkims<'a> {
             cells: (0..modules).map(|_| OnceLock::new()).collect(),
             lexed: keeps.then(|| (0..modules).map(|_| Mutex::new(None)).collect()),
             failed: (0..modules).map(|_| AtomicBool::new(false)).collect(),
+            stages: crate::selfhost::Session::default(),
         }
     }
 
@@ -164,7 +167,7 @@ impl<'a> FileSkims<'a> {
                 // stage's, as the other tools do (`crate::selfhost`).
                 return Arc::new(FileSkim::of(&text));
             };
-            let syntax = crate::selfhost::syntax(&text, path);
+            let syntax = self.stages.syntax(&text, path);
             let skim = if let Ok(syntax) = &syntax {
                 FileSkim::of_lexed(&text, &syntax.lexed)
             } else {

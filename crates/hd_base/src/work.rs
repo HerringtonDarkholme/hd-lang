@@ -71,9 +71,13 @@ counters! {
     LocalProbes = "local_probes",
     LexedBytes = "lexed_bytes",
     StageCalls = "stage_calls",
+    StageUnits = "stage_units",
+    StageModules = "stage_modules",
     StageDeclined = "stage_declined",
     StageCopies = "stage_copies",
     StageCopiedBytes = "stage_copied_bytes",
+    StageParses = "stage_parses",
+    StageKeyBytes = "stage_key_bytes",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);

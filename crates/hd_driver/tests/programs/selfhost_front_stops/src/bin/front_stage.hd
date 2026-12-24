@@ -1,0 +1,9 @@
+# A front stage with a bug (#3389): it takes its first job and stops, so
+# that job and each later one ends with an internal error.
+
+use pkg.host.Compiler
+
+pub fn main() -> void $ Compiler:
+    compiler := $.use(Compiler)
+    size := compiler.ask(&"next".to_utf8())
+    panic("no job for me, of $size bytes")

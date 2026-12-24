@@ -1,0 +1,33 @@
+## Documentation text (`crates/hd_syntax/src/docs.rs`): the `##` lines
+## attached to a declaration or member, without their markers. Comments
+## are no tokens, so none of this reaches an interface hash.
+use pkg.syntax.lexer.TokenBuf
+use pkg.syntax.parser.{Parse, attached_above, column_of}
+
+# One comment's text: past `##` and one space.
+fn line_text(text: string, toks: &TokenBuf, comment: usize) -> string:
+    let line = text.slice(usize(toks.com_start[comment]), usize(toks.com_end[comment]))
+    if line.starts_with("##"):
+        line = line.slice(2, line.len())
+    if line.starts_with(" "):
+        line = line.slice(1, line.len())
+    while line.ends_with("\r"):
+        line = line.slice(0, line.len() - 1)
+    line
+
+## The documentation of the declaration or member whose first token is
+## `token`, one line per `##` line; empty when it has none
+## (`lex.doc.attach`). Cost: the attached lines.
+pub fn doc_text(parsed: &Parse, text: string, token: u32) -> string:
+    toks := &parsed.tokens
+    if usize(token) >= toks.len():
+        return ""
+    start := toks.start[usize(token)]
+    column := column_of(&parsed.source, toks, start)
+    let (lo, hi) = attached_above(&parsed.source, toks, start, column)
+    let out = ""
+    for c in lo..hi:
+        if c > lo:
+            out += "\n"
+        out += line_text(text, toks, c)
+    out

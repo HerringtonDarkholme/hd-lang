@@ -17,24 +17,36 @@
 //! and the other way round. The stage itself is built by the Rust stages,
 //! before the install, as a bootstrap's stage 0 builds its stage 1.
 //!
-//! The syntax stage is called where the pipeline lexes a module: its
-//! skim's lex and its parse's ([`syntax`]). A stage hands back the
-//! columns it built and the Rust stages build the rest: when it gives
-//! the tree, no Rust parser runs; when it gives tokens only, as a ported
-//! lexer does, the Rust parser reads them; when it gives none,
-//! the stage declined the file and the Rust lexer and parser take it, so
-//! a stage can be ported, and switched on, one part at a time. Tools that lex text outside
-//! the pipeline (import hints, docs, the language server) keep the Rust
-//! stage until the Rust stage is deleted.
+//! `syntax` alone is a program called once per file. `resolve` is the
+//! front stage, one instance that lives for a run of the driver
+//! ([`Session`]) and holds the parser and the resolver: a unit is resolved
+//! from the trees that instance parsed, and from the interfaces it built,
+//! so neither crosses back into hd. With both selected it gives each
+//! file's syntax too, so each file is parsed once. What crosses out is
+//! what the next Rust stage reads, once: a file's columns, a unit's
+//! interface entry and a module's items and scopes.
+//!
+//! A stage hands back the columns it built and the Rust stages build the
+//! rest: when it gives the tree, no Rust parser runs; when it gives tokens
+//! only, as a ported lexer does, the Rust parser reads them; when it gives
+//! none, the stage declined the file and the Rust lexer and parser take
+//! it, so a stage can be ported, and switched on, one part at a time.
+//! Tools that lex text outside the pipeline (import hints, docs, the
+//! language server) keep the Rust stage until it is deleted.
 
 use std::fmt::Write as _;
 
 use hd_base::{NotImplemented, Stage};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::thread::ThreadId;
 
 use hd_base::Hash128;
 use hd_base::work::Counter;
-use hd_syntax::columns::Syntax;
+use hd_syntax::columns::{Columns, Syntax};
+
+use crate::unit_stage::file_key;
+
+pub use crate::unit_stage::{Columns as UnitColumns, UnitEntry};
 
 /// A stage that can run ported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,16 +54,20 @@ pub enum Ported {
     /// `hd_syntax`: source bytes in; token columns, and the tree's when it
     /// parses, out.
     Syntax,
+    /// `hd_resolve::build_unit`: a unit's modules and its dependencies'
+    /// interfaces in; the unit's interface entry out.
+    Resolve,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 1] = [Ported::Syntax];
+    pub const ALL: [Ported; 2] = [Ported::Syntax, Ported::Resolve];
 
     /// The name `HD_SELFHOST` and the `selfhost/` package use.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Ported::Syntax => "syntax",
+            Ported::Resolve => "resolve",
         }
     }
 
@@ -65,13 +81,44 @@ impl Ported {
 pub trait StageRunner: Send + Sync {
     /// The syntax stage's columns for `source`, or `None` when it
     /// declines the file, or why the stage failed or its columns do not
-    /// make a syntax.
+    /// make a syntax. Each call is a fresh instance.
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String>;
+
+    /// Starts the front stage for one run of the driver.
+    fn front(&self) -> Result<Box<dyn Front>, String>;
+}
+
+/// One running front stage: an instance that takes jobs, one at a time,
+/// until it is dropped, and keeps what they made for the jobs after
+/// them.
+pub trait Front: Send {
+    /// Runs `job` (`syntax KEY`, or a unit's bundle), whose columns go
+    /// into `given`. `serve` answers each request the stage makes, on
+    /// this thread, while the job runs.
+    ///
+    /// # Errors
+    /// Why the stage failed, now or in an earlier job: the instance is
+    /// gone.
+    fn run(
+        &mut self,
+        job: Vec<u8>,
+        given: Given,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Given, String>;
+}
+
+/// Where a front job's columns go.
+pub enum Given {
+    /// A file's token and tree columns, by `hd_syntax::columns::Tag`.
+    Syntax(Box<Columns>),
+    /// A unit's columns ([`UnitColumns`]).
+    Unit(Box<UnitColumns>),
 }
 
 struct Installed {
     runner: Arc<dyn StageRunner>,
     syntax: bool,
+    resolve: bool,
     identity: String,
 }
 
@@ -90,6 +137,7 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
     let installed = Installed {
         runner,
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
+        resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
         identity,
     };
     INSTALLED
@@ -102,31 +150,129 @@ pub(crate) fn identity() -> Option<&'static str> {
     INSTALLED.get().map(|i| i.identity.as_str())
 }
 
-/// The syntax stage's output for module text `text`, of file `path`:
-/// the ported stage's when it is selected, else the Rust lexer's, which
-/// the Rust parser completes ([`Syntax::into_parse`]). A ported stage
-/// that declines the file (it gives no column) hands it to the Rust
-/// stage; `HD_WORK`'s `stage_calls` and `stage_declined` count both.
+/// What the ported stages hold for one run of the driver: the front
+/// stage's instance, started by its first job and dropped with the run,
+/// and with it every tree and interface it keeps.
 ///
-/// # Errors
-/// A ported stage that fails, or gives columns that do not make a
-/// syntax, is a compiler bug, as a panic in the Rust stage is: the caller records
-/// the stop at [`Stage::Parse`] (`report_stop`), and no Rust stage stands
-/// in for it, which would hide the bug.
-pub(crate) fn syntax(text: &Arc<str>, path: &str) -> Result<Syntax, NotImplemented> {
-    let rust = || Syntax::lexed(hd_syntax::lex(text.as_bytes()));
-    let Some(installed) = INSTALLED.get().filter(|i| i.syntax) else {
-        return Ok(rust());
-    };
-    let ported = installed.runner.syntax(text).map_err(|why| {
-        NotImplemented::bug(
-            Stage::Parse,
-            format!("the ported `syntax` stage failed on {path}: {why}"),
-        )
-    })?;
-    hd_base::work::add(Counter::StageCalls, 1);
-    Ok(ported.unwrap_or_else(|| {
-        hd_base::work::add(Counter::StageDeclined, 1);
-        rust()
-    }))
+/// The instance is serial: jobs from the run's threads take turns, so a
+/// run on several threads does this work on one. A job's requests are
+/// answered from what the run has built already, never by another job;
+/// one that asked for one is refused, not left to wait for itself.
+#[derive(Default)]
+pub(crate) struct Session {
+    front: Mutex<Option<Box<dyn Front>>>,
+    /// The thread whose job runs.
+    serving: Mutex<Option<ThreadId>>,
+}
+
+impl Session {
+    fn run(
+        &self,
+        installed: &Installed,
+        job: Vec<u8>,
+        given: Given,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Given, String> {
+        let here = std::thread::current().id();
+        let serving = || self.serving.lock().unwrap_or_else(PoisonError::into_inner);
+        if *serving() == Some(here) {
+            return Err("an answer to the stage asked it for another job".to_owned());
+        }
+        let mut front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        let front = match &mut *front {
+            Some(front) => front,
+            none => none.insert(installed.runner.front()?),
+        };
+        *serving() = Some(here);
+        let ran = front.run(job, given, serve);
+        *serving() = None;
+        hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
+        ran
+    }
+
+    /// The syntax of module text `text`, of file `path`: the ported
+    /// stage's when one is selected, else the Rust lexer's, which the Rust
+    /// parser completes ([`Syntax::into_parse`]). The front stage gives it
+    /// when it runs, and keeps the parse for the unit's resolution; else
+    /// the syntax stage does. A ported stage that declines the file (it
+    /// gives no column) hands it to the Rust stage; `HD_WORK`'s
+    /// `stage_calls` and `stage_declined` count both, and `stage_parses`
+    /// the files the front stage parsed.
+    ///
+    /// # Errors
+    /// A ported stage that fails, or gives columns that do not make a
+    /// syntax, is a compiler bug, as a panic in the Rust stage is: the
+    /// caller records the stop at [`Stage::Parse`] (`report_stop`), and no
+    /// Rust stage stands in for it, which would hide the bug.
+    pub(crate) fn syntax(&self, text: &Arc<str>, path: &str) -> Result<Syntax, NotImplemented> {
+        let rust = || Syntax::lexed(hd_syntax::lex(text.as_bytes()));
+        let Some(installed) = INSTALLED.get().filter(|i| i.syntax) else {
+            return Ok(rust());
+        };
+        let ported = if installed.resolve {
+            let job = format!("syntax {}", file_key(text)).into_bytes();
+            let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
+            self.run(installed, job, given, &mut |_| source(text))
+                .and_then(|given| match given {
+                    Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
+                    // ruled out: a job's columns stay the kind it was given.
+                    Given::Unit(_) => Err("a file's job gave a unit".to_owned()),
+                })
+        } else {
+            let ran = installed.runner.syntax(text);
+            hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
+            ran
+        };
+        let ported = ported.map_err(|why| {
+            NotImplemented::bug(
+                Stage::Parse,
+                format!("the ported `syntax` stage failed on {path}: {why}"),
+            )
+        })?;
+        Ok(ported.unwrap_or_else(|| {
+            hd_base::work::add(Counter::StageDeclined, 1);
+            rust()
+        }))
+    }
+
+    /// The front stage's columns for the unit at `path`, or `None` when it
+    /// is not selected or declines the unit, which the Rust stage then
+    /// resolves; `HD_WORK` counts both as for [`Self::syntax`]. `bundle`
+    /// makes the unit's job, and `serve` answers its requests.
+    ///
+    /// # Errors
+    /// As [`Self::syntax`]'s.
+    pub(crate) fn resolve(
+        &self,
+        path: &str,
+        bundle: impl FnOnce() -> Vec<u8>,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Option<UnitColumns>, NotImplemented> {
+        let Some(installed) = INSTALLED.get().filter(|i| i.resolve) else {
+            return Ok(None);
+        };
+        let columns = match self.run(installed, bundle(), Given::Unit(Box::default()), serve) {
+            Ok(Given::Unit(columns)) => *columns,
+            Ok(Given::Syntax(_)) => return Err(resolve_bug(path, "a unit's job gave a file")),
+            Err(why) => return Err(resolve_bug(path, &why)),
+        };
+        let given = crate::unit_stage::given(columns);
+        hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
+        Ok(given)
+    }
+}
+
+/// The answer to the front stage's `source` request: a file it parses
+/// now, which it asks for once a run.
+pub(crate) fn source(text: &str) -> Vec<u8> {
+    hd_base::work::add(Counter::StageParses, 1);
+    text.as_bytes().to_vec()
+}
+
+/// The stop of a resolve stage that failed on the unit at `path`.
+pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
+    NotImplemented::bug(
+        Stage::UnitIface,
+        format!("the ported `resolve` stage failed on unit {path}: {why}"),
+    )
 }

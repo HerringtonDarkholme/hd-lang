@@ -14,6 +14,13 @@
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
 //! ```
 //!
+//! `HD_SELFHOST_STAGE=resolve` runs that stage alone. `HD_SELFHOST_VIEWS=1`
+//! also writes the Rust views of each resolve bundle beside it, as the
+//! stage's own `--batch` output, so a port iterates on
+//! `host/run.ts STAGE.wasm --batch N.bundle` without this test.
+//! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
+//! change on a freed block or a leak fails the run.
+//!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
 //! (`--report`).
@@ -104,7 +111,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "resolve",
         entry: "bin.resolve",
-        views: &["scope"],
+        views: &["scope", "items", "iface", "diags", "held", "module"],
         input: Input::Programs,
     },
 ];
@@ -159,7 +166,17 @@ fn main() {
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
     let mut wasm_size = 0;
+    let stage_only = std::env::var("HD_SELFHOST_STAGE").ok();
+    assert!(
+        stage_only
+            .as_deref()
+            .is_none_or(|only| STAGES.iter().any(|s| s.name == only)),
+        "HD_SELFHOST_STAGE names no stage"
+    );
     for stage in STAGES {
+        if stage_only.as_deref().is_some_and(|only| only != stage.name) {
+            continue;
+        }
         let inputs = match stage.input {
             Input::Source => &files[..],
             Input::Interfaces | Input::Programs => &files[..corpus_files],
@@ -527,7 +544,7 @@ fn run_stage(
                 Input::Source => String::from_utf8(bytes.clone()).ok(),
                 Input::Interfaces | Input::Programs => None,
             };
-            for view in stage.views {
+            for (place, view) in stage.views.iter().enumerate() {
                 let (name, status, hd_text) = records
                     .next()
                     .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
@@ -549,7 +566,7 @@ fn run_stage(
                 let rust = match stage.input {
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(view, &bytes)),
-                    Input::Programs => program_views.get(at).cloned(),
+                    Input::Programs => program_views.get(at).map(|v| v[place].clone()),
                 };
                 // The Rust tables must read back to the bytes they were read
                 // from, or both stages could agree on a lossy round trip.
@@ -1168,7 +1185,7 @@ fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Re
 /// check inputs, d9ea9ec8fb). Then one write of each bundle.
 ///
 /// [`Reuse`]: hd_driver::Reuse
-fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<String>) {
+fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 6]>) {
     let dir = scratch(root).join("selfhost-resolve");
     std::fs::create_dir_all(&dir).expect("the resolve input directory");
     let store = hd_cache::MemoryStore::default();
@@ -1187,16 +1204,43 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
             .0
             .resolve_traces
     };
+    let keep_views = std::env::var_os("HD_SELFHOST_VIEWS").is_some();
     let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
         let mut bundle = Vec::new();
-        let mut view = String::new();
+        let [
+            mut scope,
+            mut items,
+            mut iface,
+            mut diags,
+            mut held,
+            mut module,
+        ] = [const { String::new() }; 6];
         for unit in units {
             bundle.extend_from_slice(&unit.bundle);
-            view.push_str(&unit.scope);
+            scope.push_str(&unit.scope);
+            items.push_str(&unit.items);
+            iface.push_str(&unit.iface);
+            diags.push_str(&unit.diags);
+            held.push_str(&unit.held);
+            module.push_str(&unit.module);
         }
         let path = dir.join(file);
         std::fs::write(&path, &bundle).expect("write a resolve input");
-        ((name, path), view)
+        if keep_views {
+            let mut views = String::new();
+            for (view, text) in [
+                ("scope", &scope),
+                ("items", &items),
+                ("iface", &iface),
+                ("diags", &diags),
+                ("held", &held),
+                ("module", &module),
+            ] {
+                let _ = write!(views, "{view} ok {}\n{text}", text.len());
+            }
+            std::fs::write(path.with_extension("views"), views).expect("write the Rust views");
+        }
+        ((name, path), [scope, items, iface, diags, held, module])
     };
     let own: Vec<(usize, &String)> = files
         .iter()
@@ -1672,6 +1716,7 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
         target: ENGINE,
         level: hd_driver::OptLevel::Optimized,
         build_profile: hd_driver::BuildProfile::Release,
+        checked: std::env::var_os("HD_SELFHOST_CHECKED").is_some(),
         ..hd_driver::Packages::default()
     };
     let goal = hd_driver::Goal::Program {

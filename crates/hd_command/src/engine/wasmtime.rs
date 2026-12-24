@@ -295,6 +295,7 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 /// and linked once for the process.
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
+    front: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -307,13 +308,23 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         loaded.syntax(source)
     }
+
+    fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.front else {
+            return Err("the front stage is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start()?))
+    }
 }
 
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
-    stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
+    stages: &[(crate::selfhost::Program, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    let mut loaded = Stages { syntax: None };
+    let mut loaded = Stages {
+        syntax: None,
+        front: None,
+    };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
         let native = hd_run::artifact::Native::open(path)?;
@@ -321,8 +332,11 @@ pub(crate) fn stage_runner(
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
         match stage {
-            hd_driver::selfhost::Ported::Syntax => {
+            crate::selfhost::Program::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
+            }
+            crate::selfhost::Program::Front => {
+                loaded.front = Some(stage::front::FrontStage::new(image)?);
             }
         }
     }

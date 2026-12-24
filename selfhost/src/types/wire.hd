@@ -62,6 +62,12 @@ impl Reader:
     pub fn skip(&mut self, n: usize) -> void:
         _ := self.take(n)
 
+    ## Moves to byte `at`, as good as new; past the end, the next read
+    ## marks the reader bad.
+    pub fn seek(&mut self, at: usize) -> void:
+        self.pos = if at < self.bytes.len(): at else: self.bytes.len()
+        self.bad = false
+
     pub fn u8(&mut self) -> u8:
         match self.take(1):
             .Some(at) => self.bytes[at]
@@ -871,6 +877,11 @@ fn read_row(
 impl Tables:
     pub fn def(&self, row: u32) -> u32?:
         self.paths.get(usize(row))
+
+    ## [`Tables.def`] of a row that may name nothing, as a name its header
+    ## could not resolve: `NONE` then.
+    pub fn def_or_none(&self, row: u32) -> u32?:
+        if row == NONE: .Some(NONE) else: self.def(row)
 
     pub fn ty(&self, row: u32) -> u32?:
         self.rows.get(usize(row))
