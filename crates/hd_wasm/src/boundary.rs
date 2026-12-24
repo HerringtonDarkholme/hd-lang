@@ -951,12 +951,14 @@ pub fn uncalled_slot_at(
 ) -> StageResult<Helper> {
     let (pool, env) = (input.pool, input.env);
     let (params, ret) = signature(pool, env, m, arguments);
-    let mut all = vec![Val::I32];
+    // The receiver's data and a suspending method's frame are addresses.
+    let ptr = Val::pointer(pool.target());
+    let mut all = vec![ptr];
     for p in &params {
         all.extend(layout::vals(pool, env, *p)?);
     }
     let results = if env.suspends(m) {
-        vec![Val::I32]
+        vec![ptr]
     } else {
         layout::vals(pool, env, ret)?
     };
@@ -1823,8 +1825,9 @@ impl HandleTree<'_, '_> {
             for p in &params {
                 pv.extend(layout::vals(pool, env, *p)?);
             }
+            // A suspending method's result is its frame, an address.
             let results = if env.suspends(method) {
-                vec![Val::I32]
+                vec![Val::pointer(pool.target())]
             } else {
                 layout::vals(pool, env, ret)?
             };

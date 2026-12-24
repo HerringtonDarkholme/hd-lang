@@ -815,7 +815,8 @@ export const memory64 = (module: WebAssembly.Module | undefined): boolean =>
 
 // An address a thread import takes: an `i32` on Wasm32, a BigInt `i64` on
 // Wasm64, whose heap is at most 16 GiB, so a Number holds it exactly.
-const address = (raw: number | bigint): number => (typeof raw === "bigint" ? Number(raw) : usize(raw));
+const address = (raw: number | bigint): number =>
+  typeof raw === "bigint" ? Number(raw) : usize(raw);
 
 function argsDecoder(
   message: Dynamic,
@@ -1413,7 +1414,12 @@ function buildCoreImports(options: Dynamic): Dynamic {
     // The module's own import type (`shared_heap` in hd_wasm's module.rs).
     get: () =>
       (heap ??= memory64(env.module)
-        ? new WebAssembly.Memory({ initial: 1n, maximum: 262144n, shared: true, address: "i64" } as Dynamic)
+        ? new WebAssembly.Memory({
+            initial: 1n,
+            maximum: 262144n,
+            shared: true,
+            address: "i64",
+          } as Dynamic)
         : new WebAssembly.Memory({ initial: 1, maximum: 65536, shared: true })),
   });
   imports["hd:rt"].thread_spawn = (block: number | bigint): number =>
