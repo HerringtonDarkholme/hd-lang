@@ -1,0 +1,287 @@
+## The Unicode facts the lexer needs (#3387): `XID_Start` and
+## `XID_Continue` for identifiers (`unicode-ident` in the Rust lexer), and
+## NFC, its quick check and normalization (`unicode-normalization`), all
+## of Unicode `tables.UNICODE_VERSION`.
+##
+## Scalar values are `u32`s. Each lookup is a constant number of loads:
+## the identifier and quick-check properties are bit tries as
+## `unicode-ident` builds them, and the combining class, composition and
+## decomposition are the minimal perfect hashes of `unicode-normalization`
+## (`perfect_hash.rs`), copied from the crates by
+## `tools/tasks/generate-selfhost-unicode.hd`. Normalization is linear in
+## the text, except that each run of combining marks is sorted, in
+## O(k log k) for a run of k.
+use self.tables.{
+    ASCII_CONTINUE_HIGH,
+    ASCII_CONTINUE_LOW,
+    ASCII_START_HIGH,
+    ASCII_START_LOW,
+    CCC_KV,
+    CCC_SALT,
+    COMPOSE_ASTRAL,
+    COMPOSE_KEY,
+    COMPOSE_SALT,
+    COMPOSE_VALUE,
+    DECOMPOSE_CHARS,
+    DECOMPOSE_KEY,
+    DECOMPOSE_SALT,
+    DECOMPOSE_VALUE,
+    LEAF,
+    LEAF_CONTINUE,
+    LEAF_START,
+    QC_MAYBE_LEAF,
+    QC_MAYBE_TRIE,
+    QC_MAYBE_ZERO,
+    QC_NO_LEAF,
+    QC_NO_TRIE,
+    QC_NO_ZERO,
+    TRIE_CONTINUE,
+    TRIE_START,
+    ZERO_CONTINUE,
+    ZERO_START,
+}
+
+pub use self.tables.{UNICODE_VERSION}
+
+## The quick-check answer `YES`: the text is in NFC as far as this
+## character goes.
+pub let YES: u8 = 0
+## `NO`: the text is not in NFC.
+pub let NO: u8 = 1
+## `MAYBE`: only normalizing tells.
+pub let MAYBE: u8 = 2
+
+fn ascii_bit(low: u64, high: u64, c: u32) -> bool:
+    if c < 64:
+        return (low >> u64(c)) & 1 == 1
+    (high >> u64(c - 64)) & 1 == 1
+
+# A bit of a trie in `unicode-ident`'s form: block `c / 512` names a leaf
+# by its offset in 32-byte units, `missing` for a block past the trie.
+fn trie_bit(trie: &List[u8], missing: u8, leaves: &List[u8], base: usize, c: u32) -> bool:
+    block := usize(c >> 9)
+    chunk := if block < trie.len(): trie[block] else: missing
+    (leaves[base + usize(chunk) * 32 + usize((c >> 3) & 63)] >> u8(c & 7)) & 1 == 1
+
+## Whether `c` may start an identifier: `XID_Start`.
+pub fn is_xid_start(c: u32) -> bool:
+    if c < 128:
+        return ascii_bit(ASCII_START_LOW, ASCII_START_HIGH, c)
+    trie_bit(&TRIE_START, TRIE_START[ZERO_START], &LEAF, LEAF_START, c)
+
+## Whether `c` may continue an identifier: `XID_Continue`.
+pub fn is_xid_continue(c: u32) -> bool:
+    if c < 128:
+        return ascii_bit(ASCII_CONTINUE_LOW, ASCII_CONTINUE_HIGH, c)
+    trie_bit(&TRIE_CONTINUE, TRIE_CONTINUE[ZERO_CONTINUE], &LEAF, LEAF_CONTINUE, c)
+
+## The NFC quick-check property of `c`: [`YES`], [`NO`] or [`MAYBE`].
+pub fn quick_check(c: u32) -> u8:
+    if c < 0x300:
+        return YES
+    if trie_bit(&QC_NO_TRIE, u8(QC_NO_ZERO * 2), &QC_NO_LEAF, 0, c):
+        return NO
+    if trie_bit(&QC_MAYBE_TRIE, u8(QC_MAYBE_ZERO * 2), &QC_MAYBE_LEAF, 0, c):
+        return MAYBE
+    YES
+
+# `unicode-normalization`'s `my_hash`: a slot of a table of `n`.
+fn slot(key: u32, salt: u32, n: usize) -> usize:
+    y := key.wrapping_add(salt).wrapping_mul(2654435769) ^ key.wrapping_mul(0x31415926)
+    usize((u64(y) * u64(n)) >> 32)
+
+# The slot of `key` in a minimal perfect hash with `salts`; the caller
+# checks the key stored there.
+fn lookup(key: u32, salts: &List[u16]) -> usize:
+    salt := u32(salts[slot(key, 0, salts.len())])
+    slot(key, salt, salts.len())
+
+## The canonical combining class of `c`.
+pub fn combining_class(c: u32) -> u8:
+    if c < 0x300:
+        return 0
+    kv := CCC_KV[lookup(c, &CCC_SALT)]
+    if kv >> 8 == c: u8(kv & 0xFF) else: 0
+
+# Hangul syllables (Unicode §3.12).
+let S_BASE: u32 = 0xAC00
+let L_BASE: u32 = 0x1100
+let V_BASE: u32 = 0x1161
+let T_BASE: u32 = 0x11A7
+let L_COUNT: u32 = 19
+let V_COUNT: u32 = 21
+let T_COUNT: u32 = 28
+
+## The canonical composition of `a` then `b`, or `.None`.
+pub fn compose(a: u32, b: u32) -> u32?:
+    let n_count: u32 = V_COUNT * T_COUNT
+    if a >= L_BASE && a < L_BASE + L_COUNT && b >= V_BASE && b < V_BASE + V_COUNT:
+        return .Some(S_BASE + (a - L_BASE) * n_count + (b - V_BASE) * T_COUNT)
+    if (
+        a >= S_BASE
+        && a < S_BASE + L_COUNT * n_count
+        && b > T_BASE
+        && b < T_BASE + T_COUNT
+        && (a - S_BASE) % T_COUNT == 0
+    ):
+        return .Some(a + (b - T_BASE))
+    if a < 0x10000 && b < 0x10000:
+        key := (a << 16) | b
+        at := lookup(key, &COMPOSE_SALT)
+        return if COMPOSE_KEY[at] == key: .Some(COMPOSE_VALUE[at]) else: .None
+    # The few pairs past the Basic Multilingual Plane, as the crate's
+    # `composition_table_astral` matches them.
+    let at: usize = 0
+    while at + 2 < COMPOSE_ASTRAL.len():
+        if COMPOSE_ASTRAL[at] == a && COMPOSE_ASTRAL[at + 1] == b:
+            return .Some(COMPOSE_ASTRAL[at + 2])
+        at += 3
+    .None
+
+## Appends the full canonical decomposition of `c` to `out`.
+pub fn decompose(c: u32, out: &mut List[u32]) -> void:
+    if c < 0xC0:
+        out.push(c)
+        return
+    let n_count: u32 = V_COUNT * T_COUNT
+    if c >= S_BASE && c < S_BASE + L_COUNT * n_count:
+        index := c - S_BASE
+        out.push(L_BASE + index / n_count)
+        out.push(V_BASE + index % n_count / T_COUNT)
+        if index % T_COUNT > 0:
+            out.push(T_BASE + index % T_COUNT)
+        return
+    at := lookup(c, &DECOMPOSE_SALT)
+    if DECOMPOSE_KEY[at] != c:
+        out.push(c)
+        return
+    value := DECOMPOSE_VALUE[at]
+    start := usize(value >> 16)
+    for k in start..start + usize(value & 0xFFFF):
+        out.push(DECOMPOSE_CHARS[k])
+
+## The NFC form of `text`'s scalar values.
+pub fn nfc(text: &List[u32]) -> List[u32]:
+    let mut decomposed: List[u32] = List::with_capacity(text.len())
+    for c in text:
+        decompose(*c, &mut decomposed)
+    reorder(&mut decomposed)
+    compose_all(&decomposed)
+
+# Canonical ordering: each run of nonzero combining classes is sorted by
+# class, stably. A sort key is the class above the position, so any sort
+# keeps equal classes in order.
+fn reorder(text: &mut List[u32]) -> void:
+    let start: usize = 0
+    while start < text.len():
+        if combining_class(text[start]) == 0:
+            start += 1
+            continue
+        let end = start
+        while end < text.len() && combining_class(text[end]) != 0:
+            end += 1
+        if end - start > 1:
+            let mut keys: List[u64] = List::with_capacity(end - start)
+            for k in start..end:
+                keys.push((u64(combining_class(text[k])) << 32) | u64(k))
+            keys.sort()
+            run := [for key in &keys => text[usize(*key & 0xFFFFFFFF)]]
+            for k in start..end:
+                text[k] = run[k - start]
+        start = end
+
+# Canonical composition (UAX #15): a character composes with the last
+# starter when nothing between them blocks it, which is a character of a
+# class at least its own, or any character when it is a starter itself.
+fn compose_all(text: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = List::with_capacity(text.len())
+    let starter: usize? = .None
+    # The class of the last character since the starter; `.None` right
+    # after it.
+    let last: u8? = .None
+    for c in text:
+        class := combining_class(*c)
+        match starter:
+            .Some(at) =>
+                open := match last:
+                    .None => true
+                    .Some(previous) => previous < class
+                if open:
+                    match compose(out[at], *c):
+                        .Some(composed) =>
+                            out[at] = composed
+                            continue
+                        .None => pass
+            .None => pass
+        if class == 0:
+            starter = .Some(out.len())
+            last = .None
+        else:
+            last = .Some(class)
+        out.push(*c)
+    out
+
+## Whether `text` is in NFC: the quick check, and normalization when it
+## answers [`MAYBE`].
+pub fn is_nfc(text: &List[u32]) -> bool:
+    let last: u8 = 0
+    let maybe = false
+    for c in text:
+        if *c < 0x80:
+            last = 0
+            continue
+        class := combining_class(*c)
+        if last > class && class != 0:
+            return false
+        answer := quick_check(*c)
+        if answer == NO:
+            return false
+        if answer == MAYBE:
+            maybe = true
+        last = class
+    !maybe || nfc(text) == *text
+
+## The scalar values of the UTF-8 text `bytes[start..end]`, which must be
+## valid UTF-8.
+pub fn scalars(bytes: &List[u8], start: usize, end: usize) -> List[u32]:
+    let mut out: List[u32] = []
+    let at = start
+    while at < end:
+        lead := u32(bytes[at])
+        if lead < 0x80:
+            out.push(lead)
+            at += 1
+        else if lead < 0xE0:
+            out.push(((lead & 0x1F) << 6) | (u32(bytes[at + 1]) & 0x3F))
+            at += 2
+        else if lead < 0xF0:
+            out.push(
+                ((lead & 0x0F) << 12)
+                | ((u32(bytes[at + 1]) & 0x3F) << 6)
+                | (u32(bytes[at + 2]) & 0x3F),
+            )
+            at += 3
+        else:
+            out.push(
+                ((lead & 0x07) << 18)
+                | ((u32(bytes[at + 1]) & 0x3F) << 12)
+                | ((u32(bytes[at + 2]) & 0x3F) << 6)
+                | (u32(bytes[at + 3]) & 0x3F),
+            )
+            at += 4
+    out
+
+tests:
+    it("answers identifier properties"):
+        assert(
+            is_xid_start('a'.to_u32())
+            && !is_xid_start('_'.to_u32())
+            && is_xid_continue('_'.to_u32()),
+        )
+        assert(is_xid_start(0xE9) && is_xid_continue(0x301) && !is_xid_start(0x301))
+
+    it("composes, decomposes and checks NFC"):
+        assert_equal(nfc(&[u32(0x65), 0x301]), [u32(0xE9)])
+        assert_equal(nfc(&[u32(0x344)]), [u32(0x308), 0x301])
+        assert_equal(nfc(&[u32(0x1100), 0x1161]), [u32(0xAC00)])
+        assert(is_nfc(&[u32(0xE9)]) && !is_nfc(&[u32(0x65), 0x301]))

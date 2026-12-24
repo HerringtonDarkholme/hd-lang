@@ -1,0 +1,64 @@
+# Writes the self-hosted compiler's Unicode tables (#3387):
+#
+#     hd run generate-selfhost-unicode -- IDENT NORMALIZATION TEST [--check]
+#
+# IDENT and NORMALIZATION are the vendored source directories of the
+# `unicode-ident` and `unicode-normalization` versions in Cargo.lock
+# (`~/.cargo/registry/src/*/unicode-ident-1.0.27`), and TEST is Unicode's
+# `NormalizationTest.txt` of the same Unicode version. It writes
+# `selfhost/src/unicode/tables.hd` and `selfhost/tests/data/normalization.txt`;
+# `--check` only compares them.
+use pkg.doc_files.repository_root
+use pkg.selfhost_unicode.{normalization_test, tables}
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_text, write_text}
+use std.path.Path
+use std.process.{ExitCode, Process}
+
+fn version(dir: string) -> string:
+    name := Path(dir).file_name().unwrap_or("")
+    name.rsplit_once("-").map_or(name, fn(pair): pair._1)
+
+fn generate!(
+    paths: List[string],
+    check: bool,
+) -> Result[usize, string] $ Console + FsRead + FsWrite + Process:
+    root := repository_root!().map_err(fn(error): "$error")?
+    read := fn!(path: Path) -> Result[string, string] $ FsRead:
+        read_text!(path).map_err(fn(error): "$path: $error")
+    ident := read!(Path(paths[0]).join("src/tables.rs"))?
+    normalization := read!(Path(paths[1]).join("src/tables.rs"))?
+    test := read!(Path(paths[2]))?
+    outputs := [
+        (
+            root.join("selfhost/src/unicode/tables.hd"),
+            tables(ident, version(paths[0]), normalization, version(paths[1]))?,
+        ),
+        (root.join("selfhost/tests/data/normalization.txt"), normalization_test(test)?),
+    ]
+    let stale: usize = 0
+    for (path, text) in outputs:
+        if check:
+            if read_text!(path).ok() != .Some(text):
+                eprintln("$path is stale; run without --check")
+                stale += 1
+        else:
+            write_text!(path, text).map_err(fn(error): "$path: $error")?
+    .Ok(stale)
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite + Process:
+    values := args()
+    check := values.contains(&"--check")
+    paths := values.filter(fn(v): *v != "--check")
+    if paths.len() != 3:
+        eprintln("usage: hd run generate-selfhost-unicode -- IDENT NORMALIZATION TEST [--check]")
+        return ExitCode(2)
+    match generate!(paths, check):
+        .Ok(0) =>
+            println("${(if check: "checked" else: "wrote")} the self-host Unicode tables")
+            ExitCode(0)
+        .Ok(_) => ExitCode(1)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

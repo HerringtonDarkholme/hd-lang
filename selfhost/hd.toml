@@ -12,3 +12,6 @@ module = "bin.syntax"
 Args = true
 Console = true
 FsRead = true
+
+[dev-capabilities]
+FsRead = true
