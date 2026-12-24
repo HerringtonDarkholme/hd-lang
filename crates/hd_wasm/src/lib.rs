@@ -1531,6 +1531,9 @@ fn addressed(
 /// is a slot in the session's memory, and a cycle-mate whose init runs
 /// before the runtime module's may allocate. std's encoding module boxes
 /// a value at its init, before the allocator's own, which reads `PAGE`.
+/// So does a binding whose init an earlier build ran, when this build is
+/// the first to read it and so gives it its slot: that init does not run
+/// again, and no other would store the value.
 /// An earlier build's binding keeps the value its inputs gave it: a later
 /// input's init, whose unit joins the earlier ones', carries its row but
 /// stores nothing.
@@ -1549,13 +1552,8 @@ fn const_globals(
     written: &hd_base::HashSet<Hash128>,
 ) -> StageResult<()> {
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
-    let mut runs: hd_base::HashSet<Hash128> = hd_base::HashSet::default();
     let first = match (&input.entry, session) {
         (Entry::Inputs(inputs), true) => {
-            for i in inputs {
-                runs.extend(i.before.iter().chain(&i.after).map(|(k, _)| *k));
-                runs.insert(i.key);
-            }
             (inputs.first()).map(|i| i.before.first().map_or(i.key, |(k, _)| *k))
         }
         (_, true) => None,
@@ -1575,10 +1573,11 @@ fn const_globals(
     let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
     let stored = previous.map_or_default(Session::stored_bindings);
     // The cycle start that stores binding `h` of init `key`, which `reset`
-    // says is no runtime module's: the program's first init, a test
+    // says is no runtime module's: the session build's or program's first
+    // init, a test
     // unit's, or the init's own.
     let start = |key: Hash128, reset: bool| match (reset, unit_of.get(&key), first) {
-        (_, _, Some(first)) if runs.contains(&key) => first,
+        (_, _, Some(first)) if session => first,
         (false, ..) => key,
         (true, Some(&unit), _) => unit,
         (true, None, Some(first)) if unit_of.is_empty() => first,

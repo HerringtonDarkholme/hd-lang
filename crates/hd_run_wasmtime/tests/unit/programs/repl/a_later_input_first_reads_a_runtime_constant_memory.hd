@@ -1,0 +1,4 @@
+
+pub let PROBE: u64 = 70000
+pub fn probe() -> u64:
+    PROBE
