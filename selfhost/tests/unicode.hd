@@ -1,0 +1,72 @@
+# The Unicode tables against the Rust crates' answers (#3387). The
+# fixtures are `tests/data/unicode-scalars.txt`, which
+# `cargo test -p hd_syntax --test all unicode_fixture` writes from
+# `unicode-ident` and `unicode-normalization`, and Unicode's
+# `NormalizationTest.txt` of the same version, `tests/data/normalization.txt`.
+use pkg.unicode.{
+    MAYBE,
+    NO,
+    YES,
+    is_alphanumeric,
+    is_nfc,
+    is_xid_continue,
+    is_xid_start,
+    nfc,
+    quick_check,
+}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+fn hex(digits: string) -> u32:
+    u32::parse_radix(digits, 16).expect("a hex number")
+
+fn data!(name: string) -> List[string] $ FsRead:
+    text := read_text!(Path("tests/data/$name")).expect("a fixture")
+    [for line in text.lines() if !line.starts_with("#") => line]
+
+it("answers XID_Start, XID_Continue, the quick check and alphanumeric for every scalar value"):
+    runs := data!("unicode-scalars.txt")
+    let checked: usize = 0
+    for k in 0..runs.len():
+        let .Some((start, flags)) = runs[k].split_once(" ") else:
+            panic("a run line")
+        first := hex(start)
+        bits := flags.parse::[u32]().expect("flags")
+        end := if k + 1 < runs.len():
+            hex(runs[k + 1].split_once(" ").expect("a run line")._0)
+        else:
+            0x110000
+        quick := if bits & 4 != 0: NO else if bits & 8 != 0: MAYBE else: YES
+        let c = first
+        while c < end:
+            if c < 0xD800 || c > 0xDFFF:
+                if (
+                    is_xid_start(c) != (bits & 1 != 0)
+                    || is_xid_continue(c) != (bits & 2 != 0)
+                    || quick_check(c) != quick
+                    || is_alphanumeric(c) != (bits & 16 != 0)
+                ):
+                    panic(
+                        "U+${c:X}: XID_Start ${is_xid_start(c)}, XID_Continue ${is_xid_continue(c)}, quick check ${quick_check(c)}, alphanumeric ${is_alphanumeric(c)}; expected flags $bits",
+                    )
+                checked += 1
+            c += 1
+    assert_equal(checked, 1112064)
+
+fn scalars(column: string) -> List[u32]:
+    [for digits in column.split(" ") => hex(digits)]
+
+it("normalizes every line of NormalizationTest.txt to NFC"):
+    let lines: usize = 0
+    for line in data!("normalization.txt"):
+        parts := line.split(";").collect::[List[string]]()
+        c := [for k in 0..5 => scalars(parts[k])]
+        # NFC(c1) = NFC(c2) = NFC(c3) = c2, and NFC(c4) = NFC(c5) = c4.
+        for k in 0..5:
+            expected := if k < 3: &c[1] else: &c[3]
+            if nfc(&c[k]) != *expected:
+                panic("$line: column ${k + 1} normalizes to ${debug(nfc(&c[k]))}")
+            if is_nfc(&c[k]) != (c[k] == *expected):
+                panic("$line: column ${k + 1}: is_nfc says ${is_nfc(&c[k])}")
+        lines += 1
+    assert(lines > 19000)

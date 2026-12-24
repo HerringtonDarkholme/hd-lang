@@ -107,6 +107,8 @@ wasm-encoder = "=0.258.3"
 # session-collection tests (C2) build them with hd_driver.
 hd_driver = { path = "../hd_driver", default-features = false }
 hd_project = { path = "../hd_project" }
+# The stage frame the ported-stage tests send and check (`tests/all/selfhost_stage.rs`).
+hd_syntax = { path = "../hd_syntax" }
 hd_sched = { path = "../hd_sched" }
 # The pinned Node (`hd_testkit::node`) for the parity and session tests.
 hd_testkit = { path = "../hd_testkit" }

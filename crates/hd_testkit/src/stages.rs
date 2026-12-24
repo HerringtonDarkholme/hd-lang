@@ -125,7 +125,19 @@ impl Program {
     /// An invalid or empty subject marker.
     pub fn new(text: &str) -> Result<Self, String> {
         let span = subject(text)?;
-        Ok(Self {
+        Ok(Self::with_subject(text, span))
+    }
+
+    /// The whole of `text` as the subject, rendered flat as a marked
+    /// subject is: one view row after another, with no source lines and
+    /// no subject comments read (`whole_view`).
+    #[must_use]
+    pub fn whole(text: &str) -> Self {
+        Self::with_subject(text, Some((0, text.len())))
+    }
+
+    fn with_subject(text: &str, span: Option<(usize, usize)>) -> Self {
+        Self {
             text: text.to_owned(),
             subject: span.unwrap_or((0, text.len())),
             files: Vec::new(),
@@ -144,7 +156,7 @@ impl Program {
             std_module: None,
             deps: Vec::new(),
             marked: span.is_some(),
-        })
+        }
     }
 
     #[must_use]
@@ -695,6 +707,79 @@ fn subject(code: &str) -> Result<Option<(usize, usize)>, String> {
         }
     }
     Ok(None)
+}
+
+/// View `name` (`tokens` or `tree`) of the whole of `text`, flat: the
+/// text a ported syntax stage prints for a file (`selfhost/`, #3388), so
+/// the equivalence harness compares it with the stage view's own
+/// rendering. `None` for any other view.
+#[must_use]
+pub fn whole_view(name: &str, text: &str) -> Option<String> {
+    let program = Program::whole(text);
+    match name {
+        "tokens" => Some(tokens(&program)),
+        "tree" => Some(tree(&program)),
+        "lexed" => Some(lexed(text)),
+        _ => None,
+    }
+}
+
+/// The lexed view of a whole file, for the self-host harness (#3388):
+/// every column of the lexer's `TokenBuf` but the run's symbols, and
+/// every diagnostic with its fixes, one record per line. The self-hosted
+/// lexer hands these columns to the driver (#3389), so each is compared.
+#[must_use]
+pub fn lexed(text: &str) -> String {
+    let lexed = hd_syntax::lex(text.as_bytes());
+    let t = &lexed.tokens;
+    let mut out = String::new();
+    for k in 0..t.len() {
+        let _ = writeln!(out, "token {} {} {}", t.kind[k] as u8, t.start[k], t.end[k]);
+    }
+    for l in 0..t.line_start.len() {
+        let _ = writeln!(
+            out,
+            "line {} {} {} {}",
+            t.line_start[l],
+            t.line_tok[l].raw(),
+            t.line_indent[l],
+            t.line_flags[l].0
+        );
+    }
+    for word in &t.line_first {
+        let _ = writeln!(out, "first {word}");
+    }
+    for c in 0..t.com_start.len() {
+        let _ = writeln!(
+            out,
+            "comment {} {} {}",
+            t.com_start[c], t.com_end[c], t.com_kind[c] as u8
+        );
+    }
+    for r in &t.resync {
+        let _ = writeln!(out, "resync {r}");
+    }
+    for d in &lexed.diagnostics {
+        let _ = writeln!(
+            out,
+            "diagnostic {} {} {} {}",
+            d.code.as_str(),
+            d.primary.lo,
+            d.primary.hi,
+            d.message
+        );
+        for f in &d.fixes {
+            let safety = match f.safety {
+                hd_diag::FixSafety::Exact => "exact",
+                hd_diag::FixSafety::Suggestion => "suggestion",
+            };
+            let _ = writeln!(out, "fix {safety} {}", f.message);
+            for (span, edit) in &f.edits {
+                let _ = writeln!(out, "edit {} {} {edit}", span.lo, span.hi);
+            }
+        }
+    }
+    out
 }
 
 /// The tokens view: each token inside the subject, its kind and text.

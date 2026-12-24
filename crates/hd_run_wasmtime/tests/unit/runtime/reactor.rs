@@ -302,6 +302,32 @@ mod tests {
         assert!(!r.wait(), "nothing pending");
     }
 
+    /// A ported stage's input (#3389): in memory, every read is answered
+    /// on this thread with no reader thread, a read of everything takes
+    /// the buffer whole, and the next read is the end.
+    #[test]
+    fn preloaded_input_answers_reads_at_once() {
+        let mut r = Reactor::new(None);
+        r.preload(b"frame bytes".to_vec());
+        let part = r.read_bytes(5);
+        let rest = r.read_bytes(1 << 30);
+        let end = r.read_bytes(1 << 30);
+        let done = r.due();
+        assert_eq!(
+            done,
+            [part, rest, end],
+            "no wait: nothing was asked of a thread"
+        );
+        let bytes = |r: &mut Reactor, h| match r.remove(h).map(|op| op.work) {
+            Some(Work::Read(Some(Ok(Some(bytes))))) => bytes,
+            _ => panic!("read {h} has no bytes"),
+        };
+        assert_eq!(bytes(&mut r, part), b"frame");
+        assert_eq!(bytes(&mut r, rest), b" bytes");
+        assert_eq!(bytes(&mut r, end), b"");
+        assert!(!r.wait(), "nothing pending");
+    }
+
     #[test]
     fn read_all_joins_the_rest_after_a_line() {
         let input: &'static [u8] = b"a\r\nb\r\n\nc\n";

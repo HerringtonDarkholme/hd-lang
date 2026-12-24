@@ -49,6 +49,9 @@ pub struct Parse {
     /// Where a `use` that imports a missing name goes, found on the
     /// first [`Self::use_insertion`].
     use_at: std::sync::OnceLock<UseInsertion>,
+    /// Whether the stage that built this stopped at a compiler bug
+    /// ([`Self::stopped`]).
+    stopped: bool,
 }
 
 /// Where a `use` that imports a missing name goes ([`Parse::use_insertion`]).
@@ -151,9 +154,46 @@ impl Parse {
         })
     }
 
+    /// A parse of a stage's columns (`frame::Syntax::into_parse`): the
+    /// item index is the tree's, as [`parse_lexed`] builds it.
+    pub(crate) fn from_parts(
+        tokens: TokenBuf,
+        tree: GreenTree,
+        diagnostics: Vec<Diagnostic>,
+        broken: Vec<NodeIdx>,
+        whole: Vec<NodeIdx>,
+    ) -> Parse {
+        let items = build_item_index(&tree);
+        Parse {
+            tokens,
+            tree,
+            diagnostics,
+            items,
+            broken,
+            whole,
+            lines: std::sync::OnceLock::new(),
+            use_at: std::sync::OnceLock::new(),
+            stopped: false,
+        }
+    }
+
+    /// The parse of a file whose syntax stage stopped at a compiler bug,
+    /// which its caller reports: no token and no item, and not clean
+    /// ([`Self::is_ok`]), so nothing reads the file as written and no
+    /// cache entry certifies it.
+    #[must_use]
+    pub fn stopped() -> Parse {
+        Parse {
+            stopped: true,
+            ..parse(b"")
+        }
+    }
+
+    /// Whether the parse is clean: no diagnostic, and its stage did not
+    /// stop ([`Self::stopped`]).
     #[must_use]
     pub fn is_ok(&self) -> bool {
-        self.diagnostics.is_empty()
+        self.diagnostics.is_empty() && !self.stopped
     }
 
     /// Whether top-level child `node` holds a diagnostic of this parse,
@@ -219,6 +259,7 @@ pub fn parse_lexed(source: &[u8], lexed: Lexed) -> Parse {
         whole,
         lines: std::sync::OnceLock::new(),
         use_at: std::sync::OnceLock::new(),
+        stopped: false,
     }
 }
 

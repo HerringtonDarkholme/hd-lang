@@ -5602,6 +5602,10 @@ impl Ck<'_, '_> {
                 let rec = self.b.refs_record(&[Ref(0), ok, err]);
                 Ok((self.b.emit(Tag::SwitchTag, r.0, rec, okt, n.index()), okt))
             }
+            // An operand or a function result that an earlier error
+            // poisoned, such as a call to a function whose body failed to
+            // check, has been reported already.
+            (TyData::Poison, _) | (_, TyData::Poison) => Ok((Ref(NONE), Ty::POISON)),
             _ => {
                 self.err(
                     Code::InvalidResultPropagation,

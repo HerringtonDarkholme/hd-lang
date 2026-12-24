@@ -1,0 +1,108 @@
+# The syntax stage of the self-hosted compiler (#3384).
+#
+#     syntax --view VIEW FILE   prints one view of FILE: tokens, tree or lexed
+#     syntax --batch FILE...           prints every view of every FILE
+#     syntax --time N FILE...          lexes each FILE N times
+#
+# A batch is what the equivalence harness runs
+# (`crates/hd_driver/tests/selfhost.rs`): one process for the whole
+# corpus. Each record is a header line `VIEW STATUS LENGTH`, then LENGTH
+# bytes of view text. STATUS is `ok`, or `todo` when the port cannot
+# render that file yet, and then the text is empty. A read failure is the
+# status `error` with the message as the text.
+#
+# `--time` prints a line `FILE BYTES TOKENS NANOS` per file, NANOS the
+# fastest of the N lexes; each lex gets its own copy of the bytes, made
+# before its clock starts. The harness's `--report` compares it with the
+# Rust lexer.
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_bytes}
+use std.path.Path
+use std.process.ExitCode
+use std.time.{Clock, elapsed, monotonic}
+use pkg.syntax.lexer.lex
+use pkg.syntax.parser.parse_lexed
+use pkg.syntax.view
+
+fn usage() -> ExitCode $ Console:
+    eprintln("usage: syntax --view tokens|tree|lexed FILE, or syntax --batch FILE...")
+    ExitCode(2)
+
+fn record(name: string, status: string, text: string) -> void $ Console:
+    print("$name $status ${text.len()}\n")
+    print(text)
+
+# Lexes and parses each file `rounds` times and prints the fastest time
+# of each: `FILE BYTES TOKENS LEX_NANOS NODES PARSE_NANOS`, the parse
+# timed alone over the lexer's result.
+fn time!(rounds: usize, files: List[string]) -> ExitCode $ Clock + Console + FsRead:
+    for file in files:
+        let .Ok(source) = read_bytes!(Path(file)) else:
+            eprintln("syntax: cannot read $file")
+            return ExitCode(1)
+        let best: i64 = -1
+        let best_parse: i64 = -1
+        let count: usize = 0
+        let nodes: usize = 0
+        for _ in 0..rounds:
+            copy := source.clone()
+            started := monotonic()
+            lexed := lex(copy)
+            nanos := elapsed(started).as_nanos()
+            count = lexed.tokens.len()
+            if best < 0 || nanos < best:
+                best = nanos
+            parse_started := monotonic()
+            parsed := parse_lexed(lexed)
+            parse_nanos := elapsed(parse_started).as_nanos()
+            nodes = parsed.tree.len()
+            if best_parse < 0 || parse_nanos < best_parse:
+                best_parse = parse_nanos
+        println("$file ${source.len()} $count $best $nodes $best_parse")
+    ExitCode(0)
+
+pub fn main!() -> ExitCode $ Args + Clock + Console + FsRead:
+    values := args()
+    if values.len() >= 3 && values[0] == "--time":
+        let .Ok(rounds) = values[1].parse::[usize]() else:
+            return usage()
+        return time!(rounds, values.slice(2, values.len()))
+    if values.len() == 3 && values[0] == "--view":
+        name := values[1]
+        if !view.names().contains(&name):
+            eprintln("syntax: unknown view '$name'")
+            return usage()
+        file := values[2]
+        source := match read_bytes!(Path(file)):
+            .Ok(bytes) => bytes
+            .Err(error) =>
+                eprintln("syntax: $file: $error")
+                return ExitCode(1)
+        views := view.render_all(source)
+        let at = view.names().index_of(&name).unwrap()
+        return match views[at]:
+            .Some(text) =>
+                print(text)
+                ExitCode(0)
+            .None =>
+                eprintln("syntax: $file: the port cannot print its $name view yet")
+                ExitCode(3)
+    if values.is_empty() || values[0] != "--batch":
+        return usage()
+    names := view.names()
+    let at: usize = 1
+    while at < values.len():
+        file := values[at]
+        at += 1
+        match read_bytes!(Path(file)):
+            .Ok(source) =>
+                views := view.render_all(source)
+                for k in 0..names.len():
+                    match views[k]:
+                        .Some(text) => record(names[k], "ok", text)
+                        .None => record(names[k], "todo", "")
+            .Err(error) =>
+                for name in &names:
+                    record(*name, "error", "$error")
+    ExitCode(0)

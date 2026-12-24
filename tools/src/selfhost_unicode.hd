@@ -1,0 +1,328 @@
+## The generator of the self-hosted compiler's Unicode tables
+## (`selfhost/src/unicode/tables.hd`, #3387), and of the stripped
+## `NormalizationTest.txt` its tests read.
+##
+## The data comes from the vendored sources of the Rust crates the Rust
+## lexer calls, so both lexers answer from the same Unicode version:
+## `unicode-ident`'s `src/tables.rs` (XID_Start and XID_Continue) and
+## `unicode-normalization`'s `src/tables.rs` (canonical combining class,
+## canonical decomposition, canonical composition and the NFC quick-check
+## property). The identifier tries are copied as they are. The quick-check
+## table, a `match` over ranges in the crate, becomes a trie of the same
+## form, so every lookup is a few loads with no search.
+##
+## Cost: O(input bytes) to scan both files, and O(scalar values / 512)
+## blocks of 64 bytes for the quick-check trie.
+
+## The hex digits of every `0x...` number and `\u{...}` escape in `text`,
+## in order.
+pub fn hex_numbers(text: string) -> List[string]:
+    bytes := text.to_utf8()
+    let mut out: List[string] = []
+    let at: usize = 0
+    while at < bytes.len():
+        let start: usize = 0
+        if bytes[at] == 0x30 && at + 1 < bytes.len() && bytes[at + 1] == 0x78:
+            start = at + 2
+        else if (
+            bytes[at] == 0x5C
+            && at + 2 < bytes.len()
+            && bytes[at + 1] == 0x75
+            && bytes[at + 2] == 0x7B
+        ):
+            start = at + 3
+        else:
+            at += 1
+            continue
+        let end = start
+        while end < bytes.len() && is_hex(bytes[end]):
+            end += 1
+        out.push(text.slice(start, end))
+        at = end
+    out
+
+fn is_hex(byte: u8) -> bool:
+    (
+        (byte >= 0x30 && byte <= 0x39)
+        || (byte >= 0x41 && byte <= 0x46)
+        || (byte >= 0x61 && byte <= 0x66)
+    )
+
+## The value of hex digits that fit 64 bits.
+pub fn hex(digits: string) -> u64:
+    u64::parse_radix(digits, 16).expect("a hex number")
+
+## The text of `source` from the line holding `start` up to the first
+## `end` after it.
+pub fn item(source: string, start: string, end: string) -> Result[string, string]:
+    let .Some(at) = source.find(start) else:
+        return .Err("no `$start`")
+    rest := source.slice(at, source.len())
+    let .Some(stop) = rest.find(end) else:
+        return .Err("no end of `$start`")
+    .Ok(rest.slice(0, stop))
+
+## The numbers of a table item, as values.
+fn values(source: string, name: string, end: string = "];") -> Result[List[u64], string]:
+    body := item(source, "$name:", end)?
+    # Skip the type, as `&[u16]`, so its digits are not read as data.
+    let .Some(open) = body.find("= ") else:
+        return .Err("no `=` in `$name`")
+    .Ok(hex_numbers(body.slice(open, body.len())).map(fn(d): hex(*d)))
+
+## The Unicode version a `tables.rs` names, as `18.0.0`.
+fn unicode_version(source: string) -> Result[string, string]:
+    line := item(source, "UNICODE_VERSION:", ";")?
+    let .Some(open) = line.find("= (") else:
+        return .Err("no UNICODE_VERSION value")
+    let parts: List[string] = line.slice(open + 3, line.len())
+        .trim_end_matches(")")
+        .split(",")
+        .map(fn(p): p.trim())
+        .collect()
+    .Ok(parts.join("."))
+
+## A constant of `tables.rs`, as `pub(crate) const NAME: usize = 17;`.
+fn constant(source: string, name: string) -> Result[string, string]:
+    line := item(source, "const $name:", ";")?
+    let .Some(eq) = line.find("= ") else:
+        return .Err("no value for `$name`")
+    .Ok(line.slice(eq + 2, line.len()).trim())
+
+## One set of scalar values as a trie of 64-byte leaves, read as
+## `unicode-ident` reads its own (`is_xid_start`): the block `c / 512`
+## names a leaf in half-leaf units, and a missing block is `zero`.
+pub struct Trie:
+    pub trie: List[u8]
+    pub leaves: List[u8]
+    pub zero: usize
+
+## The trie of the scalar values of `ranges`, pairs of first and last.
+pub fn trie_of(ranges: &List[(u32, u32)]) -> Result[Trie, string]:
+    blocks := 0x110000 / 512
+    let mut bits: List[u8] = List::filled(0x110000 / 8, 0)
+    for (first, last) in ranges:
+        let c = first
+        while c <= last:
+            bits[usize(c / 8)] = bits[usize(c / 8)] | (1u8 << u8(c % 8))
+            c += 1
+    # The empty leaf is leaf 0, which a block past the trie names.
+    let empty: List[u8] = List::filled(64, 0)
+    let mut leaves: List[u8] = empty.clone()
+    let mut index: Map[string, usize] = { debug(&empty): 0 }
+    let mut trie: List[u8] = []
+    let used: usize = 0
+    for block in 0..blocks:
+        leaf := bits.slice(block * 64, block * 64 + 64)
+        key := debug(&leaf)
+        let found = index.get(&key).copied()
+        if found.is_none():
+            index[key] = leaves.len() / 64
+            found = .Some(leaves.len() / 64)
+            leaves.extend(leaf)
+        chunk := found.unwrap()
+        if chunk * 2 > 255:
+            return .Err("more distinct leaves than a byte names")
+        trie.push(u8(chunk * 2))
+        if chunk != 0:
+            used = block + 1
+    trie.truncate(used)
+    .Ok(Trie { trie, leaves, zero: 0 })
+
+## The scalar ranges of `qc_nfc` arms whose answer is `answer` (`No` or
+## `Maybe`).
+fn quick_check(source: string, answer: string) -> Result[List[(u32, u32)], string]:
+    body := item(source, "pub fn qc_nfc(", "_ => Yes")?
+    let mut ranges: List[(u32, u32)] = []
+    for line in body.lines():
+        if !line.trim_end().ends_with("=> $answer,"):
+            continue
+        numbers := hex_numbers(line)
+        first := u32(hex(numbers[0]))
+        last := if numbers.len() > 1: u32(hex(numbers[1])) else: first
+        ranges.push((first, last))
+    .Ok(ranges)
+
+# A list literal as `hd fmt` lays it out: the items filled into lines of
+# at most 100 columns.
+fn list(name: string, kind: string, numbers: &List[u64]) -> string:
+    let mut out = "pub let $name: List[$kind] = [\n"
+    let mut line = ""
+    for number in numbers:
+        item := "0x${*number:X},"
+        if line.len() > 0 && line.len() + 1 + item.len() > 100:
+            out += line
+            out += "\n"
+            line = ""
+        line += if line.len() == 0: "    " else: " "
+        line += item
+    if line.len() > 0:
+        out += line
+        out += "\n"
+    out += "]\n"
+    out
+
+fn bytes_of(values: &List[u8]) -> List[u64]:
+    values.map(fn(b): u64(*b))
+
+## The generated `tables.hd`, from the text of `unicode-ident`'s and
+## `unicode-normalization`'s `src/tables.rs` and their crate versions.
+## The scalar ranges whose flags in the scalar fixture
+## (`selfhost/tests/data/unicode-scalars.txt`, runs of `HEX FLAGS`) have
+## bit `flag`.
+pub fn flagged(scalars: string, flag: u32) -> Result[List[(u32, u32)], string]:
+    let mut ranges: List[(u32, u32)] = []
+    let mut open: u32? = .None
+    for line in scalars.lines():
+        if line.starts_with("#"):
+            continue
+        let .Some((start, flags)) = line.split_once(" ") else:
+            return .Err("a scalar fixture line without flags: $line")
+        first := u32(hex(start))
+        let .Ok(bits) = flags.parse::[u32]() else:
+            return .Err("bad flags: $line")
+        match open:
+            .Some(begin) =>
+                if bits & flag == 0:
+                    ranges.push((begin, first - 1))
+                    open = .None
+            .None =>
+                if bits & flag != 0:
+                    open = .Some(first)
+    match open:
+        .Some(begin) => ranges.push((begin, 0x10FFFF))
+        .None => pass
+    .Ok(ranges)
+
+pub fn tables(
+    ident: string,
+    ident_version: string,
+    normalization: string,
+    normalization_version: string,
+    scalars: string,
+) -> Result[string, string]:
+    version := unicode_version(ident)?
+    if unicode_version(normalization)? != version:
+        return .Err("the two crates hold different Unicode versions")
+    let mut out = """# @generated by `hd run generate-selfhost-unicode` in tools/
+# (tools/tasks/generate-selfhost-unicode.hd) from unicode-ident $ident_version
+# and unicode-normalization $normalization_version, Unicode $version, and the
+# alphanumeric property from selfhost/tests/data/unicode-scalars.txt. Do not
+# edit.
+
+pub let UNICODE_VERSION: string = "$version"
+
+"""
+    for (name, value) in [("ASCII_START", "ASCII_START"), ("ASCII_CONTINUE", "ASCII_CONTINUE")]:
+        digits := hex_numbers(constant(ident, value)?)[0]
+        split := if digits.len() > 16: digits.len() - 16 else: 0
+        high := if split > 0: hex(digits.slice(0, split)) else: 0
+        low := hex(digits.slice(split, digits.len()))
+        out += "pub let ${name}_LOW: u64 = 0x${low:X}\n"
+        out += "pub let ${name}_HIGH: u64 = 0x${high:X}\n"
+    for name in ["ZERO_START", "ZERO_CONTINUE", "LEAF_START", "LEAF_CONTINUE"]:
+        out += "pub let $name: usize = ${constant(ident, name)?}\n"
+    if constant(ident, "CHUNK")? != "64":
+        return .Err("unicode-ident's CHUNK is not 64")
+    out += "\n"
+    for name in ["TRIE_START", "TRIE_CONTINUE", "LEAF"]:
+        out += list(name, "u8", &values(ident, name, "]);")?)
+        out += "\n"
+    for answer in ["No", "Maybe"]:
+        trie := trie_of(&quick_check(normalization, answer)?)?
+        upper := answer.upper()
+        out += "pub let QC_${upper}_ZERO: usize = ${trie.zero}\n"
+        out += list("QC_${upper}_TRIE", "u8", &bytes_of(&trie.trie))
+        out += list("QC_${upper}_LEAF", "u8", &bytes_of(&trie.leaves))
+        out += "\n"
+    # `char::is_alphanumeric`, which no crate holds as data: from the
+    # toolchain's answers in the scalar fixture.
+    alphanumeric := trie_of(&flagged(scalars, 16)?)?
+    out += "pub let ALNUM_ZERO: usize = ${alphanumeric.zero}\n"
+    out += list("ALNUM_TRIE", "u8", &bytes_of(&alphanumeric.trie))
+    out += list("ALNUM_LEAF", "u8", &bytes_of(&alphanumeric.leaves))
+    out += "\n"
+    out += list("CCC_SALT", "u16", &values(normalization, "CANONICAL_COMBINING_CLASS_SALT")?)
+    out += list("CCC_KV", "u32", &values(normalization, "CANONICAL_COMBINING_CLASS_KV")?)
+    out += "\n"
+    composition := values(normalization, "COMPOSITION_TABLE_KV")?
+    out += list("COMPOSE_SALT", "u16", &values(normalization, "COMPOSITION_TABLE_SALT")?)
+    out += list("COMPOSE_KEY", "u32", &every(&composition, 2, 0))
+    out += list("COMPOSE_VALUE", "u32", &every(&composition, 2, 1))
+    astral := hex_numbers(item(normalization, "fn composition_table_astral(", "_ => None")?)
+    out += list("COMPOSE_ASTRAL", "u32", &astral.map(fn(d): hex(*d)))
+    out += "\n"
+    decomposed := values(normalization, "CANONICAL_DECOMPOSED_KV")?
+    out += list("DECOMPOSE_SALT", "u16", &values(normalization, "CANONICAL_DECOMPOSED_SALT")?)
+    out += list("DECOMPOSE_KEY", "u32", &every(&decomposed, 3, 0))
+    let mut packed: List[u64] = []
+    let at: usize = 0
+    while at + 2 < decomposed.len():
+        packed.push(decomposed[at + 1] * 65536 + decomposed[at + 2])
+        at += 3
+    out += list("DECOMPOSE_VALUE", "u32", &packed)
+    out += list("DECOMPOSE_CHARS", "u32", &values(normalization, "CANONICAL_DECOMPOSED_CHARS")?)
+    .Ok(out)
+
+fn every(numbers: &List[u64], step: usize, offset: usize) -> List[u64]:
+    let mut out: List[u64] = []
+    let at = offset
+    while at < numbers.len():
+        out.push(numbers[at])
+        at += step
+    out
+
+## The data lines of Unicode's `NormalizationTest.txt` with their comments
+## removed, after the file's own header (its name and version, its
+## copyright and its license notice, up to the first bare `#`) and a note
+## of how it was cut: five columns of space-separated hex scalars, as the
+## file writes them.
+pub fn normalization_test(text: string) -> Result[string, string]:
+    if !text.starts_with("# NormalizationTest-"):
+        return .Err("not a NormalizationTest.txt")
+    let mut out = ""
+    for line in text.lines():
+        if !line.starts_with("#") || line == "#":
+            break
+        out += line
+        out += "\n"
+    out += """# The data lines of that file without their comments, for the tests of
+# selfhost/src/unicode (#3387), under the Unicode License v3
+# (https://www.unicode.org/license.txt). Generated by `hd run
+# generate-selfhost-unicode` in tools/; do not edit.
+"""
+    for line in text.lines():
+        if line.starts_with("#") || line.starts_with("@") || line.trim().is_empty():
+            continue
+        let .Some(cut) = line.find("; #") else:
+            return .Err("a data line with no comment: $line")
+        out += line.slice(0, cut + 1)
+        out += "\n"
+    .Ok(out)
+
+tests:
+    it("reads hex numbers and escapes in order"):
+        assert_equal(
+            hex_numbers("(0x2F93B, (0xC97, 0x1)), '\\u{0041}'"),
+            ["2F93B", "C97", "1", "0041"],
+        )
+
+    it("builds a trie whose lookups give back its ranges"):
+        trie := trie_of(&[(u32(0x300), u32(0x301)), (u32(0x10000), u32(0x10000))]).expect("a trie")
+        bit := fn(c: u32) -> bool:
+            block := usize(c) / 512
+            chunk := if block < trie.trie.len(): trie.trie[block] else: u8(trie.zero * 2)
+            (trie.leaves[usize(chunk) * 32 + usize(c) / 8 % 64] >> u8(c % 8)) & 1 == 1
+        assert(bit(0x300) && bit(0x301) && bit(0x10000))
+        assert(!bit(0x2FF) && !bit(0x302) && !bit(0x10001) && !bit(0x10FFFF))
+
+    it("keeps NormalizationTest data lines without comments"):
+        text := "# NormalizationTest-18.0.0.txt\n# \u{a9} 2026 Unicode\u{ae}, Inc.\n#\n# Format:\n@Part0\n1E0A;1E0A;0044 0307;1E0A;0044 0307; # (D) X\n"
+        stripped := normalization_test(text).expect("stripped")
+        assert(
+            stripped.starts_with(
+                "# NormalizationTest-18.0.0.txt\n# \u{a9} 2026 Unicode\u{ae}, Inc.\n# The data",
+            ),
+        )
+        assert(!stripped.contains("Format"))
+        assert(stripped.ends_with("\n1E0A;1E0A;0044 0307;1E0A;0044 0307;\n"))

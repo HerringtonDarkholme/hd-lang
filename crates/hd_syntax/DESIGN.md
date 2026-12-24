@@ -285,3 +285,38 @@ of top-level items, in source order. The list carries no names, kinds,
 parents, interface records or synthetic impls. Resolution keeps its own
 item tables (`crates/hd_resolve/src/lower.rs`) and reads `Parse::items`
 for a binary search.
+
+### 4.7 The Stage Frame
+
+A ported syntax stage (#3389, `hd_driver::selfhost`) runs outside this
+crate, as an hd program under Wasmtime, and hands back the columns this
+crate builds. `src/frame.rs` is the format both sides read and write.
+
+```text
+header   magic "hdsf", version u32 (1), section count u32, source length u32
+table    per section: tag u32, payload bytes u32
+payloads in table order, each at an 8-byte aligned offset of the frame
+```
+
+Every number is little-endian. The tags are `frame::Tag`: `Source` (1)
+for the input; the token columns of `TokenBuf` (`TokKind` u8, `TokStart`,
+`TokEnd`, `LineFirst`, `LineStart`, `LineTok` u32, `LineIndent` u16,
+`LineFlags` u8, `ComStart`, `ComEnd` u32, `ComKind` u8, `Resync` u32)
+and `LexDiagnostics`; then the tree columns of `GreenTree` (`NodeKind`
+u16, `NodeFirst`, `NodeLast`, `NodeLen` u32), `ParseDiagnostics`,
+`Broken` and `Whole`. A diagnostic list is a count, then per record the
+code's name (so a stage never depends on `Code`'s numbering), severity,
+span, message and fixes, each string a `u32` length and UTF-8 bytes.
+
+An output frame holds the token columns, which the Rust parser then
+reads; or those and the tree columns, which make the whole `Parse` with
+no Rust parser (`Parse::items` is rebuilt from the tree); or no section,
+which declines the file to the Rust stage, so a stage can be ported one
+part at a time. `frame::decode` copies each column once into its Rust
+type and checks it in the same pass: every kind in range, every offset
+inside the source, every token and node index inside its table, every
+subtree inside the tree, every column of a table the same length. A
+frame that fails is a stage bug, reported as an internal error. Cost:
+O(frame bytes), one copy per column (`work::count_frame_copies`).
+`TokenBuf::symbols` does not cross: the driver interns them, as for the
+Rust lexer.

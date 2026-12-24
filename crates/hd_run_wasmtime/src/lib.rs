@@ -59,6 +59,7 @@ mod sampling;
 pub mod scenario;
 mod server;
 mod session;
+mod stage;
 mod steps;
 mod sys;
 mod test_engine;
@@ -80,6 +81,7 @@ pub use run::{
 };
 pub use runtime::io::io_started;
 pub use session::{Ran, Stopper, WasmtimeSession};
+pub use stage::{Stage, StageTimes};
 pub use test_engine::{
     NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment, TestHostKind,
     TestModule, TestPoolConfig,

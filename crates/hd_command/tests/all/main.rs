@@ -112,6 +112,8 @@ mod resource_limits;
 mod run;
 mod run_record;
 mod same_size_edit;
+#[cfg(feature = "wasmtime")]
+mod selfhost;
 #[cfg(unix)]
 mod signals;
 mod spread_position;

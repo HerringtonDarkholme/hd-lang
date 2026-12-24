@@ -70,6 +70,8 @@ counters! {
     DiscoveredFiles = "discovered_files",
     LocalProbes = "local_probes",
     LexedBytes = "lexed_bytes",
+    StageCalls = "stage_calls",
+    StageDeclined = "stage_declined",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);

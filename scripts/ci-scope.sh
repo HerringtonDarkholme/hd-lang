@@ -64,7 +64,7 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
   BEGIN {
     nfile = split(files, file, " ")
     split("lib/ host/ vendor/ .cargo/ .github/ scripts/ci- Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
-    split("spec/ bench/ examples/ README.md website/guide/ website/tour/ docs/compiler/ docs/examples.tsv .agents/skills/hd-lang/ crates/hd_command/tests/cases/samples/", test_inputs, " ")
+    split("spec/ bench/ examples/ selfhost/ README.md website/guide/ website/tour/ docs/compiler/ docs/examples.tsv .agents/skills/hd-lang/ crates/hd_command/tests/cases/samples/", test_inputs, " ")
     part = "manifest"; index_ = 0; remaining = -1
   }
   function covers(prefix, path) {

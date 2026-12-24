@@ -1,0 +1,18 @@
+[package]
+name = "selfhost"
+
+# One executable per ported compiler stage (#3384). Each prints the view
+# text of its Rust stage, which `cargo test -p hd_driver --features
+# wasmtime --test selfhost` compares byte for byte across the corpus.
+[[executable]]
+name = "syntax"
+module = "bin.syntax"
+
+[capabilities]
+Args = true
+Clock = true
+Console = true
+FsRead = true
+
+[dev-capabilities]
+FsRead = true

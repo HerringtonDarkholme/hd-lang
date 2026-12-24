@@ -577,6 +577,16 @@ impl Reactor {
         self.read(Want::All)
     }
 
+    /// Standard input that is already in memory, whole: every read is
+    /// answered from it at once, on this thread, with no reader thread
+    /// (a ported stage's input frame, `stage.rs`). cost: O(1), the bytes
+    /// are moved in.
+    pub fn preload(&mut self, bytes: Vec<u8>) {
+        self.input = None;
+        self.buffered = bytes;
+        self.at_end = true;
+    }
+
     /// A read of the next bytes of standard input, at most `max`, as soon
     /// as any are buffered. cost: O(the bytes taken) per read.
     pub fn read_bytes(&mut self, max: usize) -> i32 {
@@ -604,8 +614,13 @@ impl Reactor {
                 if self.buffered.is_empty() && !self.at_end && max > 0 {
                     break;
                 }
-                let n = max.min(self.buffered.len());
-                Some(self.buffered.drain(..n).collect())
+                // A read that takes everything buffered takes the buffer
+                // itself, with no copy.
+                if max >= self.buffered.len() {
+                    Some(std::mem::take(&mut self.buffered))
+                } else {
+                    Some(self.buffered.drain(..max).collect())
+                }
             } else if let Some(at) = self.buffered.iter().position(|&b| b == b'\n') {
                 let mut line: Vec<u8> = self.buffered.drain(..=at).collect();
                 line.pop();

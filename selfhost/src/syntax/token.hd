@@ -1,0 +1,271 @@
+## The token kinds of the self-hosted lexer, numbered as the Rust
+## lexer's `hd_syntax::TokenKind` (`#[repr(u8)]`, in
+## `crates/hd_syntax/src/lexer.rs`), so a token column passes between them
+## unchanged (#3389). The harness's `lexed` view prints the numbers and its
+## `tokens` view the names, so both are checked against the Rust lexer.
+
+pub let ERROR: u8 = 0
+pub let IDENT: u8 = 1
+pub let RAW_IDENT: u8 = 2
+pub let PLACEHOLDER: u8 = 3
+pub let NUMBER: u8 = 4
+pub let STRING: u8 = 5
+pub let CHAR: u8 = 6
+pub let LIFETIME: u8 = 7
+pub let L_PAREN: u8 = 8
+pub let R_PAREN: u8 = 9
+pub let L_BRACKET: u8 = 10
+pub let R_BRACKET: u8 = 11
+pub let L_BRACE: u8 = 12
+pub let R_BRACE: u8 = 13
+pub let COMMA: u8 = 14
+pub let DOT: u8 = 15
+pub let COLON: u8 = 16
+pub let SEMICOLON: u8 = 17
+pub let PLUS: u8 = 18
+pub let MINUS: u8 = 19
+pub let STAR: u8 = 20
+pub let SLASH: u8 = 21
+pub let PERCENT: u8 = 22
+pub let STAR_STAR: u8 = 23
+pub let AMP: u8 = 24
+pub let PIPE: u8 = 25
+pub let CARET: u8 = 26
+pub let TILDE: u8 = 27
+pub let SHL: u8 = 28
+pub let SHR: u8 = 29
+pub let AND_AND: u8 = 30
+pub let OR_OR: u8 = 31
+pub let PIPE_GT: u8 = 32
+pub let EQ: u8 = 33
+pub let EQ_EQ: u8 = 34
+pub let NOT_EQ: u8 = 35
+pub let LT: u8 = 36
+pub let LT_EQ: u8 = 37
+pub let GT: u8 = 38
+pub let GT_EQ: u8 = 39
+pub let COLON_EQ: u8 = 40
+pub let ARROW: u8 = 41
+pub let FAT_ARROW: u8 = 42
+pub let QUESTION: u8 = 43
+pub let BANG: u8 = 44
+pub let DOLLAR: u8 = 45
+pub let AT: u8 = 46
+pub let ELLIPSIS: u8 = 47
+pub let COLON_COLON: u8 = 48
+pub let PLUS_EQ: u8 = 49
+pub let MINUS_EQ: u8 = 50
+pub let STAR_EQ: u8 = 51
+pub let SLASH_EQ: u8 = 52
+pub let PERCENT_EQ: u8 = 53
+pub let AMP_EQ: u8 = 54
+pub let PIPE_EQ: u8 = 55
+pub let CARET_EQ: u8 = 56
+pub let SHL_EQ: u8 = 57
+pub let SHR_EQ: u8 = 58
+pub let DOT_DOT: u8 = 59
+pub let DOT_DOT_EQ: u8 = 60
+pub let STR_HEAD: u8 = 61
+pub let STR_MID: u8 = 62
+pub let STR_TAIL: u8 = 63
+pub let FORMAT_SPEC: u8 = 64
+pub let KW_SELF_TYPE: u8 = 65
+pub let KW_BREAK: u8 = 66
+pub let KW_CONTINUE: u8 = 67
+pub let KW_DYN: u8 = 68
+pub let KW_ELSE: u8 = 69
+pub let KW_ENUM: u8 = 70
+pub let KW_FALSE: u8 = 71
+pub let KW_FN: u8 = 72
+pub let KW_FOR: u8 = 73
+pub let KW_IF: u8 = 74
+pub let KW_IMPL: u8 = 75
+pub let KW_IN: u8 = 76
+pub let KW_IS: u8 = 77
+pub let KW_LET: u8 = 78
+pub let KW_MATCH: u8 = 79
+pub let KW_MUT: u8 = 80
+pub let KW_PASS: u8 = 81
+pub let KW_PUB: u8 = 82
+pub let KW_RETURN: u8 = 83
+pub let KW_SELF_VALUE: u8 = 84
+pub let KW_STRUCT: u8 = 85
+pub let KW_TESTS: u8 = 86
+pub let KW_TRAIT: u8 = 87
+pub let KW_TRUE: u8 = 88
+pub let KW_TYPE: u8 = 89
+pub let KW_WHILE: u8 = 90
+
+## The kinds' names as Rust's `Debug` prints them, by number.
+pub let NAMES: List[string] = [
+    "Error",
+    "Ident",
+    "RawIdent",
+    "Placeholder",
+    "Number",
+    "String",
+    "Char",
+    "Lifetime",
+    "LParen",
+    "RParen",
+    "LBracket",
+    "RBracket",
+    "LBrace",
+    "RBrace",
+    "Comma",
+    "Dot",
+    "Colon",
+    "Semicolon",
+    "Plus",
+    "Minus",
+    "Star",
+    "Slash",
+    "Percent",
+    "StarStar",
+    "Amp",
+    "Pipe",
+    "Caret",
+    "Tilde",
+    "Shl",
+    "Shr",
+    "AndAnd",
+    "OrOr",
+    "PipeGt",
+    "Eq",
+    "EqEq",
+    "NotEq",
+    "Lt",
+    "LtEq",
+    "Gt",
+    "GtEq",
+    "ColonEq",
+    "Arrow",
+    "FatArrow",
+    "Question",
+    "Bang",
+    "Dollar",
+    "At",
+    "Ellipsis",
+    "ColonColon",
+    "PlusEq",
+    "MinusEq",
+    "StarEq",
+    "SlashEq",
+    "PercentEq",
+    "AmpEq",
+    "PipeEq",
+    "CaretEq",
+    "ShlEq",
+    "ShrEq",
+    "DotDot",
+    "DotDotEq",
+    "StrHead",
+    "StrMid",
+    "StrTail",
+    "FormatSpec",
+    "KwSelfType",
+    "KwBreak",
+    "KwContinue",
+    "KwDyn",
+    "KwElse",
+    "KwEnum",
+    "KwFalse",
+    "KwFn",
+    "KwFor",
+    "KwIf",
+    "KwImpl",
+    "KwIn",
+    "KwIs",
+    "KwLet",
+    "KwMatch",
+    "KwMut",
+    "KwPass",
+    "KwPub",
+    "KwReturn",
+    "KwSelfValue",
+    "KwStruct",
+    "KwTests",
+    "KwTrait",
+    "KwTrue",
+    "KwType",
+    "KwWhile",
+]
+
+## The reserved words in kind order, from `KW_SELF_TYPE`: their bytes run
+## together, and where each starts (`hd_syntax::keyword`).
+pub let KW_TEXT: List[u8] = [
+    83, 101, 108, 102, 98, 114, 101, 97, 107, 99, 111, 110, 116, 105, 110, 117, 101, 100, 121, 110,
+    101, 108, 115, 101, 101, 110, 117, 109, 102, 97, 108, 115, 101, 102, 110, 102, 111, 114, 105,
+    102, 105, 109, 112, 108, 105, 110, 105, 115, 108, 101, 116, 109, 97, 116, 99, 104, 109, 117,
+    116, 112, 97, 115, 115, 112, 117, 98, 114, 101, 116, 117, 114, 110, 115, 101, 108, 102, 115,
+    116, 114, 117, 99, 116, 116, 101, 115, 116, 115, 116, 114, 97, 105, 116, 116, 114, 117, 101,
+    116, 121, 112, 101, 119, 104, 105, 108, 101,
+]
+pub let KW_START: List[u16] = [
+    0, 4, 9, 17, 20, 24, 28, 33, 35, 38, 40, 44, 46, 48, 51, 56, 59, 63, 66, 72, 76, 82, 87, 92, 96,
+    100, 105,
+]
+
+## The kind of the reserved word `bytes[start..end]`, or `0` when it is
+## an identifier. One byte picks at most four candidates, each compared
+## by length and then byte by byte: O(length).
+pub fn keyword(bytes: &List[u8], start: usize, end: usize) -> u8:
+    size := end - start
+    if size < 2 || size > 8:
+        return 0
+    let (first, past) = match bytes[start]:
+        0x53 => (0, 1) # S
+        0x62 => (1, 2) # b
+        0x63 => (2, 3) # c
+        0x64 => (3, 4) # d
+        0x65 => (4, 6) # e
+        0x66 => (6, 9) # f
+        0x69 => (9, 13) # i
+        0x6C => (13, 14) # l
+        0x6D => (14, 16) # m
+        0x70 => (16, 18) # p
+        0x72 => (18, 19) # r
+        0x73 => (19, 21) # s
+        0x74 => (21, 25) # t
+        0x77 => (25, 26) # w
+        _ => return 0
+    let k: usize = first
+    while k < past:
+        at := usize(KW_START[k])
+        if usize(KW_START[k + 1]) - at == size:
+            let i: usize = 1
+            while i < size && bytes[start + i] == KW_TEXT[at + i]:
+                i += 1
+            if i == size:
+                return KW_SELF_TYPE + u8(k)
+        k += 1
+    0
+
+## Whether `kind` is a reserved word.
+pub fn is_keyword(kind: u8) -> bool:
+    kind >= KW_SELF_TYPE
+
+## Whether `kind` opens a bracket: `(`, `[` or `{`.
+pub fn is_open_delimiter(kind: u8) -> bool:
+    kind == L_PAREN || kind == L_BRACKET || kind == L_BRACE
+
+## Whether `kind` closes a bracket: `)`, `]` or `}`.
+pub fn is_close_delimiter(kind: u8) -> bool:
+    kind == R_PAREN || kind == R_BRACKET || kind == R_BRACE
+
+tests:
+    it("finds every reserved word and no other word"):
+        for k in 0..26:
+            word := NAMES[usize(KW_SELF_TYPE) + k]
+            assert(word.starts_with("Kw"))
+        spellings := [
+            "Self", "break", "continue", "dyn", "else", "enum", "false", "fn", "for", "if", "impl",
+            "in", "is", "let", "match", "mut", "pass", "pub", "return", "self", "struct", "tests",
+            "trait", "true", "type", "while",
+        ]
+        for k in 0..spellings.len():
+            bytes := spellings[k].to_utf8()
+            assert_equal(keyword(&bytes, 0, bytes.len()), KW_SELF_TYPE + u8(k))
+        for word in ["selfs", "Sel", "x", "whilst", "types", "tru", "_", "defer", "mutt"]:
+            bytes := word.to_utf8()
+            assert_equal(keyword(&bytes, 0, bytes.len()), 0)

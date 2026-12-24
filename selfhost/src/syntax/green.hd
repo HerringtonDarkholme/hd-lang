@@ -1,0 +1,181 @@
+## The green tree, as `crates/hd_syntax/src/green.rs`: the nodes in
+## preorder, one column per field, so a node is an index and a subtree
+## is the run of indices after it ([`GreenTree.subtree_len`]). The parser
+## writes [`Events`]; [`build`] turns them into the tree in one pass with
+## an explicit stack, never recursing on the input's depth.
+use pkg.syntax.lexer.NONE
+use pkg.syntax.kind.ERROR_NODE
+
+## An event's tag: a node start the parser has not completed yet.
+pub let START_PENDING: u8 = 0
+## A completed node start; its value is the kind.
+pub let START: u8 = 1
+## A token; its value is the token index.
+pub let TOKEN_EVENT: u8 = 2
+## A node's end.
+pub let FINISH: u8 = 3
+## An event [`build`] already used, or a start that was forwarded.
+pub let TOMBSTONE: u8 = 4
+
+## The parser's events, as `hd_syntax::green::Event`, one column per
+## field: `tag[i]` is the event's kind, `value[i]` a start's node kind or
+## a token's index, and `forward[i]` a start's distance to the start of
+## the node that `Parser.precede` wrapped around it (0 for none).
+pub struct Events:
+    pub tag: List[u8] = []
+    pub value: List[u32] = []
+    pub forward: List[u32] = []
+
+impl Events:
+    ## The number of events.
+    pub fn len(&self) -> usize:
+        self.tag.len()
+
+    ## Appends one event.
+    pub fn push(&mut self, tag: u8, value: u32) -> void:
+        self.tag.push(tag)
+        self.value.push(value)
+        self.forward.push(0)
+
+    ## Drops the last event.
+    pub fn pop(&mut self) -> void:
+        _ := self.tag.pop()
+        _ := self.value.pop()
+        _ := self.forward.pop()
+
+## The tree, one column per field, the nodes in preorder.
+pub struct GreenTree:
+    ## Each node's kind, a `pkg.syntax.kind` number.
+    pub kind: List[u16] = []
+    ## Each node's first token, or [`NONE`] when it holds none.
+    pub first_token: List[u32] = []
+    ## Each node's last token, or [`NONE`].
+    pub last_token: List[u32] = []
+    ## The number of nodes in each node's subtree, itself included.
+    pub subtree_len: List[u32] = []
+
+impl GreenTree:
+    ## The number of nodes.
+    pub fn len(&self) -> usize:
+        self.kind.len()
+
+    ## One past the preorder index of the last node under `node`.
+    pub fn end(&self, node: usize) -> usize:
+        node + usize(self.subtree_len[node])
+
+    ## The children of `node`, in order. Cost: one step per child.
+    pub fn children(&self, node: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        let child = node + 1
+        end := self.end(node)
+        while child < end:
+            out.push(child)
+            child += usize(self.subtree_len[child])
+        out
+
+    ## The tokens `node` holds itself, outside its children's spans, as
+    ## `NodeRef::direct_tokens`. Cost: its span plus its children.
+    pub fn direct_tokens(&self, node: usize) -> List[u32]:
+        let mut out: List[u32] = []
+        lo := self.first_token[node]
+        hi := self.last_token[node]
+        if lo == NONE || hi == NONE:
+            return out
+        let next = lo
+        let child = node + 1
+        end := self.end(node)
+        while true:
+            # The next child that holds a token.
+            while child < end && self.first_token[child] == NONE:
+                child += usize(self.subtree_len[child])
+            if child < end && self.last_token[child] == NONE:
+                child += usize(self.subtree_len[child])
+                continue
+            child_lo := if child < end: self.first_token[child] else: NONE
+            if child < end && next >= child_lo:
+                child_hi := self.last_token[child]
+                if next <= child_hi:
+                    next = child_hi + 1
+                child += usize(self.subtree_len[child])
+                continue
+            if next > hi:
+                break
+            out.push(next)
+            next += 1
+        out
+
+## Builds the tree from `events`, as `hd_syntax::green::build`. A start
+## that `precede` wrapped forwards to its new parent's start, and the
+## chain of parents opens outermost first. Each event is read once, a
+## forwarded start once more; the open nodes are an explicit stack.
+pub fn build(events: &mut Events) -> GreenTree:
+    let mut tree = GreenTree {}
+    let mut stack: List[usize] = []
+    let mut parents: List[u16] = []
+    for index in 0..events.len():
+        tag := events.tag[index]
+        events.tag[index] = TOMBSTONE
+        if tag == START:
+            parents.push(u16(events.value[index]))
+            let at = index
+            let forward = events.forward[index]
+            while forward != 0:
+                at += usize(forward)
+                if events.tag[at] != START && events.tag[at] != START_PENDING:
+                    break
+                events.tag[at] = TOMBSTONE
+                parents.push(u16(events.value[at]))
+                forward = events.forward[at]
+            let k = parents.len()
+            while k > 0:
+                k -= 1
+                stack.push(tree.kind.len())
+                tree.kind.push(parents[k])
+                tree.first_token.push(NONE)
+                tree.last_token.push(NONE)
+                tree.subtree_len.push(0)
+            parents.clear()
+        else if tag == TOKEN_EVENT:
+            if stack.len() > 0:
+                current := stack[stack.len() - 1]
+                token := events.value[index]
+                if tree.first_token[current] == NONE:
+                    tree.first_token[current] = token
+                tree.last_token[current] = token
+        else if tag == FINISH:
+            if stack.len() == 0:
+                continue
+            node := stack[stack.len() - 1]
+            _ := stack.pop()
+            tree.subtree_len[node] = u32(tree.kind.len() - node)
+            if stack.len() > 0:
+                parent := stack[stack.len() - 1]
+                if tree.first_token[parent] == NONE:
+                    tree.first_token[parent] = tree.first_token[node]
+                if tree.last_token[node] != NONE:
+                    tree.last_token[parent] = tree.last_token[node]
+    tree
+
+tests:
+    use pkg.syntax.kind.{BLOCK, ROOT}
+
+    it("builds a preceded node around the one it wraps"):
+        let mut events = Events {}
+        events.push(START, u32(ROOT))
+        events.push(START, u32(ERROR_NODE))
+        events.push(TOKEN_EVENT, 0)
+        events.push(FINISH, 0)
+        # `precede`: a new start that the first child's start forwards to.
+        events.push(START, u32(BLOCK))
+        events.forward[1] = 3
+        events.push(TOKEN_EVENT, 1)
+        events.push(FINISH, 0)
+        events.push(FINISH, 0)
+        tree := build(&mut events)
+        assert_equal(tree.children(0), [1])
+        assert_equal(tree.direct_tokens(1), [1u32])
+        assert_equal(tree.direct_tokens(0), [])
+        assert_equal(tree.kind, [ROOT, BLOCK, ERROR_NODE])
+        assert_equal(tree.subtree_len, [3u32, 2, 1])
+        assert_equal(tree.first_token, [0u32, 0, 0])
+        assert_equal(tree.last_token, [1u32, 1, 0])
