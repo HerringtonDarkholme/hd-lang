@@ -3,8 +3,9 @@
 # Release: `name` returns a counted `string` read from an element. The
 # inliner prices it by its lowered size, so it inlines in every loop, on
 # wasmtime and on V8 alike: through `near`'s local `&mut Tape`, `local`'s
-# own `tape` and `far`'s counted `*mut Tape`. Each copy counts the string
-# with one `retain` and never the tape.
+# own `tape` and `far`'s counted `*mut Tape`. No copy counts the tape. The
+# copies in `near` and `far` count the string with one `retain`; `local`'s
+# borrows it, since its own `tape` owns the list's room (#3379).
 struct Tape:
     at: usize = 0
     names: List[string] = []

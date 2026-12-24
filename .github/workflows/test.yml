@@ -643,6 +643,19 @@ jobs:
           timeout 100 hd run check-change-fixtures --release --engine wasmtime
           timeout 100 hd run check-ci-scope-fixtures --release --engine wasmtime
 
+      # The self-hosted compiler's own unit tests (#3384); its equivalence
+      # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
+      - name: Self-host package tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 2
+        run: |
+          timeout 30 hd fmt --check
+          timeout 100 hd test --release --engine wasmtime
+
       - name: Check formatting
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check

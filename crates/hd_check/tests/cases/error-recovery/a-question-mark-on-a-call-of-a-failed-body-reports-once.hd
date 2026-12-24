@@ -1,0 +1,9 @@
+# @dump: diagnostics
+# A call of a function whose body failed to check is poison, so `?` on it reports nothing more. Error recovery reports one diagnostic per failure.
+fn version(source: string) -> Result[string, string]:
+    parts: List[string] = source.split(",").collect()
+    .Ok(parts.join("."))
+
+fn tables(source: string) -> Result[string, string]:
+    v := version(source)?
+    .Ok(v)
