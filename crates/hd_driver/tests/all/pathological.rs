@@ -2281,8 +2281,8 @@ fn string_decisions_share_loads_across_short_keys() -> Result<(), Box<dyn std::e
         let mut early = String::new();
         let mut cases = String::new();
         for k in 0..n {
-            writeln!(early, "    if key == \"key{k:02}\":\n        return {k}")?;
-            writeln!(cases, "        \"key{k:02}\" => {k}")?;
+            write!(early, include_str!("programs/wide_chain/text_if.hd"), k)?;
+            write!(cases, include_str!("programs/wide_chain/text_arm.hd"), k)?;
         }
         let source = include_str!("programs/wide_chain/text.hd")
             .replace("@EARLY@\n", &early)
