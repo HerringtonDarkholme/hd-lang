@@ -1,6 +1,6 @@
 ## Impl tables and owner lookup: a port of `hd_types::solver`'s
 ## `HeadKey` and `ImplTable` and of `hd_types::lookup` (§3.2 and §3.3 of
-## `crates/hd_types/DESIGN.md`).
+## `crates/hd_check/DESIGN.md`).
 ##
 ## A unit's impls are one table, its rows sorted by content rank and
 ## grouped by trait. Within a trait's range [`ImplTable.index`] sorts the

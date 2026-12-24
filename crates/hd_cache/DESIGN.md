@@ -68,7 +68,7 @@ Every key is `H(kind tag, fields...)` over canonical bytes, with
 xxh3-128 (`hd_base::StableHasher`). The built keys:
 
 ```text
-toolchain_key = H("tc", compiler id, target ("wasm32"), layout version, "xxh3-128",
+toolchain_key = H("tc", compiler id, target ("wasm32" or "wasm64"), layout version, "xxh3-128",
                   options: lowering mode and the std sources hash)
 package key   = root: H("pkg", name), plus the traits of a non-default runtime profile;
                 a dependency: H("pkg", its identity); a dependency's module check

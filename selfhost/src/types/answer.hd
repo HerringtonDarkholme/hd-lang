@@ -1,6 +1,6 @@
 ## What the trait solver answers: a port of the answer half of
 ## `hd_types::solver` (§6.5, §7.1, §8.1 and §10.1 of
-## `crates/hd_types/DESIGN.md`): evidence, candidates, failures and the
+## `crates/hd_check/DESIGN.md`): evidence, candidates, failures and the
 ## deferred static requirements of a proof.
 ##
 ## Where the Rust `RegionObligations` are `Arc` nodes compared by
