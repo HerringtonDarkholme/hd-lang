@@ -1,1 +1,1 @@
-pub use self.{diag, heads, known, literal, resolver, scope, src, uses, view, world}
+pub use self.{diag, generic_scope, heads, known, literal, resolver, scope, src, uses, view, world}
