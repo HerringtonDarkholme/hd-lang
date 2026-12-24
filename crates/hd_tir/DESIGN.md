@@ -1048,7 +1048,8 @@ The verifier checks each of these:
    it rejects a listed instruction that does not exist and one listed
    in two blocks.
 3. After `finish`, every type is global. `Hole` and `Poison` occur only
-   in a module with errors, which D2 does not lower.
+   in a module with errors, or in one that uses an item of a module with
+   errors. D2 lowers neither.
 4. **Every operand's type equals the type its position expects**: call
    arguments equal the substituted parameter types, a value stored into
    a bare local equals the local's type, a `Return` value equals the body's result, a

@@ -1985,6 +1985,9 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
+    /// The first body found to hold poison when no error was reported yet
+    /// ([`Run::settle_poison`]).
+    unexplained_poison: Mutex<Option<String>>,
     /// With [`Packages::resolve_trace`], each built unit's trace.
     resolve_traces: Option<Mutex<Vec<ResolveTrace>>>,
     /// Per module that declares a derivation template: its items and scope,
@@ -3718,6 +3721,7 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
+        unexplained_poison: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Mutex::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
@@ -4949,6 +4953,25 @@ impl Run<'_> {
                 None
             }
         }
+    }
+
+    /// Poison in a body with no error to explain it is a compiler bug
+    /// (invariant 3, `crates/hd_tir/DESIGN.md` §4.13.11). `PackageResult`
+    /// asks: every header check and body of the run has reported by then,
+    /// and nothing is lowered yet.
+    fn settle_poison(&self) {
+        let Some(path) = lock(&self.unexplained_poison).take() else {
+            return;
+        };
+        if lock(&self.diags).has_errors() {
+            return;
+        }
+        let what =
+            format!("TIR verifier: invariant 3: poison in `{path}`, in a program without errors");
+        self.stage::<()>(
+            Stage::ModuleFinish,
+            Err(NotImplemented::bug(Stage::ModuleFinish, what)),
+        );
     }
 
     /// Reports a stop at the construct, or at the sentinel span when the
@@ -10177,30 +10200,20 @@ impl Run<'_> {
             write_labels(w, &self.anchor_labels(diags, i));
         });
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
-        // `Poison` only where something reported an error. A header's
-        // error is the unit's, reported before its modules finish, so
-        // the run's errors so far stand in for the module's. An import's
-        // is the unit's `HeaderCheck`'s, which may finish later: its
-        // `ModulePrep` saw it.
-        if !diags.has_errors()
-            && !use_errors
-            && !lock(&self.diags).has_errors()
-            && let Some(b) = bodies
-                .iter()
-                .find(|b| !hd_tir::ir::poison_sites(b).is_empty())
-        {
-            self.stage::<()>(
-                Stage::ModuleFinish,
-                Err(NotImplemented::bug(
-                    Stage::ModuleFinish,
-                    format!(
-                        "TIR verifier: invariant 3: poison in `{}`, in a module without errors",
-                        names.path(b.item)
-                    ),
-                )),
-            );
-            let _ = self.check[m].set(None);
-            return;
+        // `Poison` only where something reported an error. The error may
+        // be another unit's, whose `HeaderCheck` can finish after this
+        // module, so with none yet `PackageResult` decides
+        // ([`Run::settle_poison`]). The entry is not stored: a stored one
+        // would hide a compiler bug from the next run.
+        let unexplained = (!diags.has_errors() && !use_errors && !lock(&self.diags).has_errors())
+            .then(|| {
+                bodies
+                    .iter()
+                    .find(|b| !hd_tir::ir::poison_sites(b).is_empty())
+            })
+            .flatten();
+        if let Some(b) = unexplained {
+            lock(&self.unexplained_poison).get_or_insert_with(|| names.path(b.item));
         }
         let mut content = hd_base::StableHasher::new("tir-content");
         let keep: &[Body] = if diags.has_errors() { &[] } else { bodies };
@@ -10398,7 +10411,7 @@ impl Run<'_> {
             let _ = self.check[m].set(None);
             return;
         }
-        let parses = self.parses(m);
+        let parses = self.parses(m) && unexplained.is_none();
         if parses {
             self.put(EntryKind::Check, key, &sections);
             self.lint_store(m, key, &lines);
@@ -10880,6 +10893,7 @@ impl Run<'_> {
         if self.metadata_only {
             return;
         }
+        self.settle_poison();
         self.inline_inputs();
         self.opaque_inputs();
         // Recompute the unit graph from current module summaries, including
