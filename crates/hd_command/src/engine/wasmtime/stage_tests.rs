@@ -53,8 +53,8 @@ fn echo() -> &'static SyntaxStage {
 }
 
 /// The real syntax stage: the `syntax-stage` executable of the checkout's
-/// `selfhost` package, the ported lexer.
-fn lexer() -> &'static SyntaxStage {
+/// `selfhost` package, the ported lexer and parser.
+fn ported() -> &'static SyntaxStage {
     static STAGE: OnceLock<SyntaxStage> = OnceLock::new();
     STAGE.get_or_init(|| {
         stage_of(
@@ -203,30 +203,41 @@ fn a_call_copies_the_source_and_each_column_once() {
 
 const LEXER_ERRORS: &str = include_str!("../../../tests/all/programs/selfhost/lexer_errors.hd");
 
-/// The ported lexer, run as the compiler runs it, gives the Rust lexer's
-/// tokens, lines, comments and diagnostics, each column lent to the
-/// compiler and copied once, and leaves the parse to the Rust parser.
+const PARSER_ERRORS: &str = include_str!("../../../tests/all/programs/selfhost/parser_errors.hd");
+
+/// The ported lexer and parser, run as the compiler runs them, give the
+/// Rust stage's tokens, tree and diagnostics, their messages and fixes
+/// included, each column lent to the compiler and copied once.
 #[test]
-fn the_ported_lexer_gives_the_rust_lexers_columns_through_lent_lists() {
-    let texts = [String::new(), std_text(400), LEXER_ERRORS.to_owned()];
+fn the_ported_syntax_gives_the_rust_stages_columns_through_lent_lists() {
+    let texts = [
+        String::new(),
+        std_text(400),
+        LEXER_ERRORS.to_owned(),
+        PARSER_ERRORS.to_owned(),
+    ];
     for text in texts {
         let text: Arc<str> = Arc::from(text);
-        let (syntax, cost) = lexer()
+        let (syntax, cost) = ported()
             .call(&text, |call| (Box::new(call), super::dispatch))
-            .expect("the lexer's call");
-        let syntax = syntax.expect("the lexer's columns");
-        assert!(
-            !syntax.has_tree(),
-            "the stage lexes; the Rust parser parses"
-        );
-        let rust = hd_syntax::lex(text.as_bytes());
+            .expect("the stage's call");
+        let syntax = syntax.expect("the stage's columns");
+        assert!(syntax.has_tree(), "the stage parses too");
+        let lexed = syntax.lexed.diagnostics.clone();
+        let parse = syntax.into_parse(text.as_bytes());
         assert_eq!(
-            columns::export_lexed(&syntax.lexed),
-            columns::export_lexed(&rust),
-            "the lexed columns of {text:?}"
+            columns::export(&lexed, &parse),
+            rust_columns(&text),
+            "the columns of {text:?}"
         );
-        assert_eq!(cost.copies, 1 + 13, "the source, then 13 token columns");
+        assert_eq!(
+            cost.copies,
+            1 + 20,
+            "the source, then 13 token and 7 tree columns"
+        );
     }
+    let errors = hd_syntax::parse(PARSER_ERRORS.as_bytes()).diagnostics;
+    assert!(errors.len() > 3, "{errors:?}");
 }
 
 /// `lines` lines of real hd text: std's sources, repeated.
@@ -327,7 +338,7 @@ fn measure() {
     let (mut real, mut guest) = (Vec::new(), Vec::new());
     for _ in 0..N {
         let at = Instant::now();
-        let (syntax, cost) = lexer()
+        let (syntax, cost) = ported()
             .call(&text, |call| (Box::new(call), super::dispatch))
             .unwrap();
         std::hint::black_box(syntax);
@@ -335,9 +346,9 @@ fn measure() {
         guest.push(cost.times.run_ns);
     }
     println!(
-        "10k lines: the ported lexer's call {} us (guest run {} us), against the Rust lex {} us",
+        "10k lines: the ported stage's call {} us (guest run {} us), against the Rust lex+parse {} us",
         median(real) / 1000,
         median(guest) / 1000,
-        lex / 1000
+        parse / 1000
     );
 }

@@ -1,0 +1,17 @@
+# Each item holds an error that the parser, not the lexer, reports.
+fn missing_colon() -> i32
+    1
+
+const LIMIT: usize = 4
+
+fn tuple_member(pair: (i32, i32)) -> i32:
+    pair.0
+
+fn patterns(value: i32?) -> bool:
+    match value:
+        .Some(1) | .None => true
+        _ => false
+
+fn binds(pair: (i32, i32)) -> i32:
+    (a, b) := pair
+    a + b
