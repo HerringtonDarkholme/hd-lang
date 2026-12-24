@@ -22,6 +22,7 @@ use std.path.Path
 use std.process.ExitCode
 use std.time.{Clock, elapsed, monotonic}
 use pkg.syntax.lexer.lex
+use pkg.syntax.parser.parse_lexed
 use pkg.syntax.view
 
 fn usage() -> ExitCode $ Console:
@@ -32,14 +33,18 @@ fn record(name: string, status: string, text: string) -> void $ Console:
     print("$name $status ${text.len()}\n")
     print(text)
 
-# Lexes each file `rounds` times and prints its fastest time.
+# Lexes and parses each file `rounds` times and prints the fastest time
+# of each: `FILE BYTES TOKENS LEX_NANOS NODES PARSE_NANOS`, the parse
+# timed alone over the lexer's result.
 fn time!(rounds: usize, files: List[string]) -> ExitCode $ Clock + Console + FsRead:
     for file in files:
         let .Ok(source) = read_bytes!(Path(file)) else:
             eprintln("syntax: cannot read $file")
             return ExitCode(1)
         let best: i64 = -1
+        let best_parse: i64 = -1
         let count: usize = 0
+        let nodes: usize = 0
         for _ in 0..rounds:
             copy := source.clone()
             started := monotonic()
@@ -48,7 +53,13 @@ fn time!(rounds: usize, files: List[string]) -> ExitCode $ Clock + Console + FsR
             count = lexed.tokens.len()
             if best < 0 || nanos < best:
                 best = nanos
-        println("$file ${source.len()} $count $best")
+            parse_started := monotonic()
+            parsed := parse_lexed(lexed)
+            parse_nanos := elapsed(parse_started).as_nanos()
+            nodes = parsed.tree.len()
+            if best_parse < 0 || parse_nanos < best_parse:
+                best_parse = parse_nanos
+        println("$file ${source.len()} $count $best $nodes $best_parse")
     ExitCode(0)
 
 pub fn main!() -> ExitCode $ Args + Clock + Console + FsRead:

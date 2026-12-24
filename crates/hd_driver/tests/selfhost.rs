@@ -617,29 +617,43 @@ fn lexer_times(root: &Path, files: &[String]) -> String {
     );
     let stdout = lossy(&run(&image, stage, args));
     let mut out = format!(
-        "lexer, fastest of {TIMED_ROUNDS} (hd: release .cwasm on Wasmtime; Rust: this test binary's profile):\n"
+        "lexer and parser, fastest of {TIMED_ROUNDS} (hd: release .cwasm on Wasmtime; Rust: this test binary's profile):\n"
     );
     for (file, line) in largest.iter().zip(stdout.lines()) {
-        let words: Vec<&str> = line.rsplitn(4, ' ').collect();
-        let (hd_nanos, hd_tokens) = (words[0], words[1]);
+        // `FILE BYTES TOKENS LEX_NANOS NODES PARSE_NANOS`.
+        let words: Vec<&str> = line.rsplitn(6, ' ').collect();
+        let (hd_parse, hd_nodes, hd_lex, hd_tokens) = (words[0], words[1], words[2], words[3]);
         let bytes = std::fs::read(root.join(file)).expect("a timed file");
         let mut best = Duration::MAX;
+        let mut best_parse = Duration::MAX;
         let mut tokens = 0;
+        let mut nodes = 0;
         for _ in 0..TIMED_ROUNDS {
             let started = Instant::now();
             let lexed = hd_syntax::lex(&bytes);
             best = best.min(started.elapsed());
             tokens = lexed.tokens.len();
+            let started = Instant::now();
+            let parsed = hd_syntax::parse_lexed(&bytes, lexed);
+            best_parse = best_parse.min(started.elapsed());
+            nodes = parsed.tree.len();
         }
-        let hd_nanos: f64 = hd_nanos.parse().expect("nanoseconds");
-        let rust_nanos = best.as_secs_f64() * 1e9;
+        let ratio = |hd: &str, rust: Duration| {
+            let hd: f64 = hd.parse().expect("nanoseconds");
+            let rust = rust.as_secs_f64() * 1e9;
+            format!(
+                "hd {:.0} us, Rust {:.0} us, {:.1}x",
+                hd / 1e3,
+                rust / 1e3,
+                hd / rust
+            )
+        };
         let _ = writeln!(
             out,
-            "  {file}: {} bytes, {tokens} tokens (hd {hd_tokens}); hd {:.0} us, Rust {:.0} us, {:.1}x",
+            "  {file}: {} bytes, {tokens} tokens (hd {hd_tokens}), {nodes} nodes (hd {hd_nodes})\n    lex: {}\n    parse: {}",
             bytes.len(),
-            hd_nanos / 1e3,
-            rust_nanos / 1e3,
-            hd_nanos / rust_nanos
+            ratio(hd_lex, best),
+            ratio(hd_parse, best_parse),
         );
     }
     out
