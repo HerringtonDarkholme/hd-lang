@@ -10,7 +10,7 @@ use pkg.inline.dead.clear_rows
 use pkg.tir.body.{Body, Callee, Slot, word}
 use pkg.tir.facts.call_lends
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.tag.{CALL, COERCE, LOAN_BEGIN, STORE}
+use pkg.tir.tag.{CALL, COERCE, LOAN_BEGIN, LOAN_CLOSE, STORE}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.VOID
@@ -146,3 +146,80 @@ fn shape(op: CallMemory) -> (u32, bool, bool):
         .Load(k) => (k, false, false)
         .Write(k) => (k, false, true)
         _ => (NONE, false, false)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.body.{L_ASSIGNED, L_READ, READ_COPY}
+    use pkg.tir.builder.{TirBuilder, builder}
+    use pkg.tir.verify.verify_checked
+    use pkg.types.pool.{EMPTY_LIST, I32}
+
+    # Function 1 allocates, 2 derives, 3 and 5 write, 4 loads.
+    struct Rooms:
+        drops: bool
+
+    impl Memory for Rooms:
+        fn memory(&self, callee: &Callee) -> CallMemory:
+            match callee:
+                .Item(def, _) =>
+                    match def:
+                        1 => .Allocate
+                        2 => .Derive(0)
+                        3 => .Write(0)
+                        4 => .Load(0)
+                        5 => .Write(0)
+                        _ => .None
+                _ => .None
+
+        fn drops(&self, _ty: u32) -> bool:
+            self.drops
+
+    fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+        b.call(&.Item(def, EMPTY_LIST), args, &.None, ty, NONE)
+
+    # `width` blocks, each written, read and freed, and then used as `seen`
+    # says.
+    fn rooms(width: usize, seen: string) -> Body:
+        let mut b = builder(100, 0)
+        root := b.open_block()
+        one := b.const_value(u32(I32), 1)
+        for _ in 0..width:
+            ptr := call(&mut b, 1, &[one], u32(I32))
+            address := call(&mut b, 2, &[ptr, one], u32(I32))
+            _ := call(&mut b, 3, &[address, one], VOID)
+            read := call(&mut b, 4, &[address], u32(I32))
+            match seen:
+                "read" => _ := call(&mut b, 8, &[read], VOID)
+                "escape" =>
+                    local := b.local(u32(I32), NONE, L_READ | L_ASSIGNED, NONE)
+                    b.set(local, ptr, NONE)
+                    kept := b.get(local, READ_COPY, u32(I32), NONE)
+                    _ := call(&mut b, 8, &[kept], VOID)
+                "loan" =>
+                    loan := b.emit(LOAN_BEGIN, address, 0, VOID, NONE)
+                    _ := b.emit(LOAN_CLOSE, loan, NONE, VOID, NONE)
+                "effect" => _ := call(&mut b, 8, &[address], VOID)
+                _ => pass
+            _ := call(&mut b, 5, &[ptr], VOID)
+        done := b.close_block(root, NONE, VOID, NONE)
+        match b.finish(done, &[], &[]):
+            .Ok(body) => body
+            .Err(_) => panic("a malformed body")
+
+    it("deletes an unused block with its reads, writes and free, at any width"):
+        for width in [1usize, 1000]:
+            let mut b = rooms(width, "nothing")
+            assert(remove_allocations(&mut b, &Rooms { drops: false }))
+            assert(!b.tags.contains(&CALL))
+            assert(verify_checked(&b).is_empty())
+
+    it("keeps a block something observes"):
+        for seen in ["read", "escape", "loan", "effect"]:
+            let mut b = rooms(3, seen)
+            tags := b.tags.clone()
+            assert(!remove_allocations(&mut b, &Rooms { drops: false }), reason=seen)
+            assert_equal(b.tags.clone(), tags)
+
+    it("keeps a block whose values hold a Drop"):
+        let mut b = rooms(3, "nothing")
+        assert(!remove_allocations(&mut b, &Rooms { drops: true }))

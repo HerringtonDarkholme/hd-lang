@@ -9,6 +9,7 @@ pub use self.{
     policy,
     price,
     program,
+    replay,
     stack,
     substitute,
     unused,
