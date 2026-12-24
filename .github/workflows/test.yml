@@ -660,6 +660,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
 
+      # Compiles nothing: a `cargo tree` for each selection.
+      - name: One feature set
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: scripts/feature-set.sh
+
       - name: Lint
         if: ${{ !cancelled() }}
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings

@@ -287,6 +287,24 @@ Entry-generated counts without an expression anchor use the body's first
 source instruction. Generated helpers inherit their source caller's site.
 An entry with no source instruction keeps line 0 rather than inventing a line.
 
+## One Feature Set
+
+Every test build asks for the same features of the crates it shares with
+the others, so cargo keeps one copy of each and an edit compiles it once.
+Cargo turns on what the packages named by `-p` ask for. A crate with other
+features, or above one with other features, is another copy: a test of
+hd_driver and then one of hd_command used to compile hd_types and every
+crate above it twice.
+
+`hd_testkit` asks for the union, of the hd crates and of the third-party
+crates below them. It is a dev-dependency of the crates these builds test,
+so no shipped build has it, and CI's `--all-features` build always had
+these features. `scripts/feature-set.sh` checks the sets and names what is
+missing.
+
+A build without tests, clippy and the release profile keep copies of their
+own.
+
 ## Pre-Commit Hook
 
 The repository hook is [`.githooks/pre-commit`](../.githooks/pre-commit).
