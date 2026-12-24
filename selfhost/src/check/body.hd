@@ -2628,6 +2628,14 @@ impl Ck:
         for i in 0..arity:
             let (site, closes) = sites[arity - 1 - i]
             if closes:
+                # gap: for `Arc::new([box(1u8)])` at the top level, Rust hd
+                # passes the item with no conversion, and why is not known
+                # yet. Remove this once the join gives what Rust hd does.
+                if self.top.is_some():
+                    joined := self.shallow(site)
+                    match self.names.pool.get(joined):
+                        .Ref(_, _, _) => return .Err("list of references at the top level")
+                        _ => pass
                 self.close_join(site)
                 self.expect_ty(targs[arity - 1 - i], site)?
         add := if map: "literal_insert" else: "literal_push"
