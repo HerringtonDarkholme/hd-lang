@@ -11,6 +11,9 @@ hd_base = { path = "../hd_base" }
 hd_cache = { path = "../hd_cache" }
 hd_deps = { path = "../hd_deps" }
 hd_diag = { path = "../hd_diag" }
+hd_driver = { path = "../hd_driver" }
+# The one feature set of the test builds, which all have this crate.
+hd_features = { path = "../hd_features" }
 hd_node = { path = "../hd_node" }
 hd_project = { path = "../hd_project" }
 hd_sched = { path = "../hd_sched" }
@@ -18,41 +21,9 @@ hd_syntax = { path = "../hd_syntax" }
 wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "features"] }
 wasmprinter = { version = "0.261.0", default-features = false }
 
-serde = { version = "1", features = ["alloc", "derive"] }
+serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 shlex = "2.0.1"
-
-# One set of features for every test build (crates/README.md, "One Feature
-# Set"). Cargo turns on the features that the packages named by `-p` ask
-# for, and keeps a copy of a crate, and of each crate above it, per set: a
-# test of `hd_driver` and one of `hd_command` compiled `hd_types` and all
-# that follows twice. Every test build of either has this crate, so what
-# any of them needs is asked for here. A shipped build never has it.
-# `tests/feature_set.rs` checks that the sets are the same.
-hd_check = { path = "../hd_check", features = ["testing"] }
-hd_driver = { path = "../hd_driver", features = ["analysis", "checked-report", "testing"] }
-hd_host_abi = { path = "../hd_host_abi", features = ["native-rust", "wire"] }
-hd_resolve = { path = "../hd_resolve", features = ["testing"] }
-hd_tir = { path = "../hd_tir", features = ["test-utils"] }
-hd_types = { path = "../hd_types", features = ["testing"] }
-hd_wasm = { path = "../hd_wasm", features = ["checked-report", "testing"] }
-anyhow = "1"
-bitflags = { version = "2", features = ["std"] }
-either = { version = "1", features = ["use_std"] }
-hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "serde"] }
-errno = "0.3"
-libc = { version = "0.2", features = ["extra_traits"] }
-memchr = "2"
-
-[target.'cfg(unix)'.dependencies]
-nix = { version = "=0.31.3", default-features = false, features = ["fs", "ioctl", "poll", "signal", "term"] }
-rustix = { version = "=1.1.6", features = ["fs", "mm", "param", "process", "system", "termios", "thread", "time"] }
-
-# The same for the crates derive macros are built from.
-[build-dependencies]
-proc-macro2 = "1"
-quote = "1"
-syn = { version = "3", features = ["extra-traits", "full", "visit-mut"] }
 
 [lints]
 workspace = true

@@ -48,6 +48,6 @@ done | awk '
         bad = 1
       }
     }
-    if (bad) print "ask for it in crates/hd_testkit/Cargo.toml (crates/README.md, \"One Feature Set\")"
+    if (bad) print "ask for it in crates/hd_features/Cargo.toml (crates/README.md, \"One Feature Set\")"
     exit bad
   }'

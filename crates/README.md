@@ -41,6 +41,7 @@ in each crate's `Cargo.toml`.
 | `hd_lsp` | The language server's core: LSP requests to responses over a source overlay and the driver's analysis; no I/O | [hd_lsp design](hd_lsp/DESIGN.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
+| `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
@@ -296,9 +297,9 @@ features, or above one with other features, is another copy: a test of
 hd_driver and then one of hd_command used to compile hd_types and every
 crate above it twice.
 
-`hd_testkit` asks for the union, of the hd crates and of the third-party
-crates below them. It is a dev-dependency of the crates these builds test,
-so no shipped build has it, and CI's `--all-features` build always had
+`hd_features` asks for the union, of the hd crates and of the third-party
+crates below them. `hd_testkit`, a dev-dependency of the crates these builds
+test, has it, so no shipped build does, and CI's `--all-features` build always had
 these features. `scripts/feature-set.sh` checks the sets and names what is
 missing.
 
