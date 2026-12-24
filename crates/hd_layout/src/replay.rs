@@ -390,7 +390,10 @@ mod recorder {
         /// Records the link in place on this thread ([`super::link_done`]).
         /// Cost: one row per type the link holds, each type's answers once.
         pub(crate) fn record(pool: &InternPool, env: &dyn ProgramEnv) {
-            let laid = laid();
+            // A link may ask a fact of a type that still names a parameter,
+            // whose layout nothing asks and nothing has.
+            let mut laid = laid();
+            laid.retain(|&(t, _)| !pool.has_param(t));
             let rows = crate::rows::rows(pool, env, laid.iter().map(|&(t, _)| t));
             let laid = laid
                 .into_iter()
