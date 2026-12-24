@@ -118,6 +118,11 @@ pub let MODULE_DOC: u8 = 2
 ## The largest source file, in bytes (`hd_base::limits::FILE_SIZE`).
 pub let FILE_SIZE: usize = 16777216
 
+# What `Lexer.consume_identifier_chars` consumed.
+let NO_WORD: u8 = 0
+let ASCII_WORD: u8 = 1
+let WIDE_WORD: u8 = 2
+
 # Interpolations nested deeper than this are text (`nesting-too-deep`).
 let MAX_STRING_DEPTH: u32 = 64
 
@@ -269,50 +274,10 @@ fn diagnostic(code: string, start: usize, end: usize, message: string) -> Diagno
     Diagnostic { code, lo: u32(start), hi: u32(end), message }
 
 # Whether `bytes` are UTF-8, as Rust's `str::from_utf8` decides: no
-# overlong form, no surrogate, nothing past U+10FFFF.
+# overlong form, no surrogate, nothing past U+10FFFF. std's check
+# (Keiser-Lemire, 16 bytes a step) takes its list, so it checks a copy.
 fn valid_utf8(bytes: &List[u8]) -> bool:
-    size := bytes.len()
-    let at: usize = 0
-    while at < size:
-        lead := bytes[at]
-        if lead < 0x80:
-            at += 1
-            continue
-        let width: usize = 0
-        let low: u8 = 0x80
-        let high: u8 = 0xBF
-        if lead >= 0xC2 && lead <= 0xDF:
-            width = 2
-        else if lead == 0xE0:
-            width = 3
-            low = 0xA0
-        else if lead == 0xED:
-            width = 3
-            high = 0x9F
-        else if lead >= 0xE1 && lead <= 0xEF:
-            width = 3
-        else if lead == 0xF0:
-            width = 4
-            low = 0x90
-        else if lead == 0xF4:
-            width = 4
-            high = 0x8F
-        else if lead >= 0xF1 && lead <= 0xF3:
-            width = 4
-        else:
-            return false
-        if at + width > size:
-            return false
-        second := bytes[at + 1]
-        if second < low || second > high:
-            return false
-        let k: usize = 2
-        while k < width:
-            if bytes[at + k] & 0xC0 != 0x80:
-                return false
-            k += 1
-        at += width
-    true
+    string::from_utf8(bytes.clone()).is_ok()
 
 # The line table, as `build_lines` makes it: a line ends at `\n`, `\r\n`
 # or a bare `\r`.
@@ -439,17 +404,9 @@ impl Lexer:
     fn text(&self, start: usize, end: usize) -> string:
         string::from_utf8_lossy(self.bytes.slice(start, end))
 
-    fn is_ascii_text(&self, start: usize, end: usize) -> bool:
-        let at = start
-        while at < end:
-            if self.bytes[at] >= 0x80:
-                return false
-            at += 1
-        true
-
-    # Whether the identifier `start..end` is in NFC; ASCII always is.
+    # Whether the identifier `start..end`, which is not all ASCII, is in NFC.
     fn is_nfc_text(&self, start: usize, end: usize) -> bool:
-        self.is_ascii_text(start, end) || is_nfc(&scalars(&self.bytes, start, end))
+        is_nfc(&scalars(&self.bytes, start, end))
 
     fn error(&mut self, code: string, start: usize, end: usize, message: string) -> void:
         self.diagnostics.push(diagnostic(code, start, end, message))
@@ -562,7 +519,8 @@ impl Lexer:
         self.pos += 1
         content_start := self.pos
         size := self.bytes.len()
-        if !self.consume_identifier_chars() || self.peek(0) != 0x60:
+        content := self.consume_identifier_chars()
+        if content == NO_WORD || self.peek(0) != 0x60:
             while (
                 self.pos < size
                 && self.bytes[self.pos] != 0x60
@@ -589,14 +547,14 @@ impl Lexer:
                 self.pos,
                 "a backtick must enclose an identifier or reserved word",
             )
-        else if !self.is_nfc_text(content_start, content_end):
+        else if content == WIDE_WORD && !self.is_nfc_text(content_start, content_end):
             message := "identifier '${self.text(content_start, content_end)}' is not NFC-normalized"
             self.error("invalid-token", start, self.pos, message)
         self.tokens.push(RAW_IDENT, start, self.pos, self.line)
 
     fn identifier(&mut self) -> void:
         start := self.pos
-        self.consume_identifier_chars()
+        scanned := self.consume_identifier_chars()
         word := keyword(&self.bytes, start, self.pos)
         if self.peek(0) == 0x22:
             if word == 0:
@@ -610,20 +568,23 @@ impl Lexer:
         let kind = word
         if kind == 0:
             kind = if self.pos - start == 1 && self.bytes[start] == 0x5F: PLACEHOLDER else: IDENT
-        if !self.is_nfc_text(start, self.pos):
+        if scanned == WIDE_WORD && !self.is_nfc_text(start, self.pos):
             message := "identifier '${self.text(start, self.pos)}' is not NFC-normalized"
             self.error("invalid-token", start, self.pos, message)
         self.tokens.push(kind, start, self.pos, self.line)
 
-    fn consume_identifier_chars(&mut self) -> bool:
+    # Consumes an identifier's characters: `NO_WORD` when there are none,
+    # `ASCII_WORD` when all are ASCII (so in NFC with no rescan), and
+    # `WIDE_WORD` when one is not.
+    fn consume_identifier_chars(&mut self) -> u8:
         start := self.pos
         size := self.bytes.len()
         if self.pos >= size:
-            return false
+            return NO_WORD
         first_byte := self.bytes[self.pos]
         if first_byte < 0x80:
             if first_byte != 0x5F && !is_ascii_alpha(first_byte):
-                return false
+                return NO_WORD
             self.pos += 1
             while (
                 self.pos < size
@@ -631,21 +592,21 @@ impl Lexer:
             ):
                 self.pos += 1
             if self.pos >= size || self.bytes[self.pos] < 0x80:
-                return true
+                return ASCII_WORD
         let (first, width) = self.decode(self.pos)
         if self.pos == start && !is_xid_start(first):
-            return false
+            return NO_WORD
         if self.pos == start || is_xid_continue(first):
             self.pos += width
         else:
-            return true
+            return ASCII_WORD
         while self.pos < size:
             let (c, length) = self.decode(self.pos)
             if c == 0x5F || is_xid_continue(c):
                 self.pos += length
             else:
                 break
-        self.pos > start
+        WIDE_WORD
 
     fn number(&mut self) -> void:
         start := self.pos
@@ -701,7 +662,7 @@ impl Lexer:
                     self.pos = exponent
             if self.pos < size && is_xid_start(self.decode(self.pos)._0):
                 suffix := self.pos
-                self.consume_identifier_chars()
+                _ := self.consume_identifier_chars()
                 if keyword(&self.bytes, suffix, self.pos) != 0:
                     # lex.literal-fn.reserved-glued: a reserved word as a suffix.
                     number := self.text(start, suffix)
@@ -974,7 +935,7 @@ impl Lexer:
         if !self.is_ident_start_byte(self.bytes[self.pos], self.pos):
             return
         name := self.pos
-        self.consume_identifier_chars()
+        _ := self.consume_identifier_chars()
         word := keyword(&self.bytes, name, self.pos)
         if word != 0 && word != KW_SELF_VALUE:
             self.error(
@@ -989,7 +950,7 @@ impl Lexer:
     fn lifetime_or_character(&mut self) -> void:
         start := self.pos
         self.pos += 1
-        if self.consume_identifier_chars() && self.peek(0) != 0x27:
+        if self.consume_identifier_chars() != NO_WORD && self.peek(0) != 0x27:
             self.tokens.push(LIFETIME, start, self.pos, self.line)
             return
         self.pos = start
