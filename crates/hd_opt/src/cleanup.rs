@@ -5,6 +5,7 @@ use crate::steps::{Gates, Step, fact};
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult};
 use hd_tir::ir::{Body, Callee, Tag};
 use hd_tir::own::{CallMemory, OwnCx, Tri, full_copy::sink::Action};
+use hd_tir::replay::{PlaceAt, pass};
 use hd_types::{Ty, TyData, TyList};
 use std::borrow::Cow;
 
@@ -48,11 +49,18 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                 .entry(word)
                 .or_insert_with(|| self.dead_access(body, word))
         };
-        crate::dead::run(
+        pass(
+            || OwnCx::names(self),
+            "dead",
             b,
-            &|b, i| self.quiet_call(b, i),
-            &|t| self.drops(t),
-            &access,
+            |b, rec| {
+                crate::dead::run(
+                    b,
+                    &|b, i| rec.ask("quiet", i, || self.quiet_call(b, i)),
+                    &|t| rec.ask("drops", t, || self.drops(t)),
+                    &|b, i| rec.ask("access", i, || access(b, i)),
+                )
+            },
         );
     }
 
@@ -238,9 +246,21 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         if gates.runs_on(Step::Sroa, at(&[])) {
             let copies = |t| OwnCx::copies(self, t) == Tri::Yes;
             let spill = gates.knobs(Step::Sroa).cold_spill;
-            crate::sroa::run(body, OptEnv::pool(self), &copies, spill, &|def| {
-                self.has_intrinsic(def)
-            })
+            pass(
+                || OwnCx::names(self),
+                "sroa",
+                body,
+                |body, rec| {
+                    rec.given("spill", spill);
+                    crate::sroa::run(
+                        body,
+                        OptEnv::pool(self),
+                        &|t| rec.ask("copies", t, || copies(t)),
+                        spill,
+                        &|def| rec.ask("intrinsic", def, || self.has_intrinsic(def)),
+                    )
+                },
+            )
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // A match on an inlined body's constructors jumps to its arms.
@@ -248,18 +268,37 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
             let copies = |t| OwnCx::copies(self, t) == Tri::Yes;
             let payload = self.ctor_payload();
             let target = OptEnv::pool(self).target();
-            crate::known_ctor::map_returns(
+            pass(
+                || OwnCx::names(self),
+                "map_returns",
                 body,
-                &copies,
-                &|t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No,
-                target,
+                |body, rec| {
+                    crate::known_ctor::map_returns(
+                        body,
+                        &|t| rec.ask("copies", t, || copies(t)),
+                        &|t| {
+                            rec.ask("plain", t, || {
+                                !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
+                            })
+                        },
+                        target,
+                    )
+                },
             );
-            crate::known_ctor::run(body, &copies, payload)
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+            pass(
+                || OwnCx::names(self),
+                "known_ctor",
+                body,
+                |body, rec| {
+                    rec.given("temp", payload);
+                    let copies = |t| rec.ask("copies", t, || copies(t));
+                    crate::known_ctor::run(body, &copies, payload)
+                },
+            )
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // In a release build, the result's integer operators and its
         // `std.simd` operations on known operands fold too, lane by lane.
-        let shapes = |t| self.lane_shape(t);
         let mut hash = hash;
         let mut known = false;
         let mut expanded = false;
@@ -267,8 +306,13 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
             // Only the final instance grows. Priced callee copies cannot
             // expand again in each parent.
             expanded = gates.runs_on(Step::Unroll, at(&[]))
-                && crate::unroll::run(body, OptEnv::pool(self).target())
-                    .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+                && pass(
+                    || OwnCx::names(self),
+                    "unroll",
+                    body,
+                    |body, _| crate::unroll::run(body, OptEnv::pool(self).target()),
+                )
+                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
             // A tag test a dominating test on the same place decides goes
             // to its known arm (#2993), before the folder settles what that
             // decides and sweeps what it leaves unreached.
@@ -286,23 +330,35 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                 }
             };
             known = gates.runs_on(Step::KnownVariant, at(&[]))
-                && crate::known_variant::run(
+                && pass(
+                    || OwnCx::names(self),
+                    "known_variant",
                     body,
-                    &|c| self.declared_write(c),
-                    &access,
-                    OptEnv::pool(self).target(),
+                    |body, rec| {
+                        crate::known_variant::run(
+                            body,
+                            &|c| rec.ask("writes", c, || self.declared_write(c)),
+                            &|c| rec.ask("access", c, || access(c)),
+                            OptEnv::pool(self).target(),
+                        )
+                    },
                 );
             known |= expanded;
-            hd_mono::defaults::fold(body, &shapes, known, OptEnv::pool(self).target())
+            fold(self, body, known)
         } else if gates.runs_on(Step::Specialize, at(&[])) {
-            hd_mono::defaults::specialize(body, &[], OptEnv::pool(self).target())
+            pass(
+                || OwnCx::names(self),
+                "specialize",
+                body,
+                |body, _| {
+                    let target = OptEnv::pool(self).target();
+                    replace(body, hd_mono::defaults::specialize(body, &[], target))
+                },
+            )
         } else {
-            None
+            false
         };
-        let changed = folded.is_some();
-        if let Some(specialized) = folded {
-            *body = specialized;
-        }
+        let changed = folded;
         // What the decided tests read, and the loans and locals that
         // carried it, go (`crate::dead`).
         // So does the loan a builtin `clone`'s receiver took.
@@ -317,11 +373,7 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                 let next = crate::inline::fold_initializers(self, body, hash);
                 if next != hash {
                     hash = next;
-                    if let Some(folded) =
-                        hd_mono::defaults::fold(body, &shapes, true, OptEnv::pool(self).target())
-                    {
-                        *body = folded;
-                    }
+                    fold(self, body, true);
                     self.discard_dead(body);
                 }
             }
@@ -346,8 +398,23 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                         _ => Memory::Other,
                     }
                 };
-                if full_copy::forward(body, &memory, &|b, word| self.room_pointer(b, word))
-                    .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
+                if pass(
+                    || OwnCx::names(self),
+                    "forward_copies",
+                    body,
+                    |body, rec| {
+                        full_copy::forward(
+                            body,
+                            &|c| rec.ask("memory", c, || memory(c)),
+                            &|b, word| {
+                                rec.ask("room_pointer", PlaceAt(b, word), || {
+                                    self.room_pointer(b, word)
+                                })
+                            },
+                        )
+                    },
+                )
+                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
                 {
                     self.discard_dead(body);
                 }
@@ -365,7 +432,18 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                         op
                     }
                 };
-                if crate::dead::allocations(body, &plain, &|t| self.drops(t)) {
+                if pass(
+                    || OwnCx::names(self),
+                    "dead_allocations",
+                    body,
+                    |body, rec| {
+                        crate::dead::allocations(
+                            body,
+                            &|c| rec.ask("call_memory", c, || plain(c)),
+                            &|t| rec.ask("drops", t, || self.drops(t)),
+                        )
+                    },
+                ) {
                     self.discard_dead(body);
                 }
             }
@@ -374,7 +452,12 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         // and references they removed: recompute them from what is left
         // (`hd_tir::inline::settle_captures`), once, for every later pass.
         if gates.runs_on(Step::SettleCaptures, facts) {
-            hd_tir::inline::settle_captures(body);
+            pass(
+                || OwnCx::names(self),
+                "settle_captures",
+                body,
+                |body, _| hd_tir::inline::settle_captures(body),
+            );
         }
         // Those folds can decide what read a copied walk's handle record.
         let variants = instance && body.tags.contains(&Tag::NewVariant);
@@ -389,17 +472,56 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         // Inlining can leave constant assignments behind the calls it
         // erased. Fold them before judging this copy at its caller.
         if gates.runs_on(Step::TagMap, facts) {
-            crate::tag_map::run(body, &|ty| self.logical_variants(ty))
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+            pass(
+                || OwnCx::names(self),
+                "tag_map",
+                body,
+                |body, rec| {
+                    crate::tag_map::run(body, &|ty| {
+                        rec.ask("variants", ty, || self.logical_variants(ty))
+                    })
+                },
+            )
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         // Price the same void continuation graph that will be spliced.
         // This keeps lexical scopes and explicit cleanup operations intact.
         if gates.runs_on(Step::Control, facts) {
-            crate::control::run(body, OptEnv::pool(self).target())
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+            pass(
+                || OwnCx::names(self),
+                "control",
+                body,
+                |body, _| crate::control::run(body, OptEnv::pool(self).target()),
+            )
+            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         Ok(hash)
     }
+}
+
+/// Puts `made` in place of `body`; whether there was one.
+fn replace(body: &mut Body, made: Option<Body>) -> bool {
+    let changed = made.is_some();
+    if let Some(made) = made {
+        *body = made;
+    }
+    changed
+}
+
+/// The default folder with the target's vector shapes; whether it folded.
+fn fold(env: &impl CleanupEnv, body: &mut Body, swept: bool) -> bool {
+    pass(
+        || OwnCx::names(env),
+        "fold",
+        body,
+        |body, rec| {
+            rec.given("swept", swept);
+            let shapes = |t| rec.ask("shape", t, || env.lane_shape(t));
+            let target = OptEnv::pool(env).target();
+            let made = hd_mono::defaults::fold(body, &shapes, swept, target);
+            replace(body, made)
+        },
+    )
 }
 
 /// Specialize a proven fact slot, preserving the promoted receiver ABI.

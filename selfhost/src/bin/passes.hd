@@ -18,7 +18,7 @@ use std.console.{eprintln, println}
 use std.fs.{FsRead, list_dir, read_bytes, stat}
 use std.path.Path
 use std.process.ExitCode
-use pkg.inline.replay.ported
+use pkg.inline.replay.{ported as inline_ported}
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
 use pkg.tir.render.{TYPE_BYTES, render}
@@ -26,6 +26,10 @@ use pkg.tir.wire.{read_body, write_body}
 use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE}
 use pkg.types.show.within
 use pkg.types.wire.reader
+
+# The ported passes, by the recorder's name for each.
+fn ported(name: string) -> Port?:
+    inline_ported(name)
 
 # What a replay of one recording found.
 enum Outcome:

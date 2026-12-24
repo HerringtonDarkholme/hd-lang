@@ -276,7 +276,15 @@ fn drop_unused_records(env: &dyn OptEnv, body: &mut Body) -> Vec<Hash128> {
         });
     }
     if inert.contains(&true) {
-        crate::unused::drop_unused(body, &|_, i| inert.get(i) == Some(&true));
+        hd_tir::replay::pass(
+            || env.names(),
+            "drop_unused",
+            body,
+            |body, rec| {
+                let quiet = |i: usize| inert.get(i) == Some(&true);
+                crate::unused::drop_unused(body, &|_, i| rec.ask("quiet", i, || quiet(i)))
+            },
+        );
     }
     hashes
 }

@@ -68,6 +68,12 @@ pub enum Check {
     Slice,
 }
 
+impl hd_tir::replay::Put for Check {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        s.word(*self as u32);
+    }
+}
+
 /// The orderings, as variants of a [`Set`] on a pair's node: the first
 /// key is less than, equal to, or greater than the second.
 const LT: u64 = 1;

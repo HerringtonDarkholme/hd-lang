@@ -574,6 +574,10 @@ fn empty_at(b: &Body, x: u32) -> &[(u32, hd_base::LocalId)] {
 /// # Errors
 /// A flag under a part that does not open, or a refused renumbering.
 pub fn elaborate(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
+    super::recorded("own.elaborate", b, cx, |b, cx, _| elaborate_exits(b, cx))
+}
+
+fn elaborate_exits(b: &mut Body, cx: &dyn OwnCx) -> Result<(), String> {
     // Each move leaves its place empty, a statement after its counts
     // (`owned::lowered`, L3), but a move out of a value read only by
     // parts, which nothing reads again (`drop_flags::part_read_only`).

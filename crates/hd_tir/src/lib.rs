@@ -31,6 +31,7 @@ pub mod opaque;
 /// The instantiation chain limit shared by opaque results and layout (§13.4).
 pub const MAX_CHAIN: u32 = 256;
 pub mod own;
+pub mod replay;
 pub mod wire;
 pub mod work;
 
