@@ -6,5 +6,5 @@ fn pick(a: i32, b: i32, c: i32, g: bool) -> i32:
         (0, 8, _) => 8
         _ => 1
 
-fn main() -> void:
+pub fn main() -> void:
     _ := pick(0, 7, 1, false)

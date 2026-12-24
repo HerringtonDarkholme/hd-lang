@@ -413,7 +413,7 @@ fn a_match_at_the_work_limit_is_the_ported_checkers() {
     }
     assert!(images[0] == images[1], "the two builds differ");
     let taken = |report: &Path| counter(&std::fs::read_to_string(report).unwrap(), "stage_bodies");
-    // A check after the build takes the module's bodies anew, once edited.
+    // The build counts std's bodies too, so a check of an edit counts these.
     write(most - 1);
     let out = check_stage(&dir, &work, "check", Some(&package));
     assert!(out.status.success(), "{out:?}");
@@ -425,7 +425,8 @@ fn a_match_at_the_work_limit_is_the_ported_checkers() {
     assert!(stderr.contains("match-too-complex"), "{stderr}");
     assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
     assert_eq!(ported.status.code(), rust.status.code());
-    assert_eq!(taken(&work), 1);
+    // `main` calls `pick`, whose requirements Rust infers, so it is left too.
+    assert_eq!(taken(&work), 0);
 }
 
 /// The one Wasm module `hd build` left in `dir`.
