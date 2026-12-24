@@ -21,9 +21,11 @@
 ## the unifier's work.
 use std.collections.Set
 use pkg.check.carried.Carried
+use pkg.check.conform.conforms
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
-use pkg.check.lends.{Guards, Lent, conflicts, guard_changes, run_loans}
+use pkg.check.lends.{Guards, Lent, conflicts, guard_changes, is_local_ref, run_loans}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
+use pkg.check.skipped.Paths
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.ty as lower_ty
@@ -391,6 +393,14 @@ pub fn check_module(
                     out.push(check_one(m, def, node))
             else:
                 out.push(check_one(m, def, node))
+    # A name declared twice is one definition, whose item is one of the two
+    # declarations (`names.module.unique`).
+    let mut times: Map[u32, usize] = {}
+    for c in &out:
+        times[c.def] = times.get(&c.def).copied().unwrap_or(0) + 1
+    for i in 0..out.len():
+        if times.get(&out[i].def).copied().unwrap_or(1) > 1:
+            out[i].body = .Err("name declared twice")
     withdraw(&mut out)
     out
 
@@ -531,6 +541,9 @@ struct Member:
     # The type arguments written in the call.
     written: List[u32] = []
 
+# The item whose alias uses are those of a type written in a body.
+let BODY_TYPE: u32 = NONE - 1
+
 # The fuel set aside for a node of a body: Rust hd charges one step each
 # time it checks a node, and the goals it asks the trait solver.
 let NODE_FUEL: u64 = 64
@@ -574,6 +587,10 @@ struct Ck:
     joins: Map[u32, List[Joined]] = {}
     # The guards of each match.
     guards: List[Guards] = []
+    # The names of the type, row and const parameters in scope.
+    generics: Set[u32] = Set::new()
+    # Which bindings the path to here may have skipped.
+    paths: Paths = Paths::new()
     # The work Rust hd may still do on the body (`fn.limit.complexity`).
     fuel: Fuel
 
@@ -642,7 +659,7 @@ fn check_fn(m: *Module, def: u32, node: usize, assumed: &mut List[u32]) -> Resul
         .Fn(sig, attrs) =>
             # The finished body holds no type of the body's own tier.
             m.u.names.pool.begin_body()
-            checked := fn_body(m, (def, node), sig, &attrs, (.None, []), assumed)
+            checked := fn_body(m, (def, node), sig, &attrs, (.None, [], &[]), assumed)
             m.u.names.pool.end_body()
             checked
         .Method(owner, sig, _, call) =>
@@ -652,7 +669,9 @@ fn check_fn(m: *Module, def: u32, node: usize, assumed: &mut List[u32]) -> Resul
                 return .Err("default method")
             attrs := FnAttrs { call }
             let self_ty: u32? = data.self_ty
-            of := (self_ty, type_params(m, owner, &block.generics))
+            if !conforms(m.u, data, def, item.name, sig):
+                return .Err("method that may differ from the trait's")
+            of := (self_ty, type_params(m, owner, &block.generics), &block.generics)
             m.u.names.pool.begin_body()
             checked := fn_body(m, (def, node), sig, &attrs, of, assumed)
             m.u.names.pool.end_body()
@@ -674,11 +693,11 @@ fn fn_body(
     at: (u32, usize),
     sig: &FnSig,
     attrs: &FnAttrs,
-    of: (u32?, List[TyParam]),
+    of: (u32?, List[TyParam], &List[Generic]),
     assumed: &mut List[u32],
 ) -> Result[Body, Declined]:
     src := m.src
-    let (self_ty, outer) = of
+    let (self_ty, outer, outer_generics) = of
     let (def, node) = at
     let mut params = outer
     params.extend(type_params(m, def, &sig.generics))
@@ -693,6 +712,7 @@ fn fn_body(
         || attrs.reads_site
         || attrs.reads_args
         || attrs.auto_closing
+        || attrs.literal_fn != 0
     ):
         return .Err("function attribute")
     if !sig.crossing.is_empty() || sig.variadic:
@@ -710,6 +730,9 @@ fn fn_body(
         params,
         fuel: fuel(BODY_FUEL),
     }
+    for gs in [outer_generics, &sig.generics]:
+        for g in gs:
+            _ := ck.generics.insert(g.name)
     if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
         return .Err(PAST_FUEL)
     if !omitted:
@@ -821,6 +844,25 @@ impl Ck:
                 .None => pass
         .None
 
+    # The local that `name` names where it is used, which every path to here
+    # has bound (`names.definite.reject`).
+    fn bound_local(&self, name: u32) -> Result[u32?, Declined]:
+        found := self.find_local(name)
+        match found:
+            .Some(l) if self.b.body.local_flags[usize(l)] & L_SHORT != 0 && self.paths.skips(l) =>
+                .Err("binding a path may skip")
+            _ => .Ok(found)
+
+    # Whether the name `sym`, written at the token `t`, may be bound here: it
+    # is no type parameter in scope (`names.type-param.no-redeclare`) and no
+    # name of the prelude (`module.prelude.no-shadow`).
+    fn bindable(&self, sym: u32, t: u32) -> Result[void, Declined]:
+        if self.generics.contains(&sym):
+            return .Err("name of a type parameter")
+        match self.scope.row(self.src.text(t)):
+            .Some(row) if self.scope.origin[usize(row)] != OWN => .Err("prelude shadow")
+            _ => .Ok(())
+
     fn add_flags(&mut self, l: u32, flags: u16) -> void:
         self.b.body.local_flags[usize(l)] |= flags
 
@@ -929,6 +971,12 @@ impl Ck:
                 )
         if failed:
             return .Err("no common type")
+        # Types that hold references of two kinds may unify to either
+        # (`types.lct.conversions`).
+        a := self.infer.resolve(&mut self.names.pool, got)
+        b := self.infer.resolve(&mut self.names.pool, var)
+        if a != b && self.names.pool.has_ref(a) && self.option_arg(b) != .Some(a):
+            return .Err("references that join")
         slot := self.b.reserve()
         self.b.body.ty[usize(slot)] = got
         match self.joins.get_mut(&var):
@@ -946,6 +994,13 @@ impl Ck:
             return .Ok(v)
         if self.joins.contains_key(&want):
             return self.join_value(v, got, want, self.syn(n))
+        # Literals inside a reference meet the known type, as they do in any
+        # value (`types.literal.local.class.meet`).
+        literal := (
+            is_local_ref(&self.names.pool, g)
+            && !self.names.pool.has_infer(w)
+            && self.literals_only(g)
+        )
         # A literal goes into an optional by a conversion, as its default
         # type does.
         pool := &mut self.names.pool
@@ -960,7 +1015,7 @@ impl Ck:
                     # A shared reference to a type still open here is a
                     # conversion, though none may be left once it is solved
                     # (`ref.convert.readonly-covariant`).
-                    if from_mut == to_mut && (to_mut || same):
+                    if from_mut == to_mut && (to_mut || same || literal):
                         return .Ok(v)
                     return .Ok(self.b.coerce(C_WEAKEN, NONE, v, w, self.syn(n)))
                 if !counted:
@@ -976,6 +1031,23 @@ impl Ck:
             return .Ok(self.b.coerce(C_WRAP_SOME, NONE, r, want, self.syn(n)))
         self.expect_ty(g, w)?
         .Ok(v)
+
+    # Whether every variable in `t` is a literal's.
+    fn literals_only(&mut self, t: u32) -> bool:
+        let mut work = [t]
+        let mut seen: Set[u32] = Set::new()
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            found := self.shallow(at)
+            if !self.names.pool.has_infer(found) || !seen.insert(found):
+                continue
+            if self.is_open(found):
+                if self.class(found) == GENERAL:
+                    return false
+                continue
+            self.names.pool.children(found, &mut work)
+        true
 
     # Whether `t` is a variable.
     fn is_open(&self, t: u32) -> bool:
@@ -1118,7 +1190,16 @@ impl Ck:
         l.gn.self_ty = self.self_ty
         for p in &self.params:
             _ := l.gn.tys.push(p.clone())
+        # What the type's aliases require of their arguments is recorded
+        # under an item of its own, as the bounds are Rust hd's to prove
+        # (`trait.bound.unsatisfied`).
+        around := (l.u.use_item, l.u.use_slot)
+        l.u.use_item = BODY_TYPE
         t := lower_ty(&mut l, n)
+        l.u.use_item = around._0
+        l.u.use_slot = around._1
+        if l.u.alias_uses.remove(&BODY_TYPE).is_some():
+            return .Err("bounded type parameter")
         if l.diags.len() != 0:
             return .Err("type error")
         _ := self.carry(t)?
@@ -1158,12 +1239,7 @@ impl Ck:
         let (r, ty) = match want:
             .Some(w) => (self.coerce(v, found, w, rhs)?, w)
             .None => (v, found)
-        text := self.src.text(t)
-        match self.scope.row(text):
-            .Some(row) =>
-                if self.scope.origin[usize(row)] != OWN:
-                    return .Err("prelude shadow")
-            .None => pass
+        self.bindable(name, t)?
         l := self.b.local(ty, name, L_ASSIGNED, self.syn(pat))
         self.scopes[self.scopes.len() - 1][name] = l
         if self.src.direct_token(pat, KW_MUT).is_some():
@@ -1192,6 +1268,22 @@ impl Ck:
         self.b.set(l, v, self.syn(s))
         .Ok(VOID)
 
+    # Whether the place `lhs` starts from a top-level binding, which a write
+    # does not read (`PlaceUse::Write`).
+    fn writes_global(&mut self, lhs: usize) -> Result[bool, Declined]:
+        let at = lhs
+        while true:
+            kind := self.src.kind(at)
+            if kind == NAME_EXPR:
+                name := self.first(at)
+                if self.find_local(self.sym(name)).is_some():
+                    return .Ok(false)
+                return .Ok(self.global(self.src.text(name))?.is_some())
+            if kind != FIELD_EXPR && kind != PAREN_EXPR:
+                return .Ok(false)
+            at = self.parts(at)[0]
+        .Ok(false)
+
     # The operator token of the assignment to `lhs`.
     fn assign_op(&self, lhs: usize) -> u8:
         self.src.parse.tokens.kind[usize(self.src.span_tokens(lhs)._1) + 1]
@@ -1218,8 +1310,14 @@ impl Ck:
         kind := self.src.kind(lhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
             return .Err("assignment to an element")
+        if self.writes_global(lhs)?:
+            return .Err("assignment to a global")
         let .Place(p) = self.place_of(lhs, .None)? else:
             return .Err("assignment to a value")
+        held := self.infer.resolve(&mut self.names.pool, p.ty)
+        match self.names.pool.get(held):
+            .Ref(_, _, false) => return .Err("assignment of a local reference")
+            _ => pass
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
             .Global(_, _) => return .Err("assignment to a global")
@@ -1253,7 +1351,14 @@ impl Ck:
         t := self.b.body.local_ty[usize(l)]
         (self.b.get(l, READ_USE, t, self.syn(n)), t)
 
+    # The expression `n` where a value of type `want` is expected. Its type
+    # comes back solved as far as it is known (`Ck::norm_ty`), so what is
+    # made of the value has the solved type.
     fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        let (r, t) = self.expr_node(n, want)?
+        .Ok((r, self.infer.shallow_or_closed(&mut self.names.pool, t)))
+
+    fn expr_node(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kind := self.src.kind(n)
         match self.parked:
             .Some((at, v)) if at == n =>
@@ -1265,13 +1370,20 @@ impl Ck:
         if kind == STRING_EXPR:
             return self.string_expr(n)
         if kind == PAREN_EXPR:
-            return self.expr(self.parts(n)[0], want)
+            inner := self.parts(n)[0]
+            v := self.expr(inner, want)?
+            self.paths.wrap(inner, n, false)
+            return .Ok(v)
         if kind == NAME_EXPR:
-            match self.find_local(self.sym(self.first(n))):
+            match self.bound_local(self.sym(self.first(n)))?:
                 .Some(l) => return .Ok(self.read_local(l, n))
                 .None => return self.item_name(n)
         if kind == UNARY_EXPR:
-            return self.unary(n, self.parts(n)[0], want)
+            inner := self.parts(n)[0]
+            v := self.unary(n, inner, want)?
+            if self.src.tkind(self.first(n)) == .Some(BANG):
+                self.paths.wrap(inner, n, true)
+            return .Ok(v)
         if is_left_binary(kind):
             return self.binary(n)
         if kind == POWER_EXPR:
@@ -1569,8 +1681,11 @@ impl Ck:
         kind := self.src.kind(n)
         if kind == PAREN_EXPR:
             return self.place_of(self.parts(n)[0], want)
+        if kind == BINDING_EXPR:
+            # `(name := e)` names its binding's place (`expr.bind.one-name`).
+            return .Err("place of a binding expression")
         if kind == NAME_EXPR:
-            match self.find_local(self.sym(self.first(n))):
+            match self.bound_local(self.sym(self.first(n)))?:
                 .Some(l) =>
                     ty := self.b.body.local_ty[usize(l)]
                     return .Ok(.Place(Spot { root: .Local(l), path: [], ty }))
@@ -1780,6 +1895,8 @@ impl Ck:
         # A place's type is known before it is checked, as the receiver's
         # kind says whether to read it or take its address.
         peeked := self.receiver_place_ty(base)?
+        if self.src.kind(self.unwrapped(base)) == BINDING_EXPR:
+            return .Err("place of a binding expression")
         let op: Value? = if peeked.is_none():
             let (v, t) = self.expr(base, .None)?
             .Some((v, t))
@@ -2155,7 +2272,7 @@ impl Ck:
             ft := self.names.pool.subst_owner(fields[k].ty, def, &types)
             inits := self.src.children(a)
             values[k] = if inits.is_empty():
-                let .Some(l) = self.find_local(sym) else:
+                let .Some(l) = self.bound_local(sym)? else:
                     return .Err("unknown field value")
                 let (r, t) = self.read_local(l, a)
                 self.coerce(r, t, ft, a)?
@@ -2449,7 +2566,7 @@ impl Ck:
         let (r, from) = self.expr(args[0], .Some(kept))?
         if self.shallow(from) == NEVER || self.shallow(from) == VOID:
             return .Err("argument without a value")
-        match self.unwrapped_newtype((r, from), t, n)?:
+        match self.unwrapped_newtype((r, from), t, args[0])?:
             .Some(v) => return .Ok(v)
             .None => pass
         held := self.coerce(r, from, kept, args[0])?
@@ -2526,12 +2643,12 @@ impl Ck:
             return .Err("default argument")
         vars := self.fresh_vars(&sig.generics, &c.written)?
         ret = self.instance(c, ret, &vars)
+        formals := [for (_, t) in &sig.params => self.instance(c, t, &vars)]
+        # The bare type parameters that the expected type or an earlier
+        # argument may solve (`types.generic.infer.join`).
+        open := [for t in &formals => self.is_open(*t)]
         if c.owner == NONE:
             self.hint(ret, want)
-        formals := [for (_, t) in &sig.params => self.instance(c, t, &vars)]
-        # The bare type parameters an earlier argument may solve
-        # (`types.generic.infer.join`).
-        open := [for t in &formals => self.is_open(*t)]
         for k in 0..args.len():
             formal := formals[skip + k]
             joins := open[skip + k] && !self.is_open(formal)
@@ -2622,9 +2739,12 @@ impl Ck:
         if logical:
             self.expect_ty(left._1, u32(BOOL))?
             block := self.b.open_block()
+            all := op == AND_AND
+            self.paths.right(l, all, self.b.body.local_ty.len())
             let (c, ct) = self.expr(r, .Some(u32(BOOL)))?
             self.expect_ty(ct, u32(BOOL))?
             right := self.b.close_block(block, c, u32(BOOL), self.syn(r))
+            self.paths.short(n, r, all, self.b.body.local_ty.len())
             tag := if op == AND_AND: AND else: OR
             return .Ok((self.b.emit(tag, left._0, right, u32(BOOL), self.syn(n)), u32(BOOL)))
         # A shift count has its own type.
@@ -2697,8 +2817,10 @@ impl Ck:
                 self.expect_ty(ct, u32(BOOL))?
                 c
             block := self.b.open_block()
+            self.paths.then(cond)
             let (tail, tty) = self.block_value(then_node, .Some(site))?
             then := self.b.close_block(block, tail.unwrap_or(NONE), tty, self.syn(then_node))
+            self.paths.other()
             let els: usize? = if k < last || last_else.is_some():
                 .Some(self.b.open_block())
             else:
@@ -2721,6 +2843,7 @@ impl Ck:
             ty := if tty == NEVER && ety == NEVER: NEVER else: site
             arms := self.b.record(&[then, els])
             r := self.b.emit(IF, c, arms, ty, self.syn(node))
+            self.paths.merge(tty != NEVER, els == NONE || ety != NEVER)
             value = (r, ty)
             if k == 0:
                 break
@@ -2928,11 +3051,7 @@ impl Ck:
         sym := self.sym(name)
         if !seen.names.insert(sym):
             return .Err("name bound twice")
-        match self.scope.row(self.src.text(name)):
-            .Some(row) =>
-                if self.scope.origin[usize(row)] != OWN:
-                    return .Err("prelude shadow")
-            .None => pass
+        self.bindable(sym, name)?
         l := self.b.local(t, sym, L_ASSIGNED, self.syn(p))
         self.scopes[self.scopes.len() - 1][sym] = l
         .Ok(l)
@@ -3115,7 +3234,9 @@ impl Ck:
         self.expect_ty(ct, u32(BOOL))?
         self.loops.push(label)
         inner := self.b.open_block()
+        self.paths.then(cond)
         _ := self.block_value(body, .Some(VOID))?
+        self.paths.leave_loop()
         then := self.b.close_block(inner, NONE, VOID, self.syn(body))
         _ := self.loops.pop()
         out := self.b.open_block()
@@ -3188,7 +3309,14 @@ impl Ck:
                 # the constant is rounded once.
                 let .Ok(narrow) = x.text.parse::[f32]() else:
                     return .Err("float literal")
-                value := f64(narrow).copysign(f64::from_bits(bits))
+                # `f32.parse` rounds the nearest `f64`, which is wrong only
+                # when that lies halfway between two `f32`s.
+                read := f64::from_bits(bits).abs()
+                near := f64(narrow)
+                step := if read > near: narrow.to_bits() + 1 else: narrow.to_bits().wrapping_sub(1)
+                if read != near && (read - near).abs() == (f64(f32::from_bits(step)) - read).abs():
+                    return .Err("float literal halfway between two")
+                value := near.copysign(f64::from_bits(bits))
                 if !value.is_finite():
                     return .Err("literal range")
                 self.b.body.consts[at] = (t, value.to_bits())
@@ -3346,3 +3474,72 @@ tests:
     it("gives the literals of a body their default types"):
         let (bodies, _) = checked_alone("fn f() -> void:\n    _ := 1 + 2\n")
         assert(bodies[0].body.is_ok())
+
+    # What the check says of the last body of `source`.
+    fn verdict(source: string) -> string:
+        let (bodies, _) = checked_alone(source)
+        match &bodies[bodies.len() - 1].body:
+            .Ok(_) => "taken"
+            .Err(why) => why
+
+    # What the check says of `lines` in a function of two flags.
+    fn flags(lines: string) -> string:
+        verdict("fn f(a: bool, b: bool) -> bool:\n$lines")
+
+    it("leaves a read of a binding that a path may skip"):
+        skipped := "binding a path may skip"
+        for lines in [
+            "    if a || (x := b):\n        return x\n    a\n",
+            "    if a && (x := b):\n        return a\n    x\n",
+            "    if a && (x := b):\n        return x\n    else:\n        return x\n",
+            "    if !(a && (x := b)):\n        return x\n    x\n",
+            "    if !((a || (x := b))):\n        return a\n    x\n",
+            "    while a && (x := b):\n        return x\n    x\n",
+            "    while a || (x := b):\n        return x\n    a\n",
+            "    if (a && (x := b)) || b:\n        return x\n    a\n",
+            "    if a && (b || (x := b)):\n        return x\n    a\n",
+            "    y := a && (x := b)\n    x\n",
+            "    if (a || (x := b)) && x:\n        return a\n    a\n",
+        ]:
+            assert_equal(flags(lines), skipped, reason=lines)
+        # The condition's result says that the binding was made.
+        for lines in [
+            "    if a && (x := b):\n        return x\n    a\n",
+            "    if a && (x := b) && x:\n        return x\n    a\n",
+            "    if !(a && (x := b)):\n        return a\n    x\n",
+            "    if !(a || (x := b)):\n        return x\n    a\n",
+            "    if a || (x := b):\n        return a\n    x\n",
+            "    while a && (x := b):\n        return x\n    a\n",
+            "    if (x := b) || a:\n        return x\n    x\n",
+        ]:
+            assert_equal(flags(lines), "taken", reason=lines)
+
+    it("leaves a method that differs from the trait's"):
+        differs := "method that may differ from the trait's"
+        for (method, says) in [
+            ("fn get(&self, by: i32) -> i32:\n        by", "taken"),
+            ("fn get(&self, by: i64) -> i32:\n        1", differs),
+            ("fn get(&self, by: i32) -> i64:\n        1", differs),
+            ("fn get(&self) -> i32:\n        1", differs),
+            ("fn get(self, by: i32) -> i32:\n        by", differs),
+            ("fn get[T](&self, by: i32) -> i32:\n        by", differs),
+            ("fn got(&self, by: i32) -> i32:\n        by", differs),
+        ]:
+            source := "trait Get:\n    fn get(&self, by: i32) -> i32\n\nstruct S:\n    x: i32\n\n"
+            assert_equal(verdict("${source}impl Get for S:\n    $method\n"), says, reason=method)
+
+    it("leaves a binding with the name of a type parameter"):
+        assert_equal(
+            verdict("fn f[T](x: i32) -> i32:\n    T := x\n    T\n"),
+            "name of a type parameter",
+        )
+
+    it("leaves a pointer passed beside a reference into it"):
+        let source = "struct C:\n    n: i32\n\nfn g(c: *C, n: &i32) -> i32:\n    1\n\n"
+        assert_equal(verdict("${source}fn f(c: *C) -> i32:\n    g(c, &c.n)\n"), "taken")
+        source = source.replace("c: *C", "c: *mut C")
+        assert(verdict("${source}fn f(c: *mut C) -> i32:\n    g(c, &c.n)\n") != "taken")
+
+    it("leaves both bodies of a name declared twice"):
+        source := "fn f() -> i32:\n    1\n\nfn f() -> i32:\n    2\n"
+        assert_equal(verdict(source), "name declared twice")

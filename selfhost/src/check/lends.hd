@@ -176,7 +176,7 @@ fn reference(pool: &Pool, t: u32) -> (bool, bool)?:
         .Ref(_, mutable, counted) => .Some((mutable, counted))
         _ => .None
 
-fn is_local_ref(pool: &Pool, t: u32) -> bool:
+pub fn is_local_ref(pool: &Pool, t: u32) -> bool:
     match reference(pool, t):
         .Some((_, counted)) => !counted
         .None => false
@@ -392,8 +392,10 @@ pub fn conflicts(b: &Body, pool: &Pool, lent: &List[Lent]) -> bool:
     # The last instruction that writes or uses each root so far.
     let mut written: Map[u32, u32] = {}
     let mut used: Map[u32, u32] = {}
-    # How many arguments of the call `counted_for` refer to each root.
+    # How many arguments of the call `counted_for` refer to each root, and
+    # the roots a `&mut` or `*mut` one refers to.
     let mut shares: Map[u32, usize] = {}
+    let mut writable: Set[u32] = Set::new()
     let counted_for = NONE
     let k: usize = 0
     for i in 0..b.len():
@@ -410,16 +412,24 @@ pub fn conflicts(b: &Body, pool: &Pool, lent: &List[Lent]) -> bool:
             changed := later(&written, root, x.arg)
             if changed || (x.excl && !x.receiver && later(&used, root, x.arg)):
                 return true
-            if x.excl:
-                if counted_for != at:
-                    counted_for = at
-                    shares = {}
-                    for a in b.call_args(i):
-                        if !is_const(a) && reference(pool, b.ty[usize(a)]).is_some():
-                            of_a := of[usize(a)]
+            if counted_for != at:
+                counted_for = at
+                shares = {}
+                writable = Set::new()
+                for a in b.call_args(i):
+                    if is_const(a):
+                        continue
+                    of_a := of[usize(a)]
+                    match reference(pool, b.ty[usize(a)]):
+                        .Some((mutable, _)) =>
                             shares[of_a] = shares.get(&of_a).copied().unwrap_or(0) + 1
-                if shares.get(&root).copied().unwrap_or(0) > 1:
-                    return true
+                            if mutable:
+                                _ := writable.insert(of_a)
+                        .None => pass
+            # A pointer passed beside a reference into what it points at may
+            # be written through (`ref.excl.args.pointer`).
+            if writable.contains(&root) && shares.get(&root).copied().unwrap_or(0) > 1:
+                return true
         if is_call(tag):
             for a in b.call_args(i):
                 if !is_const(a) && of[usize(a)] != NONE:
