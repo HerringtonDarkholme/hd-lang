@@ -1,8 +1,8 @@
 # @dump: stdout
 # @build: dev | checked | release | release checked
-# `second` borrows `text`'s bytes and takes no count of its own, so an
-# early `return` while it is live releases `text` alone. It released both,
-# and freed the caller's string.
+# `second` shares `text`'s bytes, and both its one drop and the early
+# `return` end it, so it holds a count of its own. Without one, the
+# `return` freed the caller's string.
 fn radix(text: string) -> (u32, string)?:
     second := text.slice(1, 2)
     let base: u32 = if second == "x": 16 else if second == "b": 2 else: return .None
