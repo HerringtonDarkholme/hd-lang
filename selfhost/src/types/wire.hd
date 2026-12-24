@@ -133,6 +133,10 @@ impl Writer:
     pub fn u8(&mut self, v: u8) -> void:
         self.bytes.push(v)
 
+    pub fn u16(&mut self, v: u16) -> void:
+        self.bytes.push(u8(v & 0xFF))
+        self.bytes.push(u8(v >> 8))
+
     pub fn u32(&mut self, v: u32) -> void:
         self.bytes.push(u8(v & 0xFF))
         self.bytes.push(u8((v >> 8) & 0xFF))

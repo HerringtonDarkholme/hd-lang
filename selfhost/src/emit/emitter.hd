@@ -27,7 +27,7 @@ use pkg.emit.decide.Ladders
 use pkg.emit.layout.{COUNTED, TRACKED}
 use pkg.emit.ordering
 use pkg.emit.own
-use pkg.emit.own.Facts
+use pkg.emit.own.{Facts, Taken}
 use pkg.emit.place
 use pkg.emit.place.Lazy
 use pkg.emit.payload.specialize
@@ -163,6 +163,8 @@ pub struct Em:
     pub loan_locals: Map[u32, u32]
     pub owned_refs: Map[u32, bool]
     pub owned_locals: Map[u32, bool]
+    ## The parts taken from values, by block (`own.taken_in`).
+    pub taken: Map[u32, *Map[u32, List[Taken]]]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Map[u32, Lazy]
     guards: Guards
@@ -223,6 +225,7 @@ pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link):
     (out, em.link)
 
 pub fn new_em(link: Link) -> Em:
+    paths := link.paths.clone()
     Em {
         link,
         bodies: {},
@@ -236,7 +239,7 @@ pub fn new_em(link: Link) -> Em:
         locals: {},
         facts_of: {},
         facts: box(own.facts(&Body { item: 0, kind: 0 })),
-        counts: new_counts(),
+        counts: new_counts(paths),
         counting: false,
         ret: [],
         entered: [],
@@ -246,6 +249,7 @@ pub fn new_em(link: Link) -> Em:
         loan_locals: {},
         owned_refs: {},
         owned_locals: {},
+        taken: {},
         lazies: {},
         guards: Guards::none(),
         chains: Chains::none(),
@@ -362,6 +366,7 @@ impl Em:
         self.loan_locals = {}
         self.owned_refs = {}
         self.owned_locals = {}
+        self.taken = {}
         self.lazies = {}
         self.entered = []
         self.ret = []
@@ -468,7 +473,7 @@ impl Em:
         .Ok(())
 
     ## The Wasm classes of a value of type `t`; refused for a type whose
-    ## values run a `Drop` hook, or are held by address or a vector.
+    ## values are held by address or a vector.
     pub fn classes_of(&mut self, t: u32) -> Result[List[u8], string]:
         match self.classes.get(&t):
             .Some(vs) => return .Ok(vs.clone())
@@ -486,8 +491,6 @@ impl Em:
         cx := &mut self.link.cx
         let .Some(m) = cx.mem(t) else:
             return .Err("a type with no layout")
-        if cx.holds_drop(t):
-            return .Err("a Drop hook")
         match cx.layout(t):
             .Some(l) =>
                 if l.by_address():

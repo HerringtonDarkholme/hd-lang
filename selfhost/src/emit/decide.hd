@@ -167,7 +167,7 @@ fn relative(em: &mut Em, start: u32, count: u32, bytes: u8) -> void:
 
 ## Turns the cell on the stack into an `i32` that is nonzero exactly when
 ## test `is` holds (`Is::ops`).
-fn holds(em: &mut Em, test: &Is) -> void:
+pub fn holds(em: &mut Em, test: &Is) -> void:
     match test:
         .Never =>
             em.code.op(op.DROP)

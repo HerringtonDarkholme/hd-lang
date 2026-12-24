@@ -24,7 +24,7 @@ let HEADER: u32 = 8
 ## An enum on a part's way whose niche a move may break: its cell's place
 ## among the root's values, its type, the variant, the cell's place among
 ## its own values, and the niche's last valid value.
-struct Broken:
+pub struct Broken:
     slot: u32
     ty: u32
     variant: u32
@@ -32,14 +32,14 @@ struct Broken:
     last: u32
 
 ## A part of a value in locals: its type and which of the values it is.
-struct PlacePart:
-    ty: u32
-    slots: List[u32]
+pub struct PlacePart:
+    pub ty: u32
+    pub slots: List[u32]
     niches: List[Broken]
 
 ## The part at `proj` of a `t` value in locals, `.None` where a step
 ## leaves them (`facts::place_part`).
-fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
+pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
     cx := &mut em.link.cx
     let mut part = PlacePart { ty: t, slots: [for k in 0..u32(cx.vals(t).len()) => k], niches: [] }
     let k: usize = 0
@@ -230,7 +230,7 @@ pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
     .Ok(())
 
 ## The values of a `t` that share a byte with `part`'s, in order.
-fn overlapped(em: &mut Em, t: u32, part: &PlacePart) -> List[u32]:
+pub fn overlapped(em: &mut Em, t: u32, part: &PlacePart) -> List[u32]:
     let .Some(m) = em.link.cx.mem(t) else:
         return []
     let mut out: List[u32] = []
