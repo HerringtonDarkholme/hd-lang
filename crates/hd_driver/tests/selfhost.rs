@@ -82,7 +82,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "check",
         entry: "bin.check",
-        views: &["types"],
+        views: &["types", "unify"],
         input: Input::Interfaces,
     },
 ];
@@ -522,12 +522,22 @@ fn run_stage(
             };
             // The Rust tables must read back to the bytes they were read
             // from, or both stages could agree on a lossy round trip.
-            if let Some(line) = rust.as_deref().and_then(|t| {
+            if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
                 t.lines()
                     .find(|l| l.starts_with("reencode ") && !l.ends_with(" identical"))
             }) {
                 failures.push(format!(
                     "{file} ({view}): the Rust tables do not write back: {line}\n"
+                ));
+            }
+            // The Rust replay must give the recorded answers, or the
+            // recording would not pin the unifier's answers down.
+            if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
+                t.lines()
+                    .find(|l| l.contains(" want ") || *l == "malformed")
+            }) {
+                failures.push(format!(
+                    "{file} ({view}): the Rust replay differs from the recorded run, or its recording is malformed: {line}\n"
                 ));
             }
             count.rust += started.elapsed();
@@ -980,12 +990,20 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     // The first build's interners and unit interfaces, which every later
     // build adopts: std is read and decoded once, not once per file.
     let reuse = hd_driver::Reuse::default();
-    let write = |name: &str, units: &[&Unit]| {
+    // Every body these builds check records its unifier calls, which the
+    // `unify` view replays ([`hd_types::replay`]).
+    hd_types::replay::record_bodies(true);
+    let write = |name: &str, units: &[&Unit], bodies: &[Recorded]| {
         let mut w = hd_base::wire::Writer::default();
         w.len_of(units);
         for (path, blob) in units {
             w.str(path);
             w.blob(blob);
+        }
+        w.len_of(bodies);
+        for (body, bytes) in bodies {
+            w.str(body);
+            w.blob(bytes);
         }
         let path = dir.join(format!("{name}.bin"));
         std::fs::write(&path, &w.bytes).expect("write a check input");
@@ -1022,9 +1040,11 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
                 by_file.entry(k).or_default().push(unit);
             }
         }
+        let mut bodies = route_bodies(|m| module.get(m).map(|&(k, _)| k));
         for (k, file) in module.into_values() {
             let units = by_file.remove(&k).unwrap_or_default();
-            inputs.push((file.clone(), write(&k.to_string(), &units)));
+            let recorded = bodies.remove(&k).unwrap_or_default();
+            inputs.push((file.clone(), write(&k.to_string(), &units, &recorded)));
         }
     }
     if files.iter().any(|f| f.starts_with("lib/std/")) {
@@ -1033,12 +1053,41 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
         let packages = hd_driver::Packages::default();
         let goal = hd_driver::Goal::Analyze;
         let units = hd_driver::build_packages(&host, "std", &packages, &goal).ifaces;
+        let index: BTreeMap<&str, usize> = (units.iter().enumerate())
+            .map(|(k, u)| (u.0.as_str(), k))
+            .collect();
+        let mut bodies = route_bodies(|m| index.get(m).copied());
         for (k, unit) in units.iter().enumerate() {
-            let path = write(&format!("std-{k}"), &[unit]);
+            let recorded = bodies.remove(&k).unwrap_or_default();
+            let path = write(&format!("std-{k}"), &[unit], &recorded);
             inputs.push((format!("std unit {}", unit.0), path));
         }
     }
+    hd_types::replay::record_bodies(false);
+    drop(hd_types::replay::take_recorded());
     inputs
+}
+
+/// One body's recorded unifier calls ([`hd_types::replay`]): its name,
+/// `PATH KIND`, and its recording.
+type Recorded = (String, Vec<u8>);
+
+/// The bodies the last build recorded, by the input their module is:
+/// `input` maps a module path (`app.f3`) to the input number. A body of another module (`main.hd`, a dependency) is left out.
+fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Recorded>> {
+    let mut by: BTreeMap<usize, Vec<Recorded>> = BTreeMap::new();
+    for body in hd_types::replay::take_recorded() {
+        // A body path's module segments come first, `/`-separated; its
+        // module is the longest prefix that names an input.
+        let segments: Vec<&str> = body.0.split('/').collect();
+        let k = (1..segments.len())
+            .rev()
+            .find_map(|n| input(&segments[..n].join(".")));
+        if let Some(k) = k {
+            by.entry(k).or_default().push(body);
+        }
+    }
+    by
 }
 
 /// A unit interface a build leaves: its path and blob.
@@ -1053,14 +1102,28 @@ const BATCH: usize = 64;
 /// The Rust rendering of a check-stage view of one bundle
 /// ([`interface_inputs`]).
 fn check_view(view: &str, bundle: &[u8]) -> String {
-    assert_eq!(view, "types", "a check-stage view");
     let mut out = String::new();
     let mut r = hd_base::wire::Reader::new(bundle);
     for _ in 0..r.count() {
         let unit = r.str().to_owned();
         let blob = r.blob();
-        let _ = writeln!(out, "unit {unit} {}", blob.len());
-        unit_types(blob, &mut out);
+        if view == "types" {
+            let _ = writeln!(out, "unit {unit} {}", blob.len());
+            unit_types(blob, &mut out);
+        }
+    }
+    if view == "types" {
+        return out;
+    }
+    assert_eq!(view, "unify", "a check-stage view");
+    for _ in 0..r.count() {
+        let body = r.str().to_owned();
+        let recording = r.blob();
+        let _ = writeln!(out, "body {body} {}", recording.len());
+        match hd_types::replay::replay(recording) {
+            Some(text) => out.push_str(&text),
+            None => out.push_str("malformed\n"),
+        }
     }
     out
 }

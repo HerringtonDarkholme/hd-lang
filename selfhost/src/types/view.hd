@@ -11,18 +11,22 @@
 ##   again from those items in row order, which must give the blob's
 ##   bytes, and in reverse row order, whose bytes are hashed, so the
 ##   writer's walk is compared too.
+## - `unify`: for each body recording after the units, its name and
+##   length, then the answers its replay on this stage's unifier gives
+##   that differ from the recorded ones (`pkg.types.replay`).
 use pkg.hash.xxh3.xxh3_128
 use pkg.types.intern.{NONE, Paths}
+use pkg.types.replay
 use pkg.types.pool.{FIXED, PRIM_NAMES, Pool, REST, TyData, new_pool}
 use pkg.types.wire.{TAG_LIST, TAG_ROW, Reader, Tables, read_tables, reader, table_writer, writer}
 
 ## The names of the views this stage prints, in batch order.
 pub fn names() -> List[string]:
-    ["types"]
+    ["types", "unify"]
 
 ## The text of each view of [`names`] for one bundle's bytes.
 pub fn render_all(bundle: List[u8]) -> List[string?]:
-    [.Some(types(bundle))]
+    [.Some(types(bundle.clone())), .Some(unify(bundle))]
 
 ## The path kinds' names, by number.
 let KIND_NAMES: List[string] = [
@@ -40,6 +44,23 @@ pub fn types(bundle: List[u8]) -> string:
         blob := r.blob()
         out.push("unit $unit ${blob.len()}\n")
         unit_types(blob, &mut out)
+    out.join("")
+
+## The `unify` view of a bundle: past the units, a body count, then each
+## body's name and recording.
+pub fn unify(bundle: List[u8]) -> string:
+    let mut out: List[string] = []
+    let mut r = reader(bundle)
+    for _ in 0..r.count():
+        _ := r.str()
+        _ := r.blob()
+    for _ in 0..r.count():
+        body := r.str()
+        recording := r.blob()
+        out.push("body $body ${recording.len()}\n")
+        match replay.replay(recording):
+            .Some(text) => out.push(text)
+            .None => out.push("malformed\n")
     out.join("")
 
 fn ids(items: &List[u32]) -> string:

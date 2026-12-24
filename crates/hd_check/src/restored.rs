@@ -37,13 +37,21 @@ macro_rules! classified {
         impl Ck<'_, '_> {
             /// The checked fields, cloned.
             pub(crate) fn restorable(&self) -> Restorable {
-                let Ck { $($u: _,)* $($k: _,)* $($c,)* } = self;
+                let Ck {
+                    $($u: _,)* $($k: _,)* $($c,)*
+                    #[cfg(feature = "testing")]
+                    replay: _,
+                } = self;
                 Restorable(vec![$(Box::new($c.clone()) as Box<dyn Any>),*])
             }
 
             /// Asserts that each checked field is as `then` holds it.
             pub(crate) fn assert_restored(&self, then: &Restorable) {
-                let Ck { $($u: _,)* $($k: _,)* $($c,)* } = self;
+                let Ck {
+                    $($u: _,)* $($k: _,)* $($c,)*
+                    #[cfg(feature = "testing")]
+                    replay: _,
+                } = self;
                 let mut then = then.0.iter();
                 $(same(stringify!($c), $c, then.next());)*
             }

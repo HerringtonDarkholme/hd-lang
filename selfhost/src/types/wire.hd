@@ -186,6 +186,12 @@ pub let TAG_MARKER: u8 = 31
 ## A type the reader supplies, by its position in the list both sides
 ## hold ([`TableWriter.knowing`], [`read_tables`]).
 pub let TAG_KNOWN: u8 = 32
+## An inference variable, `[number]`, in a unifier replay recording only
+## ([`read_variables`]).
+pub let TAG_INFER: u8 = 33
+## A canonical placeholder below the markers, `[index]`, in a replay
+## recording only.
+pub let TAG_CANON: u8 = 34
 
 ## A type row the writer has: its tag and where its words lie.
 struct TyRow:
@@ -639,6 +645,21 @@ pub fn read_tables(
     paths: &mut Paths,
     known: &List[u32],
 ) -> Tables?:
+    read_in(r, pool, paths, known, false)
+
+## Reads the tables of a unifier replay recording, whose rows may hold
+## inference variables and canonical placeholders (`TAG_INFER`,
+## `TAG_CANON`), into a pool with an open body (`Pool.begin_body`).
+pub fn read_variables(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> Tables?:
+    read_in(r, pool, paths, &[], true)
+
+fn read_in(
+    r: &mut Reader,
+    pool: &mut Pool,
+    paths: &mut Paths,
+    known: &List[u32],
+    variables: bool,
+) -> Tables?:
     let mut t = Tables { paths: [], syms: [], rows: [], tags: [] }
     count := r.count()
     t.paths.reserve(count)
@@ -664,7 +685,7 @@ pub fn read_tables(
         words.clear()
         for _ in 0..n:
             words.push(r.u32())
-        v := read_row(&t, pool, tag, &words, known)?
+        v := read_row(&t, pool, tag, &words, known, variables)?
         t.rows.push(v)
         t.tags.push(tag)
     if r.ok(): .Some(t) else: .None
@@ -684,7 +705,14 @@ fn is_scalar(s: u64) -> bool:
     s <= 0x10FFFF && (s < 0xD800 || s > 0xDFFF)
 
 ## One row read and interned: the item it names.
-fn read_row(t: &Tables, pool: &mut Pool, tag: u8, words: &List[u32], known: &List[u32]) -> u32?:
+fn read_row(
+    t: &Tables,
+    pool: &mut Pool,
+    tag: u8,
+    words: &List[u32],
+    known: &List[u32],
+    variables: bool,
+) -> u32?:
     if tag == TAG_PRIM:
         p := words.get(0)?
         if p >= u32(PRIMS):
@@ -821,6 +849,13 @@ fn read_row(t: &Tables, pool: &mut Pool, tag: u8, words: &List[u32], known: &Lis
         return .Some(pool.intern_ty(&.Canon(i)))
     if tag == TAG_KNOWN:
         return known.get(usize(words.get(0)?))
+    if tag == TAG_INFER && variables:
+        return .Some(pool.intern_ty(&.Infer(words.get(0)?)))
+    if tag == TAG_CANON && variables:
+        i := words.get(0)?
+        if i >= CANON_MARKERS:
+            return .None
+        return .Some(pool.intern_ty(&.Canon(i)))
     if tag == TAG_ROW_TY:
         r := row_at(t, words, 0)?
         return .Some(pool.intern_ty(&.Row(r)))
