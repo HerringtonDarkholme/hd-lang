@@ -178,7 +178,8 @@ pub fn place(b: &mut Body, loans: &Loans) -> Result[void, string]:
 
 # The local instruction `x` reads: a place rooted at it, but not a whole
 # store into it, which replaces what it holds.
-fn local_read(b: &Body, x: usize) -> u32?:
+## The local that instruction `x` reads whole, if it is such a read.
+pub fn local_read(b: &Body, x: usize) -> u32?:
     tag := b.tags[x]
     if tag != READ && tag != REF && tag != STORE:
         return .None

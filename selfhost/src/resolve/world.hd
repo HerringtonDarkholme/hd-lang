@@ -8,11 +8,13 @@
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
+use pkg.resolve.inherent.by_head
 use pkg.resolve.item.{Generic, Item, Records, decode_items}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
+use pkg.types.impls.HeadKey
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
 
@@ -256,7 +258,7 @@ pub struct Iface:
     pub heads_of: Map[u32, *Set[u32]] = {}
     ## The implementations without a trait, by the type they are of, once
     ## [`Iface.inherent_of`] was asked.
-    pub inherent: Map[u32, List[*Item]]? = .None
+    pub inherent: Map[HeadKey, List[*Item]]? = .None
 
 impl Iface:
     ## The unit's item `def`.
@@ -295,9 +297,9 @@ impl Iface:
         self.heads_of[trait_def] = found
         found
 
-    ## The implementations without a trait of the type `def`. Cost: the
+    ## The implementations without a trait of the types `head`. Cost: the
     ## first ask reads each such implementation of the unit once.
-    pub fn inherent_of(&mut self, def: u32, pool: &Pool) -> List[*Item]:
+    pub fn inherent_of(&mut self, head: HeadKey, names: &Names) -> List[*Item]:
         if self.inherent.is_none():
             let mut found: List[*Item] = []
             match &self.records:
@@ -307,10 +309,10 @@ impl Iface:
                             .Some(it) => found.push(it)
                             .None => pass
                 .None => found = [for (_, it) in &self.items => *it]
-            self.inherent = .Some(by_head(&found, pool))
+            self.inherent = .Some(by_head(&found, names))
         match &self.inherent:
             .Some(index) =>
-                index.get(&def).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
+                index.get(&head).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
             .None => []
 
     ## The declared parameters of `def`, when it has some.
@@ -328,18 +330,6 @@ impl Iface:
         self.items[it.def] = it
         if !it.generics.is_empty():
             self.generics[it.def] = box(it.generics.clone())
-
-## Those of `items` that implement no trait, by the type they are of.
-pub fn by_head(items: &List[*Item], pool: &Pool) -> Map[u32, List[*Item]]:
-    let mut out: Map[u32, List[*Item]] = {}
-    for it in items:
-        match it.inherent_head(pool):
-            .Some(head) =>
-                match out.get_mut(&head):
-                    .Some(list) => list.push(*it)
-                    .None => out[head] = [*it]
-            .None => pass
-    out
 
 fn read_names(r: &mut Reader, rows: &mut Map[(string, string), bool]) -> void:
     for _ in 0..r.count():

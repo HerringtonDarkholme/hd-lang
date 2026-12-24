@@ -15,6 +15,7 @@ use pkg.resolve.enclosing.Enclosing
 use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
+use pkg.resolve.inherent.{builtin_home, by_head}
 use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
@@ -22,8 +23,9 @@ use pkg.resolve.resolver.{Res, Resolver}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
-use pkg.resolve.world.{Store, by_head}
+use pkg.resolve.world.Store
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
+use pkg.types.impls.HeadKey
 use pkg.types.intern.NONE
 use pkg.types.pool.PRIM_NAMES
 
@@ -112,7 +114,7 @@ pub struct Unit:
     # The unit's own types that implement a trait, by trait.
     own_heads: Map[u32, *Set[u32]] = {}
     # The unit's own implementations without a trait, by their type.
-    own_inherent: Map[u32, List[*Item]]? = .None
+    own_inherent: Map[HeadKey, List[*Item]]? = .None
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
@@ -147,6 +149,23 @@ impl Unit:
         module := self.names.module_node(d)
         unit := self.unit_of(module)?
         if unit == self.r.unit || !self.store.open(&mut self.r.world, unit):
+            return .None
+        .Some(unit)
+
+    # The unit that holds the std module `path`, which no name of this unit
+    # need lead to, when it is another's.
+    fn home_unit(&mut self, path: string) -> string?:
+        node := self.names.module(path)
+        unit := match self.units.get(&node).copied().flatten():
+            .Some(known) => known
+            .None =>
+                found := self.store.holder(&mut self.r.world, path)?
+                self.units[node] = .Some(found)
+                self.reads.push(node)
+                found
+        if unit == self.r.unit:
+            return .None
+        if !self.store.units.contains_key(&unit) && !self.store.open(&mut self.r.world, unit):
             return .None
         .Some(unit)
 
@@ -193,23 +212,32 @@ impl Unit:
             .Some(i) => i.implementers(trait_def, &self.names.pool).contains(&d)
             .None => false
 
-    ## The implementations without a trait of the nominal type `d`: this
-    ## unit's, then those of the unit that declares it. Cost: the first ask
-    ## of a unit reads its implementations once.
-    pub fn inherent_of(&mut self, d: u32) -> List[*Item]:
+    ## The implementations without a trait of the types `head`: this unit's,
+    ## those of the unit that declares a nominal type, and for a type of the
+    ## language those of the std module that holds them (`inherent_home`).
+    ## Cost: the first ask of a unit reads its implementations once.
+    pub fn inherent_of(&mut self, head: HeadKey) -> List[*Item]:
         if self.own_inherent.is_none():
             own := [for (_, it) in &self.own => *it]
-            self.own_inherent = .Some(by_head(&own, &self.names.pool))
+            self.own_inherent = .Some(by_head(&own, self.names))
         let mut out = match &self.own_inherent:
             .Some(index) =>
-                index.get(&d).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
+                index.get(&head).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
             .None => []
-        match self.iface_unit(d):
-            .Some(unit) =>
-                match self.store.units.get_mut(&unit):
-                    .Some(i) => out.extend(i.inherent_of(d, &self.names.pool))
-                    .None => pass
-            .None => pass
+        declared := match head:
+            .Ctor(d) => self.iface_unit(d)
+            _ => .None
+        home := match builtin_home(self.names, head):
+            .Some(module) => self.home_unit(module)
+            .None => .None
+        let mut units = [for unit in declared => unit]
+        match home:
+            .Some(unit) if !units.contains(&unit) => units.push(unit)
+            _ => pass
+        for unit in &units:
+            match self.store.units.get_mut(unit):
+                .Some(i) => out.extend(i.inherent_of(head, self.names))
+                .None => pass
         out
 
     ## Whether a value of parameter `index` of the function or type `owner`

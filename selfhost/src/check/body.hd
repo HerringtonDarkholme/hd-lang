@@ -57,6 +57,7 @@ use pkg.syntax.kind.{
     MATCH_EXPR,
     MATCH_GUARD,
     NAMED_PATTERN,
+    PATH_EXPR,
     PATTERN_ARGUMENT_LIST,
     TUPLE_PATTERN,
     VARIANT_PATTERN,
@@ -164,6 +165,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
+use pkg.tir.loans.local_read
 use pkg.tir.marks.verify_marks
 use pkg.tir.topo.view
 use pkg.tir.tag.{
@@ -205,12 +207,14 @@ use pkg.tir.tag.{
     P_SHL,
     P_SHR,
     P_SUB,
+    PRIM,
     READ,
     REF,
     RETURN,
     STORE,
 }
 use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.impls.{HeadKey, head_key}
 use pkg.types.pool.{
     BOOL,
     CHAR,
@@ -218,11 +222,14 @@ use pkg.types.pool.{
     EMPTY_ROW,
     F32,
     F64,
+    I32,
     NEVER,
     POISON,
+    PRIMS,
     PRIM_NAMES,
     STRING,
     U32,
+    USIZE,
     VOID,
     is_float,
     is_integer,
@@ -239,6 +246,9 @@ use pkg.types.unify.{
     infer_table,
     literal_default,
 }
+
+# The operations whose overflow a `usize` from a literal's default explains.
+let OVERFLOW_OPS: List[u32] = [P_ADD, P_SUB, P_MUL, P_NEG, P_POW]
 
 # The intrinsics whose calls checking makes into something else.
 let LOWERED_KEYS: List[string] = [
@@ -505,6 +515,8 @@ struct Member:
     def: u32
     owner: u32 = NONE
     owner_args: List[u32] = []
+    # The type arguments written in the call.
+    written: List[u32] = []
 
 struct Ck:
     m: *Module
@@ -523,6 +535,8 @@ struct Ck:
     node: usize
     # The result of the last call of a `@must_use` function.
     must_use: u32 = NONE
+    # The literal classes that took `usize` by default.
+    fell_back: Set[u32] = Set::new()
     # The callees whose rows this body takes to be empty.
     assumed: Set[u32] = Set::new()
     fn_body: usize
@@ -1339,44 +1353,124 @@ impl Ck:
         let (r, t) = self.expr(base, .None)?
         self.field_of(r, t, name, (base, n))
 
-    # The type that the plain name `base` names, when it names one, at a new
-    # variable for each argument. A module may lead to one too.
-    fn named_type(&mut self, base: usize) -> Result[u32?, Declined]:
-        if self.src.kind(base) != NAME_EXPR:
+    # The item that `base` leads to, a name or one of a module's, with the
+    # type arguments written after it.
+    fn item_path(&mut self, base: usize) -> Result[(u32, List[u32])?, Declined]:
+        let at = base
+        let mut written: List[u32] = []
+        if self.src.kind(base) == TYPE_ARGS_EXPR:
+            kids := self.parts(base)
+            at = kids[0]
+            written = self.written_args(kids[1])?
+        if self.src.kind(at) == FIELD_EXPR:
+            return match self.module_named(self.parts(at)[0]):
+                .Some(module) =>
+                    .Ok(.Some((self.exported(module, self.src.span_tokens(at)._1)?, written)))
+                .None => .Ok(.None)
+        if self.src.kind(at) != NAME_EXPR:
             return .Ok(.None)
-        token := self.first(base)
+        token := self.first(at)
         if self.find_local(self.sym(token)).is_some():
             return .Ok(.None)
-        text := self.src.text(token)
-        if text == "Self" && self.self_ty.is_some():
-            return .Ok(self.self_ty)
-        let .Some(b) = self.scope.lookup(text) else:
-            return if self.m.tops.contains_key(&text): .Ok(.None) else: .Err("member of a type")
-        if b.kind != ITEM:
-            return .Err("member of a module")
-        let .Some(item) = self.m.u.item(b.value) else:
-            return if self.m.tops.contains_key(&text): .Ok(.None) else: .Err("member of a type")
-        named := match &item.data:
-            .Enum(_, _, _) => true
-            .Struct(_, _) => true
-            .Newtype(_, _) => true
-            .Builtin(_) => true
-            .Binding(_) => return .Ok(.None)
-            _ => false
-        if !named:
+        match self.scope.lookup(self.src.text(token)):
+            .Some(b) if b.kind == ITEM => .Ok(.Some((b.value, written)))
+            _ => .Ok(.None)
+
+    # The types written in the type argument list at `n`.
+    fn written_args(&mut self, n: usize) -> Result[List[u32], Declined]:
+        let mut out: List[u32] = []
+        for t in self.src.children(n):
+            if !is_type(self.src.kind(t)):
+                return .Err("constant type argument")
+            # `_` is for the call to solve.
+            tokens := self.src.tokens(t)
+            if tokens.iter().any(fn(x): self.src.text(*(*x)) == "_"):
+                if tokens.len() != 1:
+                    return .Err("placeholder in a type")
+                out.push(self.infer.fresh(&mut self.names.pool, GENERAL))
+            else:
+                out.push(self.written_ty(t)?)
+        .Ok(out)
+
+    # The type that `base` names, when it names one, with a new variable for
+    # each argument that is not written.
+    fn named_type(&mut self, base: usize) -> Result[u32?, Declined]:
+        if self.src.kind(base) == NAME_EXPR:
+            token := self.first(base)
+            if self.find_local(self.sym(token)).is_some():
+                return .Ok(.None)
+            text := self.src.text(token)
+            if text == "Self" && self.self_ty.is_some():
+                return .Ok(self.self_ty)
+            if self.scope.lookup(text).is_none():
+                match self.primitive(text):
+                    .Some(t) => return .Ok(.Some(t))
+                    .None => pass
+                if !self.m.tops.contains_key(&text):
+                    return .Err("member of a type")
+        let .Some((def, written)) = self.item_path(base)? else:
+            if self.src.kind(base) == TYPE_ARGS_EXPR:
+                return .Err("type arguments of a value")
+            return .Ok(.None)
+        let .Some(item) = self.m.u.item(def) else:
             return .Err("member of a type")
-        args := self.fresh_args(&item.generics)?
-        .Ok(.Some(self.applied(b.value, args)))
+        match &item.data:
+            .Enum(_, _, _) => pass
+            .Struct(_, _) => pass
+            .Newtype(_, _) => pass
+            .Builtin(_) => pass
+            .Binding(_) => return .Ok(.None)
+            .Alias(_, _) => return .Ok(.Some(self.alias(item, &written)?))
+            _ => return .Err("member of a type")
+        args := self.type_args(&item.generics, &written)?
+        .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
 
-    # A list of new variables, one for each parameter of `gs`.
-    fn fresh_args(&mut self, gs: &List[Generic]) -> Result[u32, Declined]:
-        vars := self.fresh_vars(gs)?
-        .Ok(self.names.pool.list(&vars))
+    # The module that the plain name `base` names.
+    fn module_named(&self, base: usize) -> string?:
+        if self.src.kind(base) != NAME_EXPR:
+            return .None
+        token := self.first(base)
+        if self.find_local(self.sym(token)).is_some():
+            return .None
+        self.scope.module_at(self.scope.row(self.src.text(token))?)
 
-    fn fresh_vars(&mut self, gs: &List[Generic]) -> Result[List[u32], Declined]:
+    # The item `name` that `module` exports.
+    fn exported(&mut self, module: string, name: u32) -> Result[u32, Declined]:
+        match self.m.u.export(module, self.src.text(name)):
+            .Found(def, kind) if kind == ITEM => .Ok(def)
+            _ => .Err("member of a module")
+
+    # The type the alias `item` stands for, at new variables.
+    fn alias(&mut self, item: *Item, written: &List[u32]) -> Result[u32, Declined]:
+        let .Alias(body, lifetimes) = &item.data else:
+            return .Err("alias")
+        if !lifetimes.is_empty():
+            return .Err("alias of a lifetime")
+        vars := self.type_args(&item.generics, written)?
+        .Ok(self.names.pool.subst_owner(body, item.def, &vars))
+
+    # An argument for each parameter of a type's `gs`: those written, then
+    # new variables (`Ck::ctor_args`).
+    fn type_args(&mut self, gs: &List[Generic], written: &List[u32]) -> Result[List[u32], Declined]:
+        if gs.iter().any(fn(g): g.default.is_some()):
+            return .Err("default type argument")
+        self.fresh_vars(gs, written)
+
+    # An argument for each parameter of `gs`: those written, then new
+    # variables.
+    fn fresh_vars(
+        &mut self,
+        gs: &List[Generic],
+        written: &List[u32],
+    ) -> Result[List[u32], Declined]:
         if !plain(gs):
             return .Err("bounded type parameter")
-        .Ok([for _ in gs => self.infer.fresh(&mut self.names.pool, GENERAL)])
+        if written.len() > gs.len():
+            return .Err("too many type arguments")
+        let mut out = written.clone()
+        while out.len() < gs.len():
+            out.push(self.infer.fresh(&mut self.names.pool, GENERAL))
+        .Ok(out)
 
     # Whether the enum type `t` has the variant `name`.
     fn has_variant(&self, t: u32, name: u32) -> bool:
@@ -1520,19 +1614,29 @@ impl Ck:
     fn member_call(
         &mut self,
         callee: usize,
+        written: List[u32],
         args: &List[usize],
         n: usize,
         want: u32?,
     ) -> Result[Value, Declined]:
         base := self.parts(callee)[0]
         name := self.src.span_tokens(callee)._1
+        match self.module_named(base):
+            .Some(module) =>
+                c := Member { def: self.exported(module, name)?, written }
+                return self.call_item(&c, args, n, want)
+            .None => pass
         match self.named_type(base)?:
             .Some(t) =>
                 if self.has_variant(t, name):
+                    if !written.is_empty():
+                        return .Err("type arguments of a variant")
                     return self.named_variant(t, name, args, n, want)
-                c := self.inherent(t, name)?
+                c := Member { ...self.inherent(t, name)?, written }
                 return self.call_member(&c, .None, args, n, want)
             .None => pass
+        if self.src.kind(callee) == PATH_EXPR:
+            return .Err("path call on a value")
         # A place's type is known before it is checked, as the receiver's
         # kind says whether to read it or take its address.
         peeked := self.receiver_place_ty(base)?
@@ -1542,11 +1646,12 @@ impl Ck:
         else:
             .None
         found := peeked.unwrap_or(op.map(fn(v): v._1).unwrap_or(POISON))
+        self.settle_literal(found)?
         outer := self.infer.resolve(&mut self.names.pool, found)
         vt := self.ref_inner(outer).unwrap_or(outer)
         if self.ref_inner(vt).is_some():
             return .Err("receiver behind two references")
-        c := self.inherent(vt, name)?
+        c := Member { ...self.inherent(vt, name)?, written }
         takes := self.receiver_kind(c.def)?
         recv := match (self.names.pool.get(outer), takes):
             (.Ref(_, writable, counted), .Some((mutable, wants_counted))) =>
@@ -1663,15 +1768,30 @@ impl Ck:
             .Ref(_, mutable, counted) => .Ok(.Some((mutable, counted)))
             _ => .Ok(.None)
 
+    # A method call on a number whose type is still open makes it the
+    # class's default type (`Ck::settle_literal_receiver`).
+    fn settle_literal(&mut self, t: u32) -> Result[void, Declined]:
+        class := self.class(t)
+        self.note_fallback(t)
+        if class == INT_LIT:
+            self.expect_ty(t, u32(USIZE))?
+        else if class == SIGNED_INT_LIT:
+            self.expect_ty(t, u32(I32))?
+        else if class == FLOAT_LIT:
+            self.expect_ty(t, u32(F64))?
+        .Ok(())
+
     # The own method or function `name` of the type `t`
     # (`Ck::find_inherent`). Traits come after it, and the port does not
     # look there. More than one candidate leaves the choice to Rust.
     fn inherent(&mut self, t: u32, name: u32) -> Result[Member, Declined]:
-        let .Some((def, _)) = self.names.pool.adt(self.shallow(t)) else:
-            return .Err("method of no declared type")
+        head := match head_key(&self.names.pool, self.shallow(t)):
+            .Ctor(d) => HeadKey.Ctor(d)
+            .Prim(p) => .Prim(p)
+            _ => return .Err("method of no declared type")
         sym := self.sym(name)
         let found: (*Item, u32)? = .None
-        for block in self.m.u.inherent_of(def):
+        for block in self.m.u.inherent_of(head):
             let .Impl(data) = &block.data else:
                 continue
             for (own, method) in &data.methods:
@@ -1689,9 +1809,12 @@ impl Ck:
             return .Err("method of a local implementation")
         let .Impl(data) = &block.data else:
             return .Err("callee")
-        vars := self.fresh_vars(&block.generics)?
-        head := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
-        if self.infer.unify(&mut self.names.pool, head, t).is_some():
+        # The bound of a numeric family holds for each member.
+        vars := match self.names.pool.get(data.self_ty):
+            .Param(_, _) => [self.infer.fresh(&mut self.names.pool, GENERAL)]
+            _ => self.fresh_vars(&block.generics, &[])?
+        target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
+        if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
         .Ok(Member { def: method, owner: block.def, owner_args: vars })
 
@@ -1862,32 +1985,22 @@ impl Ck:
     # default body's value, after the written ones.
     fn data_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
-        if self.src.kind(kids[0]) != NAME_EXPR:
-            return .Err("literal of a named path or written arguments")
-        let .Some(b) = self.scope.lookup(self.src.text(self.first(kids[0]))) else:
+        let .Some((def, written)) = self.item_path(kids[0])? else:
             return .Err("literal of an unknown type")
-        if b.kind != ITEM:
-            return .Err("literal of an unknown type")
-        def := b.value
         let .Some(item) = self.m.u.item(def) else:
             return .Err("literal of an unknown type")
         let .Struct(fields, _) = &item.data else:
             return .Err("literal of no struct")
-        if !plain(&item.generics):
-            return .Err("bounded type parameter")
+        types := self.fresh_vars(&item.generics, &written)?
         for f in fields:
             if !self.visible(def, f):
                 return .Err("private field")
-        let mut types: List[u32] = [for _ in &item.generics => self.infer.fresh(
-            &mut self.names.pool,
-            GENERAL,
-        )]
         if !types.is_empty():
             match want:
                 .Some(w) =>
                     match self.names.pool.adt(self.shallow(w)):
                         .Some((wanted, args)) if wanted == def =>
-                            for k in 0..types.len():
+                            for k in written.len()..types.len():
                                 of := self.names.pool.list_at(args, k)
                                 _ := self.infer.unify(&mut self.names.pool, types[k], of)
                         _ => pass
@@ -2093,8 +2206,15 @@ impl Ck:
         kids := self.parts(n)
         if kids.len() != 2 || self.src.kind(kids[1]) != ARGUMENT_LIST:
             return .Err("call form")
-        callee := self.src.kind(kids[0])
-        if callee != NAME_EXPR && callee != VARIANT_EXPR && callee != FIELD_EXPR:
+        let path = kids[0]
+        let mut written: List[u32] = []
+        if self.src.kind(path) == TYPE_ARGS_EXPR:
+            inner := self.parts(path)
+            path = inner[0]
+            written = self.written_args(inner[1])?
+        callee := self.src.kind(path)
+        member := callee == FIELD_EXPR || callee == PATH_EXPR
+        if callee != NAME_EXPR && callee != VARIANT_EXPR && !member:
             return .Err("call of $callee")
         let mut args: List[usize] = []
         for c in self.src.children(kids[1]):
@@ -2107,10 +2227,12 @@ impl Ck:
         if callee == VARIANT_EXPR:
             let .Some(w) = want else:
                 return .Err("variant without a type")
-            return self.variant(self.shallow(w), self.src.span_tokens(kids[0])._1, &args, n)
-        if callee == FIELD_EXPR:
-            return self.member_call(kids[0], &args, n, want)
-        name := self.first(kids[0])
+            if !written.is_empty():
+                return .Err("type arguments of a variant")
+            return self.variant(self.shallow(w), self.src.span_tokens(path)._1, &args, n)
+        if member:
+            return self.member_call(path, written, &args, n, want)
+        name := self.first(path)
         text := self.src.text(name)
         if self.find_local(self.sym(name)).is_some():
             return .Err("call of a value")
@@ -2118,18 +2240,23 @@ impl Ck:
             .Some(b) =>
                 if b.kind != ITEM:
                     return .Err("call of a binding")
-                c := Member { def: b.value }
-                return self.call_member(&c, .None, &args, n, want)
+                c := Member { def: b.value, written }
+                return self.call_item(&c, &args, n, want)
             .None => pass
         match self.primitive(text):
-            .Some(to) => self.conversion(to, &args, n)
-            .None => .Err("callee")
+            .Some(to) if written.is_empty() => self.conversion(to, &args, n)
+            _ => .Err("callee")
 
     # `i64(x)`: a numeric conversion.
     fn conversion(&mut self, to: u32, args: &List[usize], n: usize) -> Result[Value, Declined]:
-        if args.len() != 1 || to >= u32(BOOL):
+        if args.len() != 1:
             return .Err("cast")
         let (r, t) = self.expr(args[0], .None)?
+        match self.unwrapped_newtype((r, t), to, n)?:
+            .Some(v) => return .Ok(v)
+            .None => pass
+        if to >= u32(BOOL):
+            return .Err("cast")
         found := self.shallow(t)
         if !self.numeric(t) || found == u32(CHAR) || found == NEVER:
             return .Err("cast")
@@ -2141,6 +2268,67 @@ impl Ck:
             self.expect_ty(t, to)?
             return .Ok((r, to))
         .Ok((self.b.prim(P_CONV, &[r], to, self.syn(n)), to))
+
+    # A call of the item `c`, a function or a type (`Ck::call_item`).
+    fn call_item(
+        &mut self,
+        c: &Member,
+        args: &List[usize],
+        n: usize,
+        want: u32?,
+    ) -> Result[Value, Declined]:
+        let .Some(item) = self.m.u.item(c.def) else:
+            return .Err("callee")
+        let inner: u32? = match &item.data:
+            .Newtype(inner, _) => .Some(inner)
+            .Struct(_, _) => .None
+            .Enum(_, _, _) => .None
+            .Builtin(_) => .None
+            .Alias(_, _) =>
+                t := self.alias(item, &c.written)?
+                if t < u32(PRIMS):
+                    return self.conversion(t, args, n)
+                return .Err("call of an alias")
+            _ => return self.call_member(c, .None, args, n, want)
+        if args.len() != 1:
+            return .Err("call of a type")
+        vars := self.type_args(&item.generics, &c.written)?
+        t := self.applied(c.def, self.names.pool.list(&vars))
+        let .Some(inner) = inner else:
+            # Only a newtype's value converts by the name of the type it wraps.
+            let (r, from) = self.expr(args[0], .None)?
+            return self.unwrapped_newtype((r, from), t, n)?.ok_or("call of a type")
+        kind := self.src.kind(self.unwrapped(args[0]))
+        if kind == IF_EXPR || kind == MATCH_EXPR:
+            return .Err("newtype of a joined value")
+        kept := self.names.pool.subst_owner(inner, c.def, &vars)
+        let (r, from) = self.expr(args[0], .Some(kept))?
+        if self.shallow(from) == NEVER || self.shallow(from) == VOID:
+            return .Err("argument without a value")
+        match self.unwrapped_newtype((r, from), t, n)?:
+            .Some(v) => return .Ok(v)
+            .None => pass
+        held := self.coerce(r, from, kept, args[0])?
+        record := self.b.record(&[held])
+        .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
+
+    # The value a newtype's value `v` wraps, when that is of type `to`
+    # (`Ck::unwrap_newtype`).
+    fn unwrapped_newtype(&mut self, v: Value, to: u32, n: usize) -> Result[Value?, Declined]:
+        from := self.infer.resolve(&mut self.names.pool, v._1)
+        let .Some((def, targs)) = self.names.pool.adt(from) else:
+            return .Ok(.None)
+        let .Some(item) = self.m.u.item(def) else:
+            return .Err("callee")
+        let .Newtype(inner, _) = &item.data else:
+            return .Ok(.None)
+        types := self.names.pool.list_items(targs)
+        base := self.names.pool.subst_owner(inner, def, &types)
+        mark := self.infer.snapshot()
+        if self.infer.unify(&mut self.names.pool, base, to).is_some():
+            self.infer.rollback(mark)
+            return .Ok(.None)
+        .Ok(.Some((self.b.field(v._0, 0, READ_USE, to, self.syn(n)), to)))
 
     # A call of the function or method `c`, `recv` its receiver
     # (`Ck::call_member`).
@@ -2162,7 +2350,7 @@ impl Ck:
                 must_use = attrs.must_use.is_some()
                 (sig, attrs.call.clone())
             .Method(_, sig, _, call) => (sig, call.clone())
-            _ => return .Err("call of a type")
+            _ => return .Err("call of another item")
         if call.step || call.configured || call.builtin.is_some():
             return .Err("call of an attributed function")
         boxes := match call.intrinsic:
@@ -2192,7 +2380,7 @@ impl Ck:
         skip := refs.len()
         if args.len() + skip != sig.params.len():
             return .Err("default argument")
-        vars := self.fresh_vars(&sig.generics)?
+        vars := self.fresh_vars(&sig.generics, &c.written)?
         ret = self.instance(c, ret, &vars)
         if c.owner == NONE:
             self.hint(ret, want)
@@ -2221,6 +2409,9 @@ impl Ck:
             return .Ok((r, self.b.body.ty[usize(r)]))
         if self.m.open_rows.contains(&c.def):
             _ := self.assumed.insert(c.def)
+        # A method's result has the types its arguments solved.
+        if c.owner != NONE:
+            ret = self.infer.resolve(&mut self.names.pool, ret)
         let mut targs = c.owner_args.clone()
         targs.extend(vars)
         let callee: Callee = .Item(c.def, self.names.pool.list(&targs))
@@ -2763,8 +2954,45 @@ impl Ck:
             var := self.names.pool.intern_ty(&.Infer(v))
             let .Some(d) = literal_default(self.class(var)) else:
                 return .Err("unsolved type")
+            self.note_fallback(var)
             _ := self.infer.unify(&mut self.names.pool, var, d)
         .Ok(self.infer.resolve(&mut self.names.pool, r))
+
+    # Notes that the literal class of `t` is about to take its default, when
+    # that is `usize` (`flow.panic.report.fallback`).
+    fn note_fallback(&mut self, t: u32) -> void:
+        if self.class(t) == INT_LIT:
+            match self.infer.class_of(&self.names.pool, self.shallow(t)):
+                .Some(class) => _ := self.fell_back.insert(class)
+                .None => pass
+
+    # The body's checked `usize` operations whose type came from a literal's
+    # default, each with the local such an operation reads
+    # (`Ck::fallback_rows`). `open` is the instructions' types before they
+    # were solved.
+    fn fallback_rows(&mut self, open: &List[u32]) -> void:
+        if self.fell_back.is_empty():
+            return
+        fell := [for t in open => match self.infer.class_of(&self.names.pool, *t):
+            .Some(class) => self.fell_back.contains(&class)
+            .None => false]
+        for i in 0..self.b.body.len():
+            if self.b.body.tags[i] != PRIM || self.b.body.ty[i] != u32(USIZE):
+                continue
+            if !OVERFLOW_OPS.contains(&self.b.body.a[i]):
+                continue
+            let any = fell[i]
+            let read: u32 = 0
+            for v in self.b.body.record(self.b.body.b[i]):
+                if v & CONST_BIT != 0 || !fell[usize(v)]:
+                    continue
+                any = true
+                if read == 0:
+                    read = local_read(&self.b.body, usize(v))
+                        .map(fn(l: u32) -> u32: l + 1)
+                        .unwrap_or(0)
+            if any:
+                self.b.body.fallback.push((word(i), read))
 
     # Every literal fits its type (`types.literal.int-range`).
     fn check_ranges(&mut self) -> Result[void, Declined]:
@@ -2795,6 +3023,7 @@ impl Ck:
         for k in 0..ck.b.body.consts.len():
             let (t, bits) = ck.b.body.consts[k]
             ck.b.body.consts[k] = (ck.zonk(t)?, bits)
+        open := ck.b.body.ty.clone()
         let mut copied: List[bool] = List::with_capacity(ck.b.body.len())
         for i in 0..ck.b.body.len():
             t := ck.b.body.ty[i]
@@ -2825,6 +3054,7 @@ impl Ck:
                 _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
         ck.check_ranges()?
+        ck.fallback_rows(&open)
         ck.b.body.sub_root[0] = root
         let mut lends: Map[(u32, u32), bool] = {}
         for x in &ck.lent:
