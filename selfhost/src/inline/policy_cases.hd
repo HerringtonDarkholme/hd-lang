@@ -2,7 +2,7 @@
 ## `hd_opt::inline`'s decisions, and the thresholds, reference rules and
 ## forwarder extents, which Rust checks only through whole programs.
 use std.testing.{assert, assert_equal}
-use pkg.inline.fake.Fake
+use pkg.inline.fake.{Fake, NO_HASH}
 use pkg.inline.policy.{
     COLD_SITE_THRESHOLD,
     HINT_THRESHOLD,
@@ -18,7 +18,7 @@ use pkg.inline.policy.{
     result_holds_local,
 }
 use pkg.inline.price.EachRow
-use pkg.inline.program.{Hint, Signature}
+use pkg.inline.program.{Hashed, Hint, Signature}
 use pkg.tir.body.{BARE_LOCAL, Body, KIND_FN, L_PARAM, READ_COPY, READ_USE, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{LOOP, READ, RETURN, STORE, WITH}
@@ -222,7 +222,7 @@ tests:
                 Fake {
                     local_readers,
                     derived,
-                    bodies: { 7: body },
+                    bodies: { 7: box(Hashed { body, hash: NO_HASH }) },
                     results: { 7: u32(I32) },
                     signatures: { 7: Signature { params, suspends: false, row: false } },
                     callers: { 7: 9 },

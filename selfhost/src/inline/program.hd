@@ -9,7 +9,7 @@ use pkg.tir.rechoose.Chosen
 use pkg.types.pool.Pool
 
 ## A declaration's inlining choice.
-@derive(Clone, Eq, Debug)
+@derive(Eq, Debug)
 pub enum Hint:
     ## No decorator: the compiler's ordinary profile-dependent rule.
     Default
@@ -74,8 +74,11 @@ pub trait Program:
     ## The one caller of `def`; none includes exports, table uses and
     ## recursive calls.
     fn sole_caller(&self, def: u32) -> u32?
-    ## The checker's body of `def`, and its hash.
-    fn checked_body(&self, def: u32) -> Hashed?
+    ## The checker's body of `def`, and its hash: one object however often
+    ## it is asked for.
+    fn checked_body(&self, def: u32) -> (*Hashed)?
+    ## The `Copy` trait.
+    fn copy_trait(&self) -> u32
 
     ## Types, as the backend lays them out.
     ## Whether a value of type `t`, which names no parameter, is a
@@ -150,6 +153,9 @@ pub trait Program:
 pub trait Passes:
     ## The body of `def` at `args`: types substituted, trait calls chosen.
     fn instantiate(&self, pool: &mut Pool, def: u32, args: u32, b: &mut Body) -> void
+    ## `t` of `def`'s declaration at its instance `args`
+    ## (`hd_mono::subst`).
+    fn subst(&self, pool: &mut Pool, def: u32, args: u32, t: u32) -> u32
     ## `t` with every opaque result opened (`hd_mono::reveal`).
     fn reveal(&self, pool: &mut Pool, t: u32) -> u32?
     ## The folds an instance's own body takes before the inliner; its hash,
@@ -181,9 +187,14 @@ pub trait Passes:
     fn built_once(&self, pool: &mut Pool, b: &Body, c: usize) -> u64
     ## Folds the loads of module initializers the copies expose.
     fn fold_initializers(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128
-    ## A flag method's solved value (`annot.bound.recursive.flag`) as the
-    ## constant its call copies; the solve itself runs the inliner again.
+    ## Whether `def` at `args` is a flag method (`flags.is_flag_method`).
     fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool
+
+    ## Folds the body of a flag method after its calls were copied, with its
+    ## fields' facts (`flag_fields`); false where a pass refuses it.
+    fn fold_flag(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> bool
+    ## Whether `Call` `i` of a folded flag only makes an address.
+    fn quiet_address(&self, b: &Body, i: usize) -> bool
 
     ## Ownership facts of a body before the passes (`own`, `own::promote`).
     ## Per instruction, whether it may write memory.

@@ -4,7 +4,7 @@
 ## keeps its environment and its ownership contract.
 use std.collections.Set
 use std.mem.replace
-use std.ops.Fn
+use std.ops.{Fn, FnMut}
 use pkg.inline.calls.{Copied, Site, copyable, inline_sites}
 use pkg.inline.extract.{Index, captures_of, index}
 use pkg.inline.flow.flow
@@ -107,7 +107,7 @@ pub fn inline_local_closures[C < RowCost](
     b: &mut Body,
     limit: usize,
     cost: &C,
-    fits: impl Fn(&Body, usize, &mut Body) -> bool,
+    mut fits: impl FnMut(&Body, usize, &mut Body) -> bool,
 ) -> Result[bool, string]:
     if !b.tags.contains(&CLOSURE):
         return .Ok(false)

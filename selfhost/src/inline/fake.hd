@@ -17,7 +17,7 @@ pub struct Fake:
     pub release: bool = true
     pub local_readers: bool = false
     pub hints: Map[u32, Hint] = {}
-    pub bodies: Map[u32, Body] = {}
+    pub bodies: Map[u32, *Hashed] = {}
     pub signatures: Map[u32, Signature] = {}
     pub results: Map[u32, u32] = {}
     pub cold: List[u32] = []
@@ -89,10 +89,11 @@ impl Program for Fake:
     fn sole_caller(&self, def: u32) -> u32?:
         self.callers.get(&def).copied()
 
-    fn checked_body(&self, def: u32) -> Hashed?:
-        match self.bodies.get(&def):
-            .Some(body) => .Some(Hashed { body: body.clone(), hash: NO_HASH })
-            .None => .None
+    fn checked_body(&self, def: u32) -> (*Hashed)?:
+        self.bodies.get(&def).copied()
+
+    fn copy_trait(&self) -> u32:
+        0
 
     fn reference(&self, t: u32) -> bool:
         self.references.contains(&t)
@@ -163,6 +164,9 @@ impl Passes for Fake:
     fn instantiate(&self, _pool: &mut Pool, _def: u32, _args: u32, _b: &mut Body) -> void:
         pass
 
+    fn subst(&self, _pool: &mut Pool, _def: u32, _args: u32, t: u32) -> u32:
+        t
+
     fn reveal(&self, _pool: &mut Pool, t: u32) -> u32?:
         .Some(t)
 
@@ -200,6 +204,12 @@ impl Passes for Fake:
         hash
 
     fn is_flag(&self, _pool: &mut Pool, _def: u32, _args: u32) -> bool:
+        false
+
+    fn fold_flag(&self, _pool: &mut Pool, _b: &mut Body, _hash: Hash128) -> bool:
+        true
+
+    fn quiet_address(&self, _b: &Body, _i: usize) -> bool:
         false
 
     fn writes(&self, b: &Body) -> List[bool]:
