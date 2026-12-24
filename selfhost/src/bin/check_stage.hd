@@ -9,6 +9,7 @@
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
 use pkg.check.body.check_module
+use pkg.check.init.writes_binding
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.unit.build_unit
@@ -41,6 +42,11 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
             if c.kind != 0:
                 continue
             let .Ok(body) = c.body else:
+                continue
+            # gap: `crates/hd_check/src/ported.rs` does not record which
+            # bindings a body it is given assigns, and would take each for a
+            # constant. The Rust checker takes such a body until it does.
+            if writes_binding(&body):
                 continue
             # A type with no wire form: the Rust checker takes the body.
             let .Some(bytes) = write_body(&body, &names.pool, &names.paths) else:

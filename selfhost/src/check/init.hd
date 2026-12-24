@@ -134,6 +134,20 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     store_global(ck, def, ty, v, s)
     .Ok(VOID)
 
+## Whether `body` assigns a top-level binding as a whole (`X = v`), which
+## keeps the binding from being a constant of its module
+## (`InitFacts::writes`). Cost: one pass over the body.
+pub fn writes_binding(body: &Body) -> bool:
+    for i in 0..body.len():
+        w := body.a[i]
+        if body.tags[i] != STORE || w & BARE_LOCAL != 0:
+            continue
+        # A place of the binding and no projection: its root's three words.
+        at := usize(w)
+        if body.extra[at] == 3 && body.extra[at + 1] == ROOT_GLOBAL:
+            return true
+    false
+
 ## Checks the statements `stmts` of the module as its `Init` body, and
 ## records the type of each binding they make. With the body come its
 ## statements' first instructions.
@@ -652,9 +666,8 @@ tests:
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
 
-    # Each body of the module `source`, by its name: why it was declined, or
-    # "" when it was not. `init` has the constants it gives after a space.
-    fn verdicts(source: string) -> Map[string, string]:
+    # The bodies of the module `source`, each with its name.
+    fn bodies_of(source: string) -> List[(string, Checked)]:
         store := new_store()
         src := box(Src::new(0, source.bytes().collect()))
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
@@ -663,9 +676,15 @@ tests:
         answers.unit["app"] = "app"
         let mut unit = UnitIn { path: "app", mods, answers }
         built := build_unit(&mut unit, store)
+        checked := check_module(built.unit, src, built.scopes[0].scope, "app", &built.heads[0])
+        [for c in checked => (store.names.display_name(c.def), c)]
+
+    # Each body of the module `source`, by its name: why it was declined, or
+    # "" when it was not, and for `init` the constants and instructions.
+    fn verdicts(source: string) -> Map[string, string]:
         let mut out: Map[string, string] = {}
-        for c in check_module(built.unit, src, built.scopes[0].scope, "app", &built.heads[0]):
-            out[store.names.display_name(c.def)] = match &c.body:
+        for (name, c) in bodies_of(source):
+            out[name] = match &c.body:
                 .Err(why) => why
                 .Ok(b) if c.kind == INIT => "c${b.const_inits.len()} s${b.len()}"
                 .Ok(_) => ""
@@ -694,3 +713,13 @@ tests:
         let mut met = [false, false]
         assert_equal(reach(&facts, [0, 1], &mut met), [1, 0])
         assert_equal(reach(&facts, [1, 0], &mut met), [])
+
+    it("finds the functions that assign a binding, and not those that read one"):
+        source := "let a = g()\n\nfn g() -> i32:\n    1\n\nfn set() -> void:\n    a = 2\n\nfn get() -> i32:\n    a\n"
+        let mut writers: List[string] = []
+        for (name, c) in bodies_of(source):
+            match &c.body:
+                .Ok(b) if c.kind != INIT && writes_binding(b) => writers.push(name)
+                .Ok(_) => pass
+                .Err(why) => assert(false, reason=why)
+        assert_equal(writers, ["set"])
