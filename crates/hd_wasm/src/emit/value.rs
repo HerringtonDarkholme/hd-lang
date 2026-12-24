@@ -250,8 +250,8 @@ impl Em<'_, '_, '_> {
         cyclic: bool,
         recursive: bool,
     ) -> u32 {
-        let at = self.f.local(Val::I32);
-        self.f.u32(size);
+        let at = self.f.local(self.f.ptr());
+        self.f.addr_const(size);
         let indexed = cyclic && glue.is_some();
         crate::rt::push_desc_recursive(&mut self.f, glue, cyclic, recursive);
         if self.input.runtime.checked.is_none()
@@ -670,7 +670,7 @@ impl Em<'_, '_, '_> {
             // Its own cell, unless it shares its parent's, loads once here.
             let mut word = z.word;
             if !same && let Some(d) = self.enum_flat(self.ty(i))?.cell() {
-                word = self.f.local(Val::I32);
+                word = self.f.local(d.leaf.val);
                 self.f.get(z.at);
                 self.f.op(d.leaf.load(z.off));
                 self.f.set(word);

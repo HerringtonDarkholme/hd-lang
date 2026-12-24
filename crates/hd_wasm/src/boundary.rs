@@ -1814,7 +1814,7 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
     let mut scalars: Vec<(u32, &HostArg)> = Vec::new();
     let mut k = 0;
     for a in args {
-        let n = u32::try_from(a.vals().len()).expect("values");
+        let n = u32::try_from(a.vals(f.ptr()).len()).expect("values");
         match a {
             HostArg::Str => {
                 get(f, k);
@@ -1871,8 +1871,8 @@ pub fn host_call(
     result: &CallRes,
     owned: Option<&Elem>,
 ) -> Func {
-    let mut params = vec![Val::I32];
-    params.extend(args.iter().flat_map(HostArg::vals));
+    let mut params = vec![m.ptr()];
+    params.extend(args.iter().flat_map(|a| a.vals(m.ptr())));
     let mut f = m.func(format!("rt:{module}/{method}"), params, result.vals());
     let imp = push_args(&mut f, args, &|f, k| f.get(k + 1));
     f.call(Sym::Import(Import::new(
@@ -1903,10 +1903,10 @@ pub fn host_call(
 /// the inner host call with it first. A host method has no row, so the
 /// slot ignores a context.
 pub fn handle_slot(m: &Module, inner: &Helper, params: &[Val], ctx: bool, results: &[Val]) -> Func {
-    let mut all = vec![Val::I32];
+    let mut all = vec![m.ptr()];
     all.extend(params.iter().copied());
     if ctx {
-        all.push(Val::I32);
+        all.push(m.ptr());
     }
     let mut f = m.func("rt:handle_slot", all, results.to_vec());
     f.get(0);

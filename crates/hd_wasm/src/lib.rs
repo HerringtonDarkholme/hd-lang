@@ -1019,6 +1019,7 @@ fn link_prepared(
     let input = prepared.as_ref().unwrap_or(input);
     let mut m = module::Module::new(&input.runtime);
     let facts = m.facts_mut();
+    facts.target = input.pool.target();
     #[cfg(feature = "checked-report")]
     {
         facts.allocation_kind_reporting =

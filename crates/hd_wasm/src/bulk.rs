@@ -26,16 +26,62 @@ pub fn fill(memory: u32) -> Ins {
     Ins::Op(I::MemoryFill(memory))
 }
 
+/// The class of an address in `memory`: the heap's is the target's address
+/// class ([`Func::ptr`]); the exchange buffer is a 32-bit memory on every
+/// target.
+fn index(f: &Func, memory: u32) -> Val {
+    if memory == crate::module::HEAP {
+        f.ptr()
+    } else {
+        Val::I32
+    }
+}
+
+/// The class of a copy's or a fill's length: `i64` only when both
+/// memories are 64-bit, as the memory64 proposal types `memory.copy`'s
+/// length by the narrower index type.
+fn length(f: &Func, source: u32, dest: u32) -> Val {
+    if index(f, source) == Val::I64 && index(f, dest) == Val::I64 {
+        Val::I64
+    } else {
+        Val::I32
+    }
+}
+
+/// Instruction `ins`, written in its `i32` form, on values of class `v`.
+fn on(v: Val, ins: I) -> I {
+    let target = if v == Val::I64 {
+        hd_base::WasmTarget::Wasm64
+    } else {
+        hd_base::WasmTarget::Wasm32
+    };
+    crate::module::addr_op(target, ins)
+}
+
+/// A constant length `n` of class `v`, as the copy's operand.
+fn length_const(v: Val, n: u32) -> I {
+    on(v, I::I32Const(n.cast_signed()))
+}
+
+/// The constant length on the stack's top, of either class.
+fn known_length(ins: Option<&Ins>) -> Option<i64> {
+    match ins {
+        Some(Ins::Op(I::I32Const(n))) => Some(i64::from(*n)),
+        Some(Ins::Op(I::I64Const(n))) => Some(*n),
+        _ => None,
+    }
+}
+
 /// Lower after constant propagation, and again for a wide frame's generated
 /// fill, before discovering the requested helpers. Their fallbacks are final.
 pub fn lower<'a>(
     f: &mut Func,
     static_bytes: impl Fn(DataAddr, u32) -> Option<crate::static_data::Read<'a>>,
 ) -> bool {
+    let small = |n: i64| (0..=i64::from(SMALL)).contains(&n);
     if !f.body.iter().enumerate().any(|(k, i)| {
         matches!(i, Ins::Op(I::MemoryCopy { .. } | I::MemoryFill(_)))
-            && !matches!(k.checked_sub(1).and_then(|p| f.body.get(p)),
-                    Some(Ins::Op(I::I32Const(n))) if !(0..=SMALL).contains(n))
+            && known_length(k.checked_sub(1).and_then(|p| f.body.get(p))).is_none_or(small)
     }) {
         return false;
     }
@@ -52,17 +98,18 @@ pub fn lower<'a>(
         };
         // A known large range already selected the bulk operation. It
         // needs neither a helper call nor a run-time length dispatch.
-        if matches!(f.body.last(), Some(Ins::Op(I::I32Const(n))) if !(0..=SMALL).contains(n)) {
+        if known_length(f.body.last()).is_some_and(|n| !small(n)) {
             f.push(ins);
             return;
         }
-        if let Some(Ins::Op(I::I32Const(n))) = f.body.last().copied()
-            && (0..=SMALL).contains(&n)
+        if let Some(n) = known_length(f.body.last())
+            && small(n)
+            && let Ok(n) = u32::try_from(n)
         {
             f.remove(f.body.len() - 1);
             let bytes = if copying
                 && source == crate::module::HEAP
-                && let Some(size) = NonZeroU32::new(n.cast_unsigned())
+                && let Some(size) = NonZeroU32::new(n)
             {
                 match f.body.last() {
                     Some(&Ins::Static(at)) => static_bytes(at, size.get())
@@ -77,7 +124,7 @@ pub fn lower<'a>(
                 f.remove(f.body.len() - 1);
                 constant_copy(f, &mut scratch, &read, size, dest);
             } else {
-                inline(f, &mut scratch, n.cast_unsigned(), source, dest, copying);
+                inline(f, &mut scratch, n, source, dest, copying);
             }
         } else {
             f.helper(if copying {
@@ -99,9 +146,25 @@ pub fn lower<'a>(
 struct Scratch {
     words: Vec<u32>,
     longs: Vec<u32>,
+    /// A Wasm64 heap's address locals, apart from the 8-byte values.
+    addrs: Vec<u32>,
 }
 
 impl Scratch {
+    /// The `slot`th address local of class `v`: an `i32` one is the
+    /// `slot`th word, an `i64` one a local of its own.
+    fn addr(&mut self, f: &mut Func, v: Val, slot: usize) -> u32 {
+        if v == Val::I32 {
+            return self.local(f, 4, slot);
+        }
+        while self.addrs.len() <= slot {
+            self.addrs.push(f.local(Val::I64));
+        }
+        self.addrs[slot]
+    }
+
+    /// The `slot`th scratch local of `width` bytes: an `i64` for 8, else
+    /// an `i32`.
     fn local(&mut self, f: &mut Func, width: u32, slot: usize) -> u32 {
         let (locals, ty) = if width == 8 {
             (&mut self.longs, Val::I64)
@@ -224,9 +287,14 @@ fn trap_if(f: &mut Func) {
 // Zero-length bulk instructions still validate addresses, including a full
 // 4-GiB memory. Do not turn them into an unchecked no-op.
 fn zero_on_stack(f: &mut Func, memory: u32) {
-    f.op(I::I64ExtendI32U);
+    let wide = index(f, memory) == Val::I64;
+    if !wide {
+        f.op(I::I64ExtendI32U);
+    }
     f.op(I::MemorySize(memory));
-    f.op(I::I64ExtendI32U);
+    if !wide {
+        f.op(I::I64ExtendI32U);
+    }
     f.op(I::I64Const(16));
     f.op(I::I64Shl);
     f.op(I::I64GtU);
@@ -305,7 +373,7 @@ fn constant_copy(
     let words = crate::emit::required(words(read, n), "a constant copy's words");
     let chunks = Chunks::new(n);
     let to = (!chunks.prefix.is_empty()).then(|| {
-        let to = scratch.local(f, 4, 1);
+        let to = scratch.addr(f, index(f, dest), 1);
         f.op(I::LocalTee(to));
         to
     });
@@ -372,9 +440,9 @@ fn inline(f: &mut Func, scratch: &mut Scratch, n: u32, source: u32, dest: u32, c
         return;
     }
     let chunks = Chunks::new(size);
-    let to = scratch.local(f, 4, 1);
+    let to = scratch.addr(f, index(f, dest), 1);
     if copying {
-        let from = scratch.local(f, 4, 0);
+        let from = scratch.addr(f, index(f, source), 0);
         f.set(from);
         f.op(I::LocalTee(to));
         let mut parts = Vec::new();
@@ -490,25 +558,38 @@ fn class(f: &mut Func, source: u32, dest: u32, w: u32, copying: bool) {
 /// later address in bounds of a 4-GiB memory, so here the source's last
 /// address is checked for wrapping too.
 fn tiny(f: &mut Func, source: u32, dest: u32, copying: bool) {
-    for (base, at) in [(0, TO), (1, FROM)] {
+    let len = length(f, source, dest);
+    // The length, as an offset from an address of class `a`.
+    let offset = |f: &mut Func, a: Val| {
+        if a != len {
+            f.op(I::I64ExtendI32U);
+        }
+    };
+    for (base, at, memory) in [(0, TO, dest), (1, FROM, source)] {
         if base == 1 && !copying {
             break;
         }
+        let a = index(f, memory);
         f.get(base);
         f.get(2);
-        f.op(I::I32Add);
-        f.sub(1);
+        offset(f, a);
+        f.op(on(a, I::I32Add));
+        f.op(on(a, I::I32Const(1)));
+        f.op(on(a, I::I32Sub));
         f.op(I::LocalTee(at));
         f.get(base);
-        f.op(I::I32LtU);
+        f.op(on(a, I::I32LtU));
         trap_if(f);
     }
     // The destination of each byte, under its value; the last on top.
     let half = |f: &mut Func, base: u32| {
+        let a = index(f, if base == 0 { dest } else { source });
         f.get(base);
         f.get(2);
-        f.shr_u(1);
-        f.op(I::I32Add);
+        f.op(on(len, I::I32Const(1)));
+        f.op(on(len, I::I32ShrU));
+        offset(f, a);
+        f.op(on(a, I::I32Add));
     };
     for k in 0..3 {
         if k == 1 {
@@ -540,9 +621,10 @@ fn classes(f: &mut Func, source: u32, dest: u32, (lo, hi): (u32, u32), copying: 
         return;
     }
     let mid = u32::midpoint(lo, hi + 1);
+    let len = length(f, source, dest);
     f.get(2);
-    f.u32(1 << mid);
-    f.op(I::I32GeU);
+    f.op(length_const(len, 1 << mid));
+    f.op(on(len, I::I32GeU));
     f.op(I::If(BlockType::Empty));
     classes(f, source, dest, (mid, hi), copying);
     f.op(I::Else);
@@ -570,18 +652,20 @@ fn classes(f: &mut Func, source: u32, dest: u32, (lo, hi): (u32, u32), copying: 
 /// - Stores run in order, so a wrapped destination tail base traps first.
 pub fn helper(m: &Module, source: u32, dest: u32, copying: bool) -> Func {
     let name = if copying { "copy" } else { "fill" };
-    let mut f = m.func(
-        format!("rt:memory_{name}/{source}/{dest}"),
-        vec![Val::I32; 3],
-        vec![],
-    );
-    for local in [TO, FROM] {
-        assert_eq!(f.local(Val::I32), local);
+    // The destination's and the source's address classes, by their
+    // memories' index types, and the length's.
+    let mut f = m.func(format!("rt:memory_{name}/{source}/{dest}"), vec![], vec![]);
+    let (to, len) = (index(&f, dest), length(&f, source, dest));
+    let from = if copying { index(&f, source) } else { Val::I32 };
+    f.params = vec![to, from, len];
+    for (local, v) in [(TO, to), (FROM, index(&f, source))] {
+        assert_eq!(f.local(v), local);
     }
     f.get(2);
-    f.sub(1);
-    f.u32((1 << CLASSES) - 1);
-    f.op(I::I32GeU);
+    f.op(on(len, I::I32Const(1)));
+    f.op(on(len, I::I32Sub));
+    f.op(length_const(len, (1 << CLASSES) - 1));
+    f.op(on(len, I::I32GeU));
     f.op(I::If(BlockType::Empty));
     for k in 0..3 {
         f.get(k);
@@ -594,28 +678,54 @@ pub fn helper(m: &Module, source: u32, dest: u32, copying: bool) -> Func {
     f.op(I::Return);
     f.op(I::End);
     f.get(2);
-    f.i32(4);
-    f.op(I::I32GeU);
+    f.op(length_const(len, 4));
+    f.op(on(len, I::I32GeU));
     f.op(I::If(BlockType::Empty));
     f.get(0);
+    // `d = n & (MAX >> clz(n))`, of the length's class, then as an
+    // offset from each address.
     f.get(2);
-    f.op(I::I32Const(0x7fff_ffff));
-    f.get(2);
-    f.op(I::I32Clz);
-    f.op(I::I32ShrU);
-    f.op(I::I32And);
-    if copying {
+    if len == Val::I64 {
+        f.op(I::I64Const(i64::MAX));
+        f.get(2);
+        f.op(I::I64Clz);
+        f.op(I::I64ShrU);
+        f.op(I::I64And);
+    } else {
+        f.op(I::I32Const(0x7fff_ffff));
+        f.get(2);
+        f.op(I::I32Clz);
+        f.op(I::I32ShrU);
+        f.op(I::I32And);
+    }
+    if (copying && from != len) || to != len {
+        // A buffer beside a Wasm64 heap: `d` is an `i32`, widened for
+        // each 64-bit address it offsets.
+        let d = f.local(len);
+        f.set(d);
+        if copying {
+            f.get(d);
+            if from != len {
+                f.op(I::I64ExtendI32U);
+            }
+            f.set(FROM);
+        }
+        f.get(d);
+        if to != len {
+            f.op(I::I64ExtendI32U);
+        }
+    } else if copying {
         f.op(I::LocalTee(FROM));
     }
-    f.op(I::I32Add);
+    f.op(on(to, I::I32Add));
     f.op(I::LocalTee(TO));
     f.get(0);
-    f.op(I::I32LtU);
+    f.op(on(to, I::I32LtU));
     trap_if(&mut f);
     if copying {
         f.get(1);
         f.get(FROM);
-        f.op(I::I32Add);
+        f.op(on(from, I::I32Add));
         f.set(FROM);
     }
     classes(&mut f, source, dest, (2, CLASSES - 1), copying);

@@ -85,9 +85,9 @@ mod tests {
                 live: true,
             },
         ];
-        let section = section(&bytes, &chunks, &mut || {});
+        let section = section(&bytes, &chunks, &mut || {}, hd_base::WasmTarget::Wasm32);
         let mut expected = DataSection::new();
-        active(&mut expected, &bytes, 64..128);
+        active(&mut expected, &bytes, 64..128, hd_base::WasmTarget::Wasm32);
         assert_eq!(encoded(&section), encoded(&expected));
         for width in 0..64 {
             let bytes = vec![1; width + 2];
@@ -97,13 +97,18 @@ mod tests {
             }];
             let candidate = section_for(&bytes, &chunks);
             let mut old = DataSection::new();
-            active(&mut old, &bytes, 0..bytes.len());
+            active(
+                &mut old,
+                &bytes,
+                0..bytes.len(),
+                hd_base::WasmTarget::Wasm32,
+            );
             assert!(encoded(&candidate).len() <= encoded(&old).len());
         }
     }
 
     fn section_for(bytes: &[u8], chunks: &[Chunk]) -> DataSection {
-        section(bytes, chunks, &mut || {})
+        section(bytes, chunks, &mut || {}, hd_base::WasmTarget::Wasm32)
     }
 
     #[test]
@@ -117,7 +122,12 @@ mod tests {
                 })
                 .collect();
             let mut visits = 0;
-            let section = section(&bytes, &chunks, &mut || visits += 1);
+            let section = section(
+                &bytes,
+                &chunks,
+                &mut || visits += 1,
+                hd_base::WasmTarget::Wasm32,
+            );
             assert_eq!(visits, width);
             assert!(section.is_empty());
         }

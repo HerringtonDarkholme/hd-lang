@@ -173,6 +173,8 @@ impl IsOps for Is {
     fn ops(self) -> Vec<I> {
         match self {
             Is::Never => vec![I::Drop, I::I32Const(0)],
+            Is::Null => vec![I::I64Eqz],
+            Is::NonNull => vec![I::I64Const(0), I::I64Ne],
             Is::Eq(0) => vec![I::I32Eqz],
             Is::Eq(k) => vec![I::I32Const(k.cast_signed()), I::I32Eq],
             Is::Outside {
@@ -233,13 +235,13 @@ pub fn read_discr(
             untagged,
             first,
             last,
-            start,
             ..
         } if first == last => {
             f.op(I::I32Const(first.cast_signed()));
             f.op(I::I32Const(untagged.cast_signed()));
             push(f, d.value);
-            for op in Is::Eq(start).ops() {
+            // `Is::Eq(start)`, or `Is::Null` for an 8-byte address's cell.
+            for op in d.enc.is(first).ops() {
                 f.op(op);
             }
             f.op(I::Select);

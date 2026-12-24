@@ -399,12 +399,12 @@ fn body_func<'i>(
     let mut params = Vec::new();
     // A suspending body takes its frame first (`susp::FRAME`).
     if suspending {
-        params.push(Val::I32);
+        params.push(em.m.ptr());
     }
     // A closure's code takes its environment first, then its own
     // parameters and one context (`closure.rs`, `ctx.rs`).
     let (plocals, ret, keys, closure) = if let Some((ci, _, result)) = closure {
-        params.push(Val::I32);
+        params.push(em.m.ptr());
         (sub_param_locals(b, sub), result, Vec::new(), Some(ci))
     } else {
         (
@@ -436,7 +436,7 @@ fn body_func<'i>(
             let at = hd_tir::ir::u32_of(params.len());
             em.mem_locals
                 .insert(l.idx(), (at, 0, std::rc::Rc::new(mem)));
-            params.push(Val::I32);
+            params.push(em.m.ptr());
             continue;
         }
         let ty = b.local_ty[l.idx()];
@@ -451,13 +451,13 @@ fn body_func<'i>(
     for key in keys {
         let at = u32::try_from(params.len()).expect("params");
         em.providers.push((key, [at, at + 1]));
-        params.extend([Val::I32, Val::I32]);
+        params.extend([em.m.ptr(); 2]);
     }
     // A function with row parameters takes their keys' context last, and
     // a closure's code its caller's (`ctx.rs`).
     let ctx = (closure.is_some() || hd_mono::has_row_params(input.env, item)).then(|| {
         let at = u32::try_from(params.len()).expect("params");
-        params.push(Val::I32);
+        params.push(em.m.ptr());
         at
     });
     // A closure's own row: each key's provider from the context, once the
@@ -478,7 +478,7 @@ fn body_func<'i>(
     // returns nothing (`indirect.rs`).
     if let Some(mem) = own.indirect.as_ref().and_then(|abi| abi.ret.clone()) {
         em.sret = Some((hd_tir::ir::u32_of(params.len()), mem));
-        params.push(Val::I32);
+        params.push(em.m.ptr());
     }
     let results = if em.sret.is_some() {
         Vec::new()
@@ -562,12 +562,12 @@ fn body_func<'i>(
     }
     em.bangs = plan.2;
     if suspending {
-        let [pc, cancelled, spill_base] = em.f.locals([Val::I32, Val::I32, Val::I32]);
+        let [pc, cancelled, spill_base] = em.f.locals([Val::I32, Val::I32, em.m.ptr()]);
         // A frame holds a count of each provider's data, and of the
         // context, which holds the closure's own.
         let provs = em.providers.iter().map(|p| p.1[0]).chain(ctx).collect();
         // A frame its slots made, still this invocation's (#1707).
-        let own = (em.susp_slots != 0).then(|| em.f.local(Val::I32));
+        let own = (em.susp_slots != 0).then(|| em.f.local(em.m.ptr()));
         em.susp = Some(susp::Susp {
             key,
             pc,
@@ -1110,7 +1110,7 @@ fn forward(
     (lends, borrowed_result): (u64, bool),
 ) -> StageResult<Func> {
     let (pool, env) = (input.pool, input.env);
-    let mut params = vec![Val::I32];
+    let mut params = vec![m.ptr()];
     let mut lent = Vec::new();
     let mut copied = Vec::new();
     for (k, p) in env
@@ -1142,11 +1142,11 @@ fn forward(
     }
     // The context of the value's caller, which holds the value's row.
     let c = u32::try_from(params.len()).expect("params");
-    params.push(Val::I32);
+    params.push(m.ptr());
     // A suspending target's plain call is its cold constructor, which
     // returns the frame.
     let results = if env.suspends(callee) {
-        vec![Val::I32]
+        vec![m.ptr()]
     } else {
         vals(pool, env, ret)?
     };
@@ -1320,7 +1320,7 @@ impl FrameRefs {
         for leaf in &plan.refs {
             let slot = *index.entry(leaf.value).or_insert_with(|| {
                 let slot = held.len();
-                held.push(f.local(Val::I32));
+                held.push(f.local(f.ptr()));
                 conditional.push(false);
                 slot
             });
@@ -2099,14 +2099,22 @@ impl Em<'_, '_, '_> {
             };
             self.f.mark_static(at);
             let len = u32::try_from(text.len()).expect("string constant");
+            let target = self.f.target;
             let at = if at.data == crate::module::DataId::ABS {
-                Ins::Op(I::I32Const(at.offset.cast_signed()))
+                Ins::Op(crate::module::addr_op(
+                    target,
+                    I::I32Const(at.offset.cast_signed()),
+                ))
             } else {
                 Ins::Static(at)
             };
+            // A string's length is a `usize`, as its address is.
             return Ok(vec![
                 vec![at],
-                vec![Ins::Op(I::I32Const(len.cast_signed()))],
+                vec![Ins::Op(crate::module::addr_op(
+                    target,
+                    I::I32Const(len.cast_signed()),
+                ))],
             ]);
         }
         Ok(self
@@ -2245,7 +2253,7 @@ impl Em<'_, '_, '_> {
         );
         // A shared local is its cell's address (`closure.rs`).
         let vs = if self.is_cell(l) {
-            vec![Val::I32]
+            vec![self.f.ptr()]
         } else {
             self.vals(self.b.local_ty[l])?
         };
@@ -3254,7 +3262,7 @@ impl Em<'_, '_, '_> {
                 continue;
             }
             // Else a trait (`hd_check`'s `key_node`, `unknown-trait`).
-            let ls = [self.f.local(Val::I32), self.f.local(Val::I32)];
+            let ls = [self.f.local(self.f.ptr()), self.f.local(self.f.ptr())];
             for (k, l) in ls.iter().enumerate() {
                 self.comp(c[1], k)?;
                 self.f.set(*l);
@@ -3709,7 +3717,7 @@ impl Em<'_, '_, '_> {
     ) -> StageResult<()> {
         let inner = self.susp_inner(self.ty(i));
         let values: Vec<u32> = self.vals(inner)?.iter().map(|v| self.f.local(*v)).collect();
-        let frame = self.f.local(Val::I32);
+        let frame = self.f.local(self.f.ptr());
         // Cold construction's argument loans end before block_on polls.
         // Keep that boundary when the first poll is fused here: the closes
         // between the call and its `block_on` run now (their own place
@@ -3778,14 +3786,13 @@ impl Em<'_, '_, '_> {
         let (offset, previous) = self.drive_buffer.unwrap_or((size, 0));
         let capacity = previous.max(capacity);
         if base == NONE {
-            base = self.f.local(Val::I32);
+            base = self.f.local(self.f.ptr());
         }
         self.frame = Some((base, offset + capacity));
         self.drive_buffer = Some((offset, capacity));
-        let buffer = self.f.local(Val::I32);
+        let buffer = self.f.local(self.f.ptr());
         self.f.get(base);
-        self.f.u32(offset + crate::module::HEADER);
-        self.f.op(Instruction::I32Add);
+        self.f.addr_add(offset + crate::module::HEADER);
         self.f.set(buffer);
         Ok(buffer)
     }
@@ -3816,9 +3823,9 @@ impl Em<'_, '_, '_> {
         let takes_ctx = ctx::slot_ctx(self.pool(), self.env(), method);
         let results = match (result, drive) {
             // The drive slot (§23.39): the frame or 0, then the results.
-            (_, Some((t, _))) => [vec![Val::I32], self.vals(t)?].concat(),
+            (_, Some((t, _))) => [vec![self.f.ptr()], self.vals(t)?].concat(),
             (Some(t), _) => self.vals(t)?,
-            (None, _) => vec![Val::I32],
+            (None, _) => vec![self.f.ptr()],
         };
         let slot = match drive {
             Some((_, buffer)) => {
@@ -3851,7 +3858,7 @@ impl Em<'_, '_, '_> {
             }
             (Some(ls), loaded)
         };
-        let mut params = vec![Val::I32];
+        let mut params = vec![self.f.ptr()];
         if let Some(value) = &payload {
             self.f.get(value[0]);
         } else {
@@ -3871,14 +3878,14 @@ impl Em<'_, '_, '_> {
             self.push_cold_operand(i, operand, r, transfers, None)?;
         }
         let c = if takes_ctx {
-            params.push(Val::I32);
+            params.push(self.f.ptr());
             self.push_dyn_ctx(i, method, targs)?
         } else {
             None
         };
         if let Some((_, Some(buffer))) = drive {
             self.f.get(buffer);
-            params.push(Val::I32);
+            params.push(self.f.ptr());
         }
         let steps = self.dyn_steps(value_ty, trait_, targs)?;
         if let Some(value) = &payload {
@@ -4527,7 +4534,7 @@ impl Em<'_, '_, '_> {
                     self.f.helper(Helper::RetainKnown);
                 }
                 self.push(args[1])?;
-                self.f.op(I::I32Add);
+                self.f.addr(I::I32Add);
                 self.push(args[2])?;
                 self.store(i)
             }
@@ -4615,10 +4622,11 @@ impl Em<'_, '_, '_> {
                 return self.store(i);
             }
             "mem_new_string" => {
-                let s = self.f.local(Val::I32);
-                self.f.u32(crate::module::EMPTY);
+                let s = self.f.local(self.f.ptr());
+                self.f.addr_const(crate::module::EMPTY);
                 self.f.set(s);
                 self.push(args[0])?;
+                self.f.addr_nonzero();
                 self.f.op(I::If(BlockType::Empty));
                 self.push(args[0])?;
                 self.f.helper(Helper::Str);
@@ -4632,11 +4640,11 @@ impl Em<'_, '_, '_> {
             "mem_grow" => {
                 self.push(args[0])?;
                 self.f.op(I::MemoryGrow(HEAP));
-                let before = self.f.local(Val::I32);
+                let before = self.f.local(self.f.ptr());
                 self.f.set(before);
                 self.f.get(before);
-                self.f.i32(-1);
-                self.f.op(I::I32Ne);
+                self.f.addr_all_ones();
+                self.f.addr(I::I32Ne);
                 self.f.get(before);
                 return self.store(i);
             }
@@ -4697,16 +4705,16 @@ impl Em<'_, '_, '_> {
         if key == "ptr_offset" {
             self.push(args[0])?;
             self.push(args[1])?;
-            self.f.u32(m.size);
-            self.f.op(I::I32Mul);
-            self.f.op(I::I32Add);
+            self.f.addr_const(m.size);
+            self.f.addr(I::I32Mul);
+            self.f.addr(I::I32Add);
         } else if key == "ptr_align_of" {
-            self.f.u32(m.align);
+            self.f.addr_const(m.align);
         } else if key == "ptr_needs_drop" {
             let counted = crate::layout::counted(self.pool(), self.env(), t);
             self.f.u32(u32::from(counted));
         } else {
-            self.f.u32(m.size);
+            self.f.addr_const(m.size);
         }
         self.store(i)
     }
@@ -4731,7 +4739,7 @@ impl Em<'_, '_, '_> {
         let store = self.b.tags[i as usize] == Tag::Store;
         let t = if store { self.ty_of(w) } else { self.ty(i) };
         let m = crate::layout::mem(self.pool(), self.env(), t)?;
-        let at = self.f.local(Val::I32);
+        let at = self.f.local(self.f.ptr());
         self.comp(p, 0)?;
         self.f.set(at);
         if !store {
@@ -4962,7 +4970,7 @@ impl Em<'_, '_, '_> {
                 continue;
             }
             let layout = self.ref_layout(target)?;
-            let addr = self.f.local(Val::I32);
+            let addr = self.f.local(self.f.ptr());
             self.comp(a, 0)?;
             self.f.set(addr);
             let loaded = crate::rt::ref_load(&mut self.f, self.m, addr, &layout);

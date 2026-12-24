@@ -5,6 +5,7 @@
 //! lines and interleaved below them. Blessing never rewrites source cases.
 //! `# @package: NAME` names the case's root package (`app` by default).
 //! `# @single-file: true` builds the case as a single-file program.
+//! `# @target: wasm64` builds the case for that Wasm target (wasm32 by default).
 //! `# @std-module: num.hd` checks a diagnostic case inside that std module.
 //! The `functions` view lists the linked program's functions in link order.
 //! `# @dependency: [KEY=]NAME [fetched]` begins a dependency package's `@file`s.
@@ -79,6 +80,8 @@ pub struct Program {
     /// (`# @single-file: true`), whose declarations print under the
     /// file's stem (`trait.typeid.name.single-file`).
     pub single_file: bool,
+    /// The Wasm target the case builds for (`# @target: wasm64`).
+    pub wasm_target: hd_driver::WasmTarget,
     /// A diagnostic-only std build prepends the case to this existing
     /// module, so inherent implementations can be tested in their home.
     pub std_module: Option<String>,
@@ -137,6 +140,7 @@ impl Program {
             filter: None,
             package: None,
             single_file: false,
+            wasm_target: hd_driver::WasmTarget::Wasm32,
             std_module: None,
             deps: Vec::new(),
             marked: span.is_some(),
@@ -224,6 +228,7 @@ pub fn parse(text: &str) -> Result<Case, String> {
     let mut filter = None;
     let mut package = None;
     let mut single_file = false;
+    let mut wasm_target = hd_driver::WasmTarget::Wasm32;
     let mut std_module = None;
     let mut deps: Vec<CaseDependency> = Vec::new();
     let mut dep_names = std::collections::BTreeSet::new();
@@ -366,6 +371,10 @@ pub fn parse(text: &str) -> Result<Case, String> {
                     }
                     package = Some(value.to_owned());
                 }
+                "target" => {
+                    wasm_target = hd_driver::WasmTarget::parse(value)
+                        .ok_or_else(|| format!("`@target: {value}`; write `wasm32` or `wasm64`"))?;
+                }
                 "single-file" => {
                     if value != "true" {
                         return Err(format!("`@single-file: {value}`; write `true`"));
@@ -504,6 +513,7 @@ pub fn parse(text: &str) -> Result<Case, String> {
     program.entries = entries;
     program.package = package;
     program.single_file = single_file;
+    program.wasm_target = wasm_target;
     program.deps = deps;
     if filter.is_some() && dumps.iter().any(|d| d != "tests") {
         return Err("a `@filter` case shows only the `tests` view".to_owned());
@@ -917,6 +927,7 @@ fn packages(p: &Program, build: Build) -> hd_driver::Packages<'_> {
         entries: p.entries.clone(),
         checked: build.checked,
         single_file: p.single_file,
+        wasm_target: p.wasm_target,
         verify_own: true,
         target: build.target,
         ..hd_driver::Packages::default()

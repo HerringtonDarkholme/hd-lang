@@ -554,8 +554,8 @@ impl Program {
             single_file: self.single_file,
             build_profile: BuildProfile::Checked,
             target: hd_driver::EngineTarget::default(),
-            // `--target` and `[build] target` (`cli.target.select`) select
-            // Wasm64 once the emitter builds it (#3385); until then, Wasm32.
+            // The command line builds for Wasm32 until `--target` lands
+            // with its spec rules (#3385).
             wasm_target: hd_driver::WasmTarget::Wasm32,
             features: None,
             level: hd_driver::OptLevel::Dev,

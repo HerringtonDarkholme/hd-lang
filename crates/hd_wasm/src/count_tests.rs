@@ -30,7 +30,7 @@
 //! not the test: with the test, 384 against 403 ms at the default tier, 388
 //! against 355 with `--liftoff-only`, 454 against 456 with `--no-liftoff`.
 
-use crate::module::{Func, Global, HEAP, Ins, Of, Sym, Val, mem};
+use crate::module::{Func, Global, HEAP, Ins, Of, Sym, mem};
 use crate::op::Op as I;
 use hd_base::Hash128;
 use wasm_encoder::BlockType;
@@ -135,23 +135,27 @@ pub fn lower_with_work(f: &mut Func, c: Counts, tests: bool, visit: &mut impl Fn
         // A computed stack value instead gets its own single-definition
         // temporary, which forwarding/coalescing can reuse independently.
         let t = operand_local.take().unwrap_or_else(|| {
-            let local = f.local(Val::I32);
+            let local = f.local(f.ptr());
             f.op(I::LocalTee(local));
             local
         });
         let known = !matches!(form, Kind::Other);
-        if !known {
+        if known {
+            // A known start's test is that it is not null.
+            f.addr_nonzero();
+        } else {
             // Below the linker's initial heap_base lie null, static data
             // and frame slots. None owns a count, even for an interior
             // address. HeapTop moves as objects are allocated. HeapFloor
             // stays fixed, so older heap objects still reach the helper.
             f.global_get(Global::HeapFloor);
-            f.op(I::I32GeU);
+            f.addr(I::I32GeU);
         }
         f.op(I::If(BlockType::Empty));
         if known {
             f.get(t);
-            f.sub(8);
+            f.addr_const(8);
+            f.addr(I::I32Sub);
             f.op(I::I32Load(mem(HEAP, 0, 2)));
             if matches!(form, Kind::KnownRelease) && !c.acyclic {
                 f.global_get(Global::Tracing);

@@ -11,7 +11,7 @@ use hd_types::Ty;
 use wasm_encoder::BlockType;
 
 use super::{CountPart, Em};
-use crate::module::{EMPTY, HEAP, Val, mem};
+use crate::module::{EMPTY, HEAP, Val, WasmVal as _, mem};
 use crate::rt::Helper;
 
 // Inline at most two 64-bit loads; larger literals keep the scan helper.
@@ -31,8 +31,8 @@ impl Em<'_, '_, '_> {
     pub(super) fn concat(&mut self, i: u32, parts: &[u32]) -> StageResult<()> {
         match parts {
             [] => {
-                self.f.u32(EMPTY);
-                self.f.i32(0);
+                self.f.addr_const(EMPTY);
+                self.f.addr_const(0);
                 return self.store(i);
             }
             [one] => {
@@ -68,11 +68,13 @@ impl Em<'_, '_, '_> {
                 return self.store(i);
             }
         }
-        let [len, at, to] = self.f.locals([Val::I32, Val::I32, Val::I32]);
-        self.f.i32(0);
+        // A string's address and length are the address class.
+        let ptr = self.f.ptr();
+        let [len, at, to] = self.f.locals([ptr, ptr, ptr]);
+        self.f.addr_const(0);
         for p in parts {
             self.comp(*p, 1)?;
-            self.f.op(I::I32Add);
+            self.f.addr(I::I32Add);
         }
         self.f.set(len);
         // Literal text among the parts already gives the result bytes, so
@@ -93,7 +95,7 @@ impl Em<'_, '_, '_> {
             self.f.push(crate::bulk::copy(HEAP, HEAP));
             self.f.get(to);
             self.comp(*p, 1)?;
-            self.f.op(I::I32Add);
+            self.f.addr(I::I32Add);
             self.f.set(to);
         }
         self.f.get(at);
@@ -177,7 +179,7 @@ impl Em<'_, '_, '_> {
             (PlaceRoot::Local(l), []) if self.is_cell(l.idx()) => self.cell_of(l)?,
             (PlaceRoot::Local(l), [Proj::Deref]) => self.local_value(l.raw())?[0],
             (PlaceRoot::Value(r), [Proj::Deref]) => {
-                let at = self.f.local(Val::I32);
+                let at = self.f.local(self.f.ptr());
                 self.comp(r.0, 0)?;
                 self.f.set(at);
                 at
@@ -188,7 +190,7 @@ impl Em<'_, '_, '_> {
         // its SSA locals or moving the destination's count.
         let mut suffix = Vec::new();
         for part in 0..2 {
-            let local = self.f.local(Val::I32);
+            let local = self.f.local(self.f.ptr());
             self.comp(right, part)?;
             self.f.set(local);
             suffix.push(local);
@@ -253,10 +255,9 @@ impl Em<'_, '_, '_> {
     /// local `len`, or to the empty value's when `len` is 0.
     fn new_text(&mut self, len: u32, at: u32) {
         self.f.get(len);
-        self.f.op(I::I32Eqz);
-        self.f
-            .op(I::If(BlockType::Result(wasm_encoder::ValType::I32)));
-        self.f.u32(EMPTY);
+        self.f.addr(I::I32Eqz);
+        self.f.op(I::If(BlockType::Result(self.f.ptr().wasm())));
+        self.f.addr_const(EMPTY);
         self.f.op(I::Else);
         self.f.get(len);
         self.f.helper(Helper::Str);
@@ -274,18 +275,18 @@ impl Em<'_, '_, '_> {
         index: u32,
         checked: bool,
     ) -> StageResult<()> {
-        let ix = self.f.local(Val::I32);
+        let ix = self.f.local(self.f.ptr());
         self.comp(index, 0)?;
         self.f.set(ix);
         if checked {
             self.f.get(ix);
             self.comp(text, 1)?;
-            self.f.op(I::I32GeU);
+            self.f.addr(I::I32GeU);
             self.trap_if("index-out-of-bounds: string index out of bounds");
         }
         self.comp(text, 0)?;
         self.f.get(ix);
-        self.f.op(I::I32Add);
+        self.f.addr(I::I32Add);
         self.f.op(I::I32Load8U(mem(HEAP, 0, 0)));
         self.store(i)
     }
@@ -301,7 +302,7 @@ impl Em<'_, '_, '_> {
         end: u32,
         checked: bool,
     ) -> StageResult<()> {
-        let [lo, hi] = self.f.locals([Val::I32, Val::I32]);
+        let [lo, hi] = self.f.locals([self.f.ptr(); 2]);
         self.comp(start, 0)?;
         self.f.set(lo);
         self.comp(end, 0)?;
@@ -316,10 +317,10 @@ impl Em<'_, '_, '_> {
     fn str_slice_check(&mut self, text: u32, lo: u32, hi: u32) -> StageResult<()> {
         self.f.get(lo);
         self.f.get(hi);
-        self.f.op(I::I32GtU);
+        self.f.addr(I::I32GtU);
         self.f.get(hi);
         self.comp(text, 1)?;
-        self.f.op(I::I32GtU);
+        self.f.addr(I::I32GtU);
         self.f.op(I::I32Or);
         self.trap_if("index-out-of-bounds: string slice out of bounds");
         Ok(())
@@ -330,15 +331,15 @@ impl Em<'_, '_, '_> {
     fn str_slice_view(&mut self, i: u32, text: u32, lo: u32, hi: u32) -> StageResult<()> {
         self.comp(text, 0)?;
         self.f.get(lo);
-        self.f.op(I::I32Add);
-        self.f.u32(EMPTY);
+        self.f.addr(I::I32Add);
+        self.f.addr_const(EMPTY);
         self.f.get(lo);
         self.f.get(hi);
-        self.f.op(I::I32Ne);
+        self.f.addr(I::I32Ne);
         self.f.op(I::Select);
         self.f.get(hi);
         self.f.get(lo);
-        self.f.op(I::I32Sub);
+        self.f.addr(I::I32Sub);
         self.store(i)
     }
 
@@ -388,7 +389,7 @@ impl Em<'_, '_, '_> {
             self.store(i)?;
             return Ok(true);
         }
-        let [at, len, literal_at] = self.f.locals([Val::I32; 3]);
+        let [at, len, literal_at] = self.f.locals([self.f.ptr(); 3]);
         if right_constant {
             self.f.op(I::Drop);
             self.f.set(literal_at);
@@ -400,11 +401,17 @@ impl Em<'_, '_, '_> {
             self.f.set(literal_at);
         }
         self.f.get(len);
-        self.f.u32(u32::from(size));
-        self.f.op(I::I32Eq);
+        self.f.addr_const(u32::from(size));
+        self.f.addr(I::I32Eq);
         if size != 0 {
             // Select the literal's in-bounds view on a length mismatch. This
             // pure expression keeps enclosing static-value joins intact.
+            // `len` now holds the `i32` test: on Wasm64 a local of its own.
+            let len = if self.f.ptr() == Val::I32 {
+                len
+            } else {
+                self.f.local(Val::I32)
+            };
             self.f.set(len);
             self.f.get(at);
             self.f.get(literal_at);

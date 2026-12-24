@@ -73,13 +73,15 @@ pub enum HostArg {
 }
 
 impl HostArg {
+    /// The argument's Wasm values, where an address is of class `ptr`
+    /// ([`Val::pointer`]).
     #[must_use]
-    pub fn vals(&self) -> Vec<Val> {
+    pub fn vals(&self, ptr: Val) -> Vec<Val> {
         match self {
-            HostArg::Str => vec![Val::I32, Val::I32],
+            HostArg::Str => vec![ptr, ptr],
             HostArg::Scalar(v) => vec![*v],
             HostArg::Buf(b) => b.vals(),
-            HostArg::Span(_) => vec![Val::I32],
+            HostArg::Span(_) => vec![ptr],
         }
     }
 }
@@ -1251,7 +1253,7 @@ pub fn host_cold(m: &Module, leaf: &HostLeaf<'_>) -> Func {
         ..
     } = *leaf;
     let mut params = vec![Val::I32];
-    params.extend(args.iter().flat_map(HostArg::vals));
+    params.extend(args.iter().flat_map(|a| a.vals(m.ptr())));
     let mut f = m.func(format!("rt:{module}/{method}"), params, vec![Val::I32]);
     // A leaf frame takes part as its arguments' types say.
     let fr = new_zeroed(
@@ -1500,7 +1502,7 @@ pub fn host_drive(m: &Module, blocking: bool, leaf: &HostLeaf<'_>) -> Func {
     let owned = (!counts.owned.is_empty()).then_some(&counts.owned);
     let rvals = res.vals();
     let mut params = vec![Val::I32];
-    params.extend(args.iter().flat_map(HostArg::vals));
+    params.extend(args.iter().flat_map(|a| a.vals(m.ptr())));
     let mut results = vec![Val::I32];
     results.extend(rvals.iter().copied());
     let nparams = u32::try_from(params.len()).expect("params");

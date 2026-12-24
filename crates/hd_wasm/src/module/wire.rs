@@ -1024,6 +1024,7 @@ wire_struct!(super::memo::Summary {
 pub(super) fn put_func(f: &Func, o: &mut Out) {
     let Func {
         symbols: _,
+        target,
         labels,
         callees: _,
         name,
@@ -1059,6 +1060,7 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         // a unit's own static closure object's is the unit's.
         o.unstorable = true;
     }
+    target.memory64().put(o);
     labels.put(o);
     name.put(o);
     params.put(o);
@@ -1086,8 +1088,14 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
 }
 
 pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
+    let target = if bool::get(i)? {
+        hd_base::WasmTarget::Wasm64
+    } else {
+        hd_base::WasmTarget::Wasm32
+    };
     let mut f = Func {
         symbols: symbols.clone(),
+        target,
         labels: Wire::get(i)?,
         callees: Vec::new(),
         name: Wire::get(i)?,
@@ -1122,7 +1130,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 29;
+const VERSION: u32 = 30;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

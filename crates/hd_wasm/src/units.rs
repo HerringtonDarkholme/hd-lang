@@ -239,6 +239,8 @@ impl<'i, 'a> Keys<'i, 'a> {
         let (input, store) = (bases.input, bases.store);
         // No `..`: adding a link fact must audit its effect on stored units.
         let Facts {
+            // ruled out: the target is in the toolchain key of every unit.
+            target: _,
             track_origins,
             #[cfg(feature = "checked-report")]
             count_audit,

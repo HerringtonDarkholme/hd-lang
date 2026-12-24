@@ -391,7 +391,7 @@ fn a_variant_writes_the_bytes_it_shares_with_another() {
 
 /// A record of every kind of boundary type the codecs build.
 fn every_boundary_type() -> LTy {
-    let string = hd_wasm::testing::layout::Mem::string();
+    let string = hd_wasm::testing::layout::Mem::string(hd_base::WasmTarget::Wasm32);
     let int = hd_wasm::testing::layout::Mem::one(Val::I64, 8, false);
     let opt = LTy::Enum(Box::new(LEnum {
         // ruled out: past the value-size limit; a few scalars fit.
@@ -1650,7 +1650,7 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
         HostArg::Scalar(Val::I64),
         HostArg::Buf(every_boundary_type()),
     ];
-    let vals: Vec<_> = args.iter().flat_map(HostArg::vals).collect();
+    let vals: Vec<_> = args.iter().flat_map(|a| a.vals(Val::I32)).collect();
     let mut offset: u32 = 0;
     let leaves = vals
         .iter()

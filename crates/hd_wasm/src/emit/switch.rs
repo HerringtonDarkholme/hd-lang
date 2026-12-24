@@ -256,8 +256,15 @@ impl Em<'_, '_, '_> {
                         let j = target(&mut g, b, self.same(b));
                         g.values.push((raw, j));
                     }
-                    Is::Outside { .. } if next.is_some() => {}
-                    Is::Outside { .. } => g.rest = Some(target(&mut g, b, self.same(b))),
+                    Is::Outside { .. } | Is::NonNull if next.is_some() => {}
+                    Is::Outside { .. } | Is::NonNull => {
+                        g.rest = Some(target(&mut g, b, self.same(b)));
+                    }
+                    // An 8-byte address cell's null: its one niche value.
+                    Is::Null => {
+                        let j = target(&mut g, b, self.same(b));
+                        g.values.push((0, j));
+                    }
                 }
             }
             match next {

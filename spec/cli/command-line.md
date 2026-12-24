@@ -34,12 +34,12 @@ says which program a command starts. Its diagnostic codes are in the
 | --- | --- |
 | `hd` | opens the [REPL](#repl), or runs [standard input](#r-cli.stdin.program) when it is not a terminal |
 | `hd --repl [--engine NAME] FILE` | runs a [REPL session](#session-scripts) whose inputs are the lines of FILE, with no terminal |
-| `hd [--release] [--engine NAME] [--target NAME] FILE` | runs FILE as a [single file](#single-files), in the [build profile](#build-profiles) its flag selects, on the [engine](#engines) NAME, for the [Wasm target](#wasm-targets) NAME |
+| `hd [--release] [--engine NAME] FILE` | runs FILE as a [single file](#single-files), in the [build profile](#build-profiles) its flag selects, on the [engine](#engines) NAME |
 | `hd [--engine NAME] FILE.wasm` | runs a [prebuilt module](#prebuilt-modules) that `hd build` wrote |
-| `hd run [--release] [--engine NAME] [--target NAME]`, `hd run [--release] [--engine NAME] [--target NAME] NAME` | runs an [executable or a task](#running-a-package) of the package, in the [build profile](#build-profiles) its flag selects |
+| `hd run [--release] [--engine NAME]`, `hd run [--release] [--engine NAME] NAME` | runs an [executable or a task](#running-a-package) of the package, in the [build profile](#build-profiles) its flag selects |
 | `hd --durable FILE`, `hd run --durable [NAME]`, `hd resume [ID]`, `hd resume --list`, `hd resume --cancel ID` | start, resume, list or cancel a [durable run](#durable-runs) |
-| `hd build [--release] [--engine NAME] [--target NAME]` | builds the [package](#building-and-checking), or one FILE, in that profile |
-| `hd check [--fix] [--target NAME]`, `hd test [--release] [--engine NAME] [--target NAME]` | work on the [package](#building-and-checking), or on one FILE; `hd check --fix` [applies safe checker fixes](#check-fixes); `hd test` is [always checked](#r-cli.profile.test) |
+| `hd build [--release] [--engine NAME]` | builds the [package](#building-and-checking), or one FILE, in that profile |
+| `hd check [--fix]`, `hd test [--release] [--engine NAME]` | work on the [package](#building-and-checking), or on one FILE; `hd check --fix` [applies safe checker fixes](#check-fixes); `hd test` is [always checked](#r-cli.profile.test) |
 | `hd lint [FILE] [--all] [--allow CODE] [--warn CODE] [--deny CODE] [--fix]` | [reports lint findings](#linting); `--fix` applies behavior-preserving lint fixes |
 | `hd doc [--private] [--out DIR] [--site-nav FILE] [--open]`, `hd doc NAME`, `hd doc --std` | [writes the package's documentation](#documentation), or prints one item's |
 | `hd new [--app \| --lib \| -t TEMPLATE[@QUERY]] [--pages] [--vcs none] [PATH]` | [creates a package](#creating-a-package), or [one from a template](#templates) |
@@ -1130,36 +1130,6 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 > **Why.** Engines differ in speed and in what they cost, not in what a
 > program means. So a user, CI, or an agent picks one by name, and a
 > program's results do not depend on the choice.
-
-### Wasm Targets
-
-A **Wasm target** is the linear memory a program is built for, by
-[`types.usize.targets`](../lang/04-type-system.md#r-types.usize.targets).
-It sets the width of `usize` and the most heap a program may use:
-
-```sh
-hd run                  # wasm32: a 32-bit usize, at most 4 GiB of heap
-hd run --target wasm64  # wasm64: a 64-bit usize, a 64-bit heap
-hd build --target wasm9 # a usage error: exits 101 and builds nothing
-```
-
-```toml
-[build]
-target = "wasm64"   # the package builds for wasm64 unless --target names another
-```
-
-1. r[cli.target.flag.commands] `hd FILE`, `hd run`, `hd build`, `hd install`, `hd check`, and `hd test` take `--target NAME`, where NAME is `wasm32` or `wasm64`.
-2. r[cli.target.manifest] The root package's `[build] target` key names a Wasm target in the same way. A dependency's `[build]` table selects nothing.
-3. r[cli.target.select] A command that takes `--target` builds for the target that the flag names. Without the flag, it builds for the root package's `[build] target`. Without both, it builds for `wasm32`.
-4. r[cli.target.unknown] Any other NAME is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure), and the command builds and runs nothing.
-5. r[cli.target.manifest.invalid] A `[build] target` that is not the string `wasm32` or `wasm64` is an error at its line. Error: `invalid-manifest`.
-6. r[cli.target.module] A module that `hd build` wrote keeps its target. `hd FILE.wasm` and `hd FILE.cwasm` run it on its own target and take no `--target`.
-7. r[cli.target.engines] Every engine runs both targets, by [`cli.engine.same-behavior`](#r-cli.engine.same-behavior). Only what [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) lists, and the width of `usize`, differ between them.
-
-> **Why.** Rust (`wasm64-unknown-unknown`) and Emscripten (`-sMEMORY64`)
-> make the address width a build target and keep it out of source. hd does
-> the same. One program builds for either target, and only `usize`'s width
-> tells them apart.
 
 ### Code Generation
 
@@ -2739,7 +2709,6 @@ version = "1.0.0"   # error: unknown-manifest-key, since a tag is the version
 | Table | Keys with a meaning |
 | --- | --- |
 | `[package]` | `name`, `hd`, `repository` |
-| `[build]` | `target`, by [Wasm Targets](#wasm-targets) |
 | `[[doc.link]]` | `name`, `url` |
 | `[source]` | `root` |
 | `[host]` | package-relative host trait paths mapped to provider files |

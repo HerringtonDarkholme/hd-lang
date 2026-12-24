@@ -1,0 +1,17 @@
+# @dump: wat
+# @target: wasm64
+# expected: on Wasm64 a `usize`, a string's address and length, and the
+# frame and heap addresses are `i64`; the heap is a 64-bit memory, and a
+# string's length past `u32` stays exact.
+use std.meta.inline
+
+@inline(.Never)
+pub fn next(size: usize) -> usize:
+    size + 1
+
+@inline(.Never)
+pub fn length(text: string) -> usize:
+    text.len()
+
+pub fn main() -> void $ Console:
+    println("${next(usize(u32(4294967295)))} ${length("hello")}")

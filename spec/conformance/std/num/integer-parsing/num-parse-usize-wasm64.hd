@@ -2,7 +2,9 @@
 # fixture-target: wasm64
 # Spec std/num Integer Parsing: std-num.parse.usize-type-range, std-num.parse.usize-type-range.wasm64, std-num.parse.out-of-range.
 
-fn describe(result: Result[usize, ParseNumberError]) -> string:
+use std.num.ParseNumberError
+
+fn describe[T < Display](result: Result[T, ParseNumberError]) -> string:
     match result:
         .Ok(value) => "ok $value"
         .Err(error) => "$error"

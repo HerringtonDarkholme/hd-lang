@@ -912,13 +912,21 @@ fn skip_of(
     }
     // Each value a variant writes that calls: its variant counts, or the
     // nested sum it reads as says so, its delegated value included.
-    let size = valid.end.wrapping_sub(valid.start) & valid.max();
+    // An 8-byte address's valid range is past any skip's 256 values.
+    let (Ok(start), Ok(end), Ok(max)) = (
+        u32::try_from(valid.start),
+        u32::try_from(valid.end),
+        u32::try_from(valid.max()),
+    ) else {
+        return Ok(None);
+    };
+    let size = end.wrapping_sub(start) & max;
     if size >= 256 {
         return Ok(None);
     }
     let mut calls = Vec::new();
     for k in 0..=size {
-        let r = valid.start.wrapping_add(k) & valid.max();
+        let r = start.wrapping_add(k) & max;
         let v = d.enc.reads(r) as usize;
         let yes = match &shared {
             Some((u, s)) if *u == v => {
@@ -982,6 +990,7 @@ impl Counted {
             }
             Counted::Optional { index, known } => {
                 get(f, index);
+                f.addr_nonzero();
                 f.op(Instruction::If(BlockType::Empty));
                 Counted::Address { index, known }.emit(f, m, get, retain);
                 f.op(Instruction::End);
@@ -1824,7 +1833,8 @@ fn load_word(f: &mut Func, at: DataAddr, idx: u32) {
     f.static_addr(at);
     f.get(idx);
     f.shl(2);
-    f.op(Instruction::I32Add);
+    f.widen_addr();
+    f.addr(Instruction::I32Add);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
 }
 
@@ -1832,7 +1842,8 @@ fn load_word(f: &mut Func, at: DataAddr, idx: u32) {
 fn test_need(f: &mut Func, marks: DataAddr, u: u32) {
     f.static_addr(marks);
     f.get(u);
-    f.op(Instruction::I32Add);
+    f.widen_addr();
+    f.addr(Instruction::I32Add);
     f.op(Instruction::I32Load8U(mem(HEAP, 0, 0)));
     f.op(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
@@ -1844,7 +1855,8 @@ fn test_need(f: &mut Func, marks: DataAddr, u: u32) {
 fn test_mark(f: &mut Func, marks: DataAddr, u: u32, to: i32) {
     f.static_addr(marks);
     f.get(u);
-    f.op(Instruction::I32Add);
+    f.widen_addr();
+    f.addr(Instruction::I32Add);
     f.i32(to);
     f.op(Instruction::I32Store8(mem(HEAP, 0, 0)));
 }
@@ -1854,7 +1866,8 @@ fn test_mark(f: &mut Func, marks: DataAddr, u: u32, to: i32) {
 fn test_if_needed(f: &mut Func, marks: DataAddr, u: u32) {
     f.static_addr(marks);
     f.get(u);
-    f.op(Instruction::I32Add);
+    f.widen_addr();
+    f.addr(Instruction::I32Add);
     f.op(Instruction::I32Load8U(mem(HEAP, 0, 0)));
     f.i32(1);
     f.op(Instruction::I32Eq);
@@ -2186,9 +2199,10 @@ pub fn host_providers(
     mut roots: Option<&mut Roots>,
 ) -> Vec<u32> {
     let mut owned = Vec::new();
-    let vtable = providers.iter().any(|p| p.owned).then(|| f.local(Val::I32));
+    let ptr = f.ptr();
+    let vtable = providers.iter().any(|p| p.owned).then(|| f.local(ptr));
     for p in providers {
-        f.i32(0);
+        f.addr_const(0);
         f.push(Ins::VTable(p.vtable));
         if let Some(k) = p.wrap {
             f.call(Sym::Inst(k));
@@ -2197,7 +2211,7 @@ pub fn host_providers(
             roots.record(f, p);
         }
         if let (true, Some(vtable)) = (p.owned, vtable) {
-            let data = f.local(Val::I32);
+            let data = f.local(ptr);
             f.set(vtable);
             f.op(Instruction::LocalTee(data));
             f.get(vtable);
@@ -2329,7 +2343,8 @@ impl Roots {
         f.static_addr(table);
         f.u32(n);
         f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-        let [data, vtable] = f.locals([Val::I32, Val::I32]);
+        let ptr = f.ptr();
+        let [data, vtable] = f.locals([ptr, ptr]);
         Some(Roots {
             table,
             row: 0,
@@ -2866,7 +2881,7 @@ pub(crate) fn retain_slot_result(f: &mut Func, m: &Module, results: &[Val], coun
 fn write_lit(f: &mut Func, m: &mut Module, text: &str) {
     let at = m.static_bytes(text.as_bytes(), 1);
     f.static_addr(at);
-    f.u32(u32::try_from(text.len()).expect("literal"));
+    f.addr_const(u32::try_from(text.len()).expect("literal"));
     f.helper(Helper::ToBuf);
     f.call(rt_import("stderr", &[Val::I32], &[]));
 }
@@ -3162,7 +3177,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
                 Global::Releasing,
                 Global::Tracing,
             ] {
-                f.i32(0);
+                f.push_zero(g.val(m.target()));
                 f.global_set(g);
             }
             f
@@ -3283,15 +3298,15 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             let mut f = m.func("rt:panic", vec![], vec![]);
             let at = m.static_bytes(msg.as_bytes(), 1);
             f.static_addr(at);
-            f.u32(u32::try_from(msg.len()).expect("message"));
-            f.i32(0);
-            f.i32(0);
-            f.cold_helper(Helper::PanicWith, vec![Val::I32; 4], vec![]);
+            f.addr_const(u32::try_from(msg.len()).expect("message"));
+            f.addr_const(0);
+            f.addr_const(0);
+            f.cold_helper(Helper::PanicWith, vec![m.ptr(); 4], vec![]);
             f.op(Instruction::Unreachable);
             f
         }
         Helper::PanicStr => {
-            let mut f = m.func("rt:panic_str", vec![Val::I32, Val::I32], vec![]);
+            let mut f = m.func("rt:panic_str", vec![m.ptr(); 2], vec![]);
             f.call(rt_import("panic", &[], &[]));
             write_lit(&mut f, m, "explicit-panic: ");
             write_str(&mut f, 0);
@@ -3300,10 +3315,11 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f
         }
         Helper::PanicWith => {
-            let mut f = m.func("rt:panic_with", vec![Val::I32; 4], vec![]);
+            let mut f = m.func("rt:panic_with", vec![m.ptr(); 4], vec![]);
             f.call(rt_import("panic", &[], &[]));
             write_str(&mut f, 0);
             f.get(3);
+            f.addr_nonzero();
             f.op(Instruction::If(BlockType::Empty));
             write_lit(&mut f, m, ": ");
             write_str(&mut f, 2);
@@ -3313,14 +3329,36 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f
         }
         Helper::ToBuf => {
-            let mut f = m.func("rt:to_buf", vec![Val::I32, Val::I32], vec![Val::I32]);
+            let p = m.ptr();
+            let mut f = m.func("rt:to_buf", vec![p, p], vec![Val::I32]);
+            // The length's `i32`: the parameter on Wasm32, a local of
+            // it narrowed on Wasm64.
+            let len = if p == Val::I64 { f.local(Val::I32) } else { 1 };
+            if p == Val::I64 {
+                // The exchange buffer is a 32-bit memory: a text past
+                // 4 GiB does not fit it, as a buffer that cannot grow.
+                f.get(1);
+                f.op(Instruction::I64Const(i64::from(u32::MAX)));
+                f.op(Instruction::I64GtU);
+                f.op(Instruction::If(BlockType::Empty));
+                f.cold_helper(
+                    Helper::Panic("heap-exhausted: the exchange buffer cannot grow".into()),
+                    vec![],
+                    vec![],
+                );
+                f.op(Instruction::Unreachable);
+                f.op(Instruction::End);
+                f.get(1);
+                f.op(Instruction::I32WrapI64);
+                f.set(len);
+            }
             // Grow the buffer by the pages the text needs beyond its size.
-            f.get(1);
+            f.get(len);
             f.op(Instruction::MemorySize(BUF));
             f.shl(16);
             f.op(Instruction::I32GtU);
             f.op(Instruction::If(BlockType::Empty));
-            f.get(1);
+            f.get(len);
             f.op(Instruction::MemorySize(BUF));
             f.shl(16);
             f.op(Instruction::I32Sub);
@@ -3342,9 +3380,9 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f.op(Instruction::End);
             f.i32(0);
             f.get(0);
-            f.get(1);
+            f.get(len);
             f.push(crate::bulk::copy(HEAP, BUF));
-            f.get(1);
+            f.get(len);
             f
         }
         Helper::Alloc => alloc(m),
@@ -3357,11 +3395,11 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::FreeClass => free_class(m),
         Helper::FreeClassLoaded => free_class_loaded(m),
         Helper::FreeFrame => {
-            let mut f = m.func("rt:free_frame", vec![Val::I32], vec![]);
-            let block = f.local(Val::I32);
+            let mut f = m.func("rt:free_frame", vec![m.ptr()], vec![]);
+            let block = f.local(m.ptr());
             f.get(0);
-            f.u32(HEADER);
-            f.op(Instruction::I32Sub);
+            f.addr_const(HEADER);
+            f.addr(Instruction::I32Sub);
             f.set(block);
             f.get(block);
             if m.fixed_allocations && m.runtime.checked.is_none() {
@@ -3372,7 +3410,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f
         }
         Helper::Str => {
-            let mut f = m.func("rt:str", vec![Val::I32], vec![Val::I32]);
+            let mut f = m.func("rt:str", vec![m.ptr()], vec![m.ptr()]);
             f.get(0);
             f.i32(0);
             f.helper(Helper::New);
@@ -3381,7 +3419,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::ReleaseRef | Helper::ReleaseKnown => release_ref(m, h),
         Helper::ReleaseDrain => release_drain(m),
         Helper::RetainKnown => {
-            let mut f = m.func("rt:retain_known", vec![Val::I32], vec![]);
+            let mut f = m.func("rt:retain_known", vec![m.ptr()], vec![]);
             f.get(0);
             f.call(Sym::Inst(m.runtime.retain_known));
             f
@@ -3484,6 +3522,14 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f
         }
         Helper::StrAppend => str_append(m),
+        Helper::BytesIndexSet(_)
+        | Helper::BytesIndexPair
+        | Helper::BytesIndex
+        | Helper::BytesMismatch
+            if m.target() == hd_base::WasmTarget::Wasm64 =>
+        {
+            scan64(m, h)
+        }
         Helper::BytesIndexSet(set) => {
             let params = if set.is_some() {
                 vec![Val::I32; 3]
@@ -3561,8 +3607,12 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
 /// gave std (`module.rt.memory.grow.owner`); the rest of its old pages is
 /// left unused.
 fn alloc(m: &Module) -> Func {
-    let mut f = m.func("rt:alloc", vec![Val::I32], vec![Val::I32]);
-    let [at, n, pages] = f.locals([Val::I32, Val::I32, Val::I32]);
+    // Addresses, sizes and page counts are the address class: on Wasm64
+    // the heap is a 64-bit memory, whose `memory.grow` takes and returns
+    // an `i64` (the memory64 proposal).
+    let p = m.ptr();
+    let mut f = m.func("rt:alloc", vec![p], vec![p]);
+    let [at, n, pages] = f.locals([p, p, p]);
     let exhausted = |f: &mut Func| {
         f.op(Instruction::If(BlockType::Empty));
         f.helper(Helper::Panic(
@@ -3570,14 +3620,15 @@ fn alloc(m: &Module) -> Func {
         ));
         f.op(Instruction::End);
     };
-    // n = (size + 7) & !7, refusing a wrap past 4 GiB.
+    // n = (size + 7) & !7, refusing a wrap past the address space.
     f.get(0);
-    f.add(7);
-    f.and(-8);
+    f.addr_add(7);
+    f.addr_signed(-8);
+    f.addr(Instruction::I32And);
     f.set(n);
     f.get(n);
     f.get(0);
-    f.op(Instruction::I32LtU);
+    f.addr(Instruction::I32LtU);
     exhausted(&mut f);
     f.global_get(Global::HeapTop);
     f.set(at);
@@ -3585,37 +3636,42 @@ fn alloc(m: &Module) -> Func {
     f.get(n);
     f.global_get(Global::HeapEnd);
     f.get(at);
-    f.op(Instruction::I32Sub);
-    f.op(Instruction::I32GtU);
+    f.addr(Instruction::I32Sub);
+    f.addr(Instruction::I32GtU);
     f.op(Instruction::If(BlockType::Empty));
     // pages = n / 64 KiB, rounded up.
     f.get(n);
-    f.shr_u(16);
+    f.addr_const(16);
+    f.addr(Instruction::I32ShrU);
     f.get(n);
-    f.and(0xffff);
-    f.i32(0);
-    f.op(Instruction::I32Ne);
-    f.op(Instruction::I32Add);
+    f.addr_const(0xffff);
+    f.addr(Instruction::I32And);
+    f.addr_const(0);
+    f.addr(Instruction::I32Ne);
+    f.widen_addr();
+    f.addr(Instruction::I32Add);
     f.set(pages);
     f.get(pages);
     f.op(Instruction::MemoryGrow(HEAP));
     f.set(at);
     f.get(at);
-    f.i32(-1);
-    f.op(Instruction::I32Eq);
+    f.addr_all_ones();
+    f.addr(Instruction::I32Eq);
     exhausted(&mut f);
     f.get(at);
     f.get(pages);
-    f.op(Instruction::I32Add);
-    f.shl(16);
+    f.addr(Instruction::I32Add);
+    f.addr_const(16);
+    f.addr(Instruction::I32Shl);
     f.global_set(Global::HeapEnd);
     f.get(at);
-    f.shl(16);
+    f.addr_const(16);
+    f.addr(Instruction::I32Shl);
     f.set(at);
     f.op(Instruction::End);
     f.get(at);
     f.get(n);
-    f.op(Instruction::I32Add);
+    f.addr(Instruction::I32Add);
     f.global_set(Global::HeapTop);
     f.get(at);
     f
@@ -3628,10 +3684,12 @@ fn alloc(m: &Module) -> Func {
 fn fmt_int(m: &Module, signed: bool) -> Func {
     let mut f = m.func(
         if signed { "rt:fmt_i64" } else { "rt:fmt_u64" },
-        vec![Val::I64, Val::I32],
-        vec![Val::I32, Val::I32],
+        vec![Val::I64, m.ptr()],
+        vec![m.ptr(), m.ptr()],
     );
-    let [buf, at, neg, v] = f.locals([Val::I32, Val::I32, Val::I32, Val::I64]);
+    // The buffer's addresses and the digits' offset and count are the
+    // address class: `(usize, usize)` in std.
+    let [buf, at, neg, v] = f.locals([m.ptr(), m.ptr(), Val::I32, Val::I64]);
     f.get(1);
     f.set(buf);
     // Fixed-size stores keep initialization local to this tiny kernel;
@@ -3646,7 +3704,7 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
     f.i32(0);
     f.op(Instruction::I32Store(mem(HEAP, 16, 0)));
     f.get(buf);
-    f.add(20);
+    f.addr_add(20);
     f.set(at);
     f.get(0);
     f.set(v);
@@ -3667,7 +3725,8 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
     }
     f.op(Instruction::Loop(BlockType::Empty));
     f.get(at);
-    f.sub(1);
+    f.addr_const(1);
+    f.addr(Instruction::I32Sub);
     f.set(at);
     f.get(at);
     f.get(v);
@@ -3689,7 +3748,8 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
         f.get(neg);
         f.op(Instruction::If(BlockType::Empty));
         f.get(at);
-        f.sub(1);
+        f.addr_const(1);
+        f.addr(Instruction::I32Sub);
         f.set(at);
         f.get(at);
         f.i32(i32::from(b'-'));
@@ -3698,29 +3758,29 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
     }
     f.get(at);
     f.get(buf);
-    f.op(Instruction::I32Sub);
+    f.addr(Instruction::I32Sub);
     f.get(buf);
-    f.add(20);
+    f.addr_add(20);
     f.get(at);
-    f.op(Instruction::I32Sub);
+    f.addr(Instruction::I32Sub);
     f
 }
 
 /// [`Helper::StrEq`]: equal lengths, then no mismatch before the end.
 fn str_eq(m: &Module) -> Func {
-    let mut f = m.func("rt:str_eq", vec![Val::I32; 4], vec![Val::I32]);
+    let mut f = m.func("rt:str_eq", vec![m.ptr(); 4], vec![Val::I32]);
     f.get(0);
     f.get(2);
-    f.op(Instruction::I32Eq);
+    f.addr(Instruction::I32Eq);
     f.op(Instruction::If(BlockType::Empty));
     f.get(1);
     f.get(3);
-    f.op(Instruction::I32Eq);
+    f.addr(Instruction::I32Eq);
     f.op(Instruction::Return);
     f.op(Instruction::End);
     f.get(1);
     f.get(3);
-    f.op(Instruction::I32Ne);
+    f.addr(Instruction::I32Ne);
     f.op(Instruction::If(BlockType::Empty));
     f.i32(0);
     f.op(Instruction::Return);
@@ -3886,7 +3946,7 @@ fn parts_glue(
     parts: &[(u32, Counted)],
     retain: bool,
 ) -> Func {
-    let mut f = m.func(name, vec![Val::I32], vec![]);
+    let mut f = m.func(name, vec![m.ptr()], vec![]);
     // Each leaf a count reads is loaded where it is first read, into a
     // local of its own: a part released in place reads only its address,
     // so the glue is O(the leaves its counts read), not O(the payload's).
@@ -3926,8 +3986,7 @@ fn parts_glue(
             &|f| {
                 f.get(0);
                 if off != 0 {
-                    f.u32(off);
-                    f.op(Instruction::I32Add);
+                    f.addr_add(off);
                 }
             },
             &get,
@@ -3994,13 +4053,12 @@ fn release_spilled(m: &Module, size: u32, leaves: &[Leaf], shim: Sym) -> Func {
         leaves.iter().map(|l| l.val).collect(),
         vec![],
     );
-    let [base, at] = f.locals([Val::I32, Val::I32]);
+    let [base, at] = f.locals([m.ptr(), m.ptr()]);
     f.get(base);
     f.op(Instruction::I64Const(0));
     f.op(Instruction::I64Store(mem(HEAP, 0, 3)));
     f.get(base);
-    f.u32(crate::module::HEADER);
-    f.op(Instruction::I32Add);
+    f.addr_add(crate::module::HEADER);
     f.set(at);
     f.store_locals(at, leaves, 0..);
     f.get(at);
@@ -4041,6 +4099,151 @@ pub(crate) fn push_desc_recursive(f: &mut Func, glue: Option<Sym>, cyclic: bool,
 pub(crate) fn glue_of(f: &mut Func) {
     f.u32(GLUE);
     f.op(Instruction::I32And);
+}
+
+/// The byte scans of [`Helper::BytesIndexSet`], [`Helper::BytesIndex`],
+/// [`Helper::BytesIndexPair`] and [`Helper::BytesMismatch`] on Wasm64, with
+/// their contracts: one byte a step, where Wasm32 takes the 16-byte SIMD
+/// code of [`crate::scan`], whose raw bodies compute 32-bit addresses.
+/// Cost: O(the bytes scanned), as the SIMD code's, by a constant factor
+/// of up to 16 more steps.
+fn scan64(m: &Module, h: &Helper) -> Func {
+    use Instruction as I;
+    let p = m.ptr();
+    let (name, params) = match h {
+        Helper::BytesIndexSet(Some(_)) => ("rt:bytes_index_set", vec![p, p, p]),
+        Helper::BytesIndexSet(None) => (
+            "rt:bytes_index_set",
+            vec![p, p, p, Val::I64, Val::I64, Val::I64, Val::I64],
+        ),
+        Helper::BytesIndexPair => ("rt:bytes_index_pair", vec![p, p, p, Val::I32, Val::I32, p]),
+        Helper::BytesIndex => ("rt:bytes_index", vec![p, p, p, Val::I32]),
+        // ruled out: any other helper; the caller matches these four.
+        _ => ("rt:bytes_mismatch", vec![p; 4]),
+    };
+    let mut f = m.func(name, params, vec![p]);
+    let (i, end, byte) = (f.local(p), f.local(p), f.local(Val::I32));
+    let load = |f: &mut Func, base: u32, plus: Option<u32>| {
+        f.get(base);
+        f.get(i);
+        f.op(I::I64Add);
+        if let Some(plus) = plus {
+            f.get(plus);
+            f.op(I::I64Add);
+        }
+        f.op(I::I32Load8U(mem(HEAP, 0, 0)));
+    };
+    // The scan's start and its end: `end` is what a miss returns, and
+    // `limit` the first offset past the last one tested.
+    let limit = f.local(p);
+    if let Helper::BytesMismatch = h {
+        f.op(I::I64Const(0));
+        f.set(i);
+        f.get(1);
+        f.get(3);
+        f.get(1);
+        f.get(3);
+        f.op(I::I64LtU);
+        f.op(I::Select);
+        f.op(I::LocalTee(end));
+        f.set(limit);
+    } else {
+        f.get(2);
+        f.set(i);
+        f.get(1);
+        f.op(I::LocalTee(end));
+        f.set(limit);
+    }
+    if let Helper::BytesIndexPair = h {
+        // Byte `i + gap` lies below `len`: `i < len - gap`, none when the
+        // gap reaches the length.
+        f.get(5);
+        f.get(1);
+        f.op(I::I64GeU);
+        f.op(I::If(BlockType::Empty));
+        f.get(1);
+        f.op(I::Return);
+        f.op(I::End);
+        f.get(1);
+        f.get(5);
+        f.op(I::I64Sub);
+        f.set(limit);
+    }
+    f.op(I::Block(BlockType::Empty));
+    f.op(I::Loop(BlockType::Empty));
+    f.get(i);
+    f.get(limit);
+    f.op(I::I64GeU);
+    f.op(I::BrIf(1));
+    match h {
+        Helper::BytesMismatch => {
+            load(&mut f, 0, None);
+            load(&mut f, 2, None);
+            f.op(I::I32Ne);
+        }
+        Helper::BytesIndex => {
+            load(&mut f, 0, None);
+            f.get(3);
+            f.i32(0xff);
+            f.op(I::I32And);
+            f.op(I::I32Eq);
+        }
+        Helper::BytesIndexPair => {
+            load(&mut f, 0, None);
+            f.get(3);
+            f.op(I::I32Eq);
+            load(&mut f, 0, Some(5));
+            f.get(4);
+            f.op(I::I32Eq);
+            f.op(I::I32And);
+        }
+        Helper::BytesIndexSet(set) => {
+            // Bit `b & 63` of the set's word `b >> 6`.
+            load(&mut f, 0, None);
+            f.set(byte);
+            let word = |f: &mut Func, w: usize| match set {
+                Some(words) => f.op(I::I64Const(words[w].cast_signed())),
+                None => f.get(3 + u32::try_from(w).expect("word")),
+            };
+            word(&mut f, 3);
+            word(&mut f, 2);
+            f.get(byte);
+            f.i32(0x40);
+            f.op(I::I32And);
+            f.op(I::Select);
+            word(&mut f, 1);
+            word(&mut f, 0);
+            f.get(byte);
+            f.i32(0x40);
+            f.op(I::I32And);
+            f.op(I::Select);
+            f.get(byte);
+            f.i32(0x80);
+            f.op(I::I32And);
+            f.op(I::Select);
+            f.get(byte);
+            f.op(I::I64ExtendI32U);
+            f.op(I::I64ShrU);
+            f.op(I::I32WrapI64);
+            f.i32(1);
+            f.op(I::I32And);
+        }
+        // ruled out: any other helper; the caller matches these four.
+        _ => f.i32(0),
+    }
+    f.op(I::If(BlockType::Empty));
+    f.get(i);
+    f.op(I::Return);
+    f.op(I::End);
+    f.get(i);
+    f.op(I::I64Const(1));
+    f.op(I::I64Add);
+    f.set(i);
+    f.op(I::Br(0));
+    f.op(I::End);
+    f.op(I::End);
+    f.get(end);
+    f
 }
 
 /// The allocator's twenty small classes, including the object's header.
@@ -4267,6 +4470,10 @@ fn free_object(f: &mut Func, m: &Module, block: u32) {
 
 /// Selects the candidate-slot allocation protocol from existing link facts.
 pub(crate) fn new_helper(m: &Module, fixed: Option<u32>, cyclic: bool) -> Helper {
+    // Wasm64 allocates every object through std's `alloc`: the inline
+    // class path ([`alloc_class`]) reads std's class tables as 4-byte
+    // address words, which are 8 bytes there (#3385).
+    let fixed = fixed.filter(|_| m.target() == hd_base::WasmTarget::Wasm32);
     match (fixed, m.threads && cyclic) {
         (Some(size), true) => Helper::NewFixedCycle { size },
         (Some(size), false) => Helper::NewFixed { size },
@@ -4295,16 +4502,17 @@ fn new_object(m: &Module, fixed: Option<u32>, indexed: bool) -> Func {
         || prefix.into(),
         |(class, _)| format!("{prefix}/class-{class}"),
     );
-    let mut f = m.func(name, vec![Val::I32, Val::I32], vec![Val::I32]);
-    let block = f.local(Val::I32);
+    let p = m.ptr();
+    let mut f = m.func(name, vec![p, Val::I32], vec![p]);
+    let block = f.local(p);
     // A known class asks on its slow path only ([`alloc_class`]).
     if small.is_none() {
         collect_if_due(&mut f, m);
     }
     if small.is_none() {
         f.get(0);
-        f.u32(u32::MAX - overhead);
-        f.op(Instruction::I32GtU);
+        f.addr_u64(m.target().usize_max() - u64::from(overhead));
+        f.addr(Instruction::I32GtU);
         f.op(Instruction::If(BlockType::Empty));
         f.helper(Helper::Panic(
             "heap-exhausted: an object does not fit the heap".into(),
@@ -4316,8 +4524,7 @@ fn new_object(m: &Module, fixed: Option<u32>, indexed: bool) -> Func {
         f.helper(Helper::AllocClass { class, bytes });
     } else {
         f.get(0);
-        f.u32(overhead);
-        f.op(Instruction::I32Add);
+        f.addr_add(overhead);
         f.call(Sym::Inst(m.runtime.alloc));
     }
     f.set(block);
@@ -4332,8 +4539,7 @@ fn new_object(m: &Module, fixed: Option<u32>, indexed: bool) -> Func {
     }
     f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
     f.get(block);
-    f.u32(HEADER);
-    f.op(Instruction::I32Add);
+    f.addr_add(HEADER);
     f
 }
 
@@ -4389,7 +4595,7 @@ fn take_last_count(
         // Through the table, as `collect` is: V8 would otherwise inline
         // the collector's walk into every release.
         f.table_slot(Sym::Inst(r.cycle.visit));
-        f.call_indirect(vec![Val::I32], vec![Val::I32]);
+        f.call_indirect(vec![f.ptr()], vec![Val::I32]);
         f.op(Instruction::If(BlockType::Empty));
         on_retained(f);
         f.op(Instruction::Return);
@@ -4402,13 +4608,14 @@ fn take_last_count(
         // count, so the last one is a count of 1 and any other nonzero
         // count loses one. Null and a static object (count 0) are kept.
         let count = f.local(Val::I32);
-        f.i32(0);
+        f.addr_const(0);
         f.set(block);
         f.get(value);
+        f.addr_nonzero();
         f.op(Instruction::If(BlockType::Empty));
         f.get(value);
-        f.u32(HEADER);
-        f.op(Instruction::I32Sub);
+        f.addr_const(HEADER);
+        f.addr(Instruction::I32Sub);
         f.op(Instruction::LocalTee(block));
         f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
         f.op(Instruction::LocalTee(count));
@@ -4422,12 +4629,12 @@ fn take_last_count(
         f.sub(1);
         f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
         f.op(Instruction::End);
-        f.i32(0);
+        f.addr_const(0);
         f.set(block);
         f.op(Instruction::End);
         f.op(Instruction::End);
         f.get(block);
-        f.op(Instruction::I32Eqz);
+        f.addr(Instruction::I32Eqz);
         f.op(Instruction::If(BlockType::Empty));
         on_retained(f);
         f.op(Instruction::Return);
@@ -4437,7 +4644,7 @@ fn take_last_count(
     let release = if known { r.release_known } else { r.release };
     if shared_owner {
         f.global_get(Global::Releasing);
-        f.op(Instruction::If(BlockType::Result(Val::I32.wasm())));
+        f.op(Instruction::If(BlockType::Result(f.ptr().wasm())));
         f.get(value);
         f.call(Sym::Inst(release));
         f.op(Instruction::Else);
@@ -4453,7 +4660,7 @@ fn take_last_count(
     }
     f.set(block);
     f.get(block);
-    f.op(Instruction::I32Eqz);
+    f.addr(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
     on_retained(f);
     f.op(Instruction::Return);
@@ -4473,19 +4680,15 @@ fn take_last_count(
 /// `h` says what the address is: any address ([`Helper::ReleaseRef`]) or
 /// a known payload start ([`Helper::ReleaseKnown`]).
 fn release_ref(m: &Module, h: &Helper) -> Func {
-    let mut f = m.func("rt:release_ref", vec![Val::I32], vec![]);
-    let block = f.local(Val::I32);
+    let mut f = m.func("rt:release_ref", vec![m.ptr()], vec![]);
+    let block = f.local(m.ptr());
     let known = *h == Helper::ReleaseKnown;
     take_last_count(&mut f, m, 0, block, known, &|_| {});
 
     // The final release already removed the block from cycle candidates.
     f.global_get(Global::Releasing);
     f.op(Instruction::If(BlockType::Empty));
-    f.get(block);
-    f.global_get(Global::ReleaseHead);
-    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-    f.get(block);
-    f.global_set(Global::ReleaseHead);
+    link_pending(&mut f, block);
     f.op(Instruction::Return);
     f.op(Instruction::End);
     // An object with no glue and no address mask (a string's bytes, a
@@ -4508,7 +4711,7 @@ fn release_ref(m: &Module, h: &Helper) -> Func {
         // engines. This indirect call runs once for the outer structure;
         // the drain still dispatches its per-object recursive glue directly.
         f.table_slot(Sym::Helper(Helper::ReleaseDrain));
-        f.call_indirect(vec![Val::I32], vec![]);
+        f.call_indirect(vec![f.ptr()], vec![]);
     } else {
         f.helper(Helper::ReleaseDrain);
     }
@@ -4523,7 +4726,7 @@ fn release_ref(m: &Module, h: &Helper) -> Func {
 /// is called directly when the descriptor names it, so that V8 can inline
 /// it here; any other glue goes through the table.
 fn release_drain(m: &Module) -> Func {
-    let mut f = m.func("rt:release_drain", vec![Val::I32], vec![]);
+    let mut f = m.func("rt:release_drain", vec![m.ptr()], vec![]);
     let (block, slot, desc) = (0, f.local(Val::I32), f.local(Val::I32));
     f.i32(1);
     f.global_set(Global::Releasing);
@@ -4536,7 +4739,7 @@ fn release_drain(m: &Module) -> Func {
     f.op(Instruction::Block(BlockType::Empty));
     // A recursive layout's mask, whose objects this loop drains one after
     // another, is tested first and runs its addresses unrolled.
-    let scratch = f.locals([Val::I32; 3]);
+    let scratch = f.locals([f.ptr(), f.ptr(), Val::I32]);
     for &mask in &m.masks.unrolled {
         f.get(slot);
         f.u32(mask);
@@ -4569,11 +4772,10 @@ fn release_drain(m: &Module) -> Func {
     }
     if m.drain_glues.is_empty() {
         f.get(block);
-        f.u32(HEADER);
-        f.op(Instruction::I32Add);
+        f.addr_add(HEADER);
         f.get(slot);
         f.sub(1);
-        f.call_indirect(vec![Val::I32], vec![]);
+        f.call_indirect(vec![f.ptr()], vec![]);
     } else {
         dispatch_glue(&mut f, &m.drain_glues, block, slot);
     }
@@ -4604,9 +4806,11 @@ fn release_drain(m: &Module) -> Func {
     }
     f.global_get(Global::ReleaseHead);
     f.op(Instruction::LocalTee(block));
+    f.addr_nonzero();
     f.op(Instruction::If(BlockType::Empty));
     f.get(block);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    unpack_link(&mut f);
     f.global_set(Global::ReleaseHead);
     f.op(Instruction::Br(1));
     f.op(Instruction::End);
@@ -4765,13 +4969,13 @@ fn count_known(
         return;
     }
     f.get(address);
-    f.op(Instruction::I32Eqz);
+    f.addr(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
     done(f, 1);
     f.op(Instruction::End);
     f.get(address);
-    f.u32(HEADER);
-    f.op(Instruction::I32Sub);
+    f.addr_const(HEADER);
+    f.addr(Instruction::I32Sub);
     f.op(Instruction::LocalTee(block));
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
     f.op(Instruction::LocalTee(count));
@@ -4802,9 +5006,32 @@ fn count_known(
 fn link_pending(f: &mut Func, block: u32) {
     f.get(block);
     f.global_get(Global::ReleaseHead);
+    pack_link(f);
     f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
     f.get(block);
     f.global_set(Global::ReleaseHead);
+}
+
+/// The block address on the stack as its count word's `u32` link. On
+/// Wasm64 the link is the address over 8, as the compressed oops of `HotSpot`
+/// shift an 8-aligned address: every block is ([`Helper::Alloc`]), so a
+/// link reaches 32 GiB, past what any engine's 64-bit memory may grow
+/// to (V8 and Wasmtime cap it at 16 GiB).
+fn pack_link(f: &mut Func) {
+    if f.target == hd_base::WasmTarget::Wasm64 {
+        f.op(Instruction::I64Const(3));
+        f.op(Instruction::I64ShrU);
+        f.op(Instruction::I32WrapI64);
+    }
+}
+
+/// [`pack_link`]'s inverse: the count word's link as a block address.
+fn unpack_link(f: &mut Func) {
+    if f.target == hd_base::WasmTarget::Wasm64 {
+        f.op(Instruction::I64ExtendI32U);
+        f.op(Instruction::I64Const(3));
+        f.op(Instruction::I64Shl);
+    }
 }
 
 /// Frees a block whose descriptor is already in `desc`. The generic drain
@@ -4843,17 +5070,15 @@ fn dispatch_glue(f: &mut Func, glues: &[Sym], block: u32, slot: u32) {
         f.op(Instruction::I32Eq);
         f.op(Instruction::If(BlockType::Empty));
         f.get(block);
-        f.u32(HEADER);
-        f.op(Instruction::I32Add);
+        f.addr_add(HEADER);
         f.call(glue.clone());
         f.op(Instruction::Br(1));
         f.op(Instruction::End);
     }
     f.get(block);
-    f.u32(HEADER);
-    f.op(Instruction::I32Add);
+    f.addr_add(HEADER);
     f.get(slot);
-    f.call_indirect(vec![Val::I32], vec![]);
+    f.call_indirect(vec![f.ptr()], vec![]);
     f.op(Instruction::End);
 }
 

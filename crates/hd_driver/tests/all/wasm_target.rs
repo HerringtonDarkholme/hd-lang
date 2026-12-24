@@ -42,3 +42,130 @@ fn usize_values_past_u32_fit_only_on_wasm64() {
     assert_eq!(codes(&store, WasmTarget::Wasm64), Vec::<String>::new());
     assert_eq!(codes(&store, WasmTarget::Wasm32), narrow);
 }
+
+/// The first validation error of each function of a Wasm64 module, by
+/// name, and the module-level error, if any: every one at once, where
+/// Wasmtime reports only the first.
+fn invalid_functions(wasm: &[u8]) -> Vec<String> {
+    use wasmparser::{FuncValidatorAllocations, Parser, Payload, Validator, WasmFeatures};
+    let mut names = hd_base::HashMap::default();
+    for payload in Parser::new(0).parse_all(wasm).flatten() {
+        if let Payload::CustomSection(c) = payload
+            && let wasmparser::KnownCustom::Name(r) = c.as_known()
+        {
+            for n in r.into_iter().flatten() {
+                if let wasmparser::Name::Function(m) = n {
+                    names.extend(
+                        m.into_iter()
+                            .flatten()
+                            .map(|f| (f.index, f.name.to_owned())),
+                    );
+                }
+            }
+        }
+    }
+    let mut validator = Validator::new_with_features(WasmFeatures::all());
+    let mut errors = Vec::new();
+    let mut index = 0;
+    for payload in Parser::new(0).parse_all(wasm) {
+        let payload = match payload {
+            Ok(p) => p,
+            Err(e) => {
+                errors.push(format!("parse: {e}"));
+                break;
+            }
+        };
+        if let Payload::ImportSection(s) = &payload {
+            let funcs = s.clone().into_imports().flatten();
+            let funcs = funcs.filter(|i| matches!(i.ty, wasmparser::TypeRef::Func(_)));
+            index = u32::try_from(funcs.count()).unwrap_or(u32::MAX);
+        }
+        if let Payload::CodeSectionEntry(body) = &payload {
+            let name = names.get(&index).cloned().unwrap_or_default();
+            index += 1;
+            match validator.code_section_entry(body) {
+                Ok(func) => {
+                    let mut v = func.into_validator(FuncValidatorAllocations::default());
+                    if let Err(e) = v.validate(body) {
+                        errors.push(format!("{name}: {e}"));
+                    }
+                }
+                Err(e) => errors.push(format!("{name}: {e}")),
+            }
+            continue;
+        }
+        if let Err(e) = validator.payload(&payload) {
+            errors.push(format!("module: {e}"));
+            break;
+        }
+    }
+    errors
+}
+
+/// Builds `src` as module `main` of package `app` for Wasm64 at `level`
+/// toward `goal`, and gives its module's invalid functions; with
+/// `HD_WASM64_DUMP` set, writes the module there as `{name}-{level}.wasm`.
+fn wasm64_errors(name: &str, src: &str, level: hd_driver::OptLevel, goal: &Goal) -> Vec<String> {
+    let mut sources = hd_project::MemorySources::default();
+    sources.insert("main.hd", src);
+    let store = crate::warm_store();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let packages = Packages {
+        wasm_target: WasmTarget::Wasm64,
+        level,
+        ..Packages::default()
+    };
+    let out = build_packages(&host, "app", &packages, goal);
+    assert!(!out.diags.has_errors(), "{name}: {}", out.render());
+    let wasm = out.wasm.expect("wasm");
+    if let Ok(dir) = std::env::var("HD_WASM64_DUMP") {
+        let _ = std::fs::write(format!("{dir}/{name}-{level:?}.wasm"), &wasm);
+    }
+    invalid_functions(&wasm)
+        .into_iter()
+        .map(|e| format!("{name} {level:?}: {e}"))
+        .collect()
+}
+
+/// A Wasm64 program's module is valid: its heap is a memory64, and every
+/// address, global and runtime helper has the address class.
+#[test]
+fn a_wasm64_hello_world_validates() {
+    let goal = Goal::Program {
+        entry: "main".into(),
+    };
+    let src = include_str!("programs/wasm_target/hello.hd");
+    let errors: Vec<String> = [hd_driver::OptLevel::Dev, hd_driver::OptLevel::Optimized]
+        .into_iter()
+        .flat_map(|level| wasm64_errors("hello", src, level, &goal))
+        .collect();
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+/// Each Wasm64 conformance fixture's test program validates, at both
+/// levels: the std code and the test runtime they reach.
+#[test]
+fn the_wasm64_fixtures_test_programs_validate() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/conformance/");
+    let goal = Goal::Tests {
+        module: None,
+        filter: None,
+    };
+    let mut errors = Vec::new();
+    for path in [
+        "lang/types/primitive-types/usize-width-wasm64.hd",
+        "lang/types/numeric-conversions/usize-width-u64.hd",
+        "std/num/integer-parsing/num-parse-usize-wasm64.hd",
+    ] {
+        let src = std::fs::read_to_string(format!("{root}{path}")).expect("fixture");
+        let name = path
+            .rsplit('/')
+            .next()
+            .unwrap_or(path)
+            .trim_end_matches(".hd");
+        for level in [hd_driver::OptLevel::Dev, hd_driver::OptLevel::Optimized] {
+            errors.extend(wasm64_errors(name, &src, level, &goal));
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
