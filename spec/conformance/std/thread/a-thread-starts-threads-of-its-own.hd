@@ -43,10 +43,14 @@ fn in_background() -> bool:
         _ => false
 
 fn nested_spawn() -> bool:
-    scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: spawned()).join())
+    scope(fn(s: &mut Scope) -> bool:
+        s.spawn(fn() -> bool: spawned()).join()
+    )
 
 fn nested_background() -> bool:
-    scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: in_background()).join())
+    scope(fn(s: &mut Scope) -> bool:
+        s.spawn(fn() -> bool: in_background()).join()
+    )
 
 pub fn main!() -> void $ Console + Workers:
     println("spawn ${nested_spawn()}")
