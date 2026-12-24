@@ -1,0 +1,791 @@
+## The wire form of a body: a port of `hd_tir::wire`
+## (`crates/hd_tir/src/wire.rs`, `crates/hd_tir/DESIGN.md` §4.13.11).
+## Entry-local tables (`pkg.types.wire`), the item and the kind, then the
+## columns, with each run id (item, type, type list, symbol) replaced by
+## its table row. The hashed columns come first, then the locations, then
+## the ownership passes' columns, which a checked body leaves out. The
+## bytes are the Rust writer's, byte for byte.
+##
+## Small indices take one byte, as in rustc's opaque codec: 0 to 252 is
+## the word, 253 is `NONE`, 254 leads two bytes and 255 four.
+##
+## Cost: one pass over the body's words to write or read it, and one table
+## lookup per id word.
+use std.cmp.{max, min}
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_NAMES,
+    CHOICE_IMPL,
+    CHOICE_TRAIT_VALUE,
+    ELABORATED,
+    Inlined,
+    KIND_NAMES,
+    LoanSlot,
+    ROOT_GLOBAL,
+    STORAGE_NAMES,
+    word,
+}
+use pkg.tir.tag.{
+    AWAIT,
+    CALL,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    DEFAULT_CALL,
+    HOLE,
+    ITEM_REF,
+    OPS_A,
+    OPS_B,
+    OP_BLOCKS,
+    OP_PLACE,
+    OP_RECORD,
+    OP_VALUES,
+    PROVIDER_GET,
+    TAG_NAMES,
+    WITH,
+}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
+use pkg.types.wire.{Reader, TableWriter, Tables, Writer, read_tables, reader, table_writer, writer}
+
+## What an id word of `extra` holds: a definition, a type or a type list.
+@derive(Eq)
+pub enum IdKind:
+    Def
+    Ty
+    List
+
+## Where a word that points into `extra` sits.
+enum Holder:
+    # Data word `k` of instruction `i`.
+    Data(i: usize, k: u8)
+    # A footer payload word inside a reached record.
+    Extra(at: usize)
+    # A sub-body's parameter record.
+    SubParams(s: usize)
+    # The place word of a `CellFlag`, a constant's bits.
+    Const(c: usize)
+
+# A reached span of `extra`, and the word that points at its start.
+struct Span:
+    at: Holder
+    start: usize
+    end: usize
+
+# Every reference of a body into `extra`, in first-reach order: each
+# instruction's place records, its other records and their id words, then
+# the columns that point into `extra`. The one enumeration of how a word
+# reaches a record; the remapper and the compaction both read it.
+struct Refs:
+    spans: List[Span] = []
+    ids: List[(IdKind, usize)] = []
+
+impl Refs:
+    # The record at `at`, `[len, words...]`.
+    fn record(&mut self, b: &Body, holder: Holder, at: u32) -> bool:
+        start := usize(at)
+        let .Some(len) = b.at(start) else:
+            return false
+        self.span(b, holder, start, usize(len) + 1)
+
+    # The `len` words from `start`; false when they pass the end.
+    fn span(&mut self, b: &Body, holder: Holder, start: usize, len: usize) -> bool:
+        if start > b.extra.len() || len > b.extra.len() - start:
+            return false
+        self.spans.push(Span { at: holder, start, end: start + len })
+        true
+
+    fn id(&mut self, kind: IdKind, at: usize) -> void:
+        self.ids.push((kind, at))
+
+    # A place record and a global root's definition and type.
+    fn place(&mut self, b: &Body, holder: Holder, at: u32) -> bool:
+        if !self.record(b, holder, at):
+            return false
+        if b.at(usize(at) + 1) == .Some(ROOT_GLOBAL):
+            self.id(.Def, usize(at) + 2)
+            self.id(.Ty, usize(at) + 3)
+        true
+
+    # Instruction `i`'s references; false for a record or a tag whose
+    # references are not known.
+    fn inst(&mut self, b: &Body, i: usize) -> bool:
+        tag := b.tags[i]
+        ops := (OPS_A[usize(tag)], OPS_B[usize(tag)])
+        if ops._0 == OP_PLACE && b.a[i] & BARE_LOCAL == 0:
+            if !self.place(b, .Data(i, 0), b.a[i]):
+                return false
+        if ops._1 == OP_PLACE && b.b[i] & BARE_LOCAL == 0:
+            if !self.place(b, .Data(i, 1), b.b[i]):
+                return false
+        # `ProviderGet` and `ItemRef` keep their ids in one-word records
+        # their meta word points at.
+        if holds_record(ops._0) || tag == PROVIDER_GET || tag == ITEM_REF:
+            if b.a[i] != NONE && !self.record(b, .Data(i, 0), b.a[i]):
+                return false
+        if holds_record(ops._1) && b.b[i] != NONE:
+            if !self.record(b, .Data(i, 1), b.b[i]):
+                return false
+        match b.cell_flag_place(i):
+            .Some((c, at)) =>
+                if at & BARE_LOCAL == 0 && !self.place(b, .Const(c), at):
+                    return false
+            .None => pass
+        match (b.call_footer(i), b.call_providers(i)):
+            (.Some(footer), .Pairs(start, len)) =>
+                if len > 0:
+                    if !self.span(b, .Extra(footer + 1), usize(start), usize(len)):
+                        return false
+                    let k: usize = 0
+                    while k < usize(len):
+                        self.id(.Ty, usize(start) + k)
+                        k += 2
+            _ => pass
+        self.tag_ids(b, i)
+
+    # The id words of instruction `i`'s tag-specific records.
+    fn tag_ids(&mut self, b: &Body, i: usize) -> bool:
+        tag := b.tags[i]
+        a := usize(b.a[i])
+        w := usize(b.b[i])
+        if tag == CALL || tag == AWAIT:
+            return self.callee(b, a + 1)
+        if tag == COERCE:
+            if b.row_adaptation(i).is_some():
+                self.id(.List, w + 2)
+        else if tag == PROVIDER_GET:
+            self.id(.Ty, a + 1)
+        else if tag == WITH || tag == CONTEXT_NEW:
+            n := usize(b.at(a).unwrap_or(0))
+            for k in 0..n / 2:
+                self.id(.Ty, a + 1 + 2 * k)
+        else if tag == DEFAULT_CALL:
+            self.id(.Def, a + 1)
+            self.id(.List, a + 2)
+        else if tag == CLOSURE:
+            # A generic local function's type arguments, then the sparse
+            # enclosing ones.
+            if b.is_instantiation(i):
+                self.id(.List, w + 4)
+                if b.record_len(b.b[i]) == 5:
+                    self.id(.List, w + 5)
+        else if tag == ITEM_REF:
+            self.id(.Def, a + 1)
+            self.id(.List, w + 1)
+        tag != HOLE
+
+    # The id words of a callee record whose words start at `at`.
+    fn callee(&mut self, b: &Body, at: usize) -> bool:
+        kind := b.at(at)
+        if kind == .Some(0u32):
+            self.id(.Def, at + 1)
+            self.id(.List, at + 2)
+            return true
+        if kind != .Some(1u32):
+            return false
+        self.id(.Def, at + 1)
+        self.id(.Def, at + 2)
+        self.id(.Ty, at + 3)
+        self.id(.List, at + 4)
+        # An impl choice and a trait-value choice carry the item's id.
+        choice := b.at(at + 5)
+        if choice == .Some(CHOICE_IMPL) || choice == .Some(CHOICE_TRAIT_VALUE):
+            self.id(.Def, at + 6)
+        true
+
+fn holds_record(op: u8) -> bool:
+    op == OP_RECORD || op == OP_VALUES || op == OP_BLOCKS
+
+# Every reference of `b`, each id position once: instructions may share a
+# place record, whose ids are remapped once.
+fn references(b: &Body) -> Refs?:
+    let mut refs = Refs {}
+    for i in 0..b.len():
+        if !refs.inst(b, i):
+            return .None
+    for s in 0..b.sub_params.len():
+        # The range's length, not the record's prefix, bounds its words.
+        let (start, len) = b.sub_params[s]
+        if len > 0 && !refs.span(b, .SubParams(s), usize(start), usize(len) + 1):
+            return .None
+    let mut seen: List[bool] = List::filled(b.extra.len(), false)
+    let mut once: List[(IdKind, usize)] = List::with_capacity(refs.ids.len())
+    for id in &refs.ids:
+        at := id._1
+        if at >= seen.len():
+            return .None
+        if !seen[at]:
+            seen[at] = true
+            once.push(*id)
+    refs.ids = once
+    .Some(refs)
+
+## The id words of instruction `i`'s records, as `extra` positions;
+## `.None` for a tag the wire form does not map.
+pub fn id_words(b: &Body, i: usize) -> List[(IdKind, usize)]?:
+    let mut refs = Refs {}
+    if refs.inst(b, i): .Some(refs.ids) else: .None
+
+# `b` with only the `extra` words its references reach, laid out in
+# first-reach order, and every pointer renumbered (#1423): a rebuild
+# leaves records nothing reaches, whose ids no remapping sees. `.None`
+# when the body is already in that form.
+#
+# Spans that overlap, a record shared or a range inside one, move
+# together: sorted by start, they merge into runs, and the runs are laid
+# out by their first reach. Cost: a sort of the spans and one copy.
+fn compact(b: &Body, refs: &mut Refs) -> Body?:
+    # Every span extends the prefix reached so far or lies inside it: the
+    # words are in first-reach order already.
+    let prefix: usize = 0
+    let ordered = true
+    for s in &refs.spans:
+        if s.start > prefix:
+            ordered = false
+            break
+        prefix = max(prefix, s.end)
+    if ordered && prefix == b.extra.len():
+        return .None
+    let mut by_start: List[usize] = [for k in 0..refs.spans.len() => k]
+    by_start.sort_by_key(fn(k: &usize) -> usize: refs.spans[*k].start)
+    # The reached runs: start, end and first reach.
+    let mut runs: List[(usize, usize, usize)] = []
+    for k in &by_start:
+        start := refs.spans[*k].start
+        end := refs.spans[*k].end
+        match runs.last():
+            .Some((from, to, first)) =>
+                if start < to:
+                    last := runs.len() - 1
+                    runs[last] = (from, max(to, end), min(first, *k))
+                else:
+                    runs.push((start, end, *k))
+            .None => runs.push((start, end, *k))
+    runs.sort_by_key(fn(r: &(usize, usize, usize)) -> usize: r._2)
+    let mut offsets: List[u32] = List::filled(b.extra.len(), NONE)
+    let mut extra: List[u32] = List::with_capacity(b.extra.len())
+    for (start, end, _) in &runs:
+        for at in start..end:
+            offsets[at] = word(extra.len())
+            extra.push(b.extra[at])
+    if extra == b.extra:
+        return .None
+    let mut out = b.clone()
+    out.extra = extra
+    for k in 0..refs.ids.len():
+        let (kind, at) = refs.ids[k]
+        refs.ids[k] = (kind, usize(offsets[at]))
+    for s in &refs.spans:
+        to := offsets[s.start]
+        match s.at:
+            .Data(i, k) =>
+                if k == 0: out.a[i] = to else: out.b[i] = to
+            .Extra(at) => out.extra[usize(offsets[at])] = to
+            .SubParams(p) => out.sub_params[p] = (to, out.sub_params[p]._1)
+            .Const(c) => out.consts[c] = (out.consts[c]._0, u64(to))
+    .Some(out)
+
+fn put_word(w: &mut Writer, value: u32) -> void:
+    if value <= 252:
+        w.u8(u8(value))
+    else if value == NONE:
+        w.u8(253)
+    else if value <= 0xFFFF:
+        w.u8(254)
+        w.u8(u8(value & 0xFF))
+        w.u8(u8(value >> 8))
+    else:
+        w.u8(255)
+        w.u32(value)
+
+# A column: its byte length, then its word count and its packed words; an
+# empty one is a zero length.
+fn put_col(w: &mut Writer, words: &List[u32]) -> void:
+    if words.is_empty():
+        w.u32(0)
+        return
+    let mut col = writer()
+    col.u32(word(words.len()))
+    for v in words:
+        put_word(&mut col, *v)
+    w.blob(&col.bytes)
+
+fn put_pairs(w: &mut Writer, rows: &List[(u32, u32)]) -> void:
+    let mut words: List[u32] = List::with_capacity(2 * rows.len())
+    for (x, y) in rows:
+        words.push(x)
+        words.push(y)
+    put_col(w, &words)
+
+fn put_triples(w: &mut Writer, rows: &List[(u32, u32, u32)]) -> void:
+    let mut words: List[u32] = List::with_capacity(3 * rows.len())
+    for (x, y, z) in rows:
+        words.push(x)
+        words.push(y)
+        words.push(z)
+    put_col(w, &words)
+
+# The words of a column of `width`-word rows; `.None` when malformed.
+fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
+    bytes := r.blob()
+    if bytes.is_empty():
+        return if r.ok(): .Some([]) else: .None
+    if bytes.len() < 4:
+        return .None
+    let mut head = reader(bytes)
+    count := usize(head.u32())
+    if count > head.left() || count % width != 0:
+        return .None
+    let mut out: List[u32] = List::with_capacity(count)
+    for _ in 0..count:
+        lead := head.u8()
+        if lead == 253:
+            out.push(NONE)
+        else if lead == 254:
+            lo := u32(head.u8())
+            out.push(lo | (u32(head.u8()) << 8))
+        else if lead == 255:
+            out.push(head.u32())
+        else:
+            out.push(u32(lead))
+    if head.ok() && head.at_end(): .Some(out) else: .None
+
+fn get_pairs(r: &mut Reader) -> List[(u32, u32)]?:
+    words := get_col(r, 2)?
+    .Some([for k in 0..words.len() / 2 => (words[2 * k], words[2 * k + 1])])
+
+fn get_triples(r: &mut Reader) -> List[(u32, u32, u32)]?:
+    words := get_col(r, 3)?
+    .Some([for k in 0..words.len() / 3 => (words[3 * k], words[3 * k + 1], words[3 * k + 2])])
+
+# A column of small numbers, each below `end`.
+fn get_bytes(r: &mut Reader, end: u32) -> List[u8]?:
+    words := get_col(r, 1)?
+    let mut out: List[u8] = List::with_capacity(words.len())
+    for v in &words:
+        if *v >= end:
+            return .None
+        out.push(u8(*v))
+    .Some(out)
+
+# What a column writer has: the tables, and what they read.
+struct Enc['a]:
+    t: &'a mut TableWriter
+    pool: &'a Pool
+    paths: &'a Paths
+
+impl['a] Enc['a]:
+    fn tys(&mut self, ts: &List[u32]) -> List[u32]?:
+        let mut out: List[u32] = List::with_capacity(ts.len())
+        for t in ts:
+            out.push(self.t.ty(self.pool, self.paths, *t)?)
+        .Some(out)
+
+    # A definition, a type and two plain words, the constant bindings' row.
+    fn bindings(&mut self, rows: &List[(u32, u32, u32, u32)], range: bool) -> List[u32]?:
+        let mut out: List[u32] = List::with_capacity(4 * rows.len())
+        for (def, ty, x, y) in rows:
+            out.push(self.t.def(self.paths, def))
+            out.push(self.t.ty(self.pool, self.paths, ty)?)
+            out.push(if range && y == 0: 0 else: x)
+            out.push(y)
+        .Some(out)
+
+# Writes every column of `b`, `extra` already remapped: the length of the
+# hashed ones, or `.None` for a type that has no wire form.
+fn write_columns(b: &Body, extra: &List[u32], e: &mut Enc, w: &mut Writer) -> usize?:
+    w.u8(b.phase)
+    w.u8(if b.instance: 1 else: 0)
+    put_col(w, &b.tags.map(fn(t: &u8) -> u32: u32(*t)))
+    let mut data: List[u32] = List::with_capacity(2 * b.len())
+    for i in 0..b.len():
+        data.push(b.a[i])
+        data.push(b.b[i])
+    put_col(w, &data)
+    put_col(w, &e.tys(&b.ty)?)
+    put_col(w, extra)
+    put_col(w, &e.tys(&b.local_ty)?)
+    let mut names: List[u32] = List::with_capacity(b.local_name.len())
+    for s in &b.local_name:
+        names.push(e.t.sym(*s))
+    put_col(w, &names)
+    put_col(w, &b.local_flags.map(fn(f: &u16) -> u32: u32(*f)))
+    put_col(w, &b.sub_root)
+    # An empty range writes start 0, whatever offset a copy left in it.
+    let mut params: List[(u32, u32)] = List::with_capacity(b.sub_params.len())
+    for (start, len) in &b.sub_params:
+        params.push((if len == 0: 0 else: start, len))
+    put_pairs(w, &params)
+    put_col(w, &b.sub_flags.map(fn(f: &u8) -> u32: u32(*f)))
+    put_col(w, &b.label_inst)
+    put_col(w, &b.cap_local)
+    put_col(w, &b.cap_mode.map(fn(m: &u8) -> u32: u32(*m)))
+    w.len(b.consts.len())
+    for (ty, bits) in &b.consts:
+        w.u32(e.t.ty(e.pool, e.paths, ty)?)
+        w.u64(bits)
+    w.len(b.strings.len())
+    for s in &b.strings:
+        w.str(*s)
+    w.str(b.label)
+    put_pairs(w, &b.held_args)
+    w.len(b.loan_slots.len())
+    for slot in &b.loan_slots:
+        w.u32(slot.call)
+        w.u32(slot.arg)
+        w.u32(slot.origin)
+        w.u8(if slot.expand: 1 else: 0)
+        w.len(slot.path.len())
+        for (variant, index) in &slot.path:
+            w.u8(if variant: 1 else: 0)
+            w.u32(index)
+    put_col(w, &e.bindings(&b.const_inits, false)?)
+    put_col(w, &e.bindings(&b.const_values, true)?)
+    put_col(w, &b.const_words)
+    hashed := w.bytes.len()
+    put_col(w, &b.syn)
+    put_col(w, &b.local_syn)
+    put_pairs(w, &b.fallback)
+    write_owned(b, e, w)
+    .Some(hashed)
+
+# The ownership passes' columns, left out when all are empty; each of the
+# last five is left out when it and the later ones are.
+fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void:
+    tail := if !b.exit_empty.is_empty():
+        5
+    else if !b.exits.is_empty():
+        4
+    else if !b.exit_tree.is_empty():
+        3
+    else if !b.tail_calls.is_empty():
+        2
+    else if !b.forwarded_reads.is_empty():
+        1
+    else:
+        0
+    if (
+        tail == 0
+        && b.exit_drops.is_empty()
+        && b.storage.is_empty()
+        && b.cancel.is_empty()
+        && b.anchors.is_empty()
+        && b.inlined.is_empty()
+    ):
+        return
+    put_pairs(w, &b.exit_drops)
+    put_triples(
+        w,
+        &b.storage.map(fn(r: &(u32, u32, u8)) -> (u32, u32, u32): (r._0, r._1, u32(r._2)))
+    )
+    put_pairs(w, &b.cancel)
+    put_col(w, &b.anchors)
+    let mut frames: List[u32] = List::with_capacity(4 * b.inlined.frames.len())
+    for (first, len, callee, call) in &b.inlined.frames:
+        frames.push(first)
+        frames.push(len)
+        frames.push(e.t.def(e.paths, callee))
+        frames.push(call)
+    put_col(w, &frames)
+    put_pairs(w, &b.inlined.origins)
+    put_pairs(w, &b.inlined.shared)
+    put_triples(w, &b.inlined.captures)
+    put_pairs(w, &b.inlined.borrowed)
+    if tail >= 1:
+        put_pairs(w, &b.forwarded_reads)
+    if tail >= 2:
+        put_col(w, &b.tail_calls)
+    if tail >= 3:
+        put_triples(w, &b.exit_tree)
+    if tail >= 4:
+        put_pairs(w, &b.exits)
+    if tail >= 5:
+        put_pairs(w, &b.exit_empty)
+
+## Encodes a body, with only the `extra` records it reaches; `.None` for a
+## body whose records or types have no wire form.
+pub fn write_body(b: &Body, pool: &Pool, paths: &Paths) -> List[u8]?:
+    write_body_knowing(b, pool, paths, &[])
+
+## [`write_body`] with the types the entry's key pins, `known`: the body
+## refers to one by its position there, without writing its table again.
+pub fn write_body_knowing(b: &Body, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
+    let mut refs = references(b)?
+    match compact(b, &mut refs):
+        .Some(moved) => encode(&moved, &refs, pool, paths, known)
+        .None => encode(b, &refs, pool, paths, known)
+
+# The columns are written first, which assigns table rows in column order;
+# the bytes are the hashed length, the tables, the item and kind, then the
+# columns.
+fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
+    for i in 0..b.len():
+        # Only `RowAdapt` evidence has a wire form.
+        if b.tags[i] == COERCE && b.row_adaptation(i).is_none():
+            if b.record_len(b.b[i]) < 2 || b.extra[usize(b.b[i]) + 2] != NONE:
+                return .None
+    let mut t = table_writer()
+    t.knowing(known)
+    let mut extra = b.extra.clone()
+    for (kind, at) in &refs.ids:
+        extra[at] = match kind:
+            .Def => t.def(paths, extra[at])
+            .Ty => t.ty(pool, paths, extra[at])?
+            .List => t.list(pool, paths, extra[at])?
+    item := t.def(paths, b.item)
+    let mut columns = writer()
+    let mut e = Enc { t: &mut t, pool, paths }
+    hashed := write_columns(b, &extra, &mut e, &mut columns)?
+    let mut w = writer()
+    w.u32(0)
+    t.write(paths, &mut w)
+    w.u32(item)
+    w.u8(b.kind)
+    # The hashed prefix ends before the locations, so moving a body in its
+    # file changes node indices, not the body's hash.
+    prefix := word(w.bytes.len() - 4 + hashed)
+    for k in 0..4:
+        w.bytes[k] = u8((prefix >> u32(8 * k)) & 0xFF)
+    w.bytes.append(&mut columns.bytes)
+    .Some(replace(&mut w.bytes, []))
+
+## Decodes a body into this run's tables; `.None` when malformed, which a
+## cache entry reads as a miss.
+pub fn read_body(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Body?:
+    read_body_knowing(bytes, pool, paths, &[])
+
+## Decodes [`write_body_knowing`]'s form with this run's types in key order.
+pub fn read_body_knowing(
+    bytes: List[u8],
+    pool: &mut Pool,
+    paths: &mut Paths,
+    known: &List[u32],
+) -> Body?:
+    let mut r = reader(bytes)
+    _ := r.u32()
+    t := read_tables(&mut r, pool, paths, known)?
+    item := t.def(r.u32())?
+    kind := r.u8()
+    if usize(kind) >= KIND_NAMES.len():
+        return .None
+    let mut b = Body { item, kind }
+    if !read_columns(&mut b, &mut r, &t)? || !r.ok():
+        return .None
+    if b.a.len() != b.len() || b.ty.len() != b.len():
+        return .None
+    refs := references(&b)?
+    for (id, at) in &refs.ids:
+        row := b.extra[at]
+        b.extra[at] = match id:
+            .Def => t.def(row)?
+            .Ty => t.ty(row)?
+            .List => t.list(row)?
+    .Some(b)
+
+fn tys_of(r: &mut Reader, t: &Tables) -> List[u32]?:
+    let mut out = get_col(r, 1)?
+    for k in 0..out.len():
+        out[k] = t.ty(out[k])?
+    .Some(out)
+
+fn bindings_of(r: &mut Reader, t: &Tables) -> List[(u32, u32, u32, u32)]?:
+    words := get_col(r, 4)?
+    let mut out: List[(u32, u32, u32, u32)] = List::with_capacity(words.len() / 4)
+    for k in 0..words.len() / 4:
+        out.push(
+            (t.def(words[4 * k])?, t.ty(words[4 * k + 1])?, words[4 * k + 2], words[4 * k + 3]),
+        )
+    .Some(out)
+
+fn loan_slot(r: &mut Reader) -> LoanSlot?:
+    call := r.u32()
+    arg := r.u32()
+    origin := r.u32()
+    expand := r.u8()
+    let mut path: List[(bool, u32)] = []
+    for _ in 0..r.count():
+        step := r.u8()
+        if step > 1:
+            return .None
+        path.push((step == 1, r.u32()))
+    if expand > 1:
+        return .None
+    .Some(LoanSlot { call, arg, path, origin, expand: expand == 1 })
+
+fn read_columns(b: &mut Body, r: &mut Reader, t: &Tables) -> bool?:
+    b.phase = r.u8()
+    mark := r.u8()
+    if b.phase > ELABORATED || mark > 1:
+        return .None
+    b.instance = mark == 1
+    b.tags = get_bytes(r, word(TAG_NAMES.len()))?
+    for tag in &b.tags:
+        if TAG_NAMES[usize(*tag)].is_empty():
+            return .None
+    for (x, y) in &get_pairs(r)?:
+        b.a.push(x)
+        b.b.push(y)
+    b.ty = tys_of(r, t)?
+    b.extra = get_col(r, 1)?
+    b.local_ty = tys_of(r, t)?
+    b.local_name = get_col(r, 1)?
+    for k in 0..b.local_name.len():
+        b.local_name[k] = t.sym(b.local_name[k])?
+    for f in &get_col(r, 1)?:
+        if *f > 0xFFFF:
+            return .None
+        b.local_flags.push(u16(*f))
+    b.sub_root = get_col(r, 1)?
+    b.sub_params = get_pairs(r)?
+    b.sub_flags = get_bytes(r, 256)?
+    b.label_inst = get_col(r, 1)?
+    b.cap_local = get_col(r, 1)?
+    b.cap_mode = get_bytes(r, word(CAP_NAMES.len()))?
+    for _ in 0..r.count():
+        ty := t.ty(r.u32())?
+        b.consts.push((ty, r.u64()))
+    for _ in 0..r.count():
+        b.strings.push(r.str())
+    b.label = r.str()
+    b.held_args = get_pairs(r)?
+    for _ in 0..r.count():
+        b.loan_slots.push(loan_slot(r)?)
+    b.const_inits = bindings_of(r, t)?
+    b.const_values = bindings_of(r, t)?
+    b.const_words = get_col(r, 1)?
+    b.syn = get_col(r, 1)?
+    b.local_syn = get_col(r, 1)?
+    b.fallback = get_pairs(r)?
+    if !r.at_end():
+        read_owned(b, r, t)?
+    .Some(true)
+
+fn read_owned(b: &mut Body, r: &mut Reader, t: &Tables) -> void?:
+    b.exit_drops = get_pairs(r)?
+    for (sub, local, kind) in &get_triples(r)?:
+        if usize(kind) >= STORAGE_NAMES.len():
+            return .None
+        b.storage.push((sub, local, u8(kind)))
+    b.cancel = get_pairs(r)?
+    b.anchors = get_col(r, 1)?
+    words := get_col(r, 4)?
+    let mut frames: List[(u32, u32, u32, u32)] = List::with_capacity(words.len() / 4)
+    for k in 0..words.len() / 4:
+        frames.push((words[4 * k], words[4 * k + 1], t.def(words[4 * k + 2])?, words[4 * k + 3]))
+    b.inlined = Inlined {
+        frames,
+        origins: get_pairs(r)?,
+        shared: get_pairs(r)?,
+        captures: get_triples(r)?,
+        borrowed: get_pairs(r)?,
+    }
+    if !r.at_end():
+        b.forwarded_reads = get_pairs(r)?
+    if !r.at_end():
+        b.tail_calls = get_col(r, 1)?
+    if !r.at_end():
+        b.exit_tree = get_triples(r)?
+    if !r.at_end():
+        b.exits = get_pairs(r)?
+    if !r.at_end():
+        b.exit_empty = get_pairs(r)?
+    .Some(())
+
+# The length of the hashed prefix a body's bytes begin with, past its word.
+fn prefix_len(bytes: &List[u8]) -> usize?:
+    if bytes.len() < 4:
+        return .None
+    let n: usize = 0
+    for k in 0..4:
+        n = n | (usize(bytes[3 - k]) << usize(8 * (3 - k)))
+    if n > bytes.len() - 4: .None else: .Some(n)
+
+## The TIR hash: of the body's wire bytes before the locations, so it is a
+## function of the body's content alone.
+pub fn tir_hash(bytes: &List[u8]) -> Hash128:
+    match prefix_len(bytes):
+        .Some(n) => xxh3_128(&bytes.slice(4, 4 + n))
+        .None => xxh3_128(bytes)
+
+## The hash of all a body's wire bytes hold but its node indices, what
+## emission reads of it (#2423): `StableHasher::new("tir-content")` over
+## the prefix, length first, then what follows the two node columns.
+pub fn content_hash(bytes: &List[u8]) -> Hash128:
+    n := prefix_len(bytes).unwrap_or(0)
+    let mut w = writer()
+    w.str("tir-content")
+    w.blob(&bytes.slice(min(4, bytes.len()), min(4 + n, bytes.len())))
+    let mut r = reader(bytes.clone())
+    r.skip(4 + n)
+    _ := r.blob()
+    _ := r.blob()
+    w.bytes.append(&mut bytes.slice(r.pos(), bytes.len()))
+    xxh3_128(&w.bytes)
+
+# A body whose `extra` holds a call's callee and argument records, `lead`
+# orphaned words before them and one after.
+fn call_body(paths: &mut Paths, lead: usize) -> Body:
+    item := paths.item("app", "main", "caller")
+    callee := paths.item("app", "main", "callee")
+    let mut b = Body { item, kind: 0, sub_root: [0], sub_params: [(0, 0)], sub_flags: [0] }
+    b.extra = List::filled(lead, 77)
+    b.tags = [CALL]
+    b.a = [word(lead)]
+    b.b = [word(lead) + 4]
+    b.ty = [VOID]
+    b.syn = [70000]
+    b.extra.extend([3, 0, callee, EMPTY_LIST, 3, 0, 0, 0, 77])
+    b.strings = ["text"]
+    b
+
+tests:
+    it("packs a word in one, three or five bytes, and none past the end"):
+        for (value, size) in [
+            (0u32, 1usize),
+            (252, 1),
+            (253, 3),
+            (65535, 3),
+            (65536, 5),
+            (0xFFFFFFFE, 5),
+            (NONE, 1),
+        ]:
+            let mut w = writer()
+            put_col(&mut w, &[value])
+            assert_equal(w.bytes.len(), 8 + size)
+            assert_equal(get_col(&mut reader(w.bytes.clone()), 1), .Some([value]))
+            for end in 0..w.bytes.len():
+                assert_equal(get_col(&mut reader(w.bytes.slice(0, end)), 1), .None)
+
+    it("writes a body the same whatever words nothing reaches"):
+        let mut paths = Paths::new()
+        let mut pool = new_pool()
+        first := write_body(&call_body(&mut paths, 0), &pool, &paths).unwrap()
+        assert_equal(write_body(&call_body(&mut paths, 9), &pool, &paths).unwrap(), first.clone())
+        # Read into tables that number the paths another way.
+        let mut other = Paths::new()
+        _ := other.item("lib", "a.b", "earlier")
+        back := read_body(first.clone(), &mut pool, &mut other).unwrap()
+        assert_equal(other.display(back.extra[2]), "app/main/callee")
+        assert_equal(back.extra.len(), 8)
+        assert_equal(write_body(&back, &pool, &other).unwrap(), first.clone())
+        for end in 0..first.len():
+            assert(read_body(first.slice(0, end), &mut pool, &mut other).is_none())
+
+    it("hashes a body without its node indices"):
+        let mut paths = Paths::new()
+        pool := new_pool()
+        let mut b = call_body(&mut paths, 0)
+        at := write_body(&b, &pool, &paths).unwrap()
+        b.syn = [3]
+        moved := write_body(&b, &pool, &paths).unwrap()
+        assert(at != moved)
+        assert_equal(tir_hash(&at).hex(), tir_hash(&moved).hex())
+        assert_equal(content_hash(&at).hex(), content_hash(&moved).hex())
+        b.anchors = [1]
+        owned := write_body(&b, &pool, &paths).unwrap()
+        assert_equal(tir_hash(&owned).hex(), tir_hash(&moved).hex())
+        assert(content_hash(&owned).hex() != content_hash(&moved).hex())

@@ -89,7 +89,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "check",
         entry: "bin.check",
-        views: &["types", "unify", "solve"],
+        views: &["types", "unify", "solve", "tir-read"],
         input: Input::Interfaces,
     },
     Stage {
@@ -560,6 +560,20 @@ fn run_stage(
             }) {
                 failures.push(format!(
                     "{file} ({view}): the Rust tables do not write back: {line}\n"
+                ));
+            }
+            // A checked body reads back, and writes the bytes it was read
+            // from.
+            if let Some(line) = rust
+                .as_deref()
+                .filter(|_| *view == "tir-read")
+                .and_then(|t| {
+                    t.lines()
+                        .find(|l| *l == "malformed" || *l == "reencode differs")
+                })
+            {
+                failures.push(format!(
+                    "{file} ({view}): the Rust wire form of a body does not round trip: {line}\n"
                 ));
             }
             // A body whose goals were not recorded is not compared.
@@ -1047,6 +1061,7 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             w.str(&body.name);
             w.blob(&body.unify);
             w.blob(&body.solve);
+            w.blob(&body.tir);
         }
         let path = dir.join(format!("{name}.bin"));
         std::fs::write(&path, &w.bytes).expect("write a check input");
@@ -1259,6 +1274,12 @@ fn check_view(view: &str, bundle: &[u8]) -> String {
         let body = r.str().to_owned();
         let calls = r.blob();
         let goals = r.blob();
+        let tir = r.blob();
+        if view == "tir-read" {
+            let _ = writeln!(out, "body {body} {}", tir.len());
+            tir_read(tir, &mut out);
+            continue;
+        }
         if view == "solve" {
             // The recorded answers are the reference: a stage that solves
             // every goal as the Rust solver did prints no line for them.
@@ -1278,6 +1299,49 @@ fn check_view(view: &str, bundle: &[u8]) -> String {
         }
     }
     out
+}
+
+/// The `tir-read` view of one body's wire form (`hd_tir::wire`), as
+/// `selfhost/src/tir/view.hd` renders it: the body read into fresh
+/// tables, the verifier's findings, whether it writes back the same
+/// bytes, its two hashes, and its text form (`hd_check::render`), with
+/// fields by number. Cost: one read, one write and one print of the body.
+fn tir_read(bytes: &[u8], out: &mut String) {
+    if bytes.is_empty() {
+        out.push_str("unrecorded\n");
+        return;
+    }
+    let pool = hd_types::InternPool::new();
+    let paths = hd_intern::PathTable::new();
+    let syms = paths.symbols();
+    let Some(body) = hd_tir::wire::read_body(bytes, &pool, &paths, &syms) else {
+        out.push_str("malformed\n");
+        return;
+    };
+    for e in hd_tir::ir::verify_checked(&body) {
+        let _ = writeln!(out, "invariant {} at {}: {}", e.invariant, e.inst, e.what);
+    }
+    let again = hd_tir::wire::write_body(&body, &pool, &paths, &syms);
+    let same = again.is_ok_and(|b| b == bytes);
+    let _ = writeln!(
+        out,
+        "reencode {}",
+        if same { "identical" } else { "differs" }
+    );
+    let _ = writeln!(
+        out,
+        "hash {:032x} content {:032x}",
+        hd_tir::wire::tir_hash(bytes).0,
+        hd_tir::wire::content_hash(bytes).0
+    );
+    let known = hd_resolve::KnownItems::new(&paths);
+    let names = hd_resolve::Names {
+        pool: &pool,
+        paths: &paths,
+        syms: &syms,
+        known: &known,
+    };
+    out.push_str(&hd_check::render(&names, &body, &|_, _| None));
 }
 
 /// The wire row tags (`hd_types::wire`'s `tag`) of a type list and a row.

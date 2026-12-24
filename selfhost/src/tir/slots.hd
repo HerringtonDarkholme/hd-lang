@@ -1,0 +1,193 @@
+## What each operand word of an instruction names: a port of
+## `hd_tir::ir::slots`. One schema serves the wire form's readers, the
+## verifier and the passes, as LLVM's `TableGen` operand tables do, so
+## they agree on what a use is.
+use pkg.tir.body.{BARE_LOCAL, Body, RETURN_BORROWED, ROOT_PTR, ROOT_VALUE, Slot, has_footer, word}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CONTEXT_NEW,
+    COPY_STRUCT,
+    DEFER,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    INTRINSIC,
+    LOAN_END,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OPS_A,
+    OPS_B,
+    OP_BLOCK,
+    OP_BLOCKS,
+    OP_INST,
+    OP_PLACE,
+    OP_VALUE,
+    OP_VALUES,
+    RETURN,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    WITH,
+}
+use pkg.types.intern.NONE
+
+## Where an operand word sits: a data word (0 or 1) of the instruction, or
+## a word of `extra`.
+pub enum Loc:
+    Data(k: u8)
+    Extra(at: usize)
+
+pub struct Operand:
+    pub at: Loc
+    pub value: u32
+    pub slot: Slot
+
+# The slots of one data word (`Layout`).
+enum Layout:
+    # A word that names no operand, or a record of ids.
+    Opaque
+    # The word itself.
+    One(Slot)
+    # A place word's value root.
+    Place(Slot)
+    # A record, each word the same.
+    Each(Slot)
+    # A call's arguments, then its three provider words.
+    Call
+    # A record of `(key, value)` pairs.
+    Pairs(Slot)
+    # A switch's `(key, Block)` cases, then a default or `NONE`.
+    Cases
+
+fn plain(op: u8) -> Layout:
+    if op == OP_INST:
+        return .One(.Inst)
+    if op == OP_VALUE:
+        return .One(.Lend)
+    if op == OP_BLOCK:
+        return .One(.Block)
+    if op == OP_PLACE:
+        return .Place(.Lend)
+    if op == OP_VALUES:
+        return .Each(.Lend)
+    if op == OP_BLOCKS:
+        return .Each(.Block)
+    .Opaque
+
+fn layout_a(b: &Body, i: usize) -> Layout:
+    tag := b.tags[i]
+    if tag == BLOCK:
+        return .Each(.Inst)
+    if tag == DROP || tag == LOAN_END:
+        return .Place(.Dropped)
+    # A drop flag writes its flag local, not its path's root.
+    if tag == FLAG_SET || tag == FLAG_CLEAR:
+        return .Opaque
+    if tag == RETURN:
+        return if b.b[i] == RETURN_BORROWED: .One(.Lend) else: .One(.Consume)
+    if tag == NEW_TUPLE:
+        return .One(.Consume)
+    if tag == WITH || tag == CONTEXT_NEW:
+        return .Pairs(.Provider)
+    # A defer suite sits in a metadata word.
+    if tag == DEFER:
+        return .One(.Block)
+    # A same-value coercion and `.Some(v)` take the operand's count; a row
+    # adapter and a closure's function value own what they wrap.
+    if (
+        b.same_value_coercion(i)
+        || b.row_adaptation(i).is_some()
+        || b.closure_to_fn(i)
+        || b.wraps_some(i)
+    ):
+        return .One(.Consume)
+    plain(OPS_A[usize(tag)])
+
+fn layout_b(tag: u8) -> Layout:
+    if tag == BLOCK:
+        return .One(.Tail)
+    if tag == STORE || tag == BREAK:
+        return .One(.Consume)
+    if has_footer(tag):
+        return .Call
+    if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
+        return .Each(.Consume)
+    if tag == COPY_STRUCT:
+        return .Pairs(.Consume)
+    if tag == SWITCH_TAG || tag == SWITCH_INT:
+        return .Cases
+    # An intrinsic lends its operands.
+    if tag == INTRINSIC:
+        return .Each(.Lend)
+    plain(OPS_B[usize(tag)])
+
+fn put(b: &Body, at: usize, slot: Slot, out: &mut List[Operand]) -> void:
+    match b.at(at):
+        .Some(value) => out.push(Operand { at: .Extra(at), value, slot })
+        .None => pass
+
+fn walk(b: &Body, i: usize, k: u8, layout: Layout, out: &mut List[Operand]) -> void:
+    w := if k == 0: b.a[i] else: b.b[i]
+    if w == NONE:
+        return
+    rec := usize(w) + 1
+    match layout:
+        .Opaque => pass
+        .One(slot) => out.push(Operand { at: .Data(k), value: w, slot })
+        .Place(slot) =>
+            if w & BARE_LOCAL == 0:
+                root := b.at(rec)
+                if root == .Some(ROOT_VALUE) || root == .Some(ROOT_PTR):
+                    put(b, rec + 1, slot, out)
+        .Each(slot) =>
+            for x in 0..usize(b.at(usize(w)).unwrap_or(0)):
+                put(b, rec + x, slot, out)
+        .Pairs(slot) =>
+            let x: usize = 1
+            while x < usize(b.at(usize(w)).unwrap_or(0)):
+                put(b, rec + x, slot, out)
+                x += 2
+        .Cases =>
+            n := usize(b.at(usize(w)).unwrap_or(0))
+            let x: usize = 1
+            while x < n:
+                put(b, rec + x, .Block, out)
+                x += 2
+            if n % 2 == 1:
+                put(b, rec + n - 1, .Block, out)
+        .Call =>
+            let .Some(footer) = b.call_footer(i) else:
+                return
+            for x in 0..footer - rec:
+                put(b, rec + x, .Arg(word(x)), out)
+            match b.call_providers(i):
+                .Pairs(start, len) =>
+                    let y: u32 = 1
+                    while y < len:
+                        put(b, usize(start) + usize(y), .ProviderRef, out)
+                        y += 2
+                .Context(_) => put(b, footer + 1, .Provider, out)
+                .None => pass
+
+## The operand slots of instruction `i` in emission order, onto `out`,
+## which is emptied first: data word `a`'s before `b`'s, but a tuple's
+## elements before its first operand. Constants included.
+## Cost: its operands.
+pub fn slots(b: &Body, i: usize, out: &mut List[Operand]) -> void:
+    out.clear()
+    tag := b.tags[i]
+    if tag == NEW_TUPLE:
+        walk(b, i, 1, layout_b(tag), out)
+        walk(b, i, 0, layout_a(b, i), out)
+    else:
+        walk(b, i, 0, layout_a(b, i), out)
+        walk(b, i, 1, layout_b(tag), out)
+
+## The blocks instruction `i` runs, in slot order, onto `out`.
+pub fn for_blocks(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[u32]) -> void:
+    slots(b, i, scratch)
+    for s in scratch:
+        if s.slot.is_block() && b.tags.get(usize(s.value)) == .Some(BLOCK):
+            out.push(s.value)

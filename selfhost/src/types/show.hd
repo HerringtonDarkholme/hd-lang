@@ -1,0 +1,420 @@
+## Types as a user reads them: a port of `hd_resolve::iface`'s `Shower`
+## (`crates/hd_resolve/src/iface.rs`). Items print by name and parameters
+## as they are written; a message cuts a long type as rustc's
+## `type_length_limit` printing does, and a document prints it whole.
+##
+## Cost: the shown text, plus one step per constructor still open and per
+## sibling skipped after a cut, whatever the type's expanded size; a full
+## print is the expanded size.
+use std.cmp.min
+use std.convert.TryFrom
+use std.mem.replace
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{
+    ConstValue,
+    EMPTY_LIST,
+    EMPTY_ROW,
+    PRIM_NAMES,
+    Pool,
+    REST,
+    TUPLE,
+    TyData,
+    VOID,
+    is_unsigned,
+}
+
+## Bytes past which a type a message names is cut (`SHOWN_TYPE_BYTES`).
+pub let SHOWN_TYPE_BYTES: usize = 100
+## Constructors a type a message names shows on one path.
+pub let SHOWN_TYPE_DEPTH: u32 = 8
+## What stands for the part of a type a message leaves out. A rest element
+## is written `T...`, so a bare `...` names no type.
+pub let ELIDED: string = "..."
+
+let NO_LIMIT: usize = 0xFFFFFFFF
+
+## How types print: the tables they are in, the items with a spelling of
+## their own, and what a message shows.
+pub struct Shower['a]:
+    pub pool: &'a mut Pool
+    pub paths: &'a Paths
+    ## `std.core.Option`, whose application prints `T?`.
+    pub option: u32
+    ## The owner of alias parameters, and the alias whose names they take
+    ## in this message, or `NONE`.
+    pub alias_params: u32 = NONE
+    pub shown_alias: u32 = NONE
+    ## Whether function types show their rows.
+    pub rows: bool = false
+    ## Whether items print with their module.
+    pub qualified: bool = false
+    ## Whether an opaque type's bound prints short under `qualified`.
+    pub short_opaque_paths: bool = false
+    pub limit: usize = NO_LIMIT
+    pub max_depth: u32 = 0xFFFFFFFF
+    out: List[string] = []
+    len: usize = 0
+    # Set once the text reached `limit`: what follows is left out, but for
+    # the closing brackets of the constructors still open.
+    cut: bool = false
+
+## A printer that cuts a type at `limit` bytes only, without rows
+## (`show_ty_within`): for a dump, which prints one type for each row and
+## must stay linear in the rows.
+pub fn within['a](pool: &'a mut Pool, paths: &'a Paths, option: u32, limit: usize) -> Shower['a]:
+    Shower { pool, paths, option, limit }
+
+# The lifetime marks still to print, one per local reference slot left, in
+# order; past the end no slot has one.
+struct Marks:
+    items: List[string] = []
+    at: usize = 0
+
+impl Marks:
+    fn next(&mut self) -> string:
+        self.at += 1
+        self.items.get(self.at - 1).unwrap_or("")
+
+impl['a] Shower['a]:
+    ## The text of `t`.
+    pub fn show(&mut self, t: u32) -> string:
+        self.out.clear()
+        self.len = 0
+        self.cut = false
+        let mut none = Marks {}
+        self.ty(t, 0, &mut none)
+        self.out.join("")
+
+    # Writes `s`, or `...` in its place and the cut when it does not fit: a
+    # name is shown whole or not at all.
+    fn put(&mut self, s: string) -> void:
+        if self.cut:
+            return
+        if s.len() <= self.limit - min(self.limit, self.len):
+            self.close(s)
+        else:
+            self.close(ELIDED)
+            self.cut = true
+
+    # A separator before a part, past the limit if need be, so a cut reads
+    # `a, ...` and never `a...`.
+    fn sep(&mut self, s: string) -> void:
+        if !self.cut:
+            self.close(s)
+
+    # Text that is written even after the cut.
+    fn close(&mut self, s: string) -> void:
+        self.len += s.len()
+        self.out.push(s)
+
+    # `t` as text of its own, in the room left here, and whether it was
+    # cut: a part that is transformed before it is written.
+    fn render(&mut self, t: u32, depth: u32, rows: bool) -> (string, bool):
+        out := replace(&mut self.out, [])
+        len := replace(&mut self.len, 0)
+        limit := self.limit
+        shown_rows := self.rows
+        was_cut := replace(&mut self.cut, false)
+        self.limit = limit - min(limit, len)
+        self.rows = rows
+        let mut none = Marks {}
+        self.ty(t, depth, &mut none)
+        text := replace(&mut self.out, out).join("")
+        cut := self.cut
+        self.len = len
+        self.limit = limit
+        self.rows = shown_rows
+        self.cut = was_cut
+        (text, cut)
+
+    fn put_rendered(&mut self, part: (string, bool)) -> void:
+        self.put(part._0)
+        self.cut = self.cut || part._1
+
+    fn seg(&mut self, d: u32) -> void:
+        name := self.paths.segment(d)
+        if !self.qualified:
+            self.put(name)
+            return
+        let mut segs: List[string] = [name]
+        let at = self.paths.def_module(d)
+        while at != NONE:
+            segs.push(self.paths.segment(at))
+            at = self.paths.parent(at)
+        segs.reverse()
+        self.put(segs.join("."))
+
+    # A parameter as it is written (`T`), or by position where no
+    # declaration was recorded.
+    fn param(&self, owner: u32, index: u16) -> string:
+        let of = owner
+        if owner == self.alias_params && self.shown_alias != NONE:
+            of = self.shown_alias
+        self.paths.param_name(of, index).unwrap_or("${self.paths.segment(of)}#$index")
+
+    fn list(&mut self, items: &List[u32], depth: u32, marks: &mut Marks) -> void:
+        for k in 0..items.len():
+            if self.cut:
+                return
+            if k > 0:
+                self.sep(", ")
+            self.ty(items[k], depth, marks)
+
+    fn is_sum(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(.Sum, _) => true
+            _ => false
+
+    # Whether `t` is written `fn(...) -> T`, which takes what follows it
+    # into its result.
+    fn is_fn_sugar(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Fn(_, _, _, _, inputs, _) => inputs != TUPLE
+            _ => false
+
+    fn grouped(&mut self, group: bool, t: u32, depth: u32, marks: &mut Marks) -> void:
+        if group:
+            self.put("(")
+            self.ty(t, depth, marks)
+            self.close(")")
+        else:
+            self.ty(t, depth, marks)
+
+    # Whether `t` is written as one name, with no part below it.
+    fn is_atom(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(.Declared(_), args) => args == EMPTY_LIST
+            .Adt(.Sum, args) => args == EMPTY_LIST
+            .TraitValue(_, args, _) => args == EMPTY_LIST
+            .Prim(_) => true
+            .Never => true
+            .Poison => true
+            .Const(_) => true
+            .Param(_, _) => true
+            .Infer(_) => true
+            .Canon(_) => true
+            _ => false
+
+    # Whether `t` is the argument of a lifetime parameter, which is not
+    # shown (`is_lifetime_arg`).
+    fn is_lifetime(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Ref(inner, mutable, counted) => inner == VOID && !mutable && !counted
+            _ => false
+
+    # An item applied to its type arguments.
+    fn applied(&mut self, def: u32, args: u32, depth: u32, marks: &mut Marks) -> void:
+        self.seg(def)
+        let mut shown = self.pool.list_items(args)
+        shown.retain(fn(x: &u32) -> bool: !self.is_lifetime(*x))
+        if !shown.is_empty():
+            self.put("[")
+            self.list(&shown, depth, marks)
+            self.close("]")
+
+    # Writes `t`, `depth` constructors below the printed type's root.
+    fn ty(&mut self, t: u32, depth: u32, marks: &mut Marks) -> void:
+        if self.cut:
+            return
+        if depth >= self.max_depth && !self.is_atom(t):
+            self.put(ELIDED)
+            return
+        d := depth + 1
+        let mut none = Marks {}
+        match self.pool.get(t):
+            .Prim(p) => self.put(PRIM_NAMES[usize(p)])
+            .Never => self.put("never")
+            .Poison => self.put("_")
+            .Const(v) => self.put(const_literal(self.paths, &v))
+            .Adt(.Declared(def), args) =>
+                match self.pool.sole_arg(t, self.option):
+                    # `Option[T]` is spelled `T?`, after a reference access
+                    # type: a function or union inside is grouped.
+                    .Some(inner) =>
+                        group := self.is_sum(inner) || self.is_fn_sugar(inner)
+                        self.grouped(group, inner, d, marks)
+                        self.put("?")
+                    .None => self.applied(def, args, d, marks)
+            .TraitValue(def, args, _) => self.applied(def, args, d, marks)
+            .Adt(.Sum, args) =>
+                members := self.pool.list_items(args)
+                for k in 0..members.len():
+                    if self.cut:
+                        break
+                    if k > 0:
+                        self.sep(" | ")
+                    group := self.is_sum(members[k]) || self.is_fn_sugar(members[k])
+                    self.grouped(group, members[k], d, marks)
+            .Adt(.Product(_), _) => self.tuple(t, d, marks)
+            # A closure's own type has no spelling: its signature, marked.
+            .Closure(_, _, _, sig, _, _) =>
+                self.put("closure ")
+                self.ty(sig, d, &mut none)
+            .Ref(inner, mutable, counted) => self.reference(inner, mutable, counted, d, marks)
+            # Inputs of an arity not known here have no sugar form.
+            .Fn(params, result, row, suspends, inputs, _) if inputs == TUPLE =>
+                self.put(if suspends: "SuspendFn[" else: "Fn[")
+                self.list(&self.pool.list_items(params), d, &mut none)
+                self.put(", ")
+                self.ty(result, d, &mut none)
+                self.put(", ")
+                self.row(row, d)
+                self.close("]")
+            .Fn(params, result, row, suspends, inputs, deps) =>
+                let mut own = lifetime_marks(self.pool, t, params, result, deps)
+                self.put(if suspends: "fn!(" else: "fn(")
+                self.list(&self.pool.list_items(params), d, &mut own)
+                if inputs == REST:
+                    self.put("...")
+                self.close(")")
+                self.put(" -> ")
+                # A requirement clause after a function result belongs to
+                # the result (`grammar.type.row-owner`): group it.
+                shows_row := self.rows && row != EMPTY_ROW
+                self.grouped(shows_row && self.is_fn_sugar(result), result, d, &mut own)
+                if shows_row:
+                    self.put(" ")
+                    self.row(row, d)
+            .Opaque(owner, _, _, args, bound) =>
+                self.put("impl ")
+                qualified := self.qualified
+                if self.short_opaque_paths:
+                    self.qualified = false
+                shown := self.render(bound, d, self.rows)
+                self.put_rendered(shown)
+                if qualified:
+                    self.put(" returned by ")
+                    self.seg(owner)
+                    self.put("[")
+                    self.list(&self.pool.list_items(args), d, marks)
+                    self.close("]")
+                self.qualified = qualified
+            .Param(owner, index) => self.put(self.param(owner, index))
+            .Assoc(assoc, _, self_ty, _) =>
+                self.ty(self_ty, d, &mut none)
+                self.put("::")
+                self.seg(assoc)
+            .Infer(_) => self.put("?")
+            .Canon(_) => self.put("?")
+            .Row(r) => self.row(r, d)
+            .Context(r) =>
+                self.put("\$.Context[")
+                self.row(r, d)
+                self.close("]")
+
+    # A one-element tuple keeps its trailing comma, a rest element alone
+    # included: `(T)` is a grouped `T`.
+    fn tuple(&mut self, t: u32, d: u32, marks: &mut Marks) -> void:
+        let (elems, rest) = self.pool.product_parts(t).unwrap_or(([], NONE))
+        self.put("(")
+        self.list(&elems, d, marks)
+        let n = elems.len()
+        if rest != NONE:
+            if n > 0:
+                self.put(", ")
+            self.ty(rest, d, marks)
+            self.put("...")
+            n += 1
+        if n == 1:
+            self.put(",")
+        self.close(")")
+
+    fn reference(
+        &mut self,
+        inner: u32,
+        mutable: bool,
+        counted: bool,
+        d: u32,
+        marks: &mut Marks,
+    ) -> void:
+        mark := if counted: "" else: marks.next()
+        self.put(if counted: "*" else: "&")
+        if mark != "":
+            self.put("'$mark ")
+        if mutable:
+            self.put("mut ")
+        # An optional, union or function referent is grouped, and so is a
+        # reference, except a counted one under a local one (`&*T`).
+        group := match self.pool.get(inner):
+            .Adt(.Sum, _) => true
+            .Ref(_, _, c) => counted || !c
+            .Adt(_, _) => self.pool.sole_arg(inner, self.option).is_some()
+            .TraitValue(_, _, _) =>
+                self.put("dyn ")
+                false
+            _ => self.is_fn_sugar(inner)
+        self.grouped(group, inner, d, marks)
+
+    # A row as a user reads it, after `$`: its keys in text order, not
+    # interning order, then its row parameters.
+    fn row(&mut self, r: u32, depth: u32) -> void:
+        row := self.pool.row_data(r)
+        if row.keys.is_empty() && row.params.is_empty():
+            self.put("\$()")
+            return
+        let mut parts: List[(string, bool)] = []
+        for k in &row.keys:
+            parts.push(self.render(*k, depth, false))
+        parts.sort_by_key(fn(p: &(string, bool)) -> string: p._0)
+        let mut params = [for p in &row.params => self.param(p.owner, p.index)]
+        params.sort()
+        for p in params:
+            parts.push((p, false))
+        self.put("\$ ")
+        for k in 0..parts.len():
+            if k > 0:
+                self.sep(" + ")
+            self.put_rendered(parts[k])
+
+# The lifetime marks of a function type's reference slots, inputs then
+# result (`fn.type.lifetime.identity`): none when elision gives its map,
+# else a name for each slot that shares a lifetime.
+fn lifetime_marks(pool: &mut Pool, t: u32, params: u32, result: u32, deps: u32) -> Marks:
+    let .Some((ins, outs)) = pool.fn_ty_deps(t) else:
+        return Marks {}
+    if outs.is_empty():
+        return Marks {}
+    inputs := pool.list_items(params)
+    if pool.fn_deps_written(&inputs, result, &[]) == deps:
+        return Marks {}
+    let mut first: Map[u32, usize] = {}
+    let mut items: List[string] = List::with_capacity(ins.len() + outs.len())
+    for k in 0..ins.len() + outs.len():
+        lifetime := if k < ins.len(): ins[k] else: outs[k - ins.len()]
+        at := items.len()
+        earlier := *first.get_or_insert(lifetime, at)
+        let name = ""
+        if earlier != at && lifetime != 0:
+            letter := (lifetime - 1) % 26
+            name = "abcdefghijklmnopqrstuvwxyz".slice(usize(letter), usize(letter) + 1)
+        if earlier != at:
+            items[earlier] = name
+        items.push(name)
+    Marks { items }
+
+## A const argument as it is written (`ConstValue::literal`).
+pub fn const_literal(paths: &Paths, v: &ConstValue) -> string:
+    match v:
+        .Int(prim, bits) =>
+            if is_unsigned(prim): "$bits" else: signed(bits)
+        .Bool(b) => "$b"
+        .Char(c) => "'${escape(char::try_from(c).unwrap_or('\0'), '\'')}'"
+        .Str(p) => "\"${[for c in paths.segment(p).chars() => escape(c, '"')].join("")}\""
+
+# `bits` as a two's complement number.
+fn signed(bits: u64) -> string:
+    if bits >> 63u64 == 0:
+        return "$bits"
+    "-${(bits ^ 0xFFFFFFFFFFFFFFFF).wrapping_add(1)}"
+
+fn escape(c: char, quote: char) -> string:
+    match c:
+        '\\' => "\\\\"
+        '\n' => "\\n"
+        '\r' => "\\r"
+        '\t' => "\\t"
+        '\0' => "\\0"
+        '$' if quote == '"' => "\\\$"
+        _ if c == quote => "\\$c"
+        _ if c.is_control() => "\\u{${c.to_u32().to_radix(16)}}"
+        _ => "$c"
