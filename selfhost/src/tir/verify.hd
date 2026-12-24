@@ -1,0 +1,651 @@
+## The verifier of a checked body: a port of `hd_tir::ir::verify_checked`
+## (`crates/hd_tir/DESIGN.md` §4.13.11 "Invariants"). Each finding names
+## the invariant and the instruction, and one run reports them all, as
+## LLVM's verifier and rustc's MIR validator do.
+##
+## Cost: a constant number of passes over the instructions and their
+## operands, and one walk of each cleanup suite. Suites nest no deeper
+## than the source's blocks, so the walks together stay linear.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_FRAME,
+    CAP_SHARED,
+    CHECKED,
+    GENERATED_PIECE,
+    LOWERED,
+    READ_BORROW,
+    REF_FRAME,
+    REF_LENT,
+    REF_MUT,
+    REF_TAKES,
+    has_footer,
+    is_call,
+    is_const,
+    takes_call_loans,
+    word,
+}
+use pkg.tir.slots.{Operand, for_blocks, slots}
+use pkg.tir.tag.{
+    ANY_ARITY,
+    BLOCK,
+    BOX,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    CONTINUE,
+    C_ROW_ADAPT,
+    DEFAULT_CALL,
+    DEFER,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    HOLE,
+    INTRINSIC,
+    INTRINSIC_OPS,
+    I_TAG_MAP,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    OPS_A,
+    OPS_B,
+    OP_INST,
+    OP_LABEL,
+    OP_PLACE,
+    OP_VALUE,
+    OP_VALUES,
+    POISON,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    TAG_NAMES,
+    VECTOR,
+    VEC_ARITY,
+    VEC_KEYS,
+    V_CONST,
+    V_JOIN,
+}
+use pkg.tir.wire.id_words
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, POISON as POISON_TY, U64, is_local}
+
+## A finding: the invariant's number and the instruction, or `NONE`.
+pub struct VerifyError:
+    pub invariant: u8
+    pub inst: u32
+    pub what: string
+
+# The verifier's state: its findings, and buffers its walks reuse.
+struct Verifier['a]:
+    b: &'a Body
+    errs: List[VerifyError] = []
+    ops: List[Operand] = []
+    suites: Suites = Suites {}
+
+## Verifies a checked body, or a lowered one built with its counts stated.
+pub fn verify_checked(b: &Body) -> List[VerifyError]:
+    let mut v = Verifier { b }
+    v.structure()
+    if b.phase != LOWERED:
+        v.no_ownership()
+    for i in 0..b.len():
+        v.checked(i)
+    v.errs
+
+fn tag_name(t: u8) -> string:
+    TAG_NAMES[usize(t)]
+
+impl['a] Verifier['a]:
+    fn err(&mut self, invariant: u8, inst: u32, what: string) -> void:
+        self.errs.push(VerifyError { invariant, inst, what })
+
+    # The rules of single instructions that only a checked body holds.
+    fn checked(&mut self, i: usize) -> void:
+        b := self.b
+        tag := b.tags[i]
+        if tag == INTRINSIC:
+            op := b.a[i] & 0x7FFFFFFF
+            if usize(op) >= INTRINSIC_OPS.len():
+                self.err(9, word(i), "unknown intrinsic ${b.a[i]}")
+            else if op == I_TAG_MAP && !tag_map_ok(b, b.b[i]):
+                self.err(9, word(i), "malformed internal tag map")
+        else if tag == SWITCH_INT:
+            n := b.record_len(b.b[i])
+            if n == 0 || b.extra[usize(b.b[i]) + n] == NONE:
+                self.err(11, word(i), "SwitchInt without a default")
+
+    # Invariant 22: the checker's TIR has no ownership yet.
+    fn no_ownership(&mut self) -> void:
+        b := self.b
+        for i in 0..b.len():
+            tag := b.tags[i]
+            w := b.b[i]
+            what := if tag == READ && w > READ_BORROW:
+                "a `Read` of unknown mode $w"
+            else if (
+                tag == DROP
+                || tag == LOAN_END
+                || tag == RETAIN
+                || tag == RELEASE
+                || tag == FLAG_SET
+                || tag == FLAG_CLEAR
+                || tag == BOX
+            ):
+                "an ownership statement `${tag_name(tag)}` before the passes"
+            else if tag == REF && w & REF_TAKES != 0:
+                "a `Ref` that takes its local's count before the passes"
+            else if tag == REF && w & REF_FRAME != 0:
+                "a frame `Ref` before the passes"
+            else if tag == REF && w & REF_LENT != 0:
+                "a lent `Ref` before the passes"
+            else if tag == SCOPE && w == NONE:
+                "a cleanup suite's copy before the passes"
+            else:
+                continue
+            self.err(22, word(i), what)
+        if (
+            !b.forwarded_reads.is_empty()
+            || !b.tail_calls.is_empty()
+            || !b.exit_tree.is_empty()
+            || !b.exits.is_empty()
+            || !b.exit_empty.is_empty()
+        ):
+            self.err(
+                22,
+                NONE,
+                "forwarded reads, tail calls, exit chains or end notes before the ownership passes",
+            )
+        if (
+            !b.exit_drops.is_empty()
+            || !b.storage.is_empty()
+            || !b.cancel.is_empty()
+            || !b.anchors.is_empty()
+        ):
+            self.err(
+                22,
+                NONE,
+                "${b.exit_drops.len()} exit drop, ${b.storage.len()} storage, ${b.cancel.len()} cancel block and ${b.anchors.len()} anchor rows before the ownership passes",
+            )
+
+    # The invariants of every body.
+    fn structure(&mut self) -> void:
+        b := self.b
+        let mut owner: List[u32] = List::filled(b.len(), NONE)
+        for i in 0..b.len():
+            self.operands(i, &mut owner)
+        for i in 0..b.len():
+            self.relations(i)
+        for l in 0..b.label_inst.len():
+            if b.label_inst[l] == NONE:
+                self.err(5, NONE, "label $l never written")
+        for c in 0..b.cap_local.len():
+            if usize(b.cap_local[c]) >= b.local_ty.len() || c >= b.cap_mode.len():
+                self.err(10, NONE, "capture $c names no local or has no mode")
+        self.inlined()
+        # Invariant 16: each call-loan row names a call and one of its
+        # arguments or its result, by a path of whole variant steps.
+        for row in &b.loan_slots:
+            i := usize(row.call)
+            if i >= b.len() || !takes_call_loans(b.tags[i]):
+                self.err(16, row.call, "a call-loan row names no call")
+            else:
+                n := b.call_args(i).len()
+                if row.arg != NONE && usize(row.arg) >= n:
+                    self.err(16, row.call, "a call-loan row names argument ${row.arg} of $n")
+        for row in &b.loan_slots:
+            let need_field = false
+            let ok = true
+            for (variant, _) in &row.path:
+                if variant && need_field:
+                    ok = false
+                need_field = variant
+            if !ok || need_field:
+                self.err(16, row.call, "a call-loan fragment names an invalid path")
+        self.types_are_global()
+        self.constant_rows()
+
+    # The operand words of instruction `i`: in range, defined before their
+    # use, a call's footer whole, a block's members in one block.
+    fn operands(&mut self, i: usize, owner: &mut List[u32]) -> void:
+        b := self.b
+        at := word(i)
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        if tag == HOLE && a == NONE && w == NONE:
+            self.err(14, at, "reserved slot never filled")
+            return
+        if tag == VECTOR:
+            match vector_error(b, a, w):
+                .Some(what) => self.err(9, at, what)
+                .None => pass
+        self.operand(i, a, OPS_A[usize(tag)])
+        self.operand(i, w, OPS_B[usize(tag)])
+        if has_footer(tag):
+            self.call(i)
+        if (
+            tag == COERCE
+            && b.at(usize(w) + 1) == .Some(C_ROW_ADAPT)
+            && b.row_adaptation(i).is_none()
+        ):
+            self.err(4, at, "RowAdapt requires a two-word coercion record with type-list evidence")
+        if tag == BLOCK:
+            for child in &b.record(a):
+                if usize(*child) >= b.len():
+                    self.err(2, at, "block lists missing instruction $child")
+                else if owner[usize(*child)] != NONE:
+                    self.err(2, at, "instruction $child is in two blocks")
+                else:
+                    owner[usize(*child)] = at
+
+    fn operand(&mut self, i: usize, w: u32, op: u8) -> void:
+        b := self.b
+        at := word(i)
+        tag := b.tags[i]
+        if op == OP_INST:
+            if usize(w) >= b.len():
+                self.err(1, at, "count target instruction out of range")
+            else if tag == LOAN_CLOSE && b.tags[usize(w)] != LOAN_BEGIN:
+                self.err(1, at, "`LoanClose` of %$w, no `LoanBegin`")
+            else if tag == LOAN_BEGIN && w >= at:
+                self.err(1, at, "`LoanBegin` of %$w, after it")
+        else if op == OP_VALUE:
+            if w != NONE && !is_const(w) && w >= at:
+                self.err(1, at, "value %$w used before it is defined")
+        else if op == OP_VALUES:
+            # A call's arguments are checked with its footer.
+            if has_footer(tag):
+                return
+            if usize(w) >= b.extra.len():
+                self.err(1, at, "operand record out of range")
+                return
+            for v in &b.record(w):
+                if !is_const(*v) && *v >= at:
+                    self.err(1, at, "value %$v used before it is defined")
+        else if op == OP_LABEL:
+            if usize(w) >= b.label_inst.len():
+                self.err(5, at, "unknown label")
+        else if op == OP_PLACE:
+            self.place(at, w)
+
+    # A call's arguments and its three provider words.
+    fn call(&mut self, i: usize) -> void:
+        b := self.b
+        at := word(i)
+        tag := b.tags[i]
+        slots(b, i, &mut self.ops)
+        for k in 0..self.ops.len():
+            v := self.ops[k].value
+            let in_record = false
+            match self.ops[k].at:
+                .Extra(_) => in_record = true
+                .Data(_) => pass
+            if in_record && self.ops[k].slot.uses_value() && !is_const(v) && v >= at:
+                self.err(1, at, "value %$v used before it is defined")
+        w := b.b[i]
+        # Empty synthetic records have no footer.
+        if w == NONE || b.at(usize(w)).unwrap_or(0) == 0:
+            return
+        let .Some(footer) = b.call_footer(i) else:
+            self.err(8, at, "missing call provider footer")
+            return
+        kind := b.extra[footer]
+        payload := b.extra[footer + 1]
+        len := b.extra[footer + 2]
+        valid := if kind == 0:
+            # A cleared argument check sets the last word; a default call's
+            # lent arguments, or a generated piece, the middle one.
+            piece := payload ^ GENERATED_PIECE
+            (
+                (payload == 0 && len <= 1)
+                || (tag == CALL_VALUE && len == 0 && payload != 0)
+                || (tag == CALL && len == 0 && piece >= 1 && piece <= 8)
+            )
+        else if kind == 1:
+            len % 2 == 0 && u64(payload) + u64(len) <= u64(b.extra.len())
+        else:
+            kind == 2 && len == 0
+        if !valid:
+            self.err(8, at, "malformed call provider footer")
+
+    # Invariant 20: a place word decodes, names a local of the body, and
+    # its value precedes its user; a pointer root is a whole read or store.
+    fn place(&mut self, user: u32, w: u32) -> void:
+        b := self.b
+        let .Some(p) = b.decode_place(w) else:
+            self.err(20, user, "malformed place word $w")
+            return
+        let read = NONE
+        match &p.root:
+            .Local(l) =>
+                if usize(l) >= b.local_ty.len():
+                    self.err(20, user, "place ${p.text()} names no local")
+            .Global(_, _) => pass
+            .Value(v) => read = v
+            .Ptr(v) =>
+                tag := b.tags[usize(user)]
+                if !p.proj.is_empty() || (tag != READ && tag != STORE):
+                    self.err(20, user, "place ${p.text()} is no whole read or store")
+                read = v
+        if !is_const(read) && read >= user:
+            self.err(20, user, "value %$read of place ${p.text()} used before it is defined")
+
+    # What an instruction's operands say of each other.
+    fn relations(&mut self, i: usize) -> void:
+        b := self.b
+        at := word(i)
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        # Of invariant 4, what the body's own columns type: a stored value
+        # against its local, a `break` value against its target. `never`
+        # goes anywhere, and poison follows an error.
+        let want: u32? = .None
+        if tag == STORE && a & BARE_LOCAL != 0:
+            want = b.local_ty.get(usize(a & ~BARE_LOCAL))
+        else if tag == BREAK && w != NONE:
+            want = b.ty.get(usize(b.label_inst.get(usize(a)).unwrap_or(NONE)))
+        match (want, b.value_ty(w)):
+            (.Some(want), .Some(got)) =>
+                free := got == NEVER || got == POISON_TY || want == NEVER || want == POISON_TY
+                if got != want && !free:
+                    self.err(4, at, "${tag_name(tag)} value of type $got where $want is expected")
+            _ => pass
+        # Invariant 21; a malformed place is invariant 20's.
+        if tag == STORE || (tag == REF && w & REF_MUT != 0):
+            match b.decode_place(a):
+                .Some(p) =>
+                    if !p.writable():
+                        self.err(
+                            21,
+                            at,
+                            "${tag_name(tag)} into place ${p.text()}, which is not writable",
+                        )
+                .None => pass
+        if is_call(tag):
+            self.defaults(i)
+        if tag == DEFER:
+            for v in &self.suites.violations(b, at, a):
+                self.err(6, *v, "${tag_name(b.tags[usize(*v)])} inside a cleanup suite")
+
+    # Invariant 15: a default call reads the arguments before it. After
+    # ownership the call may take an argument by a whole read of that value.
+    fn defaults(&mut self, i: usize) -> void:
+        b := self.b
+        args := b.call_args(i)
+        for k in 0..args.len():
+            v := args[k]
+            if is_const(v) || b.tags.get(usize(v)) != .Some(DEFAULT_CALL):
+                continue
+            earlier := b.call_args(usize(v))
+            let same = earlier.len() == k
+            let j: usize = 0
+            while same && j < k:
+                same = earlier[j] == args[j] || reads_whole(b, args[j], earlier[j])
+                j += 1
+            if !same:
+                self.err(15, v, "argument $k of call %$i is a default over other values")
+
+    # Invariant 10, the inliner's rows.
+    fn inlined(&mut self) -> void:
+        b := self.b
+        for (sub, capture) in &b.inlined.shared:
+            mode := b.cap_mode.get(usize(capture)).unwrap_or(0)
+            if (
+                usize(sub) >= b.sub_root.len()
+                || usize(capture) >= b.cap_local.len()
+                || (mode != CAP_SHARED && mode != CAP_FRAME)
+            ):
+                self.err(10, NONE, "invalid inlined shared capture $capture in sub SubId($sub)")
+        let mut parameters: Set[u32] = Set::new()
+        for (parameter, argument) in &b.inlined.borrowed:
+            named := parameter != NONE
+            fresh := !named || parameters.insert(parameter)
+            known := if argument == NONE:
+                b.phase == CHECKED && named
+            else:
+                b.value_ty(argument).is_some()
+            if (named && usize(parameter) >= b.local_ty.len()) || !known || !fresh:
+                self.err(
+                    10,
+                    NONE,
+                    "invalid inlined borrowed parameter LocalId($parameter) <- $argument",
+                )
+        let mut snapshots: Set[u32] = Set::new()
+        for (sub, snapshot, creator) in &b.inlined.captures:
+            if (
+                usize(sub) >= b.sub_root.len()
+                || usize(snapshot) >= b.local_ty.len()
+                || creator >= snapshot
+                || !snapshots.insert(snapshot)
+            ):
+                self.err(
+                    10,
+                    NONE,
+                    "invalid inlined capture origin LocalId($snapshot) <- LocalId($creator) in SubId($sub)",
+                )
+
+    # Invariant 3: after `finish` no type is in the body-local pool.
+    fn types_are_global(&mut self) -> void:
+        b := self.b
+        for i in 0..b.ty.len():
+            if held(b.ty[i]):
+                self.err(3, word(i), "result type is body-local")
+        for l in 0..b.local_ty.len():
+            if held(b.local_ty[l]):
+                self.err(3, NONE, "local $l has a body-local type")
+        for c in 0..b.consts.len():
+            if held(b.consts[c]._0):
+                self.err(3, NONE, "constant $c has a body-local type")
+        for i in 0..b.len():
+            # A tag the wire form does not map is refused there.
+            for (kind, at) in &id_words(b, i).unwrap_or([]):
+                if kind != .Def && held(b.at(at).unwrap_or(NONE)):
+                    self.err(3, word(i), "record word $at is a body-local type")
+
+    # Invariant 12, its first half: a constant operand names a row.
+    fn constant_rows(&mut self) -> void:
+        b := self.b
+        for i in 0..b.len():
+            slots(b, i, &mut self.ops)
+            let mut missing: List[u32] = []
+            for s in &self.ops:
+                if s.slot.uses_value() && s.value != NONE && is_const(s.value):
+                    row := s.value & 0x7FFFFFFF
+                    if usize(row) >= b.consts.len():
+                        missing.push(row)
+            missing.sort()
+            missing.dedup()
+            for k in &missing:
+                self.err(12, word(i), "constant $k has no row")
+
+fn held(t: u32) -> bool:
+    t != NONE && is_local(t)
+
+# Whether value `v` is a `Read` of the whole of value `of`.
+fn reads_whole(b: &Body, v: u32, of: u32) -> bool:
+    if b.tags.get(usize(v)) != .Some(READ):
+        return false
+    match b.decode_place(b.a[usize(v)]):
+        .Some(p) =>
+            match &p.root:
+                .Value(x) => x == of && p.proj.is_empty()
+                _ => false
+        .None => false
+
+# Invariant 9 for a `Vector`: its operation decodes, it has its operand
+# count, and a constant's lanes are constants.
+fn vector_error(b: &Body, op: u32, ops: u32) -> string?:
+    v := op & 0x7FFFFFFF
+    if usize(v) >= VEC_KEYS.len():
+        return .Some("unknown vector operation $op")
+    args := b.record(ops)
+    arity := VEC_ARITY[usize(v)]
+    if arity != ANY_ARITY && args.len() != usize(arity):
+        return .Some("vector `${VEC_KEYS[usize(v)]}` with ${args.len()} operands, not $arity")
+    if v == V_JOIN && args.is_empty():
+        return .Some("a join of no pieces")
+    if v == V_CONST && (args.is_empty() || args.any(fn(r: &u32) -> bool: !is_const(*r))):
+        return .Some("a constant vector whose lanes are not all constants")
+    .None
+
+# Whether the record at `at` is a tag map (`TagMap::decode`): the enum
+# value, then `u64` constants, a plan's number and its words.
+fn tag_map_ok(b: &Body, at: u32) -> bool:
+    n := usize(b.at(usize(at)).unwrap_or(0))
+    if n < 2 || n > b.extra.len() - usize(at) - 1:
+        return false
+    words := b.record(at)
+    if b.value_ty(words[0]).is_none():
+        return false
+    let mut plan: List[u64] = []
+    for k in 1..n:
+        match b.const_of(words[k]):
+            .Some((ty, bits)) =>
+                if ty != u32(U64):
+                    return false
+                plan.push(bits)
+            .None => return false
+    args := plan.len() - 1
+    if plan[0] == 0:
+        return args == 1
+    if plan[0] == 1:
+        return args == 4 && plan[1] <= 3 && (plan[1] == 1 || plan[2] <= 0xFFFFFFFF)
+    if plan[0] == 2:
+        return args == 2
+    if plan[0] == 3:
+        width := if args == 2: plan[2] else: 0
+        return width != 0 && width <= 32 && width & (width - 1) == 0
+    plan[0] == 4 && args > 0
+
+## The walks of a body's cleanup suites. The marks are one column for the
+## whole body, each cell holding the last suite that reached it, so a
+## suite costs its own instructions and not the body's length.
+pub struct Suites:
+    # Per instruction, the `Defer` whose suite last reached it; a sub-body's
+    # root is marked in `roots` and never entered.
+    seen: List[u32] = []
+    roots: List[bool] = []
+    stack: List[u32] = []
+    ops: List[Operand] = []
+    ## How many instructions the walks have reached.
+    pub steps: usize = 0
+
+impl Suites:
+    ## The instructions of the suite `suite`, which `Defer` `at` registers,
+    ## that invariant 6 forbids, in order: a `Return`, or a `Break` or
+    ## `Continue` whose target is outside the suite. A suspension point may
+    ## stand in a suite (`flow.using.async.suite-suspends`), and a closure
+    ## there is its own body, not searched.
+    pub fn violations(&mut self, b: &Body, at: u32, suite: u32) -> List[u32]:
+        if self.seen.is_empty():
+            self.seen = List::filled(b.len(), NONE)
+            self.roots = List::filled(b.len(), false)
+            for r in &b.sub_root:
+                if usize(*r) < b.len():
+                    self.roots[usize(*r)] = true
+        let mut jumps: List[u32] = []
+        self.stack.clear()
+        self.stack.push(suite)
+        while true:
+            let .Some(x) = self.stack.pop() else:
+                break
+            i := usize(x)
+            if i >= b.len() || self.roots[i] || self.seen[i] == at:
+                continue
+            self.seen[i] = at
+            self.steps += 1
+            tag := b.tags[i]
+            if tag == RETURN || tag == BREAK || tag == CONTINUE:
+                jumps.push(x)
+            if tag == BLOCK:
+                self.stack.extend(b.record(b.a[i]))
+            for_blocks(b, i, &mut self.ops, &mut self.stack)
+        let mut out: List[u32] = []
+        for x in &jumps:
+            i := usize(*x)
+            let inside = false
+            if b.tags[i] != RETURN:
+                target := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+                inside = self.seen.get(usize(target)) == .Some(at)
+            if !inside:
+                out.push(*x)
+        out.sort()
+        out
+
+## The `Hole` and `Poison` instructions of `b`, a reserved slot never
+## filled aside. Invariant 3 allows them only in a module with errors,
+## which only the driver knows in full.
+pub fn poison_sites(b: &Body) -> List[u32]:
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        hole := b.tags[i] == HOLE && (b.a[i] != NONE || b.b[i] != NONE)
+        if hole || b.tags[i] == POISON:
+            out.push(word(i))
+    out
+
+fn add(b: &mut Body, tag: u8, a: u32, w: u32) -> u32:
+    b.tags.push(tag)
+    b.a.push(a)
+    b.b.push(w)
+    b.ty.push(NEVER)
+    word(b.tags.len() - 1)
+
+# A body of `n` cleanup suites, each a break out of the suite and a return.
+fn suites(n: usize) -> Body:
+    let mut b = Body { item: 1, kind: 0, sub_root: [NONE], label_inst: [NONE] }
+    for _ in 0..n:
+        jump := add(&mut b, BREAK, 0, NONE)
+        back := add(&mut b, RETURN, NONE, NONE)
+        list := word(b.extra.len())
+        b.extra.extend([2, jump, back])
+        block := add(&mut b, BLOCK, list, NONE)
+        _ := add(&mut b, DEFER, block, NONE)
+    b
+
+tests:
+    it("walks each cleanup suite once, whatever the body's length"):
+        for n in [100usize, 1000]:
+            b := suites(n)
+            let mut walks = Suites {}
+            for k in 0..n:
+                found := walks.violations(&b, word(4 * k + 3), b.a[4 * k + 3])
+                assert_equal(found, [word(4 * k), word(4 * k + 1)])
+            assert_equal(walks.steps, 3 * n)
+
+    it("reports each broken invariant"):
+        let mut b = Body { item: 1, kind: 0, sub_root: [2], local_ty: [2] }
+        # A read of a missing local, a read of a later value, and an
+        # instruction in two blocks.
+        b.extra = [2, 2, 1, 1, 0, 2, 0, 0]
+        b.tags = [READ, READ, BLOCK]
+        b.a = [BARE_LOCAL | 7, 0, 5]
+        b.b = [0, 9, NONE]
+        b.ty = [2, 2, 2]
+        found := [for e in verify_checked(&b) => "${e.invariant} ${e.inst}: ${e.what}"]
+        assert_equal(
+            found,
+            [
+                "20 0: place [\$7] names no local",
+                "20 1: value %1 of place [%1] used before it is defined",
+                "2 2: instruction 0 is in two blocks",
+                "22 1: a `Read` of unknown mode 9",
+            ],
+        )
+
+    it("refuses a constant with no row and a body-local type"):
+        let mut b = Body { item: 1, kind: 0, sub_root: [0] }
+        b.tags = [RETURN]
+        b.a = [0x80000004]
+        b.b = [NONE]
+        b.ty = [0x80000001]
+        found := [for e in verify_checked(&b) => "${e.invariant} ${e.inst}: ${e.what}"]
+        assert_equal(found, ["3 0: result type is body-local", "12 0: constant 4 has no row"])

@@ -1,0 +1,591 @@
+## A readable form of a checked body: a port of `hd_check::render`
+## (`crates/hd_check/src/render.rs`), which the golden tests and the stage
+## fixtures' `tir` view print. Items, types and fields print by name, so
+## the text depends on no run id; a `Block` shows its result, not the
+## list of its instructions, and an instruction no shown one reads is
+## left out.
+##
+## Cost: one pass over the body, plus the text.
+use std.cmp.min
+use std.testing.assert_equal
+use std.text.Parse
+use pkg.tir.body.{
+    Body,
+    CAP_NAMES,
+    CHOICE_NAMES,
+    Callee,
+    KIND_NAMES,
+    LOAN_RESULT,
+    LOAN_TRANSFER,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
+    L_NOT_YET,
+    L_PARAM,
+    L_READ,
+    L_SHORT,
+    L_VIEW,
+    READ_NAMES,
+    READ_USE,
+    REF_FRAME,
+    REF_LENT,
+    REF_LOCAL,
+    REF_MUT,
+    REF_PROMOTED,
+    REF_TAKES,
+    RETURN_BORROWED,
+    STORAGE_NAMES,
+    is_call,
+    is_const,
+    word,
+}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{
+    AWAIT_VALUE,
+    BLOCK,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    COERCIONS,
+    CONTEXT_NEW,
+    COPY_STRUCT,
+    C_ROW_ADAPT,
+    DEFAULT_CALL,
+    INTRINSIC,
+    INTRINSIC_OPS,
+    ITEM_REF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    OPS_A,
+    OPS_B,
+    OP_BLOCK,
+    OP_INST,
+    OP_LABEL,
+    OP_META,
+    OP_NONE,
+    OP_PLACE,
+    OP_VALUE,
+    PRIM,
+    PRIM_OPS,
+    PROVIDER_GET,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SWITCH_TAG,
+    TAG_NAMES,
+    VECTOR,
+    VEC_KEYS,
+    WITH,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{F32, F64, STRING}
+use pkg.types.show.Shower
+
+## Bytes past which a type prints cut: past any type a reader compares, and
+## a bound on a doubled type's text, which doubles at each level.
+pub let TYPE_BYTES: usize = 1000
+
+# A count record's words by name (`ir::count`).
+let COUNT_AT: List[string] = [
+    "Value",
+    "Operation",
+    "Entry",
+    "Exit",
+    "Cold",
+    "CacheRead",
+    "CacheWrite",
+    "Materialize",
+    "FrameDrop",
+]
+let COUNT_PARTS: List[string] = [
+    "",
+    "local",
+    "row",
+    "operand",
+    "child",
+    "waker",
+    "referent",
+    "captures",
+    "arguments",
+    "results",
+    "dynamic receiver",
+]
+
+# The flags a local and a `Ref` print, in order.
+let LOCAL_FLAGS: List[(u16, string)] = [
+    (L_PARAM, "param"),
+    (L_SHORT, ":="),
+    (L_READ, "read"),
+    (L_ASSIGNED, "assigned"),
+    (L_MUTATED, "mutated"),
+    (L_CAPTURED, "captured"),
+    (L_CAPTURED_ASSIGNED, "captured-assigned"),
+    (L_NOT_YET, "not-yet"),
+    (L_VIEW, "view"),
+]
+let REF_FLAGS: List[(u32, string)] = [
+    (REF_TAKES, "take"),
+    (REF_MUT, "mut"),
+    (REF_LOCAL, "local"),
+    (REF_FRAME, "frame"),
+    (REF_LENT, "lent"),
+    (REF_PROMOTED, "promoted"),
+]
+
+struct Printer['a, 'b]:
+    b: &'a Body
+    types: &'a mut Shower['b]
+    ## The name and type of field `k` of a value of type `t`, when `t` has
+    ## named fields.
+    fields: fn(u32, u32) -> (string, u32)?
+    ops: List[Operand] = []
+
+impl['a, 'b] Printer['a, 'b]:
+    fn ty(&mut self, t: u32) -> string:
+        self.types.show(t)
+
+    fn list(&mut self, l: u32, sep: string) -> string:
+        let mut out: List[string] = []
+        for t in self.types.pool.list_items(l):
+            out.push(self.ty(t))
+        out.join(sep)
+
+    fn path(&self, d: u32) -> string:
+        self.types.paths.display(d)
+
+    fn value(&mut self, w: u32) -> string:
+        if w == NONE:
+            return "-"
+        if !is_const(w):
+            return "%$w"
+        let .Some((t, bits)) = self.b.const_of(w) else:
+            return "?const"
+        if t == u32(STRING):
+            text := if bits < u64(self.b.strings.len()): self.b.strings[usize(bits)] else: "?"
+            return quoted(text)
+        # A float by its value, not its bits.
+        if t == u32(F64):
+            return "${float_text("${f64::from_bits(bits)}")}:f64"
+        if t == u32(F32):
+            low := if bits <= 0xFFFFFFFF: u32(bits) else: 0
+            return "${float_text("${f32::from_bits(low)}")}:f32"
+        "$bits:${self.ty(t)}"
+
+    fn values(&mut self, words: &List[u32], sep: string) -> string:
+        let mut out: List[string] = []
+        for w in words:
+            out.push(self.value(*w))
+        out.join(sep)
+
+    # A `Coerce` record: the kind by name, then the evidence word.
+    fn coercion(&mut self, w: u32) -> string:
+        r := self.b.record(w)
+        code := r.get(0).unwrap_or(NONE)
+        let kind = COERCIONS.get(usize(code)).unwrap_or("")
+        if kind == "":
+            kind = "?kind"
+        let shown = "-"
+        if r.len() > 1:
+            if code == C_ROW_ADAPT:
+                let mut pairs: List[string] = []
+                items := self.types.pool.list_items(r[1])
+                for k in 0..items.len() / 2:
+                    pairs.push("${self.ty(items[2 * k])} <- ${self.ty(items[2 * k + 1])}")
+                shown = pairs.join(", ")
+            else:
+                shown = self.value(r[1])
+        "[$kind $shown]"
+
+    fn field(&self, t: u32, k: u32) -> string:
+        match (self.fields)(t, k):
+            .Some((name, _)) => ".$name"
+            .None => ".$k"
+
+    # A place operand as `[*$0 .x]`: fields by name under the type each
+    # step reaches, variants by number.
+    fn place(&mut self, w: u32) -> string:
+        let .Some(p) = self.b.decode_place(w) else:
+            return "?place"
+        let at: u32? = .None
+        root := match &p.root:
+            .Local(l) =>
+                at = self.b.local_ty.get(usize(l))
+                "\$$l"
+            .Global(d, t) =>
+                at = .Some(t)
+                "@${self.path(d)}"
+            .Value(v) =>
+                at = self.b.value_ty(v)
+                self.value(v)
+            .Ptr(v) => "ptr ${self.value(v)}"
+        lead := p.lead()
+        let mut out: List[string] = ["[", "*".repeat(lead), root]
+        for k in 0..p.proj.len():
+            match &p.proj[k]:
+                .Deref =>
+                    if k >= lead:
+                        out.push(" *")
+                    at = match at:
+                        .Some(t) => .Some(self.deref_ty(t))
+                        .None => .None
+                .Field(f) =>
+                    match at:
+                        .Some(t) =>
+                            out.push(" ${self.field(t, f)}")
+                            at = match (self.fields)(t, f):
+                                .Some((_, ft)) => .Some(ft)
+                                .None => .None
+                        .None => out.push(" .$f")
+                .Variant(v) =>
+                    out.push(" as #$v")
+                    at = .None
+        out.push("]")
+        out.join("")
+
+    fn deref_ty(&self, t: u32) -> u32:
+        match self.types.pool.get(t):
+            .Ref(inner, _, _) => inner
+            _ => t
+
+    # The operands of a direct call: its callee, then its arguments.
+    fn call(&mut self, i: usize, out: &mut List[string]) -> void:
+        match self.b.callee(i):
+            .Some(.Item(def, targs)) => out.push("${self.path(def)}[${self.list(targs, ", ")}]")
+            .Some(.TraitMethod(_, method, self_ty, targs, choice, _)) =>
+                of := self.ty(self_ty)
+                args := self.list(targs, ", ")
+                via := CHOICE_NAMES[usize(choice)]
+                out.push("${self.path(method)} for $of [$args] via $via")
+            .None => out.push("?callee")
+        out.push("(${self.values(&self.b.call_args(i), ", ")})")
+
+    # `base` with each replaced field, `.name = value`.
+    fn copy_struct(&mut self, i: usize, out: &mut List[string]) -> void:
+        a := self.b.a[i]
+        out.push(self.value(a))
+        t := self.b.value_ty(a)
+        r := self.b.record(self.b.b[i])
+        let mut pairs: List[string] = []
+        let k: usize = 0
+        while k < r.len():
+            match t:
+                .Some(t) if k + 1 < r.len() =>
+                    pairs.push("${self.field(t, r[k])} = ${self.value(r[k + 1])}")
+                _ => pairs.push("?")
+            k += 2
+        out.push("[${pairs.join(", ")}]")
+
+    # A `Read` or `Ref`: `Ref mut [$0]`, `Read [*$0 .x]`, with a read mode
+    # other than the checker's `use` before the place.
+    fn access(&mut self, i: usize, out: &mut List[string]) -> void:
+        w := self.b.b[i]
+        if self.b.tags[i] == REF:
+            for (bit, name) in &REF_FLAGS:
+                if w & bit != 0:
+                    out.push(name)
+        else if w != READ_USE && usize(w) < READ_NAMES.len():
+            out.push(READ_NAMES[usize(w)])
+        out.push(self.place(self.b.a[i]))
+
+    # A count statement (`ir::count::Info`); false when its record is not
+    # one.
+    fn count(&mut self, i: usize, out: &mut List[string]) -> bool:
+        r := self.b.record(self.b.b[i])
+        if r.len() != 4 || usize(r[0]) >= COUNT_AT.len() || usize(r[1]) >= COUNT_PARTS.len():
+            return false
+        indexed := r[1] == 1 || r[1] == 3 || r[1] == 6
+        if r[3] >= 9 || (!indexed && r[2] != 0):
+            return false
+        if (r[1] == 1 || r[1] == 6) && usize(r[2]) >= self.b.local_ty.len():
+            return false
+        out.push(self.value(self.b.a[i]))
+        out.push(COUNT_AT[usize(r[0])])
+        part := COUNT_PARTS[usize(r[1])]
+        if r[1] == 3:
+            out.push("$part ${r[2]}")
+        else if indexed:
+            out.push("$part \$${r[2]}")
+        else if part != "":
+            out.push(part)
+        out.push("#${r[3]}")
+        true
+
+    # Data word `w`, the instruction's `side`th, of operand kind `op`.
+    fn operand(&mut self, i: usize, side: u8, w: u32, op: u8, out: &mut List[string]) -> void:
+        if op == OP_NONE:
+            return
+        if op == OP_VALUE || op == OP_INST || op == OP_BLOCK:
+            out.push(self.value(w))
+        else if op == OP_LABEL:
+            out.push("L$w")
+        else if op == OP_PLACE:
+            out.push(self.place(w))
+        else if op == OP_META:
+            self.meta(i, side, w, out)
+        else if w == NONE:
+            out.push("-")
+        else:
+            self.record(i, side, w, out)
+
+    fn meta(&mut self, i: usize, side: u8, w: u32, out: &mut List[string]) -> void:
+        tag := self.b.tags[i]
+        if tag == PRIM && usize(w & 0x3FFFFFFF) < PRIM_OPS.len():
+            out.push(PRIM_OPS[usize(w & 0x3FFFFFFF)])
+            nonneg_and_exact(w, out)
+        else if tag == INTRINSIC && usize(w & 0x7FFFFFFF) < INTRINSIC_OPS.len():
+            out.push(INTRINSIC_OPS[usize(w & 0x7FFFFFFF)])
+        else if tag == VECTOR && usize(w & 0x7FFFFFFF) < VEC_KEYS.len():
+            key := VEC_KEYS[usize(w & 0x7FFFFFFF)]
+            out.push(if key.starts_with("simd_"): key.slice(5, key.len()) else: key)
+            if w & 0x80000000 != 0:
+                out.push("unchecked")
+        else if side == 0 && tag == PROVIDER_GET:
+            # A provider's key type and a function value's item: ids in a
+            # one-word record, never its offset.
+            match self.b.record(w).get(0):
+                .Some(t) => out.push(self.ty(t))
+                .None => out.push("?")
+        else if side == 0 && tag == ITEM_REF:
+            match self.b.record(w).get(0):
+                .Some(d) => out.push(self.path(d))
+                .None => out.push("?item")
+        else if (tag == RETURN || tag == LOAN_CLOSE) && w == NONE:
+            pass
+        else if tag == LOAN_CLOSE && w == LOAN_TRANSFER:
+            out.push("transfer")
+        else if tag == LOAN_BEGIN && w == LOAN_RESULT:
+            out.push("result")
+        else if tag == RETURN && w == RETURN_BORROWED:
+            out.push("borrowed")
+        else:
+            out.push("#$w")
+
+    # A record operand, `w` its position.
+    fn record(&mut self, i: usize, side: u8, w: u32, out: &mut List[string]) -> void:
+        tag := self.b.tags[i]
+        if side == 1 && (tag == CALL_VALUE || tag == AWAIT_VALUE || tag == DEFAULT_CALL):
+            args := self.b.call_args(i)
+            # A stored suspension keeps its argument-free form.
+            if tag != AWAIT_VALUE || !args.is_empty():
+                out.push("[${self.values(&args, " ")}]")
+            return
+        r := self.b.record(w)
+        if tag == ITEM_REF:
+            match r.get(0):
+                .Some(l) => out.push("[${self.list(l, ", ")}]")
+                .None => out.push("[?]")
+            return
+        match self.b.cell_flag_place(i):
+            # The drop slot's place, never its offset.
+            .Some((_, at)) =>
+                out.push(self.place(at))
+                return
+            .None => pass
+        # A sub-body's header lists its captures.
+        if tag == CLOSURE:
+            return
+        if tag == COERCE:
+            out.push(self.coercion(w))
+        else if tag == DEFAULT_CALL:
+            out.push("[${self.path(r[0])} [${self.list(r[1], " ")}]]")
+        else if (tag == WITH || tag == CONTEXT_NEW) && side == 0:
+            let mut pairs: List[string] = []
+            for k in 0..r.len() / 2:
+                pairs.push("${self.ty(r[2 * k])} ${self.value(r[2 * k + 1])}")
+            out.push("[${pairs.join(" ")}]")
+        else if tag == SWITCH_TAG:
+            # Variant numbers stay numbers.
+            let mut parts: List[string] = []
+            for k in 0..r.len():
+                number := k % 2 == 0 && k + 1 < r.len()
+                parts.push(if number: "#${r[k]}" else: self.value(r[k]))
+            out.push("[${parts.join(" ")}]")
+        else:
+            out.push("[${self.values(&r, " ")}]")
+
+    fn inst(&mut self, i: usize) -> string:
+        b := self.b
+        tag := b.tags[i]
+        let mut ops: List[string] = []
+        if is_call(tag):
+            self.call(i, &mut ops)
+        else if tag == COPY_STRUCT:
+            self.copy_struct(i, &mut ops)
+        else if tag == READ || tag == REF:
+            self.access(i, &mut ops)
+        else if (tag == RETAIN || tag == RELEASE) && self.count(i, &mut ops):
+            pass
+        else if tag == BLOCK:
+            ops.push(self.value(b.b[i]))
+        else:
+            self.operand(i, 0, b.a[i], OPS_A[usize(tag)], &mut ops)
+            self.operand(i, 1, b.b[i], OPS_B[usize(tag)], &mut ops)
+        if b.tail_calls.binary_search(&word(i)).is_ok():
+            ops.push("tail")
+        "  %$i = ${TAG_NAMES[usize(tag)]} ${ops.join(" ")} : ${self.ty(b.ty[i])}\n"
+
+    # Whether each instruction is shown: a root, the last one, and what a
+    # shown one reads. Operands come before their readers, so one pass from
+    # the end finds them all.
+    fn shown(&mut self) -> List[bool]:
+        b := self.b
+        let mut read: List[bool] = List::filled(b.len(), false)
+        for r in &b.sub_root:
+            if usize(*r) < b.len():
+                read[usize(*r)] = true
+        if b.len() > 0:
+            read[b.len() - 1] = true
+        let i = b.len()
+        while i > 0:
+            i -= 1
+            if !read[i]:
+                continue
+            slots(b, i, &mut self.ops)
+            for s in &self.ops:
+                if !is_const(s.value) && usize(s.value) < b.len():
+                    read[usize(s.value)] = true
+        read
+
+    # The ownership columns of a body that has them, by sub-body.
+    fn owned(&mut self, out: &mut List[string]) -> void:
+        b := self.b
+        n := b.sub_root.len()
+        let mut drops: List[List[string]] = List::filled(n, [])
+        for (sub, local) in &b.exit_drops:
+            if usize(sub) < n:
+                drops[usize(sub)].push("\$$local")
+        for s in 0..n:
+            if !drops[s].is_empty():
+                out.push("  exit sub $s drops [${drops[s].join(" ")}]\n")
+        let mut nodes: List[List[string]] = List::filled(n, [])
+        for (sub, blk, next) in &b.exit_tree:
+            if usize(sub) < n:
+                nodes[usize(sub)].push("%$blk -> ${exit_block(b, next)}")
+        let mut entries: List[List[string]] = List::filled(n, [])
+        for (x, k) in &b.exits:
+            match b.exit_tree.get(usize(k)):
+                .Some((sub, _, _)) =>
+                    if usize(sub) < n:
+                        entries[usize(sub)].push("%$x -> ${exit_block(b, k)}")
+                .None => pass
+        for s in 0..n:
+            if !nodes[s].is_empty():
+                out.push("  exit sub $s nodes: ${nodes[s].join(", ")}\n")
+                out.push("  exit sub $s entries: ${entries[s].join(", ")}\n")
+        let mut stored: List[List[string]] = List::filled(n, [])
+        for (sub, local, kind) in &b.storage:
+            if usize(sub) < n:
+                stored[usize(sub)].push("\$$local ${STORAGE_NAMES[usize(kind)]}")
+        for s in 0..n:
+            if !stored[s].is_empty():
+                out.push("  storage sub $s: ${stored[s].join(", ")}\n")
+        for (at, blk) in &b.cancel:
+            values := [for s in b.record(b.a[usize(blk)]) => "%${b.a[usize(s)]}"]
+            if !values.is_empty():
+                out.push("  cancel %$at releases [${values.join(" ")}]\n")
+
+# A string constant in quotes: only what would break the line or the
+# quotes, and other control characters, are escaped.
+fn quoted(text: string) -> string:
+    let mut out: List[string] = ["\""]
+    for c in text.chars():
+        out.push(
+            match c:
+                '\\' => "\\\\"
+                '"' => "\\\""
+                '\n' => "\\n"
+                '\r' => "\\r"
+                '\t' => "\\t"
+                '\0' => "\\0"
+                _ if c.is_control() => "\\u{${c.to_u32().to_radix(16)}}"
+                _ => "$c"
+        )
+    out.push("\"")
+    out.join("")
+
+fn exit_block(b: &Body, k: u32) -> string:
+    match b.exit_tree.get(usize(k)):
+        .Some((_, blk, _)) => "%$blk"
+        .None => "out"
+
+fn nonneg_and_exact(w: u32, out: &mut List[string]) -> void:
+    if w & 0x80000000 != 0:
+        out.push("nonneg")
+    if w & 0x40000000 != 0:
+        out.push("exact")
+
+## One line per local, sub-body and instruction, then the ownership
+## columns when the body has them.
+pub fn render(b: &Body, types: &mut Shower, fields: fn(u32, u32) -> (string, u32)?) -> string:
+    let mut p = Printer { b, types, fields }
+    let mut out: List[string] = []
+    out.push("${p.path(b.item)} (${KIND_NAMES[usize(b.kind)]})\n")
+    for i in 0..b.local_ty.len():
+        let mut flags: List[string] = []
+        for (bit, name) in &LOCAL_FLAGS:
+            if b.local_flags[i] & bit != 0:
+                flags.push(name)
+        shown := if flags.is_empty(): "" else: " [${flags.join(" ")}]"
+        name := p.types.paths.symbols.resolve(b.local_name[i])
+        out.push("  local \$$i $name: ${p.ty(b.local_ty[i])}$shown\n")
+    let mut caps: List[string] = []
+    for c in 0..min(b.cap_local.len(), b.cap_mode.len()):
+        caps.push("\$${b.cap_local[c]} ${CAP_NAMES[usize(b.cap_mode[c])]}")
+    captures := caps.join(" ")
+    for s in 1..b.sub_root.len():
+        out.push("  sub $s root %${b.sub_root[s]} captures [$captures]\n")
+    read := p.shown()
+    for i in 0..b.len():
+        if read[i]:
+            out.push(p.inst(i))
+    p.owned(&mut out)
+    out.join("")
+
+## A float as Rust's `Debug` writes it, from hd's text of it: both print
+## the shortest digits that read back the same, but Rust takes the
+## exponent form below 1e-4 and from 1e16 on.
+pub fn float_text(text: string) -> string:
+    negative := text.starts_with("-")
+    body := if negative: text.slice(1, text.len()) else: text
+    if body == "inf" || body == "NaN" || body == "0.0":
+        return text
+    let (mantissa, power) = match body.split_once("e"):
+        .Some((m, e)) => (m, i32::parse(e).unwrap_or(0))
+        .None => (body, 0)
+    let (whole, fraction) = mantissa.split_once(".").unwrap_or((mantissa, ""))
+    let digits = "$whole$fraction"
+    # The exponent of the first digit, zeros before it left out.
+    let exponent = power + i32(whole.len()) - 1
+    while digits.starts_with("0"):
+        digits = digits.slice(1, digits.len())
+        exponent -= 1
+    while digits.ends_with("0") && digits.len() > 1:
+        digits = digits.slice(0, digits.len() - 1)
+    if exponent >= -4 && exponent < 16:
+        return text
+    sign := if negative: "-" else: ""
+    lead := digits.slice(0, 1)
+    rest := digits.slice(1, digits.len())
+    if rest == "":
+        return "$sign${lead}e$exponent"
+    "$sign$lead.${rest}e$exponent"
+
+tests:
+    it("writes a float as Rust's Debug does"):
+        for (value, text) in [
+            (1.0, "1.0"),
+            (0.1, "0.1"),
+            (0.0001, "0.0001"),
+            (0.00001, "1e-5"),
+            (1.25e-7, "1.25e-7"),
+            (1e15, "1000000000000000.0"),
+            (1e16, "1e16"),
+            (1.5e16, "1.5e16"),
+            (1.7976931348623157e308, "1.7976931348623157e308"),
+            (-0.0, "-0.0"),
+            (-5e-324, "-5e-324"),
+        ]:
+            assert_equal(float_text("$value"), text)
