@@ -3198,7 +3198,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             results,
         } => crate::boundary::handle_slot(m, inner, params, *ctx, results),
         Helper::PackageHandleRelease { module } => {
-            let mut f = m.func("rt:package_handle_release", vec![Val::I32], vec![]);
+            let mut f = m.func("rt:package_handle_release", vec![m.ptr()], vec![]);
             if !m.acyclic {
                 f.global_get(Global::Tracing);
                 f.op(Instruction::If(BlockType::Empty));

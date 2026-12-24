@@ -65,16 +65,15 @@ pub(crate) fn put_bytes(
     Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
 }
 
-/// The `length` bytes of the guest heap at `address`, or `None` past its
+/// The `length` bytes of the guest heap at `start`, or `None` past its
 /// end. A program that starts threads has a shared heap.
 pub fn heap_bytes(
     store: impl wasmtime::AsContext,
     heap: Option<&wasmtime::Extern>,
-    address: u32,
-    length: u32,
+    start: usize,
+    length: usize,
 ) -> Option<Vec<u8>> {
-    let start = usize::try_from(address).ok()?;
-    let end = start.checked_add(usize::try_from(length).ok()?)?;
+    let end = start.checked_add(length)?;
     match heap? {
         wasmtime::Extern::Memory(memory) => memory.data(&store).get(start..end).map(<[u8]>::to_vec),
         wasmtime::Extern::SharedMemory(memory) => shared_heap_bytes(memory, start, end),
