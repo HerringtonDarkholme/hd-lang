@@ -50,13 +50,15 @@ static RECORDED: Mutex<Vec<Recorded>> = Mutex::new(Vec::new());
 
 /// One body's recordings: its inference table's calls ([`Recorder`]), its
 /// solver goals ([`crate::solve_replay`]) and the wire form of its checked
-/// TIR, empty for a body that stopped before it had one.
+/// TIR, empty for a body that stopped before it had one, with what the
+/// checker's last steps made it from.
 #[derive(Clone, Debug)]
 pub struct Recorded {
     pub name: String,
     pub unify: Vec<u8>,
     pub solve: Vec<u8>,
     pub tir: Vec<u8>,
+    pub finish: Vec<u8>,
 }
 
 /// Turns body recording on or off for the bodies checked from now on.

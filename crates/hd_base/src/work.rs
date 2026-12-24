@@ -72,6 +72,7 @@ counters! {
     LexedBytes = "lexed_bytes",
     StageCalls = "stage_calls",
     StageDeclined = "stage_declined",
+    StageBodies = "stage_bodies",
     StageCopies = "stage_copies",
     StageCopiedBytes = "stage_copied_bytes",
     StageParses = "stage_parses",

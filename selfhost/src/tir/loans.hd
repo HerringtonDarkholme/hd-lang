@@ -1,0 +1,493 @@
+## Run-time pointer loans, placed as statements in the checker's body: a
+## port of `hd_tir::own::loans::place` (`docs/compiler/ownership.md`,
+## "Pointer Loans (Model A)"). A `LoanBegin` goes right after each site
+## whose loan a live value holds, and a `LoanClose` wherever the last
+## value or local holding it dies, on every path.
+##
+## The checker gives the rows: each site, and each holder (a value or a
+## local) whose lifetime region contains the site's loan. A loan is live
+## while one of its holders is, as in rustc's NLL `Borrows`. Liveness is a
+## backward walk ([`pkg.tir.flow`]), a bit for each holder: a value is
+## live from its definition to its last use, a local from a read to the
+## whole store that replaces it. At the fixed point one lexical pass
+## closes a loan at each edge from a point where it is live to one where
+## it is dead. A close at a dead point is safe: the backend's close does
+## nothing for a loan not held.
+##
+## Cost: the walk's, with `holders / 64` words a state. A close test at an
+## instruction looks at the holders it uses; one at a branch, a jump or a
+## block start reads the state's words, then each candidate's holders.
+use std.collections.Set
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    LOAN_ACTIVATE,
+    LOAN_RESULT,
+    LOAN_TRANSFER,
+    L_PARAM,
+    PROJ_DEREF,
+    ROOT_LOCAL,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.flow.{Backward, BitArena, backward, flow, row_bit}
+use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.splice.{Insert, edits}
+use pkg.tir.tag.{BREAK, CLOSURE, CONTINUE, IF, LOAN_BEGIN, LOAN_CLOSE, READ, REF, RETURN, STORE}
+use pkg.tir.topo.{Topology, csr, runs_blocks, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, NEVER, VOID}
+
+## A loan site: the instruction whose loans it takes, and its loan word.
+## `activate` is the call before which a two-phase site's shared loan
+## becomes exclusive, or `NONE`.
+pub struct Site:
+    pub at: u32
+    pub word: u32
+    pub activate: u32
+
+## A holder of a site's loan: a value, or a local.
+pub enum Holder:
+    Value(value: u32)
+    Local(local: u32)
+
+## What the checker's regions say of a body's loans: the sites, each
+## holder with the index of its site, and the returned values that carry a
+## guard.
+pub struct Loans:
+    pub sites: List[Site]
+    pub rows: List[(Holder, u32)]
+    pub transfers: Set[u32]
+
+# Where a close goes: after an instruction or before one, at a block's
+# start or its end. The kinds' order is the closes' order.
+let AFTER: u8 = 0
+let BEFORE: u8 = 1
+let START: u8 = 2
+let END: u8 = 3
+
+# A close of loan `site`; `result` when its holder is the returned value.
+@derive(Eq)
+struct Close:
+    kind: u8
+    at: u32
+    site: u32
+    result: bool
+
+struct Walk['t]:
+    topo: &'t Topology
+    sites: &'t List[Site]
+    # Each value's and each local's bit, or `NONE`.
+    vbit: List[u32]
+    lbit: List[u32]
+    # Per bit its loans, and per loan its holders' bits, in rows.
+    loans_at: List[u32]
+    loans: List[u32]
+    holders_at: List[u32]
+    holders: List[u32]
+    # The site each instruction is, or `NONE`.
+    site_of: List[u32]
+    record: bool = false
+    # The holders the instruction being walked uses, and the state after it.
+    used: List[u32] = []
+    after: List[u64] = []
+    # The state after each compound instruction, and at each block's
+    # start, until the instruction that runs the block is reached.
+    afters: Map[u32, List[u64]] = {}
+    starts: Map[u32, List[u64]] = {}
+    # The sites a live holder makes begin.
+    begun: List[bool]
+    closes: List[Close] = []
+    # Per loan, the last `close` call that tested it.
+    stamp: List[u32]
+    epoch: u32 = 0
+    scratch: List[Operand] = []
+    # Holders a close test looked at: the counted tests' work.
+    work: usize = 0
+
+# The bit of holder slot `at`, the next one when it has none.
+fn slot_bit(slots: &mut List[u32], at: u32, bits: &mut u32) -> u32?:
+    if usize(at) >= slots.len():
+        return .None
+    if slots[usize(at)] == NONE:
+        slots[usize(at)] = *bits
+        *bits += 1
+    .Some(slots[usize(at)])
+
+fn walk_of['t](b: &Body, topo: &'t Topology, loans: &'t Loans) -> (Walk['t], usize):
+    let mut vbit: List[u32] = List::filled(b.len(), NONE)
+    let mut lbit: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mut bits: u32 = 0
+    let mut by_bit: List[(u32, u32)] = List::with_capacity(loans.rows.len())
+    let mut by_site: List[(u32, u32)] = List::with_capacity(loans.rows.len())
+    for (h, s) in &loans.rows:
+        found := match h:
+            .Value(v) => slot_bit(&mut vbit, v, &mut bits)
+            .Local(l) => slot_bit(&mut lbit, l, &mut bits)
+        match found:
+            .Some(bit) =>
+                by_bit.push((bit, s))
+                by_site.push((s, bit))
+            .None => pass
+    let (loans_at, held) = csr(usize(bits), &by_bit)
+    let (holders_at, holders) = csr(loans.sites.len(), &by_site)
+    let mut site_of: List[u32] = List::filled(b.len(), NONE)
+    for k in 0..loans.sites.len():
+        at := usize(loans.sites[k].at)
+        if at < site_of.len():
+            site_of[at] = word(k)
+    n := loans.sites.len()
+    walk := Walk {
+        topo,
+        sites: &loans.sites,
+        vbit,
+        lbit,
+        loans_at,
+        loans: held,
+        holders_at,
+        holders,
+        site_of,
+        begun: List::filled(n, false),
+        stamp: List::filled(n, 0),
+    }
+    (walk, usize(bits))
+
+## Places `loans` in `b`. An error is a malformed insertion, a compiler
+## bug.
+pub fn place(b: &mut Body, loans: &Loans) -> Result[void, string]:
+    if loans.sites.is_empty():
+        return .Ok(())
+    topo := topology(b)
+    let (mut walk, bits) = walk_of(b, &topo, loans)
+    let mut s = flow(bits)
+    backward(b, &mut s, &mut walk)
+    # Nothing is live after a sub-body's end: the loans its root's tail
+    # holds end there.
+    none := List::filled(s.arena.words, 0u64)
+    for r in &b.sub_root:
+        bit := walk.vbit.get(usize(b.b[usize(*r)])).unwrap_or(NONE)
+        if bit != NONE:
+            walk.close(END, *r, &[bit], &none, bit)
+    let mut batch = edits()
+    for ed in walk.inserts(b, &loans.transfers):
+        _ := batch.insert(ed)
+    _ := batch.apply(b, &topo)?
+    .Ok(())
+
+# The local instruction `x` reads: a place rooted at it, but not a whole
+# store into it, which replaces what it holds.
+## The local that instruction `x` reads whole, if it is such a read.
+pub fn local_read(b: &Body, x: usize) -> u32?:
+    tag := b.tags[x]
+    if tag != READ && tag != REF && tag != STORE:
+        return .None
+    p := view(b, b.a[x])
+    if tag == STORE && p.whole(): .None else: p.local()
+
+fn whole_store(b: &Body, x: usize) -> u32?:
+    if b.tags[x] != STORE:
+        return .None
+    p := view(b, b.a[x])
+    if p.whole(): p.local() else: .None
+
+# The holders live in `before` but not in `after`, by bit.
+fn dropped(before: &List[u64], after: &List[u64]) -> List[u32]:
+    let mut out: List[u32] = []
+    for k in 0..before.len():
+        let w = before[k] & ~after[k]
+        let bit = word(k * 64)
+        while w != 0:
+            if w & 1 != 0:
+                out.push(bit)
+            w = w >> 1
+            bit += 1
+    out
+
+impl['t] Walk['t]:
+    # Whether a holder of loan `s` is live in `row`.
+    fn held(&mut self, s: u32, row: &List[u64]) -> bool:
+        for k in self.holders_at[usize(s)]..self.holders_at[usize(s) + 1]:
+            self.work += 1
+            if row_bit(row, self.holders[usize(k)]):
+                return true
+        false
+
+    # Closes at `at` each loan of the holders `from` that no holder in
+    # `to` keeps.
+    fn close(&mut self, kind: u8, at: u32, from: &List[u32], to: &List[u64], result: u32) -> void:
+        self.epoch += 1
+        for h in from:
+            for k in self.loans_at[usize(*h)]..self.loans_at[usize(*h) + 1]:
+                s := self.loans[usize(k)]
+                if self.stamp[usize(s)] != self.epoch:
+                    self.stamp[usize(s)] = self.epoch
+                    if !self.held(s, to):
+                        self.closes.push(Close { kind, at, site: s, result: *h == result })
+
+    fn mark(&mut self, s: &mut BitArena, live: usize, bit: u32) -> void:
+        if bit != NONE:
+            s.set(live, bit, true)
+            if self.record:
+                self.used.push(bit)
+
+    # A close's block, and its position there.
+    fn pos(&self, b: &Body, kind: u8, at: u32) -> (u32, u32):
+        i := usize(at)
+        if kind == AFTER:
+            return (self.topo.blk[i], self.topo.pos[i] + 1)
+        if kind == BEFORE:
+            return (self.topo.blk[i], self.topo.pos[i])
+        if kind == START:
+            return (at, 0)
+        (at, word(b.record_len(b.a[i])))
+
+    # Whether a close runs after a begin at its position: at a block's
+    # end, where the site is the block's last statement, and right after
+    # its site, where a return hands the new loan on. Any other close
+    # there ends the site's last run, so it goes first.
+    fn late(&self, b: &Body, c: &Close) -> bool:
+        (
+            c.kind == END
+            || self.pos(b, c.kind, c.at) == self.pos(b, AFTER, self.sites[usize(c.site)].at)
+        )
+
+    # The line of a close: that of the statement it follows or precedes,
+    # of the branch whose block it starts, or of the last statement of the
+    # block it ends.
+    fn line(&self, b: &Body, c: &Close) -> u32:
+        i := usize(c.at)
+        if c.kind == AFTER || c.kind == BEFORE:
+            return b.syn[i]
+        if c.kind == START:
+            owner := self.topo.owner[i]
+            return if owner == NONE: NONE else: b.syn[usize(owner)]
+        n := b.record_len(b.a[i])
+        if n == 0: NONE else: b.syn[usize(b.extra[usize(b.a[i]) + n])]
+
+    # The edits: each begin, its activation, and each close of a begun
+    # loan in the sub-body of its site.
+    fn inserts(&self, b: &Body, transfers: &Set[u32]) -> List[Insert]:
+        let mut closes: List[Close] = []
+        for c in &self.closes:
+            home := self.topo.sub[usize(self.sites[usize(c.site)].at)]
+            if self.begun[usize(c.site)] && self.topo.sub[usize(c.at)] == home:
+                closes.push(*c)
+        # By place, then by loan: the sorts are stable.
+        closes.sort_by_key(fn(c: &Close) -> u64:
+            u64(c.site) * 2 + (if c.result: 1 else: 0)
+        )
+        closes.sort_by_key(fn(c: &Close) -> u64: (u64(c.kind) << 32) | u64(c.at))
+        closes.dedup()
+        let mut early: List[Close] = []
+        let mut late: List[Close] = []
+        for c in &closes:
+            if self.late(b, c):
+                late.push(*c)
+            else:
+                early.push(*c)
+        # A begin is named by its edit's number.
+        let mut begins: List[u32] = List::filled(self.sites.len(), NONE)
+        let k = word(b.len() + early.len())
+        for s in 0..self.sites.len():
+            if self.begun[s]:
+                begins[s] = k
+                k += if self.sites[s].activate == NONE: 1 else: 2
+        let mut out: List[Insert] = []
+        for c in &early:
+            out.push(self.closed(b, c, &begins, transfers))
+        for s in 0..self.sites.len():
+            if !self.begun[s]:
+                continue
+            site := self.sites[s]
+            line := b.syn[usize(site.at)]
+            out.push(insert(self.pos(b, AFTER, site.at), LOAN_BEGIN, site.at, site.word, line))
+            if site.activate != NONE:
+                before := self.pos(b, BEFORE, site.activate)
+                call := b.syn[usize(site.activate)]
+                out.push(insert(before, LOAN_BEGIN, site.at, LOAN_ACTIVATE, call))
+        for c in &late:
+            out.push(self.closed(b, c, &begins, transfers))
+        out
+
+    fn closed(&self, b: &Body, c: &Close, begins: &List[u32], transfers: &Set[u32]) -> Insert:
+        returned := if c.kind == END:
+            b.b[usize(c.at)]
+        else if c.kind == BEFORE:
+            b.a[usize(c.at)]
+        else:
+            NONE
+        hands_on := c.result && c.kind != AFTER && c.kind != START && transfers.contains(&returned)
+        mode := if hands_on: LOAN_TRANSFER else: NONE
+        insert(self.pos(b, c.kind, c.at), LOAN_CLOSE, begins[usize(c.site)], mode, self.line(b, c))
+
+fn insert(at: (u32, u32), tag: u8, a: u32, b: u32, syn: u32) -> Insert:
+    Insert { block: at._0, pos: at._1, tag, a, b, ty: VOID, syn }
+
+impl['t] Backward for Walk['t]:
+    fn recording(&mut self, record: bool) -> void:
+        self.record = record
+        self.afters = {}
+        self.starts = {}
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        if self.record:
+            row := s.row(live)
+            site := self.site_of[i]
+            if site != NONE:
+                held := self.held(site, &row)
+                if held:
+                    self.begun[usize(site)] = true
+                else if self.sites[usize(site)].word & LOAN_RESULT != 0:
+                    # Even a discarded call result consumes its guard.
+                    self.begun[usize(site)] = true
+                    self.closes.push(Close { kind: AFTER, at: x, site, result: false })
+            self.used.clear()
+            if runs_blocks(b.tags[i]):
+                self.afters[x] = row
+            else:
+                self.after = row
+        if self.vbit[i] != NONE:
+            s.set(live, self.vbit[i], false)
+        match whole_store(b, i):
+            .Some(l) =>
+                if self.lbit[usize(l)] != NONE:
+                    s.set(live, self.lbit[usize(l)], false)
+            .None => pass
+
+    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void:
+        self.mark(s, live, self.vbit.get(usize(v)).unwrap_or(NONE))
+
+    fn enter(&mut self, b: &Body, blk: u32, s: &mut BitArena, live: usize) -> void:
+        if self.record && self.topo.owner[usize(blk)] != NONE:
+            self.starts[blk] = s.row(live)
+
+    fn ran(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        if !self.record || !runs_blocks(b.tags[usize(x)]):
+            return
+        decided := s.row(live)
+        let mut blocks: List[u32] = []
+        for_blocks(b, usize(x), &mut self.scratch, &mut blocks)
+        # What is live deciding a branch but dead at an arm's start ends
+        # there.
+        for blk in &blocks:
+            match self.starts.remove(blk):
+                .Some(start) => self.close(START, *blk, &dropped(&decided, &start), &start, NONE)
+                .None => pass
+        let .Some(after) = self.afters.remove(&x) else:
+            return
+        # What an arm's tail or a fallthrough held, dead after it.
+        let mut from = dropped(&decided, &after)
+        for blk in &blocks:
+            bit := self.vbit.get(usize(b.b[usize(*blk)])).unwrap_or(NONE)
+            if bit != NONE && !row_bit(&after, bit):
+                from.push(bit)
+        self.close(AFTER, x, &from, &after, NONE)
+
+    fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        tag := b.tags[i]
+        match local_read(b, i):
+            .Some(l) => self.mark(s, live, self.lbit[usize(l)])
+            .None => pass
+        if tag == CLOSURE && !b.is_instantiation(i):
+            r := b.record(b.b[i])
+            for c in usize(r[0])..usize(r[0]) + usize(r[1]):
+                self.mark(s, live, self.lbit[usize(b.cap_local[c])])
+        if !self.record || runs_blocks(tag):
+            return
+        after := replace(&mut self.after, [])
+        if tag == BREAK || tag == CONTINUE || tag == RETURN:
+            # The result first, so a second holder of its loan does not
+            # close it before the transfer.
+            result := if tag == RETURN: self.vbit.get(usize(b.a[i])).unwrap_or(NONE) else: NONE
+            let mut from: List[u32] = if result == NONE: [] else: [result]
+            from.append(&mut dropped(&s.row(live), &after))
+            self.close(BEFORE, x, &from, &after, result)
+        else:
+            gone := self.used.filter(fn(h: &u32) -> bool: !row_bit(&after, *h))
+            self.close(AFTER, x, &gone, &after, NONE)
+        self.after = after
+
+# `loans` references through pointer `$0`, each stored in a local of its
+# own; then `ifs` branches, each reading one of those locals in its arm;
+# then a loop with `breaks` exits past a read; then a read of every local.
+fn shape(loans: usize, ifs: usize, breaks: usize) -> (Body, Loans):
+    let mut t = builder(1, 0)
+    root := t.open_block()
+    p := t.local(u32(I32), 0, L_PARAM, 1)
+    c := t.local(u32(BOOL), 0, L_PARAM, 1)
+    deref := t.record(&[ROOT_LOCAL, p, PROJ_DEREF])
+    let mut sites: List[Site] = []
+    let mut rows: List[(Holder, u32)] = []
+    let mut holders: List[u32] = []
+    for k in 0..loans:
+        l := t.local(u32(I32), 0, 0, 1)
+        r := t.emit(REF, deref, 0, u32(I32), 1)
+        t.set(l, r, 1)
+        sites.push(Site { at: r, word: 0, activate: NONE })
+        rows.push((.Value(r), word(k)))
+        rows.push((.Local(l), word(k)))
+        holders.push(l)
+    for k in 0..ifs:
+        arm := t.open_block()
+        _ := t.get(holders[k % loans], 0, u32(I32), 1)
+        then := t.close_block(arm, NONE, VOID, 1)
+        cond := t.get(c, 1, u32(BOOL), 1)
+        arms := t.record(&[then, NONE])
+        _ := t.emit(IF, cond, arms, VOID, 1)
+    if breaks > 0:
+        label := t.open_loop()
+        body := t.open_block()
+        for k in 0..breaks:
+            _ := t.get(holders[k % loans], 0, u32(I32), 1)
+            arm := t.open_block()
+            _ := t.emit(BREAK, label, NONE, NEVER, 1)
+            out := t.close_block(arm, NONE, NEVER, 1)
+            cond := t.get(c, 1, u32(BOOL), 1)
+            arms := t.record(&[out, NONE])
+            _ := t.emit(IF, cond, arms, VOID, 1)
+        _ := t.emit(BREAK, label, NONE, NEVER, 1)
+        closed := t.close_block(body, NONE, NEVER, 1)
+        _ := t.close_loop(label, closed, VOID, 1)
+    for l in &holders:
+        _ := t.get(*l, 0, u32(I32), 1)
+    end := t.close_block(root, NONE, VOID, 1)
+    (t.finish(end, &[], &[22]).unwrap(), Loans { sites, rows, transfers: Set::new() })
+
+# The work of placing [`shape`]'s loans; every loan begins, and every
+# close names a begin.
+fn work(loans: usize, ifs: usize, breaks: usize) -> usize:
+    let (mut b, given) = shape(loans, ifs, breaks)
+    topo := topology(&b)
+    let (mut walk, bits) = walk_of(&b, &topo, &given)
+    let mut s = flow(bits)
+    backward(&b, &mut s, &mut walk)
+    total := s.arena.work + walk.work
+    place(&mut b, &given).unwrap()
+    let begins: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == LOAN_BEGIN:
+            begins += 1
+        else if b.tags[i] == LOAN_CLOSE:
+            assert_equal(b.tags[usize(b.a[i])], LOAN_BEGIN)
+    assert_equal(begins, loans)
+    total
+
+tests:
+    it("begins a loan after its site and closes it after its last read"):
+        let (mut b, given) = shape(1, 0, 0)
+        place(&mut b, &given).unwrap()
+        assert_equal(b.tags.slice(0, b.len() - 1), [REF, LOAN_BEGIN, STORE, READ, LOAN_CLOSE])
+        assert_equal(b.a[4], 1)
+
+    it("places loans in work linear in the loans, and in the branches"):
+        for (small, large) in [
+            (work(100, 0, 0), work(1000, 0, 0)),
+            (work(100, 10, 10), work(1000, 10, 10)),
+            (work(10, 100, 0), work(10, 1000, 0)),
+            (work(10, 0, 100), work(10, 0, 1000)),
+        ]:
+            assert(large <= 12 * small, reason="$small -> $large")

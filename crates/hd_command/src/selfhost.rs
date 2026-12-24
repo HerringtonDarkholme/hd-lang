@@ -4,7 +4,7 @@
 //! `HD_SELFHOST` is a comma list of stage names. `syntax` runs the
 //! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
-//! that one program. The package's other executables print the views the
+//! that one program. `check` runs `check-stage`. The package's other executables print the views the
 //! equivalence harness compares. The package ships beside `hd` as std
 //! does: `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped
 //! executable, else the checkout's. A program's release image is built
@@ -44,28 +44,45 @@ pub(crate) fn install() -> Result<(), String> {
     if stages.is_empty() {
         return Ok(());
     }
-    let program = Program::of(&stages);
-    let (key, image) = image(program)?;
-    let runner = crate::engine::stage_runner(&[(program, &image)])?;
-    let keys: Vec<_> = stages.iter().map(|s| (*s, key)).collect();
+    // Each program is built once, whichever of its stages are selected.
+    let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
+    let mut keys = Vec::new();
+    for stage in &stages {
+        let program = Program::of(*stage, &stages);
+        let known = images.iter().find(|(p, ..)| *p == program);
+        let key = if let Some((_, key, _)) = known {
+            *key
+        } else {
+            let (key, path) = image(program)?;
+            images.push((program, key, path));
+            key
+        };
+        keys.push((*stage, key));
+    }
+    let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
+    let runner = crate::engine::stage_runner(&paths)?;
     hd_driver::selfhost::install(runner, &keys)
 }
 
-/// The one program that runs the selected stages.
+/// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Program {
     /// The syntax stage alone, an instance per file.
     Syntax,
     /// The parser and the resolver, an instance per run.
     Front,
+    /// The check stage, an instance per unit.
+    Check,
 }
 
 impl Program {
-    fn of(stages: &[Ported]) -> Program {
-        if stages.contains(&Ported::Resolve) {
-            Program::Front
-        } else {
-            Program::Syntax
+    /// The program that runs `stage` when `selected` are selected.
+    fn of(stage: Ported, selected: &[Ported]) -> Program {
+        match stage {
+            Ported::Check => Program::Check,
+            Ported::Resolve => Program::Front,
+            Ported::Syntax if selected.contains(&Ported::Resolve) => Program::Front,
+            Ported::Syntax => Program::Syntax,
         }
     }
 
@@ -73,6 +90,7 @@ impl Program {
         match self {
             Program::Syntax => "syntax",
             Program::Front => "front",
+            Program::Check => "check",
         }
     }
 }

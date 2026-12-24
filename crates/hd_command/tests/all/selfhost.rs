@@ -44,6 +44,17 @@ fn check_stage(
     stage: &str,
     package: Option<&Path>,
 ) -> std::process::Output {
+    run_stage(dir, work, stage, package, &["check"])
+}
+
+/// `hd ARGS` in `dir` with stage `stage` from `package`, if one is named.
+fn run_stage(
+    dir: &Path,
+    work: &Path,
+    stage: &str,
+    package: Option<&Path>,
+    args: &[&str],
+) -> std::process::Output {
     // Its own object store: the toolchain key differs anyway, and the work
     // report counts this run's calls, serially (`hd_base::work::uncounted`
     // is process-wide).
@@ -59,7 +70,7 @@ fn check_stage(
     command
         .env("HD_WORK", work)
         .env("HD_JOBS", "1")
-        .arg("check")
+        .args(args)
         .output()
         .unwrap()
 }
@@ -314,6 +325,77 @@ fn a_front_stage_that_stops_ends_the_run_with_an_internal_error() {
     assert!(!stderr.contains("panicked at"), "{out:?}");
 }
 
+/// The real check stage: the bodies hd checked are taken in place of the
+/// Rust checker's. The program builds to the bytes it builds to without
+/// the stage, a module's initialization order sees the calls of a ported
+/// body, and a body with an error is the Rust checker's to report.
+#[test]
+fn a_program_is_checked_and_built_through_the_ported_bodies() {
+    let dir = empty_package("checker");
+    for (file, text) in [
+        (
+            "hd.toml",
+            "[package]\nname = \"empty\"\n[capabilities]\nConsole = true\n",
+        ),
+        (
+            "src/main.hd",
+            include_str!("programs/selfhost/checker_main.hd"),
+        ),
+        (
+            "src/numbers.hd",
+            include_str!("programs/selfhost/numbers.hd"),
+        ),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let work = dir.join("work.json");
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let build = ["build"];
+    let mut images = Vec::new();
+    for package in [None, Some(package.as_path())] {
+        let out = run_stage(&dir, &work, "check", package, &build);
+        assert!(out.status.success(), "{out:?}");
+        images.push(std::fs::read(built(&dir)).unwrap());
+    }
+    assert!(images[0] == images[1], "the two builds differ");
+    let report = std::fs::read_to_string(&work).unwrap();
+    // `numbers.hd`'s eighteen, and what std's modules give.
+    assert!(counter(&report, "stage_bodies") >= 18, "{report}");
+
+    std::fs::write(
+        dir.join("src/early.hd"),
+        include_str!("programs/selfhost/early.hd"),
+    )
+    .unwrap();
+    let rust = check_stage(&dir, &dir.join("rust.json"), "check", None);
+    let stderr = String::from_utf8_lossy(&rust.stderr);
+    for code in ["top-level-read-before-initialization", "type-mismatch"] {
+        assert!(stderr.contains(code), "{stderr}");
+    }
+    let ported = check_stage(&dir, &work, "check", Some(&package));
+    assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
+    assert_eq!(ported.status.code(), rust.status.code());
+    let report = std::fs::read_to_string(&work).unwrap();
+    // `through` and `limit`: `wrong` reports an error.
+    assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
+}
+
+/// The one Wasm module `hd build` left in `dir`.
+fn built(dir: &Path) -> PathBuf {
+    let mut dirs = vec![dir.join("build")];
+    while let Some(at) = dirs.pop() {
+        for entry in std::fs::read_dir(at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "wasm") {
+                return path;
+            }
+        }
+    }
+    panic!("no module under {}", dir.display())
+}
+
 #[test]
 fn an_unknown_stage_name_is_refused() {
     let dir = empty_package("unknown");
@@ -325,7 +407,7 @@ fn an_unknown_stage_name_is_refused() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve"
+            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check"
         ),
         "{out:?}"
     );

@@ -1,0 +1,800 @@
+## The decision tree of a `match`: a port of the second half of
+## `crates/hd_check/src/pat.rs` (Maranget's scheme,
+## `crates/hd_check/DESIGN.md` §7.2). The first row's first column with a
+## test decides, and each outcome continues with the rows it leaves, so no
+## test repeats on a path.
+##
+## Rust hd checks separately that the arms cover every value and that each
+## is reached (`usefulness`). Here the tree itself says both: a matrix
+## without rows is a value no arm takes, and an arm that no leaf goes to is
+## never reached. That holds because every path of the tree is one a value
+## can take: a switch drops its column, a literal's other side drops the
+## rows that name it, and the side where both `bool` values failed is
+## marked and counts for nothing. The port declines a match with ranges or
+## with as many literals as the smallest integer type has values, where a
+## path could be one no value takes.
+##
+## The tree is built from a work stack, so its depth is not the native
+## stack's. Cost: each step costs the rows it splits and the parts their
+## patterns have there: a switch groups its rows by variant once, and each
+## case takes only its own rows, as rustc's `sort_candidate` does.
+use std.collections.Set
+use std.mem.replace
+use pkg.tir.body.{Place, PlaceRoot, Proj, READ_USE, is_const, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{GUARD, IF, READ, SWITCH_TAG, TO_ARM, UNREACHABLE}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, Pool, U32, new_pool}
+use pkg.types.unify.{InferTable, infer_table}
+
+## A pattern whose names are resolved, by the node it is written at. Its
+## parts are numbers of the list all patterns of one match are kept in.
+pub struct Pattern:
+    pub at: u32
+    pub what: What
+
+pub enum What:
+    ## `_` and `()`, which read nothing.
+    Wild
+    ## A name, bound to the local.
+    Bind(l: u32)
+    Tuple(parts: List[Part])
+    Data(parts: List[Part])
+    ## Variant `k` of the `count` the matched enum has.
+    Variant(k: u32, count: usize, parts: List[Part])
+    ## A literal; equal keys name one value.
+    Literal(key: string)
+
+## A part of a tuple, struct or variant pattern: the field, its type, the
+## node its value is read at, its pattern, and whether that is the field's
+## own name, bound (`{ x }`).
+@derive(Clone)
+pub struct Part:
+    pub k: u32
+    pub ty: u32
+    pub at: u32
+    pub pattern: u32
+    pub short: bool = false
+
+## An arm: its pattern, its guard's block or `NONE`.
+pub struct Arm:
+    pub pattern: u32
+    pub guard: u32
+
+# A column of a matrix (`Occ`): the value its tests read or, when no row
+# tests it, the word of the place its bindings read; its type, and whether
+# that moves. `failed` has a bit for each `bool` value the path excludes.
+@derive(Clone)
+struct Column:
+    v: u32
+    ty: u32
+    place: u32 = NONE
+    moves: bool
+    failed: u8 = 0
+
+# A row of a matrix (`DRow`): a pattern a column, `NONE` for no test left,
+# the stores its bindings need at its leaf, and its arm.
+@derive(Clone)
+struct Row:
+    cells: List[u32]
+    sets: List[(u32, Column, u32)]
+    arm: usize
+
+impl Row:
+    # The row with column `j` replaced by `cells`.
+    fn with_column(&self, j: usize, cells: &List[u32]) -> Row:
+        Row { cells: replaced(&self.cells, j, cells), sets: self.sets.clone(), arm: self.arm }
+
+    fn tests_nothing_before(&self, j: usize) -> bool:
+        for k in 0..j:
+            if self.cells[k] != NONE:
+                return false
+        true
+
+fn replaced[T < Clone](list: &List[T], j: usize, new: &List[T]) -> List[T]:
+    let mut out = list.slice(0, j)
+    out.extend(new.clone())
+    out.extend(list.slice(j + 1, list.len()))
+    out
+
+# A matrix to build the tree of; no value takes the path to a dead one.
+struct Matrix:
+    columns: List[Column]
+    rows: List[Row]
+    dead: bool
+
+# One outcome of a test chain: the variant, or the literal's pattern and
+# the rows its passing leaves; and its node.
+struct Case:
+    test: u32
+    rows: List[Row] = []
+    at: u32
+
+enum Rest:
+    Tree(m: Matrix)
+    Unreachable
+    # Built; a switch's default block may be open.
+    Built(mark: usize?)
+
+# A case whose tree is built: its test, its block, its node, and for a
+# literal the open block of the other side.
+struct Closed:
+    test: u32
+    block: u32
+    at: u32
+    fail: usize?
+
+# The tests of one column (`Chain`): a switch on the variant, or literal
+# tests, each in the other side of the one before.
+struct Chain:
+    m: Matrix
+    j: usize
+    switch: bool
+    cases: List[Case]
+    # A switch's rows, in order: those of each variant, and those with no
+    # test in the column.
+    by_tag: Map[u32, List[usize]] = {}
+    wild: List[usize] = []
+    next: usize = 0
+    # The case whose tree is being built: its test, block and node.
+    open: (u32, usize, u32)? = .None
+    closed: List[Closed] = []
+    rest: Rest
+
+enum Step:
+    Tree(m: Matrix)
+    # A guarded leaf whose other side is built.
+    Guard(g: u32, to: u32, fail: usize)
+    Links(c: Chain)
+    # A chain whose literal test the caller makes.
+    Asked(c: Chain)
+
+## A literal test the caller emits: whether `v` equals the literal of the
+## pattern `pattern`.
+pub struct Ask:
+    pub pattern: u32
+    pub v: u32
+    pub ty: u32
+
+pub struct Decision:
+    patterns: List[Pattern]
+    arms: List[Arm]
+    # Whether a value of each column's solved type moves.
+    moving: Map[u32, bool]
+    # Where the decision's own reads start, and the matched value when a
+    # name binds all of it.
+    start: usize
+    root: u32
+    stack: List[Step] = []
+    ## The rows and the pattern parts looked at so far, for cost tests
+    ## (`work::decision_rows`).
+    pub work: usize = 0
+    ## The arms some leaf goes to, and whether some value reaches none.
+    pub reached: Set[usize] = Set::new()
+    pub uncovered: bool = false
+
+## The decision on value `v` of type `ty`. `whole` is whether a name binds
+## all of a value that moves, which `v` reads from a local's place.
+pub fn decision(
+    b: &TirBuilder,
+    patterns: List[Pattern],
+    arms: List[Arm],
+    moving: Map[u32, bool],
+    subject: (u32, u32, bool),
+) -> Decision:
+    let (v, ty, whole) = subject
+    rows := [for k in 0..arms.len() => Row { cells: [arms[k].pattern], sets: [], arm: k }]
+    let mut d = Decision {
+        patterns,
+        arms,
+        moving,
+        start: b.body.len(),
+        root: if whole: v else: NONE
+    }
+    # The root's type is solved, as each key of `moving`.
+    moves := d.moving.get(&ty).copied().unwrap_or(false)
+    column := Column { v, ty, moves }
+    d.stack.push(.Tree(Matrix { columns: [column], rows, dead: false }))
+    d
+
+impl Decision:
+    ## Builds on, into the open block, until the tree is done (`.None`) or
+    ## needs a literal's test, which [`Decision.answer`] takes.
+    pub fn run(&mut self, b: &mut TirBuilder, pool: &mut Pool, infer: &mut InferTable) -> Ask?:
+        while true:
+            let .Some(step) = self.stack.pop() else:
+                break
+            match step:
+                .Tree(m) => self.matrix(b, pool, infer, m)
+                .Guard(g, to, fail) =>
+                    other := b.close_block(fail, NONE, NEVER, NONE)
+                    sides := b.record(&[to, other])
+                    _ := b.emit(GUARD, g, sides, NEVER, NONE)
+                .Links(c) =>
+                    ask := self.chain(b, pool, infer, c)
+                    if ask.is_some():
+                        return ask
+                .Asked(_) => panic("the test asked for has no answer yet")
+        .None
+
+    ## Takes the value of the test [`Decision.run`] asked for.
+    pub fn answer(&mut self, b: &mut TirBuilder, cond: u32) -> void:
+        let .Some(.Asked(asked)) = self.stack.pop() else:
+            panic("no test was asked for")
+        let mut c = asked
+        case := &mut c.cases[c.next - 1]
+        at := case.at
+        rows := replace(&mut case.rows, [])
+        c.open = .Some((cond, b.open_block(), at))
+        m := Matrix { columns: c.m.columns.clone(), rows, dead: c.m.dead }
+        self.stack.push(.Links(c))
+        self.stack.push(.Tree(m))
+
+    # Whether pattern `p` needs its column's value: it tests it, or its
+    # parts read from it.
+    fn needs_value(&self, p: u32) -> bool:
+        match &self.patterns[usize(p)].what:
+            .Wild => false
+            .Bind(_) => false
+            _ => true
+
+    fn reads(&self, p: u32) -> bool:
+        match &self.patterns[usize(p)].what:
+            .Wild => false
+            _ => true
+
+    fn parts(&self, p: u32) -> List[Part]:
+        if p == NONE:
+            return []
+        match &self.patterns[usize(p)].what:
+            .Tuple(parts) => parts.clone()
+            .Data(parts) => parts.clone()
+            .Variant(_, _, parts) => parts.clone()
+            _ => []
+
+    # Whether the row matches every value left.
+    fn done(&self, r: &Row) -> bool:
+        self.arms[r.arm].guard == NONE && r.cells.iter().all(fn(c): *c == NONE)
+
+    fn matrix(
+        &mut self,
+        b: &mut TirBuilder,
+        pool: &mut Pool,
+        infer: &mut InferTable,
+        given: Matrix,
+    ) -> void:
+        let mut m = given
+        let start: usize = 0
+        let settled = false
+        while true:
+            if !settled:
+                self.work += m.rows.len()
+                let last = m.rows.len()
+                for i in 0..m.rows.len():
+                    self.settle(&m.columns, &mut m.rows[i])
+                    if last == m.rows.len() && self.done(&m.rows[i]):
+                        last = i + 1
+                # Rows after one that matches everything are never tried.
+                m.rows.truncate(last)
+                settled = true
+            if start == m.rows.len():
+                if !m.dead:
+                    self.uncovered = true
+                _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, NONE)
+                return
+            let j: usize = 0
+            cells := m.rows[start].cells.clone()
+            while j < cells.len() && cells[j] == NONE:
+                j += 1
+            if j == cells.len():
+                match self.leaf(b, &m.rows[start], m.dead):
+                    .Some(guard) =>
+                        self.stack.push(guard)
+                        start += 1
+                        continue
+                    .None => return
+            m.rows = m.rows.slice(start, m.rows.len())
+            start = 0
+            first := &self.patterns[usize(cells[j])]
+            let at = first.at
+            let kind: u8 = match &first.what:
+                .Tuple(_) => 0
+                .Data(_) => 0
+                .Variant(_, _, _) => 1
+                _ => 2
+            # A struct or tuple pattern projects its parts from the place.
+            if kind == 0:
+                m = self.expand(b, pool, infer, &m, j)
+                settled = false
+                continue
+            # The test reads the value a reference refers to; each name
+            # bound to the reference was set by `settle`.
+            let v = m.columns[j].v
+            let t = infer.resolve(pool, m.columns[j].ty)
+            let through = false
+            while true:
+                let .Ref(inner, _, _) = pool.get(t) else:
+                    break
+                place := b.place(&Place { root: .Value(v), proj: [.Deref] })
+                t = infer.resolve(pool, inner)
+                v = b.emit(READ, place, READ_USE, t, at)
+                through = true
+            if through:
+                m.columns[j] = Column { v, ty: t, moves: self.moves(pool, infer, t) }
+                settled = false
+                continue
+            self.stack.push(.Links(if kind == 1: self.switch(m, j) else: self.literals(m, j, t)))
+            return
+
+    fn moves(&self, pool: &mut Pool, infer: &mut InferTable, t: u32) -> bool:
+        self.moving.get(&infer.resolve(pool, t)).copied().unwrap_or(false)
+
+    # Turns the cells of `r` that test nothing into `NONE`, with the store
+    # into each name they bind.
+    fn settle(&self, columns: &List[Column], r: &mut Row) -> void:
+        for j in 0..r.cells.len():
+            p := r.cells[j]
+            if p == NONE:
+                continue
+            match &self.patterns[usize(p)].what:
+                .Wild => r.cells[j] = NONE
+                .Bind(l) =>
+                    r.sets.push((l, columns[j].clone(), self.patterns[usize(p)].at))
+                    r.cells[j] = NONE
+                _ => pass
+
+    # The row `first` has no test left: its bindings, then its arm, or its
+    # guard's choice between the arm and the rows below, whose tree goes
+    # into the block this leaves open.
+    fn leaf(&mut self, b: &mut TirBuilder, first: &Row, dead: bool) -> Step?:
+        for (l, column, at) in &first.sets:
+            v := if column.moves || column.v == NONE: self.reread(b, &column, at) else: column.v
+            b.set(l, v, at)
+        if !dead:
+            _ := self.reached.insert(first.arm)
+        g := self.arms[first.arm].guard
+        arm := word(first.arm)
+        if g == NONE:
+            _ := b.emit(TO_ARM, arm, NONE, NEVER, NONE)
+            return .None
+        mark := b.open_block()
+        _ := b.emit(TO_ARM, arm, NONE, NEVER, NONE)
+        to := b.close_block(mark, NONE, NEVER, NONE)
+        .Some(.Guard(g, to, b.open_block()))
+
+    # A binding's own read of its place, made at its leaf, as a MIR binding
+    # reads its place: a column is shared by rows and paths, so each
+    # binding of a value that moves takes it out of the place itself.
+    fn reread(&self, b: &mut TirBuilder, column: &Column, at: u32) -> u32:
+        let mut place = Place { root: .Value(column.v), proj: [] }
+        if column.place != NONE:
+            let .Some(p) = b.body.decode_place(column.place) else:
+                return column.v
+            place = p
+        else if is_const(column.v):
+            return column.v
+        # Rebuilt through each read of the decision that goes through a
+        # reference, or through every one when a name binds all.
+        while true:
+            let .Value(x) = place.root else:
+                break
+            if is_const(x) || (usize(x) < self.start && x != self.root):
+                break
+            if b.body.tags[usize(x)] != READ:
+                return column.v
+            let .Some(inner) = b.body.decode_place(b.body.a[usize(x)]) else:
+                return column.v
+            through := inner.proj.iter().any(fn(p): is_deref(*p))
+            if self.root == NONE && !through:
+                break
+            let mut proj = inner.proj.clone()
+            proj.extend(place.proj.clone())
+            place = Place { root: inner.root, proj }
+        at_place := b.place(&place)
+        b.emit(READ, at_place, READ_USE, column.ty, at)
+
+    # The place the parts of column `o` project from, through its
+    # references, which no read of the whole value precedes.
+    fn base(&self, b: &TirBuilder, pool: &mut Pool, infer: &mut InferTable, o: &Column) -> Place:
+        let mut place = Place { root: .Value(o.v), proj: [] }
+        if o.place != NONE:
+            match b.body.decode_place(o.place):
+                .Some(p) => place = p
+                .None => pass
+        let t = infer.resolve(pool, o.ty)
+        while true:
+            let .Ref(inner, _, _) = pool.get(t) else:
+                break
+            place.proj.push(.Deref)
+            t = infer.resolve(pool, inner)
+        place
+
+    # The column of a part at `place`: a read of it that its tests, its
+    # parts and the bindings of a copied value share, or only its place.
+    fn column(
+        &self,
+        b: &mut TirBuilder,
+        pool: &mut Pool,
+        infer: &mut InferTable,
+        place: &Place,
+        part: &Part,
+        tested: bool,
+    ) -> Column:
+        at := b.place(place)
+        moves := self.moves(pool, infer, part.ty)
+        if !tested:
+            return Column { v: NONE, ty: part.ty, place: at, moves }
+        Column { v: b.emit(READ, at, READ_USE, part.ty, part.at), ty: part.ty, moves }
+
+    # The columns of the parts that some row of `subs` reads, and each
+    # field's column: in the fields' order when `sorted`, else in that of
+    # the rows' parts. Cost: one pass over the parts, and the sort.
+    fn part_columns(
+        &mut self,
+        b: &mut TirBuilder,
+        pool: &mut Pool,
+        infer: &mut InferTable,
+        base: &Place,
+        subs: &List[List[Part]],
+        sorted: bool,
+    ) -> (List[Column], Map[u32, usize]):
+        # The first part that reads each field, and whether any tests it.
+        let mut found: List[(Part, bool)] = []
+        let mut index: Map[u32, usize] = {}
+        for parts in subs:
+            self.work += parts.len()
+            for p in parts:
+                if !self.reads(p.pattern):
+                    continue
+                tested := self.needs_value(p.pattern)
+                match index.get(&p.k):
+                    .Some(at) => found[*at]._1 = found[*at]._1 || tested
+                    .None =>
+                        index[p.k] = found.len()
+                        found.push((p.clone(), tested))
+        if sorted:
+            found.sort_by_key(fn(x: &(Part, bool)) -> u32: x._0.k)
+            for at in 0..found.len():
+                index[found[at]._0.k] = at
+        let mut columns: List[Column] = []
+        for (part, tested) in &found:
+            let mut proj = base.proj.clone()
+            proj.push(.Field(part.k))
+            place := Place { root: base.root.clone(), proj }
+            columns.push(self.column(b, pool, infer, &place, &part, tested))
+        (columns, index)
+
+    # Replaces struct or tuple column `j` by a column a part that some row
+    # tests or binds (`expand_tuple`, `expand_data`).
+    fn expand(
+        &mut self,
+        b: &mut TirBuilder,
+        pool: &mut Pool,
+        infer: &mut InferTable,
+        m: &Matrix,
+        j: usize,
+    ) -> Matrix:
+        base := self.base(b, pool, infer, &m.columns[j])
+        subs := [for r in &m.rows => self.parts(r.cells[j])]
+        # A tuple's columns are in its elements' order, a struct's in that
+        # of the rows' fields.
+        sorted := match &self.patterns[usize(m.rows[0].cells[j])].what:
+            .Tuple(_) => true
+            _ => false
+        parts := self.part_columns(b, pool, infer, &base, &subs, sorted)
+        self.specialized(m, j, &parts, &[for i in 0..m.rows.len() => i], &subs)
+
+    # The `picked` rows of `m` with column `j` replaced by the columns
+    # `parts` gives, by field. Cost: the parts, and a cell a row and column.
+    fn specialized(
+        &self,
+        m: &Matrix,
+        j: usize,
+        parts: &(List[Column], Map[u32, usize]),
+        picked: &List[usize],
+        subs: &List[List[Part]],
+    ) -> Matrix:
+        let (columns, index) = parts
+        let mut rows: List[Row] = []
+        for i in 0..picked.len():
+            let mut cells: List[u32] = List::filled(columns.len(), NONE)
+            # The names bound to a whole field, by its column.
+            let mut names: List[(usize, u32, u32)] = []
+            for p in &subs[i]:
+                let .Some(at) = index.get(&p.k).copied() else:
+                    continue
+                match &self.patterns[usize(p.pattern)].what:
+                    .Bind(l) if p.short => names.push((at, l, p.at))
+                    _ => cells[at] = p.pattern
+            names.sort_by_key(fn(x: &(usize, u32, u32)) -> usize: x._0)
+            let mut row = m.rows[picked[i]].with_column(j, &cells)
+            for (at, l, syn) in &names:
+                row.sets.push((l, columns[at].clone(), syn))
+            rows.push(row)
+        Matrix { columns: replaced(&m.columns, j, columns), rows, dead: m.dead }
+
+    # A switch on the variant in column `j`. A table that names every
+    # variant takes its last by default; another's default keeps the rows
+    # with no test in the column.
+    fn switch(&mut self, m: Matrix, j: usize) -> Chain:
+        self.work += m.rows.len()
+        let mut cases: List[Case] = []
+        let mut by_tag: Map[u32, List[usize]] = {}
+        let mut wild: List[usize] = []
+        let count: usize = 0
+        for i in 0..m.rows.len():
+            cell := m.rows[i].cells[j]
+            if cell == NONE:
+                wild.push(i)
+                continue
+            p := &self.patterns[usize(cell)]
+            match &p.what:
+                .Variant(k, all, _) =>
+                    count = all
+                    match by_tag.get_mut(&k):
+                        .Some(rows) => rows.push(i)
+                        .None =>
+                            by_tag[k] = [i]
+                            cases.push(Case { test: k, at: p.at })
+                _ => pass
+        let rest: Rest = if cases.len() == count:
+            .Unreachable
+        else:
+            left := [for i in &wild => m.rows[*i].with_column(j, &[])]
+            .Tree(Matrix { columns: replaced(&m.columns, j, &[]), rows: left, dead: m.dead })
+        Chain { m, j, switch: true, cases, by_tag, wild, rest }
+
+    # The tests of literal column `j`, starting with the first row's: the
+    # rows are split by value once (`value_split`), and the chain tests the
+    # head rows' values while each row left names one and tests nothing
+    # before the column. A test's passing side keeps the rows of its value
+    # and those with no test there, up to the first that takes everything.
+    # Cost: the rows, and the sides built.
+    fn literals(&mut self, m: Matrix, j: usize, t: u32) -> Chain:
+        self.work += m.rows.len()
+        # Each row's value, as the number of its class; the rows of each
+        # class, and those with no test here.
+        let mut class: Map[string, usize] = {}
+        let mut keys: List[usize?] = []
+        let mut groups: List[List[usize]] = []
+        let mut wild: List[usize] = []
+        for i in 0..m.rows.len():
+            let .Some(key) = self.key(m.rows[i].cells[j]) else:
+                keys.push(.None)
+                wild.push(i)
+                continue
+            k := class.get(&key).copied().unwrap_or(groups.len())
+            if k == groups.len():
+                class[key] = k
+                groups.push([])
+            groups[k].push(i)
+            keys.push(.Some(k))
+        let mut tested: List[bool] = List::filled(groups.len(), false)
+        let mut cases: List[Case] = []
+        let mut columns = m.columns.clone()
+        for i in 0..m.rows.len():
+            let .Some(k) = keys[i] else:
+                break
+            if tested[k]:
+                continue
+            if !m.rows[i].tests_nothing_before(j):
+                break
+            tested[k] = true
+            p := m.rows[i].cells[j]
+            if t == u32(BOOL):
+                columns[j].failed |= if self.key(p) == .Some("true"): 2 else: 1
+            rows := self.passing(&m, j, &groups[k], &wild)
+            cases.push(Case { test: p, at: self.patterns[usize(p)].at, rows })
+        let mut left: List[Row] = []
+        for i in 0..m.rows.len():
+            gone := match keys[i]:
+                .Some(k) => tested[k]
+                .None => false
+            if !gone:
+                left.push(m.rows[i].clone())
+        dead := m.dead || columns[j].failed == 3
+        let rest: Rest = .Tree(Matrix { columns, rows: left, dead })
+        Chain { m, j, switch: false, cases, rest }
+
+    # The rows the passing side of a literal test keeps: its value's, `own`,
+    # whose test it implies, merged in order with those with no test there,
+    # `wild`, up to the first that takes everything. Cost: the rows kept.
+    fn passing(&mut self, m: &Matrix, j: usize, own: &List[usize], wild: &List[usize]) -> List[Row]:
+        let mut out: List[Row] = []
+        let (x, y) = (0usize, 0usize)
+        while x < own.len() || y < wild.len():
+            let i: usize = 0
+            if y == wild.len() || (x < own.len() && own[x] < wild[y]):
+                i = own[x]
+                x += 1
+            else:
+                i = wild[y]
+                y += 1
+            let mut row = m.rows[i].clone()
+            row.cells[j] = NONE
+            settles := self.done(&row)
+            out.push(row)
+            if settles:
+                break
+        self.work += out.len()
+        out
+
+    fn key(&self, p: u32) -> string?:
+        if p == NONE:
+            return .None
+        match &self.patterns[usize(p)].what:
+            .Literal(key) => .Some(key.clone())
+            _ => .None
+
+    # One step of a chain: closes the case whose tree is built and opens the
+    # other side of its test, then starts the next case, or the rest once
+    # every case is started, or ends the chain once the rest is built.
+    fn chain(
+        &mut self,
+        b: &mut TirBuilder,
+        pool: &mut Pool,
+        infer: &mut InferTable,
+        given: Chain,
+    ) -> Ask?:
+        let mut c = given
+        match c.open:
+            .Some((test, mark, at)) =>
+                block := b.close_block(mark, NONE, NEVER, at)
+                let fail: usize? = if c.switch: .None else: .Some(b.open_block())
+                c.closed.push(Closed { test, block, at, fail })
+                c.open = .None
+            .None => pass
+        if c.next < c.cases.len():
+            test := c.cases[c.next].test
+            at := c.cases[c.next].at
+            c.next += 1
+            if !c.switch:
+                ask := Ask { pattern: test, v: c.m.columns[c.j].v, ty: c.m.columns[c.j].ty }
+                self.stack.push(.Asked(c))
+                return .Some(ask)
+            covers := match &c.rest:
+                .Unreachable => true
+                _ => false
+            last := c.next == c.cases.len() && covers
+            # The payload is read inside the case; a single constructor
+            # needs no block around its straight line.
+            let mark: usize? = if !last || !c.closed.is_empty(): .Some(b.open_block()) else: .None
+            own := c.by_tag.get(&test).map(fn(l: &List[usize]) -> List[usize]: l.clone())
+            picked := merged(&own.unwrap_or([]), &c.wild)
+            m := self.variant_case(b, pool, infer, &c.m, c.j, test, &picked)
+            if last:
+                c.rest = .Built(mark)
+            else:
+                c.open = mark.map(fn(mark: usize) -> (u32, usize, u32): (test, mark, at))
+            self.stack.push(.Links(c))
+            self.stack.push(.Tree(m))
+            return .None
+        nested := c.switch && !c.closed.is_empty()
+        default := match c.rest:
+            .Tree(m) =>
+                c.rest = .Built(if nested: .Some(b.open_block()) else: .None)
+                self.stack.push(.Links(c))
+                self.stack.push(.Tree(m))
+                return .None
+            .Unreachable =>
+                let mark: usize? = if nested: .Some(b.open_block()) else: .None
+                _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, NONE)
+                mark
+            .Built(mark) => mark
+        let block = NONE
+        match default:
+            .Some(mark) => block = b.close_block(mark, NONE, NEVER, NONE)
+            .None => pass
+        v := c.m.columns[c.j].v
+        if c.switch:
+            if block != NONE:
+                let mut table: List[u32] = []
+                for x in &c.closed:
+                    table.push(x.test)
+                    table.push(x.block)
+                table.push(block)
+                sides := b.record(&table)
+                _ := b.emit(SWITCH_TAG, v, sides, NEVER, c.closed[0].at)
+            return .None
+        while true:
+            let .Some(x) = c.closed.pop() else:
+                break
+            other := b.close_block(x.fail.unwrap_or(0), NONE, NEVER, x.at)
+            sides := b.record(&[x.block, other])
+            _ := b.emit(IF, x.test, sides, NEVER, x.at)
+        .None
+
+    # What variant `k` in column `j` leaves of the rows `picked`, which
+    # name it or test nothing there, its payload as new columns.
+    fn variant_case(
+        &mut self,
+        b: &mut TirBuilder,
+        pool: &mut Pool,
+        infer: &mut InferTable,
+        m: &Matrix,
+        j: usize,
+        k: u32,
+        picked: &List[usize],
+    ) -> Matrix:
+        self.work += picked.len()
+        subs := [for i in picked => self.parts(m.rows[*i].cells[j])]
+        base := Place { root: .Value(m.columns[j].v), proj: [.Variant(k)] }
+        parts := self.part_columns(b, pool, infer, &base, &subs, true)
+        self.specialized(m, j, &parts, picked, &subs)
+
+# Two ascending lists as one.
+fn merged(a: &List[usize], b: &List[usize]) -> List[usize]:
+    let mut out: List[usize] = List::with_capacity(a.len() + b.len())
+    let (x, y) = (0usize, 0usize)
+    while x < a.len() || y < b.len():
+        if y == b.len() || (x < a.len() && a[x] < b[y]):
+            out.push(a[x])
+            x += 1
+        else:
+            out.push(b[y])
+            y += 1
+    out
+
+fn is_deref(p: &Proj) -> bool:
+    match p:
+        .Deref => true
+        _ => false
+
+# The work of deciding `patterns`, whose arms are `roots`, over a value of
+# type `u32`; each literal's test is a constant.
+fn work_of(patterns: List[Pattern], roots: &List[u32]) -> usize:
+    let mut b = builder(1, 0)
+    let mut pool = new_pool()
+    let mut infer = infer_table()
+    _ := b.open_block()
+    v := b.local(u32(U32), 1, 0, NONE)
+    arms := [for p in roots => Arm { pattern: *p, guard: NONE }]
+    read := b.get(v, READ_USE, u32(U32), NONE)
+    let mut d = decision(&b, patterns, arms, {}, (read, u32(U32), false))
+    while d.run(&mut b, &mut pool, &mut infer).is_some():
+        cond := b.const_value(u32(BOOL), 0)
+        d.answer(&mut b, cond)
+    if d.uncovered || d.reached.len() != roots.len():
+        panic("every arm is reached and every value taken")
+    d.work
+
+fn leaf_pattern(what: What) -> Pattern:
+    Pattern { at: 0, what }
+
+tests:
+    it("switches on a variant an arm in work linear in the arms"):
+        for wild in [false, true]:
+            let base: usize = 0
+            for n in [500usize, 1000, 2000]:
+                # The last of the enum's variants is `_` when `wild`.
+                let mut list = [for k in 0..n => leaf_pattern(.Variant(word(k), n, []))]
+                if wild:
+                    list[n - 1] = leaf_pattern(.Wild)
+                work := work_of(list, &[for k in 0..n => word(k)])
+                if n == 500:
+                    base = work
+                assert(work <= 10 * n, reason="$n arms: $work")
+                assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")
+
+    it("tests a literal an arm in work linear in the arms"):
+        let base: usize = 0
+        for n in [500usize, 1000, 2000]:
+            let mut list = [for k in 0..n => leaf_pattern(.Literal("$k"))]
+            list.push(leaf_pattern(.Wild))
+            work := work_of(list, &[for k in 0..=n => word(k)])
+            if n == 500:
+                base = work
+            assert(work <= 10 * n, reason="$n arms: $work")
+            assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")
+
+    it("splits a variant of many fields in work linear in them"):
+        let base: usize = 0
+        for n in [500usize, 1000, 2000]:
+            let mut list = [for k in 0..n => leaf_pattern(.Bind(0))]
+            parts := [for k in 0..n => Part { k: word(k), ty: u32(U32), at: 0, pattern: word(k) }]
+            list.push(leaf_pattern(.Variant(0, 1, parts)))
+            work := work_of(list, &[word(n)])
+            if n == 500:
+                base = work
+            assert(work <= 10 * n, reason="$n fields: $work")
+            assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")
