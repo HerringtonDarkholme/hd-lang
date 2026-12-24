@@ -9,13 +9,18 @@
 //! a change to the Rust stage moves the reference with it.
 //!
 //! ```sh
-//! cargo test -p hd_driver --features wasmtime --test selfhost
+//! cargo test -p hd_driver --test selfhost
 //! cargo test -p hd_driver --features wasmtime --test selfhost -- --report
-//! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --features wasmtime --test selfhost
+//! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
 //! ```
 //!
-//! Each stage executable is built once, in release for Wasmtime, and
-//! written as a `.cwasm` native image, as `hd build --release` writes one.
+//! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
+//! in CI, it runs on Wasmtime instead, and only that build times the lexers
+//! (`--report`).
+//!
+//! Each stage executable is built once, in release for its engine; for
+//! Wasmtime it is written as a `.cwasm` native image, as
+//! `hd build --release` writes one.
 //! It then runs once, in `--batch` mode, over every corpus file, and
 //! prints one record per file and view (`selfhost/src/bin/syntax.hd`).
 //! A record the port renders (`ok`) that differs from the Rust view fails
@@ -162,7 +167,7 @@ fn main() {
             wasm_size = outcome.wasm_size;
         }
     }
-    if report {
+    if report && cfg!(feature = "wasmtime") {
         print!("{}", lexer_times(&root, &files, wasm_size));
     }
     if !failed.is_empty() && !report {
@@ -504,7 +509,7 @@ fn run_stage(
             .map(|(_, path)| path.to_string_lossy().into_owned()),
     );
     let started = Instant::now();
-    let stdout = run(&image, stage, args);
+    let stdout = run(&image, stage, &args);
     let ran = started.elapsed();
     let mut counts: BTreeMap<&str, Counts> = stage
         .views
@@ -753,7 +758,7 @@ fn lexer_times(root: &Path, files: &[String], main_wasm: usize) -> String {
             .iter()
             .map(|f| root.join(f).to_string_lossy().into_owned()),
     );
-    let main = parse_times(&lossy(&run(&image, stage, args.clone())));
+    let main = parse_times(&lossy(&run(&image, stage, &args)));
     let mut out = String::new();
     let old = match stage0(root) {
         Ok(hd) => {
@@ -1600,7 +1605,7 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
     let packages = hd_driver::Packages {
         entries,
         host_packages,
-        target: hd_driver::EngineTarget::Wasmtime,
+        target: ENGINE,
         level: hd_driver::OptLevel::Optimized,
         build_profile: hd_driver::BuildProfile::Release,
         ..hd_driver::Packages::default()
@@ -1618,8 +1623,80 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
     out.wasm.expect("a stage module")
 }
 
+/// The engine the stages run on.
+#[cfg(feature = "wasmtime")]
+const ENGINE: hd_driver::EngineTarget = hd_driver::EngineTarget::Wasmtime;
+#[cfg(not(feature = "wasmtime"))]
+const ENGINE: hd_driver::EngineTarget = hd_driver::EngineTarget::V8;
+
+/// The bytes of arguments one Node process takes: the corpus's paths
+/// together pass the 1 MiB a macOS process may start with.
+#[cfg(not(feature = "wasmtime"))]
+const ARG_BYTES: usize = 512 << 10;
+
+/// Writes the stage's module, which [`run`] gives to Node.
+#[cfg(not(feature = "wasmtime"))]
+fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
+    let dir = scratch(root);
+    std::fs::create_dir_all(&dir).expect("the test scratch directory");
+    let path = dir.join(format!("selfhost-{}.wasm", stage.name));
+    std::fs::write(&path, wasm).expect("write the stage's module");
+    path
+}
+
+/// Runs the stage's module on Node and returns its standard output. A
+/// nonzero exit fails the run. The first argument is the stage's mode,
+/// which each process gets; the inputs are split over as many processes as
+/// [`ARG_BYTES`] asks for, but for a program stage, whose first input (std)
+/// serves the rest.
+///
+/// Cost: one Node process per [`ARG_BYTES`] of input paths.
+#[cfg(not(feature = "wasmtime"))]
+fn run(module: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
+    let (mode, inputs) = args.split_first().expect("a stage mode");
+    let mut out = Vec::new();
+    let mut rest = inputs;
+    loop {
+        let mut bytes = 0;
+        let fits = rest
+            .iter()
+            .take_while(|a| {
+                bytes += a.len() + 1;
+                bytes <= ARG_BYTES
+            })
+            .count();
+        let (now, later) = rest.split_at(fits);
+        assert!(
+            later.is_empty() || (!now.is_empty() && stage.input != Input::Programs),
+            "selfhost {}: its inputs' paths pass one process's arguments",
+            stage.name
+        );
+        // cost: one Node process per `ARG_BYTES` of input paths.
+        let run = hd_testkit::node::command()
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/run.ts"))
+            .arg(module)
+            .arg(mode)
+            .args(now)
+            .output()
+            .expect("run the stage on Node");
+        assert!(
+            run.status.success(),
+            "selfhost {} ended with {}: {}",
+            stage.name,
+            run.status,
+            lossy(&run.stderr)
+        );
+        out.extend(run.stdout);
+        rest = later;
+        if rest.is_empty() {
+            return out;
+        }
+    }
+}
+
 /// Precompiles the stage and writes it as a `.cwasm` native image under
 /// the target directory, which [`run`] maps.
+#[cfg(feature = "wasmtime")]
 fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
     let image = hd_run_wasmtime::precompile(wasm, 1, false).expect("precompile the stage");
     let key = hd_run_wasmtime::precompile_key(false).expect("the native compiler's key");
@@ -1634,13 +1711,14 @@ fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
 
 /// Runs the native image with `args`, every capability granted, and
 /// returns its standard output. A nonzero exit fails the run.
+#[cfg(feature = "wasmtime")]
 #[allow(unsafe_code)]
-fn run(image: &Path, stage: &Stage, args: Vec<String>) -> Vec<u8> {
+fn run(image: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
     let native = hd_run::artifact::Native::open(image).expect("open the native image");
     let setup = hd_run::HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),
-        args,
+        args: args.to_vec(),
         program: stage.name.to_owned(),
     };
     let (out, err) = (Capture::default(), Capture::default());
@@ -1665,15 +1743,18 @@ fn run(image: &Path, stage: &Stage, args: Vec<String>) -> Vec<u8> {
 }
 
 /// A shared byte sink for a run's standard stream.
+#[cfg(feature = "wasmtime")]
 #[derive(Clone, Default)]
 struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
+#[cfg(feature = "wasmtime")]
 impl Capture {
     fn take(&self) -> Vec<u8> {
         std::mem::take(&mut *self.0.lock().expect("capture lock"))
     }
 }
 
+#[cfg(feature = "wasmtime")]
 impl std::io::Write for Capture {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.0
