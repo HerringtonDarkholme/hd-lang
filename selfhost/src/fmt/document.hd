@@ -1,0 +1,382 @@
+## The formatter's document and its printer, as `hd_fmt::document`: a
+## flat list of commands (text, groups, indents, line breaks) that one
+## pass prints, each group flat when it fits the line and broken when not.
+##
+## This is the Wadler/Leijen document of prettier, flattened to a command
+## list as prettier's printer runs it with an explicit stack: a group's
+## fit is measured from its start, at most the page width plus one
+## positive-width events, and zero-width structure is skipped through the
+## `next_flat`/`next_broken` jump tables, so a fit probe costs O(width)
+## however deep the document nests. Printing is one pass: O(commands +
+## output bytes).
+use std.mem.take
+
+## The page width.
+pub let MAX_COLUMNS: usize = 100
+
+## A command's operation.
+pub let TEXT: u8 = 0
+pub let ATOM: u8 = 1
+pub let START_GROUP: u8 = 2
+pub let END_GROUP: u8 = 3
+pub let START_INDENT: u8 = 4
+pub let END_INDENT: u8 = 5
+pub let START_CONDITIONAL_INDENT: u8 = 6
+pub let END_CONDITIONAL_INDENT: u8 = 7
+## A suite body: four spaces past the line that holds its header.
+pub let START_SUITE: u8 = 8
+pub let END_SUITE: u8 = 9
+pub let START_FLAT: u8 = 10
+pub let END_FLAT: u8 = 11
+pub let SOFT_LINE: u8 = 12
+## A soft line that a broken group breaks only when the next element
+## does not fit the line.
+pub let FILL_LINE: u8 = 13
+pub let HARD_LINE: u8 = 14
+pub let BLANK_LINE: u8 = 15
+## A comment kept to the end of its line, after a space or not.
+pub let LINE_SUFFIX: u8 = 16
+pub let LINE_SUFFIX_SPACED: u8 = 17
+## Text that depends on the enclosing group's mode: `a` flat, `b` broken.
+pub let MODE_TEXT: u8 = 18
+
+## The fixed texts a command names by number.
+pub let EMPTY: u32 = 0
+pub let SPACE_TEXT: u32 = 1
+pub let OPEN_PAREN: u32 = 2
+pub let CLOSE_PAREN: u32 = 3
+pub let COMMA_TEXT: u32 = 4
+
+let ATOMS: List[string] = ["", " ", "(", ")", ","]
+
+## The commands, one column per field: a `TEXT` or `LINE_SUFFIX` spans
+## the source bytes `a..b`; an `ATOM`, `SOFT_LINE` or `FILL_LINE` names
+## its text by `a`; a `MODE_TEXT` names its flat text `a` and broken `b`.
+pub struct Document:
+    pub op: List[u8] = []
+    pub a: List[u32] = []
+    pub b: List[u32] = []
+
+impl Document:
+    pub fn push(&mut self, op: u8) -> void:
+        self.op.push(op)
+        self.a.push(0)
+        self.b.push(0)
+
+    pub fn push2(&mut self, op: u8, a: u32, b: u32) -> void:
+        self.op.push(op)
+        self.a.push(a)
+        self.b.push(b)
+
+    pub fn len(&self) -> usize:
+        self.op.len()
+
+# The width of `bytes[lo..hi]` in scalars, capped past the page, and
+# whether it holds a line break.
+fn capped_width(bytes: &List[u8], lo: usize, hi: usize) -> (usize, bool):
+    let width: usize = 0
+    let newline = false
+    for k in lo..hi:
+        byte := bytes[k]
+        if byte == 0x0A:
+            newline = true
+        if byte & 0xC0 != 0x80 && width <= MAX_COLUMNS:
+            width += 1
+    (width, newline)
+
+fn scalar_width(bytes: &List[u8], lo: usize, hi: usize) -> usize:
+    let width: usize = 0
+    for k in lo..hi:
+        if bytes[k] & 0xC0 != 0x80:
+            width += 1
+    width
+
+## Prints `doc` over `source`, whose bytes its text commands span.
+pub fn print(source: &List[u8], doc: &Document) -> List[u8]:
+    let mut printer = Printer::new(source, doc)
+    printer.run(source, doc)
+    take(&mut printer.output)
+
+struct Printer:
+    group_end: List[u32]
+    next_flat: List[u32]
+    next_broken: List[u32]
+    flat_measure: List[u8]
+    # The atoms as bytes.
+    atoms: List[List[u8]]
+    output: List[u8]
+    column: usize
+    indent: i64
+    # The indentation the current line started at.
+    line_indent: i64
+    # What each open suite added to `indent`, innermost last.
+    suites: List[i64]
+    line_start: bool
+    modes: List[bool]
+    preserve_line_end: bool
+
+impl Printer:
+    fn new(source: &List[u8], doc: &Document) -> Printer:
+        len := doc.len()
+        let mut group_end: List[u32] = List::filled(len, 4294967295)
+        let mut open: List[usize] = []
+        for index in 0..len:
+            op := doc.op[index]
+            if op == START_GROUP:
+                open.push(index)
+            else if op == END_GROUP && open.len() > 0:
+                start := open[open.len() - 1]
+                _ := open.pop()
+                group_end[start] = u32(index)
+        let mut atoms: List[List[u8]] = []
+        for text in &ATOMS:
+            atoms.push(text.to_utf8())
+        let mut next_flat: List[u32] = List::filled(len + 1, u32(len))
+        let mut next_broken: List[u32] = List::filled(len + 1, u32(len))
+        let mut flat_measure: List[u8] = List::filled(len, 0)
+        let following_flat = u32(len)
+        let following_broken = u32(len)
+        let index = len
+        while index > 0:
+            index -= 1
+            op := doc.op[index]
+            let width: usize = 0
+            let newline = false
+            let expanded_width: usize = 0
+            let expanded_newline = false
+            if op == TEXT:
+                let (w, n) = capped_width(source, usize(doc.a[index]), usize(doc.b[index]))
+                width = w
+                newline = n
+                expanded_width = w
+                expanded_newline = n
+            else if op == ATOM:
+                width = atoms[usize(doc.a[index])].len()
+                expanded_width = width
+            else if op == SOFT_LINE || op == FILL_LINE:
+                width = atoms[usize(doc.a[index])].len()
+                expanded_newline = true
+            else if op == MODE_TEXT:
+                width = atoms[usize(doc.a[index])].len()
+                expanded_width = atoms[usize(doc.b[index])].len()
+            else if op == HARD_LINE || op == BLANK_LINE:
+                newline = true
+                expanded_newline = true
+            flat_measure[index] = u8(width) | (if newline: 0x80 else: 0)
+            hard_break := op == HARD_LINE || op == BLANK_LINE
+            if width > 0 || newline || hard_break:
+                following_flat = u32(index)
+            if expanded_width > 0 || expanded_newline || hard_break:
+                following_broken = u32(index)
+            next_flat[index] = following_flat
+            next_broken[index] = following_broken
+        Printer {
+            group_end,
+            next_flat,
+            next_broken,
+            flat_measure,
+            atoms,
+            output: List::with_capacity(source.len() + source.len() / 8),
+            column: 0,
+            indent: 0,
+            line_indent: 0,
+            suites: [],
+            line_start: true,
+            modes: [],
+            preserve_line_end: false,
+        }
+
+    fn flat(&self) -> bool:
+        self.modes.len() > 0 && self.modes[self.modes.len() - 1]
+
+    fn run(&mut self, source: &List[u8], doc: &Document) -> void:
+        len := doc.len()
+        for index in 0..len:
+            op := doc.op[index]
+            if op == TEXT:
+                self.write_measured(index, source, usize(doc.a[index]), usize(doc.b[index]))
+            else if op == ATOM:
+                self.write_atom(doc.a[index])
+            else if op == START_GROUP:
+                flat := self.flat() || self.fits(doc, index + 1, usize(self.group_end[index]))
+                self.modes.push(flat)
+            else if op == END_GROUP || op == END_FLAT:
+                _ := self.modes.pop()
+            else if op == START_INDENT:
+                self.indent += 4
+            else if op == END_INDENT:
+                self.indent = if self.indent >= 4: self.indent - 4 else: 0
+            else if op == START_CONDITIONAL_INDENT:
+                if !self.flat():
+                    self.indent += 4
+            else if op == END_CONDITIONAL_INDENT:
+                if !self.flat():
+                    self.indent = if self.indent >= 4: self.indent - 4 else: 0
+            else if op == START_SUITE:
+                body := self.line_indent + 4
+                self.suites.push(body - self.indent)
+                self.indent = body
+            else if op == END_SUITE:
+                let added: i64 = 0
+                if self.suites.len() > 0:
+                    added = self.suites[self.suites.len() - 1]
+                    _ := self.suites.pop()
+                self.indent -= added
+            else if op == START_FLAT:
+                self.modes.push(true)
+            else if op == SOFT_LINE:
+                if self.flat():
+                    self.write_atom(doc.a[index])
+                else:
+                    self.newline(false)
+            else if op == FILL_LINE:
+                if self.flat() || self.next_fits(source, doc, index, doc.a[index]):
+                    self.write_atom(doc.a[index])
+                else:
+                    self.newline(false)
+            else if op == HARD_LINE:
+                self.newline(false)
+            else if op == BLANK_LINE:
+                self.newline(true)
+            else if op == LINE_SUFFIX || op == LINE_SUFFIX_SPACED:
+                if op == LINE_SUFFIX_SPACED:
+                    self.write_atom(SPACE_TEXT)
+                self.write(source, usize(doc.a[index]), usize(doc.b[index]))
+                self.preserve_line_end = true
+            else if op == MODE_TEXT:
+                self.write_atom(if self.flat(): doc.a[index] else: doc.b[index])
+        while self.output.len() > 0 && self.output[self.output.len() - 1] == 0x0A:
+            _ := self.output.pop()
+        if self.output.len() > 0:
+            self.output.push(0x0A)
+
+    # Whether the commands from `index`, the group's to `end` flat and
+    # those after it broken, fit the rest of the line: at most the width
+    # plus one positive-width events, zero-width commands skipped by the
+    # jump tables.
+    fn fits(&self, doc: &Document, start: usize, end: usize) -> bool:
+        len := doc.len()
+        column := if self.line_start: usize(self.indent) else: self.column
+        let remaining: usize = if column < MAX_COLUMNS: MAX_COLUMNS - column else: 0
+        let positive: usize = 0
+        let index = start
+        while index < len:
+            if index < end:
+                next := usize(self.next_flat[index])
+                index = if next < end: next else: end
+            else:
+                index = usize(self.next_broken[index])
+            if index >= len:
+                return true
+            continuation := index >= end
+            op := doc.op[index]
+            let width: usize = 0
+            if op == TEXT:
+                if self.flat_measure[index] & 0x80 != 0:
+                    return false
+                width = usize(self.flat_measure[index] & 0x7F)
+            else if op == SOFT_LINE || op == FILL_LINE:
+                if continuation:
+                    return true
+                width = usize(self.flat_measure[index] & 0x7F)
+            else if op == ATOM:
+                width = usize(self.flat_measure[index] & 0x7F)
+            else if op == MODE_TEXT:
+                width = if continuation:
+                    self.atoms[usize(doc.b[index])].len()
+                else:
+                    usize(self.flat_measure[index] & 0x7F)
+            else if op == HARD_LINE || op == BLANK_LINE:
+                return continuation
+            if width > 0:
+                positive += 1
+            if width > remaining:
+                return false
+            remaining -= width
+            if positive > MAX_COLUMNS + 1:
+                return false
+            index += 1
+        true
+
+    # Whether `flat` and the element after the fill line at `fill` fit the
+    # current line: the text up to the next other command, broken.
+    fn next_fits(&self, source: &List[u8], doc: &Document, fill: usize, flat: u32) -> bool:
+        let width = self.column + self.atoms[usize(flat)].len()
+        for index in fill + 1..doc.len():
+            op := doc.op[index]
+            if op == TEXT:
+                width += scalar_width(source, usize(doc.a[index]), usize(doc.b[index]))
+            else if op == ATOM:
+                width += self.atoms[usize(doc.a[index])].len()
+            else if op == MODE_TEXT:
+                width += self.atoms[usize(doc.b[index])].len()
+            else:
+                break
+        width <= MAX_COLUMNS
+
+    fn write_measured(&mut self, index: usize, source: &List[u8], lo: usize, hi: usize) -> void:
+        measure := self.flat_measure[index]
+        width := usize(measure & 0x7F)
+        if measure & 0x80 != 0 || width > MAX_COLUMNS || lo == hi:
+            self.write(source, lo, hi)
+            return
+        self.indent_line()
+        for k in lo..hi:
+            self.output.push(source[k])
+        self.column += width
+
+    fn indent_line(&mut self) -> void:
+        if self.line_start:
+            for _ in 0..usize(self.indent):
+                self.output.push(0x20)
+            self.column = usize(self.indent)
+            self.line_indent = self.indent
+            self.line_start = false
+
+    fn write_atom(&mut self, atom: u32) -> void:
+        count := self.atoms[usize(atom)].len()
+        if count == 0:
+            return
+        self.indent_line()
+        for k in 0..count:
+            self.output.push(self.atoms[usize(atom)][k])
+        self.column += count
+
+    fn write(&mut self, source: &List[u8], lo: usize, hi: usize) -> void:
+        if lo == hi:
+            return
+        self.indent_line()
+        let last_newline = hi
+        for k in lo..hi:
+            byte := source[k]
+            self.output.push(byte)
+            if byte == 0x0A:
+                last_newline = k
+        if last_newline < hi:
+            self.column = scalar_width(source, last_newline + 1, hi)
+            self.line_start = source[hi - 1] == 0x0A
+        else:
+            self.column += scalar_width(source, lo, hi)
+
+    fn ends_with_byte(&self, byte: u8) -> bool:
+        self.output.len() > 0 && self.output[self.output.len() - 1] == byte
+
+    fn newline(&mut self, blank: bool) -> void:
+        if !self.preserve_line_end:
+            while self.output.len() > 0:
+                last := self.output[self.output.len() - 1]
+                if last != 0x20 && last != 0x09 && last != 0x0D:
+                    break
+                _ := self.output.pop()
+        if self.output.len() == 0:
+            self.column = 0
+            self.line_start = true
+            return
+        if !self.ends_with_byte(0x0A):
+            self.output.push(0x0A)
+        count := self.output.len()
+        if blank && !(count >= 2 && self.output[count - 2] == 0x0A):
+            self.output.push(0x0A)
+        self.column = 0
+        self.line_start = true
+        self.preserve_line_end = false
