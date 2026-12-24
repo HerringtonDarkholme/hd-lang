@@ -1,0 +1,156 @@
+## A build constant's guards (`module.rt.thread.reachable`): the blocks of
+## a body that run only for one value of a constant such as
+## `threads_reachable()`, which is known once collection has seen the whole
+## program. A port of `hd_tir::ir::guard`.
+##
+## A `bool` value implies the constant's value through `!`, `&&` and `||`,
+## so `threaded() && table == 0` guards as `threaded()` does. Cost: one
+## pass over the instructions, and one over the blocks that do not run.
+use std.ops.FnMut
+use pkg.tir.body.{Body, Slot}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{AND, BLOCK, CALL, IF, OR, PRIM, P_NOT}
+
+## Per instruction, what its value says about the constant: its value
+## wherever the instruction's value is true, and wherever it is false.
+## Empty when the body calls no guard.
+pub struct Guards:
+    on_true: List[bool?] = []
+    on_false: List[bool?] = []
+
+fn at(col: &List[bool?], v: u32) -> bool?:
+    col.get(usize(v)).unwrap_or(.None)
+
+fn either(x: bool?, y: bool?) -> bool?:
+    if x.is_some(): x else: y
+
+fn both(x: bool?, y: bool?) -> bool?:
+    if x == y: x else: .None
+
+## `body`'s guards: `is_guard` answers for each direct call, by its row and
+## its item.
+pub fn guards[F < FnMut(usize, u32) -> bool](b: &Body, mut is_guard: F) -> Guards:
+    n := b.len()
+    let mut guard: List[bool] = List::filled(n, false)
+    let any = false
+    for i in 0..n:
+        if b.tags[i] != CALL:
+            continue
+        match b.callee(i):
+            .Some(.Item(def, _)) =>
+                if is_guard(i, def):
+                    guard[i] = true
+                    any = true
+            _ => pass
+    if !any:
+        return Guards {}
+    let mut on_true: List[bool?] = List::filled(n, .None)
+    let mut on_false: List[bool?] = List::filled(n, .None)
+    # An operand comes before its user, so one forward pass sees it; one
+    # that does not is read as implying nothing.
+    for i in 0..n:
+        a := b.a[i]
+        w := b.b[i]
+        tag := b.tags[i]
+        if guard[i]:
+            on_true[i] = .Some(true)
+            on_false[i] = .Some(false)
+        else if tag == PRIM && a == P_NOT:
+            if b.record_len(w) > 0:
+                x := b.extra[usize(w) + 1]
+                on_true[i] = at(&on_false, x)
+                on_false[i] = at(&on_true, x)
+        else if tag == BLOCK:
+            on_true[i] = at(&on_true, w)
+            on_false[i] = at(&on_false, w)
+        else if tag == AND:
+            # True only where both are, false where either is.
+            on_true[i] = either(at(&on_true, a), at(&on_true, w))
+            on_false[i] = both(at(&on_false, a), at(&on_false, w))
+        else if tag == OR:
+            on_true[i] = both(at(&on_true, a), at(&on_true, w))
+            on_false[i] = either(at(&on_false, a), at(&on_false, w))
+    Guards { on_true, on_false }
+
+impl Guards:
+    ## The value of `bool` value `v` where the constant is `g`, when its
+    ## guards decide it.
+    pub fn value(&self, v: u32, g: bool) -> bool?:
+        if at(&self.on_true, v) == .Some(!g):
+            .Some(false)
+        else if at(&self.on_false, v) == .Some(!g):
+            .Some(true)
+        else:
+            .None
+
+    ## Per instruction, whether it lies in a block that does not run where
+    ## the constant is `g`: an `If` arm, or the right side of `&&` or `||`,
+    ## that its decided condition skips. Empty when the body has no guard.
+    pub fn dead(&self, b: &Body, g: bool) -> List[bool]:
+        if self.on_true.is_empty():
+            return []
+        let mut stack: List[u32] = []
+        for i in 0..b.len():
+            tag := b.tags[i]
+            if tag != IF && tag != AND && tag != OR:
+                continue
+            let .Some(on) = self.value(b.a[i], g) else:
+                continue
+            w := b.b[i]
+            if tag == IF:
+                # The arm its condition does not take.
+                let arm: usize = if on: 1 else: 0
+                if arm < b.record_len(w):
+                    stack.push(b.extra[usize(w) + 1 + arm])
+            else if on == (tag == OR):
+                stack.push(w)
+        let mut dead: List[bool] = List::filled(b.len(), false)
+        let mut ops: List[Operand] = []
+        while true:
+            let .Some(blk) = stack.pop() else:
+                break
+            if usize(blk) >= b.len() || dead[usize(blk)]:
+                continue
+            dead[usize(blk)] = true
+            for x in b.record(b.a[usize(blk)]):
+                k := usize(x)
+                if k >= b.len():
+                    continue
+                if b.tags[k] == BLOCK:
+                    stack.push(x)
+                    continue
+                dead[k] = true
+                slots(b, k, &mut ops)
+                for op in &ops:
+                    match op.slot:
+                        .Block => stack.push(op.value)
+                        _ => pass
+        dead
+
+tests:
+    use pkg.tir.body.{KIND_FN, Providers}
+    use pkg.tir.builder.builder
+    use pkg.types.pool.{BOOL, EMPTY_LIST, VOID}
+
+    it("both arms of `if !guard() || x` are decided by the guard"):
+        let mut b = builder(1, KIND_FN)
+        blk := b.open_block()
+        call := b.call(&.Item(2, EMPTY_LIST), &[], &.None, u32(BOOL), 0)
+        neg := b.prim(P_NOT, &[call], u32(BOOL), 0)
+        yes := b.open_block()
+        inner := b.call(&.Item(3, EMPTY_LIST), &[], &.None, VOID, 0)
+        yes_at := b.close_block(yes, inner, VOID, 0)
+        no := b.open_block()
+        no_at := b.close_block(no, 0xFFFFFFFF, VOID, 0)
+        rec := b.record(&[yes_at, no_at])
+        _ := b.emit(IF, neg, rec, VOID, 0)
+        _ := b.close_block(blk, 0xFFFFFFFF, VOID, 0)
+        body := &b.body
+        g := guards(body, fn(_i, d): d == 2)
+        assert_equal(g.value(neg, true), .Some(false))
+        assert_equal(g.value(neg, false), .Some(true))
+        held := g.dead(body, true)
+        assert(held[usize(yes_at)] && held[usize(inner)] && !held[usize(no_at)])
+        free := g.dead(body, false)
+        assert(!free[usize(yes_at)] && !free[usize(inner)] && free[usize(no_at)])
+        assert(guards(body, fn(_i, _d): false).dead(body, true).is_empty())

@@ -1,0 +1,140 @@
+## Generic local functions lifted as Swift lifts them: a port of
+## `hd_tir::ir::lift`. Each generic local function is an instance of its
+## own, keyed by its item and sub-body at the arguments of the item and of
+## the functions around it, followed by its own. This file says where each
+## sub-body stands and which code an instance keeps; cutting a body down
+## to that code is `extract_subs`.
+use std.ops.FnMut
+use pkg.tir.body.{Body, word}
+use pkg.tir.facts.sub_is_generic
+use pkg.tir.tag.CLOSURE
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+# The sub-body whose `Closure` makes each sub-body. A recursive
+# instantiation names a function from elsewhere, so it does not count.
+fn making(b: &Body, topo: &Topology) -> List[u32]:
+    subs := b.sub_root.len()
+    let mut enclosing: List[u32] = List::filled(subs, NONE)
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || b.is_instantiation(i):
+            continue
+        s := usize(b.a[i])
+        if s < subs && enclosing[s] == NONE && usize(topo.sub[i]) != s:
+            enclosing[s] = topo.sub[i]
+    enclosing
+
+# Each generic local function's own type parameters (first index, count),
+# from its instantiations' records.
+fn ranges(b: &Body, pool: &Pool) -> List[(u32, u32)?]:
+    let mut out: List[(u32, u32)?] = List::filled(b.sub_root.len(), .None)
+    for i in 0..b.len():
+        if !b.is_instantiation(i):
+            continue
+        s := usize(b.a[i])
+        if s < out.len() && out[s].is_none():
+            r := usize(b.b[i]) + 1
+            out[s] = .Some((b.extra[r + 2], word(pool.list_len(b.extra[r + 3]))))
+    out
+
+## A template's generic local functions, once per template: where each
+## sub-body stands and each function's own parameters.
+pub struct Lifting:
+    enclosing: List[u32] = []
+    range: List[(u32, u32)?] = []
+
+fn any_generic(b: &Body) -> bool:
+    for s in 0..b.sub_root.len():
+        if sub_is_generic(b, s):
+            return true
+    false
+
+## `b`'s, one walk of the template; empty with no generic local function.
+pub fn lifting(b: &Body, pool: &Pool) -> Lifting:
+    if !any_generic(b):
+        return Lifting {}
+    Lifting { enclosing: making(b, &topology(b)), range: ranges(b, pool) }
+
+## Per sub-body of `b`, the type-parameter ranges of the generic local
+## functions it stands in, its own first when it is one.
+pub fn scopes(b: &Body, pool: &Pool) -> List[List[(u32, u32)]]:
+    l := lifting(b, pool)
+    [for s in 0..b.sub_root.len() => l.scope(s)]
+
+impl Lifting:
+    ## The ranges of the generic local functions sub-body `s` stands in,
+    ## its own first when it is one. O(depth).
+    pub fn scope(&self, s: usize) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        let at = s
+        for _ in 0..self.enclosing.len():
+            match self.range[at]:
+                .Some(r) => out.push(r)
+                .None => pass
+            up := self.enclosing[at]
+            if up == NONE:
+                break
+            at = usize(up)
+        out
+
+    ## The functions an instance at arguments binding the parameter
+    ## indices `bound` says is the code of: the innermost ones whose own
+    ## parameters are all bound. Empty for the item's own instance.
+    ##
+    ## Where the Rust code asks each pair of candidates whether one stands
+    ## in the other, each candidate here marks the ones above it once and
+    ## stops at a marked one: O(sub-bodies), not their square.
+    pub fn targets[F < FnMut(u32) -> bool](&self, mut bound: F) -> List[usize]:
+        n := self.range.len()
+        let mut fits: List[bool] = List::filled(n, false)
+        for s in 1..n:
+            match self.range[s]:
+                .Some((first, count)) =>
+                    let ok = count > 0
+                    for p in first..first + count:
+                        if !bound(p):
+                            ok = false
+                            break
+                    fits[s] = ok
+                .None => pass
+        # Whether some candidate stands inside each sub-body.
+        let mut holds: List[bool] = List::filled(n, false)
+        for s in 1..n:
+            if !fits[s]:
+                continue
+            let at = self.enclosing[s]
+            while at != NONE && !holds[usize(at)]:
+                holds[usize(at)] = true
+                at = self.enclosing[usize(at)]
+        [for s in 1..n if fits[s] && !holds[s] => s]
+
+let OPEN: u32 = 0xFFFFFFFE
+
+## Per sub-body, the first one up its making chain, itself first, that is a
+## generic local function or a `target`; `NONE` when none is. Each sub-body
+## is resolved once, from the nearest resolved one above it.
+pub fn stops(b: &Body, topo: &Topology, target: &List[bool]) -> List[u32]:
+    enclosing := making(b, topo)
+    let mut stop: List[u32] = List::filled(enclosing.len(), OPEN)
+    let mut path: List[usize] = []
+    for s in 0..enclosing.len():
+        let at = s
+        let found = NONE
+        while true:
+            if stop[at] != OPEN:
+                found = stop[at]
+                break
+            path.push(at)
+            if sub_is_generic(b, at) || target[at]:
+                found = word(at)
+                break
+            up := enclosing[at]
+            # A chain that loops (never from the checker) stops nowhere.
+            if up == NONE || path.len() > enclosing.len():
+                break
+            at = usize(up)
+        for x in &path:
+            stop[*x] = found
+        path.clear()
+    stop

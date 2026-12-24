@@ -1,0 +1,188 @@
+## The collection requests of one instance, in instruction order: a port of
+## `hd_mono::effects`. Like rustc's `items_of_instance`, the scan has no
+## worklist. A request names its operands by row in the immutable body;
+## only the drain assigns instance keys and resolves choices.
+use std.collections.Set
+use std.ops.FnMut
+use pkg.tir.body.Body
+use pkg.tir.guard.guards
+use pkg.tir.tag.{
+    AWAIT,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    C_REF_TO_TRAIT_VALUE,
+    DEFAULT_CALL,
+    ITEM_REF,
+    PRIM,
+}
+use pkg.types.wire.{Writer, reader}
+
+@derive(Eq, Debug)
+pub enum Action:
+    Type
+    Dead
+    Call
+    CallValue
+    Primitive
+    Default
+    Closure
+    Adapter
+    VTable
+
+@derive(Eq, Debug)
+pub struct Effect:
+    pub at: u32
+    ## Request layout, table slots, data and drop glue before the action:
+    ## the first use of its source type.
+    pub first: bool
+    pub action: Action
+
+@derive(Eq, Debug)
+pub struct Effects:
+    ## The direct calls the guard analysis asked about, with the answers.
+    pub asked: List[(u32, bool)] = []
+    pub rows: List[Effect] = []
+    ## Whether the scan skipped code under a guard, so the instance is
+    ## scanned again once a thread can start.
+    pub guarded: bool = false
+
+fn action(b: &Body, i: usize, first: bool) -> Action?:
+    tag := b.tags[i]
+    if tag == CALL || tag == AWAIT:
+        return .Some(.Call)
+    if tag == CALL_VALUE:
+        return .Some(.CallValue)
+    if tag == PRIM:
+        return .Some(.Primitive)
+    if tag == DEFAULT_CALL:
+        return .Some(.Default)
+    if tag == CLOSURE:
+        return .Some(.Closure)
+    if tag == ITEM_REF:
+        return .Some(.Adapter)
+    if tag == COERCE && b.coercion(i) == C_REF_TO_TRAIT_VALUE:
+        return .Some(.VTable)
+    if first: .Some(.Type) else: .None
+
+## The requests of a body: with `scope`, of the sub-body `scope` names
+## first, by each instruction's sub-body. `threads` is whether a thread can
+## start. Cost: one guard analysis and one linear scan.
+pub fn scan[F < FnMut(u32) -> bool](
+    b: &Body,
+    scope: (u32, &List[u32])?,
+    threads: bool,
+    mut is_guard: F,
+) -> Effects:
+    let mut asked: List[(u32, bool)] = []
+    found := guards(b, fn(i, d):
+        answer := is_guard(d)
+        asked.push((u32(i), answer))
+        answer
+    )
+    dead := found.dead(b, threads)
+    let mut seen: Set[u32] = Set::new()
+    let mut rows: List[Effect] = []
+    for i in 0..b.len():
+        match scope:
+            .Some((own, subs)) =>
+                if subs[i] != own:
+                    continue
+            .None => pass
+        at := u32(i)
+        if dead.get(i) == .Some(true):
+            rows.push(Effect { at, first: false, action: .Dead })
+            continue
+        first := seen.insert(b.ty[i])
+        match action(b, i, first):
+            .Some(a) => rows.push(Effect { at, first, action: a })
+            .None => pass
+    Effects { asked, rows, guarded: !threads && dead.contains(&true) }
+
+impl Effects:
+    ## Only body-relative rows and flags cross builds, no interned id.
+    pub fn write(&self, w: &mut Writer) -> void:
+        w.u8(if self.guarded: 1 else: 0)
+        w.len(self.asked.len())
+        for (row, answer) in &self.asked:
+            w.u32(row)
+            w.u8(if answer: 1 else: 0)
+        w.len(self.rows.len())
+        for row in &self.rows:
+            w.u32(row.at)
+            w.u8(if row.action == .Dead: 2 else if row.first: 1 else: 0)
+
+## Reads saved requests back, asking each guard question of this run's
+## declarations again: `.None` when `unchanged` refuses an answer or the
+## bytes do not fit the body.
+pub fn read_effects[F < FnMut(u32, bool) -> bool](
+    bytes: List[u8],
+    b: &Body,
+    mut unchanged: F,
+) -> Effects?:
+    let mut r = reader(bytes)
+    flag := r.u8()
+    if flag > 1:
+        return .None
+    let n = r.count()
+    if n > b.len():
+        return .None
+    let mut asked: List[(u32, bool)] = List::with_capacity(n)
+    for _ in 0..n:
+        at := r.u32()
+        if b.tags.get(usize(at)) != .Some(CALL):
+            return .None
+        let .Some(.Item(def, _)) = b.callee(usize(at)) else:
+            return .None
+        answer := r.u8()
+        if answer > 1 || !unchanged(def, answer == 1):
+            return .None
+        asked.push((at, answer == 1))
+    n = r.count()
+    if n > b.len():
+        return .None
+    let mut rows: List[Effect] = List::with_capacity(n)
+    let next: usize = 0
+    for _ in 0..n:
+        at := r.u32()
+        if usize(at) >= b.len() || usize(at) < next:
+            return .None
+        next = usize(at) + 1
+        how := r.u8()
+        if how > 2:
+            return .None
+        let what: Action = if how == 2: .Dead else: action(b, usize(at), how == 1)?
+        rows.push(Effect { at, first: how == 1, action: what })
+    if r.ok() && r.at_end(): .Some(Effects { asked, rows, guarded: flag == 1 }) else: .None
+
+tests:
+    use pkg.tir.body.{KIND_FN, Providers}
+    use pkg.tir.builder.builder
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{EMPTY_LIST, VOID}
+    use pkg.types.wire.writer
+
+    it("first types and every call are kept in sub-body order"):
+        for width in [8usize, 128]:
+            let mut tb = builder(1, KIND_FN)
+            let mut subs: List[u32] = []
+            for i in 0..width:
+                blk := tb.open_block()
+                _ := tb.close_block(blk, NONE, VOID, 0)
+                _ := tb.call(&.Item(1, EMPTY_LIST), &[], &.None, VOID, 0)
+                subs.push(u32(i % 2))
+                subs.push(u32(i % 2))
+            b := &tb.body
+            e := scan(b, .Some((1, &subs)), false, fn(_d): false)
+            let mut w = writer()
+            e.write(&mut w)
+            assert_equal(read_effects(w.bytes.clone(), b, fn(_d, old): !old).unwrap(), e.clone())
+            assert(read_effects(w.bytes.clone(), b, fn(_d, old): old).is_none())
+            _ := w.bytes.pop()
+            assert(read_effects(w.bytes.clone(), b, fn(_d, old): !old).is_none())
+            assert(!e.guarded)
+            assert_equal(e.rows.len(), width / 2 + 1)
+            assert_equal(e.rows[0], Effect { at: 2, first: true, action: .Type })
+            for k in 1..e.rows.len():
+                assert_equal(e.rows[k], Effect { at: u32(4 * k - 1), first: false, action: .Call })
