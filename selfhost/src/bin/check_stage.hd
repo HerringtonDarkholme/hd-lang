@@ -37,6 +37,9 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
+            # The compiler takes only functions from the stage yet.
+            if c.kind != 0:
+                continue
             let .Ok(body) = c.body else:
                 continue
             # A type with no wire form: the Rust checker takes the body.

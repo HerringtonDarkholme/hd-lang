@@ -25,6 +25,16 @@ use pkg.check.bounds.{Bounds, CHOICE_BOUND, bounds}
 use pkg.check.carried.Carried
 use pkg.check.conform.conforms
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
+use pkg.check.init.{
+    INIT,
+    TopLevel,
+    assign_global,
+    before_init,
+    check_init,
+    global_read,
+    init_statements,
+    late_reads,
+}
 use pkg.check.lends.{Guards, Lent, conflicts, guard_changes, is_local_ref, run_loans}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
 use pkg.check.skipped.Paths
@@ -45,7 +55,14 @@ use pkg.resolve.names.Names
 use pkg.resolve.scc.components
 use pkg.resolve.scope.{ITEM, ModuleScope, OWN}
 use pkg.resolve.src.{Src, is_type}
-use pkg.resolve.state.{Gen, Lower, STATIC_LIFETIME, TyParam, Unit}
+use pkg.resolve.state.{
+    Gen,
+    Lower,
+    STATIC_LIFETIME,
+    TyParam,
+    Unit,
+    top_bindings as constant_bindings,
+}
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
     ARGUMENT,
@@ -339,6 +356,9 @@ pub struct Module:
     # asked, its definition and type.
     pub tops: Map[string, usize]
     pub globals: *mut Map[string, (u32, u32)?]
+    # The initializers of the module's `:=` bindings, which a constant one
+    # may name.
+    pub constants: *Map[string, usize]
 
 ## One body the module holds: its declaration, its node, and the finished
 ## body or why the port leaves it to the Rust checker.
@@ -346,6 +366,8 @@ pub struct Checked:
     pub def: u32
     pub node: usize
     pub body: Result[Body, Declined]
+    ## The body's kind (`BodyKind`): a function's, or the module's `Init`.
+    pub kind: u8 = 0
     # The own functions whose rows the body takes to be empty.
     pub assumed: List[u32] = []
 
@@ -422,11 +444,28 @@ pub fn check_module(
             fields: box({}),
             tops: top_bindings(src),
             globals,
+            constants: box(constant_bindings(src)),
         },
     )
     let mut out: List[Checked] = []
-    for (def, node) in first:
-        out.push(check_one(m, def, node))
+    # The top-level statements come before each body that reads what they
+    # bind (`module.init`).
+    stmts := init_statements(src)
+    early := before_init(&*m, &first)
+    for (def, node) in &first:
+        if early.contains(&def):
+            out.push(check_one(m, def, node))
+    let mut starts: List[usize] = []
+    let mut assumed: List[u32] = []
+    let (init_def, checked) = check_init(m, &stmts, &mut assumed)
+    init_body := match checked:
+        .Ok((body, first)) =>
+            starts = first
+            Result.Ok(body)
+        .Err(why) => .Err(why)
+    for (def, node) in &first:
+        if !early.contains(&def):
+            out.push(check_one(m, def, node))
     for h in heads:
         for (def, node) in body_nodes(u.names, src, h):
             if h.def == def && functions.contains_key(&def):
@@ -434,6 +473,8 @@ pub fn check_module(
                     out.push(check_one(m, def, node))
             else:
                 out.push(check_one(m, def, node))
+    init := out.len()
+    out.push(Checked { def: init_def, node: 0, body: init_body, kind: INIT, assumed })
     # A name declared twice is one definition, whose item is one of the two
     # declarations (`names.module.unique`).
     let mut times: Map[u32, usize] = {}
@@ -449,6 +490,9 @@ pub fn check_module(
     for i in 0..out.len():
         if unclear || times.get(&out[i].def).copied().unwrap_or(1) > 1:
             out[i].body = .Err("name declared twice")
+    for k in late_reads(&*m, heads, &out, init, &starts, &stmts):
+        if out[k].body.is_ok():
+            out[k].body = .Err("binding read before its initialization")
     withdraw(&mut out)
     out
 
@@ -679,6 +723,8 @@ pub struct Ck:
     pub owed: List[(u32, u32)] = []
     # Whether the module's `Bounds` assumes this body's bounds yet.
     pub assumes: bool = false
+    # The statements checked so far, in the module's `Init` body.
+    pub top: (*mut TopLevel)? = .None
 
 # The operator a compound assignment applies, `None` for `=`.
 pub fn compound_op(token: u8) -> u8?:
@@ -1233,6 +1279,8 @@ impl Ck:
         if kind == ASSIGNMENT_STMT:
             return self.assign(s, kids[0], kids[1])
         if kind == RETURN_STMT:
+            if self.top.is_some():
+                return .Err("return outside a function")
             ret := self.ret
             r := if kids.is_empty():
                 if self.shallow(ret) != VOID:
@@ -1386,7 +1434,7 @@ impl Ck:
         if self.src.kind(lhs) != NAME_EXPR:
             return self.assign_place(s, lhs, rhs)
         let .Some(l) = self.find_local(self.sym(self.first(lhs))) else:
-            return .Err("assignment to a global")
+            return assign_global(self, s, lhs, rhs)
         flags := self.b.body.local_flags[usize(l)]
         if flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l)):
             return .Err("assignment to a constant binding")
@@ -1605,6 +1653,12 @@ impl Ck:
     # initializer, which the port does not check.
     pub fn global(&mut self, name: string) -> Result[(u32, u32)?, Declined]:
         m := self.m
+        match self.top:
+            .Some(top) =>
+                found := global_read(self, &*top, name)?
+                if found.is_some():
+                    return .Ok(found)
+            .None => pass
         match m.tops.get(&name):
             .Some(at) =>
                 if self.node < *at:
@@ -3794,6 +3848,10 @@ tests:
     use pkg.syntax.file.File
     use pkg.types.wire.writer
 
+    # `bodies` without the module's initialization.
+    fn functions(bodies: List[Checked]) -> List[Checked]:
+        [for c in bodies if c.kind != INIT => c]
+
     # The bodies of the module `source`, which uses no std item, and what their
     # lookups looked at.
     fn checked_alone(source: string) -> (List[Checked], usize):
@@ -3807,7 +3865,7 @@ tests:
         built := build_unit(&mut unit, store)
         u := built.unit
         u.work = 0
-        out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
+        out := functions(check_module(u, src, built.scopes[0].scope, "app", &built.heads[0]))
         (out, u.work)
 
     # The work of the bodies of `source(n)`, which are all taken. A trait's
@@ -4036,7 +4094,8 @@ tests:
         before := world.fetched.len()
         if world.withheld != "":
             built.unit.r.world.iface[world.withheld] = false
-        out := check_module(built.unit, src, built.scopes[0].scope, name, &built.heads[0])
+        scope := built.scopes[0].scope
+        out := functions(check_module(built.unit, src, scope, name, &built.heads[0]))
         let .Some(iface) = write_iface(
             &unit,
             &built,

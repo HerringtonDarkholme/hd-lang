@@ -56,6 +56,9 @@ impl Questions for Resolved:
     fn interface(&mut self, key: string) -> List[u8]:
         panic("the interface of $key is not resolved")
 
+# The names of the body kinds the port checks, by number.
+let KINDS: List[string] = ["Fn", "Init"]
+
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
 
@@ -97,7 +100,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             _ := modules.insert(names.path(module))
             for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
                 path := names.path(c.def)
-                let .Some(want) = wanted.remove(&"$path Fn") else:
+                let .Some(want) = wanted.remove(&"$path ${KINDS[usize(c.kind)]}") else:
                     continue
                 match c.body:
                     .Ok(_) if want.is_empty() => out.push("accepts $path\n")
@@ -116,6 +119,9 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     for path in &added:
         store.drop(*path)
     for (name, _) in &wanted:
+        if name.ends_with(" Init"):
+            count(&mut declined, "initialization with no statement")
+            continue
         if !name.ends_with(" Fn"):
             continue
         # `@error`, `@derive` and `impl T for S by field` write bodies.
