@@ -10,7 +10,7 @@
 ## Cost: O(1) lookups a statement, plus the values it counts. A body's own
 ## facts ([`Facts`]) are one pass over it, shared by its instances.
 use pkg.emit.count
-use pkg.emit.count.{ALL, Count, THIN}
+use pkg.emit.count.{ALL, Count, Lies, THIN}
 use pkg.emit.emitter.{Ctl, Em, Task}
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
 use pkg.emit.op
@@ -34,7 +34,7 @@ let EXIT_DROP: u32 = 9
 let AT_VALUE: u32 = 0
 let AT_OPERATION: u32 = 1
 let PART_RESULT: u32 = 0
-let PART_OPERAND: u32 = 3
+pub let PART_OPERAND: u32 = 3
 
 ## What emission reads of a body whole.
 pub struct Facts:
@@ -139,23 +139,27 @@ fn part_root(b: &Body, i: usize) -> u32:
 ## (`Em::count_locals`): of one address, its own count with no test, as an
 ## owned place's address is never null unless the count takes null.
 pub fn count_locals(em: &mut Em, ls: &List[u32], t: u32, retain: bool) -> Result[void, string]:
+    count_value(em, &Lies.Locals(ls.clone()), t, retain)
+
+## [`count_locals`] of the value where it lies (`Em::count_value`).
+pub fn count_value(em: &mut Em, lies: &Lies, t: u32, retain: bool) -> Result[void, string]:
     match em.counts.of(&mut em.link.cx, t, ALL):
         .None => pass
         .Address(index, known) =>
-            em.code.get(ls[usize(index)])
+            lies.push(&mut em.code, index)
             count.count_address(&mut em.code, em.link.retain, known, retain)
-        _ => count_portion(em, ls, t, ALL, retain)?
+        _ => count_portion(em, lies, t, ALL, retain)?
     .Ok(())
 
 fn count_portion(
     em: &mut Em,
-    ls: &List[u32],
+    lies: &Lies,
     t: u32,
     portion: u8,
     retain: bool,
 ) -> Result[void, string]:
     way := em.counts.way(&mut em.link.cx, &mut em.code, t, portion)?
-    count.emit(&mut em.code, em.link.retain, &way, ls, retain)
+    count.emit_at(&mut em.code, em.link.retain, &way, lies, retain)
     .Ok(())
 
 ## Whether a `t` value counts as one known address (`Em::known_address`).
@@ -222,7 +226,7 @@ pub fn push_arg(
 ## Whether the count statements right after `target` say `t` of its part
 ## (`hd_tir::ir::count::operation`). They end at the first that is of
 ## another target or no operation's.
-fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
+pub fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
     b := em.b
     blk := em.facts.blk[usize(target)]
     if blk == NONE:
@@ -289,9 +293,9 @@ pub fn enter(em: &mut Em) -> Result[void, string]:
 ## lent are taken (`shims::input_portions`).
 fn enter_transfer(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
     if !em.link.cx.flag(t, INPUT_TRANSFER):
-        count_portion(em, ls, t, ALL, true)
+        count_portion(em, &Lies.Locals(ls.clone()), t, ALL, true)
     else if em.link.cx.flag(t, INPUT_THIN):
-        count_portion(em, ls, t, THIN, true)
+        count_portion(em, &Lies.Locals(ls.clone()), t, THIN, true)
     else:
         .Ok(())
 
@@ -475,7 +479,7 @@ pub fn release_local(em: &mut Em, l: u32, ls: &List[u32], t: u32) -> Result[void
     if em.loan_locals.contains_key(&l): .Ok(()) else: count_locals(em, ls, t, false)
 
 ## Releases value `v` and zeroes its locals (`Em::release_value`).
-fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
+pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
     let .Some(ls) = em.vals.get(&v).map(fn(x): x.clone()) else:
         return .Ok(())
     t := em.ty_of(v)

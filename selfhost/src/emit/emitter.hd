@@ -30,7 +30,10 @@ use pkg.emit.own
 use pkg.emit.own.Facts
 use pkg.emit.place
 use pkg.emit.place.Lazy
+use pkg.emit.payload.specialize
 use pkg.emit.tagmap
+use pkg.emit.text
+use pkg.emit.text.{IN_RANGE, Texts}
 use pkg.emit.value
 use pkg.emit.op
 use pkg.emit.request.{
@@ -73,7 +76,17 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.tag
-use pkg.tir.tag.{COERCIONS, INTRINSIC_OPS, I_EMPTY, I_PARAM_OWNED, I_TAG_MAP, TAG_NAMES}
+use pkg.tir.tag.{
+    COERCIONS,
+    INTRINSIC_OPS,
+    I_EMPTY,
+    I_PARAM_OWNED,
+    I_STR_CONCAT,
+    I_STR_EQ,
+    I_STR_INDEX,
+    I_TAG_MAP,
+    TAG_NAMES,
+}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, STRING}
 use pkg.types.wire.{table_writer, writer}
@@ -155,6 +168,7 @@ pub struct Em:
     guards: Guards
     pub chains: Chains
     pub ladders: Ladders
+    pub texts: Texts
     ## The matches being decided, the innermost last.
     pub deciding: List[u32]
     ## The comparisons that only decisions read (`ordering.queries`).
@@ -236,6 +250,7 @@ pub fn new_em(link: Link) -> Em:
         guards: Guards::none(),
         chains: Chains::none(),
         ladders: Ladders::none(),
+        texts: Texts::none(),
         deciding: [],
         orderings: {},
         borrowed: {},
@@ -337,6 +352,7 @@ impl Em:
         self.guards = Guards::new(&*(self.b), &self.calls)
         self.chains = Chains::none()
         self.ladders = Ladders::none()
+        self.texts = Texts::none()
         self.deciding = []
         self.orderings = ordering.queries(self)
         self.counts.start_unit()
@@ -380,6 +396,7 @@ impl Em:
                 self.push(tail)?
         if self.counting:
             own.close_exit(self)?
+        _ := specialize(&mut self.code)
         done := replace(&mut self.code, new_code("", [], [], false))
         .Ok(done.finish())
 
@@ -911,8 +928,15 @@ impl Em:
                 return tagmap.chosen(self, i)
             if a == I_EMPTY:
                 return value.empty(self, self.emptied(i))
+            if a & ~IN_RANGE == I_STR_INDEX:
+                args := self.b.record(w)
+                return text.at(self, i, args[0], args[1], a & IN_RANGE == 0)
+            if a == I_STR_CONCAT:
+                return text.concat(self, i, &self.b.record(w))
+            if a == I_STR_EQ:
+                return text.equal(self, i, &self.b.record(w))
             if a != I_PARAM_OWNED:
-                return .Err("Intrinsic ${INTRINSIC_OPS[usize(a & 0x7FFF_FFFF)]}")
+                return .Err("Intrinsic ${INTRINSIC_OPS[usize(a & ~IN_RANGE)]}")
             return .Ok(())
         if t == tag.COERCE:
             kind := self.b.coercion(at)
@@ -1010,7 +1034,7 @@ impl Em:
                 for k in 0..vs.len():
                     self.code.global_get(.Storage(h, u32(k), vs[k]))
                 self.store(i)
-            .Ptr(_) => .Err("a raw pointer")
+            .Ptr(v) => place.pointed(self, i, v)
 
     ## `Read [$l]`: a borrow only parts are read of is the local's own
     ## locals (`Em::own_local_read`).
@@ -1032,7 +1056,10 @@ impl Em:
             return place.store(self, i, &p, v)
         match p.root:
             .Local(l) => value.store_local(self, i, l, &p.proj, v)
-            _ => .Err("a store to a binding")
+            .Global(_, _) => place.store_binding(self, i, &p, v)
+            .Ptr(at) =>
+                if p.proj.is_empty(): place.pointed(self, i, at) else: .Err("a raw pointer")
+            .Value(_) => .Err("a store to a value")
 
     # Calls.
 

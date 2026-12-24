@@ -10,13 +10,16 @@
 ## Cost: O(steps) a place, plus the leaves it loads or stores.
 use pkg.emit.code.{ABSOLUTE, F32, I32}
 use pkg.emit.count
-use pkg.emit.count.ALL
+use pkg.emit.count.{ALL, Lies}
 use pkg.emit.emitter.Em
 use pkg.emit.layout.{Flat, Leaf, Mem, Part}
 use pkg.emit.op
-use pkg.emit.own.{release_local, store_releases, take}
+use pkg.emit.own.{consume, count_locals, count_value, release_local, store_releases, take}
+use pkg.emit.request.CHECKED
 use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Address, StoredBinding}
 use pkg.tir.body.{BARE_LOCAL, Place, PlaceRoot, Proj, is_const}
+use pkg.hash.xxh3.Hash128
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
@@ -420,6 +423,107 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
     if store_releases(em, i):
         count.emit(&mut em.code, em.link.retain, &way, &old, false)
     .Ok(())
+
+## `Store` `i` of `v` in a top-level binding or fields of it: its static
+## slot, whose old value a whole store releases after the write, or its
+## Wasm globals (`Em::place_store`, `Em::replace`, `Em::replace_late`).
+pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
+    let .Global(def, root) = p.root else:
+        return .Err("a store to no binding")
+    if em.diverges(v):
+        em.code.op(op.UNREACHABLE)
+        return .Ok(())
+    let .Some(path) = fields(&p.proj) else:
+        return .Err("a store to a payload")
+    h := em.link.paths.hash(def)
+    slot := em.link.addressed.get(&h).map(fn(at): at.clone())
+    note_stored(em, h, root, &slot)?
+    vs := em.classes_of(root)?
+    let (t, part) = fold(em, root, &path)?
+    drops := em.needs_drop(t)
+    releases := drops && store_releases(em, i)
+    let .Some(address) = slot else:
+        to := [for k in part.first..part.first + part.count => (u32(k), vs[k])]
+        if drops:
+            consume(em, v, i)?
+        if releases:
+            old := [for (_, class) in &to => em.code.local(class)]
+            for k in 0..to.len():
+                em.code.global_get(.Storage(h, to[k]._0, to[k]._1))
+                em.code.set(old[k])
+            count_locals(em, &old, t, false)?
+        em.push(v)?
+        for k in 0..to.len():
+            let (at, class) = to[to.len() - 1 - k]
+            em.code.global_set(.Storage(h, at, class))
+        return .Ok(())
+    a := em.code.local(em.code.ptr())
+    em.code.address(&address)
+    em.code.set(a)
+    leaves := memory(em, t)?.leaves
+    whole := path.is_empty()
+    old := if whole: [for l in &leaves => em.code.local(l.val)] else: []
+    if drops:
+        consume(em, v, i)?
+    if releases && whole:
+        for k in 0..old.len():
+            em.code.get(a)
+            em.code.load(&leaves[k], 0)
+            em.code.set(old[k])
+    else if releases:
+        count_value(em, &Lies.Mem(a, part.offset, leaves.clone()), t, false)?
+    store_leaves(em, a, part.offset, &leaves, v)?
+    if releases && whole:
+        count_locals(em, &old, t, false)?
+    .Ok(())
+
+## Stores the values of `v` as `leaves` of the value `base` bytes past the
+## address in local `at` (`Em::store_src`).
+pub fn store_leaves(
+    em: &mut Em,
+    at: u32,
+    base: u32,
+    leaves: &List[Leaf],
+    v: u32,
+) -> Result[void, string]:
+    for k in 0..leaves.len():
+        em.code.get(at)
+        em.comp(v, k)?
+        em.code.store_leaf(&leaves[k], base)
+    .Ok(())
+
+## In a checked build, notes binding `h` of type `t` as one whose counts
+## the audit at exit releases (`Em::note_stored`).
+fn note_stored(em: &mut Em, h: Hash128, t: u32, slot: &(Address?)) -> Result[void, string]:
+    if !em.link.on(CHECKED):
+        return .Ok(())
+    counted := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
+    match &counted:
+        .None => return .Ok(())
+        _ => pass
+    vals := em.classes_of(t)?
+    leaves := memory(em, t)?.leaves
+    let kept: (Address, List[Leaf])? = match slot:
+        .Some(at) => .Some((at.clone(), leaves))
+        .None => .None
+    em.code.unit.edits.push(.Stored(h, StoredBinding { vals, counted, slot: kept }))
+    .Ok(())
+
+## `Read` or `Store` `i` of place `[ptr %p]`, the value at the address of
+## pointer `p` (`Em::ptr_place`). A store writes over what lies there and
+## drops nothing (`module.rt.ptr.write.over`).
+pub fn pointed(em: &mut Em, i: u32, p: u32) -> Result[void, string]:
+    store := em.b.tags[usize(i)] == tag.STORE
+    v := em.b.b[usize(i)]
+    m := memory(em, if store: em.ty_of(v) else: em.b.ty[usize(i)])?
+    at := em.code.local(em.code.ptr())
+    em.comp(p, 0)?
+    em.code.set(at)
+    if !store:
+        em.code.push_leaves(at, 0, &m.leaves)
+        return em.store(i)
+    consume(em, v, i)?
+    store_leaves(em, at, 0, &m.leaves, v)
 
 ## `Ref` `i` of place word `w` (`Em::place_ref`): the place's address, or
 ## the trait value there.

@@ -535,29 +535,56 @@ fn address_of(cx: &mut Cx, t: u32, f: &Flat, p: usize, index: u32) -> u32?:
                     if usize(untagged) == v && null: .Some(index) else: .None
                 .Direct => .None
 
-## A count of the value in locals `ls` (`Counted::emit`): one more
-## (`retain`) or one less.
+## Where a value being counted lies (`emit::count::Lies`): its locals, or
+## memory `base` bytes past the address in local `at`, laid out there as
+## `leaves`. A count of one in memory loads only what it counts.
+pub enum Lies:
+    Locals(ls: List[u32])
+    Mem(at: u32, base: u32, leaves: List[Leaf])
+
+impl Lies:
+    ## Pushes the value's `k`th value.
+    pub fn push(&self, code: &mut Code, k: u32) -> void:
+        match self:
+            .Locals(ls) => code.get(ls[usize(k)])
+            .Mem(at, base, leaves) =>
+                code.get(at)
+                code.load(&leaves[usize(k)], base)
+
+## A count of the value in locals `ls`: one more (`retain`) or one less.
 pub fn emit(code: &mut Code, runtime: Hash128, way: &Counted, ls: &List[u32], retain: bool) -> void:
+    emit_at(code, runtime, way, &Lies.Locals(ls.clone()), retain)
+
+## A count of the value where it lies (`Counted::emit`). A type whose
+## release runs in place, by its address, is refused before any code is
+## written (`Em.classes_of`).
+pub fn emit_at(
+    code: &mut Code,
+    runtime: Hash128,
+    way: &Counted,
+    lies: &Lies,
+    retain: bool,
+) -> void:
     match way:
         .None => pass
         .Address(index, known) =>
-            code.get(ls[usize(index)])
+            lies.push(code, index)
             count_address(code, runtime, known, retain)
         .Optional(index, known) =>
-            code.get(ls[usize(index)])
+            lies.push(code, index)
             code.addr_nonzero()
             code.block(op.IF)
-            code.get(ls[usize(index)])
+            lies.push(code, index)
             count_address(code, runtime, known, retain)
             code.op(op.END)
         .Shims(s) =>
             match s.skip.as_ref():
                 .Some(skip) =>
-                    guard(code, skip, ls)
+                    guard(code, skip, lies)
                     code.block(op.IF)
                 .None => pass
-            for k in 0..usize(s.width):
-                code.get(ls[k])
+            for k in 0..s.width:
+                lies.push(code, k)
             key := if retain: s.retain_value else: s.release_value
             code.count(retain, .Value, s.width, .Shim(key, retain, s.width, false))
             if s.skip.is_some():
@@ -573,14 +600,14 @@ pub fn count_address(code: &mut Code, runtime: Hash128, known: bool, retain: boo
     else:
         code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
 
-## Pushes whether the value in locals `ls` calls its shim (`Skip::emit`):
+## Pushes whether the value where it lies calls its shim (`Skip::emit`):
 ## each level's test, the next one's under an `if` its value says.
-fn guard(code: &mut Code, skip: &Skip, ls: &List[u32]) -> void:
+fn guard(code: &mut Code, skip: &Skip, lies: &Lies) -> void:
     let mut results: List[u32] = []
     let at = skip
     while true:
         c := code.local(I32)
-        code.get(ls[usize(at.cell)])
+        lies.push(code, at.cell)
         code.set(c)
         run := at.mask.wrapping_add(1) & at.mask == 0
         if !run:

@@ -9,6 +9,7 @@
 use pkg.emit.arith.num
 use pkg.emit.code.{I32, I64}
 use pkg.emit.emitter.Em
+use pkg.emit.text
 use pkg.tir.body.{Body, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
@@ -22,11 +23,11 @@ let DENSITY: usize = 40
 
 ## A test of `x` against the constant `bits` by comparison `cmp`, and the
 ## words of the place `x` reads, when it reads one.
-struct Test:
-    place: List[u32]?
-    x: u32
-    cmp: u32
-    bits: u64
+pub struct Test:
+    pub place: List[u32]?
+    pub x: u32
+    pub cmp: u32
+    pub bits: u64
 
 ## One case: its entry past the least case, its block and its test.
 pub struct Case:
@@ -52,7 +53,7 @@ pub struct Chains:
     ## Each run by its first test, and the instructions it stands for.
     pub runs: Map[u32, Chain] = {}
     pub skip: Map[u32, bool] = {}
-    walked: Map[u32, bool] = {}
+    pub walked: Map[u32, bool] = {}
     ## How often each value is used other than to end it; empty until a
     ## test asks.
     uses: List[u32] = []
@@ -77,6 +78,20 @@ fn count_uses(b: &Body) -> List[u32]:
                 uses[usize(w.value)] += 1
     uses
 
+## How often value `v` is used other than to end it.
+pub fn uses(em: &mut Em, v: u32) -> u32:
+    if em.chains.uses.is_empty():
+        em.chains.uses = count_uses(&*(em.b))
+    em.chains.uses[usize(v)]
+
+## The words of the place that value `x` reads, when it is a read that
+## moves nothing. A bare local has none of its own: its place word is it.
+pub fn read_words(b: &Body, x: u32) -> List[u32]?:
+    if b.tags[usize(x)] != tag.READ || b.b[usize(x)] == READ_MOVE:
+        return .None
+    p := b.decode_place(b.a[usize(x)])?
+    .Some(p.words().unwrap_or([b.a[usize(x)]]))
+
 ## `bits` of an integer of the word `wide` names, as an unsigned number
 ## that orders as the integer does.
 fn ordered(wide: bool, signed: bool, bits: u64) -> u64:
@@ -86,7 +101,7 @@ fn ordered(wide: bool, signed: bool, bits: u64) -> u64:
     word ^ 0x8000_0000_0000_0000
 
 ## The arms of `If` `i`: its `then` block and its `else`, `NONE` for none.
-fn arms(b: &Body, i: u32) -> (u32, u32):
+pub fn arms(b: &Body, i: u32) -> (u32, u32):
     r := b.record(b.b[usize(i)])
     (r[0], r.get(1).unwrap_or(NONE))
 
@@ -122,25 +137,17 @@ fn test_of(em: &mut Em, i: u32) -> Test?:
         bits = raw & 0xFFFF_FFFF
     else if vs != [I64]:
         return .None
-    let place: List[u32]? = .None
-    if b.tags[usize(x)] == tag.READ && b.b[usize(x)] != READ_MOVE:
-        match b.decode_place(b.a[usize(x)]):
-            # A bare local has no words of its own: its place word is it.
-            .Some(p) => place = .Some(p.words().unwrap_or([b.a[usize(x)]]))
-            .None => pass
-    .Some(Test { place, x, cmp, bits })
+    .Some(Test { place: read_words(&*b, x), x, cmp, bits })
 
 ## Test `t`'s own instructions when it tests `head`'s value, each used only
 ## by the next: its compare, after its read unless it compares the same
 ## value.
-fn own_test(em: &mut Em, head: &Test, t: &Test) -> List[u32]?:
-    if em.chains.uses.is_empty():
-        em.chains.uses = count_uses(&*(em.b))
-    if em.chains.uses[usize(t.cmp)] != 1:
+pub fn own_test(em: &mut Em, head: &Test, t: &Test) -> List[u32]?:
+    if uses(em, t.cmp) != 1:
         return .None
     if t.x == head.x:
         return .Some([t.cmp])
-    if head.place.is_some() && head.place == t.place && em.chains.uses[usize(t.x)] == 1:
+    if head.place.is_some() && head.place == t.place && uses(em, t.x) == 1:
         return .Some([t.x, t.cmp])
     .None
 
@@ -202,6 +209,10 @@ pub fn find_runs(em: &mut Em, items: &List[u32]) -> void:
     while p < items.len():
         i := items[p]
         p += 1
+        if em.b.tags[usize(i)] != tag.IF:
+            continue
+        if text.test_chain(em, items, p - 1):
+            continue
         let .Some(head) = leaves(em, i) else:
             continue
         let (first, _) = arms(&*(em.b), i)

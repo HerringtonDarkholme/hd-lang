@@ -5,18 +5,22 @@
 ##
 ## Cost: O(1) a call.
 use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
-use pkg.emit.code.{F32, HEAP, I32, I64}
+use pkg.emit.code.{EMPTY_STRING, F32, HEAP, I32, I64}
 use pkg.emit.emitter.Em
 use pkg.emit.layout.TRACKED
 use pkg.emit.op
 use pkg.emit.op.{Op, mem}
 use pkg.emit.ordering
 use pkg.emit.ordering.B_CMP
+use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
-use pkg.emit.sym.Helper
+use pkg.emit.sym.{Global, Helper}
+use pkg.emit.text
 use pkg.emit.value.{From, making, push_value}
+use pkg.tir.body.is_const
 use pkg.tir.tag
+use pkg.types.intern.NONE
 use pkg.types.pool
 
 let LOW32: u64 = 0xFFFF_FFFF
@@ -104,11 +108,160 @@ pub fn intrinsic(
         all(em, args)?
         em.code.panic_with(Helper.PanicWith, 4)
         return .Ok(())
+    if key == "ptr_ref" || key == "ptr_mut":
+        em.comp(args[0], 0)?
+        return em.store(i)
     if key.starts_with("ptr_"):
         return pointer(em, i, key, targs, args)
     if key.starts_with("int_"):
         return integer(em, i, key, args)
+    text_intrinsic(em, i, key, args)
+
+## The intrinsics that push some of their operands' values and then run
+## one helper or nothing: the key, each value as its operand and its place
+## there, and the helper.
+let SIMPLE: Map[string, (List[(usize, usize)], Helper?)] = {
+    "bytes_len": ([(0, 1)], .None),
+    "char_scalar": ([(0, 0)], .None),
+    # A string's bytes, and the place a shared reference names, are its
+    # address.
+    "mem_string_bytes": ([(0, 0)], .None),
+    "mem_ref_address": ([(0, 0)], .None),
+    "map_hash_seed": ([], .Some(Helper.MapSeed)),
+    "path_is_windows": ([], .Some(Helper.PathIsWindows)),
+    "bytes_index": ([(0, 0), (0, 1), (1, 0), (2, 0)], .Some(Helper.BytesIndex)),
+    "bytes_index_pair": (
+        [(0, 0), (0, 1), (1, 0), (2, 0), (3, 0), (4, 0)],
+        .Some(Helper.BytesIndexPair),
+    ),
+    "bytes_mismatch": ([(0, 0), (0, 1), (1, 0), (1, 1)], .Some(Helper.BytesMismatch)),
+}
+
+## The bit casts, which keep every bit, a NaN's too.
+let BIT_CASTS: Map[string, u8] = {
+    "f64_to_bits": op.I64_REINTERPRET_F64,
+    "f64_from_bits": op.F64_REINTERPRET_I64,
+    "f32_to_bits": op.I32_REINTERPRET_F32,
+    "f32_from_bits": op.F32_REINTERPRET_I32,
+}
+
+## The intrinsics on strings, their bytes and characters.
+fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[void, string]:
+    match SIMPLE.get(&key):
+        .Some((parts, helper)) =>
+            for (a, k) in parts:
+                em.comp(args[a], k)?
+            match helper:
+                .Some(h) => em.code.helper(h.clone())
+                .None => pass
+            return em.store(i)
+        .None => pass
+    match BIT_CASTS.get(&key):
+        .Some(code) =>
+            em.comp(args[0], 0)?
+            em.code.op(*code)
+            return em.store(i)
+        .None => pass
+    if key == "panic_message":
+        all(em, args)?
+        em.code.panic_with(Helper.PanicStr, 2)
+        return .Ok(())
+    if key == "bytes_at":
+        return text.at(em, i, args[0], args[1], !cleared(em, i))
+    if key == "bytes_slice":
+        return text.slice(em, i, args, !cleared(em, i))
+    if key == "char_from_scalar":
+        return text.char_from_scalar(em, i, args[0])
+    if key == "format_int":
+        n := num(em, em.ty_of(args[0]))
+        em.push(args[0])?
+        if !n.wide():
+            extend(em, n.signed)
+        em.push(args[1])?
+        em.code.helper(.FmtInt(n.signed))
+        return em.store(i)
+    if key == "bytes_index_set":
+        em.comp(args[0], 0)?
+        em.comp(args[0], 1)?
+        em.comp(args[1], 0)?
+        # A constant set gets a scan of its own.
+        words := (
+            word_of(em, args[2]),
+            word_of(em, args[3]),
+            word_of(em, args[4]),
+            word_of(em, args[5]),
+        )
+        let set: (u64, u64, u64, u64)? = match words:
+            (.Some(a), .Some(b), .Some(c), .Some(d)) => .Some((a, b, c, d))
+            _ => .None
+        if set.is_none():
+            for k in 2..6:
+                em.comp(args[k], 0)?
+        em.code.helper(.BytesIndexSet(set))
+        return em.store(i)
+    if key == "string_from_bytes":
+        # The room's own allocation moves into the string.
+        moved := take(em, args[0], i)
+        em.comp(args[0], 0)?
+        if args.len() == 3:
+            if !moved:
+                em.comp(args[0], 0)?
+                em.code.count(true, .Known, 1, .Helper(Helper.RetainKnown))
+            em.push(args[1])?
+            em.code.addr_op(op.I32_ADD, op.I64_ADD)
+        em.push(args[args.len() - 1])?
+        return em.store(i)
+    if key == "mem_new_string":
+        s := em.code.local(em.code.ptr())
+        em.code.addr(EMPTY_STRING)
+        em.code.set(s)
+        em.push(args[0])?
+        em.code.addr_nonzero()
+        em.code.block(op.IF)
+        em.push(args[0])?
+        em.code.helper(Helper.Str)
+        em.code.set(s)
+        em.code.op(op.END)
+        em.code.get(s)
+        em.push(args[0])?
+        return em.store(i)
+    if key == "string_lower" || key == "string_upper" || key == "snapshot_update":
+        t := em.b.ty[usize(i)]
+        let mut result: u8? = .None
+        if em.link.cx.strip(t) != u32(pool.STRING):
+            result = em.classes_of(t)?.first()
+        all(em, args)?
+        em.code.helper(.HostPrim(key, result))
+        return em.store(i)
+    if key == "held_locks_add":
+        em.code.global_get(Global.HeldLocks)
+        em.push(args[0])?
+        em.code.op(op.I32_ADD)
+        em.code.global_set(Global.HeldLocks)
+        return .Ok(())
+    if key == "count_retain" || key == "count_release":
+        # The argument is lent, and stays its holder's.
+        if args[0] == NONE || is_const(args[0]):
+            return .Ok(())
+        ls := em.computed(args[0])
+        return count_locals(em, &ls, em.ty_of(args[0]), key == "count_retain")
     .Err("intrinsic $key")
+
+## Whether a proof cleared the bounds test of call `i`
+## (`Body::call_check_cleared`).
+fn cleared(em: &Em, i: u32) -> bool:
+    match em.b.call_footer(usize(i)):
+        .Some(at) => em.b.extra[at] == 0 && em.b.extra[at + 1] == 0 && em.b.extra[at + 2] == 1
+        .None => false
+
+## The bits of `r` when it is a constant of one `i64` (`Em::const_i64`).
+fn word_of(em: &mut Em, r: u32) -> u64?:
+    if r == NONE || !is_const(r):
+        return .None
+    let (t, bits) = em.b.const_of(r)?
+    match em.classes_of(t):
+        .Ok(vs) => if vs == [I64]: .Some(bits) else: .None
+        .Err(_) => .None
 
 ## `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's
 ## element (`module.rt.ptr.*`).

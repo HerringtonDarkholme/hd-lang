@@ -18,7 +18,7 @@ pub let V128: u8 = 4
 ## The data symbol of absolute addresses (`module::DataId::ABS`), and the
 ## address of the one empty string (`module::EMPTY`).
 pub let ABSOLUTE: u32 = 0x3FFF_FFFF
-let EMPTY_STRING: u32 = 16
+pub let EMPTY_STRING: u32 = 16
 
 ## The Wasm memory of the program's heap (`module::HEAP`).
 pub let HEAP: u32 = 0
@@ -65,16 +65,27 @@ impl Code:
                 self.name_at[s] = id
                 id
 
-    ## Pushes global `g`, the unit's own by its first use.
-    pub fn global_get(&mut self, g: Global) -> void:
-        id := match self.global_at.get(&g):
+    ## The symbol that `id` names, when it is the unit's own.
+    pub fn name(&self, id: u32) -> (&Sym)?:
+        self.unit.names.get_ref(usize(id & ~LOCAL))
+
+    ## The id of `g`, the unit's own by its first use.
+    fn global(&mut self, g: Global) -> u32:
+        match self.global_at.get(&g):
             .Some(id) => *id
             .None =>
                 id := LOCAL | u32(self.unit.globals.len())
                 self.unit.globals.push(g.clone())
                 self.global_at[g] = id
                 id
+
+    pub fn global_get(&mut self, g: Global) -> void:
+        id := self.global(g)
         self.f.body.push(.GlobalGet(id))
+
+    pub fn global_set(&mut self, g: Global) -> void:
+        id := self.global(g)
+        self.f.body.push(.GlobalSet(id))
 
     ## A new local of class `v`.
     pub fn local(&mut self, v: u8) -> u32:
@@ -137,6 +148,9 @@ impl Code:
     ## An `if` of one result of class `v`.
     pub fn if_giving(&mut self, v: u8) -> void:
         self.f.body.push(.Op(Op { code: op.IF, a: RESULT, b: u64(v), simd: 0 }))
+
+    pub fn helper(&mut self, h: Helper) -> void:
+        self.call(.Helper(h))
 
     pub fn call(&mut self, s: Sym) -> void:
         id := self.symbol(s)
@@ -205,6 +219,10 @@ impl Code:
     ## Pushes the address, or the size, `at` of the target's class.
     pub fn addr(&mut self, at: u32) -> void:
         self.int(self.f.memory64, u64(at))
+
+    ## The instruction on addresses: `narrow` on Wasm32, `wide` on Wasm64.
+    pub fn addr_op(&mut self, narrow: u8, wide: u8) -> void:
+        self.op(if self.f.memory64: wide else: narrow)
 
     ## Pushes the address of a top-level binding (`Func::address`).
     pub fn address(&mut self, at: &Address) -> void:
