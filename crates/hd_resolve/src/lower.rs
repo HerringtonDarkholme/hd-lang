@@ -407,6 +407,9 @@ impl World for Recorded<'_> {
         self.world.module_path_node(module)
     }
     fn module_unit_node(&self, names: &Names<'_>, module: PathId) -> Option<u32> {
+        // A definition outside every module, as one that did not resolve,
+        // asks nothing of the world, so it keys nothing.
+        module.get()?;
         if let Some(text) = self.world.module_path_node(module) {
             self.module(text);
         } else {
@@ -10665,6 +10668,8 @@ mod module_key_tests {
             assert_eq!(recorded.reads().modules, vec!["app.a"]);
             recorded.hold_reads(false);
             assert_eq!(recorded.module_unit_node(names, missing), None);
+            assert_eq!(recorded.reads().modules, vec!["app.a", "missing"]);
+            assert_eq!(recorded.module_unit_node(names, PathId::NONE), None);
             assert_eq!(recorded.reads().modules, vec!["app.a", "missing"]);
         });
     }
