@@ -1070,11 +1070,12 @@ fn item_of(l: &mut Lower, n: usize, kw: u8) -> (*Item)?:
     d := l.scope_def(l.src.text(l.src.name_after(n, kw)?))?
     l.u.own.get(&d).copied()
 
-## Checks every decorator of the module (`annot.decorator.*`,
-## `annot.target.*`, `annot.error.form.misplaced`).
-pub fn check_module_decorators(l: &mut Lower) -> void:
+## Checks every decorator of the declarations `declared`, a module's or
+## its `tests:` block's (`annot.decorator.*`, `annot.target.*`,
+## `annot.error.form.misplaced`).
+pub fn check_module_decorators(l: &mut Lower, declared: &List[usize]) -> void:
     src := l.src
-    for n in &src.items:
+    for n in declared:
         n := *n
         k := src.kind(n)
         if k == FN_DECL:

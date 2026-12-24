@@ -3211,6 +3211,11 @@ struct Lower<'a, 'r, 'x> {
     scope: &'a ModuleScope,
     kinds: &'a Kinds,
     diags: &'a mut DiagBuf,
+    /// Whether the header rules report. A module lowered again over its
+    /// unit's finished interface repeats what that build reported, but no
+    /// interface holds a test item, so those report whenever they are
+    /// lowered.
+    reports: bool,
     /// The named function whose return annotation is being lowered and
     /// the next opaque occurrence, in source order, and whether its
     /// opaque results borrow from a local reference parameter
@@ -3286,6 +3291,7 @@ impl<'a, 'r, 'x> Lower<'a, 'r, 'x> {
             scope,
             kinds,
             diags,
+            reports: r.frozen.is_none(),
             opaque_result: None,
             result_paths: None,
             kind_reported: HashSet::default(),
@@ -4173,7 +4179,7 @@ impl Lower<'_, '_, '_> {
             // past it. A lifetime past the limit is left out, so no later
             // stage numbers past it, and costs no lookup.
             let full = gn.lifetimes.len() >= hd_base::limits::GENERIC_PARAMS as usize;
-            if self.r.frozen.is_none() {
+            if self.reports {
                 let text = self.src.text(t);
                 let checked = *checked.get_or_insert_with(|| self.lifetimes_checked(gl));
                 // The parser reports `'static` (types.lifetime.static).
@@ -4307,7 +4313,7 @@ impl Lower<'_, '_, '_> {
         // `Suspend[R, 'a]`: one optional lifetime, for what the suspension
         // holds (`ref.dep.suspension.lifetime`).
         if def == self.names.known.suspend {
-            if ids.len() > 1 && self.r.frozen.is_none() {
+            if ids.len() > 1 && self.reports {
                 let msg = "`Suspend` takes at most 1 lifetime argument";
                 self.diags.error(Code::ArgumentCount, self.src.span(n), msg);
             }
@@ -4316,7 +4322,7 @@ impl Lower<'_, '_, '_> {
             }
             return ids;
         }
-        if self.r.frozen.is_none() {
+        if self.reports {
             let name = self.names.display_name(def).to_owned();
             let span = self.src.span(n);
             if want == 0 && !written.is_empty() && !typed {
@@ -4366,7 +4372,7 @@ impl Lower<'_, '_, '_> {
             .filter(|&k| matches!(toks.kind(k), TokenKind::Ident | TokenKind::RawIdent))
             .map(|k| self.sym_token(k))
             .collect();
-        let report = self.r.frozen.is_none();
+        let report = self.reports;
         // A path that names no reference parameter still writes its slot.
         let mut path = ResultPath {
             slot: 0,
@@ -4415,7 +4421,7 @@ impl Lower<'_, '_, '_> {
             // ref.static.form: the reserved static lifetime.
             return crate::iface::STATIC_LIFETIME;
         }
-        if self.r.frozen.is_none() {
+        if self.reports {
             let text = self.src.text(t);
             let msg = format!(
                 "no lifetime named `{text}` here: declare it in the generic list, as in `['{}]`",
@@ -4456,7 +4462,7 @@ impl Lower<'_, '_, '_> {
         slots.truncate(before);
         // A field's unplaced lifetime is unknown, and its reads
         // conservative (`ref.lifetime.struct.read`).
-        if written && self.r.frozen.is_none() && !self.in_field {
+        if written && self.reports && !self.in_field {
             self.diags.error(
                 Code::ReferencesNotYetChecked,
                 self.src.span(n),
@@ -4532,7 +4538,7 @@ impl Lower<'_, '_, '_> {
                 .is_some();
             let counted = n.direct_token(&src.parse.tokens, TokenKind::Star).is_some();
             let lifetime = self.lifetime(n, gn);
-            if lifetime == crate::iface::STATIC_LIFETIME && mutable && self.r.frozen.is_none() {
+            if lifetime == crate::iface::STATIC_LIFETIME && mutable && self.reports {
                 self.diags.error(Code::StaticReferenceMut, src.span(n),
                     "a static reference is read-only: `&'static mut T` is not a type, since a source that can change would need a count; write `&'static T`, or `*mut T` for a shared value that changes");
             }
@@ -4755,7 +4761,7 @@ impl Lower<'_, '_, '_> {
             // report nothing more.
             let at = usize::from(offset) + i;
             if at >= hd_base::limits::GENERIC_PARAMS as usize {
-                if self.r.frozen.is_none() && at == hd_base::limits::GENERIC_PARAMS as usize {
+                if self.reports && at == hd_base::limits::GENERIC_PARAMS as usize {
                     let msg = format!(
                         "`{}` is generic parameter {} in scope here, past the limit of {} besides lifetimes",
                         self.src.text(t),
@@ -4769,13 +4775,13 @@ impl Lower<'_, '_, '_> {
                 continue;
             }
             let name_span = self.src.token_span(t);
-            if self.r.frozen.is_none() {
+            if self.reports {
                 self.prelude_shadow(*g, self.src.text(t));
             }
             // No type parameter reuses the name of one in scope: an
             // enclosing implementation's or trait's, or an earlier one of
             // this list (`names.type-param.no-redeclare`).
-            if self.r.frozen.is_none()
+            if self.reports
                 && (gn.tys.contains(name) || gn.rows.contains(name) || gn.consts.contains(name))
             {
                 let kind = if g.kind() == SyntaxKind::ConstParameter || gn.consts.contains(name) {
@@ -4865,7 +4871,7 @@ impl Lower<'_, '_, '_> {
                     let bound = bound.unwrap_or(Ty::POISON);
                     // `Structure` is named only inside a template, never as
                     // a parameter bound (`annot.structure.named-positions`).
-                    if self.r.frozen.is_none()
+                    if self.reports
                         && self
                             .names
                             .pool
@@ -4890,7 +4896,7 @@ impl Lower<'_, '_, '_> {
                     if self.src.text(t) == "'static" {
                         bounds.push(self.names.pool.bare_trait(self.names.known.static_bound));
                     } else if row || g.outlives != 0 {
-                        if self.r.frozen.is_none() {
+                        if self.reports {
                             self.diags.error(
                                 Code::ReferencesNotYetChecked,
                                 self.src.token_span(t),
@@ -5107,7 +5113,7 @@ impl Lower<'_, '_, '_> {
     /// (`hd_check` `unstated_result`, #2751).
     fn result_required(&mut self, f: NodeRef<'_>, required: bool) {
         let checked = self.src.is_pub(f) && Src::child(f, SyntaxKind::Block).is_some();
-        if required && !checked && self.r.frozen.is_none() && Src::type_child(f).is_none() {
+        if required && !checked && self.reports && Src::type_child(f).is_none() {
             self.diags.error(
                 Code::MissingResultType,
                 self.src.span(f),
@@ -5205,7 +5211,7 @@ impl Lower<'_, '_, '_> {
             let bound = bound.unwrap_or(Ty::POISON);
             written.push(lifetimes);
             self.held = held;
-            if self.r.frozen.is_none()
+            if self.reports
                 && self
                     .names
                     .pool
@@ -5278,7 +5284,7 @@ impl Lower<'_, '_, '_> {
             let bare_fn = self.final_bare_fn(&nodes, &generics);
             self.parameter_default_order(&nodes, true, bare_fn);
             self.vararg_final(&nodes);
-            if self.r.frozen.is_none() {
+            if self.reports {
                 self.parameter_limit(&nodes);
             }
             // A parameter past the limit is left out of the declaration
@@ -5335,7 +5341,7 @@ impl Lower<'_, '_, '_> {
                 let token = p.name(toks);
                 let name = token.map_or_else(|| i.to_string(), |t| self.src.text(t).to_owned());
                 let sym = token.map_or_else(|| self.sym(&name), |t| self.sym_token(t));
-                if self.r.frozen.is_none() {
+                if self.reports {
                     self.prelude_shadow(p, &name);
                     // `names.type-param.no-redeclare`: no parameter reuses
                     // the name of a type parameter in scope, the
@@ -5414,7 +5420,7 @@ impl Lower<'_, '_, '_> {
                 || decl.kind() == SyntaxKind::ImplDecl
                     && decl.children().filter(|c| c.kind().is_type()).count() > 1)
         {
-            if self.r.frozen.is_none() {
+            if self.reports {
                 let msg = format!(
                     "a trait's method names the whole `{}`, so neither it nor an implementation names a field path",
                     self.names.text(params[usize::from(p.param)].0)
@@ -5428,7 +5434,7 @@ impl Lower<'_, '_, '_> {
         let mut lifetimes = std::mem::replace(&mut self.slots, saved).unwrap_or_default();
         let held = std::mem::replace(&mut self.held, saved_held).unwrap_or_default();
         if let Some(rn) = Src::type_child(f)
-            && self.r.frozen.is_none()
+            && self.reports
         {
             self.elided_source(rn, (&params, receiver), ret, &lifetimes, written_paths);
         }
@@ -6049,7 +6055,7 @@ impl Lower<'_, '_, '_> {
             && supers.iter().any(
                 |&t| matches!(self.names.pool.get(t), TyData::TraitValue { def, .. } if def == marker),
             );
-        if !is_marker || self.r.frozen.is_some() {
+        if !is_marker || !self.reports {
             return;
         }
         for f in block.iter().flat_map(|b| b.children()).filter(|f| {
@@ -6067,7 +6073,7 @@ impl Lower<'_, '_, '_> {
     }
 
     fn duplicate_members(&mut self, block: Option<NodeRef<'_>>) {
-        if self.r.frozen.is_some() {
+        if !self.reports {
             return;
         }
         let mut seen = HashSet::default();
@@ -6178,7 +6184,7 @@ impl Lower<'_, '_, '_> {
         };
         // Outside std, `@intrinsic` names no binding
         // (`trait.impl.intrinsic.std-only`), which decorator checking reports.
-        if self.in_std() && self.r.frozen.is_none() {
+        if self.in_std() && self.reports {
             let msg = match crate::intrinsics::check(&self.names, &key, sig) {
                 Ok(()) => None,
                 Err(crate::intrinsics::Misfit::Unknown) => {
@@ -6199,7 +6205,7 @@ impl Lower<'_, '_, '_> {
     /// Reports a user `impl` of the sealed trait `trait_`, on the `impl`
     /// (`trait.sealed.user-impl`).
     fn sealed_impl_rejected(&mut self, imp: NodeRef<'_>, trait_: DefId) {
-        if self.r.frozen.is_some() {
+        if !self.reports {
             return;
         }
         let msg = format!(
@@ -6251,7 +6257,7 @@ impl Lower<'_, '_, '_> {
             None
         };
         if let Some(msg) = msg {
-            if self.r.frozen.is_none() && trait_ != DefId::NONE {
+            if self.reports && trait_ != DefId::NONE {
                 self.diags
                     .error(Code::InvalidNegativeImpl, self.src.span(n), msg);
             }
@@ -6348,7 +6354,7 @@ impl Lower<'_, '_, '_> {
             && let k = self.r.lifetime_count(def)
             && k > 0
             && gn.self_slots.iter().rev().take(k).all(|l| *l == 0)
-            && self.r.frozen.is_none()
+            && self.reports
         {
             let name = self.names.display_name(def).to_owned();
             let msg = format!(
@@ -6368,7 +6374,7 @@ impl Lower<'_, '_, '_> {
         // `std.meta.Structure`, imported with `use` like any other
         // name.
         if by.as_deref() == Some("Structure")
-            && self.r.frozen.is_none()
+            && self.reports
             && !names_std_structure(&self.names, self.scope)
         {
             let at = toks
@@ -6388,7 +6394,7 @@ impl Lower<'_, '_, '_> {
         // alias, whichever package owns the type it names
         // (`trait.own.inherent.tuple-alias`).
         if trait_node.is_none() && by.is_none() && self.tuple_or_alias_target(target, self_ty, n) {
-            if self.r.frozen.is_none() {
+            if self.reports {
                 self.diags.error(
                     Code::InvalidImplTarget,
                     self.src.span(n),
@@ -6422,7 +6428,7 @@ impl Lower<'_, '_, '_> {
                     && self.names.known.is_sealed(def)
                     && !self.in_std()
                 {
-                    if self.r.frozen.is_none() {
+                    if self.reports {
                         let msg = format!(
                             "no trait named `{}`: it is a built-in type, not a trait",
                             self.names.display_name(def)
@@ -6464,7 +6470,7 @@ impl Lower<'_, '_, '_> {
         // its own beside the sealed one below, in both the positive and
         // the negative form (`annot.structure.named-positions.error`).
         if trait_ == self.names.known.structure
-            && self.r.frozen.is_none()
+            && self.reports
             && let Some(tn) = trait_node
         {
             self.diags.error(
@@ -6506,7 +6512,7 @@ impl Lower<'_, '_, '_> {
                 _ => false,
             };
         if bare_param && by.as_deref() != Some("Structure") && !numeric_family && !sealed_blanket {
-            if self.r.frozen.is_none() {
+            if self.reports {
                 self.diags.error(
                     Code::BareParameterImplTarget,
                     self.src.span(target),
@@ -6539,7 +6545,7 @@ impl Lower<'_, '_, '_> {
             ImplKind::Template | ImplKind::TupleTemplate | ImplKind::UnionTemplate
         ) && !self.template_placed(h.def, trait_)
         {
-            if self.r.frozen.is_none() {
+            if self.reports {
                 self.diags.error(
                     Code::MisplacedDerivation,
                     self.src.span(n),
@@ -6563,7 +6569,7 @@ impl Lower<'_, '_, '_> {
             kind,
             numeric_family,
         ) {
-            if self.r.frozen.is_none() {
+            if self.reports {
                 let name = self.names.display_name(h.def);
                 let msg = if code == Code::NonlocalImpl {
                     format!("`{name}` belongs in the module of its trait or target")
@@ -6574,7 +6580,9 @@ impl Lower<'_, '_, '_> {
             }
             return;
         }
-        let self_head_params = if let Some(frozen) = &self.r.frozen {
+        let self_head_params = if let Some(frozen) = &self.r.frozen
+            && h.test.is_none()
+        {
             matches!(
                 frozen.item(h.def).map(|item| &item.data),
                 Some(ItemData::Impl {
@@ -6590,7 +6598,7 @@ impl Lower<'_, '_, '_> {
             };
             self.impl_head_rules(h, &generics, &head, trait_node.is_some())
         };
-        if self.r.frozen.is_none() {
+        if self.reports {
             // A header without a trait never delegates
             // (trait.by.no-trait.error).
             if trait_ == DefId::NONE && kind == ImplKind::Delegated {
@@ -6635,7 +6643,7 @@ impl Lower<'_, '_, '_> {
             out,
         );
         if trait_ == DefId::NONE
-            && self.r.frozen.is_none()
+            && self.reports
             && let Some(b) = block
         {
             self.impl_variance(h.def, &generics, (self_ty, &mut gn), b);
@@ -7188,7 +7196,7 @@ impl Lower<'_, '_, '_> {
                 if let Some(t) = t {
                     // A supertrait bound lists a trait once
                     // (`trait.super.unique`).
-                    if self.r.frozen.is_none() && supers.contains(&t) {
+                    if self.reports && supers.contains(&t) {
                         let msg = format!(
                             "the supertrait `{}` is listed twice",
                             show_ty(&self.names, t)
@@ -7442,7 +7450,7 @@ impl Lower<'_, '_, '_> {
                 let generics = self.own_generics(gl, h.def, &mut gn);
                 let lifetimes = generics.iter().any(|g| g.lifetime);
                 let fields = self.fields(block, &gn, lifetimes);
-                if self.r.frozen.is_none() {
+                if self.reports {
                     self.field_variance(h.def, &generics, block, &fields);
                     self.data_fields(block, &fields);
                 }
@@ -7468,7 +7476,7 @@ impl Lower<'_, '_, '_> {
                     .collect();
                 self.parameter_default_order(&nodes, false, false);
                 let mut shared = self.fields(shared_params, &gn, false);
-                let check = self.r.frozen.is_none();
+                let check = self.reports;
                 let holder = Src::child(n, SyntaxKind::ParameterList);
                 self.shared_type_parameters(&mut shared, holder, &gn, check);
                 if check {
@@ -7518,7 +7526,7 @@ impl Lower<'_, '_, '_> {
             HeadKind::Trait => {
                 let (self_ty, mut gn, generics) = self.trait_generics(h);
                 // A trait's parameters are invariant (types.variance.trait-params).
-                if self.r.frozen.is_none()
+                if self.reports
                     && let Some(gl) = gl
                 {
                     // The parameters a local trait takes from around it lead
@@ -7919,6 +7927,7 @@ fn lower_aliases(
                 &mut scratch,
                 &locals[mi],
             );
+            low.reports |= h.test.is_some();
             low.at = mods[mi].src.span(h.node).lo;
             let gl = Src::child(h.node, SyntaxKind::GenericParameterList);
             let scans = match h.kind {
@@ -7981,6 +7990,7 @@ fn lower_aliases(
                 if alias { diags } else { &mut dropped },
                 &locals[mi],
             );
+            low.reports |= h.test.is_some();
             match h.kind {
                 HeadKind::Alias => low.alias_item(h, cyclic, &mut out[mi]),
                 HeadKind::Trait => low.record_trait_header(h),
@@ -9677,6 +9687,11 @@ pub fn build_unit(
     diags: &mut DiagBuf,
 ) -> UnitOut {
     let names = &cx.names;
+    // The rules over whole modules also run over a finished interface when
+    // test items are lowered, which its build did not see. What they find
+    // in a `tests:` block is kept (`report_test_items`).
+    let checks = frozen.is_none() || mods.iter().any(|m| m.tests);
+    let before = diags.len();
     let all_heads: Vec<Vec<Head<'_>>> = mods
         .iter()
         .map(|m| heads(names, &m.src, &m.path, m.tests))
@@ -9725,6 +9740,7 @@ pub fn build_unit(
             for (scope, diags, test) in parts {
                 let Some(scope) = scope else { continue };
                 let mut low = Lower::new(&r, m.src, &m.path, scope, &kinds, diags, &locals);
+                low.reports |= test;
                 // The aliases are lowered already (`lower_aliases`).
                 for h in hs
                     .iter()
@@ -9743,7 +9759,7 @@ pub fn build_unit(
                 chain_edges.append(&mut low.chains);
             }
         }
-        configured_pairs(names, &m.src, hs, &mut items, diags, r.frozen.is_none());
+        configured_pairs(names, &m.src, hs, &mut items, diags, checks);
         take_alias_uses(&r, &mut items);
         {
             let not_copy = r.not_copy.borrow();
@@ -9807,7 +9823,7 @@ pub fn build_unit(
             }
         }
         let mut index = ItemIndex::new(names, &items);
-        if r.frozen.is_none() {
+        if checks {
             let session = session_paths(names, &m.path, &r.session_modules);
             let extra = session_targets(&r, &items, &index, &session);
             let blocked = session_blocks(&r, &m.path);
@@ -9821,16 +9837,7 @@ pub fn build_unit(
                 diags,
             );
         }
-        let dropped = related_derives(
-            names,
-            &mut items,
-            &index,
-            hs,
-            &scope,
-            &m.src,
-            diags,
-            r.frozen.is_none(),
-        );
+        let dropped = related_derives(names, &mut items, &index, hs, &scope, &m.src, diags, checks);
         if dropped {
             // Broken `@derive` lines drop their derived implementations
             // above, moving every later item: rebuild their index.
@@ -9848,7 +9855,7 @@ pub fn build_unit(
                         continue;
                     };
                     targets.insert(negative, item.def);
-                    if r.frozen.is_none() && index.impls_for(&items, item.def).any(|imp| {
+                    if checks && index.impls_for(&items, item.def).any(|imp| {
                         matches!(&imp.data, ItemData::Impl { trait_, kind, .. }
                             if *trait_ == names.known.clone && kind.is_impl() && *kind != ImplKind::Derived)
                     }) {
@@ -9897,7 +9904,7 @@ pub fn build_unit(
             }),
         &chain_edges,
     );
-    if r.frozen.is_none() {
+    if checks {
         supertrait_cycles(&r, mods, &all_heads, diags);
         let items: HashMap<DefId, &Item> = out
             .modules
@@ -9908,16 +9915,25 @@ pub fn build_unit(
         let no_locals = crate::Locals::default();
         for (m, o) in mods.iter().zip(&out.modules) {
             let mut low = Lower::new(&r, m.src, &m.path, &o.scope, &o.kinds, diags, &no_locals);
-            low.check_module_decorators(&items);
+            low.check_module_decorators(m.src.items(), &items);
             let mut marks = Vec::new();
             low.lifecycle_marks(m.src.root(), &mut marks, &[]);
             let module = DefId::from_raw(names.module(&m.path).raw());
             out.module_marks
                 .extend(marks.into_iter().map(|mark| (module, mark)));
+            if let Some(tests) = &o.tests {
+                let mut low = Lower::new(&r, m.src, &m.path, tests, &o.kinds, diags, &no_locals);
+                low.check_module_decorators(tests_items(&m.src), &items);
+            }
+        }
+        decls::check(&r, mods, &all_heads, &out.modules, diags);
+    }
+    if r.frozen.is_some() {
+        for (m, o) in mods.iter().zip(&mut out.modules) {
+            report_test_items(&m.src, diags, before, &mut o.test_diags);
         }
     }
     if r.frozen.is_none() {
-        decls::check(&r, mods, &all_heads, &out.modules, diags);
         (out.exports, out.loop_names) = unit_exports(&r, mods, &all_uses, diags);
         for (m, o) in mods.iter().zip(&out.modules) {
             if m.session.is_none() {
@@ -9989,6 +10005,21 @@ pub fn build_unit(
         }
     }
     out
+}
+
+/// Adds to `test_diags` what `diags` holds from row `from` on about the
+/// `tests:` blocks of `src`: the rules over whole modules report there.
+/// Cost: the rows, per block (`grammar.tests.once` allows one).
+fn report_test_items(src: &Src<'_>, diags: &DiagBuf, from: usize, test_diags: &mut DiagBuf) {
+    for block in src.items().filter(|c| c.kind() == SyntaxKind::TestsBlock) {
+        let at = src.span(block);
+        for i in from..diags.len() {
+            let span = diags.primary[i];
+            if span.file == at.file && at.lo <= span.lo && span.hi <= at.hi {
+                test_diags.append_row(diags, i);
+            }
+        }
+    }
 }
 
 /// The unit's lowered items by `DefId`, as (module, item): the first of

@@ -171,7 +171,7 @@ impl Lower<'_, '_, '_> {
             None
         };
         if let Some(msg) = problem {
-            if self.r.frozen.is_none() {
+            if self.reports {
                 self.diags.error(Code::InvalidLiteralDefault, span, msg);
             }
             return false;
@@ -1180,11 +1180,16 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    /// Checks every decorator of the module (`annot.decorator.*`,
-    /// `annot.target.*`, `annot.error.form.misplaced`).
-    pub(super) fn check_module_decorators(&mut self, items: &HashMap<DefId, &Item>) {
+    /// Checks every decorator of the declarations `nodes`, a module's or
+    /// its `tests:` block's (`annot.decorator.*`, `annot.target.*`,
+    /// `annot.error.form.misplaced`).
+    pub(super) fn check_module_decorators<'n>(
+        &mut self,
+        nodes: impl Iterator<Item = NodeRef<'n>>,
+        items: &HashMap<DefId, &Item>,
+    ) {
         let src = self.src;
-        for n in src.items() {
+        for n in nodes {
             let top = |k: u16| Place {
                 kind: k,
                 ..Place::default()
