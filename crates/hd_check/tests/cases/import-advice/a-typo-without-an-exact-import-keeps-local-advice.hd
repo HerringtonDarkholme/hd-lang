@@ -1,0 +1,6 @@
+# @dump: diagnostics
+fn double(x: i64) -> i64:
+    x * 2
+
+fn sample() -> i64:
+    doubl(4)
