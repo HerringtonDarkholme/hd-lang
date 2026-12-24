@@ -9,13 +9,18 @@
 //! a change to the Rust stage moves the reference with it.
 //!
 //! ```sh
-//! cargo test -p hd_driver --features wasmtime --test selfhost
+//! cargo test -p hd_driver --test selfhost
 //! cargo test -p hd_driver --features wasmtime --test selfhost -- --report
-//! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --features wasmtime --test selfhost
+//! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
 //! ```
 //!
-//! Each stage executable is built once, in release for Wasmtime, and
-//! written as a `.cwasm` native image, as `hd build --release` writes one.
+//! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
+//! in CI, it runs on Wasmtime instead, and only that build times the lexers
+//! (`--report`).
+//!
+//! Each stage executable is built once, in release for its engine; for
+//! Wasmtime it is written as a `.cwasm` native image, as
+//! `hd build --release` writes one.
 //! It then runs once, in `--batch` mode, over every corpus file, and
 //! prints one record per file and view (`selfhost/src/bin/syntax.hd`).
 //! A record the port renders (`ok`) that differs from the Rust view fails
@@ -89,7 +94,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "check",
         entry: "bin.check",
-        views: &["types", "unify"],
+        views: &["types", "unify", "solve"],
         input: Input::Interfaces,
     },
     Stage {
@@ -162,7 +167,7 @@ fn main() {
             wasm_size = outcome.wasm_size;
         }
     }
-    if report {
+    if report && cfg!(feature = "wasmtime") {
         print!("{}", lexer_times(&root, &files, wasm_size));
     }
     if !failed.is_empty() && !report {
@@ -504,7 +509,7 @@ fn run_stage(
             .map(|(_, path)| path.to_string_lossy().into_owned()),
     );
     let started = Instant::now();
-    let stdout = run(&image, stage, args);
+    let stdout = run(&image, stage, &args);
     let ran = started.elapsed();
     let mut counts: BTreeMap<&str, Counts> = stage
         .views
@@ -518,6 +523,12 @@ fn run_stage(
     };
     for (at, (file, path)) in inputs.iter().enumerate() {
         let bytes = std::fs::read(path).expect("a stage input");
+        // A check input is this run's own (the unifier recordings make
+        // the set about 150 MB): read once, it goes, so the disk a run
+        // leaves stays flat.
+        if stage.input == Input::Interfaces {
+            std::fs::remove_file(path).expect("remove a check input");
+        }
         let text = match stage.input {
             Input::Source => String::from_utf8(bytes.clone()).ok(),
             Input::Interfaces | Input::Programs => None,
@@ -554,6 +565,15 @@ fn run_stage(
             }) {
                 failures.push(format!(
                     "{file} ({view}): the Rust tables do not write back: {line}\n"
+                ));
+            }
+            // A body whose goals were not recorded is not compared.
+            if let Some(line) = rust.as_deref().filter(|_| *view == "solve").and_then(|t| {
+                let at = t.lines().position(|l| l == "unrecorded")?;
+                t.lines().nth(at - 1)
+            }) {
+                failures.push(format!(
+                    "{file} ({view}): the goals of a body were not recorded: {line}\n"
                 ));
             }
             // The Rust replay must give the recorded answers, or the
@@ -738,7 +758,7 @@ fn lexer_times(root: &Path, files: &[String], main_wasm: usize) -> String {
             .iter()
             .map(|f| root.join(f).to_string_lossy().into_owned()),
     );
-    let main = parse_times(&lossy(&run(&image, stage, args.clone())));
+    let main = parse_times(&lossy(&run(&image, stage, &args)));
     let mut out = String::new();
     let old = match stage0(root) {
         Ok(hd) => {
@@ -1016,8 +1036,9 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     // The first build's interners and unit interfaces, which every later
     // build adopts: std is read and decoded once, not once per file.
     let reuse = hd_driver::Reuse::default();
-    // Every body these builds check records its unifier calls, which the
-    // `unify` view replays ([`hd_types::replay`]).
+    // Every body these builds check records its unifier calls and its
+    // solver goals, which the `unify` and `solve` views replay
+    // ([`hd_types::replay`], [`hd_types::solve_replay`]).
     hd_types::replay::record_bodies(true);
     let write = |name: &str, units: &[&Unit], bodies: &[Recorded]| {
         let mut w = hd_base::wire::Writer::default();
@@ -1027,9 +1048,10 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             w.blob(blob);
         }
         w.len_of(bodies);
-        for (body, bytes) in bodies {
-            w.str(body);
-            w.blob(bytes);
+        for body in bodies {
+            w.str(&body.name);
+            w.blob(&body.unify);
+            w.blob(&body.solve);
         }
         let path = dir.join(format!("{name}.bin"));
         std::fs::write(&path, &w.bytes).expect("write a check input");
@@ -1094,9 +1116,10 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     inputs
 }
 
-/// One body's recorded unifier calls ([`hd_types::replay`]): its name,
-/// `PATH KIND`, and its recording.
-type Recorded = (String, Vec<u8>);
+/// One body's recordings, named `PATH KIND`: its unifier calls
+/// ([`hd_types::replay`]) and its solver goals
+/// ([`hd_types::solve_replay`]).
+type Recorded = hd_types::replay::Recorded;
 
 /// The bodies the last build recorded, by the input their module is:
 /// `input` maps a module path (`app.f3`) to the input number. A body of another module (`main.hd`, a dependency) is left out.
@@ -1105,7 +1128,7 @@ fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Re
     for body in hd_types::replay::take_recorded() {
         // A body path's module segments come first, `/`-separated; its
         // module is the longest prefix that names an input.
-        let segments: Vec<&str> = body.0.split('/').collect();
+        let segments: Vec<&str> = body.name.split('/').collect();
         let k = (1..segments.len())
             .rev()
             .find_map(|n| input(&segments[..n].join(".")));
@@ -1240,10 +1263,22 @@ fn check_view(view: &str, bundle: &[u8]) -> String {
     if view == "types" {
         return out;
     }
-    assert_eq!(view, "unify", "a check-stage view");
     for _ in 0..r.count() {
         let body = r.str().to_owned();
-        let recording = r.blob();
+        let calls = r.blob();
+        let goals = r.blob();
+        if view == "solve" {
+            // The recorded answers are the reference: a stage that solves
+            // every goal as the Rust solver did prints no line for them.
+            // A recording that could not be written is empty.
+            let _ = writeln!(out, "body {body} {}", goals.len());
+            if goals.is_empty() {
+                out.push_str("unrecorded\n");
+            }
+            continue;
+        }
+        assert_eq!(view, "unify", "a check-stage view");
+        let recording = calls;
         let _ = writeln!(out, "body {body} {}", recording.len());
         match hd_types::replay::replay(recording) {
             Some(text) => out.push_str(&text),
@@ -1573,7 +1608,7 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
     let packages = hd_driver::Packages {
         entries,
         host_packages,
-        target: hd_driver::EngineTarget::Wasmtime,
+        target: ENGINE,
         level: hd_driver::OptLevel::Optimized,
         build_profile: hd_driver::BuildProfile::Release,
         ..hd_driver::Packages::default()
@@ -1591,8 +1626,80 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
     out.wasm.expect("a stage module")
 }
 
+/// The engine the stages run on.
+#[cfg(feature = "wasmtime")]
+const ENGINE: hd_driver::EngineTarget = hd_driver::EngineTarget::Wasmtime;
+#[cfg(not(feature = "wasmtime"))]
+const ENGINE: hd_driver::EngineTarget = hd_driver::EngineTarget::V8;
+
+/// The bytes of arguments one Node process takes: the corpus's paths
+/// together pass the 1 MiB a macOS process may start with.
+#[cfg(not(feature = "wasmtime"))]
+const ARG_BYTES: usize = 512 << 10;
+
+/// Writes the stage's module, which [`run`] gives to Node.
+#[cfg(not(feature = "wasmtime"))]
+fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
+    let dir = scratch(root);
+    std::fs::create_dir_all(&dir).expect("the test scratch directory");
+    let path = dir.join(format!("selfhost-{}.wasm", stage.name));
+    std::fs::write(&path, wasm).expect("write the stage's module");
+    path
+}
+
+/// Runs the stage's module on Node and returns its standard output. A
+/// nonzero exit fails the run. The first argument is the stage's mode,
+/// which each process gets; the inputs are split over as many processes as
+/// [`ARG_BYTES`] asks for, but for a program stage, whose first input (std)
+/// serves the rest.
+///
+/// Cost: one Node process per [`ARG_BYTES`] of input paths.
+#[cfg(not(feature = "wasmtime"))]
+fn run(module: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
+    let (mode, inputs) = args.split_first().expect("a stage mode");
+    let mut out = Vec::new();
+    let mut rest = inputs;
+    loop {
+        let mut bytes = 0;
+        let fits = rest
+            .iter()
+            .take_while(|a| {
+                bytes += a.len() + 1;
+                bytes <= ARG_BYTES
+            })
+            .count();
+        let (now, later) = rest.split_at(fits);
+        assert!(
+            later.is_empty() || (!now.is_empty() && stage.input != Input::Programs),
+            "selfhost {}: its inputs' paths pass one process's arguments",
+            stage.name
+        );
+        // cost: one Node process per `ARG_BYTES` of input paths.
+        let run = hd_testkit::node::command()
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/run.ts"))
+            .arg(module)
+            .arg(mode)
+            .args(now)
+            .output()
+            .expect("run the stage on Node");
+        assert!(
+            run.status.success(),
+            "selfhost {} ended with {}: {}",
+            stage.name,
+            run.status,
+            lossy(&run.stderr)
+        );
+        out.extend(run.stdout);
+        rest = later;
+        if rest.is_empty() {
+            return out;
+        }
+    }
+}
+
 /// Precompiles the stage and writes it as a `.cwasm` native image under
 /// the target directory, which [`run`] maps.
+#[cfg(feature = "wasmtime")]
 fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
     let image = hd_run_wasmtime::precompile(wasm, 1, false).expect("precompile the stage");
     let key = hd_run_wasmtime::precompile_key(false).expect("the native compiler's key");
@@ -1607,13 +1714,14 @@ fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
 
 /// Runs the native image with `args`, every capability granted, and
 /// returns its standard output. A nonzero exit fails the run.
+#[cfg(feature = "wasmtime")]
 #[allow(unsafe_code)]
-fn run(image: &Path, stage: &Stage, args: Vec<String>) -> Vec<u8> {
+fn run(image: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
     let native = hd_run::artifact::Native::open(image).expect("open the native image");
     let setup = hd_run::HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),
-        args,
+        args: args.to_vec(),
         program: stage.name.to_owned(),
     };
     let (out, err) = (Capture::default(), Capture::default());
@@ -1638,15 +1746,18 @@ fn run(image: &Path, stage: &Stage, args: Vec<String>) -> Vec<u8> {
 }
 
 /// A shared byte sink for a run's standard stream.
+#[cfg(feature = "wasmtime")]
 #[derive(Clone, Default)]
 struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
+#[cfg(feature = "wasmtime")]
 impl Capture {
     fn take(&self) -> Vec<u8> {
         std::mem::take(&mut *self.0.lock().expect("capture lock"))
     }
 }
 
+#[cfg(feature = "wasmtime")]
 impl std::io::Write for Capture {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.0

@@ -1,0 +1,320 @@
+## Impl head matching (§3.4 of `crates/hd_check/DESIGN.md`): a port of
+## `hd_types::solver`'s `match_nodes`, `match_head` and
+## `match_row_parts`.
+##
+## A head pattern, its parameters owned by the impl, is matched against a
+## goal type and binds the parameters. The answer is [`YES`], [`MAYBE`]
+## (a goal variable stands where the pattern has structure, so the goal
+## stalls on it) or [`NO`]. As in the Rust matcher, the walk is an
+## explicit stack of work items, whose `Fold` items join their parts'
+## answers and stop at the first `NO` where the Rust one short-circuits,
+## and each completed pair is kept, so a shared pair is matched once.
+## A function head checks its result and row even after its inputs
+## failed, as the Rust one does.
+##
+## Cost: one visit per distinct (pattern, type) pair, each a constant
+## amount of work but for a list's or a row's items; a row pair costs
+## one probe per key.
+use pkg.types.pool.{Pool, RowData, TUPLE}
+
+## A match answer: every part matches.
+pub let YES: u8 = 0
+## Some part waits on a goal variable.
+pub let MAYBE: u8 = 1
+## Some part does not match.
+pub let NO: u8 = 2
+
+## Both answers at once: `NO` over `MAYBE` over `YES`.
+pub fn both(a: u8, b: u8) -> u8:
+    if a > b: a else: b
+
+# A pair the matcher compares.
+@derive(Eq, Hash)
+enum Node:
+    Ty(p: u32, t: u32)
+    List(a: u32, b: u32)
+    Row(a: u32, b: u32)
+    Answer(m: u8)
+
+# One step of the walk.
+enum Work:
+    Enter(node: Node)
+    Save(node: Node)
+    ## The parts left of a node from `next` on, the answer so far, and
+    ## whether a `NO` stops the rest.
+    Fold(parts: List[Node], next: usize, acc: u8, stop: bool)
+
+## A matcher for the heads of the impl `owner`: its parameters' bindings
+## and, when `learn` is set, the equations a bare goal variable learns.
+pub struct Matcher:
+    owner: u32
+    ## Each impl parameter's binding, by parameter index.
+    pub binds: List[u32?]
+    learn: bool
+    ## The goal variables a match learned, with their types.
+    pub learned: List[(u32, u32)]
+    ## Pairs visited: the work.
+    pub work: u64
+
+## A matcher for `owner`'s heads that learns nothing.
+pub fn matcher(owner: u32) -> Matcher:
+    Matcher { owner, binds: [], learn: false, learned: [], work: 0 }
+
+## A matcher for `owner`'s heads that keeps what goal variables learn.
+pub fn learning(owner: u32) -> Matcher:
+    Matcher { owner, binds: [], learn: true, learned: [], work: 0 }
+
+impl Matcher:
+    ## Matches head pattern `pat` against goal type `t`.
+    pub fn ty(&mut self, pool: &mut Pool, pat: u32, t: u32) -> u8:
+        self.run(pool, .Ty(pat, t))
+
+    ## Matches the head list `a` against the goal list `b`, item by item.
+    pub fn list(&mut self, pool: &mut Pool, a: u32, b: u32) -> u8:
+        self.run(pool, .List(a, b))
+
+    fn run(&mut self, pool: &mut Pool, first: Node) -> u8:
+        let mut memo: Map[Node, u8] = {}
+        let mut out = YES
+        let mut stack: List[Work] = [.Enter(first)]
+        while true:
+            let .Some(work) = stack.pop() else:
+                break
+            match work:
+                .Enter(node) =>
+                    match memo.get(&node):
+                        .Some(answer) =>
+                            out = *answer
+                            continue
+                        .None => pass
+                    self.work += 1
+                    stack.push(.Save(node))
+                    out = match node:
+                        .Ty(p, t) => self.head(pool, p, t, &mut stack)
+                        .List(a, b) =>
+                            x := pool.list_items(a)
+                            y := pool.list_items(b)
+                            if x.len() == y.len():
+                                parts := [for k in 0..x.len() => Node.Ty(x[k], y[k])]
+                                parts_of(parts, true, &mut stack)
+                            else:
+                                NO
+                        .Row(a, b) => self.rows(pool, a, b, &mut stack)
+                        .Answer(m) => m
+                .Save(node) => memo[node] = out
+                .Fold(parts, next, acc, stop) =>
+                    out = both(acc, out)
+                    if (!stop || out != NO) && next < parts.len():
+                        part := parts[next]
+                        stack.push(.Fold(parts, next + 1, out, stop))
+                        stack.push(.Enter(part))
+                        out = YES
+        out
+
+    # Matches one pattern node against one goal node.
+    fn head(&mut self, pool: &mut Pool, pat: u32, t: u32, stack: &mut List[Work]) -> u8:
+        match pool.get(pat):
+            .Param(owner, index) =>
+                if owner == self.owner:
+                    return self.bind(pool, pat, usize(index), t)
+            _ => pass
+        # A pattern that mentions parameters is matched structurally even
+        # against itself, so each parameter is bound.
+        if pat == t && !pool.has_param(pat):
+            return YES
+        match (pool.get(pat), pool.get(t)):
+            (_, .Poison) => YES
+            (_, .Infer(_)) => MAYBE
+            (.Adt(d1, a1), .Adt(d2, a2)) if d1 == d2 => parts_of([.List(a1, a2)], true, stack)
+            # An impl for a reference covers only its own kind
+            # (`ref.type.kind-impl`).
+            (.Ref(p, m1, c1), .Ref(x, m2, c2)) if m1 == m2 && c1 == c2 =>
+                parts_of([.Ty(p, x)], true, stack)
+            (.Fn(p1, r1, w1, s1, i1, d1), .Fn(p2, r2, w2, s2, i2, d2)) if (
+                s1 == s2
+                && d1 == d2
+                && fits(i1, i2)
+            ) =>
+                inputs := if i1 == i2:
+                    Node.List(p1, p2)
+                else:
+                    # An inputs tuple of unknown arity matches the other
+                    # side's whole inputs (`fn.type.ctor.inputs`).
+                    t1 := pool.inputs_tuple(p1, i1)
+                    t2 := pool.inputs_tuple(p2, i2)
+                    Node.Ty(t1, t2)
+                parts_of([inputs, .Ty(r1, r2), .Row(w1, w2)], false, stack)
+            # A data type's row argument keeps its row parameter: the bare
+            # parameter takes the goal's whole row
+            # (`req.row.param.data-substitute`).
+            (.Row(w1), .Row(w2)) => parts_of([.Row(w1, w2)], true, stack)
+            (.TraitValue(d1, a1, _), .TraitValue(d2, a2, _)) if d1 == d2 =>
+                parts_of([.List(a1, a2)], true, stack)
+            _ =>
+                if pat == t:
+                    return YES
+                # A context's row holding a variable may equal the head's
+                # once the variable is decided (`req.context.row`).
+                match (pool.get(pat), pool.get(t)):
+                    (.Context(_), .Context(_)) if pool.has_infer(t) => MAYBE
+                    _ => NO
+
+    # Binds impl parameter `i` (the pattern `pat`) to `t`, or checks it
+    # against its binding.
+    fn bind(&mut self, pool: &mut Pool, pat: u32, i: usize, t: u32) -> u8:
+        while self.binds.len() <= i:
+            self.binds.push(.None)
+        let .Some(b) = self.binds[i] else:
+            self.binds[i] = .Some(t)
+            return YES
+        if b == t:
+            return YES
+        # A bare goal variable learns the bound argument.
+        match pool.get(t):
+            .Infer(v) =>
+                if self.learn:
+                    self.learned.push((v, pat))
+                return YES
+            _ => pass
+        # A typed goal argument confirms the goal variable an earlier
+        # occurrence bound to this parameter, with the equation kept.
+        if self.learn && !pool.has_infer(t):
+            match pool.get(b):
+                .Infer(v) =>
+                    self.learned.push((v, t))
+                    self.binds[i] = .Some(t)
+                    return YES
+                _ => pass
+        if pool.has_infer(b) || pool.has_infer(t): MAYBE else: NO
+
+    # A head row `w1` against a goal row `w2` (`req.row.set.order`): a
+    # head row that is its own row parameters takes the goal's whole row;
+    # otherwise each head key matches the goal's key of the same trait.
+    fn rows(&mut self, pool: &mut Pool, w1: u32, w2: u32, stack: &mut List[Work]) -> u8:
+        if w1 == w2:
+            return YES
+        d1 := pool.row_data(w1)
+        d2 := pool.row_data(w2)
+        if !d1.params.is_empty() && all_owned(&d1, self.owner):
+            row := pool.intern_ty(&.Row(w2))
+            let mut parts: List[Node] = []
+            for p in &d1.params:
+                param := pool.intern_ty(&.Param(self.owner, p.index))
+                parts.push(.Ty(param, row))
+            return parts_of(parts, false, stack)
+        goal_row := pool.intern_ty(&.Row(w2))
+        open := pool.has_infer(goal_row)
+        head_row := pool.intern_ty(&.Row(w1))
+        # Rows are interned as sorted key sets, so two closed rows are one
+        # set only when they are one row.
+        if !open && !pool.has_param(head_row):
+            return NO
+        miss := if open: MAYBE else: NO
+        if d1.keys.len() != d2.keys.len() || d1.params != d2.params:
+            return miss
+        # The goal's keys by trait, `.None` for a trait named twice.
+        let mut by: Map[u32, u32?] = {}
+        for k in &d2.keys:
+            match pool.get(*k):
+                .TraitValue(def, _, _) =>
+                    if by.contains_key(&def): by[def] = .None else: by[def] = .Some(*k)
+                _ => pass
+        let mut parts: List[Node] = []
+        for k1 in &d1.keys:
+            part := match pool.get(*k1):
+                .TraitValue(def, _, _) =>
+                    match by.get(&def):
+                        .Some(.Some(k2)) => Node.Ty(*k1, k2)
+                        _ => Node.Answer(miss)
+                _ => Node.Answer(miss)
+            parts.push(part)
+        parts_of(parts, true, stack)
+
+# Whether two inputs spellings match: equal, or one a whole tuple.
+fn fits(i1: u8, i2: u8) -> bool:
+    i1 == i2 || i1 == TUPLE || i2 == TUPLE
+
+fn all_owned(d: &RowData, owner: u32) -> bool:
+    for p in &d.params:
+        if p.owner != owner:
+            return false
+    true
+
+# Queues a node's parts, whose joined answer becomes the node's.
+fn parts_of(parts: List[Node], stop: bool, stack: &mut List[Work]) -> u8:
+    stack.push(.Fold(parts, 0, YES, stop))
+    YES
+
+## The arguments `[I, O, $R]` of the one `Fn` instantiation of the
+## callable type `t`: a function type's, or a closure's signature's. A
+## suspending one's output is its constructor's, `suspend[O]`
+## (`fn.trait.suspend-weaken`). `.None` for any other type.
+pub fn callable_args(pool: &mut Pool, t: u32, suspend: u32) -> u32?:
+    sig := match pool.get(t):
+        .Closure(_, _, _, sig, _, _) => sig
+        _ => t
+    let .Fn(params, result, row, suspends, inputs, _) = pool.get(sig) else:
+        return .None
+    output := if suspends: pool.applied(suspend, result) else: result
+    row_ty := pool.intern_ty(&.Row(row))
+    i := pool.inputs_tuple(params, inputs)
+    .Some(pool.list(&[i, output, row_ty]))
+
+tests:
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{I32, BOOL, new_pool}
+
+    it("binds a head's parameters and stalls on a goal variable"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        pool.begin_body()
+        imp := paths.item("app", "m", "Impl")
+        w := paths.item("app", "m", "W")
+        t0 := pool.intern_ty(&.Param(imp, 0))
+        pat := pool.applied(w, t0)
+        i32t := u32(I32)
+        goal := pool.applied(w, i32t)
+        let mut m = matcher(imp)
+        assert_equal(m.ty(&mut pool, pat, goal), YES)
+        assert_equal(m.binds, [.Some(i32t)])
+        v := pool.intern_ty(&.Infer(0))
+        wv := pool.applied(w, v)
+        assert_equal(matcher(imp).ty(&mut pool, pat, wv), YES)
+        x := paths.item("app", "m", "X")
+        xp := pool.applied(x, t0)
+        assert_equal(matcher(imp).ty(&mut pool, xp, v), MAYBE)
+        assert_equal(matcher(imp).ty(&mut pool, xp, goal), NO)
+
+    it("keeps binding and failure order, and learns through bare variables"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        pool.begin_body()
+        imp := paths.item("app", "m", "Impl")
+        t0 := pool.intern_ty(&.Param(imp, 0))
+        pats := pool.list(&[t0, t0])
+        i32t := u32(I32)
+        boolt := u32(BOOL)
+        mixed := pool.list(&[i32t, boolt])
+        assert_equal(matcher(imp).list(&mut pool, pats, mixed), NO)
+        v := pool.intern_ty(&.Infer(4))
+        let mut m = learning(imp)
+        vi := pool.list(&[v, i32t])
+        assert_equal(m.list(&mut pool, pats, vi), YES)
+        assert_equal(m.learned, [(4u32, i32t)])
+        assert_equal(m.binds, [.Some(i32t)])
+
+    it("matches a shared nest once per distinct pair, on the heap"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        imp := paths.item("app", "m", "Impl")
+        w := paths.item("app", "m", "W")
+        t0 := pool.intern_ty(&.Param(imp, 0))
+        let mut pat = t0
+        let mut goal = u32(I32)
+        for _ in 0..20000:
+            pat = pool.applied(w, pat)
+            goal = pool.applied(w, goal)
+        let mut m = matcher(imp)
+        assert_equal(m.ty(&mut pool, pat, goal), YES)
+        # Each level is a type pair and an argument-list pair.
+        assert_equal(m.work, 40001)

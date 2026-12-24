@@ -1,0 +1,38 @@
+## A body's or a goal's work budget: a port of `hd_base::Fuel`. Fuel
+## counts steps, never time, so a program that runs out does so on every
+## machine.
+@derive(Eq, Debug)
+pub struct Fuel:
+    left: u64
+    spent: u64
+
+## The default budget of a body.
+pub let BODY_FUEL: u64 = 1 << 24
+
+pub fn fuel(steps: u64) -> Fuel:
+    Fuel { left: steps, spent: 0 }
+
+impl Fuel:
+    ## Charges `steps`; false once the budget is gone.
+    pub fn charge(&mut self, steps: u64) -> bool:
+        self.spent += steps
+        if steps > self.left:
+            self.left = 0
+            return false
+        self.left -= steps
+        true
+
+    pub fn left(&self) -> u64:
+        self.left
+
+    pub fn spent(&self) -> u64:
+        self.spent
+
+tests:
+    it("runs out and stays out"):
+        let mut f = fuel(5)
+        assert(f.charge(3))
+        assert(!f.charge(3))
+        assert_equal(f.left(), 0)
+        assert_equal(f.spent(), 6)
+        assert(!f.charge(1))

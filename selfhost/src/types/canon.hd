@@ -1,0 +1,448 @@
+## Canonical goals and the folds over a goal's variables: a port of the
+## canonicalization half of `hd_types::solver` (`canonicalize`,
+## `fold_vars`, `canon_answer`'s and `decanon_answer`'s folds, §2.2 and
+## §7.1 of `crates/hd_check/DESIGN.md`).
+##
+## A goal's inference variables become placeholders `Canon(i)`, numbered
+## by first occurrence, so goals that differ only in their variables
+## share a key, as rustc's canonical queries do. [`Fold`] replaces the
+## leaves of one of three kinds, rebuilding each node from its folded
+## children:
+##
+## - numbering (`canonicalize`): each variable becomes `Canon(i)`, with a
+##   body's shared memo ([`CanonMemo`]) for the types folded before any
+##   variable was numbered;
+## - placing (an answer's types over the goal's placeholders): each
+##   variable becomes its placeholder, and one the goal does not number
+##   fails the fold;
+## - restoring (a stored answer in the asker's variables): each
+##   placeholder becomes its variable.
+##
+## Where the Rust fold recurses through `map_children`, this one walks on
+## an explicit stack, in the order `map_children` visits the children,
+## so the numbering is the same and a type nested past the native stack
+## needs no recursion. A variable's number is one map probe, where the
+## Rust fold scans the numbered variables (quadratic in a goal's
+## variables).
+##
+## Cost: one visit per distinct node the fold replaces under, each node
+## rebuilt once, plus one probe of the shared memo per node folded before
+## the first variable is numbered.
+use pkg.types.pool.{CANON_MARKERS, Pool, RowData, TyMap}
+
+## A trait reference: `self_ty: trait_[args]` (§2.1), `args` a list.
+@derive(Eq, Hash, Debug)
+pub struct TraitRef:
+    pub trait_: u32
+    pub self_ty: u32
+    pub args: u32
+
+## What a canonical goal asks: whether a type implements a trait, or the
+## instantiations of a trait for a type.
+pub let IMPLEMENTS: u8 = 0
+pub let INSTANTIATIONS: u8 = 1
+
+## A canonical goal (§2.2): variables numbered as placeholders.
+@derive(Eq, Hash, Debug)
+pub struct CanonGoal:
+    pub kind: u8
+    pub n_vars: u32
+    pub trait_: u32
+    pub self_ty: u32
+    pub args: u32
+
+## The canonical folds of the types a body's goals folded before any
+## variable was numbered: each type's fold and its variables in first
+## occurrence order, numbered `0..` (`hd_types::solver::CanonMemo`). Each
+## level of `wrap(wrap(...))` then folds one new node, not every level
+## below it (#1912).
+pub struct CanonMemo:
+    folds: Map[u32, (u32, List[u32])]
+    # Whether the memo is read and filled: off for a fold with no body.
+    on: bool
+
+pub fn canon_memo() -> CanonMemo:
+    CanonMemo { folds: {}, on: true }
+
+## A memo that is neither read nor filled: a fold outside a body's goals.
+pub fn unshared() -> CanonMemo:
+    CanonMemo { folds: {}, on: false }
+
+impl CanonMemo:
+    pub fn len(&self) -> usize:
+        self.folds.len()
+
+# The leaves a fold replaces.
+@derive(Eq)
+enum Mode:
+    Number
+    Place
+    Restore
+
+## A fold of one kind, with its variables: for numbering, the variables
+## numbered so far (`vars`, the goal's `CanonVars`); for placing and
+## restoring, the goal's.
+pub struct Fold:
+    mode: Mode
+    ## The variables by placeholder number.
+    pub vars: List[u32]
+    # Each variable's number.
+    index: Map[u32, u32]
+    # Each folded node with no leaf of its own, by id.
+    memo: Map[u32, u32]
+    ## Nodes rebuilt: the work.
+    pub work: u64
+
+fn new_fold(mode: Mode, vars: List[u32]) -> Fold:
+    let mut index: Map[u32, u32] = {}
+    for i in 0..vars.len():
+        v := vars[i]
+        if !index.contains_key(&v):
+            index[v] = u32(i)
+    Fold { mode, vars, index, memo: {}, work: 0 }
+
+## A fold that numbers variables ([`canonicalize`]).
+pub fn numbering() -> Fold:
+    new_fold(.Number, [])
+
+## A fold that places each of `vars` at its number.
+pub fn placing(vars: List[u32]) -> Fold:
+    new_fold(.Place, vars)
+
+## A fold that restores each placeholder `i` to `vars[i]`.
+pub fn restoring(vars: List[u32]) -> Fold:
+    new_fold(.Restore, vars)
+
+# One step of a fold's walk.
+enum Step:
+    ## Fold type `t`.
+    Enter(t: u32)
+    ## Rebuild `t` from its `n` folded children; `fresh` says the shared
+    ## memo takes the result.
+    Exit(t: u32, n: usize, fresh: bool)
+    ## Fold row `r`'s keys.
+    EnterRow(r: u32)
+    ## Rebuild row `r` from its `n` folded keys.
+    ExitRow(r: u32, n: usize)
+
+# A child `map_children` visits: a type, or a row.
+enum Child:
+    Ty(t: u32)
+    Row(r: u32)
+
+# The children of a node in the order `map_children` visits them.
+struct Collect:
+    out: List[Child]
+
+impl TyMap for Collect:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        self.out.push(.Ty(t))
+        t
+
+    fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
+        self.out.push(.Row(r))
+        r
+
+    fn keeps_deps(&self) -> bool:
+        true
+
+# The folded children of a node, handed back in the order they were
+# visited.
+struct Rebuild:
+    items: List[u32]
+    at: usize
+
+impl TyMap for Rebuild:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        self.next()
+
+    fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
+        self.next()
+
+    fn keeps_deps(&self) -> bool:
+        true
+
+impl Rebuild:
+    fn next(&mut self) -> u32:
+        v := self.items[self.at]
+        self.at += 1
+        v
+
+impl Fold:
+    # Whether `t` holds a leaf this fold replaces.
+    fn in_ty(&self, pool: &Pool, t: u32) -> bool:
+        match self.mode:
+            .Restore => pool.has_canon(t)
+            _ => pool.has_infer(t)
+
+    # The replacement of a leaf: `.Some(.None)` when `t` is no leaf of
+    # this fold, `.None` when placing meets a variable the goal does not
+    # number.
+    fn leaf(&mut self, pool: &mut Pool, t: u32) -> u32??:
+        match (pool.get(t), self.mode):
+            (.Infer(v), .Number) =>
+                i := match self.index.get(&v):
+                    .Some(i) => *i
+                    .None =>
+                        n := u32(self.vars.len())
+                        self.vars.push(v)
+                        self.index[v] = n
+                        n
+                # Past the markers a variable keeps its own form, and
+                # `canonicalize` refuses the goal.
+                if i < CANON_MARKERS:
+                    return .Some(.Some(pool.intern_ty(&.Canon(i))))
+                .Some(.Some(t))
+            (.Infer(v), .Place) =>
+                match self.index.get(&v):
+                    .Some(i) => .Some(.Some(pool.intern_ty(&.Canon(*i))))
+                    .None => .None
+            (.Canon(i), .Restore) =>
+                if usize(i) < self.vars.len():
+                    return .Some(.Some(pool.intern_ty(&.Infer(self.vars[usize(i)]))))
+                # A placeholder the goal did not number stays.
+                .Some(.Some(t))
+            _ => .Some(.None)
+
+    ## `t` with every leaf of this fold replaced; `.None` when placing
+    ## meets a variable the goal does not number. `shared` is a body's
+    ## memo, read and filled while numbering has numbered nothing.
+    pub fn ty(&mut self, pool: &mut Pool, t: u32, shared: &mut CanonMemo) -> u32?:
+        let mut steps: List[Step] = [.Enter(t)]
+        let mut done: List[u32] = []
+        let mut kids = Collect { out: [] }
+        while true:
+            let .Some(step) = steps.pop() else:
+                break
+            match step:
+                .Enter(u) =>
+                    if !self.in_ty(pool, u):
+                        done.push(u)
+                        continue
+                    match self.memo.get(&u):
+                        .Some(r) =>
+                            done.push(*r)
+                            continue
+                        .None => pass
+                    let fresh = false
+                    if shared.on && self.mode == .Number && self.vars.is_empty():
+                        match shared.folds.get(&u):
+                            .Some((r, vs)) =>
+                                for v in vs:
+                                    self.number(*v)
+                                done.push(r)
+                                continue
+                            .None => fresh = true
+                    match self.leaf(pool, u)?:
+                        .Some(r) =>
+                            self.share(shared, fresh, u, r)
+                            done.push(r)
+                            continue
+                        .None => pass
+                    kids.out.clear()
+                    _ := pool.map_children(u, &mut kids)
+                    steps.push(.Exit(u, kids.out.len(), fresh))
+                    let k = kids.out.len()
+                    while k > 0:
+                        k -= 1
+                        match kids.out[k]:
+                            .Ty(c) => steps.push(.Enter(c))
+                            .Row(r) => steps.push(.EnterRow(r))
+                .Exit(u, n, fresh) =>
+                    items := done.split_off(done.len() - n)
+                    let mut back = Rebuild { items, at: 0 }
+                    r := pool.map_children(u, &mut back)
+                    self.work += 1
+                    self.memo[u] = r
+                    self.share(shared, fresh, u, r)
+                    done.push(r)
+                .EnterRow(r) =>
+                    d := pool.row_data(r)
+                    let mut any = false
+                    for k in &d.keys:
+                        if self.in_ty(pool, *k):
+                            any = true
+                            break
+                    if !any:
+                        done.push(r)
+                        continue
+                    steps.push(.ExitRow(r, d.keys.len()))
+                    let k = d.keys.len()
+                    while k > 0:
+                        k -= 1
+                        steps.push(.Enter(d.keys[k]))
+                .ExitRow(r, n) =>
+                    keys := done.split_off(done.len() - n)
+                    d := pool.row_data(r)
+                    done.push(pool.row(&RowData { keys, params: d.params }))
+        done.pop()
+
+    ## A variable's number when placing, or a number's variable when
+    ## restoring; `.None` for one the goal does not have.
+    pub fn var(&self, v: u32) -> u32?:
+        match self.mode:
+            .Restore => self.vars.get(usize(v))
+            _ => self.index.get(&v).copied()
+
+    # Numbers `v` if it has no number yet.
+    fn number(&mut self, v: u32) -> void:
+        if !self.index.contains_key(&v):
+            self.index[v] = u32(self.vars.len())
+            self.vars.push(v)
+
+    # Records `u`'s fold in the shared memo when `fresh`.
+    fn share(&self, shared: &mut CanonMemo, fresh: bool, u: u32, r: u32) -> void:
+        if fresh:
+            shared.folds[u] = (r, self.vars.clone())
+
+    ## List `l` with every item folded.
+    pub fn list(&mut self, pool: &mut Pool, l: u32, shared: &mut CanonMemo) -> u32?:
+        items := pool.list_items(l)
+        let mut any = false
+        for t in &items:
+            if self.in_ty(pool, *t):
+                any = true
+                break
+        if !any:
+            return .Some(l)
+        let mut out: List[u32] = List::with_capacity(items.len())
+        for t in &items:
+            out.push(self.ty(pool, *t, shared)?)
+        .Some(pool.list(&out))
+
+## Canonicalizes a goal's self type and arguments (§2.2 steps 1 and 3):
+## the goal and its variables by placeholder number. `.None` for a goal
+## with more distinct variables than placeholders below the markers.
+pub fn canonicalize(
+    pool: &mut Pool,
+    kind: u8,
+    tref: TraitRef,
+    shared: &mut CanonMemo,
+) -> (CanonGoal, List[u32])?:
+    let mut f = numbering()
+    self_ty := f.ty(pool, tref.self_ty, shared)?
+    args := f.list(pool, tref.args, shared)?
+    n := f.vars.len()
+    if n > usize(CANON_MARKERS):
+        return .None
+    goal := CanonGoal { kind, n_vars: u32(n), trait_: tref.trait_, self_ty, args }
+    .Some((goal, f.vars))
+
+tests:
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{I32, new_pool}
+
+    fn var(pool: &mut Pool, v: u32) -> u32:
+        pool.intern_ty(&.Infer(v))
+
+    it("numbers variables by first occurrence and shares keys across bodies"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        pool.begin_body()
+        w := paths.item("app", "m", "W")
+        tr := paths.item("app", "m", "Tr")
+        a := var(&mut pool, 7)
+        b := var(&mut pool, 3)
+        wa := pool.applied(w, a)
+        args := pool.list(&[b, a])
+        let mut none = unshared()
+        let .Some((goal, vars)) = canonicalize(
+            &mut pool,
+            IMPLEMENTS,
+            TraitRef { trait_: tr, self_ty: wa, args },
+            &mut none,
+        ) else:
+            assert(false)
+            return
+        assert_equal(vars, [7u32, 3])
+        c0 := pool.intern_ty(&.Canon(0))
+        c1 := pool.intern_ty(&.Canon(1))
+        assert_equal(goal.self_ty, pool.applied(w, c0))
+        assert_equal(goal.args, pool.list(&[c1, c0]))
+        # Other variables in the same places give the same goal.
+        x := var(&mut pool, 40)
+        y := var(&mut pool, 41)
+        wx := pool.applied(w, x)
+        args2 := pool.list(&[y, x])
+        let .Some((goal2, vars2)) = canonicalize(
+            &mut pool,
+            IMPLEMENTS,
+            TraitRef { trait_: tr, self_ty: wx, args: args2 },
+            &mut none,
+        ) else:
+            assert(false)
+            return
+        assert_equal(goal2, goal)
+        assert_equal(vars2.clone(), [40u32, 41])
+        # Restoring gives the asker's types back, and placing the goal's.
+        let mut back = restoring(vars2.clone())
+        assert_equal(back.ty(&mut pool, goal.self_ty, &mut none), .Some(wx))
+        let mut place = placing(vars2.clone())
+        assert_equal(place.ty(&mut pool, wx, &mut none), .Some(goal.self_ty))
+        z := var(&mut pool, 99)
+        wz := pool.applied(w, z)
+        assert_equal(place.ty(&mut pool, wz, &mut none), .None)
+
+    it("keeps three hundred variables each its own placeholder"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        pool.begin_body()
+        tr := paths.item("app", "m", "Tr")
+        let mut items: List[u32] = []
+        for v in 0u32..300:
+            items.push(var(&mut pool, 1000 - v))
+        args := pool.list(&items)
+        let mut none = unshared()
+        let .Some((goal, vars)) = canonicalize(
+            &mut pool,
+            IMPLEMENTS,
+            TraitRef { trait_: tr, self_ty: u32(I32), args },
+            &mut none,
+        ) else:
+            assert(false)
+            return
+        assert_equal(goal.n_vars, 300)
+        assert_equal(vars[0], 1000)
+        assert_equal(vars[299], 701)
+        out := pool.list_items(goal.args)
+        assert_equal(out[299], pool.intern_ty(&.Canon(299)))
+
+    # #1912: each level of a nest folds one new node with the shared memo.
+    it("folds one new node per level of a nest with the shared memo"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        pool.begin_body()
+        w := paths.item("app", "m", "W")
+        tr := paths.item("app", "m", "Tr")
+        let mut t = var(&mut pool, 0)
+        let mut shared = canon_memo()
+        let mut work: u64 = 0
+        empty := pool.list(&[])
+        for _ in 0..200:
+            t = pool.applied(w, t)
+            let mut f = numbering()
+            _ := f.ty(&mut pool, t, &mut shared)
+            work += f.work
+            assert_equal(f.vars, [0u32])
+        assert_equal(work, 200)
+        _ := canonicalize(
+            &mut pool,
+            IMPLEMENTS,
+            TraitRef { trait_: tr, self_ty: t, args: empty },
+            &mut shared,
+        )
+
+    it("folds a type nested 20,000 deep on the heap"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        pool.begin_body()
+        w := paths.item("app", "m", "W")
+        let mut t = var(&mut pool, 5)
+        for _ in 0..20000:
+            t = pool.applied(w, t)
+        let mut none = unshared()
+        let mut f = numbering()
+        r := f.ty(&mut pool, t, &mut none).unwrap()
+        assert_equal(f.work, 20000)
+        let mut back = restoring(f.vars.clone())
+        assert_equal(back.ty(&mut pool, r, &mut none), .Some(t))

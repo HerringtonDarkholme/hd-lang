@@ -1,1 +1,21 @@
-pub use self.{context_map, intern, part_sets, pool, replay, unify, view, walk_memo, wire}
+pub use self.{
+    answer,
+    canon,
+    context_map,
+    fuel,
+    impls,
+    intern,
+    matching,
+    param_env,
+    part_sets,
+    pool,
+    projection,
+    replay,
+    sealed,
+    solve_replay,
+    solver,
+    unify,
+    view,
+    walk_memo,
+    wire,
+}
