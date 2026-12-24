@@ -2,6 +2,7 @@ pub use self.{
     clone_copy,
     control,
     known_ctor,
+    known_variant,
     prove,
     select,
     sroa,
