@@ -15,6 +15,9 @@ const AT: NodeIdx = NodeIdx::NONE;
 
 struct AliasCx;
 impl Cx for AliasCx {
+    fn target(&self) -> hd_base::WasmTarget {
+        hd_base::WasmTarget::Wasm32
+    }
     fn tracked(&self, ty: Ty) -> bool {
         matches!(ty, LIST | RAW | BOXED)
     }

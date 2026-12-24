@@ -446,8 +446,9 @@ pub fn run(
     b: &mut Body,
     writes: &dyn Fn(&Callee) -> bool,
     access: &dyn Fn(&Callee) -> Option<Check>,
+    target: hd_base::WasmTarget,
 ) -> bool {
-    fold_known(b, writes, &[], Some(access), None, None)
+    fold_known(b, writes, &[], Some(access), None, None, target)
 }
 
 /// A variant one call site gives a parameter of its callee: parameter
@@ -466,8 +467,13 @@ pub struct Given {
 /// body reads its parameter: the body never writes the parameter (checked
 /// here), and a shared reference's referent is a place no write reaches
 /// for the call ([`Arguments`]).
-pub fn run_given(b: &mut Body, writes: &dyn Fn(&Callee) -> bool, given: &[Given]) -> bool {
-    fold_known(b, writes, given, None, None, None)
+pub fn run_given(
+    b: &mut Body,
+    writes: &dyn Fn(&Callee) -> bool,
+    given: &[Given],
+    target: hd_base::WasmTarget,
+) -> bool {
+    fold_known(b, writes, given, None, None, None, target)
 }
 
 /// Static payloads exposed by deciding tag tests after inlining. A site
@@ -486,6 +492,9 @@ pub(crate) fn projections(
         None,
         Some(&mut values),
         Some(&mut |body, tree| inspect(body, &|row, at| dominates(body, tree, row, at))),
+        // ruled out: a projection query returns before it writes a mapped
+        // value, so no `usize` is masked at the target's width.
+        hd_base::WasmTarget::Wasm32,
     );
     values
 }
@@ -499,6 +508,7 @@ fn fold_known(
     access: Option<Access<'_>>,
     projections: Option<&mut HashMap<u32, u32>>,
     inspect: Option<Inspect<'_>>,
+    target: hd_base::WasmTarget,
 ) -> bool {
     // A fold needs a test.
     let compares = access.is_some() && compare::candidates(b);
@@ -534,7 +544,7 @@ fn fold_known(
     let mut changed = cmp.apply(b);
     for (row, bits) in mapped {
         let i = row as usize;
-        let Some(bits) = mapped_bits(b.ty[i], bits) else {
+        let Some(bits) = mapped_bits(b.ty[i], bits, target) else {
             continue;
         };
         let value = Ref::konst(u32_of(b.consts.len())).0;
@@ -577,7 +587,7 @@ fn fold_known(
 
 // Typed constants use the same sign-extended representation as folded
 // integer primitives. Arithmetic itself wraps at the emitted result width.
-pub(crate) fn mapped_bits(ty: Ty, bits: u64) -> Option<u64> {
+pub(crate) fn mapped_bits(ty: Ty, bits: u64, target: hd_base::WasmTarget) -> Option<u64> {
     Some(match *Prim::ALL.get(ty.0 as usize)? {
         Prim::I8 => ((bits << 56).cast_signed() >> 56).cast_unsigned(),
         Prim::I16 => ((bits << 48).cast_signed() >> 48).cast_unsigned(),
@@ -585,7 +595,8 @@ pub(crate) fn mapped_bits(ty: Ty, bits: u64) -> Option<u64> {
         Prim::I64 | Prim::U64 => bits,
         Prim::U8 => bits & u64::from(u8::MAX),
         Prim::U16 => bits & u64::from(u16::MAX),
-        Prim::U32 | Prim::Usize | Prim::Char => bits & u64::from(u32::MAX),
+        Prim::U32 | Prim::Char => bits & u64::from(u32::MAX),
+        Prim::Usize => bits & target.usize_max(),
         Prim::Bool if bits <= 1 => bits,
         _ => return None,
     })

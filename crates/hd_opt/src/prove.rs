@@ -43,6 +43,9 @@ mod vectors;
 /// The type and call facts the proofs read, which the backend's layout
 /// decides: the driver answers them from `hd_layout` and the call record.
 pub trait Cx {
+    /// The build's Wasm target: the width of `usize`, which bounds what a
+    /// proof may assume of one (`types.usize.behavior`).
+    fn target(&self) -> hd_base::WasmTarget;
     /// Whether the ownership passes track a value of `t`.
     fn tracked(&self, t: Ty) -> bool;
     /// Whether releasing a value can run a finalizer or release storage.
@@ -921,6 +924,9 @@ mod tests {
     const AT: NodeIdx = NodeIdx::NONE;
     pub(super) struct Facts;
     impl Cx for Facts {
+        fn target(&self) -> hd_base::WasmTarget {
+            hd_base::WasmTarget::Wasm32
+        }
         fn tracked(&self, ty: Ty) -> bool {
             ty == LIST || ty == REF_LIST
         }
@@ -1810,6 +1816,9 @@ mod tests {
     /// [`Facts`] where `+`, `-` and `*` panic on overflow.
     struct Checked;
     impl Cx for Checked {
+        fn target(&self) -> hd_base::WasmTarget {
+            hd_base::WasmTarget::Wasm32
+        }
         fn tracked(&self, ty: Ty) -> bool {
             Facts.tracked(ty)
         }

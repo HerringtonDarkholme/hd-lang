@@ -2250,7 +2250,9 @@ impl Ck<'_, '_> {
                 }
                 Prim::U8 => u8::try_from(bits).is_ok(),
                 Prim::U16 => u16::try_from(bits).is_ok(),
-                Prim::U32 | Prim::Usize => u32::try_from(bits).is_ok(),
+                Prim::U32 => u32::try_from(bits).is_ok(),
+                // `usize` has the target's width (`types.usize.behavior`).
+                Prim::Usize => bits <= self.pool().target().usize_max(),
                 _ => true,
             };
             if !ok {
@@ -3199,7 +3201,7 @@ impl Ck<'_, '_> {
     }
 
     /// The bit widths of two numeric primitives of one family
-    /// (`types.num.families`), `usize` counting as 32 bits.
+    /// (`types.num.families`), `usize` counting as the target's width.
     fn family_widths(&self, got: Ty, want: Ty) -> Option<(u32, u32)> {
         let pool = self.pool();
         let prim = |t: Ty| {
@@ -3211,13 +3213,12 @@ impl Ck<'_, '_> {
         };
         let (g, w) = (prim(got)?, prim(want)?);
         let family = |p: hd_types::Prim| (p.is_float(), p.is_unsigned());
+        let usize_bits = u32::from(pool.usize_bits());
         let width = |p: hd_types::Prim| match p {
             hd_types::Prim::I8 | hd_types::Prim::U8 => 8,
             hd_types::Prim::I16 | hd_types::Prim::U16 => 16,
-            hd_types::Prim::I32
-            | hd_types::Prim::U32
-            | hd_types::Prim::Usize
-            | hd_types::Prim::F32 => 32,
+            hd_types::Prim::Usize => usize_bits,
+            hd_types::Prim::I32 | hd_types::Prim::U32 | hd_types::Prim::F32 => 32,
             _ => 64,
         };
         (family(g) == family(w)).then(|| (width(g), width(w)))

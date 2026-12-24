@@ -21,11 +21,11 @@ use hd_types::Ty;
 ///
 /// # Errors
 /// A selected TIR region could not be remapped.
-pub fn run(b: &mut Body) -> Result<bool, String> {
+pub fn run(b: &mut Body, target: hd_base::WasmTarget) -> Result<bool, String> {
     if !b.tags.contains(&Tag::Loop) {
         return Ok(false);
     }
-    let proof = crate::prove::unroll::Index::new(b);
+    let proof = crate::prove::unroll::Index::new(b, target);
     let mut loops = Vec::new();
     for (row, &tag) in b.tags.iter().enumerate() {
         if tag != Tag::Loop {
@@ -578,7 +578,7 @@ mod tests {
                     .len();
             }
             assert!(visits <= limit - budget);
-            assert!(run(&mut b)?);
+            assert!(run(&mut b, hd_base::WasmTarget::Wasm32)?);
             assert!(!b.tags.contains(&Tag::Loop));
             assert_eq!(
                 b.tags.iter().filter(|&&t| t == Tag::SwitchInt).count(),

@@ -2115,7 +2115,7 @@ mod tests {
                 for minimum in [false, true] {
                     assert_eq!(
                         Some(width.integer_bound(signed, minimum)),
-                        hd_mono::scalar::integer_bound(ty, minimum),
+                        hd_mono::scalar::integer_bound(ty, minimum, pool.target()),
                         "{primitive:?}, minimum={minimum}"
                     );
                 }

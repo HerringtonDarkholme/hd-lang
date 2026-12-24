@@ -130,9 +130,11 @@ fn middle(items: List[i32]) -> usize:
 1. r[types.usize.primitive] `usize` is a primitive unsigned integer type. It is distinct from `u32` and from every other numeric type.
 2. r[types.usize.width] `usize` is an unsigned integer with the target's pointer width. On the Wasm32 target it is 32 bits.
 3. r[types.usize.behavior] Its range, overflow, wrapping, casts, and literal range are those of an unsigned integer of that width, so on Wasm32 they are those of `u32`.
-4. r[types.usize.prelude] `usize` is a [prelude](10-modules.md#prelude) name, so every module may write it without a `use`.
-5. r[types.usize.sizes] Every length, index, count, and byte offset that the language defines has type `usize`.
-6. r[types.usize.convert] A `usize` and a `u32` convert only by a written cast, as `usize(limit)` or `u32(size)`, by [`types.num.no-implicit`](#r-types.num.no-implicit). A value of one where the other is expected is an error. Error: `type-mismatch`.
+4. r[types.usize.targets] A program is built for one **Wasm target**. The heap of a Wasm32 program has 32-bit addresses, and that of a Wasm64 program has 64-bit addresses (Wasm memory64).
+5. r[types.usize.width.wasm64] On the Wasm64 target `usize` is 64 bits, so its range, overflow, wrapping, casts, and literal range are those of `u64`.
+6. r[types.usize.prelude] `usize` is a [prelude](10-modules.md#prelude) name, so every module may write it without a `use`.
+7. r[types.usize.sizes] Every length, index, count, and byte offset that the language defines has type `usize`.
+8. r[types.usize.convert] A `usize` and a `u32` convert only by a written cast, as `usize(limit)` or `u32(size)`, by [`types.num.no-implicit`](#r-types.num.no-implicit). A value of one where the other is expected is an error. Error: `type-mismatch`.
 
 ```text mixed lang/types/primitive-types/usize-u32-operand.hd|lang/types/numeric-conversions/usize-to-u32-argument.hd
 fn take_count(count: u32) -> u32:
@@ -149,7 +151,12 @@ fn fixed(items: List[i32], limit: u32) -> usize:
 ```
 
 > **Note.** On Wasm32 a `usize` has the representation of a `u32`, a Wasm
-> `i32`. That is a fact about representation: the two stay distinct types.
+> `i32`, and on Wasm64 that of a `u64`, a Wasm `i64`. That is a fact about
+> representation: the types stay distinct on every target.
+
+> **Why.** A program's sizes grow with its heap. A 32-bit `usize` caps a
+> program at 4 GiB, as Rust's does on `wasm32`. Wasm64 lifts the cap, as
+> Rust's `wasm64` target and Emscripten's `MEMORY64` do.
 
 > **Note.** A size is never negative, so `len() - 1` on an empty
 > collection is below the range of `usize`. In a debug or test build it
@@ -862,10 +869,11 @@ f32, f64
 4. r[types.num.no-implicit.fix] That diagnostic should offer a fix-it that writes the conversion around the value, as in `i64(small)`.
 5. r[types.num.narrowing] A value where a narrower type of its family is expected is an error. Error: `implicit-narrowing`.
 6. r[types.num.usize-width] `usize` is the unsigned type of the target's width, by [`types.usize.width`](#r-types.usize.width). On Wasm32 it is wider than `u16`, narrower than `u64`, and as wide as `u32`.
-7. r[types.num.same-width] A value where another type of its family with the same width is expected is an error, as a `u32` passed to a `usize` parameter. Error: `type-mismatch`.
-8. r[types.num.no-sign-change] There is no implicit conversion between signed and unsigned integers.
-9. r[types.num.no-int-float] There is no implicit integer-to-floating or floating-to-integer conversion in the current core.
-10. r[types.num.literal-kind] A numeric literal is not a conversion: it takes an expected type of its own kind, as [Literal Types](#literal-types) states. So `let x: i64 = 300` is valid, and `let y: f64 = 1` is an error. Error: `type-mismatch`.
+7. r[types.num.usize-width.wasm64] On Wasm64 `usize` is wider than `u32` and as wide as `u64`.
+8. r[types.num.same-width] A value where another type of its family with the same width is expected is an error, as a `u32` passed to a `usize` parameter. Error: `type-mismatch`.
+9. r[types.num.no-sign-change] There is no implicit conversion between signed and unsigned integers.
+10. r[types.num.no-int-float] There is no implicit integer-to-floating or floating-to-integer conversion in the current core.
+11. r[types.num.literal-kind] A numeric literal is not a conversion: it takes an expected type of its own kind, as [Literal Types](#literal-types) states. So `let x: i64 = 300` is valid, and `let y: f64 = 1` is an error. Error: `type-mismatch`.
 
 > **Why.** Go, Rust, and Swift have no implicit numeric conversion, and
 > Kotlin's mixed operators are one overload per pair of types. With none, an

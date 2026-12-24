@@ -1,0 +1,25 @@
+# test: on Wasm64 a usize has the range of a 64-bit unsigned integer, so a cast to it keeps 64 bits
+# fixture-target: wasm64
+# Spec 04 The usize Type: types.usize.targets, types.usize.width.wasm64, types.usize.convert; Numeric Casts: types.cast.wrap.
+
+fn shown(size: usize) -> string:
+    "$size"
+
+tests:
+    use std.testing.assert_equal
+
+    it("a cast to usize keeps all 64 bits"):
+        let big: u64 = 4294967297
+        assert_equal(u64(usize(big)), 4294967297, reason="2 to the 32, plus 1, fits a usize")
+        let negative: i64 = -1
+        assert_equal(
+            u64(usize(negative)),
+            18446744073709551615,
+            reason="-1 wraps to the usize maximum",
+        )
+
+    it("a usize past the u32 range keeps its value"):
+        let size: usize = 4294967296
+        assert_equal(u32(size), 0, reason="a cast to u32 keeps the low 32 bits")
+        assert_equal(size / 2, 2147483648, reason="usize arithmetic is 64-bit")
+        assert_equal(shown(size), "4294967296", reason="a usize displays its digits")

@@ -1,0 +1,11 @@
+# test: on the Wasm64 target a usize holds 18446744073709551615, and one more is an integer-overflow panic in a debug build
+# fixture-target: wasm64
+# This case applies to the Wasm64 target only, where usize has 64 bits; another target has another maximum.
+# Spec 04 The usize Type: types.usize.width.wasm64; Integer Arithmetic: types.arith.checked.
+
+fn grown(size: usize) -> usize:
+    size + 1 # panic: integer-overflow
+
+pub fn main() -> void:
+    let max: usize = 18446744073709551615
+    _ := grown(max)

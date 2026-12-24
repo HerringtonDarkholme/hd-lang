@@ -153,7 +153,8 @@ pub(super) fn inline(
         }
         let used = env.fold_from(&mut copy, into);
         if !used.is_empty()
-            && let Some(clean) = hd_mono::defaults::fold(&copy, &|_| None, true)
+            && let Some(clean) =
+                hd_mono::defaults::fold(&copy, &|_| None, true, env.pool().target())
         {
             copy = clean;
         }

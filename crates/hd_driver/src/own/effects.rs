@@ -860,7 +860,7 @@ impl Env<'_> {
             let answer = self
                 .borrowed_effect(child, |body, _| {
                     if Self::no_local_cleanup(&View::new(self, Some(child)), body) {
-                        removal::early_return(body)
+                        removal::early_return(body, self.run.pool.target())
                     } else {
                         Removal::Never
                     }

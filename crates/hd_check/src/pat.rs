@@ -3167,7 +3167,7 @@ impl Ck<'_, '_> {
     }
 
     /// The values of an integer type, smallest and largest; `None` for
-    /// any other type. `usize` is 32 bits, as its literals are checked.
+    /// any other type. `usize` has the target's width, as its literals are checked.
     fn int_range(&self, t: Ty) -> Option<(i128, i128)> {
         let TyData::Prim(p) = self.pool().get(self.strip(t)) else {
             return None;
@@ -3179,7 +3179,8 @@ impl Ck<'_, '_> {
             Prim::I64 => (i128::from(i64::MIN), i128::from(i64::MAX)),
             Prim::U8 => (0, i128::from(u8::MAX)),
             Prim::U16 => (0, i128::from(u16::MAX)),
-            Prim::U32 | Prim::Usize => (0, i128::from(u32::MAX)),
+            Prim::U32 => (0, i128::from(u32::MAX)),
+            Prim::Usize => (0, i128::from(self.pool().target().usize_max())),
             Prim::U64 => (0, i128::from(u64::MAX)),
             _ => return None,
         })

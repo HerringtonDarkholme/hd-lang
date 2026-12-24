@@ -3,6 +3,7 @@
 //! destination types are known. hd has fixed integer widths and two IEEE
 //! widths, so every operation below costs O(1), without an evaluator walk.
 
+use hd_base::WasmTarget;
 use hd_tir::ir::PrimOp;
 use hd_types::{Prim, Ty};
 
@@ -11,7 +12,10 @@ pub fn primitive(ty: Ty) -> Option<Prim> {
     Prim::ALL.into_iter().find(|&p| Ty::prim(p) == ty)
 }
 
-pub(crate) fn integer_type(p: Prim) -> Option<(u32, bool)> {
+/// An integer type's width and signedness; `usize` has the width of
+/// target `t` (`types.usize.behavior`).
+#[must_use]
+pub fn integer_type(p: Prim, t: WasmTarget) -> Option<(u32, bool)> {
     Some(match p {
         Prim::I8 => (8, true),
         Prim::I16 => (16, true),
@@ -19,14 +23,15 @@ pub(crate) fn integer_type(p: Prim) -> Option<(u32, bool)> {
         Prim::I64 => (64, true),
         Prim::U8 => (8, false),
         Prim::U16 => (16, false),
-        Prim::U32 | Prim::Usize => (32, false),
+        Prim::U32 => (32, false),
+        Prim::Usize => (u32::from(t.ptr_bits()), false),
         Prim::U64 => (64, false),
         _ => return None,
     })
 }
 
-fn integer(p: Prim, bits: u64) -> Option<u64> {
-    let (width, signed) = integer_type(p)?;
+fn integer(p: Prim, bits: u64, t: WasmTarget) -> Option<u64> {
+    let (width, signed) = integer_type(p, t)?;
     let shift = u64::BITS - width;
     Some(if signed {
         ((bits << shift).cast_signed() >> shift).cast_unsigned()
@@ -53,7 +58,7 @@ fn float(p: Prim, bits: u64) -> f64 {
     clippy::cast_precision_loss
 )]
 #[must_use]
-pub fn convert(from: Prim, to: Prim, bits: u64) -> Option<u64> {
+pub fn convert(from: Prim, to: Prim, bits: u64, t: WasmTarget) -> Option<u64> {
     // The typed conversion paths below reject nonnumeric families themselves.
     if from.is_float() {
         let value = float(from, bits);
@@ -64,16 +69,17 @@ pub fn convert(from: Prim, to: Prim, bits: u64) -> Option<u64> {
             Prim::I64 => (value as i64).cast_unsigned(),
             Prim::U8 => u64::from(value as u8),
             Prim::U16 => u64::from(value as u16),
-            Prim::U32 | Prim::Usize => u64::from(value as u32),
-            Prim::U64 => value as u64,
+            Prim::U32 => u64::from(value as u32),
+            Prim::Usize if t == WasmTarget::Wasm32 => u64::from(value as u32),
+            Prim::U64 | Prim::Usize => value as u64,
             Prim::F32 => f64::from(value as f32).to_bits(),
             Prim::F64 => value.to_bits(),
             _ => return None,
         });
     }
-    let bits = integer(from, bits)?;
+    let bits = integer(from, bits, t)?;
     if to.is_integer() {
-        return integer(to, bits);
+        return integer(to, bits, t);
     }
     // Cast straight to f32, without an intermediate f64 rounding.
     Some(match (from.is_unsigned(), to) {
@@ -98,12 +104,12 @@ fn compare<T: PartialOrd + Copy>(op: PrimOp, left: T, right: T) -> Option<u64> {
 }
 
 #[must_use]
-pub fn comparison(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
+pub fn comparison(op: PrimOp, p: Prim, left: u64, right: u64, t: WasmTarget) -> Option<u64> {
     if p.is_float() {
         return compare(op, float(p, left), float(p, right));
     }
     if p.is_integer() {
-        let (left, right) = (integer(p, left)?, integer(p, right)?);
+        let (left, right) = (integer(p, left, t)?, integer(p, right, t)?);
         return if p.is_unsigned() {
             compare(op, left, right)
         } else {
@@ -119,12 +125,12 @@ pub fn comparison(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
 /// Integer `op` on `left` and `right` of `p` (`right` alone for `Neg` and
 /// `Not`), or `None` where a debug build panics at run time (overflow, a
 /// zero divisor, a shift count past the width), so a folded result is the
-/// same in every build. `usize` is 32 bits, as on Wasm.
+/// same in every build. `usize` has the width of target `t`.
 #[must_use]
-pub fn arithmetic(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
-    let (width, signed) = integer_type(p)?;
+pub fn arithmetic(op: PrimOp, p: Prim, left: u64, right: u64, t: WasmTarget) -> Option<u64> {
+    let (width, signed) = integer_type(p, t)?;
     let value = |bits| {
-        let b = integer(p, bits).unwrap_or(bits);
+        let b = integer(p, bits, t).unwrap_or(bits);
         if signed {
             i128::from(b.cast_signed())
         } else {
@@ -145,11 +151,11 @@ pub fn arithmetic(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
         PrimOp::Neg => -y,
         PrimOp::Shr => x >> shift?,
         // These never leave the width, nor panic.
-        PrimOp::Shl => return integer(p, left << shift?),
-        PrimOp::BitAnd => return integer(p, left & right),
-        PrimOp::BitOr => return integer(p, left | right),
-        PrimOp::BitXor => return integer(p, left ^ right),
-        PrimOp::Not => return integer(p, !right),
+        PrimOp::Shl => return integer(p, left << shift?, t),
+        PrimOp::BitAnd => return integer(p, left & right, t),
+        PrimOp::BitOr => return integer(p, left | right, t),
+        PrimOp::BitXor => return integer(p, left ^ right, t),
+        PrimOp::Not => return integer(p, !right, t),
         _ => return None,
     };
     let least = if signed { -(1_i128 << (width - 1)) } else { 0 };
@@ -157,14 +163,14 @@ pub fn arithmetic(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
     let bits = i64::try_from(exact)
         .map(i64::cast_unsigned)
         .or_else(|_| u64::try_from(exact));
-    integer(p, bits.ok().filter(|_| fits)?)
+    integer(p, bits.ok().filter(|_| fits)?, t)
 }
 
 /// Integer bounds are constant results of the existing `int_min`/`int_max`
 /// intrinsics; an open result remains a call until its instance closes.
 #[must_use]
-pub fn integer_bound(ty: Ty, minimum: bool) -> Option<u64> {
-    let (width, signed) = integer_type(primitive(ty)?)?;
+pub fn integer_bound(ty: Ty, minimum: bool, t: WasmTarget) -> Option<u64> {
+    let (width, signed) = integer_type(primitive(ty)?, t)?;
     integer_bound_bits(width, signed, minimum)
 }
 
@@ -185,22 +191,48 @@ pub fn integer_bound_bits(width: u32, signed: bool, minimum: bool) -> Option<u64
 mod tests {
     use super::*;
 
+    const W32: WasmTarget = WasmTarget::Wasm32;
+
     #[test]
     fn arithmetic_is_exact_or_none_where_a_debug_build_panics() {
         use PrimOp::{Add, Div, Not, Shl, Shr, Sub};
-        assert_eq!(arithmetic(Add, Prim::U8, 250, 5), Some(255));
-        assert_eq!(arithmetic(Add, Prim::U8, 250, 6), None);
-        assert_eq!(arithmetic(Sub, Prim::I32, 0, 1), Some(u64::MAX));
-        assert_eq!(arithmetic(Div, Prim::I8, 0x80, u64::MAX), None);
-        assert_eq!(arithmetic(Div, Prim::U16, 7, 0), None);
-        assert_eq!(arithmetic(Not, Prim::U8, 0, 0), Some(255));
-        assert_eq!(arithmetic(Shl, Prim::U8, 0x81, 1), Some(2));
-        assert_eq!(arithmetic(Shl, Prim::U8, 1, 8), None);
+        assert_eq!(arithmetic(Add, Prim::U8, 250, 5, W32), Some(255));
+        assert_eq!(arithmetic(Add, Prim::U8, 250, 6, W32), None);
+        assert_eq!(arithmetic(Sub, Prim::I32, 0, 1, W32), Some(u64::MAX));
+        assert_eq!(arithmetic(Div, Prim::I8, 0x80, u64::MAX, W32), None);
+        assert_eq!(arithmetic(Div, Prim::U16, 7, 0, W32), None);
+        assert_eq!(arithmetic(Not, Prim::U8, 0, 0, W32), Some(255));
+        assert_eq!(arithmetic(Shl, Prim::U8, 0x81, 1, W32), Some(2));
+        assert_eq!(arithmetic(Shl, Prim::U8, 1, 8, W32), None);
         // An `i32` shifted by the `u64` count 2^32 is an invalid shift.
-        assert_eq!(arithmetic(Shr, Prim::I32, 1, 1 << 32), None);
-        assert_eq!(arithmetic(Shl, Prim::I32, 1, u64::MAX), None);
-        assert_eq!(arithmetic(Shr, Prim::I8, 0x80, 7), Some(u64::MAX));
-        assert_eq!(arithmetic(Add, Prim::Usize, u64::from(u32::MAX), 1), None);
+        assert_eq!(arithmetic(Shr, Prim::I32, 1, 1 << 32, W32), None);
+        assert_eq!(arithmetic(Shl, Prim::I32, 1, u64::MAX, W32), None);
+        assert_eq!(arithmetic(Shr, Prim::I8, 0x80, 7, W32), Some(u64::MAX));
+        assert_eq!(
+            arithmetic(Add, Prim::Usize, u64::from(u32::MAX), 1, W32),
+            None
+        );
+    }
+
+    /// A `usize` folds at its target's width (`types.usize.width.wasm64`).
+    #[test]
+    fn usize_folds_at_the_target_width() {
+        use PrimOp::{Add, Lt, Shl};
+        const W64: WasmTarget = WasmTarget::Wasm64;
+        let past = u64::from(u32::MAX);
+        assert_eq!(arithmetic(Add, Prim::Usize, past, 1, W64), Some(past + 1));
+        assert_eq!(arithmetic(Add, Prim::Usize, u64::MAX, 1, W64), None);
+        assert_eq!(arithmetic(Shl, Prim::Usize, 1, 32, W32), None);
+        assert_eq!(arithmetic(Shl, Prim::Usize, 1, 32, W64), Some(1 << 32));
+        assert_eq!(comparison(Lt, Prim::Usize, 1, 1 << 32, W32), Some(0));
+        assert_eq!(comparison(Lt, Prim::Usize, 1, 1 << 32, W64), Some(1));
+        assert_eq!(convert(Prim::U64, Prim::Usize, 1 << 32, W32), Some(0));
+        assert_eq!(convert(Prim::U64, Prim::Usize, 1 << 32, W64), Some(1 << 32));
+        assert_eq!(integer_bound(Ty::prim(Prim::Usize), false, W32), Some(past));
+        assert_eq!(
+            integer_bound(Ty::prim(Prim::Usize), false, W64),
+            Some(u64::MAX)
+        );
     }
 
     #[test]
@@ -210,20 +242,20 @@ mod tests {
                 let numeric =
                     (from.is_integer() || from.is_float()) && (to.is_integer() || to.is_float());
                 assert_eq!(
-                    convert(from, to, 0),
+                    convert(from, to, 0, W32),
                     numeric.then_some(0),
                     "{from:?} -> {to:?}"
                 );
                 if !numeric {
                     for bits in [1, u64::MAX, f64::NAN.to_bits()] {
-                        assert_eq!(convert(from, to, bits), None, "{from:?} -> {to:?}");
+                        assert_eq!(convert(from, to, bits, W32), None, "{from:?} -> {to:?}");
                     }
                 }
             }
         }
         for p in [Prim::F32, Prim::F64, Prim::Bool, Prim::Char, Prim::String] {
             for minimum in [false, true] {
-                assert_eq!(integer_bound(Ty::prim(p), minimum), None, "{p:?}");
+                assert_eq!(integer_bound(Ty::prim(p), minimum, W32), None, "{p:?}");
             }
         }
     }
@@ -238,7 +270,7 @@ mod tests {
                 continue;
             }
             for p in Prim::ALL {
-                assert_eq!(comparison(op, p, 0, 1), None, "{op:?} on {p:?}");
+                assert_eq!(comparison(op, p, 0, 1, W32), None, "{op:?} on {p:?}");
             }
         }
         for op in [
@@ -249,12 +281,12 @@ mod tests {
             PrimOp::Gt,
             PrimOp::Ge,
         ] {
-            assert_eq!(comparison(op, Prim::String, 0, 1), None, "{op:?}");
+            assert_eq!(comparison(op, Prim::String, 0, 1, W32), None, "{op:?}");
         }
         for p in [Prim::Bool, Prim::Char] {
-            assert_eq!(comparison(PrimOp::Eq, p, 1, 1), Some(1));
-            assert_eq!(comparison(PrimOp::Ne, p, 1, 1), Some(0));
-            assert_eq!(comparison(PrimOp::Lt, p, 0, 1), Some(1));
+            assert_eq!(comparison(PrimOp::Eq, p, 1, 1, W32), Some(1));
+            assert_eq!(comparison(PrimOp::Ne, p, 1, 1, W32), Some(0));
+            assert_eq!(comparison(PrimOp::Lt, p, 0, 1, W32), Some(1));
         }
     }
 
@@ -267,19 +299,19 @@ mod tests {
             (Prim::I64, i64::MIN, i64::MAX),
         ] {
             assert_eq!(
-                integer_bound(Ty::prim(signed), true),
+                integer_bound(Ty::prim(signed), true, W32),
                 Some(min.cast_unsigned())
             );
             assert_eq!(
-                integer_bound(Ty::prim(signed), false),
+                integer_bound(Ty::prim(signed), false, W32),
                 Some(max.cast_unsigned())
             );
         }
         assert_eq!(integer_bound_bits(0, false, true), None);
         assert_eq!(integer_bound_bits(65, true, false), None);
         for signed in [Prim::I8, Prim::I16, Prim::I32, Prim::I64] {
-            assert_eq!(convert(Prim::U64, signed, u64::MAX), Some(u64::MAX));
-            assert_eq!(comparison(PrimOp::Lt, signed, u64::MAX, 0), Some(1));
+            assert_eq!(convert(Prim::U64, signed, u64::MAX, W32), Some(u64::MAX));
+            assert_eq!(comparison(PrimOp::Lt, signed, u64::MAX, 0, W32), Some(1));
         }
         for (unsigned, max) in [
             (Prim::U8, 255),
@@ -288,15 +320,15 @@ mod tests {
             (Prim::Usize, 4_294_967_295),
             (Prim::U64, u64::MAX),
         ] {
-            assert_eq!(convert(Prim::I64, unsigned, u64::MAX), Some(max));
-            assert_eq!(comparison(PrimOp::Gt, unsigned, u64::MAX, 0), Some(1));
-            assert_eq!(integer_bound(Ty::prim(unsigned), true), Some(0));
-            assert_eq!(integer_bound(Ty::prim(unsigned), false), Some(max));
+            assert_eq!(convert(Prim::I64, unsigned, u64::MAX, W32), Some(max));
+            assert_eq!(comparison(PrimOp::Gt, unsigned, u64::MAX, 0, W32), Some(1));
+            assert_eq!(integer_bound(Ty::prim(unsigned), true, W32), Some(0));
+            assert_eq!(integer_bound(Ty::prim(unsigned), false, W32), Some(max));
         }
-        assert_eq!(convert(Prim::I8, Prim::I64, 255), Some(u64::MAX));
-        assert_eq!(convert(Prim::U8, Prim::I64, 255), Some(255));
+        assert_eq!(convert(Prim::I8, Prim::I64, 255, W32), Some(u64::MAX));
+        assert_eq!(convert(Prim::U8, Prim::I64, 255, W32), Some(255));
         assert_eq!(
-            convert(Prim::U64, Prim::I8, 128),
+            convert(Prim::U64, Prim::I8, 128, W32),
             Some((-128i64).cast_unsigned())
         );
     }
@@ -304,33 +336,39 @@ mod tests {
     #[test]
     fn floating_casts_saturate_and_preserve_signed_zero_and_rounding() {
         assert_eq!(
-            convert(Prim::F64, Prim::I8, f64::INFINITY.to_bits()),
+            convert(Prim::F64, Prim::I8, f64::INFINITY.to_bits(), W32),
             Some(127)
         );
         assert_eq!(
-            convert(Prim::F64, Prim::I8, f64::NEG_INFINITY.to_bits()),
+            convert(Prim::F64, Prim::I8, f64::NEG_INFINITY.to_bits(), W32),
             Some((-128i64).cast_unsigned())
         );
         assert_eq!(
-            convert(Prim::F64, Prim::U64, f64::INFINITY.to_bits()),
+            convert(Prim::F64, Prim::U64, f64::INFINITY.to_bits(), W32),
             Some(u64::MAX)
         );
-        assert_eq!(convert(Prim::F64, Prim::I64, f64::NAN.to_bits()), Some(0));
-        assert_eq!(convert(Prim::F64, Prim::U32, (-1.5f64).to_bits()), Some(0));
         assert_eq!(
-            convert(Prim::F64, Prim::F32, (-0.0f64).to_bits()),
+            convert(Prim::F64, Prim::I64, f64::NAN.to_bits(), W32),
+            Some(0)
+        );
+        assert_eq!(
+            convert(Prim::F64, Prim::U32, (-1.5f64).to_bits(), W32),
+            Some(0)
+        );
+        assert_eq!(
+            convert(Prim::F64, Prim::F32, (-0.0f64).to_bits(), W32),
             Some((-0.0f64).to_bits())
         );
         // Just above a binary32 halfway point, lost by an intermediate f64.
         let value = (1u64 << 63) + (1u64 << 39) + 1;
         let rounded = f64::from(f32::from_bits(0x5f00_0001)).to_bits();
-        assert_eq!(convert(Prim::U64, Prim::F32, value), Some(rounded));
+        assert_eq!(convert(Prim::U64, Prim::F32, value, W32), Some(rounded));
         assert_eq!(
-            comparison(PrimOp::Eq, Prim::F64, f64::NAN.to_bits(), 0),
+            comparison(PrimOp::Eq, Prim::F64, f64::NAN.to_bits(), 0, W32),
             Some(0)
         );
         assert_eq!(
-            comparison(PrimOp::Ne, Prim::F64, f64::NAN.to_bits(), 0),
+            comparison(PrimOp::Ne, Prim::F64, f64::NAN.to_bits(), 0, W32),
             Some(1)
         );
     }
@@ -348,12 +386,21 @@ mod tests {
             (PrimOp::Gt, 0),
             (PrimOp::Ge, 1),
         ] {
-            assert_eq!(comparison(op, Prim::F32, near_one, one), Some(expected));
-            assert_eq!(comparison(op, Prim::F32, one, near_one), Some(expected));
+            assert_eq!(
+                comparison(op, Prim::F32, near_one, one, W32),
+                Some(expected)
+            );
+            assert_eq!(
+                comparison(op, Prim::F32, one, near_one, W32),
+                Some(expected)
+            );
         }
-        assert_eq!(comparison(PrimOp::Eq, Prim::F64, near_one, one), Some(0));
         assert_eq!(
-            convert(Prim::F32, Prim::F64, 16_777_217.0f64.to_bits()),
+            comparison(PrimOp::Eq, Prim::F64, near_one, one, W32),
+            Some(0)
+        );
+        assert_eq!(
+            convert(Prim::F32, Prim::F64, 16_777_217.0f64.to_bits(), W32),
             Some(16_777_216.0f64.to_bits())
         );
         for to in [
@@ -367,14 +414,17 @@ mod tests {
             Prim::U64,
             Prim::Usize,
         ] {
-            assert_eq!(convert(Prim::F32, to, 1.999_999_99f64.to_bits()), Some(2));
+            assert_eq!(
+                convert(Prim::F32, to, 1.999_999_99f64.to_bits(), W32),
+                Some(2)
+            );
         }
         assert_eq!(
-            convert(Prim::F32, Prim::I64, (-0.999_999_99f64).to_bits()),
+            convert(Prim::F32, Prim::I64, (-0.999_999_99f64).to_bits(), W32),
             Some(u64::MAX)
         );
         assert_eq!(
-            convert(Prim::F64, Prim::I64, 1.999_999_99f64.to_bits()),
+            convert(Prim::F64, Prim::I64, 1.999_999_99f64.to_bits(), W32),
             Some(1)
         );
     }
