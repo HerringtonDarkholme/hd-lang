@@ -78,14 +78,13 @@ const DENSITY: usize = 40;
 /// (`wasmparser::limits::MAX_WASM_BR_TABLE_SIZE`) allows 7,654,321.
 const MAX_TABLE: usize = 65_520;
 
-/// One test: the place its value reads, if it is a read, the compared
-/// value, its compare, and the constant's bits as the value's Wasm word
-/// holds them.
-struct Test {
+/// A test identifies its subject, optional place, comparison and key.
+/// Integer tests use the literal bits. String tests group by byte length.
+struct Test<K = u64> {
     place: Option<Place>,
     x: u32,
     cmp: u32,
-    bits: u64,
+    bits: K,
 }
 
 /// A chain or run to branch on once.
@@ -173,7 +172,7 @@ impl Em<'_, '_, '_> {
     /// compare, after its read of the place `head` reads unless it
     /// compares `head`'s value itself. Each is used only by the next, so
     /// skipping them drops no other use.
-    fn own_test(&self, head: &Test, t: &Test) -> Option<Vec<u32>> {
+    fn own_test<K>(&self, head: &Test<K>, t: &Test<K>) -> Option<Vec<u32>> {
         let uses = &self.uses.value_uses;
         if uses[t.cmp as usize] != 1 {
             return None;
@@ -252,6 +251,108 @@ impl Em<'_, '_, '_> {
         (items[..items.len() - 1] == *own && (tail == NONE || self.ty(j) == ty)).then_some(j)
     }
 
+    // An exact string comparison and a literal slot. Keep all ownership
+    // instructions and comparisons in place. Only their scalar loads
+    // are shared. A moved place cannot start a second read.
+    fn text_test(&self, i: u32) -> Option<Test<usize>> {
+        if self.b.tags[i as usize] != Tag::If || self.range(i).is_some() {
+            return None;
+        }
+        let cmp = self.b.data[i as usize][0];
+        Ref(cmp).as_inst()?;
+        let [op, args] = self.b.data[cmp as usize];
+        if self.b.tags[cmp as usize] != Tag::Intrinsic
+            || op != hd_tir::ir::IntrinsicOp::StrEq as u32
+            || self.uses.value_uses[cmp as usize] != 1
+        {
+            return None;
+        }
+        let (x, k) = match *self.b.record(args) {
+            [x, k] if Ref(k).as_inst().is_none() && Ref(x).as_inst().is_some() => (x, k),
+            [k, x] if Ref(k).as_inst().is_none() && Ref(x).as_inst().is_some() => (x, k),
+            _ => return None,
+        };
+        let &(hd_types::Ty::STRING, slot) = self.b.consts.get((k & !Ref::CONST_BIT) as usize)?
+        else {
+            return None;
+        };
+        let size = self.b.strings.get(usize::try_from(slot).ok()?)?.len();
+        if size == 0 || size > super::text::INLINE_STRING_BYTES {
+            return None;
+        }
+        let place = (self.b.tags[x as usize] == Tag::Read
+            && ReadMode::from_u32(self.b.data[x as usize][1]) != Some(ReadMode::Move))
+        .then(|| self.b.decode_place(self.b.data[x as usize][0]))
+        .flatten();
+        Some(Test {
+            place,
+            x,
+            cmp,
+            bits: size,
+        })
+    }
+
+    // Like LLVM EarlyCSE, share loads only along a dominating path
+    // without intervening writes. A miss either enters an else block
+    // or follows a diverging then. Nothing except the next test's own
+    // read and comparison may run. No loads move ahead of a length test.
+    // cost: mark each reached If once. Successors cost at most three
+    // executable rows, plus one scan of each nested else block.
+    fn text_chain(&mut self, items: &[u32], pos: usize, mut head: Test<usize>) {
+        if pos < 2 || items[pos - 2] != head.x {
+            head.place = None;
+        }
+        let mut first = [NONE; super::text::INLINE_STRING_BYTES + 1];
+        first[head.bits] = head.cmp;
+        let mut cur = items[pos];
+        let mut rest = &items[pos + 1..];
+        loop {
+            crate::work::switches(1);
+            let arms = self.b.record(self.b.data[cur as usize][1]);
+            let nested;
+            let next = if let Some(&other) = arms.get(1).filter(|&&b| b != NONE) {
+                if !self.plain_block(other) {
+                    break;
+                }
+                nested = self.items(self.b.data[other as usize][0]);
+                rest = &[];
+                &nested[..]
+            } else if self.plain_block(arms[0]) && self.diverges(arms[0]) {
+                rest
+            } else {
+                break;
+            };
+            let Some(&j) = next
+                .iter()
+                .take(3)
+                .find(|&&k| self.b.tags[k as usize] == Tag::If)
+            else {
+                break;
+            };
+            let Some(t) = self.text_test(j) else { break };
+            let Some(own) = self.own_test(&head, &t) else {
+                break;
+            };
+            if next.get(..own.len()) != Some(&own[..])
+                || next.get(own.len()) != Some(&j)
+                || !self.int_walked.insert(j)
+            {
+                break;
+            }
+            if !rest.is_empty() {
+                rest = &rest[own.len() + 1..];
+            }
+            let src = &mut first[t.bits];
+            if *src == NONE {
+                *src = t.cmp;
+            } else {
+                self.text_groups.insert(*src, *src);
+                self.text_groups.insert(t.cmp, *src);
+            }
+            cur = j;
+        }
+    }
+
     /// The statement runs in block items `items` ([`Chain`]): from a test
     /// whose `then` leaves and that has no `else`, each next test of the
     /// value that follows with only its read and compare. Each run the
@@ -277,6 +378,12 @@ impl Em<'_, '_, '_> {
             let i = items[p];
             p += 1;
             if self.b.tags[i as usize] != Tag::If {
+                continue;
+            }
+            if let Some(head) = self.text_test(i) {
+                if self.int_walked.insert(i) && p >= 2 && items[p - 2] == head.cmp {
+                    self.text_chain(items, p - 1, head);
+                }
                 continue;
             }
             let Some(head) = leaves(self, i) else {
