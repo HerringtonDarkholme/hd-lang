@@ -255,15 +255,20 @@ fn a_cycle_of_modules_with_cached_syntax_names_each_file_once() {
     // interface hashes and parses.
     let edited = |modules: usize| {
         let dir = empty_package(&format!("cycle-{modules}"));
-        let module = |k: usize, extra: &str| {
-            let next = (k + 1) % modules;
-            let text = format!(
-                "use pkg.m{next}.{{call{next}}}\n\npub fn call{k}(n: i32) -> i32:\n    if n == 0: 0 else: call{next}(n - 1)\n{extra}"
-            );
+        // Module `k` of the cycle, which calls the next one's function;
+        // `edited`, its own takes one more parameter.
+        let module = |k: usize, edited: bool| {
+            let next = ((k + 1) % modules).to_string();
+            let mut text = include_str!("programs/selfhost/cycle.hd")
+                .replace("NEXT", &next)
+                .replace("HERE", &k.to_string());
+            if edited {
+                text = text.replace("(n: i32)", "(n: i32, more: i32 = 0)");
+            }
             std::fs::write(dir.join(format!("src/m{k}.hd")), &text).unwrap();
             text.len() as u64
         };
-        let text: u64 = (0..modules).map(|k| module(k, "")).sum();
+        let text: u64 = (0..modules).map(|k| module(k, false)).sum();
         let work = dir.join("work.json");
         let check = || {
             let out = check_stage(&dir, &work, "syntax,resolve", Some(&package));
@@ -272,7 +277,7 @@ fn a_cycle_of_modules_with_cached_syntax_names_each_file_once() {
             ["stage_key_bytes", "stage_parses"].map(|name| counter(&report, name))
         };
         check();
-        module(0, "\npub fn more() -> void: pass\n");
+        module(0, true);
         let [hashed, parses] = check();
         assert!(parses >= modules as u64, "{parses}");
         (text, hashed)
