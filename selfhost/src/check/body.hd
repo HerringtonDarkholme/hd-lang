@@ -1,0 +1,841 @@
+## Checking one function body into TIR: a port of `hd_check`'s `Ck`
+## (`crates/hd_check/DESIGN.md`, type checking), one part at a time. The
+## names follow the Rust functions. Inference is one table of variables a
+## body and each expression is walked once with its expected type, as in
+## rustc's `FnCtxt`.
+##
+## A form this port does not check yet, and any form that would report a
+## diagnostic, declines the body with the reason (`Declined`): the Rust
+## checker takes the whole body then, so the two never mix in one body.
+##
+## Checked so far: functions with no generic parameter, over primitive
+## types; literals, constant strings, locals, operators, `if`, `while`,
+## assignments to locals, `return`, `break` and `continue`.
+##
+## Cost: one visit an expression, and the unifier's work.
+use pkg.resolve.heads.{FN as FN_HEAD, Head}
+use pkg.resolve.item.{FnAttrs, FnSig}
+use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix}
+use pkg.resolve.names.Names
+use pkg.resolve.scope.{ModuleScope, OWN}
+use pkg.resolve.src.{Src, is_type}
+use pkg.resolve.state.Unit
+use pkg.syntax.kind.{
+    ADDITIVE_EXPR,
+    ASSIGNMENT_STMT,
+    BINDING_EXPR,
+    BINDING_PATTERN,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    BLOCK,
+    BREAK_STMT,
+    CLOSURE_EXPR,
+    COMPARISON_EXPR,
+    CONTINUE_STMT,
+    DECORATOR,
+    DISCARD_STMT,
+    ELSE_CLAUSE,
+    ELSE_IF_CLAUSE,
+    EXPR_STMT,
+    FOR_EXPR,
+    GENERIC_PARAMETER_LIST,
+    IF_EXPR,
+    LET_STMT,
+    LITERAL_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MULTIPLICATIVE_EXPR,
+    NAME_EXPR,
+    PARAMETER,
+    PARAMETER_LIST,
+    PAREN_EXPR,
+    RETURN_STMT,
+    STRING_EXPR,
+    UNARY_EXPR,
+    WHILE_EXPR,
+}
+use pkg.syntax.token.{
+    AMP,
+    AMP_EQ,
+    AND_AND,
+    BANG,
+    CARET,
+    CARET_EQ,
+    EQ,
+    EQ_EQ,
+    GT,
+    GT_EQ,
+    IDENT,
+    KW_FALSE,
+    KW_MUT,
+    KW_PASS,
+    KW_TRUE,
+    LT,
+    LT_EQ,
+    MINUS,
+    MINUS_EQ,
+    NOT_EQ,
+    NUMBER,
+    OR_OR,
+    PERCENT,
+    PERCENT_EQ,
+    PIPE,
+    PIPE_EQ,
+    PLUS,
+    PLUS_EQ,
+    SLASH,
+    SLASH_EQ,
+    STAR,
+    STAR_EQ,
+}
+use pkg.tir.body.{
+    Body,
+    CONST_BIT,
+    L_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    L_READ,
+    L_SHORT,
+    READ_COPY,
+    READ_USE,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.root.root_places
+use pkg.tir.tag.{
+    AND,
+    BREAK,
+    CONTINUE,
+    IF,
+    INTRINSIC,
+    I_STR_CONCAT,
+    I_STR_EQ,
+    OR,
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_DIV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_NOT,
+    P_REM,
+    P_SUB,
+    READ,
+    RETURN,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, NEVER, STRING, VOID, is_float, is_integer, is_unsigned}
+use pkg.types.unify.{GENERAL, INT_LIT, InferTable, infer_table, literal_default}
+
+## Why the port leaves a body to the Rust checker.
+pub type Declined = string
+
+# A checked expression: its value (`NONE` for `void`) and its type.
+type Value = (u32, u32)
+
+# A literal constant to check against its type's range at the end, and
+# whether the source negated it.
+struct Literal:
+    value: u32
+    negated: bool
+
+struct Ck:
+    names: *mut Names
+    src: *Src
+    scope: *ModuleScope
+    b: TirBuilder
+    infer: InferTable = infer_table()
+    # The block scopes, innermost last: a name's symbol to its local.
+    scopes: List[Map[u32, u32]] = [{}]
+    ret: u32
+    # The open loops' labels.
+    loops: List[u32] = []
+    literals: List[Literal] = []
+    fn_body: usize
+
+# The operator a compound assignment applies, `None` for `=`.
+fn compound_op(token: u8) -> u8?:
+    for (assign, op) in &[
+        (PLUS_EQ, PLUS),
+        (MINUS_EQ, MINUS),
+        (STAR_EQ, STAR),
+        (SLASH_EQ, SLASH),
+        (PERCENT_EQ, PERCENT),
+        (AMP_EQ, AMP),
+        (PIPE_EQ, PIPE),
+        (CARET_EQ, CARET),
+    ]:
+        if token == assign:
+            return .Some(op)
+    .None
+
+# The primitive operation of a binary operator's token.
+fn prim_op(token: u8) -> u32?:
+    for (op, prim) in &[
+        (PLUS, P_ADD),
+        (MINUS, P_SUB),
+        (STAR, P_MUL),
+        (SLASH, P_DIV),
+        (PERCENT, P_REM),
+        (EQ_EQ, P_EQ),
+        (NOT_EQ, P_NE),
+        (LT, P_LT),
+        (LT_EQ, P_LE),
+        (GT, P_GT),
+        (GT_EQ, P_GE),
+        (AMP, P_BIT_AND),
+        (PIPE, P_BIT_OR),
+        (CARET, P_BIT_XOR),
+    ]:
+        if token == op:
+            return .Some(prim)
+    .None
+
+fn is_left_binary(kind: u16) -> bool:
+    (
+        kind == LOGICAL_OR_EXPR
+        || kind == LOGICAL_AND_EXPR
+        || kind == COMPARISON_EXPR
+        || kind == BITWISE_OR_EXPR
+        || kind == BITWISE_XOR_EXPR
+        || kind == BITWISE_AND_EXPR
+        || kind == ADDITIVE_EXPR
+        || kind == MULTIPLICATIVE_EXPR
+    )
+
+## Checks the function `h` of a module into its finished body, or says why
+## the port leaves it to the Rust checker.
+pub fn check_fn(u: *mut Unit, src: *Src, scope: *ModuleScope, h: &Head) -> Result[Body, Declined]:
+    if h.kind != FN_HEAD:
+        return .Err("method")
+    let .Some(item) = u.item(h.def) else:
+        return .Err("no item")
+    match &item.data:
+        .Fn(sig, attrs) =>
+            # The finished body holds no type of the body's own tier.
+            u.names.pool.begin_body()
+            checked := fn_body(u.names, src, scope, (h.def, h.node), sig, &attrs)
+            u.names.pool.end_body()
+            checked
+        _ => .Err("not a function")
+
+fn fn_body(
+    names: *mut Names,
+    src: *Src,
+    scope: *ModuleScope,
+    at: (u32, usize),
+    sig: &FnSig,
+    attrs: &FnAttrs,
+) -> Result[Body, Declined]:
+    let (def, node) = at
+    if src.child(node, GENERIC_PARAMETER_LIST).is_some() || !sig.generics.is_empty():
+        return .Err("generic")
+    let .Some(body) = src.child(node, BLOCK) else:
+        return .Err("no body")
+    if src.type_child(node).is_none():
+        return .Err("omitted result")
+    if (
+        attrs.call.configured
+        || attrs.call.step
+        || attrs.reads_site
+        || attrs.reads_args
+        || attrs.auto_closing
+    ):
+        return .Err("function attribute")
+    if !sig.crossing.is_empty() || sig.variadic:
+        return .Err("crossing or variadic parameter")
+    let mut ck = Ck { names, src, scope, b: builder(def, 0), ret: sig.ret, fn_body: body }
+    ck.simple(sig.ret)?
+    root := ck.b.open_block()
+    match src.child(node, PARAMETER_LIST):
+        .Some(list) =>
+            for p in src.children(list):
+                if src.kind(p) == PARAMETER && src.direct_token(p, KW_MUT).is_some():
+                    return .Err("mutable parameter")
+        .None => pass
+    for (name, ty) in &sig.params:
+        ck.simple(ty)?
+        l := ck.b.local(ty, name, L_PARAM, word(node))
+        ck.scopes[0][name] = l
+    let (tail, _) = ck.block_value(body, .Some(sig.ret))?
+    end := ck.b.close_block(root, tail.unwrap_or(NONE), sig.ret, word(body))
+    ck.finish(end)
+
+impl Ck:
+    # Whether the port checks values of `t`: a primitive, `void` or `never`.
+    fn simple(&self, t: u32) -> Result[void, Declined]:
+        if t == VOID || t == NEVER:
+            return .Ok(())
+        match self.names.pool.get(t):
+            .Prim(_) => .Ok(())
+            _ => .Err("type")
+
+    fn shallow(&self, t: u32) -> u32:
+        self.infer.shallow(&mut self.names.pool, t)
+
+    fn syn(&self, n: usize) -> u32:
+        word(n)
+
+    # The children after the decorator lines (`NodeRef::parts`).
+    fn parts(&self, n: usize) -> List[usize]:
+        [for c in self.src.children(n) if self.src.kind(c) != DECORATOR => c]
+
+    fn first(&self, n: usize) -> u32:
+        self.src.span_tokens(n)._0
+
+    fn sym(&self, t: u32) -> u32:
+        text := self.src.text(t)
+        self.names.sym(text)
+
+    fn find_local(&self, name: u32) -> u32?:
+        let k = self.scopes.len()
+        while k > 0:
+            k -= 1
+            match self.scopes[k].get(&name):
+                .Some(l) => return .Some(*l)
+                .None => pass
+        .None
+
+    fn add_flags(&mut self, l: u32, flags: u16) -> void:
+        self.b.body.local_flags[usize(l)] |= flags
+
+    # Unifies `got` with `want`. A mismatch is a diagnostic.
+    fn expect_ty(&mut self, got: u32, want: u32) -> Result[void, Declined]:
+        if got == NEVER:
+            return .Ok(())
+        if self.infer.unify(&mut self.names.pool, got, want).is_some():
+            return .Err("type mismatch")
+        .Ok(())
+
+    # A value of type `got` where `want` is expected. Every type here is
+    # closed or a literal class, so they are one type or a mismatch.
+    fn coerce(&mut self, v: u32, got: u32, want: u32) -> Result[u32, Declined]:
+        g := self.shallow(got)
+        w := self.shallow(want)
+        if g == NEVER || g == w:
+            return .Ok(v)
+        # A literal goes into an optional or a trait value by a conversion.
+        self.expect_ty(g, w)?
+        .Ok(v)
+
+    fn numeric(&self, t0: u32) -> bool:
+        t := self.shallow(t0)
+        match self.names.pool.get(t):
+            .Prim(p) => is_integer(p) || is_float(p) || p == CHAR
+            .Infer(_) => self.infer.kind_of(&mut self.names.pool, t).unwrap_or(GENERAL) != GENERAL
+            _ => t == NEVER
+
+    fn block_value(&mut self, block: usize, want: u32?) -> Result[(u32?, u32), Declined]:
+        self.scopes.push({})
+        out := self.lines(block, want)?
+        _ := self.scopes.pop()
+        .Ok(out)
+
+    fn lines(&mut self, block: usize, want: u32?) -> Result[(u32?, u32), Declined]:
+        stmts := self.src.children(block)
+        valued := want != .Some(VOID)
+        let ty = VOID
+        let tail: u32? = .None
+        let diverged = false
+        for i in 0..stmts.len():
+            s := stmts[i]
+            last := i + 1 == stmts.len()
+            if last && valued && self.src.kind(s) == EXPR_STMT:
+                e := self.parts(s)[0]
+                if self.src.kind(e) == IF_EXPR && self.src.child(e, ELSE_CLAUSE).is_none():
+                    return .Err("missing else")
+                let (r, t) = self.expr(e, want)?
+                if self.shallow(t) == NEVER:
+                    diverged = true
+                    continue
+                match want:
+                    .Some(w) =>
+                        if self.shallow(t) == VOID:
+                            return .Err("missing value")
+                        tail = .Some(self.coerce(r, t, w)?)
+                        ty = w
+                    .None =>
+                        tail = .Some(r)
+                        ty = t
+                continue
+            t := self.stmt(s, last && !valued && self.fn_body == block)?
+            if t == NEVER:
+                diverged = true
+            if last && diverged:
+                ty = NEVER
+        if valued && tail.is_none() && !diverged:
+            match want:
+                .Some(w) =>
+                    found := self.shallow(w)
+                    if found != VOID && found != NEVER:
+                        return .Err("missing value")
+                .None => pass
+        if diverged && tail.is_none():
+            ty = NEVER
+        .Ok((tail, ty))
+
+    fn stmt(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
+        kind := self.src.kind(s)
+        kids := self.parts(s)
+        if kind == EXPR_STMT:
+            if kids.is_empty():
+                return .Ok(VOID)
+            let (_, t0) = self.expr(kids[0], .Some(VOID))?
+            t := self.shallow(t0)
+            if void_tail && t != VOID && t != NEVER:
+                return .Err("value in a void function")
+            return .Ok(if t == NEVER: NEVER else: VOID)
+        if kind == LET_STMT:
+            return self.let_stmt(s, &kids)
+        if kind == DISCARD_STMT:
+            if !kids.is_empty():
+                _ := self.expr(kids[kids.len() - 1], .None)?
+            return .Ok(VOID)
+        if kind == ASSIGNMENT_STMT:
+            return self.assign(s, kids[0], kids[1])
+        if kind == RETURN_STMT:
+            ret := self.ret
+            r := if kids.is_empty():
+                if ret != VOID:
+                    return .Err("return without a value")
+                NONE
+            else:
+                let (v, t) = self.expr(kids[0], .Some(ret))?
+                self.coerce(v, t, ret)?
+            _ := self.b.emit(RETURN, r, NONE, NEVER, self.syn(s))
+            return .Ok(NEVER)
+        if kind == BREAK_STMT || kind == CONTINUE_STMT:
+            if self.loops.is_empty() || !kids.is_empty():
+                return .Err("break value or no loop")
+            label := self.loops[self.loops.len() - 1]
+            tag := if kind == BREAK_STMT: BREAK else: CONTINUE
+            _ := self.b.emit(tag, label, NONE, NEVER, self.syn(s))
+            return .Ok(NEVER)
+        .Err("statement ${kind}")
+
+    # `let x = e`: the plain name, which may be assigned later.
+    fn let_stmt(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
+        if kids.len() != 2 || is_type(self.src.kind(kids[1])):
+            return .Err("annotated binding")
+        _ := self.bind(kids[0], kids[1], s)?
+        .Ok(VOID)
+
+    # Binds the pattern `pat`, a plain name, to `rhs`; `at` is the binding.
+    fn bind(&mut self, pat: usize, rhs: usize, at: usize) -> Result[u32, Declined]:
+        if self.src.kind(pat) != BINDING_PATTERN || self.src.direct_token(pat, KW_MUT).is_some():
+            return .Err("binding pattern")
+        let .Some(t) = self.src.direct_token(pat, IDENT) else:
+            return .Err("binding pattern")
+        name := self.sym(t)
+        let (r, ty) = self.expr(rhs, .None)?
+        if self.shallow(ty) == NEVER || self.shallow(ty) == VOID:
+            return .Err("binding of no value")
+        text := self.src.text(t)
+        match self.scope.row(text):
+            .Some(row) =>
+                if self.scope.origin[usize(row)] != OWN:
+                    return .Err("prelude shadow")
+            .None => pass
+        l := self.b.local(ty, name, L_ASSIGNED, self.syn(pat))
+        self.scopes[self.scopes.len() - 1][name] = l
+        self.b.set(l, r, self.syn(at))
+        .Ok(l)
+
+    # `x = e` and `x op= e` for a local bound by `let`.
+    fn assign(&mut self, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+        if self.src.kind(lhs) != NAME_EXPR:
+            return .Err("assignment to a place")
+        let .Some(l) = self.find_local(self.sym(self.first(lhs))) else:
+            return .Err("assignment to a global")
+        flags := self.b.body.local_flags[usize(l)]
+        if flags & (L_SHORT | L_PARAM) != 0:
+            return .Err("assignment to a constant binding")
+        lt := self.b.body.local_ty[usize(l)]
+        token := self.src.parse.tokens.kind[usize(self.src.span_tokens(lhs)._1) + 1]
+        v := if token == EQ:
+            let (r, t) = self.expr(rhs, .Some(lt))?
+            self.coerce(r, t, lt)?
+        else:
+            let .Some(op) = compound_op(token) else:
+                return .Err("shift")
+            let (cur, _) = self.read_local(l, lhs)
+            let (r, t) = self.expr(rhs, .Some(lt))?
+            let (v, vt) = self.operate(op, (cur, lt), (r, t), s)?
+            self.coerce(v, vt, lt)?
+        self.add_flags(l, L_MUTATED)
+        self.b.set(l, v, self.syn(s))
+        .Ok(VOID)
+
+    fn read_local(&mut self, l: u32, n: usize) -> Value:
+        self.add_flags(l, L_READ)
+        t := self.b.body.local_ty[usize(l)]
+        (self.b.get(l, READ_USE, t, self.syn(n)), t)
+
+    fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        kind := self.src.kind(n)
+        if kind == LITERAL_EXPR:
+            return self.literal(n)
+        if kind == STRING_EXPR:
+            return self.string_expr(n)
+        if kind == PAREN_EXPR:
+            return self.expr(self.parts(n)[0], want)
+        if kind == NAME_EXPR:
+            match self.find_local(self.sym(self.first(n))):
+                .Some(l) => return .Ok(self.read_local(l, n))
+                .None => return .Err("name of an item")
+        if kind == UNARY_EXPR:
+            return self.unary(n, self.parts(n)[0], want)
+        if is_left_binary(kind):
+            return self.binary(n)
+        if kind == IF_EXPR:
+            return self.if_expr(n, want)
+        if kind == WHILE_EXPR:
+            return self.while_expr(n)
+        if kind == BINDING_EXPR:
+            kids := self.parts(n)
+            name := self.sym(self.first(kids[0]))
+            if self.scopes[self.scopes.len() - 1].contains_key(&name):
+                return .Err("duplicate binding")
+            l := self.bind(kids[0], kids[1], n)?
+            self.add_flags(l, L_SHORT)
+            if want == .Some(VOID):
+                return .Ok((NONE, VOID))
+            t := self.b.body.local_ty[usize(l)]
+            return .Ok((self.b.get(l, READ_USE, t, self.syn(n)), t))
+        .Err("expression ${kind}")
+
+    fn literal(&mut self, n: usize) -> Result[Value, Declined]:
+        t := self.first(n)
+        token := self.src.tkind(t).unwrap_or(0)
+        if token == KW_TRUE || token == KW_FALSE:
+            bits := if token == KW_TRUE: 1u64 else: 0u64
+            return .Ok((self.b.const_value(u32(BOOL), bits), u32(BOOL)))
+        if token == KW_PASS:
+            return .Ok((NONE, VOID))
+        if token != NUMBER:
+            return .Err("character literal")
+        written := self.src.text(t)
+        if !split_suffix(written)._1.is_empty():
+            return .Err("literal suffix")
+        text := written.replace("_", "")
+        value := match radix_digits(text):
+            .Some((radix, digits)) => u64::parse_radix(digits, radix)
+            .None =>
+                if !decimal_digits(text):
+                    return .Err("float literal")
+                u64::parse_radix(text, 10)
+        let .Ok(bits) = value else:
+            return .Err("literal range")
+        lt := self.infer.fresh(&mut self.names.pool, INT_LIT)
+        r := self.b.const_value(lt, bits)
+        self.literals.push(Literal { value: r, negated: false })
+        .Ok((r, lt))
+
+    # A string without interpolation is a constant.
+    fn string_expr(&mut self, n: usize) -> Result[Value, Declined]:
+        t := self.first(n)
+        if self.src.span_tokens(n)._1 != t:
+            return .Err("interpolation")
+        raw := self.src.text(t)
+        if !raw.starts_with("\"") || raw.starts_with("\"\"\"") || raw.len() < 2:
+            return .Err("string form")
+        let text = ""
+        for piece in decode_piece(raw.slice(1, raw.len() - 1)):
+            match piece:
+                .Text(s) => text += s
+                _ => return .Err("string escape")
+        .Ok((self.b.const_str(text), u32(STRING)))
+
+    fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
+        op := self.src.tkind(self.first(n)).unwrap_or(0)
+        let (r, t) = self.expr(e, want)?
+        let core = e
+        while self.src.kind(core) == PAREN_EXPR:
+            core = self.parts(core)[0]
+        constant := r != NONE && r & CONST_BIT != 0
+        if (
+            (op == MINUS || op == PLUS)
+            && constant
+            && self.src.tkind(self.first(core)) == .Some(NUMBER)
+        ):
+            self.infer.mark_signed(&mut self.names.pool, t)
+        if op == BANG:
+            self.expect_ty(t, u32(BOOL))?
+            return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
+        if op != MINUS && op != PLUS:
+            return .Err("complement")
+        found := self.shallow(t)
+        if !self.numeric(t) || found == u32(CHAR) || found == NEVER:
+            return .Err("operand type")
+        if op == PLUS:
+            return .Ok((r, t))
+        if found < u32(CHAR) && is_unsigned(u8(found)):
+            return .Err("negated unsigned")
+        if !constant:
+            # The operand's type is known only once the body settles.
+            if self.names.pool.has_infer(found):
+                return .Err("negated open literal")
+            return .Ok((self.b.prim(P_NEG, &[r], t, self.syn(n)), t))
+        let (ct, bits) = self.b.body.consts[usize(r & ~CONST_BIT)]
+        negated := self.b.const_value(ct, 0u64.wrapping_sub(bits))
+        self.literals.retain(fn(x: &Literal) -> bool: x.value != r)
+        self.literals.push(Literal { value: negated, negated: true })
+        .Ok((negated, t))
+
+    # A left-nested chain of operators, checked in a loop: its length is
+    # the source's.
+    fn binary(&mut self, n0: usize) -> Result[Value, Declined]:
+        let mut pending: List[(usize, usize, usize)] = []
+        let n = n0
+        while true:
+            kids := self.parts(n)
+            if kids.len() != 2:
+                return .Err("operator")
+            pending.push((n, kids[0], kids[1]))
+            if !is_left_binary(self.src.kind(kids[0])):
+                break
+            n = kids[0]
+        let left: Value? = .None
+        while !pending.is_empty():
+            let .Some((at, l, r)) = pending.pop() else:
+                break
+            left = .Some(self.binary_step(at, l, r, left)?)
+        left.ok_or("operator")
+
+    fn binary_step(
+        &mut self,
+        n: usize,
+        l: usize,
+        r: usize,
+        checked: Value?,
+    ) -> Result[Value, Declined]:
+        op := self.src.parse.tokens.kind[usize(self.src.span_tokens(l)._1) + 1]
+        logical := op == AND_AND || op == OR_OR
+        left := match checked:
+            .Some(v) => v
+            .None =>
+                self.expr(l, if logical: .Some(u32(BOOL)) else: .None)?
+        if logical:
+            self.expect_ty(left._1, u32(BOOL))?
+            block := self.b.open_block()
+            let (c, ct) = self.expr(r, .Some(u32(BOOL)))?
+            self.expect_ty(ct, u32(BOOL))?
+            right := self.b.close_block(block, c, u32(BOOL), self.syn(r))
+            tag := if op == AND_AND: AND else: OR
+            return .Ok((self.b.emit(tag, left._0, right, u32(BOOL), self.syn(n)), u32(BOOL)))
+        right := self.expr(r, .Some(left._1))?
+        self.operate(op, left, right, n)
+
+    # A built-in operator on two primitive operands.
+    fn operate(&mut self, op: u8, left: Value, right: Value, n: usize) -> Result[Value, Declined]:
+        let .Some(prim) = prim_op(op) else:
+            return .Err("operator token ${op}")
+        let (a, at) = left
+        let (c, ct) = right
+        found := self.shallow(at)
+        if found == NEVER || self.shallow(ct) == NEVER:
+            return .Err("operand that never completes")
+        equality := prim == P_EQ || prim == P_NE
+        compares := prim >= P_EQ && prim <= P_GE
+        if found == u32(STRING) && (equality || prim == P_ADD):
+            self.expect_ty(ct, u32(STRING))?
+            args := self.b.record(&[a, c])
+            if prim == P_ADD:
+                v := self.b.emit(INTRINSIC, I_STR_CONCAT, args, u32(STRING), self.syn(n))
+                return .Ok((v, u32(STRING)))
+            v := self.b.emit(INTRINSIC, I_STR_EQ, args, u32(BOOL), self.syn(n))
+            if prim == P_EQ:
+                return .Ok((v, u32(BOOL)))
+            return .Ok((self.b.prim(P_NOT, &[v], u32(BOOL), self.syn(n)), u32(BOOL)))
+        if !(self.numeric(at) || (found == u32(BOOL) && equality)):
+            return .Err("operator trait")
+        self.expect_ty(ct, at)?
+        if prim >= P_BIT_AND && found < u32(CHAR) && is_float(u8(found)):
+            return .Err("bitwise operator on a float")
+        result := if compares: u32(BOOL) else: at
+        .Ok((self.b.prim(prim, &[a, c], result, self.syn(n)), result))
+
+    fn if_expr(&mut self, e: usize, want: u32?) -> Result[Value, Declined]:
+        kids := self.parts(e)
+        let mut branches: List[(usize, usize, usize)] = [(e, kids[0], kids[1])]
+        let last_else: (usize, usize)? = .None
+        for c in &kids:
+            clause := *c
+            if self.src.kind(clause) == ELSE_IF_CLAUSE:
+                p := self.parts(clause)
+                branches.push((clause, p[0], p[1]))
+            else if self.src.kind(clause) == ELSE_CLAUSE:
+                last_else = .Some((clause, self.parts(clause)[0]))
+        let (c0, ct) = self.expr(branches[0]._1, .Some(u32(BOOL)))?
+        self.expect_ty(ct, u32(BOOL))?
+        # Without an `else` it is a statement.
+        site := match want:
+            .Some(w) => w
+            .None => return .Err("least common type")
+        if last_else.is_none() && site != VOID:
+            return .Err("missing else")
+        settled := self.shallow(site)
+        if self.names.pool.has_infer(settled):
+            return .Err("least common type")
+        # Each branch: its node, condition, suite and suite's type, and the
+        # open `else` block the next branch is checked in.
+        let mut frames: List[(usize, u32, u32, u32, usize?)] = []
+        last := branches.len() - 1
+        for k in 0..branches.len():
+            let (node, cond, then_node) = branches[k]
+            c := if k == 0:
+                c0
+            else:
+                let (c, ct) = self.expr(cond, .Some(u32(BOOL)))?
+                self.expect_ty(ct, u32(BOOL))?
+                c
+            block := self.b.open_block()
+            let (tail, tty) = self.block_value(then_node, .Some(site))?
+            then := self.b.close_block(block, tail.unwrap_or(NONE), tty, self.syn(then_node))
+            let els: usize? = if k < last || last_else.is_some():
+                .Some(self.b.open_block())
+            else:
+                .None
+            frames.push((node, c, then, tty, els))
+        let els = NONE
+        let ety = VOID
+        match last_else:
+            .Some((clause, blk)) =>
+                let (tail, ty) = self.block_value(blk, .Some(site))?
+                mark := frames[last]._4.unwrap_or(0)
+                els = self.b.close_block(mark, tail.unwrap_or(NONE), ty, self.syn(clause))
+                ety = ty
+            .None => pass
+        let value: Value = (NONE, VOID)
+        let k = frames.len()
+        while k > 0:
+            k -= 1
+            let (node, c, then, tty, _) = frames[k]
+            ty := if tty == NEVER && ety == NEVER: NEVER else: site
+            arms := self.b.record(&[then, els])
+            r := self.b.emit(IF, c, arms, ty, self.syn(node))
+            value = (r, ty)
+            if k == 0:
+                break
+            mark := frames[k - 1]._4.unwrap_or(0)
+            t := self.shallow(ty)
+            tail := if t == VOID: NONE else: r
+            els = self.b.close_block(mark, tail, t, self.syn(node))
+            ety = t
+        .Ok(value)
+
+    # Whether a `break` leaves the loop whose body is `n`.
+    fn has_break(&self, n: usize) -> bool:
+        end := self.src.end(n)
+        let k = n + 1
+        while k < end:
+            kind := self.src.kind(k)
+            if kind == BREAK_STMT:
+                return true
+            k = if kind == WHILE_EXPR || kind == FOR_EXPR || kind == CLOSURE_EXPR:
+                self.src.end(k)
+            else:
+                k + 1
+        false
+
+    fn while_expr(&mut self, e: usize) -> Result[Value, Declined]:
+        if self.src.child(e, ELSE_CLAUSE).is_some():
+            return .Err("loop with else")
+        kids := self.parts(e)
+        let (cond, body) = (kids[0], kids[1])
+        let lit = cond
+        while self.src.kind(lit) == PAREN_EXPR:
+            lit = self.parts(lit)[0]
+        forever := (
+            self.src.kind(lit) == LITERAL_EXPR
+            && self.src.tkind(self.first(lit)) == .Some(KW_TRUE)
+            && !self.has_break(body)
+        )
+        label := self.b.open_loop()
+        block := self.b.open_block()
+        let (c, ct) = self.expr(cond, .Some(u32(BOOL)))?
+        self.expect_ty(ct, u32(BOOL))?
+        self.loops.push(label)
+        inner := self.b.open_block()
+        _ := self.block_value(body, .Some(VOID))?
+        then := self.b.close_block(inner, NONE, VOID, self.syn(body))
+        _ := self.loops.pop()
+        out := self.b.open_block()
+        _ := self.b.emit(BREAK, label, NONE, NEVER, self.syn(e))
+        exit := self.b.close_block(out, NONE, VOID, self.syn(e))
+        arms := self.b.record(&[then, exit])
+        _ := self.b.emit(IF, c, arms, VOID, self.syn(e))
+        closed := self.b.close_block(block, NONE, VOID, self.syn(e))
+        ty := if forever: NEVER else: VOID
+        .Ok((self.b.close_loop(label, closed, ty, self.syn(e)), ty))
+
+    # `t` with its variables solved; an open literal class takes its
+    # default type.
+    fn zonk(&mut self, t: u32) -> Result[u32, Declined]:
+        r := self.infer.resolve(&mut self.names.pool, t)
+        if !self.names.pool.has_infer(r):
+            return .Ok(r)
+        kind := self.infer.kind_of(&mut self.names.pool, r).unwrap_or(GENERAL)
+        let .Some(d) = literal_default(kind) else:
+            return .Err("unsolved type")
+        _ := self.infer.unify(&mut self.names.pool, r, d)
+        .Ok(d)
+
+    # Every literal fits its type (`types.literal.int-range`).
+    fn check_ranges(&self) -> Result[void, Declined]:
+        for x in &self.literals:
+            let (t, bits) = self.b.body.consts[usize(x.value & ~CONST_BIT)]
+            if !fits(t, bits, x.negated):
+                return .Err("literal range")
+        .Ok(())
+
+    # The end of `Ck::finish_with`, for a body of primitive values: each
+    # reads as a copy.
+    fn finish(self, root: u32) -> Result[Body, Declined]:
+        let mut ck = self
+        for k in 0..ck.b.body.consts.len():
+            let (t, bits) = ck.b.body.consts[k]
+            ck.b.body.consts[k] = (ck.zonk(t)?, bits)
+        for i in 0..ck.b.body.len():
+            t := ck.b.body.ty[i]
+            ck.b.body.ty[i] = ck.zonk(t)?
+        for l in 0..ck.b.body.local_ty.len():
+            t := ck.b.body.local_ty[l]
+            ck.b.body.local_ty[l] = ck.zonk(t)?
+        ck.check_ranges()?
+        for i in 0..ck.b.body.len():
+            if ck.b.body.tags[i] == READ:
+                ck.b.body.b[i] = READ_COPY
+        ck.b.body.sub_root[0] = root
+        root_places(&mut ck.b.body)?
+        end := ck.b.body.sub_root[0]
+        match ck.b.finish(end, &[], &[]):
+            .Ok(body) => .Ok(body)
+            .Err(errs) => .Err("verifier: ${errs[0].what}")
+
+# The value bits of the signed primitives, then of the unsigned ones;
+# `usize` has the target's 32 bits, as `Unit.ptr_bits`.
+let SIGNED_BITS: List[u32] = [7, 15, 31, 63]
+let UNSIGNED_BITS: List[u32] = [8, 16, 32, 64, 32]
+
+# Whether the literal `bits` fits primitive `t`.
+fn fits(t: u32, bits: u64, negated: bool) -> bool:
+    if t >= u32(CHAR) || is_float(u8(t)):
+        return false
+    prim := u8(t)
+    if is_unsigned(prim):
+        if negated:
+            return false
+        width := UNSIGNED_BITS[usize(prim) - 4]
+        return width == 64 || bits >> width == 0
+    # The largest magnitude: one more below zero than above.
+    limit := 1u64 << SIGNED_BITS[usize(prim)]
+    if negated: 0u64.wrapping_sub(bits) <= limit else: bits < limit

@@ -14,6 +14,8 @@
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
 //! ```
 //!
+//! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
+//!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
 //! (`--report`).
@@ -86,6 +88,9 @@ enum Input {
     /// to its resolution, which the Rust driver writes down, with the Rust
     /// stage's view of them.
     Programs,
+    /// A program input's bundle with each body the Rust checker made of
+    /// it ([`body_inputs`]): the checker's input and its reference.
+    Bodies,
 }
 
 const STAGES: &[Stage] = &[
@@ -106,6 +111,12 @@ const STAGES: &[Stage] = &[
         entry: "bin.resolve",
         views: &["scope", "items", "iface", "diags"],
         input: Input::Programs,
+    },
+    Stage {
+        name: "bodies",
+        entry: "bin.bodies",
+        views: &["bodies"],
+        input: Input::Bodies,
     },
 ];
 
@@ -159,10 +170,20 @@ fn main() {
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
     let mut wasm_size = 0;
+    let stage_only = std::env::var("HD_SELFHOST_STAGE").ok();
+    assert!(
+        stage_only
+            .as_deref()
+            .is_none_or(|only| STAGES.iter().any(|s| s.name == only)),
+        "HD_SELFHOST_STAGE names no stage"
+    );
     for stage in STAGES {
+        if stage_only.as_deref().is_some_and(|only| only != stage.name) {
+            continue;
+        }
         let inputs = match stage.input {
             Input::Source => &files[..],
-            Input::Interfaces | Input::Programs => &files[..corpus_files],
+            Input::Interfaces | Input::Programs | Input::Bodies => &files[..corpus_files],
         };
         let outcome = run_stage(&root, stage, inputs, &known);
         print!("{}", outcome.report);
@@ -503,6 +524,7 @@ fn run_stage(
             *views.lock().expect("the program views") = rust;
             inputs
         }),
+        Input::Bodies => on_worker_stack(&|| body_inputs(root, files)),
     };
     let program_views = views.into_inner().expect("the program views");
     let prepared = started.elapsed();
@@ -518,6 +540,7 @@ fn run_stage(
         .map(|v| (*v, Counts::default()))
         .collect();
     let mut failures = Vec::new();
+    let mut tally = Tally::default();
     let started = Instant::now();
     run(&image, stage, &args, &mut |output| {
         let mut records = Records(output);
@@ -525,11 +548,11 @@ fn run_stage(
             let bytes = std::fs::read(path).expect("a stage input");
             let text = match stage.input {
                 Input::Source => String::from_utf8(bytes.clone()).ok(),
-                Input::Interfaces | Input::Programs => None,
+                Input::Interfaces | Input::Programs | Input::Bodies => None,
             };
             let failed = failures.len();
             for (place, view) in stage.views.iter().enumerate() {
-                let (name, status, hd_text) = records
+                let (name, status, mut hd_text) = records
                     .next()
                     .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
                 assert_eq!(name, *view, "{}: record order at {file}", stage.name);
@@ -546,11 +569,17 @@ fn run_stage(
                         lossy(&hd_text)
                     ),
                 }
+                if stage.input == Input::Bodies {
+                    hd_text = tally.take(&hd_text);
+                }
                 let started = Instant::now();
                 let rust = match stage.input {
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(view, &bytes)),
                     Input::Programs => program_views.get(at).map(|v| v[place].clone()),
+                    // The stage compares each body with the recorded one and
+                    // names those that differ.
+                    Input::Bodies => Some(String::new()),
                 };
                 // The Rust tables must read back to the bytes they were read
                 // from, or both stages could agree on a lossy round trip.
@@ -621,7 +650,8 @@ fn run_stage(
             // set about 150 MB). Its records are here, so the stage has read it:
             // it goes, and the disk a run leaves stays flat. One that failed
             // stays, to run the stage on by hand.
-            if stage.input == Input::Interfaces && failures.len() == failed {
+            if matches!(stage.input, Input::Interfaces | Input::Bodies) && failures.len() == failed
+            {
                 std::fs::remove_file(path).expect("remove a check input");
             }
         }
@@ -653,10 +683,68 @@ fn run_stage(
             c.rust.as_millis()
         );
     }
+    if stage.input == Input::Bodies {
+        tally.report(&mut report);
+        // No body checked in hd would leave the comparison empty.
+        if tally.same == 0 && tally.declined.values().sum::<usize>() > 0 {
+            failures.push("bodies: the hd checker took no body\n".to_owned());
+        }
+    }
     Outcome {
         report,
         failures,
         wasm_size: wasm.len(),
+    }
+}
+
+/// What the hd checker did with the bodies of a run: how many came out as
+/// the Rust checker's bytes, and how many it left to the Rust checker, by
+/// reason.
+#[derive(Default)]
+struct Tally {
+    same: usize,
+    declined: BTreeMap<String, usize>,
+}
+
+impl Tally {
+    /// Counts the `same COUNT` and `declined COUNT REASON` lines of a
+    /// `bodies` record, and gives back its other lines: the bodies that
+    /// differ.
+    fn take(&mut self, text: &[u8]) -> Vec<u8> {
+        let mut rest = Vec::new();
+        for line in text.split_inclusive(|b| *b == b'\n') {
+            let shown = lossy(line);
+            let mut words = shown.trim_end().splitn(3, ' ');
+            let row = (
+                words.next(),
+                words.next().and_then(|n| n.parse::<usize>().ok()),
+                words.next(),
+            );
+            match row {
+                (Some("same"), Some(n), None) => self.same += n,
+                (Some("declined"), Some(n), Some(why)) => {
+                    *self.declined.entry(why.to_owned()).or_default() += n;
+                }
+                _ => rest.extend_from_slice(line),
+            }
+        }
+        rest
+    }
+
+    fn report(&self, out: &mut String) {
+        let declined: usize = self.declined.values().sum();
+        let _ = writeln!(
+            out,
+            "  the hd checker's bodies: {} identical, {declined} left to the Rust checker",
+            self.same
+        );
+        let mut reasons: Vec<_> = self.declined.iter().collect();
+        hd_base::SliceSort::sort_stable_by_key(reasons.as_mut_slice(), |(why, n)| {
+            (std::cmp::Reverse(**n), *why)
+        });
+        for (why, n) in reasons {
+            let _ = writeln!(out, "    {n} {why}");
+        }
     }
 }
 
@@ -1250,6 +1338,67 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
     }
     inputs.insert(0, write("std units".to_owned(), "std.bundle", &std_units));
     inputs.into_iter().unzip()
+}
+
+/// The bodies stage's inputs: each program input's bundle
+/// ([`program_inputs`]) with the finished TIR of every body the Rust
+/// checker made of the same modules ([`interface_inputs`]): the bundle,
+/// a body count, then each body's name and bytes (`hd_tir::wire`), empty
+/// for a body the Rust checker reported something of.
+///
+/// Cost: the two input builds, and one copy of each bundle.
+fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
+    let dir = scratch(root).join("selfhost-bodies");
+    std::fs::create_dir_all(&dir).expect("the bodies input directory");
+    // Each file's recorded bodies, and std's under the first input's name.
+    let mut recorded: BTreeMap<String, Vec<(String, Vec<u8>)>> = BTreeMap::new();
+    let mut with_std = files.to_vec();
+    if !with_std.iter().any(|f| f.starts_with("lib/std/")) {
+        with_std.push("lib/std/".to_owned());
+    }
+    for (name, path) in interface_inputs(root, &with_std) {
+        let bytes = std::fs::read(&path).expect("a check input");
+        std::fs::remove_file(&path).expect("remove a check input");
+        let name = if name.starts_with("std unit ") {
+            "std units".to_owned()
+        } else {
+            name
+        };
+        let mut r = hd_base::wire::Reader::new(&bytes);
+        for _ in 0..r.count() {
+            let _ = r.str();
+            let _ = r.blob();
+        }
+        let bodies = recorded.entry(name).or_default();
+        for _ in 0..r.count() {
+            let body = r.str().to_owned();
+            let _ = r.blob();
+            let _ = r.blob();
+            let tir = r.blob().to_vec();
+            // `finish_input` ends with whether the body was reported.
+            let clean = r.blob().last() == Some(&0) && !tir.is_empty();
+            // A body the Rust checker reported something of goes in with
+            // no TIR: the hd checker must decline it.
+            bodies.push((body, if clean { tir } else { Vec::new() }));
+        }
+    }
+    let (programs, _) = program_inputs(root, files);
+    let mut inputs = Vec::new();
+    for (k, (name, path)) in programs.into_iter().enumerate() {
+        let bundle = std::fs::read(&path).expect("a resolve input");
+        let bodies = recorded.remove(&name).unwrap_or_default();
+        let mut w = hd_base::wire::Writer::default();
+        w.blob(&bundle);
+        w.len_of(&bodies);
+        for (body, tir) in &bodies {
+            w.str(body);
+            w.blob(tir);
+        }
+        let path = dir.join(format!("{k}.bin"));
+        std::fs::write(&path, &w.bytes).expect("write a bodies input");
+        inputs.push((name, path));
+    }
+    inputs
 }
 
 /// Whether a unit path names a unit of std.

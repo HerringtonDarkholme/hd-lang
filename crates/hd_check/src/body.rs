@@ -755,6 +755,8 @@ pub(crate) struct ReplaySink<'c> {
     goals: std::sync::Arc<std::sync::Mutex<hd_types::solve_replay::Recorder>>,
     tir: Vec<u8>,
     finish: Vec<u8>,
+    /// How many diagnostics the module had before this body.
+    before: usize,
     global: &'c hd_types::InternPool,
     local: &'c hd_types::LocalPool,
     paths: &'c hd_intern::PathTable,
@@ -782,14 +784,16 @@ impl Drop for ReplaySink<'_> {
 
 /// What [`Ck::finish_with`]'s last steps read, for the replay of the
 /// `tir-finish` view: the body before its loans are placed and its places
-/// rooted, its capture modes, and its run-time loans. Empty for a body
-/// with no wire form.
+/// rooted, its capture modes, its run-time loans, and last whether the
+/// checker reported anything of the body (`reported`), which decides
+/// whether another checker may take it. Empty for a body with no wire form.
 #[cfg(feature = "testing")]
 fn finish_input(
     sink: &ReplaySink<'_>,
     body: &Body,
     modes: &[hd_tir::ir::CaptureMode],
     loans: Option<&crate::dep_results::RunLoans>,
+    reported: bool,
 ) -> Vec<u8> {
     use hd_tir::own::loans::Holder;
     let Ok(bytes) = hd_tir::wire::write_body(body, sink.global, sink.paths, sink.syms) else {
@@ -825,6 +829,7 @@ fn finish_input(
     for v in transfers {
         w.u32(v);
     }
+    w.u8(u8::from(reported));
     w.bytes
 }
 
@@ -1143,6 +1148,7 @@ pub(crate) fn new_ck<'a, 'c>(
             goals,
             tir: Vec::new(),
             finish: Vec::new(),
+            before: ck.diags.len(),
             global: cx.names.pool,
             local,
             paths: cx.names.paths,
@@ -7429,7 +7435,9 @@ impl Ck<'_, '_> {
         let loans = self.run_loans.take().filter(|_| !errors);
         #[cfg(feature = "testing")]
         if let Some(sink) = &mut self.replay {
-            sink.finish = finish_input(sink, body, &modes, loans.as_ref());
+            // The module's bodies share one buffer.
+            let reported = self.spec.read_poison_name || self.diags.len() != sink.before;
+            sink.finish = finish_input(sink, body, &modes, loans.as_ref(), reported);
         }
         if let Some((sites, rows, transfers)) = loans {
             hd_tir::own::loans::place(body, &sites, &rows, &transfers)

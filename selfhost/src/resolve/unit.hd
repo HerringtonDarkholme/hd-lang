@@ -43,6 +43,8 @@ pub struct UnitOut:
     ## Each module's items, in lowering order.
     pub modules: List[List[*Item]]
     pub scopes: List[ModScopes]
+    ## Each module's heads, which the body checker walks.
+    pub heads: List[List[Head]]
     pub names: Exports
     ## Each module's anchors.
     pub anchors: List[List[AnchorRow]]
@@ -310,6 +312,7 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
     UnitOut {
         modules: items,
         scopes: m.scopes,
+        heads: m.heads,
         names,
         anchors,
         module_marks,

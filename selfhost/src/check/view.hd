@@ -1,0 +1,82 @@
+## The `bodies` view: every body this port checks, compared with the bytes
+## the Rust checker's body has. One `same COUNT` line, one
+## `declined COUNT REASON` line for each reason a body was left to the
+## Rust checker, then `differs NAME` with both text forms for each body
+## that is not the same, `accepts NAME` for each the Rust checker reported
+## something of and this port did not decline, and `unvisited NAME` for
+## each function body no head of the unit led to.
+##
+## Cost: the units' resolution, one check and one write of each body.
+use pkg.check.body.check_fn
+use pkg.resolve.heads.body_nodes
+use pkg.resolve.iface.{unit_iface, write_iface}
+use pkg.resolve.unit.build_unit
+use pkg.resolve.world.{Store, read_bundle}
+use pkg.tir.view as tir_view
+use pkg.tir.wire.write_body
+use pkg.types.wire.reader
+
+## Whether a unit path names a unit of std, which stays for the inputs
+## after it.
+fn is_std_unit(path: string) -> bool:
+    path == "std" || path.starts_with("std.") || path.starts_with("std/")
+
+pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
+    let mut r = reader(input)
+    units := read_bundle(r.blob())?
+    let mut wanted: Map[string, List[u8]] = {}
+    for _ in 0..r.count():
+        name := r.str()
+        wanted[name] = r.blob()
+    let mut same: usize = 0
+    let mut declined: Map[string, usize] = {}
+    let mut out: List[string] = []
+    let mut added: List[string] = []
+    names := store.names
+    for unit in units:
+        let mut u = unit
+        built := build_unit(&mut u, store)
+        for k in 0..u.mods.len():
+            src := u.mods[k].src
+            for h in &built.heads[k]:
+                for (def, node) in body_nodes(names, src, h):
+                    path := names.path(def)
+                    let .Some(want) = wanted.remove(&"$path Fn") else:
+                        continue
+                    checked := if h.def == def:
+                        check_fn(built.unit, src, built.scopes[k].scope, h)
+                    else:
+                        .Err("method")
+                    match checked:
+                        .Ok(_) if want.is_empty() => out.push("accepts $path\n")
+                        .Ok(body) =>
+                            match write_body(&body, &names.pool, &names.paths):
+                                .Some(bytes) =>
+                                    if bytes == want:
+                                        same += 1
+                                    else:
+                                        out.push("differs $path\n")
+                                        out.push(tir_view.read(bytes))
+                                        out.push("rust\n")
+                                        out.push(tir_view.read(want))
+                                .None => out.push("unwritten $path\n")
+                        .Err(why) => declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
+        r := built.unit.r
+        iface := write_iface(&u, &built, &mut r.world, store)
+        store.add(u.path, unit_iface(&u, &built, &iface))
+        if !is_std_unit(u.path):
+            added.push(u.path)
+    for path in &added:
+        store.drop(*path)
+    let generated: usize = 0
+    for (name, _) in &wanted:
+        if name.contains("/error Display for ") || name.contains("/derive "):
+            generated += 1
+        else if name.ends_with(" Fn"):
+            out.push("unvisited $name\n")
+    if generated > 0:
+        declined["generated with no source"] = generated
+    let mut counts = "same $same\n"
+    for (why, n) in &declined:
+        counts += "declined $n $why\n"
+    .Ok(counts + out.join(""))

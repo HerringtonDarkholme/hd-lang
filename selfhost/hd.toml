@@ -24,6 +24,10 @@ module = "bin.syntax_stage"
 name = "check"
 module = "bin.check"
 
+[[executable]]
+name = "bodies"
+module = "bin.bodies"
+
 [host]
 "host.Compiler" = "provider.ts"
 
