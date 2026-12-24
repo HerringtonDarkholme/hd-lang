@@ -427,10 +427,11 @@ impl<'a> Eval<'_, 'a> {
             };
             crate::work::const_node();
             let mut kids = n.children();
-            match n.kind() {
+            // An arm that pushes a step has no type yet.
+            found = match n.kind() {
                 SyntaxKind::LiteralExpr => {
                     let t = src.first(n);
-                    found = match src.tkind(t) {
+                    match src.tkind(t) {
                         Some(TokenKind::KwTrue | TokenKind::KwFalse) => Some(Prim::Bool),
                         Some(TokenKind::Char) => Some(Prim::Char),
                         Some(TokenKind::Number) => {
@@ -438,19 +439,22 @@ impl<'a> Eval<'_, 'a> {
                             Prim::ALL.iter().copied().find(|p| p.name() == suffix)
                         }
                         _ => None,
-                    };
+                    }
                 }
-                SyntaxKind::StringExpr => found = Some(Prim::String),
+                SyntaxKind::StringExpr => Some(Prim::String),
                 SyntaxKind::UnaryExpr if src.tkind(src.first(n)) == Some(TokenKind::Bang) => {
-                    found = Some(Prim::Bool);
+                    Some(Prim::Bool)
                 }
                 SyntaxKind::ComparisonExpr
                 | SyntaxKind::LogicalAndExpr
-                | SyntaxKind::LogicalOrExpr => found = Some(Prim::Bool),
+                | SyntaxKind::LogicalOrExpr => Some(Prim::Bool),
                 SyntaxKind::ParenExpr
                 | SyntaxKind::UnaryExpr
                 | SyntaxKind::ShiftExpr
-                | SyntaxKind::PowerExpr => stack.extend(kids.next().map(|k| Look::At(src, k))),
+                | SyntaxKind::PowerExpr => {
+                    stack.extend(kids.next().map(|k| Look::At(src, k)));
+                    None
+                }
                 SyntaxKind::AdditiveExpr
                 | SyntaxKind::MultiplicativeExpr
                 | SyntaxKind::BitwiseAndExpr
@@ -458,26 +462,29 @@ impl<'a> Eval<'_, 'a> {
                 | SyntaxKind::BitwiseXorExpr => {
                     let (l, r) = (kids.next(), kids.next());
                     stack.extend(r.into_iter().chain(l).map(|k| Look::At(src, k)));
+                    None
                 }
                 SyntaxKind::NameExpr | SyntaxKind::NamedType => {
                     let Some(name) = bare_name(&src, n) else {
                         continue;
                     };
                     let in_binding = !self.active.is_empty() || !typing.is_empty();
-                    if let ConstName::Binding { src, init } = (self.lookup)(name, in_binding) {
-                        let key = (src.file, init.index());
-                        if let Some(&t) = self.read.naturals.get(&key) {
-                            found = t;
-                        } else if typing.insert(key) {
-                            // A cycle has no type; evaluating it reports it.
-                            stack.push(Look::Untyped(key));
-                            stack.push(Look::At(src, init));
-                        }
+                    let ConstName::Binding { src, init } = (self.lookup)(name, in_binding) else {
+                        continue;
+                    };
+                    let key = (src.file, init.index());
+                    let read = self.read.naturals.get(&key).copied();
+                    if read.is_none() && typing.insert(key) {
+                        // A cycle has no type; evaluating it reports it.
+                        stack.push(Look::Untyped(key));
+                        stack.push(Look::At(src, init));
                     }
+                    read.flatten()
                 }
-                // ruled out: every other kind has no type here; evaluating it reports it.
-                _ => {}
-            }
+                // Any other kind has no type of its own; evaluating it
+                // reports it.
+                _ => None,
+            };
             if found.is_some() {
                 break;
             }
