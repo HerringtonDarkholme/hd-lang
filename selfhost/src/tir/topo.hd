@@ -126,6 +126,13 @@ impl PlaceView:
     pub fn first_is_deref(&self, b: &Body) -> bool:
         !self.whole() && b.extra[self.from] & PROJ_KIND == PROJ_DEREF
 
+    ## Whether the root is a value or a constant, not a raw pointer's memory.
+    pub fn at_value(&self) -> bool:
+        match self.root:
+            .Value(_) => true
+            .Const(_) => true
+            _ => false
+
     ## Whether a step goes into memory: a dereference.
     pub fn has_deref(&self, b: &Body) -> bool:
         for k in self.from..self.to:

@@ -26,6 +26,7 @@ use pkg.tir.body.{
     READ_COPY,
     READ_MOVE,
     ROOT_LOCAL,
+    ROOT_PTR,
     word,
 }
 use pkg.tir.builder.builder
@@ -96,7 +97,8 @@ fn uses(b: &Body) -> Uses:
     let mut root: List[bool] = List::filled(usize(at[n]), false)
     for i in 0..n:
         operands(b, i, &mut scratch, &mut ops)
-        placed := is_access(b.tags[i]) && b.a[i] & BARE_LOCAL == 0
+        # Not a raw pointer's: its place is what the pointer addresses.
+        placed := is_access(b.tags[i]) && view(b, b.a[i]).at_value()
         for op in &ops:
             v := usize(op.value)
             k := usize(fill[v])
@@ -242,3 +244,15 @@ tests:
         let mut b = t.finish(root, &[], &[]).unwrap()
         root_places(&mut b).unwrap()
         assert_equal(b.len(), 4)
+
+    it("keeps the read of a pointer whose memory is read"):
+        let mut t = builder(1, 0)
+        block := t.open_block()
+        l := t.local(u32(I32), 0, 0, 0)
+        p := t.get(l, READ_COPY, u32(I32), 0)
+        at := t.record(&[ROOT_PTR, p])
+        x := t.emit(READ, at, READ_COPY, u32(I32), 0)
+        root := t.close_block(block, x, u32(I32), 0)
+        let mut b = t.finish(root, &[], &[]).unwrap()
+        root_places(&mut b).unwrap()
+        assert_equal(b.len(), 3)
