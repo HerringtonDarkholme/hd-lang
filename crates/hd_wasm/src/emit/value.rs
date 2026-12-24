@@ -251,7 +251,7 @@ impl Em<'_, '_, '_> {
         recursive: bool,
     ) -> u32 {
         let at = self.f.local(self.f.ptr());
-        self.f.addr_const(size);
+        self.f.addr_const(u64::from(size));
         let indexed = cyclic && glue.is_some();
         crate::rt::push_desc_recursive(&mut self.f, glue, cyclic, recursive);
         if self.input.runtime.checked.is_none()
@@ -584,7 +584,7 @@ impl Em<'_, '_, '_> {
         // (`expr.is.value-operand`, `identity-requires-references`).
         self.comp(a, 0)?;
         self.comp(b, 0)?;
-        self.f.op(I::I32Eq);
+        self.f.addr(I::I32Eq);
         self.store(i)
     }
 

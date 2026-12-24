@@ -31,7 +31,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn concat(&mut self, i: u32, parts: &[u32]) -> StageResult<()> {
         match parts {
             [] => {
-                self.f.addr_const(EMPTY);
+                self.f.addr_const(u64::from(EMPTY));
                 self.f.addr_const(0);
                 return self.store(i);
             }
@@ -257,7 +257,7 @@ impl Em<'_, '_, '_> {
         self.f.get(len);
         self.f.addr(I::I32Eqz);
         self.f.op(I::If(BlockType::Result(self.f.ptr().wasm())));
-        self.f.addr_const(EMPTY);
+        self.f.addr_const(u64::from(EMPTY));
         self.f.op(I::Else);
         self.f.get(len);
         self.f.helper(Helper::Str);
@@ -332,7 +332,7 @@ impl Em<'_, '_, '_> {
         self.comp(text, 0)?;
         self.f.get(lo);
         self.f.addr(I::I32Add);
-        self.f.addr_const(EMPTY);
+        self.f.addr_const(u64::from(EMPTY));
         self.f.get(lo);
         self.f.get(hi);
         self.f.addr(I::I32Ne);
@@ -424,7 +424,7 @@ impl Em<'_, '_, '_> {
                 self.f.set(literal_at);
             }
             self.f.get(len);
-            self.f.addr_const(u32::from(size));
+            self.f.addr_const(u64::from(u32::from(size)));
             self.f.addr(I::I32Eq);
             if size != 0 {
                 // Select the literal's in-bounds view on a length mismatch. This

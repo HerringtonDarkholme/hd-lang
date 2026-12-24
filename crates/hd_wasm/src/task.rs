@@ -60,6 +60,9 @@ pub enum HostArg {
     Str,
     /// A scalar, a Wasm parameter of the import.
     Scalar(Val),
+    /// A Wasm64 `usize` whose row states an `i32`: the import takes it
+    /// wrapped, as the host ABI's scalars stay 32 bits.
+    Usize,
     /// A structured value, encoded in the exchange buffer after the ones
     /// before it (`boundary.rs`).
     Buf(LTy),
@@ -80,6 +83,7 @@ impl HostArg {
         match self {
             HostArg::Str => vec![ptr, ptr],
             HostArg::Scalar(v) => vec![*v],
+            HostArg::Usize => vec![Val::I64],
             HostArg::Buf(b) => b.vals(),
             HostArg::Span(_) => vec![ptr],
         }

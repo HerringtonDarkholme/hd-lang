@@ -115,8 +115,17 @@ fn wasm64_errors(name: &str, src: &str, level: hd_driver::OptLevel, goal: &Goal)
         level,
         ..Packages::default()
     };
-    let out = build_packages(&host, "app", &packages, goal);
-    assert!(!out.diags.has_errors(), "{name}: {}", out.render());
+    let mut out = build_packages(&host, "app", &packages, goal);
+    if out.wasm.is_none() && !out.diags.has_errors() {
+        // A fixture with no test case is a program.
+        let main = Goal::Program {
+            entry: "main".into(),
+        };
+        out = build_packages(&host, "app", &packages, &main);
+    }
+    if out.diags.has_errors() {
+        return vec![format!("{name}: does not build: {}", out.render())];
+    }
     let wasm = out.wasm.expect("wasm");
     if let Ok(dir) = std::env::var("HD_WASM64_DUMP") {
         let _ = std::fs::write(format!("{dir}/{name}-{level:?}.wasm"), &wasm);
@@ -152,11 +161,15 @@ fn the_wasm64_fixtures_test_programs_validate() {
         filter: None,
     };
     let mut errors = Vec::new();
-    for path in [
+    // `HD_WASM64_FIXTURES` adds comma-separated fixture paths to check.
+    let extra = std::env::var("HD_WASM64_FIXTURES").unwrap_or_default();
+    let mut paths = vec![
         "lang/types/primitive-types/usize-width-wasm64.hd",
         "lang/types/numeric-conversions/usize-width-u64.hd",
         "std/num/integer-parsing/num-parse-usize-wasm64.hd",
-    ] {
+    ];
+    paths.extend(extra.split(',').filter(|p| !p.is_empty()));
+    for path in paths {
         let src = std::fs::read_to_string(format!("{root}{path}")).expect("fixture");
         let name = path
             .rsplit('/')

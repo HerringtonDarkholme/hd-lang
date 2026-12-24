@@ -857,6 +857,7 @@ wire_enum!(HostArg {
     1 => Scalar(a),
     2 => Buf(a),
     4 => Span(a),
+    5 => Usize,
 });
 wire_enum!(HostRes {
     0 => Void,
@@ -868,6 +869,7 @@ wire_enum!(CallRes {
     1 => Scalar(a),
     2 => Buf(a),
     3 => Handle(a),
+    4 => Usize,
 });
 wire_enum!(LTy {
     0 => Void,

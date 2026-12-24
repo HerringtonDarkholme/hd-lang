@@ -67,7 +67,7 @@ impl Em<'_, '_, '_> {
             return self.widen(i, a);
         };
         let vs = self.vals(from)?;
-        let direct = vs == [Val::I32] && one_ref_first(self.pool(), self.env(), from);
+        let direct = vs == [self.f.ptr()] && one_ref_first(self.pool(), self.env(), from);
         if direct || vs.is_empty() {
             // A value of no Wasm values needs no box: its slots load
             // nothing. A value that is one counted address is the data
@@ -77,7 +77,7 @@ impl Em<'_, '_, '_> {
                 self.comp(a, 0)?;
                 None
             } else {
-                self.f.i32(0);
+                self.f.addr_const(0);
                 Some(&[])
             };
             let vt = self.vtable_of(table, leaves, from)?;
@@ -279,10 +279,11 @@ impl Em<'_, '_, '_> {
         self.comp(recv, 0)?;
         self.comp(recv, 1)?;
         for at in steps {
-            self.f.op(I::I32Load(mem(HEAP, u64::from(at), 2)));
+            self.f.vtable_step(at);
         }
         self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-        self.f.call_indirect(vec![Val::I32], vec![Val::I32]);
+        let p = self.f.ptr();
+        self.f.call_indirect(vec![p], vec![p]);
         self.store(i)
     }
 
@@ -322,7 +323,7 @@ impl Em<'_, '_, '_> {
             return self.new_variant(i, 0, &[]);
         }
         // A reference to a trait value is that trait value (`refs.rs`).
-        let [data, table] = self.f.locals([Val::I32, Val::I32]);
+        let [data, table] = self.f.locals([self.f.ptr(); 2]);
         self.comp(recv, 0)?;
         self.f.set(data);
         self.comp(recv, 1)?;
@@ -338,18 +339,19 @@ impl Em<'_, '_, '_> {
             self.f.get(data);
             self.f.get(table);
             for at in steps {
-                self.f.op(I::I32Load(mem(HEAP, u64::from(at), 2)));
+                self.f.vtable_step(at);
             }
             self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-            self.f.call_indirect(vec![Val::I32], vec![Val::I32]);
+            let p = self.f.ptr();
+            self.f.call_indirect(vec![p], vec![p]);
             self.f.helper(Helper::TypeInfo(want));
-            self.f.op(I::I32Eq);
+            self.f.addr(I::I32Eq);
         }
         self.f.set(same);
         // The payload as `trait_value` stored it: the data itself, no
         // values, or a box of the target's layout.
         let vs = self.vals(target)?;
-        let direct = vs == [Val::I32] && one_ref_first(self.pool(), self.env(), target);
+        let direct = vs == [self.f.ptr()] && one_ref_first(self.pool(), self.env(), target);
         let m = mem_of(self.pool(), self.env(), target)?;
         self.f.get(same);
         self.f.op(I::If(wasm_encoder::BlockType::Empty));
@@ -415,7 +417,7 @@ impl Em<'_, '_, '_> {
             self.comp(a, 1)?;
         }
         for at in path {
-            self.f.op(I::I32Load(mem(HEAP, u64::from(at), 2)));
+            self.f.vtable_step(at);
         }
         // Widening a `&dyn`, a local reference, or a borrow of the trait
         // value one refers to, borrows as it does.
@@ -563,7 +565,7 @@ pub(crate) fn slot_call(
     // A method with a row takes its caller's context last
     // (`ctx.rs`), in which the slot looks up its target's keys.
     let ctx = if super::ctx::slot_ctx(pool, env, method) {
-        params.push(Val::I32);
+        params.push(m.ptr());
         let keys = hd_mono::declared_row_keys(pool, env, t.item, t.args);
         Some(crate::rt::SlotCtx {
             ids: keys
@@ -577,7 +579,7 @@ pub(crate) fn slot_call(
     };
     // A suspending method's slot builds its cold frame.
     let results = if env.suspends(t.item) {
-        vec![Val::I32]
+        vec![m.ptr()]
     } else {
         crate::layout::vals(pool, env, t.ret)?
     };
@@ -588,7 +590,7 @@ pub(crate) fn slot_call(
     };
     if t.kind != TargetKind::Instance {
         // A compiler-supplied method has no instance to call.
-        let mut all = vec![Val::I32];
+        let mut all = vec![m.ptr()];
         all.extend(params);
         return Ok(Helper::DynTrap {
             params: all,

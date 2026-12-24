@@ -1116,9 +1116,10 @@ pub fn env_mem(
     env: &dyn ProgramEnv,
     fields: &[(Ty, bool)],
 ) -> StageResult<(Mem, Vec<Part>)> {
-    // The code's table slot comes first, at the payload's offset 0.
+    // The code's table slot comes first, at the payload's offset 0: a
+    // 4-byte table index on every target.
     let laid = |of: &dyn Fn(Ty) -> StageResult<Mem>| {
-        let ms = std::iter::once(Ok(Mem::address(pool.target())))
+        let ms = std::iter::once(Ok(Mem::one(Val::I32, 4, false)))
             .chain((fields.iter()).map(|(t, shared)| {
                 if *shared {
                     Ok(Mem::address(pool.target()))

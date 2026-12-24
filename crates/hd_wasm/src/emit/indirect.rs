@@ -886,7 +886,7 @@ impl Em<'_, '_, '_> {
         {
             address(&mut self.f, base, off);
             self.f.static_addr(at);
-            self.f.addr_const(layout.size);
+            self.f.addr_const(u64::from(layout.size));
             self.f.push(crate::bulk::copy(crate::module::HEAP, HEAP));
             self.written.insert(r);
             return Ok(true);

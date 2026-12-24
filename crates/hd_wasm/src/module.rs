@@ -1499,7 +1499,7 @@ impl Func {
     pub fn static_addr(&mut self, at: DataAddr) {
         self.mark_static(at);
         if at.data == DataId::ABS {
-            self.addr_const(at.offset);
+            self.addr_const(u64::from(at.offset));
         } else {
             self.push(Ins::Static(at));
         }
@@ -1699,12 +1699,22 @@ impl Func {
     }
 
     /// An address or a size in bytes: `v` as an immediate of the
-    /// address class.
-    pub fn addr_const(&mut self, v: u32) {
+    /// address class, at the target's width. On Wasm32 it is the low 32
+    /// bits: an address or a size there fits them, as memory32 indexes
+    /// with an `i32`.
+    pub fn addr_const(&mut self, v: u64) {
         match self.target {
-            hd_base::WasmTarget::Wasm32 => self.op(Instruction::I32Const(v.cast_signed())),
-            hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(i64::from(v))),
+            hd_base::WasmTarget::Wasm32 => {
+                self.op(Instruction::I32Const(crate::emit::low_u32(v).cast_signed()));
+            }
+            hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(v.cast_signed())),
         }
+    }
+
+    /// The length of a static literal, `len` bytes, as an address-class
+    /// immediate ([`Func::addr_const`]).
+    pub fn addr_len(&mut self, len: usize) {
+        self.addr_const(len as u64);
     }
 
     /// The address class's all-ones value: `memory.grow`'s failure.
@@ -1718,17 +1728,6 @@ impl Func {
         match self.target {
             hd_base::WasmTarget::Wasm32 => self.op(Instruction::I32Const(v)),
             hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(i64::from(v))),
-        }
-    }
-
-    /// An address or a size past `u32`, as the address class's
-    /// immediate: on Wasm32 its low 32 bits, which a caller keeps in range.
-    pub fn addr_u64(&mut self, v: u64) {
-        match self.target {
-            hd_base::WasmTarget::Wasm32 => {
-                self.op(Instruction::I32Const(crate::emit::low_u32(v).cast_signed()));
-            }
-            hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(v.cast_signed())),
         }
     }
 
@@ -1772,7 +1771,7 @@ impl Func {
 
     /// `addr += k` on the stack's address.
     pub fn addr_add(&mut self, k: u32) {
-        self.addr_const(k);
+        self.addr_const(u64::from(k));
         self.addr(Instruction::I32Add);
     }
 
@@ -1781,6 +1780,39 @@ impl Func {
     pub fn widen_addr(&mut self) {
         if self.target == hd_base::WasmTarget::Wasm64 {
             self.op(Instruction::I64ExtendI32U);
+        }
+    }
+
+    /// Loads the address-class word at `offset` from the address on the
+    /// stack.
+    pub fn addr_load(&mut self, offset: u64) {
+        self.op(match self.target {
+            hd_base::WasmTarget::Wasm32 => Instruction::I32Load(mem(HEAP, offset, 2)),
+            hd_base::WasmTarget::Wasm64 => Instruction::I64Load(mem(HEAP, offset, 3)),
+        });
+    }
+
+    /// Stores the address-class value on the stack at `offset` from the
+    /// address under it.
+    pub fn addr_store(&mut self, offset: u64) {
+        self.op(match self.target {
+            hd_base::WasmTarget::Wasm32 => Instruction::I32Store(mem(HEAP, offset, 2)),
+            hd_base::WasmTarget::Wasm64 => Instruction::I64Store(mem(HEAP, offset, 3)),
+        });
+    }
+
+    /// One step of a vtable widening: the parent table's address, a
+    /// 4-byte static word at `offset` of the table on the stack.
+    pub fn vtable_step(&mut self, offset: u32) {
+        self.op(Instruction::I32Load(mem(HEAP, u64::from(offset), 2)));
+        self.widen_addr();
+    }
+
+    /// Narrows the address-class value on the stack, a count the caller
+    /// bounded below 4 GiB, to an `i32`: nothing on Wasm32.
+    pub fn narrow_addr(&mut self) {
+        if self.target == hd_base::WasmTarget::Wasm64 {
+            self.op(Instruction::I32WrapI64);
         }
     }
 

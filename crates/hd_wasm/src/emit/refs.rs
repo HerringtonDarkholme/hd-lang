@@ -1157,7 +1157,7 @@ impl Em<'_, '_, '_> {
         self.f.addr_const(0);
         self.comp(r, 0)?;
         self.f.addr_to_i64();
-        self.f.addr_const(EMPTY);
+        self.f.addr_const(u64::from(EMPTY));
         self.f.addr_const(0);
         self.store(i)
     }

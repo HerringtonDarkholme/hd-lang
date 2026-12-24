@@ -455,7 +455,8 @@ fn of_at(
             Prim::I64 => int(64, true),
             Prim::U8 => int(8, false),
             Prim::U16 => int(16, false),
-            Prim::U32 | Prim::Usize => int(32, false),
+            Prim::U32 => int(32, false),
+            Prim::Usize => int(8 * pool.target().ptr_bytes(), false),
             Prim::U64 => int(64, false),
             Prim::Bool => int(1, false),
             Prim::Char => LTy::Char,
@@ -1032,8 +1033,17 @@ pub fn host_slot(
             }
             Codec::Scalar(s) => {
                 let v = scalar(s);
-                debug_assert_eq!(vals, [v], "a scalar row parameter of other values");
-                HostArg::Scalar(v)
+                // A `usize` whose row states an `i32` crosses as one on
+                // Wasm64, wrapped: the host ABI's scalars stay 32 bits.
+                if vals == [Val::I64]
+                    && v == Val::I32
+                    && pool.get(*pt) == hd_types::TyData::Prim(hd_types::Prim::Usize)
+                {
+                    HostArg::Usize
+                } else {
+                    debug_assert_eq!(vals, [v], "a scalar row parameter of other values");
+                    HostArg::Scalar(v)
+                }
             }
         });
         types.push(*pt);
@@ -1049,8 +1059,15 @@ pub fn host_slot(
             }
             Codec::Scalar(s) => {
                 let v = scalar(s);
-                debug_assert_eq!(rvals, [v], "a scalar row result of other values");
-                CallRes::Scalar(v)
+                if rvals == [Val::I64]
+                    && v == Val::I32
+                    && pool.get(ret) == hd_types::TyData::Prim(hd_types::Prim::Usize)
+                {
+                    CallRes::Usize
+                } else {
+                    debug_assert_eq!(rvals, [v], "a scalar row result of other values");
+                    CallRes::Scalar(v)
+                }
             }
             Codec::Buffer(_) => CallRes::Buf(result_type(input, mm, m, ret, at)?),
         };
@@ -1774,6 +1791,8 @@ pub fn add_package_method(
 pub enum CallRes {
     Void,
     Scalar(Val),
+    /// A Wasm64 `usize` the import returns as an `i32`, zero-extended.
+    Usize,
     Buf(LTy),
     /// A returned handle's number, the import's result, which the slot
     /// puts behind its trait value as a decoded handle is
@@ -1787,6 +1806,7 @@ impl CallRes {
         match self {
             CallRes::Void => vec![],
             CallRes::Scalar(v) => vec![*v],
+            CallRes::Usize => vec![Val::I64],
             CallRes::Buf(b) => b.vals(),
             CallRes::Handle(_) => vec![Val::I32, Val::I32],
         }
@@ -1796,7 +1816,7 @@ impl CallRes {
         match self {
             CallRes::Void => vec![],
             CallRes::Scalar(v) => vec![*v],
-            CallRes::Buf(_) | CallRes::Handle(_) => vec![Val::I32],
+            CallRes::Usize | CallRes::Buf(_) | CallRes::Handle(_) => vec![Val::I32],
         }
     }
 }
@@ -1814,6 +1834,8 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
     let mut scalars: Vec<(u32, &HostArg)> = Vec::new();
     let mut k = 0;
     for a in args {
+        // ruled out: an argument's values are parameters of the helper,
+        // and a Wasm function's locals are numbered by a `u32`.
         let n = u32::try_from(a.vals(f.ptr()).len()).expect("values");
         match a {
             HostArg::Str => {
@@ -1832,7 +1854,7 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.set(len);
                 structured = true;
             }
-            HostArg::Scalar(_) | HostArg::Span(_) => scalars.push((k, a)),
+            HostArg::Scalar(_) | HostArg::Usize | HostArg::Span(_) => scalars.push((k, a)),
         }
         k += n;
     }
@@ -1842,6 +1864,11 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
             HostArg::Scalar(v) => {
                 get(f, k);
                 params.push(*v);
+            }
+            HostArg::Usize => {
+                get(f, k);
+                f.narrow_addr();
+                params.push(Val::I32);
             }
             HostArg::Span([base, len]) => {
                 get(f, k);
@@ -1881,6 +1908,9 @@ pub fn host_call(
         &imp,
         &result.import(),
     )));
+    if let CallRes::Usize = result {
+        f.widen_addr();
+    }
     if let CallRes::Buf(b) = result {
         f.op(I::Drop);
         f.i32(0);
@@ -2984,7 +3014,8 @@ fn package_value(
             Prim::I64 => int(64, true),
             Prim::U8 => int(8, false),
             Prim::U16 => int(16, false),
-            Prim::U32 | Prim::Usize => int(32, false),
+            Prim::U32 => int(32, false),
+            Prim::Usize => int(8 * pool.target().ptr_bytes(), false),
             Prim::U64 => int(64, false),
             Prim::F32 => Value::F32,
             Prim::F64 => Value::F64,

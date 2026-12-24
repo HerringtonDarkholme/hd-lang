@@ -3030,9 +3030,15 @@ impl Em<'_, '_, '_> {
                     if self.b.tags[i as usize] == Tag::SwitchTag {
                         self.is_variant(a, case)?;
                     } else {
+                        // A Wasm64 `usize` switches as an `i64`.
+                        let v = self.vals(self.ty(a))?.first().copied().unwrap_or(Val::I32);
                         self.comp(a, 0)?;
-                        self.f.u32(case);
-                        self.f.op(Instruction::I32Eq);
+                        self.f.int_const(v, u64::from(case));
+                        self.f.op(if v == Val::I64 {
+                            Instruction::I64Eq
+                        } else {
+                            Instruction::I32Eq
+                        });
                     }
                     self.resume_branch(i, then);
                     self.open_if();
@@ -4630,7 +4636,7 @@ impl Em<'_, '_, '_> {
             }
             "mem_new_string" => {
                 let s = self.f.local(self.f.ptr());
-                self.f.addr_const(crate::module::EMPTY);
+                self.f.addr_const(u64::from(crate::module::EMPTY));
                 self.f.set(s);
                 self.push(args[0])?;
                 self.f.addr_nonzero();
@@ -4712,16 +4718,16 @@ impl Em<'_, '_, '_> {
         if key == "ptr_offset" {
             self.push(args[0])?;
             self.push(args[1])?;
-            self.f.addr_const(m.size);
+            self.f.addr_const(u64::from(m.size));
             self.f.addr(I::I32Mul);
             self.f.addr(I::I32Add);
         } else if key == "ptr_align_of" {
-            self.f.addr_const(m.align);
+            self.f.addr_const(u64::from(m.align));
         } else if key == "ptr_needs_drop" {
             let counted = crate::layout::counted(self.pool(), self.env(), t);
             self.f.u32(u32::from(counted));
         } else {
-            self.f.addr_const(m.size);
+            self.f.addr_const(u64::from(m.size));
         }
         self.store(i)
     }

@@ -101,6 +101,11 @@ impl Em<'_, '_, '_> {
         if pairs.len() < 2 || pairs.iter().zip(0u32..).any(|(p, k)| p[0] != k) {
             return Ok(false);
         }
+        // A `br_table` index is an `i32`: a Wasm64 `usize` keeps the chain
+        // of compares, which needs no narrowing test.
+        if self.vals(self.ty(a))?.first() == Some(&Val::I64) {
+            return Ok(false);
+        }
         let blocks: Vec<u32> = pairs
             .iter()
             .map(|p| p[1])
