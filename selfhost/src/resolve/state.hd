@@ -22,7 +22,7 @@ use pkg.resolve.resolver.{Res, Resolver}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
-use pkg.resolve.world.Store
+use pkg.resolve.world.{Store, by_head}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
 use pkg.types.intern.NONE
 use pkg.types.pool.PRIM_NAMES
@@ -111,6 +111,8 @@ pub struct Unit:
     pub inline_sites: Map[u32, Span] = {}
     # The unit's own types that implement a trait, by trait.
     own_heads: Map[u32, *Set[u32]] = {}
+    # The unit's own implementations without a trait, by their type.
+    own_inherent: Map[u32, List[*Item]]? = .None
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
@@ -190,6 +192,64 @@ impl Unit:
         match self.store.units.get_mut(&unit):
             .Some(i) => i.implementers(trait_def, &self.names.pool).contains(&d)
             .None => false
+
+    ## The implementations without a trait of the nominal type `d`: this
+    ## unit's, then those of the unit that declares it. Cost: the first ask
+    ## of a unit reads its implementations once.
+    pub fn inherent_of(&mut self, d: u32) -> List[*Item]:
+        if self.own_inherent.is_none():
+            own := [for (_, it) in &self.own => *it]
+            self.own_inherent = .Some(by_head(&own, &self.names.pool))
+        let mut out = match &self.own_inherent:
+            .Some(index) =>
+                index.get(&d).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
+            .None => []
+        match self.iface_unit(d):
+            .Some(unit) =>
+                match self.store.units.get_mut(&unit):
+                    .Some(i) => out.extend(i.inherent_of(d, &self.names.pool))
+                    .None => pass
+            .None => pass
+        out
+
+    ## Whether a value of parameter `index` of the function or type `owner`
+    ## copies: a bound of it implies `Copy` (`ref.copy.generic.explicit`).
+    pub fn param_copies(&mut self, owner: u32, index: u16) -> bool:
+        let .Some(it) = self.item(owner) else:
+            return false
+        let .Some(g) = it.own_generics().get(usize(index)) else:
+            return false
+        for b in &g.bounds:
+            match self.names.pool.trait_value(*b):
+                .Some((d, _)) =>
+                    if self.trait_implies(d, self.names.known.copy):
+                        return true
+                .None => pass
+        false
+
+    ## Whether the trait `d` is `wanted` or has it above it
+    ## (`trait_implies_copy`). Cost: one visit a supertrait.
+    pub fn trait_implies(&mut self, d: u32, wanted: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [d]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if at == wanted:
+                return true
+            if !seen.insert(at):
+                continue
+            match self.item(at):
+                .Some(it) =>
+                    match &it.data:
+                        .Trait(t) =>
+                            for s in &t.supers:
+                                match self.names.pool.trait_value(*s):
+                                    .Some((above, _)) => work.push(above)
+                                    .None => pass
+                        _ => pass
+                .None => pass
+        false
 
     ## The declared parameters of `d`, when they are known
     ## (`with_generics`).

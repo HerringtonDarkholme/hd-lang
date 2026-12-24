@@ -20,10 +20,7 @@ fn doubled(n: u32) -> u32:
 
 # Its result and that of the function it calls come from their bodies.
 fn at_most_five(n: u32):
-    if is_small(n):
-        n
-    else:
-        5
+    if is_small(n): n else: 5
 
 fn is_small(n: u32):
     n < 5
@@ -75,3 +72,40 @@ pub fn crossings() -> string:
         .Missed => 0
         .Crossed(at, times) => at.x + i32(times)
     "$times ${debug(half(6))} ${debug(middle(top(c), c.center))}"
+
+# A tally that its methods read and change, some through a pointer.
+struct Tally:
+    marks: *mut List[i32]
+    steps: Point
+
+impl Tally:
+    fn of(first: i32) -> Self:
+        marks := box([first])
+        Self { marks, steps: Point { x: 1 } }
+
+    fn add(&self, mark: i32) -> usize:
+        self.marks.push(mark + self.steps.across())
+        self.marks.len()
+
+    fn twice(&self, mark: i32) -> usize:
+        self.add(i32(self.add(mark)))
+
+impl Point:
+    fn across(&self) -> i32:
+        self.x - self.y
+
+# Moves its list into the pair, and changes its own copy of `to`.
+fn paired[T](list: List[T], mut to: Point) -> (List[T], Point):
+    to.y = to.x * 2
+    to.x += 1
+    (list, to)
+
+fn last_of[T](list: &List[T], other: T) -> T:
+    let mut kept = other
+    kept
+
+pub fn tallied() -> string:
+    t := Tally.of(4)
+    count := t.twice(6)
+    let (names, to) = paired(["a", "b"], Point { x: 3 })
+    "$count ${t.marks.join(" ")} ${to.x} ${to.y} ${last_of(&names, "c")}"

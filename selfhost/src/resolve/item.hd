@@ -285,16 +285,22 @@ impl Item:
             .Impl(data) => data.literal_default
             _ => false
 
-    ## The index tag (`impl_tag`): an impl's kind, with 0x80 for an
-    ## inherent block; 0xFE for a trait; else 0xFF.
     ## The nominal type this item implements the trait `trait_def` for, when
     ## it is such an implementation.
     pub fn implements(&self, trait_def: u32, pool: &Pool) -> u32?:
         match &self.data:
-            .Impl(data) if data.trait_def == trait_def =>
-                .Some(pool.adt(data.self_ty)?._0)
+            .Impl(data) if data.trait_def == trait_def => .Some(pool.adt(data.self_ty)?._0)
             _ => .None
 
+    ## The nominal type whose own methods this item declares, when it is an
+    ## implementation without a trait.
+    pub fn inherent_head(&self, pool: &Pool) -> u32?:
+        match &self.data:
+            .Impl(data) if data.trait_def == NONE => .Some(pool.adt(data.self_ty)?._0)
+            _ => .None
+
+    ## The index tag (`impl_tag`): an impl's kind, with 0x80 for an
+    ## inherent block; 0xFE for a trait; else 0xFF.
     fn index_tag(&self) -> u8:
         match &self.data:
             .Impl(data) =>
