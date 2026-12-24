@@ -1,0 +1,27 @@
+## The views of the syntax stage, as the Rust stage prints them for a
+## whole file: `hd_testkit::stages::whole_view` in
+## `crates/hd_testkit/src/stages.rs` is the reference.
+
+## The names of the views this stage prints, in the order a batch prints
+## them for each file.
+pub fn names() -> List[string]:
+    ["tokens", "tree"]
+
+## The text of view `view` for one file's bytes, or `.None` while the port
+## cannot render this file yet.
+pub fn render(source: &List[u8], view: string) -> string?:
+    if view != "tokens" && view != "tree":
+        return .None
+    if source.is_empty():
+        return .Some("")
+    .None
+
+tests:
+    it("renders an empty program as empty text"):
+        let empty: List[u8] = []
+        assert_equal(render(&empty, "tokens"), .Some(""))
+        assert_equal(render(&empty, "tree"), .Some(""))
+
+    it("does not render a view it does not know"):
+        let empty: List[u8] = []
+        assert_equal(render(&empty, "tir"), .None)
