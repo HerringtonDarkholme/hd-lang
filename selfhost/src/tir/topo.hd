@@ -1,0 +1,355 @@
+## A place word read where it lies, and a body's block structure: ports of
+## `hd_tir::ir::view` and `hd_tir::ir::topo`. The passes read a place's
+## root and steps in `extra` with no copy, and share one [`Topology`]:
+## which block lists each instruction, which instruction runs each block,
+## and what follows from the two (`docs/compiler/tir-v2.md`, "Data layout
+## of the passes").
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    Proj,
+    ROOT_GLOBAL,
+    ROOT_LOCAL,
+    ROOT_PTR,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.tag.{
+    AND,
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    BLOCK,
+    BREAK,
+    CONTINUE,
+    DEFER,
+    GUARD,
+    IF,
+    LOOP,
+    MATCH,
+    OR,
+    REF_DYN,
+    RETURN,
+    SCOPE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+    WITH,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+## What a place starts at (`Root`).
+@derive(Eq)
+pub enum Root:
+    Local(local: u32)
+    ## An instruction's value.
+    Value(value: u32)
+    ## A constant's value word.
+    Const(value: u32)
+    ## A top-level binding and its type.
+    Global(def: u32, ty: u32)
+    ## The target of a pointer value.
+    Ptr(value: u32)
+    ## A malformed word.
+    Other
+
+## A decoded place word: its root, and the `extra` range of its steps.
+pub struct PlaceView:
+    pub root: Root
+    pub from: usize
+    pub to: usize
+
+let OTHER: PlaceView = PlaceView { root: .Other, from: 0, to: 0 }
+
+## Decodes place word `w` where it lies. A value root is a constant or an
+## instruction of the body, and a record's local a local of it; any other
+## root, or a record out of range, is `Other`.
+pub fn view(b: &Body, w: u32) -> PlaceView:
+    if w & BARE_LOCAL != 0:
+        return PlaceView { root: .Local(w & ~BARE_LOCAL), from: 0, to: 0 }
+    at := usize(w)
+    let .Some(len) = b.at(at) else:
+        return OTHER
+    n := usize(len)
+    if n < 2 || n > b.extra.len() - at - 1:
+        return OTHER
+    kind := b.extra[at + 1]
+    v := b.extra[at + 2]
+    let from = at + 3
+    let root: Root = .Other
+    if kind == ROOT_LOCAL && usize(v) < b.local_ty.len():
+        root = .Local(v)
+    else if kind == ROOT_VALUE && is_const(v):
+        root = .Const(v)
+    else if kind == ROOT_VALUE && usize(v) < b.len():
+        root = .Value(v)
+    else if kind == ROOT_GLOBAL && n >= 3:
+        root = .Global(v, b.extra[from])
+        from += 1
+    else if kind == ROOT_PTR:
+        root = .Ptr(v)
+    else:
+        return OTHER
+    PlaceView { root, from, to: at + 1 + n }
+
+## A projection word's step.
+pub fn step(w: u32) -> Proj:
+    kind := w & PROJ_KIND
+    if kind == PROJ_FIELD:
+        return .Field(w & PROJ_INDEX)
+    if kind == PROJ_DEREF: .Deref else: .Variant(w & PROJ_INDEX)
+
+impl PlaceView:
+    ## Whether the place is all of its root.
+    pub fn whole(&self) -> bool:
+        self.from == self.to
+
+    pub fn local(&self) -> u32?:
+        match self.root:
+            .Local(l) => .Some(l)
+            _ => .None
+
+    pub fn value(&self) -> u32?:
+        match self.root:
+            .Value(v) => .Some(v)
+            _ => .None
+
+    pub fn first_is_deref(&self, b: &Body) -> bool:
+        !self.whole() && b.extra[self.from] & PROJ_KIND == PROJ_DEREF
+
+    ## Whether a step goes into memory: a dereference.
+    pub fn has_deref(&self, b: &Body) -> bool:
+        for k in self.from..self.to:
+            if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                return true
+        false
+
+## Whether `tag` is a suspension point: an `Await` of any form.
+pub fn is_await(tag: u8) -> bool:
+    tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL
+
+## Whether no path goes on after instruction `x`: a `Return`, an
+## `Unreachable`, or a statement of type `never` that jumps to no label
+## and runs no block, such as a call to `panic`.
+pub fn halts(b: &Body, x: u32) -> bool:
+    tag := b.tags[usize(x)]
+    if tag == RETURN || tag == UNREACHABLE:
+        return true
+    if tag == BREAK || tag == CONTINUE || tag == TO_ARM || tag == BLOCK || runs_blocks(tag):
+        return false
+    b.ty[usize(x)] == NEVER
+
+## Whether `tag` runs blocks as control flow.
+pub fn runs_blocks(tag: u8) -> bool:
+    (
+        tag == IF
+        || tag == AND
+        || tag == OR
+        || tag == MATCH
+        || tag == LOOP
+        || tag == SCOPE
+        || tag == WITH
+        || tag == REF_DYN
+        || tag == GUARD
+        || tag == SWITCH_TAG
+        || tag == SWITCH_INT
+    )
+
+## The block structure of a body, a column per instruction.
+pub struct Topology:
+    ## The block whose list holds each instruction, or `NONE`, and the
+    ## position there. A child block is listed too, so of the blocks only a
+    ## root has `NONE`.
+    pub blk: List[u32] = []
+    pub pos: List[u32] = []
+    ## The instruction that runs each block, or `NONE`. A cleanup scope
+    ## owns its suites, not the `Defer` that registers one.
+    pub owner: List[u32] = []
+    ## The lowest instruction inside each instruction.
+    pub first: List[u32] = []
+    ## Each instruction's sub-body; 0 for one in no block.
+    pub sub: List[u32] = []
+    pub is_root: List[bool] = []
+    ## The label each instruction is the target of, or `NONE`.
+    pub label_of: List[u32] = []
+    ## The innermost loop whose body holds each instruction, or `NONE`.
+    pub loop_of: List[u32] = []
+    ## Nodes the last inheritance visited: the counted tests' work.
+    pub work: usize = 0
+
+pub fn topology(b: &Body) -> Topology:
+    let mut t = Topology {}
+    t.build(b)
+    t
+
+fn refill[T < Copy](v: &mut List[T], n: usize, x: T) -> void:
+    v.clear()
+    v.resize(n, x)
+
+impl Topology:
+    ## Rebuilds every column for `b`, reusing their storage. Cost: the
+    ## instructions and their block operands.
+    pub fn build(&mut self, b: &Body) -> void:
+        n := b.len()
+        refill(&mut self.blk, n, NONE)
+        refill(&mut self.pos, n, 0)
+        refill(&mut self.owner, n, NONE)
+        refill(&mut self.sub, n, NONE)
+        refill(&mut self.is_root, n, false)
+        refill(&mut self.label_of, n, NONE)
+        refill(&mut self.loop_of, n, NONE)
+        self.first.clear()
+        let mut scratch: List[Operand] = []
+        let mut blocks: List[u32] = []
+        for i in 0..n:
+            let f = word(i)
+            if b.tags[i] == BLOCK:
+                at := usize(b.a[i]) + 1
+                for p in 0..b.record_len(b.a[i]):
+                    m := usize(b.extra[at + p])
+                    if m < n:
+                        self.blk[m] = word(i)
+                        self.pos[m] = word(p)
+                        if m < i && self.first[m] < f:
+                            f = self.first[m]
+            blocks.clear()
+            for_blocks(b, i, &mut scratch, &mut blocks)
+            for x in &blocks:
+                k := usize(*x)
+                if k < i && self.first[k] < f:
+                    f = self.first[k]
+                if b.tags[i] != DEFER || self.owner[k] == NONE:
+                    self.owner[k] = word(i)
+            self.first.push(f)
+        # A cancel block no list holds; its point runs it.
+        for (at, blk) in &b.cancel:
+            if usize(blk) < n:
+                self.owner[usize(blk)] = at
+        # An exit chain's node no list holds either; its sub-body's root
+        # runs it.
+        for (sub, blk, _) in &b.exit_tree:
+            if usize(blk) < n && usize(sub) < b.sub_root.len():
+                self.owner[usize(blk)] = b.sub_root[usize(sub)]
+        for s in 0..b.sub_root.len():
+            r := usize(b.sub_root[s])
+            if r < n:
+                self.is_root[r] = true
+                self.sub[r] = word(s)
+        for l in 0..b.label_inst.len():
+            x := usize(b.label_inst[l])
+            if x < n:
+                self.label_of[x] = word(l)
+        self.inherit(b)
+
+    # A child block inherits from the instruction that runs it, so a loop
+    # body sees its loop rather than the listing block.
+    fn parent(&self, i: usize) -> usize:
+        usize(if self.owner[i] == NONE: self.blk[i] else: self.owner[i])
+
+    # Resolves parents before children, independently of instruction
+    # numbering: each node is pushed and popped once, on the heap. The
+    # provisional 0 also ends malformed parent cycles.
+    fn inherit(&mut self, b: &Body) -> void:
+        self.work = 0
+        let mut pending: List[usize] = []
+        for k in 0..b.len():
+            self.work += 1
+            let i = b.len() - 1 - k
+            while i < b.len() && self.sub[i] == NONE:
+                self.work += 1
+                self.sub[i] = 0
+                pending.push(i)
+                i = self.parent(i)
+            while true:
+                let .Some(x) = pending.pop() else:
+                    break
+                self.work += 1
+                p := self.parent(x)
+                if p >= b.len():
+                    continue
+                self.sub[x] = self.sub[p]
+                body := b.tags[x] == BLOCK && b.tags[p] == LOOP && b.a[p] == word(x)
+                self.loop_of[x] = if body: word(p) else: self.loop_of[p]
+
+## A compressed row table of `n` rows from `(row, value)` pairs, by a
+## counting sort: row `r`'s values are `out[at[r]..at[r + 1]]`, in pair
+## order. Cost: `n` and the pairs.
+pub fn csr(n: usize, pairs: &List[(u32, u32)]) -> (List[u32], List[u32]):
+    let mut at: List[u32] = List::filled(n + 1, 0)
+    for (r, _) in pairs:
+        at[usize(r) + 1] += 1
+    for k in 0..n:
+        at[k + 1] += at[k]
+    let mut fill = at.clone()
+    let mut out: List[u32] = List::filled(pairs.len(), 0)
+    for (r, v) in pairs:
+        out[usize(fill[usize(r)])] = v
+        fill[usize(r)] += 1
+    (at, out)
+
+# Owners precede their blocks, as lowering that appends a block makes
+# them: `width` sub-bodies, each a chain of `depth` loops.
+fn appended_blocks(width: usize, depth: usize) -> Body:
+    n := 1 + width * (1 + 2 * depth)
+    let mut b = Body { item: 1, kind: 0 }
+    b.tags = List::filled(n, BLOCK)
+    b.a = List::filled(n, 0)
+    b.b = List::filled(n, NONE)
+    b.ty = List::filled(n, VOID)
+    b.syn = List::filled(n, NONE)
+    b.extra = [0]
+    b.sub_root = [0]
+    for group in 0..width:
+        root := 1 + group * (1 + 2 * depth)
+        b.sub_root.push(word(root))
+        for level in 0..depth:
+            lp := root + 1 + 2 * level
+            b.tags[lp] = LOOP
+            b.a[lp] = word(lp + 1)
+            b.a[lp - 1] = word(b.extra.len())
+            b.extra.push(1)
+            b.extra.push(word(lp))
+            b.label_inst.push(word(lp))
+    b
+
+tests:
+    it("resolves appended blocks once, at any width and depth"):
+        for depth in [1usize, 20]:
+            for width in [100usize, 1000]:
+                b := appended_blocks(width, depth)
+                t := topology(&b)
+                for group in 0..width:
+                    root := 1 + group * (1 + 2 * depth)
+                    for level in 0..depth:
+                        lp := root + 1 + 2 * level
+                        assert_equal(t.sub[lp], word(group + 1))
+                        assert_equal(t.sub[lp + 1], word(group + 1))
+                        assert_equal(t.loop_of[lp + 1], word(lp))
+                        around := if level == 0: NONE else: word(lp - 2)
+                        assert_equal(t.loop_of[lp], around)
+                assert_equal(t.work, b.len() + 4 * width * depth)
+
+    it("reads a place's root and steps where they lie"):
+        let mut b = Body { item: 1, kind: 0, local_ty: [VOID] }
+        b.extra = [3, ROOT_LOCAL, 0, PROJ_DEREF, 2, ROOT_LOCAL, 7, 9, ROOT_VALUE]
+        p := view(&b, 0)
+        assert(p.root == .Local(0))
+        assert(p.first_is_deref(&b) && p.has_deref(&b) && !p.whole())
+        # A local the body lacks, and a record past the end.
+        assert(view(&b, 4).root == .Other)
+        assert(view(&b, 7).root == .Other)
+        assert(view(&b, BARE_LOCAL | 3).whole())
+
+    it("groups pairs by row in pair order"):
+        let (at, out) = csr(3, &[(2, 7), (0, 1), (2, 5)])
+        assert_equal(at, [0, 1, 1, 3])
+        assert_equal(out, [1, 7, 5])

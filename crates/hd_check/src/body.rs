@@ -746,7 +746,7 @@ pub(crate) struct Ck<'a, 'c> {
 
 /// One recording body's sink ([`hd_types::replay`]): its name, its
 /// table's and its solver goals' recorders, the wire form of its finished
-/// TIR, and the pools and tables its recording is written with when the
+/// TIR and what the last steps made it from ([`finish_input`]), and the pools and tables its recording is written with when the
 /// checker drops.
 #[cfg(feature = "testing")]
 pub(crate) struct ReplaySink<'c> {
@@ -754,6 +754,7 @@ pub(crate) struct ReplaySink<'c> {
     rec: std::rc::Rc<hd_types::replay::Recorder>,
     goals: std::sync::Arc<std::sync::Mutex<hd_types::solve_replay::Recorder>>,
     tir: Vec<u8>,
+    finish: Vec<u8>,
     global: &'c hd_types::InternPool,
     local: &'c hd_types::LocalPool,
     paths: &'c hd_intern::PathTable,
@@ -774,8 +775,57 @@ impl Drop for ReplaySink<'_> {
             unify,
             solve,
             tir: std::mem::take(&mut self.tir),
+            finish: std::mem::take(&mut self.finish),
         });
     }
+}
+
+/// What [`Ck::finish_with`]'s last steps read, for the replay of the
+/// `tir-finish` view: the body before its loans are placed and its places
+/// rooted, its capture modes, and its run-time loans. Empty for a body
+/// with no wire form.
+#[cfg(feature = "testing")]
+fn finish_input(
+    sink: &ReplaySink<'_>,
+    body: &Body,
+    modes: &[hd_tir::ir::CaptureMode],
+    loans: Option<&crate::dep_results::RunLoans>,
+) -> Vec<u8> {
+    use hd_tir::own::loans::Holder;
+    let Ok(bytes) = hd_tir::wire::write_body(body, sink.global, sink.paths, sink.syms) else {
+        return Vec::new();
+    };
+    let mut w = hd_base::wire::Writer::default();
+    w.blob(&bytes);
+    w.len_of(modes);
+    for &m in modes {
+        w.u8(m as u8);
+    }
+    let empty = (Vec::new(), Vec::new(), hd_base::HashSet::default());
+    let (sites, rows, transfers) = loans.unwrap_or(&empty);
+    w.len_of(sites);
+    for s in sites {
+        w.u32(s.at);
+        w.u32(s.word);
+        w.u32(s.activate);
+    }
+    w.len_of(rows);
+    for &(holder, site) in rows {
+        let (local, at) = match holder {
+            Holder::Value(v) => (0, v),
+            Holder::Local(l) => (1, l),
+        };
+        w.u8(local);
+        w.u32(at);
+        w.u32(site);
+    }
+    let mut transfers: Vec<u32> = transfers.iter().copied().collect();
+    transfers.sort_stable();
+    w.len_of(&transfers);
+    for v in transfers {
+        w.u32(v);
+    }
+    w.bytes
 }
 
 /// A node index kept for a later diagnostic.
@@ -1092,6 +1142,7 @@ pub(crate) fn new_ck<'a, 'c>(
             rec,
             goals,
             tir: Vec::new(),
+            finish: Vec::new(),
             global: cx.names.pool,
             local,
             paths: cx.names.paths,
@@ -7375,9 +7426,12 @@ impl Ck<'_, '_> {
         }
         // The run-time loans, in the body as the checks left it, before
         // the places are rooted (`ref.excl.alias.loan`).
-        if let Some((sites, rows, transfers)) = self.run_loans.take()
-            && !errors
-        {
+        let loans = self.run_loans.take().filter(|_| !errors);
+        #[cfg(feature = "testing")]
+        if let Some(sink) = &mut self.replay {
+            sink.finish = finish_input(sink, body, &modes, loans.as_ref());
+        }
+        if let Some((sites, rows, transfers)) = loans {
             hd_tir::own::loans::place(body, &sites, &rows, &transfers)
                 .map_err(|e| NotImplemented::bug(Stage::Body, format!("loan placement: {e}")))?;
         }

@@ -89,7 +89,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "check",
         entry: "bin.check",
-        views: &["types", "unify", "solve", "tir-read"],
+        views: &["types", "unify", "solve", "tir-read", "tir-finish"],
         input: Input::Interfaces,
     },
     Stage {
@@ -566,10 +566,10 @@ fn run_stage(
             // from.
             if let Some(line) = rust
                 .as_deref()
-                .filter(|_| *view == "tir-read")
+                .filter(|_| matches!(*view, "tir-read" | "tir-finish"))
                 .and_then(|t| {
                     t.lines()
-                        .find(|l| *l == "malformed" || *l == "reencode differs")
+                        .find(|l| matches!(*l, "malformed" | "reencode differs" | "finish differs"))
                 })
             {
                 failures.push(format!(
@@ -1062,6 +1062,7 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             w.blob(&body.unify);
             w.blob(&body.solve);
             w.blob(&body.tir);
+            w.blob(&body.finish);
         }
         let path = dir.join(format!("{name}.bin"));
         std::fs::write(&path, &w.bytes).expect("write a check input");
@@ -1275,6 +1276,12 @@ fn check_view(view: &str, bundle: &[u8]) -> String {
         let calls = r.blob();
         let goals = r.blob();
         let tir = r.blob();
+        let finish = r.blob();
+        if view == "tir-finish" {
+            let _ = writeln!(out, "body {body} {}", finish.len());
+            tir_finish(finish, tir, &mut out);
+            continue;
+        }
         if view == "tir-read" {
             let _ = writeln!(out, "body {body} {}", tir.len());
             tir_read(tir, &mut out);
@@ -1342,6 +1349,77 @@ fn tir_read(bytes: &[u8], out: &mut String) {
         known: &known,
     };
     out.push_str(&hd_check::render(&names, &body, &|_, _| None));
+}
+
+/// The `tir-finish` view of one body, as `selfhost/src/tir/finish.hd`
+/// renders it: whether the checker's last steps, run again on the body it
+/// recorded before them (`hd_check`'s `finish_input`), give the finished
+/// body's bytes, then the read-mark verifier's findings on that body, and
+/// on it with each `copy` read a `move`, which breaks the rules in most
+/// bodies. Cost: the steps', and two walks of the marks.
+fn tir_finish(input: &[u8], finished: &[u8], out: &mut String) {
+    use hd_tir::ir::{CaptureMode, ReadMode, Tag, marks};
+    use hd_tir::own::loans::{Holder, Site, place};
+    if input.is_empty() || finished.is_empty() {
+        out.push_str("unrecorded\n");
+        return;
+    }
+    let pool = hd_types::InternPool::new();
+    let paths = hd_intern::PathTable::new();
+    let syms = paths.symbols();
+    let mut r = hd_base::wire::Reader::new(input);
+    let Some(mut b) = hd_tir::wire::read_body(r.blob(), &pool, &paths, &syms) else {
+        out.push_str("malformed\n");
+        return;
+    };
+    b.cap_mode = (0..r.count())
+        .map(|_| match r.u8() {
+            0 => CaptureMode::Copy,
+            1 => CaptureMode::Move,
+            _ => CaptureMode::Shared,
+        })
+        .collect();
+    let sites: Vec<Site> = (0..r.count())
+        .map(|_| Site {
+            at: r.u32(),
+            word: r.u32(),
+            activate: r.u32(),
+        })
+        .collect();
+    let rows: Vec<(Holder, u32)> = (0..r.count())
+        .map(|_| {
+            let local = r.u8() == 1;
+            let at = r.u32();
+            let holder = if local {
+                Holder::Local(at)
+            } else {
+                Holder::Value(at)
+            };
+            (holder, r.u32())
+        })
+        .collect();
+    let transfers = (0..r.count()).map(|_| r.u32()).collect();
+    place(&mut b, &sites, &rows, &transfers).expect("the loans the checker placed");
+    hd_tir::ir::root_places(&mut b, None, &mut hd_tir::ir::RootTables::default());
+    let same = hd_tir::wire::write_body(&b, &pool, &paths, &syms).is_ok_and(|w| w == finished);
+    let _ = writeln!(out, "finish {}", if same { "identical" } else { "differs" });
+    let mut findings = |b: &hd_tir::Body| {
+        let mut errs: Vec<(u32, String)> = marks::verify_marks(b, &mut |_| true)
+            .into_iter()
+            .map(|e| (e.inst, e.what))
+            .collect();
+        errs.sort();
+        for (inst, what) in errs {
+            let _ = writeln!(out, "marks {inst} {what}");
+        }
+    };
+    findings(&b);
+    for i in 0..b.len() {
+        if b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Copy as u32 {
+            b.data[i][1] = ReadMode::Move as u32;
+        }
+    }
+    findings(&b);
 }
 
 /// The wire row tags (`hd_types::wire`'s `tag`) of a type list and a row.
