@@ -15,6 +15,7 @@
 ## rebuild of each touched block record and one renumbering. Linear in the
 ## body.
 use std.testing.{assert, assert_equal}
+use pkg.opt.prove.facts.prim_op
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -265,7 +266,7 @@ impl Select:
             return local_read(b, m).is_some()
         if b.tags[i] != PRIM:
             return false
-        op := b.a[i]
+        op := prim_op(b, i)
         if op == P_ADD || op == P_SUB || op == P_MUL || op == P_SHL || op == P_SHR || op == P_NEG:
             return self.wraps
         (
@@ -308,7 +309,7 @@ impl Select:
                 return .None
         local := w & ~BARE_LOCAL
         ty := b.local_ty[usize(local)]
-        op := b.a[at]
+        op := prim_op(b, at)
         checked := op == P_ADD || op == P_SUB || op == P_MUL || op == P_SHL || op == P_SHR
         if !checked && op != P_BIT_AND && op != P_BIT_OR && op != P_BIT_XOR:
             return .None
@@ -368,7 +369,7 @@ impl Select:
                     ty := b.ty[usize(prim)]
                     let mut now = b.record(b.b[usize(prim)])
                     v := now[slot]
-                    e := identity(b, ty, b.a[usize(prim)], usize_bits)
+                    e := identity(b, ty, prim_op(b, usize(prim)), usize_bits)
                     args := if then: [c, v, e] else: [c, e, v]
                     select := push_prim(b, P_SELECT, &args, ty, prim)
                     now[slot] = select

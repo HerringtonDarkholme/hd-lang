@@ -1,7 +1,0 @@
-## A value known when the compiler runs (`hd_mono::defaults::Value`).
-
-## A scalar's bits, or a fieldless variant.
-@derive(Eq)
-pub enum Value:
-    Scalar(bits: u64)
-    Variant(tag: u32)

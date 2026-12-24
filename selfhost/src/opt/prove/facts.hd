@@ -871,9 +871,14 @@ impl Facts:
             else if tag == AND || tag == OR:
                 stack.push(b.b[i])
             else if tag == BLOCK:
-                for m in b.record(b.a[i]):
-                    if b.tags[usize(m)] != BLOCK:
-                        stack.push(m)
+                # The first member on top, so that a member past a failing
+                # one asks nothing.
+                at := usize(b.a[i]) + 1
+                let k = at + b.record_len(b.a[i])
+                while k > at:
+                    k -= 1
+                    if b.tags[usize(b.extra[k])] != BLOCK:
+                        stack.push(b.extra[k])
             else:
                 return false
         true

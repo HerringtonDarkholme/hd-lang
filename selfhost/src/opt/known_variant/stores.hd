@@ -295,4 +295,4 @@ pub fn kills(
             || op == I_TAG_MAP
         )
         return if none: 0 else: MEM
-    if tag == VECTOR && b.a[i] != V_STORE: 0 else: MEM
+    if tag == VECTOR && b.a[i] & 0x7FFF_FFFF != V_STORE: 0 else: MEM

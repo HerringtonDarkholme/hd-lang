@@ -2,7 +2,7 @@
 ## `hd_opt::control::contexts`. No value analysis lives here: the constant
 ## lattice comes from the caller; this proves that crossing the suffix
 ## after an instruction skips no effect.
-use pkg.opt.value.Value
+use pkg.mono.value.Value
 use pkg.tir.body.{Body, CONST_BIT, is_const, word}
 use pkg.tir.nest.Nest
 use pkg.tir.slots.{Operand, slots}

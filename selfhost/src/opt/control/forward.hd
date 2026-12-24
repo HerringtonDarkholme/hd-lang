@@ -11,7 +11,7 @@
 use std.testing.{assert, assert_equal}
 use pkg.opt.control.contexts.declaration
 use pkg.opt.control.returns.{escapes, merge, untouched}
-use pkg.opt.value.Value
+use pkg.mono.value.Value
 use pkg.tir.body.{Body, L_PARAM, Providers, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.labels.compact_labels

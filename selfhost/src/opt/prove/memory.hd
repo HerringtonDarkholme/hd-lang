@@ -149,7 +149,8 @@ pub fn writes_memory(p: &Facts, x: u32) -> bool:
             .Some(c) => p.cx.call_writes(&c)
             .None => true
     if tag == INTRINSIC:
-        op := b.a[i]
+        # Past the bit of a string index whose check a proof cleared.
+        op := b.a[i] & 0x7FFF_FFFF
         return (
             op != I_STR_INDEX
             && op != I_STR_EQ

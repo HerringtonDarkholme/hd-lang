@@ -1,0 +1,803 @@
+## The values a body's instructions are known to produce: a port of
+## `Values` and `Arms` of `hd_mono::defaults`. Pessimistic forward constant
+## propagation, the non-speculative half of SCCP (Wegman and Zadeck) that
+## rustc's MIR `ConstProp` and LLVM's `InstSimplify` also run.
+##
+## One pass in index order suffices because TIR is topological: an
+## instruction's operands and a block's members come before it. Where an
+## operand comes later, its value reads as unknown, which only loses a
+## fold. A value is a scalar or a fieldless variant, copied without
+## allocating or repeating an effect; knowing it never proves the
+## instruction that made it has no effects, so a fold keeps that
+## instruction.
+##
+## It follows inlined results (#1518): an inlined callee is a `Scope` over
+## a block its `return`s leave with `Break`s, so a block's value is the one
+## value its tail and every live `Break` to it agree on. A local stored
+## once, whole, and never lent mutably reads as the value stored.
+##
+## Cost: O(n + r) for n instructions and r record words, in three columns
+## per instruction, no recursion and no depth cutoff.
+use pkg.mono.lanes.{Lanes, Shape, prim, vector}
+use pkg.mono.scalar.{arithmetic, comparison, convert, integer_width, primitive}
+use pkg.mono.value.Value
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    READ_MOVE,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, buckets, local_in_place, local_read, params}
+use pkg.tir.stores.{FieldStores, field_stores}
+use pkg.tir.tag.{
+    AND,
+    AWAIT,
+    AWAIT_VALUE,
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    C_IDENTITY,
+    C_WEAKEN,
+    IF,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OR,
+    PRIM,
+    P_BIT_AND,
+    P_CONV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_NE,
+    P_NOT,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    VECTOR,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, POISON, STRING, VOID}
+
+## The lanes of a vector type, `.None` for any other: the backend's shape.
+pub type Shapes = fn(u32) -> Shape?
+
+## Erasure is permitted.
+pub let PURE: u8 = 1
+## The construction may be copied intact; its ownership effects stay.
+pub let LITERAL: u8 = 2
+
+let BOTH: u8 = 3
+
+let NO_VECTOR: (u32, u32) = (0xFFFFFFFF, 0)
+
+## Whether coercion `i` changes no bit of its value.
+pub fn transparent(b: &Body, i: usize) -> bool:
+    if b.record_len(b.b[i]) == 0:
+        return false
+    k := b.extra[usize(b.b[i]) + 1]
+    k == C_IDENTITY || k == C_WEAKEN
+
+## Whether variant construction `i` carries no value: no fields, or only
+## `void` ones (`.Ok(())`), which a match cannot read.
+pub fn no_payload(b: &Body, i: usize) -> bool:
+    at := usize(b.b[i]) + 1
+    for k in at..at + b.record_len(b.b[i]):
+        f := b.extra[k]
+        if f != NONE && b.value_ty(f) != .Some(VOID):
+            return false
+    true
+
+## What the pass may use besides the body.
+pub struct Facts:
+    ## Locals that hold a value on entry.
+    pub seeds: List[(u32, Value)] = []
+    ## The result of a `Call` its caller knows.
+    pub calls: (fn(usize) -> Value?)? = .None
+    ## Whether integer operators fold too, where exact.
+    pub arithmetic: bool = false
+    ## With shapes, `std.simd` operations fold lane by lane.
+    pub shapes: Shapes? = .None
+    pub wasm64: bool = false
+
+pub struct Values:
+    pub val: List[Value?]
+    # A pure decision's selected arm, or `NONE`.
+    decision: List[u32]
+    ## [`PURE`] and [`LITERAL`], per instruction.
+    pub pure: List[u8]
+    # With shapes: a known vector's range in `bytes`; an instruction that
+    # copies one shares its range.
+    vec: List[(u32, u32)]
+    bytes: List[u8]
+    # The variant every value of each instruction is, whatever its payload,
+    # or `NONE`: GHC's case of a known constructor (#3337).
+    tag: List[u32]
+    # Whether each instruction may finish, so control reaches what follows.
+    finishes: List[bool]
+    arms: Arms
+    # How often each local is written, counting a route that may write it
+    # anywhere as twice, and the value of a whole store.
+    writes: List[u32]
+    assigned: List[u32]
+    seeded: List[Value?]
+    ## Instructions, block members and switch cases visited: the counted
+    ## test's work.
+    pub work: usize
+
+## The values of `b`'s instructions when parameter `p` of each of
+## `defaults` holds its value; `.None` when no parameter `p` exists.
+pub fn values_at(b: &Body, defaults: &List[(u32, Value)], wasm64: bool) -> Values?:
+    ps := params(b)
+    let mut seeds: List[(u32, Value)] = List::with_capacity(defaults.len())
+    for (p, value) in defaults:
+        seeds.push((ps.get(usize(p))?, value))
+    .Some(values(b, &Facts { seeds, wasm64 }))
+
+pub fn values(b: &Body, facts: &Facts) -> Values:
+    n := b.len()
+    let (writes, assigned) = local_values(b)
+    let mut seeded: List[Value?] = List::filled(b.local_ty.len(), .None)
+    for (l, value) in &facts.seeds:
+        if writes[usize(l)] == 0 && b.local_flags[usize(l)] & L_CAPTURED_ASSIGNED == 0:
+            seeded[usize(l)] = .Some(value)
+    let mut out = Values {
+        val: List::filled(n, .None),
+        decision: List::filled(n, NONE),
+        pure: List::filled(n, 0),
+        vec: if facts.shapes.is_some(): List::filled(n, NO_VECTOR) else: [],
+        bytes: [],
+        tag: List::filled(n, NONE),
+        finishes: List::filled(n, true),
+        arms: arms(b),
+        writes,
+        assigned,
+        seeded,
+        work: 0,
+    }
+    # The `Break`s to each block, grouped by their target.
+    let mut targets: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] == BREAK:
+            targets[i] = b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+    breaks := buckets(n, &targets)
+    let fields: FieldStores? = if facts.arithmetic: .Some(field_stores(b)) else: .None
+    # A body with no closure captures nothing, whatever its checker flags
+    # say (a template's derived body).
+    unread := if b.sub_root.len() > 1: L_PARAM | L_CAPTURED_ASSIGNED else: L_PARAM
+    for i in 0..n:
+        out.step(b, i, facts, &fields, &breaks, unread)
+    out
+
+# Per local, its writes and the value of its one whole store. A store into
+# a field or payload writes it with no value of the whole local; a mutable
+# reference may write it anywhere, and so may a shared one that a call may
+# capture: a call with a result may give the referent's address back
+# (`address_of`), and a store through that address writes the local where
+# no row names it. This is LLVM's `CaptureTracking`: a `void` or `bool`
+# result cannot be the address.
+fn local_values(b: &Body) -> (List[u32], List[u32]):
+    let mut writes: List[u32] = List::filled(b.local_ty.len(), 0)
+    let mut assigned: List[u32] = List::filled(b.local_ty.len(), NONE)
+    # The local each reference value lends, through same-value coercions.
+    let mut lent: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        a := b.a[i]
+        w := b.b[i]
+        tag := b.tags[i]
+        if tag == STORE || tag == REF:
+            match local_in_place(b, a):
+                .Some(l) =>
+                    k := usize(l)
+                    if tag == REF:
+                        lent[i] = l
+                    if tag == STORE:
+                        writes[k] += 1
+                        assigned[k] = if view(b, a).whole(): w else: NONE
+                    else if w & REF_MUT != 0:
+                        writes[k] += 2
+                        assigned[k] = NONE
+                .None => pass
+        else if tag == COERCE:
+            if b.same_value_coercion(i) && !is_const(a) && usize(a) < i:
+                lent[i] = lent[usize(a)]
+        else if tag == CALL || tag == CALL_VALUE || tag == AWAIT || tag == AWAIT_VALUE:
+            t := b.ty[i]
+            if t == VOID || t == u32(BOOL) || t == NEVER:
+                continue
+            for arg in b.call_args(i):
+                l := if is_const(arg): NONE else: lent.get(usize(arg)).unwrap_or(NONE)
+                if l != NONE:
+                    writes[usize(l)] += 2
+                    assigned[usize(l)] = NONE
+    (writes, assigned)
+
+impl Values:
+    # Settles instruction `i`, after every one before it.
+    fn step(
+        &mut self,
+        b: &Body,
+        i: usize,
+        facts: &Facts,
+        fields: &(FieldStores?),
+        breaks: &Rows,
+        unread: u16,
+    ) -> void:
+        self.work += 1
+        a := b.a[i]
+        w := b.b[i]
+        tag := b.tags[i]
+        # What this instruction copies whole, or `NONE`.
+        let copied = NONE
+        let block_tag = NONE
+        let v: Value? = .None
+        if tag == BLOCK:
+            let (value, one) = self.block(b, i, breaks)
+            v = value
+            block_tag = one
+        else if tag == SCOPE:
+            self.finishes[i] = self.finishes_word(a)
+            copied = a
+            v = self.word(b, a)
+        else if tag == CALL:
+            match &facts.calls:
+                .Some(f) => v = f(i)
+                .None => pass
+        else if tag == READ:
+            match reaching(fields, i):
+                .Some(x) => v = self.word(b, x)
+                .None => v = self.read(b, i, unread)
+            copied = self.source(b, i, unread)
+        else if tag == NEW_VARIANT:
+            if no_payload(b, i):
+                v = .Some(.Variant(a))
+        else if tag == COERCE:
+            if transparent(b, i):
+                copied = a
+                v = self.word(b, a)
+        else if tag == PRIM:
+            v = self.primitive(b, i, facts)
+        else if tag == AND || tag == OR:
+            if b.ty[i] == u32(BOOL):
+                v = self.logic(b, i)
+        else if tag == IF || tag == MATCH:
+            v = self.decide(b, i)
+        else if tag == SWITCH_TAG || tag == SWITCH_INT:
+            selected := self.switched(b, i)
+            self.arms.chosen[i] = selected.unwrap_or(NONE)
+            self.finishes[i] = self.finishes_by(b, i, selected)
+            match selected:
+                .Some(k) => self.decision[i] = self.decision[usize(k)]
+                .None => pass
+        if tag == TO_ARM:
+            # A match arm's marker continues after its match.
+            self.finishes[i] = true
+        else if !decides(tag) && tag != BLOCK && tag != SCOPE:
+            self.finishes[i] = b.ty[i] != NEVER
+        match &facts.shapes:
+            .Some(shapes) =>
+                if v.is_none():
+                    if copied != NONE:
+                        self.vec[i] = self.vector(copied).unwrap_or(NO_VECTOR)
+                    else if tag == BLOCK:
+                        self.vec[i] = self.block_vector(b, i, breaks)
+                    else if tag == PRIM || tag == VECTOR:
+                        match self.lanes(b, i, shapes):
+                            .Some(.Scalar(bits)) => v = .Some(.Scalar(bits))
+                            .Some(.Vector(bytes)) =>
+                                self.vec[i] = (word(self.bytes.len()), word(bytes.len()))
+                                self.bytes.extend(bytes)
+                            .None => pass
+            .None => pass
+        self.val[i] = v
+        self.pure[i] = self.pure_at(b, i)
+        self.tag[i] = match v:
+            .Some(.Variant(t)) => t
+            .Some(.Scalar(_)) => NONE
+            .None =>
+                if tag == NEW_VARIANT:
+                    a
+                else if tag == READ:
+                    self.tag_of(reaching(fields, i).unwrap_or(copied))
+                else if tag == SCOPE || tag == COERCE:
+                    self.tag_of(copied)
+                else if tag == BLOCK:
+                    block_tag
+                else if tag == IF || tag == MATCH:
+                    self.tag_of(self.chosen(b, i).unwrap_or(NONE))
+                else:
+                    NONE
+
+    # The word whose value `Read` `i` copies whole, or `NONE`: the one
+    # whole store of its local, or an instruction's value (a match's
+    # scrutinee).
+    fn source(&self, b: &Body, i: usize, unread: u16) -> u32:
+        w := b.a[i]
+        if w & BARE_LOCAL != 0:
+            l := usize(w & ~BARE_LOCAL)
+            return if self.writes[l] == 1 && b.local_flags[l] & unread == 0:
+                self.assigned[l]
+            else:
+                NONE
+        p := view(b, w)
+        if !p.whole():
+            return NONE
+        match p.root:
+            .Value(r) => r
+            .Const(r) => r
+            _ => NONE
+
+    fn read(&self, b: &Body, i: usize, unread: u16) -> Value?:
+        match local_read(b, i):
+            .Some(l) =>
+                if self.seeded[usize(l)].is_some():
+                    return self.seeded[usize(l)]
+            .None => pass
+        self.word(b, self.source(b, i, unread))
+
+    # Block `i`'s value and the one variant its values all are, with its
+    # decision and whether it finishes.
+    fn block(&mut self, b: &Body, i: usize, breaks: &Rows) -> (Value?, u32):
+        self.decision[i] = self.block_arm(b, i)
+        # The first member that surely never finishes: the members after it
+        # and the tail never run, nor do the `Break`s in them, which come
+        # after it in TIR's order. A `?` on a known `.Err` is one.
+        let stop = NONE
+        first := usize(b.a[i]) + 1
+        for k in first..first + b.record_len(b.a[i]):
+            m := b.extra[k]
+            if b.tags[usize(m)] != BLOCK && !self.finishes[usize(m)]:
+                stop = m
+                break
+        tail := b.b[i]
+        let mut words: List[u32] = []
+        if tail != NONE && stop == NONE:
+            words.push(tail)
+        # A `Break` in an arm a decision rules out never runs.
+        let left = false
+        for k in breaks.from(i)..breaks.to(i):
+            j := breaks.items[k]
+            if j <= stop && self.arms.live(j, word(i)):
+                left = true
+                words.push(b.b[usize(j)])
+        # A block finishes when control falls out of it or a `Break` to it
+        # runs.
+        self.finishes[i] = left || (stop == NONE && self.finishes_word(tail))
+        self.agree(b, &words)
+
+    # The one value and the one variant that all of `words` have.
+    fn agree(&self, b: &Body, words: &List[u32]) -> (Value?, u32):
+        if words.is_empty():
+            return (.None, NONE)
+        let value = self.word(b, words[0])
+        let tag = self.tag_of(words[0])
+        for k in 1..words.len():
+            if value.is_none() && tag == NONE:
+                break
+            if value.is_some() && self.word(b, words[k]) != value:
+                value = .None
+            if tag != NONE && self.tag_of(words[k]) != tag:
+                tag = NONE
+        (value, tag)
+
+    fn finishes_word(&self, w: u32) -> bool:
+        is_const(w) || self.finishes[usize(w)]
+
+    # Whether decision `i` may finish: its settled arm may, and an
+    # unsettled one may unless its type is `never`.
+    fn finishes_by(&self, b: &Body, i: usize, chosen: u32?) -> bool:
+        match chosen:
+            .Some(k) => k == NONE || self.finishes.get(usize(k)).unwrap_or(true)
+            .None => b.ty[i] != NEVER
+
+    fn primitive(&self, b: &Body, i: usize, facts: &Facts) -> Value?:
+        op := b.a[i]
+        at := usize(b.b[i]) + 1
+        n := b.record_len(b.b[i])
+        if n == 1:
+            x := b.extra[at]
+            let .Some(.Scalar(bits)) = self.word(b, x) else:
+                return .None
+            if op == P_NOT:
+                return if b.ty[i] == u32(BOOL): .Some(.Scalar(if bits == 0: 1 else: 0)) else: .None
+            if op != P_CONV:
+                return .None
+            from := primitive(b.value_ty(x).unwrap_or(POISON))?
+            to := primitive(b.ty[i])?
+            return .Some(.Scalar(convert(from, to, bits, facts.wasm64)?))
+        if n != 2:
+            return .None
+        p := primitive(b.value_ty(b.extra[at]).unwrap_or(POISON))?
+        x := self.word(b, b.extra[at])
+        y := self.word(b, b.extra[at + 1])
+        match (x, y):
+            (.Some(.Scalar(l)), .Some(.Scalar(r))) =>
+                match comparison(op, p, l, r, facts.wasm64):
+                    .Some(bits) => return .Some(.Scalar(bits))
+                    .None => pass
+                if !facts.arithmetic:
+                    return .None
+                return .Some(.Scalar(arithmetic(op, p, l, r, facts.wasm64)?))
+            _ => pass
+        # Zero absorbs an integer product or bitwise and whatever the other
+        # operand holds, as InstCombine folds `mul x, 0`: a size times a
+        # count of 0 is 0 bytes before the backend knows the size. The
+        # operand's row stays when it is not pure.
+        let zero: Value? = .Some(.Scalar(0))
+        absorbs := (op == P_MUL || op == P_BIT_AND) && (x == zero || y == zero)
+        if facts.arithmetic && absorbs && integer_width(p, facts.wasm64) != 0: zero else: .None
+
+    # `&&` and `||`, as Kleene's strong three-valued operators: an unknown
+    # left operand leaves a right one that decides alone.
+    fn logic(&self, b: &Body, i: usize) -> Value?:
+        let stop: u64 = if b.tags[i] == AND: 0 else: 1
+        right := self.word(b, b.b[i])
+        match self.word(b, b.a[i]):
+            .Some(.Scalar(bits)) =>
+                let held: u64 = if bits != 0: 1 else: 0
+                if held == stop: .Some(.Scalar(stop)) else: right
+            .Some(.Variant(_)) => .None
+            .None =>
+                match right:
+                    .Some(.Scalar(bits)) =>
+                        let held: u64 = if bits != 0: 1 else: 0
+                        if held == stop: .Some(.Scalar(stop)) else: .None
+                    _ => .None
+
+    # An `If` or a `Match`: the arm its operand decides, else the one value
+    # its every arm makes.
+    fn decide(&mut self, b: &Body, i: usize) -> Value?:
+        chosen := self.chosen(b, i)
+        self.arms.chosen[i] = chosen.unwrap_or(NONE)
+        self.finishes[i] = self.finishes_by(b, i, chosen)
+        match chosen:
+            # A scalar-pattern decision can be an `If` chain as well as a
+            # switch, whose block may end in the enclosing match's marker.
+            .Some(k) =>
+                self.decision[i] = self.decision[usize(k)]
+                self.word(b, k)
+            .None =>
+                let skip: usize = if b.tags[i] == MATCH: 1 else: 0
+                at := usize(b.b[i]) + 1
+                n := b.record_len(b.b[i])
+                if n < skip + 2:
+                    return .None
+                let value: Value? = .None
+                for k in at + skip..at + n:
+                    if b.extra[k] == NONE:
+                        return .None
+                    x := self.word(b, b.extra[k])
+                    if x.is_none() || (value.is_some() && x != value):
+                        return .None
+                    value = x
+                value
+
+    ## The block decision `i` (an `If` on a `bool` or a `Match`) runs, where
+    ## its operand's value decides it.
+    pub fn chosen(&self, b: &Body, i: usize) -> u32?:
+        at := usize(b.b[i]) + 1
+        n := b.record_len(b.b[i])
+        k := if b.tags[i] == MATCH:
+            arm := self.decision[usize(b.extra[at])]
+            if arm == NONE:
+                return .None
+            usize(arm) + 1
+        else if b.tags[i] == IF:
+            self.taken(b, i)?
+        else:
+            return .None
+        if k < n && b.extra[at + k] != NONE: .Some(b.extra[at + k]) else: .None
+
+    ## The arm `If` `i` on a `bool` runs, 0 or 1; the arm may be absent.
+    pub fn taken(&self, b: &Body, i: usize) -> usize?:
+        a := b.a[i]
+        if b.value_ty(a) != .Some(u32(BOOL)):
+            return .None
+        match self.word(b, a):
+            .Some(.Scalar(bits)) =>
+                .Some(if bits == 0: 1 else: 0)
+            _ => .None
+
+    ## The block switch `i` runs, where its operand's value decides it. A
+    ## switch of no cases runs its default, whatever its operand.
+    pub fn switched(&mut self, b: &Body, i: usize) -> u32?:
+        at := usize(b.b[i]) + 1
+        n := b.record_len(b.b[i])
+        if n == 0:
+            return .None
+        let block = b.extra[at + n - 1]
+        if n > 1:
+            let key = self.tag_of(b.a[i])
+            if b.tags[i] == SWITCH_INT:
+                let .Some(.Scalar(bits)) = self.word(b, b.a[i]) else:
+                    return .None
+                key = u32(bits & 0xFFFFFFFF)
+            else if key == NONE:
+                return .None
+            for k in 0..(n - 1) / 2:
+                self.work += 1
+                if b.extra[at + 2 * k] == key:
+                    block = b.extra[at + 2 * k + 1]
+                    break
+        if block == NONE: .None else: .Some(block)
+
+    # The arm a block's marker or its last decision selects, after its
+    # members: each block-member edge is read once, and each switch reads
+    # its already computed successor.
+    fn block_arm(&mut self, b: &Body, block: usize) -> u32:
+        first := usize(b.a[block]) + 1
+        for k in first..first + b.record_len(b.a[block]):
+            self.work += 1
+            i := usize(b.extra[k])
+            tag := b.tags[i]
+            if tag == BLOCK || tag == READ && self.val[i].is_some():
+                continue
+            if tag == TO_ARM:
+                return b.a[i]
+            if tag == IF || tag == SWITCH_TAG || tag == SWITCH_INT:
+                return self.decision[i]
+            # Scalar folding can leave pure operations and identity
+            # coercions before a switch or arm marker; a known but effectful
+            # call still changes the decision.
+            if self.pure[i] & PURE == 0:
+                return NONE
+        NONE
+
+    ## The value of operand word `w`: a constant's, or an instruction's.
+    pub fn word(&self, b: &Body, w: u32) -> Value?:
+        if w == NONE:
+            return .None
+        if is_const(w):
+            let (t, bits) = b.consts.get(usize(w & ~CONST_BIT))?
+            return if t == u32(STRING): .None else: .Some(.Scalar(bits))
+        self.val.get(usize(w)).unwrap_or(.None)
+
+    ## The variant word `w`'s value is, or `NONE`.
+    pub fn tag_of(&self, w: u32) -> u32:
+        if is_const(w): NONE else: self.tag.get(usize(w)).unwrap_or(NONE)
+
+    # The known vector of word `w`, as its range in `bytes`.
+    fn vector(&self, w: u32) -> (u32, u32)?:
+        if is_const(w):
+            return .None
+        let r = self.vec.get(usize(w))?
+        if r._0 == NONE: .None else: .Some(r)
+
+    ## Whether instruction `i`'s vector value is known.
+    pub fn has_vector(&self, i: usize) -> bool:
+        self.vector(word(i)).is_some()
+
+    ## The bytes of word `w`'s known vector.
+    pub fn vector_bytes(&self, w: u32) -> List[u8]?:
+        let (at, len) = self.vector(w)?
+        .Some(self.bytes.slice(usize(at), usize(at + len)))
+
+    # The one vector a block's tail and every live `Break` to it have.
+    fn block_vector(&mut self, b: &Body, i: usize, breaks: &Rows) -> (u32, u32):
+        let mut words: List[u32] = []
+        if b.b[i] != NONE:
+            words.push(b.b[i])
+        for k in breaks.from(i)..breaks.to(i):
+            j := breaks.items[k]
+            if self.arms.live(j, word(i)):
+                words.push(b.b[usize(j)])
+        let out = NO_VECTOR
+        for w in &words:
+            let .Some(r) = self.vector(*w) else:
+                return NO_VECTOR
+            if out._0 != NONE && !self.same_bytes(out, r):
+                return NO_VECTOR
+            out = r
+        out
+
+    fn same_bytes(&self, x: (u32, u32), y: (u32, u32)) -> bool:
+        if x == y:
+            return true
+        if x._1 != y._1:
+            return false
+        for k in 0..usize(x._1):
+            if self.bytes[usize(x._0) + k] != self.bytes[usize(y._0) + k]:
+                return false
+        true
+
+    # `Prim` or `Vector` `i` on known operands, lane by lane; a `Prim` only
+    # on vectors.
+    fn lanes(&self, b: &Body, i: usize, shapes: Shapes) -> Lanes?:
+        op := b.a[i]
+        words := b.record(b.b[i])
+        let mut args: List[Lanes] = List::with_capacity(words.len())
+        for w in &words:
+            match self.vector_bytes(*w):
+                .Some(bytes) => args.push(.Vector(bytes))
+                .None =>
+                    let .Some(.Scalar(bits)) = self.word(b, *w) else:
+                        return .None
+                    args.push(.Scalar(bits))
+        if b.tags[i] == PRIM:
+            if words.is_empty():
+                return .None
+            first := shapes(b.value_ty(words[0]).unwrap_or(POISON))?
+            result := shapes(b.ty[i])?
+            return .Some(.Vector(prim(op, &first, &result, &args)?))
+        let operands: List[Shape?] = [for w in &words => shapes(b.value_ty(*w).unwrap_or(POISON))]
+        vector(op, shapes(b.ty[i]), &operands, &args)
+
+    ## Whether instruction `i`'s scalar or vector value is known.
+    pub fn known(&self, i: usize) -> bool:
+        self.val[i].is_some() || self.has_vector(i)
+
+    fn pure_word(&self, w: u32) -> u8:
+        if is_const(w): BOTH else: self.pure[usize(w)]
+
+    # The flags every word of record `at` has.
+    fn pure_record(&self, b: &Body, at: u32) -> u8:
+        let p = BOTH
+        first := usize(at) + 1
+        for k in first..first + b.record_len(at):
+            p = p & self.pure_word(b.extra[k])
+        p
+
+    # Erasure and copy flags from operands.
+    fn pure_at(&self, b: &Body, i: usize) -> u8:
+        a := b.a[i]
+        w := b.b[i]
+        tag := b.tags[i]
+        if tag == BLOCK:
+            let p = self.pure_word(w)
+            first := usize(a) + 1
+            for k in first..first + b.record_len(a):
+                m := usize(b.extra[k])
+                if b.tags[m] == BLOCK:
+                    continue
+                own := b.tags[m] == BREAK && b.label_inst.get(usize(b.a[m])) == .Some(word(i))
+                p = p & (if own: self.pure_word(b.b[m]) else: self.pure[m])
+            return p
+        if tag == SCOPE:
+            return if b.record_len(w) == 0: self.pure_word(a) else: 0
+        if tag == READ:
+            if a & BARE_LOCAL != 0:
+                return if self.val[i].is_some(): BOTH else: PURE
+            if w == READ_MOVE:
+                return 0
+            # A read through fields and references, which cannot fail and
+            # writes nothing, goes when nothing uses it: a load from a
+            # valid pointer is trivially dead (LLVM's
+            # `isInstructionTriviallyDead`).
+            p := view(b, a)
+            for k in p.from..p.to:
+                kind := b.extra[k] & PROJ_KIND
+                if kind != PROJ_FIELD && kind != PROJ_DEREF:
+                    return 0
+            return match p.root:
+                .Local(_) => PURE
+                .Value(v) => PURE & self.pure_word(v)
+                .Const(_) => PURE
+                _ => 0
+        if tag == NEW_VARIANT && no_payload(b, i):
+            return BOTH
+        if tag == NEW_STRUCT || tag == NEW_VARIANT:
+            return LITERAL & self.pure_record(b, w)
+        if tag == NEW_TUPLE:
+            return LITERAL & self.pure_word(a) & self.pure_record(b, w)
+        if tag == COERCE:
+            return if transparent(b, i): self.pure_word(a) else: 0
+        if tag == PRIM:
+            return if total_primitive(a) || self.known(i): self.pure_record(b, w) else: 0
+        if tag == VECTOR:
+            return if self.known(i): self.pure_record(b, w) else: 0
+        if tag == AND || tag == OR: self.pure_word(a) & self.pure_word(w) else: 0
+
+# The stored value that reaches copy read `i`, where fields are tracked.
+fn reaching(fields: &(FieldStores?), i: usize) -> u32?:
+    match fields:
+        .Some(f) => f.reaching(i)
+        .None => .None
+
+fn decides(tag: u8) -> bool:
+    tag == IF || tag == MATCH || tag == SWITCH_TAG || tag == SWITCH_INT
+
+# Only total operations: checked arithmetic keeps its possible panic.
+fn total_primitive(op: u32) -> bool:
+    (
+        op == P_NOT
+        || op == P_CONV
+        || op == P_EQ
+        || op == P_NE
+        || op == P_LT
+        || op == P_LE
+        || op == P_GT
+        || op == P_GE
+    )
+
+# Which arms the decisions seen so far rule out: the executable-edge half
+# of SCCP for the one question a block's value asks, whether a `Break` to
+# it can run. A decision comes before the block that holds it, so by the
+# time a block reads its `Break`s, every decision between them is settled.
+# The walk up from a `Break` keeps union-find's path compression, so all
+# walks together cost near O(n).
+struct Arms:
+    # Per instruction, the block that lists it, or `NONE`.
+    parent: List[u32]
+    # Per arm block, its decision, or `NONE`.
+    decision: List[u32]
+    # Per decision, the arm block it runs, once settled, or `NONE`.
+    chosen: List[u32]
+    # Per block, an enclosing block such that every block strictly between
+    # them is live, or `NONE` for the parent.
+    jump: List[u32]
+    # The blocks of the walk in progress.
+    seen: List[u32]
+
+fn arms(b: &Body) -> Arms:
+    n := b.len()
+    let mut parent: List[u32] = List::filled(n, NONE)
+    let mut decision: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == BLOCK:
+            first := usize(b.a[i]) + 1
+            for k in first..first + b.record_len(b.a[i]):
+                m := usize(b.extra[k])
+                if m < n:
+                    parent[m] = word(i)
+        if !decides(tag):
+            continue
+        first := usize(b.b[i]) + 1
+        len := b.record_len(b.b[i])
+        # A switch's odd record words and its final default are successors;
+        # an `If` or `Match` lists blocks directly.
+        switch := tag == SWITCH_TAG || tag == SWITCH_INT
+        for j in 0..len:
+            k := usize(b.extra[first + j])
+            if (!switch || j % 2 == 1 || j + 1 == len) && k < n:
+                decision[k] = word(i)
+    Arms { parent, decision, chosen: List::filled(n, NONE), jump: List::filled(n, NONE), seen: [] }
+
+impl Arms:
+    # The block enclosing `x`: the block that lists it, or for an arm
+    # listed by none, the one that lists its decision.
+    fn up(&self, x: u32) -> u32:
+        p := self.parent[usize(x)]
+        if p != NONE:
+            return p
+        d := self.decision[usize(x)]
+        if d == NONE: NONE else: self.parent[usize(d)]
+
+    # Whether `Break` `k` can run as far as its target block `t`: no block
+    # between them is an arm its settled decision does not run.
+    fn live(&mut self, k: u32, t: u32) -> bool:
+        self.seen.clear()
+        let x = self.up(k)
+        let alive = true
+        while x != NONE && x < t:
+            d := self.decision[usize(x)]
+            if d != NONE:
+                c := self.chosen[usize(d)]
+                if c != NONE && c != x:
+                    alive = false
+                    break
+            self.seen.push(x)
+            j := self.jump[usize(x)]
+            x = if j == NONE: self.up(x) else: j
+        for s in &self.seen:
+            self.jump[usize(*s)] = x
+        alive

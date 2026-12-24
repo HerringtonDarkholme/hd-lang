@@ -4,7 +4,7 @@
 ## same `If` and `Match` arms and their effects still run. Each region is
 ## committed only at the scope owning its common exit.
 use pkg.opt.control.contexts.{Contexts, compute, declaration}
-use pkg.opt.value.Value
+use pkg.mono.value.Value
 use pkg.tir.body.{Body, CHECKED, is_const, word}
 use pkg.tir.labels.compact_labels
 use pkg.tir.nest.{Nest, nest}

@@ -1,6 +1,8 @@
 ## The optimizer's ports on recorded passes (`pkg.bin.passes`). Each asks
 ## the recording what the Rust pass asked its environment, under the names
 ## `hd_tir::replay` gives.
+use pkg.mono.folds.known_values
+use pkg.opt.control.forward as control
 use pkg.opt.known_ctor.mapping
 use pkg.opt.known_ctor.thread
 use pkg.opt.known_variant.run as known_variant
@@ -29,6 +31,7 @@ pub fn ported(name: string) -> Port?:
         "known_variant" => .Some(run_known_variant)
         "known_variant_given" => .Some(run_known_variant_given)
         "prove" => .Some(run_prove)
+        "control" => .Some(run_control)
         _ => .None
 
 fn flag(yes: bool) -> List[u32]:
@@ -94,7 +97,7 @@ fn run_sroa(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
                 .Ref(inner, mutable, false) => refs[*t] = (inner, mutable)
                 _ => pass
     types := Asked { a: r.answers, refs }
-    let mode: ColdSpill = if spill == 0: .Off else: .On
+    let mode: ColdSpill = if spill == 0: .Off else if spill == 1: .On else: .LowPressure
     outcome(split(b, &types, mode))
 
 fn run_map_returns(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
@@ -117,7 +120,8 @@ fn run_known_variant(r: &mut Recording, b: &mut Body) -> Result[List[u32], strin
     access := fn(c: &Callee) -> Check?: check(of_callee(a, "access", c))
     .Ok(flag(known_variant.run(b, writes, access, u32(r.width))))
 
-fn check(mut got: Answer) -> Check?:
+fn check(given: Answer) -> Check?:
+    let mut got = given
     if !got.some():
         return .None
     match got.word():
@@ -213,3 +217,7 @@ fn run_prove(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     match prove.run(b, box(Proof { a: r.answers, bits: u32(r.width) }), release):
         .Ok(_) => .Ok([1])
         .Err(why) => .Err("the port failed: $why")
+
+fn run_control(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    wide := r.width == 64
+    outcome(control.run(b, fn(x: &Body): known_values(x, wide)))
