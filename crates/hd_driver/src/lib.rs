@@ -6048,6 +6048,21 @@ impl Run<'_> {
         let sections = [
             &blob, &dsec, &asec, &psec, &lsec, &usec, &hsec, &msec, &docs, &tsec,
         ];
+        let traced = self.resolve_traces.is_some().then(|| {
+            [
+                ("reads", encode_reads(&reads)),
+                ("diags", dsec.clone()),
+                ("private", psec.clone()),
+                ("loops", lsec.clone()),
+                ("uses", usec.clone()),
+                ("mentions", msec.clone()),
+                ("items", blob.clone()),
+                ("hidden", hsec.clone()),
+                ("transitive", tsec.clone()),
+                ("anchors", asec.clone()),
+                ("docs", docs.clone()),
+            ]
+        });
         // The source set's record is published when the run finishes.
         if !broken {
             self.rows
@@ -6094,6 +6109,20 @@ impl Run<'_> {
         iface.visible_hash = transitive;
         iface.value_units = value_units;
         iface.set_broken(&names, out.broken_names, &mentions);
+        if let (Some(traces), Some(traced)) = (&self.resolve_traces, &traced)
+            && let Some(trace) = lock(traces).iter_mut().rev().find(|t| t.unit == unit.path)
+        {
+            let sections: Vec<(&str, &[u8])> =
+                traced.iter().map(|(n, b)| (*n, b.as_slice())).collect();
+            let ranks: Vec<(String, u32)> = mentions
+                .iter()
+                .filter_map(|(path, _)| {
+                    let id = self.table.units.iter().find(|u| u.path == *path)?.id;
+                    Some((path.clone(), id.raw()))
+                })
+                .collect();
+            trace.set_iface(&sections, &iface, &ranks);
+        }
         lock(&self.diags).append(&diags);
         self.note_iface(&unit.path, &iface, true);
         self.report_lock().ok(Stage::UnitIface);

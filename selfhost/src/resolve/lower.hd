@@ -1,0 +1,2200 @@
+## Written types lowered to pool types: names, arguments, aliases, rows,
+## lifetimes and generic parameter lists, as
+## `crates/hd_resolve/src/written.rs` and the type half of
+## `crates/hd_resolve/src/lower.rs`.
+##
+## rustc splits this between late resolution and `HirTyLowerer`; as in Go's
+## types2 `typexpr.go`, one walk here resolves a name, lowers its
+## arguments by the kind of each slot and applies the constructor. Where
+## the Rust code takes a `Scope` trait shared with body lowering, these
+## functions take the header's [`Lower`]; the walk recurses per written
+## type nesting, which the parser bounds (`grammar.limit.nesting`).
+##
+## Cost: each function is linear in its written names and arguments, plus
+## one probe per name; a walk over a lowered type visits each distinct
+## node once.
+use pkg.resolve.assoc.{
+    TraitUse, TraitView, assoc_decls, bound_clashes, clash_message, incomplete_message,
+    resolve_bindings, with_super_bindings,
+}
+use pkg.resolve.const_eval.const_argument
+use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
+use pkg.resolve.hints.numeric_type_hint
+use pkg.resolve.item.{AliasUse, Generic, ResultPath}
+use pkg.resolve.known.PRELUDE
+use pkg.resolve.names.Names
+use pkg.resolve.resolver.{export_failure, hidden_prefix}
+use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
+use pkg.resolve.show.show_ty
+use pkg.resolve.src.{Span, is_type}
+use pkg.resolve.state.{
+    AliasBody, ConstEntry, FN_PARAMS, GENERIC_PARAMS, Lower, NameEntry, Param, RowEntry,
+    STATIC_LIFETIME, Slot, TyParam, param_named, prim_of,
+}
+use pkg.resolve.suggest.{best_of, did_you_mean, near}
+use pkg.syntax.kind.{
+    ASSOCIATED_TYPE_BINDING, BLOCK, BOUND_LIST, CONST_ARGUMENT, CONST_PARAMETER, CONTEXT_TYPE,
+    DYN_TYPE, ENUM_DECL, FN_DECL, FUNCTION_TYPE, GENERIC_PARAMETER, IMPL_DECL, IMPL_TYPE,
+    LIFETIME_PARAMETER, NAMED_TYPE, OPTIONAL_TYPE, PAREN_TYPE, PROJECTION_TYPE, REF_TYPE,
+    REQUIREMENT_ROW, REST_TYPE, ROOT, STRUCT_DECL, TRAIT_DECL, TUPLE_TYPE, TYPE_ARGUMENT_LIST,
+    TYPE_DECL, TYPE_DEFAULT, UNION_TYPE,
+}
+use pkg.syntax.token.{
+    ARROW, BANG, DOLLAR, DOT, EQ, IDENT, KW_MUT, KW_SELF_TYPE, LIFETIME, MINUS, PLUS, RAW_IDENT,
+    STAR,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{
+    AdtId, EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, POISON, PRIMS, PRIM_NAMES, REST, RowData,
+    RowParam, TUPLE, TyData, VOID, is_float, sum,
+}
+use std.mem.replace
+
+let ONLY_THROUGH: string = "a local impl names an enclosing parameter only through its local target or trait"
+
+## What a written name must denote at its position.
+pub let AS_TYPE: u8 = 0
+pub let AS_REFERENT: u8 = 1
+pub let AS_TRAIT: u8 = 2
+
+## A path's identifier segments, each with its token.
+pub type Segs = List[(string, u32)]
+
+pub fn segments(l: &Lower, n: usize) -> Segs:
+    let mut out: Segs = []
+    for t in l.src.direct_tokens(n):
+        match l.src.tkind(t):
+            .Some(k) =>
+                if k == IDENT || k == RAW_IDENT || k == KW_SELF_TYPE:
+                    out.push((l.src.text(t), t))
+            .None => pass
+    out
+
+## What a path reaches: a declaration, nothing, or nothing already
+## reported.
+pub enum Found:
+    Item(def: u32, kind: u8)
+    Missing
+    Reported
+
+# What a written name stands for, before its arguments.
+enum NameOf:
+    # A type parameter, a primitive, `void` or `never`.
+    Ty(t: u32)
+    SelfTy(t: u32)
+    Item(def: u32, kind: u8)
+    # Reported, or bound by a failed `use`.
+    Poison
+
+## The written arguments of a named type, position by position.
+pub struct Args:
+    pub tys: List[u32] = []
+    ## Associated-type bindings (`dyn Supplier[Item = i32]`).
+    pub bindings: List[(u32, u32)] = []
+    pub row: u32? = .None
+
+## The trait a trait-value type names.
+pub fn trait_of(l: &Lower, t: u32) -> u32?:
+    match l.names.pool.trait_value(t):
+        .Some((def, _)) => .Some(def)
+        .None => .None
+
+# `never`, `void` or the primitive a written name is (`types.prim.set`).
+fn builtin_ty(name: string) -> u32?:
+    if name == "never":
+        return .Some(NEVER)
+    if name == "void":
+        return .Some(VOID)
+    for p in 0..PRIMS:
+        if PRIM_NAMES[usize(p)] == name:
+            return .Some(u32(p))
+    .None
+
+# --- Paths ---
+
+## The declaration a (possibly qualified) name reaches.
+pub fn find_path(l: &mut Lower, segs: &Segs, span: Span) -> Found:
+    if segs.is_empty():
+        return .Missing
+    let (first, token) = segs[0]
+    sym := l.sym(token)
+    missing := segs.len() == 1
+    if l.is_poisoned(sym):
+        return if missing: .Missing else: .Reported
+    if missing:
+        # A local declaration in scope here shadows the module's names.
+        match l.locals.at(sym, l.at):
+            .Some((def, kind)) => return .Item(def, kind)
+            .None => pass
+        return match l.scope_def(first):
+            .Some(d) =>
+                match l.u.kind_of(d):
+                    .Some(k) => .Item(d, k)
+                    .None => .Missing
+            .None => .Missing
+    let module = ""
+    match l.scope.lookup(first):
+        .Some(b) =>
+            if b.kind == MODULE_BINDING && usize(b.value) < l.scope.modules.len():
+                module = l.scope.modules[usize(b.value)]
+        .None => pass
+    if module.is_empty():
+        l.error("unknown-name", span, "`$first` is not defined")
+        return .Reported
+    # A `use` of a module brings in that module alone, not its children
+    # (`module.path.no-child-import`, `module.path.no-std-child-import`);
+    # only a root module's name leads to them.
+    if segs.len() > 2 && module.contains("."):
+        l.error(
+            "unknown-import",
+            span,
+            "`$first` does not bring in the child modules of `$module`",
+        )
+        return .Reported
+    let mut path: List[string] = [for s in module.split(".") => s]
+    for k in 1..segs.len() - 1:
+        module += "." + segs[k]._0
+        path.push(segs[k]._0)
+    # A root's name leads to its nested modules only where a use could
+    # name them (`module.vis.parent`).
+    if segs.len() > 2:
+        match hidden_prefix(l.u.r, l.module, &path):
+            .Some(k) =>
+                let mut written: List[string] = []
+                for i in 0..segs.len():
+                    if i < k:
+                        written.push(segs[i]._0)
+                hidden := written.join(".")
+                _ := written.pop()
+                parent := written.join(".")
+                l.error(
+                    "private-module",
+                    span,
+                    "`$hidden` is a child module of `$parent`, which does not re-export it, so only `$parent` and the modules below it may use it",
+                )
+            .None => pass
+    last := segs[segs.len() - 1]._0
+    match l.u.export(module, last):
+        .Found(def, kind) => .Item(def, kind)
+        .Failed(code) =>
+            if code == "re-export-loop":
+                l.u.r.report_loop(&mut l.diags, span, module, last)
+            else if code != "syntax-error":
+                l.error(code, span, export_failure(code, last, module))
+            .Reported
+
+# The trait a name `found` reaches where a trait goes: reported when it
+# reaches nothing or no trait. `aliases` lets an alias through, for a row
+# alias where a row key goes.
+fn trait_found(l: &mut Lower, segs: &Segs, span: Span, found: Found, aliases: bool) -> (u32, u8)?:
+    name := if segs.is_empty(): "" else: segs[segs.len() - 1]._0
+    match found:
+        .Reported => .None
+        .Missing =>
+            if segs.len() == 1:
+                sym := l.sym(segs[0]._1)
+                if l.is_outer(sym):
+                    outer_not_taken(l, name, span)
+                    return .None
+                hint := l.import_hint(name)
+                l.error("unknown-trait", span, "no trait named `$name`${hint.text}")
+                hint.add_fix(l.src, &mut l.diags)
+            .None
+        .Item(def, kind) =>
+            if kind != TRAIT && !(aliases && kind == ALIAS):
+                l.error("unknown-trait", span, "no trait named `$name`: not a trait")
+                return .None
+            .Some((def, kind))
+
+# `names.local-type.refs.impl`: `name`, a parameter around a local impl,
+# is one the impl does not take.
+fn outer_not_taken(l: &mut Lower, name: string, span: Span) -> void:
+    l.error(
+        "local-impl-outer-parameter",
+        span,
+        "`$name` is an enclosing parameter this local impl does not take; $ONLY_THROUGH",
+    )
+
+# --- Names and arguments ---
+
+# The name a written type reaches in a type position. A parameter or
+# builtin that takes no arguments reports only that, before any argument
+# is lowered (`types.generic.too-long`).
+fn head(l: &mut Lower, n: usize, segs: &Segs) -> NameOf:
+    span := l.src.span(n)
+    if segs.is_empty():
+        return .Poison
+    let (first, ft) = segs[0]
+    sym := l.sym(ft)
+    if segs.len() == 1:
+        let found: NameOf? = .None
+        if l.src.tkind(ft) == .Some(KW_SELF_TYPE):
+            let self_ty = l.gn.self_ty
+            if self_ty.is_none():
+                self_ty = outer_self_ty(l)
+            let .Some(t) = self_ty else:
+                # `Self` outside a trait or impl body names nothing
+                # (`names.self-type.outside`).
+                l.error(
+                    "unknown-type",
+                    span,
+                    "no type named `Self` here: `Self` names the implementing type inside a trait or impl",
+                )
+                return .Poison
+            found = .Some(.SelfTy(t))
+        else:
+            match param_named(l, sym):
+                .Some(.Type(t)) => found = .Some(.Ty(t))
+                .Some(.Row) =>
+                    l.error(
+                        "generic-kind-mismatch",
+                        span,
+                        "`$first` is a row parameter, not a type: write it in a row after `\$`, as in `\$ $first`",
+                    )
+                    return .Poison
+                .Some(.Const(_, _, _)) =>
+                    # `types.generic.const.type-position`: only a const
+                    # slot.
+                    l.error(
+                        "generic-kind-mismatch",
+                        span,
+                        "`$first` is a const parameter, not a type: write it in a const generic argument",
+                    )
+                    return .Poison
+                .None =>
+                    match builtin_ty(first):
+                        .Some(t) => found = .Some(.Ty(t))
+                        .None => pass
+        # It declares no parameters: any argument list is too long
+        # (`types.generic.too-long`).
+        match found:
+            .Some(name) =>
+                if l.src.child(n, TYPE_ARGUMENT_LIST).is_none():
+                    return name
+                l.error("argument-count", span, "`$first` takes no type arguments")
+                return .Poison
+            .None => pass
+    if l.is_poisoned(sym):
+        return .Poison
+    match find_path(l, segs, span):
+        .Item(def, kind) => return .Item(def, kind)
+        .Reported => return .Poison
+        .Missing => pass
+    if segs.len() != 1:
+        return .Poison
+    # A local declaration takes the parameters around it, and a local impl
+    # those its local target or trait takes (`names.local-type.refs`).
+    if l.is_outer(sym):
+        outer_not_taken(l, first, span)
+        return .Poison
+    hint := l.import_hint(first)
+    let best: string? = .None
+    let numeric = ""
+    if hint.text.is_empty():
+        best = type_typo(l, first)
+        numeric = numeric_type_hint(first)
+    l.error(
+        "unknown-type",
+        span,
+        "no type named `$first`${hint.text}${did_you_mean(best)}$numeric",
+    )
+    hint.add_fix(l.src, &mut l.diags)
+    match best:
+        .Some(b) => l.diags.add_fix("write `$b`", true, l.src.token_span(ft), b)
+        .None => pass
+    .Poison
+
+# The type a misspelt `name` most likely meant (#2332): a struct, enum,
+# alias or newtype in scope, a type parameter, or a builtin type. A near
+# candidate is looked up in the scope, which notes it (#248). One pass
+# over the names in scope, on an error only.
+fn type_typo(l: &mut Lower, name: string) -> string?:
+    let mut params: Map[string, bool] = {}
+    for p in &l.gn.tys.items:
+        params[l.names.text(p.name)] = true
+    let mut candidates: List[string] = []
+    for (p, _) in &params:
+        candidates.push(*p)
+    candidates.extend(l.scope.name.clone())
+    for i in &l.locals.items:
+        if i.lo <= l.at && l.at < i.hi:
+            candidates.push(l.names.text(i.name))
+    candidates.push("never")
+    candidates.push("void")
+    candidates.extend(PRIM_NAMES.clone())
+    ranked := near(name, &candidates)
+    let mut accepted: List[bool] = []
+    for (_, c) in &ranked:
+        accepted.push(names_type(l, c) || params.contains_key(&c) || builtin_ty(c).is_some())
+    best_of(&ranked, &accepted)
+
+# Whether `name` reaches a struct, enum, alias or newtype here.
+fn names_type(l: &mut Lower, name: string) -> bool:
+    let kind: u8? = match l.locals.at(l.names.sym(name), l.at):
+        .Some((_, k)) => .Some(k)
+        .None =>
+            match l.scope_def(name):
+                .Some(d) => l.u.kind_of(d)
+                .None => .None
+    kind == .Some(STRUCT) || kind == .Some(ENUM) || kind == .Some(ALIAS) || kind == .Some(NEWTYPE)
+
+fn slot_at(l: &mut Lower, def: u32, position: usize) -> Slot:
+    match l.u.slot(def, position):
+        .Some(s) => s
+        .None => .Type
+
+fn slot_name(s: &Slot) -> string:
+    match s:
+        .Type => "type"
+        .Row => "row"
+        .Const(_) => "const"
+
+# `argument`, a `found`, fills the slot of `def` at `position`, which
+# takes another kind (`types.generic.const.argument.kind`).
+fn kind_mismatch(l: &mut Lower, def: u32, position: usize, argument: usize, found: string) -> void:
+    expected := slot_name(&slot_at(l, def, position))
+    owner := l.names.display_name(def)
+    l.error(
+        "generic-kind-mismatch",
+        l.src.span(argument),
+        "argument ${position + 1} of `$owner` fills a $expected parameter, not $found",
+    )
+
+## The written arguments of `n`, a use of `def`: each in the kind of its
+## slot, a row after `$` in a row slot (`req.row.slot.bare`), a const
+## argument in a const slot (`types.generic.const.argument`), else a kind
+## error and poison (`types.generic.const.argument.kind`). The bound sugar
+## `Fn(A, B) -> O $ R` is `[(A, B), O, $ R]`.
+pub fn args_of(l: &mut Lower, n: usize, def: u32) -> Args:
+    let mut out = Args {}
+    if l.names.known.fn_trait_name(def).is_some() && l.src.direct_token(n, ARROW).is_some():
+        let mut tys: List[usize] = []
+        for c in l.src.type_children(n):
+            if l.src.kind(c) != REQUIREMENT_ROW:
+                tys.push(c)
+        for k in 0..2:
+            out.tys.push(if k < tys.len(): ty(l, tys[k]) else: VOID)
+        r := row_of(l, l.src.child(n, REQUIREMENT_ROW))
+        out.row = .Some(r)
+        out.tys.push(l.names.pool.intern_ty(&.Row(r)))
+        return out
+    let .Some(al) = l.src.child(n, TYPE_ARGUMENT_LIST) else:
+        return out
+    for a in l.src.children(al):
+        position := out.tys.len()
+        k := l.src.kind(a)
+        if k == ASSOCIATED_TYPE_BINDING:
+            match l.src.name(a):
+                .Some(t) =>
+                    match l.src.type_child(a):
+                        .Some(c) =>
+                            name := l.sym(t)
+                            bound := ty(l, c)
+                            out.bindings.push((name, bound))
+                        .None => pass
+                .None => pass
+            continue
+        if k != CONST_ARGUMENT && !is_type(k):
+            continue
+        slot := slot_at(l, def, position)
+        let t = POISON
+        match slot:
+            .Const(want) =>
+                if k == REQUIREMENT_ROW:
+                    kind_mismatch(l, def, position, a, "a row")
+                else:
+                    t = const_arg(l, a, want)
+            .Row =>
+                if k == REQUIREMENT_ROW:
+                    t = row_argument(l, a, &mut out)
+                else if k == CONST_ARGUMENT:
+                    kind_mismatch(l, def, position, a, "a const expression")
+                else:
+                    # A bare name in a row slot is that one kind error,
+                    # before it can be lowered, and misread, as a type.
+                    bare_in_row_slot(l, a, def, position)
+            .Type =>
+                if k == REQUIREMENT_ROW:
+                    # A row argument keeps its position: an alias's row
+                    # parameter takes it (`req.row.alias.generic.use`).
+                    t = row_argument(l, a, &mut out)
+                else if k == CONST_ARGUMENT:
+                    kind_mismatch(l, def, position, a, "a const expression")
+                else:
+                    t = ty(l, a)
+        out.tys.push(t)
+        if position == 1:
+            lane_count(l, def, t, n, a)
+    out
+
+fn row_argument(l: &mut Lower, a: usize, out: &mut Args) -> u32:
+    r := row_of(l, .Some(a))
+    out.row = .Some(r)
+    l.names.pool.intern_ty(&.Row(r))
+
+# A bare type in a row slot: preserve the name's exact dollar fix-it.
+fn bare_in_row_slot(l: &mut Lower, n: usize, def: u32, position: usize) -> void:
+    span := l.src.span(n)
+    owner := l.names.display_name(def)
+    l.error(
+        "generic-kind-mismatch",
+        span,
+        "argument ${position + 1} of `$owner` is a row parameter: write its row after `\$`",
+    )
+    if l.src.kind(n) == NAMED_TYPE:
+        l.diags.add_fix("write the row after `\$`", true, before(span), "\$ ")
+
+## The empty span before `s`.
+pub fn before(s: Span) -> Span:
+    Span { file: s.file, lo: s.lo, hi: s.lo }
+
+# `types.simd.lane-count`: `N` of `Simd[T, N]` and `Mask[T, N]`, written
+# at `a` in `n`, is a power of two from 1 to 64.
+fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
+    if def != l.names.known.simd && def != l.names.known.mask:
+        return
+    match l.names.pool.get(t):
+        .Const(.Int(_, lanes)) =>
+            if lanes == 0 || lanes > 64 || (lanes & (lanes - 1)) != 0:
+                shown := l.src.node_text(n)
+                l.error(
+                    "simd-lane-count",
+                    l.src.span(a),
+                    "`$shown` has $lanes lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64",
+                )
+        _ => pass
+
+# An argument in a const slot of declared type `want`
+# (`types.generic.const.argument`): a bare const parameter is its own
+# type, and a closed const expression its evaluated value
+# (`types.generic.const.evaluate`). A bare type or row parameter is a
+# kind error.
+fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
+    span := l.src.span(argument)
+    if l.src.kind(argument) == NAMED_TYPE:
+        segs := segments(l, argument)
+        if segs.len() == 1:
+            let (name, token) = segs[0]
+            kind := match param_named(l, l.sym(token)):
+                .Some(.Type(_)) => "type"
+                .Some(.Row) => "row"
+                _ => ""
+            if !kind.is_empty():
+                l.error(
+                    "generic-kind-mismatch",
+                    span,
+                    "`$name` is a $kind parameter, not a const parameter or closed const expression",
+                )
+                return POISON
+    l.const_declared = .None
+    read := l.u.const_read(l.module)
+    bits := l.u.ptr_bits
+    names := l.names
+    src := l.src
+    match const_argument(l, names, src, argument, want, bits, read):
+        .Ok(.Value(v)) => l.names.pool.intern_ty(&.Const(v))
+        .Ok(.Param(owner, index)) =>
+            # A bare parameter keeps its own declared type.
+            match want:
+                .Some(w) =>
+                    match l.const_declared:
+                        .Some(have) =>
+                            if have != w:
+                                h := PRIM_NAMES[usize(have)]
+                                e := PRIM_NAMES[usize(w)]
+                                l.error(
+                                    "type-mismatch",
+                                    span,
+                                    "this const argument has type `$h`, but `$e` is expected",
+                                )
+                                return POISON
+                        .None => pass
+                .None => pass
+            l.names.pool.intern_ty(&.Param(owner, index))
+        .Ok(.Poison) => POISON
+        .Err(e) =>
+            l.error(e.code, span, e.message)
+            POISON
+
+# The parameter `name` around a local declaration, as in scope here.
+fn outer_arg(l: &Lower, name: u32) -> u32?:
+    match l.gn.ty_named(name):
+        .Some(t) => return .Some(t)
+        .None => pass
+    if l.gn.self_ty.is_some() && l.names.text(name) == "Self":
+        # The enclosing trait's `Self`, in its own body.
+        return l.gn.self_ty
+    match l.gn.consts.last_index(name):
+        .Some(i) =>
+            c := l.gn.consts.items[i]
+            return .Some(l.names.pool.intern_ty(&.Param(c.owner, c.index)))
+        .None => pass
+    i := l.gn.rows.last_index(name)?
+    r := l.gn.rows.items[i]
+    .Some(l.names.pool.generic_param(r.owner, r.index, true))
+
+# `args` written for `def`, after the type, const and row parameters it
+# takes from around it (`names.local-type.refs`), each the one of the same
+# name in scope here. One not in scope is an enclosing parameter a local
+# impl does not take (`names.local-type.refs.impl`).
+fn with_outer_args(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> List[u32]:
+    let .Some(gs) = l.u.generics_of(def) else:
+        return args.clone()
+    let mut out: List[u32] = []
+    let reported = false
+    for g in gs.iter():
+        if !g.outer:
+            break
+        t := outer_arg(l, g.name)
+        if t.is_none() && !reported:
+            owner := l.names.display_name(def)
+            name := l.names.text(g.name)
+            l.error(
+                "local-impl-outer-parameter",
+                span,
+                "`$owner` takes the enclosing parameter `$name`, which this local impl does not take; $ONLY_THROUGH",
+            )
+            reported = true
+        out.push(t.unwrap_or(POISON))
+    out.extend(args.clone())
+    out
+
+## The arguments `args` of a declaration with the parameters `gs`, owned
+## by `owner`, with omitted trailing ones filled from its defaults
+## (`fill_type_args`).
+pub fn fill_type_args(
+    names: *mut Names,
+    owner: u32,
+    gs: &List[Generic],
+    args: &List[u32],
+) -> List[u32]:
+    let mut v = args.clone()
+    for k in args.len()..gs.len():
+        let .Some(d) = gs[k].default else:
+            break
+        if names.pool.has_poison(d):
+            break
+        t := names.pool.subst_owner(d, owner, &v)
+        v.push(t)
+    v
+
+## The alias body `body` with its positional parameters replaced by
+## `args`; at the alias's own parameters, `body` itself
+## (`instantiate_alias`).
+pub fn instantiate_alias(names: *mut Names, body: u32, args: &List[u32]) -> u32:
+    owner := names.known.alias_params
+    let identity = true
+    for k in 0..args.len():
+        own := match names.pool.get(args[k]):
+            .Param(o, index) => o == owner && usize(index) == k
+            # A row parameter's argument is the row of it alone.
+            .Row(r) =>
+                d := names.pool.row_data(r)
+                (
+                    d.keys.is_empty()
+                    && d.params.len() == 1
+                    && d.params[0].owner == owner
+                    && usize(d.params[0].index) == k
+                )
+            _ => false
+        if !own:
+            identity = false
+            break
+    if identity: body else: names.pool.subst_owner(body, owner, args)
+
+# A named type `def`, of `kind`, applied to its written `args` where a
+# type goes: `Fn[I, O, $ R]` of `std.ops` a function type
+# (`fn.type.ctor.inputs`); a type its arguments, after those it takes from
+# around it, with the omitted trailing ones defaulted
+# (`types.generic.default.written`), no more than it has
+# (`types.generic.too-long`) and none missing
+# (`types.generic.default.written-missing`); a trait the `dyn` fix
+# (`types.trait.value.dyn-required.reference-values`); a function no type.
+fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: bool) -> u32:
+    span := l.src.span(n)
+    name := l.names.display_name(def)
+    if (
+        (name == "Fn" || name == "SuspendFn")
+        && l.names.module_node(def) == l.names.known.ops_module
+    ):
+        inputs := if args.tys.is_empty(): POISON else: args.tys[0]
+        if !is_inputs_tuple(l, inputs):
+            l.error(
+                "generic-kind-mismatch",
+                span,
+                "the inputs of `$name` are a tuple type or a type parameter bounded by `Tuple`, as in `$name[(A, B), O, \$()]`",
+            )
+            return POISON
+        # Interning gives a tuple its parameter-per-element form, a rest
+        # element the `List` it is (`fn.type.vararg-rest`).
+        params := l.names.pool.list(&[inputs])
+        result := if args.tys.len() > 1: args.tys[1] else: VOID
+        row := args.row.unwrap_or(EMPTY_ROW)
+        return l.names.pool.intern_ty(
+            &.Fn(params, result, row, name == "SuspendFn", TUPLE, NO_DEPS),
+        )
+    if kind == TRAIT:
+        l.error("trait-used-as-type", span, "`$name` is a trait, not a type")
+        prefix := if referent: "dyn" else: "&dyn"
+        l.diags.add_fix("insert `$prefix` before the trait name", true, before(span), "$prefix ")
+        return POISON
+    if kind == FN || kind == IMPL || kind == BINDING:
+        l.error("unknown-type", span, "no type named `$name`: not a type")
+        return POISON
+    written := args.tys.len()
+    full := with_outer_args(l, def, &args.tys, span)
+    taken := full.len() - written
+    let filled = full
+    # A declaration whose parameters are unknown is broken: its arguments
+    # stay as written.
+    match l.u.generics_of(def):
+        .Some(gs) =>
+            let arity: usize = 0
+            for g in gs.iter():
+                if !g.lifetime:
+                    arity += 1
+            if filled.len() > arity:
+                l.error(
+                    "argument-count",
+                    span,
+                    "`$name` takes ${arity - taken} type arguments, not $written",
+                )
+                return POISON
+            owner := if kind == ALIAS: l.names.known.alias_params else: def
+            filled = fill_type_args(l.names, owner, gs, &filled)
+            for k in filled.len()..gs.len():
+                if gs[k].default.is_none():
+                    param := l.names.text(gs[k].name)
+                    l.error(
+                        "partial-generic-arguments",
+                        span,
+                        "`$name` is written without its parameter `$param`, which has no default",
+                    )
+                    return POISON
+        .None => pass
+    if kind == ALIAS:
+        record_alias_use(l, def, &filled)
+        t := expand_alias(l, def, &filled, span)
+        # A row alias is row-kinded (`req.row.alias.type-or-key`).
+        match l.names.pool.get(t):
+            .Row(_) =>
+                l.error(
+                    "generic-kind-mismatch",
+                    span,
+                    "`$name` is a row alias, not a type: write it in a row after `\$`, as in `\$ $name`",
+                )
+                return POISON
+            _ => return t
+    # Each argument has the kind of its parameter
+    # (`grammar.type.row-argument.kind`).
+    if row_in_type_slot(l, def, &filled, span):
+        return POISON
+    list := l.names.pool.list(&filled)
+    l.names.pool.intern_ty(&.Adt(.Declared(def), list))
+
+# `grammar.type.row-argument.kind`: reports a row among `args` that fills
+# a type parameter of `def`. The other way round, a type in a row slot, is
+# reported where it is written, and leaves poison here.
+fn row_in_type_slot(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> bool:
+    for i in 0..args.len():
+        match l.names.pool.get(args[i]):
+            .Row(_) =>
+                match l.u.slot(def, i):
+                    .Some(.Row) => pass
+                    .None => pass
+                    .Some(_) =>
+                        owner := l.names.display_name(def)
+                        l.error(
+                            "generic-kind-mismatch",
+                            span,
+                            "argument ${i + 1} of `$owner` is a type parameter, not a row",
+                        )
+                        return true
+            _ => pass
+    false
+
+# --- Traits ---
+
+## A trait reference (a bound, a supertrait, an impl's trait, a `dyn` or a
+## row key) as a trait-value type, its omitted trailing arguments filled
+## from their defaults with `self_ty` as `Self`
+## (`types.generic.default.written`). `self_ty` is `.None` for a `dyn` type
+## and a row key.
+pub fn trait_value(l: &mut Lower, n: usize, self_ty: u32?) -> u32?:
+    segs := segments(l, n)
+    if !segs.is_empty() && l.is_poisoned(l.sym(segs[0]._1)):
+        return .None
+    found := find_path(l, &segs, l.src.span(n))
+    trait_value_from(l, n, &segs, self_ty, found)
+
+## [`trait_value`] once its name has resolved to `found`.
+pub fn trait_value_from(l: &mut Lower, n: usize, segs: &Segs, self_ty: u32?, found: Found) -> u32?:
+    span := l.src.span(n)
+    if segs.len() == 1 && l.gn.consts.contains(l.sym(segs[0]._1)):
+        l.error(
+            "generic-kind-mismatch",
+            span,
+            "`${segs[0]._0}` is a const parameter, not a trait",
+        )
+        return .None
+    let (def, kind) = trait_found(l, segs, span, found, false)?
+    args := args_of(l, n, def)
+    _ := lifetime_args(l, n, def, kind)
+    apply_trait(l, def, &args, self_ty, span)
+
+# A trait `def` applied to its written `args` where a trait goes: no more
+# than it takes (`types.generic.too-long`), each of its kind, after the
+# parameters a local trait takes from around it, the omitted trailing ones
+# filled from their defaults (`types.generic.default.written`), and each
+# binding naming an associated type the trait declares or reaches through
+# its supertraits (`trait.binding.name-reach`).
+fn apply_trait(l: &mut Lower, def: u32, args: &Args, self_ty: u32?, span: Span) -> u32?:
+    match l.u.generics_of(def):
+        .Some(gs) =>
+            let most: usize = 0
+            for g in gs.iter():
+                if !g.lifetime && !g.outer:
+                    most += 1
+            if args.tys.len() > most:
+                name := l.names.display_name(def)
+                l.error(
+                    "argument-count",
+                    span,
+                    "`$name` takes $most type arguments, not ${args.tys.len()}",
+                )
+                return .None
+        .None => pass
+    if row_in_type_slot(l, def, &args.tys, span):
+        return .None
+    full := with_outer_args(l, def, &args.tys, span)
+    written := l.names.pool.list(&full)
+    list := l.u.fill_trait_args(def, written, self_ty)
+    let (bindings, bad) = resolve_bindings(
+        l.names,
+        l.u,
+        TraitUse { def, args: list, self_ty },
+        &args.bindings,
+    )
+    for b in &bad:
+        l.error(b.code, span, b.message)
+    .Some(l.names.pool.intern_ty(&.TraitValue(def, list, bindings)))
+
+## Two bounds of one list fix one associated type
+## (`trait.binding.once.error`, `trait.binding.super.conflict`).
+pub fn check_clashes(l: &mut Lower, self_ty: u32, bounds: &List[u32], span: Span) -> void:
+    for c in bound_clashes(l.names, l.u, self_ty, bounds):
+        l.error("duplicate-associated-binding", span, clash_message(l.names, &c))
+
+# A trait value type binds every associated type of its trait and
+# supertraits (`trait.dyn.binding.complete.reference-values`,
+# `req.key.binding.complete`).
+fn require_complete(l: &mut Lower, t: u32, span: Span) -> void:
+    match incomplete_message(l.names, l.u, t):
+        .Some(message) => l.error("invalid-dyn-type", span, message)
+        .None => pass
+
+# --- Rows and aliases ---
+
+## The row written at `n`, empty for none.
+pub fn row_of(l: &mut Lower, node: usize?) -> u32:
+    let .Some(n) = node else:
+        return EMPTY_ROW
+    let mut data = RowData { keys: [], params: [] }
+    let poisoned = false
+    for c in l.src.children(n):
+        if l.src.kind(c) != NAMED_TYPE:
+            continue
+        segs := segments(l, c)
+        if segs.len() == 1:
+            sym := l.sym(segs[0]._1)
+            match l.gn.rows.first_index(sym):
+                .Some(i) =>
+                    r := l.gn.rows.items[i]
+                    data.params.push(RowParam { owner: r.owner, index: r.index })
+                    continue
+                .None => pass
+            if type_param_in_row(l, c, segs[0]._0, sym):
+                continue
+        if !segs.is_empty() && l.is_poisoned(l.sym(segs[0]._1)):
+            continue
+        found := find_path(l, &segs, l.src.span(c))
+        match found:
+            .Item(def, kind) =>
+                if kind == ALIAS:
+                    alias_in_row(l, c, def, &mut data)
+                    continue
+            _ => pass
+        match trait_value_from(l, c, &segs, .None, found):
+            .Some(t) =>
+                require_complete(l, t, l.src.span(c))
+                data.keys.push(with_super_bindings(l.names, l.u, t))
+            .None =>
+                # A key that names no trait is reported; the poison key
+                # stands for it, so what the body needs from the row
+                # reports nothing more.
+                if !poisoned:
+                    poisoned = true
+                    data.keys.push(POISON)
+    l.names.pool.row(&data)
+
+# `req.row.param.unmarked`: a type-kinded parameter written in a row.
+# Reports whether `name` is such a parameter.
+fn type_param_in_row(l: &mut Lower, c: usize, name: string, sym: u32) -> bool:
+    match l.gn.consts.last_index(sym):
+        .Some(i) =>
+            decl := l.gn.consts.items[i].span
+            if !l.kind_reported.contains_key(&decl.lo):
+                l.kind_reported[decl.lo] = true
+                l.error(
+                    "generic-kind-mismatch",
+                    l.src.span(c),
+                    "`$name` is a const parameter used in a row; a row takes a `\$` row parameter or a trait key",
+                )
+            return true
+        .None => pass
+    let .Some(i) = l.gn.decls.last_index(sym) else:
+        return false
+    decl := l.gn.decls.items[i].span
+    if l.kind_reported.contains_key(&decl.lo):
+        return true
+    l.kind_reported[decl.lo] = true
+    l.error(
+        "generic-kind-mismatch",
+        l.src.span(c),
+        "`$name` is a type parameter used in a row: declare it as `\$$name`",
+    )
+    l.diags.add_fix("declare `$name` as a row parameter", true, before(decl), "\$")
+    true
+
+# An alias written in a row (`req.row.alias.expand`): a row alias stands
+# for its keys, which the row flattens in. A type alias names a type,
+# never a key (`req.row.alias.type-alias.key`).
+fn alias_in_row(l: &mut Lower, c: usize, def: u32, data: &mut RowData) -> void:
+    args := args_of(l, c, def)
+    span := l.src.span(c)
+    t := expand_alias(l, def, &args.tys, span)
+    match l.names.pool.get(t):
+        .Row(_) => data.keys.push(t)
+        .Poison => pass
+        _ =>
+            name := l.names.display_name(def)
+            l.error("unknown-trait", span, "no trait named `$name`: not a trait")
+
+# An alias applied to `args`: its body with them substituted, after each
+# argument's kind is checked against its parameter's
+# (`req.row.alias.generic.kind`, `req.row.slot.dollar`). The alias pass
+# lowers each alias before the declarations that name it, so only an alias
+# of a reported `alias-cycle` is missing.
+fn expand_alias(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> u32:
+    let .Some(a) = l.u.alias_body(def) else:
+        return POISON
+    for k in 0..args.len():
+        if k >= a.rows.len():
+            break
+        if a.rows[k]:
+            continue
+        match l.names.pool.get(args[k]):
+            .Row(_) =>
+                name := l.names.display_name(def)
+                l.error("generic-kind-mismatch", span, "`$name` takes a type here, not a row")
+                return POISON
+            _ => pass
+    instantiate_alias(l.names, a.body, args)
+
+# Keeps `def[args]` for stage B when `def` bounds a parameter, as
+# expansion leaves no trace of it (`trait.bound.unsatisfied`): one push per
+# use, O(the alias's parameters and bounds) to substitute.
+fn record_alias_use(l: &mut Lower, def: u32, args: &List[u32]) -> void:
+    item := l.u.use_item
+    # Types lowered outside an item's header belong to no item's check.
+    if item == NONE:
+        return
+    let .Some(gs) = l.u.generics_of(def) else:
+        return
+    # Each non-default argument with each of its parameter's bounds, the
+    # arguments substituted by position (`types.generic.default.bound`).
+    let mut goals: List[(u16, u32, u32)] = []
+    for i in 0..gs.len():
+        g := &gs[i]
+        if g.row || g.bounds.is_empty() || i >= args.len():
+            continue
+        match g.default:
+            .Some(d) =>
+                if args[i] == instantiate_alias(l.names, d, args):
+                    continue
+            .None => pass
+        for b in &g.bounds:
+            goals.push((u16(i), args[i], instantiate_alias(l.names, *b, args)))
+    if goals.is_empty():
+        return
+    if !l.u.alias_uses.contains_key(&item):
+        l.u.alias_uses[item] = []
+    slot := l.u.use_slot
+    match l.u.alias_uses.get_mut(&item):
+        .Some(uses) => uses.push(AliasUse { slot, goals })
+        .None => pass
+
+# `Self` in a local declaration with none of its own: the target of the
+# impl around it (`names.self-type.impl`), lowered here, where the impl's
+# parameters are those the declaration takes from around it
+# (`names.local-type.refs`). Inside a trait, `Self` is the eventual
+# implementing type, which a local declaration takes as a leading
+# parameter named `Self`.
+fn outer_self_ty(l: &mut Lower) -> u32?:
+    owner := l.outer_self?
+    if l.src.kind(owner) == TRAIT_DECL:
+        return l.gn.ty_named(l.names.sym("Self"))
+    kids := l.src.type_children(owner)
+    if kids.is_empty():
+        return .None
+    .Some(ty(l, kids[kids.len() - 1]))
+
+fn named(l: &mut Lower, n: usize, referent: bool) -> u32:
+    segs := segments(l, n)
+    span := l.src.span(n)
+    let def = NONE
+    let kind: u8 = 0
+    match head(l, n, &segs):
+        .Item(d, k) =>
+            def = d
+            kind = k
+        .SelfTy(t) =>
+            if l.gn.self_slots.len() == l.names.pool.ref_slots(t):
+                match &mut l.slots:
+                    .Some(slots) => slots.extend(l.gn.self_slots.clone())
+                    .None => pass
+            return t
+        .Ty(t) => return t
+        .Poison => return POISON
+    from := l.slot_count()
+    # An opaque type in a type argument of a list, a map or a trait, where
+    # no local reference may be, borrows nothing
+    # (`types.opaque.borrows.position`).
+    let borrows = false
+    match l.opaque_result:
+        .Some((o, site, b)) =>
+            borrows = b
+            if kind == TRAIT || def == l.names.known.list || def == l.names.known.map:
+                l.opaque_result = .Some((o, site, false))
+        .None => pass
+    args := args_of(l, n, def)
+    match l.opaque_result:
+        .Some((o, site, _)) => l.opaque_result = .Some((o, site, borrows))
+        .None => pass
+    let arg_slots: List[u16]? = .None
+    match from:
+        .Some(at) =>
+            if kind == ALIAS:
+                let moves = l.u.lifetime_count(def) != 0
+                if !moves && !l.slot_written(at):
+                    match l.u.alias_body(def):
+                        .Some(a) => moves = a.lifetimes.contains(&STATIC_LIFETIME)
+                        .None => pass
+                if moves:
+                    match &l.slots:
+                        .Some(slots) => arg_slots = .Some(slots.slice(at, slots.len()))
+                        .None => pass
+        .None => pass
+    # Only a trait has associated types (`trait.binding.non-trait`).
+    if (kind == STRUCT || kind == ENUM || kind == NEWTYPE) && !args.bindings.is_empty():
+        name := l.names.display_name(def)
+        bound := l.names.text(args.bindings[0]._0)
+        l.error(
+            "unknown-associated-type",
+            span,
+            "`$name` is not a trait, so it has no associated type `$bound`",
+        )
+    t := apply(l, def, kind, &args, n, referent)
+    given := lifetime_args(l, n, def, kind)
+    match from:
+        .Some(at) =>
+            placed := match &arg_slots:
+                .Some(slots) => place_alias_slots(l, def, &args.tys, slots, &given, at, t)
+                .None => false
+            # An alias may move or repeat its arguments, so a lifetime
+            # written in one has no known slot, unless the alias keeps them
+            # in order, as `Option[T]` does (`ref.lifetime.alias-in-order`).
+            if kind == ALIAS && !placed && l.slot_written(at) && !alias_in_order(l, def):
+                unplaced_slots(l, n, at)
+            place_slots(l, n, at, t, true)
+        .None => pass
+    t
+
+# --- Lifetime slots ---
+
+# The item [`slot_items`] gives a reference; a parameter gives its index.
+let REF_ITEM: u32 = 0xFFFF_FFFF
+
+# The parts of `t` that hold slot paths, in written order.
+fn slot_parts(names: *mut Names, d: &TyData) -> List[u32]:
+    match d:
+        .Ref(inner, _, _) => [inner]
+        .Adt(_, args) => names.pool.list_items(args)
+        .TraitValue(_, args, _) => names.pool.list_items(args)
+        .Closure(_, _, _, _, captures, _) => names.pool.list_items(captures)
+        # No path to a reference slot goes through the others.
+        _ => []
+
+fn holds_slots(names: *mut Names, t: u32) -> bool:
+    names.pool.has_param(t) || names.pool.has_ref(t) || names.pool.has_opaque(t)
+
+# The items `t`'s slot paths meet, in `Pool.ref_slots` order; `.None` past
+# `cap` of them. An item is a parameter of `owner` that `takes` holds, or,
+# with `refs`, a local reference. Each distinct node is folded once, from
+# its parts' values (`fold_slot_paths`), so a type the pool shares
+# (`type A{i}[S] = (A{i-1}[S], A{i-1}[S])`) costs its distinct nodes, not
+# its `2^i` paths (#1984), and the walk keeps its own stack.
+fn slot_items(
+    names: *mut Names,
+    t: u32,
+    cap: usize,
+    owner: u32,
+    takes: &List[bool],
+    refs: bool,
+) -> List[u32]?:
+    let mut done: Map[u32, List[u32]] = {}
+    let mut stack: List[(u32, bool)] = [(t, false)]
+    while true:
+        let .Some((n, entered)) = stack.pop() else:
+            break
+        if done.contains_key(&n):
+            continue
+        if !holds_slots(names, n):
+            done[n] = []
+            continue
+        d := names.pool.get(n)
+        parts := slot_parts(names, &d)
+        if !entered && !parts.is_empty():
+            stack.push((n, true))
+            for p in &parts:
+                stack.push((*p, false))
+            continue
+        let mut v: List[u32] = []
+        match &d:
+            .Param(o, index) =>
+                if o == owner && usize(index) < takes.len() && takes[usize(index)]:
+                    v.push(u32(index))
+            .Ref(_, _, counted) =>
+                if refs && !counted:
+                    v.push(REF_ITEM)
+            _ => pass
+        for p in &parts:
+            match done.get(p):
+                .Some(items) =>
+                    if v.len() + items.len() > cap:
+                        return .None
+                    v.extend(items.clone())
+                .None => pass
+        if v.len() > cap:
+            return .None
+        done[n] = v
+    done.remove(&t)
+
+## How many opaque types that borrow `t`'s slot paths meet, saturating.
+pub fn borrowing_opaques(names: *mut Names, t: u32) -> usize:
+    let mut done: Map[u32, usize] = {}
+    let mut stack: List[(u32, bool)] = [(t, false)]
+    while true:
+        let .Some((n, entered)) = stack.pop() else:
+            break
+        if done.contains_key(&n):
+            continue
+        if !holds_slots(names, n):
+            done[n] = 0
+            continue
+        d := names.pool.get(n)
+        parts := slot_parts(names, &d)
+        if !entered && !parts.is_empty():
+            stack.push((n, true))
+            for p in &parts:
+                stack.push((*p, false))
+            continue
+        let count: usize = match &d:
+            .Opaque(_, _, borrows, _, _) =>
+                if borrows: 1 else: 0
+            _ => 0
+        for p in &parts:
+            count = count.saturating_add(done[p])
+        done[n] = count
+    done.get(&t).copied().unwrap_or(0)
+
+# Whether the alias `def` uses each of its parameters once, in order,
+# where it has reference slots, and adds none of its own, so the slots of
+# its arguments are the slots of the type it names. Kept per alias.
+fn alias_in_order(l: &mut Lower, def: u32) -> bool:
+    match l.u.in_order.get(&def).copied():
+        .Some(known) => return known
+        .None => pass
+    let .Some(a) = l.u.alias_body(def) else:
+        return false
+    let answer = false
+    if l.names.pool.ref_slots(a.body) == 0:
+        takes := [for _ in 0..a.rows.len() => true]
+        owner := l.names.known.alias_params
+        match slot_items(l.names, a.body, takes.len(), owner, &takes, false):
+            .Some(seen) =>
+                answer = seen.len() == takes.len()
+                for i in 0..seen.len():
+                    if seen[i] != u32(i):
+                        answer = false
+            .None => pass
+    l.u.in_order[def] = answer
+    answer
+
+# Reorders and repeats the written slots of a lifetime alias's type
+# arguments, and instantiates each slot owned by one of the alias's
+# lifetime parameters (`ref.lifetime.alias`).
+fn place_alias_slots(
+    l: &mut Lower,
+    def: u32,
+    args: &List[u32],
+    written: &List[u16],
+    given: &List[u16],
+    before: usize,
+    expanded: u32,
+) -> bool:
+    let .Some(a) = l.u.alias_body(def) else:
+        return false
+    let .Some(gs) = l.u.generics_of(def) else:
+        return false
+    owner := l.names.known.alias_params
+    filled := fill_type_args(l.names, owner, gs, args)
+    let at: usize = 0
+    let mut by_param: List[List[u16]] = []
+    let mut takes: List[bool] = []
+    for k in 0..filled.len():
+        if k >= gs.len():
+            break
+        if gs[k].lifetime:
+            continue
+        n := l.names.pool.ref_slots(filled[k])
+        let mut slots: List[u16] = []
+        for j in 0..n:
+            has := k < args.len() && at + j < written.len()
+            slots.push(if has: written[at + j] else: 0)
+        if k < args.len():
+            at = if at + n < written.len(): at + n else: written.len()
+        takes.push(!slots.is_empty())
+        by_param.push(slots)
+    # Each item adds at least one slot: a parameter whose argument has none
+    # is left out, so there are no more items than slots.
+    want := l.names.pool.ref_slots(expanded)
+    let .Some(items) = slot_items(l.names, a.body, want, owner, &takes, true) else:
+        return false
+    let declared_at: usize = 0
+    let mut out: List[u16] = []
+    for item in &items:
+        if *item != REF_ITEM:
+            out.extend(by_param[usize(*item)].clone())
+            continue
+        lifetime := if declared_at < a.lifetimes.len(): a.lifetimes[declared_at] else: 0
+        declared_at += 1
+        if lifetime == STATIC_LIFETIME:
+            out.push(lifetime)
+        else if lifetime > 0 && usize(lifetime) <= given.len():
+            out.push(given[usize(lifetime) - 1])
+        else:
+            out.push(0)
+    if out.len() != want:
+        return false
+    match &mut l.slots:
+        .Some(slots) =>
+            slots.truncate(before)
+            slots.extend(out)
+            true
+        .None => false
+
+# Lines the slots recorded since `before` up with the reference slots of
+# `t`, lowered from `n`. Where they differ (a type alias, a counted
+# reference), a written lifetime cannot be placed and is not checked yet; a
+# function type records its own slots. A struct's defaulted arguments
+# (`trailing`) add elided slots after the written ones.
+fn place_slots(l: &mut Lower, n: usize, before: usize, t: u32, trailing: bool) -> void:
+    let .Some(count) = l.slot_count() else:
+        return
+    want := l.names.pool.ref_slots(t)
+    have := count - before
+    if have == want:
+        return
+    if !(trailing && have < want):
+        unplaced_slots(l, n, before)
+    match &mut l.slots:
+        .Some(slots) => resize(slots, before + want)
+        .None => pass
+
+## Cuts `v` to `n` entries, or pads it with zeros.
+pub fn resize(v: &mut List[u16], n: usize) -> void:
+    v.truncate(n)
+    while v.len() < n:
+        v.push(0)
+
+# Drops the slots recorded since `before`; a written lifetime among them
+# is not checked yet.
+fn unplaced_slots(l: &mut Lower, n: usize, before: usize) -> void:
+    written := l.slot_written(before)
+    match &mut l.slots:
+        .Some(slots) => slots.truncate(before)
+        .None => return
+    # A field's unplaced lifetime is unknown, and its reads conservative
+    # (`ref.lifetime.struct.read`).
+    if written && !l.in_field:
+        l.error("references-not-yet-checked", l.src.span(n), "a lifetime here is not checked yet")
+
+# --- Lifetimes ---
+
+# The nodes from the root down to the declaration that owns `gl`: the
+# root's child by a binary search of the item index, then a child search
+# per level.
+fn owner_path(l: &Lower, gl: usize) -> List[usize]:
+    let mut path: List[usize] = [0]
+    items := &l.src.items
+    let low: usize = 0
+    let high = items.len()
+    while low < high:
+        middle := low + (high - low) / 2
+        if items[middle] <= gl:
+            low = middle + 1
+        else:
+            high = middle
+    let at: usize? = .None
+    if low > 0 && gl < l.src.end(items[low - 1]):
+        at = .Some(items[low - 1])
+    else:
+        at = holder(l, 0, gl)
+    while true:
+        let .Some(c) = at else:
+            break
+        if c == gl:
+            break
+        path.push(c)
+        at = holder(l, c, gl)
+    path
+
+fn holder(l: &Lower, p: usize, x: usize) -> usize?:
+    let c = p + 1
+    end := l.src.end(p)
+    while c < end:
+        next := l.src.end(c)
+        if c <= x && x < next:
+            return .Some(c)
+        c = next
+    .None
+
+## Whether the declaration `f` is a trait's method or one of an
+## implementation of a trait (`ref.result.path.trait`).
+pub fn in_trait_block(l: &Lower, f: usize) -> bool:
+    path := owner_path(l, f)
+    if path.len() < 2:
+        return false
+    decl := path[path.len() - 2]
+    k := l.src.kind(decl)
+    k == TRAIT_DECL || (k == IMPL_DECL && l.src.type_children(decl).len() > 1)
+
+# Whether the path's owner is a top-level struct, enum, trait or alias,
+# whose lifetimes are generic parameters of the type (`ref.lifetime.struct`,
+# `ref.lifetime.enum`, `ref.lifetime.trait`, `ref.lifetime.alias`).
+fn lifetime_generics(l: &Lower, path: &List[usize]) -> bool:
+    if path.len() != 2 || l.src.kind(path[0]) != ROOT:
+        return false
+    k := l.src.kind(path[1])
+    (
+        k == STRUCT_DECL
+        || k == ENUM_DECL
+        || k == TRAIT_DECL
+        || (k == TYPE_DECL && l.src.direct_token(path[1], EQ).is_some())
+    )
+
+# Whether the lifetimes of the generic list whose owners are `path` are
+# checked (`ref.lifetime.declarations`): a top-level function's, an
+# implementation's, a method's of an implementation or a trait, or those
+# of [`lifetime_generics`].
+fn lifetimes_checked(l: &Lower, path: &List[usize]) -> bool:
+    if lifetime_generics(l, path):
+        return true
+    n := path.len()
+    k := l.src.kind(path[n - 1])
+    if k == IMPL_DECL:
+        return true
+    if k != FN_DECL:
+        return false
+    if n == 2:
+        return l.src.kind(path[0]) == ROOT
+    if n < 3:
+        return false
+    around := l.src.kind(path[n - 3])
+    l.src.kind(path[n - 2]) == BLOCK && (around == IMPL_DECL || around == TRAIT_DECL)
+
+# `types.lifetime.declare`: each `'name` of a generic list joins the scope,
+# in any order beside the list's type parameters
+# (`types.lifetime.free-order`). Declaring one where lifetimes are not
+# checked is an error (`ref.lifetime.not-yet.local-or-newtype-owner`).
+fn declare_lifetimes(l: &mut Lower, gl: usize, path: &List[usize]) -> void:
+    checked := lifetimes_checked(l, path)
+    for p in l.src.children_of(gl, LIFETIME_PARAMETER):
+        let .Some(t) = l.src.direct_token(p, LIFETIME) else:
+            continue
+        text := l.src.text(t)
+        # The parser reports `'static` (`types.lifetime.static`).
+        if text == "'static":
+            continue
+        name := l.sym(t)
+        span := l.src.span(p)
+        count := l.gn.lifetimes.len()
+        # `types.limit.generic-params.error`, reported on the first one past
+        # it. A lifetime past the limit is left out.
+        if count >= GENERIC_PARAMS:
+            if !l.gn.lifetimes_past:
+                l.gn.lifetimes_past = true
+                l.error(
+                    "too-many-generic-parameters",
+                    span,
+                    "`$text` is lifetime parameter ${count + 1} in scope here, past the limit of $GENERIC_PARAMS",
+                )
+            continue
+        if l.gn.lifetimes.contains(name):
+            l.error("duplicate-binding", span, "`$text` is already a lifetime in scope")
+        else if !checked:
+            l.error(
+                "references-not-yet-checked",
+                span,
+                "lifetime `$text` is not checked yet here; so far only functions, implementations, methods, structs, enums, traits and type aliases take lifetimes",
+            )
+        _ := l.gn.lifetimes.push(NameEntry { name, span })
+
+## The lifetime of the token `t`: its 1-based place in scope, or 0 for one
+## not declared, which is reported (`types.lifetime.unknown`).
+pub fn lifetime_of(l: &mut Lower, t: u32) -> u16:
+    match l.gn.lifetimes.first_index(l.sym(t)):
+        .Some(i) => return u16(i + 1)
+        .None => pass
+    if l.gn.lifetimes_past:
+        # Past the limit, already reported: a name left out.
+        return 0
+    text := l.src.text(t)
+    if text == "'static":
+        # `ref.static.form`: the reserved static lifetime.
+        return STATIC_LIFETIME
+    l.error(
+        "unknown-lifetime",
+        l.src.token_span(t),
+        "no lifetime named `$text` here: declare it in the generic list, as in `[$text]`",
+    )
+    0
+
+## The lifetime written directly in `n` (a reference type or a receiver),
+## 0 when elided.
+pub fn lifetime(l: &mut Lower, n: usize) -> u16:
+    let .Some(t) = l.src.direct_token(n, LIFETIME) else:
+        return 0
+    if l.src.direct_token(n, DOT).is_some():
+        result_path(l, n, t)
+        return 0
+    lifetime_of(l, t)
+
+# `ref.result.path.form`: `&'p.f T` in a result names reference parameter
+# `p` and its fields, which the checker resolves; its slot elides.
+fn result_path(l: &mut Lower, n: usize, t: u32) -> void:
+    let mut fields: List[u32] = []
+    for k in l.src.direct_tokens(n):
+        kind := l.src.tkind(k)
+        if kind == .Some(IDENT) || kind == .Some(RAW_IDENT):
+            fields.push(l.sym(k))
+    slot := l.slot_count().unwrap_or(0)
+    span := l.src.token_span(t)
+    text := l.src.text(t)
+    name := text.slice(1, text.len())
+    # A path that names no reference parameter still writes its slot.
+    let mut path = ResultPath { slot: 0, param: 0xFFFF, fields }
+    let known = false
+    match &l.result_paths:
+        .Some(r) =>
+            known = true
+            for i in 0..r.params.len():
+                let (s, pt) = r.params[i]
+                if l.names.text(s) != name:
+                    continue
+                match l.names.pool.get(pt):
+                    .Ref(_, _, false) =>
+                        path.slot = u16(if slot > r.ins: slot - r.ins else: 0)
+                        path.param = u16(i)
+                        break
+                    _ => pass
+        .None => pass
+    if !known:
+        l.error(
+            "unknown-lifetime",
+            span,
+            "a field path names a result's source only, as in `-> &'self.name string`",
+        )
+        return
+    if path.param == 0xFFFF:
+        l.error(
+            "unknown-lifetime",
+            span,
+            "`'$name` names no `&` or `&mut` parameter, where a field path starts",
+        )
+    match &mut l.result_paths:
+        .Some(r) => r.paths.push(path)
+        .None => pass
+
+## The lifetime arguments written in the named type `n` of `def`: one per
+## lifetime parameter or none. A signature records each one's slot, after
+## the type arguments' slots, 0 for an elided one
+## (`ref.lifetime.struct.elide`, `ref.lifetime.trait.position`,
+## `ref.lifetime.alias`); in a field an elided one is a local reference
+## escaping to the field.
+pub fn lifetime_args(l: &mut Lower, n: usize, def: u32, kind: u8) -> List[u16]:
+    let mut ids: List[u16] = []
+    match l.src.child(n, TYPE_ARGUMENT_LIST):
+        .Some(al) =>
+            for t in l.src.direct_tokens(al):
+                if l.src.tkind(t) == .Some(LIFETIME):
+                    ids.push(lifetime_of(l, t))
+        .None => pass
+    typed := kind == STRUCT || kind == ENUM || kind == TRAIT || kind == ALIAS
+    let want: usize = if typed: l.u.lifetime_count(def) else: 0
+    # `Suspend[R, 'a]`: one optional lifetime, for what the suspension holds
+    # (`ref.dep.suspension.lifetime`).
+    if def == l.names.known.suspend:
+        if ids.len() > 1:
+            l.error("argument-count", l.src.span(n), "`Suspend` takes at most 1 lifetime argument")
+        match &mut l.held:
+            .Some(held) => held.push(if ids.is_empty(): 0 else: ids[0])
+            .None => pass
+        return ids
+    span := l.src.span(n)
+    if !ids.is_empty() && !typed:
+        l.error(
+            "references-not-yet-checked",
+            span,
+            "a lifetime argument is not checked yet here; so far only a struct, enum, trait or type alias takes one",
+        )
+    else if !ids.is_empty() && ids.len() != want:
+        name := l.names.display_name(def)
+        s := if want == 1: "" else: "s"
+        l.error(
+            "argument-count",
+            span,
+            "`$name` takes $want lifetime argument$s, not ${ids.len()}",
+        )
+    else if ids.is_empty() && want > 0 && l.in_field:
+        name := l.names.display_name(def)
+        l.error(
+            "local-reference-escapes",
+            span,
+            "a local reference never escapes to a field, and `$name` holds one; a field writes one of its declaration's lifetimes as the argument, as in `$name[T, 'a]`",
+        )
+    for k in 0..want:
+        l.push_slot(if k < ids.len(): ids[k] else: 0)
+    ids
+
+# --- Type forms ---
+
+## Whether `t` may be the inputs argument of `Fn` or `SuspendFn`: a tuple
+## type, or a type parameter bounded by `Tuple`, or whose bounds are not
+## lowered yet (`fn.type.ctor.inputs-tuple`).
+pub fn is_inputs_tuple(l: &Lower, t: u32) -> bool:
+    match l.names.pool.get(t):
+        .Adt(.Product(_), _) => true
+        .Poison => true
+        .Infer(_) => true
+        .Param(_, _) =>
+            let .Some(i) = l.gn.tys.of_ty_index(t) else:
+                return false
+            p := &l.gn.tys.items[i]
+            if p.pending:
+                return true
+            for (def, _) in &p.bounds:
+                if def == l.names.known.tuple:
+                    return true
+            false
+        _ => false
+
+## The written type at `slot` of the current item.
+pub fn ty_in_slot(l: &mut Lower, slot: u32, n: usize?) -> u32:
+    around := l.u.use_slot
+    l.u.use_slot = slot
+    t := match n:
+        .Some(c) => ty(l, c)
+        .None => VOID
+    l.u.use_slot = around
+    t
+
+## The type written at `n`.
+pub fn ty(l: &mut Lower, n: usize) -> u32:
+    ty_at(l, n, false)
+
+## The type written at `n`. `dyn Tr` describes a referent or an inherent
+## implementation target; it is never a sized value type in its own right.
+pub fn ty_at(l: &mut Lower, n: usize, referent: bool) -> u32:
+    k := l.src.kind(n)
+    if k < NAMED_TYPE || k > REST_TYPE:
+        return VOID
+    from := l.slot_count()
+    t := form(l, n, k, referent)
+    match from:
+        .Some(at) => place_slots(l, n, at, t, false)
+        .None => pass
+    t
+
+# A child of a type form, where `role` says what it names.
+fn child_ty(l: &mut Lower, c: usize, role: u8) -> u32:
+    if l.src.kind(c) == REQUIREMENT_ROW:
+        r := row_of(l, .Some(c))
+        return l.names.pool.intern_ty(&.Row(r))
+    if role == AS_TRAIT:
+        return trait_value(l, c, .None).unwrap_or(POISON)
+    ty_at(l, c, role == AS_REFERENT)
+
+fn first_ty(l: &mut Lower, n: usize, role: u8) -> u32:
+    kids := l.src.type_children(n)
+    if kids.is_empty(): VOID else: child_ty(l, kids[0], role)
+
+fn form(l: &mut Lower, n: usize, k: u16, referent: bool) -> u32:
+    if k == NAMED_TYPE:
+        return named(l, n, referent)
+    if k == REF_TYPE:
+        return ref_form(l, n)
+    if k == FUNCTION_TYPE:
+        return function_form(l, n)
+    if k == OPTIONAL_TYPE:
+        t := first_ty(l, n, AS_TYPE)
+        return l.names.pool.applied(l.names.known.option, t)
+    if k == PAREN_TYPE:
+        return first_ty(l, n, if referent: AS_REFERENT else: AS_TYPE)
+    if k == UNION_TYPE:
+        let mut members: List[u32] = []
+        for c in l.src.type_children(n):
+            members.push(child_ty(l, c, AS_TYPE))
+        list := l.names.pool.list(&members)
+        return l.names.pool.intern_ty(&sum(list))
+    if k == TUPLE_TYPE:
+        let mut elems: List[u32] = []
+        let rest: u32? = .None
+        for c in l.src.type_children(n):
+            t := child_ty(l, c, AS_TYPE)
+            if l.src.kind(c) == REST_TYPE:
+                rest = .Some(t)
+            else:
+                elems.push(t)
+        match rest:
+            .Some(t) => elems.push(t)
+            .None => pass
+        list := l.names.pool.list(&elems)
+        return l.names.pool.intern_ty(&.Adt(.Product(rest.is_some()), list))
+    if k == REST_TYPE:
+        t := first_ty(l, n, AS_TYPE)
+        if t != POISON && !is_list(l, t):
+            l.error("type-mismatch", l.src.span(n), "a rest element's type must be a `List`")
+        return t
+    if k == DYN_TYPE:
+        return dyn_form(l, n, referent)
+    if k == IMPL_TYPE:
+        return opaque_form(l, n)
+    if k == PROJECTION_TYPE:
+        return projection(l, n)
+    if k == CONTEXT_TYPE:
+        return context_form(l, n)
+    POISON
+
+## Whether `t` is a `List`.
+pub fn is_list(l: &Lower, t: u32) -> bool:
+    match l.names.pool.adt(t):
+        .Some((def, _)) => def == l.names.known.list
+        .None => false
+
+fn ref_form(l: &mut Lower, n: usize) -> u32:
+    mutable := l.src.direct_token(n, KW_MUT).is_some()
+    counted := l.src.direct_token(n, STAR).is_some()
+    written := lifetime(l, n)
+    if written == STATIC_LIFETIME && mutable:
+        l.error(
+            "static-reference-mut",
+            l.src.span(n),
+            "a static reference is read-only: `&'static mut T` is not a type, since a source that can change would need a count; write `&'static T`, or `*mut T` for a shared value that changes",
+        )
+    if !counted:
+        l.push_slot(written)
+    inner := first_ty(l, n, AS_REFERENT)
+    l.names.pool.intern_ty(&.Ref(inner, mutable, counted))
+
+fn dyn_form(l: &mut Lower, n: usize, referent: bool) -> u32:
+    span := l.src.span(n)
+    if !referent:
+        l.error(
+            "trait-used-as-type",
+            span,
+            "a trait value needs a reference type, `&dyn` or `&mut dyn`",
+        )
+        return POISON
+    let .Some(c) = l.src.child(n, NAMED_TYPE) else:
+        return POISON
+    t := child_ty(l, c, AS_TRAIT)
+    match trait_of(l, t):
+        .Some(def) =>
+            match l.names.known.fn_trait_name(def):
+                .Some(name) =>
+                    l.error(
+                        "invalid-dyn-type",
+                        span,
+                        "`$name` is a static-dispatch function trait and has no `dyn` form; use a `fn(...) -> ...` type for dynamic calls",
+                    )
+                    return POISON
+                .None => pass
+        .None => pass
+    full := with_super_bindings(l.names, l.u, t)
+    require_complete(l, full, span)
+    full
+
+# A function type records its own slots apart from its context's: each
+# input's written lifetime, then each result slot's, an elided one taking
+# the inputs' one written lifetime (`fn.type.lifetime.elide`), or 0 when
+# they have none or more than one.
+fn function_form(l: &mut Lower, n: usize) -> u32:
+    outer := replace(&mut l.slots, .Some([]))
+    held := replace(&mut l.held, .None)
+    in_field := l.in_field
+    l.in_field = false
+    arrow := l.src.direct_token(n, ARROW)
+    suspends := l.src.direct_token(n, BANG).is_some()
+    let mut params: List[u32] = []
+    let result = VOID
+    let row = EMPTY_ROW
+    let inputs = FIXED
+    let written: usize = 0
+    for c in l.src.type_children(n):
+        k := l.src.kind(c)
+        if k == REQUIREMENT_ROW:
+            row = row_of(l, .Some(c))
+            continue
+        t := child_ty(l, c, AS_TYPE)
+        let after = false
+        match arrow:
+            .Some(a) => after = l.src.span_tokens(c)._0 > a
+            .None => pass
+        if after:
+            result = t
+            continue
+        # `fn.limit.parameters.error`: the first input past the limit is
+        # reported, and every one past it is left out of the type.
+        written += 1
+        if written > FN_PARAMS:
+            if written == FN_PARAMS + 1:
+                l.error(
+                    "too-many-parameters",
+                    l.src.span(c),
+                    "this is input $written, past the limit of $FN_PARAMS value parameters",
+                )
+            continue
+        inputs = if k == REST_TYPE: REST else: FIXED
+        params.push(t)
+    slots := replace(&mut l.slots, outer).unwrap_or([])
+    l.held = held
+    l.in_field = in_field
+    list := l.names.pool.list(&params)
+    # Interning a tuple's inputs may change the list's shape: count over
+    # what is interned.
+    let ins: usize = 0
+    for p in &params:
+        ins += l.names.pool.ref_slots(*p)
+    outs := l.names.pool.ref_slots(result)
+    deps := l.names.pool.fn_deps_written(&params, result, &slots)
+    let mut own = slots
+    resize(&mut own, ins + outs)
+    let one: u16 = 0
+    for k in 0..ins:
+        if k == 0:
+            one = own[0]
+        else if own[k] != one:
+            one = 0
+            break
+    for k in ins..own.len():
+        if own[k] == 0:
+            own[k] = one
+    l.fn_written.extend(own)
+    l.names.pool.intern_ty(&.Fn(list, result, row, suspends, inputs, deps))
+
+# `impl Trait` in a named function's result (`types.opaque.occurrence`).
+fn opaque_form(l: &mut Lower, n: usize) -> u32:
+    let .Some((owner, site, borrows)) = l.opaque_result else:
+        l.error(
+            "type-mismatch",
+            l.src.span(n),
+            "`impl Trait` needs a named function's return annotation",
+        )
+        return POISON
+    # An opaque type in the bound's arguments borrows nothing.
+    l.opaque_result = .Some((owner, site + 1, false))
+    let bound = POISON
+    match l.src.child(n, NAMED_TYPE):
+        .Some(c) => bound = trait_value(l, c, .None).unwrap_or(POISON)
+        .None => pass
+    match l.opaque_result:
+        .Some((o, s, _)) => l.opaque_result = .Some((o, s, borrows))
+        .None => pass
+    args := l.gn.opaque_args(l.names)
+    l.names.pool.intern_ty(&.Opaque(owner, site, borrows, args, bound))
+
+# `Self::X` inside a trait leaves the trait's arguments implicit (each use
+# instantiates them); `T::X` names the bound's arguments, defaults filled,
+# so `T::Out` under `T < Add` is `<T as Add[T]>::Out`. The projection names
+# the trait that declares the associated type, which a bound may reach
+# through its supertraits.
+fn projection(l: &mut Lower, n: usize) -> u32:
+    kids := l.src.type_children(n)
+    base := if kids.is_empty(): VOID else: ty(l, kids[0])
+    let .Some(t) = l.src.name(n) else:
+        return POISON
+    name := l.sym(t)
+    span := l.src.span(n)
+    let mut cands: List[(u32, u32)] = []
+    match l.gn.self_trait:
+        .Some(b) =>
+            if l.gn.self_ty == .Some(base):
+                cands.push(b)
+        .None => pass
+    let poisoned = false
+    match l.gn.tys.of_ty_index(base):
+        .Some(i) =>
+            cands.extend(l.gn.tys.items[i].bounds.clone())
+            poisoned = l.gn.tys.items[i].poisoned
+        .None => pass
+    let mut decls: List[(u32, u32, u32)] = []
+    let mut listed: Map[u32, bool] = {}
+    for (tr, a) in &cands:
+        for d in assoc_decls(l.names, l.u, TraitUse { def: tr, args: a, self_ty: .Some(base) }, name):
+            if !listed.contains_key(&d._2):
+                listed[d._2] = true
+                decls.push(d)
+    text := l.names.text(name)
+    if decls.len() > 1:
+        l.error(
+            "ambiguous-associated-type",
+            span,
+            "`$text` names an associated type that two bounds declare",
+        )
+    if decls.is_empty():
+        if cands.is_empty() && poisoned:
+            return POISON
+        # No bound declares the name: an associated-type error at the
+        # projection, not a fabricated member with knock-on errors below
+        # (`trait.assoc.no-type`). A type with no bound, a concrete one
+        # included, selects none either.
+        why := if cands.is_empty():
+            "projects from a type with no bound that declares it"
+        else:
+            "names no associated type that any bound declares"
+        l.error("unknown-associated-type", span, "`$text` $why")
+        return POISON
+    let (trait_def, args, assoc) = decls[0]
+    l.names.pool.intern_ty(&.Assoc(assoc, trait_def, base, args))
+
+# `$.Context[$ Row]` (`req.context.row`): a context type indexed by its
+# row, which expands like any row (`req.row.alias.expand.first`).
+fn context_form(l: &mut Lower, n: usize) -> u32:
+    kids := l.src.type_children(n)
+    if kids.is_empty():
+        return POISON
+    c := kids[0]
+    span := l.src.span(c)
+    if l.src.kind(c) != REQUIREMENT_ROW || l.src.direct_token(c, DOLLAR).is_none():
+        # The brackets are a row slot (`req.context.dollar`).
+        shown := l.src.text(l.src.span_tokens(c)._0)
+        l.error(
+            "generic-kind-mismatch",
+            span,
+            "`\$.Context[...]` takes a row written after `\$`, as in `\$.Context[\$ $shown]`",
+        )
+        return POISON
+    row := row_of(l, .Some(c))
+    if !l.names.pool.row_data(row).params.is_empty():
+        l.error(
+            "row-parameter-in-context",
+            span,
+            "`\$.Context[...]` takes only a concrete row, not a row parameter",
+        )
+        return POISON
+    l.names.pool.intern_ty(&.Context(row))
+
+# --- Slot tables ---
+
+## Starts a slot table of its own, as an implementation header does;
+## returns the one around it for [`end_slots`].
+pub fn begin_slots(l: &mut Lower) -> List[u16]?:
+    replace(&mut l.slots, .Some([]))
+
+## The lifetime each local reference slot wrote since [`begin_slots`].
+pub fn end_slots(l: &mut Lower, around: List[u16]?) -> List[u16]:
+    replace(&mut l.slots, around).unwrap_or([])
+
+## [`trait_value`], and the lifetimes its slots write.
+pub fn trait_with_slots(l: &mut Lower, n: usize, self_ty: u32?) -> (u32?, List[u16]):
+    around := begin_slots(l)
+    t := trait_value(l, n, self_ty)
+    slots := end_slots(l, around)
+    (t, slots)
+
+## Type `c` and the lifetime each of its local reference slots writes,
+## then each `Suspend` in it names (`ref.dep.suspension.lifetime`), as a
+## signature's.
+pub fn written_type(l: &mut Lower, c: usize) -> (u32, List[u16]):
+    held_around := replace(&mut l.held, .Some([]))
+    around := begin_slots(l)
+    t := ty(l, c)
+    let mut slots = end_slots(l, around)
+    held := replace(&mut l.held, held_around).unwrap_or([])
+    with_held(l.names, &mut slots, &[t], &held)
+    (t, slots)
+
+## Appends the lifetimes `Suspend` types name (`held`) to the reference
+## slots' `lifetimes` of `tys`, which it pads first, when one is written.
+pub fn with_held(names: *mut Names, lifetimes: &mut List[u16], tys: &List[u32], held: &List[u16]) -> void:
+    if all_zero(held):
+        return
+    let refs: usize = 0
+    for t in tys:
+        refs += names.pool.ref_slots(*t)
+    resize(lifetimes, refs)
+    lifetimes.extend(held.clone())
+
+pub fn all_zero(v: &List[u16]) -> bool:
+    for x in v:
+        if *x != 0:
+            return false
+    true
+
+## The slot-lifetime lists of `tys` (`Generic::bound_lifetimes`): each of
+## `written` that has one entry per reference slot of its type, zeros for
+## one that does not, padded with zeros for the types past `written`; empty
+## when none writes a lifetime.
+pub fn slot_lists(names: *mut Names, tys: &List[u32], written: List[List[u16]]) -> List[List[u16]]:
+    let none = true
+    for v in &written:
+        if !all_zero(v):
+            none = false
+    let mut out: List[List[u16]] = []
+    if none:
+        return out
+    for k in 0..tys.len():
+        n := names.pool.ref_slots(tys[k])
+        if k < written.len() && written[k].len() == n:
+            out.push(written[k].clone())
+        else:
+            out.push([for _ in 0..n => 0u16])
+    out
+
+## The written lifetimes of every function type in `t`, just lowered
+## (`fn.type.lifetime.call.written`); empty when none writes one. A type an
+## alias expands to holds function types this lowering did not record, so a
+## record that does not cover `t`'s written slots is dropped: no position of
+## it can be trusted.
+pub fn take_fn_written(l: &mut Lower, t: u32) -> List[u16]:
+    lts := replace(&mut l.fn_written, [])
+    if all_zero(&lts) || lts.len() != l.names.pool.fn_written_slots(t):
+        return []
+    lts
+
+# --- Generic parameter lists ---
+
+## `module.prelude.no-shadow`: a parameter or a type parameter does not
+## bind a prelude name.
+pub fn prelude_shadow(l: &mut Lower, node: usize, name: string) -> void:
+    for (module, list) in &PRELUDE:
+        if list.contains(&name) && l.u.r.module_exists(module):
+            l.error("prelude-name-shadow", l.src.span(node), "`$name` shadows a prelude name")
+            return
+
+## The generic parameters among `gl`'s children.
+pub fn parameter_nodes(l: &Lower, gl: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    for c in l.src.children(gl):
+        k := l.src.kind(c)
+        if k == GENERIC_PARAMETER || k == CONST_PARAMETER:
+            out.push(c)
+    out
+
+# A parameter whose name is bound and whose bounds wait.
+struct Declared:
+    g: Generic
+    node: usize
+    row: bool
+    constant: bool
+    # Its type parameter entry's index.
+    slot: usize?
+
+## A generic parameter list: names first, so bounds may name later
+## parameters, then bounds and defaults. A type parameter is `Copy` only
+## when a bound implies it (`ref.copy.generic.explicit`). `def` is the
+## declaration, under which the parameters' names are recorded for
+## messages; `owner` owns their types, `def` itself except for an alias.
+pub fn generics(l: &mut Lower, list: usize?, def: u32, owner: u32, offset: usize) -> List[Generic]:
+    let .Some(gl) = list else:
+        return []
+    path := owner_path(l, gl)
+    lifetimes_from := l.gn.lifetimes.len()
+    declare_lifetimes(l, gl, &path)
+    params := parameter_nodes(l, gl)
+    let mut declared: List[Declared] = []
+    for i in 0..params.len():
+        match declare(l, params[i], def, owner, offset + i):
+            .Some(d) => declared.push(d)
+            .None => pass
+    let mut done: List[Generic] = []
+    let mut later: Map[string, usize] = {}
+    for i in 0..params.len():
+        match l.src.name(params[i]):
+            .Some(t) => later[l.src.text(t)] = i
+            .None => pass
+    let defaulted = false
+    let position: usize = 0
+    for d in declared:
+        defaulted = default_rules(l, &params, position, d.row, defaulted, &later)
+        position += 1
+        done.push(finish(l, d))
+    # `ref.lifetime.struct`, `ref.lifetime.enum`, `ref.lifetime.trait`,
+    # `ref.lifetime.alias`: a type's lifetimes follow its type parameters,
+    # in the order written, each taking the one lifetime argument by
+    # default.
+    if lifetime_generics(l, &path):
+        lt := l.names.pool.reference(VOID, false, false)
+        for k in lifetimes_from..l.gn.lifetimes.len():
+            done.push(
+                Generic {
+                    name: l.gn.lifetimes.items[k].name,
+                    default: .Some(lt),
+                    lifetime: true,
+                },
+            )
+    done
+
+# Binds the parameter written at `g`, numbered `at`.
+fn declare(l: &mut Lower, g: usize, def: u32, owner: u32, at: usize) -> Declared?:
+    t := l.src.name(g)?
+    name := l.sym(t)
+    text := l.src.text(t)
+    span := l.src.span(g)
+    # `types.limit.generic-params.error`, reported on the first one past it.
+    # A parameter past the limit is no parameter of the declaration; its
+    # name binds the poison type, so its uses report nothing more.
+    if at >= GENERIC_PARAMS:
+        if at == GENERIC_PARAMS:
+            l.error(
+                "too-many-generic-parameters",
+                span,
+                "`$text` is generic parameter ${at + 1} in scope here, past the limit of $GENERIC_PARAMS besides lifetimes",
+            )
+        _ := l.gn.tys.push(TyParam { name, ty: POISON })
+        return .None
+    name_span := l.src.token_span(t)
+    prelude_shadow(l, g, text)
+    constant := l.src.kind(g) == CONST_PARAMETER
+    # No type parameter reuses the name of one in scope: an enclosing
+    # implementation's or trait's, or an earlier one of this list
+    # (`names.type-param.no-redeclare`).
+    const_named := l.gn.consts.contains(name)
+    if l.gn.tys.contains(name) || l.gn.rows.contains(name) || const_named:
+        kind := if constant || const_named: "generic" else: "type"
+        l.error("duplicate-binding", span, "`$text` is already a $kind parameter in scope")
+    index := u16(at)
+    l.names.paths.set_param_name(def, index, text)
+    row := !constant && l.src.direct_token(g, DOLLAR).is_some()
+    let mut generic = Generic::plain(name)
+    let slot: usize? = .None
+    if constant:
+        declared := match l.src.type_child(g):
+            .Some(c) => ty(l, c)
+            .None => VOID
+        match prim_of(l, declared):
+            .Some(p) =>
+                if !is_float(p):
+                    generic.const_type = .Some(p)
+            .None => pass
+        if generic.const_type.is_none() && declared != POISON:
+            shown := show_ty(l.names, declared)
+            l.error(
+                "generic-kind-mismatch",
+                span,
+                "const parameter `$text` has type `$shown`; expected an integer type, `bool`, `char`, or `string`",
+            )
+        _ := l.gn.consts.push(ConstEntry { name, owner, index, ty: declared, span: name_span })
+    else if row:
+        _ := l.gn.rows.push(RowEntry { name, owner, index })
+    else:
+        param := l.names.pool.intern_ty(&.Param(owner, index))
+        slot = .Some(l.gn.tys.push(TyParam { name, ty: param, pending: true }))
+        _ := l.gn.decls.push(NameEntry { name, span: name_span })
+    l.gn.opaque_params.push((owner, index, row))
+    if l.src.direct_token(g, PLUS).is_some():
+        generic.variance = 1
+    else if l.src.direct_token(g, MINUS).is_some():
+        generic.variance = -1
+    .Some(Declared { g: generic, node: g, row, constant, slot })
+
+# Lowers a declared parameter's bounds and default.
+fn finish(l: &mut Lower, d: Declared) -> Generic:
+    let mut g = d.g
+    if d.constant:
+        return g
+    let mut bounds: List[u32] = []
+    let mut written: List[List[u16]] = []
+    match l.src.child(d.node, BOUND_LIST):
+        .Some(bl) =>
+            let me: u32? = match d.slot:
+                .Some(i) => .Some(l.gn.tys.items[i].ty)
+                .None => .None
+            for b in l.src.children_of(bl, NAMED_TYPE):
+                # A bound that names no trait is already reported. It stays
+                # as poison, so that the parameter satisfies every trait and
+                # adds no second error.
+                let (bound, slots) = trait_with_slots(l, b, me)
+                t := bound.unwrap_or(POISON)
+                no_structure_bound(l, t, b)
+                bounds.push(t)
+                written.push(slots)
+            # `T < 'static` (`ref.generic.static`), or one declared lifetime
+            # (`F < Fn() -> void & 'a`, `ref.generic.outlives`).
+            for t in l.src.direct_tokens(bl):
+                if l.src.tkind(t) != .Some(LIFETIME):
+                    continue
+                if l.src.text(t) == "'static":
+                    bounds.push(l.names.pool.bare_trait(l.names.known.static_bound))
+                else if d.row || g.outlives != 0:
+                    l.error(
+                        "references-not-yet-checked",
+                        l.src.token_span(t),
+                        "one lifetime bounds a type parameter so far",
+                    )
+                else:
+                    g.outlives = lifetime_of(l, t)
+            match me:
+                .Some(t) => check_clashes(l, t, &resolved(&bounds), l.src.span(bl))
+                .None => pass
+        .None => pass
+    bind_bounds(l, &mut g, d.slot, bounds, written)
+    match l.src.child(d.node, TYPE_DEFAULT):
+        .Some(default) =>
+            if d.row:
+                match l.src.child(default, REQUIREMENT_ROW):
+                    .Some(c) =>
+                        r := row_of(l, .Some(c))
+                        g.default = .Some(l.names.pool.intern_ty(&.Row(r)))
+                    .None => pass
+            else:
+                match l.src.type_child(default):
+                    .Some(c) =>
+                        let (t, slots) = written_type(l, c)
+                        if !all_zero(&slots):
+                            g.default_lifetimes = slots
+                        g.default = .Some(t)
+                    .None => pass
+        .None => pass
+    g.row = d.row
+    g
+
+## `Structure` is named only inside a template, never as a parameter bound
+## (`annot.structure.named-positions`).
+pub fn no_structure_bound(l: &mut Lower, bound: u32, node: usize) -> void:
+    if trait_of(l, bound) == .Some(l.names.known.structure):
+        l.error(
+            "structure-outside-template",
+            l.src.span(node),
+            "`Structure` may be named only inside a template",
+        )
+
+## The bounds that name a trait.
+pub fn resolved(bounds: &List[u32]) -> List[u32]:
+    [for b in bounds if *b != POISON => *b]
+
+## Gives the parameter `g`, whose scope entry is `slot`, its bounds.
+pub fn bind_bounds(
+    l: &mut Lower,
+    g: &mut Generic,
+    slot: usize?,
+    bounds: List[u32],
+    written: List[List[u16]],
+) -> void:
+    let first = true
+    let mut refs: List[(u32, u32)] = []
+    let poisoned = false
+    for b in &bounds:
+        if *b == POISON:
+            poisoned = true
+            continue
+        match l.names.pool.trait_value(*b):
+            .Some((def, args)) =>
+                refs.push((def, args))
+                if first && def != l.names.known.static_bound:
+                    g.bound = .Some(def)
+            .None => pass
+        first = false
+    match slot:
+        .Some(i) =>
+            entry := &mut l.gn.tys.items[i]
+            entry.bounds = refs
+            entry.poisoned = poisoned
+            entry.pending = false
+        .None => pass
+    g.bound_lifetimes = slot_lists(l.names, &bounds, written)
+    g.bounds = bounds
+
+# `types.generic.default.order`, `.later`, `.kind`: the parameter at
+# `position` of a generic list follows a defaulted one only with a default
+# of its own, and a default names neither its own parameter nor a later
+# one. `later` is the last position of each name. Returns whether a
+# parameter so far had a default.
+fn default_rules(
+    l: &mut Lower,
+    params: &List[usize],
+    position: usize,
+    row: bool,
+    defaulted: bool,
+    later: &Map[string, usize],
+) -> bool:
+    node := params[position]
+    let .Some(default) = l.src.child(node, TYPE_DEFAULT) else:
+        if defaulted:
+            shown := l.src.text(l.src.name(node).unwrap_or(l.src.span_tokens(node)._0))
+            l.error(
+                "default-order",
+                l.src.span(node),
+                "`$shown` follows a parameter with a default, so it needs one too",
+            )
+        return defaulted
+    # `types.generic.default.kind`: a row after `$` for a row parameter, a
+    # type for a type parameter.
+    let row_default = false
+    for c in l.src.children_of(default, REQUIREMENT_ROW):
+        if l.src.direct_token(c, DOLLAR).is_some():
+            row_default = true
+    span := l.src.span(default)
+    wants := if row: "row" else: "type"
+    if l.src.child(default, CONST_ARGUMENT).is_some():
+        l.error(
+            "generic-kind-mismatch",
+            span,
+            "the default is a const expression, but its parameter is a $wants parameter",
+        )
+    else if row_default != row:
+        has := if row: "a type" else: "a row"
+        l.error(
+            "generic-kind-mismatch",
+            span,
+            "the default is $has, but its parameter is a $wants parameter",
+        )
+    for c in default + 1..l.src.end(default):
+        if l.src.kind(c) != NAMED_TYPE:
+            continue
+        segs := segments(l, c)
+        if segs.len() != 1:
+            continue
+        first := segs[0]._0
+        match later.get(&first).copied():
+            .Some(at) =>
+                if at >= position:
+                    l.error(
+                        "binding-not-yet-visible",
+                        l.src.span(c),
+                        "a default cannot name `$first`, its own parameter or a later one",
+                    )
+            .None => pass
+    true

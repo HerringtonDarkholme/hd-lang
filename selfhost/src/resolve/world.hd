@@ -4,7 +4,10 @@
 ## (`crates/hd_driver/src/resolve_trace.rs`). A question the bundle does
 ## not answer is noted, and the view prints it, so it never passes as an
 ## answer.
-use pkg.resolve.heads.{Def, ITEM}
+use pkg.hash.xxh3.Hash128
+use pkg.resolve.hints.{Home, ImportIndex}
+use pkg.resolve.item.{Generic, Item}
+use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.src.Src
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 
@@ -12,7 +15,7 @@ use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 pub struct ModIn:
     pub path: string
     pub with_tests: bool
-    pub src: Src
+    pub src: *Src
     pub roots: UseRoots
 
 ## The world's answers to one unit's questions.
@@ -24,12 +27,44 @@ pub struct Answers:
     pub published: Map[string, u8] = {}
     pub outside: Map[string, string] = {}
     pub iface: Map[string, bool] = {}
+    ## Std's public exports, for import hints: the rows of the names this
+    ## unit writes.
+    pub hints: ImportIndex = ImportIndex {}
     ## Each question asked that the bundle does not answer.
     pub missing: List[string] = []
+    ## What was read, while not `held` (`Reads`): each module asked for its
+    ## unit, its use or its test role, and each unit whose interface was
+    ## opened. A use's own reads are held while it binds, and count once a
+    ## lookup consults a name it binds.
+    pub read_modules: Map[string, bool] = {}
+    pub read_units: Map[string, bool] = {}
+    pub held: bool = false
+    ## Each unit an interface may name, by its place in the build's table.
+    pub rank: Map[string, usize] = {}
 
 impl Answers:
+    fn read(&mut self, module: string) -> void:
+        if !self.held:
+            self.read_modules[module] = true
+
+    ## Forgets the reads so far.
+    pub fn start_reads(&mut self) -> void:
+        self.read_modules = {}
+        self.read_units = {}
+        self.held = false
+
+    ## The build's place of `unit`, which orders the units an interface
+    ## names.
+    pub fn rank_of(&mut self, unit: string) -> usize:
+        match self.rank.get(&unit).copied():
+            .Some(n) => n
+            .None =>
+                self.note("rank", unit)
+                0
+
     ## The unit of `module`, if it has one.
     pub fn module_unit(&mut self, module: string) -> string?:
+        self.read(module)
         match self.unit.get(&module):
             .Some(u) =>
                 if *u == "-": .None else: .Some(*u)
@@ -38,6 +73,7 @@ impl Answers:
                 .None
 
     pub fn usable(&mut self, module: string) -> bool:
+        self.read(module)
         match self.usable.get(&module):
             .Some(b) => *b
             .None =>
@@ -45,6 +81,7 @@ impl Answers:
                 false
 
     pub fn test_only(&mut self, module: string) -> bool:
+        self.read(module)
         match self.test.get(&module):
             .Some(b) => *b
             .None =>
@@ -52,6 +89,7 @@ impl Answers:
                 false
 
     pub fn published(&mut self, module: string) -> bool?:
+        self.read(module)
         match self.published.get(&module).copied():
             .Some(0) => .Some(false)
             .Some(1) => .Some(true)
@@ -70,6 +108,8 @@ impl Answers:
 
     ## Whether the world gives unit `unit`'s interface.
     pub fn has_iface(&mut self, unit: string) -> bool:
+        if !self.held:
+            self.read_units[unit] = true
         match self.iface.get(&unit):
             .Some(b) => *b
             .None =>
@@ -91,18 +131,43 @@ pub struct UnitIn:
 ## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
 pub struct Iface:
     ## (module, name) to the declaration and its head kind.
-    pub exports: Map[(string, string), (Def, u8)] = {}
+    pub exports: Map[(string, string), (u32, u8)] = {}
     pub private: Map[(string, string), bool] = {}
     pub loops: Map[(string, string), bool] = {}
     pub broken: Map[(string, string), bool] = {}
+    ## The unit's items by definition, and the declared parameters of each
+    ## that has some.
+    pub items: Map[u32, *Item] = {}
+    pub generics: Map[u32, *List[Generic]] = {}
+    ## The unit's modules, in order.
+    pub modules: List[string] = []
+    ## Its deep hash (`UnitIface::deep_hash`).
+    pub deep: Hash128 = Hash128 { lo: 0, hi: 0 }
 
-## The interfaces resolved so far, by unit path.
+## The interfaces resolved so far, by unit path, and the run's tables.
 pub struct Store:
     pub units: Map[string, Iface] = {}
+    ## The unit that holds each module of `units`.
+    pub module_unit: Map[string, string] = {}
+    pub names: *mut Names
 
-## A frozen export's declaration.
-pub fn export_def(text: string) -> Def:
-    Def { text, kind: ITEM }
+impl Store:
+    ## Keeps the interface of the unit at `path`.
+    pub fn add(&mut self, path: string, i: Iface) -> void:
+        for m in &i.modules:
+            self.module_unit[*m] = path
+        self.units[path] = i
+
+    ## Drops the unit at `path`.
+    pub fn drop(&mut self, path: string) -> void:
+        match self.units.remove(&path):
+            .Some(i) =>
+                for m in &i.modules:
+                    _ := self.module_unit.remove(m)
+            .None => pass
+
+pub fn new_store() -> *mut Store:
+    box(Store { names: new_names() })
 
 # A cursor over a bundle's bytes.
 struct Cursor:
@@ -179,7 +244,7 @@ pub fn read_bundle(bytes: List[u8]) -> Result[List[UnitIn], string]:
                     ModIn {
                         path: v[1],
                         with_tests: v[2] == "1",
-                        src: Src::new(file, source),
+                        src: box(Src::new(file, source)),
                         roots: UseRoots { pkg: "", base: "", floor: "" },
                     },
                 )
@@ -219,6 +284,20 @@ pub fn read_bundle(bytes: List[u8]) -> Result[List[UnitIn], string]:
                         2u8
                 else if v[1] == "outside":
                     answers.outside[key] = answer
+                else if v[1] == "rank":
+                    let .Ok(n) = answer.parse::[usize]() else:
+                        return .Err("bad rank line '$next'")
+                    answers.rank[key] = n
+                # Std's public exports of a name the unit writes, and its
+                # modules of that name: the rows of the import index a
+                # hint for the name reads.
+                else if v[1] == "home" && v.len() == 6:
+                    answers.hints.add(
+                        key,
+                        Home { module: v[3], declared: v[4], reexport: v[5] == "1" },
+                    )
+                else if v[1] == "leaf":
+                    answers.hints.add_module(answer)
                 else if v[1] == "iface":
                     answers.iface[key] = answer == "1"
             else:

@@ -31,6 +31,13 @@ impl Diags:
             Fix { message: title, exact, edits: [Edit { lo: at.lo, hi: at.hi, text }] },
         )
 
+    pub fn len(&self) -> usize:
+        self.rows.len()
+
+    ## Drops what was reported since there were `n` rows.
+    pub fn truncate(&mut self, n: usize) -> void:
+        self.rows.truncate(n)
+
     ## Appends every row of `other`, in order.
     pub fn append(&mut self, other: Diags) -> void:
         for d in other.rows:

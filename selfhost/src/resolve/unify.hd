@@ -1,0 +1,265 @@
+## Unification of two implementation heads, as `crates/hd_resolve/src/
+## header.rs`'s `Universe::unify`: first-order unification over the two
+## heads' parameters, with Huet's near-linear class merging and one occurs
+## check at the end (`trait.overlap.unify`: types are finite), on explicit
+## stacks. rustc's coherence instantiates both heads with inference
+## variables; here a parameter is its own variable.
+##
+## Cost: near-linear in the distinct types of the two heads.
+use pkg.resolve.names.Names
+use pkg.types.pool.TyData
+
+## An outer constructor two unifying types share (`HeadKey`): a tag and its
+## number.
+pub type HeadKey = (u8, u32)
+
+## The outer constructor of `t` as a head-index key. `.None` for a
+## parameter, or any other type that may unify with many: such a head is
+## compared with every earlier one.
+pub fn head_key(names: &Names, t: u32) -> HeadKey?:
+    match names.pool.get(t):
+        .Adt(.Declared(def), _) => .Some((0, def))
+        .TraitValue(def, _, _) => .Some((1, def))
+        .Ref(_, mutable, counted) =>
+            .Some((2, (if mutable: 1 else: 0) + (if counted: 2 else: 0)))
+        .Fn(_, _, _, _, _, _) => .Some((3, 0))
+        .Adt(.Product(rest), elems) =>
+            if rest: .None else: .Some((4, u32(names.pool.list_len(elems))))
+        .Param(_, _) => .None
+        _ => if names.pool.has_param(t): .None else: .Some((5, t))
+
+type Var = (u32, u16)
+
+struct Unifier:
+    names: *mut Names
+    oa: u32
+    ob: u32
+    sub: Map[Var, u32] = {}
+    # Equivalent term nodes need no repeated decomposition: each node's
+    # parent and rank, by union with rank and path halving.
+    classes: Map[u32, (u32, u8)] = {}
+    # Type nodes read.
+    work: usize = 0
+
+impl Unifier:
+    fn is_var(&self, owner: u32) -> bool:
+        owner == self.oa || owner == self.ob
+
+    # What `t` is bound to. Bindings join resolved roots, so chains of bare
+    # parameters are acyclic; every followed link is compressed.
+    fn resolve(&mut self, t0: u32) -> u32:
+        let t = t0
+        let mut path: List[Var] = []
+        while true:
+            let .Param(owner, index) = self.names.pool.get(t) else:
+                break
+            if !self.is_var(owner):
+                break
+            let .Some(next) = self.sub.get(&(owner, index)).copied() else:
+                break
+            self.work += 1
+            path.push((owner, index))
+            t = next
+        for key in path:
+            self.sub[key] = t
+        t
+
+    fn root(&mut self, t0: u32) -> u32:
+        let t = t0
+        while true:
+            let .Some((parent, rank)) = self.classes.get(&t).copied() else:
+                break
+            if parent == t:
+                break
+            grand := match self.classes.get(&parent).copied():
+                .Some((g, _)) => g
+                .None => parent
+            self.classes[t] = (grand, rank)
+            t = grand
+        t
+
+    fn rank(&self, t: u32) -> u8:
+        match self.classes.get(&t).copied():
+            .Some((_, r)) => r
+            .None => 0
+
+    # Pushes the pairs of two lists, the first on top. Whether they have
+    # one length.
+    fn push_lists(&self, stack: &mut List[(u32, u32)], x: u32, y: u32) -> bool:
+        a := self.names.pool.list_items(x)
+        b := self.names.pool.list_items(y)
+        if a.len() != b.len():
+            return false
+        let k = a.len()
+        while k > 0:
+            k -= 1
+            stack.push((a[k], b[k]))
+        true
+
+    # The row `r` as one bare parameter of the two heads, if it is one
+    # (`req.row.param.data-substitute`).
+    fn row_var(&self, r: u32) -> Var?:
+        d := self.names.pool.row_data(r)
+        if !d.keys.is_empty() || d.params.len() != 1 || !self.is_var(d.params[0].owner):
+            return .None
+        .Some((d.params[0].owner, d.params[0].index))
+
+    fn solve(&mut self, a0: u32, b0: u32) -> bool:
+        let mut stack: List[(u32, u32)] = [(a0, b0)]
+        while true:
+            let .Some((x, y)) = stack.pop() else:
+                break
+            a := self.resolve(x)
+            b := self.resolve(y)
+            if a == b:
+                continue
+            ra := self.root(a)
+            rb := self.root(b)
+            if ra == rb:
+                continue
+            ka := self.rank(ra)
+            kb := self.rank(rb)
+            if ka > kb:
+                self.classes[rb] = (ra, 0)
+                self.classes[ra] = (ra, ka)
+            else:
+                self.classes[ra] = (rb, 0)
+                self.classes[rb] = (rb, if ka == kb: kb + 1 else: kb)
+            self.work += 1
+            if !self.step(&mut stack, a, b):
+                return false
+        self.finite(a0, b0)
+
+    # Unifies the outer constructors of `a` and `b`, leaving their parts on
+    # `stack`.
+    fn step(&mut self, stack: &mut List[(u32, u32)], a: u32, b: u32) -> bool:
+        da := self.names.pool.get(a)
+        db := self.names.pool.get(b)
+        match da:
+            .Param(owner, index) =>
+                if self.is_var(owner):
+                    self.sub[(owner, index)] = b
+                    return true
+            _ => pass
+        match db:
+            .Param(owner, index) =>
+                if self.is_var(owner):
+                    self.sub[(owner, index)] = a
+                    return true
+            _ => pass
+        match da:
+            .Adt(x, xa) =>
+                match db:
+                    .Adt(y, ya) => x == y && self.push_lists(stack, xa, ya)
+                    _ => false
+            # A row-valued data argument may be one bare parameter: it binds
+            # to the other head's whole row. Row extensions were rejected
+            # while lowering the head.
+            .Row(x) =>
+                let .Row(y) = db else:
+                    return false
+                match self.row_var(x):
+                    .Some((owner, index)) =>
+                        p := self.names.pool.intern_ty(&.Param(owner, index))
+                        stack.push((p, b))
+                        return true
+                    .None => pass
+                match self.row_var(y):
+                    .Some((owner, index)) =>
+                        p := self.names.pool.intern_ty(&.Param(owner, index))
+                        stack.push((a, p))
+                        return true
+                    .None => pass
+                x == y
+            # An impl on `*T` and one on `&T` never overlap
+            # (`ref.type.kind-impl`).
+            .Ref(x, mx, cx) =>
+                let .Ref(y, my, cy) = db else:
+                    return false
+                stack.push((x, y))
+                mx == my && cx == cy
+            .TraitValue(x, xa, _) =>
+                match db:
+                    .TraitValue(y, ya, _) => x == y && self.push_lists(stack, xa, ya)
+                    _ => false
+            .Fn(x, rx, _, sx, _, _) =>
+                let .Fn(y, ry, _, sy, _, _) = db else:
+                    return false
+                stack.push((rx, ry))
+                sx == sy && self.push_lists(stack, x, y)
+            _ => false
+
+    # The occurs check: a solution is finite exactly when no binding
+    # reachable from the roots leads back to itself. One depth-first pass,
+    # each distinct node that holds a parameter once.
+    fn finite(&mut self, a: u32, b: u32) -> bool:
+        # `false` while a node is on the current path, `true` once left.
+        let mut state: Map[u32, bool] = {}
+        let mut stack: List[(u32, bool)] = [(a, false), (b, false)]
+        while true:
+            let .Some((t, left)) = stack.pop() else:
+                break
+            if left:
+                state[t] = true
+                continue
+            match state.get(&t).copied():
+                .Some(true) => continue
+                .Some(false) => return false
+                .None => pass
+            if !self.names.pool.has_param(t):
+                continue
+            self.work += 1
+            state[t] = false
+            stack.push((t, true))
+            let mut kids: List[u32] = []
+            match self.names.pool.get(t):
+                .Param(owner, index) => self.push_bound(owner, index, &mut kids)
+                .Row(r) =>
+                    # A row parameter bound to a whole row, then the keys.
+                    for p in self.names.pool.row_data(r).params:
+                        self.push_bound(p.owner, p.index, &mut kids)
+                    self.names.pool.children(t, &mut kids)
+                _ => self.names.pool.children(t, &mut kids)
+            for k in kids:
+                stack.push((k, false))
+        true
+
+    fn push_bound(&self, owner: u32, index: u16, out: &mut List[u32]) -> void:
+        match self.sub.get(&(owner, index)).copied():
+            .Some(t) => out.push(t)
+            .None => pass
+
+## Whether the heads `a`, over the parameters of `oa`, and `b`, over those
+## of `ob`, have a common instance.
+pub fn unify(names: *mut Names, a: u32, b: u32, oa: u32, ob: u32) -> bool:
+    if a == b:
+        return true
+    Unifier { names, oa, ob }.solve(a, b)
+
+tests:
+    use pkg.resolve.names.new_names
+
+    fn param(names: *mut Names, owner: u32, i: u16) -> u32:
+        names.pool.intern_ty(&.Param(owner, i))
+
+    # `t` nested `n` deep in pairs of itself: 2^n leaves, n nodes.
+    fn doubled(names: *mut Names, t: u32, n: usize) -> u32:
+        let out = t
+        for _ in 0..n:
+            list := names.pool.list(&[out, out])
+            out = names.pool.product(list, 0)
+        out
+
+    it("unification reads each distinct node once and has the occurs check"):
+        names := new_names()
+        f := names.item("app", "f")
+        g := names.item("app", "g")
+        a := doubled(names, param(names, f, 0), 500)
+        b := doubled(names, param(names, g, 0), 500)
+        let mut u = Unifier { names, oa: f, ob: g }
+        assert(u.solve(a, b))
+        assert(u.work <= 4 * 501, reason="read ${u.work} nodes")
+        # `T = (T, T)` has no finite solution.
+        t := param(names, f, 0)
+        assert(!unify(names, t, doubled(names, t, 1), f, g))
+        assert(!unify(names, 0, 1, f, g))

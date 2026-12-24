@@ -1,0 +1,250 @@
+## Compiler-supplied std declarations as interface items, as
+## `crates/hd_resolve/src/seed.rs`: `std.core`'s primitives, `Option`,
+## `Result`, the `Any` traits, `panic` and `box`; `std.task`'s suspension
+## protocol; `std.ops`'s function trait; `std.meta`'s `Structure`; and
+## `std.testing.it`. Each is an ordinary item of its module, so uses, the
+## prelude and re-exports reach it like any declaration; a source
+## declaration of the same name wins.
+use pkg.resolve.item.{
+    CallAttrs,
+    Field,
+    FnAttrs,
+    FnSig,
+    Generic,
+    Item,
+    ItemData,
+    MustUse,
+    TraitData,
+    TypeAttrs,
+    Variant,
+    record_params,
+}
+use pkg.resolve.names.{MEMBER, Names, VARIANT}
+use pkg.types.pool.{
+    EMPTY_LIST,
+    EMPTY_ROW,
+    NEVER,
+    NO_DEPS,
+    PRIM_NAMES,
+    RowData,
+    RowParam,
+    STRING,
+    VOID,
+}
+
+fn param(names: *mut Names, owner: u32, index: u16) -> u32:
+    names.pool.intern_ty(&.Param(owner, index))
+
+fn gens(names: *mut Names, list: &List[string]) -> List[Generic]:
+    let mut out: List[Generic] = []
+    for g in list:
+        out.push(Generic::plain(names.sym(*g)))
+    out
+
+fn field(names: *mut Names, name: string, ty: u32) -> Field:
+    Field { name: names.sym(name), ty }
+
+fn variant(names: *mut Names, owner: u32, name: string, fields: List[Field]) -> Variant:
+    def := names.child(owner, VARIANT, name)
+    Variant { name: names.sym(name), def, fields }
+
+fn must_use() -> TypeAttrs:
+    TypeAttrs { must_use: .Some(MustUse {}) }
+
+fn intrinsic(names: *mut Names, key: string) -> CallAttrs:
+    CallAttrs { intrinsic: .Some(names.sym(key)) }
+
+fn intrinsic_fn(names: *mut Names, key: string) -> FnAttrs:
+    FnAttrs { call: intrinsic(names, key) }
+
+fn seed(names: *mut Names, module: string, name: string, data: ItemData) -> Item:
+    def := names.item(module, name)
+    Item { def, name: names.sym(name), public: true, data }
+
+## The seeded items of `module` (`seed::items`), their parameter names
+## recorded.
+pub fn seed_items(names: *mut Names, module: string) -> List[Item]:
+    let mut out = match module:
+        "std.core" => core_items(names)
+        "std.task" => task_items(names)
+        "std.ops" => ops_items(names)
+        "std.meta" => meta_items(names)
+        "std.testing" => testing_items(names)
+        # ruled out: a match on a module path; the others have no seeds.
+        _ => []
+    for it in &out:
+        record_params(names, it)
+    out
+
+fn core_items(names: *mut Names) -> List[Item]:
+    module := "std.core"
+    let mut out: List[Item] = []
+    for p in 0..PRIM_NAMES.len():
+        out.push(seed(names, module, PRIM_NAMES[p], .Alias(u32(p), [])))
+    out.push(seed(names, module, "never", .Alias(NEVER, [])))
+    out.push(seed(names, module, "void", .Alias(VOID, [])))
+    # `enum Option[T] { None, Some(T) }` (`types.option.decl`).
+    opt := names.known.option
+    some := [field(names, "0", param(names, opt, 0))]
+    options := [variant(names, opt, "None", []), variant(names, opt, "Some", some)]
+    let mut option = seed(names, module, "Option", .Enum([], options, must_use()))
+    option.generics = gens(names, &["T"])
+    out.push(option)
+    res := names.known.result
+    ok := [field(names, "0", param(names, res, 0))]
+    err := [field(names, "0", param(names, res, 1))]
+    results := [variant(names, res, "Ok", ok), variant(names, res, "Err", err)]
+    let mut result = seed(names, module, "Result", .Enum([], results, must_use()))
+    result.generics = gens(names, &["T", "E"])
+    out.push(result)
+    any := names.pool.bare_trait(names.known.any)
+    out.push(seed(names, module, "Any", .Trait(TraitData {})))
+    for n in ["AnyVal", "AnyRef"]:
+        out.push(seed(names, module, n, .Trait(TraitData { supers: [any] })))
+    message := names.sym("message")
+    panic_sig := FnSig { params: [(message, u32(STRING))], defaults: [false], ret: NEVER, row: EMPTY_ROW }
+    out.push(seed(names, module, "panic", .Fn(panic_sig, intrinsic_fn(names, "panic_message"))))
+    # `'static` (ref.generic.static): a sealed trait no path names, which a
+    # type parameter's bound `'static` writes.
+    out.push(seed(names, module, "'static", .Trait(TraitData {})))
+    # `box[T](value: T) -> *mut T` (ref.box.declaration).
+    bx := names.item(module, "box")
+    t := param(names, bx, 0)
+    box_sig := FnSig {
+        generics: gens(names, &["T"]),
+        params: [(names.sym("value"), t)],
+        defaults: [false],
+        ret: names.pool.reference(t, true, true),
+        row: EMPTY_ROW,
+    }
+    out.push(seed(names, module, "box", .Fn(box_sig, intrinsic_fn(names, "box"))))
+    out
+
+fn task_items(names: *mut Names) -> List[Item]:
+    module := "std.task"
+    let mut suspend = seed(names, module, "Suspend", .Builtin(must_use()))
+    suspend.generics = gens(names, &["T"])
+    poll_def := names.item(module, "Poll")
+    ready := [field(names, "0", param(names, poll_def, 0))]
+    polls := [variant(names, poll_def, "Ready", ready), variant(names, poll_def, "Pending", [])]
+    let mut poll = seed(names, module, "Poll", .Enum([], polls, TypeAttrs {}))
+    poll.generics = gens(names, &["T"])
+    # Only the host runtime and `std.task` construct one
+    # (req.poll-context.construction): a private field with a default.
+    let mut private = field(names, "waker", VOID)
+    private.public = false
+    private.has_default = true
+    context := seed(names, module, "PollContext", .Struct([private], TypeAttrs {}))
+    waker := seed(names, module, "Waker", .Struct([], TypeAttrs {}))
+    # `join!` has no written signature: its checker rule is the compiler's.
+    join_sig := FnSig { ret: VOID, row: EMPTY_ROW, suspends: true, variadic: true }
+    join := seed(names, module, "join", .Fn(join_sig, intrinsic_fn(names, "task_all")))
+    [suspend, poll, context, waker, join]
+
+fn ops_items(names: *mut Names) -> List[Item]:
+    module := "std.ops"
+    tr := names.known.fn_trait
+    tuple := names.pool.bare_trait(names.known.tuple)
+    let mut g = gens(names, &["I", "O", "R"])
+    g[0].bound = .Some(names.known.tuple)
+    g[0].bounds = [tuple]
+    g[2].row = true
+    g[2].default = .Some(names.pool.intern_ty(&.Row(EMPTY_ROW)))
+    self_ty := param(names, tr, 0)
+    input := param(names, tr, 1)
+    output := param(names, tr, 2)
+    row := names.pool.row(&RowData { keys: [], params: [RowParam { owner: tr, index: 3 }] })
+    receiver := names.pool.reference(self_ty, false, false)
+    sig := FnSig {
+        params: [(names.sym("self"), receiver), (names.sym("args"), input)],
+        defaults: [false, false],
+        ret: output,
+        row,
+        receiver: true,
+    }
+    method := names.child(tr, MEMBER, "call")
+    call := names.sym("call")
+    let mut fn_trait = seed(names, module, "Fn", .Trait(TraitData { methods: [(call, method)] }))
+    fn_trait.generics = g.clone()
+    let mut suspend_fn = seed(names, module, "SuspendFn", .Struct([], TypeAttrs {}))
+    suspend_fn.generics = g
+    data := ItemData.Method(tr, sig, false, intrinsic(names, "fn_call"))
+    [fn_trait, suspend_fn, Item { def: method, name: call, public: true, data }]
+
+# `Structure` (annotations, "The Structure Trait"): sealed; the compiler
+# supplies it to a target while a template runs.
+fn meta_items(names: *mut Names) -> List[Item]:
+    module := "std.meta"
+    tr := names.known.structure
+    self_ty := param(names, tr, 0)
+    facts := names.pool.intern_ty(&.Adt(.Declared(names.known.facts), EMPTY_LIST))
+    let mut methods: List[(u32, u32)] = []
+    let mut members: List[Item] = []
+    for (name, ret) in [("facts", facts), ("name", u32(STRING))]:
+        sig := FnSig { ret, row: EMPTY_ROW }
+        structure_method(names, name, sig, &mut methods, &mut members)
+    for (name, proto, has_receiver, ret_self) in [
+        ("walk", names.known.walker, true, false),
+        ("describe", names.known.describer, false, false),
+        ("build", names.known.source, false, true),
+    ]:
+        m := names.child(tr, MEMBER, name)
+        p := param(names, m, 0)
+        # `walk['s, P < Walker[Self, 's]](&'s self, p: &mut P)`: the walker
+        # sees each member at the value's lifetime (annot.walk.lifetime),
+        # the method's first lifetime.
+        let mut args = [self_ty]
+        if has_receiver:
+            args.push(names.pool.reference(VOID, false, false))
+        list := names.pool.list(&args)
+        bound := names.pool.intern_ty(&.TraitValue(proto, list, []))
+        failure := names.child(proto, MEMBER, "Error")
+        err := names.pool.intern_ty(&.Assoc(failure, proto, p, EMPTY_LIST))
+        let mut g = gens(names, &["P"])
+        g[0].bound = .Some(proto)
+        g[0].bounds = [bound]
+        let mut params: List[(u32, u32)] = []
+        if has_receiver:
+            g[0].bound_lifetimes = [[1]]
+            params.push((names.sym("self"), names.pool.reference(self_ty, false, false)))
+        # The walker, describer or source sits behind `&mut`
+        # (annot.structure.protocol-ref).
+        params.push((names.sym("p"), names.pool.reference(p, true, false)))
+        ok := if ret_self: self_ty else: VOID
+        parts := names.pool.list(&[ok, err])
+        ret := names.pool.intern_ty(&.Adt(.Declared(names.known.result), parts))
+        let mut sig = FnSig { generics: g, params, ret, row: EMPTY_ROW, receiver: has_receiver }
+        sig.defaults = [for _ in &sig.params => false]
+        if has_receiver:
+            # `&'s self`, then the walker's own `&mut`.
+            sig.lifetimes = [1, 0]
+        structure_method(names, name, sig, &mut methods, &mut members)
+    structure := seed(names, module, "Structure", .Trait(TraitData { methods }))
+    union_type := seed(names, module, "UnionType", .Trait(TraitData {}))
+    let mut out = [structure, union_type]
+    out.extend(members)
+    out
+
+fn structure_method(
+    names: *mut Names,
+    name: string,
+    sig: FnSig,
+    methods: &mut List[(u32, u32)],
+    members: &mut List[Item],
+) -> void:
+    tr := names.known.structure
+    def := names.child(tr, MEMBER, name)
+    symbol := names.sym(name)
+    methods.push((symbol, def))
+    data := ItemData.Method(tr, sig, false, CallAttrs {})
+    members.push(Item { def, name: symbol, public: true, data })
+
+fn testing_items(names: *mut Names) -> List[Item]:
+    body := names.pool.intern_ty(&.Fn(EMPTY_LIST, VOID, EMPTY_ROW, false, 0, NO_DEPS))
+    sig := FnSig {
+        params: [(names.sym("name"), u32(STRING)), (names.sym("body"), body)],
+        defaults: [false, false],
+        ret: VOID,
+        row: EMPTY_ROW,
+    }
+    [seed(names, "std.testing", "it", .Fn(sig, intrinsic_fn(names, "test_case")))]

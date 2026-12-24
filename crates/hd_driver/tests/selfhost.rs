@@ -95,7 +95,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "resolve",
         entry: "bin.resolve",
-        views: &["scope"],
+        views: &["scope", "items", "iface", "diags"],
         input: Input::Programs,
     },
 ];
@@ -522,7 +522,7 @@ fn run_stage(
             Input::Source => String::from_utf8(bytes.clone()).ok(),
             Input::Interfaces | Input::Programs => None,
         };
-        for view in stage.views {
+        for (place, view) in stage.views.iter().enumerate() {
             let (name, status, hd_text) = records
                 .next()
                 .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
@@ -544,7 +544,7 @@ fn run_stage(
             let rust = match stage.input {
                 Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                 Input::Interfaces => Some(check_view(view, &bytes)),
-                Input::Programs => program_views.get(at).cloned(),
+                Input::Programs => program_views.get(at).map(|v| v[place].clone()),
             };
             // The Rust tables must read back to the bytes they were read
             // from, or both stages could agree on a lossy round trip.
@@ -1130,7 +1130,7 @@ fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Re
 /// check inputs, d9ea9ec8fb). Then one write of each bundle.
 ///
 /// [`Reuse`]: hd_driver::Reuse
-fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<String>) {
+fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 4]>) {
     let dir = scratch(root).join("selfhost-resolve");
     std::fs::create_dir_all(&dir).expect("the resolve input directory");
     let store = hd_cache::MemoryStore::default();
@@ -1151,14 +1151,17 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
     };
     let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
         let mut bundle = Vec::new();
-        let mut view = String::new();
+        let [mut scope, mut items, mut iface, mut diags] = [const { String::new() }; 4];
         for unit in units {
             bundle.extend_from_slice(&unit.bundle);
-            view.push_str(&unit.scope);
+            scope.push_str(&unit.scope);
+            items.push_str(&unit.items);
+            iface.push_str(&unit.iface);
+            diags.push_str(&unit.diags);
         }
         let path = dir.join(file);
         std::fs::write(&path, &bundle).expect("write a resolve input");
-        ((name, path), view)
+        ((name, path), [scope, items, iface, diags])
     };
     let own: Vec<(usize, &String)> = files
         .iter()

@@ -3,6 +3,7 @@
 ## declarations of its bodies, then with `tests` its `tests:` block's
 ## items; and the names its broken declarations would bind
 ## (`broken_names`).
+use pkg.resolve.names.{HIDDEN, IMPL_PATH, ITEM, MEMBER, MODULE, Names, PACKAGE}
 use pkg.resolve.src.{Span, Src, is_type}
 use pkg.syntax.kind.{
     BINDING_PATTERN,
@@ -64,45 +65,6 @@ pub let KIND_NAMES: List[string] = [
     "Fn", "Struct", "Enum", "Trait", "Impl", "Alias", "Newtype", "Binding",
 ]
 
-## Path kinds, as `hd_intern::PathKind`.
-pub let PACKAGE: u8 = 0
-pub let MODULE: u8 = 1
-pub let ITEM: u8 = 2
-pub let MEMBER: u8 = 3
-pub let VARIANT: u8 = 4
-pub let IMPL_PATH: u8 = 5
-pub let HIDDEN: u8 = 6
-
-## A definition: its stable path as `PathTable::print` writes it
-## (`std/core/Option`, `app/Shape.area`), and its last segment's kind.
-@derive(Eq, Debug)
-pub struct Def:
-    pub text: string
-    pub kind: u8
-
-## The node of a dotted module path: the first segment is the package.
-pub fn module_def(module: string) -> Def:
-    match module.find("."):
-        .Some(at) =>
-            Def {
-                text: module.slice(0, at) + "/" + module.slice(at + 1, module.len()),
-                kind: MODULE,
-            }
-        .None => Def { text: module, kind: PACKAGE }
-
-## The child `seg` of kind `kind` under `parent`.
-pub fn child(parent: &Def, kind: u8, seg: string) -> Def:
-    slash := (
-        parent.kind == PACKAGE
-        || (parent.kind == MODULE && (kind == ITEM || kind == IMPL_PATH || kind == HIDDEN))
-    )
-    sep := if slash: "/" else: "."
-    Def { text: parent.text + sep + seg, kind }
-
-## The item `name` of module `module`.
-pub fn item_def(module: string, name: string) -> Def:
-    child(&module_def(module), ITEM, name)
-
 ## A block-local declaration's place: visible from its first byte to the
 ## end of its enclosing suite.
 pub struct LocalSite:
@@ -115,7 +77,8 @@ pub struct LocalSite:
 ## One own item's head.
 pub struct Head:
     pub name: string
-    pub def: Def
+    ## Its path's id in `Names.paths`.
+    pub def: u32
     pub kind: u8
     pub node: usize
     pub public: bool
@@ -245,10 +208,10 @@ fn undecorated(src: &Src, n: usize) -> usize:
     n
 
 ## The heads of the module `module`'s own items.
-pub fn heads(src: &Src, module: string, with_tests: bool) -> List[Head]:
+pub fn heads(names: *mut Names, src: &Src, module: string, with_tests: bool) -> List[Head]:
     let mut out: List[Head] = []
     let mut impl_names: Map[string, u32] = {}
-    mdef := module_def(module)
+    mdef := names.module(module)
     let mut tops: List[(usize, usize?)] = []
     for n in &src.items:
         tops.push((*n, .None))
@@ -265,7 +228,7 @@ pub fn heads(src: &Src, module: string, with_tests: bool) -> List[Head]:
         top := holder.unwrap_or(n)
         let .Some(kind) = decl_kind(src, n) else:
             if src.kind(n) != TESTS_BLOCK:
-                local_heads(src, &mdef, n, (top, holder), &mut out)
+                local_heads(names, src, mdef, n, (top, holder), &mut out)
             continue
         if kind == IMPL:
             let seg = impl_segment(src, n)
@@ -275,7 +238,7 @@ pub fn heads(src: &Src, module: string, with_tests: bool) -> List[Head]:
                 seg = "$seg #$count"
             h := Head {
                 name: seg,
-                def: child(&mdef, IMPL_PATH, seg),
+                def: names.child(mdef, IMPL_PATH, seg),
                 kind: IMPL,
                 node: n,
                 public: true,
@@ -283,7 +246,7 @@ pub fn heads(src: &Src, module: string, with_tests: bool) -> List[Head]:
                 test: holder,
             }
             out.push(h.clone())
-            item_local_heads(src, &h, (top, holder), &mut out)
+            item_local_heads(names, src, &h, (top, holder), &mut out)
             continue
         name_node := if kind == BINDING: undecorated(src, n) else: n
         let .Some(t) = src.name(name_node) else:
@@ -291,7 +254,7 @@ pub fn heads(src: &Src, module: string, with_tests: bool) -> List[Head]:
         text := src.text(t)
         h := Head {
             name: text,
-            def: child(&mdef, ITEM, text),
+            def: names.child(mdef, ITEM, text),
             kind,
             node: n,
             public: src.is_pub(n),
@@ -299,46 +262,43 @@ pub fn heads(src: &Src, module: string, with_tests: bool) -> List[Head]:
             test: holder,
         }
         out.push(h.clone())
-        item_local_heads(src, &h, (top, holder), &mut out)
+        item_local_heads(names, src, &h, (top, holder), &mut out)
     out
 
 ## The function nodes with bodies of one head: its own, or an impl's or
 ## trait's methods, each with its definition.
-fn body_nodes(src: &Src, h: &Head) -> List[(Def, usize)]:
-    let mut out: List[(Def, usize)] = []
+pub fn body_nodes(names: *mut Names, src: &Src, h: &Head) -> List[(u32, usize)]:
+    let mut out: List[(u32, usize)] = []
     if h.kind == FN:
-        out.push((h.def.clone(), h.node))
+        out.push((h.def, h.node))
     else if (h.kind == IMPL && !traitless_block(src, h.node)) || h.kind == TRAIT:
         match src.child(h.node, BLOCK):
             .Some(b) =>
                 for f in src.children(b):
                     if src.kind(f) == FN_DECL:
                         match src.name(f):
-                            .Some(t) => out.push((child(&h.def, MEMBER, src.text(t)), f))
+                            .Some(t) => out.push((names.child(h.def, MEMBER, src.text(t)), f))
                             .None => pass
             .None => pass
     out
 
 ## The block-local heads of one item's executable source.
-fn item_local_heads(src: &Src, h: &Head, top: (usize, usize?), out: &mut List[Head]) -> void:
+fn item_local_heads(
+    names: *mut Names,
+    src: &Src,
+    h: &Head,
+    top: (usize, usize?),
+    out: &mut List[Head],
+) -> void:
     if h.kind == BINDING:
         # A public binding's statement holds its local declarations under
         # the module.
-        local_heads(src, &parent_module(&h.def), h.node, top, out)
+        local_heads(names, src, names.module_node(h.def), h.node, top, out)
     else if h.kind == STRUCT || h.kind == ENUM || h.kind == NEWTYPE || h.kind == ALIAS:
-        local_heads(src, &h.def, h.node, top, out)
+        local_heads(names, src, h.def, h.node, top, out)
     else:
-        for (owner, f) in body_nodes(src, h):
-            local_heads(src, &owner, f, top, out)
-
-## The module of a top-level item's definition.
-fn parent_module(d: &Def) -> Def:
-    match d.text.rfind("/"):
-        .Some(at) =>
-            text := d.text.slice(0, at)
-            kind := if text.contains("/"): MODULE else: PACKAGE
-            Def { text, kind }
-        .None => d.clone()
+        for (owner, f) in body_nodes(names, src, h):
+            local_heads(names, src, owner, f, top, out)
 
 ## The block-local type, trait and impl declarations under `f`, in
 ## source order, each followed by those of its own bodies. A
@@ -347,32 +307,34 @@ fn parent_module(d: &Def) -> Def:
 ## for a module-level root. The recursion follows the nesting of local
 ## declarations, which the parser bounds (`grammar.limit.nesting`).
 fn local_heads(
+    names: *mut Names,
     src: &Src,
-    owner: &Def,
+    owner: u32,
     f: usize,
     top: (usize, usize?),
     out: &mut List[Head],
 ) -> void:
     let (top_node, holder) = top
     found := local_decls(src, f)
+    owner_kind := names.paths.kind(owner)
     for i in 0..found.len():
         let (n, suite) = found[i]
         let .Some(kind) = decl_kind(src, n) else:
             continue
         if kind == IMPL && traitless_block(src, n):
             continue
-        index := if owner.kind == PACKAGE || owner.kind == MODULE: n else: i
-        scope := child(owner, HIDDEN, "local#$index")
+        index := if owner_kind == PACKAGE || owner_kind == MODULE: n else: i
+        scope := names.child(owner, HIDDEN, "local#$index")
         let name = ""
-        let def = scope.clone()
+        let def = scope
         if kind == IMPL:
             name = impl_segment(src, n)
-            def = child(&scope, IMPL_PATH, name)
+            def = names.child(scope, IMPL_PATH, name)
         else:
             let .Some(t) = src.name(n) else:
                 continue
             name = src.text(t)
-            def = child(&scope, ITEM, name)
+            def = names.child(scope, ITEM, name)
         h := Head {
             name,
             def,
@@ -385,7 +347,7 @@ fn local_heads(
             test: holder,
         }
         out.push(h.clone())
-        item_local_heads(src, &h, top, out)
+        item_local_heads(names, src, &h, top, out)
 
 ## The type, trait and impl declarations directly in a block under `n`,
 ## each with its block, in preorder; a declaration's own subtree is not

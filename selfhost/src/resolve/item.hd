@@ -1,0 +1,971 @@
+## Interface items: what one declaration's header lowers to, and the
+## records a unit's interface stores them as, as
+## `crates/hd_resolve/src/iface.rs`'s `Item` and `put_item`/`get_item`.
+##
+## Definitions, symbols, types, type lists and rows are the ids of
+## `Names`' tables. A record names them by the rows of entry-local tables
+## (`pkg.types.wire`), so its bytes depend on content alone, as
+## rustc_metadata's do. Cost: writing or reading a record is linear in it.
+use std.mem.replace
+use pkg.resolve.names.Names
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, TableWriter, Tables, Writer, table_writer, writer}
+
+## One generic parameter (`iface::Generic`).
+@derive(Eq, Clone)
+pub struct Generic:
+    pub name: u32
+    ## The first trait bound's trait.
+    pub bound: u32? = .None
+    ## Each bound, as a trait value.
+    pub bounds: List[u32] = []
+    pub default: u32? = .None
+    pub row: bool = false
+    ## `1` for `+`, `-1` for `-`.
+    pub variance: i8 = 0
+    pub lifetime: bool = false
+    ## The lifetime a lifetime parameter outlives, by number, or 0.
+    pub outlives: u16 = 0
+    pub bound_lifetimes: List[List[u16]] = []
+    pub default_lifetimes: List[u16] = []
+    ## A const parameter's primitive.
+    pub const_type: u8? = .None
+    ## An `impl Trait` parameter's, which nothing names.
+    pub anonymous: bool = false
+    ## A parameter of the item around a local declaration.
+    pub outer: bool = false
+
+impl Generic:
+    pub fn plain(name: u32) -> Generic:
+        Generic { name }
+
+    pub fn kind_name(&self) -> string:
+        if self.const_type.is_some():
+            return "const"
+        if self.row: "row" else: "type"
+
+## A result slot that borrows a parameter's field path (`ResultPath`).
+@derive(Eq, Clone)
+pub struct ResultPath:
+    pub slot: u16
+    pub param: u16
+    pub fields: List[u32]
+
+## A parameter's crossing marker, such as `T: Send` (`Crossing`).
+@derive(Eq, Clone)
+pub struct Crossing:
+    pub param: u16
+    pub marker: u32
+    pub lifetime: u16
+
+## A callable's signature (`FnSig`).
+@derive(Eq, Clone)
+pub struct FnSig:
+    pub generics: List[Generic] = []
+    pub params: List[(u32, u32)] = []
+    pub defaults: List[bool] = []
+    pub ret: u32
+    pub row: u32
+    pub suspends: bool = false
+    pub variadic: bool = false
+    pub receiver: bool = false
+    pub mut_self: bool = false
+    pub lifetimes: List[u16] = []
+    pub fn_lifetimes: List[List[u16]] = []
+    pub paths: List[ResultPath] = []
+    pub wheres: List[(u32, u32)] = []
+    pub crossing: List[Crossing] = []
+    pub spans: List[(u16, u32)] = []
+
+## A field or payload member (`Field`).
+@derive(Eq, Clone)
+pub struct Field:
+    pub name: u32
+    pub ty: u32
+    pub public: bool = true
+    pub has_default: bool = false
+    pub embedded: bool = false
+    pub lifetimes: List[u16] = []
+    pub fn_lifetimes: List[u16] = []
+
+@derive(Eq, Clone)
+pub struct Variant:
+    pub name: u32
+    pub def: u32
+    pub fields: List[Field] = []
+
+## `CallAttrs::inline` values.
+pub let INLINE_AUTO: u8 = 1
+pub let INLINE_ALWAYS: u8 = 2
+pub let INLINE_NEVER: u8 = 3
+pub let COLD: u8 = 4
+
+## `AllocKind` bytes.
+pub let ALLOC_NONE: u8 = 0
+pub let ALLOC_FRESH: u8 = 1
+pub let ALLOC_FREE: u8 = 2
+
+## A callable's attributes (`CallAttrs`): `builtin` is a `BuiltinOp` byte.
+@derive(Eq, Clone)
+pub struct CallAttrs:
+    pub intrinsic: u32? = .None
+    pub builtin: u8? = .None
+    pub inline: u8 = 0
+    pub alloc: u8 = 0
+    pub configured: bool = false
+    pub step: bool = false
+
+## A `@must_use` line and its message.
+@derive(Eq, Clone)
+pub struct MustUse:
+    pub message: u32? = .None
+
+## A module-level function's attributes (`FnAttrs`).
+@derive(Eq, Clone)
+pub struct FnAttrs:
+    pub call: CallAttrs = CallAttrs {}
+    pub literal_fn: u8 = 0
+    pub auto_closing: bool = false
+    pub has_facts: bool = false
+    pub track_caller: bool = false
+    pub reads_site: bool = false
+    pub reads_args: bool = false
+    pub must_use: MustUse? = .None
+
+## A type's attributes (`TypeAttrs`).
+@derive(Eq, Clone)
+pub struct TypeAttrs:
+    pub targets: u16? = .None
+    pub fact_pattern: u32? = .None
+    pub not_copy: bool = false
+    pub not_clone: bool = false
+    pub has_drop: bool = false
+    pub must_use: MustUse? = .None
+
+@derive(Eq, Clone)
+pub struct TraitData:
+    pub methods: List[(u32, u32)] = []
+    pub assoc: List[(u32, u32)] = []
+    pub supers: List[u32] = []
+    pub super_lifetimes: List[List[u16]] = []
+
+## Implementation kinds, as `ImplKind`.
+pub let WRITTEN: u8 = 0
+pub let DELEGATED: u8 = 1
+pub let TEMPLATE: u8 = 2
+pub let TUPLE_TEMPLATE: u8 = 3
+pub let UNION_TEMPLATE: u8 = 4
+pub let DERIVATION: u8 = 5
+pub let DERIVED: u8 = 6
+pub let ERROR_IMPL: u8 = 7
+pub let POISON_IMPL: u8 = 8
+
+@derive(Eq, Clone)
+pub struct ImplData:
+    ## `NONE` for an inherent block.
+    pub trait_def: u32
+    pub trait_args: u32
+    pub trait_lifetimes: List[u16] = []
+    pub self_lifetimes: List[u16] = []
+    pub trait_slots: List[u16] = []
+    pub self_ty: u32
+    pub methods: List[(u32, u32)] = []
+    pub assoc: List[(u32, u32)] = []
+    pub assoc_lifetimes: List[List[u16]] = []
+    pub by: u32? = .None
+    pub kind: u8 = 0
+    pub fills_defaults: bool = false
+    pub literal_default: bool = false
+    pub self_head_params: bool = false
+    pub skips: List[u32] = []
+
+## Whether the kind is an implementation of its trait
+## (`ImplKind::is_impl`).
+pub fn is_impl(kind: u8) -> bool:
+    kind != TEMPLATE && kind != POISON_IMPL
+
+@derive(Eq, Clone)
+pub enum ItemData:
+    Fn(sig: FnSig, attrs: FnAttrs)
+    Struct(fields: List[Field], attrs: TypeAttrs)
+    Trait(data: TraitData)
+    Impl(data: ImplData)
+    Method(owner: u32, sig: FnSig, has_body: bool, call: CallAttrs)
+    Enum(shared: List[Field], variants: List[Variant], attrs: TypeAttrs)
+    AssocType(owner: u32, bounds: List[u32], bound_lifetimes: List[List[u16]])
+    Alias(body: u32, lifetimes: List[u16])
+    Newtype(inner: u32, attrs: TypeAttrs)
+    Builtin(attrs: TypeAttrs)
+    Binding(ty: u32)
+
+## An alias use whose bounds wait for stage B (`AliasUse`): each goal is a
+## parameter's index, the argument and the bound.
+@derive(Eq, Clone)
+pub struct AliasUse:
+    pub slot: u32
+    pub goals: List[(u16, u32, u32)]
+
+## A `@deprecated` or `@experimental` line (`Mark`).
+@derive(Eq, Clone)
+pub struct Mark:
+    pub member: List[u32] = []
+    pub experimental: bool
+    pub message: u32? = .None
+
+@derive(Eq, Clone)
+pub struct Item:
+    pub def: u32
+    pub name: u32
+    pub public: bool
+    pub generics: List[Generic] = []
+    pub data: ItemData
+    pub alias_uses: List[AliasUse] = []
+    pub marks: List[Mark] = []
+    ## The declaration's and its members' documentation, each with the
+    ## member's names below the declaration (`Item::docs`).
+    pub docs: List[(List[string], string)] = []
+
+impl Item:
+    pub fn is_trait(&self) -> bool:
+        match &self.data:
+            .Trait(_) => true
+            _ => false
+
+    ## The generic parameters the item's own path owns: a callable's are
+    ## its signature's (`param_names`).
+    pub fn own_generics(&self) -> &List[Generic]:
+        match &self.data:
+            .Fn(sig, _) => &sig.generics
+            .Method(_, sig, _, _) => &sig.generics
+            _ => &self.generics
+
+    ## Replaces a function's attributes, or a method's call attributes.
+    ## A pattern copies attributes out of an item, so writing one moves
+    ## the payload out and back, in constant time.
+    pub fn set_fn_attrs(&mut self, attrs: FnAttrs) -> void:
+        self.data = match replace(&mut self.data, .Binding(0)):
+            .Fn(sig, _) => .Fn(sig, attrs)
+            .Method(owner, sig, has_body, _) => .Method(owner, sig, has_body, attrs.call)
+            other => other
+
+    ## Marks a callable as one of a `@cfg` pair.
+    pub fn set_configured(&mut self) -> void:
+        let mut attrs = FnAttrs {}
+        match &self.data:
+            .Fn(_, a) => attrs = a
+            .Method(_, _, _, c) => attrs.call = c
+            _ => pass
+        attrs.call.configured = true
+        self.set_fn_attrs(attrs)
+
+    ## Records what the module's implementations say of a declared type.
+    pub fn set_type_marks(&mut self, not_copy: bool, not_clone: bool, has_drop: bool) -> void:
+        marked := fn(a: TypeAttrs) -> TypeAttrs:
+            let mut out = a
+            out.not_copy = not_copy
+            out.not_clone = not_clone
+            out.has_drop = has_drop
+            out
+        self.data = match replace(&mut self.data, .Binding(0)):
+            .Struct(fields, a) => .Struct(fields, marked(a))
+            .Enum(shared, variants, a) => .Enum(shared, variants, marked(a))
+            .Newtype(inner, a) => .Newtype(inner, marked(a))
+            other => other
+
+    ## Whether the item is one of a `@cfg` pair.
+    pub fn configured(&self) -> bool:
+        match &self.data:
+            .Fn(_, attrs) => attrs.call.configured
+            .Method(_, _, _, call) => call.configured
+            _ => false
+
+    fn literal_default(&self) -> bool:
+        match &self.data:
+            .Impl(data) => data.literal_default
+            _ => false
+
+    ## The index tag (`impl_tag`): an impl's kind, with 0x80 for an
+    ## inherent block; 0xFE for a trait; else 0xFF.
+    fn index_tag(&self) -> u8:
+        match &self.data:
+            .Impl(data) => data.kind | (if data.trait_def == NONE: 0x80 else: 0)
+            .Trait(_) => 0xFE
+            _ => 0xFF
+
+    fn index_flags(&self) -> u8:
+        (
+            bit(self.is_trait(), 0)
+            | bit(self.configured(), 1)
+            | bit(self.literal_default(), 2)
+        )
+
+fn bit(on: bool, at: u8) -> u8:
+    if on: 1 << at else: 0
+
+## Records the item's parameter names, for messages (`record_params`): a
+## trait's `Self` is its parameter 0.
+pub fn record_params(names: *mut Names, item: &Item) -> void:
+    let index: u16 = 0
+    if item.is_trait():
+        names.paths.set_param_name(item.def, 0, "Self")
+        index = 1
+    for g in item.own_generics():
+        name := names.text(g.name)
+        names.paths.set_param_name(item.def, index, name)
+        index += 1
+
+# Writes records over the entry's tables. A type the wire form has no row
+# for (one with an inference variable or a body's own type) marks the
+# record bad, where the Rust writer returns the stage's error.
+pub struct ItemWriter:
+    names: *mut Names
+    pub tables: TableWriter
+    pub out: Writer
+    pub bad: bool = false
+
+impl ItemWriter:
+    pub fn new(names: *mut Names) -> ItemWriter:
+        ItemWriter { names, tables: table_writer(), out: writer() }
+
+    fn def(&mut self, d: u32) -> void:
+        row := self.tables.def(&self.names.paths, d)
+        self.out.u32(row)
+
+    fn opt_def(&mut self, d: u32?) -> void:
+        match d:
+            .Some(d) => self.def(d)
+            .None => self.out.u32(NONE)
+
+    fn sym(&mut self, s: u32) -> void:
+        row := self.tables.sym(s)
+        self.out.u32(row)
+
+    fn opt_sym(&mut self, s: u32?) -> void:
+        match s:
+            .Some(s) => self.sym(s)
+            .None => self.out.u32(NONE)
+
+    fn row(&mut self, row: u32?) -> void:
+        match row:
+            .Some(r) => self.out.u32(r)
+            .None => self.bad = true
+
+    fn ty(&mut self, t: u32) -> void:
+        row := self.tables.ty(&self.names.pool, &self.names.paths, t)
+        self.row(row)
+
+    fn opt_ty(&mut self, t: u32?) -> void:
+        match t:
+            .Some(t) => self.ty(t)
+            .None => self.out.u32(NONE)
+
+    fn flag(&mut self, on: bool) -> void:
+        self.out.u8(bit(on, 0))
+
+    fn lifetimes(&mut self, ls: &List[u16]) -> void:
+        self.out.len(ls.len())
+        for l in ls:
+            self.out.u32(u32(*l))
+
+    fn lifetime_lists(&mut self, lists: &List[List[u16]]) -> void:
+        self.out.len(lists.len())
+        for l in lists:
+            self.lifetimes(l)
+
+    fn tys(&mut self, ts: &List[u32]) -> void:
+        self.out.len(ts.len())
+        for t in ts:
+            self.ty(*t)
+
+    fn pairs(&mut self, ps: &List[(u32, u32)]) -> void:
+        self.out.len(ps.len())
+        for (name, def) in ps:
+            self.sym(name)
+            self.def(def)
+
+    fn generics(&mut self, gs: &List[Generic]) -> void:
+        self.out.len(gs.len())
+        for g in gs:
+            self.sym(g.name)
+            self.opt_def(g.bound)
+            self.tys(&g.bounds)
+            self.opt_ty(g.default)
+            self.out.u8(
+                bit(g.row, 0)
+                    | bit(g.variance == 1, 2)
+                    | bit(g.variance == -1, 3)
+                    | bit(g.lifetime, 4)
+                    | bit(g.const_type.is_some(), 5)
+                    | bit(g.anonymous, 6)
+                    | bit(g.outer, 7),
+            )
+            self.out.u32(u32(g.outlives))
+            self.lifetime_lists(&g.bound_lifetimes)
+            self.out.len(1)
+            self.lifetimes(&g.default_lifetimes)
+            match g.const_type:
+                .Some(p) => self.out.u8(p)
+                .None => pass
+
+    fn sig(&mut self, s: &FnSig) -> void:
+        self.generics(&s.generics)
+        self.out.len(s.params.len())
+        for i in 0..s.params.len():
+            let (name, ty) = s.params[i]
+            self.sym(name)
+            self.ty(ty)
+            self.flag(i < s.defaults.len() && s.defaults[i])
+        self.ty(s.ret)
+        row := self.tables.row_id(&self.names.pool, &self.names.paths, s.row)
+        self.row(row)
+        self.out.u8(
+            bit(s.suspends, 0)
+                | bit(s.variadic, 1)
+                | bit(s.mut_self, 2)
+                | bit(!s.spans.is_empty(), 3)
+                | bit(s.receiver, 4),
+        )
+        self.lifetimes(&s.lifetimes)
+        self.lifetime_lists(&s.fn_lifetimes)
+        self.out.len(s.paths.len())
+        for p in &s.paths:
+            self.out.u32(u32(p.slot))
+            self.out.u32(u32(p.param))
+            self.out.len(p.fields.len())
+            for f in &p.fields:
+                self.sym(*f)
+        self.out.len(s.wheres.len())
+        for (p, b) in &s.wheres:
+            self.ty(p)
+            self.ty(b)
+        self.out.len(s.crossing.len())
+        for c in &s.crossing:
+            self.out.u32(u32(c.param))
+            self.def(c.marker)
+            self.out.u32(u32(c.lifetime))
+        if !s.spans.is_empty():
+            self.out.len(s.spans.len())
+            for (param, elem) in &s.spans:
+                self.out.u32(u32(param))
+                self.ty(elem)
+
+    fn fields(&mut self, fs: &List[Field]) -> void:
+        self.out.len(fs.len())
+        for f in fs:
+            self.sym(f.name)
+            self.ty(f.ty)
+            self.out.u8(bit(f.public, 0) | bit(f.has_default, 1) | bit(f.embedded, 2))
+            self.lifetimes(&f.lifetimes)
+            self.lifetimes(&f.fn_lifetimes)
+
+    fn call(&mut self, c: &CallAttrs, flags: u8) -> void:
+        self.opt_sym(c.intrinsic)
+        self.out.u8(c.builtin.unwrap_or(0xFF))
+        self.out.u8(c.inline)
+        self.out.u8(c.alloc)
+        self.out.u8(flags | bit(c.configured, 0) | bit(c.step, 1))
+
+    fn type_attrs(&mut self, a: &TypeAttrs) -> void:
+        self.out.u8(
+            bit(a.not_copy, 0)
+                | bit(a.targets.is_some(), 1)
+                | bit(a.fact_pattern.is_some(), 2)
+                | bit(a.must_use.is_some(), 3)
+                | bit(a.not_clone, 4)
+                | bit(a.has_drop, 5),
+        )
+        match a.targets:
+            .Some(m) => self.out.u32(u32(m))
+            .None => pass
+        match a.fact_pattern:
+            .Some(p) => self.ty(p)
+            .None => pass
+        match &a.must_use:
+            .Some(m) => self.opt_sym(m.message)
+            .None => pass
+
+    ## Appends `it`'s record (`put_item`).
+    pub fn item(&mut self, it: &Item) -> void:
+        self.def(it.def)
+        self.sym(it.name)
+        self.flag(it.public)
+        self.generics(&it.generics)
+        self.out.len(it.alias_uses.len())
+        for u in &it.alias_uses:
+            self.out.u32(u.slot)
+            self.out.len(u.goals.len())
+            for (i, arg, bound) in &u.goals:
+                self.out.u32(u32(i))
+                self.ty(arg)
+                self.ty(bound)
+        self.out.len(it.marks.len())
+        for m in &it.marks:
+            self.out.len(m.member.len())
+            for name in &m.member:
+                self.sym(*name)
+            self.flag(m.experimental)
+            self.opt_sym(m.message)
+        match &it.data:
+            .Fn(sig, a) =>
+                self.out.u8(0)
+                self.sig(sig)
+                flags := (
+                    bit(a.auto_closing, 2)
+                    | bit(a.has_facts, 3)
+                    | bit(a.track_caller, 4)
+                    | bit(a.reads_args, 5)
+                    | bit(a.reads_site, 6)
+                    | bit(a.must_use.is_some(), 7)
+                )
+                self.call(&a.call, flags)
+                self.out.u8(a.literal_fn)
+                match &a.must_use:
+                    .Some(m) => self.opt_sym(m.message)
+                    .None => pass
+            .Struct(fields, attrs) =>
+                self.out.u8(1)
+                self.fields(fields)
+                self.type_attrs(&attrs)
+            .Trait(td) =>
+                self.out.u8(2)
+                self.pairs(&td.methods)
+                self.pairs(&td.assoc)
+                self.tys(&td.supers)
+                self.lifetime_lists(&td.super_lifetimes)
+            .Impl(d) =>
+                self.out.u8(3)
+                self.opt_def(if d.trait_def == NONE: .None else: .Some(d.trait_def))
+                row := self.tables.list(&self.names.pool, &self.names.paths, d.trait_args)
+                self.row(row)
+                self.lifetimes(&d.trait_lifetimes)
+                self.lifetimes(&d.self_lifetimes)
+                self.lifetimes(&d.trait_slots)
+                self.ty(d.self_ty)
+                self.pairs(&d.methods)
+                self.out.len(d.assoc.len())
+                for (def, ty) in &d.assoc:
+                    self.def(def)
+                    self.ty(ty)
+                self.lifetime_lists(&d.assoc_lifetimes)
+                self.opt_sym(d.by)
+                self.out.u8(
+                    d.kind
+                        | bit(d.fills_defaults, 7)
+                        | bit(d.literal_default, 6)
+                        | bit(d.self_head_params, 5),
+                )
+                self.tys(&d.skips)
+            .Method(owner, sig, has_body, call) =>
+                self.out.u8(4)
+                self.def(owner)
+                self.sig(sig)
+                self.call(&call, bit(has_body, 2))
+            .Enum(shared, variants, attrs) =>
+                self.out.u8(5)
+                self.fields(shared)
+                self.out.len(variants.len())
+                for v in variants:
+                    self.sym(v.name)
+                    self.def(v.def)
+                    self.fields(&v.fields)
+                self.type_attrs(&attrs)
+            .AssocType(owner, bounds, bound_lifetimes) =>
+                self.out.u8(6)
+                self.def(owner)
+                self.tys(bounds)
+                self.lifetime_lists(bound_lifetimes)
+            .Alias(body, lifetimes) =>
+                self.out.u8(7)
+                self.ty(body)
+                self.lifetimes(lifetimes)
+            .Newtype(inner, attrs) =>
+                self.out.u8(8)
+                self.ty(inner)
+                self.type_attrs(&attrs)
+            .Builtin(attrs) =>
+                self.out.u8(9)
+                self.type_attrs(&attrs)
+            .Binding(ty) =>
+                self.out.u8(10)
+                self.ty(ty)
+
+## One module-level lifecycle line of a module: the module's node and the
+## line.
+pub struct ModuleMark:
+    pub module: u32
+    pub mark: Mark
+
+## An export of a unit: module, name, declaration and head kind.
+@derive(Clone)
+pub struct Export:
+    pub module: string
+    pub name: string
+    pub def: u32
+    pub kind: u8
+
+## The bytes of `items`, `exports` (sorted by module and name) and module
+## marks (`encode_items`): entry-local tables, then the records at offsets
+## their index names, so one decodes alone. `.None` when a type has no
+## wire form.
+pub fn encode_items(
+    names: *mut Names,
+    items: &List[*Item],
+    exports: &List[Export],
+    module_marks: &List[ModuleMark],
+) -> List[u8]?:
+    let mut body = ItemWriter::new(names)
+    let mut index = writer()
+    for it in items:
+        def := body.tables.def(&names.paths, it.def)
+        index.u32(def)
+        index.len(body.out.bytes.len())
+        index.u8(it.index_tag())
+        index.u8(it.index_flags())
+        params := it.own_generics()
+        index.len(params.len())
+        for g in params:
+            index.u32(body.tables.sym(g.name))
+        body.item(*it)
+    let mut tail = writer()
+    tail.len(exports.len())
+    for e in exports:
+        tail.str(e.module)
+        name := names.sym(e.name)
+        tail.u32(body.tables.sym(name))
+        tail.u32(body.tables.def(&names.paths, e.def))
+        tail.u8(e.kind)
+    tail.len(module_marks.len())
+    for m in module_marks:
+        tail.u32(body.tables.def(&names.paths, m.module))
+        tail.u8(bit(m.mark.experimental, 0))
+        tail.u32(match m.mark.message:
+            .Some(s) => body.tables.sym(s)
+            .None => NONE)
+    if body.bad:
+        return .None
+    let mut out = writer()
+    body.tables.write(&names.paths, &mut out)
+    out.len(items.len())
+    out.bytes.extend(index.bytes)
+    out.blob(&body.out.bytes)
+    out.bytes.extend(tail.bytes)
+    .Some(out.bytes)
+
+fn count_u16(r: &mut Reader) -> u16?:
+    v := r.u32()
+    if v > 0xFFFF: .None else: .Some(u16(v))
+
+fn get_lifetimes(r: &mut Reader) -> List[u16]?:
+    let mut out: List[u16] = []
+    for _ in 0..r.count():
+        out.push(count_u16(r)?)
+    .Some(out)
+
+fn get_lifetime_lists(r: &mut Reader) -> List[List[u16]]?:
+    let mut out: List[List[u16]] = []
+    for _ in 0..r.count():
+        out.push(get_lifetimes(r)?)
+    .Some(out)
+
+# A row, or `NONE` for its absence: `.Some(.None)` when absent, `.None`
+# when malformed.
+fn opt_sym(r: &mut Reader, t: &Tables) -> (u32?)?:
+    row := r.u32()
+    if row == NONE:
+        let absent: u32? = .None
+        return .Some(absent)
+    .Some(.Some(t.sym(row)?))
+
+fn opt_def(r: &mut Reader, t: &Tables) -> (u32?)?:
+    row := r.u32()
+    if row == NONE:
+        let absent: u32? = .None
+        return .Some(absent)
+    .Some(.Some(t.def(row)?))
+
+fn opt_ty(r: &mut Reader, t: &Tables) -> (u32?)?:
+    row := r.u32()
+    if row == NONE:
+        let absent: u32? = .None
+        return .Some(absent)
+    .Some(.Some(t.ty(row)?))
+
+fn get_tys(r: &mut Reader, t: &Tables) -> List[u32]?:
+    let mut out: List[u32] = []
+    for _ in 0..r.count():
+        out.push(t.ty(r.u32())?)
+    .Some(out)
+
+fn get_pairs(r: &mut Reader, t: &Tables) -> List[(u32, u32)]?:
+    let mut out: List[(u32, u32)] = []
+    for _ in 0..r.count():
+        name := t.sym(r.u32())?
+        out.push((name, t.def(r.u32())?))
+    .Some(out)
+
+fn get_generics(r: &mut Reader, t: &Tables) -> List[Generic]?:
+    let mut out: List[Generic] = []
+    for _ in 0..r.count():
+        name := t.sym(r.u32())?
+        bound := opt_def(r, t)?
+        bounds := get_tys(r, t)?
+        default := opt_ty(r, t)?
+        flags := r.u8()
+        outlives := count_u16(r)?
+        bound_lifetimes := get_lifetime_lists(r)?
+        let mut defaults = get_lifetime_lists(r)?
+        default_lifetimes := defaults.pop()?
+        let const_type: u8? = if flags & 0x20 == 0: .None else: .Some(r.u8())
+        let variance: i8 = if flags & 0x4 != 0: 1 else if flags & 0x8 != 0: -1 else: 0
+        out.push(
+            Generic {
+                name,
+                bound,
+                bounds,
+                default,
+                row: flags & 1 != 0,
+                variance,
+                lifetime: flags & 0x10 != 0,
+                outlives,
+                bound_lifetimes,
+                default_lifetimes,
+                const_type,
+                anonymous: flags & 0x40 != 0,
+                outer: flags & 0x80 != 0,
+            },
+        )
+    .Some(out)
+
+fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
+    generics := get_generics(r, t)?
+    let mut params: List[(u32, u32)] = []
+    let mut defaults: List[bool] = []
+    for _ in 0..r.count():
+        name := t.sym(r.u32())?
+        params.push((name, t.ty(r.u32())?))
+        defaults.push(r.u8() != 0)
+    ret := t.ty(r.u32())?
+    row := t.rows.get(usize(r.u32()))?
+    flags := r.u8()
+    lifetimes := get_lifetimes(r)?
+    fn_lifetimes := get_lifetime_lists(r)?
+    let mut paths: List[ResultPath] = []
+    for _ in 0..r.count():
+        slot := count_u16(r)?
+        param := count_u16(r)?
+        let mut fields: List[u32] = []
+        for _ in 0..r.count():
+            fields.push(t.sym(r.u32())?)
+        paths.push(ResultPath { slot, param, fields })
+    let mut wheres: List[(u32, u32)] = []
+    for _ in 0..r.count():
+        param := t.ty(r.u32())?
+        wheres.push((param, t.ty(r.u32())?))
+    let mut crossing: List[Crossing] = []
+    for _ in 0..r.count():
+        param := count_u16(r)?
+        marker := t.def(r.u32())?
+        crossing.push(Crossing { param, marker, lifetime: count_u16(r)? })
+    let mut spans: List[(u16, u32)] = []
+    if flags & 8 != 0:
+        for _ in 0..r.count():
+            param := count_u16(r)?
+            spans.push((param, t.ty(r.u32())?))
+    .Some(
+        FnSig {
+            generics,
+            params,
+            defaults,
+            ret,
+            row,
+            suspends: flags & 1 != 0,
+            variadic: flags & 2 != 0,
+            receiver: flags & 16 != 0,
+            mut_self: flags & 4 != 0,
+            lifetimes,
+            fn_lifetimes,
+            paths,
+            wheres,
+            crossing,
+            spans,
+        },
+    )
+
+fn get_fields(r: &mut Reader, t: &Tables) -> List[Field]?:
+    let mut out: List[Field] = []
+    for _ in 0..r.count():
+        name := t.sym(r.u32())?
+        ty := t.ty(r.u32())?
+        flags := r.u8()
+        lifetimes := get_lifetimes(r)?
+        fn_lifetimes := get_lifetimes(r)?
+        out.push(
+            Field {
+                name,
+                ty,
+                public: flags & 1 != 0,
+                has_default: flags & 2 != 0,
+                embedded: flags & 4 != 0,
+                lifetimes,
+                fn_lifetimes,
+            },
+        )
+    .Some(out)
+
+fn get_call(r: &mut Reader, t: &Tables) -> (CallAttrs, u8)?:
+    intrinsic := opt_sym(r, t)?
+    builtin := r.u8()
+    inline := r.u8()
+    alloc := r.u8()
+    flags := r.u8()
+    call := CallAttrs {
+        intrinsic,
+        builtin: if builtin == 0xFF: .None else: .Some(builtin),
+        inline,
+        alloc,
+        configured: flags & 1 != 0,
+        step: flags & 2 != 0,
+    }
+    .Some((call, flags))
+
+fn get_type_attrs(r: &mut Reader, t: &Tables) -> TypeAttrs?:
+    flags := r.u8()
+    let mut a = TypeAttrs {
+        not_copy: flags & 1 != 0,
+        not_clone: flags & 16 != 0,
+        has_drop: flags & 32 != 0,
+    }
+    if flags & 2 != 0:
+        a.targets = .Some(count_u16(r)?)
+    if flags & 4 != 0:
+        a.fact_pattern = .Some(t.ty(r.u32())?)
+    if flags & 8 != 0:
+        a.must_use = .Some(MustUse { message: opt_sym(r, t)? })
+    .Some(a)
+
+## One item's record (`get_item`); `.None` when it is malformed.
+pub fn get_item(r: &mut Reader, t: &Tables) -> Item?:
+    def := t.def(r.u32())?
+    name := t.sym(r.u32())?
+    public := r.u8() != 0
+    generics := get_generics(r, t)?
+    let mut alias_uses: List[AliasUse] = []
+    for _ in 0..r.count():
+        slot := r.u32()
+        let mut goals: List[(u16, u32, u32)] = []
+        for _ in 0..r.count():
+            i := count_u16(r)?
+            arg := t.ty(r.u32())?
+            goals.push((i, arg, t.ty(r.u32())?))
+        alias_uses.push(AliasUse { slot, goals })
+    let mut marks: List[Mark] = []
+    for _ in 0..r.count():
+        let mut member: List[u32] = []
+        for _ in 0..r.count():
+            member.push(t.sym(r.u32())?)
+        kind := r.u8()
+        if kind > 1:
+            return .None
+        marks.push(Mark { member, experimental: kind == 1, message: opt_sym(r, t)? })
+    data := get_data(r, t)?
+    .Some(Item { def, name, public, generics, data, alias_uses, marks })
+
+fn get_data(r: &mut Reader, t: &Tables) -> ItemData?:
+    match r.u8():
+        0 =>
+            sig := get_sig(r, t)?
+            let (call, flags) = get_call(r, t)?
+            literal_fn := r.u8()
+            let must_use: MustUse? = if flags & 0x80 != 0:
+                .Some(MustUse { message: opt_sym(r, t)? })
+            else:
+                .None
+            .Some(
+                .Fn(
+                    sig,
+                    FnAttrs {
+                        call,
+                        literal_fn,
+                        auto_closing: flags & 4 != 0,
+                        has_facts: flags & 8 != 0,
+                        track_caller: flags & 16 != 0,
+                        reads_args: flags & 32 != 0,
+                        reads_site: flags & 64 != 0,
+                        must_use,
+                    },
+                ),
+            )
+        1 =>
+            fields := get_fields(r, t)?
+            .Some(.Struct(fields, get_type_attrs(r, t)?))
+        2 =>
+            methods := get_pairs(r, t)?
+            assoc := get_pairs(r, t)?
+            supers := get_tys(r, t)?
+            super_lifetimes := get_lifetime_lists(r)?
+            .Some(.Trait(TraitData { methods, assoc, supers, super_lifetimes }))
+        3 => get_impl(r, t)
+        4 =>
+            owner := t.def(r.u32())?
+            sig := get_sig(r, t)?
+            let (call, flags) = get_call(r, t)?
+            .Some(.Method(owner, sig, flags & 4 != 0, call))
+        5 =>
+            shared := get_fields(r, t)?
+            let mut variants: List[Variant] = []
+            for _ in 0..r.count():
+                name := t.sym(r.u32())?
+                def := t.def(r.u32())?
+                variants.push(Variant { name, def, fields: get_fields(r, t)? })
+            .Some(.Enum(shared, variants, get_type_attrs(r, t)?))
+        6 =>
+            owner := t.def(r.u32())?
+            bounds := get_tys(r, t)?
+            .Some(.AssocType(owner, bounds, get_lifetime_lists(r)?))
+        7 =>
+            body := t.ty(r.u32())?
+            .Some(.Alias(body, get_lifetimes(r)?))
+        8 =>
+            inner := t.ty(r.u32())?
+            .Some(.Newtype(inner, get_type_attrs(r, t)?))
+        9 => .Some(.Builtin(get_type_attrs(r, t)?))
+        10 => .Some(.Binding(t.ty(r.u32())?))
+        _ => .None
+
+fn get_impl(r: &mut Reader, t: &Tables) -> ItemData?:
+    trait_def := opt_def(r, t)?.unwrap_or(NONE)
+    trait_args := t.list(r.u32())?
+    trait_lifetimes := get_lifetimes(r)?
+    self_lifetimes := get_lifetimes(r)?
+    trait_slots := get_lifetimes(r)?
+    self_ty := t.ty(r.u32())?
+    methods := get_pairs(r, t)?
+    let mut assoc: List[(u32, u32)] = []
+    for _ in 0..r.count():
+        def := t.def(r.u32())?
+        assoc.push((def, t.ty(r.u32())?))
+    assoc_lifetimes := get_lifetime_lists(r)?
+    by := opt_sym(r, t)?
+    kind := r.u8()
+    skips := get_tys(r, t)?
+    .Some(
+        .Impl(
+            ImplData {
+                trait_def,
+                trait_args,
+                trait_lifetimes,
+                self_lifetimes,
+                trait_slots,
+                self_ty,
+                methods,
+                assoc,
+                assoc_lifetimes,
+                by,
+                kind: kind & 0x1F,
+                fills_defaults: kind & 0x80 != 0,
+                literal_default: kind & 0x40 != 0,
+                self_head_params: kind & 0x20 != 0,
+                skips,
+            },
+        ),
+    )

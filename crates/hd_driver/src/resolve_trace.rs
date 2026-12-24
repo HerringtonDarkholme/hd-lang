@@ -1,11 +1,11 @@
-//! The resolve stage's inputs and scope view, per built unit, for the
+//! The resolve stage's inputs and views, per built unit, for the
 //! self-host harness (`tests/selfhost.rs`, #3384): with
 //! [`crate::Packages::resolve_trace`], each unit whose interface a run
-//! builds runs [`hd_resolve::lower::scope_stage`] once more through a
-//! world that writes down every question it answers. The unit's bundle
-//! is its modules (path, use roots, source) and those answers, which is
-//! all the self-hosted stage reads; the view is what the Rust stage
-//! made of them.
+//! builds runs [`hd_resolve::lower::scope_stage`] and
+//! [`hd_resolve::build_unit`] once more through a world that writes down
+//! every question it answers. The unit's bundle is its modules (path, use
+//! roots, source) and those answers, which is all the self-hosted stage
+//! reads; the views are what the Rust stage made of them.
 //!
 //! Bundle lines, each unit in build order:
 //!
@@ -15,27 +15,82 @@
 //! roots PKG BASE FLOOR ACCESS DOC_TEST
 //! dep NAME ROOT
 //! dev NAME ROOT CYCLIC
-//! ask unit|usable|test|published|outside|iface KEY ANSWER
+//! ask unit|usable|test|published|outside|iface|rank|leaf KEY ANSWER
+//! ask home NAME MODULE DECLARED REEXPORT
 //! end
 //! ```
 //!
 //! An answer of `-` is none. `outside`'s answer is the rest of its line.
-//! Cost: the scope stage once more per built unit, plus one map insert
-//! per question.
+//! `home` and `leaf` are the std import index's rows of each name a unit
+//! outside std writes ([`hd_resolve::iface::ImportIndex::candidates`]).
+//! Cost: the scope stage and the unit build once more per built unit,
+//! plus one map insert per question and one index probe per name token.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
+use hd_base::SliceSort as _;
 use hd_diag::DiagBuf;
 use hd_resolve::{BindingKind, ModIn, ModuleScope, Names, UnitIface, World};
 
-/// One built unit's bundle and the Rust stage's `scope` view of it.
+/// One built unit's bundle and the Rust stage's `scope`, `items` and
+/// `iface` views of it.
 #[derive(Clone, Debug)]
 pub struct ResolveTrace {
     pub unit: String,
     pub bundle: Vec<u8>,
     pub scope: String,
+    pub items: String,
+    /// Every header diagnostic with its message and fix-its.
+    pub diags: String,
+    /// The `iface` view, set once the driver has written the unit's
+    /// interface ([`ResolveTrace::set_iface`]); a unit whose interface has
+    /// no wire form keeps `none`.
+    pub iface: String,
+}
+
+impl ResolveTrace {
+    /// Sets the `iface` view: each section of the unit's interface entry
+    /// in hexadecimal, then the interface's hashes. `ranks` are the units
+    /// it names, by ID, which order its `mentions` section; the bundle
+    /// answers them, since a stage knows units by path.
+    pub(crate) fn set_iface(
+        &mut self,
+        sections: &[(&str, &[u8])],
+        iface: &UnitIface,
+        ranks: &[(String, u32)],
+    ) {
+        let mut out = format!("unit {}\n", self.unit);
+        for (name, bytes) in sections {
+            let _ = write!(out, "section {name} ");
+            hex(bytes, &mut out);
+            out.push('\n');
+        }
+        for (name, hash) in [
+            ("api", iface.api_hash),
+            ("heads", iface.heads_hash),
+            ("deep", iface.deep_hash),
+            ("visible", iface.visible_hash),
+            ("names", iface.names_hash),
+        ] {
+            let _ = writeln!(out, "{name} {:032x}", hash.0);
+        }
+        self.iface = out;
+        // The rows go before the bundle's last line, `end`.
+        self.bundle.truncate(self.bundle.len() - "end\n".len());
+        for (path, id) in ranks {
+            self.bundle
+                .extend_from_slice(format!("ask rank {path} {id}\n").as_bytes());
+        }
+        self.bundle.extend_from_slice(b"end\n");
+    }
+}
+
+fn hex(bytes: &[u8], out: &mut String) {
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
 }
 
 /// A world that answers as `world` does and writes each answer down, by
@@ -128,6 +183,11 @@ pub(crate) fn trace(
     };
     let mut diags = DiagBuf::default();
     let stage = hd_resolve::lower::scope_stage(&cx, mods, &mut diags);
+    let scope = scope_view(&names, path, mods, &stage, &diags);
+    let mut diags = DiagBuf::default();
+    let out = hd_resolve::build_unit(&cx, mods, None, &mut diags);
+    let items = items_view(&names, path, mods, &out, &diags);
+    let diags = diags_view(path, mods, &out, &diags);
     let mut bundle = Vec::new();
     let mut head = format!("unit {path}\n");
     for m in mods {
@@ -170,12 +230,16 @@ pub(crate) fn trace(
     for ((question, key), answer) in &answers {
         let _ = writeln!(head, "ask {question} {key} {answer}");
     }
+    hint_rows(path, mods, world, &mut head);
     head.push_str("end\n");
     bundle.extend_from_slice(head.as_bytes());
     ResolveTrace {
         unit: path.to_owned(),
         bundle,
-        scope: scope_view(&names, path, mods, &stage, &diags),
+        scope,
+        items,
+        diags,
+        iface: format!("unit {path}\nnone\n"),
     }
 }
 
@@ -276,6 +340,126 @@ fn scope_view(
             span.lo,
             span.hi
         );
+    }
+    out
+}
+
+/// The `items` view of one unit: each module's items in lowering order,
+/// each as its path and its interface bytes encoded alone
+/// ([`hd_resolve::encode_items`]) in hexadecimal, then each diagnostic's
+/// module, code and span, sorted. Every header diagnostic is among them,
+/// those of uses and of `tests:` blocks too.
+fn items_view(
+    names: &Names<'_>,
+    path: &str,
+    mods: &[ModIn<'_>],
+    unit: &hd_resolve::UnitOut,
+    diags: &DiagBuf,
+) -> String {
+    let mut out = format!("unit {path}\n");
+    for (m, o) in mods.iter().zip(&unit.modules) {
+        let _ = writeln!(out, "module {}", m.path);
+        for item in &o.items {
+            let _ = write!(out, "item {} ", names.path(item.def));
+            match hd_resolve::encode_items(names, [item], &[], &[]) {
+                Ok(bytes) => hex(&bytes, &mut out),
+                Err(_) => out.push('-'),
+            }
+            out.push('\n');
+        }
+    }
+    let mut rows = Vec::new();
+    let tests = unit.modules.iter().map(|m| &m.test_diags);
+    for diags in [diags, &unit.use_diags].into_iter().chain(tests) {
+        for (span, code) in diags.primary.iter().zip(&diags.code) {
+            let module = mods.iter().position(|m| m.src.file == span.file);
+            rows.push((module, span.lo, span.hi, code.as_str()));
+        }
+    }
+    rows.sort_stable();
+    for (module, lo, hi, code) in rows {
+        let module = module.map_or("?", |k| mods[k].path.as_str());
+        let _ = writeln!(out, "diag {module} {code} {lo} {hi}");
+    }
+    out
+}
+
+/// The import index's rows of each name `mods` write, once each. Std
+/// itself takes no hint.
+fn hint_rows(path: &str, mods: &[ModIn<'_>], world: &dyn World, out: &mut String) {
+    if path == "std" || path.starts_with("std.") || path.starts_with("std/") {
+        return;
+    }
+    let hints = world.import_hints();
+    let mut names = std::collections::BTreeSet::new();
+    for m in mods {
+        let toks = &m.src.parse.tokens;
+        for (k, kind) in toks.kind.iter().enumerate() {
+            if *kind == hd_syntax::TokenKind::Ident {
+                names.insert(&m.src.text[toks.start[k] as usize..toks.end[k] as usize]);
+            }
+        }
+    }
+    for name in names {
+        let (homes, modules) = hints.index().candidates(name);
+        for (module, declared, reexport) in homes {
+            let reexport = u8::from(*reexport);
+            let _ = writeln!(out, "ask home {name} {module} {declared} {reexport}");
+        }
+        for module in modules {
+            let _ = writeln!(out, "ask leaf {name} {module}");
+        }
+    }
+}
+
+/// `text` on one line.
+fn one_line(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+}
+
+/// The `diags` view of one unit: every header diagnostic as a user reads
+/// it, in report order: the interface's own, those of uses, then each
+/// module's `tests:` block's. Each is its module, code, span and message,
+/// then a line per fix-it and per edit.
+fn diags_view(
+    path: &str,
+    mods: &[ModIn<'_>],
+    unit: &hd_resolve::UnitOut,
+    diags: &DiagBuf,
+) -> String {
+    let mut out = format!("unit {path}\n");
+    let tests = unit.modules.iter().map(|m| &m.test_diags);
+    for diags in [diags, &unit.use_diags].into_iter().chain(tests) {
+        for k in 0..diags.len() {
+            let span = diags.primary[k];
+            let module = mods
+                .iter()
+                .find(|m| m.src.file == span.file)
+                .map_or("?", |m| m.path.as_str());
+            let _ = writeln!(
+                out,
+                "diag {module} {} {} {} {}",
+                diags.code[k].as_str(),
+                span.lo,
+                span.hi,
+                one_line(diags.get_text(diags.message[k]))
+            );
+            let fixes = diags.fixes[k];
+            for f in (fixes.start..fixes.start + fixes.len).map(|f| f as usize) {
+                let safety = match diags.fix_safety[f] {
+                    hd_diag::FixSafety::Exact => "exact",
+                    hd_diag::FixSafety::Suggestion => "suggestion",
+                };
+                let title = one_line(diags.get_text(diags.fix_title[f]));
+                let _ = writeln!(out, "fix {safety} {title}");
+                for e in &diags.edits[diags.fix_edits[f].range()] {
+                    let text = one_line(diags.get_text(e.text));
+                    let _ = writeln!(out, "edit {} {} {text}", e.span.lo, e.span.hi);
+                }
+            }
+        }
     }
     out
 }
