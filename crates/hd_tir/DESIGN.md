@@ -546,7 +546,7 @@ pub struct Body {
     pub sub_root: Vec<u32>, pub sub_params: Vec<Range32>, // nesting comes from Topology
     pub sub_flags: Vec<u8>,             // GENERIC | EXCLUSIVE | BORROWED_RESULT | ONCE | FRAME_ENV
     pub label_inst: Vec<u32>,           // by LabelId: the Loop or Block a Break or Continue targets
-    pub cap_local: Vec<LocalId>,        // by CaptureId; one closure's captures are contiguous
+    pub cap_local: Vec<LocalId>,        // by capture number; one closure's captures are contiguous
     pub cap_mode: Vec<CaptureMode>,     // Copy | Move | Shared | Frame; written once, at finish
     pub consts: Vec<(Ty, u64)>,         // body-local constants, by constant Ref
     pub strings: Vec<Box<str>>,         // string constants' text
@@ -771,7 +771,7 @@ from instructions and follows those blocks; it computes liveness.
 | `CopyStruct` | a: source, b: `[(field, value)]` replacements | the source's type. Copy-update literals only: every field not replaced is read from the source ([`expr.update.copy-fields`](../../spec/lang/05-expressions.md#r-expr.update.copy-fields)); a field write is a `Store` |
 | `NewVariant` | a: variant declaration index, b: `[payload values]` | the enum type in `ty` |
 | `NewTuple` | a: rest-list operand or `NONE` (tuple spread), b: `[elements]` | the tuple type; with a rest operand, its rest element |
-| `Closure` | a: sub-body, b: captures as a `CaptureId` range | the closure's function type. Each capture's mode, in the `cap_mode` column, is `Copy` (no side writes it after the capture), `Move` (only the closure uses it afterward) or `Shared` (both may) |
+| `Closure` | a: sub-body, b: captures as a range of `cap_local` | the closure's function type. Each capture's mode, in the `cap_mode` column, is `Copy` (no side writes it after the capture), `Move` (only the closure uses it afterward) or `Shared` (both may) |
 
 **References**
 
@@ -995,7 +995,7 @@ impl TirBuilder {
     fn reserve(&mut self) -> Slot;             // a position in the open block's list, filled later
     fn fill(&mut self, slot: Slot, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref;
     fn open_sub(&mut self, params: &[LocalId]) -> SubMark;    // a closure's body
-    fn capture(&mut self, sub: SubMark, outer: LocalId) -> CaptureId;
+    fn capture(&mut self, sub: SubMark, outer: LocalId);
     fn close_sub(&mut self, m: SubMark, root: Ref, fn_ty: Ty, syn: NodeIdx) -> Ref;  // emits the Closure
     fn checkpoint(&self) -> TirCheckpoint;
     fn rollback(&mut self, c: TirCheckpoint);
@@ -1201,7 +1201,7 @@ Those test-only queries do not require a second checker-facing fact API.
     against its target, and not in a module with errors
     (`finish_tolerating`).
   - 5: only that labels exist and are written.
-  - 6: only the cleanup-suite half (`cleanup_suite_violations`).
+  - 6: only the cleanup-suite half (`CleanupSuites`).
   - 12: only that the row exists.
   - 15: only the operands, for a `DefaultCall` passed to a `Call` or
     `Await`.
