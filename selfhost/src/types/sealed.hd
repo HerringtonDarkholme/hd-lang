@@ -1,0 +1,1080 @@
+## Compiler-supplied impls: a port of `hd_types::sealed` (§3.9 of
+## `crates/hd_check/DESIGN.md`, trait solver). One function answers each
+## sealed trait the compiler implements from the type's form ([`row`]);
+## the rows read no impl table, so their answers depend on no impl
+## universe. `Copy` and the markers walk a type's parts ([`parts`]),
+## as rustc's auto traits walk their constituent types, and judge a
+## declaration once with its parameters abstract ([`declared`], #2512).
+##
+## `Num`, `Integer` and `Float` are not rows here: std writes their one
+## impl per primitive, so the impl tables answer them like any trait.
+##
+## Both walks are explicit stacks, as in the Rust source. Cost: a row is
+## one visit of the type's own parts; a parts walk visits the distinct
+## nodes no earlier walk of the same memo answered; a declaration's
+## condition costs its parts once plus a substitution per part and use,
+## O(declarations x markers) per memo.
+use std.collections.Set
+
+use pkg.types.answer.{Builtin, FailReason}
+use pkg.types.impls.ImplView
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, Pool, STRING, TYPE_DEPTH, TyData}
+use pkg.types.projection.{Reads, reads}
+
+## The sealed traits the rows answer, by definition (`NONE` for one the
+## run's std does not declare).
+@derive(Eq, Debug)
+pub struct SealedTraits:
+    pub any: u32 = NONE
+    pub any_val: u32 = NONE
+    pub any_ref: u32 = NONE
+    pub inspectable: u32 = NONE
+    pub tuple: u32 = NONE
+    pub fn_trait: u32 = NONE
+    pub fn_mut_trait: u32 = NONE
+    pub structure: u32 = NONE
+    pub union_type: u32 = NONE
+    ## The `'static` bound (`ref.generic.static`).
+    pub static_bound: u32 = NONE
+    pub copy: u32 = NONE
+    ## Written `Clone` impls decide first; the solver then tries a copy
+    ## and the nominal member proof (`ref.clone.auto`), no row here.
+    pub clone: u32 = NONE
+    ## `List` and `Map`, values with no identity
+    ## (`types.coll.no-identity`).
+    pub list: u32 = NONE
+    pub map: u32 = NONE
+    pub suspend: u32 = NONE
+    ## A trait that names `Marker` as a supertrait is a marker
+    ## (`module.marker.definition`).
+    pub marker: u32 = NONE
+    pub send: u32 = NONE
+    pub sync: u32 = NONE
+    pub wire: u32 = NONE
+    pub remote: u32 = NONE
+    ## `std.rt.memory.Ptr`: a marker counts the value it addresses as
+    ## held (`module.marker.address`).
+    pub ptr: u32 = NONE
+
+impl SealedTraits:
+    ## The traits a row of this module answers goals on.
+    pub fn supplied(&self) -> List[u32]:
+        [
+            self.any,
+            self.any_val,
+            self.any_ref,
+            self.inspectable,
+            self.tuple,
+            self.fn_trait,
+            self.fn_mut_trait,
+            self.structure,
+            self.union_type,
+            self.static_bound,
+            self.copy,
+            self.send,
+            self.sync,
+            self.wire,
+            self.marker,
+            self.remote,
+        ]
+
+    ## Whether a row of this module answers goals on `trait_`.
+    pub fn supplies(&self, trait_: u32) -> bool:
+        trait_ != NONE && self.supplied().contains(&trait_)
+
+    ## Whether a goal on `trait_` may hold with no impl row.
+    pub fn answers_without_rows(&self, trait_: u32) -> bool:
+        self.supplies(trait_) || (trait_ != NONE && trait_ == self.clone)
+
+    ## The parts walk of marker `trait_`: a std marker's own, else a
+    ## library marker's.
+    pub fn walk_of(&self, trait_: u32) -> Walk:
+        if trait_ == self.send:
+            .Send
+        else if trait_ == self.sync:
+            .Sync
+        else if trait_ == self.wire:
+            .Wire
+        else:
+            .Library(trait_)
+
+    ## Whether `trait_` is a marker: it names `Marker` among its direct
+    ## supertraits (`module.marker.definition`).
+    pub fn is_marker(&self, decls: *dyn Declarations, pool: &Pool, trait_: u32) -> bool:
+        if self.marker == NONE:
+            return false
+        for t in decls.supertraits(trait_):
+            match pool.trait_value(t):
+                .Some((def, _)) if def == self.marker => return true
+                _ => pass
+        false
+
+## What a nominal type's declaration is, as the rows read it.
+@derive(Eq, Debug)
+pub enum TypeDecl:
+    ## A std type the compiler declares, or no type declaration.
+    Builtin
+    Struct
+    Enum
+    ## A newtype's base type, over the newtype's own parameters.
+    Newtype(base: u32)
+
+## A nominal type's part in the `Copy` row.
+@derive(Eq, Debug)
+pub enum CopyDecl:
+    ## No members the row reads: a std type with no declaration, or a
+    ## declaration that holds itself, which the checker reports.
+    Copies
+    ## Declared `impl !Copy` (`ref.copy.opt-out`), with its members, which
+    ## a marker still reads (`module.marker.not-copy`).
+    NotCopy(members: List[u32])
+    ## The types of its fields and payloads, over its own parameters.
+    Members(members: List[u32])
+
+## The declarations the rows and the trait-value rows (§9.3) read.
+pub trait Declarations:
+    fn sealed(&self) -> SealedTraits
+    fn type_decl(&self, def: u32) -> TypeDecl
+    ## A trait's direct supertraits, as trait value types over the trait's
+    ## parameters (`Self` is parameter 0).
+    fn supertraits(&self, trait_: u32) -> List[u32]
+    ## Whether the trait itself declares a member that cannot work through
+    ## a `dyn` value (`trait.dyn.member.unavailable`).
+    fn has_unavailable_member(&self, trait_: u32) -> bool
+    ## The same through a trait value reference.
+    fn has_unavailable_reference_member(&self, trait_: u32, mutable: bool) -> bool
+    ## Whether a declaration is local to a block suite
+    ## (`trait.inspectable.not.local`).
+    fn is_local(&self, def: u32) -> bool
+    ## Whether argument `index` of `def` fills a const parameter
+    ## (`types.generic.const.parameter`).
+    fn is_const_slot(&self, def: u32, index: usize) -> bool
+    ## What the `Copy` row reads of a nominal type (`ref.copy.structure`).
+    fn copy_decl(&self, def: u32) -> CopyDecl
+    ## The declaration opts out of `Clone` or owns a `Drop` hook.
+    fn excludes_auto_clone(&self, def: u32) -> bool
+    ## Whether the trait's `Self` is `Copy` (`ref.copy.trait.explicit`).
+    fn trait_requires_copy(&self, trait_: u32) -> bool
+
+## A row's answer: it holds when every subgoal does (each on the same
+## trait, one level deeper), or it fails, or it waits for inference.
+## `Send`'s row also has subgoals on `Sync`
+## (`module.marker.table.shared-sync`).
+@derive(Eq, Debug)
+pub enum Supplied:
+    Holds(b: Builtin, subs: List[u32])
+    HoldsWithSync(b: Builtin, subs: List[u32], syncs: List[u32])
+    Fails(reason: FailReason)
+    Stalled(var: u32)
+
+# The sealed category of a type's form (`types.sealed.exactly-one`).
+enum Category:
+    Val
+    Ref
+    ## A newtype has its base type's category (`types.sealed.newtype`).
+    Base(t: u32)
+    None
+
+fn category(pool: &mut Pool, decls: *dyn Declarations, t: u32) -> Category:
+    match pool.get(t):
+        .Prim(_) => .Val
+        .Fn(_, _, _, _, _, _) => .Val
+        .Closure(_, _, _, _, _, _) => .Val
+        # A reference has identity: what it refers to (ref.type.any-ref).
+        .TraitValue(_, _, _) => .Ref
+        .Ref(_, _, _) => .Ref
+        .Adt(id, args) =>
+            let .Declared(def) = id else:
+                return .Val
+            s := decls.sealed()
+            if def != NONE && (def == s.list || def == s.map):
+                return .Val
+            if def != NONE && def == s.suspend:
+                return .Ref
+            match decls.type_decl(def):
+                .Enum => .Val
+                .Struct => .Val
+                .Builtin => .Ref
+                .Newtype(base) => .Base(instance(pool, base, def, args))
+        _ => .None
+
+# Whether `t` is a local reference, `&T` or `&mut T`.
+fn is_local_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, counted) => !counted
+        _ => false
+
+# The subgoal an inspectable type's argument adds (`trait.inspectable.*`):
+# the argument itself, except that a trait value type counts as an
+# argument only (`trait.inspectable.counted-reference-type`) and adds just
+# its local reference arguments, which fail
+# (`trait.inspectable.not.local-reference`).
+fn argument(pool: &Pool, t: u32, out: &mut List[u32]) -> void:
+    match pool.get(t):
+        .TraitValue(_, args, bindings) =>
+            for a in pool.list_items(args):
+                if is_local_ref(pool, a):
+                    out.push(a)
+            for (_, b) in &bindings:
+                if is_local_ref(pool, b):
+                    out.push(b)
+        _ => out.push(t)
+
+## The row of `self_ty: trait_` (§3.9), or `.None` when no row answers
+## `trait_`. `self_ty` is not poison, and an environment clause did not
+## answer it: a parameter or a projection gets nothing more here
+## (`types.sealed.type-parameter`).
+pub fn row(
+    pool: &mut Pool,
+    decls: *dyn Declarations,
+    view: *ImplView,
+    trait_: u32,
+    self_ty: u32,
+    copies: &mut CopyMemo,
+) -> Supplied?:
+    s := decls.sealed()
+    if !s.supplies(trait_):
+        return .None
+    # `Any`: every value type, `never`, optionals (`types.any.all`).
+    if trait_ == s.any:
+        return .Some(.Holds(.Any, []))
+    # `Marker` and `Remote`: every type, so each constrains only the
+    # traits that extend it (`trait.sealed.marker`, `trait.sealed.remote`).
+    if trait_ == s.marker || trait_ == s.remote:
+        return .Some(.Holds(.Marker, []))
+    t := pool.get(self_ty)
+    match t:
+        .Infer(v) => return .Some(.Stalled(v))
+        _ => pass
+    if trait_ == s.static_bound:
+        return .Some(static_row(pool, self_ty))
+    if trait_ == s.copy:
+        # An environment clause answers a parameter before this row; one
+        # it does not answer has no `Copy` bound. So it does an opaque
+        # result, by its written bound alone (`ref.copy.opaque`).
+        match t:
+            .Param(_, _) => return .Some(.Fails(.NoImpl))
+            .Opaque(_, _, _, _, _) => return .Some(.Fails(.NoImpl))
+            _ => pass
+        let mut subs: List[u32] = []
+        let mut none: List[u32] = []
+        failed := parts(
+            pool,
+            decls,
+            view,
+            .Copy,
+            self_ty,
+            &mut subs,
+            &mut none,
+            copies,
+            &mut reads(),
+        )
+        return .Some(
+            match failed:
+                .None => Supplied.Holds(.Copy, subs)
+                .Some(r) => Supplied.Fails(r)
+        )
+    # `Send`, `Sync` and `Wire` are answered beside their explicit impls,
+    # as a library marker is (`module.marker.explicit.only`).
+    if trait_ == s.send || trait_ == s.sync || trait_ == s.wire:
+        return .None
+    match t:
+        .Param(_, _) => return .Some(.Fails(.NoImpl))
+        .Opaque(_, _, _, _, _) => return .Some(.Fails(.NoImpl))
+        .Assoc(_, _, _, _) => return .Some(.Fails(.NoImpl))
+        _ => pass
+    if trait_ == s.any_val || trait_ == s.any_ref:
+        want_ref := trait_ == s.any_ref
+        b := if want_ref: Builtin.AnyRef else: Builtin.AnyVal
+        return .Some(
+            match category(pool, decls, self_ty):
+                .Val if !want_ref => Supplied.Holds(b, [])
+                .Ref if want_ref => Supplied.Holds(b, [])
+                .Base(base) => Supplied.Holds(b, [base])
+                # `never` implements neither (`types.sealed.never`).
+                _ => Supplied.Fails(.WrongCategory)
+        )
+    if trait_ == s.inspectable:
+        return .Some(inspectable_row(pool, decls, self_ty))
+    # The anonymous shapes: `Tuple`, `Union`, and `Structure`, which a
+    # tuple or union type has from the compiler (`annot.tuple.structure`).
+    let (product, sum) = match t:
+        .Adt(.Product(_), _) => (true, false)
+        .Adt(.Sum, _) => (false, true)
+        _ => (false, false)
+    let (ok, b) = if trait_ == s.tuple:
+        (product, Builtin.Tuple)
+    else if trait_ == s.union_type:
+        (sum, Builtin.Union)
+    else:
+        (product || sum, Builtin.Structure)
+    .Some(if ok: .Holds(b, []) else: .Fails(.NoImpl))
+
+# The `Inspectable` row (`trait.inspectable.*`).
+fn inspectable_row(pool: &Pool, decls: *dyn Declarations, self_ty: u32) -> Supplied:
+    let mut subs: List[u32] = []
+    no := Supplied.Fails(.NotInspectable(self_ty))
+    match pool.get(self_ty):
+        .Prim(_) => pass
+        # A counted reference; a local one holds a local reference and
+        # fails (`trait.inspectable.not.local-reference`).
+        .Ref(inner, _, true) => argument(pool, inner, &mut subs)
+        # A declaration applied to inspectable arguments, unless it is
+        # local to a block suite (`trait.inspectable.not.local`). Only
+        # type arguments count: a const argument is part of the type's
+        # identity, and a row argument is a requirement row.
+        .Adt(id, args) =>
+            items := pool.list_items(args)
+            match id:
+                .Declared(def) =>
+                    if decls.is_local(def):
+                        return no
+                    for i in 0..items.len():
+                        is_row := match pool.get(items[i]):
+                            .Row(_) => true
+                            _ => false
+                        if !decls.is_const_slot(def, i) && !is_row:
+                            argument(pool, items[i], &mut subs)
+                .Sum => subs = items
+                # Elements are values, not arguments; a rest element is
+                # its list's argument (`annot.tuple.rest`).
+                .Product(rest) =>
+                    for i in 0..items.len():
+                        if rest && i + 1 == items.len():
+                            argument(pool, items[i], &mut subs)
+                        else:
+                            subs.push(items[i])
+        # `never`, local references, function types and trait values
+        # (whose own row is §9.3's) are not inspectable as values.
+        _ => return no
+    .Holds(.Inspectable, subs)
+
+## Which trait a parts walk answers: `Copy`, a std marker, or a library
+## marker (`module.marker.structural`). One walk serves them all; they
+## differ only in what a leaf may be.
+@derive(Eq, Hash, Debug)
+pub enum Walk:
+    Copy
+    Send
+    Sync
+    Wire
+    Library(trait_: u32)
+
+## The answers of earlier parts walks. A type's answer is a function of
+## its content and the run's declarations alone, so an entry stays valid
+## for as long as the type's pool does.
+pub struct CopyMemo:
+    # By walk and type: `.None` for a type that fails, else the parameters
+    # and variables left for the environment, in walk order.
+    parts: Map[(Walk, u32), u32?]
+    # Each declaration's condition for a walk.
+    decls: Map[(Walk, u32), Cond]
+    ## Nodes walked: the work.
+    pub work: u64
+
+pub fn copy_memo() -> CopyMemo:
+    CopyMemo { parts: {}, decls: {}, work: 0 }
+
+# What a declaration needs for a parts walk, over its own parameters.
+enum Cond:
+    ## The parts left, each with the walk that asks it: parameters, and
+    ## parts an explicit impl answers.
+    Holds(left: List[(Walk, u32)])
+    Fails
+    ## A part an explicit impl answers grows past `TYPE_DEPTH`.
+    TooLarge
+
+impl Cond:
+    fn holds(&self) -> bool:
+        match self:
+            .Holds(_) => true
+            _ => false
+
+# A declaration of [`declared`]'s graph.
+struct Node:
+    def: u32
+    cond: Cond
+    seen: Set[(Walk, u32)]
+    # The nodes that hold this declaration, each with its arguments there.
+    users: List[(usize, u32)]
+
+# A parts walk's graph of declarations and its work: parts to walk, each
+# a type over its node's declaration's parameters.
+struct Graph:
+    nodes: List[Node]
+    at: Map[(Walk, u32), usize]
+    work: List[(usize, Walk, u32)]
+
+impl Graph:
+    # The node of declaration `d` for walk `w`, opened on first use.
+    fn node(&mut self, decls: *dyn Declarations, w: Walk, d: u32) -> usize:
+        match self.at.get(&(w, d)):
+            .Some(n) => return *n
+            .None => pass
+        n := self.nodes.len()
+        self.nodes.push(Node { def: d, cond: .Holds([]), seen: Set::new(), users: [] })
+        self.at[(w, d)] = n
+        match decls.copy_decl(d):
+            .Members(ms) => self.push_all(n, w, &ms)
+            .NotCopy(ms) => self.push_all(n, w, &ms)
+            .Copies => pass
+        n
+
+    # Queues parts to be taken in order.
+    fn push_all(&mut self, n: usize, w: Walk, ts: &List[u32]) -> void:
+        let k = ts.len()
+        while k > 0:
+            k -= 1
+            self.work.push((n, w, ts[k]))
+
+    # Ends node `n` and every node that uses it, transitively.
+    fn stop(&mut self, n: usize, cond: Cond) -> void:
+        let mut stack: List[usize] = [n]
+        while true:
+            let .Some(x) = stack.pop() else:
+                break
+            if self.nodes[x].cond.holds():
+                self.nodes[x].cond = cond.clone()
+                for (u, _) in &self.nodes[x].users:
+                    stack.push(u)
+
+# Declaration `def`'s condition for parts walk `walk`, judged once with
+# its parameters abstract; a use instantiates it at its arguments. A
+# declaration met again on the way is assumed to hold, so the answer is
+# the greatest fixed point (`annot.bound.recursive`). A node's parts are
+# finitely many: a part `D2[A..]` takes `D2`'s parts at `A..`, so only a
+# part an explicit impl answers may grow, and it stops at `TYPE_DEPTH`.
+fn declared(
+    pool: &mut Pool,
+    decls: *dyn Declarations,
+    view: *ImplView,
+    walk: Walk,
+    def: u32,
+    memo: &mut CopyMemo,
+    probes: &mut Reads,
+) -> Cond:
+    match memo.decls.get(&(walk, def)):
+        .Some(cond) => return cond.clone()
+        .None => pass
+    s := decls.sealed()
+    let mut g = Graph { nodes: [], at: {}, work: [] }
+    _ := g.node(decls, walk, def)
+    while true:
+        let .Some((n, w, t)) = g.work.pop() else:
+            break
+        if !g.nodes[n].cond.holds() || !g.nodes[n].seen.insert((w, t)):
+            continue
+        memo.work += 1
+        if pool.depth(t) > TYPE_DEPTH:
+            # The impl probe comes first, as in the Rust walk.
+            _ := explicit(pool, view, &s, w, t, probes)
+            g.stop(n, .TooLarge)
+            continue
+        data := pool.get(t)
+        leaf := match explicit(pool, view, &s, w, t, probes):
+            .Some(false) =>
+                g.stop(n, .Fails)
+                continue
+            .Some(true) => true
+            .None => is_open(&data)
+        if leaf:
+            match &mut g.nodes[n].cond:
+                .Holds(left) => left.push((w, t))
+                _ => pass
+            d := g.nodes[n].def
+            for (u, args) in g.nodes[n].users.clone():
+                at := instance(pool, t, d, args)
+                g.work.push((u, w, at))
+            continue
+        let mut held: List[u32] = []
+        let ok = true
+        match data:
+            .Closure(_, _, _, _, captures, _) => held = pool.list_items(captures)
+            .Adt(id, args) =>
+                match id:
+                    .Declared(d) =>
+                        match decls.copy_decl(d):
+                            # `Copy` copies a collection's buffer and a
+                            # pointer's address alone
+                            # (`module.rt.ptr.copy`).
+                            .Copies =>
+                                if w == .Copy:
+                                    pass
+                                else if d == s.list || d == s.map:
+                                    held = pool.list_items(args)
+                                    ok = w != .Sync
+                                else:
+                                    ok = decls.type_decl(d) != .Builtin
+                            .NotCopy(_) if w == .Copy => ok = false
+                            _ =>
+                                if d == s.ptr && w != .Copy:
+                                    held = pool.list_items(args)
+                                # A finished declaration's condition, or
+                                # the current one of an open node, which
+                                # sends this one the rest.
+                                cond := match memo.decls.get(&(w, d)):
+                                    .Some(c) => c.clone()
+                                    .None =>
+                                        m := g.node(decls, w, d)
+                                        g.nodes[m].users.push((n, args))
+                                        g.nodes[m].cond.clone()
+                                match cond:
+                                    .Holds(left) =>
+                                        let k = left.len()
+                                        while k > 0:
+                                            k -= 1
+                                            let (lw, l) = left[k]
+                                            at := instance(pool, l, d, args)
+                                            g.work.push((n, lw, at))
+                                    .Fails => ok = false
+                                    .TooLarge =>
+                                        g.push_all(n, w, &held)
+                                        g.stop(n, .TooLarge)
+                                        continue
+                    _ => held = pool.list_items(args)
+            # Only a `&mut` held by value blocks a copy.
+            .Ref(_, mutable, counted) if w == .Copy => ok = !mutable || counted
+            _ if w == .Copy => pass
+            # A shared reference is `Send` when its referent is `Send` and
+            # `Sync` (`module.marker.table.shared-sync`).
+            .Ref(inner, false, false) if w == .Send =>
+                g.work.push((n, .Send, inner))
+                g.work.push((n, .Sync, inner))
+            _ => ok = marker_leaf(pool, decls, w, &data, &mut held)
+        g.push_all(n, w, &held)
+        if !ok:
+            g.stop(n, .Fails)
+    for (k, n) in &g.at:
+        memo.decls[*k] = g.nodes[*n].cond.clone()
+    g.nodes[0].cond.clone()
+
+# A parameter or a variable: left for the environment to answer.
+fn is_open(data: &TyData) -> bool:
+    match data:
+        .Param(_, _) => true
+        .Infer(_) => true
+        _ => false
+
+# `t`, over declaration `def`'s parameters, at argument list `args`.
+fn instance(pool: &mut Pool, t: u32, def: u32, args: u32) -> u32:
+    if !pool.has_param(t):
+        return t
+    items := pool.list_items(args)
+    pool.subst_owner(t, def, &items)
+
+## A marker's row: the parts walk, which leaves parameters, variables and
+## the parts an explicit impl answers as subgoals on the same trait.
+pub fn marker_row(
+    pool: &mut Pool,
+    decls: *dyn Declarations,
+    view: *ImplView,
+    walk: Walk,
+    self_ty: u32,
+    memo: &mut CopyMemo,
+    probes: &mut Reads,
+) -> Supplied:
+    let mut subs: List[u32] = []
+    let mut syncs: List[u32] = []
+    match parts(pool, decls, view, walk, self_ty, &mut subs, &mut syncs, memo, probes):
+        .Some(r) => .Fails(r)
+        .None if syncs.is_empty() => .Holds(.Marker, subs)
+        .None => .HoldsWithSync(.Marker, subs, syncs)
+
+# How a marker walk judges a node that is not a composite: whether it may
+# go on, its parts, if any, pushed. `Copy` judges in the walks themselves.
+fn marker_leaf(
+    pool: &Pool,
+    decls: *dyn Declarations,
+    walk: Walk,
+    data: &TyData,
+    out: &mut List[u32],
+) -> bool:
+    library := match walk:
+        .Library(_) => true
+        _ => false
+    match data:
+        # A string holds a counted buffer (`module.marker.sync.leaf`).
+        .Prim(p) => !library && !(walk == .Sync && p == STRING)
+        .Never => !library
+        .Poison => !library
+        # `&T` and `&mut T` are `Sync` when `T` is
+        # (`module.marker.sync.refs`); a remote reference is `Wire`
+        # (`module.marker.table.remote`).
+        .Ref(inner, _, counted) =>
+            if walk == .Sync && !counted:
+                out.push(inner)
+                return true
+            if walk == .Wire && counted:
+                remote := decls.sealed().remote
+                return match pool.trait_value(inner):
+                    .Some((def, _)) => remote != NONE && extends(pool, decls, def, remote)
+                    .None => false
+            false
+        # A function value, a trait value, a provider context, a
+        # projection or an opaque type crosses nowhere.
+        _ => false
+
+# Whether trait `def` names `base` among its supertraits, at any depth:
+# the supertrait graph above `def`, each trait once.
+fn extends(pool: &Pool, decls: *dyn Declarations, def: u32, base: u32) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    _ := seen.insert(def)
+    let mut todo: List[u32] = [def]
+    while true:
+        let .Some(d) = todo.pop() else:
+            break
+        for t in decls.supertraits(d):
+            match pool.trait_value(t):
+                .Some((up, _)) =>
+                    if up == base:
+                        return true
+                    if seen.insert(up):
+                        todo.push(up)
+                .None => pass
+    false
+
+# What a node leaves for the environment, as far as the walk knows.
+@derive(Eq)
+enum Left:
+    Nothing
+    List(l: u32)
+    Unknown
+
+fn joined(a: Left, b: Left) -> Left:
+    if a == b || b == .Nothing:
+        return a
+    if a == .Nothing: b else: .Unknown
+
+# Enter a node, or close it, the innermost open one, once its parts are
+# done.
+enum Step:
+    Enter(t: u32)
+    Close(t: u32)
+
+# One parts walk: what each entered node leaves, the open path, and the
+# parameters and variables left so far.
+struct Path:
+    # A node on the open path reads `.Unknown` until it closes, so a cycle
+    # back to it is not kept.
+    marks: Map[u32, Left]
+    open: List[Left]
+    stack: List[Step]
+
+impl Path:
+    # The open node that holds the part just met takes what it leaves.
+    fn take(&mut self, left: Left) -> void:
+        n := self.open.len()
+        if n > 0:
+            self.open[n - 1] = joined(self.open[n - 1], left)
+
+    # A parameter or variable, left in `subs` when first met.
+    fn leave(&mut self, pool: &mut Pool, subs: &mut List[u32], t: u32) -> Left:
+        match self.marks.get(&t):
+            .Some(left) => return *left
+            .None => pass
+        left := Left.List(pool.list(&[t]))
+        self.marks[t] = left
+        subs.push(t)
+        left
+
+    fn enter_all(&mut self, ts: &List[u32]) -> void:
+        let k = ts.len()
+        while k > 0:
+            k -= 1
+            self.stack.push(.Enter(ts[k]))
+
+## Whether `root` may have the walk's trait: `.None` when no part held by
+## value fails, else why. For `Copy` (`ref.copy.structure`) a part fails
+## that is a `&mut`, a type declared `!Copy`, or a parameter whose bound
+## fails. The parameters and variables it reaches are left in `subs`, and
+## a `Send` walk's `Sync` parts in `syncs`, for the solver to ask.
+##
+## Each distinct node is entered once, so a cycle ends and a shared part is
+## walked once (#1886). Across walks, `memo` keeps each asked type's
+## answer, and on success every entered node whose answer the walk knows:
+## nothing left, or the one list every part leaves (#1912, #1985).
+fn parts(
+    pool: &mut Pool,
+    decls: *dyn Declarations,
+    view: *ImplView,
+    walk: Walk,
+    root: u32,
+    subs: &mut List[u32],
+    syncs: &mut List[u32],
+    memo: &mut CopyMemo,
+    probes: &mut Reads,
+) -> FailReason?:
+    start := subs.len()
+    synced := syncs.len()
+    s := decls.sealed()
+    let mut path = Path { marks: {}, open: [], stack: [.Enter(root)] }
+    # Entered nodes with parts and no parameter or variable: on success,
+    # each copies with nothing left, a cycle through them included.
+    let mut closed: List[u32] = []
+    while true:
+        let .Some(step) = path.stack.pop() else:
+            break
+        let .Enter(t) = step else:
+            let .Close(c) = step else:
+                continue
+            left := path.open.pop().unwrap_or(.Unknown)
+            path.marks[c] = left
+            path.take(left)
+            continue
+        data := pool.get(t)
+        # A type with an explicit impl of a std marker has each std marker
+        # only through its impl (`module.marker.explicit.only`). The
+        # goal's own type was matched against its impls.
+        let left_open = match explicit(pool, view, &s, walk, t, probes):
+            .Some(true) => t != root
+            .Some(false) => return failed(memo, walk, root, .NoImpl)
+            .None => false
+        # An opaque result copies by its bound, as a parameter does
+        # (`ref.copy.opaque`).
+        match data:
+            .Opaque(_, _, _, _, _) if walk == .Copy => left_open = true
+            _ if is_open(&data) => left_open = true
+            _ => pass
+        if left_open:
+            if !path.marks.contains_key(&t):
+                memo.work += 1
+            left := path.leave(pool, subs, t)
+            path.take(left)
+            continue
+        composite := match data:
+            .Adt(_, _) => true
+            .Closure(_, _, _, _, _, _) => true
+            _ => false
+        if composite:
+            match path.marks.get(&t).copied():
+                .Some(left) =>
+                    path.take(left)
+                    continue
+                .None => pass
+            match memo.parts.get(&(walk, t)).copied():
+                .Some(.None) => return failed(memo, walk, root, .NoImpl)
+                .Some(.Some(list)) =>
+                    for u in pool.list_items(list):
+                        _ := path.leave(pool, subs, u)
+                    left := if pool.list_len(list) == 0: Left.Nothing else: Left.List(list)
+                    path.marks[t] = left
+                    path.take(left)
+                    continue
+                # A marker's walk may leave a part an explicit impl
+                # answers, so its nodes are not closed.
+                .None =>
+                    if walk == .Copy && !pool.has_param(t) && !pool.has_infer(t):
+                        closed.push(t)
+            path.marks[t] = .Unknown
+            path.open.push(.Nothing)
+            path.stack.push(.Close(t))
+        memo.work += 1
+        match data:
+            # A closure is a value of its captures, as a tuple of them.
+            .Closure(_, _, _, _, captures, _) => path.enter_all(&pool.list_items(captures))
+            .Adt(id, args) =>
+                let .Declared(def) = id else:
+                    path.enter_all(&pool.list_items(args))
+                    continue
+                match decls.copy_decl(def):
+                    .Copies =>
+                        if walk == .Copy:
+                            continue
+                        # A collection holds its type arguments by value
+                        # for a marker, and a counted buffer, which is not
+                        # `Sync`; any other built-in crosses nowhere.
+                        if def == s.list || def == s.map:
+                            if walk == .Sync:
+                                return failed(memo, walk, root, .NoImpl)
+                            path.enter_all(&pool.list_items(args))
+                        else if decls.type_decl(def) == .Builtin:
+                            return failed(memo, walk, root, .NoImpl)
+                    .NotCopy(_) if walk == .Copy => return failed(memo, walk, root, .NoImpl)
+                    _ =>
+                        # A `Ptr[T]` reaches a `T` through an address its
+                        # field does not name, so a marker walks `T` as
+                        # its part (`module.marker.address`).
+                        if walk != .Copy && def == s.ptr:
+                            path.enter_all(&pool.list_items(args))
+                        # The declaration's condition at the arguments: the
+                        # walk never instantiates its fields (#2512).
+                        let left: List[(Walk, u32)] = []
+                        match declared(pool, decls, view, walk, def, memo, probes):
+                            .Holds(ps) => left = ps
+                            .Fails => return failed(memo, walk, root, .NoImpl)
+                            .TooLarge => return .Some(.TypeTooLarge)
+                        let k = left.len()
+                        while k > 0:
+                            k -= 1
+                            let (w, over) = left[k]
+                            p := instance(pool, over, def, args)
+                            if w == walk:
+                                path.stack.push(.Enter(p))
+                                continue
+                            match sync_parts(pool, decls, view, p, syncs, memo, probes):
+                                .Some(r) => return failed(memo, walk, root, r)
+                                .None => pass
+            # `Copy`: only a `&mut` held by value blocks a copy; a
+            # projection copies, as today.
+            .Ref(_, mutable, counted) if walk == .Copy =>
+                if mutable && !counted:
+                    return failed(memo, walk, root, .NoImpl)
+            _ if walk == .Copy => pass
+            # A shared reference is `Send` when its referent is `Sync` as
+            # well (`module.marker.table.shared-sync`).
+            .Ref(inner, false, false) if walk == .Send =>
+                match sync_parts(pool, decls, view, inner, syncs, memo, probes):
+                    .Some(r) => return failed(memo, walk, root, r)
+                    .None => pass
+                path.stack.push(.Enter(inner))
+            # A marker judges every other node by its leaf rule.
+            _ =>
+                let mut held: List[u32] = []
+                if !marker_leaf(pool, decls, walk, &data, &mut held):
+                    return failed(memo, walk, root, .NoImpl)
+                for h in held:
+                    path.stack.push(.Enter(h))
+    # A walk that left `Sync` subgoals keeps no answer: the memo holds a
+    # node's subgoals on its own trait alone.
+    if syncs.len() != synced:
+        return .None
+    for t in closed:
+        memo.parts[(walk, t)] = .Some(EMPTY_LIST)
+    for (t, left) in &path.marks:
+        if is_open(&pool.get(*t)):
+            continue
+        match left:
+            .Nothing => memo.parts[(walk, *t)] = .Some(EMPTY_LIST)
+            .List(l) => memo.parts[(walk, *t)] = .Some(l)
+            .Unknown => pass
+    all := pool.list(&subs.slice(start, subs.len()))
+    memo.parts[(walk, root)] = .Some(all)
+    .None
+
+# A `Send` walk's `Sync` parts of `t`, left in `syncs`: that walk's own.
+fn sync_parts(
+    pool: &mut Pool,
+    decls: *dyn Declarations,
+    view: *ImplView,
+    t: u32,
+    syncs: &mut List[u32],
+    memo: &mut CopyMemo,
+    probes: &mut Reads,
+) -> FailReason?:
+    let mut none: List[u32] = []
+    parts(pool, decls, view, .Sync, t, syncs, &mut none, memo, probes)
+
+# A walk's failure for reason `r`. Only the asked type is kept, as the
+# walk stopped before its other parts were answered; one past `TYPE_DEPTH`
+# keeps no answer here, as its declaration's condition keeps it.
+fn failed(memo: &mut CopyMemo, walk: Walk, root: u32, r: FailReason) -> FailReason?:
+    if r == .NoImpl:
+        memo.parts[(walk, root)] = .None
+    .Some(r)
+
+## Whether some instance of a declaration may be `Copy`
+## (`module.rt.drop.not-copy.declaration`): the `Copy` walk over the
+## declaration's identity type `D[P..]`, which leaves each parameter.
+pub fn may_copy(pool: &mut Pool, decls: *dyn Declarations, view: *ImplView, identity: u32) -> bool:
+    let mut subs: List[u32] = []
+    let mut syncs: List[u32] = []
+    parts(pool, decls, view, .Copy, identity, &mut subs, &mut syncs, &mut copy_memo(), &mut reads())
+        .is_none()
+
+# What the explicit impls answer for part `t` of marker walk `w`
+# (`module.marker.explicit.only`): `.Some(true)` for a type with an impl
+# of the walk's marker; for a std marker, `.Some(false)` for one with an
+# impl of another std marker only; `.None` for one the walk judges by its
+# parts.
+fn explicit(
+    pool: &Pool,
+    view: *ImplView,
+    s: &SealedTraits,
+    w: Walk,
+    t: u32,
+    probes: &mut Reads,
+) -> bool?:
+    own := match w:
+        .Copy => return .None
+        .Library(d) =>
+            return if has_impl(pool, view, d, t, probes): .Some(true) else: .None
+        .Send => s.send
+        .Sync => s.sync
+        .Wire => s.wire
+    if has_impl(pool, view, own, t, probes):
+        return .Some(true)
+    for m in [s.send, s.sync, s.wire]:
+        if m != NONE && has_impl(pool, view, m, t, probes):
+            return .Some(false)
+    .None
+
+fn has_impl(pool: &Pool, view: *ImplView, trait_: u32, t: u32, probes: &mut Reads) -> bool:
+    !probes.candidates(view, pool, trait_, t, &[], false).is_empty()
+
+# Structural requirements of `ref.generic.static.no-local`. Captured value
+# origins live outside the type, so successful compound proofs defer those
+# checks to the region pass.
+fn static_row(pool: &Pool, self_ty: u32) -> Supplied:
+    let mut subs: List[u32] = []
+    match pool.get(self_ty):
+        .Ref(inner, _, _) => subs.push(inner)
+        .Adt(_, args) => subs = pool.list_items(args)
+        .Closure(_, _, _, _, captures, _) => subs = pool.list_items(captures)
+        # A projection meets it when its parts do, as Rust's projection
+        # rule has it (RFC 1214).
+        .Assoc(_, _, base, args) =>
+            subs.push(base)
+            for a in pool.list_items(args):
+                subs.push(a)
+        # Met only by an environment clause.
+        .Param(_, _) => return .Fails(.NoImpl)
+        .Opaque(_, _, _, _, _) => return .Fails(.NoImpl)
+        _ => pass
+    let mut kept: List[u32] = []
+    for t in subs:
+        if pool.has_ref(t) || pool.has_param(t) || pool.has_infer(t) || pool.has_assoc(t):
+            kept.push(t)
+    .Holds(.Static, kept)
+
+tests:
+    use pkg.types.context_map.context_maps
+    use pkg.types.impls.{MemberStep, UnitImpls, owner_map, universe_impls, unseen}
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{BOOL, I32, VOID, new_pool}
+
+    # Definitions are numbered by hand, below 200: `AnyVal` 1, `AnyRef` 2,
+    # `Inspectable` 3, `Copy` 4, `Send` 5, `Sync` 6, `List` 7, `Suspend` 8.
+
+    struct Decls:
+        members: Map[u32, List[u32]]
+        newtypes: Map[u32, u32]
+
+    impl Declarations for Decls:
+        fn sealed(&self) -> SealedTraits:
+            SealedTraits {
+                any_val: 1,
+                any_ref: 2,
+                inspectable: 3,
+                copy: 4,
+                send: 5,
+                sync: 6,
+                list: 7,
+                suspend: 8,
+            }
+
+        fn type_decl(&self, def: u32) -> TypeDecl:
+            match self.newtypes.get(&def):
+                .Some(base) => return .Newtype(*base)
+                .None => pass
+            if self.members.contains_key(&def): .Struct else: .Builtin
+
+        fn supertraits(&self, trait_: u32) -> List[u32]:
+            []
+
+        fn has_unavailable_member(&self, trait_: u32) -> bool:
+            false
+
+        fn has_unavailable_reference_member(&self, trait_: u32, mutable: bool) -> bool:
+            false
+
+        fn is_local(&self, def: u32) -> bool:
+            false
+
+        fn is_const_slot(&self, def: u32, index: usize) -> bool:
+            false
+
+        fn copy_decl(&self, def: u32) -> CopyDecl:
+            match self.members.get(&def):
+                .Some(ts) => .Members(ts.clone())
+                .None => .Copies
+
+        fn excludes_auto_clone(&self, def: u32) -> bool:
+            false
+
+        fn trait_requires_copy(&self, trait_: u32) -> bool:
+            false
+
+    # A view with no impl.
+    fn no_impls() -> *ImplView:
+        let mut paths = Paths::new()
+        for i in 0..200:
+            _ := paths.item("app", "m", "D$i")
+        let units: Map[u32, UnitImpls] = {}
+        box(
+            ImplView {
+                paths: box(paths),
+                owners: owner_map(),
+                own: .None,
+                units,
+                universe: 0,
+                maps: box(context_maps()),
+                extra: universe_impls(),
+                arity: fn(d: u32) -> usize: 0,
+                hidden: box(unseen()),
+                plans: fn(d: u32) -> List[MemberStep]?: .None
+            }
+        )
+
+    fn answer(pool: &mut Pool, d: *dyn Declarations, trait_: u32, t: u32) -> Supplied?:
+        row(pool, d, no_impls(), trait_, t, &mut copy_memo())
+
+    it("puts each value type in one category, a newtype in its base's"):
+        let mut pool = new_pool()
+        list := pool.applied(7, u32(I32))
+        pending := pool.applied(8, u32(I32))
+        let mut newtypes: Map[u32, u32] = {}
+        newtypes[20] = list
+        d := box(Decls { members: {}, newtypes })
+        meters := pool.intern_ty(&.Adt(.Declared(20), EMPTY_LIST))
+        for (t, val, by_ref) in [
+            (u32(I32), Supplied.Holds(.AnyVal, []), Supplied.Fails(.WrongCategory)),
+            (list, Supplied.Holds(.AnyVal, []), Supplied.Fails(.WrongCategory)),
+            (pending, Supplied.Fails(.WrongCategory), Supplied.Holds(.AnyRef, [])),
+            (meters, Supplied.Holds(.AnyVal, [list]), Supplied.Holds(.AnyRef, [list])),
+        ]:
+            assert_equal(answer(&mut pool, d, 1, t), .Some(val))
+            assert_equal(answer(&mut pool, d, 2, t), .Some(by_ref))
+        assert_equal(answer(&mut pool, d, 9, u32(VOID)), .None)
+
+    # A type sharing its parts 20,000 levels deep is walked once per level,
+    # with no native recursion, and its open parts are left once.
+    it("copies a shared type by its distinct parts"):
+        let mut pool = new_pool()
+        d := box(Decls { members: {}, newtypes: {} })
+        p := pool.intern_ty(&.Param(30, 0))
+        let mut t = p
+        for _ in 0..20000:
+            two := pool.list(&[t, t])
+            t = pool.product(two, NONE)
+        let mut memo = copy_memo()
+        view := no_impls()
+        assert_equal(row(&mut pool, d, view, 4, t, &mut memo), .Some(.Holds(.Copy, [p])))
+        assert_equal(memo.work, 20001)
+        assert_equal(row(&mut pool, d, view, 4, t, &mut memo), .Some(.Holds(.Copy, [p])))
+        assert_equal(memo.work, 20001)
+        unique := pool.reference(u32(I32), true, false)
+        pair := pool.list(&[u32(BOOL), unique])
+        bad := pool.product(pair, NONE)
+        assert_equal(row(&mut pool, d, view, 4, bad, &mut memo), .Some(.Fails(.NoImpl)))
+
+    # `D0[T]: D1[(T, T)]`, ..., each declaration once: the instances' types
+    # double in written size at each level.
+    it("judges a chain of generic declarations once each"):
+        let mut pool = new_pool()
+        let mut members: Map[u32, List[u32]] = {}
+        for n in 0u32..60:
+            p := pool.intern_ty(&.Param(100 + n, 0))
+            two := pool.list(&[p, p])
+            pair := pool.product(two, NONE)
+            members[100 + n] = [if n == 59: p else: pool.applied(101 + n, pair)]
+        d := box(Decls { members, newtypes: {} })
+        t := pool.applied(100, u32(I32))
+        let mut memo = copy_memo()
+        view := no_impls()
+        let mut probes = reads()
+        assert_equal(
+            marker_row(&mut pool, d, view, .Send, t, &mut memo, &mut probes),
+            .Holds(.Marker, []),
+        )
+        assert(memo.work <= 60 * 64, reason="${memo.work} nodes")

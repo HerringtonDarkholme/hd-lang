@@ -1,0 +1,687 @@
+## Projections on concrete types, and the impl parameters a bound plan
+## fixes: a port of `hd_types::solver`'s `apply_binds_in`,
+## `family_excludes`, `norm_concrete` and `project_concrete` (§3.4, §3.6
+## and §4.3 of `crates/hd_types/DESIGN.md`), with the goals of an impl's
+## plan (`plan_goals`, `row_goals`).
+##
+## A projection whose base is concrete becomes the binding of the impl
+## whose head matches it, as rustc's codegen-mode normalization does: the
+## goal is already proven, so a head match is enough. A chain of bindings
+## past [`PROJECTION_DEPTH`] is an error
+## (`trait.assoc.projection.depth`).
+##
+## Where the Rust `norm_concrete` recurses into a type's parts and along
+## its bindings, [`normalize`] walks one explicit stack, so neither a
+## type's nesting nor a binding chain takes native depth. The recursion
+## left is a plan's: a `Bind` step projects from a part of the type its
+## head matched, so it nests at most as deep as the type (`TYPE_DEPTH`).
+##
+## Cost: each distinct part is walked once per binding depth it is
+## reached at ([`Reads`] keeps the answers), and each binding followed is
+## one head match per candidate row.
+use std.cmp.min
+
+use pkg.types.canon.TraitRef
+use pkg.types.impls.{
+    HeadKey,
+    ImplOrigin,
+    ImplTable,
+    ImplView,
+    MEMBER_PARAM,
+    MemberStep,
+    PlanStep,
+    Row,
+    UniverseReads,
+    head_key,
+    open_arg,
+    universe_reads,
+}
+use pkg.types.intern.NONE
+use pkg.types.matching.{YES, callable_args, matcher}
+use pkg.types.pool.{POISON, Pool, TyMap}
+
+## How many associated-type bindings one normal form may follow
+## (`trait.assoc.projection.depth`).
+pub let PROJECTION_DEPTH: u32 = 64
+
+## A normal form: the type, or the projection whose chain of bindings
+## passes [`PROJECTION_DEPTH`].
+@derive(Eq, Debug)
+pub enum Norm:
+    Done(t: u32)
+    TooDeep(head: u32)
+
+## The impl probes of one solver frame (§3.2, §7.1): whether it read the
+## candidate directory or unowned rows, the (trait, head key) buckets it
+## probed, and the normal forms it found, by type and binding depth.
+pub struct Reads:
+    pub seen: UniverseReads
+    pub keys: List[(u32, HeadKey)]
+    norm: Map[(u32, u32), Norm]
+    ## Parts normalized: the work.
+    pub work: u64
+
+pub fn reads() -> Reads:
+    Reads { seen: universe_reads(), keys: [], norm: {}, work: 0 }
+
+impl Reads:
+    ## The candidate rows of a probe, which the frame records.
+    pub fn candidates(
+        &mut self,
+        view: &ImplView,
+        pool: &Pool,
+        trait_: u32,
+        self_ty: u32,
+        args: &List[u32],
+        open: bool,
+    ) -> List[Row]:
+        self.keys.push((trait_, head_key(pool, self_ty)))
+        view.candidates(pool, trait_, self_ty, args, open, &mut self.seen)
+
+## Whether a sealed blanket head cannot match `self_ty` (§3.9). A target
+## that is a bare impl parameter, as in `impl[N < Num] Add for N`, stands
+## for one impl per type its bound's trait lists
+## (`trait.target.numeric-family.each`, `trait.target.sealed-blanket`), so
+## it matches only the types a head of the bound's trait matches. A
+## callable bound stands for function types, whose signature the plan then
+## checks. A parameter of the asking item matches, and the bound step asks
+## its environment.
+pub fn family_excludes(
+    pool: &mut Pool,
+    view: &ImplView,
+    t: &ImplTable,
+    r: usize,
+    self_ty: u32,
+    reads: &mut Reads,
+) -> bool:
+    let .Param(owner, index) = pool.get(t.head_self[r]) else:
+        return false
+    if owner != t.def[r]:
+        return false
+    match pool.get(self_ty):
+        .Param(_, _) => return false
+        _ => pass
+    let first: u32? = .None
+    for step in &t.plan[r]:
+        match step:
+            .Call(param, _, _) if u16(param) == index =>
+                sig := match pool.get(self_ty):
+                    .Closure(_, _, _, sig, _, _) => sig
+                    _ => self_ty
+                return match pool.get(sig):
+                    .Fn(_, _, _, _, _, _) => false
+                    _ => true
+            .Bound(param, trait_, _) if u16(param) == index && first.is_none() =>
+                first = .Some(trait_)
+            _ => pass
+    let .Some(trait_) = first else:
+        return false
+    for row in reads.candidates(view, pool, trait_, self_ty, &[], false):
+        br := row.r()
+        if matcher(row.table.def[br]).ty(pool, row.table.head_self[br], self_ty) == YES:
+            return false
+    true
+
+## Fills the impl parameters that `Bind` and `Call` steps fix from the
+## parameters the head fixed; a projection that is not concrete yet leaves
+## its target as it was. A round per step at most, each fixing one.
+pub fn apply_binds(
+    pool: &mut Pool,
+    view: &ImplView,
+    t: &ImplTable,
+    row: usize,
+    args: &mut List[u32?],
+    reads: &mut Reads,
+) -> void:
+    owner := t.def[row]
+    for _ in 0..t.plan[row].len():
+        let changed = false
+        for step in &t.plan[row]:
+            match step:
+                # Each parameter it names and nothing fixed yet takes its
+                # part of the instantiation; a fixed one must agree.
+                .Call(param, targs, suspend) =>
+                    let .Some(.Some(base)) = args.get(usize(param)) else:
+                        continue
+                    let .Some(inst) = callable_args(pool, base, suspend) else:
+                        continue
+                    let mut m = matcher(owner)
+                    m.binds = args.clone()
+                    if m.list(pool, targs, inst) == YES:
+                        for i in 0..args.len():
+                            if args[i].is_none() && m.binds[i].is_some():
+                                args[i] = m.binds[i]
+                                changed = true
+                .Bind(param, trait_, targs, assoc, target) =>
+                    let .Some(.Some(base)) = args.get(usize(param)) else:
+                        continue
+                    let .Some(.None) = args.get(usize(target)) else:
+                        continue
+                    known := [for a in &*args => a.unwrap_or(POISON)]
+                    ta := subst_list(pool, targs, owner, &known)
+                    # A binding chain past the limit fixes nothing: the
+                    # impl does not match, as for a projection that is
+                    # not concrete yet.
+                    let .Some(x) = project(pool, view, assoc, trait_, base, ta, reads) else:
+                        continue
+                    match normalize(pool, view, x, reads):
+                        .Done(n) =>
+                            args[usize(target)] = .Some(n)
+                            changed = true
+                        .TooDeep(_) => pass
+                .Bound(_, _, _) => pass
+        if !changed:
+            break
+
+## List `l` with `owner`'s parameters replaced by `args`.
+pub fn subst_list(pool: &mut Pool, l: u32, owner: u32, args: &List[u32]) -> u32:
+    if !pool.has_param(l):
+        return l
+    let mut items = pool.list_items(l)
+    for i in 0..items.len():
+        items[i] = pool.subst_owner(items[i], owner, args)
+    pool.list(&items)
+
+## `binds` as an impl's arguments: at least as many as its parameters.
+pub fn widened(t: &ImplTable, row: usize, binds: List[u32?]) -> List[u32?]:
+    let mut out = binds
+    while out.len() < usize(t.n_params[row]):
+        out.push(.None)
+    out
+
+## One projection step on a concrete base: a trait value's binding, or the
+## binding of the impl whose head matches. Trait arguments left implicit
+## (`Self::Out`) are open, so the directory is read.
+pub fn project(
+    pool: &mut Pool,
+    view: &ImplView,
+    assoc: u32,
+    trait_: u32,
+    base: u32,
+    args: u32,
+    reads: &mut Reads,
+) -> u32?:
+    if pool.has_param(base) || pool.has_infer(base) || pool.has_assoc(base):
+        return .None
+    value_ty := match pool.get(base):
+        .Ref(inner, _, _) => inner
+        _ => base
+    match pool.get(value_ty):
+        .TraitValue(_, _, bindings) =>
+            for (k, b) in &bindings:
+                if k == assoc:
+                    return .Some(b)
+            return .None
+        _ => pass
+    goal := pool.list_items(args)
+    let open = goal.is_empty() && view.implicit_args(trait_, 0)
+    for a in &goal:
+        if open_arg(pool, *a):
+            open = true
+    for row in reads.candidates(view, pool, trait_, base, &goal, open):
+        r := row.r()
+        t := row.table
+        let bound: u32? = .None
+        for (k, b) in &t.assoc[r]:
+            if k == assoc:
+                bound = .Some(b)
+                break
+        let .Some(b) = bound else:
+            continue
+        if family_excludes(pool, view, t, r, base, reads):
+            continue
+        owner := t.def[r]
+        let mut m = matcher(owner)
+        if m.ty(pool, t.head_self[r], base) != YES:
+            continue
+        # `Self::Out` may leave the trait's arguments implicit.
+        if !goal.is_empty():
+            head := pool.list_items(t.head_args[r])
+            if head.len() != goal.len():
+                continue
+            let fits = true
+            for i in 0..head.len():
+                if m.ty(pool, head[i], goal[i]) != YES:
+                    fits = false
+                    break
+            if !fits:
+                continue
+        # A parameter only a binding or a callable bound fixes.
+        let mut binds = widened(t, r, m.binds)
+        apply_binds(pool, view, t, r, &mut binds, reads)
+        return .Some(subst_known(pool, b, owner, binds))
+    .None
+
+# `t` with each parameter of `owner` that `binds` fixes replaced.
+fn subst_known(pool: &mut Pool, t: u32, owner: u32, binds: List[u32?]) -> u32:
+    f := fn(o: u32, i: u16) -> u32?:
+        if o != owner:
+            return .None
+        binds.get(usize(i)).unwrap_or(.None)
+    pool.subst(t, f)
+
+# One step of [`normalize`]'s walk.
+enum Step:
+    ## Normalize `t`, reached `depth` bindings into its chain.
+    Enter(t: u32, depth: u32)
+    ## Rebuild `t` from its `n` normalized parts.
+    Exit(t: u32, depth: u32, n: usize)
+    ## The normal form of the binding of `t` is `t`'s; `head` is `t` with
+    ## its parts normalized.
+    Follow(t: u32, depth: u32, head: u32)
+
+# The type children of a node, in the order `map_children` visits them;
+# rows are left as they are.
+struct Parts:
+    out: List[u32]
+
+impl TyMap for Parts:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        self.out.push(t)
+        t
+
+    fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
+        r
+
+    fn keeps_deps(&self) -> bool:
+        true
+
+# The normalized children, handed back in that order.
+struct Back:
+    items: List[u32]
+    at: usize
+
+impl TyMap for Back:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        self.at += 1
+        self.items[self.at - 1]
+
+    fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
+        r
+
+## `t0` with every projection whose base is concrete replaced by the
+## binding of the impl whose head matches it. A projection on a parameter
+## or a variable, or one no impl binds, is kept. A chain is named by the
+## projection of `t0` it starts at, which a message can point to.
+pub fn normalize(pool: &mut Pool, view: &ImplView, t0: u32, reads: &mut Reads) -> Norm:
+    let mut steps: List[Step] = [.Enter(t0, 0)]
+    let mut done: List[u32] = []
+    let mut parts = Parts { out: [] }
+    # The projection a chain over the limit starts at, once one is met.
+    let deep: u32? = .None
+    while true:
+        let .Some(step) = steps.pop() else:
+            break
+        match step:
+            .Enter(t, depth) =>
+                if !pool.has_assoc(t):
+                    done.push(t)
+                    continue
+                match reads.norm.get(&(t, depth)).copied():
+                    .Some(.Done(n)) =>
+                        done.push(n)
+                        continue
+                    .Some(.TooDeep(head)) =>
+                        deep = .Some(head)
+                        break
+                    .None => pass
+                reads.work += 1
+                parts.out.clear()
+                match pool.get(t):
+                    .Assoc(_, _, self_ty, args) =>
+                        parts.out.push(self_ty)
+                        for a in pool.list_items(args):
+                            parts.out.push(a)
+                    # An opaque type and a row keep their projections.
+                    .Opaque(_, _, _, _, _) =>
+                        reads.norm[(t, depth)] = .Done(t)
+                        done.push(t)
+                        continue
+                    .Row(_) =>
+                        reads.norm[(t, depth)] = .Done(t)
+                        done.push(t)
+                        continue
+                    .Context(_) =>
+                        reads.norm[(t, depth)] = .Done(t)
+                        done.push(t)
+                        continue
+                    _ => _ := pool.map_children(t, &mut parts)
+                let k = parts.out.len()
+                steps.push(.Exit(t, depth, k))
+                while k > 0:
+                    k -= 1
+                    steps.push(.Enter(parts.out[k], depth))
+            .Exit(t, depth, n) =>
+                items := done.split_off(done.len() - n)
+                match pool.get(t):
+                    .Assoc(assoc, trait_, _, _) =>
+                        s := items[0]
+                        a := pool.list(&items.slice(1, items.len()))
+                        head := pool.intern_ty(&.Assoc(assoc, trait_, s, a))
+                        match project(pool, view, assoc, trait_, s, a, reads):
+                            .Some(x) =>
+                                steps.push(.Follow(t, depth, head))
+                                if depth >= PROJECTION_DEPTH:
+                                    deep = .Some(head)
+                                    break
+                                steps.push(.Enter(x, depth + 1))
+                            .None =>
+                                reads.norm[(t, depth)] = .Done(head)
+                                done.push(head)
+                    _ =>
+                        r := pool.map_children(t, &mut Back { items, at: 0 })
+                        reads.norm[(t, depth)] = .Done(r)
+                        done.push(r)
+            .Follow(t, depth, _) => reads.norm[(t, depth)] = .Done(done[done.len() - 1])
+    let .Some(inner) = deep else:
+        return .Done(done[0])
+    # The chain's own start, if this walk holds it: the one projection
+    # followed at depth 0. Every open node is past the limit with it.
+    let head = inner
+    for step in &steps:
+        match step:
+            .Follow(_, 0, h) => head = h
+            _ => pass
+    for step in steps:
+        match step:
+            .Follow(t, depth, _) => reads.norm[(t, depth)] = .TooDeep(head)
+            .Exit(t, depth, _) => reads.norm[(t, depth)] = .TooDeep(head)
+            .Enter(_, _) => pass
+    .TooDeep(head)
+
+## Every item of list `l` normalized; `.TooDeep` for the first past the
+## limit.
+pub fn normalize_list(pool: &mut Pool, view: &ImplView, l: u32, reads: &mut Reads) -> Norm:
+    if !pool.has_assoc(l):
+        return .Done(l)
+    let mut items = pool.list_items(l)
+    for i in 0..items.len():
+        match normalize(pool, view, items[i], reads):
+            .Done(n) => items[i] = n
+            .TooDeep(head) => return .TooDeep(head)
+    .Done(pool.list(&items))
+
+## The arguments of impl `row` of `t` at a goal it answers: the head bound
+## from `self_ty` and the trait arguments, then the parameters its `Bind`
+## steps fix. `.None` while one stays unfixed. The goal's function types
+## carry no dependencies (erased before monomorphization), so the head is
+## erased to match them.
+pub fn impl_args(
+    pool: &mut Pool,
+    view: &ImplView,
+    t: &ImplTable,
+    row: usize,
+    self_ty: u32,
+    trait_args: &List[u32],
+) -> List[u32]?:
+    let mut pats: List[u32] = [pool.erase_fn_deps(t.head_self[row])]
+    head := pool.erase_fn_deps_list(t.head_args[row])
+    pats.extend(pool.list_items(head))
+    let mut goals: List[u32] = [self_ty]
+    goals.extend(trait_args.clone())
+    bound_args(pool, view, t, row, &pats, &goals)
+
+# The impl's arguments that matching `pats` against `goals` and the plan's
+# `Bind` steps fix, when they fix them all.
+fn bound_args(
+    pool: &mut Pool,
+    view: &ImplView,
+    t: &ImplTable,
+    row: usize,
+    pats: &List[u32],
+    goals: &List[u32],
+) -> List[u32]?:
+    let mut m = matcher(t.def[row])
+    p := pool.list(pats)
+    g := pool.list(goals)
+    _ := m.list(pool, p, g)
+    let mut binds = widened(t, row, m.binds)
+    apply_binds(pool, view, t, row, &mut binds, &mut reads())
+    let mut out: List[u32] = List::with_capacity(binds.len())
+    for b in binds:
+        out.push(b?)
+    .Some(out)
+
+## The trait arguments that the impls of `trait_` for `self_ty` fix from
+## the self type alone (`module.boundary.sequence`). `.None` when no
+## impl's head is `self_ty`, a parameter stays unfixed, or two impls fix
+## different arguments. Cost: one head match per candidate row.
+pub fn self_fixed_args(pool: &mut Pool, view: &ImplView, trait_: u32, self_ty: u32) -> u32?:
+    let mut seen = universe_reads()
+    let found: u32? = .None
+    for c in view.candidates(pool, trait_, self_ty, &[], true, &mut seen):
+        row := c.r()
+        owner := c.table.def[row]
+        head := pool.erase_fn_deps(c.table.head_self[row])
+        let .Some(args) = bound_args(pool, view, c.table, row, &[head], &[self_ty]) else:
+            continue
+        if pool.subst_owner(head, owner, &args) != self_ty:
+            continue
+        erased := pool.erase_fn_deps_list(c.table.head_args[row])
+        fixed := subst_list(pool, erased, owner, &args)
+        match found:
+            .None => found = .Some(fixed)
+            .Some(f) if f == fixed => pass
+            .Some(_) => return .None
+    found
+
+## The bound steps of an impl's plan with its parameters replaced by
+## `args`, each with its step index.
+pub fn plan_goals(
+    pool: &mut Pool,
+    t: &ImplTable,
+    row: usize,
+    args: &List[u32],
+) -> List[(u16, TraitRef)]:
+    owner := t.def[row]
+    let mut out: List[(u16, TraitRef)] = []
+    for i in 0..t.plan[row].len():
+        match t.plan[row][i]:
+            .Bound(param, trait_, targs) =>
+                let .Some(self_ty) = args.get(usize(param)) else:
+                    continue
+                a := subst_list(pool, targs, owner, args)
+                out.push((u16(i), TraitRef { trait_, self_ty, args: a }))
+            _ => pass
+    out
+
+## The member goals of a positional template's plan at `target`, each with
+## its step index, numbered from `first` in the order the steps and the
+## members come (§3.9). Other target shapes ask none.
+pub fn positional_goals(
+    pool: &mut Pool,
+    template: u32,
+    steps: &List[MemberStep],
+    target: u32,
+    first: u16,
+) -> List[(u16, TraitRef)]:
+    let elems: List[u32] = []
+    let rest: u32? = .None
+    match pool.get(target):
+        .Adt(.Sum, args) => elems = pool.list_items(args)
+        _ =>
+            let .Some((es, r)) = pool.product_parts(target) else:
+                return []
+            elems = es
+            if r != NONE:
+                rest = .Some(r)
+    let mut out: List[(u16, TraitRef)] = []
+    for step in steps:
+        let members: List[u32] = []
+        match step.on:
+            .Elements => members = elems.clone()
+            # The item type of a rest element `List[I]`.
+            .RestItem =>
+                match rest:
+                    .Some(r) =>
+                        match pool.adt(r):
+                            .Some((_, args)) if pool.list_len(args) == 1 =>
+                                members = [pool.list_at(args, 0)]
+                            _ => pass
+                    .None => pass
+            .RestList =>
+                match rest:
+                    .Some(r) => members = [r]
+                    .None => pass
+        for m in members:
+            at := u16(min(usize(first) + out.len(), 0xFFFF))
+            out.push((at, member_goal(pool, template, *step, target, m)))
+    out
+
+fn member_goal(
+    pool: &mut Pool,
+    template: u32,
+    step: MemberStep,
+    target: u32,
+    member: u32,
+) -> TraitRef:
+    f := fn(owner: u32, index: u16) -> u32?:
+        if owner != template:
+            return .None
+        if index == MEMBER_PARAM:
+            return .Some(member)
+        if index == 0: .Some(target) else: .None
+    let mut items = pool.list_items(step.args)
+    for i in 0..items.len():
+        items[i] = pool.subst(items[i], f)
+    TraitRef { trait_: step.trait_, self_ty: member, args: pool.list(&items) }
+
+## A committed row's goals in plan order (§3.6): the bound plan's, then
+## for a tuple or union template, whose one argument is the target, its
+## member steps', when the context has the template's plan. Step indices go
+## on after the bound plan's.
+pub fn row_goals(
+    pool: &mut Pool,
+    view: &ImplView,
+    t: &ImplTable,
+    row: usize,
+    args: &List[u32],
+) -> List[(u16, TraitRef)]:
+    let mut goals = plan_goals(pool, t, row, args)
+    if is_template(t.origin[row]) && !args.is_empty():
+        match view.tuple_plan(t.def[row]):
+            .Some(steps) =>
+                first := u16(min(t.plan[row].len(), 0xFFFF))
+                goals.extend(positional_goals(pool, t.def[row], &steps, args[0], first))
+            .None => pass
+    goals
+
+## Whether a row is an anonymous-shape template's.
+pub fn is_template(origin: ImplOrigin) -> bool:
+    match origin:
+        .TupleTemplate => true
+        .UnionTemplate => true
+        _ => false
+
+tests:
+    use pkg.types.context_map.context_maps
+    use pkg.types.impls.{ImplRow, UnitImpls, impl_table, owner_map, universe_impls, unseen}
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
+
+    # A view of one table, its module's own, of impls of any trait. The
+    # tests number their definitions by hand, below 1200.
+    fn view_of(table: ImplTable) -> ImplView:
+        let mut t = table
+        t.index()
+        let mut paths = Paths::new()
+        for i in 0..1200:
+            _ := paths.item("app", "m", "D$i")
+        let units: Map[u32, UnitImpls] = {}
+        ImplView {
+            paths: box(paths),
+            owners: owner_map(),
+            own: .Some(box(t)),
+            units,
+            universe: 0,
+            maps: box(context_maps()),
+            extra: universe_impls(),
+            arity: fn(t: u32) -> usize: 0,
+            hidden: box(unseen()),
+            plans: fn(t: u32) -> List[MemberStep]?: .None
+        }
+
+    fn head(def: u32, n: u8, self_ty: u32, out: u32) -> ImplRow:
+        ImplRow {
+            trait_: 1,
+            def,
+            n_params: n,
+            head_self: self_ty,
+            head_args: EMPTY_LIST,
+            head_outlives: false,
+            self_head_params: true,
+            plan: [],
+            assoc: [(9, out)],
+            origin: .Written,
+            rank: 0,
+        }
+
+    fn nominal(pool: &mut Pool, def: u32) -> u32:
+        pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
+
+    # `A0::Out = A1::Out = ... = i32` through `n` impls.
+    fn chain(pool: &mut Pool, n: u32) -> (ImplView, u32):
+        let mut t = impl_table()
+        for i in 0..n:
+            s := nominal(pool, 100 + i)
+            next := nominal(pool, 101 + i)
+            out := if i + 1 == n: u32(I32) else: pool.intern_ty(&.Assoc(9, 1, next, EMPTY_LIST))
+            t.push(pool, head(1000 + i, 0, s, out))
+        a := nominal(pool, 100)
+        (view_of(t), pool.intern_ty(&.Assoc(9, 1, a, EMPTY_LIST)))
+
+    it("follows bindings up to the depth limit and names a longer chain's start"):
+        let mut pool = new_pool()
+        let (view, p) = chain(&mut pool, 64)
+        w := pool.applied(5, p)
+        i := pool.applied(5, u32(I32))
+        assert_equal(normalize(&mut pool, &view, w, &mut reads()), .Done(i))
+        let mut pool2 = new_pool()
+        let (view2, p2) = chain(&mut pool2, 66)
+        w2 := pool2.applied(5, p2)
+        let mut r = reads()
+        assert_equal(normalize(&mut pool2, &view2, w2, &mut r), .TooDeep(p2))
+        work := r.work
+        assert_equal(normalize(&mut pool2, &view2, w2, &mut r), .TooDeep(p2))
+        assert_equal(r.work, work, reason="the answer is kept")
+
+    it("normalizes a shared part once, on the heap"):
+        let mut pool = new_pool()
+        let (view, p) = chain(&mut pool, 1)
+        let mut t = p
+        let mut want = u32(I32)
+        for _ in 0..20000:
+            two := pool.list(&[t, t])
+            t = pool.product(two, NONE)
+            w := pool.list(&[want, want])
+            want = pool.product(w, NONE)
+        let mut r = reads()
+        assert_equal(normalize(&mut pool, &view, t, &mut r), .Done(want))
+        assert_equal(r.work, 20001)
+
+    # `impl[T < Tr[Out = Q], Q] Tr for W[T]: type Out = V[Q]`, at `W` nested
+    # to the type depth limit: a `Bind` step projects from the level below.
+    it("fixes a parameter through a bind step per level of the type"):
+        let mut pool = new_pool()
+        let mut t = impl_table()
+        t0 := pool.intern_ty(&.Param(50, 0))
+        q := pool.intern_ty(&.Param(50, 1))
+        wt := pool.applied(5, t0)
+        vq := pool.applied(6, q)
+        t.push(&pool, head(49, 0, u32(I32), u32(I32)))
+        let mut row = head(50, 2, wt, vq)
+        row.plan = [.Bound(0, 1, EMPTY_LIST), .Bind(0, 1, EMPTY_LIST, 9, 1)]
+        t.push(&pool, row)
+        view := view_of(t)
+        let mut deep = u32(I32)
+        let mut want = u32(I32)
+        for _ in 0..900:
+            deep = pool.applied(5, deep)
+            want = pool.applied(6, want)
+        p := pool.intern_ty(&.Assoc(9, 1, deep, EMPTY_LIST))
+        assert_equal(normalize(&mut pool, &view, p, &mut reads()), .Done(want))
+        let .Some(args) = impl_args(&mut pool, &view, view.own.unwrap(), 1, deep, &[]) else:
+            panic("the impl's arguments")
+        assert_equal(args.len(), 2)
+        assert_equal(plan_goals(&mut pool, view.own.unwrap(), 1, &args).len(), 1)
+        assert_equal(self_fixed_args(&mut pool, &view, 1, deep), .Some(EMPTY_LIST))

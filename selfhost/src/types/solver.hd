@@ -1,0 +1,1599 @@
+## The trait solver: a port of `hd_types::solver`'s `Search`, its memos
+## and its entry point (§6, §7 and §8 of `crates/hd_types/DESIGN.md`).
+##
+## [`Solver.solve`] answers one goal in a body's context. As in rustc's
+## next solver, a goal is canonicalized first ([`canonicalize`]) and
+## answered once per canonical form: the body's memo and the run's global
+## memo keep each goal's answer with the goals its proof asked, so a goal
+## asked again costs one probe. Where hd differs, as in the Rust solver:
+## the impl heads alone pick an impl, before any bound is solved (rule
+## TS-2), so a goal never tries one head's bounds and then another's; and
+## the fuel a goal costs is a function of the goal alone, not of what the
+## memos already hold (rule TS-5), so a diagnostic does not depend on the
+## order bodies are checked in.
+##
+## Goals nest at most [`LEVELS`] deep, the solver's own depth limit, so
+## the recursion of [`Solver.goal`] is bounded whatever the input.
+##
+## Cost: a new goal costs its canonical fold, its candidate probe and one
+## head match per candidate; a goal met again costs one map probe and the
+## proof nodes the body has not paid for, each charged once per body.
+use std.cmp.min
+use std.collections.Set
+
+use pkg.types.answer.{
+    Answer,
+    Candidate,
+    ChainStep,
+    Evidence,
+    FailInfo,
+    FailReason,
+    NO_PROOF,
+    PROOF_CANON,
+    PROOF_INFER,
+    Proofs,
+    fails,
+    holds,
+    mapped,
+    proofs,
+    stalled,
+}
+use pkg.types.canon.{
+    CanonGoal,
+    CanonMemo,
+    IMPLEMENTS,
+    INSTANTIATIONS,
+    TraitRef,
+    canon_memo,
+    canonicalize,
+    placing,
+    restoring,
+    unshared,
+}
+use pkg.types.fuel.{Fuel, fuel as no_fuel}
+use pkg.types.impls.{HeadKey, ImplOrigin, ImplTable, ImplView, PlanStep, Row, open_arg}
+use pkg.types.intern.NONE
+use pkg.types.matching.{MAYBE, NO, YES, both, callable_args, learning, matcher}
+use pkg.types.param_env.{EMPTY_ENV, EnvKeys, ParamEnv, env_keys}
+use pkg.types.pool.{EMPTY_LIST, POISON, Pool}
+use pkg.types.projection.{
+    Reads,
+    apply_binds,
+    family_excludes,
+    is_template,
+    normalize_list,
+    plan_goals,
+    positional_goals,
+    reads,
+    row_goals,
+    widened,
+}
+use pkg.types.sealed.{CopyMemo, Declarations, SealedTraits, Supplied, copy_memo, marker_row, row}
+
+## Levels a goal asked at depth 1 may use: depths 1 to 64 (§7.2, §7.3).
+pub let LEVELS: u32 = 65
+
+## The height of a cycle: no depth suffices (§7.3 point 4).
+let CYCLE: u32 = 255
+
+## Set in the slot of a body's own memo entry; a global entry's is clear.
+let BODY_ENTRY: u32 = 1 << 31
+
+## The memo key: the canonical goal plus what its scope adds (§7.1): its
+## environment when it names a parameter, and its impl universe (`NONE`
+## without one) when it may read the candidate directory.
+@derive(Eq, Hash, Debug)
+pub struct MemoKey:
+    pub goal: CanonGoal
+    pub env: u32
+    pub universe: u32
+
+## A memo entry (§7.1): a goal's key, its answer over the goal's
+## placeholders, and what a reuse of it costs and reads.
+struct MemoRecord:
+    key: MemoKey
+    answer: Answer
+    ## Levels the proof used; for an answer that met the depth cut, the
+    ## levels that did not suffice.
+    height: u32
+    ## The answer met the depth cut with `height` levels left.
+    at_least: bool
+    ## The heads the goal's probe matched.
+    heads: u16
+    ## The proof's children: memo slots, in plan order, repeats removed.
+    children: List[u32]
+    ## The goals of the coinductive cycle the goal closed: they have no
+    ## entry, so a reuse charges them from here (rule TS-5), each one plus
+    ## the heads its probe matched.
+    members: List[(MemoKey, u16)]
+    ## The `(trait, head key)` probes of the goal's whole subtree, as a
+    ## set. A module whose own table has rows for one of them lists those
+    ## rows first, so the entry is not that module's answer.
+    reads: List[(u32, HeadKey)]
+    ## Some frame of the subtree read rows the impl universe decides, so
+    ## the answer holds for its universe only.
+    scoped: bool
+
+## The run's global memo: completed, context-free answers only (rule
+## TS-4), shared by every body. The checker's per-run declaration caches
+## in the Rust `GlobalMemo` come with their readers.
+pub struct GlobalMemo:
+    table: Map[MemoKey, u32]
+    records: List[MemoRecord]
+    envs: EnvKeys
+    ## Eligible goals a memo answered, and those computed.
+    pub hits: u64
+    pub misses: u64
+
+pub fn global_memo() -> GlobalMemo:
+    GlobalMemo { table: {}, records: [], envs: env_keys(), hits: 0, misses: 0 }
+
+impl GlobalMemo:
+    ## The key of `env`, which keeps it.
+    pub fn env_key(&mut self, env: &mut ParamEnv) -> u32:
+        env.renew_key(&mut self.envs)
+
+    # Publishes an entry computed in `universe` and returns the slot that
+    # holds its key: the first writer wins. A scoped answer's key names the
+    # universe that decided it, even for a goal whose own key leaves it out.
+    fn publish(&mut self, rec: MemoRecord, universe: u32) -> u32:
+        let mut key = rec.key
+        if rec.scoped:
+            key.universe = universe
+        match self.table.get(&key):
+            .Some(i) => return *i
+            .None => pass
+        i := u32(self.records.len())
+        self.records.push(rec)
+        self.table[key] = i
+        i
+
+## A body's own memo (§7.1): goals with placeholders, and the goals whose
+## answer is the body's alone. It also remembers the global entries the
+## body used and the proof nodes the body has been charged for (`met`,
+## rule TS-5). Its entries may name the body's local types, so it ends
+## with the body.
+pub struct BodyMemo:
+    table: Map[MemoKey, u32]
+    records: List[MemoRecord]
+    met: Set[MemoKey]
+    copies: CopyMemo
+    canon: CanonMemo
+
+pub fn body_memo() -> BodyMemo:
+    BodyMemo { table: {}, records: [], met: Set::new(), copies: copy_memo(), canon: canon_memo() }
+
+# A goal's outcome at one depth (§7.3).
+struct Outcome:
+    answer: Answer
+    # Levels used, the goal itself included; `CYCLE` for a cycle.
+    height: u32
+    # The answer met the depth cut: an `Overflow` that more levels could
+    # change, so it is the body's alone (rule TS-4).
+    cut: bool
+
+fn leaf_outcome(answer: Answer) -> Outcome:
+    Outcome { answer, height: 1, cut: false }
+
+# A parent's height from a child's (§7.3).
+fn above(h: u32) -> u32:
+    if h == CYCLE:
+        return CYCLE
+    if h + 1 > CYCLE - 1: CYCLE - 1 else: h + 1
+
+fn taller(a: u32, b: u32) -> u32:
+    if a > b: a else: b
+
+# The provisional answers of a coinductive `Clone` cycle. As in rustc's
+# next solver, they never escape the cycle that justified them: only
+# closed positive answers are kept, and only until its root is done.
+struct CloneCycle:
+    root: usize
+    answers: Map[MemoKey, (Answer, u32)]
+    # The goals answered inside the cycle, which get no entry of their own,
+    # each with the heads its probe matched.
+    members: Map[MemoKey, u16]
+
+# A head that matched a goal: its row, the impl's arguments, and what the
+# goal's variables learned from it.
+struct Head:
+    row: Row
+    args: List[u32]
+    learned: List[(u32, u32)]
+
+## The solver of one body, header check or derive instance.
+pub struct Solver:
+    pub view: *ImplView
+    ## The declarations the compiler-supplied rows (§3.9) and the
+    ## trait-value rows (§9.3) read.
+    pub decls: *dyn Declarations
+    pub global: *mut GlobalMemo
+    pub proofs: *mut Proofs
+    pub memo: BodyMemo
+    sealed: SealedTraits
+    fuel: Fuel
+    env: u32
+    # The goals in progress, for cycles (§6.3).
+    stack: List[MemoKey]
+    # The frames proving the members of a nominal `Clone`.
+    structural: List[usize]
+    provisional: CloneCycle?
+    # The children and the probes of the frames on the stack, each
+    # frame's at the end.
+    children: List[u32]
+    reads: List[(u32, HeadKey)]
+    # How many frames so far read rows the impl universe decides, or
+    # reused an entry that did.
+    scoped: u32
+
+pub fn solver(
+    view: *ImplView,
+    decls: *dyn Declarations,
+    global: *mut GlobalMemo,
+    ps: *mut Proofs,
+) -> Solver:
+    Solver {
+        view,
+        decls,
+        global,
+        proofs: ps,
+        memo: body_memo(),
+        sealed: decls.sealed(),
+        fuel: no_fuel(0),
+        env: EMPTY_ENV,
+        stack: [],
+        structural: [],
+        provisional: .None,
+        children: [],
+        reads: [],
+        scoped: 0,
+    }
+
+impl Solver:
+    ## Answers one goal of `kind` in `env`, charging `fuel`. `memo` is
+    ## false for a goal with bindings: they do not reach the answer yet,
+    ## and the memo's key leaves them out.
+    pub fn solve(
+        &mut self,
+        pool: &mut Pool,
+        env: &mut ParamEnv,
+        kind: u8,
+        tref: TraitRef,
+        memo: bool,
+        fuel: &mut Fuel,
+    ) -> Answer:
+        self.begin(env, fuel)
+        out := self.goal(pool, env, kind, tref, 1, true, memo)
+        *fuel = self.fuel
+        out.answer
+
+    ## The trait part of `Methods` (§6.5 step 3): one `Instantiations`
+    ## goal per trait, in the given order; a trait the receiver does not
+    ## implement adds nothing. The answer lists every candidate; none at
+    ## all is an empty list.
+    pub fn methods(
+        &mut self,
+        pool: &mut Pool,
+        env: &mut ParamEnv,
+        receiver: u32,
+        traits: &List[u32],
+        fuel: &mut Fuel,
+    ) -> Answer:
+        self.begin(env, fuel)
+        let mut all: List[Candidate] = []
+        for t in traits:
+            tref := TraitRef { trait_: *t, self_ty: receiver, args: EMPTY_LIST }
+            out := self.goal(pool, env, INSTANTIATIONS, tref, 0, true, true)
+            match out.answer:
+                .Candidates(c) => all.extend(c)
+                .Fails(_) => pass
+                other =>
+                    *fuel = self.fuel
+                    return other
+        *fuel = self.fuel
+        .Candidates(all)
+
+    fn begin(&mut self, env: &mut ParamEnv, fuel: &Fuel) -> void:
+        self.env = self.global.env_key(env)
+        self.fuel = *fuel
+        self.stack.clear()
+        self.structural.clear()
+        self.provisional = .None
+        self.children.clear()
+        self.reads.clear()
+        self.scoped = 0
+
+    # Adds a frame's probes to its goal's subtree. A probe of the candidate
+    # directory needs a key that names the universe.
+    fn read(&mut self, key: &MemoKey, r: &Reads) -> void:
+        if r.seen.dir && key.universe == NONE:
+            panic("a solver frame read the candidate directory, but its memo key has no universe")
+        for k in &r.keys:
+            self.reads.push(*k)
+        if r.seen.dir || r.seen.unowned:
+            self.scoped += 1
+
+    # The key of a canonical goal (§7.1). A goal with no parameter has no
+    # environment (§2.2). Every `Instantiations` goal, and every goal with
+    # an open trait argument or a projection to normalize, may read the
+    # candidate directory, so its answer depends on the universe.
+    fn key_of(&self, pool: &Pool, cg: CanonGoal) -> MemoKey:
+        let params = pool.has_param(cg.self_ty)
+        let dir = cg.kind == INSTANTIATIONS
+        for a in pool.list_items(cg.args):
+            if pool.has_param(a):
+                params = true
+            if open_arg(pool, a) || pool.has_assoc(a):
+                dir = true
+        MemoKey {
+            goal: cg,
+            env: if params: self.env else: EMPTY_ENV,
+            universe: if dir: self.view.universe else: NONE
+        }
+
+    # Whether the goal on the stack from `start` on closes a cycle of
+    # automatic structural `Clone` proofs: only an identical `Clone` goal
+    # reached through such an edge holds coinductively. A user-bound cycle
+    # below that edge still overflows (rule TS-7).
+    fn coinductive(&self, cg: CanonGoal, start: usize) -> bool:
+        if cg.n_vars != 0 || cg.kind != IMPLEMENTS || cg.trait_ != self.sealed.clone:
+            return false
+        match self.structural.last():
+            .Some(i) if i >= start => pass
+            _ => return false
+        for k in start..self.stack.len():
+            g := self.stack[k].goal
+            if g.trait_ != cg.trait_ || g.kind != IMPLEMENTS:
+                return false
+        true
+
+    # Asks one goal at `depth` (1 at the use): the memo first, else the
+    # goal is computed and its entry published (rule TS-4). `memo` false
+    # asks without a lookup or an entry.
+    fn goal(
+        &mut self,
+        pool: &mut Pool,
+        env: &ParamEnv,
+        kind: u8,
+        tref: TraitRef,
+        depth: u32,
+        root: bool,
+        memo: bool,
+    ) -> Outcome:
+        # A goal past the placeholders, which no pool holds, answers as one
+        # past the depth cut.
+        let .Some((cg, vars)) = canonicalize(pool, kind, tref, &mut self.memo.canon) else:
+            return Outcome { answer: .Overflow, height: 1, cut: true }
+        key := self.key_of(pool, cg)
+        global := cg.n_vars == 0
+        for start in 0..self.stack.len():
+            if self.stack[start] != key:
+                continue
+            if !self.coinductive(cg, start):
+                return Outcome { answer: .Overflow, height: CYCLE, cut: false }
+            match &mut self.provisional:
+                .Some(c) =>
+                    if start < c.root:
+                        c.root = start
+                .None =>
+                    self.provisional = .Some(CloneCycle { root: start, answers: {}, members: {} })
+            return leaf_outcome(holds(.Builtin(.StructuralClone)))
+        if depth >= LEVELS:
+            return Outcome { answer: .Overflow, height: 1, cut: true }
+        match &self.provisional:
+            .Some(c) =>
+                match c.answers.get(&key):
+                    .Some((answer, height)) if depth + height <= LEVELS =>
+                        return Outcome { answer: answer.clone(), height, cut: false }
+                    _ => pass
+            .None => pass
+        if memo:
+            match self.find(key, global):
+                .Some(slot) =>
+                    match self.reuse(pool, slot, &vars, depth, root):
+                        .Some(out) =>
+                            self.global.hits += 1
+                            return out
+                        .None => pass
+                .None => pass
+            self.global.misses += 1
+        cstart := self.children.len()
+        rstart := self.reads.len()
+        sstart := self.scoped
+        self.stack.push(key)
+        let (out, heads) = if kind == IMPLEMENTS:
+            self.implements(pool, env, key, cg, tref, depth, root)
+        else:
+            self.instantiations(pool, env, key, tref, depth, root)
+        _ := self.stack.pop()
+        let mut members: List[(MemoKey, u16)] = []
+        match &mut self.provisional:
+            .Some(c) if self.stack.len() > c.root =>
+                c.members[key] = heads
+                # The child slots and probes stay on the scratch lists of
+                # the cycle's root, which alone publishes the proof.
+                match &out.answer:
+                    .Holds(_, _, learned) if global && learned.is_empty() =>
+                        c.answers[key] = (out.answer.clone(), out.height)
+                    _ => pass
+                return out
+            .Some(c) =>
+                members = [for (k, h) in &c.members => (*k, *h)]
+                self.provisional = .None
+            .None => pass
+        # First-visit order; a wide record's members make a long list.
+        let mut children: List[u32] = []
+        let mut seen: Set[u32] = Set::new()
+        for slot in self.children.split_off(cstart):
+            if seen.insert(slot):
+                children.push(slot)
+        let mut probes = self.reads.split_off(rstart)
+        if probes.len() > 1:
+            probes.sort_by_key(fn(r): (r._0, r._1.code()))
+            probes.dedup()
+        for r in &probes:
+            self.reads.push(*r)
+        if !memo || out.answer == .OutOfFuel:
+            return out
+        let mut place = placing(vars)
+        let .Some(answer) = mapped(
+            pool,
+            &mut *self.proofs,
+            &out.answer,
+            &mut place,
+            PROOF_INFER,
+        ) else:
+            return out
+        # §7.3: a goal that met the cut stores how many levels did not
+        # suffice; any other stores its answer and height.
+        to_global := global && !out.cut && self.own_free(&probes)
+        rec := MemoRecord {
+            key,
+            answer,
+            height: if out.cut: LEVELS - depth else: out.height,
+            at_least: out.cut,
+            heads,
+            children,
+            members,
+            reads: probes,
+            scoped: self.scoped != sstart,
+        }
+        slot := if to_global:
+            self.global.publish(rec, self.view.universe)
+        else:
+            self.memo.records.push(rec)
+            u32(self.memo.records.len() - 1) | BODY_ENTRY
+        self.memo.table[key] = slot
+        self.children.push(slot)
+        out
+
+    # The slot that answers `key` here: the body's table, then, for a goal
+    # with no placeholder, the global memo, whose entry serves only when
+    # this module's own table has no row for its probes. A key without a
+    # universe finds an unscoped entry, which serves only when this
+    # universe's unowned rows have none for its probes either, else the
+    # entry scoped to this universe.
+    fn find(&mut self, key: MemoKey, global: bool) -> u32?:
+        match self.memo.table.get(&key):
+            .Some(s) => return .Some(*s)
+            .None => pass
+        if !global:
+            return .None
+        unscoped := key.universe == NONE
+        let found: u32? = .None
+        match self.global.table.get(&key).copied():
+            .Some(i) =>
+                probes := self.global.records[usize(i)].reads.clone()
+                if self.own_free(&probes) && (!unscoped || self.unowned_free(&probes)):
+                    found = .Some(i)
+            .None => pass
+        if found.is_none() && unscoped:
+            at := MemoKey { goal: key.goal, env: key.env, universe: self.view.universe }
+            match self.global.table.get(&at).copied():
+                .Some(i) =>
+                    probes := self.global.records[usize(i)].reads.clone()
+                    if self.own_free(&probes):
+                        found = .Some(i)
+                .None => pass
+        match found:
+            .Some(i) => self.memo.table[key] = i
+            .None => pass
+        found
+
+    # Whether this universe's unowned rows have none for any of `probes`.
+    fn unowned_free(&self, probes: &List[(u32, HeadKey)]) -> bool:
+        for (t, k) in probes:
+            if self.view.unowned_at(t, k):
+                return false
+        true
+
+    # Whether this module's own table has no row for any of `probes`: then
+    # an entry with those probes is its answer too.
+    fn own_free(&self, probes: &List[(u32, HeadKey)]) -> bool:
+        match self.view.own:
+            .Some(own) if !own.is_empty() => pass
+            _ => return true
+        for (t, k) in probes:
+            if self.view.own_at(t, k):
+                return false
+        true
+
+    # An entry's outcome at `depth` (§7.3), its proof charged (rule TS-5).
+    # `.None` when the entry met the cut with fewer levels than this use
+    # has: the goal is computed again.
+    fn reuse(
+        &mut self,
+        pool: &mut Pool,
+        slot: u32,
+        vars: &List[u32],
+        depth: u32,
+        root: bool,
+    ) -> Outcome?:
+        let own = slot & BODY_ENTRY != 0
+        i := usize(slot & ~BODY_ENTRY)
+        let (height, at_least, scoped, probes) = if own:
+            rec := &self.memo.records[i]
+            (rec.height, rec.at_least, rec.scoped, rec.reads.clone())
+        else:
+            rec := &self.global.records[i]
+            (rec.height, rec.at_least, rec.scoped, rec.reads.clone())
+        if at_least && LEVELS - depth > height:
+            return .None
+        out := if at_least:
+            Outcome { answer: .Overflow, height: 1, cut: true }
+        else if height == CYCLE:
+            Outcome { answer: .Overflow, height, cut: false }
+        else if depth + height > LEVELS:
+            Outcome { answer: .Overflow, height, cut: true }
+        else:
+            let mut back = restoring(vars.clone())
+            let answer: Answer? = .None
+            if own:
+                answer = mapped(
+                    pool,
+                    &mut *self.proofs,
+                    &self.memo.records[i].answer,
+                    &mut back,
+                    PROOF_CANON,
+                )
+            else:
+                answer = mapped(
+                    pool,
+                    &mut *self.proofs,
+                    &self.global.records[i].answer,
+                    &mut back,
+                    PROOF_CANON,
+                )
+            let .Some(a) = answer else:
+                panic("a memo entry names a placeholder its goal does not have")
+            Outcome { answer: a, height, cut: false }
+        self.reads.extend(probes)
+        if scoped:
+            self.scoped += 1
+        self.children.push(slot)
+        if !self.charge_dag(slot, root):
+            return .Some(leaf_outcome(.OutOfFuel))
+        .Some(out)
+
+    # Rule TS-5: charges the proof under `slot`, depth first in plan order.
+    # A node the body has not paid for costs one plus the heads its probe
+    # matched, and joins `met` before its children are walked; a node
+    # already met costs nothing and is not entered, except that the asked
+    # goal costs one. False when the fuel runs out.
+    fn charge_dag(&mut self, slot: u32, root: bool) -> bool:
+        let mut walk: List[u32] = [slot]
+        let first = root
+        while true:
+            let .Some(s) = walk.pop() else:
+                break
+            i := usize(s & ~BODY_ENTRY)
+            rec := if s & BODY_ENTRY != 0: &self.memo.records[i] else: &self.global.records[i]
+            let cost = if first: 1u64 else: 0u64
+            if self.memo.met.insert(rec.key):
+                let k = rec.children.len()
+                while k > 0:
+                    k -= 1
+                    walk.push(rec.children[k])
+                cost = 1 + u64(rec.heads)
+                for (key, heads) in &rec.members:
+                    if self.memo.met.insert(key):
+                        cost += 1 + u64(heads)
+            first = false
+            if cost > 0 && !self.fuel.charge(cost):
+                return false
+        true
+
+    # Rule TS-5 for a goal computed now: the walk's charge, made when its
+    # probe is done and before its children are asked.
+    fn charge(&mut self, key: MemoKey, heads: u16, root: bool) -> bool:
+        cost := if self.memo.met.insert(key): 1 + u64(heads) else if root: 1u64 else: 0u64
+        cost == 0 || self.fuel.charge(cost)
+
+    # A goal answered before any impl probe.
+    fn leaf(&mut self, key: MemoKey, root: bool, answer: Answer) -> Outcome:
+        leaf_outcome(if self.charge(key, 0, root): answer else: Answer.OutOfFuel)
+
+    # `Implements` (§3): poison holds; a parameter's bound is found in the
+    # elaborated environment; otherwise impl heads are matched (§3.4) and
+    # the one committed head's bound plan is asked (§3.6). Returns the
+    # outcome and the heads the probe matched.
+    fn implements(
+        &mut self,
+        pool: &mut Pool,
+        env: &ParamEnv,
+        key: MemoKey,
+        cg: CanonGoal,
+        tref: TraitRef,
+        depth: u32,
+        root: bool,
+    ) -> (Outcome, u16):
+        self_ty := tref.self_ty
+        trait_ := tref.trait_
+        if pool.has_poison(self_ty):
+            return (self.leaf(key, root, holds(.Poison)), 0)
+        match self.assumed(pool, env, tref):
+            .Some(a) => return (self.leaf(key, root, a), 0)
+            .None => pass
+        s := self.sealed
+        # Every plain function type implements the sealed `Fn[Inputs,
+        # Output, $Row]` with exactly its own parts. A parameter's written
+        # `Fn` bound was answered by the environment above.
+        if trait_ == s.fn_trait || trait_ == s.fn_mut_trait:
+            a := supplied_fn(pool, &s, cg, tref)
+            return (self.leaf(key, root, a), 0)
+        # Compiler-supplied impls (§3.9).
+        match row(pool, self.decls, self.view, trait_, self_ty, &mut self.memo.copies):
+            .Some(r) => return (self.supplied(pool, env, key, cg, trait_, r, depth, root), 0)
+            .None => pass
+        form := pool.get(self_ty)
+        match form:
+            .Infer(v) => return (self.leaf(key, root, stalled([v])), 0)
+            _ => pass
+        let mut r = reads()
+        # A projection on a concrete base among the arguments, as a bound
+        # plan's `O < Layer[I::Output]` gives, matches as its normal form.
+        # One with none within the depth limit overflows, as a proof past
+        # its depth does (`trait.assoc.projection.depth`).
+        let .Done(args) = normalize_list(pool, self.view, tref.args, &mut r) else:
+            return (self.leaf(key, root, .Overflow), 0)
+        goal_args := pool.list_items(args)
+        let open = false
+        let open_goal = pool.has_infer(self_ty)
+        for a in &goal_args:
+            if open_arg(pool, *a):
+                open = true
+            if pool.has_infer(*a):
+                open_goal = true
+        cands := r.candidates(self.view, pool, trait_, self_ty, &goal_args, open)
+        heads := u16(min(cands.len(), 0xFFFF))
+        let mut first: Head? = .None
+        let yes: usize = 0
+        let maybes: usize = 0
+        for c in cands:
+            let found: Head? = .None
+            if is_template(c.table.origin[c.r()]):
+                # An anonymous-shape template's head is every value of that
+                # shape; its `T` is the concrete tuple or union.
+                if fits_template(pool, c.table.origin[c.r()], self_ty):
+                    found = .Some(Head { row: c, args: [self_ty], learned: [] })
+            else:
+                let (m, h) = self.head(pool, c, self_ty, &goal_args, &mut r)
+                if m == MAYBE:
+                    maybes += 1
+                found = h
+            if found.is_some():
+                yes += 1
+                if first.is_none():
+                    first = found
+        self.read(&key, &r)
+        if !self.charge(key, heads, root):
+            return (leaf_outcome(.OutOfFuel), heads)
+        # Committing (§3.5, rule TS-2): the heads alone pick the impl,
+        # before any bound is solved. A goal with open variables that more
+        # than one head could still answer stalls, so inference can learn
+        # more. Two heads that match a goal with no open variable exist
+        # only beside an overlap error (§5.4): the first in content order
+        # is taken.
+        if yes == 0 && maybes == 0:
+            match self.unmatched(pool, env, key, cg, tref, goal_args.is_empty(), depth):
+                .Some(out) => return (out, heads)
+                .None => pass
+            # No head matches, and none can: a declared or primitive self
+            # type keeps its head whatever its variables become. A bare
+            # variable, a tuple or a projection still waits.
+            rigid := match form:
+                .Adt(_, _) => true
+                .Prim(_) => true
+                _ => false
+            if rigid || !pool.has_infer(self_ty):
+                return (leaf_outcome(fails(cg, .NoImpl)), heads)
+        match first:
+            .Some(h) if maybes == 0 && !(open_goal && yes > 1) =>
+                return (self.commit(pool, env, h, depth), heads)
+            _ => pass
+        # The goal's variables, in first-occurrence order (§3.4).
+        let mut ts: List[u32] = [self_ty]
+        ts.extend(goal_args)
+        (leaf_outcome(stalled(variables(pool, &ts))), heads)
+
+    # What the environment or a trait value's own trait answers.
+    fn assumed(&self, pool: &mut Pool, env: &ParamEnv, tref: TraitRef) -> Answer?:
+        self_ty := tref.self_ty
+        # A clause on the same parameter and trait, or on the same rigid
+        # projection of a parameter, whose trait bounds its associated type.
+        match (clause_param(pool, self_ty), env.clauses_of(self_ty)):
+            (.Some((owner, param)), .Some(clauses)) =>
+                for i in clauses:
+                    # A bound that names no trait, already reported, holds
+                    # every trait for its parameter.
+                    if env.clause_trait[*i] == NONE:
+                        return .Some(holds(.Poison))
+                    if env.clause_trait[*i] != tref.trait_:
+                        continue
+                    have := env.clause_args[*i]
+                    if matcher(NONE).list(pool, have, tref.args) == NO:
+                        continue
+                    index := u16(min(*i, 0xFFFF))
+                    learned := learned_from(pool, have, tref.args)
+                    return .Some(.Holds(NO_PROOF, .Bound(owner, param, index), learned))
+            _ => pass
+        # A trait value as self (§9.3): its trait and supertraits. A `&mut
+        # dyn` value is not `Copy`, so it meets no bound on a trait whose
+        # `Self` is (`ref.copy.trait.explicit`).
+        let (value, moved) = match pool.get(self_ty):
+            .Ref(inner, mutable, counted) => (inner, mutable && !counted)
+            _ => (self_ty, false)
+        let .Some((def, args)) = pool.trait_value(value) else:
+            return .None
+        if moved && self.decls.trait_requires_copy(tref.trait_):
+            return .None
+        learned := trait_value_holds(pool, self.decls, (def, args), self_ty, tref)?
+        .Some(.Holds(NO_PROOF, .TraitValue(def), learned))
+
+    # Matches the head of row `c` against a goal: [`YES`] with the head's
+    # arguments, [`MAYBE`], or [`NO`].
+    fn head(
+        &mut self,
+        pool: &mut Pool,
+        c: Row,
+        self_ty: u32,
+        goal_args: &List[u32],
+        r: &mut Reads,
+    ) -> (u8, Head?):
+        i := c.r()
+        t := c.table
+        if family_excludes(pool, self.view, t, i, self_ty, r):
+            return (NO, .None)
+        owner := t.def[i]
+        let mut m = learning(owner)
+        let ok = m.ty(pool, t.head_self[i], self_ty)
+        # A bare variable among the goal's arguments learns the head's.
+        # Resolution fills a bound's default arguments and rejects a wrong
+        # count, so a goal and a head of one trait have its arity.
+        hs := pool.list_items(t.head_args[i])
+        let mut bare: List[u32] = []
+        for k in 0..min(hs.len(), goal_args.len()):
+            match pool.get(goal_args[k]):
+                .Infer(v) =>
+                    m.learned.push((v, hs[k]))
+                    bare.push(hs[k])
+                _ => ok = both(ok, m.ty(pool, hs[k], goal_args[k]))
+        if ok != YES:
+            return (ok, .None)
+        let mut fixed = widened(t, i, m.binds)
+        apply_binds(pool, self.view, t, i, &mut fixed, r)
+        # A bare variable learns the head's argument only once the match
+        # fixed every parameter it reads; until then the goal waits for the
+        # variable, as on a `MAYBE`.
+        for h in &bare:
+            if reads_fresh(pool, owner, *h, &fixed):
+                return (MAYBE, .None)
+        args := [for a in &fixed => a.unwrap_or(POISON)]
+        (YES, .Some(Head { row: c, args, learned: m.learned }))
+
+    # A goal no impl head matches: a marker answers from the type's parts,
+    # and `Clone` from `Copy` and then from the type's members. The probe's
+    # charge paid for the goal, so its row charges nothing: a reuse pays
+    # once too (rule TS-5).
+    fn unmatched(
+        &mut self,
+        pool: &mut Pool,
+        env: &ParamEnv,
+        key: MemoKey,
+        cg: CanonGoal,
+        tref: TraitRef,
+        no_args: bool,
+        depth: u32,
+    ) -> Outcome?:
+        self_ty := tref.self_ty
+        form := pool.get(self_ty)
+        s := self.sealed
+        # `module.marker.structural`; a part with an explicit impl is left
+        # to it (`module.marker.explicit.only`).
+        if no_args && s.is_marker(self.decls, pool, tref.trait_):
+            walk := s.walk_of(tref.trait_)
+            library := match walk:
+                .Library(_) => true
+                _ => false
+            # A std marker judges an opaque or projected type by its leaf
+            # rule; a library marker has no answer for one.
+            judged := match form:
+                .Param(_, _) => false
+                .Opaque(_, _, _, _, _) => !library
+                .Assoc(_, _, _, _) => !library
+                _ => true
+            if judged:
+                let mut r = reads()
+                parts := marker_row(
+                    pool,
+                    self.decls,
+                    self.view,
+                    walk,
+                    self_ty,
+                    &mut self.memo.copies,
+                    &mut r,
+                )
+                self.read(&key, &r)
+                return .Some(self.supplied(pool, env, key, cg, tref.trait_, parts, depth, false))
+        if tref.trait_ != s.clone || s.clone == NONE:
+            return .None
+        # `Clone` of a type that no impl head matches holds when the type
+        # is `Copy` (`ref.clone.copy`), as rustc's builtin `Clone`
+        # candidates answer the types no impl can name. The one subgoal is
+        # `Copy` itself, so a parameter's environment answers it, and
+        # `List[{integer}]` waits for its variables.
+        by_copy := Supplied.Holds(.Clone, [self_ty])
+        copy := self.supplied(pool, env, key, cg, s.copy, by_copy, depth, false)
+        # A successful copy uses `*self`, even when a field has its own
+        # clone method. Inference stalls and fuel limits stay.
+        match (&copy.answer, form):
+            (.Fails(_), .Adt(.Declared(def), args)) if !self.decls.excludes_auto_clone(def) =>
+                let mut members = match self.decls.copy_decl(def):
+                    .Members(ms) => ms
+                    .NotCopy(ms) => ms
+                    .Copies => return .Some(copy)
+                items := pool.list_items(args)
+                for k in 0..members.len():
+                    members[k] = pool.subst_owner(members[k], def, &items)
+                self.structural.push(self.stack.len() - 1)
+                by_parts := Supplied.Holds(.StructuralClone, members)
+                out := self.supplied(pool, env, key, cg, s.clone, by_parts, depth, false)
+                _ := self.structural.pop()
+                .Some(out)
+            _ => .Some(copy)
+
+    # A compiler-supplied row's answer (§3.9): its subgoals, each on the
+    # same trait one level deeper, then a `Send` row's on `Sync`, in order;
+    # the first that does not hold decides, as a committed impl's bound
+    # plan does (§3.6).
+    fn supplied(
+        &mut self,
+        pool: &mut Pool,
+        env: &ParamEnv,
+        key: MemoKey,
+        cg: CanonGoal,
+        trait_: u32,
+        r: Supplied,
+        depth: u32,
+        root: bool,
+    ) -> Outcome:
+        let (b, own, syncs) = match r:
+            .Stalled(v) => return self.leaf(key, root, stalled([v]))
+            .Fails(reason) => return self.leaf(key, root, fails(cg, reason))
+            .Holds(b, subs) =>
+                let none: List[u32] = []
+                (b, subs, none)
+            .HoldsWithSync(b, subs, syncs) => (b, subs, syncs)
+        if !self.charge(key, 0, root):
+            return leaf_outcome(.OutOfFuel)
+        let height: u32 = 1
+        for k in 0..own.len() + syncs.len():
+            sub := if k < own.len():
+                TraitRef { trait_, self_ty: own[k], args: EMPTY_LIST }
+            else:
+                TraitRef {
+                    trait_: self.sealed.sync,
+                    self_ty: syncs[k - own.len()],
+                    args: EMPTY_LIST,
+                }
+            o := self.goal(pool, env, IMPLEMENTS, sub, depth + 1, false, true)
+            height = taller(height, above(o.height))
+            match o.answer:
+                .Holds(_, _, _) => pass
+                .Fails(info) => return Outcome { answer: .Fails(info), height, cut: false }
+                other => return Outcome { answer: other, height, cut: o.cut }
+        let p = NO_PROOF
+        if b == .Static:
+            plain := match pool.get(cg.self_ty):
+                .Prim(_) => true
+                .Never => true
+                .Poison => true
+                .Const(_) => true
+                .Row(_) => true
+                .Context(_) => true
+                _ => false
+            if !plain:
+                p = self.proofs.node(pool, .None, EMPTY_LIST, [])
+        Outcome { answer: .Holds(p, .Builtin(b), []), height, cut: false }
+
+    # Solves the bound plan of the one impl a goal committed to (§3.6). The
+    # first step that does not hold decides; a failing step fails the goal,
+    # with this impl added to the front of its chain (§10.1).
+    fn commit(&mut self, pool: &mut Pool, env: &ParamEnv, h: Head, depth: u32) -> Outcome:
+        r := h.row.r()
+        t := h.row.table
+        owner := t.def[r]
+        let height: u32 = 1
+        let mut args = h.args.clone()
+        let mut goals = row_goals(pool, self.view, t, r, &args)
+        let mut steps: List[(u16, u32)] = []
+        let mut before: List[(u32, u32)] = []
+        let k: usize = 0
+        while k < goals.len():
+            let (step, sub) = goals[k]
+            k += 1
+            o := self.goal(pool, env, IMPLEMENTS, sub, depth + 1, false, true)
+            height = taller(height, above(o.height))
+            open := match pool.get(sub.self_ty):
+                .Infer(_) => true
+                _ => false
+            match o.answer:
+                .Holds(p, _, learned) =>
+                    if p != NO_PROOF:
+                        steps.push((step, p))
+                    # A bare variable that a step learned fixes the impl
+                    # argument for the later steps, as a `Copy` bound after
+                    # `I < Iterator[T]` (`ref.copy.generic.explicit`).
+                    let fixed = false
+                    for i in 0..args.len():
+                        let .Infer(v) = pool.get(args[i]) else:
+                            continue
+                        for (w, x) in &learned:
+                            if w == v:
+                                args[i] = x
+                                fixed = true
+                                break
+                    if fixed:
+                        goals = row_goals(pool, self.view, t, r, &args)
+                    before.extend(learned)
+                .Fails(failed) =>
+                    let mut info = failed
+                    info.learned.extend(before)
+                    info.learned.extend(head_values(pool, owner, &args, h.learned))
+                    info.chain.insert(
+                        0,
+                        ChainStep { impl_row: h.row.at, step, origin: t.origin[r] },
+                    )
+                    return Outcome { answer: .Fails(info), height, cut: false }
+                # A `Copy` bound on an argument still open waits for the
+                # construction that fixes it, which checks it there
+                # (`ref.copy.generic.explicit`), so it does not stall the
+                # impl.
+                .Stalled(_, _) if open && sub.trait_ == self.sealed.copy => pass
+                # The head was selected before any bound was asked, so its
+                # equations hold even though the nested proof waits, as in
+                # rustc's Maybe response.
+                .Stalled(on, sub_learned) =>
+                    let mut learned = sub_learned
+                    learned.extend(before)
+                    learned.extend(head_values(pool, owner, &args, h.learned))
+                    return Outcome { answer: .Stalled(on, learned), height, cut: o.cut }
+                other => return Outcome { answer: other, height, cut: o.cut }
+        before.extend(head_values(pool, owner, &args, h.learned))
+        let p = NO_PROOF
+        if !steps.is_empty() || t.head_outlives[r]:
+            l := pool.list(&args)
+            p = self.proofs.node(pool, .Some(h.row.at), l, steps)
+        e := Evidence.Impl(h.row.at, pool.list(&h.args))
+        Outcome { answer: .Holds(p, e, before), height, cut: false }
+
+    # `Instantiations` (§6.5): every impl head of the trait that matches the
+    # self type with all trait arguments open, as schemes in content order.
+    # The target fixes some impl parameters; the plan steps over those
+    # alone are solved here, and a candidate whose step fails is dropped.
+    # Steps that read a fresh parameter, or that stall on a variable of the
+    # self type, are the candidate's residual obligations.
+    fn instantiations(
+        &mut self,
+        pool: &mut Pool,
+        env: &ParamEnv,
+        key: MemoKey,
+        tref: TraitRef,
+        depth: u32,
+        root: bool,
+    ) -> (Outcome, u16):
+        self_ty := tref.self_ty
+        # Bounds, not impl rows, answer a parameter, an opaque result and a
+        # trait value: the checker reads those before it asks.
+        bounded := match pool.get(self_ty):
+            .Poison => return (self.leaf(key, root, holds(.Poison)), 0)
+            .Infer(v) => return (self.leaf(key, root, stalled([v])), 0)
+            .Param(_, _) => true
+            .Opaque(_, _, _, _, _) => true
+            .TraitValue(_, _, _) => true
+            _ => false
+        if bounded:
+            panic("an Instantiations goal on a type whose bounds the checker reads")
+        let mut r = reads()
+        cands := r.candidates(self.view, pool, tref.trait_, self_ty, &[], true)
+        heads := u16(min(cands.len(), 0xFFFF))
+        # The rows that match, with their impl arguments, before any step is
+        # asked: the probe is charged first (rule TS-5). A template's row
+        # has no arguments of its own.
+        let maybe = false
+        let mut matched: List[(Row, List[u32?]?)] = []
+        for c in cands:
+            i := c.r()
+            t := c.table
+            if is_template(t.origin[i]):
+                if fits_template(pool, t.origin[i], self_ty):
+                    matched.push((c, .None))
+                continue
+            if family_excludes(pool, self.view, t, i, self_ty, &mut r):
+                continue
+            let mut m = matcher(t.def[i])
+            ok := m.ty(pool, t.head_self[i], self_ty)
+            if ok == MAYBE:
+                maybe = true
+            if ok != YES:
+                continue
+            let mut fixed = widened(t, i, m.binds)
+            apply_binds(pool, self.view, t, i, &mut fixed, &mut r)
+            matched.push((c, .Some(fixed)))
+        self.read(&key, &r)
+        if !self.charge(key, heads, root):
+            return (leaf_outcome(.OutOfFuel), heads)
+        let mut height: u32 = 1
+        let mut out: List[Candidate] = []
+        for (c, fixed) in matched:
+            match self.candidate(pool, env, c, fixed, self_ty, depth, &mut height):
+                .Keep(kept) => out.push(kept)
+                .Drop => pass
+                .Stop(answer, cut) => return (Outcome { answer, height, cut }, heads)
+        let answer: Answer = .Candidates([])
+        if maybe:
+            answer = stalled(variables(pool, &[self_ty]))
+        else if out.is_empty():
+            goal := TraitRef { trait_: tref.trait_, self_ty, args: EMPTY_LIST }
+            answer = match canonicalize(pool, INSTANTIATIONS, goal, &mut unshared()):
+                .Some((g, _)) => fails(g, .NoImpl)
+                .None => .Overflow
+        else:
+            answer = .Candidates(out)
+        (Outcome { answer, height, cut: false }, heads)
+
+    # One matched row of an `Instantiations` goal: the plan steps its
+    # target fixes are asked. `fixed` is `.None` for a template's row,
+    # whose member steps decide.
+    fn candidate(
+        &mut self,
+        pool: &mut Pool,
+        env: &ParamEnv,
+        c: Row,
+        fixed: List[u32?]?,
+        self_ty: u32,
+        depth: u32,
+        height: &mut u32,
+    ) -> Verdict:
+        i := c.r()
+        t := c.table
+        owner := t.def[i]
+        let mut residual: List[u16] = []
+        let mut goals: List[(u16, TraitRef)] = []
+        let mut impl_args: List[u32] = []
+        let n_fresh: usize = 0
+        match &fixed:
+            .None =>
+                match self.view.tuple_plan(owner):
+                    .Some(steps) =>
+                        first := u16(min(t.plan[i].len(), 0xFFFF))
+                        goals = positional_goals(pool, owner, &steps, self_ty, first)
+                    .None => pass
+            .Some(args) =>
+                for k in 0..args.len():
+                    match args[k]:
+                        .Some(a) => impl_args.push(a)
+                        .None =>
+                            n_fresh += 1
+                            impl_args.push(pool.intern_ty(&.Param(owner, u16(k))))
+                goals = plan_goals(pool, t, i, &impl_args)
+        let mut steps: List[(u16, u32)] = []
+        for (at, sub) in goals:
+            match &fixed:
+                .Some(args) =>
+                    if step_open(pool, t.plan[i][usize(at)], owner, args):
+                        residual.push(at)
+                        continue
+                .None => pass
+            o := self.goal(pool, env, IMPLEMENTS, sub, depth + 1, false, true)
+            *height = taller(*height, above(o.height))
+            match o.answer:
+                .Holds(p, _, _) =>
+                    if p != NO_PROOF && fixed.is_some():
+                        steps.push((at, p))
+                .Fails(_) => return .Drop
+                .Stalled(_, _) => residual.push(at)
+                other => return .Stop(other, o.cut)
+        if fixed.is_none():
+            return .Keep(
+                Candidate {
+                    obligations: NO_PROOF,
+                    row: c.at,
+                    n_fresh: 0,
+                    impl_args: EMPTY_LIST,
+                    args: t.head_args[i],
+                    residual,
+                },
+            )
+        let mut args = pool.list_items(t.head_args[i])
+        for k in 0..args.len():
+            args[k] = pool.subst_owner(args[k], owner, &impl_args)
+        all := pool.list(&impl_args)
+        let p = NO_PROOF
+        if !steps.is_empty() || t.head_outlives[i]:
+            p = self.proofs.node(pool, .Some(c.at), all, steps)
+        .Keep(
+            Candidate {
+                obligations: p,
+                row: c.at,
+                n_fresh: u8(min(n_fresh, 0xFF)),
+                impl_args: all,
+                args: pool.list(&args),
+                residual,
+            },
+        )
+
+# What a matched row of an `Instantiations` goal gives.
+enum Verdict:
+    Keep(c: Candidate)
+    Drop
+    ## The goal ends with this answer.
+    Stop(answer: Answer, cut: bool)
+
+# Whether a bound step reads an impl parameter that `fixed` leaves open.
+fn step_open(pool: &Pool, step: PlanStep, owner: u32, fixed: &List[u32?]) -> bool:
+    let .Bound(param, _, args) = step else:
+        return false
+    if fixed.get(usize(param)).unwrap_or(.None).is_none():
+        return true
+    for a in pool.list_items(args):
+        if reads_fresh(pool, owner, a, fixed):
+            return true
+    false
+
+# Whether a template row's shape is the target's.
+fn fits_template(pool: &Pool, origin: ImplOrigin, t: u32) -> bool:
+    match (origin, pool.get(t)):
+        (.TupleTemplate, .Adt(.Product(_), _)) => true
+        (.UnionTemplate, .Adt(.Sum, _)) => true
+        _ => false
+
+# The compiler-supplied `Fn` answer. It also matches the goal's trait
+# arguments, so it lives beside the ordinary head matching.
+fn supplied_fn(pool: &mut Pool, s: &SealedTraits, cg: CanonGoal, tref: TraitRef) -> Answer:
+    # A closure type implements the traits of its signature, and only
+    # `FnMut` when it changes a capture (`fn.trait.read-only`).
+    let self_ty = tref.self_ty
+    match pool.get(self_ty):
+        .Closure(_, _, _, sig, _, writes) =>
+            if writes && tref.trait_ == s.fn_trait:
+                return fails(cg, .NoImpl)
+            self_ty = sig
+        _ => pass
+    match pool.get(self_ty):
+        .Infer(v) => return stalled([v])
+        _ => pass
+    let .Some(expected) = callable_args(pool, self_ty, s.suspend) else:
+        return fails(cg, .NoImpl)
+    m := matcher(NONE).list(pool, expected, tref.args)
+    if m == NO:
+        return fails(cg, .NoImpl)
+    if m == MAYBE:
+        let mut ts: List[u32] = [self_ty]
+        ts.extend(pool.list_items(tref.args))
+        return stalled(variables(pool, &ts))
+    b := if tref.trait_ == s.fn_mut_trait: Evidence.Builtin(.FnMut) else: Evidence.Builtin(.Fn)
+    .Holds(NO_PROOF, b, learned_from(pool, expected, tref.args))
+
+# A committed head's variable values, with the impl's arguments in place:
+# one substitution memo spans every right-hand side.
+fn head_values(
+    pool: &mut Pool,
+    owner: u32,
+    args: &List[u32],
+    learned: List[(u32, u32)],
+) -> List[(u32, u32)]:
+    if learned.is_empty():
+        return learned
+    let mut ts = [for (_, t) in &learned => t]
+    a := args.clone()
+    pool.subst_many(&mut ts, fn(o: u32, i: u16) -> u32?:
+        if o == owner: a.get(usize(i)) else: .None
+    )
+    [for k in 0..ts.len() => (learned[k]._0, ts[k])]
+
+## The variables of `ts` in first-occurrence order, each once, each
+## distinct node walked once. A stall names the variables of the goal's
+## own structure; one inside a projection, an opaque type or a row waits
+## with it.
+pub fn variables(pool: &Pool, ts: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut seen: Set[u32] = Set::new()
+    let mut stack = ts.reversed()
+    while true:
+        let .Some(t) = stack.pop() else:
+            break
+        if !pool.has_infer(t) || !seen.insert(t):
+            continue
+        let mut kids: List[u32] = []
+        match pool.get(t):
+            .Infer(v) => out.push(v)
+            .Adt(_, args) => kids = pool.list_items(args)
+            .TraitValue(_, args, _) => kids = pool.list_items(args)
+            .Ref(inner, _, _) => kids.push(inner)
+            .Fn(params, result, _, _, _, _) =>
+                kids = pool.list_items(params)
+                kids.push(result)
+            .Closure(_, _, _, sig, captures, _) =>
+                kids.push(sig)
+                kids.extend(pool.list_items(captures))
+            _ => pass
+        let k = kids.len()
+        while k > 0:
+            k -= 1
+            stack.push(kids[k])
+    out
+
+# Goal arguments that are bare variables learn the matching head argument
+# (§8.1 `learned`).
+fn learned_from(pool: &Pool, head: u32, goal: u32) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for k in 0..min(pool.list_len(head), pool.list_len(goal)):
+        match pool.get(pool.list_at(goal, k)):
+            .Infer(v) => out.push((v, pool.list_at(head, k)))
+            _ => pass
+    out
+
+# §9.3's rows: a trait value `self_ty` of `value` satisfies a goal on its
+# own trait with equal arguments (`trait.dyn.bound.reference-binding`) and
+# on each supertrait, whose arguments are the elaborated ones
+# (`trait.dyn.bound.reference`). Returns what the goal's bare variables
+# learn, or `.None` when no row holds. Supertraits are walked depth first
+# in declared order, as an environment is elaborated (§4.2); the graph is
+# acyclic (`trait.super.acyclic`), and a trait met again at the same
+# arguments is skipped.
+fn trait_value_holds(
+    pool: &mut Pool,
+    decls: *dyn Declarations,
+    value: (u32, u32),
+    self_ty: u32,
+    goal: TraitRef,
+) -> List[(u32, u32)]?:
+    let mut stack: List[(u32, u32)] = [value]
+    let mut seen: Set[(u32, u32)] = Set::new()
+    while true:
+        let .Some((def, args)) = stack.pop() else:
+            break
+        if !seen.insert((def, args)):
+            continue
+        if def == goal.trait_ && matcher(NONE).list(pool, args, goal.args) != NO:
+            # The bound holds only when every member of its trait and
+            # supertraits works through the value.
+            reference := match pool.get(self_ty):
+                .Ref(_, mutable, _) => Option.Some(mutable)
+                _ => .None
+            if !all_members_available(pool, decls, goal.trait_, reference):
+                return .None
+            return .Some(learned_from(pool, args, goal.args))
+        argv := pool.list_items(args)
+        supers := decls.supertraits(def)
+        let k = supers.len()
+        while k > 0:
+            k -= 1
+            s := pool.subst_trait_params(supers[k], def, .Some(self_ty), &argv)
+            match pool.trait_value(s):
+                .Some(up) => stack.push(up)
+                .None => pass
+    .None
+
+# Whether no member of `trait_` or of its supertraits is unavailable on a
+# `dyn` value, or through a reference to one.
+fn all_members_available(
+    pool: &Pool,
+    decls: *dyn Declarations,
+    trait_: u32,
+    reference: bool?,
+) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    _ := seen.insert(trait_)
+    let mut todo: List[u32] = [trait_]
+    while true:
+        let .Some(t) = todo.pop() else:
+            break
+        missing := match reference:
+            .None => decls.has_unavailable_member(t)
+            .Some(mutable) => decls.has_unavailable_reference_member(t, mutable)
+        if missing:
+            return false
+        for s in decls.supertraits(t):
+            match pool.trait_value(s):
+                .Some((def, _)) =>
+                    if seen.insert(def):
+                        todo.push(def)
+                .None => pass
+    true
+
+# Whether `t` names a parameter of impl `owner` that `fixed` leaves open:
+# each distinct part once.
+fn reads_fresh(pool: &Pool, owner: u32, t: u32, fixed: &List[u32?]) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    let mut stack: List[u32] = [t]
+    while true:
+        let .Some(u) = stack.pop() else:
+            break
+        if !pool.has_param(u) || !seen.insert(u):
+            continue
+        let r: u32? = .None
+        match pool.get(u):
+            .Param(o, i) =>
+                if o == owner && fixed.get(usize(i)).unwrap_or(.None).is_none():
+                    return true
+            .Fn(_, _, row, _, _, _) => r = .Some(row)
+            .Row(row) => r = .Some(row)
+            .Context(row) => r = .Some(row)
+            _ => pass
+        # A row names its parameters beside its keys, not as part types.
+        match r:
+            .Some(row) =>
+                for p in &pool.row_data(row).params:
+                    if p.owner == owner && fixed.get(usize(p.index)).unwrap_or(.None).is_none():
+                        return true
+            .None => pass
+        pool.children(u, &mut stack)
+    false
+
+# The parameter a clause on `t` is about: `t` itself, or the parameter a
+# rigid projection such as `I::IntoIter` projects from.
+fn clause_param(pool: &Pool, t: u32) -> (u32, u16)?:
+    let leaf = t
+    while true:
+        match pool.get(leaf):
+            .Assoc(_, _, base, _) => leaf = base
+            .Param(owner, index) => return .Some((owner, index))
+            .Opaque(owner, _, _, _, _) => return .Some((owner, 0xFFFF))
+            _ => return .None
+
+tests:
+    use pkg.types.answer.Builtin
+    use pkg.types.context_map.context_maps
+    use pkg.types.fuel.fuel
+    use pkg.types.impls.{
+        ImplRow,
+        MemberStep,
+        UnitImpls,
+        impl_table,
+        owner_map,
+        universe_impls,
+        unseen,
+    }
+    use pkg.types.intern.Paths
+    use pkg.types.param_env.param_env
+    use pkg.types.pool.{BOOL, I32, STRING, new_pool}
+    use pkg.types.sealed.{CopyDecl, TypeDecl}
+
+    # Definitions are numbered by hand, below 400: `Show` 1, `Copy` 2, `Clone`
+    # 3, `Marker` 4, `Send` 5, `Box` 50, the two impls 60 and 61.
+
+    struct Decls:
+        parts: Map[u32, List[u32]]
+        marker: u32
+        # Declarations read: the work of the members' proofs.
+        reads: *mut usize
+
+    impl Declarations for Decls:
+        fn sealed(&self) -> SealedTraits:
+            SealedTraits { copy: 2, clone: 3, marker: 4, send: 5 }
+
+        fn type_decl(&self, def: u32) -> TypeDecl:
+            .Struct
+
+        fn supertraits(&self, trait_: u32) -> List[u32]:
+            if trait_ == 5: [self.marker] else: []
+
+        fn has_unavailable_member(&self, trait_: u32) -> bool:
+            false
+
+        fn has_unavailable_reference_member(&self, trait_: u32, mutable: bool) -> bool:
+            false
+
+        fn is_local(&self, def: u32) -> bool:
+            false
+
+        fn is_const_slot(&self, def: u32, index: usize) -> bool:
+            false
+
+        fn copy_decl(&self, def: u32) -> CopyDecl:
+            *self.reads += 1
+            match self.parts.get(&def):
+                .Some(ts) => .NotCopy(ts.clone())
+                .None => .Copies
+
+        fn excludes_auto_clone(&self, def: u32) -> bool:
+            false
+
+        fn trait_requires_copy(&self, trait_: u32) -> bool:
+            trait_ == 2
+
+    # A world: `impl Show for i32`, `impl[T < Show] Show for Box[T]`, and the
+    # members of `parts`.
+    struct World:
+        view: *ImplView
+        decls: *dyn Declarations
+        reads: *mut usize
+        global: *mut GlobalMemo
+        proofs: *mut Proofs
+
+    fn world(pool: &mut Pool, parts: Map[u32, List[u32]]) -> World:
+        let mut paths = Paths::new()
+        for i in 0..400:
+            _ := paths.item("app", "m", "D$i")
+        t := pool.intern_ty(&.Param(61, 0))
+        boxed := pool.applied(50, t)
+        let mut table = impl_table()
+        let rows: List[(u32, u32, List[PlanStep])] = [
+            (60, u32(I32), []),
+            (61, boxed, [.Bound(0, 1, EMPTY_LIST)]),
+        ]
+        for (def, head_self, plan) in rows:
+            table.push(
+                pool,
+                ImplRow {
+                    trait_: 1,
+                    def,
+                    n_params: u8(plan.len()),
+                    head_self,
+                    head_args: EMPTY_LIST,
+                    head_outlives: false,
+                    self_head_params: true,
+                    plan,
+                    assoc: [],
+                    origin: .Written,
+                    rank: 0,
+                },
+            )
+        table.index()
+        let mut owners = owner_map()
+        owners.insert(paths.def_module(1), 0)
+        let mut units: Map[u32, UnitImpls] = {}
+        units[0] = UnitImpls { table: box(table), arg_impls: [], unowned: [] }
+        view := ImplView {
+            paths: box(paths),
+            owners,
+            own: .None,
+            units,
+            universe: 0,
+            maps: box(context_maps()),
+            extra: universe_impls(),
+            arity: fn(d: u32) -> usize: 0,
+            hidden: box(unseen()),
+            plans: fn(d: u32) -> List[MemberStep]?: .None
+        }
+        reads := box(0usize)
+        marker := pool.bare_trait(4)
+        World {
+            view: box(view),
+            decls: box(Decls { parts, marker, reads }),
+            reads,
+            global: box(global_memo()),
+            proofs: box(proofs()),
+        }
+
+    # Asks one goal in a new body: the answer and the fuel it spent.
+    fn ask(pool: &mut Pool, w: &World, trait_: u32, self_ty: u32, steps: u64) -> (Answer, u64):
+        let mut s = solver(w.view, w.decls, w.global, w.proofs)
+        let mut left = fuel(steps)
+        tref := TraitRef { trait_, self_ty, args: EMPTY_LIST }
+        a := s.solve(pool, &mut param_env(), IMPLEMENTS, tref, true, &mut left)
+        (a, left.spent())
+
+    fn boxes(pool: &mut Pool, n: usize, base: u32) -> u32:
+        let t = base
+        for _ in 0..n:
+            t = pool.applied(50, t)
+        t
+
+    fn nominal(pool: &mut Pool, def: u32) -> u32:
+        pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
+
+    fn is_builtin(a: &Answer, b: Builtin) -> bool:
+        match a:
+            .Holds(_, .Builtin(c), _) => c == b
+            _ => false
+
+    it("answers a nested goal once per level, and an answer again for free"):
+        let mut pool = new_pool()
+        pool.begin_body()
+        w := world(&mut pool, {})
+        t := boxes(&mut pool, 20, u32(I32))
+        let (a, cold) = ask(&mut pool, &w, 1, t, 1000)
+        assert(
+            match a:
+                .Holds(_, .Impl(_, _), _) => true
+                _ => false
+        )
+        assert_equal(w.global.misses, 21)
+        assert_equal(cold, 42, reason="each level costs one and its one head")
+        let (_, warm) = ask(&mut pool, &w, 1, t, 1000)
+        assert_equal(warm, cold)
+        assert_equal((w.global.hits, w.global.misses), (1u64, 21u64))
+        assert_equal(ask(&mut pool, &w, 1, t, 41)._0, .OutOfFuel)
+
+    it("overflows past the depth limit whoever asked first"):
+        let mut pool = new_pool()
+        pool.begin_body()
+        w := world(&mut pool, {})
+        inner := boxes(&mut pool, 63, u32(I32))
+        outer := boxes(&mut pool, 64, u32(I32))
+        assert(ask(&mut pool, &w, 1, inner, 1000)._0 != .Overflow)
+        assert_equal(ask(&mut pool, &w, 1, outer, 1000)._0, .Overflow)
+        fresh := world(&mut pool, {})
+        assert_equal(ask(&mut pool, &fresh, 1, outer, 1000)._0, .Overflow)
+        assert(ask(&mut pool, &fresh, 1, inner, 1000)._0 != .Overflow)
+
+    it("names the path to a failing bound"):
+        let mut pool = new_pool()
+        pool.begin_body()
+        w := world(&mut pool, {})
+        t := boxes(&mut pool, 2, u32(BOOL))
+        let (.Fails(info), _) = ask(&mut pool, &w, 1, t, 100) else:
+            panic("bool has no Show impl")
+        assert_equal(info.leaf.self_ty, u32(BOOL))
+        assert_equal(info.chain.len(), 2)
+        v := pool.intern_ty(&.Infer(3))
+        open := boxes(&mut pool, 1, v)
+        assert_equal(ask(&mut pool, &w, 1, open, 100)._0, .Stalled([3], []))
+
+    # A cycle of twenty declarations, each holding the next `width` times:
+    # each declaration is read a constant number of times, and a reuse costs
+    # what the proof did.
+    it("closes a cycle of structural clones once per declaration"):
+        for width in [100usize, 1000]:
+            for blocked in [false, true]:
+                let mut pool = new_pool()
+                pool.begin_body()
+                let mut parts: Map[u32, List[u32]] = {}
+                for n in 0..20:
+                    next := nominal(&mut pool, u32(100 + (n + 1) % 20))
+                    let mut fields = [for _ in 0..width => next]
+                    if n == 0 && blocked:
+                        fields.push(pool.reference(u32(I32), true, false))
+                    parts[u32(100 + n)] = fields
+                w := world(&mut pool, parts)
+                root := nominal(&mut pool, 100)
+                let (a, cold) = ask(&mut pool, &w, 3, root, 100000)
+                assert_equal(is_builtin(&a, .StructuralClone), !blocked)
+                assert(*w.reads <= 80, reason="${*w.reads} declaration reads")
+                let (b, warm) = ask(&mut pool, &w, 3, root, 100000)
+                assert_equal(a, b)
+                assert_equal(warm, cold)
+
+    it("charges a marker and a copied clone once, warm or cold"):
+        let mut pool = new_pool()
+        pool.begin_body()
+        w := world(&mut pool, {})
+        for (trait_, b) in [(3, Builtin.Clone), (5, Builtin.Marker)]:
+            let (a, cold) = ask(&mut pool, &w, trait_, u32(I32), 100)
+            assert(is_builtin(&a, b))
+            assert_equal(ask(&mut pool, &w, trait_, u32(I32), 100)._1, cold)
+
+    it("collects each variable once, in first-occurrence order"):
+        let mut pool = new_pool()
+        pool.begin_body()
+        v0 := pool.intern_ty(&.Infer(0))
+        v1 := pool.intern_ty(&.Infer(1))
+        l := pool.list(&[v1, v0, v1])
+        let mut t = pool.product(l, NONE)
+        for _ in 0..20000:
+            two := pool.list(&[t, t])
+            t = pool.product(two, NONE)
+        assert_equal(variables(&pool, &[u32(STRING), t]), [1u32, 0])
