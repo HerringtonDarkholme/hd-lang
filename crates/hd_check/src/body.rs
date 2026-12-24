@@ -737,6 +737,35 @@ pub(crate) struct Ck<'a, 'c> {
     /// Whether the body is a `by Structure` template's, which names no
     /// top-level binding (`module.package.template-private.no-binding`).
     pub in_template: Option<DefId>,
+    /// Where the body's unifier calls go when a replay records them
+    /// ([`hd_types::replay`]): dropped with the checker, after its last
+    /// call, while the body's local pool is still alive.
+    #[cfg(feature = "testing")]
+    pub(crate) replay: Option<ReplaySink<'c>>,
+}
+
+/// One recording body's sink ([`hd_types::replay`]): its name, its
+/// table's recorder, and the pools and tables its recording is written
+/// with when the checker drops.
+#[cfg(feature = "testing")]
+pub(crate) struct ReplaySink<'c> {
+    name: String,
+    rec: std::rc::Rc<hd_types::replay::Recorder>,
+    global: &'c hd_types::InternPool,
+    local: &'c hd_types::LocalPool,
+    paths: &'c hd_intern::PathTable,
+    syms: &'c hd_intern::ShardedInterner,
+}
+
+#[cfg(feature = "testing")]
+impl Drop for ReplaySink<'_> {
+    fn drop(&mut self) {
+        let types = hd_types::Types::with_local(self.global, self.local);
+        // A recording the tables cannot write is submitted empty, which
+        // the replay reads as malformed and the harness reports.
+        let bytes = (self.rec.encode(types, self.paths, self.syms)).unwrap_or_default();
+        hd_types::replay::submit(std::mem::take(&mut self.name), bytes);
+    }
 }
 
 /// A node index kept for a later diagnostic.
@@ -843,6 +872,16 @@ pub(crate) enum ProjectSite {
     Argument,
 }
 
+/// A body's inference table: one that records its calls while a replay
+/// records bodies ([`hd_types::replay::recording`], `testing` only).
+fn new_table() -> InferTable {
+    #[cfg(feature = "testing")]
+    if hd_types::replay::recording() {
+        return InferTable::recording();
+    }
+    InferTable::default()
+}
+
 /// The checker of one body: the item whose parameters and bounds are in
 /// scope (`env`), the TIR item and kind, its result and row.
 /// On the heap: a `Ck` is 6 KiB, and a caller's frame stays small
@@ -861,7 +900,7 @@ pub(crate) fn new_ck<'a, 'c>(
         cx,
         local,
         b: TirBuilder::new(item, kind).with_verification(cx.verify_tir),
-        infer: InferTable::default(),
+        infer: new_table(),
         spec: crate::speculative::Speculative::new(crate::speculative::Values {
             tool_facts: crate::comparison::SourceFacts::default(),
             comparison_tys: Vec::new(),
@@ -1029,7 +1068,21 @@ pub(crate) fn new_ck<'a, 'c>(
         row_keys: std::cell::RefCell::default(),
         gen_owner: env,
         in_template: None,
+        #[cfg(feature = "testing")]
+        replay: None,
     });
+    #[cfg(feature = "testing")]
+    if let Some(rec) = ck.infer.recorder() {
+        let name = format!("{} {kind:?}", cx.names.path(item));
+        ck.replay = Some(ReplaySink {
+            name,
+            rec,
+            global: cx.names.pool,
+            local,
+            paths: cx.names.paths,
+            syms: cx.names.syms,
+        });
+    }
     // No local declaration holds byte 0: every local impl starts hidden.
     ck.move_to(0);
     let Some(it) = cx.lookup.item(env) else {
@@ -2256,7 +2309,15 @@ impl Ck<'_, '_> {
                 _ => true,
             };
             if !ok {
-                let msg = format!("literal {v} does not fit {}", p.name());
+                // The value as written: `bits` read signed only when the
+                // checker negated it, so `18446744073709551615` is not
+                // shown as `-1`.
+                let shown = if negated {
+                    i128::from(v)
+                } else {
+                    i128::from(bits)
+                };
+                let msg = format!("literal {shown} does not fit {}", p.name());
                 self.err(Code::IntegerLiteralRange, node, &msg);
             }
         }

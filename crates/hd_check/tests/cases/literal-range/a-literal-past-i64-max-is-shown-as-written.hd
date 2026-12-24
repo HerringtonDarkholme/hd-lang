@@ -1,0 +1,8 @@
+# @dump: diagnostics
+# A decimal literal above `i64::MAX` that does not fit its type names its
+# value as written, not the wrapped signed word (`types.literal.int-range`).
+fn widths() -> void:
+    let a: usize = 18446744073709551615
+    let b: u32 = 9223372036854775808
+    let c: i64 = 9223372036854775808
+    let d: i8 = -200

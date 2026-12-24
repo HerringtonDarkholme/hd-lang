@@ -1,0 +1,2252 @@
+## The type pool: a port of `hd_types::pool` (`crates/hd_types/src/pool.rs`),
+## the `InternPool` and the body-local `LocalPool`
+## (`docs/compiler/data-structures.md` §3.4, §3.9.2).
+##
+## Every type, type list, row and dependency map is one hash-consed item,
+## so type equality is one integer compare. An item is a row of fixed
+## columns: its shape tag, a `u32` data word, a `u32` meta word (flags and
+## depth, `meta_*`) and its reference slot counts (`slots`), with variable
+## parts in the flat `extra` column and a list's items in `tys`. An item
+## that holds an inference variable lives in the local tier instead, which
+## one checked body owns: its ids have bit 31 set and the local tier's
+## generation in bits 27 to 30, as the Rust `LocalPool`'s do.
+##
+## rustc interns `TyKind` the same way (`CtxtInterners` in
+## `rustc_middle::ty::context`): a hash set over arena-allocated kinds,
+## each with its `TypeFlags` and outer binder computed once at intern time
+## (`WithCachedTypeInfo`). Here the cached facts are `meta` (the flags and
+## the depth) and `slots`, and the arena is the columns. The Rust pool
+## shards its dedup index for threads; this compiler runs one, so each
+## tier has one open-addressing index (`IdTable`), and ids come in
+## interning order, which is the order the Rust pool gives on one thread.
+##
+## Ids are `u32`: a type (`Ty`), a list (`TyList`), a row (`RowId`) and a
+## dependency map (`FnDeps`) are each an item id, and a definition (`DefId`)
+## is a path id (`pkg.types.intern`). Cost: a hit hashes and compares the
+## item's words once; a miss appends them.
+use std.mem.replace
+use std.num.Integer
+use pkg.types.intern.NONE
+
+## The primitives, numbered as `hd_types::Prim`; each is pre-seeded, so
+## its type id is its number.
+pub let I8: u8 = 0
+pub let I16: u8 = 1
+pub let I32: u8 = 2
+pub let I64: u8 = 3
+pub let U8: u8 = 4
+pub let U16: u8 = 5
+pub let U32: u8 = 6
+pub let U64: u8 = 7
+pub let USIZE: u8 = 8
+pub let F32: u8 = 9
+pub let F64: u8 = 10
+pub let BOOL: u8 = 11
+pub let CHAR: u8 = 12
+pub let STRING: u8 = 13
+## How many primitives there are.
+pub let PRIMS: u8 = 14
+
+## The primitives' names, by number.
+pub let PRIM_NAMES: List[string] = [
+    "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "f32", "f64", "bool", "char",
+    "string",
+]
+
+pub fn is_integer(prim: u8) -> bool:
+    prim <= USIZE
+
+pub fn is_unsigned(prim: u8) -> bool:
+    prim >= U8 && prim <= USIZE
+
+pub fn is_float(prim: u8) -> bool:
+    prim == F32 || prim == F64
+
+## The pre-seeded items (`Ty::NEVER`, `TyList::EMPTY`, ...).
+pub let NEVER: u32 = 14
+pub let POISON: u32 = 15
+pub let EMPTY_LIST: u32 = 16
+pub let EMPTY_ROW: u32 = 17
+## `void`, the empty tuple type `()` (`types.void`).
+pub let VOID: u32 = 18
+## No dependency map (`FnDeps::NONE`).
+pub let NO_DEPS: u32 = 0xFFFFFFFF
+
+## The first canonical placeholder that is a marker type rather than a
+## solver variable (`CANON_MARKERS`): monomorphization's markers, the top
+## 16 numbers.
+pub let CANON_MARKERS: u32 = 0xFFFFFFF0
+
+## The deepest type the walks follow (`hd_base::limits::TYPE_DEPTH`).
+pub let TYPE_DEPTH: u32 = 1000
+
+## How a function type's `params` spell its inputs tuple
+## (`fn.type.ctor.inputs`), as `Inputs::bits` numbers it: one parameter
+## per element; a rest element `List[T]...` last; or one type that is the
+## whole tuple, of an arity not known here.
+pub let FIXED: u8 = 0
+pub let REST: u8 = 2
+pub let TUPLE: u8 = 4
+
+## The inputs a function type's flag word names (`Inputs::from_bits`).
+pub fn inputs_from_bits(w: u32) -> u8:
+    if w & 4 != 0: TUPLE else if w & 2 != 0: REST else: FIXED
+
+## The flag word of a function type: bit 0 suspends, then the inputs.
+pub fn inputs_word(inputs: u8, suspends: bool) -> u32:
+    (if suspends: 1u32 else: 0u32) | u32(inputs)
+
+## A declared type, or an anonymous shape with no declaration.
+@derive(Eq, Debug)
+pub enum AdtId:
+    Declared(def: u32)
+    Sum
+    Product(rest: bool)
+
+## An evaluated const generic argument (`types.generic.const.identity`):
+## its value with its declared scalar type. A string is its root `TEXT`
+## path, which is stable across runs.
+@derive(Eq, Debug)
+pub enum ConstValue:
+    Int(prim: u8, bits: u64)
+    Bool(value: bool)
+    Char(scalar: u32)
+    Str(path: u32)
+
+impl ConstValue:
+    ## The declared scalar type.
+    pub fn prim(&self) -> u8:
+        match self:
+            .Int(prim, _) => prim
+            .Bool(_) => BOOL
+            .Char(_) => CHAR
+            .Str(_) => STRING
+
+    ## The value as one 64-bit word; its meaning follows [`ConstValue.prim`].
+    pub fn bits(&self) -> u64:
+        match self:
+            .Int(_, bits) => bits
+            .Bool(value) =>
+                if value: 1 else: 0
+            .Char(scalar) => u64(scalar)
+            .Str(path) => u64(path)
+
+## The inverse of [`ConstValue.prim`] and [`ConstValue.bits`].
+pub fn const_from_bits(prim: u8, bits: u64) -> ConstValue:
+    if prim == BOOL:
+        return .Bool(bits != 0)
+    if prim == CHAR:
+        return .Char(u32(bits))
+    if prim == STRING:
+        return .Str(u32(bits & 0xFFFFFFFF))
+    .Int(prim, bits)
+
+## A declared row parameter: its owner and index.
+@derive(Eq, Debug)
+pub struct RowParam:
+    pub owner: u32
+    pub index: u16
+
+## A row: its keys and declared row parameters. Interning sorts both.
+@derive(Eq, Debug)
+pub struct RowData:
+    pub keys: List[u32]
+    pub params: List[RowParam]
+
+## The decoded view of one type (`hd_types::TyData`).
+@derive(Eq, Debug)
+pub enum TyData:
+    ## A primitive (`types.prim.set`).
+    Prim(prim: u8)
+    ## `never` (`types.never`).
+    Never
+    ## Internal: the type of an expression whose error was reported.
+    Poison
+    ## A declared type or an anonymous product or sum, members in order.
+    Adt(id: AdtId, args: u32)
+    ## A function type `fn(A) -> R $ Row` (`types.fn.constructor`).
+    Fn(params: u32, result: u32, row: u32, suspends: bool, inputs: u8, deps: u32)
+    ## A trait value with its associated types bound
+    ## (`trait.identity.trait-value`).
+    TraitValue(def: u32, args: u32, bindings: List[(u32, u32)])
+    ## A generative return type (`types.opaque.occurrence`).
+    Opaque(owner: u32, site: u32, borrows: bool, args: u32, bound: u32)
+    ## A closure literal's own type (`fn.closure.own-type`).
+    Closure(item: u32, sub: u32, args: u32, sig: u32, captures: u32, writes: bool)
+    ## A type or const parameter.
+    Param(owner: u32, index: u16)
+    ## An evaluated const argument (`types.generic.const.identity`).
+    Const(value: ConstValue)
+    ## An unnormalized projection (`trait.assoc.projection`).
+    Assoc(assoc: u32, trait_def: u32, self_ty: u32, args: u32)
+    ## A local `&T`, `&mut T`, or a counted `*T`, `*mut T`.
+    Ref(inner: u32, mutable: bool, counted: bool)
+    ## Internal: an inference variable.
+    Infer(var: u32)
+    ## Internal: a canonical placeholder, or a marker from
+    ## `CANON_MARKERS` up.
+    Canon(index: u32)
+    ## A requirement row in a row parameter's argument slot.
+    Row(row: u32)
+    ## A provider context, `$.Context[$ Row]` (`req.context.row`).
+    Context(row: u32)
+
+## An ordered anonymous sum.
+pub fn sum(args: u32) -> TyData:
+    .Adt(.Sum, args)
+
+## The item tags (`PoolTag`): one per constructor, with an ADT's shape and
+## each reference kind its own, so the kinds stay distinct types.
+let T_PRIM: u8 = 0
+let T_NEVER: u8 = 1
+let T_POISON: u8 = 2
+let T_DECLARED: u8 = 3
+let T_SUM: u8 = 4
+let T_PRODUCT: u8 = 5
+let T_REST_PRODUCT: u8 = 6
+let T_FN: u8 = 7
+let T_TRAIT_VALUE: u8 = 8
+let T_OPAQUE: u8 = 9
+let T_CLOSURE: u8 = 10
+let T_PARAM: u8 = 11
+let T_ASSOC: u8 = 12
+let T_REF: u8 = 13
+let T_REF_MUT: u8 = 14
+let T_CREF: u8 = 15
+let T_CREF_MUT: u8 = 16
+let T_INFER: u8 = 17
+let T_CANON: u8 = 18
+let T_LIST: u8 = 19
+let T_ROW: u8 = 20
+let T_ROW_TY: u8 = 21
+let T_CONTEXT: u8 = 22
+let T_CONST: u8 = 23
+let T_DEPS: u8 = 24
+
+## The word a tag hashes as (`PoolTag::word`): its constructor in the low
+## byte, an ADT's shape above it.
+fn tag_word(tag: u8) -> u32:
+    match tag:
+        0 => 0
+        1 => 1
+        2 => 2
+        3 => 3
+        4 => 3 | (1u32 << 8)
+        5 => 3 | (2u32 << 8)
+        6 => 3 | (3u32 << 8)
+        7 => 6
+        8 => 7
+        9 => 8
+        10 => 23
+        11 => 9
+        12 => 10
+        13 => 11
+        14 => 12
+        15 => 13
+        16 => 14
+        17 => 15
+        18 => 16
+        19 => 17
+        20 => 18
+        21 => 19
+        22 => 20
+        23 => 21
+        _ => 22
+
+## Whether `data` is an offset into `extra` (§3.9.2's table); the other
+## tags keep their payload inline in `data`.
+fn has_record(tag: u8) -> bool:
+    (
+        tag == T_DECLARED
+        || tag == T_FN
+        || tag == T_TRAIT_VALUE
+        || tag == T_OPAQUE
+        || tag == T_CLOSURE
+        || tag == T_PARAM
+        || tag == T_ASSOC
+        || tag == T_LIST
+        || tag == T_ROW
+        || tag == T_CONST
+        || tag == T_DEPS
+    )
+
+## Meta flags (§3.9.2).
+pub let HAS_INFER: u32 = 1
+pub let HAS_POISON: u32 = 2
+pub let HAS_PARAM: u32 = 4
+pub let HAS_ASSOC: u32 = 8
+pub let HAS_CANON: u32 = 16
+pub let HAS_REF: u32 = 32
+pub let HAS_OPAQUE: u32 = 64
+pub let HAS_FN: u32 = 128
+## The flag bits; the word's upper half is the depth.
+pub let FLAGS: u32 = 0xFFFF
+
+## The depth a meta word records: type constructors on the longest path
+## down to a leaf, a list or a row adding none. Saturates at `u16::MAX`.
+pub fn meta_depth(m: u32) -> u32:
+    m >> 16
+
+## The flags of both words, and the greater depth: the meta of a list or
+## row of parts with these metas.
+pub fn meta_join(a: u32, b: u32) -> u32:
+    d := if meta_depth(a) > meta_depth(b): a else: b
+    ((a | b) & FLAGS) | (d & ~FLAGS)
+
+## The meta of a type constructor over parts whose joined meta is `m`.
+pub fn meta_level(m: u32) -> u32:
+    let d = meta_depth(m)
+    if d < FLAGS:
+        d += 1
+    (m & FLAGS) | (d << 16)
+
+## An item's reference slot counts, kept with it: the low word is
+## [`Pool.ref_slots`], the high word [`Pool.fn_written_slots`]; a list's are
+## its items' sums. Each count saturates at `u32::MAX`.
+fn slots(refs: u32, written: u32) -> u64:
+    (u64(written) << 32) | u64(refs)
+
+fn slots_refs(s: u64) -> u32:
+    u32(s & 0xFFFFFFFF)
+
+fn slots_written(s: u64) -> u32:
+    u32(s >> 32)
+
+fn slots_plus(a: u64, b: u64) -> u64:
+    slots(
+        slots_refs(a).saturating_add(slots_refs(b)),
+        slots_written(a).saturating_add(slots_written(b)),
+    )
+
+## One tier's columns (`Cols`): a fixed row per item, and the variable
+## parts of every item in `extra`. An item with a record keeps the record's
+## first `extra` word in `data`; a list's record is `[start, len]` in `tys`.
+struct Cols:
+    tag: List[u8]
+    data: List[u32]
+    meta: List[u32]
+    slots: List[u64]
+    extra: List[u32]
+    tys: List[u32]
+
+fn cols() -> Cols:
+    Cols { tag: [], data: [], meta: [], slots: [], extra: [], tys: [] }
+
+impl Cols:
+    fn len(&self) -> u32:
+        u32(self.tag.len())
+
+    ## Appends one item, whose content is `tag` with the inline word `data`
+    ## or the record `head`, or for a list the items `tys`.
+    fn push(
+        &mut self,
+        tag: u8,
+        data: u32,
+        head: &List[u32],
+        tys: &List[u32],
+        meta: u32,
+        slot_word: u64,
+    ) -> u32:
+        let word = data
+        if tag == T_LIST:
+            start := u32(self.tys.len())
+            for t in tys:
+                self.tys.push(*t)
+            word = u32(self.extra.len())
+            self.extra.push(start)
+            self.extra.push(u32(tys.len()))
+        else if has_record(tag):
+            word = u32(self.extra.len())
+            for w in head:
+                self.extra.push(*w)
+        id := u32(self.tag.len())
+        self.tag.push(tag)
+        self.data.push(word)
+        self.meta.push(meta)
+        self.slots.push(slot_word)
+        id
+
+    ## The length of the record at `off` of an item with this tag.
+    fn record_len(&self, tag: u8, off: u32) -> u32:
+        at := usize(off)
+        if tag == T_DECLARED || tag == T_PARAM || tag == T_LIST:
+            2
+        else if tag == T_ASSOC:
+            4
+        else if tag == T_CONST:
+            3
+        else if tag == T_OPAQUE || tag == T_FN:
+            5
+        else if tag == T_CLOSURE:
+            6
+        else if tag == T_DEPS:
+            2 + self.extra[at] + self.extra[at + 1]
+        else if tag == T_TRAIT_VALUE:
+            3 + 2 * self.extra[at + 2]
+        else if tag == T_ROW:
+            n := self.extra[at]
+            2 + n + 2 * self.extra[at + 1 + usize(n)]
+        else:
+            0
+
+    ## Whether item `i` has this content (`Content::matches`).
+    fn matches(&self, i: u32, tag: u8, data: u32, head: &List[u32], tys: &List[u32]) -> bool:
+        at := usize(i)
+        if self.tag[at] != tag:
+            return false
+        if tag == T_LIST:
+            off := usize(self.data[at])
+            start := usize(self.extra[off])
+            len := usize(self.extra[off + 1])
+            if len != tys.len():
+                return false
+            for k in 0..len:
+                if self.tys[start + k] != tys[k]:
+                    return false
+            return true
+        if has_record(tag):
+            off := self.data[at]
+            len := usize(self.record_len(tag, off))
+            if len != head.len():
+                return false
+            for k in 0..len:
+                if self.extra[usize(off) + k] != head[k]:
+                    return false
+            return true
+        self.data[at] == data
+
+let MIX: u64 = 0x517cc1b727220a95
+
+## A content hash (`Content::hash`): Fx-style word mixing with a final
+## fold. It picks probe slots only.
+fn content_hash(tag: u8, data: u32, head: &List[u32], tys: &List[u32]) -> u64:
+    let h = mix(0, tag_word(tag))
+    if has_record(tag):
+        for w in head:
+            h = mix(h, *w)
+        for t in tys:
+            h = mix(h, *t)
+    else:
+        h = mix(h, data)
+    h ^= h >> 29
+    h = h.wrapping_mul(MIX)
+    h ^ (h >> 32)
+
+fn mix(h: u64, w: u32) -> u64:
+    (h.rotate_left(5) ^ u64(w)).wrapping_mul(MIX)
+
+## A hash-to-index table (§3.9.4: hash maps are only indexes): open
+## addressing over `hash << 32 | (id + 1)` words, 0 an empty slot. Content
+## lives in the columns; a probe compares the stored hash, then the item.
+struct IdTable:
+    slots: List[u64]
+    len: usize
+
+fn id_table() -> IdTable:
+    IdTable { slots: [], len: 0 }
+
+impl IdTable:
+    ## Inserts an id whose content a probe just missed. The table doubles
+    ## when it would pass three quarters full, so a probe stays O(1)
+    ## expected.
+    fn insert(&mut self, hash: u32, id: u32) -> void:
+        if (self.len + 1) * 4 > self.slots.len() * 3:
+            size := if self.slots.len() * 2 > 64: self.slots.len() * 2 else: 64
+            let mut grown: List[u64] = List::with_capacity(size)
+            grown.resize(size, 0)
+            old := replace(&mut self.slots, grown)
+            for w in &old:
+                if *w != 0:
+                    self.place(*w)
+        self.place((u64(hash) << 32) | (u64(id) + 1))
+        self.len += 1
+
+    fn place(&mut self, w: u64) -> void:
+        mask := self.slots.len() - 1
+        let s = usize(w >> 32) & mask
+        while self.slots[s] != 0:
+            s = (s + 1) & mask
+        self.slots[s] = w
+
+## Bit 31 of an id: the item is in the local tier (§3.9.2).
+pub let LOCAL: u32 = 0x80000000
+let GEN_SHIFT: u32 = 27
+let GEN_MASK: u32 = 0xF
+## Bits 0 to 26 of a local id: the row.
+let LOCAL_ROW: u32 = 0x7FFFFFF
+
+## Whether `id` is in the local tier.
+pub fn is_local(id: u32) -> bool:
+    id & LOCAL != 0
+
+## The pool: the global tier, which every body shares, and the local tier
+## of the body being checked, which [`Pool.begin_body`] empties.
+pub struct Pool:
+    global: Cols
+    global_index: IdTable
+    local: Cols
+    local_index: IdTable
+    generation: u32
+    ## Whether a body is open, so its variables may be interned.
+    in_body: bool
+    ## Type nodes the walks have rebuilt or visited, one per node not
+    ## answered by a memo (`hd_types::work::type_node`): what the
+    ## generated cost tests count.
+    pub work: u64
+
+## A pool with the pre-seeded items (§3.3 item 5): the primitives first,
+## so each primitive's type is its number, then `never`, `poison`, the
+## empty list, the empty row and `void`.
+pub fn new_pool() -> Pool:
+    let mut p = Pool {
+        global: cols(),
+        global_index: id_table(),
+        local: cols(),
+        local_index: id_table(),
+        generation: 0,
+        in_body: false,
+        work: 0,
+    }
+    for prim in 0..PRIMS:
+        _ := p.intern_ty(&.Prim(prim))
+    _ := p.intern_ty(&.Never)
+    _ := p.intern_ty(&.Poison)
+    _ := p.list(&[])
+    _ := p.row(&RowData { keys: [], params: [] })
+    _ := p.product(EMPTY_LIST, NONE)
+    p
+
+impl Pool:
+    ## Starts a body's local tier: the last body's local items are dropped,
+    ## and the next generation numbers the new ones, so a stale local id
+    ## reads as another body's.
+    pub fn begin_body(&mut self) -> void:
+        self.local = cols()
+        self.local_index = id_table()
+        self.generation = (self.generation + 1) & GEN_MASK
+        self.in_body = true
+
+    ## Ends the body's local tier: interning a variable is an error again.
+    pub fn end_body(&mut self) -> void:
+        self.in_body = false
+
+    ## Items in the global tier, as the run's metrics report them.
+    pub fn item_count(&self) -> u32:
+        self.global.len()
+
+    # The row of a local id, checked against this body's generation.
+    fn local_row(&self, id: u32) -> usize:
+        if !self.in_body:
+            panic("a body-local type read outside its body")
+        if (id >> GEN_SHIFT) & GEN_MASK != self.generation:
+            panic("a body-local type read in another body")
+        usize(id & LOCAL_ROW)
+
+    fn tag_of(&self, id: u32) -> u8:
+        if is_local(id): self.local.tag[self.local_row(id)] else: self.global.tag[usize(id)]
+
+    fn data_of(&self, id: u32) -> u32:
+        if is_local(id): self.local.data[self.local_row(id)] else: self.global.data[usize(id)]
+
+    fn meta_of(&self, id: u32) -> u32:
+        if is_local(id): self.local.meta[self.local_row(id)] else: self.global.meta[usize(id)]
+
+    fn slots_of(&self, id: u32) -> u64:
+        if is_local(id): self.local.slots[self.local_row(id)] else: self.global.slots[usize(id)]
+
+    # Word `k` of the record of `id`.
+    fn rec(&self, id: u32, k: u32) -> u32:
+        if is_local(id):
+            row := self.local_row(id)
+            self.local.extra[usize(self.local.data[row] + k)]
+        else:
+            self.global.extra[usize(self.global.data[usize(id)] + k)]
+
+    # Words `from` up to `to` of the record of `id`.
+    fn rec_words(&self, id: u32, from: u32, to: u32) -> List[u32]:
+        let mut out: List[u32] = List::with_capacity(usize(to - from))
+        for k in from..to:
+            out.push(self.rec(id, k))
+        out
+
+    ## Interns in the local tier when the item holds a variable, else in the
+    ## global tier (`Types::intern`).
+    fn intern(
+        &mut self,
+        tag: u8,
+        data: u32,
+        head: &List[u32],
+        tys: &List[u32],
+        meta: u32,
+        slot_word: u64,
+    ) -> u32:
+        h32 := u32(content_hash(tag, data, head, tys) & 0xFFFFFFFF)
+        if meta & HAS_INFER == 0:
+            return find_or_push(
+                &mut self.global,
+                &mut self.global_index,
+                h32,
+                tag,
+                data,
+                head,
+                tys,
+                meta,
+                slot_word,
+            )
+        if !self.in_body:
+            panic("an inference variable built outside a body")
+        row := find_or_push(
+            &mut self.local,
+            &mut self.local_index,
+            h32,
+            tag,
+            data,
+            head,
+            tys,
+            meta,
+            slot_word,
+        )
+        if row > LOCAL_ROW:
+            panic("body-local pool over capacity")
+        LOCAL | (self.generation << GEN_SHIFT) | row
+
+    ## The meta of a type, list or row.
+    pub fn meta(&self, id: u32) -> u32:
+        self.meta_of(id)
+
+    ## Interns a list of types.
+    pub fn list(&mut self, tys: &List[u32]) -> u32:
+        let meta: u32 = 0
+        let slot_word: u64 = 0
+        for t in tys:
+            meta = meta_join(meta, self.meta_of(*t))
+            slot_word = slots_plus(slot_word, self.slots_of(*t))
+        self.intern(T_LIST, 0, &[], tys, meta, slot_word)
+
+    ## A list's length.
+    pub fn list_len(&self, l: u32) -> usize:
+        usize(self.rec(l, 1))
+
+    ## Item `k` of a list.
+    pub fn list_at(&self, l: u32, k: usize) -> u32:
+        start := self.rec(l, 0)
+        if is_local(l): self.local.tys[usize(start) + k] else: self.global.tys[usize(start) + k]
+
+    ## A list's items, copied out.
+    pub fn list_items(&self, l: u32) -> List[u32]:
+        start := usize(self.rec(l, 0))
+        len := usize(self.rec(l, 1))
+        let mut out: List[u32] = List::with_capacity(len)
+        if is_local(l):
+            for k in 0..len:
+                out.push(self.local.tys[start + k])
+        else:
+            for k in 0..len:
+                out.push(self.global.tys[start + k])
+        out
+
+    ## Interns a row. A key that is itself a row (a solved row variable) is
+    ## flattened into this one (`req.row.set.parameter`); keys sort by id
+    ## and parameters by (owner, index), each without duplicates.
+    pub fn row(&mut self, row: &RowData) -> u32:
+        let mut keys: List[u32] = []
+        let mut params: List[RowParam] = row.params.clone()
+        for k in &row.keys:
+            match self.get(*k):
+                .Row(r) =>
+                    inner := self.row_data(r)
+                    for key in &inner.keys:
+                        keys.push(*key)
+                    for p in &inner.params:
+                        params.push(*p)
+                _ => keys.push(*k)
+        keys.sort()
+        keys.dedup()
+        params.sort_by_key(fn(p): (p.owner, p.index))
+        params.dedup()
+        let meta: u32 = 0
+        for k in &keys:
+            meta = meta_join(meta, self.meta_of(*k))
+        if !params.is_empty():
+            meta |= HAS_PARAM
+        let mut words: List[u32] = List::with_capacity(2 + keys.len() + 2 * params.len())
+        words.push(u32(keys.len()))
+        for k in &keys:
+            words.push(*k)
+        words.push(u32(params.len()))
+        for p in &params:
+            words.push(p.owner)
+            words.push(u32(p.index))
+        self.intern(T_ROW, 0, &words, &[], meta, 0)
+
+    ## A row's keys and parameters.
+    pub fn row_data(&self, r: u32) -> RowData:
+        n := self.rec(r, 0)
+        keys := self.rec_words(r, 1, 1 + n)
+        count := self.rec(r, 1 + n)
+        let mut params: List[RowParam] = List::with_capacity(usize(count))
+        for k in 0..count:
+            params.push(
+                RowParam {
+                    owner: self.rec(r, 2 + n + 2 * k),
+                    index: u16(self.rec(r, 3 + n + 2 * k) & 0xFFFF),
+                },
+            )
+        RowData { keys, params }
+
+    ## Interns a dependency map (`FnDeps`): `ins` gives each input slot's
+    ## lifetime and `outs` each result slot's, any nonzero word naming one,
+    ## 0 for a result slot with no source. Only what the result depends on
+    ## counts, and lifetimes are renumbered by first occurrence, so maps
+    ## that differ only in their names are one. `NO_DEPS` when the result
+    ## has no slot.
+    pub fn fn_deps(&mut self, ins: &List[u32], outs: &List[u32]) -> u32:
+        if outs.is_empty():
+            return NO_DEPS
+        words := dependency_words(ins, outs)
+        self.intern(T_DEPS, 0, &words, &[], 0, 0)
+
+    ## An open dependency map: a result with no reference slot yet, and for
+    ## each input slot whether it writes a lifetime (1) or not (0).
+    pub fn fn_deps_open(&mut self, written: &List[bool]) -> u32:
+        let mut words: List[u32] = [u32(written.len()), 0]
+        for x in written:
+            words.push(if *x: 1 else: 0)
+        self.intern(T_DEPS, 0, &words, &[], 0, 0)
+
+    ## The map of a function type whose slots write `written`, one word per
+    ## slot of `params` and then of `result`, 0 where none is written
+    ## (`fn.type.lifetime.elide`).
+    pub fn fn_deps_written(&mut self, params: &List[u32], result: u32, written: &List[u16]) -> u32:
+        let n_in: usize = 0
+        for t in params:
+            n_in += self.ref_slots(*t)
+        n_out := self.ref_slots(result)
+        words := written.clone()
+        at := fn(k: usize) -> u32:
+            if k < words.len() && words[k] != 0: u32(words[k]) else: 0
+        let mut ins: List[u32] = List::with_capacity(n_in)
+        for k in 0..n_in:
+            w := at(k)
+            ins.push(if w != 0: w else: (1u32 << 16) | u32(k))
+        let mut distinct = ins.clone()
+        distinct.sort()
+        distinct.dedup()
+        elided := if distinct.len() == 1: distinct[0] else: 0
+        let mut outs: List[u32] = List::with_capacity(n_out)
+        for j in 0..n_out:
+            w := at(n_in + j)
+            outs.push(if w != 0: w else: elided)
+        if n_out == 0 && self.has_param(result):
+            let any = false
+            for k in 0..n_in:
+                if at(k) != 0:
+                    any = true
+            if any:
+                let mut open: List[bool] = List::with_capacity(n_in)
+                for k in 0..n_in:
+                    open.push(at(k) != 0)
+                return self.fn_deps_open(&open)
+        self.fn_deps(&ins, &outs)
+
+    ## The map an instance of a function type with an open map, whose
+    ## inputs `ins` mark the ones that write a lifetime, takes once its
+    ## result has `n_out` reference slots and its inputs `n_in`
+    ## (`fn.type.lifetime.result.param`).
+    fn fn_deps_instance(&mut self, ins: &List[u32], n_in: usize, n_out: usize) -> u32:
+        lined := ins.len() == n_in
+        let mut words: List[u32] = List::with_capacity(n_in)
+        let any = false
+        for k in 0..n_in:
+            if lined && ins[k] == 1:
+                words.push(1)
+                any = true
+            else:
+                words.push(u32(k) + 2)
+        let mut outs: List[u32] = List::with_capacity(n_out)
+        for _ in 0..n_out:
+            outs.push(if any: 1 else: 0)
+        self.fn_deps(&words, &outs)
+
+    ## A dependency map's input and result lifetimes; `.None` for
+    ## `NO_DEPS`.
+    pub fn deps_of(&self, d: u32) -> (List[u32], List[u32])?:
+        if d == NO_DEPS:
+            return .None
+        n := self.rec(d, 0)
+        m := self.rec(d, 1)
+        .Some((self.rec_words(d, 2, 2 + n), self.rec_words(d, 2 + n, 2 + n + m)))
+
+    ## The dependency map of the function type `t`, when it lines up with
+    ## the type's reference slots. An open map whose result has slots reads
+    ## as its instance (`Types::fn_ty_deps`).
+    pub fn fn_ty_deps(&mut self, t: u32) -> (List[u32], List[u32])?:
+        let .Fn(params, result, _, _, _, deps) = self.get(t) else:
+            return .None
+        let .Some((ins, outs)) = self.deps_of(deps) else:
+            return .None
+        let n_in: usize = 0
+        for k in 0..self.list_len(params):
+            n_in += self.ref_slots(self.list_at(params, k))
+        n_out := self.ref_slots(result)
+        if outs.is_empty() && n_out > 0 && ins.len() == n_in:
+            d := self.fn_deps_instance(&ins, n_in, n_out)
+            return self.deps_of(d)
+        if ins.len() == n_in && outs.len() == n_out: .Some((ins, outs)) else: .None
+
+    ## Interns a type: in the local tier when it holds an inference
+    ## variable, else in the global tier (§3.4). A function type whose
+    ## inputs tuple is a tuple type takes its one-parameter-per-element
+    ## form, and an open map whose result has reference slots, once the
+    ## inputs hold no hole, takes its instance.
+    pub fn intern_ty(&mut self, t: &TyData) -> u32:
+        match t:
+            .Fn(params, result, row, suspends, inputs, deps) =>
+                if inputs == TUPLE && self.list_len(params) == 1:
+                    match self.get(self.list_at(params, 0)):
+                        .Adt(.Product(rest), members) =>
+                            form := if rest: REST else: FIXED
+                            return self.intern_ty(&.Fn(members, result, row, suspends, form, deps))
+                        _ => pass
+                match self.deps_of(deps):
+                    .Some((ins, outs)) =>
+                        if outs.is_empty() && self.ref_slots(result) > 0:
+                            ps := self.list_items(params)
+                            if !self.holds_hole(&ps):
+                                let n_in: usize = 0
+                                for p in &ps:
+                                    n_in += self.ref_slots(*p)
+                                n_out := self.ref_slots(result)
+                                instance := self.fn_deps_instance(&ins, n_in, n_out)
+                                return self.intern_ty(
+                                    &.Fn(params, result, row, suspends, inputs, instance),
+                                )
+                    .None => pass
+            _ => pass
+        let tag: u8 = 0
+        let data: u32 = 0
+        let meta: u32 = 0
+        let mut head: List[u32] = []
+        match t:
+            .Prim(p) =>
+                tag = T_PRIM
+                data = u32(p)
+            .Never => tag = T_NEVER
+            .Poison =>
+                tag = T_POISON
+                meta = HAS_POISON
+            .Adt(id, args) =>
+                meta = meta_level(self.meta_of(args))
+                match id:
+                    .Declared(def) =>
+                        tag = T_DECLARED
+                        head = [def, args]
+                    .Sum =>
+                        tag = T_SUM
+                        data = args
+                    .Product(rest) =>
+                        tag = if rest: T_REST_PRODUCT else: T_PRODUCT
+                        data = args
+            .Fn(params, result, row, suspends, inputs, deps) =>
+                tag = T_FN
+                joined := meta_join(
+                    meta_join(self.meta_of(params), self.meta_of(result)),
+                    self.meta_of(row),
+                )
+                meta = HAS_FN | meta_level(joined)
+                head = [params, result, row, inputs_word(inputs, suspends), deps]
+            .TraitValue(def, args, bindings) =>
+                tag = T_TRAIT_VALUE
+                let m = self.meta_of(args)
+                for (_, b) in bindings:
+                    m = meta_join(m, self.meta_of(b))
+                meta = meta_level(m)
+                sorted := bindings.sorted_by_key(fn(b): b._0)
+                head = [def, args, u32(sorted.len())]
+                for (d, b) in &sorted:
+                    head.push(d)
+                    head.push(b)
+            .Opaque(owner, site, borrows, args, bound) =>
+                tag = T_OPAQUE
+                joined := meta_join(self.meta_of(args), self.meta_of(bound))
+                meta = HAS_OPAQUE | (if borrows: HAS_REF else: 0) | meta_level(joined)
+                head = [owner, site, args, bound, if borrows: 1 else: 0]
+            .Closure(item, sub, args, sig, captures, writes) =>
+                tag = T_CLOSURE
+                joined := meta_join(
+                    meta_join(self.meta_of(args), self.meta_of(sig)),
+                    self.meta_of(captures),
+                )
+                meta = HAS_FN | meta_level(joined)
+                head = [item, sub, args, sig, captures, if writes: 1 else: 0]
+            .Param(owner, index) =>
+                tag = T_PARAM
+                meta = HAS_PARAM
+                head = [owner, u32(index)]
+            .Const(value) =>
+                tag = T_CONST
+                bits := value.bits()
+                head = [u32(value.prim()), u32(bits & 0xFFFFFFFF), u32(bits >> 32)]
+            .Assoc(assoc, trait_def, self_ty, args) =>
+                tag = T_ASSOC
+                meta = HAS_ASSOC | meta_level(meta_join(self.meta_of(self_ty), self.meta_of(args)))
+                head = [assoc, trait_def, self_ty, args]
+            .Ref(inner, mutable, counted) =>
+                tag = if counted:
+                    (if mutable: T_CREF_MUT else: T_CREF)
+                else:
+                    (if mutable: T_REF_MUT else: T_REF)
+                data = inner
+                meta = HAS_REF | meta_level(self.meta_of(inner))
+            .Infer(v) =>
+                tag = T_INFER
+                data = v
+                meta = HAS_INFER
+            .Canon(i) =>
+                tag = T_CANON
+                data = i
+                meta = HAS_CANON
+            .Row(r) =>
+                tag = T_ROW_TY
+                data = r
+                meta = meta_level(self.meta_of(r))
+            .Context(r) =>
+                tag = T_CONTEXT
+                data = r
+                meta = meta_level(self.meta_of(r))
+        slot_word := self.slots_of_data(t)
+        self.intern(tag, data, &head, &[], meta, slot_word)
+
+    ## The `slots` of a type built from `t`'s parts, from their own words:
+    ## one read per part, so each distinct type is counted once, when it is
+    ## interned, and a doubled type costs its distinct nodes, not its paths
+    ## (#2024).
+    fn slots_of_data(&self, t: &TyData) -> u64:
+        match t:
+            .Ref(inner, _, counted) =>
+                s := self.slots_of(inner)
+                slots(slots_refs(s).saturating_add(if counted: 0 else: 1), slots_written(s))
+            .Opaque(_, _, borrows, _, _) =>
+                slots(if borrows: 1 else: 0, 0)
+            .Closure(_, _, _, sig, _, _) => self.slots_of(sig)
+            .Adt(.Sum, args) => slots(slots_refs(self.slots_of(args)), 0)
+            .Adt(_, args) => self.slots_of(args)
+            .TraitValue(_, args, _) => self.slots_of(args)
+            .Fn(params, result, _, _, _, _) =>
+                parts := slots_plus(self.slots_of(params), self.slots_of(result))
+                slots(0, slots_written(parts).saturating_add(slots_refs(parts)))
+            _ => 0
+
+    ## The inputs tuple of a function type with these `params`
+    ## (`fn.type.ctor.inputs`).
+    pub fn inputs_tuple(&mut self, params: u32, inputs: u8) -> u32:
+        n := self.list_len(params)
+        if inputs == TUPLE && n == 1:
+            return self.list_at(params, 0)
+        if inputs == REST && n > 0:
+            return self.intern_ty(&.Adt(.Product(true), params))
+        self.product(params, NONE)
+
+    ## An anonymous product of `elems`, with a rest member `rest` unless it
+    ## is `NONE`.
+    pub fn product(&mut self, elems: u32, rest: u32) -> u32:
+        if rest == NONE:
+            return self.intern_ty(&.Adt(.Product(false), elems))
+        let mut parts = self.list_items(elems)
+        parts.push(rest)
+        args := self.list(&parts)
+        self.intern_ty(&.Adt(.Product(true), args))
+
+    ## A product's fixed members and its rest member (`NONE` without one);
+    ## `.None` when `t` is no product, or a rest product with no member.
+    pub fn product_parts(&self, t: u32) -> (List[u32], u32)?:
+        tag := self.tag_of(t)
+        if tag == T_PRODUCT:
+            return .Some((self.list_items(self.data_of(t)), NONE))
+        if tag == T_REST_PRODUCT:
+            let mut items = self.list_items(self.data_of(t))
+            let .Some(last) = items.pop() else:
+                return .None
+            return .Some((items, last))
+        .None
+
+    ## A declared ADT's definition and arguments.
+    pub fn adt(&self, t: u32) -> (u32, u32)?:
+        if self.tag_of(t) != T_DECLARED:
+            return .None
+        def := self.rec(t, 0)
+        if def == NONE: .None else: .Some((def, self.rec(t, 1)))
+
+    ## The definition and arguments of a type already checked as an ADT.
+    pub fn adt_parts(&self, t: u32) -> (u32, u32):
+        (self.rec(t, 0), self.rec(t, 1))
+
+    ## The referent of a type already checked as a reference.
+    pub fn ref_inner(&self, t: u32) -> u32:
+        self.data_of(t)
+
+    ## `T` when `t` is `def[T]`: the payload of `Option[T]`.
+    pub fn sole_arg(&self, t: u32, def: u32) -> u32?:
+        let .Some((d, args)) = self.adt(t) else:
+            return .None
+        if d == def && self.list_len(args) == 1: .Some(self.list_at(args, 0)) else: .None
+
+    ## `def[arg]`: `Option[T]` for `T?` (`types.option.sugar`).
+    pub fn applied(&mut self, def: u32, arg: u32) -> u32:
+        args := self.list(&[arg])
+        self.intern_ty(&.Adt(.Declared(def), args))
+
+    ## A trait value's trait and arguments.
+    pub fn trait_value(&self, t: u32) -> (u32, u32)?:
+        if self.tag_of(t) != T_TRAIT_VALUE:
+            return .None
+        .Some((self.rec(t, 0), self.rec(t, 1)))
+
+    ## The trait and arguments of a type its producer made a trait value.
+    pub fn trait_value_parts(&self, t: u32) -> (u32, u32):
+        (self.rec(t, 0), self.rec(t, 1))
+
+    ## A trait value's associated bindings, sorted by definition id.
+    pub fn trait_value_bindings(&self, t: u32) -> List[(u32, u32)]?:
+        if self.tag_of(t) != T_TRAIT_VALUE:
+            return .None
+        n := self.rec(t, 2)
+        let mut out: List[(u32, u32)] = List::with_capacity(usize(n))
+        for k in 0..n:
+            out.push((self.rec(t, 3 + 2 * k), self.rec(t, 4 + 2 * k)))
+        .Some(out)
+
+    ## One associated binding of a trait value, by binary search over its
+    ## sorted bindings: O(log bindings).
+    pub fn trait_value_binding(&self, t: u32, name: u32) -> u32?:
+        if self.tag_of(t) != T_TRAIT_VALUE:
+            return .None
+        let lo: u32 = 0
+        let hi = self.rec(t, 2)
+        while lo < hi:
+            mid := lo + (hi - lo) / 2
+            d := self.rec(t, 3 + 2 * mid)
+            if d < name:
+                lo = mid + 1
+            else if d > name:
+                hi = mid
+            else:
+                return .Some(self.rec(t, 4 + 2 * mid))
+        .None
+
+    ## Decodes a type (`docs/compiler/data-structures.md` §3.4).
+    pub fn get(&self, t: u32) -> TyData:
+        tag := self.tag_of(t)
+        d := self.data_of(t)
+        match tag:
+            0 => .Prim(u8(d))
+            1 => .Never
+            2 => .Poison
+            3 => .Adt(.Declared(self.rec(t, 0)), self.rec(t, 1))
+            4 => .Adt(.Sum, d)
+            5 => .Adt(.Product(false), d)
+            6 => .Adt(.Product(true), d)
+            7 =>
+                .Fn(
+                    self.rec(t, 0),
+                    self.rec(t, 1),
+                    self.rec(t, 2),
+                    self.rec(t, 3) & 1 != 0,
+                    inputs_from_bits(self.rec(t, 3)),
+                    self.rec(t, 4),
+                )
+            8 =>
+                n := self.rec(t, 2)
+                let mut bindings: List[(u32, u32)] = List::with_capacity(usize(n))
+                for k in 0..n:
+                    bindings.push((self.rec(t, 3 + 2 * k), self.rec(t, 4 + 2 * k)))
+                .TraitValue(self.rec(t, 0), self.rec(t, 1), bindings)
+            9 =>
+                .Opaque(
+                    self.rec(t, 0),
+                    self.rec(t, 1),
+                    self.rec(t, 4) != 0,
+                    self.rec(t, 2),
+                    self.rec(t, 3),
+                )
+            10 =>
+                .Closure(
+                    self.rec(t, 0),
+                    self.rec(t, 1),
+                    self.rec(t, 2),
+                    self.rec(t, 3),
+                    self.rec(t, 4),
+                    self.rec(t, 5) != 0,
+                )
+            11 => .Param(self.rec(t, 0), u16(self.rec(t, 1) & 0xFFFF))
+            12 => .Assoc(self.rec(t, 0), self.rec(t, 1), self.rec(t, 2), self.rec(t, 3))
+            13 => .Ref(d, false, false)
+            14 => .Ref(d, true, false)
+            15 => .Ref(d, false, true)
+            16 => .Ref(d, true, true)
+            17 => .Infer(d)
+            18 => .Canon(d)
+            21 => .Row(d)
+            22 => .Context(d)
+            23 =>
+                .Const(
+                    const_from_bits(
+                        u8(self.rec(t, 0)),
+                        u64(self.rec(t, 1)) | (u64(self.rec(t, 2)) << 32),
+                    ),
+                )
+            _ => panic("not a type index")
+
+    pub fn has_infer(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_INFER != 0
+
+    pub fn has_poison(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_POISON != 0
+
+    pub fn has_param(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_PARAM != 0
+
+    pub fn has_assoc(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_ASSOC != 0
+
+    ## Whether `t` holds a canonical placeholder.
+    pub fn has_canon(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_CANON != 0
+
+    ## Whether `t` holds a reference type of either kind, or an opaque type
+    ## that borrows.
+    pub fn has_ref(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_REF != 0
+
+    pub fn has_opaque(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_OPAQUE != 0
+
+    ## Whether `t` holds a function type.
+    pub fn has_fn(&self, t: u32) -> bool:
+        self.meta_of(t) & HAS_FN != 0
+
+    ## Type constructors on the longest path from `t` down to a leaf, read
+    ## from its meta word: no walk.
+    pub fn depth(&self, t: u32) -> u32:
+        meta_depth(self.meta_of(t))
+
+    ## The local reference slots of `t` (`Types::ref_slots`): each `&T` and
+    ## `&mut T` outside function types, through counted references, and
+    ## each opaque type that borrows, in pre-order.
+    pub fn ref_slots(&self, t: u32) -> usize:
+        usize(slots_refs(self.slots_of(t)))
+
+    ## The reference slots of every function type in `t`
+    ## (`Types::fn_written_slots`).
+    pub fn fn_written_slots(&self, t: u32) -> usize:
+        usize(slots_written(self.slots_of(t)))
+
+    ## `t`, or a closure type's signature: the function type a value of
+    ## `t` is called as (`fn.closure.own-type`).
+    pub fn fn_view(&self, t: u32) -> u32:
+        match self.get(t):
+            .Closure(_, _, _, sig, _, _) => sig
+            _ => t
+
+    ## Appends `t`'s child types to `out` in written order, with a row's
+    ## keys in the row's place (`Types::children`). A leaf appends nothing.
+    pub fn children(&self, t: u32, out: &mut List[u32]) -> void:
+        match self.get(t):
+            .Adt(_, args) => self.push_items(args, out)
+            .Opaque(_, _, _, args, bound) =>
+                self.push_items(args, out)
+                out.push(bound)
+            .Closure(_, _, args, sig, captures, _) =>
+                self.push_items(args, out)
+                out.push(sig)
+                self.push_items(captures, out)
+            .Ref(inner, _, _) => out.push(inner)
+            .Fn(params, result, row, _, _, _) =>
+                self.push_items(params, out)
+                out.push(result)
+                for k in &self.row_data(row).keys:
+                    out.push(*k)
+            .Row(row) =>
+                for k in &self.row_data(row).keys:
+                    out.push(*k)
+            .Context(row) =>
+                for k in &self.row_data(row).keys:
+                    out.push(*k)
+            .TraitValue(_, args, bindings) =>
+                self.push_items(args, out)
+                for (_, b) in &bindings:
+                    out.push(b)
+            .Assoc(_, _, self_ty, args) =>
+                out.push(self_ty)
+                self.push_items(args, out)
+            _ => pass
+
+    fn push_items(&self, l: u32, out: &mut List[u32]) -> void:
+        for k in 0..self.list_len(l):
+            out.push(self.list_at(l, k))
+
+    ## Whether one of `ts` holds a type hole (a type parameter, an inference
+    ## variable, a projection) outside a function type.
+    pub fn holds_hole(&self, ts: &List[u32]) -> bool:
+        let mut found: List[u32] = []
+        self.holes(ts, &mut found)
+        !found.is_empty()
+
+    ## Appends the distinct type holes `ts` hold outside a function type,
+    ## where [`Pool.ref_slots`] counts slots (`Types::holes`). Cost: one
+    ## visit of each distinct part, skipping parts that hold no hole; the
+    ## walk is an explicit stack.
+    pub fn holes(&self, ts: &List[u32], out: &mut List[u32]) -> void:
+        let mut stack = ts.clone()
+        let mut seen: Map[u32, bool] = {}
+        while !stack.is_empty():
+            t := stack.pop().unwrap()
+            if !self.has_param(t) && !self.has_infer(t):
+                continue
+            if seen.contains_key(&t):
+                continue
+            seen[t] = true
+            match self.get(t):
+                .Param(_, _) => push_new(out, t)
+                .Infer(_) => push_new(out, t)
+                .Assoc(_, _, _, _) => push_new(out, t)
+                .Fn(_, _, _, _, _, _) => pass
+                _ => self.children(t, &mut stack)
+
+    ## The reference type to `inner`, mutable or not, counted or local.
+    pub fn reference(&mut self, inner: u32, mutable: bool, counted: bool) -> u32:
+        self.intern_ty(&.Ref(inner, mutable, counted))
+
+    ## The trait value of `def` with no arguments and no bindings.
+    pub fn bare_trait(&mut self, def: u32) -> u32:
+        self.intern_ty(&.TraitValue(def, EMPTY_LIST, []))
+
+    ## Generic parameter `index` of `owner`: a row parameter, as a row,
+    ## when `row`, else a type parameter.
+    pub fn generic_param(&mut self, owner: u32, index: u16, row: bool) -> u32:
+        if row:
+            r := self.row(&RowData { keys: [], params: [RowParam { owner, index }] })
+            return self.intern_ty(&.Row(r))
+        self.intern_ty(&.Param(owner, index))
+
+    ## The function type `f` with `lead` before its parameters and, with
+    ## `to`, another result and suspension; `.None` when `f` is no function.
+    pub fn fn_led(&mut self, f: u32, lead: u32, to: (u32, bool)?) -> u32?:
+        let .Fn(params, result, row, suspends, inputs, deps) = self.get(f) else:
+            return .None
+        let (r, s) = to.unwrap_or((result, suspends))
+        let mut ps: List[u32] = [lead]
+        for k in 0..self.list_len(params):
+            ps.push(self.list_at(params, k))
+        led := self.list(&ps)
+        .Some(self.intern_ty(&.Fn(led, r, row, s, inputs, deps)))
+
+    ## The sum of the reference slots of `ts`.
+    fn slots_sum(&self, ts: &List[u32]) -> usize:
+        let n: usize = 0
+        for t in ts:
+            n += self.ref_slots(*t)
+        n
+
+    ## Whether `t` is a type hole: a type parameter, an inference variable
+    ## or a projection.
+    fn is_hole(&self, t: u32) -> bool:
+        tag := self.tag_of(t)
+        tag == T_PARAM || tag == T_INFER || tag == T_ASSOC
+
+    ## Rebuilds `t` from its children mapped through `m`, each part in
+    ## written order, a function type's parameters and result before its
+    ## row, and a closure's arguments before its signature and captures
+    ## (`Types::map_children`). A leaf comes back as it is; after a map
+    ## fails ([`TyMap.failed`]) nothing is interned and `t` comes back.
+    ## Every walk that rebuilds a type shares this one map. Cost: one call
+    ## per child and one intern.
+    pub fn map_children[M < TyMap](&mut self, t: u32, m: &mut M) -> u32:
+        let data: TyData = match self.get(t):
+            .Adt(id, args) => .Adt(id, self.map_list(args, m))
+            .Opaque(owner, site, borrows, args, bound) =>
+                a := self.map_list(args, m)
+                b := m.ty(self, bound)
+                .Opaque(owner, site, borrows, a, b)
+            .Closure(item, sub, args, sig, captures, writes) =>
+                a := self.map_list(args, m)
+                s := m.ty(self, sig)
+                c := self.map_list(captures, m)
+                .Closure(item, sub, a, s, c, writes)
+            .Ref(inner, mutable, counted) =>
+                i := m.ty(self, inner)
+                .Ref(i, mutable, counted)
+            .Fn(params, result, row, suspends, inputs, deps) =>
+                ps := self.map_list(params, m)
+                r := m.ty(self, result)
+                let d = deps
+                if !m.keeps_deps():
+                    before := self.list_items(params)
+                    after := self.list_items(ps)
+                    d = self.instance_deps(&before, result, deps, &after, r)
+                w := m.row(self, row)
+                .Fn(ps, r, w, suspends, inputs, d)
+            .Row(r) =>
+                w := m.row(self, r)
+                .Row(w)
+            .Context(r) =>
+                w := m.row(self, r)
+                .Context(w)
+            .TraitValue(def, args, bindings) =>
+                a := self.map_list(args, m)
+                let mut bs: List[(u32, u32)] = List::with_capacity(bindings.len())
+                for (d, b) in &bindings:
+                    bs.push((d, m.ty(self, b)))
+                .TraitValue(def, a, bs)
+            .Assoc(assoc, trait_def, self_ty, args) =>
+                s := m.ty(self, self_ty)
+                a := self.map_list(args, m)
+                .Assoc(assoc, trait_def, s, a)
+            _ => return t
+        if m.failed():
+            return t
+        self.intern_ty(&data)
+
+    # A list's items mapped through `m`, in order; the list itself after
+    # the map failed.
+    fn map_list[M < TyMap](&mut self, l: u32, m: &mut M) -> u32:
+        n := self.list_len(l)
+        let mut items: List[u32] = List::with_capacity(n)
+        for k in 0..n:
+            x := self.list_at(l, k)
+            items.push(m.ty(self, x))
+        if m.failed(): l else: self.list(&items)
+
+    ## The map of a function type rebuilt from one with parameters `gp`,
+    ## result `gr` and map `gd` by replacing type holes in it, now with
+    ## parameters `ip` and result `ir` (`Types::instance_deps`,
+    ## `fn.type.lifetime.result.param.position`). A reference slot a hole's
+    ## replacement adds carries the caller's lifetime at that position of
+    ## the replacement, so each (hole, position) has its own; where the
+    ## result holds a hole and the inputs another one, or the inputs write
+    ## a lifetime under an open map, every slot the holes add shares the
+    ## call's one lifetime. While the inputs hold a hole the map stays
+    ## open. `gd` when nothing was added, or the two do not line up. Cost:
+    ## one walk of each type, which does not enter the function types
+    ## inside it.
+    fn instance_deps(&mut self, gp: &List[u32], gr: u32, gd: u32, ip: &List[u32], ir: u32) -> u32:
+        g_in := self.slots_sum(gp)
+        g_out := self.ref_slots(gr)
+        result_slots := self.has_ref(ir)
+        let open: List[u32] = match self.deps_of(gd):
+            .Some((i, o)) =>
+                if o.is_empty() && i.len() == g_in: i else: []
+            .None => []
+        g_open := !open.is_empty()
+        unchanged := (
+            (
+                self.slots_sum(ip) == g_in
+                || (!result_slots && !self.has_param(ir) && !self.has_infer(ir))
+            )
+            && (!result_slots || self.ref_slots(ir) == g_out)
+            && !(g_open && result_slots && !self.holds_hole(ip))
+        )
+        if unchanged || gp.len() != ip.len():
+            return gd
+        let mut ins: List[Origin] = []
+        let at: usize = 0
+        for k in 0..gp.len():
+            match self.slot_origins(gp[k], ip[k], at, &mut ins):
+                .Some(next) => at = next
+                .None => return gd
+        let mut g_ins: List[u32] = []
+        let mut g_outs: List[u32] = []
+        match self.deps_of(gd):
+            .Some((i, o)) =>
+                if i.len() == g_in && o.len() == g_out && !o.is_empty():
+                    g_ins = i
+                    g_outs = o
+            .None => pass
+        let joined = g_open
+        if !joined:
+            let mut outs_h: List[u32] = []
+            let mut ins_h: List[u32] = []
+            self.holes(&[gr], &mut outs_h)
+            self.holes(gp, &mut ins_h)
+            for h in &outs_h:
+                for g in &ins_h:
+                    if *g != *h:
+                        joined = true
+        let mut marks: List[bool] = List::with_capacity(ins.len())
+        let any_mark = false
+        for o in &ins:
+            shared := match o:
+                .Slot(k) => k < open.len() && open[k] == 1
+                .Hole(_, _) => joined
+            marks.push(shared)
+            if shared:
+                any_mark = true
+        if !result_slots:
+            return if any_mark: self.fn_deps_open(&marks) else: gd
+        let mut outs: List[Origin] = []
+        if self.slot_origins(gr, ir, 0, &mut outs).is_none():
+            return gd
+        if joined && g_outs.is_empty() && any_mark && self.holds_hole(ip):
+            return self.fn_deps_open(&marks)
+        hole := 1u32 << 30
+        let mut holes: Map[(u32, u32), u32] = {}
+        let fresh = hole
+        let mut in_words: List[u32] = List::with_capacity(ins.len())
+        for k in 0..ins.len():
+            if marks[k]:
+                in_words.push(hole)
+                continue
+            match ins[k]:
+                .Slot(j) =>
+                    if j < g_ins.len():
+                        in_words.push(g_ins[j])
+                    else:
+                        fresh = fresh.saturating_add(1)
+                        in_words.push(fresh)
+                .Hole(h, n) =>
+                    match holes.get(&(h, n)):
+                        .Some(w) => in_words.push(*w)
+                        .None =>
+                            fresh = fresh.saturating_add(1)
+                            holes[(h, n)] = fresh
+                            in_words.push(fresh)
+        let mut out_words: List[u32] = List::with_capacity(outs.len())
+        for o in &outs:
+            w := match o:
+                .Slot(j) =>
+                    if g_open: hole else if j < g_outs.len(): g_outs[j] else: 0
+                .Hole(h, n) =>
+                    if joined:
+                        hole
+                    else:
+                        match holes.get(&(h, n)):
+                            .Some(x) => *x
+                            .None => 0
+            out_words.push(w)
+        self.fn_deps(&in_words, &out_words)
+
+    ## Appends the origin of each reference slot of `i`, an instance of `g`,
+    ## in [`Pool.ref_slots`] order, numbering `g`'s own slots from `at`
+    ## (`Types::slot_origins`): the next number, or `.None` when the two do
+    ## not line up. An explicit stack, popped in written order.
+    fn slot_origins(&self, g0: u32, i0: u32, at0: usize, out: &mut List[Origin]) -> usize?:
+        let at = at0
+        let mut stack: List[(u32, u32, u32)] = [(g0, i0, 0)]
+        while true:
+            let .Some((g, i, depth)) = stack.pop() else:
+                break
+            if depth > TYPE_DEPTH:
+                return .None
+            if g == i:
+                n := self.ref_slots(g)
+                for k in at..at + n:
+                    out.push(.Slot(k))
+                at += n
+                continue
+            if !self.has_ref(i) && !self.has_ref(g):
+                continue
+            d := depth + 1
+            if self.is_hole(g) && self.ref_slots(g) == 0:
+                for m in 0..self.ref_slots(i):
+                    out.push(.Hole(g, u32(m)))
+                continue
+            match (self.get(g), self.get(i)):
+                (.Ref(a, _, ca), .Ref(b, _, cb)) =>
+                    if ca != cb:
+                        return .None
+                    if !ca:
+                        out.push(.Slot(at))
+                        at += 1
+                    stack.push((a, b, d))
+                # A function type inside has no slot of the outer one.
+                (.Fn(_, _, _, _, _, _), .Fn(_, _, _, _, _, _)) => pass
+                (.Adt(x, a), .Adt(y, b)) =>
+                    if x != y || x == AdtId.Sum || !self.push_pairs(&mut stack, a, b, d):
+                        return .None
+                (.TraitValue(x, a, _), .TraitValue(y, b, _)) =>
+                    if x != y || !self.push_pairs(&mut stack, a, b, d):
+                        return .None
+                _ => return .None
+        .Some(at)
+
+    # Pushes the pairs of two lists' items, last first, so they pop in
+    # order; false when the lengths differ.
+    fn push_pairs(&self, stack: &mut List[(u32, u32, u32)], a: u32, b: u32, d: u32) -> bool:
+        n := self.list_len(a)
+        if n != self.list_len(b):
+            return false
+        let k = n
+        while k > 0:
+            k -= 1
+            stack.push((self.list_at(a, k), self.list_at(b, k), d))
+        true
+
+    ## The (result hole, input hole) pairs of a function value of type
+    ## `inst`, an instance of a function type with parameters `gp` and
+    ## result `gr` (`Types::fn_hole_flows`, `ref.generic.call.function`):
+    ## a result slot a hole of `gr` adds depends, by `inst`'s map, on an
+    ## input slot a hole of `gp` adds at another (hole, position). `.None`
+    ## when the two do not line up or `inst` has no map that lines up with
+    ## its slots. Cost: one walk of each type and one probe per slot.
+    pub fn fn_hole_flows(&mut self, gp: &List[u32], gr: u32, inst: u32) -> List[(u32, u32)]?:
+        f := self.fn_view(inst)
+        let .Fn(params, result, _, _, _, _) = self.get(f) else:
+            return .None
+        ip := self.list_items(params)
+        if gp.len() != ip.len():
+            return .None
+        let mut ins: List[Origin] = []
+        let mut outs: List[Origin] = []
+        let at: usize = 0
+        for k in 0..gp.len():
+            match self.slot_origins(gp[k], ip[k], at, &mut ins):
+                .Some(next) => at = next
+                .None => return .None
+        if self.slot_origins(gr, result, 0, &mut outs).is_none():
+            return .None
+        let mut pairs: List[(u32, u32)] = []
+        if outs.is_empty():
+            return .Some(pairs)
+        let (in_words, out_words) = self.fn_ty_deps(f)?
+        if in_words.len() != ins.len() || out_words.len() != outs.len():
+            return .None
+        let mut by_word: Map[u32, List[(u32, u32)]] = {}
+        for k in 0..ins.len():
+            match ins[k]:
+                .Hole(h, m) =>
+                    w := in_words[k]
+                    if !by_word.contains_key(&w):
+                        by_word[w] = []
+                    by_word[&w].push((h, m))
+                .Slot(_) => pass
+        for k in 0..outs.len():
+            let .Hole(q, n) = outs[k] else:
+                continue
+            let .Some(from) = by_word.get(&out_words[k]) else:
+                continue
+            for (p, m) in from:
+                if (p != q || m != n) && !pairs.contains(&(q, p)):
+                    pairs.push((q, p))
+        .Some(pairs)
+
+    ## The map a closure checked against an expected function type takes
+    ## (`Types::fn_deps_expected`, `fn.type.lifetime.result.param`): the
+    ## expected type's map `want`, over parameters `want_params` and result
+    ## `want_result`, rebuilt for the closure's `params` and `result`; when
+    ## it is still open, the instance interning gives it. `.None` where
+    ## `want` already gives the result its slots, where the result has
+    ## none, and where the two do not line up.
+    pub fn fn_deps_expected(
+        &mut self,
+        want_params: &List[u32],
+        want_result: u32,
+        want: u32,
+        params: &List[u32],
+        result: u32,
+    ) -> u32?:
+        n_out := self.ref_slots(result)
+        given := match self.deps_of(want):
+            .Some((_, outs)) => !outs.is_empty()
+            .None => false
+        if given || n_out == 0:
+            return .None
+        d := self.instance_deps(want_params, want_result, want, params, result)
+        let (ins, outs) = self.deps_of(d)?
+        if outs.is_empty():
+            return .Some(self.fn_deps_instance(&ins, self.slots_sum(params), n_out))
+        .Some(d)
+
+    ## Whether `t` names `Self` of `trait_def` (its parameter 0), outside
+    ## the base of an associated-type projection (`Types::names_trait_self`).
+    ## Each distinct parameter-holding node is visited once, on an explicit
+    ## stack.
+    pub fn names_trait_self(&mut self, t: u32, trait_def: u32) -> bool:
+        if !self.has_param(t):
+            return false
+        let mut seen: Map[u32, bool] = {}
+        let mut stack: List[u32] = [t]
+        let mut kids: List[u32] = []
+        while true:
+            let .Some(u) = stack.pop() else:
+                break
+            if !self.has_param(u) || seen.contains_key(&u):
+                continue
+            seen[u] = true
+            self.work += 1
+            kids.clear()
+            match self.get(u):
+                .Param(owner, index) =>
+                    if owner == trait_def && index == 0:
+                        return true
+                    continue
+                .Assoc(_, _, self_ty, args) =>
+                    if self.is_trait_self(self_ty, trait_def):
+                        self.push_items(args, &mut kids)
+                    else:
+                        self.children(u, &mut kids)
+                _ => self.children(u, &mut kids)
+            let k = kids.len()
+            while k > 0:
+                k -= 1
+                stack.push(kids[k])
+        false
+
+    fn is_trait_self(&self, t: u32, trait_def: u32) -> bool:
+        match self.get(t):
+            .Param(owner, index) => owner == trait_def && index == 0
+            _ => false
+
+    ## [`Pool.names_trait_self`] over a row's keys.
+    pub fn row_names_trait_self(&mut self, r: u32, trait_def: u32) -> bool:
+        for k in &self.row_data(r).keys:
+            if self.names_trait_self(*k, trait_def):
+                return true
+        false
+
+    ## `t` with its function types' dependency maps erased
+    ## (`Types::erase_fn_deps`): only a type that holds both a function type
+    ## and a reference is walked, each distinct part once; every reference
+    ## type stays, its kind included (`ref.type.kind-distinct`).
+    pub fn erase_fn_deps(&mut self, t: u32) -> u32:
+        self.erase(t, false)
+
+    ## [`Pool.erase_fn_deps`] over a list.
+    pub fn erase_fn_deps_list(&mut self, l: u32) -> u32:
+        if !erase_holds(false, self.meta_of(l)):
+            return l
+        let mut memo: Map[u32, u32] = {}
+        self.erase_list_in(false, l, &mut memo)
+
+    ## `t` with every counted reference made local, permission kept, and its
+    ## dependency maps erased (`Types::erase_ref_kinds`, `ref.convert.lend`):
+    ## only a type with a reference is walked, each distinct part once.
+    pub fn erase_ref_kinds(&mut self, t: u32) -> u32:
+        self.erase(t, true)
+
+    fn erase(&mut self, t: u32, kinds: bool) -> u32:
+        if !erase_holds(kinds, self.meta_of(t)):
+            return t
+        let mut memo: Map[u32, u32] = {}
+        self.erase_in(kinds, t, &mut memo)
+
+    fn erase_list_in(&mut self, kinds: bool, l: u32, memo: &mut Map[u32, u32]) -> u32:
+        if !erase_holds(kinds, self.meta_of(l)):
+            return l
+        n := self.list_len(l)
+        let mut items: List[u32] = List::with_capacity(n)
+        for k in 0..n:
+            e := self.list_at(l, k)
+            items.push(self.erase_in(kinds, e, memo))
+        self.list(&items)
+
+    # The erased `t`, each distinct part rebuilt once after its children,
+    # on an explicit stack (`Erase::ty_in`).
+    fn erase_in(&mut self, kinds: bool, t: u32, memo: &mut Map[u32, u32]) -> u32:
+        if !erase_holds(kinds, self.meta_of(t)):
+            return t
+        match memo.get(&t):
+            .Some(r) => return *r
+            .None => pass
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        let mut kids: List[u32] = []
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if !erase_holds(kinds, self.meta_of(u)) || memo.contains_key(&u):
+                continue
+            if !ready:
+                stack.push((u, true))
+                kids.clear()
+                self.children(u, &mut kids)
+                let k = kids.len()
+                while k > 0:
+                    k -= 1
+                    stack.push((kids[k], false))
+                continue
+            self.work += 1
+            let data: TyData = match self.get(u):
+                .Ref(inner, mutable, counted) =>
+                    .Ref(mapped(memo, inner), mutable, counted && !kinds)
+                .Adt(id, args) => .Adt(id, self.mapped_list(memo, args))
+                .Opaque(owner, site, borrows, args, bound) =>
+                    .Opaque(owner, site, borrows, self.mapped_list(memo, args), mapped(memo, bound))
+                .Closure(item, sub, args, sig, captures, writes) =>
+                    a := self.mapped_list(memo, args)
+                    c := self.mapped_list(memo, captures)
+                    .Closure(item, sub, a, mapped(memo, sig), c, writes)
+                .Fn(params, result, row, suspends, inputs, _) =>
+                    ps := self.mapped_list(memo, params)
+                    w := self.erase_row(kinds, memo, row)
+                    .Fn(ps, mapped(memo, result), w, suspends, inputs, NO_DEPS)
+                .Row(r) => .Row(self.erase_row(kinds, memo, r))
+                .Context(r) => .Context(self.erase_row(kinds, memo, r))
+                .TraitValue(def, args, bindings) =>
+                    a := self.mapped_list(memo, args)
+                    let mut bs: List[(u32, u32)] = List::with_capacity(bindings.len())
+                    for (d, b) in &bindings:
+                        bs.push((d, mapped(memo, b)))
+                    .TraitValue(def, a, bs)
+                .Assoc(assoc, trait_def, self_ty, args) =>
+                    .Assoc(assoc, trait_def, mapped(memo, self_ty), self.mapped_list(memo, args))
+                _ => continue
+            out := self.intern_ty(&data)
+            memo[u] = out
+        mapped(memo, t)
+
+    # A list with each item replaced by its `memo` entry.
+    fn mapped_list(&mut self, memo: &Map[u32, u32], l: u32) -> u32:
+        n := self.list_len(l)
+        let mut items: List[u32] = List::with_capacity(n)
+        for k in 0..n:
+            items.push(mapped(memo, self.list_at(l, k)))
+        self.list(&items)
+
+    fn erase_row(&mut self, kinds: bool, memo: &Map[u32, u32], r: u32) -> u32:
+        if !erase_holds(kinds, self.meta_of(r)):
+            return r
+        d := self.row_data(r)
+        let mut keys: List[u32] = List::with_capacity(d.keys.len())
+        for k in &d.keys:
+            keys.push(mapped(memo, *k))
+        self.row(&RowData { keys, params: d.params })
+
+    ## Replaces declared parameters (`Types::subst`): `f` maps a parameter,
+    ## by owner and index, to its argument, or `.None` to keep it. Each
+    ## distinct node is substituted once per call, memoized by type id, so
+    ## `(T, T)` nested n deep costs n + 1 nodes, not 2^n leaves (#1886).
+    ## The walk is an explicit stack, where the Rust map recurses per level
+    ## of the type.
+    pub fn subst(&mut self, t: u32, f: fn(u32, u16) -> u32?) -> u32:
+        let mut s = Subst { f, memo: subst_memo() }
+        s.ty(self, t)
+
+    ## [`Pool.subst`] over each of `ts`, with one shared memo: work is the
+    ## roots plus their distinct parameter-holding nodes.
+    pub fn subst_many(&mut self, ts: &mut List[u32], f: fn(u32, u16) -> u32?) -> void:
+        let mut s = Subst { f, memo: subst_memo() }
+        for k in 0..ts.len():
+            ts[k] = s.ty(self, ts[k])
+
+    ## [`Pool.subst`] of `owner`'s parameters by `args`, by index; a
+    ## parameter of another owner, or past `args`, stays.
+    pub fn subst_owner(&mut self, t: u32, owner: u32, args: &List[u32]) -> u32:
+        a := args.clone()
+        self.subst(t, fn(o: u32, index: u16) -> u32?:
+            if o == owner && usize(index) < a.len(): .Some(a[usize(index)]) else: .None
+        )
+
+    ## [`Pool.subst`] of `trait_def`'s parameters: index 0 is `Self`, kept
+    ## when `self_ty` is `.None`, and index k is `args[k - 1]`, kept past
+    ## the end; a parameter of another owner stays.
+    pub fn subst_trait_params(
+        &mut self,
+        t: u32,
+        trait_def: u32,
+        self_ty: u32?,
+        args: &List[u32],
+    ) -> u32:
+        a := args.clone()
+        self.subst(t, fn(o: u32, index: u16) -> u32?:
+            if o != trait_def:
+                .None
+            else if index == 0:
+                self_ty
+            else if usize(index) - 1 < a.len():
+                .Some(a[usize(index) - 1])
+            else:
+                .None
+        )
+
+    ## Replaces declared parameters in a row (`Types::subst_row`): a row
+    ## parameter maps through `f` like a type parameter of the same owner
+    ## and index, and its argument joins the keys.
+    pub fn subst_row(&mut self, r: u32, f: fn(u32, u16) -> u32?) -> u32:
+        let mut s = Subst { f, memo: subst_memo() }
+        s.row(self, r)
+
+    ## The function type from `params` to `result` with row `row`, which
+    ## does not suspend, takes one parameter per element and has no
+    ## dependency map (`Types::fn_ty`).
+    pub fn fn_ty(&mut self, params: u32, result: u32, row: u32) -> u32:
+        self.intern_ty(&.Fn(params, result, row, false, FIXED, NO_DEPS))
+
+    ## A projection written `Self::Out` in a trait names the trait's own
+    ## arguments implicitly: fills them in from the call's `args`
+    ## (`with_assoc_args`). Tuple rests and function rows stay as written,
+    ## as do opaque types and trait values. Each distinct projection-holding
+    ## part is rebuilt once, after its children, on an explicit stack.
+    pub fn with_assoc_args(&mut self, t: u32, trait_def: u32, args: u32) -> u32:
+        if args == EMPTY_LIST || !self.has_assoc(t):
+            return t
+        let mut memo: Map[u32, u32] = {}
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        let mut kids: List[u32] = []
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if !self.has_assoc(u) || memo.contains_key(&u):
+                continue
+            if !ready:
+                kids.clear()
+                tag := self.tag_of(u)
+                if tag == T_OPAQUE || tag == T_TRAIT_VALUE || tag == T_ROW_TY || tag == T_CONTEXT:
+                    continue
+                if tag == T_REST_PRODUCT:
+                    match self.product_parts(u):
+                        .Some((elems, _)) => kids = elems
+                        .None => self.children(u, &mut kids)
+                else if tag == T_FN:
+                    let .Fn(params, result, _, _, _, _) = self.get(u) else:
+                        continue
+                    self.push_items(params, &mut kids)
+                    kids.push(result)
+                else:
+                    self.children(u, &mut kids)
+                stack.push((u, true))
+                let k = kids.len()
+                while k > 0:
+                    k -= 1
+                    stack.push((kids[k], false))
+                continue
+            self.work += 1
+            let data: TyData = match self.get(u):
+                .Assoc(assoc, tr, self_ty, a) =>
+                    na := if tr == trait_def && a == EMPTY_LIST:
+                        args
+                    else:
+                        self.assoc_list(&memo, a, false)
+                    .Assoc(assoc, tr, mapped(&memo, self_ty), na)
+                .Adt(id, a) =>
+                    keep_rest := id == AdtId.Product(true)
+                    .Adt(id, self.assoc_list(&memo, a, keep_rest))
+                .Ref(inner, mutable, counted) => .Ref(mapped(&memo, inner), mutable, counted)
+                .Fn(params, result, row, suspends, inputs, deps) =>
+                    ps := self.assoc_list(&memo, params, false)
+                    .Fn(ps, mapped(&memo, result), row, suspends, inputs, deps)
+                _ => continue
+            out := self.intern_ty(&data)
+            memo[u] = out
+        mapped(&memo, t)
+
+    # A list's items through `memo`, with the last one kept as it is when
+    # `keep_rest`.
+    fn assoc_list(&mut self, memo: &Map[u32, u32], l: u32, keep_rest: bool) -> u32:
+        n := self.list_len(l)
+        end := if keep_rest && n > 0: n - 1 else: n
+        let mut items: List[u32] = List::with_capacity(n)
+        for k in 0..n:
+            x := self.list_at(l, k)
+            items.push(if k < end: mapped(memo, x) else: x)
+        self.list(&items)
+
+## Where a reference slot of an instance comes from (`Origin`): slot `k`
+## of the generic type, or position `m` of the slots a hole's replacement
+## adds.
+@derive(Eq, Debug)
+enum Origin:
+    Slot(k: usize)
+    Hole(hole: u32, m: u32)
+
+## What [`Pool.map_children`] does with each child of a type (`TyMap`).
+pub trait TyMap:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32
+    fn row(&mut self, pool: &mut Pool, r: u32) -> u32
+    ## Whether a rebuilt function type keeps its dependency map as it is,
+    ## rather than renumbering it for the mapped parameters and result.
+    fn keeps_deps(&self) -> bool:
+        false
+    ## Whether the map failed: the rebuild then interns nothing.
+    fn failed(&self) -> bool:
+        false
+
+# Whether a part with meta `m` may hold something to erase: a function
+# type's map under a reference, or with `kinds`, any reference.
+fn erase_holds(kinds: bool, m: u32) -> bool:
+    if kinds: m & HAS_REF != 0 else: m & (HAS_FN | HAS_REF) == (HAS_FN | HAS_REF)
+
+# `t` through a walk's memo.
+fn mapped(memo: &Map[u32, u32], t: u32) -> u32:
+    match memo.get(&t):
+        .Some(r) => *r
+        .None => t
+
+## One `subst` call's results by type id (`SubstMemo`): the first few
+## scanned in a short list, so a substitution through a small type keeps
+## no map, then a map once they overflow it.
+struct SubstMemo:
+    small: List[(u32, u32)]
+    big: Map[u32, u32]
+
+fn subst_memo() -> SubstMemo:
+    SubstMemo { small: [], big: {} }
+
+let SUBST_SMALL: usize = 8
+
+impl SubstMemo:
+    fn get(&self, t: u32) -> u32?:
+        if self.big.is_empty():
+            for (k, v) in &self.small:
+                if k == t:
+                    return .Some(v)
+            return .None
+        match self.big.get(&t):
+            .Some(v) => .Some(*v)
+            .None => .None
+
+    fn insert(&mut self, t: u32, out: u32) -> void:
+        if self.small.len() < SUBST_SMALL:
+            self.small.push((t, out))
+            return
+        if self.big.is_empty():
+            for (k, v) in &self.small:
+                self.big[k] = v
+        self.big[t] = out
+
+## One `subst` call (`Subst`): its parameter map and its results by type.
+struct Subst:
+    f: fn(u32, u16) -> u32?
+    memo: SubstMemo
+
+impl Subst:
+    # Substitutes every parameter-holding part of `t` not yet in the memo,
+    # each after its children, on an explicit stack: when a part is
+    # rebuilt, each child it maps is a memo hit, a parameter or a part
+    # with no parameter, so `ty` never nests.
+    fn walk(&mut self, pool: &mut Pool, t: u32) -> u32:
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        let mut kids: List[u32] = []
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if !pool.has_param(u) || pool.tag_of(u) == T_PARAM || self.memo.get(u).is_some():
+                continue
+            if !ready:
+                stack.push((u, true))
+                kids.clear()
+                pool.children(u, &mut kids)
+                let k = kids.len()
+                while k > 0:
+                    k -= 1
+                    stack.push((kids[k], false))
+                continue
+            pool.work += 1
+            out := pool.map_children(u, self)
+            self.memo.insert(u, out)
+        self.memo.get(t).unwrap_or(t)
+
+impl TyMap for Subst:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        if !pool.has_param(t):
+            return t
+        match pool.get(t):
+            .Param(owner, index) => return (self.f)(owner, index).unwrap_or(t)
+            _ => pass
+        match self.memo.get(t):
+            .Some(done) => return done
+            .None => pass
+        self.walk(pool, t)
+
+    fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
+        if pool.meta_of(r) & HAS_PARAM == 0:
+            return r
+        d := pool.row_data(r)
+        let mut keys: List[u32] = List::with_capacity(d.keys.len())
+        for k in &d.keys:
+            keys.push(self.ty(pool, *k))
+        let mut params: List[RowParam] = []
+        for p in &d.params:
+            match (self.f)(p.owner, p.index):
+                .Some(t) => keys.push(t)
+                .None => params.push(*p)
+        pool.row(&RowData { keys, params })
+
+fn push_new(out: &mut List[u32], t: u32) -> void:
+    if !out.contains(&t):
+        out.push(t)
+
+## Probes `index` for the content, and appends it to `cols` on a miss:
+## the item's row in that tier.
+fn find_or_push(
+    cols: &mut Cols,
+    index: &mut IdTable,
+    h32: u32,
+    tag: u8,
+    data: u32,
+    head: &List[u32],
+    tys: &List[u32],
+    meta: u32,
+    slot_word: u64,
+) -> u32:
+    if !index.slots.is_empty():
+        mask := index.slots.len() - 1
+        let s = usize(h32) & mask
+        while true:
+            w := index.slots[s]
+            if w == 0:
+                break
+            if u32(w >> 32) == h32:
+                id := u32(w & 0xFFFFFFFF) - 1
+                if cols.matches(id, tag, data, head, tys):
+                    return id
+            s = (s + 1) & mask
+    id := cols.push(tag, data, head, tys, meta, slot_word)
+    index.insert(h32, id)
+    id
+
+## The words of a dependency map (`Types::dependency_words`): the input
+## and result counts, then each input's lifetime, renumbered by first
+## occurrence over the ones a result has (an input lifetime no result slot
+## has becomes the slot's own), then each result's, 0 for one no input
+## has. Canonical order follows the inputs, independent of hash order.
+## Cost: one visit per input and two per output.
+fn dependency_words(ins: &List[u32], outs: &List[u32]) -> List[u32]:
+    let mut retained: Map[u32, bool] = {}
+    for l in outs:
+        retained[*l] = true
+    let mut seen: Map[u32, u32] = {}
+    let mut words: List[u32] = List::with_capacity(2 + ins.len() + outs.len())
+    words.push(u32(ins.len()))
+    words.push(u32(outs.len()))
+    for k in 0..ins.len():
+        let l = ins[k]
+        if !retained.contains_key(&l):
+            l = (1u32 << 31) | u32(k)
+        at := match seen.get(&l):
+            .Some(at) => *at
+            .None =>
+                next := u32(seen.len())
+                seen[l] = next
+                next
+        words.push(at + 1)
+    for l in outs:
+        if *l == 0:
+            words.push(0)
+        else:
+            match seen.get(l):
+                .Some(at) => words.push(*at + 1)
+                .None => words.push(0)
+    words
+
+tests:
+    it("pre-seeds the primitives and the constants at their Rust ids"):
+        let mut p = new_pool()
+        assert_equal(p.intern_ty(&.Prim(I32)), u32(I32))
+        assert_equal(p.intern_ty(&.Never), NEVER)
+        assert_equal(p.intern_ty(&.Poison), POISON)
+        assert_equal(p.list(&[]), EMPTY_LIST)
+        assert_equal(p.row(&RowData { keys: [], params: [] }), EMPTY_ROW)
+        assert_equal(p.product(EMPTY_LIST, NONE), VOID)
+        assert_equal(p.item_count(), 19)
+
+    it("interns every form once and reads it back"):
+        let mut p = new_pool()
+        i32_t := u32(I32)
+        string_t := u32(STRING)
+        args := p.list(&[i32_t, string_t])
+        let forms: List[TyData] = [
+            .Adt(.Declared(7), args),
+            sum(args),
+            .Adt(.Product(false), args),
+            .Fn(args, i32_t, EMPTY_ROW, true, FIXED, NO_DEPS),
+            .TraitValue(9, args, [(12, i32_t), (11, string_t)]),
+            .Opaque(3, 17, true, args, i32_t),
+            .Closure(3, 2, args, VOID, EMPTY_LIST, true),
+            .Param(5, 1),
+            .Const(.Int(U8, 200)),
+            .Assoc(4, 9, i32_t, EMPTY_LIST),
+            .Ref(i32_t, true, false),
+            .Ref(i32_t, false, true),
+            .Canon(CANON_MARKERS),
+        ]
+        for form in &forms:
+            t := p.intern_ty(form)
+            assert_equal(p.intern_ty(form), t)
+            match form:
+                .TraitValue(def, a, _) =>
+                    assert_equal(p.get(t), .TraitValue(def, a, [(11, string_t), (12, i32_t)]))
+                _ => assert_equal(&p.get(t), form)
+        param := p.intern_ty(&.Param(5, 1))
+        assert(p.has_param(param))
+        r := p.intern_ty(&.Ref(i32_t, false, false))
+        assert_equal(p.ref_slots(r), 1)
+        assert_equal(p.depth(r), 1)
+
+    it("interns rows as sets"):
+        let mut p = new_pool()
+        a := p.bare_trait(30)
+        b := p.bare_trait(31)
+        r1 := p.row(&RowData { keys: [b, a, b], params: [RowParam { owner: 8, index: 1 }] })
+        r2 := p.row(
+            &RowData {
+                keys: [a, b],
+                params: [RowParam { owner: 8, index: 1 }, RowParam { owner: 8, index: 1 }],
+            },
+        )
+        assert_equal(r1, r2)
+        assert(p.meta(r1) & HAS_PARAM != 0)
+        assert_equal(p.row_data(r1).keys, [a, b])
+
+    it("renumbers a dependency map by first occurrence"):
+        let mut p = new_pool()
+        d1 := p.fn_deps(&[7, 9, 7], &[7])
+        d2 := p.fn_deps(&[3, 5, 3], &[3])
+        assert_equal(d1, d2)
+        assert_equal(p.deps_of(d1), .Some(([1, 2, 1], [1])))
+        assert_equal(p.fn_deps(&[3, 3, 4], &[4]), p.fn_deps(&[5, 6, 4], &[4]))
+        assert_equal(p.fn_deps(&[1], &[]), NO_DEPS)
+
+    it("keeps local items in the body's tier"):
+        let mut p = new_pool()
+        p.begin_body()
+        v := p.intern_ty(&.Infer(0))
+        assert(is_local(v))
+        l := p.list(&[v, u32(I32)])
+        assert(is_local(l))
+        assert_equal(p.list_items(l), [v, u32(I32)])
+        g := p.list(&[u32(I32)])
+        assert(!is_local(g))
+        p.end_body()
+
+    it("ties an instance result to the inputs its parameters fill"):
+        let mut p = new_pool()
+        r := p.reference(u32(I32), false, false)
+        t := p.intern_ty(&.Param(1, 0))
+        u := p.intern_ty(&.Param(1, 1))
+        later := p.intern_ty(&.Param(2, 0))
+        pair := p.product(p.list(&[r, r]), NONE)
+        let deps_of_fn = fn(p: &mut Pool, f: u32) -> (List[u32], List[u32])?: p.fn_ty_deps(f)
+        plain := fn(p: &mut Pool, params: List[u32], result: u32) -> u32:
+            ps := p.list(&params)
+            p.fn_ty(ps, result, EMPTY_ROW)
+        at := fn(x: u32, y: u32) -> fn(u32, u16) -> u32?:
+            fn(_o: u32, index: u16) -> u32?:
+                .Some(if index == 0: x else: y)
+        f1 := plain(&mut p, [t], t)
+        ident := p.subst(f1, at(r, r))
+        assert_equal(deps_of_fn(&mut p, ident), .Some(([1], [1])))
+        both := p.subst(f1, at(pair, pair))
+        assert_equal(deps_of_fn(&mut p, both), .Some(([1, 2], [1, 2])))
+        f2 := plain(&mut p, [t, u], t)
+        first := p.subst(f2, at(r, r))
+        assert_equal(deps_of_fn(&mut p, first), .Some(([1, 1], [1])))
+        f3 := plain(&mut p, [t], u)
+        other := p.subst(f3, at(r, r))
+        assert_equal(deps_of_fn(&mut p, other), .Some(([1], [1])))
+        pairs := p.subst(f2, at(pair, r))
+        assert_equal(deps_of_fn(&mut p, pairs), .Some(([1, 1, 1], [1, 1])))
+        f4 := plain(&mut p, [u32(I32)], u)
+        none := p.subst(f4, at(r, r))
+        assert_equal(deps_of_fn(&mut p, none), .Some(([], [0])))
+        half := p.subst(f3, at(r, later))
+        assert_equal(deps_of_fn(&mut p, half), .Some(([1], [])))
+        whole := p.subst(half, fn(o: u32, _i: u16) -> u32?:
+            (if o == 2: .Some(r) else: .None)
+        )
+        assert_equal(deps_of_fn(&mut p, whole), .Some(([1], [1])))
+        staged := p.subst(f2, at(r, later))
+        assert_equal(deps_of_fn(&mut p, staged), .Some(([1], [1])))
+        solved := p.subst(staged, fn(o: u32, _i: u16) -> u32?:
+            (if o == 2: .Some(r) else: .None)
+        )
+        assert_equal(deps_of_fn(&mut p, solved), .Some(([1, 1], [1])))
+        scalar := p.subst(f3, at(r, u32(I32)))
+        assert_equal(deps_of_fn(&mut p, scalar), .None)
+
+    it("follows each shape a type parameter fills"):
+        let mut p = new_pool()
+        r := p.reference(u32(I32), false, false)
+        t := p.intern_ty(&.Param(1, 0))
+        u := p.intern_ty(&.Param(1, 1))
+        at := fn(x: u32, y: u32) -> fn(u32, u16) -> u32?:
+            fn(_o: u32, index: u16) -> u32?:
+                .Some(if index == 0: x else: y)
+        fun := fn(p: &mut Pool, params: List[u32], result: u32, deps: u32) -> u32:
+            ps := p.list(&params)
+            p.intern_ty(&.Fn(ps, result, EMPTY_ROW, false, FIXED, deps))
+        rt := p.reference(t, false, false)
+        by_ref_f := fun(&mut p, [rt], rt, NO_DEPS)
+        by_ref := p.subst(by_ref_f, at(r, r))
+        assert_equal(p.fn_ty_deps(by_ref), .Some(([1, 2], [0, 2])))
+        ct := p.reference(t, false, true)
+        counted_f := fun(&mut p, [ct], t, NO_DEPS)
+        counted := p.subst(counted_f, at(r, r))
+        assert_equal(p.fn_ty_deps(counted), .Some(([1], [1])))
+        list_u := p.applied(5, u)
+        rest_ty := p.product(p.list(&[t]), list_u)
+        rest_f := fun(&mut p, [rest_ty], t, NO_DEPS)
+        rest := p.subst(rest_f, at(r, r))
+        assert_equal(p.fn_ty_deps(rest), .Some(([1, 1], [1])))
+        list_t := p.applied(5, t)
+        inst_f := fun(&mut p, [list_t], t, NO_DEPS)
+        inst := p.subst(inst_f, at(r, r))
+        assert_equal(p.fn_ty_deps(inst), .Some(([1], [1])))
+        beside_f := fun(&mut p, [u, t], t, NO_DEPS)
+        beside := p.subst(beside_f, at(r, u32(I32)))
+        assert_equal(p.fn_ty_deps(beside), .Some(([1], [1])))
+        open := p.fn_deps_written(&[r, t], t, &[1, 0])
+        joined_f := fun(&mut p, [r, t], t, open)
+        joined := p.subst(joined_f, at(r, r))
+        assert_equal(p.fn_ty_deps(joined), .Some(([1, 1], [1])))
+        un := p.intern_ty(&sum(p.list(&[t, p.reference(u32(BOOL), false, false)])))
+        in_union_f := fun(&mut p, [un], t, NO_DEPS)
+        in_union := p.subst(in_union_f, at(r, r))
+        assert_equal(p.fn_ty_deps(in_union), .None)
+        let deep_g = t
+        let deep_i = u32(I32)
+        for _ in 0..TYPE_DEPTH + 1:
+            deep_g = p.product(p.list(&[r, deep_g]), NONE)
+            deep_i = p.product(p.list(&[r, deep_i]), NONE)
+        deep_f := fun(&mut p, [deep_g, u], u, NO_DEPS)
+        too_deep := p.subst(deep_f, fn(_o: u32, index: u16) -> u32?:
+            .Some(if index == 0: u32(I32) else: r)
+        )
+        assert_equal(p.fn_ty_deps(too_deep), .None)
+
+    it("substitutes a doubled nest once per distinct node, on the heap"):
+        # #1886: `(T, T)` nested n deep is n + 1 nodes, not 2^n leaves; the
+        # walk is an explicit stack, so 20,000 levels need no deep frame.
+        let mut p = new_pool()
+        t := p.intern_ty(&.Param(1, 0))
+        let nest = t
+        for _ in 0..20000:
+            nest = p.product(p.list(&[nest, nest]), NONE)
+        before := p.work
+        out := p.subst(nest, fn(_o: u32, _i: u16) -> u32?: .Some(u32(I32)))
+        assert_equal(p.work - before, 20000)
+        assert(!p.has_param(out))
+        assert_equal(p.depth(out), p.depth(nest))
+
+    it("erases maps and reference kinds once per distinct part"):
+        let mut p = new_pool()
+        r := p.reference(u32(I32), false, false)
+        c := p.reference(u32(I32), true, true)
+        d := p.fn_deps(&[1], &[1])
+        f := p.intern_ty(&.Fn(p.list(&[r]), r, EMPTY_ROW, false, FIXED, d))
+        boxed := p.applied(7, f)
+        erased := p.erase_fn_deps(boxed)
+        plain := p.intern_ty(&.Fn(p.list(&[r]), r, EMPTY_ROW, false, FIXED, NO_DEPS))
+        assert_equal(erased, p.applied(7, plain))
+        assert_equal(p.erase_fn_deps(c), c)
+        assert_equal(p.erase_ref_kinds(c), p.reference(u32(I32), true, false))
+        let nest = c
+        for _ in 0..5000:
+            nest = p.product(p.list(&[nest, nest]), NONE)
+        before := p.work
+        _ := p.erase_ref_kinds(nest)
+        assert_equal(p.work - before, 5001)
+
+    it("fills a trait's arguments into its own projections"):
+        let mut p = new_pool()
+        own := p.intern_ty(&.Assoc(40, 30, p.intern_ty(&.Param(30, 0)), EMPTY_LIST))
+        args := p.list(&[u32(STRING)])
+        let nest = own
+        for _ in 0..1000:
+            nest = p.applied(9, nest)
+        filled := p.with_assoc_args(nest, 30, args)
+        let want = p.intern_ty(&.Assoc(40, 30, p.intern_ty(&.Param(30, 0)), args))
+        for _ in 0..1000:
+            want = p.applied(9, want)
+        assert_equal(filled, want)
+        assert(p.names_trait_self(p.applied(9, p.intern_ty(&.Param(30, 0))), 30))
+        assert(!p.names_trait_self(nest, 30))
+        assert(!p.names_trait_self(p.intern_ty(&.Param(30, 1)), 30))
