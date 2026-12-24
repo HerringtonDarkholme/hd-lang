@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.bounds.{Bounds, bounds}
 use pkg.check.carried.Carried
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.lends.{Lent, conflicts, run_loans}
@@ -300,6 +301,8 @@ pub struct Module:
     results: *mut Map[u32, u32]
     # The types whose values a body may hold.
     carried: *mut Carried
+    # The bounds proved for the module's bodies.
+    bounds: *mut Bounds
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
     fields: *mut Map[u32, Map[u32, u32]]
     # The module's own top-level bindings: each name's statement and, once
@@ -371,6 +374,7 @@ pub fn check_module(
             open_methods,
             results,
             carried: box(Carried::new()),
+            bounds: box(bounds(u)),
             fields: box({}),
             tops: top_bindings(src),
             globals,
@@ -478,11 +482,11 @@ struct Joined:
     value: u32
     syn: u32
 
-# Whether every parameter of `gs` takes any type: none has a bound or is a
-# lifetime, a row or a constant.
+# Whether every parameter of `gs` takes a type: none is a lifetime, a row
+# or a constant.
 fn plain(gs: &List[Generic]) -> bool:
     for g in gs:
-        if !g.bounds.is_empty() || g.lifetime || g.row || g.const_type.is_some():
+        if g.lifetime || g.row || g.const_type.is_some():
             return false
     true
 
@@ -562,6 +566,9 @@ struct Ck:
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     joins: Map[u32, List[Joined]] = {}
+    # The bounds the body's uses of generic items have, each a type and a
+    # trait value, proved once its types are solved.
+    owed: List[(u32, u32)] = []
 
 # The operator a compound assignment applies, `None` for `=`.
 fn compound_op(token: u8) -> u8?:
@@ -1112,12 +1119,12 @@ impl Ck:
         if l.diags.len() != 0:
             return .Err("type error")
         _ := self.carry(t)?
-        self.unbounded(t)?
+        self.owe_within(t)?
         .Ok(t)
 
-    # Whether no type that `t` names has a bound on a parameter: a use of
-    # one with a bound proves it (`types.generic.bound.use`).
-    fn unbounded(&self, t: u32) -> Result[void, Declined]:
+    # Owes the bounds of each generic type that `t` names
+    # (`types.generic.bound.use`).
+    fn owe_within(&mut self, t: u32) -> Result[void, Declined]:
         let mut work = [t]
         let mut seen: Set[u32] = Set::new()
         while true:
@@ -1126,12 +1133,36 @@ impl Ck:
             if !seen.insert(at):
                 continue
             match self.names.pool.adt(at):
-                .Some((def, _)) =>
+                .Some((def, args)) =>
                     match self.m.u.generics_of(def):
-                        .Some(gs) if !plain(&*gs) => return .Err("bounded type parameter")
-                        _ => pass
+                        .Some(gs) =>
+                            if !plain(&*gs):
+                                return .Err("lifetime, row or constant parameter")
+                            if gs.iter().any(fn(g): !g.bounds.is_empty()):
+                                self.owe(&*gs, def, &self.names.pool.list_items(args))
+                        .None => pass
                 .None => pass
             self.names.pool.children(at, &mut work)
+        .Ok(())
+
+    # Owes each bound of the parameters `gs` of `def` at the arguments
+    # `args`.
+    fn owe(&mut self, gs: &List[Generic], def: u32, args: &List[u32]) -> void:
+        for k in 0..gs.len():
+            for b in &gs[k].bounds:
+                self.owed.push((args[k], self.names.pool.subst_owner(*b, def, args)))
+
+    # Proves the bounds the body owes, each distinct one once. Cost: a
+    # solve for each.
+    fn prove_owed(&mut self) -> Result[void, Declined]:
+        if self.owed.is_empty():
+            return .Ok(())
+        self.m.bounds.assume(self.b.body.item)
+        let mut asked: Set[(u32, u32)] = Set::new()
+        for (t, bound) in replace(&mut self.owed, []):
+            goal := (self.zonk(t)?, self.zonk(bound)?)
+            if asked.insert(goal) && !self.m.bounds.holds(goal._0, goal._1):
+                return .Err("unproved bound")
         .Ok(())
 
     # Binds the pattern `pat`, a plain name of type `want` if one is
@@ -1469,7 +1500,7 @@ impl Ck:
             .Binding(_) => return .Ok(.None)
             .Alias(_, _) => return .Ok(.Some(self.alias(item, &written)?))
             _ => return .Err("member of a type")
-        args := self.type_args(&item.generics, &written)?
+        args := self.type_args(&item.generics, def, &written)?
         .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
 
     # The module that the plain name `base` names.
@@ -1493,30 +1524,37 @@ impl Ck:
             return .Err("alias")
         if !lifetimes.is_empty():
             return .Err("alias of a lifetime")
-        vars := self.type_args(&item.generics, written)?
+        vars := self.type_args(&item.generics, item.def, written)?
         .Ok(self.names.pool.subst_owner(body, item.def, &vars))
 
     # An argument for each parameter of a type's `gs`: those written, then
     # new variables (`Ck::ctor_args`).
-    fn type_args(&mut self, gs: &List[Generic], written: &List[u32]) -> Result[List[u32], Declined]:
+    fn type_args(
+        &mut self,
+        gs: &List[Generic],
+        def: u32,
+        written: &List[u32],
+    ) -> Result[List[u32], Declined]:
         if gs.iter().any(fn(g): g.default.is_some()):
             return .Err("default type argument")
-        self.fresh_vars(gs, written)
+        self.fresh_vars(gs, def, written)
 
-    # An argument for each parameter of `gs`: those written, then new
-    # variables.
+    # An argument for each parameter `gs` of `def`: those written, then new
+    # variables. The body owes their bounds.
     fn fresh_vars(
         &mut self,
         gs: &List[Generic],
+        def: u32,
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
         if !plain(gs):
-            return .Err("bounded type parameter")
+            return .Err("lifetime, row or constant parameter")
         if written.len() > gs.len():
             return .Err("too many type arguments")
         let mut out = written.clone()
         while out.len() < gs.len():
             out.push(self.infer.fresh(&mut self.names.pool, GENERAL))
+        self.owe(gs, def, &out)
         .Ok(out)
 
     # Whether the enum type `t` has the variant `name`.
@@ -1937,7 +1975,7 @@ impl Ck:
         # The bound of a numeric family holds for each member.
         vars := match self.names.pool.get(data.self_ty):
             .Param(_, _) => [self.infer.fresh(&mut self.names.pool, GENERAL)]
-            _ => self.fresh_vars(&block.generics, &[])?
+            _ => self.fresh_vars(&block.generics, block.def, &[])?
         target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
         if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
@@ -2082,7 +2120,7 @@ impl Ck:
         let .Enum(_, variants, _) = &item.data else:
             return .Err("variant of no enum")
         if !plain(&item.generics):
-            return .Err("bounded type parameter")
+            return .Err("lifetime, row or constant parameter")
         sym := self.sym(name)
         for k in 0..variants.len():
             if variants[k].name != sym:
@@ -2116,7 +2154,7 @@ impl Ck:
             return .Err("literal of an unknown type")
         let .Struct(fields, _) = &item.data else:
             return .Err("literal of no struct")
-        types := self.fresh_vars(&item.generics, &written)?
+        types := self.fresh_vars(&item.generics, def, &written)?
         for f in fields:
             if !self.visible(def, f):
                 return .Err("private field")
@@ -2426,7 +2464,7 @@ impl Ck:
             _ => return self.call_member(c, .None, args, n, want)
         if args.len() != 1:
             return .Err("call of a type")
-        vars := self.type_args(&item.generics, &c.written)?
+        vars := self.type_args(&item.generics, c.def, &c.written)?
         t := self.applied(c.def, self.names.pool.list(&vars))
         let .Some(inner) = inner else:
             # Only a newtype's value converts by the name of the type it wraps.
@@ -2514,7 +2552,13 @@ impl Ck:
         skip := refs.len()
         if args.len() + skip != sig.params.len():
             return .Err("default argument")
-        vars := self.fresh_vars(&sig.generics, &c.written)?
+        owed := self.owed.len()
+        vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
+        # A method's bound may name its implementation's parameters.
+        if !c.owner_args.is_empty():
+            for k in owed..self.owed.len():
+                let (t, bound) = self.owed[k]
+                self.owed[k] = (t, self.names.pool.subst_owner(bound, c.owner, &c.owner_args))
         ret = self.instance(c, ret, &vars)
         if c.owner == NONE:
             self.hint(ret, want)
@@ -3187,6 +3231,7 @@ impl Ck:
             else:
                 _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
+        ck.prove_owed()?
         ck.check_ranges()?
         ck.fallback_rows(&open)
         ck.b.body.sub_root[0] = root
@@ -3243,7 +3288,9 @@ fn fits(t: u32, bits: u64, negated: bool) -> bool:
 tests:
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
-    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+    use pkg.resolve.iface.write_iface
+    use pkg.resolve.world.{Answers, ModIn, Questions, UnitIn, new_store}
+    use pkg.types.wire.writer
 
     # The bodies of the module `source`, which uses no std item, and what their
     # lookups looked at.
@@ -3330,3 +3377,93 @@ tests:
     it("gives the literals of a body their default types"):
         let (bodies, _) = checked_alone("fn f() -> void:\n    _ := 1 + 2\n")
         assert(bodies[0].body.is_ok())
+
+    # Units built one after another, each reading the interfaces of those
+    # before it as the driver gives them.
+    struct Packages:
+        built: Map[string, List[u8]] = {}
+        # The interfaces read, in order.
+        fetched: List[string] = []
+
+    impl Questions for Packages:
+        fn ask(&mut self, question: string, key: string) -> string:
+            unit := key.split(".").next().unwrap_or("")
+            has := self.built.contains_key(&unit)
+            if question == "unit":
+                return if has: unit else: "-"
+            if question == "outside":
+                return "-"
+            if question == "iface" || question == "usable" || question == "published":
+                return if has && (question != "usable" || key == unit): "1" else: "0"
+            if question == "test": "0" else: ""
+
+        fn interface(&mut self, key: string) -> List[u8]:
+            self.fetched.push(key)
+            self.built.get(&key).map(fn(b): b.clone()).unwrap_or([])
+
+    # Checks the unit `name`, the module `source`, which may use `deps`,
+    # and keeps its interface: its bodies, and how many interfaces were
+    # read before the check.
+    fn checked_in(
+        world: *mut Packages,
+        name: string,
+        deps: List[string],
+        source: string,
+    ) -> (List[Checked], usize):
+        store := new_store()
+        src := box(Src::new(0, source.bytes().collect()))
+        let mut roots = UseRoots { pkg: name, base: name, floor: name }
+        roots.deps = [for d in &deps => (*d, *d)]
+        mods := [ModIn { path: name, with_tests: false, src, roots }]
+        let mut answers = Answers { live: .Some(world) }
+        answers.unit[name] = name
+        answers.usable[name] = true
+        answers.test[name] = false
+        let mut unit = UnitIn { path: name, mods, answers }
+        built := build_unit(&mut unit, store)
+        assert_equal([for d in &built.diags.rows => d.code], [])
+        before := world.fetched.len()
+        out := check_module(built.unit, src, built.scopes[0].scope, name, &built.heads[0])
+        let .Some(iface) = write_iface(
+            &unit,
+            &built,
+            &mut Answers { live: .Some(world) },
+            store,
+        ) else:
+            panic("no interface")
+        let mut w = writer()
+        w.blob(&iface.blob)
+        for _ in 0..3:
+            w.len(0)
+        w.len(1)
+        w.str(name)
+        w.hash(iface.deep)
+        world.built[name] = w.bytes
+        (out, before)
+
+    it("reads the implementation of a trait that only the proof meets"):
+        world := box(Packages {})
+        _ := checked_in(
+            world,
+            "base",
+            [],
+            "pub trait Tag:\n    fn tag(&self) -> i32\n\nimpl Tag for i32:\n    fn tag(&self) -> i32:\n        1\n",
+        )
+        _ := checked_in(
+            world,
+            "lib",
+            ["base"],
+            "use dep.base.Tag\n\npub trait Show:\n    fn show(&self) -> i32\n\npub struct Wrap[T]:\n    pub x: T\n\nimpl[T < Tag] Show for Wrap[T]:\n    fn show(&self) -> i32:\n        2\n\npub fn need[T < Show](x: T) -> void:\n    pass\n",
+        )
+        world.fetched.clear()
+        let (bodies, before) = checked_in(
+            world,
+            "app",
+            ["lib"],
+            "use dep.lib.{Wrap, need}\n\nfn yes() -> void:\n    need(Wrap { x: 1i32 })\n\nfn no() -> void:\n    need(Wrap { x: 1u64 })\n",
+        )
+        # The check itself is the first to read `base`, once.
+        assert_equal(before, 1)
+        assert_equal(world.fetched.clone(), ["lib", "base"])
+        assert(bodies[0].body.is_ok(), reason=bodies[0].body.clone().err().unwrap_or(""))
+        assert_equal(bodies[1].body.clone().err(), .Some("unproved bound"))

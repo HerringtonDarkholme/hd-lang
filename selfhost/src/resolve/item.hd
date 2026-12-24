@@ -292,6 +292,13 @@ impl Item:
             .Impl(data) if data.trait_def == trait_def => .Some(pool.adt(data.self_ty)?._0)
             _ => .None
 
+    ## Whether it implements a trait: an implementation without one, a
+    ## derivation template and a failed one do not (`ImplKind::is_impl`).
+    pub fn of_trait(&self) -> bool:
+        match &self.data:
+            .Impl(data) => data.trait_def != NONE && is_impl(data.kind)
+            _ => false
+
     ## The index tag (`impl_tag`): an impl's kind, with 0x80 for an
     ## inherent block; 0xFE for a trait; else 0xFF.
     fn index_tag(&self) -> u8:
