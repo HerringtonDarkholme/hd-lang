@@ -15,6 +15,7 @@ pub use self.{
     splice,
     stores,
     tag,
+    tag_map,
     topo,
     verify,
     view,

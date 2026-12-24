@@ -1,0 +1,725 @@
+## Scalar replacement of aggregate locals after inlining, before the
+## ownership passes: a port of `hd_opt::sroa`, whose module comment gives
+## the conditions of each step. As LLVM's SROA: a place through a local
+## reference bound once to `Ref [$x .path]` becomes `[$x .path rest]`; an
+## address still passed whole to a cold call becomes a temporary's, copied
+## in before the call and back after it; and bindings no read uses are
+## deleted with what only fed them.
+##
+## Cost: linear in the body's instructions and place words: one scan for
+## stores and addresses, one pass that rewrites places and resolves
+## bindings, one use count, a memo of each block's coldness, a worklist
+## that deletes each instruction at most once, and one splice.
+use std.testing.{assert, assert_equal}
+use pkg.opt.types.{Simple, Types}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    L_READ,
+    L_VIEW,
+    PROJ_DEREF,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    Place,
+    READ_COPY,
+    REF_MUT,
+    ROOT_LOCAL,
+    is_call,
+    is_const,
+    takes_call_loans,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.{local_in_place, local_read, only_fields}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CONTINUE,
+    IF,
+    LOOP,
+    MATCH,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    P_ADD,
+    READ,
+    REF,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, NEVER, VOID}
+
+## Which loops may trade a persistent address for scalar locals.
+@derive(Eq)
+pub enum ColdSpill:
+    Off
+    On
+    LowPressure
+
+# Fixed storage of a local: the local, the field steps to it, and the `Ref`
+# that names it.
+struct Fixed:
+    local: u32
+    proj: List[u32]
+    made: u32
+
+# The storage `Ref` `v` takes, when its steps are fields and it makes a
+# local reference: a counted one holds a count of a cell.
+fn fixed_ref[T < Types](b: &Body, types: &T, v: u32) -> Fixed?:
+    i := usize(v)
+    if b.tags[i] != REF || types.local_ref(b.ty[i]).is_none():
+        return .None
+    p := view(b, b.a[i])
+    local := p.local()?
+    if !only_fields(b, &p):
+        return .None
+    .Some(Fixed { local, proj: b.extra.slice(p.from, p.to), made: v })
+
+fn place_word(b: &mut Body, local: u32, proj: &List[u32]) -> u32:
+    if proj.is_empty():
+        return local | BARE_LOCAL
+    let mut w: List[u32] = [ROOT_LOCAL, local]
+    for s in proj:
+        w.push(*s)
+    push_record(b, &w)
+
+fn is_value(v: u32, n: usize) -> bool:
+    !is_const(v) && usize(v) < n
+
+# The local store `i` writes whole.
+fn whole_store(b: &Body, i: usize) -> usize?:
+    if b.tags[i] == STORE && b.a[i] & BARE_LOCAL != 0:
+        return .Some(usize(b.a[i] & ~BARE_LOCAL))
+    .None
+
+# The binding read `v` reads.
+fn read_binding(b: &Body, alias: &List[Fixed?], v: u32) -> Fixed?:
+    alias[usize(local_read(b, usize(v))?)].clone()
+
+## Runs the pass over `b`; whether it changed anything.
+pub fn run[T < Types](b: &mut Body, types: &T, spill: ColdSpill) -> Result[bool, string]:
+    let mut work: usize = 0
+    counted(b, types, spill, &mut work)
+
+## [`run`], adding what it visits to `work`. An error is a malformed body.
+pub fn counted[T < Types](
+    b: &mut Body,
+    types: &T,
+    spill: ColdSpill,
+    work: &mut usize,
+) -> Result[bool, string]:
+    n := b.len()
+    locals := b.local_ty.len()
+    *work += 2 * n + locals
+    # Each local's whole stores, and whether a `Ref` takes it or a closure
+    # captures it. A captured local lives in a cell whose loans the run
+    # checks: a reference to it keeps its loan.
+    let mut stores: List[u32] = List::filled(locals, 0)
+    let mut pinned: List[bool] = List::filled(locals, false)
+    for c in &b.cap_local:
+        pinned[usize(*c)] = true
+    let mut shared = pinned.clone()
+    for (_, c) in &b.inlined.shared:
+        shared[usize(b.cap_local[usize(c)])] = true
+    for i in 0..n:
+        match whole_store(b, i):
+            .Some(l) => stores[l] += 1
+            .None =>
+                if b.tags[i] == REF:
+                    match local_in_place(b, b.a[i]):
+                        .Some(l) => pinned[usize(l)] = true
+                        .None => pass
+    topo := topology(b)
+    # Each value under the coercions that keep it.
+    let mut base: List[u32] = List::with_capacity(n)
+    for v in 0..n:
+        x := b.a[v]
+        base.push(
+            if b.same_value_coercion(v) && !is_const(x) && usize(x) < v:
+                base[usize(x)]
+            else:
+                word(v)
+        )
+    # 1. In evaluation order: forward each place, then resolve the binding
+    # a store makes. A binding's reads follow its one store.
+    let mut alias: List[Fixed?] = List::filled(locals, .None)
+    let mut store_at: List[u32] = List::filled(locals, NONE)
+    let changed = false
+    let any = false
+    for i in 0..n:
+        tag := b.tags[i]
+        for second in [false, true]:
+            op := if second: OPS_B[usize(tag)] else: OPS_A[usize(tag)]
+            w := if second: b.b[i] else: b.a[i]
+            if op != OP_PLACE || w & BARE_LOCAL != 0:
+                continue
+            p := view(b, w)
+            *work += 1 + p.to - p.from
+            if !p.first_is_deref(b):
+                continue
+            let target: Fixed? = .None
+            match p.root:
+                .Local(l) => target = alias[usize(l)].clone()
+                .Value(r) =>
+                    v := base[usize(r)]
+                    if topo.sub[usize(v)] == topo.sub[i]:
+                        target = fixed_ref(b, types, v)
+                    if target.is_none():
+                        target = read_binding(b, &alias, v)
+                _ => pass
+            let .Some(f) = target else:
+                continue
+            if shared[usize(f.local)]:
+                continue
+            # A write into a payload needs its enum in memory: such a place
+            # keeps its reference.
+            if tag == STORE || tag == REF:
+                let payload = false
+                for k in p.from..p.to:
+                    payload = payload || b.extra[k] & PROJ_KIND == PROJ_VARIANT
+                if payload:
+                    continue
+            # Through a reference a read of a value no instance copies
+            # borrows it; out of the local itself it would be a copy.
+            if tag == READ && !types.copies(b.ty[i]):
+                continue
+            let mut proj = f.proj
+            for k in p.from + 1..p.to:
+                proj.push(b.extra[k])
+            to := place_word(b, f.local, &proj)
+            if second:
+                b.b[i] = to
+            else:
+                b.a[i] = to
+            changed = true
+        let .Some(l) = whole_store(b, i) else:
+            continue
+        if stores[l] != 1 || pinned[l] || b.local_flags[l] & L_PARAM != 0:
+            continue
+        store_at[l] = word(i)
+        if !is_value(b.b[i], n):
+            continue
+        v := base[usize(b.b[i])]
+        let found = fixed_ref(b, types, v)
+        if found.is_none():
+            found = read_binding(b, &alias, v)
+        match found:
+            .Some(f) =>
+                if topo.sub[usize(f.made)] == topo.sub[i] && !shared[usize(f.local)]:
+                    alias[l] = .Some(f)
+                    any = true
+            .None => pass
+    if !any && !changed:
+        return .Ok(false)
+    # 2. Uses after forwarding: each value's, those by anything but a
+    # coercion that keeps the value, each binding's reads, and each value's
+    # whole-argument use by a call, as the call and the `extra` word.
+    let mut uses: List[u32] = List::filled(n, 0)
+    let mut direct: List[u32] = List::filled(n, 0)
+    let mut reads: List[u32] = List::filled(locals, 0)
+    let mut arg_use: List[(u32, u32)] = List::filled(n, (NONE, NONE))
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        match local_read(b, i):
+            .Some(l) => reads[usize(l)] += 1
+            .None => pass
+        # A place forwarding left on a binding reads it.
+        for (op, w) in [(OPS_A[usize(tag)], b.a[i]), (OPS_B[usize(tag)], b.b[i])]:
+            if op == OP_PLACE && w & BARE_LOCAL == 0:
+                match view(b, w).local():
+                    .Some(l) => reads[usize(l)] += 1
+                    .None => pass
+        coercion := b.same_value_coercion(i)
+        slots(b, i, &mut ops)
+        *work += ops.len()
+        for op in &ops:
+            if !op.slot.uses_value() || !is_value(op.value, n):
+                continue
+            v := usize(op.value)
+            uses[v] += 1
+            if !coercion:
+                direct[v] += 1
+            match (op.slot, op.at):
+                (.Arg(_), .Extra(e)) if tag == CALL => arg_use[v] = (word(i), word(e))
+                _ => pass
+    # 3. Spills.
+    let mut found: List[Spill] = []
+    if spill != .Off:
+        found = spills(b, types, &topo, &alias, &store_at, &base, &direct, &arg_use, spill, work)
+    let mut ed = edits()
+    let mut values: List[u32] = []
+    for s in &found:
+        c := usize(s.call)
+        let (block, pos, syn) = (topo.blk[c], topo.pos[c], b.syn[c])
+        l := usize(s.at.local)
+        held := word(b.local_ty.len()) | BARE_LOCAL
+        b.local_ty.push(s.inner)
+        b.local_name.push(b.local_name[l])
+        b.local_syn.push(b.local_syn[l])
+        b.local_flags.push(L_READ | L_ASSIGNED | L_MUTATED)
+        src := place_word(b, s.at.local, &s.at.proj)
+        first := word(n + ed.inserts.len())
+        for (tag, x, y, ty, at) in [
+            (READ, src, READ_COPY, s.inner, pos),
+            (STORE, held, first, VOID, pos),
+            (REF, held, s.word, s.ty, pos),
+            (READ, held, READ_COPY, s.inner, pos + 1),
+            (STORE, src, first + 3, VOID, pos + 1),
+        ]:
+            _ := ed.insert(Insert { block, pos: at, tag, a: x, b: y, ty, syn })
+        b.extra[usize(s.extra)] = first + 2
+        uses[usize(s.value)] -= 1
+        values.push(s.value)
+        changed = true
+    # 4. Delete what only fed dead bindings: bindings no read uses, and the
+    # `Ref`s and binding reads forwarding left unused.
+    let mut dead: List[usize] = []
+    for l in 0..locals:
+        if alias[l].is_some() && reads[l] == 0:
+            dead.push(l)
+    for v in 0..n:
+        if uses[v] == 0 && deletable(b, types, v, &alias):
+            values.push(word(v))
+    let mut gone: List[bool] = List::filled(n, false)
+    let removed = false
+    while true:
+        *work += 1
+        match dead.pop():
+            .Some(l) =>
+                s := usize(store_at[l])
+                if !gone[s]:
+                    gone[s] = true
+                    removed = true
+                    ed.remove(word(s))
+                    v := b.b[s]
+                    if is_value(v, n):
+                        uses[usize(v)] -= 1
+                        values.push(v)
+                continue
+            .None => pass
+        let .Some(x) = values.pop() else:
+            break
+        v := usize(x)
+        if uses[v] != 0 || gone[v] || !deletable(b, types, v, &alias):
+            continue
+        gone[v] = true
+        removed = true
+        ed.remove(x)
+        if b.same_value_coercion(v) && is_value(b.a[v], n):
+            uses[usize(b.a[v])] -= 1
+            values.push(b.a[v])
+        else:
+            match local_read(b, v):
+                .Some(l) =>
+                    reads[usize(l)] -= 1
+                    if reads[usize(l)] == 0:
+                        dead.push(usize(l))
+                .None => pass
+    if found.is_empty() && !removed:
+        return .Ok(changed)
+    _ := ed.apply(b, &topo)?
+    .Ok(true)
+
+# Whether value `v` is pure and may go once unused.
+fn deletable[T < Types](b: &Body, types: &T, v: usize, alias: &List[Fixed?]) -> bool:
+    if fixed_ref(b, types, word(v)).is_some():
+        return true
+    match local_read(b, v):
+        .Some(l) if alias[usize(l)].is_some() => return true
+        _ => pass
+    b.same_value_coercion(v) && types.local_ref(b.ty[v]).is_some()
+
+# One spill: the call, its argument word in `extra`, the argument value,
+# the storage, the new `Ref`'s word, its type and its referent type.
+struct Spill:
+    call: u32
+    extra: u32
+    value: u32
+    at: Fixed
+    word: u32
+    ty: u32
+    inner: u32
+
+# The spills of step 3, all or none per referent local.
+fn spills[T < Types](
+    b: &Body,
+    types: &T,
+    topo: &Topology,
+    alias: &List[Fixed?],
+    store_at: &List[u32],
+    base: &List[u32],
+    uses: &List[u32],
+    arg_use: &List[(u32, u32)],
+    spill: ColdSpill,
+    work: &mut usize,
+) -> List[Spill]:
+    n := b.len()
+    # Per referent local: whether some address of it must stay. A view holds
+    # a part of the scrutinee in place, which nothing may take out of.
+    let mut kept = [for f in &b.local_flags => *f & L_VIEW != 0]
+    for c in &b.cap_local:
+        kept[usize(*c)] = true
+    # The values each binding stores: one used only by that store makes the
+    # binding alone, and the binding's reads speak for it.
+    let mut binds: List[bool] = List::filled(n, false)
+    for l in 0..alias.len():
+        if alias[l].is_some() && is_value(b.b[usize(store_at[l])], n):
+            binds[usize(b.b[usize(store_at[l])])] = true
+    let mut out: List[Spill] = []
+    let mut cold = Cold { memo: List::filled(n, 0), exits: List::filled(n, (NONE, NONE)) }
+    for i in 0..n:
+        *work += 1
+        v := word(i)
+        if uses[i] == 0 || (binds[i] && uses[i] == 1):
+            continue
+        at := base[i]
+        let target: Fixed? = .None
+        if at != v || b.tags[i] == REF:
+            target = fixed_ref(b, types, at)
+        if at == v && b.tags[i] == REF:
+            let .Some(l) = local_in_place(b, b.a[i]) else:
+                continue
+            if target.is_none():
+                kept[usize(l)] = true
+                continue
+        if target.is_none():
+            target = read_binding(b, alias, at)
+        let .Some(f) = target else:
+            continue
+        let (call, extra) = arg_use[i]
+        let inner = NONE
+        if uses[i] == 1 && call != NONE:
+            inner = spill_type(b, types, topo, v, usize(call), &mut cold, work)
+        if inner == NONE:
+            kept[usize(f.local)] = true
+            continue
+        # The argument's own kind: a weakened `&mut` lends `&`.
+        mutable := types.local_ref(b.ty[i]).unwrap_or((NONE, false))._1
+        out.push(
+            Spill {
+                call,
+                extra,
+                value: v,
+                word: b.b[usize(f.made)] & ~REF_MUT | (if mutable: REF_MUT else: 0),
+                at: f,
+                ty: b.ty[i],
+                inner,
+            }
+        )
+    if spill == .LowPressure && !out.is_empty():
+        limit_pressure(b, types, topo, &mut cold, &out, &mut kept, work)
+    out.retain(fn(s: &Spill) -> bool: !kept[usize(s.at.local)])
+    out
+
+# The referent type, when call `c`, which takes value `v` whole as a local
+# reference argument, may take a spilled copy instead: a cold direct call
+# whose other arguments are primitives and whose result, `void` or `bool`,
+# is too narrow to hold an address. Else `NONE`.
+fn spill_type[T < Types](
+    b: &Body,
+    types: &T,
+    topo: &Topology,
+    v: u32,
+    c: usize,
+    cold: &mut Cold,
+    work: &mut usize,
+) -> u32:
+    let .Some((inner, _)) = types.local_ref(b.ty[usize(v)]) else:
+        return NONE
+    if b.ty[c] != VOID && b.ty[c] != u32(BOOL):
+        return NONE
+    for a in b.call_args(c):
+        *work += 1
+        if a != v && !is_const(a):
+            ty := b.ty[usize(a)]
+            if ty != VOID && !types.is_prim(ty):
+                return NONE
+    if cold.is_cold(b, topo, c, work): inner else: NONE
+
+# Whether each block runs under a condition inside its innermost loop,
+# judged once: 0 not yet, 1 hot, 2 cold. And per branch, its arms and how
+# many of them leave the loop's round, once counted.
+struct Cold:
+    memo: List[u8]
+    exits: List[(u32, u32)]
+
+impl Cold:
+    fn is_cold(&mut self, b: &Body, topo: &Topology, i: usize, work: &mut usize) -> bool:
+        let at = topo.blk[i]
+        if at == NONE:
+            return false
+        let mut chain: List[u32] = []
+        let answer: u8 = 1
+        while at != NONE:
+            *work += 1
+            if self.memo[usize(at)] != 0:
+                answer = self.memo[usize(at)]
+                break
+            chain.push(at)
+            # No loop around it: a spill would cost as much as the address
+            # saves.
+            if topo.is_root[usize(at)]:
+                break
+            owner := topo.owner[usize(at)]
+            if owner == NONE:
+                at = topo.blk[usize(at)]
+                continue
+            tag := b.tags[usize(owner)]
+            if tag == LOOP:
+                break
+            if (
+                (tag == IF || tag == MATCH || tag == SWITCH_TAG || tag == SWITCH_INT)
+                && !self.others_leave(b, topo, usize(owner), at, work)
+            ):
+                answer = 2
+                break
+            at = topo.blk[usize(owner)]
+        for c in &chain:
+            self.memo[usize(*c)] = answer
+        answer == 2
+
+    # Whether every arm of branch `o` but `arm` leaves the round of `o`'s
+    # innermost loop, so every round that goes on runs `arm`. An absent arm
+    # falls through.
+    fn others_leave(
+        &mut self,
+        b: &Body,
+        topo: &Topology,
+        o: usize,
+        arm: u32,
+        work: &mut usize,
+    ) -> bool:
+        lp := topo.loop_of[o]
+        if self.exits[o]._0 == NONE:
+            let arms: u32 = 0
+            let leaving: u32 = 0
+            let mut ops: List[Operand] = []
+            slots(b, o, &mut ops)
+            for op in &ops:
+                if op.slot.is_block():
+                    arms += 1
+                    if leaves(b, topo, op.value, lp, work):
+                        leaving += 1
+            self.exits[o] = (arms, leaving)
+        let (arms, leaving) = self.exits[o]
+        let own: u32 = if leaves(b, topo, arm, lp, work): 1 else: 0
+        leaving - own == arms - 1
+
+# Whether block `blk` never reaches its end and never comes back to loop
+# `lp`'s next round: one of its statements diverges, and is no `Continue`
+# and no `Break` to a label inside `lp`.
+fn leaves(b: &Body, topo: &Topology, blk: u32, lp: u32, work: &mut usize) -> bool:
+    if usize(blk) >= b.len() || b.tags[usize(blk)] != BLOCK:
+        return false
+    at := usize(b.a[usize(blk)]) + 1
+    for k in 0..b.record_len(b.a[usize(blk)]):
+        *work += 1
+        s := usize(b.extra[at + k])
+        if s >= b.len() || b.ty[s] != NEVER || b.tags[s] == CONTINUE:
+            continue
+        if b.tags[s] != BREAK:
+            return true
+        match b.label_inst.get(usize(b.a[s])):
+            # A loop's instructions lie in `first..loop`, so one comparison
+            # stands for Rust's walk up the owners, whose cost is the depth.
+            .Some(t) =>
+                if lp == NONE || t >= lp || t < topo.first[usize(lp)]:
+                    return true
+            .None => pass
+    false
+
+# As LLVM's `MachineLICM`, no extra loop-carried copies under register
+# pressure. Sibling loops count as one live range: a region, the enclosing
+# loop or sub-body, must have one candidate root, and a loop using it no
+# other call that returns.
+fn limit_pressure[T < Types](
+    b: &Body,
+    types: &T,
+    topo: &Topology,
+    cold: &mut Cold,
+    out: &List[Spill],
+    kept: &mut List[bool],
+    work: &mut usize,
+) -> void:
+    n := b.len()
+    *work += 2 * out.len() + 2 * n
+    let mut calls: List[bool] = List::filled(n, false)
+    let mut first: List[u32] = List::filled(n, NONE)
+    for s in out:
+        l := usize(s.at.local)
+        if kept[l]:
+            continue
+        # Don't pay the frame setup on entry for a conditional loop.
+        lp := topo.loop_of[usize(s.call)]
+        if lp == NONE || cold.is_cold(b, topo, usize(lp), work):
+            kept[l] = true
+            continue
+        calls[usize(s.call)] = true
+        outer := topo.loop_of[usize(lp)]
+        region := usize(if outer == NONE: b.sub_root[usize(topo.sub[usize(s.call)])] else: outer)
+        if first[region] != NONE && first[region] != s.at.local:
+            kept[usize(first[region])] = true
+            kept[l] = true
+        first[region] = s.at.local
+    let mut busy: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        lp := topo.loop_of[i]
+        if lp == NONE || !takes_call_loans(b.tags[i]) || calls[i] || b.ty[i] == NEVER:
+            continue
+        let known = false
+        if is_call(b.tags[i]):
+            match b.callee(i):
+                .Some(.Item(def, _)) => known = types.intrinsic_item(def)
+                _ => pass
+        if !known:
+            busy[usize(lp)] = true
+    for i in 0..n:
+        lp := topo.loop_of[i]
+        tag := b.tags[i]
+        if lp != NONE && busy[usize(lp)] && (tag == READ || tag == STORE || tag == REF):
+            match view(b, b.a[i]).local():
+                .Some(l) => kept[usize(l)] = true
+                .None => pass
+    for s in out:
+        lp := topo.loop_of[usize(s.call)]
+        if lp != NONE && busy[usize(lp)]:
+            kept[usize(s.at.local)] = true
+
+let MUT_I32: u32 = 9001
+
+# `k` copies of an inlined writer, `$x = 0; $p = &mut $x; *$p = *$p + 1`,
+# each over its own local, then the sum of the locals.
+fn writers(k: usize) -> Body:
+    int := u32(I32)
+    let mut b = builder(3, 0)
+    mark := b.open_block()
+    let sum = NONE
+    for _ in 0..k:
+        x := b.local(int, 0, L_READ | L_ASSIGNED | L_MUTATED, 1)
+        p := b.local(MUT_I32, 1, L_READ, 1)
+        zero := b.const_value(int, 0)
+        b.set(x, zero, 1)
+        at := b.place(&Place { root: .Local(x), proj: [] })
+        r := b.emit(REF, at, REF_MUT, MUT_I32, 1)
+        b.set(p, r, 1)
+        through := b.place(&Place { root: .Local(p), proj: [.Deref] })
+        old := b.emit(READ, through, 0, int, 1)
+        one := b.const_value(int, 1)
+        new := b.prim(P_ADD, &[old, one], int, 1)
+        _ := b.emit(STORE, through, new, VOID, 1)
+        value := b.get(x, READ_COPY, int, 1)
+        sum = if sum == NONE: value else: b.prim(P_ADD, &[sum, value], int, 1)
+    root := b.close_block(mark, sum, int, 1)
+    b.finish(root, &[], &[]).unwrap()
+
+@derive(Eq)
+enum Case:
+    Alone
+    HotCall
+    Intrinsic
+    Competing
+    Conditional
+    LaterCall
+
+# A loop whose conditional arm passes `&mut x` to `n` calls.
+fn cold_calls(n: usize, case: Case) -> Body:
+    int := u32(I32)
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    pred := b.local(u32(BOOL), 0, L_PARAM | L_READ, 1)
+    cond := b.get(pred, READ_COPY, u32(BOOL), 1)
+    zero := b.const_value(int, 0)
+    let mut locals: List[u32] = []
+    for _ in 0..(if case == .Competing: n else: 1):
+        x := b.local(int, 1, L_READ | L_ASSIGNED | L_MUTATED, 1)
+        b.set(x, zero, 1)
+        locals.push(x)
+    let outer: usize? = .None
+    if case == .Conditional:
+        outer = .Some(b.open_block())
+    lp := b.open_loop()
+    block := b.open_block()
+    if case == .HotCall || case == .Intrinsic:
+        _ := b.call(&.Item(4, 16), &[], &.None, VOID, 1)
+    arm := b.open_block()
+    for k in 0..n:
+        at := b.place(&Place { root: .Local(locals[k % locals.len()]), proj: [] })
+        r := b.emit(REF, at, REF_MUT, MUT_I32, 1)
+        binding := b.local(MUT_I32, 2, L_READ, 1)
+        b.set(binding, r, 1)
+        arg := b.get(binding, READ_COPY, MUT_I32, 1)
+        _ := b.call(&.Item(5, 16), &[arg], &.None, VOID, 1)
+    then := b.close_block(arm, NONE, VOID, 1)
+    e := b.open_block()
+    other := b.close_block(e, NONE, VOID, 1)
+    arms := b.record(&[then, other])
+    _ := b.emit(IF, cond, arms, VOID, 1)
+    done := b.close_block(block, NONE, VOID, 1)
+    _ := b.close_loop(lp, done, VOID, 1)
+    match outer:
+        .Some(mark) =>
+            yes := b.close_block(mark, NONE, VOID, 1)
+            nb := b.open_block()
+            no := b.close_block(nb, NONE, VOID, 1)
+            both := b.record(&[yes, no])
+            _ := b.emit(IF, cond, both, VOID, 1)
+        .None => pass
+    if case == .LaterCall:
+        again := b.open_loop()
+        mark := b.open_block()
+        v := b.get(locals[0], READ_COPY, int, 1)
+        _ := b.call(&.Item(6, 16), &[v], &.None, VOID, 1)
+        body := b.close_block(mark, NONE, VOID, 1)
+        _ := b.close_loop(again, body, VOID, 1)
+    whole := b.close_block(root, NONE, VOID, 1)
+    b.finish(whole, &[], &[]).unwrap()
+
+tests:
+    it("leaves no address of forwarded writers, in linear work"):
+        let previous: usize = 0
+        for k in [100usize, 1000]:
+            let mut b = writers(k)
+            let mut work: usize = 0
+            assert_equal(counted(&mut b, &Simple {}, .LowPressure, &mut work), .Ok(true))
+            assert(!b.tags.contains(&REF))
+            for i in 0..b.len():
+                if b.tags[i] == READ || b.tags[i] == STORE:
+                    assert(!view(&b, b.a[i]).has_deref(&b))
+            assert(verify_checked(&b).is_empty())
+            assert(previous == 0 || (work <= 11 * previous && work >= 9 * previous))
+            previous = work
+
+    it("spills only an isolated cold address"):
+        for case in [
+            Case.Alone,
+            Case.HotCall,
+            Case.Intrinsic,
+            Case.Competing,
+            Case.Conditional,
+            Case.LaterCall,
+        ]:
+            let previous: usize = 0
+            for n in [100usize, 1000]:
+                let mut b = cold_calls(n, case)
+                let mut work: usize = 0
+                let known: u32 = if case == .Intrinsic: 4 else: 99
+                assert(
+                    counted(&mut b, &Simple { intrinsic: known }, .LowPressure, &mut work).is_ok(),
+                )
+                let copies: usize = if case == .Alone || case == .Intrinsic: n else: 0
+                let width: usize = if case == .Competing: n else: 1
+                assert_equal(b.local_ty.len(), 1 + n + width + copies)
+                assert(verify_checked(&b).is_empty())
+                assert(previous == 0 || work <= 11 * previous)
+                previous = work
