@@ -23,7 +23,8 @@
 //! An answer of `-` is none. `outside`'s answer is the rest of its line.
 //! `home` and `leaf` are the std import index's rows of each name a unit
 //! outside std writes ([`hd_resolve::iface::ImportIndex::candidates`]).
-//! Cost: the scope stage and the unit build once more per built unit,
+//! Cost: the scope stage and the unit build once more per built unit, one
+//! or two lowerings per module of it,
 //! plus one map insert per question and one index probe per name token.
 
 use std::collections::BTreeMap;
@@ -32,6 +33,7 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::SliceSort as _;
 use hd_diag::DiagBuf;
+use hd_resolve::module_wire::{decode_module, encode_facts};
 use hd_resolve::{BindingKind, ModIn, ModuleScope, Names, UnitIface, World};
 
 use crate::unit_stage::{ModLines, Source};
@@ -50,9 +52,108 @@ pub struct ResolveTrace {
     /// interface ([`ResolveTrace::set_iface`]); a unit whose interface has
     /// no wire form keeps `none`.
     pub iface: String,
+    /// Each module lowered over that interface, without its `tests:` block
+    /// and then with it when it has one: the columns of `goal module`
+    /// ([`ResolveTrace::set_modules`]).
+    pub module: String,
+    /// The part of `module` without `tests:` blocks, which the unit's own
+    /// build gives too.
+    pub held: String,
 }
 
 impl ResolveTrace {
+    /// Sets the `module` and `held` views of the unit with ID and
+    /// interface `unit`, from its `count` modules, which `mods` gives with
+    /// or without the `tests:` block. The bundle takes the answers their
+    /// lowering asked for.
+    pub(crate) fn set_modules(
+        &mut self,
+        names: Names<'_>,
+        (unit, iface): (u32, &Arc<UnitIface>),
+        world: &dyn World,
+        unit_path: &dyn Fn(u32) -> String,
+        (count, mods, encode_diags): ModuleInputs<'_, '_>,
+    ) {
+        let asked = Asked {
+            world,
+            unit_path,
+            answers: Mutex::default(),
+        };
+        let cx = hd_resolve::Cx {
+            names,
+            unit,
+            world: &asked,
+        };
+        // The stage reads the unit's names through its interface.
+        asked.note("iface", &self.unit, flag(true));
+        let uses = use_diags(&cx, &(0..count).map(|k| mods(k, false)).collect::<Vec<_>>());
+        for k in 0..count {
+            let blocks = |m: &ModIn<'_>| {
+                m.src
+                    .items()
+                    .any(|c| c.kind() == hd_syntax::SyntaxKind::TestsBlock)
+            };
+            for tests in [false, true] {
+                let module = [mods(k, tests)];
+                if tests && !blocks(&module[0]) {
+                    continue;
+                }
+                let path = &module[0].path;
+                asked.module_unit(path);
+                asked.usable(path);
+                asked.test_only(path);
+                asked.published(path);
+                let mut header = DiagBuf::default();
+                let out = hd_resolve::lower::build_unit(
+                    &cx,
+                    &module,
+                    Some(Arc::clone(iface)),
+                    &mut header,
+                );
+                let m = &out.modules[0];
+                let role = if tests { "test" } else { "lib" };
+                let mut text = format!("module {path} {role}\n");
+                match hd_resolve::encode_items(&names, &m.items, &[], &[]) {
+                    Ok(items) => {
+                        let docs = hd_resolve::encode_docs(&m.items);
+                        let facts = encode_facts(&names, m);
+                        // As the driver reads them, so the reader is
+                        // compared too.
+                        let file = module[0].src.file;
+                        let facts = decode_module(&names, file, [&items, &docs, &facts])
+                            .map_or_else(Vec::new, |read| encode_facts(&names, &read));
+                        for (name, bytes) in [
+                            ("items", items),
+                            ("documentation", docs),
+                            ("facts", facts),
+                            ("uses", encode_diags(k, &uses[k])),
+                            ("tests", encode_diags(k, &m.test_diags)),
+                        ] {
+                            let _ = write!(text, "section {name} ");
+                            hex(&bytes, &mut text);
+                            text.push('\n');
+                        }
+                    }
+                    Err(_) => text.push_str("none\n"),
+                }
+                self.module.push_str(&text);
+                if !tests {
+                    self.held.push_str(&text);
+                }
+            }
+        }
+        let mut rows = String::new();
+        asked.rows(&mut rows);
+        self.add_rows(&rows);
+    }
+
+    /// Adds `rows` to the bundle's answers, before its last line, `end`.
+    fn add_rows(&mut self, rows: &str) {
+        self.bundle.truncate(self.bundle.len() - "end\n".len());
+        self.bundle.extend_from_slice(rows.as_bytes());
+        self.bundle.extend_from_slice(b"end\n");
+    }
+
     /// Sets the `iface` view: each section of the unit's interface entry
     /// in hexadecimal, then the interface's hashes. `ranks` are the units
     /// it names, by ID, which order its `mentions` section; the bundle
@@ -79,13 +180,11 @@ impl ResolveTrace {
             let _ = writeln!(out, "{name} {:032x}", hash.0);
         }
         self.iface = out;
-        // The rows go before the bundle's last line, `end`.
-        self.bundle.truncate(self.bundle.len() - "end\n".len());
+        let mut rows = String::new();
         for (path, id) in ranks {
-            self.bundle
-                .extend_from_slice(format!("ask rank {path} {id}\n").as_bytes());
+            let _ = writeln!(rows, "ask rank {path} {id}");
         }
-        self.bundle.extend_from_slice(b"end\n");
+        self.add_rows(&rows);
     }
 }
 
@@ -94,6 +193,14 @@ fn hex(bytes: &[u8], out: &mut String) {
         let _ = write!(out, "{b:02x}");
     }
 }
+
+/// How many modules a unit has, each of them with or without its `tests:`
+/// block, and the wire form of diagnostics of one.
+type ModuleInputs<'a, 't> = (
+    usize,
+    &'a dyn Fn(usize, bool) -> ModIn<'t>,
+    &'a dyn Fn(usize, &DiagBuf) -> Vec<u8>,
+);
 
 /// A world that answers as `world` does and writes each answer down, by
 /// question and key, once.
@@ -109,6 +216,17 @@ impl Asked<'_> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert((question, key.to_owned()), answer);
+    }
+
+    /// The answers so far, an `ask` line each.
+    fn rows(&self, out: &mut String) {
+        let answers = self
+            .answers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for ((question, key), answer) in answers.iter() {
+            let _ = writeln!(out, "ask {question} {key} {answer}");
+        }
     }
 
     /// The unit of `module`, which the read list tells of every module
@@ -211,13 +329,7 @@ pub(crate) fn trace(
         }),
     );
     let mut head = String::new();
-    let answers = asked
-        .answers
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    for ((question, key), answer) in &answers {
-        let _ = writeln!(head, "ask {question} {key} {answer}");
-    }
+    asked.rows(&mut head);
     hint_rows(path, mods, world, &mut head);
     head.push_str("end\n");
     bundle.extend_from_slice(head.as_bytes());
@@ -228,7 +340,28 @@ pub(crate) fn trace(
         items,
         diags,
         iface: format!("unit {path}\nnone\n"),
+        module: format!("unit {path}\n"),
+        held: format!("unit {path}\n"),
     }
+}
+
+/// What the uses of each of a unit's modules `mods` report. A lone module
+/// would not see the names of the others.
+fn use_diags(cx: &hd_resolve::Cx<'_>, mods: &[ModIn<'_>]) -> Vec<DiagBuf> {
+    let mut all = DiagBuf::default();
+    hd_resolve::use_diags(cx, mods, &mut all);
+    let mut by_module: Vec<DiagBuf> = mods.iter().map(|_| DiagBuf::default()).collect();
+    let at: BTreeMap<u32, usize> = mods
+        .iter()
+        .enumerate()
+        .map(|(k, m)| (m.src.file.raw(), k))
+        .collect();
+    for i in 0..all.len() {
+        if let Some(&k) = at.get(&all.primary[i].file.raw()) {
+            by_module[k].append_row(&all, i);
+        }
+    }
+    by_module
 }
 
 fn binding_kind(kind: BindingKind) -> &'static str {

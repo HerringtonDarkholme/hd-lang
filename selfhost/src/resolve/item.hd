@@ -848,7 +848,7 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
     let mut crossing: List[Crossing] = []
     for _ in 0..r.count():
         param := count_u16(r)?
-        marker := t.def(r.u32())?
+        marker := t.def_or_none(r.u32())?
         crossing.push(Crossing { param, marker, lifetime: count_u16(r)? })
     let mut spans: List[(u16, u32)] = []
     if flags & 8 != 0:
