@@ -136,7 +136,37 @@ function validateContract(interfaces: ContractInterface[]): void {
       }
     }
   };
-  for (const item of interfaces) {
+  // A whole parameter of a method that returns at once may be lent
+  // (module.host.package.native-references).
+  const checkParam = (method: ContractMethod, param: ContractValue): void => {
+    if (param[0] !== 20) {
+      checkValue(param);
+    } else if (method.wait === "may" || param[1] > 10) {
+      fail("invalid lent parameter");
+    }
+  };
+  const checkMethod = (
+    method: ContractMethod,
+    methods: Set<string>,
+    imports: Set<string>,
+  ): void => {
+    unique(methods, method.name);
+    if (!method.member) {
+      fail("empty method member");
+    }
+    for (const name of method.wait === "may"
+      ? [`${method.name}.start`, `${method.name}.finish`]
+      : [method.name]) {
+      unique(imports, name);
+    }
+    for (const param of method.params) {
+      checkParam(method, param);
+    }
+    if (method.result[0] !== 19) {
+      checkValue(method.result);
+    }
+  };
+  const checkIdentity = (item: ContractInterface): void => {
     if (
       !item.identity.package ||
       !item.identity.trait_path ||
@@ -153,32 +183,13 @@ function validateContract(interfaces: ContractInterface[]): void {
       }
       unique(selectors, selector);
     }
+  };
+  for (const item of interfaces) {
+    checkIdentity(item);
     const methods = new Set<string>();
     const imports = new Set<string>(item.handle ? ["$release"] : []);
     for (const method of item.methods) {
-      unique(methods, method.name);
-      if (!method.member) {
-        fail("empty method member");
-      }
-      for (const name of method.wait === "may"
-        ? [`${method.name}.start`, `${method.name}.finish`]
-        : [method.name]) {
-        unique(imports, name);
-      }
-      // A whole parameter of a method that returns at once may be lent
-      // (module.host.package.native-references).
-      for (const param of method.params) {
-        if (param[0] === 20) {
-          if (method.wait === "may" || param[1] > 10) {
-            fail("invalid lent parameter");
-          }
-          continue;
-        }
-        checkValue(param);
-      }
-      if (method.result[0] !== 19) {
-        checkValue(method.result);
-      }
+      checkMethod(method, methods, imports);
     }
   }
 }

@@ -5,18 +5,7 @@
 # (module.host.package.native-references; the column tags are in
 # crates/hd_syntax/DESIGN.md §4.7).
 
-# The compiler's side of the stage, and the test's `input_*` methods.
-@host
-pub trait Compiler:
-    fn source_len(&mut self) -> usize
-    fn source(&mut self, into: &mut List[u8]) -> void
-    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void
-    fn halves(&mut self, tag: u32, column: &List[u16]) -> void
-    fn words(&mut self, tag: u32, column: &List[u32]) -> void
-    fn input_len(&mut self, tag: u32) -> usize
-    fn input_bytes(&mut self, tag: u32, into: &mut List[u8]) -> void
-    fn input_halves(&mut self, tag: u32, into: &mut List[u16]) -> void
-    fn input_words(&mut self, tag: u32, into: &mut List[u32]) -> void
+use pkg.host.Compiler
 
 # The bytes in one element of column `tag`.
 fn width(tag: u32) -> u32:

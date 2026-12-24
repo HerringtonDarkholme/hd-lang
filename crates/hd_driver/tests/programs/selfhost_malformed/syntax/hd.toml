@@ -1,9 +1,0 @@
-[package]
-name = "selfhost-malformed-syntax"
-
-# The compiler provides `main.Compiler` natively when it runs the stage.
-[host]
-"main.Compiler" = "provider.ts"
-
-[capabilities]
-"pkg.main.Compiler" = true

@@ -1,0 +1,18 @@
+## The compiler's side of a ported stage (#3389): the source in, the
+## columns out. When `HD_SELFHOST` names a stage, `hd` runs its
+## `STAGE-stage` executable and provides this trait natively; each list
+## is lent for one call, by address and length in the stage's memory
+## (module.host.package.native-references). The column tags are in
+## `crates/hd_syntax/DESIGN.md` §4.7.
+@host
+pub trait Compiler:
+    ## The source's length in bytes.
+    fn source_len(&mut self) -> usize
+    ## Writes the source into `into`, which holds `source_len()` bytes.
+    fn source(&mut self, into: &mut List[u8]) -> void
+    ## Gives column `tag`, of one-byte elements.
+    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void
+    ## Gives column `tag`, of two-byte elements.
+    fn halves(&mut self, tag: u32, column: &List[u16]) -> void
+    ## Gives column `tag`, of four-byte elements.
+    fn words(&mut self, tag: u32, column: &List[u32]) -> void

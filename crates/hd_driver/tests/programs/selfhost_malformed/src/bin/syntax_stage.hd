@@ -2,10 +2,7 @@
 # token kinds and no other column, so the columns make no syntax and the
 # run stops with an internal error at stage Parse.
 
-# The compiler's side of the stage (crates/hd_syntax/DESIGN.md §4.7).
-@host
-pub trait Compiler:
-    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void
+use pkg.host.Compiler
 
 pub fn main() -> void $ Compiler:
     compiler := $.use(Compiler)

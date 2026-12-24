@@ -15,11 +15,21 @@ use super::{SyntaxCall, SyntaxStage};
 fn built(name: &str, also: &[&str]) -> SyntaxStage {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hd_driver/tests/programs")
-        .join(name)
-        .join("syntax");
-    let package = crate::disk::package_name(&dir).expect("a stub package");
-    let entry = crate::disk::executables(&dir, &package)[0].file.clone();
-    let mut program = crate::disk::load_package(&dir, &entry).expect("the stub loads");
+        .join(name);
+    stage_of(&dir, also)
+}
+
+/// The `syntax-stage` executable of the package at `dir`, as
+/// `HD_SELFHOST` builds it, but in this process's memory store.
+fn stage_of(dir: &std::path::Path, also: &[&str]) -> SyntaxStage {
+    let name = dir.display();
+    let package = crate::disk::package_name(dir).expect("a stage package");
+    let entry = crate::disk::executables(dir, &package)
+        .into_iter()
+        .find(|e| e.name == "syntax-stage")
+        .expect("a `syntax-stage` executable")
+        .file;
+    let mut program = crate::disk::load_package(dir, &entry).expect("the stage package loads");
     program.only_program(&entry);
     let mut rep = crate::report::Reporter::stderr(false);
     let store = hd_cache::MemoryStore::default();
@@ -40,6 +50,18 @@ const INPUTS: [&str; 4] = ["input_len", "input_bytes", "input_halves", "input_wo
 fn echo() -> &'static SyntaxStage {
     static STAGE: OnceLock<SyntaxStage> = OnceLock::new();
     STAGE.get_or_init(|| built("selfhost_echo", &INPUTS))
+}
+
+/// The real syntax stage: the `syntax-stage` executable of the checkout's
+/// `selfhost` package, the ported lexer.
+fn lexer() -> &'static SyntaxStage {
+    static STAGE: OnceLock<SyntaxStage> = OnceLock::new();
+    STAGE.get_or_init(|| {
+        stage_of(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost"),
+            &[],
+        )
+    })
 }
 
 /// The Rust stage's columns for `text`.
@@ -179,6 +201,36 @@ fn a_call_copies_the_source_and_each_column_once() {
     assert_eq!(columns::export(&lexed, &parse), *columns);
 }
 
+/// The ported lexer, run as the compiler runs it, gives the Rust lexer's
+/// tokens, lines, comments and diagnostics, each column lent to the
+/// compiler and copied once, and leaves the parse to the Rust parser.
+#[test]
+fn the_ported_lexer_gives_the_rust_lexers_columns_through_lent_lists() {
+    let texts = [
+        String::new(),
+        std_text(400),
+        "fn main() -> void:\n\tx := \"open\n    y := 'ab' # a comment\n".to_owned(),
+    ];
+    for text in texts {
+        let text: Arc<str> = Arc::from(text);
+        let (syntax, cost) = lexer()
+            .call(&text, |call| (Box::new(call), super::dispatch))
+            .expect("the lexer's call");
+        let syntax = syntax.expect("the lexer's columns");
+        assert!(
+            !syntax.has_tree(),
+            "the stage lexes; the Rust parser parses"
+        );
+        let rust = hd_syntax::lex(text.as_bytes());
+        assert_eq!(
+            columns::export_lexed(&syntax.lexed),
+            columns::export_lexed(&rust),
+            "the lexed columns of {text:?}"
+        );
+        assert_eq!(cost.copies, 1 + 13, "the source, then 13 token columns");
+    }
+}
+
 /// `lines` lines of real hd text: std's sources, repeated.
 fn std_text(lines: usize) -> String {
     let std = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std");
@@ -273,5 +325,21 @@ fn measure() {
         parse / 1000,
         median(echo) / 1000,
         median(guest) / 1000,
+    );
+    let (mut real, mut guest) = (Vec::new(), Vec::new());
+    for _ in 0..N {
+        let at = Instant::now();
+        let (syntax, cost) = lexer()
+            .call(&text, |call| (Box::new(call), super::dispatch))
+            .unwrap();
+        std::hint::black_box(syntax);
+        real.push(nanos(at));
+        guest.push(cost.times.run_ns);
+    }
+    println!(
+        "10k lines: the ported lexer's call {} us (guest run {} us), against the Rust lex {} us",
+        median(real) / 1000,
+        median(guest) / 1000,
+        lex / 1000
     );
 }

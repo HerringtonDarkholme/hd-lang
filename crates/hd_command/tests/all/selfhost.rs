@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use hd_testkit::Scratch;
 
-/// The stage packages of stub `name`, as `HD_SELFHOST_PATH` names them.
+/// Stub `name` of the `selfhost` package, as `HD_SELFHOST_PATH` names it.
 fn stubs(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hd_driver/tests/programs")
@@ -28,14 +28,25 @@ fn check(dir: &Path, work: &Path) -> std::process::Output {
 }
 
 fn check_with(dir: &Path, work: &Path, stub: &str) -> std::process::Output {
+    check_through(dir, work, Some(&stubs(stub)))
+}
+
+/// `hd check` in `dir`, with `HD_SELFHOST=syntax` from the `selfhost`
+/// package at `package` when one is named, else on the Rust stages.
+fn check_through(dir: &Path, work: &Path, package: Option<&Path>) -> std::process::Output {
     // Its own object store: the toolchain key differs anyway, and the work
     // report counts this run's calls, serially (`hd_base::work::uncounted`
     // is process-wide).
-    let cache = dir.join("cache");
+    // The Rust run keeps its own, so it reads nothing the ported run wrote.
+    let cache = dir.join(package.map_or("cache-rust", |_| "cache"));
     crate::own_objects(&cache);
-    crate::hd_cmd(dir, &cache)
-        .env("HD_SELFHOST", "syntax")
-        .env("HD_SELFHOST_PATH", stubs(stub))
+    let mut command = crate::hd_cmd(dir, &cache);
+    if let Some(package) = package {
+        command
+            .env("HD_SELFHOST", "syntax")
+            .env("HD_SELFHOST_PATH", package);
+    }
+    command
         .env("HD_WORK", work)
         .env("HD_JOBS", "1")
         .arg("check")
@@ -111,6 +122,37 @@ fn malformed_columns_stop_the_run_with_an_internal_error() {
     assert!(!stderr.contains("panicked"), "{out:?}");
     let report = std::fs::read_to_string(&work).unwrap();
     assert_eq!(counter(&report, "stage_calls"), 0, "{report}");
+}
+
+/// The real syntax stage, the checkout's `selfhost` package: every file,
+/// std's included, is lexed by the port, through lent lists with one
+/// copy per column, and the check reports what it reports on the Rust
+/// stages, a lexer error included.
+#[test]
+fn a_program_checks_through_the_ported_lexer_as_through_the_rust_one() {
+    let dir = empty_package("lexer");
+    std::fs::write(
+        dir.join("src/main.hd"),
+        "# A comment.\nfn main() -> void:\n    x := 1\n    println(\"$x\\tdone\")\n    y := \"open\n",
+    )
+    .unwrap();
+    let work = dir.join("work.json");
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let ported = check_through(&dir, &work, Some(&package));
+    let report = std::fs::read_to_string(&work).unwrap();
+    let rust = check_through(&dir, &dir.join("rust.json"), None);
+    assert_eq!(ported.status.code(), Some(1), "{ported:?}");
+    assert_eq!(ported.status.code(), rust.status.code());
+    assert_eq!(
+        String::from_utf8_lossy(&ported.stderr),
+        String::from_utf8_lossy(&rust.stderr)
+    );
+    assert_eq!(ported.stdout, rust.stdout);
+    let calls = counter(&report, "stage_calls");
+    assert!(calls > 1, "{report}");
+    assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
+    // The source in, and the 13 token columns out, for each file.
+    assert_eq!(counter(&report, "stage_copies"), calls * 14, "{report}");
 }
 
 #[test]

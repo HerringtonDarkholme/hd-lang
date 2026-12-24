@@ -1039,7 +1039,7 @@ export function createPackageRuntime(
         const [, code, , list] = method.params[k]!.shape as [20, number, boolean, boolean];
         return [list ? "list" : "ref", NUMS[code] ?? fail("unknown lent number type")];
       });
-      const pointers = params.reduce((n, [kind]) => n + (kind === "list" ? 2 : 1), 0);
+      const pointers = params.reduce((count, [kind]) => count + (kind === "list" ? 2 : 1), 0);
       const views = cArguments(params, raw.splice(0, pointers), io.heap);
       // The rest cross as any method's, never as a lone string's bytes,
       // as the guest lowers them (hd_wasm `host_slot`).
@@ -1047,9 +1047,7 @@ export function createPackageRuntime(
       const others = rest.length ? argumentsFor({ ...method, params: rest }, true, raw) : [];
       let view = 0;
       let other = 0;
-      return method.params.map((type) =>
-        type.shape[0] === 20 ? views[view++] : others[other++],
-      );
+      return method.params.map((type) => (type.shape[0] === 20 ? views[view++] : others[other++]));
     }
     const length = raw.shift();
     if (!Number.isInteger(length) || (length as number) < 0) {
