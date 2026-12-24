@@ -32,6 +32,7 @@ mod node;
 mod node_job;
 #[cfg(test)]
 mod pipeline_tests;
+mod selfhost;
 #[cfg(test)]
 mod jobs_tests {
     /// `cli.jobs.default`: the cores less the load, rounded, in 1..=8.
@@ -187,7 +188,7 @@ fn dispatch_command() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if compiles(command, &arguments)
-        && let Err(error) = cache_cap()
+        && let Err(error) = cache_cap().and_then(|_| selfhost::install())
     {
         return fail(&error);
     }
@@ -2071,8 +2072,41 @@ fn build_artifact(
     Ok(built)
 }
 
+/// The build a ported stage's image is (`selfhost.rs`): release, tuned
+/// for Wasmtime, which runs it in process.
+fn stage_settings() -> (BuildProfile, Pipeline) {
+    (
+        BuildProfile::Release,
+        Pipeline::of(engine::EngineKind::Wasmtime, true),
+    )
+}
+
+/// The key of a ported stage's image: its build's inputs
+/// ([`stored_artifact`]) and the native compiler's settings.
+pub(crate) fn stage_image_key(program: &disk::Program) -> Option<hd_base::Hash128> {
+    let store = hd_cache::DeferredStore::new(disk_store());
+    let native = hd_base::trace::span("phase", || "selfhost native key".to_owned());
+    let tag = format!(
+        "selfhost-stage-v1:{:032x}",
+        engine::native_key(false).ok()?.0
+    );
+    drop(native);
+    stored_artifact(program, stage_settings(), &store, &tag)
+        .map(|(key, client)| key.entry(client))
+        .filter(|key| key.0 != 0)
+}
+
+/// A ported stage's module, built by this `hd`'s Rust stages.
+pub(crate) fn build_stage(
+    program: &disk::Program,
+    rep: &mut Reporter,
+) -> Result<Vec<u8>, ExitCode> {
+    let store = hd_cache::DeferredStore::new(disk_store());
+    compile_standalone_in(program, stage_settings(), rep, &store).map(|(wasm, _)| wasm)
+}
+
 /// Publish a new file: running native images keep their existing mapping.
-fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write as _;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

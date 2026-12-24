@@ -488,6 +488,16 @@ exit retains its meaning even when its code matches a host status.
   contract to that artifact boundary. See
   [compile caches](../../docs/compiler/engines-and-test-runner.md#182-compile-caches).
 
+- A ported compiler stage (#3389, `stage.rs`) is a release image that
+  `hd_driver::selfhost` calls per file. `Stage` links its imports once
+  into an `InstancePre`, as the test engine does, and each call
+  instantiates it afresh on a thread with a run's stack: its input frame
+  (`hd_syntax::frame`) is standard input, already in memory and read on
+  the instance's thread (`Reactor::preload`), and its
+  output frame is what it writes to standard output. It may import only
+  `Console`, `ConsoleInput`, `hd:rt` and `hd:prim`; every other trait is
+  refused when it loads.
+
 ### 17.10 The Generated JS Glue
 
 Only codecs and method descriptors are

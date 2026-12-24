@@ -3,21 +3,23 @@
 
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
+use hd_base::{Hash128, NotImplemented};
 use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
-use hd_syntax::Lexed;
+use hd_syntax::frame::Syntax;
 
 pub use hd_project::file_skim::{EntryFacts, FileSkim};
 
 /// A record's rows: per path, the stamp and the skim.
 type RecordRows = HashMap<String, (Hash128, Arc<FileSkim>)>;
 
-/// A text a skim lexed and its tokens, until the module's parse.
-type KeptTokens = Mutex<Option<(Arc<str>, Lexed)>>;
+/// A text a skim lexed and its tokens, or the ported stage's stop, until
+/// the module's parse, which reports the stop.
+type KeptTokens = Mutex<Option<(Arc<str>, Result<Syntax, NotImplemented>)>>;
 
 /// A source set's last-run record (`crates/hd_cache/DESIGN.md` §5.5): per
 /// file listed with a stamp, the stamp and the file's skim, in one
@@ -73,6 +75,10 @@ pub(crate) struct FileSkims<'a> {
     /// run (#2625). `None` when the set keeps no tokens, or for a skim
     /// read from a record or not yet made.
     lexed: Option<Vec<KeptTokens>>,
+    /// Per module, whether its skim stands for a ported stage's stop: an
+    /// empty skim, which the set's record never holds, so a later run
+    /// asks the stage again and reports the stop again.
+    failed: Vec<AtomicBool>,
 }
 
 impl<'a> FileSkims<'a> {
@@ -105,12 +111,17 @@ impl<'a> FileSkims<'a> {
                 .collect(),
             cells: (0..modules).map(|_| OnceLock::new()).collect(),
             lexed: keeps.then(|| (0..modules).map(|_| Mutex::new(None)).collect()),
+            failed: (0..modules).map(|_| AtomicBool::new(false)).collect(),
         }
     }
 
     /// The tokens module `m`'s skim lexed from `text`, once: `None` when
     /// the skim lexed none, they were taken, or they are of another text.
-    pub(crate) fn take_lexed(&self, m: usize, text: &Arc<str>) -> Option<Lexed> {
+    pub(crate) fn take_lexed(
+        &self,
+        m: usize,
+        text: &Arc<str>,
+    ) -> Option<Result<Syntax, NotImplemented>> {
         let (of, lexed) = self.lexed.as_ref()?[m]
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -146,13 +157,24 @@ impl<'a> FileSkims<'a> {
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let text = text();
-            let lexed = hd_syntax::lex(text.as_bytes());
-            let skim = FileSkim::of_lexed(&text, &lexed);
-            if let Some(kept) = &self.lexed {
-                *kept[m]
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((text, lexed));
-            }
+            let Some(kept) = &self.lexed else {
+                // A set that keeps no tokens serves a tool outside the
+                // pipeline (`package_skims`), which has no diagnostics to
+                // report a ported stage's stop in: it reads the Rust
+                // stage's, as the other tools do (`crate::selfhost`).
+                return Arc::new(FileSkim::of(&text));
+            };
+            let syntax = crate::selfhost::syntax(&text, path);
+            let skim = if let Ok(syntax) = &syntax {
+                FileSkim::of_lexed(&text, &syntax.lexed)
+            } else {
+                // The parse reports the stop; the skim holds nothing.
+                self.failed[m].store(true, std::sync::atomic::Ordering::Relaxed);
+                FileSkim::of_lexed(&text, &hd_syntax::lex(b""))
+            };
+            *kept[m]
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((text, syntax));
             Arc::new(skim)
         }))
     }
@@ -206,6 +228,9 @@ impl<'a> FileSkims<'a> {
             let Some(stamp) = table.stamps[m] else {
                 continue;
             };
+            if self.failed[m].load(std::sync::atomic::Ordering::Relaxed) {
+                continue;
+            }
             let path = table.sources[m].1.as_str();
             let skim = self.cells[m].get().map(|s| &**s).or_else(|| {
                 old.and_then(|o| o.get(path))

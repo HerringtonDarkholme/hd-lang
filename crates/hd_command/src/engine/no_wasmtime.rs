@@ -95,3 +95,9 @@ pub(crate) fn precompile_reusing(
 ) -> Result<Vec<u8>, String> {
     missing()
 }
+
+pub(crate) fn stage_runner(
+    _stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
+) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
+    missing()
+}
