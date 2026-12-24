@@ -539,6 +539,50 @@ pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
 /// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
 static JOBS_FLAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// `--target NAME` (`cli.target.flag.commands`), one per process as
+/// `--jobs` is: 0 for none, else 1 plus the target's index in
+/// [`hd_driver::WasmTarget::ALL`].
+static TARGET_FLAG: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The target `--target` named, if the command line has one.
+pub(crate) fn target_flag() -> Option<hd_driver::WasmTarget> {
+    let at = TARGET_FLAG.load(std::sync::atomic::Ordering::Relaxed);
+    hd_driver::WasmTarget::ALL
+        .get(usize::from(at).checked_sub(1)?)
+        .copied()
+}
+
+/// Records `--target`'s target for this process's builds.
+pub(crate) fn set_target(target: hd_driver::WasmTarget) {
+    let at = hd_driver::WasmTarget::ALL.iter().position(|x| *x == target);
+    let at = at.map_or(0, |k| u8::try_from(k + 1).unwrap_or(0));
+    TARGET_FLAG.store(at, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The target `--target`'s NAME names (`cli.target.unknown`).
+pub(crate) fn parse_target(name: &str) -> Result<hd_driver::WasmTarget, String> {
+    hd_driver::WasmTarget::parse(name)
+        .ok_or_else(|| format!("`--target {name}`: the Wasm target is wasm32 or wasm64"))
+}
+
+/// `--target NAME` or `--target=NAME` at `args[i]`: the target and the
+/// words used. Any other NAME is a usage error (`cli.target.unknown`).
+fn parse_target_flag(
+    args: &[OsString],
+    i: usize,
+) -> Option<Result<(hd_driver::WasmTarget, usize), String>> {
+    let text = args.get(i)?.to_string_lossy();
+    let (value, used) = if text == "--target" {
+        match args.get(i + 1) {
+            Some(v) => (v.to_string_lossy().into_owned(), 2),
+            None => return Some(Err("`--target` needs a value: wasm32 or wasm64".to_owned())),
+        }
+    } else {
+        (text.strip_prefix("--target=")?.to_owned(), 1)
+    };
+    Some(parse_target(&value).map(|t| (t, used)))
+}
+
 /// A flag that several commands share, read by [`Flags::take`].
 #[derive(Clone, Copy)]
 pub(crate) enum Flag {
@@ -549,6 +593,7 @@ pub(crate) enum Flag {
     Cap,
     TimeLimit,
     Sampling,
+    Target,
 }
 
 /// What the shared flags of a command line set. Each is read by one
@@ -605,6 +650,7 @@ impl Flags {
                 Flag::TimeLimit => read!(engine::time_limit_flag(args, at), |ms| {
                     self.limits.wall_ms = Some(ms);
                 }),
+                Flag::Target => read!(parse_target_flag(args, at), |t| set_target(t)),
                 Flag::Sampling => read!(
                     engine::sampling_flag(&args[at]).map(|r| r.map(|path| (path, 1))),
                     |path| self.sampling = Some(path)
@@ -1398,6 +1444,7 @@ fn file_words(args: &[OsString]) -> Result<FileWords, String> {
             Flag::TimeLimit,
             Flag::Sampling,
             Flag::Jobs,
+            Flag::Target,
         ];
         if flags.take(args, &mut i, &shared)? {
             continue;
@@ -1696,9 +1743,16 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
             Flag::Jobs,
             Flag::Cap,
             Flag::TimeLimit,
+            Flag::Target,
         ]
     } else {
-        &[Flag::Format, Flag::Package, Flag::Engine, Flag::Jobs]
+        &[
+            Flag::Format,
+            Flag::Package,
+            Flag::Engine,
+            Flag::Jobs,
+            Flag::Target,
+        ]
     };
     let mut i = 0;
     while i < args.len() {
