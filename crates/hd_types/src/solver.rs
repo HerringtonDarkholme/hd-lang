@@ -1280,6 +1280,10 @@ pub struct MemoRecord {
     pub key: MemoKey,
     pub answer: CanonAnswer,
     pub children: Box<[u32]>,
+    /// The goals of the coinductive cycle the goal closed: they have no
+    /// entry, so a reuse charges them from here (rule TS-5), each one plus
+    /// the heads its probe matched.
+    pub members: Box<[(MemoKey, u16)]>,
     /// The `(trait, head key)` probes of the goal's whole subtree, as a
     /// set. A module whose own table has rows for one of them lists those
     /// rows first and names them by its own table (lookup.rs
@@ -2883,6 +2887,9 @@ struct Search<'s, 'a> {
 struct CloneCycle {
     root: usize,
     answers: HashMap<MemoKey, (Answer, u8)>,
+    /// The goals answered inside the cycle, which get no entry of their
+    /// own, each with the heads its probe matched.
+    members: Vec<(MemoKey, u16)>,
 }
 
 impl<'s, 'a> Search<'s, 'a> {
@@ -2965,6 +2972,7 @@ impl<'s, 'a> Search<'s, 'a> {
                     Box::new(CloneCycle {
                         root: start,
                         answers: HashMap::default(),
+                        members: Vec::new(),
                     })
                 });
                 cycle.root = cycle.root.min(start);
@@ -3013,8 +3021,10 @@ impl<'s, 'a> Search<'s, 'a> {
         };
         self.stack.pop();
         let (out, heads) = r?;
+        let mut members = Vec::new();
         if let Some(cycle) = self.provisional.as_mut() {
             if self.stack.len() > cycle.root {
+                cycle.members.push((key, heads));
                 // Leave child slots and dependency probes on the owner's
                 // scratch lists. It alone publishes the complete proof.
                 if global
@@ -3024,6 +3034,9 @@ impl<'s, 'a> Search<'s, 'a> {
                 }
                 return Ok(out);
             }
+            members = std::mem::take(&mut cycle.members);
+            let mut seen = HashSet::default();
+            members.retain(|&(k, _)| seen.insert(k));
             self.provisional = None;
         }
         // A coinductive root inherits all of its provisional children's
@@ -3072,6 +3085,7 @@ impl<'s, 'a> Search<'s, 'a> {
             key,
             answer,
             children: children.into(),
+            members: members.into(),
             reads: reads.into(),
             scoped: self.scoped != sstart,
         };
@@ -3196,7 +3210,11 @@ impl<'s, 'a> Search<'s, 'a> {
             let (e, rec) = slot_of(&bm.entries, &bm.records, global, s);
             let cost = if bm.met.insert(rec.key) {
                 self.walk.extend(rec.children.iter().rev());
-                1 + u64::from(e.heads)
+                let inside: u64 = (rec.members.iter())
+                    .filter(|(k, _)| bm.met.insert(*k))
+                    .map(|(_, heads)| 1 + u64::from(*heads))
+                    .sum();
+                1 + u64::from(e.heads) + inside
             } else {
                 u64::from(first)
             };
@@ -3499,7 +3517,9 @@ impl<'s, 'a> Search<'s, 'a> {
                 ));
             }
             self.read(&reads);
-            let (o, h) = self.supplied(key, cg, tref.trait_, row, depth, root)?;
+            // The probe's charge above paid for the goal, so the row
+            // charges nothing: a reuse pays once too (rule TS-5).
+            let (o, h) = self.supplied(key, cg, tref.trait_, row, depth, false)?;
             return Ok((o, h.saturating_add(heads)));
         }
         // `Clone` of a type that no impl head matches holds when the type
@@ -3517,7 +3537,8 @@ impl<'s, 'a> Search<'s, 'a> {
             && !matches!(pool.get(self_ty), TyData::Infer(_))
         {
             let row = Row::Holds(BuiltinImpl::Clone, vec![self_ty]);
-            let (copy, h) = self.supplied(key, cg, sealed.copy, row, depth, root)?;
+            // As for a marker, the probe's charge paid for the goal.
+            let (copy, h) = self.supplied(key, cg, sealed.copy, row, depth, false)?;
             // A successful copy uses *self, even when a field has its own
             // clone method. Preserve inference stalls and fuel limits.
             if matches!(copy.answer, Answer::Fails(_))
@@ -3537,7 +3558,7 @@ impl<'s, 'a> Search<'s, 'a> {
                     sealed.clone,
                     Row::Holds(BuiltinImpl::StructuralClone, members),
                     depth,
-                    root,
+                    false,
                 );
                 self.structural.pop();
                 let (out, more) = result?;
@@ -5452,6 +5473,7 @@ mod tests {
         let again = super::MemoRecord {
             key,
             answer: global.record(i).answer.clone(),
+            members: Box::default(),
             children: Box::new([]),
             reads: Box::new([]),
             scoped: false,
@@ -7962,6 +7984,49 @@ mod tests {
         }
     }
 
+    /// A `Clone` or marker goal that no impl head matches costs a body the
+    /// same whether it is computed or an earlier body's answer serves it
+    /// (rule TS-5): the probe and the row are one charge.
+    #[test]
+    fn a_goal_its_row_answers_after_a_probe_costs_the_same_warm() {
+        let pool = InternPool::new();
+        let p = pool.types();
+        let mut decls = TestDecls::default();
+        decls.sealed.copy = DefId::from_raw(1);
+        decls.sealed.clone = DefId::from_raw(2);
+        decls.sealed.marker = DefId::from_raw(3);
+        decls.sealed.send = DefId::from_raw(4);
+        let marker = p.intern_ty(&TyData::TraitValue {
+            def: decls.sealed.marker,
+            args: TyList::EMPTY,
+            bindings: vec![],
+        });
+        decls.supers.push((decls.sealed.send, vec![marker]));
+        let [plain, moved, ring] = [100, 101, 102].map(DefId::from_raw);
+        let unique = pool.reference(Ty::I32, true, false);
+        decls.parts.insert(plain, vec![Ty::I32, Ty::STRING]);
+        decls.parts.insert(moved, vec![Ty::I32, unique]);
+        let ring_ty = adt(p, ring, &[]);
+        decls
+            .parts
+            .insert(ring, vec![ring_ty, adt(p, plain, &[]), Ty::BOOL]);
+        let env = ParamEnv::default();
+        for tref in [
+            on(2, Ty::STRING),
+            on(2, adt(p, plain, &[])),
+            on(2, adt(p, moved, &[])),
+            on(2, ring_ty),
+            on(4, Ty::I32),
+            on(4, unique),
+        ] {
+            let global = GlobalMemo::default();
+            let (cold, paid) = ask_row_with(p, &decls, &env, &global, tref);
+            let (warm, again) = ask_row_with(p, &decls, &env, &global, tref);
+            assert_eq!(cold, warm, "{tref:?}");
+            assert_eq!(paid, again, "{tref:?}: the memo changes the cost");
+        }
+    }
+
     /// Solves `tref` with no impl table, under `env`.
     fn ask_row(
         p: Types<'_>,
@@ -7970,7 +8035,19 @@ mod tests {
         global: &GlobalMemo,
         tref: TraitRef,
     ) -> super::Answer {
+        ask_row_with(p, decls, env, global, tref).0
+    }
+
+    /// [`ask_row`] in a body of its own, with the fuel it spent.
+    fn ask_row_with(
+        p: Types<'_>,
+        decls: &TestDecls,
+        env: &ParamEnv,
+        global: &GlobalMemo,
+        tref: TraitRef,
+    ) -> (super::Answer, u64) {
         let mut body = BodyMemo::default();
+        let mut fuel = Fuel::new(100);
         let unit = TestUnit::new(p, None);
         let units = [(0, &unit.impls)];
         let view = unit.view(&units);
@@ -7983,9 +8060,10 @@ mod tests {
             body_memo: &mut body,
             global,
         };
-        TableSolver
-            .solve(&mut cx, &implements(tref), &mut Fuel::new(100))
-            .expect("solves")
+        let answer = TableSolver
+            .solve(&mut cx, &implements(tref), &mut fuel)
+            .expect("solves");
+        (answer, fuel.spent())
     }
 
     fn on(trait_: u32, self_ty: Ty) -> TraitRef {
