@@ -238,6 +238,14 @@ fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
     table.index()
     table
 
+## How a call reaches a trait's method (`ChoiceKind`): an implementation,
+## by its definition; a clause of the environment, by its index; or one the
+## compiler supplies, by its number (`Builtin`) plus one.
+pub let CHOICE_IMPL: u32 = 0
+pub let CHOICE_BOUND: u32 = 1
+let CHOICE_BUILTIN: u32 = 3
+let BUILTIN_COPY: u32 = 14
+
 pub struct Bounds:
     u: *mut Unit
     view: *mut ImplView
@@ -245,6 +253,11 @@ pub struct Bounds:
     global: *mut GlobalMemo
     # What the body being checked assumes of its type parameters.
     env: *mut ParamEnv
+    # The methods the assumed bounds of a type declare, by the type and the
+    # name: the first clause that declares each, and the method. A type is
+    # indexed when it is first asked about.
+    methods: Map[(u32, u32), (usize, u32)] = {}
+    indexed: Set[u32] = Set::new()
     # The units read, and each definition a goal named.
     read: Set[string] = Set::new()
     named: Set[u32] = Set::new()
@@ -303,6 +316,8 @@ impl Bounds:
     ## `where` conditions.
     pub fn assume(&mut self, def: u32) -> void:
         self.env = box(param_env())
+        self.methods = {}
+        self.indexed = Set::new()
         let .Some(item) = self.u.item(def) else:
             return
         match &item.data:
@@ -326,6 +341,27 @@ impl Bounds:
             t := self.u.names.pool.intern_ty(&.Param(owner, u16(k)))
             for b in &gs[k].bounds:
                 self.add_bound(t, *b)
+
+    ## The method `name` that the assumed bounds of `t` give it: the first
+    ## clause whose trait declares it, that trait with its arguments, and
+    ## the method (`Ck::bound_clause`). Cost: a type's first ask visits
+    ## each method of its clauses' traits, and each ask is one probe.
+    pub fn bound_method(&mut self, t: u32, name: u32) -> (usize, u32, u32, u32)?:
+        if self.indexed.insert(t):
+            clauses := match self.env.clauses_of(t):
+                .Some(list) => list.clone()
+                .None => []
+            for i in clauses:
+                let .Some(item) = self.u.item(self.env.clause_trait[i]) else:
+                    continue
+                let .Trait(data) = &item.data else:
+                    continue
+                for (sym, method) in &data.methods:
+                    self.u.work += 1
+                    if !self.methods.contains_key(&(t, sym)):
+                        self.methods[(t, sym)] = (i, method)
+        let (i, method) = self.methods.get(&(t, name)).copied()?
+        .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
 
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their
@@ -351,11 +387,28 @@ impl Bounds:
     ## Whether the solved type `t` implements `bound`, a trait value. False
     ## also when the port cannot tell.
     pub fn holds(&mut self, t: u32, bound: u32) -> bool:
+        self.evidence(t, bound).is_some()
+
+    ## The implementation that gives the solved type `t` the trait `trait_`,
+    ## which has no parameters, as a call names it (`Ck::choice_of`).
+    pub fn choice(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
+        bound := self.u.names.pool.bare_trait(trait_)
+        match self.evidence(t, bound)?:
+            .Impl(row, _) =>
+                table := self.view.units.get(&row.module)?.table
+                .Some((CHOICE_IMPL, table.def[usize(row.row)]))
+            # A type that copies clones by copying.
+            .Builtin(.Copy) => .Some((CHOICE_BUILTIN, 1 + BUILTIN_COPY))
+            _ => .None
+
+    # What proves that the solved type `t` implements `bound`, if it is
+    # known to.
+    fn evidence(&mut self, t: u32, bound: u32) -> Evidence?:
         pool := &self.u.names.pool
         let .TraitValue(trait_, args, bindings) = pool.get(bound) else:
-            return false
+            return .None
         if !bindings.is_empty() || pool.has_infer(t) || pool.has_infer(args):
-            return false
+            return .None
         goal := TraitRef { trait_, self_ty: t, args }
         _ := self.read_goal(goal)
         while true:
@@ -368,7 +421,9 @@ impl Bounds:
                 grew = self.read_unit(*d) || grew
             match answer:
                 .Holds(obligations, evidence, learned) if missing.is_empty() =>
-                    return obligations == NO_PROOF && learned.is_empty() && evidence != .Poison
+                    if obligations != NO_PROOF || !learned.is_empty() || evidence == .Poison:
+                        return .None
+                    return .Some(evidence)
                 .Fails(info) =>
                     leaf := TraitRef {
                         trait_: info.leaf.trait_,
@@ -378,10 +433,10 @@ impl Bounds:
                     grew = self.read_goal(leaf) || grew
                 _ => pass
             if !grew:
-                return false
+                return .None
             # Its answers were for the units read before.
             self.global.forget()
-        false
+        .None
 
     # One solve, with the pool out of the names. Nothing between the take
     # and the return leaves the function.

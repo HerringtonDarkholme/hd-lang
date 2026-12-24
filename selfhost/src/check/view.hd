@@ -10,8 +10,8 @@
 use std.collections.Set
 use pkg.check.body.check_module
 use pkg.resolve.iface.{unit_iface, write_iface}
-use pkg.resolve.unit.build_unit
-use pkg.resolve.world.{Store, read_bundle}
+use pkg.resolve.unit.{UnitOut, build_unit}
+use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
 use pkg.tir.view as tir_view
 use pkg.tir.wire.write_body
 use pkg.types.wire.reader
@@ -32,6 +32,22 @@ fn in_modules(modules: &Set[string], name: string) -> bool:
         at += k + 1
     false
 
+# Answers a body's questions from the units resolved, where the bundle, which
+# holds what resolving them asked, does not.
+struct Resolved:
+    # The unit that holds each module.
+    holder: Map[string, string]
+    units: Set[string]
+
+impl Questions for Resolved:
+    fn ask(&mut self, question: string, key: string) -> string:
+        if question == "unit":
+            return self.holder.get(&key).copied().unwrap_or("-")
+        if question == "iface" && self.units.contains(&key): "1" else: "0"
+
+    fn interface(&mut self, key: string) -> List[u8]:
+        panic("the interface of $key is not resolved")
+
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
 
@@ -48,9 +64,24 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut added: List[string] = []
     names := store.names
     let mut modules: Set[string] = Set::new()
+    # Every interface is there before a body is checked, as in the compiler:
+    # a method of a language type may be in a unit that no `use` leads to.
+    let mut resolved: List[(UnitIn, UnitOut)] = []
     for unit in units:
         let mut u = unit
         built := build_unit(&mut u, store)
+        r := built.unit.r
+        iface := write_iface(&u, &built, &mut r.world, store)
+        store.add(u.path, unit_iface(&u, &built, &iface))
+        if !is_std_unit(u.path):
+            added.push(u.path)
+        resolved.push((u, built))
+    let mut held: Set[string] = Set::new()
+    for (unit, _) in &store.units:
+        _ := held.insert(*unit)
+    let world: *mut dyn Questions = box(Resolved { holder: store.module_unit.clone(), units: held })
+    for (u, built) in &resolved:
+        built.unit.r.world.live = .Some(world)
         for k in 0..u.mods.len():
             src := u.mods[k].src
             scope := built.scopes[k].scope
@@ -74,11 +105,6 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                                     out.push(tir_view.read(want))
                             .None => out.push("unwritten $path\n")
                     .Err(why) => count(&mut declined, why)
-        r := built.unit.r
-        iface := write_iface(&u, &built, &mut r.world, store)
-        store.add(u.path, unit_iface(&u, &built, &iface))
-        if !is_std_unit(u.path):
-            added.push(u.path)
     for path in &added:
         store.drop(*path)
     for (name, _) in &wanted:

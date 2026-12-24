@@ -21,14 +21,21 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
-use pkg.check.bounds.{Bounds, bounds}
+use pkg.check.bounds.{Bounds, CHOICE_BOUND, bounds}
 use pkg.check.carried.Carried
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.lends.{Lent, conflicts, run_loans}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.ty as lower_ty
-use pkg.resolve.heads.{ENUM as ENUM_HEAD, FN as FN_HEAD, Head, body_nodes}
+use pkg.resolve.heads.{
+    ENUM as ENUM_HEAD,
+    FN as FN_HEAD,
+    Head,
+    IMPL as IMPL_HEAD,
+    TRAIT as TRAIT_HEAD,
+    body_nodes,
+}
 use pkg.resolve.item.{Field, FnAttrs, FnSig, Generic, Item, Variant}
 use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix}
 use pkg.resolve.names.Names
@@ -291,8 +298,9 @@ pub struct Module:
     pub scope: *ModuleScope
     pub path: string
     locals: *Locals
-    # The module's private functions with no written result type, and those
-    # with no written row: their bodies decide them.
+    # The module's private functions with no written result type, and the
+    # private functions and inherent methods with no written row: their
+    # bodies decide them.
     open_results: Set[u32] = Set::new()
     open_rows: Set[u32] = Set::new()
     # The module's methods with no written result type.
@@ -303,6 +311,11 @@ pub struct Module:
     carried: *mut Carried
     # The bounds proved for the module's bodies.
     bounds: *mut Bounds
+    # The methods of the traits in the module's scope, by name: each trait
+    # and its method (`ScopeTraits`).
+    by_method: Map[u32, List[(u32, u32)]]
+    # Whether a block declares a trait or an implementation.
+    local_traits: bool
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
     fields: *mut Map[u32, Map[u32, u32]]
     # The module's own top-level bindings: each name's statement and, once
@@ -353,12 +366,21 @@ pub fn check_module(
             if !src.is_pub(h.node) && src.child(h.node, REQUIREMENT_ROW).is_none():
                 _ := open_rows.insert(h.def)
         else:
+            # A trait's method, and one that implements it, has the row it
+            # writes (`req.row.omitted.empty-pub`).
+            infers := match u.item(h.def):
+                .Some(item) =>
+                    match &item.data:
+                        .Impl(data) => data.trait_def == NONE
+                        _ => false
+                .None => true
             for (def, node) in body_nodes(u.names, src, h):
                 if src.type_child(node).is_none():
                     _ := open_methods.insert(def)
-                if !src.is_pub(node) && src.child(node, REQUIREMENT_ROW).is_none():
+                if infers && !src.is_pub(node) && src.child(node, REQUIREMENT_ROW).is_none():
                     _ := open_rows.insert(def)
     locals := box(Locals::new(u.names, heads))
+    local_traits := locals.items.iter().any(fn(l): l.kind == TRAIT_HEAD || l.kind == IMPL_HEAD)
     first := callees_first(src, heads, &open_results)
     let results: *mut Map[u32, u32] = box({})
     let globals: *mut Map[string, (u32, u32)?] = box({})
@@ -375,6 +397,8 @@ pub fn check_module(
             results,
             carried: box(Carried::new()),
             bounds: box(bounds(u)),
+            by_method: trait_methods(u, scope),
+            local_traits,
             fields: box({}),
             tops: top_bindings(src),
             globals,
@@ -391,6 +415,22 @@ pub fn check_module(
             else:
                 out.push(check_one(m, def, node))
     withdraw(&mut out)
+    out
+
+# The methods of the traits that `scope` binds, by name. Cost: its bindings
+# and the methods of the traits among them.
+fn trait_methods(u: *mut Unit, scope: *ModuleScope) -> Map[u32, List[(u32, u32)]]:
+    let mut out: Map[u32, List[(u32, u32)]] = {}
+    let mut seen: Set[u32] = Set::new()
+    for b in &scope.binding:
+        if b.kind != ITEM || !seen.insert(b.value) || u.kind_of(b.value) != .Some(TRAIT_HEAD):
+            continue
+        let .Some(item) = u.item(b.value) else:
+            continue
+        let .Trait(data) = &item.data else:
+            continue
+        for (name, method) in &data.methods:
+            out.get_or_insert(name, []).push((b.value, method))
     out
 
 # The names the module's top-level statements bind, each with its
@@ -522,13 +562,24 @@ enum Operand:
     Value(v: u32, t: u32)
 
 # The callee of a call: a function, or a method with the implementation
-# that declares it and that one's type arguments (`fnref::Member`).
+# or trait that declares it and that one's type arguments
+# (`fnref::Member`).
 struct Member:
     def: u32
     owner: u32 = NONE
     owner_args: List[u32] = []
+    # A trait's method: the type it is called on, and what gives that type
+    # the trait.
+    through: Through? = .None
     # The type arguments written in the call.
     written: List[u32] = []
+
+# How a call reaches a trait's method (`fnref::Owner::Trait`): the `Self`
+# type, and the implementation chosen for it (`ChoiceKind` and its value).
+struct Through:
+    self_ty: u32
+    choice: u32
+    value: u32
 
 struct Ck:
     m: *Module
@@ -569,6 +620,8 @@ struct Ck:
     # The bounds the body's uses of generic items have, each a type and a
     # trait value, proved once its types are solved.
     owed: List[(u32, u32)] = []
+    # Whether the module's `Bounds` assumes this body's bounds yet.
+    assumes: bool = false
 
 # The operator a compound assignment applies, `None` for `=`.
 fn compound_op(token: u8) -> u8?:
@@ -1152,12 +1205,18 @@ impl Ck:
             for b in &gs[k].bounds:
                 self.owed.push((args[k], self.names.pool.subst_owner(*b, def, args)))
 
+    # The environment of the body's bounds, built when it is first asked.
+    fn assume(&mut self) -> void:
+        if !self.assumes:
+            self.assumes = true
+            self.m.bounds.assume(self.b.body.item)
+
     # Proves the bounds the body owes, each distinct one once. Cost: a
     # solve for each.
     fn prove_owed(&mut self) -> Result[void, Declined]:
         if self.owed.is_empty():
             return .Ok(())
-        self.m.bounds.assume(self.b.body.item)
+        self.assume()
         let mut asked: Set[(u32, u32)] = Set::new()
         for (t, bound) in replace(&mut self.owed, []):
             goal := (self.zonk(t)?, self.zonk(bound)?)
@@ -1274,7 +1333,14 @@ impl Ck:
         t := self.b.body.local_ty[usize(l)]
         (self.b.get(l, READ_USE, t, self.syn(n)), t)
 
+    # The expression `n` where a value of type `want` is expected. Its type
+    # comes back solved as far as it is known (`Ck::norm_ty`), so what is
+    # made of the value has the solved type.
     fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        let (r, t) = self.expr_node(n, want)?
+        .Ok((r, self.infer.shallow_or_closed(&mut self.names.pool, t)))
+
+    fn expr_node(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kind := self.src.kind(n)
         match self.parked:
             .Some((at, v)) if at == n =>
@@ -1800,7 +1866,9 @@ impl Ck:
                     if !written.is_empty():
                         return .Err("type arguments of a variant")
                     return self.named_variant(t, name, args, n, want)
-                c := Member { ...self.inherent(t, name)?, written }
+                let .Some(own) = self.inherent(t, name)? else:
+                    return .Err("function of a trait")
+                c := Member { ...own, written }
                 return self.call_member(&c, .None, args, n, want)
             .None => pass
         if self.src.kind(callee) == PATH_EXPR:
@@ -1819,7 +1887,7 @@ impl Ck:
         vt := self.ref_inner(outer).unwrap_or(outer)
         if self.ref_inner(vt).is_some():
             return .Err("receiver behind two references")
-        c := Member { ...self.inherent(vt, name)?, written }
+        c := Member { ...self.method(vt, name)?, written }
         takes := self.receiver_kind(c.def)?
         recv := match (self.names.pool.get(outer), takes):
             (.Ref(_, writable, counted), .Some((mutable, wants_counted))) =>
@@ -1948,10 +2016,70 @@ impl Ck:
             self.expect_ty(t, u32(F64))?
         .Ok(())
 
-    # The own method or function `name` of the type `t`
-    # (`Ck::find_inherent`). Traits come after it, and the port does not
-    # look there. More than one candidate leaves the choice to Rust.
-    fn inherent(&mut self, t: u32, name: u32) -> Result[Member, Declined]:
+    # The method `name` of a value of the type `t` (`Ck::resolve_method`): a
+    # type parameter's comes from its bounds, another type's is its own.
+    fn method(&mut self, t: u32, name: u32) -> Result[Member, Declined]:
+        solved := self.shallow(t)
+        sym := self.sym(name)
+        let .Param(_, _) = self.names.pool.get(solved) else:
+            match self.inherent(solved, name)?:
+                .Some(own) => return .Ok(own)
+                .None => return self.trait_method(solved, sym)
+        self.assume()
+        let .Some((clause, trait_, args, def)) = self.m.bounds.bound_method(solved, sym) else:
+            return .Err("method of a parameter no bound declares")
+        # Only generated code calls the hooks of a structure's members.
+        known := &self.names.known
+        if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
+            return .Err("method of a structure protocol")
+        .Ok(
+            Member {
+                def,
+                owner: trait_,
+                owner_args: self.names.pool.list_items(args),
+                through: .Some(
+                    Through { self_ty: solved, choice: CHOICE_BOUND, value: word(clause) },
+                ),
+            },
+        )
+
+    # The method `name` that a trait gives the type `t`, which has none of
+    # its own (`Ck::trait_part`). Only one trait in scope may declare the
+    # name: with more, one the port cannot see an implementation of would
+    # make the call ambiguous.
+    fn trait_method(&mut self, t0: u32, name: u32) -> Result[Member, Declined]:
+        t := self.infer.resolve(&mut self.names.pool, t0)
+        if self.names.pool.has_infer(t):
+            return .Err("method of an open type")
+        match self.names.pool.adt(t):
+            .Some((def, _)) =>
+                match self.m.u.item(def):
+                    .Some(item) =>
+                        match &item.data:
+                            .Struct(fields, _) =>
+                                if fields.iter().any(fn(f): f.embedded):
+                                    return .Err("method an embedded field may promote")
+                            _ => pass
+                    .None => pass
+            .None => pass
+        if self.m.local_traits:
+            return .Err("method beside a local trait or implementation")
+        let .Some(found) = self.m.by_method.get(&name) else:
+            return .Err("method no trait in scope declares")
+        if found.len() > 1:
+            return .Err("method several traits declare")
+        let (trait_, def) = found[0]
+        if !self.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
+            return .Err("method of a generic trait")
+        self.assume()
+        let .Some((choice, value)) = self.m.bounds.choice(t, trait_) else:
+            return .Err("method of an unproved trait")
+        .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
+
+    # The own method or function `name` of the type `t`, if it has one
+    # (`Ck::find_inherent`). More than one candidate leaves the choice to
+    # Rust.
+    fn inherent(&mut self, t: u32, name: u32) -> Result[Member?, Declined]:
         solved := self.shallow(t)
         head := match head_key(&self.names.pool, solved):
             .Ctor(d) => HeadKey.Ctor(d)
@@ -1960,7 +2088,7 @@ impl Ck:
         sym := self.sym(name)
         found := self.m.u.inherent_named(head, sym)
         if found.is_empty():
-            return .Err("method of a trait")
+            return .Ok(.None)
         if found.len() > 1:
             return .Err("several methods of one name")
         let (block, method) = found[0]
@@ -1979,7 +2107,7 @@ impl Ck:
         target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
         if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
-        .Ok(Member { def: method, owner: block.def, owner_args: vars })
+        .Ok(.Some(Member { def: method, owner: block.def, owner_args: vars }))
 
     fn declared_here(&self, def: u32) -> bool:
         self.names.module_node(def) == self.names.module_node(self.b.body.item)
@@ -2555,10 +2683,10 @@ impl Ck:
         owed := self.owed.len()
         vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
         # A method's bound may name its implementation's parameters.
-        if !c.owner_args.is_empty():
+        if c.owner != NONE:
             for k in owed..self.owed.len():
                 let (t, bound) = self.owed[k]
-                self.owed[k] = (t, self.names.pool.subst_owner(bound, c.owner, &c.owner_args))
+                self.owed[k] = (t, self.at_owner(c, bound))
         ret = self.instance(c, ret, &vars)
         if c.owner == NONE:
             self.hint(ret, want)
@@ -2590,9 +2718,18 @@ impl Ck:
         # A method's result has the types its arguments solved.
         if c.owner != NONE:
             ret = self.infer.resolve(&mut self.names.pool, ret)
+        # Through a bound, the caller's lifetimes in the trait's arguments
+        # reach the result (`Ck::bound_ids`), which the port does not map.
+        by_bound := c.through.is_some_and(fn(by): by.choice == CHOICE_BOUND)
+        if by_bound && c.owner_args.iter().any(fn(t): self.names.pool.has_param(*(*t))):
+            if self.names.pool.has_param(ret):
+                return .Err("result that names an argument of a bound's trait")
         let mut targs = c.owner_args.clone()
         targs.extend(vars)
-        let callee: Callee = .Item(c.def, self.names.pool.list(&targs))
+        list := self.names.pool.list(&targs)
+        callee := match c.through:
+            .Some(by) => Callee.TraitMethod(c.owner, c.def, by.self_ty, list, by.choice, by.value)
+            .None => .Item(c.def, list)
         let none: Providers = .None
         v := self.b.call(&callee, &refs, &none, ret, self.syn(n))
         for k in 0..refs.len():
@@ -2605,11 +2742,19 @@ impl Ck:
             self.must_use = v
         .Ok((v, ret))
 
+    # `t` at the arguments of what declares the callee `c`.
+    fn at_owner(&mut self, c: &Member, t: u32) -> u32:
+        match c.through:
+            .Some(by) =>
+                self.names.pool.subst_trait_params(t, c.owner, .Some(by.self_ty), &c.owner_args)
+            .None =>
+                if c.owner_args.is_empty():
+                    return t
+                self.names.pool.subst_owner(t, c.owner, &c.owner_args)
+
     # A type of the callee `c`'s declaration at the call's arguments.
     fn instance(&mut self, c: &Member, t: u32, vars: &List[u32]) -> u32:
-        let out = t
-        if !c.owner_args.is_empty():
-            out = self.names.pool.subst_owner(out, c.owner, &c.owner_args)
+        let out = self.at_owner(c, t)
         if !vars.is_empty():
             out = self.names.pool.subst_owner(out, c.def, vars)
         out
@@ -3214,7 +3359,12 @@ impl Ck:
             else:
                 copied.push(ck.carry(z)?)
             if tag == DEFAULT_CALL || tag == CALL:
-                at := usize(ck.b.body.a[i]) + (if tag == CALL: 3usize else: 2usize)
+                # The callee's record (`Callee.words`), then its arguments.
+                from := usize(ck.b.body.a[i]) + (if tag == CALL: 1usize else: 0usize)
+                through := ck.b.body.extra[from] == 1
+                if through:
+                    ck.b.body.extra[from + 3] = ck.zonk(ck.b.body.extra[from + 3])?
+                at := from + (if through: 4usize else: 2usize)
                 args := ck.names.pool.list_items(ck.b.body.extra[at])
                 let mut closed: List[u32] = []
                 for a in args:
@@ -3299,20 +3449,23 @@ tests:
         src := box(Src::new(0, source.bytes().collect()))
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
         mods := [ModIn { path: "app", with_tests: false, src, roots }]
-        let mut unit = UnitIn { path: "app", mods, answers: Answers {} }
+        let mut answers = Answers {}
+        answers.unit["app"] = "app"
+        let mut unit = UnitIn { path: "app", mods, answers }
         built := build_unit(&mut unit, store)
         u := built.unit
         u.work = 0
         out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
         (out, u.work)
 
-    # The work of the bodies of `source(n)`, which are all taken.
+    # The work of the bodies of `source(n)`, which are all taken. A trait's
+    # methods are listed too, though these have no body.
     fn work_of(source: string) -> usize:
         let (bodies, work) = checked_alone(source)
         for c in &bodies:
             match &c.body:
-                .Ok(_) => pass
-                .Err(why) => assert(false, reason=why)
+                .Err(why) if why != "default method" => assert(false, reason=why)
+                _ => pass
         work
 
     # Each of `n` more lines adds `per_line` of work to `source(n)`.
@@ -3377,6 +3530,26 @@ tests:
     it("gives the literals of a body their default types"):
         let (bodies, _) = checked_alone("fn f() -> void:\n    _ := 1 + 2\n")
         assert(bodies[0].body.is_ok())
+
+    it("finds a parameter's method without a search of its bounds' others"):
+        linear(fn(n: usize) -> string:
+            let mut s = "trait Tr:\n"
+            for k in 0..n:
+                s += "    fn m$k(&self) -> i32\n"
+            s += "\nfn f[T < Tr](x: T) -> void:\n"
+            for k in 0..n:
+                s += "    _ := x.m$k()\n"
+            s
+        ,
+        # One to index the method, one for the call's argument.
+        2)
+
+    it("calls a trait's method only when one trait in scope declares it"):
+        source := "trait A:\n    fn go(&self) -> i32\n\nstruct S:\n    x: i32\n\nimpl A for S:\n    fn go(&self) -> i32:\n        self.x\n\nfn f(s: &S) -> i32:\n    s.go()\n"
+        let (one, _) = checked_alone(source)
+        assert(one[2].body.is_ok(), reason=one[2].body.clone().err().unwrap_or(""))
+        let (two, _) = checked_alone(source + "\ntrait B:\n    fn go(&self) -> i32\n")
+        assert_equal(two[2].body.clone().err(), .Some("method several traits declare"))
 
     # Units built one after another, each reading the interfaces of those
     # before it as the driver gives them.
