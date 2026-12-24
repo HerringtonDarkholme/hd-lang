@@ -84,7 +84,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     for (name, _) in &wanted:
         if !name.ends_with(" Fn"):
             continue
-        if name.contains("/error Display for ") || name.contains("/derive "):
+        if name.contains("/error ") || name.contains("/derive "):
             count(&mut declined, "generated with no source")
         else if in_modules(&modules, *name):
             out.push("unvisited $name\n")

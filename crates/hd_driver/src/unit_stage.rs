@@ -1,5 +1,5 @@
 //! The driver's side of a ported resolve or check stage (#3389, #3384,
-//! `crates/hd_resolve/DESIGN.md` §4.14): the unit it gives, its answers to
+//! `crates/hd_resolve/DESIGN.md` §4.13): the unit it gives, its answers to
 //! what the stage asks, and the interface entry it takes back.
 //!
 //! A unit crosses as a bundle, the form the equivalence harness writes to
