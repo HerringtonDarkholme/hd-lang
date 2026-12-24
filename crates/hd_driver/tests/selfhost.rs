@@ -56,7 +56,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::io::{BufRead, Read};
+use std::io::BufRead;
+#[cfg(not(feature = "wasmtime"))]
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
