@@ -25,6 +25,9 @@ pub struct Layouts:
     ## Types and declarations hashed: the counted tests' work.
     pub work: usize = 0
 
+pub fn layouts() -> Layouts:
+    Layouts {}
+
 # One declaration on the path of Tarjan's algorithm.
 struct Frame:
     def: u32

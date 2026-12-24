@@ -943,7 +943,7 @@ fn buffer_root(b: &Body, v: u32, tag: u8) -> Root?:
 
 ## The bodies of the compiler-owned metadata factories.
 pub trait Sources:
-    fn fact_source(&mut self, item: Item) -> Body?
+    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?
 
 ## Proves each metadata factory `b` reaches once, into `sources`; a cycle
 ## contributes unknown. `simplify` runs on the private copy of a factory
@@ -952,7 +952,7 @@ pub trait Sources:
 ## native depth.
 pub fn prepare_sources[S < Sources, F < FnMut(&mut Body) -> void](
     origins: &mut Origins,
-    pool: &Pool,
+    pool: &mut Pool,
     paths: &Paths,
     canons: &mut Canons,
     shape: &Shape,
@@ -992,7 +992,7 @@ pub fn prepare_sources[S < Sources, F < FnMut(&mut Body) -> void](
         if !visiting.insert(key):
             sources[key] = UNKNOWN
             continue
-        match env.fact_source(key):
+        match env.fact_source(pool, key):
             .Some(found) =>
                 let mut source = found
                 simplify(&mut source)

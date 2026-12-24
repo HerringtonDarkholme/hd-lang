@@ -5,7 +5,7 @@
 use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
-use pkg.mono.env.{Outcome, ProgramEnv, bug}
+use pkg.mono.env.{BodyRef, Outcome, ProgramEnv, bug}
 use pkg.mono.instance.argument_bindings
 use pkg.mono.instances.{Instances, instances}
 use pkg.mono.keys.is_trait_value
@@ -199,9 +199,9 @@ pub struct Collected:
     ## The extra roots' instances, in the caller's order.
     pub extra: List[Hash128] = []
     ## The compiler-supplied bodies reached, by method and self type.
-    pub supplied: Map[(u32, u32), *Body] = {}
+    pub supplied: Map[(u32, u32), BodyRef] = {}
     ## The body each instance runs, where it is not its item's.
-    pub bodies: Map[u32, *Body] = {}
+    pub bodies: Map[u32, BodyRef] = {}
     pub boundary: Map[u32, BoundaryCodecs] = {}
     ## The trait methods scanned code calls through a trait value.
     pub dyn_methods: Set[u32] = Set::new()
@@ -222,7 +222,7 @@ pub struct Collected:
 impl Collected:
     ## The compiler-supplied body of an instance; `build_id`'s, which has
     ## no type argument, is keyed at `void`.
-    pub fn supplied_body(&self, pool: &Pool, item: u32, args: u32) -> *Body?:
+    pub fn supplied_body(&self, pool: &Pool, item: u32, args: u32) -> BodyRef?:
         t := if pool.list_len(args) > 0: pool.list_at(args, 0) else: VOID
         self.supplied.get(&(item, t)).copied()
 

@@ -1,0 +1,37 @@
+## The ports of this folder on recorded runs (`pkg.bin.passes`).
+use pkg.mono.folds.{fold, specialize}
+use pkg.mono.lanes.Shape
+use pkg.tir.body.Body
+use pkg.tir.recording.{Answers, Port, Recording, question}
+
+## The port of the recorded pass `name`.
+pub fn port(name: string) -> Port?:
+    match name:
+        "fold" => .Some(folded)
+        "specialize" => .Some(specialized)
+        _ => .None
+
+# Puts `made` in place of `b`; the value of a pass that says whether it
+# changed the body.
+fn replace(b: &mut Body, made: Body?) -> List[u32]:
+    match made:
+        .Some(body) =>
+            *b = body
+            [1]
+        .None => [0]
+
+fn shape(a: *mut Answers, t: u32) -> Shape?:
+    let mut q = question("shape")
+    q.ty(&*a, t)
+    let mut answer = a.ask(&q)
+    if !answer.some():
+        return .None
+    .Some(Shape { lane: u8(answer.word()), lanes: answer.word(), mask: answer.flag() })
+
+fn folded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    swept := a.given("swept").flag()
+    .Ok(replace(b, fold(b, fn(t): shape(a, t), swept, r.width == 64)))
+
+fn specialized(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    .Ok(replace(b, specialize(b, &[], r.width == 64)))
