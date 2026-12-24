@@ -47,6 +47,7 @@ use pkg.resolve.uses.{
 }
 use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn}
 use pkg.syntax.kind.IMPL_DECL
+use pkg.types.intern.NONE
 
 ## What an export lookup gives: the declaration and its head kind, or
 ## the code of why the module gives no such name.
@@ -60,8 +61,22 @@ pub enum Res:
 pub struct Work:
     pub links: usize = 0
 
+## A declaration, or a module, that a `use` line or a header writes, at
+## its written name (`facts::WrittenUse`).
+pub struct Written:
+    ## The item whose header writes it; `NONE` for a `use` line's.
+    pub owner: u32
+    pub def: u32
+    pub span: Span
+
 pub struct Resolver:
+    ## The unit's path. Over a finished interface ([`UnitIn.over`]) it is
+    ## empty, no unit's path, so every name of the unit is read through
+    ## that interface, as another unit's is.
     pub unit: string
+    pub over: bool = false
+    ## What the `use` lines import (`ModOut::imports`).
+    pub imports: List[Written] = []
     pub world: Answers
     ## The unit's own modules, and every module a `pub use` names.
     module_keys: Map[string, bool] = {}
@@ -160,7 +175,11 @@ impl Resolver:
         all_uses: &List[List[UseDecl]],
         store: *mut Store,
     ) -> Resolver:
-        let mut r = Resolver { unit: unit.path, world: Answers {} }
+        let mut r = Resolver {
+            unit: if unit.over: "" else: unit.path,
+            over: unit.over,
+            world: Answers {},
+        }
         r.world = unit.answers.clone()
         r.world.start_reads()
         for k in 0..unit.mods.len():
@@ -758,6 +777,15 @@ fn bind_uses(
                                     continue
                                 .None => pass
                             bind_item(scope, local, d, use_origin(u), row)
+                            at := g.span
+                            hi := at.lo + u32(g.name.len())
+                            r.imports.push(
+                                Written {
+                                    owner: NONE,
+                                    def: d,
+                                    span: Span { file: at.file, lo: at.lo, hi },
+                                },
+                            )
                         .Failed(code) =>
                             if code == "re-export-loop":
                                 r.report_loop(diags, g.span, module, g.name)
@@ -814,6 +842,15 @@ fn bind_uses(
                             continue
                         .None => pass
                     bind_item(scope, local, d, USE, row)
+                    at := u.path_span
+                    lo := at.hi - u32(last.len())
+                    r.imports.push(
+                        Written {
+                            owner: NONE,
+                            def: d,
+                            span: Span { file: at.file, lo, hi: at.hi },
+                        },
+                    )
                 else if parent.is_empty() || !r.module_exists(parent):
                     missing := if parent.is_empty(): module else: parent
                     diags.error("unknown-module", u.span, missing_module(r, u, missing))
