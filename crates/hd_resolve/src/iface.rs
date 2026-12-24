@@ -549,7 +549,8 @@ pub struct FnSig {
 }
 
 /// A crossing parameter's marker bound (`fn.crossing.parameter`): the
-/// parameter, its marker, and the lifetime its captured references are
+/// parameter, its marker ([`DefId::NONE`] for one that names no trait,
+/// which is reported), and the lifetime its captured references are
 /// lent for (`ref.frozen.lifetime`), 0 for none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Crossing {
@@ -2315,7 +2316,7 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
     let mut crossing = Vec::new();
     for _ in 0..r.count() {
         let param = u16::try_from(r.u32()).ok()?;
-        let marker = t.def(r.u32())?;
+        let marker = t.def_or_none(r.u32())?;
         let lifetime = u16::try_from(r.u32()).ok()?;
         crossing.push(Crossing {
             param,

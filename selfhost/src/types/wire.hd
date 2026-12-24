@@ -878,6 +878,11 @@ impl Tables:
     pub fn def(&self, row: u32) -> u32?:
         self.paths.get(usize(row))
 
+    ## [`Tables.def`] of a row that may name nothing, as a name its header
+    ## could not resolve: `NONE` then.
+    pub fn def_or_none(&self, row: u32) -> u32?:
+        if row == NONE: .Some(NONE) else: self.def(row)
+
     pub fn ty(&self, row: u32) -> u32?:
         self.rows.get(usize(row))
 
