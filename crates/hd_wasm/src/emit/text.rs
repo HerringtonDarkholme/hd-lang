@@ -15,7 +15,7 @@ use crate::module::{EMPTY, HEAP, Val, WasmVal as _, mem};
 use crate::rt::Helper;
 
 // Inline at most two 64-bit loads; larger literals keep the scan helper.
-const INLINE_STRING_BYTES: usize = 16;
+pub(super) const INLINE_STRING_BYTES: usize = 16;
 
 impl Em<'_, '_, '_> {
     /// Whether `t` is `string`, through newtypes and `mut`.
@@ -389,36 +389,56 @@ impl Em<'_, '_, '_> {
             self.store(i)?;
             return Ok(true);
         }
-        let [at, len, literal_at] = self.f.locals([self.f.ptr(); 3]);
-        if right_constant {
-            self.f.op(I::Drop);
-            self.f.set(literal_at);
-        }
-        self.f.set(len);
-        self.f.set(at);
-        if !right_constant {
-            self.f.op(I::Drop);
-            self.f.set(literal_at);
-        }
-        self.f.get(len);
-        self.f.addr_const(u32::from(size));
-        self.f.addr(I::I32Eq);
-        if size != 0 {
-            // Select the literal's in-bounds view on a length mismatch. This
-            // pure expression keeps enclosing static-value joins intact.
-            // `len` now holds the `i32` test: on Wasm64 a local of its own.
-            let len = if self.f.ptr() == Val::I32 {
-                len
-            } else {
-                self.f.local(Val::I32)
-            };
+        let group = self.text_groups.get(&i).copied();
+        let saved = group
+            .filter(|&key| key != i)
+            .and_then(|key| self.text_words.get(&key).copied());
+        let [at, len, literal_at] = if saved.is_none() {
+            self.f.locals([self.f.ptr(); 3])
+        } else {
+            [NONE; 3]
+        };
+        // The length test's `i32`: `len` itself on Wasm32, where an address
+        // is an `i32`; on Wasm64 a local of its own.
+        let ok = if saved.is_some() || self.f.ptr() == Val::I32 {
+            len
+        } else {
+            self.f.local(Val::I32)
+        };
+        if let Some([ok, ..]) = saved {
+            // Keep both operand evaluations. The first comparison
+            // selected an in-bounds address even on a length mismatch.
+            for _ in 0..4 {
+                self.f.op(I::Drop);
+            }
+            self.f.get(ok);
+        } else {
+            if right_constant {
+                self.f.op(I::Drop);
+                self.f.set(literal_at);
+            }
             self.f.set(len);
-            self.f.get(at);
-            self.f.get(literal_at);
-            self.f.get(len);
-            self.f.op(I::Select);
             self.f.set(at);
+            if !right_constant {
+                self.f.op(I::Drop);
+                self.f.set(literal_at);
+            }
             self.f.get(len);
+            self.f.addr_const(u32::from(size));
+            self.f.addr(I::I32Eq);
+            if size != 0 {
+                // Select the literal's in-bounds view on a length mismatch. This
+                // pure expression keeps enclosing static-value joins intact.
+                self.f.set(ok);
+                self.f.get(at);
+                self.f.get(literal_at);
+                self.f.get(ok);
+                self.f.op(I::Select);
+                self.f.set(at);
+                self.f.get(ok);
+            }
+        }
+        if size != 0 {
             let width = if size >= 8 {
                 8
             } else if size >= 4 {
@@ -429,18 +449,29 @@ impl Em<'_, '_, '_> {
                 1
             };
             let loads = if size == width { 1 } else { 2 };
-            for offset in [0, size - width].into_iter().take(loads) {
+            let mut words = [ok, NONE, NONE];
+            for (j, offset) in [0, size - width].into_iter().take(loads).enumerate() {
                 let mut word = [0; 8];
                 word[..usize::from(width)]
                     .copy_from_slice(&literal[usize::from(offset)..usize::from(offset + width)]);
-                self.f.get(at);
-                let memory = mem(HEAP, u64::from(offset), 0);
-                self.f.op(match width {
-                    8 => I::I64Load(memory),
-                    4 => I::I32Load(memory),
-                    2 => I::I32Load16U(memory),
-                    _ => I::I32Load8U(memory),
-                });
+                if let Some(slots) = saved {
+                    self.f.get(slots[j + 1]);
+                } else {
+                    self.f.get(at);
+                    let memory = mem(HEAP, u64::from(offset), 0);
+                    self.f.op(match width {
+                        8 => I::I64Load(memory),
+                        4 => I::I32Load(memory),
+                        2 => I::I32Load16U(memory),
+                        _ => I::I32Load8U(memory),
+                    });
+                    if group == Some(i) {
+                        let local = self.f.local(if width == 8 { Val::I64 } else { Val::I32 });
+                        self.f.set(local);
+                        self.f.get(local);
+                        words[j + 1] = local;
+                    }
+                }
                 if width == 8 {
                     self.f.op(I::I64Const(i64::from_le_bytes(word)));
                     self.f.op(I::I64Eq);
@@ -450,6 +481,9 @@ impl Em<'_, '_, '_> {
                     self.f.op(I::I32Eq);
                 }
                 self.f.op(I::I32And);
+            }
+            if group == Some(i) {
+                self.text_words.insert(i, words);
             }
         }
         self.store(i)?;

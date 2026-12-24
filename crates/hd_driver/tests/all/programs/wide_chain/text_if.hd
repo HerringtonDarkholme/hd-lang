@@ -1,0 +1,2 @@
+    if key == "key{0:02}":
+        return {0}
