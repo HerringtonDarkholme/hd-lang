@@ -48,7 +48,7 @@ does not compile.
 | `DefId` | run | any declaration, member, variant or impl; a `PathId` whose node is an item | its path (§3.2) |
 | `Ty`, `TyList`, `RowId` | run (global) or body (local) | an InternPool item (§3.9.2) | the entry's own type table (§3.20.2) |
 | `TokenIdx`, `NodeIdx` | file | token, green node | byte offsets |
-| `InferVar`, `LocalId`, `SubId`, `CaptureId`, `LabelId` | body | inference variable, local, sub-body, capture, label | none: never leaves the body |
+| `InferVar`, `LocalId`, `SubId`, `LabelId` | body | inference variable, local, sub-body, label | none: never leaves the body |
 | `InstId` | build | collected instance | instance key (§3.22) |
 
 **Sentinel rule.** `NONE` means "absent" in every column, in memory and
