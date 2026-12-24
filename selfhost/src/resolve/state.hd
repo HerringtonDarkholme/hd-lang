@@ -15,7 +15,7 @@ use pkg.resolve.enclosing.Enclosing
 use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
-use pkg.resolve.inherent.{builtin_home, by_head}
+use pkg.resolve.inherent.{builtin_home, by_head, by_name}
 use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
@@ -115,6 +115,11 @@ pub struct Unit:
     own_heads: Map[u32, *Set[u32]] = {}
     # The unit's own implementations without a trait, by their type.
     own_inherent: Map[HeadKey, List[*Item]]? = .None
+    # The answers of [`Unit.inherent_of`], by the methods' names.
+    methods: Map[HeadKey, Map[u32, List[(*Item, u32)]]] = {}
+    ## The methods and the literals that name lookups and negations looked
+    ## at so far, for cost tests (`work::scan_work`).
+    pub work: usize = 0
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
@@ -239,6 +244,23 @@ impl Unit:
                 .Some(i) => out.extend(i.inherent_of(head, self.names))
                 .None => pass
         out
+
+    ## The methods `name` of the implementations without a trait of the types
+    ## `head`, each with its block. Cost: the candidates; the first ask of a
+    ## head reads each of its methods once.
+    pub fn inherent_named(&mut self, head: HeadKey, name: u32) -> List[(*Item, u32)]:
+        if !self.methods.contains_key(&head):
+            index := by_name(&self.inherent_of(head))
+            for (_, list) in &index:
+                self.work += list.len()
+            self.methods[head] = index
+        found := match self.methods.get(&head):
+            .Some(index) => index.get(&name).map(
+                fn(l: &List[(*Item, u32)]) -> List[(*Item, u32)]: l.clone()
+            ).unwrap_or([])
+            .None => []
+        self.work += found.len()
+        found
 
     ## Whether a value of parameter `index` of the function or type `owner`
     ## copies: a bound of it implies `Copy` (`ref.copy.generic.explicit`).

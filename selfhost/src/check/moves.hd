@@ -86,27 +86,21 @@ fn moved_values(
 ## Whether a read marked `move` takes its value from behind a reference or
 ## out of a top-level binding (`ref.move.out-of-place`).
 pub fn moves_out_of_place(b: &Body) -> bool:
+    # Whether the place of each read keeps its value: the reads it starts
+    # from go back to a local or to a computed value. A value is made before
+    # its uses, so one pass answers a chain of reads once.
+    let mut kept: List[bool] = List::filled(b.len(), false)
     for i in 0..b.len():
-        if b.tags[i] != READ || b.b[i] != READ_MOVE:
+        if b.tags[i] != READ:
             continue
-        if kept(b, i):
+        p := view(b, b.a[i])
+        kept[i] = (
+            p.has_deref(b)
+            || (match p.root:
+                .Local(_) => false
+                .Value(v) => !is_const(v) && kept[usize(v)]
+                _ => true)
+        )
+        if kept[i] && b.b[i] == READ_MOVE:
             return true
-    false
-
-# Whether the place of read `i` keeps its value: the reads it starts from
-# are followed back to a local or to a computed value.
-fn kept(b: &Body, i: usize) -> bool:
-    let at = i
-    while true:
-        p := view(b, b.a[at])
-        if p.has_deref(b):
-            return true
-        match p.root:
-            .Local(_) => return false
-            .Global(_, _) => return true
-            .Value(v) =>
-                if is_const(v) || b.tags[usize(v)] != READ:
-                    return false
-                at = usize(v)
-            _ => return true
     false

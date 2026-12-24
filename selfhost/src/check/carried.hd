@@ -7,10 +7,9 @@
 ## carried too, so the walk is a reachability search rather than Rust's
 ## post-order: a type that holds itself is met twice and adds nothing.
 ##
-## Cost: one visit a distinct type a module's bodies mention, and one more
-## a type held by one that does not copy. The answers of the module tier's
-## types are kept for the module; a body's own types leave the pool with
-## the body.
+## Cost: one visit a distinct type a module's bodies mention and the types
+## it holds. The answers of the module tier's types are kept for the
+## module; a body's own types leave the pool with the body.
 use std.collections.Set
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, is_local}
@@ -39,11 +38,25 @@ fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
         return .Err("deep type")
     .Ok(())
 
+# `from`, and each type that holds one of them, by what holds each. Takes
+# the edges it follows.
+fn reach(from: List[u32], holders: &mut Map[u32, List[u32]]) -> Set[u32]:
+    let mut work = from
+    let mut met: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if met.insert(at):
+            work.extend(holders.remove(&at).unwrap_or([]))
+    met
+
 impl Carried:
     pub fn new() -> Carried:
         Carried {}
 
-    ## Whether a value of the solved type `t` copies, if it is carried.
+    ## Whether a value of the solved type `t` copies, if it is carried. A
+    ## walk answers for every type it meets: one that holds a type which does
+    ## not copy does not copy either.
     pub fn check(&mut self, u: &mut Unit, t: u32) -> Result[bool, Refused]:
         match self.known.get(&t):
             .Some(copies) => return .Ok(*copies)
@@ -51,33 +64,47 @@ impl Carried:
         match self.refused.get(&t):
             .Some(why) => return .Err(*why)
             .None => pass
+        # The types met, and for each type the ones that hold it.
         let mut seen: Set[u32] = Set::new()
+        let mut holders: Map[u32, List[u32]] = {}
+        let mut moving: List[u32] = []
         let mut work = [t]
-        let copies = true
+        let mut parts: List[u32] = []
         while true:
             let .Some(at) = work.pop() else:
                 break
             match self.known.get(&at):
-                .Some(known) =>
-                    copies = copies && *known
+                .Some(copies) =>
+                    if !*copies:
+                        moving.push(at)
                     continue
                 .None => pass
             if !seen.insert(at):
                 continue
-            match self.step(u, at, &mut work):
-                .Ok(own) => copies = copies && own
+            parts.clear()
+            step := match self.refused.get(&at):
+                .Some(why) => Result.Err(*why)
+                .None => self.step(u, at, &mut parts)
+            match step:
+                .Ok(own) =>
+                    if !own:
+                        moving.push(at)
                 .Err(why) =>
-                    if !is_local(t):
-                        self.refused[t] = why
+                    # So is each type that holds it.
+                    for x in reach([at], &mut holders):
+                        if !is_local(x):
+                            self.refused[x] = why
                     return .Err(why)
-        # Of a type that does not copy, a part may.
-        if copies:
-            for s in &seen:
-                if !is_local(*s):
-                    self.known[*s] = true
-        else if !is_local(t):
-            self.known[t] = false
-        .Ok(copies)
+            for p in &parts:
+                match holders.get_mut(p):
+                    .Some(list) => list.push(at)
+                    .None => holders[*p] = [at]
+                work.push(*p)
+        moves := reach(moving, &mut holders)
+        for s in &seen:
+            if !is_local(*s):
+                self.known[*s] = !moves.contains(s)
+        .Ok(!moves.contains(&t))
 
     ## [`Carried.check`] of `t`, or of a local reference to a type whose
     ## values the port may otherwise not carry: its referent is not read

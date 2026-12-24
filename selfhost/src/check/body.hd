@@ -231,6 +231,7 @@ use pkg.types.pool.{
     PRIMS,
     PRIM_NAMES,
     STRING,
+    TyData,
     U32,
     USIZE,
     VOID,
@@ -764,6 +765,21 @@ impl Ck:
     fn shallow(&self, t: u32) -> u32:
         self.infer.shallow(&mut self.names.pool, t)
 
+    # What `t` is, once solved. `shallow` shortens the pool's paths, so it
+    # ends before the pool is read: so do the two below.
+    fn shape(&self, t: u32) -> TyData:
+        at := self.shallow(t)
+        self.names.pool.get(at)
+
+    fn open_within(&self, t: u32) -> bool:
+        at := self.shallow(t)
+        self.names.pool.has_infer(at)
+
+    # The declared type `t` is, with its arguments.
+    fn nominal(&self, t: u32) -> (u32, u32)?:
+        at := self.shallow(t)
+        self.names.pool.adt(at)
+
     fn syn(&self, n: usize) -> u32:
         word(n)
 
@@ -819,7 +835,7 @@ impl Ck:
     fn join_target(&mut self, want: u32?) -> (u32, bool):
         match want:
             .Some(w) =>
-                if self.joins.contains_key(&w) || !self.names.pool.has_infer(self.shallow(w)):
+                if self.joins.contains_key(&w) || !self.open_within(w):
                     return (w, false)
             .None => pass
         (self.open_join(), true)
@@ -827,7 +843,8 @@ impl Ck:
     # The optional type `t` holds a value of, and how many optional layers
     # it has. A layer still open ends the count.
     fn option_arg(&self, t: u32) -> u32?:
-        self.names.pool.sole_arg(self.shallow(t), self.names.known.option)
+        at := self.shallow(t)
+        self.names.pool.sole_arg(at, self.names.known.option)
 
     fn option_layers(&self, t: u32) -> usize:
         let n: usize = 0
@@ -852,7 +869,7 @@ impl Ck:
         let (outer, plain) = if has < layers: (var, got) else: (got, var)
         let .Some(inner) = self.option_arg(outer) else:
             return .Err("no common type")
-        if self.class(plain) == GENERAL && self.names.pool.has_infer(self.shallow(plain)):
+        if self.class(plain) == GENERAL && self.open_within(plain):
             return .Err("open type in a join")
         if self.infer.unify_join(&mut self.names.pool, inner, plain).is_some():
             return .Err("no common type")
@@ -879,10 +896,10 @@ impl Ck:
     fn join_value(&mut self, v: u32, got: u32, var: u32, syn: u32) -> Result[u32, Declined]:
         # The first value solves the variable. One still open is aliased
         # rather than bound, so a later widening leaves its own type alone.
-        let first: u32? = match self.names.pool.get(self.shallow(var)):
+        let first: u32? = match self.shape(var):
             .Infer(v) if self.class(var) == GENERAL => .Some(v)
             _ => .None
-        failed := match (first, self.names.pool.get(self.shallow(got))):
+        failed := match (first, self.shape(got)):
             (.Some(v), .Infer(_)) =>
                 self.infer.alias(&mut self.names.pool, v, got)
                 false
@@ -944,7 +961,7 @@ impl Ck:
 
     # Whether `t` is a variable.
     fn is_open(&self, t: u32) -> bool:
-        match self.names.pool.get(self.shallow(t)):
+        match self.shape(t):
             .Infer(_) => true
             _ => false
 
@@ -980,7 +997,7 @@ impl Ck:
                     continue
                 match want:
                     .Some(w) =>
-                        if self.shallow(t) == VOID && !self.names.pool.has_infer(self.shallow(w)):
+                        if self.shallow(t) == VOID && !self.open_within(w):
                             return .Err("missing value")
                         tail = .Some(self.coerce(r, t, w, e)?)
                         ty = w
@@ -1052,7 +1069,7 @@ impl Ck:
     # Whether a value of type `t` may not be dropped
     # (`flow.must-use.discard`).
     fn discards(&self, t: u32) -> bool:
-        match self.names.pool.adt(self.shallow(t)):
+        match self.nominal(t):
             .Some((def, _)) =>
                 match self.m.u.item(def):
                     .Some(item) =>
@@ -1283,7 +1300,7 @@ impl Ck:
 
     # The type `t` refers to, if it is a reference.
     fn ref_inner(&mut self, t: u32) -> u32?:
-        match self.names.pool.get(self.shallow(t)):
+        match self.shape(t):
             .Ref(inner, _, _) => .Some(self.infer.resolve(&mut self.names.pool, inner))
             _ => .None
 
@@ -1853,7 +1870,7 @@ impl Ck:
     fn writable(&self, p: &Spot) -> bool:
         match &p.root:
             .Deref(_, t) =>
-                match self.names.pool.get(self.shallow(t)):
+                match self.shape(t):
                     .Ref(_, mutable, _) => mutable
                     _ => false
             .Local(l) => self.writable.contains(&l)
@@ -1889,22 +1906,18 @@ impl Ck:
     # (`Ck::find_inherent`). Traits come after it, and the port does not
     # look there. More than one candidate leaves the choice to Rust.
     fn inherent(&mut self, t: u32, name: u32) -> Result[Member, Declined]:
-        head := match head_key(&self.names.pool, self.shallow(t)):
+        solved := self.shallow(t)
+        head := match head_key(&self.names.pool, solved):
             .Ctor(d) => HeadKey.Ctor(d)
             .Prim(p) => .Prim(p)
             _ => return .Err("method of no declared type")
         sym := self.sym(name)
-        let found: (*Item, u32)? = .None
-        for block in self.m.u.inherent_of(head):
-            let .Impl(data) = &block.data else:
-                continue
-            for (own, method) in &data.methods:
-                if own == sym:
-                    if found.is_some():
-                        return .Err("several methods of one name")
-                    found = .Some((block, method))
-        let .Some((block, method)) = found else:
+        found := self.m.u.inherent_named(head, sym)
+        if found.is_empty():
             return .Err("method of a trait")
+        if found.len() > 1:
+            return .Err("several methods of one name")
+        let (block, method) = found[0]
         let .Some(item) = self.m.u.item(method) else:
             return .Err("callee")
         if !item.public && !self.declared_here(method):
@@ -2017,7 +2030,8 @@ impl Ck:
         let mut wants: List[u32] = []
         match want:
             .Some(w) if !self.joins.contains_key(&w) =>
-                match self.names.pool.product_parts(self.shallow(w)):
+                at := self.shallow(w)
+                match self.names.pool.product_parts(at):
                     .Some((elems, rest)) =>
                         if rest != NONE:
                             return .Err("rest tuple")
@@ -2101,7 +2115,7 @@ impl Ck:
         if !types.is_empty():
             match want:
                 .Some(w) =>
-                    match self.names.pool.adt(self.shallow(w)):
+                    match self.nominal(w):
                         .Some((wanted, args)) if wanted == def =>
                             for k in written.len()..types.len():
                                 of := self.names.pool.list_at(args, k)
@@ -2258,13 +2272,22 @@ impl Ck:
         floats := self.class(found) == FLOAT_LIT || (found < u32(CHAR) && is_float(u8(found)))
         opposite := if floats: bits ^ (1u64 << 63) else: 0u64.wrapping_sub(bits)
         negated := self.b.const_value(ct, opposite)
-        let text = ""
-        for x in &self.literals:
-            if x.value == r:
-                text = x.text
-        self.literals.retain(fn(x: &Literal) -> bool: x.value != r)
-        self.literals.push(Literal { value: negated, text, negated: true })
+        self.negate_literal(r, negated)
         .Ok((negated, t))
+
+    # Replaces the literal `r`, the operand just checked, by its negation
+    # `negated`. Each literal is a constant of its own and an operand holds
+    # no other, so it is the last one, and the order stays that of Rust hd,
+    # which removes the entry and adds the negation at the end.
+    fn negate_literal(&mut self, r: u32, negated: u32) -> void:
+        self.m.u.work += 1
+        let text = ""
+        match self.literals.last():
+            .Some(x) if x.value == r =>
+                text = x.text
+                _ := self.literals.pop()
+            _ => pass
+        self.literals.push(Literal { value: negated, text, negated: true })
 
     # `n` without its parentheses.
     fn unwrapped(&self, n: usize) -> usize:
@@ -2884,10 +2907,8 @@ impl Ck:
             return .Ok((r, lt, if bits == 1: "true" else: "false"))
         if !negative:
             return .Ok((r, lt, "$bits"))
-        let .Some(literal) = self.literals.pop() else:
-            return .Err("literal pattern")
         v := self.b.const_value(ct, 0u64.wrapping_sub(bits))
-        self.literals.push(Literal { value: v, text: literal.text, negated: true })
+        self.negate_literal(r, v)
         .Ok((v, lt, if bits == 0: "0" else: "-$bits"))
 
     # Whether the tested value equals the literal of the pattern at `p`
@@ -3066,7 +3087,8 @@ impl Ck:
     # that is `usize` (`flow.panic.report.fallback`).
     fn note_fallback(&mut self, t: u32) -> void:
         if self.class(t) == INT_LIT:
-            match self.infer.class_of(&self.names.pool, self.shallow(t)):
+            at := self.shallow(t)
+            match self.infer.class_of(&self.names.pool, at):
                 .Some(class) => _ := self.fell_back.insert(class)
                 .None => pass
 
@@ -3209,3 +3231,58 @@ fn fits(t: u32, bits: u64, negated: bool) -> bool:
     # The largest magnitude: one more below zero than above.
     limit := 1u64 << SIGNED_BITS[usize(prim)]
     if negated: 0u64.wrapping_sub(bits) <= limit else: bits < limit
+
+tests:
+    use pkg.resolve.unit.build_unit
+    use pkg.resolve.uses.UseRoots
+    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+
+    # The bodies of the module `source`, which uses no std item, and what their
+    # lookups looked at.
+    fn checked_alone(source: string) -> (List[Checked], usize):
+        store := new_store()
+        src := box(Src::new(0, source.bytes().collect()))
+        roots := UseRoots { pkg: "app", base: "app", floor: "app" }
+        mods := [ModIn { path: "app", with_tests: false, src, roots }]
+        let mut unit = UnitIn { path: "app", mods, answers: Answers {} }
+        built := build_unit(&mut unit, store)
+        u := built.unit
+        u.work = 0
+        out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
+        (out, u.work)
+
+    # Every body of `source(n)` is taken, and the lookups' work is `n` times
+    # that of one line.
+    fn linear(source: fn(usize) -> string, per_line: usize) -> void:
+        for n in [500usize, 1000, 2000]:
+            let (bodies, work) = checked_alone(source(n))
+            for c in &bodies:
+                match &c.body:
+                    .Ok(_) => pass
+                    .Err(why) => assert(false, reason=why)
+            assert_equal(work, n * per_line)
+
+    it("negates a literal without a search of the body's others"):
+        linear(fn(n: usize) -> string:
+            let mut s = "fn f() -> void:\n"
+            for k in 0..n:
+                s += "    _ := -${k + 1}\n"
+            s
+        , 1)
+
+    it("finds a method by name without a search of the type's others"):
+        linear(fn(n: usize) -> string:
+            let mut s = "struct S:\n    x: i32\n\nimpl S:\n"
+            for k in 0..n:
+                s += "    fn m$k(&self) -> i32:\n        self.x\n\n"
+            s += "fn f(s: &S) -> void:\n"
+            for k in 0..n:
+                s += "    _ := s.m$k()\n"
+            s
+        ,
+        # One to index the method, one for the call's candidate.
+        2)
+
+    it("gives the literals of a body their default types"):
+        let (bodies, _) = checked_alone("fn f() -> void:\n    _ := 1 + 2\n")
+        assert(bodies[0].body.is_ok())
