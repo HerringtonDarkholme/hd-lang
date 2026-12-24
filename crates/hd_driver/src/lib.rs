@@ -79,6 +79,8 @@ mod positions;
 mod reach;
 mod remote;
 mod report;
+mod resolve_trace;
+pub use resolve_trace::ResolveTrace;
 mod rows;
 pub mod selfhost;
 mod skims;
@@ -695,6 +697,9 @@ pub struct Output {
     pub report: PipelineReport,
     /// Each built unit interface's blob, by unit path.
     pub ifaces: Vec<(String, Arc<[u8]>)>,
+    /// With [`Packages::resolve_trace`], each unit whose interface the run
+    /// built, in build order.
+    pub resolve_traces: Vec<ResolveTrace>,
     /// Public modules of the package and dependencies, as seen by
     /// an importer outside the package. Empty without `doc_scopes`.
     pub doc_pages: Vec<String>,
@@ -1982,6 +1987,8 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
+    /// With [`Packages::resolve_trace`], each built unit's trace.
+    resolve_traces: Option<Mutex<Vec<ResolveTrace>>>,
     /// Per module that declares a derivation template: its items and scope,
     /// lowered once per run for the opt-ins that instantiate it.
     template_mods: Vec<OnceLock<Option<ModOut>>>,
@@ -2481,6 +2488,11 @@ pub struct Packages<'a> {
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
+    /// Whether the output holds the resolve stage's inputs and scope view
+    /// of each unit whose interface the run builds
+    /// ([`Output::resolve_traces`]), which the self-host harness compares
+    /// with the ported stage's (#3384).
+    pub resolve_trace: bool,
     /// Outputs requested for [`Goal::Analyze`] and [`Goal::CheckTests`].
     pub check_output: CheckOutput,
     /// For `Goal::Analyze` and `Goal::CheckTests`: the files whose modules
@@ -3708,6 +3720,7 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
+        resolve_traces: packages.resolve_trace.then(Mutex::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
         body: (0..n).map(|_| OnceLock::new()).collect(),
@@ -4106,6 +4119,10 @@ fn run_output(
         counters,
         report,
         ifaces,
+        resolve_traces: run
+            .resolve_traces
+            .as_ref()
+            .map_or_else(Vec::new, |t| std::mem::take(&mut *lock(t))),
         doc_pages: if packages.doc_scopes {
             // Reuse the analyzed graph, including grouped child exports.
             // An empty importer is outside every named package. Cost:
@@ -4282,6 +4299,7 @@ fn stored_output(
             ..PipelineReport::default()
         },
         ifaces: Vec::new(),
+        resolve_traces: Vec::new(),
         doc_pages: Vec::new(),
         scopes: Vec::new(),
         reference: None,
@@ -5935,6 +5953,12 @@ impl Run<'_> {
         if self.stop_source_error() {
             let _ = self.iface[fi].set(None);
             return;
+        }
+        if let Some(traces) = &self.resolve_traces {
+            let unit_path = |u: u32| self.table.units[u as usize].path.clone();
+            let trace =
+                resolve_trace::trace(names, (fid.raw(), &unit.path), &mods, self, &unit_path);
+            lock(traces).push(trace);
         }
         *lock(&self.use_found[fi]) = Some(std::mem::take(&mut out.use_diags));
         let reads = self.read_list(fid, &world.reads());

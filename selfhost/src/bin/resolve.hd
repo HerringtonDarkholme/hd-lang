@@ -1,0 +1,54 @@
+# The resolve stage of the self-hosted compiler (#3384).
+#
+#     resolve --batch BUNDLE...   prints the scope view of each BUNDLE
+#
+# A bundle is one program's units, in build order, as the Rust driver
+# writes them (`crates/hd_driver/src/resolve_trace.rs`); the harness
+# (`crates/hd_driver/tests/selfhost.rs`) puts std's bundle first. Each
+# record is a header line `VIEW STATUS LENGTH`, then LENGTH bytes of view
+# text, as the syntax stage's. A std unit's interface stays for the
+# bundles after it; a program's units are dropped after its record.
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.resolve.resolver.{iface_of, scope_stage}
+use pkg.resolve.view.scope_view
+use pkg.resolve.world.{Store, read_bundle}
+
+fn record(name: string, status: string, text: string) -> void $ Console:
+    print("$name $status ${text.len()}\n")
+    print(text)
+
+## Whether a unit path names a unit of std.
+fn is_std_unit(path: string) -> bool:
+    path == "std" || path.starts_with("std.") || path.starts_with("std/")
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead:
+    values := args()
+    if values.is_empty() || values[0] != "--batch":
+        eprintln("usage: resolve --batch BUNDLE...")
+        return ExitCode(2)
+    let mut store = Store {}
+    for k in 1..values.len():
+        file := values[k]
+        let .Ok(bytes) = read_bytes!(Path(file)) else:
+            record("scope", "error", "cannot read $file")
+            continue
+        match read_bundle(bytes):
+            .Ok(units) =>
+                let text = ""
+                let mut added: List[string] = []
+                for unit in units:
+                    let mut u = unit
+                    stage := scope_stage(&mut u, &store)
+                    text += scope_view(&u, &stage)
+                    store.units[u.path] = iface_of(&stage)
+                    if !is_std_unit(u.path):
+                        added.push(u.path)
+                for path in &added:
+                    _ := store.units.remove(path)
+                record("scope", "ok", text)
+            .Err(message) => record("scope", "error", message)
+    ExitCode(0)

@@ -1,0 +1,10 @@
+# @dump: diagnostics
+# A `pub` field whose name is a keyword is a field, not an embedded
+# field: the parser says the word is reserved (grammar.data.embedded.no-pub
+# is for an embedded type only).
+struct Run:
+    pub tests: bool
+    pub name: string
+
+struct Wrap:
+    pub Run

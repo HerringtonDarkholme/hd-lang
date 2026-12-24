@@ -2432,11 +2432,11 @@ impl Parser:
                 self.default_value(CTX_CLOSED)
             _ := self.complete(marker, DATA_FIELD)
             return
-        if public:
-            # grammar.data.embedded.no-pub
-            at := self.pos() - 1
-            self.error_at("syntax-error", at, "an embedded field takes no 'pub'")
         if self.at(IDENT):
+            if public:
+                # grammar.data.embedded.no-pub
+                at := self.pos() - 1
+                self.error_at("syntax-error", at, "an embedded field takes no 'pub'")
             _ := self.ty()
             _ := self.complete(marker, EMBEDDED_FIELD)
             return

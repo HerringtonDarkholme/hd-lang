@@ -58,6 +58,7 @@ fn each_package_field_changes_the_key_rules_out_a_stored_result_or_is_a_handle()
         level,
         pipeline,
         doc_scopes,
+        resolve_trace,
         check_output,
         check_roots,
         query,
@@ -252,6 +253,13 @@ fn each_package_field_changes_the_key_rules_out_a_stored_result_or_is_a_handle()
             "doc_scopes",
             Packages {
                 doc_scopes: true,
+                ..plain()
+            },
+        ),
+        (
+            "resolve_trace",
+            Packages {
+                resolve_trace: true,
                 ..plain()
             },
         ),

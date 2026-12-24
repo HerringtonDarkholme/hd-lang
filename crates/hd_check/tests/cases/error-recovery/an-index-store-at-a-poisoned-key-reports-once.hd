@@ -1,0 +1,16 @@
+# @dump: diagnostics
+# A store at a key whose type an earlier error poisoned reports that
+# error alone, with no `IndexSet` error for a map that has one; the value
+# stored still reports its own errors.
+struct M:
+    path: string
+
+pub fn main() -> void:
+    let mut keys: Map[string, bool] = {}
+    m := M { path: "a" }
+    keys[m.nope] = true
+    keys[undefined_key] = true
+    keys[m.nope] = undefined_value
+    let mut lists: Map[string, List[string]] = {}
+    lists[m.nope] = []
+    keys[m.path] = true

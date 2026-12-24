@@ -8,6 +8,10 @@ name = "selfhost"
 name = "syntax"
 module = "bin.syntax"
 
+[[executable]]
+name = "resolve"
+module = "bin.resolve"
+
 # The syntax stage `hd` runs in place of its Rust lexer when
 # `HD_SELFHOST=syntax` names it (`crates/hd_command/src/selfhost.rs`).
 # It reaches the compiler only through `host.Compiler`, which `hd`

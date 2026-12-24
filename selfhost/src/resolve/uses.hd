@@ -1,0 +1,246 @@
+## Use declarations with their roots rewritten to absolute module paths,
+## as `crates/hd_resolve/src/lower.rs`'s `use_decls` and
+## `hd_project::UseRoots::absolute`.
+use pkg.resolve.src.{Span, Src}
+use pkg.syntax.kind.{BLOCK, TESTS_BLOCK, USE_DECL, USE_GROUP, USE_ITEM}
+use pkg.syntax.token.{IDENT, KW_PUB, KW_SELF_VALUE, RAW_IDENT}
+
+## Use-root errors, as `hd_project::UseRootError`.
+pub let UNKNOWN_ROOT: u8 = 0
+pub let UNKNOWN_DEPENDENCY: u8 = 1
+pub let ABOVE_ROOT: u8 = 2
+pub let TEST_ONLY: u8 = 3
+pub let CYCLIC_TEST: u8 = 4
+pub let STD_ONLY: u8 = 5
+## No root error.
+pub let ROOT_OK: u8 = 255
+
+## Dev-dependency access, as `hd_project::DevAccess`, ordered.
+pub let ACCESS_NONE: u8 = 0
+pub let ACCESS_UNIT: u8 = 1
+pub let ACCESS_ALL: u8 = 2
+
+## A dev dependency: its name, its package root, and whether it depends
+## back on the package.
+pub struct DevDep:
+    pub name: string
+    pub root: string
+    pub cyclic: bool
+
+## What the roots of one module's use paths name (`hd_project::UseRoots`).
+pub struct UseRoots:
+    pub pkg: string
+    pub base: string
+    pub floor: string
+    pub deps: List[(string, string)] = []
+    pub dev: List[DevDep] = []
+    pub access: u8 = ACCESS_NONE
+    pub doc_test: bool = false
+
+fn segs(p: string) -> List[string]:
+    let mut out: List[string] = []
+    for s in p.split("."):
+        out.push(s)
+    out
+
+impl UseRoots:
+    ## `path` with its root replaced by the module path it names, for a
+    ## use with `access` to the dev dependencies; else the root error.
+    pub fn absolute_with(&self, path: &List[string], access: u8) -> Result[List[string], u8]:
+        if path.is_empty():
+            return .Err(UNKNOWN_ROOT)
+        first := path[0]
+        let rest: usize = 1
+        let mut out: List[string] = []
+        if first == "std":
+            out.push("std")
+        else if first == "pkg":
+            out = segs(self.pkg)
+        else if first == "self":
+            out = segs(self.base)
+        else if first == "dep":
+            if path.len() < 2:
+                return .Err(UNKNOWN_DEPENDENCY)
+            name := path[1]
+            rest = 2
+            let root = ""
+            let found = false
+            for (n, r) in &self.deps:
+                if n == name:
+                    root = r
+                    found = true
+                    break
+            if !found:
+                for d in &self.dev:
+                    if d.name == name:
+                        if access == ACCESS_NONE:
+                            return .Err(TEST_ONLY)
+                        if access == ACCESS_UNIT && d.cyclic:
+                            return .Err(CYCLIC_TEST)
+                        root = d.root
+                        found = true
+                        break
+            if !found:
+                return .Err(UNKNOWN_DEPENDENCY)
+            out = segs(root)
+        else if first == "super":
+            out = segs(self.base)
+            _ := out.pop()
+            while rest < path.len() && path[rest] == "super":
+                rest += 1
+                _ := out.pop()
+            if out.len() < segs(self.floor).len():
+                return .Err(ABOVE_ROOT)
+        else:
+            return .Err(UNKNOWN_ROOT)
+        for k in rest..path.len():
+            out.push(path[k])
+        if out.len() >= 2 && out[0] == "std" && out[1] == "rt" && self.pkg != "std":
+            return .Err(STD_ONLY)
+        .Ok(out)
+
+    ## A use at the module's top level.
+    pub fn absolute(&self, path: &List[string]) -> Result[List[string], u8]:
+        self.absolute_with(path, self.access)
+
+    ## A use inside a `tests:` block: test code, which may name a dev
+    ## dependency that does not depend back on the package.
+    pub fn absolute_in_tests(&self, path: &List[string]) -> Result[List[string], u8]:
+        access := if self.access > ACCESS_UNIT: self.access else: ACCESS_UNIT
+        self.absolute_with(path, access)
+
+## One name of a grouped use.
+pub struct UseName:
+    pub name: string
+    pub alias: string?
+    pub span: Span
+
+## A use declaration (`UseDecl`).
+pub struct UseDecl:
+    pub public: bool
+    ## The absolute module path, or the path as written with a root error.
+    pub path: List[string]
+    ## The names of `use M.{a, b as c}`; `.None` for a single use.
+    pub group: List[UseName]?
+    pub alias: string?
+    pub span: Span
+    pub root_error: u8
+    pub written_root: string
+    pub written_path: string
+    pub path_span: Span
+    pub doc_test: bool
+    pub broken: bool
+
+impl UseDecl:
+    ## The dotted module path.
+    pub fn module(&self) -> string:
+        self.path.join(".")
+
+    ## The local name a grouped name binds.
+    pub fn local_of(g: &UseName) -> string:
+        match g.alias:
+            .Some(a) => a
+            .None => g.name
+
+## The top-level use declarations of a file, in order.
+pub fn use_decls(src: &Src, roots: &UseRoots) -> List[UseDecl]:
+    let mut out: List[UseDecl] = []
+    for c in src.children(0):
+        if src.kind(c) == USE_DECL:
+            out.push(use_decl(src, c, roots, false))
+    out
+
+## The items of a file's `tests:` block, in order.
+pub fn tests_items(src: &Src) -> List[usize]:
+    let mut out: List[usize] = []
+    for c in &src.items:
+        if src.kind(*c) != TESTS_BLOCK:
+            continue
+        for b in src.children(*c):
+            if src.kind(b) == BLOCK:
+                for item in src.children(b):
+                    out.push(item)
+    out
+
+## The use declarations of a file's `tests:` block, in order.
+pub fn test_use_decls(src: &Src, roots: &UseRoots) -> List[UseDecl]:
+    let mut out: List[UseDecl] = []
+    for c in tests_items(src):
+        if src.kind(c) == USE_DECL:
+            out.push(use_decl(src, c, roots, true))
+    out
+
+fn use_decl(src: &Src, item: usize, roots: &UseRoots, in_tests: bool) -> UseDecl:
+    let mut path: List[string] = []
+    let alias: string? = .None
+    let public = false
+    let after_as = false
+    let seen_use = false
+    let path_lo: u32 = 0
+    let path_hi: u32 = 0
+    let have_path = false
+    for t in src.direct_tokens(item):
+        k := src.parse.tokens.kind[usize(t)]
+        if k == KW_PUB:
+            public = true
+        else if k == IDENT || k == RAW_IDENT || k == KW_SELF_VALUE:
+            text := src.text(t)
+            if !seen_use && text == "use":
+                seen_use = true
+            else if text == "as":
+                after_as = true
+            else if after_as:
+                alias = .Some(text)
+            else:
+                path.push(text)
+                at := src.token_span(t)
+                if !have_path:
+                    path_lo = at.lo
+                    have_path = true
+                path_hi = at.hi
+    let group: List[UseName]? = .None
+    match src.child(item, USE_GROUP):
+        .Some(g) =>
+            let mut names: List[UseName] = []
+            for ui in src.children(g):
+                if src.kind(ui) != USE_ITEM:
+                    continue
+                let mut toks: List[u32] = []
+                for t in src.direct_tokens(ui):
+                    k := src.parse.tokens.kind[usize(t)]
+                    if k == IDENT || k == RAW_IDENT:
+                        toks.push(t)
+                if toks.is_empty():
+                    continue
+                let galias: string? = .None
+                if toks.len() >= 3 && src.text(toks[1]) == "as":
+                    galias = .Some(src.text(toks[2]))
+                names.push(UseName { name: src.text(toks[0]), alias: galias, span: src.span(ui) })
+            group = .Some(names)
+        .None => pass
+    absolute := if in_tests: roots.absolute_in_tests(&path) else: roots.absolute(&path)
+    # `use dep.NAME` binds `NAME`, the final component as written.
+    if alias.is_none() && group.is_none() && path.len() == 2 && path[0] == "dep":
+        alias = .Some(path[1])
+    written_root := if path.is_empty(): "" else: path[0]
+    written_path := path.join(".")
+    span := src.span(item)
+    path_span := if have_path: Span { file: src.file, lo: path_lo, hi: path_hi } else: span.clone()
+    let mut out_path = path
+    let root_error: u8 = ROOT_OK
+    match absolute:
+        .Ok(abs) => out_path = abs
+        .Err(e) => root_error = e
+    UseDecl {
+        public,
+        path: out_path,
+        group,
+        alias,
+        span,
+        root_error,
+        written_root,
+        written_path,
+        path_span,
+        doc_test: roots.doc_test,
+        broken: src.is_broken(item),
+    }
