@@ -283,7 +283,22 @@ impl Asked:
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
             calls[at] = self.target()?
-        .Some(Inst { key, name, body, sub, flags, lends, boundary, ret, args, row, by_address, calls })
+        .Some(
+            Inst {
+                key,
+                name,
+                body,
+                sub,
+                flags,
+                lends,
+                boundary,
+                ret,
+                args,
+                row,
+                by_address,
+                calls,
+            },
+        )
 
 ## The rows of `t` that a list names, a type each.
 fn named(i: &mut In, t: &Tables) -> List[u32]?:
@@ -344,4 +359,17 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
     cx := new_cx(pool, env, options & WASM64 != 0)
-    .Some(Link { options, float_ops, retain, cx, paths, bodies, boundaries, callees, addressed, insts })
+    .Some(
+        Link {
+            options,
+            float_ops,
+            retain,
+            cx,
+            paths,
+            bodies,
+            boundaries,
+            callees,
+            addressed,
+            insts,
+        },
+    )

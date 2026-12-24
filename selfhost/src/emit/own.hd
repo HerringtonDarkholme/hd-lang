@@ -205,14 +205,7 @@ pub fn retain_copy(em: &mut Em, r: u32) -> Result[void, string]:
 
 ## Pushes argument `k`, `r`, of call `i` for a parameter of type `t`, lent
 ## by `lends` (`Em::push_arg`).
-pub fn push_arg(
-    em: &mut Em,
-    i: u32,
-    k: usize,
-    r: u32,
-    t: u32,
-    lends: u64,
-) -> Result[void, string]:
+pub fn push_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> Result[void, string]:
     lent := k < 64 && (lends >> u64(k)) & 1 == 1
     if !lent && em.link.cx.holds(t, COUNTED):
         if operation(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
@@ -513,7 +506,8 @@ pub fn loan_end(em: &mut Em, w: u32) -> Result[void, string]:
             if em.borrowed.contains_key(&l):
                 return .Ok(())
             (em.b.local_ty[usize(l)], em.locals.get(&l).map(fn(x): x.clone()))
-        .Value(v) => (em.ty_of(v), em.vals.get(&v).map(fn(x): x.clone()))
+        .Value(v) =>
+            (em.ty_of(v), em.vals.get(&v).map(fn(x): x.clone()))
         _ => return .Ok(())
     if em.needs_drop(t):
         for x in &held.unwrap_or([]):

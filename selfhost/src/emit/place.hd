@@ -192,12 +192,7 @@ fn address_at(em: &mut Em, at: &At) -> Result[u32, string]:
             .Ok(x)
 
 fn address_leaf(em: &Em, offset: u32) -> Leaf:
-    Leaf {
-        offset,
-        val: em.code.ptr(),
-        bytes: if em.link.cx.wasm64: 8 else: 4,
-        signed: false,
-    }
+    Leaf { offset, val: em.code.ptr(), bytes: if em.link.cx.wasm64: 8 else: 4, signed: false }
 
 ## Walks `proj` from `at`, of type `t` (`Em::walk_steps`).
 fn walk(em: &mut Em, start: At, t: u32, proj: &List[Proj]) -> Result[(At, u32), string]:

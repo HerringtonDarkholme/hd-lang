@@ -145,7 +145,8 @@ fn whole_local(b: &Body, i: u32) -> u32:
     let .Some(p) = b.decode_place(b.a[usize(i)]) else:
         return NONE
     match p.root:
-        .Local(l) => if p.proj.is_empty(): l else: NONE
+        .Local(l) =>
+            if p.proj.is_empty(): l else: NONE
         _ => NONE
 
 ## The values given to the append helper when `left` reads the reference's
@@ -621,7 +622,13 @@ tests:
         em
 
     it("walks a constant's 20,000 coercions once, whoever asks"):
-        let mut b = Body { item: 0, kind: 0, phase: ELABORATED, consts: [(u32(STRING), 0)], strings: ["ab"] }
+        let mut b = Body {
+            item: 0,
+            kind: 0,
+            phase: ELABORATED,
+            consts: [(u32(STRING), 0)],
+            strings: ["ab"],
+        }
         kind := record(&mut b, [tag.C_IDENTITY])
         let from = IN_RANGE
         for _ in 0..20_000:

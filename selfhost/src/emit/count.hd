@@ -139,14 +139,7 @@ impl Counts:
         skip := self.skip(cx, t, portion, &parts, &firsts, &flat)
         Facts { count, shape, small, skip }
 
-    fn count(
-        &self,
-        cx: &mut Cx,
-        s: u32,
-        portion: u8,
-        parts: &List[u32],
-        flat: &(Flat?),
-    ) -> Count:
+    fn count(&self, cx: &mut Cx, s: u32, portion: u8, parts: &List[u32], flat: &(Flat?)) -> Count:
         match cx.single_address(s):
             .Some((known, thin)) =>
                 kept := portion == ALL || (portion == THIN) == thin
@@ -375,7 +368,7 @@ impl Counts:
                             leaf: s.leaf.after(0),
                             lo: s.lo,
                             mask: s.mask,
-                        },
+                        }
                     )
             _ => pass
         out
@@ -416,9 +409,7 @@ impl Counts:
         match &of.count:
             .None => return .Ok(.None)
             .Address(index, known) =>
-                return .Ok(
-                    if cx.is_sum(t): .Optional(index, known) else: .Address(index, known),
-                )
+                return .Ok(if cx.is_sum(t): .Optional(index, known) else: .Address(index, known))
             _ => pass
         shape := of.shape.clone()?
         at := cx.by_address(t)
@@ -471,13 +462,7 @@ fn nested(levels: &List[Test]) -> Skip?:
     while k > 0:
         k -= 1
         s := &levels[k]
-        skip := Skip {
-            cell: s.cell,
-            leaf: s.leaf.after(0),
-            lo: s.lo,
-            mask: s.mask,
-            then: inner,
-        }
+        skip := Skip { cell: s.cell, leaf: s.leaf.after(0), lo: s.lo, mask: s.mask, then: inner }
         if k == 0:
             return .Some(skip)
         inner = .Some(box((s.raw, skip)))
@@ -517,7 +502,8 @@ fn address_of(cx: &mut Cx, t: u32, f: &Flat, p: usize, index: u32) -> u32?:
         k -= f.positions[v].len()
         v += 1
     match &f.disc:
-        .One(w) => if usize(w) == v: .Some(f.positions[v][k][usize(index)]) else: .None
+        .One(w) =>
+            if usize(w) == v: .Some(f.positions[v][k][usize(index)]) else: .None
         .Cell(d) =>
             if f.positions.len() != 2 || f.positions[v].len() != 1:
                 return .None
@@ -558,13 +544,7 @@ pub fn emit(code: &mut Code, runtime: Hash128, way: &Counted, ls: &List[u32], re
 ## A count of the value where it lies (`Counted::emit`). A type whose
 ## release runs in place, by its address, is refused before any code is
 ## written (`Em.classes_of`).
-pub fn emit_at(
-    code: &mut Code,
-    runtime: Hash128,
-    way: &Counted,
-    lies: &Lies,
-    retain: bool,
-) -> void:
+pub fn emit_at(code: &mut Code, runtime: Hash128, way: &Counted, lies: &Lies, retain: bool) -> void:
     match way:
         .None => pass
         .Address(index, known) =>

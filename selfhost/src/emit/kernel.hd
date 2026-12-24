@@ -260,7 +260,8 @@ fn word_of(em: &mut Em, r: u32) -> u64?:
         return .None
     let (t, bits) = em.b.const_of(r)?
     match em.classes_of(t):
-        .Ok(vs) => if vs == [I64]: .Some(bits) else: .None
+        .Ok(vs) =>
+            if vs == [I64]: .Some(bits) else: .None
         .Err(_) => .None
 
 ## `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's

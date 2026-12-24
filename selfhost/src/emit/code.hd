@@ -311,7 +311,7 @@ impl Code:
     pub fn record(&mut self, bytes: List[u8], align: u32, relocs: List[(u32, DataAddr)]) -> void:
         at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 0 }
         self.unit.statics.push(
-            if relocs.is_empty(): .Bytes(bytes, align) else: .Record(bytes, align, relocs),
+            if relocs.is_empty(): .Bytes(bytes, align) else: .Record(bytes, align, relocs)
         )
         self.f.data_refs.push(at)
         self.f.body.push(.Static(at))

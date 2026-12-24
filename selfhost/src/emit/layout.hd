@@ -271,7 +271,10 @@ impl Enc:
         match self:
             .Direct => .Some(v)
             .Niche(untagged, first, _, start, bytes) =>
-                if v == untagged: .None else: .Some(niche_value(v.wrapping_sub(first), start, bytes))
+                if v == untagged:
+                    .None
+                else:
+                    .Some(niche_value(v.wrapping_sub(first), start, bytes))
 
     ## The test that a cell says variant `v` (`Enc::is`).
     pub fn is_of(&self, v: u32) -> Is:
@@ -610,12 +613,14 @@ impl Cx:
     ## that counts nothing.
     pub fn single_address(&self, t: u32) -> (bool, bool)?:
         match self.pool.get(t):
-            .Prim(p) => if p == STRING: .Some((false, false)) else: .None
+            .Prim(p) =>
+                if p == STRING: .Some((false, false)) else: .None
             .TraitValue(_, _, _) => .Some((false, false))
             .Fn(_, _, _, _, _, _) => .Some((true, false))
             .Closure(_, _, _, _, _, _) => .Some((true, false))
             .Context(_) => .Some((true, false))
-            .Canon(_) => if self.flag(t, CLASS_REF): .Some((false, false)) else: .None
+            .Canon(_) =>
+                if self.flag(t, CLASS_REF): .Some((false, false)) else: .None
             .Ref(inner, _, counted) =>
                 thin := !self.is_trait_value(self.strip(inner))
                 if counted: .Some((thin, thin)) else: .None

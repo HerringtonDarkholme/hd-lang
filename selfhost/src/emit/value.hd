@@ -41,11 +41,7 @@ struct PlacePart:
 ## leaves them (`facts::place_part`).
 fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
     cx := &mut em.link.cx
-    let mut part = PlacePart {
-        ty: t,
-        slots: [for k in 0..u32(cx.vals(t).len()) => k],
-        niches: [],
-    }
+    let mut part = PlacePart { ty: t, slots: [for k in 0..u32(cx.vals(t).len()) => k], niches: [] }
     let k: usize = 0
     while k < proj.len():
         match proj[k]:
@@ -76,7 +72,10 @@ fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
                         match &d.enc:
                             .Niche(_, _, _, start, bytes) =>
                                 if d.enc.reads(0) != v:
-                                    mask := 0xFFFF_FFFF >> (32 - 8 * u32(if bytes < 4: bytes else: 4))
+                                    mask := (
+                                        0xFFFF_FFFF
+                                        >> (32 - 8 * u32(if bytes < 4: bytes else: 4))
+                                    )
                                     part.niches.push(
                                         Broken {
                                             slot: part.slots[usize(d.value)],
@@ -162,13 +161,7 @@ fn newtype_step(em: &Em, t: u32, proj: &List[Proj]) -> bool:
 ## `Store` of `v` in a local or a part of one, `l` at `proj`
 ## (`Em::place_store`, `Em::replace`): the new value's count is taken
 ## before the old one's is given up.
-pub fn store_local(
-    em: &mut Em,
-    i: u32,
-    l: u32,
-    proj: &List[Proj],
-    v: u32,
-) -> Result[void, string]:
+pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Result[void, string]:
     ls := em.local(l)?
     if proj.is_empty():
         if v != NONE && em.owned_refs.contains_key(&v):
@@ -369,7 +362,8 @@ pub fn making(flat: &Flat, v: usize) -> Making:
             own.push(Piece { f, k, leaf: flat.leaves[v][f][k].after(0) })
     # The tag, or the niche value of a tagged variant, in the cell.
     let written: (usize, u32)? = match &flat.disc:
-        .Cell(d) => d.enc.raw(u32(v)).map(fn(raw): (usize(d.value), raw))
+        .Cell(d) =>
+            d.enc.raw(u32(v)).map(fn(raw): (usize(d.value), raw))
         .One(_) => .None
     Making { own, at, written }
 
@@ -395,7 +389,10 @@ pub fn push_value(
         .Some((cell, raw)) =>
             if cell == c && (raw != 0 || m.at[c].is_none()):
                 # An 8-byte cell is an address, whose niche is null.
-                if raw != 0: em.code.i32(raw) else: em.code.push_zero(s.val)
+                if raw != 0:
+                    em.code.i32(raw)
+                else:
+                    em.code.push_zero(s.val)
                 return .Ok(())
         .None => pass
     match m.at[c]:
