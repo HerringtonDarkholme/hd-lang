@@ -1,0 +1,338 @@
+## A body's dominance and loop nesting from its structured blocks: a port
+## of `hd_tir::ir::nest`. A block is entered only at its start, so a
+## statement dominates its block's later statements, and the dominator tree
+## is the block tree in statement order: one preorder numbering, each
+## subtree an interval, as Go's `SparseTree` entry and exit numbers. The
+## loop forest is [`Topology.loop_of`], bucketed for each loop.
+##
+## Cost: O(instructions) once a body, by an explicit stack.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{Body, word}
+use pkg.tir.builder.builder
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{BLOCK, BREAK, IF, PRIM, P_ADD, P_LT}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+
+## The block tree in preorder, with each loop's own instructions: a
+## non-block's parent is `Topology.blk`, a block's `Topology.owner`.
+pub struct Nest:
+    ## Each instruction's parent, `NONE` for a root.
+    pub parent: List[u32]
+    ## Each instruction's preorder number, or `NONE` under no root.
+    pub entry: List[u32]
+    ## The last preorder number in each instruction's subtree.
+    pub exit: List[u32]
+    # The lowest instruction strictly below each one, `NONE` for none.
+    low: List[u32]
+    ## The instructions in preorder.
+    pub order: List[u32]
+    ## Each instruction's children, `kids[at[i]..at[i + 1]]`: a block's in
+    ## the order of its statements, a non-block's in index order or, built
+    ## by [`operand_nest`], in the order of its operands.
+    pub at: List[u32]
+    pub kids: List[u32]
+    ## Each loop's own instructions, those whose innermost loop it is, in
+    ## index order: `own[own_at[l]..own_at[l + 1]]`.
+    pub own_at: List[u32]
+    pub own: List[u32]
+
+## Instructions `0..keys.len()` grouped by their key, an instruction or
+## `NONE`, by a counting sort: group `k` is `items[at[k]..at[k + 1]]`, in
+## index order. Cost: the keys.
+pub fn buckets(keys: &List[u32]) -> (List[u32], List[u32]):
+    n := keys.len()
+    let mut at: List[u32] = List::filled(n + 1, 0)
+    for k in keys:
+        if usize(*k) < n:
+            at[usize(*k) + 1] += 1
+    for i in 0..n:
+        at[i + 1] += at[i]
+    let mut fill = at.clone()
+    let mut items: List[u32] = List::filled(usize(at[n]), 0)
+    for i in 0..n:
+        k := usize(keys[i])
+        if k < n:
+            items[usize(fill[k])] = word(i)
+            fill[k] += 1
+    (at, items)
+
+pub fn nest(b: &Body, topo: &Topology) -> Nest:
+    build(b, topo, false)
+
+## The nest with a non-block's blocks in the order its operands name them,
+## so a `match`'s decision comes before its arms, then the blocks it runs
+## that no operand names, in index order. A pass that walks the preorder as
+## evaluation order builds this one.
+pub fn operand_nest(b: &Body, topo: &Topology) -> Nest:
+    build(b, topo, true)
+
+fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
+    n := b.len()
+    let mut parent: List[u32] = List::with_capacity(n)
+    for i in 0..n:
+        parent.push(
+            if b.tags[i] != BLOCK: topo.blk[i] else if topo.is_root[i]: NONE else: topo.owner[i]
+        )
+    let (at, mut kids) = buckets(&parent)
+    let mut named: List[bool] = List::filled(if operand_order: n else: 0, false)
+    let mut scratch: List[Operand] = []
+    for x in 0..n:
+        lo := usize(at[x])
+        hi := usize(at[x + 1])
+        if hi - lo < 2:
+            continue
+        if b.tags[x] == BLOCK:
+            # Children stand at their statements' positions, so placing each
+            # by position sorts them.
+            let mut mine = kids.slice(lo, hi)
+            mine.sort_by_key(fn(k: &u32) -> u32: topo.pos[usize(*k)])
+            for k in 0..mine.len():
+                kids[lo + k] = mine[k]
+        else if operand_order:
+            let mut ordered: List[u32] = List::with_capacity(hi - lo)
+            slots(b, x, &mut scratch)
+            for s in &scratch:
+                k := usize(s.value)
+                if s.slot.is_block() && parent.get(k) == .Some(word(x)) && !named[k]:
+                    named[k] = true
+                    ordered.push(s.value)
+            for k in lo..hi:
+                if !named[usize(kids[k])]:
+                    ordered.push(kids[k])
+            for k in 0..ordered.len():
+                kids[lo + k] = ordered[k]
+    let mut entry: List[u32] = List::filled(n, NONE)
+    let mut order: List[u32] = List::with_capacity(n)
+    let mut stack: List[u32] = []
+    for root in 0..n:
+        if !topo.is_root[root]:
+            continue
+        stack.push(word(root))
+        # Each instruction has one parent, so none is reached twice.
+        while true:
+            let .Some(top) = stack.pop() else:
+                break
+            x := usize(top)
+            entry[x] = word(order.len())
+            order.push(top)
+            let k = usize(at[x + 1])
+            while k > usize(at[x]):
+                k -= 1
+                stack.push(kids[k])
+    # Subtree sizes and lowest members, children before parents in reverse
+    # preorder.
+    let mut size: List[u32] = List::filled(n, 1)
+    let mut low: List[u32] = List::filled(n, NONE)
+    for k in 0..order.len():
+        x := order[order.len() - 1 - k]
+        p := usize(parent[usize(x)])
+        if p < n:
+            size[p] += size[usize(x)]
+            if x < low[p]:
+                low[p] = x
+            if low[usize(x)] < low[p]:
+                low[p] = low[usize(x)]
+    # An unnumbered instruction stays `NONE`.
+    let mut exit: List[u32] = List::with_capacity(n)
+    for i in 0..n:
+        exit.push(if entry[i] == NONE: NONE else: entry[i] + size[i] - 1)
+    let (own_at, own) = buckets(&topo.loop_of)
+    Nest { parent, entry, exit, low, order, at, kids, own_at, own }
+
+impl Nest:
+    ## Whether instruction `j` is in `i`'s subtree, `i` included.
+    pub fn holds(&self, i: u32, j: u32) -> bool:
+        e := self.entry[usize(i)]
+        p := self.entry[usize(j)]
+        e != NONE && p != NONE && e <= p && p <= self.exit[usize(i)]
+
+    ## The child of block `blk` whose subtree holds `j`, when `j` is
+    ## strictly below `blk`: an interval test, then a binary search of the
+    ## children, which are in preorder.
+    pub fn child_above(&self, blk: u32, j: u32) -> u32?:
+        e := self.entry[usize(blk)]
+        p := self.entry[usize(j)]
+        if e == NONE || p == NONE || p <= e || p > self.exit[usize(blk)]:
+            return .None
+        # The first child is numbered `e + 1`, at most `p`.
+        let lo = usize(self.at[usize(blk)])
+        let hi = usize(self.at[usize(blk) + 1])
+        while hi - lo > 1:
+            mid := (lo + hi) / 2
+            if self.entry[usize(self.kids[mid])] <= p:
+                lo = mid
+            else:
+                hi = mid
+        .Some(self.kids[lo])
+
+    ## Whether `d` runs before `j` on every path of their sub-body that
+    ## reaches `j`: `d` is a statement of a block around `j`, before the
+    ## statement that holds `j`. Cost: log children.
+    pub fn dominates(&self, topo: &Topology, d: u32, j: u32) -> bool:
+        blk := topo.blk[usize(d)]
+        if blk == NONE:
+            return false
+        match self.child_above(blk, j):
+            .Some(k) => topo.pos[usize(k)] > topo.pos[usize(d)]
+            .None => false
+
+    ## Whether `i` is in loop `l`'s body, nested blocks included, closure
+    ## bodies not: strictly below a block the loop runs. Cost: its blocks.
+    pub fn in_loop(&self, i: u32, l: u32) -> bool:
+        p := self.entry[usize(i)]
+        for k in usize(self.at[usize(l)])..usize(self.at[usize(l) + 1]):
+            blk := usize(self.kids[k])
+            if self.entry[blk] < p && p <= self.exit[blk]:
+                return true
+        false
+
+    ## The instructions whose innermost loop is `l`, in index order.
+    pub fn own_of(&self, l: u32) -> List[u32]:
+        self.own.slice(usize(self.own_at[usize(l)]), usize(self.own_at[usize(l) + 1]))
+
+    ## Loop `l`'s instructions ([`Nest.in_loop`]) in index order. Cost:
+    ## their number, log.
+    pub fn loop_body(&self, l: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        for k in usize(self.at[usize(l)])..usize(self.at[usize(l) + 1]):
+            blk := usize(self.kids[k])
+            for p in self.entry[blk] + 1..self.exit[blk] + 1:
+                out.push(self.order[usize(p)])
+        out.sort()
+        out
+
+    ## The lowest instruction of loop `l`'s body, `.None` when it has none.
+    pub fn loop_first(&self, l: u32) -> u32?:
+        let low = NONE
+        for k in usize(self.at[usize(l)])..usize(self.at[usize(l) + 1]):
+            x := self.low[usize(self.kids[k])]
+            if x < low:
+                low = x
+        if low == NONE: .None else: .Some(low)
+
+    ## Whether loop `l`'s body holds an instruction of `marked`, which
+    ## pairs each with its preorder number, sorted by it. Cost: a binary
+    ## search for each block the loop runs.
+    pub fn loop_holds(&self, l: u32, marked: &List[(u32, u32)]) -> bool:
+        for k in usize(self.at[usize(l)])..usize(self.at[usize(l) + 1]):
+            blk := usize(self.kids[k])
+            from := marked.partition_point(fn(m: &(u32, u32)) -> bool: m._0 <= self.entry[blk])
+            if from < marked.len() && marked[from]._0 <= self.exit[blk]:
+                return true
+        false
+
+    ## The instructions of `marked` in loop `l`'s body, in index order.
+    pub fn loop_members(&self, l: u32, marked: &List[(u32, u32)]) -> List[u32]:
+        let mut out: List[u32] = []
+        for k in usize(self.at[usize(l)])..usize(self.at[usize(l) + 1]):
+            blk := usize(self.kids[k])
+            let from = marked.partition_point(fn(m: &(u32, u32)) -> bool: m._0 <= self.entry[blk])
+            while from < marked.len() && marked[from]._0 <= self.exit[blk]:
+                out.push(marked[from]._1)
+                from += 1
+        out.sort()
+        out
+
+    ## Every instruction of the statements of block `blk` at positions
+    ## `from` to before `to`, each statement included, in index order.
+    ## Cost: their number, log.
+    pub fn statements(&self, b: &Body, blk: u32, from: usize, to: usize) -> List[u32]:
+        let mut out: List[u32] = []
+        rec := b.a[usize(blk)]
+        n := b.record_len(rec)
+        # A child block listed here sits under the statement that runs it.
+        for p in from..(if to < n: to else: n):
+            m := usize(b.extra[usize(rec) + 1 + p])
+            if b.tags[m] != BLOCK:
+                for q in self.entry[m]..self.exit[m] + 1:
+                    out.push(self.order[usize(q)])
+        out.sort()
+        out
+
+## The blocks around `x`, innermost first, each with the position of the
+## statement in it that holds `x`; `.None` when the chain does not reach a
+## sub-body's root. Cost: the depth.
+pub fn block_path(topo: &Topology, b: &Body, from: u32) -> List[(u32, usize)]?:
+    let mut out: List[(u32, usize)] = []
+    let x = from
+    while true:
+        if b.tags[usize(x)] == BLOCK:
+            if topo.is_root[usize(x)]:
+                return .Some(out)
+            x = topo.owner[usize(x)]
+            if x == NONE:
+                return .None
+            continue
+        blk := topo.blk[usize(x)]
+        if blk == NONE:
+            return .None
+        out.push((blk, usize(topo.pos[usize(x)])))
+        x = blk
+    .None
+
+tests:
+    it("follows the block tree in dominance and loops"):
+        us := u32(USIZE)
+        let mut b = builder(4, 0)
+        rb := b.open_block()
+        one := b.const_value(us, 1)
+        s0 := b.prim(P_ADD, &[one, one], us, 1)
+        lp := b.open_loop()
+        bb := b.open_block()
+        s1 := b.prim(P_LT, &[s0, one], u32(BOOL), 1)
+        tb := b.open_block()
+        _ := b.emit(BREAK, lp, NONE, NEVER, 1)
+        then := b.close_block(tb, NONE, VOID, 1)
+        eb := b.open_block()
+        els := b.close_block(eb, NONE, VOID, 1)
+        arms := b.record(&[then, els])
+        test := b.emit(IF, s1, arms, VOID, 1)
+        s2 := b.prim(P_ADD, &[s0, one], us, 1)
+        body := b.close_block(bb, NONE, VOID, 1)
+        l := b.close_loop(lp, body, VOID, 1)
+        s3 := b.prim(P_ADD, &[s0, one], us, 1)
+        root := b.close_block(rb, s3, us, 1)
+        done := b.finish(root, &[], &[]).unwrap()
+        topo := topology(&done)
+        t := nest(&done, &topo)
+        assert(t.dominates(&topo, s0, s1) && t.dominates(&topo, s0, s3))
+        assert(t.dominates(&topo, s1, s2) && t.dominates(&topo, test, s2))
+        assert(!t.dominates(&topo, s1, s0) && !t.dominates(&topo, s2, s3))
+        assert(!t.dominates(&topo, s1, s1) && !t.dominates(&topo, root, s0))
+        assert(t.in_loop(s1, l) && t.in_loop(s2, l) && !t.in_loop(s3, l))
+        assert(!t.in_loop(s0, l) && !t.in_loop(l, l))
+        assert_equal(t.child_above(root, s1), .Some(l))
+        assert_equal(t.child_above(body, s0), .None)
+        assert_equal(t.child_above(body, body), .None)
+        inside := t.loop_body(l)
+        assert(inside.contains(&then) && inside.contains(&s1) && !inside.contains(&s3))
+        assert(t.own_of(l).contains(&s1) && !t.own_of(l).contains(&s0))
+        assert_equal(t.statements(&done, root, 0, 1), [s0])
+        assert_equal(t.statements(&done, body, usize(topo.pos[usize(s2)]), 1000), [s2])
+        assert_equal(
+            block_path(&topo, &done, s1),
+            .Some([(body, usize(topo.pos[usize(s1)])), (root, usize(topo.pos[usize(l)]))]),
+        )
+        assert_equal(block_path(&topo, &done, root), .Some([]))
+
+    it("numbers a non-block's blocks as its operands name them"):
+        let mut b = builder(4, 0)
+        rb := b.open_block()
+        truth := b.const_value(u32(BOOL), 1)
+        fb := b.open_block()
+        first := b.close_block(fb, NONE, VOID, 1)
+        sb := b.open_block()
+        second := b.close_block(sb, NONE, VOID, 1)
+        arms := b.record(&[second, first])
+        test := b.emit(IF, truth, arms, VOID, 1)
+        root := b.close_block(rb, NONE, VOID, 1)
+        done := b.finish(root, &[], &[]).unwrap()
+        topo := topology(&done)
+        plain := nest(&done, &topo)
+        assert(plain.entry[usize(first)] < plain.entry[usize(second)])
+        named := operand_nest(&done, &topo)
+        assert(named.entry[usize(second)] < named.entry[usize(first)])
+        assert_equal(named.parent[usize(first)], test)
+        assert(named.holds(test, first) && !named.holds(first, second))
