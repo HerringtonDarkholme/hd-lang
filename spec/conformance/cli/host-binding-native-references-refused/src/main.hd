@@ -1,0 +1,17 @@
+# A package host method is lent only a reference to a number or to a
+# list of numbers (module.host.package.native-references); a suspending
+# one is lent none (module.host.package.native-references-suspend).
+# Other local references stay errors (module.boundary.not-safe.error).
+
+@host
+pub trait Lend:
+    fn join(&mut self, words: &List[string]) -> i32
+    fn name(&mut self, text: &string) -> i32
+    fn wait!(&mut self, into: &mut List[u8]) -> i32
+
+pub fn main!() -> void $ Console + Lend:
+    lend := $.use(Lend)
+    let words: List[string] = ["a"]
+    let text = "b"
+    let mut into: List[u8] = [0]
+    println("${lend.join(&words)} ${lend.name(&text)} ${lend.wait!(&mut into)}")

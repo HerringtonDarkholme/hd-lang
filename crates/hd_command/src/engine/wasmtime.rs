@@ -7,6 +7,8 @@ use hd_run::{HostSetup, RunEnd};
 
 use super::{CaseRun, HostCase, ProgramLimits, TestEnv, TestPrograms};
 
+mod stage;
+
 /// Why this build lacks the engine: nothing, it has it.
 pub(crate) const UNAVAILABLE: Option<&str> = None;
 
@@ -291,14 +293,19 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 
 /// The ported stages of `HD_SELFHOST` (`crate::selfhost`), each loaded
 /// and linked once for the process.
-struct Stages(Vec<(hd_driver::selfhost::Ported, hd_run_wasmtime::Stage)>);
+struct Stages {
+    syntax: Option<stage::SyntaxStage>,
+}
 
 impl hd_driver::selfhost::StageRunner for Stages {
-    fn call(&self, stage: hd_driver::selfhost::Ported, input: Vec<u8>) -> Result<Vec<u8>, String> {
-        let Some((_, loaded)) = self.0.iter().find(|(s, _)| *s == stage) else {
-            return Err(format!("the `{}` stage is not loaded", stage.name()));
+    fn syntax(
+        &self,
+        source: &std::sync::Arc<str>,
+    ) -> Result<Option<hd_syntax::columns::Syntax>, String> {
+        let Some(loaded) = &self.syntax else {
+            return Err("the `syntax` stage is not loaded".to_owned());
         };
-        loaded.call(input)
+        loaded.syntax(source)
     }
 }
 
@@ -306,14 +313,18 @@ impl hd_driver::selfhost::StageRunner for Stages {
 pub(crate) fn stage_runner(
     stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    let mut loaded = Vec::with_capacity(stages.len());
+    let mut loaded = Stages { syntax: None };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
         let native = hd_run::artifact::Native::open(path)?;
         // SAFETY: hd built this image into its own cache directory and
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
-        loaded.push((*stage, image));
+        match stage {
+            hd_driver::selfhost::Ported::Syntax => {
+                loaded.syntax = Some(stage::SyntaxStage::new(image)?);
+            }
+        }
     }
-    Ok(std::sync::Arc::new(Stages(loaded)))
+    Ok(std::sync::Arc::new(loaded))
 }

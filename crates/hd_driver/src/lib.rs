@@ -9569,7 +9569,9 @@ impl Run<'_> {
         }
         let library = |def| self.package_host_library(def);
         let root_named = |near, library: &str, name: &str| self.c_root_named(near, library, name);
+        let package_host = |def| self.package_host_identity(def).is_some();
         let c = hd_check::header::CLibraries {
+            package_host: &package_host,
             library: &library,
             root_named: &root_named,
         };

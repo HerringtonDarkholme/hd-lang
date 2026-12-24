@@ -82,11 +82,11 @@ impl Num {
         }
     }
 
-    fn code(self) -> u8 {
+    pub(crate) fn code(self) -> u8 {
         self as u8
     }
 
-    fn of(code: u8) -> Result<Self, &'static str> {
+    pub(crate) fn of(code: u8) -> Result<Self, &'static str> {
         Self::ALL
             .get(usize::from(code))
             .copied()

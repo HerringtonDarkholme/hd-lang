@@ -914,8 +914,20 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
     }
     let store = hd_cache::MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
+    // The package's `[host]` table: `host.Compiler`, the trait its
+    // `syntax-stage` reaches the compiler through (#3389).
+    let host_packages = vec![hd_driver::HostPackage {
+        package: 0,
+        identity: "selfhost".to_owned(),
+        versioned_source: None,
+        declarations: hd_project::parse_manifest(&manifest)
+            .expect("selfhost/hd.toml parses")
+            .host,
+        manifest: "hd.toml".to_owned(),
+    }];
     let packages = hd_driver::Packages {
         entries,
+        host_packages,
         target: hd_driver::EngineTarget::Wasmtime,
         level: hd_driver::OptLevel::Optimized,
         build_profile: hd_driver::BuildProfile::Release,

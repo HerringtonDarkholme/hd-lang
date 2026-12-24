@@ -1,0 +1,15 @@
+[package]
+name = "selfhost-echo"
+
+# The stage: its executable is named after the stage it ports.
+[[executable]]
+name = "syntax-stage"
+module = "bin.syntax_stage"
+
+# The compiler provides `host.Compiler` natively when it runs the stage;
+# its `input_*` methods are the measuring test's.
+[host]
+"host.Compiler" = "provider.ts"
+
+[capabilities]
+"pkg.host.Compiler" = true

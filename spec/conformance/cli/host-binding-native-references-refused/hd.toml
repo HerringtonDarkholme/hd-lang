@@ -1,0 +1,9 @@
+[package]
+name = "native_refs_refused"
+
+[host]
+"main.Lend" = "provider.ts"
+
+[capabilities]
+Console = true
+"pkg.main.Lend" = true

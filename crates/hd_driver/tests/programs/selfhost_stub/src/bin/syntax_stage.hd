@@ -1,0 +1,51 @@
+# A stub of the ported syntax stage (#3389), for the driver's tests of
+# the call through Wasmtime (`hd_driver::selfhost`). It reads the source
+# and gives its columns through the compiler's host trait, whose lists
+# are lent to the compiler for each call
+# (module.host.package.native-references; the column tags are in
+# crates/hd_syntax/DESIGN.md §4.7):
+#
+# - for an empty file it gives the columns the Rust stage builds: one
+#   line, no token, a root node;
+# - for any other file it gives no column, which declines the file to
+#   the Rust stage: the stub lexes nothing.
+
+use pkg.host.Compiler
+
+let NONE: u32 = 4294967295
+
+pub fn main() -> void $ Compiler:
+    compiler := $.use(Compiler)
+    let mut source = List::filled(compiler.source_len(), u8(0))
+    compiler.source(&mut source)
+    if !source.is_empty():
+        return
+    # The Rust stage's columns for an empty file.
+    let no_bytes: List[u8] = []
+    let no_words: List[u32] = []
+    let no_diagnostics: List[u8] = [0, 0, 0, 0]
+    let one_line: List[u32] = [0]
+    let no_token: List[u32] = [NONE]
+    let zero_half: List[u16] = [0]
+    let zero_byte: List[u8] = [0]
+    let root_len: List[u32] = [1]
+    compiler.bytes(1, &no_bytes) # token kinds
+    compiler.words(2, &no_words) # token starts
+    compiler.words(3, &no_words) # token ends
+    compiler.words(4, &no_words) # line-first bitset
+    compiler.words(5, &one_line) # line starts: one line
+    compiler.words(6, &no_token) # the line's first token: none
+    compiler.halves(7, &zero_half) # its indent
+    compiler.bytes(8, &zero_byte) # its flags
+    compiler.words(9, &no_words) # comment starts
+    compiler.words(10, &no_words) # comment ends
+    compiler.bytes(11, &no_bytes) # comment kinds
+    compiler.words(12, &no_words) # resync tokens
+    compiler.bytes(13, &no_diagnostics) # the lexer's diagnostics
+    compiler.halves(14, &zero_half) # node kinds: the root
+    compiler.words(15, &no_token) # its first token
+    compiler.words(16, &no_token) # its last token
+    compiler.words(17, &root_len) # its subtree length
+    compiler.bytes(18, &no_diagnostics) # the parse's diagnostics
+    compiler.words(19, &no_words) # broken items
+    compiler.words(20, &no_words) # whole items

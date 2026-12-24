@@ -6,8 +6,8 @@ use std::cell::Cell;
 thread_local! {
     static SKIM_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static LEXED_BYTES: Cell<Option<u64>> = const { Cell::new(None) };
-    static FRAME_COLUMNS: Cell<Option<u64>> = const { Cell::new(None) };
-    static FRAME_BYTES: Cell<Option<u64>> = const { Cell::new(None) };
+    static COLUMNS: Cell<Option<u64>> = const { Cell::new(None) };
+    static COLUMN_BYTES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Counts the source bytes [`crate::lex`] reads on this thread: a text
@@ -35,17 +35,18 @@ pub(crate) fn skim_step() {
     hd_base::work::tally(&SKIM_STEPS, 1);
 }
 
-/// Counts the column copies [`crate::frame::decode`] makes on this
-/// thread, and the bytes they copy: a frame decodes with one copy per
-/// column, so the bytes are the frame's payload bytes once (#3389).
-pub fn count_frame_copies<R>(run: impl FnOnce() -> R) -> (R, u64, u64) {
+/// Counts the column copies [`crate::columns::Columns::put`] makes on
+/// this thread, and the bytes they copy: a stage's output is taken with
+/// one copy per column, so the bytes are its columns' bytes once (#3389).
+pub fn count_column_copies<R>(run: impl FnOnce() -> R) -> (R, u64, u64) {
     let ((result, bytes), columns) =
-        hd_base::work::count(&FRAME_COLUMNS, || hd_base::work::count(&FRAME_BYTES, run));
+        hd_base::work::count(&COLUMNS, || hd_base::work::count(&COLUMN_BYTES, run));
     (result, columns, bytes)
 }
 
-/// One column of `n` bytes copied out of a stage frame.
-pub(crate) fn frame_column(n: usize) {
-    hd_base::work::tally(&FRAME_COLUMNS, 1);
-    hd_base::work::tally(&FRAME_BYTES, n);
+/// One column of `n` bytes copied out of a stage. (`HD_WORK`'s
+/// `stage_copies` counts the provider's copies, `hd_command`'s.)
+pub(crate) fn column_copy(n: usize) {
+    hd_base::work::tally(&COLUMNS, 1);
+    hd_base::work::tally(&COLUMN_BYTES, n);
 }

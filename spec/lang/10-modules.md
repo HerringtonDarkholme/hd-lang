@@ -2889,6 +2889,11 @@ pub trait Surface:
 26. r[module.host.package.c-no-supertraits] Such a trait declares no supertraits: its C function table holds its own methods, in source order. Error: `boundary-not-safe`.
 27. r[module.host.package.c-handles] An immediately returning method of such a trait may return a trait value reference for a program trait. This is a returned host handle. That trait is bound to the same C provider and is held to these rules too.
 28. r[module.host.package.c-js-views] For such a trait, JavaScript providers receive certain local references as typed arrays over guest memory. These references point to numbers, lists of numbers or an `AsSpan[T]` of numbers. A provider may read the array, and write it for `&mut`, only until the call returns.
+29. r[module.host.package.native-references] A method of a package host trait that returns at once may take the local references that [`c-references`](#r-module.host.package.c-references) makes boundary-safe, whatever provider the trait binds. A reference to an `AsSpan[T]` lends its span, as [`c-span`](#r-module.host.package.c-span) says.
+30. r[module.host.package.native-borrows] A native provider receives such a reference as a Rust `&T`, `&mut T`, `&[T]` or `&mut [T]` over guest memory, by the [native value table](#native-value-table). The borrow ends when the call returns, so the provider cannot keep it.
+31. r[module.host.package.native-js-views] A JavaScript provider receives such a reference as the typed array that [`c-js-views`](#r-module.host.package.c-js-views) describes. It may read the array, and write it for `&mut`, only until the call returns.
+32. r[module.host.package.native-reference-checks] Before a native provider's call, the host checks that each such reference lies in the guest heap. Its address must be a multiple of its number type's size. It also checks that no `&mut` one overlaps another reference of the call. A reference that fails a check fails the call. Boundary failure: `host-contract`.
+33. r[module.host.package.native-references-suspend] A suspending method of a package host trait takes no local reference, since its call can outlive the caller's frame. Error: `boundary-not-safe`.
 
 > **Why.** The invoker binds one provider for a host trait, and one host
 > object behind a handle. No instance of a generic trait would choose it.
@@ -2916,6 +2921,8 @@ A native package provider sees each hd boundary value as an owned Rust value:
 | Optional, result | `Option<T>`, `Result<T, E>` |
 | Private-field type | Typed Serde tree |
 | Returned host handle | Generated handle trait object |
+| `&T`, `&mut T`, `T` a number type | `&T`, `&mut T`, borrowed for the call |
+| `&List[T]`, `&mut List[T]`, `T` a number type | `&[T]`, `&mut [T]`, borrowed for the call |
 
 #### C Value Table
 
