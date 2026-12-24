@@ -258,8 +258,8 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     }
     assert!(images[0] == images[1], "the two builds differ");
     let report = std::fs::read_to_string(&work).unwrap();
-    // `gcd`, `doubled` and `power_of_two`, and what std's modules give.
-    assert!(counter(&report, "stage_bodies") >= 3, "{report}");
+    // `numbers.hd`'s six, and what std's modules give.
+    assert!(counter(&report, "stage_bodies") >= 6, "{report}");
 
     std::fs::write(
         dir.join("src/early.hd"),

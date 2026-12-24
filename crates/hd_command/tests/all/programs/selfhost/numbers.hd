@@ -19,6 +19,19 @@ pub fn limit() -> i32:
 fn doubled(n: u32) -> u32:
     n * 2
 
+# Its result and that of the function it calls come from their bodies.
+fn at_most_five(n: u32):
+    if is_small(n):
+        n
+    else:
+        5
+
+fn is_small(n: u32):
+    n < 5
+
+pub fn small_power(n: u32) -> u32:
+    power_of_two(at_most_five(n))
+
 pub fn power_of_two(n: u32) -> u32:
     let out: u32 = 1
     let left = n

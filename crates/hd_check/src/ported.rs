@@ -28,7 +28,8 @@ impl Ported {
 }
 
 /// The body the stage gave for `def`, declared at `node`, with what a
-/// check of it gives: its result type and its row facts. `None` when the
+/// check of it gives: its result type, the inferred one if its declaration
+/// omits it, and its row facts. `None` when the
 /// stage declined it, or when a tool collects the check's source facts,
 /// which a body's TIR does not hold.
 ///
@@ -54,8 +55,6 @@ pub(crate) fn body(
         )
     };
     let names = &cx.names;
-    let sig = cx.lookup.item(def).and_then(hd_resolve::Item::sig);
-    let sig = sig.ok_or_else(|| bug("the function has no signature"))?;
     let body = hd_tir::wire::read_body(bytes, names.pool, names.paths, names.syms)
         .filter(|b| b.item == def)
         .ok_or_else(|| bug("its body does not read"))?;
@@ -65,6 +64,10 @@ pub(crate) fn body(
             return Err(VerifyError::bug(Stage::Body, "ported TIR verifier", &errs));
         }
     }
+    // An omitted result is the one the body gave.
+    let ret = body
+        .value_ty(body.sub_root[0])
+        .ok_or_else(|| bug("its body has no root block"))?;
     let facts = crate::crossing::body_facts(&body);
     cx.init.borrow_mut().facts.insert(def, facts);
     hd_base::work::add(Counter::StageBodies, 1);
@@ -72,5 +75,5 @@ pub(crate) fn body(
         fuel_left: Some(cx.fuel),
         ..RowFacts::default()
     };
-    Ok(Some((body, sig.ret, facts)))
+    Ok(Some((body, ret, facts)))
 }

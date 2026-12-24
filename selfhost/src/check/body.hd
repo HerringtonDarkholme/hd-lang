@@ -13,7 +13,8 @@
 ## such functions, `if`, `while`, assignments to locals, `return`, `break`
 ## and `continue`.
 ##
-## Cost: one visit an expression, and the unifier's work.
+## Cost: one visit an expression, one more a value where values join, and
+## the unifier's work.
 use std.collections.Set
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.ty as lower_ty
@@ -21,6 +22,7 @@ use pkg.resolve.heads.{FN as FN_HEAD, Head, body_nodes}
 use pkg.resolve.item.{FnAttrs, FnSig}
 use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix}
 use pkg.resolve.names.Names
+use pkg.resolve.scc.components
 use pkg.resolve.scope.{ITEM, ModuleScope, OWN}
 use pkg.resolve.src.{Src, is_type}
 use pkg.resolve.state.{Lower, Unit}
@@ -125,6 +127,8 @@ use pkg.tir.root.root_places
 use pkg.tir.tag.{
     AND,
     BREAK,
+    C_IDENTITY,
+    COERCE,
     CONTINUE,
     IF,
     INTRINSIC,
@@ -205,6 +209,8 @@ pub struct Module:
     # with no written row: their bodies decide them.
     open_results: Set[u32] = Set::new()
     open_rows: Set[u32] = Set::new()
+    # The results of the functions of `open_results` checked so far.
+    results: *mut Map[u32, u32]
 
 ## One body the module holds: its declaration, its node, and the finished
 ## body or why the port leaves it to the Rust checker.
@@ -221,8 +227,14 @@ pub struct Checked:
 ## (`req.row.omitted.inferred-private`). A body the port accepts uses none,
 ## so a call assumes the callee's row is empty, and once every body is
 ## checked, the callers of each one that was not accepted are declined
-## too, from a work list. Cost: one check a body and one visit an assumed
-## call, whatever the length of a call chain.
+## too, from a work list.
+##
+## A private function without a result type takes the type its body gives
+## (`fn.decl.result-inferred`), so its body is checked before those that
+## call it ([`callees_first`]). A call within a cycle finds no result, and
+## the Rust checker takes the body and those that call it. Cost: one check
+## a body and one visit an assumed call, whatever the length of a call
+## chain.
 pub fn check_module(
     u: *mut Unit,
     src: *Src,
@@ -241,17 +253,57 @@ pub fn check_module(
             if !src.is_pub(h.node) && src.child(h.node, REQUIREMENT_ROW).is_none():
                 _ := open_rows.insert(h.def)
     locals := box(Locals::new(u.names, heads))
-    m := box(Module { u, src, scope, path, locals, open_results, open_rows })
+    first := callees_first(src, heads, &open_results)
+    let results: *mut Map[u32, u32] = box({})
+    m := box(Module { u, src, scope, path, locals, open_results, open_rows, results })
     let mut out: List[Checked] = []
+    for (def, node) in first:
+        out.push(check_one(m, def, node))
     for h in heads:
         for (def, node) in body_nodes(u.names, src, h):
-            let mut assumed: List[u32] = []
-            body := if h.def == def && functions.contains_key(&def):
-                check_fn(m, def, node, &mut assumed)
+            if h.def == def && functions.contains_key(&def):
+                if !m.open_results.contains(&def):
+                    out.push(check_one(m, def, node))
             else:
-                .Err("method")
-            out.push(Checked { def, node, body, assumed })
+                out.push(Checked { def, node, body: .Err("method") })
     withdraw(&mut out)
+    out
+
+fn check_one(m: *Module, def: u32, node: usize) -> Checked:
+    let mut assumed: List[u32] = []
+    body := check_fn(m, def, node, &mut assumed)
+    Checked { def, node, body, assumed }
+
+# The functions without a result type and their nodes, each after those its
+# body names, except within a cycle. A name stands for a call, so the order
+# holds for every real call. Cost: linear in the bodies' tokens.
+fn callees_first(src: &Src, heads: &List[Head], open: &Set[u32]) -> List[(u32, usize)]:
+    let mut nodes: List[(u32, usize)] = []
+    let mut by_name: Map[string, usize] = {}
+    for h in heads:
+        if h.kind == FN_HEAD && open.contains(&h.def):
+            match src.name(h.node):
+                .Some(t) => by_name[src.text(t)] = nodes.len()
+                .None => pass
+            nodes.push((h.def, h.node))
+    if nodes.len() < 2:
+        return nodes
+    let mut edges: List[List[usize]] = []
+    for (_, node) in &nodes:
+        let mut named: List[usize] = []
+        match src.child(node, BLOCK):
+            .Some(body) =>
+                for t in src.tokens(body):
+                    if src.tkind(t) == .Some(IDENT):
+                        match by_name.get(&src.text(t)):
+                            .Some(k) => named.push(*k)
+                            .None => pass
+            .None => pass
+        edges.push(named)
+    let mut out: List[(u32, usize)] = []
+    for component in components(&edges):
+        for k in component:
+            out.push(nodes[k])
     out
 
 # Declines each body that assumed the row of one that was declined.
@@ -274,6 +326,14 @@ fn withdraw(out: &mut List[Checked]) -> void:
                 out[i].body = .Err("callee left to Rust")
                 failed.push(out[i].def)
 
+# A value where values join: its type, the instruction kept for its
+# conversion, the value and its node.
+struct Joined:
+    ty: u32
+    slot: u32
+    value: u32
+    syn: u32
+
 struct Ck:
     m: *Module
     names: *mut Names
@@ -292,6 +352,9 @@ struct Ck:
     # The callees whose rows this body takes to be empty.
     assumed: Set[u32] = Set::new()
     fn_body: usize
+    # The open places where values join into their least common type, by
+    # the type variable they join (`types.lct`).
+    joins: Map[u32, List[Joined]] = {}
 
 # The operator a compound assignment applies, `None` for `=`.
 fn compound_op(token: u8) -> u8?:
@@ -376,7 +439,8 @@ fn fn_body(
         return .Err("generic")
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
-    if src.type_child(node).is_none():
+    omitted := src.type_child(node).is_none()
+    if omitted && !m.open_results.contains(&def):
         return .Err("omitted result")
     if (
         attrs.call.configured
@@ -397,7 +461,8 @@ fn fn_body(
         ret: sig.ret,
         fn_body: body,
     }
-    ck.simple(sig.ret)?
+    if !omitted:
+        ck.simple(sig.ret)?
     root := ck.b.open_block()
     match src.child(node, PARAMETER_LIST):
         .Some(list) =>
@@ -409,10 +474,20 @@ fn fn_body(
         ck.simple(ty)?
         l := ck.b.local(ty, name, L_PARAM, word(node))
         ck.scopes[0][name] = l
-    let (tail, _) = ck.block_value(body, .Some(sig.ret))?
-    end := ck.b.close_block(root, tail.unwrap_or(NONE), sig.ret, word(body))
+    if omitted:
+        ck.ret = ck.open_join()
+    let (tail, _) = ck.block_value(body, .Some(ck.ret))?
+    if omitted:
+        ck.close_join(ck.ret)
+    end := ck.b.close_block(root, tail.unwrap_or(NONE), ck.ret, word(body))
     for d in &ck.assumed:
         assumed.push(*d)
+    if omitted:
+        ret := ck.zonk(ck.ret)?
+        ck.simple(ret)?
+        checked := ck.finish(end)?
+        m.results[def] = ret
+        return .Ok(checked)
     ck.finish(end)
 
 impl Ck:
@@ -461,13 +536,62 @@ impl Ck:
             return .Err("type mismatch")
         .Ok(())
 
-    # A value of type `got` where `want` is expected. Every type here is
-    # closed or a literal class, so they are one type or a mismatch.
-    fn coerce(&mut self, v: u32, got: u32, want: u32) -> Result[u32, Declined]:
+    # Opens a place where values join: the variable they join.
+    fn open_join(&mut self) -> u32:
+        v := self.infer.fresh(&mut self.names.pool, GENERAL)
+        self.joins[v] = []
+        v
+
+    # Ends the join `var`: each value converts to the type they joined to.
+    fn close_join(&mut self, var: u32) -> void:
+        for x in self.joins.remove(&var).unwrap_or([]):
+            kind := self.b.record(&[C_IDENTITY, NONE])
+            _ := self.b.fill(x.slot, COERCE, x.value, kind, var, x.syn)
+
+    # The variable the values of a branching expression join, and whether it
+    # is this expression's to close (`Ck::join_target`). A `want` that is
+    # another variable is no expected type.
+    fn join_target(&mut self, want: u32?) -> (u32, bool):
+        match want:
+            .Some(w) =>
+                if self.joins.contains_key(&w) || !self.names.pool.has_infer(self.shallow(w)):
+                    return (w, false)
+            .None => pass
+        (self.open_join(), true)
+
+    # A value of type `got` that joins `var` (`Ck::join_value`). The types
+    # here have no conversion between them, so they join as one type.
+    fn join_value(&mut self, v: u32, got: u32, var: u32, syn: u32) -> Result[u32, Declined]:
+        # The first value solves the variable. One still open is aliased
+        # rather than bound, so a later widening leaves its own type alone.
+        let first: u32? = match self.names.pool.get(self.shallow(var)):
+            .Infer(v) if self.class(var) == GENERAL => .Some(v)
+            _ => .None
+        failed := match (first, self.names.pool.get(self.shallow(got))):
+            (.Some(v), .Infer(_)) =>
+                self.infer.alias(&mut self.names.pool, v, got)
+                false
+            (.Some(_), _) => self.infer.unify(&mut self.names.pool, var, got).is_some()
+            (.None, _) => self.infer.unify_join(&mut self.names.pool, var, got).is_some()
+        if failed:
+            return .Err("no common type")
+        slot := self.b.reserve()
+        self.b.body.ty[usize(slot)] = got
+        match self.joins.get_mut(&var):
+            .Some(values) => values.push(Joined { ty: got, slot, value: v, syn })
+            .None => pass
+        .Ok(slot)
+
+    # A value of type `got`, of the node `n`, where `want` is expected.
+    # Every type here is closed or a literal class, so they are one type or
+    # a mismatch.
+    fn coerce(&mut self, v: u32, got: u32, want: u32, n: usize) -> Result[u32, Declined]:
         g := self.shallow(got)
         w := self.shallow(want)
         if g == NEVER || g == w:
             return .Ok(v)
+        if self.joins.contains_key(&want):
+            return self.join_value(v, got, want, self.syn(n))
         # A literal goes into an optional or a trait value by a conversion.
         self.expect_ty(g, w)?
         .Ok(v)
@@ -504,9 +628,9 @@ impl Ck:
                     continue
                 match want:
                     .Some(w) =>
-                        if self.shallow(t) == VOID:
+                        if self.shallow(t) == VOID && !self.names.pool.has_infer(self.shallow(w)):
                             return .Err("missing value")
-                        tail = .Some(self.coerce(r, t, w)?)
+                        tail = .Some(self.coerce(r, t, w, e)?)
                         ty = w
                     .None =>
                         tail = .Some(r)
@@ -521,7 +645,9 @@ impl Ck:
             match want:
                 .Some(w) =>
                     found := self.shallow(w)
-                    if found != VOID && found != NEVER:
+                    if self.names.pool.has_infer(found) && self.class(found) == GENERAL:
+                        self.expect_ty(u32(VOID), found)?
+                    else if found != VOID && found != NEVER:
                         return .Err("missing value")
                 .None => pass
         if diverged && tail.is_none():
@@ -552,12 +678,12 @@ impl Ck:
         if kind == RETURN_STMT:
             ret := self.ret
             r := if kids.is_empty():
-                if ret != VOID:
+                if self.shallow(ret) != VOID:
                     return .Err("return without a value")
                 NONE
             else:
                 let (v, t) = self.expr(kids[0], .Some(ret))?
-                self.coerce(v, t, ret)?
+                self.coerce(v, t, ret, kids[0])?
             _ := self.b.emit(RETURN, r, NONE, NEVER, self.syn(s))
             return .Ok(NEVER)
         if kind == BREAK_STMT || kind == CONTINUE_STMT:
@@ -602,7 +728,7 @@ impl Ck:
         if self.shallow(found) == NEVER || self.shallow(found) == VOID:
             return .Err("binding of no value")
         let (r, ty) = match want:
-            .Some(w) => (self.coerce(v, found, w)?, w)
+            .Some(w) => (self.coerce(v, found, w, rhs)?, w)
             .None => (v, found)
         text := self.src.text(t)
         match self.scope.row(text):
@@ -628,7 +754,7 @@ impl Ck:
         token := self.src.parse.tokens.kind[usize(self.src.span_tokens(lhs)._1) + 1]
         v := if token == EQ:
             let (r, t) = self.expr(rhs, .Some(lt))?
-            self.coerce(r, t, lt)?
+            self.coerce(r, t, lt, rhs)?
         else:
             let .Some(op) = compound_op(token) else:
                 return .Err("shift")
@@ -636,7 +762,7 @@ impl Ck:
             let want: u32? = if op == SHL || op == SHR: .None else: .Some(lt)
             let (r, t) = self.expr(rhs, want)?
             let (v, vt) = self.operate(op, (cur, lt), (r, t), s)?
-            self.coerce(v, vt, lt)?
+            self.coerce(v, vt, lt, s)?
         self.add_flags(l, L_MUTATED)
         self.b.set(l, v, self.syn(s))
         .Ok(VOID)
@@ -894,28 +1020,31 @@ impl Ck:
                     return .Err("call of an attributed function")
                 if sig.suspends || sig.variadic || !sig.crossing.is_empty():
                     return .Err("call of a suspending or variadic function")
+                let ret = sig.ret
                 if self.m.open_results.contains(&def):
-                    return .Err("call of a function with an omitted result")
+                    match self.m.results.get(&def):
+                        .Some(t) => ret = *t
+                        .None => return .Err("call of a function with an omitted result")
                 if sig.row != EMPTY_ROW:
                     return .Err("call with a requirement")
                 if args.len() != sig.params.len():
                     return .Err("default argument")
-                self.simple(sig.ret)?
+                self.simple(ret)?
                 for (_, ty) in &sig.params:
                     self.simple(ty)?
                 let mut refs: List[u32] = []
                 for k in 0..args.len():
                     want := sig.params[k]._1
                     let (r, t) = self.expr(args[k], .Some(want))?
-                    refs.push(self.coerce(r, t, want)?)
+                    refs.push(self.coerce(r, t, want, args[k])?)
                 if self.m.open_rows.contains(&def):
                     _ := self.assumed.insert(def)
                 let callee: Callee = .Item(def, EMPTY_LIST)
                 let none: Providers = .None
-                v := self.b.call(&callee, &refs, &none, sig.ret, self.syn(n))
+                v := self.b.call(&callee, &refs, &none, ret, self.syn(n))
                 if attrs.must_use.is_some():
                     self.must_use = v
-                .Ok((v, sig.ret))
+                .Ok((v, ret))
             _ => .Err("call of a type")
 
     # A left-nested chain of operators, checked in a loop: its length is
@@ -1013,14 +1142,9 @@ impl Ck:
         let (c0, ct) = self.expr(branches[0]._1, .Some(u32(BOOL)))?
         self.expect_ty(ct, u32(BOOL))?
         # Without an `else` it is a statement.
-        site := match want:
-            .Some(w) => w
-            .None => return .Err("least common type")
-        if last_else.is_none() && site != VOID:
+        if last_else.is_none() && want != .Some(VOID):
             return .Err("missing else")
-        settled := self.shallow(site)
-        if self.names.pool.has_infer(settled):
-            return .Err("least common type")
+        let (site, closes) = self.join_target(want)
         # Each branch: its node, condition, suite and suite's type, and the
         # open `else` block the next branch is checked in.
         let mut frames: List[(usize, u32, u32, u32, usize?)] = []
@@ -1063,9 +1187,12 @@ impl Ck:
                 break
             mark := frames[k - 1]._4.unwrap_or(0)
             t := self.shallow(ty)
-            tail := if t == VOID: NONE else: r
+            # A later branch's value joins those before it.
+            tail := if t == VOID: NONE else: self.coerce(r, t, site, node)?
             els = self.b.close_block(mark, tail, t, self.syn(node))
             ety = t
+        if closes:
+            self.close_join(site)
         .Ok(value)
 
     # Whether a `break` leaves the loop whose body is `n`.
