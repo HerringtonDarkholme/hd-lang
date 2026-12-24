@@ -23,7 +23,7 @@ use std.mem.replace
 use std.collections.Set
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, bounds}
 use pkg.check.carried.Carried
-use pkg.check.conform.conforms
+use pkg.check.conform.nonconforming
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.init.{
     INIT,
@@ -806,8 +806,9 @@ pub fn check_fn(
                 return .Err("default method")
             attrs := FnAttrs { call }
             let self_ty: u32? = data.self_ty
-            if !conforms(m.u, data, def, item.name, sig):
-                return .Err("method that may differ from the trait's")
+            match nonconforming(m.u, data, def, item.name, sig):
+                .Some(why) => return .Err(why)
+                .None => pass
             of := (self_ty, type_params(m, owner, &block.generics), &block.generics)
             m.u.names.pool.begin_body()
             checked := fn_body(m, (def, node), sig, &attrs, of, assumed)
@@ -3989,7 +3990,7 @@ tests:
             assert_equal(flags(lines), "taken", reason=lines)
 
     it("leaves a method that differs from the trait's"):
-        differs := "method that may differ from the trait's"
+        differs := "method that differs from the trait's"
         for (method, says) in [
             ("fn get(&self, by: i32) -> i32:\n        by", "taken"),
             ("fn get(&self, by: i64) -> i32:\n        1", differs),
@@ -3997,10 +3998,23 @@ tests:
             ("fn get(&self) -> i32:\n        1", differs),
             ("fn get(self, by: i32) -> i32:\n        by", differs),
             ("fn get[T](&self, by: i32) -> i32:\n        by", differs),
-            ("fn got(&self, by: i32) -> i32:\n        by", differs),
+            ("fn got(&self, by: i32) -> i32:\n        by", "method the trait does not declare"),
         ]:
             source := "trait Get:\n    fn get(&self, by: i32) -> i32\n\nstruct S:\n    x: i32\n\n"
             assert_equal(verdict("${source}impl Get for S:\n    $method\n"), says, reason=method)
+
+    it("takes a method whose trait bounds it, each condition repeated"):
+        bounds := "method with other bounds than the trait's"
+        for (header, method, says) in [
+            ("[T] Get[T] for S", "fn get[U](&self, u: U) -> i32 where T < A:", "taken"),
+            ("[T] Get[T] for S", "fn get[U](&self, u: U) -> i32:", bounds),
+            ("[T] Get[T] for S", "fn get[U < A](&self, u: U) -> i32 where T < A:", bounds),
+            # `T` is `i32` here, so its condition is not written again.
+            (" Get[i32] for S", "fn get[U](&self, u: U) -> i32:", "taken"),
+        ]:
+            traits := "trait A:\n    fn a(&self) -> i32\n\ntrait Get[T]:\n    fn get[U](&self, u: U) -> i32 where T < A\n\n"
+            source := "${traits}struct S:\n    x: i32\n\nimpl$header:\n    $method\n        1\n"
+            assert_equal(verdict(source), says, reason=source)
 
     it("leaves a binding with the name of a type parameter"):
         assert_equal(
