@@ -1,0 +1,17 @@
+use std.meta.cold
+
+@cold
+fn early(key: string) -> i64:
+@EARLY@
+    -1
+
+@cold
+fn decide(key: string) -> i64:
+    match key:
+@CASES@
+        _ => -1
+
+pub fn main() -> void $ Console:
+    for k in ["key00", "@LAST@", "other", "x", ""]:
+        println(early(k))
+        println(decide(k))

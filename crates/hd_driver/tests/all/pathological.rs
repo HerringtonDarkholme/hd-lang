@@ -2270,6 +2270,78 @@ fn literal_match_builds_and_runs_ten_thousand_arms_on_a_small_stack() {
     emitted_literal_decisions(literal_match, false);
 }
 
+// Both source forms must reuse one length comparison and the two
+// overlapping word loads for every five-byte key (#3386).
+#[test]
+fn string_decisions_share_loads_across_short_keys() -> Result<(), Box<dyn std::error::Error>> {
+    use hd_base::SliceSort as _;
+    use wasmparser::{Operator, Parser, Payload};
+    let mut previous = 0;
+    for n in [4, 16] {
+        let mut early = String::new();
+        let mut cases = String::new();
+        for k in 0..n {
+            writeln!(early, "    if key == \"key{k:02}\":\n        return {k}")?;
+            writeln!(cases, "        \"key{k:02}\" => {k}")?;
+        }
+        let source = include_str!("programs/wide_chain/text.hd")
+            .replace("@EARLY@\n", &early)
+            .replace("@CASES@\n", &cases)
+            .replace("@LAST@", &format!("key{:02}", n - 1));
+        let (out, work) = hd_wasm::work::count_switches(|| {
+            compile_with(
+                &source,
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+                &Packages {
+                    level: hd_driver::OptLevel::Optimized,
+                    build_profile: hd_driver::BuildProfile::Release,
+                    instruction_origins: true,
+                    ..Packages::default()
+                },
+            )
+        });
+        assert!(
+            work > 0 && (previous == 0 || work <= 4 * previous),
+            "{previous} -> {work}"
+        );
+        previous = work;
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        let wasm = out.wasm.as_deref().ok_or("missing module")?;
+        let mut linked = out.instruction_origins;
+        linked.sort_stable_by_key(|f| f.index);
+        let mut functions = linked.iter();
+        let mut checked = 0;
+        for payload in Parser::new(0).parse_all(wasm) {
+            let Payload::CodeSectionEntry(body) = payload? else {
+                continue;
+            };
+            let f = functions.next().ok_or("missing link record")?;
+            if !matches!(f.name.as_str(), "app/main/early#0" | "app/main/decide#0") {
+                continue;
+            }
+            let (mut loads, mut selects) = (0usize, 0usize);
+            for op in body.get_operators_reader()? {
+                let op = op?;
+                loads += usize::from(matches!(op, Operator::I32Load { .. }));
+                selects += usize::from(matches!(op, Operator::Select));
+            }
+            assert_eq!((loads, selects), (2, 1), "{} at width {n}", f.name);
+            checked += 1;
+        }
+        assert_eq!(checked, 2);
+        let ran = hd_testkit::stages::node_host::run(wasm, &[], std::time::Duration::from_secs(5))?;
+        assert_eq!(ran.exit, 0, "{ran:?}");
+        let last = n - 1;
+        assert_eq!(
+            ran.stdout,
+            format!("0\n0\n{last}\n{last}\n-1\n-1\n-1\n-1\n-1\n-1\n").as_bytes()
+        );
+    }
+    Ok(())
+}
+
 /// The entries of each `br_table` in `wasm`.
 fn br_table_sizes(wasm: &[u8]) -> Vec<u32> {
     let mut sizes = Vec::new();
