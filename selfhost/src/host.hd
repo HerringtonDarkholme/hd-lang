@@ -11,7 +11,7 @@ pub trait Compiler:
     ## Writes the source into `into`, which holds `source_len()` bytes.
     fn source(&mut self, into: &mut List[u8]) -> void
     ## Asks the compiler `request`, UTF-8 words, and gives its answer's
-    ## length in bytes. The resolve stage's requests are in
+    ## length in bytes. The front stage's requests are in
     ## `crates/hd_resolve/DESIGN.md` §4.13.
     fn ask(&mut self, request: &List[u8]) -> usize
     ## Writes the last answer into `into`, which holds its length in

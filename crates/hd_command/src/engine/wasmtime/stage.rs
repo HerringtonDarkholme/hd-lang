@@ -318,7 +318,7 @@ impl SyntaxStage {
     }
 }
 
-pub(crate) mod unit;
+pub(crate) mod front;
 
 #[cfg(test)]
 #[path = "stage_tests.rs"]

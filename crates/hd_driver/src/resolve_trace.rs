@@ -34,6 +34,8 @@ use hd_base::SliceSort as _;
 use hd_diag::DiagBuf;
 use hd_resolve::{BindingKind, ModIn, ModuleScope, Names, UnitIface, World};
 
+use crate::unit_stage::{ModLines, Source};
+
 /// One built unit's bundle and the Rust stage's `scope`, `items` and
 /// `iface` views of it.
 #[derive(Clone, Debug)]
@@ -197,7 +199,17 @@ pub(crate) fn trace(
     let out = hd_resolve::build_unit(&cx, mods, None, &mut diags);
     let items = items_view(&names, path, mods, &out, &diags);
     let diags = diags_view(path, mods, &out, &diags);
-    let mut bundle = crate::unit_stage::bundle(&names, path, mods);
+    let mut bundle = crate::unit_stage::bundle(
+        &names,
+        path,
+        mods.iter().map(|m| ModLines {
+            path: &m.path,
+            tests: m.tests,
+            roots: &m.roots,
+            session: m.session.as_deref(),
+            source: Source::Text(m.src.text),
+        }),
+    );
     let mut head = String::new();
     let answers = asked
         .answers

@@ -3,7 +3,8 @@
 //! what the stage asks, and the interface entry it takes back.
 //!
 //! A unit crosses as a bundle, the form the equivalence harness writes to
-//! disk (`resolve_trace`), so the stage reads one format. The answers
+//! disk (`resolve_trace`), so the stage reads one format; in the compiler
+//! a module's line names its parse, which the stage holds. The answers
 //! follow on demand, one per module or unit asked about, since a unit
 //! reads a few of the interfaces its closure holds; rustc's query calls
 //! are such a boundary too. What comes back is the entry the store keeps
@@ -14,11 +15,34 @@ use std::fmt::Write as _;
 
 use hd_base::DefId;
 use hd_base::wire::Writer;
+use hd_project::UseRoots;
 use hd_resolve::iface::Names;
-use hd_resolve::{BindingKind, ModIn, SessionScope, UnitIface, World};
+use hd_resolve::{BindingKind, SessionScope, UnitIface, World};
 
 /// How many columns the stage gives.
 pub const COLUMNS: usize = 13;
+
+/// What one call of the stage gave, by column tag less one.
+pub type Columns = [Option<Vec<u8>>; COLUMNS];
+
+/// What the driver asks the stage for, the first line of its bundle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitGoal {
+    /// The unit's interface entry ([`UnitEntry`]).
+    Entry,
+    /// What the unit's uses report, for an interface this run reused
+    /// (`hd_resolve::use_diags`): the last column alone.
+    Uses,
+}
+
+impl UnitGoal {
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            UnitGoal::Entry => "entry",
+            UnitGoal::Uses => "uses",
+        }
+    }
+}
 
 /// The interface entry a resolve stage gave: the read list, the entry's
 /// sections in the store's order, and what the entry leaves out.
@@ -37,12 +61,8 @@ pub struct UnitEntry {
 }
 
 impl UnitEntry {
-    /// The entry of columns 1 to [`COLUMNS`], or `None` when the stage
-    /// declined the unit by giving none.
-    pub fn of(columns: [Option<Vec<u8>>; COLUMNS]) -> Result<Option<UnitEntry>, String> {
-        if columns.iter().all(Option::is_none) {
-            return Ok(None);
-        }
+    /// The entry of columns 1 to [`COLUMNS`].
+    pub fn of(columns: Columns) -> Result<UnitEntry, String> {
         if let Some(k) = columns.iter().position(Option::is_none) {
             return Err(format!("the stage gave no column {}", k + 1));
         }
@@ -61,61 +81,102 @@ impl UnitEntry {
             broken,
             use_diags,
         ] = columns.map(Option::unwrap_or_default);
-        Ok(Some(UnitEntry {
+        Ok(UnitEntry {
             reads,
             sections: [
                 items, diags, anchors, private, loops, uses, hidden, mentions, docs, transitive,
             ],
             broken,
             use_diags,
-        }))
+        })
     }
 }
 
+/// A module of a unit, as a bundle gives it to the stage.
+pub(crate) struct ModLines<'a> {
+    pub path: &'a str,
+    pub tests: bool,
+    pub roots: &'a UseRoots,
+    pub session: Option<&'a SessionScope>,
+    pub source: Source<'a>,
+}
+
+/// A module's text in a bundle.
+pub(crate) enum Source<'a> {
+    /// The text itself, for a bundle on disk.
+    Text(&'a str),
+    /// Its key ([`file_key`]): the stage holds its parse, or asks for the
+    /// text once (`source PATH`). For a module a query asked about, an
+    /// item whose parse errors left its tree whole is an item
+    /// (`Run::parse_of`).
+    Key { key: &'a str, asked: bool },
+}
+
+/// The name a stage holds a file's parse under for one run: its text's
+/// hash, since a parse is a function of the text alone, so two modules of
+/// one text have one parse.
+/// `HD_WORK`'s `stage_key_bytes` counts the bytes hashed.
+pub(crate) fn file_key(text: &str) -> String {
+    hd_base::work::add(hd_base::work::Counter::StageKeyBytes, text.len() as u64);
+    format!("{:032x}", hd_base::hash128(text.as_bytes()).0)
+}
+
 /// The modules of the unit at `path` as a bundle's lines: each module's
-/// source, use roots and, for a REPL input, session. The caller ends the unit with its answers, if
-/// any, and `end`.
-pub(crate) fn bundle(names: &Names<'_>, path: &str, mods: &[ModIn<'_>]) -> Vec<u8> {
+/// source or its key, use roots and, for a REPL input, session. The
+/// caller ends the unit with its answers, if any, and `end`.
+pub(crate) fn bundle<'a>(
+    names: &Names<'_>,
+    path: &str,
+    mods: impl IntoIterator<Item = ModLines<'a>>,
+) -> Vec<u8> {
     let mut bundle = Vec::new();
     let mut head = format!("unit {path}\n");
     for m in mods {
-        let _ = writeln!(
-            head,
-            "module {} {} {}",
-            m.path,
-            u8::from(m.tests),
-            m.src.text.len()
-        );
-        bundle.extend_from_slice(head.as_bytes());
-        bundle.extend_from_slice(m.src.text.as_bytes());
-        head.clear();
-        head.push('\n');
-        let r = &m.roots;
-        let access = match r.access {
-            hd_project::DevAccess::None => "none",
-            hd_project::DevAccess::Unit => "unit",
-            hd_project::DevAccess::All => "all",
-        };
-        let _ = writeln!(
-            head,
-            "roots {} {} {} {access} {}",
-            r.pkg,
-            r.base,
-            r.floor,
-            u8::from(r.doc_test)
-        );
-        for (name, root) in &r.deps {
-            let _ = writeln!(head, "dep {name} {root}");
+        let tests = u8::from(m.tests);
+        match m.source {
+            Source::Key { key, asked } => {
+                let asked = u8::from(asked);
+                let _ = writeln!(head, "file {} {tests} {key} {asked}", m.path);
+            }
+            Source::Text(text) => {
+                let _ = writeln!(head, "module {} {tests} {}", m.path, text.len());
+                bundle.extend_from_slice(head.as_bytes());
+                bundle.extend_from_slice(text.as_bytes());
+                head.clear();
+                head.push('\n');
+            }
         }
-        for (name, root, cyclic) in &r.dev {
-            let _ = writeln!(head, "dev {name} {root} {}", u8::from(*cyclic));
-        }
-        if let Some(session) = &m.session {
+        roots(m.roots, &mut head);
+        if let Some(session) = m.session {
             session_rows(names, session, &mut head);
         }
     }
     bundle.extend_from_slice(head.as_bytes());
     bundle
+}
+
+/// What the roots of a module's use paths name: a `roots` row, then a
+/// `dep` or `dev` row per dependency.
+fn roots(r: &UseRoots, out: &mut String) {
+    let access = match r.access {
+        hd_project::DevAccess::None => "none",
+        hd_project::DevAccess::Unit => "unit",
+        hd_project::DevAccess::All => "all",
+    };
+    let _ = writeln!(
+        out,
+        "roots {} {} {} {access} {}",
+        r.pkg,
+        r.base,
+        r.floor,
+        u8::from(r.doc_test)
+    );
+    for (name, root) in &r.deps {
+        let _ = writeln!(out, "dep {name} {root}");
+    }
+    for (name, root, cyclic) in &r.dev {
+        let _ = writeln!(out, "dev {name} {root} {}", u8::from(*cyclic));
+    }
 }
 
 /// The session a REPL input's scope is nested in: `session` and its
@@ -196,11 +257,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_stage_gives_every_column_or_none() {
-        assert!(UnitEntry::of(Default::default()).unwrap().is_none());
+    fn an_entry_takes_every_column() {
         let mut columns: [Option<Vec<u8>>; COLUMNS] =
             std::array::from_fn(|k| Some(vec![u8::try_from(k).unwrap()]));
-        let entry = UnitEntry::of(columns.clone()).unwrap().unwrap();
+        let entry = UnitEntry::of(columns.clone()).unwrap();
         assert_eq!((entry.reads[0], entry.sections[9][0]), (0, 10));
         assert_eq!((entry.broken[0], entry.use_diags[0]), (11, 12));
         columns[4] = None;

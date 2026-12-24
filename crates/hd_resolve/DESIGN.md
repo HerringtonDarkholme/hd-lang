@@ -541,36 +541,80 @@ reported as `trait-resolution-depth`.
 
 ### 4.13 The Stage Frame
 
-A ported resolve stage (#3389, `hd_driver::selfhost`) stands in for
-`build_unit` and the encoding after it (`Run::unit_iface`). It is the
-`selfhost` package's executable `resolve-stage`, called once per unit
-that no stored entry answers. It gives the unit's interface entry, and
-the driver reads that as it reads a stored one, so a dependent, ported or
-not, sees the bytes hd wrote.
+The front stage (#3389, `hd_driver::selfhost`) is one hd program that
+holds the ported parser and resolver: the `selfhost` package's executable
+`front-stage`. It stands in for `build_unit` and the encoding after it
+(`Run::unit_iface`) when `HD_SELFHOST` names `resolve`, and for the lexer
+and parser too when it names `syntax` with it. It gives a unit's
+interface entry, and the driver reads that as it reads a stored one, so
+the Rust checker sees the bytes hd wrote.
 
-The stage asks with `Compiler.ask`, a line of words, and takes the answer
-with `Compiler.answer` (`hd_driver`'s `unit_stage.rs`,
-`Run::unit_answer`). A path answer is `-` for none, a flag `0` or `1`:
+**One instance per run.** The program lives from the run's first job to
+its end (`selfhost::Session`), and takes jobs in a loop: it asks for
+`next`, does what the answer says, and asks again, until the answer is
+empty. A language server's main loop is the model, with the driver as its
+client. What a job makes stays on the instance's heap, in the resolver's
+own types, for the jobs after it:
+
+- **A file's parse**, under the hash of its text, which the driver names it
+  by. The parse is a function of the text alone, so two modules of one
+  text share one. A unit's job names its modules' files, and the resolver
+  reads their trees through ordinary references. A file the instance has
+  not parsed, as one whose clean parse the cache recorded, it asks for by
+  `source` and parses then. So a file's text goes in once a run, and no
+  token or tree column ever does.
+- **A unit's interface**, under its path, which its dependents read. An
+  interface the cache held crosses in once, when a unit first opens it.
+
+What crosses out is what the Rust stages after it read: a file's columns
+([crates/hd_syntax/DESIGN.md §4.7](../hd_syntax/DESIGN.md#47-the-stage-frame)),
+and a unit's entry. The ported checker is to join the same program and
+read both in place; the boundary stays per file and per unit.
+
+The driver's jobs, each the answer to `next`:
+
+| Job | What the stage gives |
+| --- | --- |
+| `syntax KEY` | the file's token and tree columns |
+| `goal entry`, then a unit | the unit's interface entry |
+| `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
+
+A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
+path, file key, use roots and session. The stage asks with
+`Compiler.ask`, a line of words, and takes the answer with
+`Compiler.answer` (`Run::unit_answer`). A path answer is `-` for none, a
+flag `0` or `1`:
 
 | Request | Answer |
 | --- | --- |
-| `bundle` | the unit: each module's path, source, use roots and session |
+| `source M` | the text of module `M`'s file; a `syntax` job's is its only file, asked for as `source -` |
 | `unit M`, `usable M`, `test M`, `published M`, `outside M` | `World`'s answer for module `M` |
 | `iface U` | whether unit `U` has an interface |
 | `interface U` | its item blob, private, looping and broken names, modules and deep hash |
 | `deep U`, `rank U` | its deep hash; its place in the build order |
 | `hints N` | std's exports and modules named `N` |
 
-The columns of `Compiler.bytes` are, from 1: the read list; the entry's
-ten sections (items, diagnostics, anchors, private names, looping names,
-module uses, hidden hash, mentions, documentation, transitive hash); the
-broken names; and the uses' diagnostics. A stage that gives none declines
-the unit, and one that gives some but not all is a compiler bug.
+A unit's columns of `Compiler.bytes` are, from 1: the read list; the
+entry's ten sections (items, diagnostics, anchors, private names, looping
+names, module uses, hidden hash, mentions, documentation, transitive
+hash); the broken names; and the uses' diagnostics, the one column of
+`goal uses`. A stage that gives none declines the unit, and one that
+gives an entry with a column missing is a compiler bug.
 
-- **Cost.** One request per module or unit asked about, never per token,
-  node or item: each interface crosses once per unit that opens it, and
-  its records decode when asked for (`selfhost/src/resolve/item.hd`,
-  `Records`), as `decode_lazy_in`'s do.
+- **Cost.** One parse per file and one resolution per unit. One request
+  per module or unit asked about, never per token, node or item; an
+  interface's records decode when asked for
+  (`selfhost/src/resolve/item.hd`, `Records`), as `decode_lazy_in`'s do.
+- **Memory.** The instance holds the text, tokens and tree of every file
+  it parsed and the items of every unit it resolved or opened. Nothing is
+  freed before the run ends, since a later unit, and the checker once it
+  joins, may read any of it; the instance and its heap go with the run.
+- **Serial.** One instance does one job at a time, so jobs from the run's
+  threads take turns, and a run on several threads parses and resolves on
+  one, as rustc's front end does by default. The Rust stages resolve
+  independent units at once, which this gives up.
+- **Failure.** A stage that stops fails its job, and each job after it,
+  with an internal error.
 - **Sessions.** A REPL input's bundle also gives the scope its own is
   nested in (`SessionScope`), which the driver keeps for the session, a
-  row per name.
+  row per name. Each input is a run, so an instance.

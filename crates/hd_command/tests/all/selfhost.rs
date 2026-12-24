@@ -170,27 +170,45 @@ fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
     assert_eq!(counter(&report, "stage_copies"), calls * 21, "{report}");
 }
 
-/// The real resolve stage: hd writes the interface of every unit, std's
-/// included, and the Rust checker reads those. The check reports what it
-/// reports on the Rust stages, a unit that does not parse included, and a
-/// second run reads the stored entries.
+/// The front stage, the parser and the resolver in one program: hd writes
+/// the interface of every unit, std's included, and the Rust checker
+/// reads those. Each check reports what it reports on the Rust stages: a
+/// unit that does not parse, a warm run, an edit that leaves another
+/// unit's interface as it was, and one that makes it anew. With `syntax`
+/// selected too, the same instance gives each file's columns, and a unit
+/// is resolved from the parse it kept.
 #[test]
-fn a_program_checks_through_the_interfaces_the_ported_resolver_writes() {
-    let dir = empty_package("resolver");
+fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
+    let dir = empty_package("front");
+    let shapes = include_str!("programs/selfhost/shapes.hd");
     for (file, text) in [
         (
             "src/main.hd",
             include_str!("programs/selfhost/resolver_main.hd"),
         ),
-        ("src/shapes.hd", include_str!("programs/selfhost/shapes.hd")),
+        ("src/shapes.hd", shapes),
         ("src/broken.hd", include_str!("programs/selfhost/broken.hd")),
     ] {
         std::fs::write(dir.join(file), text).unwrap();
     }
     let work = dir.join("work.json");
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    let rust = check_stage(&dir, &dir.join("rust.json"), "resolve", None);
-    let stderr = String::from_utf8_lossy(&rust.stderr);
+    // A run's calls and parses, once it agrees with the Rust stages.
+    let agrees = |stages: &str| {
+        let rust = check_stage(&dir, &dir.join("rust.json"), stages, None);
+        let ported = check_stage(&dir, &work, stages, Some(&package));
+        let stderr = String::from_utf8_lossy(&rust.stderr).into_owned();
+        assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
+        assert_eq!(ported.status.code(), rust.status.code());
+        assert_eq!(ported.stdout, rust.stdout);
+        let report = std::fs::read_to_string(&work).unwrap();
+        assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
+        let [calls, parses] = ["stage_calls", "stage_parses"].map(|name| counter(&report, name));
+        (stderr, calls, parses)
+    };
+    // With `resolve` alone, a call is a unit, and each file of one is
+    // parsed for it.
+    let (stderr, units, files) = agrees("resolve");
     for code in [
         "private-import",
         "unknown-import",
@@ -199,18 +217,101 @@ fn a_program_checks_through_the_interfaces_the_ported_resolver_writes() {
     ] {
         assert!(stderr.contains(code), "{stderr}");
     }
-    let mut calls = [0; 2];
-    for calls in &mut calls {
-        let ported = check_stage(&dir, &work, "resolve", Some(&package));
-        assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
-        assert_eq!(ported.status.code(), rust.status.code());
-        assert_eq!(ported.stdout, rust.stdout);
-        let report = std::fs::read_to_string(&work).unwrap();
-        *calls = counter(&report, "stage_calls");
-        assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
-    }
-    assert!(calls[0] > 10, "{calls:?}");
-    assert_eq!(calls[1], 0, "{calls:?}");
+    assert!(units > 10 && files >= units, "{units} {files}");
+    // With both, a file's columns are one call more and no parse more. A
+    // file's text goes in when it is parsed, so once.
+    let (_, calls, parses) = agrees("syntax,resolve");
+    assert_eq!((calls, parses), (units + files, files));
+    // The entries answer a second run.
+    let (_, calls, parses) = agrees("syntax,resolve");
+    assert_eq!((calls, parses), (0, 0));
+    // An edit parses the package's files and the few of std's that the
+    // report reads. A private name is no part of what `main` read, but a failed use of
+    // it reports another code.
+    std::fs::write(
+        dir.join("src/shapes.hd"),
+        shapes.replace("fn hidden", "fn hidden_no_more"),
+    )
+    .unwrap();
+    let (edited, _, parses) = agrees("syntax,resolve");
+    assert_ne!(edited, stderr);
+    assert!(parses > 0 && 4 * parses < files, "{parses} {files}");
+    std::fs::write(
+        dir.join("src/shapes.hd"),
+        shapes.replace("fn hidden", "pub fn hidden"),
+    )
+    .unwrap();
+    let (_, _, parses) = agrees("syntax,resolve");
+    assert!(parses > 0 && 4 * parses < files, "{parses} {files}");
+}
+
+/// A unit resolved from cached syntax parses its files then, and each is
+/// asked for by its module: the text hashed to name files grows with the
+/// text of an import cycle, not with its square.
+#[test]
+fn a_cycle_of_modules_with_cached_syntax_names_each_file_once() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    // The cycle's bytes, and what the check after an edit of one module's
+    // interface hashes and parses.
+    let edited = |modules: usize| {
+        let dir = empty_package(&format!("cycle-{modules}"));
+        // Module `k` of the cycle, which calls the next one's function;
+        // `edited`, its own takes one more parameter.
+        let module = |k: usize, edited: bool| {
+            let next = ((k + 1) % modules).to_string();
+            let mut text = include_str!("programs/selfhost/cycle.hd")
+                .replace("NEXT", &next)
+                .replace("HERE", &k.to_string());
+            if edited {
+                text = text.replace("(n: i32)", "(n: i32, more: i32 = 0)");
+            }
+            std::fs::write(dir.join(format!("src/m{k}.hd")), &text).unwrap();
+            text.len() as u64
+        };
+        let text: u64 = (0..modules).map(|k| module(k, false)).sum();
+        let work = dir.join("work.json");
+        let check = || {
+            let out = check_stage(&dir, &work, "syntax,resolve", Some(&package));
+            assert!(out.status.success(), "{out:?}");
+            let report = std::fs::read_to_string(&work).unwrap();
+            ["stage_key_bytes", "stage_parses"].map(|name| counter(&report, name))
+        };
+        check();
+        module(0, true);
+        let [hashed, parses] = check();
+        assert!(parses >= modules as u64, "{parses}");
+        (text, hashed)
+    };
+    let (small, few) = edited(8);
+    let (large, many) = edited(40);
+    // A file is named once for its own columns and once in its unit's job.
+    assert!(
+        many - few <= 3 * (large - small),
+        "{few} bytes hashed for {small}, {many} for {large}"
+    );
+}
+
+/// A front stage that stops fails the job it runs with an internal error
+/// that names the stage and the file, and each job after it: nothing
+/// waits for it and no Rust stage stands in.
+#[test]
+fn a_front_stage_that_stops_ends_the_run_with_an_internal_error() {
+    let dir = empty_package("front-stops");
+    let work = dir.join("work.json");
+    let out = check_stage(
+        &dir,
+        &work,
+        "syntax,resolve",
+        Some(&stubs("selfhost_front_stops")),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(101), "{out:?}");
+    assert!(
+        stderr.contains("the ported `syntax` stage failed on src/main.hd: the `front` stage ended"),
+        "{out:?}"
+    );
+    assert!(stderr.contains("no job for me"), "{out:?}");
+    assert!(!stderr.contains("panicked at"), "{out:?}");
 }
 
 #[test]
