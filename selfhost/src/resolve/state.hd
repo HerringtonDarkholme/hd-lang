@@ -255,9 +255,10 @@ impl Unit:
                 self.work += list.len()
             self.methods[head] = index
         found := match self.methods.get(&head):
-            .Some(index) => index.get(&name).map(
-                fn(l: &List[(*Item, u32)]) -> List[(*Item, u32)]: l.clone()
-            ).unwrap_or([])
+            .Some(index) =>
+                index.get(&name)
+                    .map(fn(l: &List[(*Item, u32)]) -> List[(*Item, u32)]: l.clone())
+                    .unwrap_or([])
             .None => []
         self.work += found.len()
         found
