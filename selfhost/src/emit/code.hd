@@ -69,6 +69,10 @@ impl Code:
     pub fn op(&mut self, code: u8) -> void:
         self.f.body.push(.Op(plain(code)))
 
+    ## An instruction with its operands.
+    pub fn put(&mut self, o: Op) -> void:
+        self.f.body.push(.Op(o))
+
     pub fn op1(&mut self, code: u8, a: u32) -> void:
         self.f.body.push(.Op(with(code, u64(a))))
 
@@ -104,6 +108,12 @@ impl Code:
             self.op1(op.F32_CONST, f32(f64::from_bits(bits)).to_bits())
         else:
             self.f.body.push(.Op(with(op.F64_CONST, bits)))
+
+    ## A branch by the table `labels`, else out `other` levels.
+    pub fn br_table(&mut self, labels: List[u32], other: u32) -> void:
+        at := u64(self.f.labels.len())
+        self.f.labels.push(labels)
+        self.put(Op { code: op.BR_TABLE, a: at, b: u64(other), simd: 0 })
 
     ## `code`, a block, loop or `if`, of no result.
     pub fn block(&mut self, code: u8) -> void:

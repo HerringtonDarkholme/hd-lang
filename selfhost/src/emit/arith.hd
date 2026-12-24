@@ -12,6 +12,7 @@ use pkg.emit.code.{F32, I32, I64}
 use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.request.MUL_DIVIDE
+use pkg.emit.sym.Sym
 use pkg.tir.body.is_const
 use pkg.tir.tag
 use pkg.tir.tag.PRIM_OPS
@@ -31,16 +32,16 @@ let ALL: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 ## An operand type's arithmetic: its bits, sign and whether it is a float
 ## (`hd_layout::num_width`).
-struct Num:
-    bits: u32
-    signed: bool
-    float: bool
+pub struct Num:
+    pub bits: u32
+    pub signed: bool
+    pub float: bool
 
 impl Num:
-    fn wide(&self) -> bool:
+    pub fn wide(&self) -> bool:
         self.bits == 64
 
-fn num(em: &Em, t: u32) -> Num:
+pub fn num(em: &Em, t: u32) -> Num:
     let p = pool.I32
     match em.link.cx.pool.get(em.link.cx.strip(t)):
         .Prim(q) => p = q
@@ -59,8 +60,8 @@ fn num(em: &Em, t: u32) -> Num:
     signed := float || p == pool.I8 || p == pool.I16 || p == pool.I32 || p == pool.I64
     Num { bits, signed, float }
 
-## Pushes the value of `Prim` `i`, whose operator word is `word`.
-pub fn prim(em: &mut Em, i: u32, word: u32, ops: &List[u32]) -> Result[void, string]:
+## Pushes operator word `word` of `ops`, for instruction `i`'s value.
+pub fn operate(em: &mut Em, i: u32, word: u32, ops: &List[u32]) -> Result[void, string]:
     p := word & ~(NONNEG | EXACT)
     if p == tag.P_SELECT:
         return select(em, i, ops)
@@ -199,12 +200,12 @@ fn const_int(em: &mut Em, r: u32, bits: u32, signed: bool) -> Result[u64?, strin
         )
     )
 
-fn mask(bits: u32) -> u32:
+pub fn mask(bits: u32) -> u32:
     (u32(1) << bits) - 1
 
 ## Brings an `i32` holding a `bits`-wide integer's low bits back to its
 ## canonical form.
-fn wrap_to(em: &mut Em, bits: u32, signed: bool) -> void:
+pub fn wrap_to(em: &mut Em, bits: u32, signed: bool) -> void:
     if bits != 8 && bits != 16:
         return
     if signed:
@@ -213,7 +214,7 @@ fn wrap_to(em: &mut Em, bits: u32, signed: bool) -> void:
         em.code.i32(mask(bits))
         em.code.op(op.I32_AND)
 
-fn extend(em: &mut Em, signed: bool) -> void:
+pub fn extend(em: &mut Em, signed: bool) -> void:
     em.code.op(if signed: op.I64_EXTEND_I32_S else: op.I64_EXTEND_I32_U)
 
 ## Traps when the divisor on the stack is zero.
@@ -245,16 +246,32 @@ fn float(em: &mut Em, p: u32, ops: &List[u32], single: bool) -> Result[void, str
     else if p == tag.P_GE:
         if single: op.F32_GE else: op.F64_GE
     else:
-        # A power or a remainder calls `std.num`, whose instances the
-        # request does not name yet.
-        return .Err("a float ${PRIM_OPS[usize(p)]}")
+        return float_call(em, p, ops, single)
     for r in ops:
         em.comp(*r, 0)?
     em.code.op(code)
     .Ok(())
 
+## A power or a remainder: a call of `std.num`. Only remainder widens, as
+## `f64`'s exact subtraction gives the exact `f32` remainder too.
+fn float_call(em: &mut Em, p: u32, ops: &List[u32], single: bool) -> Result[void, string]:
+    if p != tag.P_POW && p != tag.P_REM:
+        return .Err("a float ${PRIM_OPS[usize(p)]}")
+    widen := single && p == tag.P_REM
+    for r in ops:
+        em.comp(*r, 0)?
+        if widen:
+            em.code.op(op.F64_PROMOTE_F32)
+    at := if p == tag.P_REM: 1 else if single: 2 else: 0
+    let .Some(key) = em.link.float_ops[at] else:
+        return .Err("a float operator collection did not reach")
+    em.code.call(Sym.Inst(key))
+    if widen:
+        em.code.op(op.F32_DEMOTE_F64)
+    .Ok(())
+
 ## `+`, `-`, `*` or unary `-` as the native operation, with no test.
-fn native(em: &mut Em, p: u32, ops: &List[u32], wide: bool) -> Result[void, string]:
+pub fn native(em: &mut Em, p: u32, ops: &List[u32], wide: bool) -> Result[void, string]:
     if p == tag.P_NEG:
         em.code.int(wide, 0)
         em.comp(ops[0], 0)?

@@ -472,6 +472,31 @@ impl Body:
         let (_, bits) = self.consts.get(c)?
         if bits > 0xFFFFFFFF: .None else: .Some((c, u32(bits)))
 
+    ## The callee, its body's instruction and the call that anchor `a`
+    ## names, when it is an inlined copy's.
+    pub fn inlined_frame(&self, a: u32) -> (u32, u32, u32)?:
+        if a == NONE || a & INLINED == 0:
+            return .None
+        at := a & ~INLINED
+        frames := &self.inlined.frames
+        # The last frame that starts at or before `at`.
+        let lo: usize = 0
+        let hi = frames.len()
+        while lo < hi:
+            mid := (lo + hi) / 2
+            let (first, _, _, _) = frames[mid]
+            if first <= at:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo == 0:
+            return .None
+        let (first, _, callee, call) = frames[lo - 1]
+        source := match self.inlined.origins.binary_search_by_key(&at, fn(r): r._0):
+            .Ok(k) => self.inlined.origins[k]._1
+            .Err(_) => at - first
+        .Some((callee, source, call))
+
     ## The parameter locals recorded for sub-body `sub`.
     pub fn sub_param_locals(&self, sub: usize) -> List[u32]:
         let (start, len) = self.sub_params[sub]

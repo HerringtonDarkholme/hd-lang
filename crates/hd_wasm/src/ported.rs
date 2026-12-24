@@ -36,7 +36,7 @@ use crate::module::wire::{Out, Wire};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -48,6 +48,7 @@ pub mod options {
     pub const PROMOTE_ARGS: u32 = 1 << 5;
     pub const MUL_DIVIDE: u32 = 1 << 6;
     pub const OPEN_WORLD: u32 = 1 << 7;
+    pub const WIDE_ARITHMETIC: u32 = 1 << 8;
 }
 
 /// The bits of an instance's or a callee's flags word.
@@ -109,11 +110,15 @@ struct Inst {
 /// What one link asks of a ported emitter.
 pub struct Link<'a> {
     options: u32,
+    /// The instances floating power and remainder call.
+    float_ops: crate::FloatOps,
     rows: Vec<Row>,
     bodies: Vec<&'a Body>,
     boundaries: Vec<std::sync::Arc<Boundary>>,
     callees: Vec<Callee>,
     callee_at: HashMap<Hash128, u32>,
+    /// The operands each builtin declaration takes by reference, by bit.
+    reads: HashMap<DefId, u64>,
     /// The top-level bindings a reference refers to, by path hash.
     addressed: Vec<Hash128>,
     insts: Vec<Inst>,
@@ -153,7 +158,8 @@ impl<'a> Link<'a> {
             | bit(m.threads, options::THREADS)
             | bit(input.promote_args(), options::PROMOTE_ARGS)
             | bit(input.mul_divide(), options::MUL_DIVIDE)
-            | bit(m.open_world, options::OPEN_WORLD);
+            | bit(m.open_world, options::OPEN_WORLD)
+            | bit(input.features.wide_arithmetic, options::WIDE_ARITHMETIC);
         let loans: hd_base::HashSet<InstId> = (m.kept_sites.iter().map(|s| s.0))
             .chain(m.crossed.keys().map(|k| k.0))
             .collect();
@@ -161,11 +167,13 @@ impl<'a> Link<'a> {
         addressed.sort_stable();
         let mut link = Link {
             options,
+            float_ops: input.float_ops,
             rows: Vec::new(),
             bodies: groups.distinct.clone(),
             boundaries: Vec::new(),
             callees: Vec::new(),
             callee_at: HashMap::default(),
+            reads: HashMap::default(),
             addressed,
             insts: Vec::with_capacity(input.order.len()),
         };
@@ -196,9 +204,15 @@ impl<'a> Link<'a> {
                 if let Target::Call(ct)
                 | Target::CrossingNumber { call: ct, .. }
                 | Target::Default { call: ct, .. } = target
-                    && ct.kind == TargetKind::Instance
                 {
-                    link.callee(input, m, ct);
+                    match ct.kind {
+                        TargetKind::Instance => link.callee(input, m, ct),
+                        TargetKind::Builtin { .. } => {
+                            let reads = || input.env.builtin_reads(ct.item).unwrap_or(0);
+                            link.reads.entry(ct.item).or_insert_with(reads);
+                        }
+                        TargetKind::Intrinsic(_) => {}
+                    }
                 }
             }
             link.insts.push(Inst {
@@ -229,6 +243,12 @@ impl<'a> Link<'a> {
             })
             .chain(link.callees.iter().flat_map(|c| c.params.iter().copied()))
             .chain(link.insts.iter().map(|i| i.ret))
+            .chain((link.insts.iter()).flat_map(|i| {
+                i.calls.iter().flat_map(|(_, target)| match target {
+                    Target::Call(ct) => asked(input.pool, ct),
+                    _ => Vec::new(),
+                })
+            }))
             .filter(|t| !matches!(input.pool.get(*t), hd_types::TyData::Poison))
             .collect();
         link.rows = hd_layout::rows::rows(input.pool, input.env, named.into_iter());
@@ -291,6 +311,13 @@ impl<'a> Link<'a> {
             o.w.u32(at);
         };
         o.w.u32(self.options);
+        for key in [
+            self.float_ops.pow,
+            self.float_ops.rem,
+            self.float_ops.pow_f32,
+        ] {
+            key.put(&mut o);
+        }
         let mut rows = Writer::default();
         hd_layout::rows::write(&self.rows, &mut rows, &mut |t| Some(o.ty(t)));
         o.w.bytes.extend_from_slice(&rows.bytes);
@@ -328,7 +355,7 @@ impl<'a> Link<'a> {
             o.w.len_of(&i.calls);
             for (at, target) in &i.calls {
                 o.w.u32(*at);
-                self.put_target(target, &mut o, &mut def);
+                self.put_target(target, &mut o, pool, &mut def);
             }
         }
         let mut w = Writer::default();
@@ -347,15 +374,21 @@ impl<'a> Link<'a> {
         Ok(w.bytes)
     }
 
-    fn put_target(&self, target: &Target, o: &mut Out, def: &mut dyn FnMut(&mut Out, DefId)) {
+    fn put_target(
+        &self,
+        target: &Target,
+        o: &mut Out,
+        pool: &InternPool,
+        def: &mut dyn FnMut(&mut Out, DefId),
+    ) {
         match target {
             Target::Call(ct) => {
                 o.w.u8(0);
-                self.put_call(ct, o, def);
+                self.put_call(ct, o, pool, def);
             }
             Target::CrossingNumber { call, number } => {
                 o.w.u8(1);
-                self.put_call(call, o, def);
+                self.put_call(call, o, pool, def);
                 number.put(o);
             }
             Target::Default {
@@ -364,7 +397,7 @@ impl<'a> Link<'a> {
                 owned,
             } => {
                 o.w.u8(2);
-                self.put_call(call, o, def);
+                self.put_call(call, o, pool, def);
                 bracket.put(o);
                 owned.put(o);
             }
@@ -395,6 +428,7 @@ impl<'a> Link<'a> {
         &self,
         ct: &hd_mono::CallTarget,
         o: &mut Out,
+        pool: &InternPool,
         def: &mut dyn FnMut(&mut Out, DefId),
     ) {
         ct.ret.put(o);
@@ -407,14 +441,26 @@ impl<'a> Link<'a> {
             TargetKind::Intrinsic(key) => {
                 o.w.u8(1);
                 key.put(o);
+                pool.list_items(ct.args).to_vec().put(o);
             }
             TargetKind::Builtin { self_ty, op } => {
                 o.w.u8(2);
                 self_ty.put(o);
                 op.map(|op| op as u8).put(o);
+                self.reads.get(&ct.item).copied().unwrap_or(0).put(o);
                 def(o, ct.item);
             }
         }
+    }
+}
+
+/// The types an intrinsic's or a builtin operation's lowering asks about
+/// beyond its operands'.
+fn asked(pool: &InternPool, ct: &hd_mono::CallTarget) -> Vec<Ty> {
+    match &ct.kind {
+        TargetKind::Instance => Vec::new(),
+        TargetKind::Intrinsic(_) => pool.list_items(ct.args).to_vec(),
+        TargetKind::Builtin { self_ty, .. } => vec![*self_ty],
     }
 }
 

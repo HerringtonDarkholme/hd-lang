@@ -1,0 +1,347 @@
+## Calls that are no function's: std's named intrinsics on scalars and on
+## the heap, and a primitive type's own methods (`Em::intrinsic`,
+## `Em::memory`, `Em::ptr` and `Em::builtin` of
+## `crates/hd_wasm/src/emit.rs`).
+##
+## Cost: O(1) a call.
+use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
+use pkg.emit.code.{F32, I32, I64}
+use pkg.emit.emitter.Em
+use pkg.emit.layout.TRACKED
+use pkg.emit.op
+use pkg.emit.op.{Op, mem}
+use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
+use pkg.emit.sym.Helper
+use pkg.tir.tag
+use pkg.types.pool
+
+## The heap's memory index.
+let HEAP: u32 = 0
+let LOW32: u64 = 0xFFFF_FFFF
+
+## The memory intrinsics of one instruction: its code and alignment.
+let MEMORY: Map[string, (u8, u32)] = {
+    "mem_load_u8": (op.I32_LOAD8_U, 0),
+    "mem_load_u16": (op.I32_LOAD16_U, 1),
+    "mem_load_u32": (op.I32_LOAD, 2),
+    "mem_load_u64": (op.I64_LOAD, 3),
+    "mem_store_u8": (op.I32_STORE8, 0),
+    "mem_store_u16": (op.I32_STORE16, 1),
+    "mem_store_u32": (op.I32_STORE, 2),
+    "mem_store_u64": (op.I64_STORE, 3),
+    "mem_atomic_load_u32": (op.I32_ATOMIC_LOAD, 2),
+    "mem_atomic_store_u32": (op.I32_ATOMIC_STORE, 2),
+    "mem_atomic_add_u32": (op.I32_ATOMIC_RMW_ADD, 2),
+    "mem_atomic_sub_u32": (op.I32_ATOMIC_RMW_SUB, 2),
+    "mem_atomic_cmpxchg_u32": (op.I32_ATOMIC_RMW_CMPXCHG, 2),
+    "mem_atomic_swap_u32": (op.I32_ATOMIC_RMW_XCHG, 2),
+    "mem_atomic_and_u32": (op.I32_ATOMIC_RMW_AND, 2),
+    "mem_atomic_or_u32": (op.I32_ATOMIC_RMW_OR, 2),
+    "mem_atomic_xor_u32": (op.I32_ATOMIC_RMW_XOR, 2),
+    "mem_atomic_load_u64": (op.I64_ATOMIC_LOAD, 3),
+    "mem_atomic_store_u64": (op.I64_ATOMIC_STORE, 3),
+    "mem_atomic_add_u64": (op.I64_ATOMIC_RMW_ADD, 3),
+    "mem_atomic_sub_u64": (op.I64_ATOMIC_RMW_SUB, 3),
+    "mem_atomic_cmpxchg_u64": (op.I64_ATOMIC_RMW_CMPXCHG, 3),
+    "mem_atomic_swap_u64": (op.I64_ATOMIC_RMW_XCHG, 3),
+    "mem_atomic_and_u64": (op.I64_ATOMIC_RMW_AND, 3),
+    "mem_atomic_or_u64": (op.I64_ATOMIC_RMW_OR, 3),
+    "mem_atomic_xor_u64": (op.I64_ATOMIC_RMW_XOR, 3),
+    "mem_atomic_wait_u32": (op.MEMORY_ATOMIC_WAIT32, 2),
+    "mem_atomic_notify": (op.MEMORY_ATOMIC_NOTIFY, 2),
+}
+
+## Pushes every operand of `args`.
+fn all(em: &mut Em, args: &List[u32]) -> Result[void, string]:
+    for a in args:
+        em.push(*a)?
+    .Ok(())
+
+## Lowers call `i` of the intrinsic `key` at the type arguments `targs`.
+pub fn intrinsic(
+    em: &mut Em,
+    i: u32,
+    key: string,
+    targs: &List[u32],
+    args: &List[u32],
+) -> Result[void, string]:
+    match MEMORY.get(&key):
+        .Some((code, align)) =>
+            all(em, args)?
+            em.code.put(mem(code, 0, align, HEAP))
+            return em.store(i)
+        .None => pass
+    if key == "mem_copy" || key == "mem_fill":
+        all(em, args)?
+        em.code.op1(if key == "mem_copy": op.MEMORY_COPY else: op.MEMORY_FILL, HEAP)
+        return em.store(i)
+    if key == "mem_atomic_fence":
+        em.code.op(op.ATOMIC_FENCE)
+        return em.store(i)
+    if key == "mem_pages":
+        em.code.op1(op.MEMORY_SIZE, HEAP)
+        return em.store(i)
+    if key == "mem_grow":
+        # Wasm's `-1` reads as `.None`.
+        wide := em.link.cx.wasm64
+        em.push(args[0])?
+        em.code.op1(op.MEMORY_GROW, HEAP)
+        before := em.code.local(if wide: I64 else: I32)
+        em.code.set(before)
+        em.code.get(before)
+        em.code.int(wide, 0xFFFF_FFFF_FFFF_FFFF)
+        em.code.op(if wide: op.I64_NE else: op.I32_NE)
+        em.code.get(before)
+        return em.store(i)
+    if key == "threads_reachable":
+        if !em.constant(i):
+            em.code.i32(if em.link.on(THREADS): 1 else: 0)
+            em.store(i)?
+        return .Ok(())
+    if key == "panic":
+        all(em, args)?
+        em.code.call(.Helper(Helper.PanicWith))
+        return .Ok(())
+    if key.starts_with("ptr_"):
+        return pointer(em, i, key, targs, args)
+    if key.starts_with("int_"):
+        return integer(em, i, key, args)
+    .Err("intrinsic $key")
+
+## `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's
+## element (`module.rt.ptr.*`).
+fn pointer(
+    em: &mut Em,
+    i: u32,
+    key: string,
+    targs: &List[u32],
+    args: &List[u32],
+) -> Result[void, string]:
+    let .Some(t) = targs.last() else:
+        return .Err("a pointer to no type")
+    wide := em.link.cx.wasm64
+    if key == "ptr_needs_drop":
+        counted := em.link.cx.holds(t, TRACKED) || em.link.cx.holds_drop(t)
+        em.code.i32(if counted: 1 else: 0)
+        return em.store(i)
+    let .Some(m) = em.link.cx.mem(t) else:
+        return .Err("a type with no layout")
+    if key == "ptr_offset":
+        all(em, args)?
+        em.code.int(wide, u64(m.size))
+        em.code.op(if wide: op.I64_MUL else: op.I32_MUL)
+        em.code.op(if wide: op.I64_ADD else: op.I32_ADD)
+    else if key == "ptr_align_of":
+        em.code.int(wide, u64(m.align))
+    else if key == "ptr_size_of":
+        em.code.int(wide, u64(m.size))
+    else:
+        return .Err("intrinsic $key")
+    em.store(i)
+
+fn integer(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[void, string]:
+    if key == "int_widening_mul":
+        return widening_mul(em, i, args)
+    if key == "int_min" || key == "int_max":
+        n := num(em, em.b.ty[usize(i)])
+        let all_ones: u64 = 0xFFFF_FFFF_FFFF_FFFF >> (64 - n.bits)
+        least := if n.signed: ~(all_ones >> 1) else: 0
+        most := if n.signed: all_ones >> 1 else: all_ones
+        em.code.int(n.wide(), if key == "int_min": least else: most)
+        return em.store(i)
+    n := num(em, em.ty_of(args[0]))
+    wide := n.wide()
+    if key == "int_wrapping_add" || key == "int_wrapping_sub" || key == "int_wrapping_mul":
+        p := if key == "int_wrapping_add":
+            tag.P_ADD
+        else if key == "int_wrapping_sub":
+            tag.P_SUB
+        else:
+            tag.P_MUL
+        native(em, p, args, wide)?
+        wrap_to(em, n.bits, n.signed)
+        return em.store(i)
+    if key == "int_count_ones" || key == "int_leading_zeros" || key == "int_trailing_zeros":
+        em.push(args[0])?
+        ones := key == "int_count_ones"
+        trailing := key == "int_trailing_zeros"
+        if n.bits < 32:
+            if trailing:
+                # Zero counts to its declared width.
+                em.code.i32(u32(1) << n.bits)
+                em.code.op(op.I32_OR)
+            else if n.signed:
+                em.code.i32(mask(n.bits))
+                em.code.op(op.I32_AND)
+        code := if ones:
+            if wide: op.I64_POPCNT else: op.I32_POPCNT
+        else if trailing:
+            if wide: op.I64_CTZ else: op.I32_CTZ
+        else:
+            if wide: op.I64_CLZ else: op.I32_CLZ
+        em.code.op(code)
+        if wide:
+            em.code.op(op.I32_WRAP_I64)
+        else if n.bits < 32 && !ones && !trailing:
+            em.code.i32(32 - n.bits)
+            em.code.op(op.I32_SUB)
+        return em.store(i)
+    if key == "int_rotate_left" || key == "int_rotate_right":
+        rotate(em, key == "int_rotate_left", args, &n)?
+        return em.store(i)
+    .Err("intrinsic $key")
+
+## A rotation by a count taken modulo the width.
+fn rotate(em: &mut Em, left: bool, args: &List[u32], n: &Num) -> Result[void, string]:
+    em.push(args[0])?
+    if n.bits >= 32:
+        em.push(args[1])?
+        if n.wide():
+            em.code.op(op.I64_EXTEND_I32_U)
+            em.code.op(if left: op.I64_ROTL else: op.I64_ROTR)
+        else:
+            em.code.op(if left: op.I32_ROTL else: op.I32_ROTR)
+        return .Ok(())
+    value := em.code.local(I32)
+    count := em.code.local(I32)
+    em.code.i32(mask(n.bits))
+    em.code.op(op.I32_AND)
+    em.code.set(value)
+    em.push(args[1])?
+    em.code.i32(n.bits - 1)
+    em.code.op(op.I32_AND)
+    em.code.set(count)
+    em.code.get(value)
+    em.code.get(count)
+    em.code.op(if left: op.I32_SHL else: op.I32_SHR_U)
+    em.code.get(value)
+    em.code.i32(n.bits)
+    em.code.get(count)
+    em.code.op(op.I32_SUB)
+    em.code.i32(n.bits - 1)
+    em.code.op(op.I32_AND)
+    em.code.op(if left: op.I32_SHR_U else: op.I32_SHL)
+    em.code.op(op.I32_OR)
+    wrap_to(em, n.bits, n.signed)
+    .Ok(())
+
+## The 128-bit product of two `u64`s, low word first: one instruction where
+## the engine has it, else four 32-bit products.
+fn widening_mul(em: &mut Em, i: u32, args: &List[u32]) -> Result[void, string]:
+    if em.link.on(WIDE_ARITHMETIC):
+        all(em, args)?
+        em.code.op(op.I64_MUL_WIDE_U)
+        return em.store(i)
+    l := [for _ in 0..8 => em.code.local(I64)]
+    let (a0, a1, b0, b1) = (l[0], l[1], l[2], l[3])
+    let (p00, p01, p10, middle) = (l[4], l[5], l[6], l[7])
+    for (arg, low, high) in [(args[0], a0, a1), (args[1], b0, b1)]:
+        em.push(arg)?
+        low_half(em)
+        em.code.set(low)
+        em.push(arg)?
+        high_half(em)
+        em.code.set(high)
+    for (a, b, product) in [(a0, b0, p00), (a0, b1, p01), (a1, b0, p10)]:
+        em.code.get(a)
+        em.code.get(b)
+        em.code.op(op.I64_MUL)
+        em.code.set(product)
+    em.code.get(p00)
+    high_half(em)
+    for product in [p01, p10]:
+        em.code.get(product)
+        low_half(em)
+        em.code.op(op.I64_ADD)
+    em.code.set(middle)
+    em.code.get(middle)
+    em.code.i64(32)
+    em.code.op(op.I64_SHL)
+    em.code.get(p00)
+    low_half(em)
+    em.code.op(op.I64_OR)
+    em.code.get(a1)
+    em.code.get(b1)
+    em.code.op(op.I64_MUL)
+    for product in [p01, p10, middle]:
+        em.code.get(product)
+        high_half(em)
+        em.code.op(op.I64_ADD)
+    em.store(i)
+
+fn low_half(em: &mut Em) -> void:
+    em.code.i64(LOW32)
+    em.code.op(op.I64_AND)
+
+fn high_half(em: &mut Em) -> void:
+    em.code.i64(32)
+    em.code.op(op.I64_SHR_U)
+
+## The operator of each builtin operation that has one, in the order of
+## `hd_base::BuiltinOp`.
+let OPERATORS: List[u32] = [
+    tag.P_ADD,
+    tag.P_SUB,
+    tag.P_MUL,
+    tag.P_DIV,
+    tag.P_REM,
+    tag.P_NEG,
+    tag.P_BIT_AND,
+    tag.P_BIT_OR,
+    tag.P_BIT_XOR,
+    tag.P_NOT,
+    tag.P_SHL,
+    tag.P_SHR,
+    tag.P_EQ,
+]
+let B_ABS: u8 = 15
+let B_COPYSIGN: u8 = 21
+## The instructions of `abs` to `sqrt`, for `f32` and for `f64`.
+let FLOAT_UNARY: List[(u8, u8)] = [
+    (op.F32_ABS, op.F64_ABS),
+    (op.F32_TRUNC, op.F64_TRUNC),
+    (op.F32_FLOOR, op.F64_FLOOR),
+    (op.F32_CEIL, op.F64_CEIL),
+    (op.F32_NEAREST, op.F64_NEAREST),
+    (op.F32_SQRT, op.F64_SQRT),
+]
+
+## Lowers call `i` of builtin operation `which` at `self_ty`, whose
+## operands `reads` names are references.
+pub fn builtin(
+    em: &mut Em,
+    i: u32,
+    self_ty: u32,
+    which: u8?,
+    reads: u64,
+    args: &List[u32],
+) -> Result[void, string]:
+    let .Some(b) = which else:
+        return .Err("a builtin call without an operation")
+    for k in 0..args.len():
+        if reads >> k & 1 == 1:
+            match em.link.cx.pool.get(em.ty_of(args[k])):
+                .Ref(_, _, _) => return .Err("a builtin call on a reference")
+                _ => pass
+    t := em.link.cx.strip(self_ty)
+    let prim = false
+    match em.link.cx.pool.get(t):
+        .Prim(_) => prim = true
+        _ => pass
+    if !prim:
+        return .Err("a builtin call on another type")
+    if usize(b) < OPERATORS.len():
+        operate(em, i, OPERATORS[usize(b)], args)?
+        return em.store(i)
+    single := em.classes_of(t)? == [F32]
+    if b >= B_ABS && usize(b - B_ABS) < FLOAT_UNARY.len():
+        em.comp(args[0], 0)?
+        let (s, d) = FLOAT_UNARY[usize(b - B_ABS)]
+        em.code.op(if single: s else: d)
+        return em.store(i)
+    if b == B_COPYSIGN:
+        em.comp(args[0], 0)?
+        em.comp(args[1], 0)?
+        em.code.op(if single: op.F32_COPYSIGN else: op.F64_COPYSIGN)
+        return em.store(i)
+    .Err("a builtin comparison")

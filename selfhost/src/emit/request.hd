@@ -17,7 +17,7 @@ use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 1
+pub let VERSION: u32 = 2
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -28,6 +28,7 @@ pub let THREADS: u32 = 16
 pub let PROMOTE_ARGS: u32 = 32
 pub let MUL_DIVIDE: u32 = 64
 pub let OPEN_WORLD: u32 = 128
+pub let WIDE_ARITHMETIC: u32 = 256
 
 ## The bits of an instance's or a callee's flags word
 ## (`hd_wasm::ported::flags`).
@@ -76,11 +77,12 @@ pub struct Callee:
     pub row: List[u32]
 
 ## What a call reaches: an instance by its position among the link's
-## callees, an intrinsic, or a builtin operation at a type.
+## callees, an intrinsic at its type arguments, or a builtin operation at
+## a type, which takes the operands of `reads` by reference.
 pub enum CallKind:
     Instance(callee: u32)
-    Intrinsic(key: string)
-    Builtin(self_ty: u32, op: u8?, item: u32)
+    Intrinsic(key: string, args: List[u32])
+    Builtin(self_ty: u32, op: u8?, reads: u64, item: u32)
 
 pub struct Call:
     pub ret: u32
@@ -117,6 +119,8 @@ pub struct Inst:
 ## One link's request.
 pub struct Link:
     pub options: u32
+    ## The instances floating power, remainder and `f32` power call.
+    pub float_ops: List[Hash128?]
     ## The pool, the type answers and the layouts.
     pub cx: Cx
     pub paths: Paths
@@ -149,6 +153,7 @@ impl Link:
     pub fn empty(cx: Cx, paths: Paths) -> Link:
         Link {
             options: 0,
+            float_ops: [.None, .None, .None],
             cx,
             paths,
             bodies: [],
@@ -219,11 +224,14 @@ impl Asked:
         lends := self.i.r.u64()
         let kind: CallKind = match self.i.r.u8():
             0 => .Instance(self.i.r.u32())
-            1 => .Intrinsic(self.i.r.str())
+            1 =>
+                key := self.i.r.str()
+                .Intrinsic(key, self.tys()?)
             2 =>
                 self_ty := self.i.ty()?
                 let op: u8? = read(&mut self.i)?
-                .Builtin(self_ty, op, self.def()?)
+                reads := self.i.r.u64()
+                .Builtin(self_ty, op, reads, self.def()?)
             _ => return .None
         .Some(Call { ret, lends, kind })
 
@@ -288,6 +296,9 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         defs.push(t.def(i.r.u32())?)
     let mut a = Asked { i, defs }
     options := a.i.r.u32()
+    let mut float_ops: List[Hash128?] = []
+    for _ in 0..3:
+        float_ops.push(read(&mut a.i)?)
     let mut env = new_env()
     for _ in 0..a.i.r.count():
         ty := a.i.ty()?
@@ -316,4 +327,4 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
     cx := new_cx(pool, env, options & WASM64 != 0)
-    .Some(Link { options, cx, paths, bodies, boundaries, callees, addressed, insts })
+    .Some(Link { options, float_ops, cx, paths, bodies, boundaries, callees, addressed, insts })

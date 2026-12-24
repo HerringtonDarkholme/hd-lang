@@ -1,0 +1,92 @@
+## A build constant's guards: a port of `crates/hd_tir/src/ir/guard.rs`.
+## A `bool` value implies the value of `threads_reachable()` through `!`,
+## `&&` and `||`, and the emitter builds only the arm that runs.
+##
+## Cost: one pass over the instructions of a body that calls the constant.
+use pkg.emit.request.{CallKind, Target}
+use pkg.tir.body.{Body, is_const}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## What a `bool` value says about the constant: its value wherever the
+## value is true, and wherever it is false.
+struct Implies:
+    on_true: bool? = .None
+    on_false: bool? = .None
+
+## Per instruction, what its value implies; empty when the body calls none.
+pub struct Guards:
+    implied: List[Implies] = []
+
+impl Guards:
+    ## The guards of no body.
+    pub fn none() -> Guards:
+        Guards {}
+
+    pub fn new(b: &Body, calls: &Map[u32, Target]) -> Guards:
+        let mut guard: List[bool] = List::filled(b.len(), false)
+        let any = false
+        for i in 0..b.len():
+            if b.tags[i] != tag.CALL:
+                continue
+            match calls.get(&u32(i)):
+                .Some(.Call(c)) =>
+                    match &c.kind:
+                        .Intrinsic(key, _) =>
+                            if key == "threads_reachable":
+                                guard[i] = true
+                                any = true
+                        _ => pass
+                _ => pass
+        if !any:
+            return Guards {}
+        let mut f: List[Implies] = List::with_capacity(b.len())
+        # An operand comes before its user, so one forward pass sees it.
+        for i in 0..b.len():
+            t := b.tags[i]
+            next := if guard[i]:
+                Implies { on_true: .Some(true), on_false: .Some(false) }
+            else if t == tag.PRIM && b.a[i] == tag.P_NOT:
+                x := at(&f, b.record(b.b[i]).first().unwrap_or(NONE))
+                Implies { on_true: x.on_false, on_false: x.on_true }
+            else if t == tag.BLOCK:
+                at(&f, b.b[i])
+            else if t == tag.AND:
+                x := at(&f, b.a[i])
+                y := at(&f, b.b[i])
+                Implies {
+                    on_true: x.on_true.or(y.on_true),
+                    on_false: if x.on_false == y.on_false: x.on_false else: .None
+                }
+            else if t == tag.OR:
+                x := at(&f, b.a[i])
+                y := at(&f, b.b[i])
+                Implies {
+                    on_true: if x.on_true == y.on_true: x.on_true else: .None,
+                    on_false: x.on_false.or(y.on_false),
+                }
+            else:
+                Implies {}
+            f.push(next)
+        Guards { implied: f }
+
+    pub fn any(&self) -> bool:
+        !self.implied.is_empty()
+
+    ## The value of `bool` value `v` where the constant is `g`, when its
+    ## guards decide it.
+    pub fn value(&self, v: u32, g: bool) -> bool?:
+        if !self.any() || v == NONE || is_const(v):
+            return .None
+        f := self.implied.get(usize(v))?
+        if f.on_true == .Some(!g):
+            .Some(false)
+        else if f.on_false == .Some(!g):
+            .Some(true)
+        else:
+            .None
+
+fn at(f: &List[Implies], v: u32) -> Implies:
+    if v == NONE || is_const(v):
+        return Implies {}
+    f.get(usize(v)).unwrap_or(Implies {})
