@@ -24,6 +24,12 @@
 //! (`todo`) is counted as not ported. `--report` prints the same counts
 //! and never fails, so the port's progress is a number at every commit.
 //!
+//! The port must also build with its stage0 compiler, the released `hd`
+//! that `selfhost/STAGE0` pins (version and release checksums). With
+//! `HD_STAGE0` naming that `hd`, `--report` builds the package with it
+//! too and prints the stage's Wasm size and lexer and parser times from
+//! both builds; without it, those columns are left out.
+//!
 //! Cost: one release build and one precompile per stage, then one run of
 //! each stage over the corpus, O(corpus bytes); the Rust reference views
 //! are O(corpus bytes) too. Records are compared as they are parsed, with
@@ -95,13 +101,15 @@ fn main() {
     );
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
+    let mut wasm_size = 0;
     for stage in STAGES {
         let outcome = run_stage(&root, stage, &files, &known);
         print!("{}", outcome.report);
         failed.extend(outcome.failures);
+        wasm_size = outcome.wasm_size;
     }
     if report {
-        print!("{}", lexer_times(&root, &files));
+        print!("{}", lexer_times(&root, &files, wasm_size));
     }
     if !failed.is_empty() && !report {
         let mut message = format!("{} self-host mismatches:\n", failed.len());
@@ -381,6 +389,8 @@ fn known_mismatches(root: &Path) -> BTreeMap<(String, String), String> {
 struct Outcome {
     report: String,
     failures: Vec<String>,
+    /// The size of the stage's portable release Wasm module.
+    wasm_size: usize,
 }
 
 /// The counts of one view.
@@ -495,7 +505,11 @@ fn run_stage(
             c.rust.as_millis()
         );
     }
-    Outcome { report, failures }
+    Outcome {
+        report,
+        failures,
+        wasm_size: wasm.len(),
+    }
 }
 
 /// The batch records of a stage's output: a header line
@@ -590,11 +604,14 @@ const TIMED_FILES: usize = 5;
 /// How many lexes of each file the fastest time is taken from.
 const TIMED_ROUNDS: usize = 20;
 
-/// `--report`'s lexer times: the self-hosted lexer on the release
-/// `.cwasm` (`syntax --time`) against `hd_syntax::lex`, each the fastest
-/// of [`TIMED_ROUNDS`] lexes of each of the [`TIMED_FILES`] largest corpus
-/// files. Run after [`run_stage`] wrote the native image.
-fn lexer_times(root: &Path, files: &[String]) -> String {
+/// `--report`'s lexer and parser times: the self-hosted stage on the
+/// release `.cwasm` (`syntax --time`), built by this checkout and by the
+/// stage0 compiler ([`stage0`]), against `hd_syntax::lex` and
+/// `hd_syntax::parse_lexed`, each the fastest of [`TIMED_ROUNDS`] runs
+/// over each of the [`TIMED_FILES`] largest corpus files; and the
+/// stage's Wasm size from both compilers. Run after [`run_stage`] wrote
+/// the native image; `main_wasm` is the size of the module it built.
+fn lexer_times(root: &Path, files: &[String], main_wasm: usize) -> String {
     let mut sized: Vec<(u64, &String)> = files
         .iter()
         .map(|f| (std::fs::metadata(root.join(f)).map_or(0, |m| m.len()), f))
@@ -604,8 +621,7 @@ fn lexer_times(root: &Path, files: &[String]) -> String {
     });
     let largest: Vec<&String> = sized.iter().take(TIMED_FILES).map(|(_, f)| *f).collect();
     let stage = &STAGES[0];
-    let dir =
-        option_env!("CARGO_TARGET_TMPDIR").map_or_else(|| root.join("target/tmp"), PathBuf::from);
+    let dir = scratch(root);
     let image = dir.join(format!("selfhost-{}.cwasm", stage.name));
     let mut args = vec!["--time".to_owned(), TIMED_ROUNDS.to_string()];
     args.extend(
@@ -613,14 +629,39 @@ fn lexer_times(root: &Path, files: &[String]) -> String {
             .iter()
             .map(|f| root.join(f).to_string_lossy().into_owned()),
     );
-    let stdout = lossy(&run(&image, stage, args));
-    let mut out = format!(
-        "lexer and parser, fastest of {TIMED_ROUNDS} (hd: release .cwasm on Wasmtime; Rust: this test binary's profile):\n"
+    let main = parse_times(&lossy(&run(&image, stage, args.clone())));
+    let mut out = String::new();
+    let old = match stage0(root) {
+        Ok(hd) => {
+            let built = stage0_build(root, &hd, stage, &args);
+            let _ = writeln!(
+                out,
+                "stage0 {} (selfhost/STAGE0): {} Wasm {} bytes, this checkout's {} bytes ({}{} bytes)",
+                hd.version,
+                stage.name,
+                built.wasm_size,
+                main_wasm,
+                if main_wasm >= built.wasm_size {
+                    "+"
+                } else {
+                    "-"
+                },
+                main_wasm.abs_diff(built.wasm_size)
+            );
+            Some(built.times)
+        }
+        Err(why) => {
+            let _ = writeln!(out, "stage0: {why}; its columns are left out");
+            None
+        }
+    };
+    let _ = writeln!(
+        out,
+        "lexer and parser, fastest of {TIMED_ROUNDS} (hd: release .cwasm on Wasmtime, built by this checkout{}; Rust: this test binary's profile):",
+        if old.is_some() { " and by stage0" } else { "" }
     );
-    for (file, line) in largest.iter().zip(stdout.lines()) {
-        // `FILE BYTES TOKENS LEX_NANOS NODES PARSE_NANOS`.
-        let words: Vec<&str> = line.rsplitn(6, ' ').collect();
-        let (hd_parse, hd_nodes, hd_lex, hd_tokens) = (words[0], words[1], words[2], words[3]);
+    for (k, file) in largest.iter().enumerate() {
+        let (hd_tokens, hd_lex, hd_nodes, hd_parse) = main[k];
         let bytes = std::fs::read(root.join(file)).expect("a timed file");
         let mut best = Duration::MAX;
         let mut best_parse = Duration::MAX;
@@ -636,25 +677,151 @@ fn lexer_times(root: &Path, files: &[String]) -> String {
             best_parse = best_parse.min(started.elapsed());
             nodes = parsed.tree.len();
         }
-        let ratio = |hd: &str, rust: Duration| {
-            let hd: f64 = hd.parse().expect("nanoseconds");
+        let line = |hd: f64, rust: Duration, stage0: Option<f64>| {
             let rust = rust.as_secs_f64() * 1e9;
-            format!(
+            let mut text = format!(
                 "hd {:.0} us, Rust {:.0} us, {:.1}x",
                 hd / 1e3,
                 rust / 1e3,
                 hd / rust
-            )
+            );
+            if let Some(old) = stage0 {
+                let _ = write!(
+                    text,
+                    "; stage0-built hd {:.0} us, {:.2}x of it",
+                    old / 1e3,
+                    hd / old
+                );
+            }
+            text
         };
+        let row = old.as_ref().map(|t| t[k]);
         let _ = writeln!(
             out,
             "  {file}: {} bytes, {tokens} tokens (hd {hd_tokens}), {nodes} nodes (hd {hd_nodes})\n    lex: {}\n    parse: {}",
             bytes.len(),
-            ratio(hd_lex, best),
-            ratio(hd_parse, best_parse),
+            line(hd_lex, best, row.map(|r| r.1)),
+            line(hd_parse, best_parse, row.map(|r| r.3)),
         );
     }
     out
+}
+
+/// The lines of `syntax --time`, `FILE BYTES TOKENS LEX_NANOS NODES
+/// PARSE_NANOS`, as (tokens, lex ns, nodes, parse ns).
+fn parse_times(stdout: &str) -> Vec<(usize, f64, usize, f64)> {
+    stdout
+        .lines()
+        .map(|line| {
+            let words: Vec<&str> = line.rsplitn(6, ' ').collect();
+            let number = |w: &str| w.parse::<f64>().expect("a number in `syntax --time`");
+            (
+                words[3].parse().expect("a token count"),
+                number(words[2]),
+                words[1].parse().expect("a node count"),
+                number(words[0]),
+            )
+        })
+        .collect()
+}
+
+/// This run's scratch directory.
+fn scratch(root: &Path) -> PathBuf {
+    option_env!("CARGO_TARGET_TMPDIR").map_or_else(|| root.join("target/tmp"), PathBuf::from)
+}
+
+/// The stage0 compiler: the released `hd` that `selfhost/STAGE0` pins.
+struct Stage0 {
+    hd: PathBuf,
+    version: String,
+}
+
+/// The stage0 `hd`, named by `HD_STAGE0`, whose `--version` must be the
+/// pinned one; or why there is none to measure.
+fn stage0(root: &Path) -> Result<Stage0, String> {
+    let pin = std::fs::read_to_string(root.join("selfhost/STAGE0")).expect("selfhost/STAGE0");
+    let version = pin
+        .lines()
+        .find_map(|l| l.strip_prefix("version = \""))
+        .and_then(|v| v.strip_suffix('"'))
+        .expect("a `version = \"...\"` line in selfhost/STAGE0")
+        .to_owned();
+    let Some(hd) = std::env::var_os("HD_STAGE0") else {
+        return Err(format!(
+            "set HD_STAGE0 to the released hd {version} to compare with it"
+        ));
+    };
+    let hd = PathBuf::from(hd);
+    let output = std::process::Command::new(&hd)
+        .arg("--version")
+        .output()
+        .map_err(|e| format!("HD_STAGE0={}: {e}", hd.display()))?;
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if said != format!("hd {version}") {
+        return Err(format!(
+            "HD_STAGE0={} is `{said}`, not the pinned hd {version}",
+            hd.display()
+        ));
+    }
+    Ok(Stage0 { hd, version })
+}
+
+/// What the stage0-built stage measures.
+struct Stage0Build {
+    wasm_size: usize,
+    times: Vec<(usize, f64, usize, f64)>,
+}
+
+/// Builds the selfhost package with the stage0 `hd`, from a copy of its
+/// `hd.toml` and `src/` in the scratch directory, as portable Wasm for
+/// its size and as a release `.cwasm`, and runs `syntax` with `args`.
+fn stage0_build(root: &Path, stage0: &Stage0, stage: &Stage, args: &[String]) -> Stage0Build {
+    let package = scratch(root).join("selfhost-stage0");
+    if package.exists() {
+        std::fs::remove_dir_all(&package).expect("clear the stage0 package copy");
+    }
+    let from = root.join("selfhost");
+    let mut pending = vec![PathBuf::from("src")];
+    while let Some(next) = pending.pop() {
+        std::fs::create_dir_all(package.join(&next)).expect("a stage0 package directory");
+        for entry in std::fs::read_dir(from.join(&next)).expect("selfhost sources") {
+            let name = next.join(entry.expect("directory entry").file_name());
+            if from.join(&name).is_dir() {
+                pending.push(name);
+            } else {
+                std::fs::copy(from.join(&name), package.join(&name)).expect("copy a source");
+            }
+        }
+    }
+    std::fs::copy(from.join("hd.toml"), package.join("hd.toml")).expect("copy hd.toml");
+    let hd = |args: &[&str]| {
+        let output = std::process::Command::new(&stage0.hd)
+            .args(args)
+            .current_dir(&package)
+            .output()
+            .expect("run the stage0 hd");
+        assert!(
+            output.status.success(),
+            "stage0 hd {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    hd(&[
+        "build",
+        "--release",
+        "--engine",
+        "wasmtime",
+        "--format",
+        "wasm",
+    ]);
+    let wasm = package.join(format!("build/release/{}.wasm", stage.name));
+    let wasm_size = std::fs::read(&wasm).map_or(0, |bytes| bytes.len());
+    let mut run = vec!["run", "--release", "--engine", "wasmtime", stage.name, "--"];
+    run.extend(args.iter().map(String::as_str));
+    let times = parse_times(&lossy(&hd(&run)));
+    Stage0Build { wasm_size, times }
 }
 
 /// The Rust stage's rendering of `view` for a whole file: the stage
