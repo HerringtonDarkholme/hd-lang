@@ -30,7 +30,7 @@ fn fixture(text: &str, level: OptLevel) -> Output {
         text,
         level,
         &Goal::Fixture {
-            module: "main".into(),
+            modules: vec!["main".into()],
         },
     );
     assert!(!out.diags.has_errors(), "{}", out.render());
@@ -279,7 +279,7 @@ fn generic_impl_methods_and_local_functions_are_not_rooted_without_types() {
 fn uncalled_fixture_bodies_keep_origins_and_notes_on_warm_builds() {
     let source = include_str!("programs/fixture_roots/origins.hd");
     let goal = Goal::Fixture {
-        module: "main".into(),
+        modules: vec!["main".into()],
     };
     for level in [OptLevel::Dev, OptLevel::Optimized] {
         let plain = built(source, level, &goal);
@@ -332,7 +332,7 @@ fn calling_generics(n: usize) -> String {
 #[test]
 fn fixture_definitions_probe_the_collected_items_once_each() {
     let goal = Goal::Fixture {
-        module: "main".into(),
+        modules: vec!["main".into()],
     };
     let work = |n: usize| {
         let (out, work) = hd_driver::work::count_root_lookups(|| {

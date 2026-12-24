@@ -1,0 +1,43 @@
+# The emit stage of the self-hosted compiler (#3384).
+#
+#     emit --batch FILE...   prints every view of every FILE
+#
+# Each FILE is one link's recording, which the equivalence harness writes
+# from the Rust backend (`emit_inputs` in
+# `crates/hd_driver/tests/selfhost.rs`, `hd_layout::replay`): the target,
+# the program's type tables, what the program answered about each type,
+# then the types the link laid out. Each record is a header line
+# `VIEW STATUS LENGTH`, then LENGTH bytes of view text, as the syntax
+# stage prints them.
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.emit.view
+
+fn record(name: string, status: string, text: string) -> void $ Console:
+    print("$name $status ${text.len()}\n")
+    print(text)
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead:
+    values := args()
+    if values.is_empty() || values[0] != "--batch":
+        eprintln("usage: emit --batch FILE...")
+        return ExitCode(2)
+    names := view.names()
+    let at: usize = 1
+    while at < values.len():
+        file := values[at]
+        at += 1
+        match read_bytes!(Path(file)):
+            .Ok(bytes) =>
+                views := view.render_all(bytes)
+                for k in 0..names.len():
+                    match views[k]:
+                        .Some(text) => record(names[k], "ok", text)
+                        .None => record(names[k], "todo", "")
+            .Err(error) =>
+                for name in &names:
+                    record(*name, "error", "$error")
+    ExitCode(0)

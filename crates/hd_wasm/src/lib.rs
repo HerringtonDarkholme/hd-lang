@@ -949,12 +949,27 @@ pub fn build_session_extension(
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link with the same layout cache.
-#[cfg(not(feature = "testing"))]
-use link_prepared as link;
-
-#[cfg(feature = "testing")]
+/// Every entry point runs this link with the same layout cache. At its
+/// end, still inside the cache, the self-host harness's recording of
+/// what it laid out (`hd_layout::replay`): one relaxed load when off,
+/// nothing without that crate's `testing` feature.
 fn link(
+    input: &Input<'_>,
+    track_origins: bool,
+    session: Option<&mut Session>,
+    previous: Option<&Session>,
+) -> StageResult<MappedModule> {
+    #[cfg(not(feature = "testing"))]
+    let linked = link_prepared(input, track_origins, session, previous);
+    #[cfg(feature = "testing")]
+    let linked = link_hooked(input, track_origins, session, previous);
+    hd_layout::replay::link_done(input.pool, input.env);
+    linked
+}
+
+/// [`link`], with the testing hook's final TIR in place of the input's.
+#[cfg(feature = "testing")]
+fn link_hooked(
     input: &Input<'_>,
     track_origins: bool,
     session: Option<&mut Session>,

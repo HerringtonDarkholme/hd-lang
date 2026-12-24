@@ -20,6 +20,10 @@ module = "bin.syntax_stage"
 name = "check"
 module = "bin.check"
 
+[[executable]]
+name = "emit"
+module = "bin.emit"
+
 [host]
 "host.Compiler" = "provider.ts"
 

@@ -1,0 +1,1353 @@
+## Type layouts: a port of `hd_layout` (`crates/hd_layout/src/lib.rs` and
+## `layouts.rs`), the sizes, offsets, niches and enum encodings that the
+## ownership passes and the backend read (`crates/hd_wasm/DESIGN.md`
+## §23._3, §23.14).
+##
+## A type's [`Mem`] lists its scalar values as leaves, in the order its
+## locals hold them, each with its offset and width in memory. A struct or
+## a tuple places its fields as rustc's `univariant` does
+## (`rustc_abi/src/layout.rs`); an enum chooses the tagged or the
+## niche-filled layout as rustc's `layout_of_enum` does, the smaller, and
+## of equal sizes the one with more free niche values. An address is the
+## target's pointer class: 4 bytes on Wasm32, 8 on Wasm64, never assumed.
+##
+## The program's answers come from [`Env`]: what a type's newtypes strip
+## to, an enum's payloads, a struct's substituted fields and its std kind,
+## as the link recorded them (`hd_layout::replay`). Until the front end is
+## ported they are the Rust compiler's; then the same queries read this
+## compiler's declarations.
+##
+## Cost: each type's layout and facts are computed once per [`Cx`], parts
+## first, on explicit stacks, so a long chain of types held by value takes
+## no native stack depth and costs its length.
+use std.collections.Set
+use pkg.types.pool.{
+    BOOL, CHAR, F32, F64, I16, I32, I64, I8, Pool, STRING, TyData, U16, U64, U8, USIZE,
+    is_integer,
+}
+
+## `hd_types::Prim`'s `Debug` names, by number.
+let PRIM_DEBUG: List[string] = [
+    "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Char",
+    "String",
+]
+
+let VAL_NAMES: List[string] = ["i32", "i64", "f32", "f64", "v128"]
+
+## The scalar value classes (`hd_layout::Val`).
+pub let VAL_I32: u8 = 0
+pub let VAL_I64: u8 = 1
+pub let VAL_F32: u8 = 2
+pub let VAL_F64: u8 = 3
+pub let VAL_V128: u8 = 4
+
+## The most bytes one value may take (`types.limit.value-size`).
+pub let VALUE_SIZE: u32 = 0x7FFF_FFFF
+
+## The most scalar values a struct, tuple or enum passes as values; a
+## larger one lives by address (rustc's `PassMode::Indirect`).
+pub let INDIRECT: u32 = 16
+
+## The most lanes a `std.simd` vector has (`types.simd.lane-count`).
+let SIMD_LANES: u64 = 64
+
+## What a laid-out type's view shows beside its layout and facts
+## (`hd_layout::replay::shown`).
+pub let SHOWN_MEM: u8 = 1
+pub let SHOWN_FLAT: u8 = 2
+
+## The bits of a recorded answer's flags (`hd_layout::replay::flags`).
+pub let SUSPEND: u8 = 1
+pub let SIMD: u8 = 2
+pub let MASK: u8 = 4
+pub let DROP: u8 = 8
+pub let CLASS_REF: u8 = 16
+pub let ENUM: u8 = 32
+pub let SHALLOW: u8 = 64
+
+## One scalar value of a type: its offset in the value, its class, its
+## width in memory and whether a narrow load sign-extends it.
+@derive(Eq, Hash, Debug)
+pub struct Leaf:
+    pub offset: u32
+    pub val: u8
+    pub bytes: u8
+    pub signed: bool
+
+impl Leaf:
+    ## The order rustc's derived `Ord` gives: by offset, then class,
+    ## width and sign, as one word.
+    fn key(&self) -> u64:
+        let sign: u64 = if self.signed: 1 else: 0
+        u64(self.offset) << 32 | u64(self.val) << 16 | u64(self.bytes) << 8 | sign
+
+## Bytes of a value with invalid values (rustc's `Niche`): the unsigned
+## scalar at `offset`, `bytes` wide, whose valid values are
+## `start..=end`, wrapping at its width. `size` is the scalar's whole
+## width, which a tag widened past four bytes keeps.
+@derive(Eq, Debug)
+pub struct Niche:
+    pub offset: u32
+    pub bytes: u8
+    pub size: u8
+    pub start: u64
+    pub end: u64
+
+impl Niche:
+    ## The largest value of the niche's width.
+    pub fn max(&self) -> u64:
+        0xFFFF_FFFF_FFFF_FFFF >> u64(64 - 8 * u32(self.bytes))
+
+    ## How many values are free, at most `u32` many.
+    pub fn available(&self) -> u32:
+        free := self.start.wrapping_sub(self.end).wrapping_sub(1) & self.max()
+        if free > 0xFFFF_FFFF: 0xFFFF_FFFF else: u32(free)
+
+    ## `count` free values for an enclosing enum's variants, upward from
+    ## the valid range's end: the first one, and the niche with them
+    ## valid. `.None` when fewer are free or the first is past `u32`.
+    fn reserve(&self, count: u32) -> (u32, Niche)?:
+        if count == 0 || count > self.available():
+            return .None
+        start := self.end.wrapping_add(1) & self.max()
+        end := self.end.wrapping_add(u64(count)) & self.max()
+        if start > 0xFFFF_FFFF:
+            return .None
+        .Some((u32(start), Niche { offset: self.offset, bytes: self.bytes, size: self.size, start: self.start, end }))
+
+    fn at(&self, offset: u32) -> Niche:
+        Niche { offset: self.offset + offset, bytes: self.bytes, size: self.size, start: self.start, end: self.end }
+
+## A type's layout: its size and alignment, its values, its largest
+## niche, and whether no value has the type.
+@derive(Eq, Debug)
+pub struct Mem:
+    pub size: u32
+    pub align: u32
+    pub leaves: List[Leaf]
+    pub niche: Niche?
+    pub uninhabited: bool
+
+fn never_mem() -> Mem:
+    Mem { size: 0, align: 1, leaves: [], niche: .None, uninhabited: true }
+
+fn one(val: u8, bytes: u8, signed: bool) -> Mem:
+    Mem {
+        size: u32(bytes),
+        align: u32(bytes),
+        leaves: [Leaf { offset: 0, val, bytes, signed }],
+        niche: .None,
+        uninhabited: false,
+    }
+
+## An unsigned scalar of `bytes` whose valid values are `start..=end`.
+fn valid(bytes: u8, start: u64, end: u64) -> Mem:
+    val := if bytes == 8: VAL_I64 else: VAL_I32
+    let mut m = one(val, bytes, false)
+    m.niche = .Some(Niche { offset: 0, bytes, size: bytes, start, end })
+    m
+
+## The pointer class, width and largest address of a target.
+fn pointer(wasm64: bool) -> u8:
+    if wasm64: VAL_I64 else: VAL_I32
+
+fn ptr_bytes(wasm64: bool) -> u8:
+    if wasm64: 8 else: 4
+
+fn usize_max(wasm64: bool) -> u64:
+    if wasm64: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
+
+## An address, or a `usize`: no rule says it is never null.
+fn address(wasm64: bool) -> Mem:
+    one(pointer(wasm64), ptr_bytes(wasm64), false)
+
+## An address that is never null: null is its one niche.
+fn nonnull(wasm64: bool) -> Mem:
+    valid(ptr_bytes(wasm64), 1, usize_max(wasm64))
+
+## A string: its bytes' address, never null, and its length.
+fn string_mem(wasm64: bool) -> Mem:
+    pair(nonnull(wasm64), address(wasm64))
+
+## One field of a struct, a tuple or a payload: its first value's index
+## among the parent's values, its value count and its offset.
+@derive(Eq, Debug)
+pub struct Part:
+    pub first: usize
+    pub count: usize
+    pub offset: u32
+
+## A `std.simd` vector's lanes: `lanes` lanes of primitive `lane`.
+@derive(Eq, Debug)
+pub struct VectorShape:
+    pub lane: u8
+    pub lanes: u32
+    pub mask: bool
+
+impl VectorShape:
+    fn lane_bytes(&self) -> u32:
+        l := self.lane
+        if l == I8 || l == U8: 1
+        else if l == I16 || l == U16: 2
+        else if l == I64 || l == U64 || l == F64: 8
+        else: 4
+
+    ## The memory form: the lanes packed, aligned to the smaller of the
+    ## size and 16, one `v128` leaf per 16 bytes.
+    fn mem(&self) -> Mem:
+        size := self.lane_bytes() * self.lanes
+        piece := if size < 16: size else: 16
+        let mut leaves: List[Leaf] = []
+        for k in 0..size / piece:
+            leaves.push(Leaf { offset: k * piece, val: VAL_V128, bytes: u8(piece), signed: false })
+        Mem { size, align: piece, leaves, niche: .None, uninhabited: false }
+
+## Whether `t`'s layout failed: past the value size, or a vector a rule
+## refuses. The Rust stage's error names what failed; the view prints
+## only that it did.
+pub struct Failed:
+    pub what: string
+
+## How an enum's discriminant cell says its variant (rustc's
+## `TagEncoding`).
+@derive(Eq, Debug)
+pub enum Enc:
+    ## The cell is a tag holding the variant's index.
+    Direct
+    ## No tag: `untagged` writes nothing; variant `v` in `first..=last`
+    ## writes `v - first + start` in the niche.
+    Niche(untagged: u32, first: u32, last: u32, start: u32, bytes: u8)
+
+## An enum's discriminant cell: its leaf, the leaf's index among the
+## enum's values, and how it says the variant.
+@derive(Eq, Debug)
+pub struct Discr:
+    pub leaf: Leaf
+    pub value: u32
+    pub enc: Enc
+
+## What says an enum value's variant (rustc's `Variants`).
+@derive(Eq, Debug)
+pub enum Disc:
+    One(k: u32)
+    Cell(d: Discr)
+
+## An enum's layout: its values, what says the variant, and each
+## variant's payload fields' values and offsets.
+@derive(Eq, Debug)
+pub struct Flat:
+    pub mem: Mem
+    pub disc: Disc
+    pub positions: List[List[List[u32]]]
+    pub offsets: List[List[u32]]
+
+## What says the variant of an enum being assembled.
+enum Say:
+    One(k: u32)
+    Cell(leaf: Leaf, enc: Enc)
+
+## How a layout's values are kept (`hd_layout::Repr`).
+@derive(Eq, Debug)
+pub enum Repr:
+    Scalars
+    Memory
+    Vector(shape: VectorShape)
+
+## A type's layout as a part of another (`hd_layout::Layout`): its size,
+## alignment and value count, saturated past [`INDIRECT`], and how its
+## values are kept.
+@derive(Eq, Debug)
+pub struct Layout:
+    pub size: u32
+    pub align: u32
+    pub scalars: u32
+    pub repr: Repr
+    pub contains_memory: bool
+    ## A struct's or a tuple's field offsets; `.None` for a primitive.
+    pub fields: List[u32]?
+    pub niche: Niche?
+    pub uninhabited: bool
+    ## The leaves, when its values are scalars.
+    leaves: List[Leaf]
+
+impl Layout:
+    pub fn by_address(&self) -> bool:
+        self.scalars > INDIRECT
+
+    ## The layout as a part's [`Mem`]: no leaves for one by address.
+    fn part(&self) -> Mem:
+        leaves := match &self.repr:
+            .Scalars => self.leaves.clone()
+            .Vector(shape) =>
+                if self.by_address(): [] else: shape.mem().leaves
+            .Memory => []
+        Mem { size: self.size, align: self.align, leaves, niche: self.niche.clone(), uninhabited: self.uninhabited }
+
+fn new_layout(m: Mem, scalars: u32, fields: List[u32]?) -> Layout:
+    n := if scalars > INDIRECT + 1: INDIRECT + 1 else: scalars
+    repr := if n <= INDIRECT: Repr.Scalars else: Repr.Memory
+    leaves := if n <= INDIRECT: m.leaves else: []
+    Layout {
+        size: m.size,
+        align: m.align,
+        scalars: n,
+        repr,
+        contains_memory: false,
+        fields,
+        niche: m.niche,
+        uninhabited: m.uninhabited,
+        leaves,
+    }
+
+## One reference among a value's values: its index, whether counting
+## counts it, and the variant tests that hold it, outermost first.
+pub struct RefLeaf:
+    pub value: u32
+    pub counted: bool
+    pub guards: List[(Discr, usize, usize)]
+
+## The program's answers about types, as a link recorded them.
+pub struct Env:
+    strip: Map[u32, u32]
+    flags: Map[u32, u8]
+    variants: Map[u32, List[List[u32]]]
+    fields: Map[u32, List[u32]]
+
+pub fn new_env() -> Env:
+    Env { strip: Map::new(), flags: Map::new(), variants: Map::new(), fields: Map::new() }
+
+impl Env:
+    ## Adds one type's answers; a later row of a type replaces an earlier.
+    pub fn add(&mut self, t: u32, strip: u32, flags: u8, variants: List[List[u32]], fields: List[u32]) -> void:
+        _ := self.strip.insert(t, strip)
+        _ := self.flags.insert(t, flags)
+        if flags & ENUM != 0:
+            _ := self.variants.insert(t, variants)
+        else:
+            _ := self.variants.remove(&t)
+        _ := self.fields.insert(t, fields)
+
+## The layouts of one link, over its pool and answers, each type's once.
+pub struct Cx:
+    pub pool: Pool
+    env: Env
+    wasm64: bool
+    mems: Map[u32, Mem?]
+    layouts: Map[u32, Layout?]
+    flats: Map[u32, Flat?]
+    tracks: Map[u32, bool]
+    counts: Map[u32, bool]
+    local_refs: Map[u32, bool]
+    thin_refs: Map[u32, bool]
+    drops: Map[u32, bool]
+
+pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
+    Cx {
+        pool,
+        env,
+        wasm64,
+        mems: Map::new(),
+        layouts: Map::new(),
+        flats: Map::new(),
+        tracks: Map::new(),
+        counts: Map::new(),
+        local_refs: Map::new(),
+        thin_refs: Map::new(),
+        drops: Map::new(),
+    }
+
+## What a type is to the backend (`hd_layout::Kind`): its values, or a
+## reference to a place of `target`.
+enum Kind:
+    Value
+    Ref(target: u32, fat: bool, whole: bool)
+
+## Which facts [`Cx.holds`] answers.
+let TRACKED: u8 = 0
+let COUNTED: u8 = 1
+let LOCAL: u8 = 2
+let THIN: u8 = 3
+
+impl Cx:
+    fn flag(&self, t: u32, bit: u8) -> bool:
+        match self.env.flags.get(&t):
+            .Some(f) => f & bit != 0
+            .None => false
+
+    ## The type `t`'s newtypes strip to (`strip_newtype`).
+    pub fn strip(&self, t: u32) -> u32:
+        match self.env.strip.get(&t):
+            .Some(s) => *s
+            .None => t
+
+    fn is_trait_value(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .TraitValue(_, _, _) => true
+            _ => false
+
+    fn kind(&self, t: u32) -> Kind:
+        u := self.strip(t)
+        match self.pool.get(u):
+            .Ref(inner, _, counted) =>
+                target := self.strip(inner)
+                .Ref(target, self.is_trait_value(target), counted)
+            _ => .Value
+
+    fn is_value(&self, t: u32) -> bool:
+        match self.kind(t):
+            .Value => true
+            .Ref(_, _, _) => false
+
+    ## Whether declared type `t` has the built-in shape of a std kind.
+    fn std_kind_other(&self, t: u32) -> bool:
+        !self.flag(t, SUSPEND)
+
+    fn is_vector(&self, t: u32) -> bool:
+        self.flag(t, SIMD) || self.flag(t, MASK)
+
+    fn tuple_members(&self, t: u32) -> List[u32]:
+        match self.pool.get(t):
+            .Adt(.Product(_), args) => self.pool.list_items(args)
+            _ => []
+
+    ## An enum's or a sum's variant payloads, by the recorded answer.
+    fn enum_variants(&self, t: u32) -> List[List[u32]]?:
+        match self.env.variants.get(&t):
+            .Some(vs) => .Some(vs.clone())
+            .None => .None
+
+    fn product_fields(&self, t: u32) -> List[u32]:
+        match self.env.fields.get(&t):
+            .Some(fs) => fs.clone()
+            .None => []
+
+    ## Whether stripped `t` holds its parts inline.
+    fn inline(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(.Sum, _) => true
+            .Adt(.Product(_), _) => true
+            .Adt(.Declared(_), _) =>
+                self.std_kind_other(t) && !self.is_vector(t) && self.is_value(t)
+            _ => false
+
+    ## The types `t`'s layout is made of, held by value
+    ## (`hd_layout::value_parts`).
+    fn value_parts(&self, t: u32) -> List[u32]:
+        match self.pool.get(t):
+            .Adt(.Product(_), _) => self.tuple_members(t)
+            .Adt(id, _) =>
+                declared := match id:
+                    .Declared(_) => true
+                    _ => false
+                if (!declared || self.std_kind_other(t)) && self.is_value(t):
+                    match self.enum_variants(t):
+                        .Some(vs) =>
+                            let mut out: List[u32] = []
+                            for v in &vs:
+                                for f in v:
+                                    out.push(*f)
+                            out
+                        .None => self.product_fields(t)
+                else:
+                    []
+            _ => []
+
+    ## The variant payloads of stripped `t` when it is an enum or a sum.
+    fn variants(&self, t: u32) -> List[List[u32]]?:
+        u := self.strip(t)
+        match self.pool.get(u):
+            .Adt(_, _) => self.enum_variants(u)
+            _ => .None
+
+    ## Stripped `t`'s lanes when it is a `std.simd` vector: `.None` for
+    ## another type, a failure for a lane count a rule refuses.
+    fn vector_shape(&self, t: u32) -> Result[VectorShape, Failed]?:
+        let .Adt(.Declared(_), args) = self.pool.get(t) else:
+            return .None
+        if !self.is_vector(t):
+            return .None
+        mask := self.flag(t, MASK)
+        items := self.pool.list_items(args)
+        if items.len() < 2:
+            return .Some(.Err(Failed { what: "a vector type without its two arguments" }))
+        let .Prim(lane) = self.pool.get(self.strip(items[0])) else:
+            return .Some(.Err(Failed { what: "a vector lane that is no `Lane`" }))
+        if !(is_integer(lane) && lane != USIZE || lane == F32 || lane == F64):
+            return .Some(.Err(Failed { what: "a vector lane that is no `Lane`" }))
+        let .Const(.Int(_, bits)) = self.pool.get(items[1]) else:
+            return .Some(.Err(Failed { what: "a vector lane count that is no `usize`" }))
+        if bits == 0 || bits & (bits - 1) != 0 || bits > SIMD_LANES:
+            return .Some(.Err(Failed { what: "simd-lane-count" }))
+        kept := if mask: mask_lane(lane) else: lane
+        .Some(.Ok(VectorShape { lane: kept, lanes: u32(bits), mask }))
+
+    ## `t` and every type it holds by value that `done` lacks, parts
+    ## first (`hd_layout::by_parts`), each stripped: the order to compute
+    ## them in. A stack of its own: no native depth per level.
+    fn parts_order[X](&self, t: u32, done: &Map[u32, X]) -> List[u32]:
+        let mut order: List[u32] = []
+        let mut placed: Set[u32] = Set::new()
+        let mut stack: List[(u32, bool)] = [(self.strip(t), false)]
+        while stack.len() > 0:
+            let (u, ready) = stack.pop().unwrap()
+            if done.contains_key(&u) || placed.contains(&u):
+                continue
+            let mut parts: List[u32] = []
+            for p in &self.value_parts(u):
+                q := self.strip(*p)
+                if !done.contains_key(&q) && !placed.contains(&q):
+                    parts.push(q)
+            if !ready && parts.len() > 0:
+                stack.push((u, true))
+                for q in &parts:
+                    stack.push((*q, false))
+                continue
+            _ := placed.insert(u)
+            order.push(u)
+        order
+
+    ## A concrete type's layout (`hd_layout::mem`), `.None` when it fails.
+    pub fn mem(&mut self, t: u32) -> Mem?:
+        u := self.strip(t)
+        match self.mems.get(&u):
+            .Some(got) =>
+                return got.clone()
+            _ => pass
+        if self.layout(u).is_none():
+            _ := self.mems.insert(u, .None)
+            return .None
+        for v in &self.parts_order(u, &self.mems):
+            got := self.mem_one(*v, true)
+            _ := self.mems.insert(*v, got)
+        self.mems.get(&u).unwrap().clone()
+
+    ## A part's layout read during [`Cx.mem`]: its memo entry, or `full`
+    ## false, its [`Layout`]'s part.
+    fn part_mem(&mut self, t: u32, full: bool) -> Mem?:
+        u := self.strip(t)
+        if full:
+            match self.mems.get(&u):
+                .Some(got) => got.clone()
+                .None => self.mem(u)
+        else:
+            match self.layout(u):
+                .Some(l) => .Some(l.part())
+                .None => .None
+
+    ## `t`'s layout from its parts' (`hd_layout::mem_one`); an enum's
+    ## kept for [`Cx.flat`] when `full`.
+    fn mem_one(&mut self, t: u32, full: bool) -> Mem?:
+        t := self.strip(t)
+        w := self.wasm64
+        match self.pool.get(t):
+            .Prim(p) => .Some(self.prim_mem(p))
+            .Never => .Some(never_mem())
+            .Adt(.Product(_), _) =>
+                members := self.tuple_members(t)
+                self.payload_by(&members, full).map(fn(got): got._0)
+            .Adt(id, _) =>
+                match self.vector_shape(t):
+                    .Some(shape) =>
+                        return match shape:
+                            .Ok(s) => .Some(s.mem())
+                            .Err(_) => .None
+                    _ => pass
+                declared := match id:
+                    .Declared(_) => true
+                    _ => false
+                if declared && !self.std_kind_other(t):
+                    return .Some(address(w))
+                match self.enum_variants(t):
+                    .Some(vs) =>
+                        got := self.enum_by(&vs, full)
+                        if full:
+                            _ := self.flats.insert(t, got.clone())
+                        got.map(fn(f): f.mem)
+                    .None =>
+                        parts := self.value_parts(t)
+                        self.payload_by(&parts, full).map(fn(got): got._0)
+            .Fn(_, _, _, _, _, _) => .Some(nonnull(w))
+            .Closure(_, _, _, _, _, _) => .Some(nonnull(w))
+            .TraitValue(_, _, _) => .Some(pair(address(w), nonnull(w)))
+            .Context(_) => .Some(address(w))
+            .Ref(inner, _, _) =>
+                fat := self.is_trait_value(self.strip(inner))
+                .Some(ref_mem(fat, w))
+            _ =>
+                if self.flag(t, CLASS_REF): .Some(address(w)) else: .None
+
+    fn prim_mem(&self, p: u8) -> Mem:
+        w := self.wasm64
+        if p == I8: one(VAL_I32, 1, true)
+        else if p == U8: one(VAL_I32, 1, false)
+        else if p == BOOL: valid(1, 0, 1)
+        else if p == I16: one(VAL_I32, 2, true)
+        else if p == U16: one(VAL_I32, 2, false)
+        else if p == USIZE: address(w)
+        else if p == CHAR: valid(4, 0, 0x10_FFFF)
+        else if p == I64 || p == U64: one(VAL_I64, 8, false)
+        else if p == F32: one(VAL_F32, 4, false)
+        else if p == F64: one(VAL_F64, 8, false)
+        else if p == STRING: string_mem(w)
+        else: one(VAL_I32, 4, false)
+
+    ## The layout of a struct's or a payload's `fields`, each read as a
+    ## part ([`Cx.part_mem`]).
+    fn payload_by(&mut self, fields: &List[u32], full: bool) -> (Mem, List[Part])?:
+        let mut ms: List[Mem] = List::with_capacity(fields.len())
+        for f in fields:
+            ms.push(self.part_mem(*f, full)?)
+        univariant(&ms, 0)
+
+    ## An enum's layout from its variants' payload types, each field read
+    ## as a part.
+    fn enum_by(&mut self, variants: &List[List[u32]], full: bool) -> Flat?:
+        let mut ms: List[List[Mem]] = List::with_capacity(variants.len())
+        for v in variants:
+            let mut fs: List[Mem] = List::with_capacity(v.len())
+            for f in v:
+                fs.push(self.part_mem(*f, full)?)
+            ms.push(fs)
+        flat_of(&ms)
+
+    ## The layout of `fields` as a payload: their sum checked against the
+    ## value size on their parts' layouts first, then on their values.
+    pub fn payload_mem(&mut self, fields: &List[u32]) -> (Mem, List[Part])?:
+        _ := self.payload_by(fields, false)?
+        self.payload_by(fields, true)
+
+    ## A type's [`Layout`] (`hd_layout::layout`), `.None` when it fails.
+    pub fn layout(&mut self, t: u32) -> Layout?:
+        u := self.strip(t)
+        match self.layouts.get(&u):
+            .Some(got) =>
+                return got.clone()
+            _ => pass
+        for v in &self.parts_order(u, &self.layouts):
+            got := self.build_layout(*v)
+            _ := self.layouts.insert(*v, got)
+        self.layouts.get(&u).unwrap().clone()
+
+    ## A part's layout read while building another's.
+    fn part_layout(&mut self, t: u32) -> Layout?:
+        u := self.strip(t)
+        match self.layouts.get(&u):
+            .Some(got) => got.clone()
+            .None => self.layout(u)
+
+    ## The scalar count of `tys` together, saturated past [`INDIRECT`].
+    fn scalar_sum(&mut self, tys: &List[u32]) -> u32?:
+        let mut n: u32 = 0
+        for f in tys:
+            s := self.part_layout(*f)?.scalars
+            n = n + s
+            if n > INDIRECT + 1:
+                n = INDIRECT + 1
+        .Some(n)
+
+    fn any_by_address(&mut self, tys: &List[u32]) -> bool?:
+        let mut any = false
+        for f in tys:
+            if self.part_layout(*f)?.by_address():
+                any = true
+        .Some(any)
+
+    fn build_layout(&mut self, t: u32) -> Layout?:
+        match self.vector_shape(t):
+            .Some(shape) =>
+                let .Ok(s) = shape else:
+                    return .None
+                m := s.mem()
+                n := u32(m.leaves.len())
+                let mut l = new_layout(m, n, .None)
+                l.repr = .Vector(s)
+                return .Some(l)
+            _ => pass
+        if !self.inline(t):
+            m := self.mem_one(t, false)?
+            n := u32(m.leaves.len())
+            return .Some(new_layout(m, n, .None))
+        match self.variants(t):
+            .Some(vs) =>
+                flat := self.enum_by(&vs, false)?
+                let mut n = u32(flat.mem.leaves.len())
+                for fields in &vs:
+                    s := self.scalar_sum(fields)?
+                    if s > n:
+                        n = s
+                let mut contains = false
+                for fields in &vs:
+                    if self.any_by_address(fields)?:
+                        contains = true
+                let mut l = new_layout(flat.mem, n, .None)
+                l.contains_memory = contains
+                return .Some(l)
+            _ => pass
+        tys := self.value_parts(t)
+        let (m, parts) = self.payload_by(&tys, false)?
+        n := self.scalar_sum(&tys)?
+        offsets := [for p in &parts => p.offset]
+        contains := self.any_by_address(&tys)?
+        let mut l = new_layout(m, n, .Some(offsets))
+        l.contains_memory = contains
+        .Some(l)
+
+    ## The layout of enum or optional type `t` (`hd_layout::flat`); the
+    ## outer `.None` when it fails, the inner for another type.
+    pub fn flat(&mut self, t: u32) -> Flat??:
+        u := self.strip(t)
+        match self.flats.get(&u):
+            .Some(got) =>
+                return match got:
+                    .Some(f) => .Some(.Some(f.clone()))
+                    .None => .None
+            _ => pass
+        let .Some(vs) = self.variants(u) else:
+            return .Some(.None)
+        got := match self.enum_by(&vs, false):
+            .Some(_) => self.enum_by(&vs, true)
+            .None => .None
+        _ := self.flats.insert(u, got.clone())
+        match got:
+            .Some(f) => .Some(.Some(f))
+            .None => .None
+
+    ## Whether `t` holds a reference or a `Drop` hook, by `which` of
+    ## [`TRACKED`], [`COUNTED`], [`LOCAL`] and [`THIN`], memoized by
+    ## stripped type, parts first.
+    pub fn holds(&mut self, t: u32, which: u8) -> bool:
+        u := self.strip(t)
+        match self.fact_memo(which).get(&u):
+            .Some(got) =>
+                return *got
+            _ => pass
+        for v in &self.parts_order(u, self.fact_memo(which)):
+            got := self.holds_one(*v, which)
+            _ := self.fact_memo_mut(which).insert(*v, got)
+        *self.fact_memo(which).get(&u).unwrap()
+
+    fn fact_memo(&self, which: u8) -> &Map[u32, bool]:
+        if which == TRACKED: &self.tracks
+        else if which == COUNTED: &self.counts
+        else if which == LOCAL: &self.local_refs
+        else: &self.thin_refs
+
+    fn fact_memo_mut(&mut self, which: u8) -> &mut Map[u32, bool]:
+        if which == TRACKED: &mut self.tracks
+        else if which == COUNTED: &mut self.counts
+        else if which == LOCAL: &mut self.local_refs
+        else: &mut self.thin_refs
+
+    fn part_fact(&self, f: u32, which: u8) -> bool:
+        match self.fact_memo(which).get(&self.strip(f)):
+            .Some(b) => *b
+            .None => false
+
+    fn any_part(&self, tys: &List[u32], which: u8) -> bool:
+        for f in tys:
+            if self.part_fact(*f, which):
+                return true
+        false
+
+    fn holds_one(&self, t: u32, which: u8) -> bool:
+        t := self.strip(t)
+        if which == LOCAL:
+            return match self.kind(t):
+                .Ref(_, _, whole) => !whole
+                .Value => self.any_part(&self.value_parts(t), which)
+        if which == THIN:
+            return match self.kind(t):
+                .Ref(_, fat, _) => !fat
+                .Value => self.any_part(&self.value_parts(t), which)
+        counting := which == COUNTED
+        match self.pool.get(t):
+            .Prim(p) => p == STRING
+            .Fn(_, _, _, _, _, _) => true
+            .Closure(_, _, _, _, _, _) => true
+            .TraitValue(_, _, _) => true
+            .Context(_) => true
+            .Adt(.Product(_), _) => self.any_part(&self.tuple_members(t), which)
+            .Ref(_, _, counted) => counted || !counting
+            .Adt(id, _) =>
+                declared := match id:
+                    .Declared(_) => true
+                    _ => false
+                if declared && !self.std_kind_other(t):
+                    return true
+                any := match self.enum_variants(t):
+                    .Some(_) =>
+                        match self.variants(t):
+                            .Some(vs) =>
+                                let mut found = false
+                                for v in &vs:
+                                    if self.any_part(v, which):
+                                        found = true
+                                found
+                            .None => false
+                    .None => self.any_part(&self.value_parts(t), which)
+                any || (declared && self.flag(t, DROP))
+            _ => self.flag(t, CLASS_REF)
+
+    ## Whether a value of `t` holds, by value, one whose type implements
+    ## `std.rt.Drop` (`hd_layout::holds_drop`): keyed by the type itself,
+    ## so a newtype layer's own hook counts. A part met while it is open
+    ## (a cyclic newtype) adds nothing. O(types + parts).
+    pub fn holds_drop(&mut self, t: u32) -> bool:
+        let mut open: Set[u32] = Set::new()
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        while stack.len() > 0:
+            let (u, ready) = stack.pop().unwrap()
+            if self.drops.contains_key(&u):
+                continue
+            parts := self.value_parts(u)
+            if !ready:
+                _ := open.insert(u)
+                let mut pending: List[u32] = []
+                for p in &parts:
+                    if !self.drops.contains_key(p) && !open.contains(p):
+                        pending.push(*p)
+                if pending.len() > 0:
+                    stack.push((u, true))
+                    for p in &pending:
+                        stack.push((*p, false))
+                    continue
+            own := match self.pool.get(u):
+                .Adt(.Declared(_), _) => self.flag(u, DROP)
+                _ => false
+            let mut got = own
+            for p in &parts:
+                if flag_of(&self.drops, *p):
+                    got = true
+            _ := open.remove(&u)
+            _ := self.drops.insert(u, got)
+        flag_of(&self.drops, t)
+
+    ## The references among a value of `t`'s values, with the variant
+    ## tests that hold each (`hd_layout::ref_leaves`).
+    pub fn ref_leaves(&mut self, t: u32) -> List[RefLeaf]:
+        let mut out: List[RefLeaf] = []
+        width := match self.mem(t):
+            .Some(m) => m.leaves.len()
+            .None => 0
+        let mut work: List[(u32, List[u32], List[(Discr, usize, usize)])] = [
+            (t, [for k in 0..u32(width) => k], []),
+        ]
+        while work.len() > 0:
+            let (t0, at, guards) = work.pop().unwrap()
+            t := self.strip(t0)
+            match self.pool.get(t):
+                .Prim(p) =>
+                    if p == STRING:
+                        push_leaf(&mut out, &at, 0, true, &guards)
+                .TraitValue(_, _, _) => push_leaf(&mut out, &at, 0, true, &guards)
+                .Fn(_, _, _, _, _, _) => push_leaf(&mut out, &at, 0, true, &guards)
+                .Closure(_, _, _, _, _, _) => push_leaf(&mut out, &at, 0, true, &guards)
+                .Context(_) => push_leaf(&mut out, &at, 0, true, &guards)
+                .Adt(.Product(_), _) =>
+                    members := self.tuple_members(t)
+                    self.field_work(&members, &at, &guards, &mut work)
+                .Ref(_, _, counted) => push_leaf(&mut out, &at, 0, counted, &guards)
+                .Canon(_) =>
+                    if self.flag(t, CLASS_REF):
+                        push_leaf(&mut out, &at, 0, true, &guards)
+                .Adt(id, _) =>
+                    declared := match id:
+                        .Declared(_) => true
+                        _ => false
+                    if declared && !self.std_kind_other(t):
+                        push_leaf(&mut out, &at, 0, true, &guards)
+                        continue
+                    match self.kind(t):
+                        .Ref(_, _, whole) => push_leaf(&mut out, &at, 0, whole, &guards)
+                        .Value =>
+                            match self.variants(t):
+                                .Some(vs) =>
+                                    let .Some(.Some(flat)) = self.flat(t) else:
+                                        continue
+                                    let mut v = vs.len()
+                                    while v > 0:
+                                        v -= 1
+                                        let mut g = guards.clone()
+                                        match &flat.disc:
+                                            .One(k) =>
+                                                if usize(k) != v:
+                                                    continue
+                                            .Cell(d) =>
+                                                g.push((Discr { leaf: d.leaf, value: at[usize(d.value)], enc: d.enc.clone() }, v, vs.len()))
+                                        fs := &vs[v]
+                                        ps := &flat.positions[v]
+                                        let mut f = fs.len()
+                                        while f > 0:
+                                            f -= 1
+                                            ks := [for k in &ps[f] => at[usize(*k)]]
+                                            work.push((fs[f], ks, g.clone()))
+                                _ =>
+                                    parts := self.value_parts(t)
+                                    self.field_work(&parts, &at, &guards, &mut work)
+                _ => pass
+        out
+
+    fn field_work(
+        &mut self,
+        tys: &List[u32],
+        at: &List[u32],
+        guards: &List[(Discr, usize, usize)],
+        work: &mut List[(u32, List[u32], List[(Discr, usize, usize)])],
+    ) -> void:
+        let .Some((_, parts)) = self.payload_mem(tys) else:
+            return
+        let mut k = tys.len()
+        while k > 0:
+            k -= 1
+            p := &parts[k]
+            ks := [for i in p.first..p.first + p.count => at[i]]
+            work.push((tys[k], ks, guards.clone()))
+
+fn flag_of(m: &Map[u32, bool], k: u32) -> bool:
+    match m.get(&k):
+        .Some(b) => *b
+        .None => false
+
+fn push_leaf(
+    out: &mut List[RefLeaf],
+    at: &List[u32],
+    k: usize,
+    counted: bool,
+    guards: &List[(Discr, usize, usize)],
+) -> void:
+    if k < at.len():
+        out.push(RefLeaf { value: at[k], counted, guards: guards.clone() })
+
+## A mask's lane: the signed integer of the lane's width.
+fn mask_lane(lane: u8) -> u8:
+    if lane == I8 || lane == U8:
+        return I8
+    if lane == I16 || lane == U16:
+        return I16
+    if lane == I64 || lane == U64 || lane == F64:
+        return I64
+    I32
+
+## A reference's layout: its place's address, never null, or a trait
+## value's two words.
+fn ref_mem(fat: bool, wasm64: bool) -> Mem:
+    if fat: pair(address(wasm64), nonnull(wasm64)) else: nonnull(wasm64)
+
+## Two scalars one after the other, the second at its alignment.
+fn pair(a: Mem, b: Mem) -> Mem:
+    second := next_multiple(a.size, b.align)
+    place(&[a, b], &[0, second], 0, false)._0
+
+fn next_multiple(x: u32, align: u32) -> u32:
+    (x + align - 1) / align * align
+
+fn next_multiple64(x: u64, align: u64) -> u64:
+    (x + align - 1) / align * align
+
+## `bytes` as a value size, or `.None` past [`VALUE_SIZE`].
+fn fits(bytes: u64) -> u32?:
+    if bytes <= u64(VALUE_SIZE): .Some(u32(bytes)) else: .None
+
+## `log2` of a power of two at most 2^31, or of a size: the number of
+## trailing zero bits, 32 for 0.
+fn trailing_zeros(x: u32) -> u32:
+    if x == 0:
+        return 32
+    let mut n: u32 = 0
+    let mut v = x
+    while v & 1 == 0:
+        v = v >> 1
+        n += 1
+    n
+
+## Each field's offset when `fields` are placed in `order` after `prefix`
+## bytes, each at its alignment, checked against [`VALUE_SIZE`].
+fn offsets_in(fields: &List[Mem], order: &List[usize], prefix: u32) -> List[u32]?:
+    let mut offsets: List[u32] = [for _ in 0..fields.len() => 0]
+    let mut end = u64(prefix)
+    let mut align = if prefix > 1: prefix else: 1
+    for k in order:
+        f := &fields[*k]
+        offset := fits(next_multiple64(end, u64(f.align)))?
+        offsets[*k] = offset
+        end = u64(fits(u64(offset) + u64(f.size))?)
+        if f.align > align:
+            align = f.align
+    fits(next_multiple64(end, u64(align)))?
+    .Some(offsets)
+
+## The layout of `fields` at `offsets` after `prefix` bytes: their leaves
+## in declaration order, and the largest niche, the first of equals in
+## memory order (`end` false) or the last (`end` true).
+fn place(fields: &List[Mem], offsets: &List[u32], prefix: u32, end: bool) -> (Mem, List[Part]):
+    let mut out = Mem {
+        size: prefix,
+        align: if prefix > 1: prefix else: 1,
+        leaves: [],
+        niche: .None,
+        uninhabited: false,
+    }
+    let mut parts: List[Part] = List::with_capacity(fields.len())
+    for k in 0..fields.len():
+        f := &fields[k]
+        offset := offsets[k]
+        parts.push(Part { first: out.leaves.len(), count: f.leaves.len(), offset })
+        for l in &f.leaves:
+            out.leaves.push(Leaf { offset: l.offset + offset, val: l.val, bytes: l.bytes, signed: l.signed })
+        if offset + f.size > out.size:
+            out.size = offset + f.size
+        if f.align > out.align:
+            out.align = f.align
+        if f.uninhabited:
+            out.uninhabited = true
+    let mut by_offset: List[usize] = [for k in 0..fields.len() => k]
+    by_offset.sort_by_key(fn(k): offsets[*k])
+    let mut best: u32 = 0
+    for k in &by_offset:
+        let .Some(n) = &fields[*k].niche else:
+            continue
+        a := n.available()
+        more := if end: a >= best else: a > best
+        if more && a > 0:
+            best = a
+            out.niche = .Some(n.at(offsets[*k]))
+    out.size = next_multiple(out.size, out.align)
+    (out, parts)
+
+fn available_of(f: &Mem) -> u32:
+    match &f.niche:
+        .Some(n) => n.available()
+        .None => 0
+
+## Fields placed as rustc's `univariant` places them: a struct's
+## (`prefix` 0) by alignment group, largest first, then its largest niche
+## first; a payload behind a tag by group, smallest first, the largest
+## niche last. A niche left inside is moved to the end where that leaves
+## more room before it than either edge had.
+fn univariant(fields: &List[Mem], prefix: u32) -> (Mem, List[Part])?:
+    got := univariant_biased(fields, prefix, false)?
+    let .Some(n) = &got._0.niche else:
+        return .Some(got)
+    head := n.offset
+    tail := got._0.size - head - u32(n.size)
+    if fields.len() < 2 || head == 0 || tail == 0:
+        return .Some(got)
+    alt := univariant_biased(fields, prefix, true)?
+    match &alt._0.niche:
+        .Some(m) =>
+            if m.offset > head && m.offset > tail: .Some(alt) else: .Some(got)
+        .None => .Some(got)
+
+fn univariant_biased(fields: &List[Mem], prefix: u32, end: bool) -> (Mem, List[Part])?:
+    let mut largest: u32 = 0
+    let mut max_align: u32 = 1
+    for f in fields:
+        a := available_of(f)
+        if a > largest:
+            largest = a
+        if f.align > max_align:
+            max_align = f.align
+    let mut order: List[usize] = [for k in 0..fields.len() => k]
+    if fields.len() > 1:
+        # rustc's `alignment_group_key`: `log2` of the larger of a field's
+        # alignment and size, capped with a niche about.
+        group := fn(f: &Mem) -> u32:
+            size_as_align := trailing_zeros(if f.align > f.size: f.align else: f.size)
+            if largest == 0:
+                size_as_align
+            else if !end:
+                m := trailing_zeros(max_align)
+                if m < size_as_align: m else: size_as_align
+            else if available_of(f) == largest:
+                trailing_zeros(f.align)
+            else:
+                size_as_align
+        if prefix == 0:
+            order.sort_by_key(fn(k):
+                f := &fields[*k]
+                let inner: u64 = match &f.niche:
+                    .Some(n) =>
+                        if end: ~u64(f.size - n.offset) else: u64(n.offset)
+                    .None => 0
+                a := u64(available_of(f))
+                niche := if end: a else: ~a
+                (0xFFFF_FFFF - group(f), niche, inner)
+            )
+        else:
+            order.sort_by_key(fn(k): (group(&fields[*k]), available_of(&fields[*k])))
+    offsets := offsets_in(fields, &order, prefix)?
+    .Some(place(fields, &offsets, prefix, end))
+
+## Whether a variant of `fields` is uninhabited: a field is.
+fn uninhabited(fields: &List[Mem]) -> bool:
+    for f in fields:
+        if f.uninhabited:
+            return true
+    false
+
+## Whether a variant is absent: uninhabited, and its fields take no bytes
+## and no alignment.
+fn absent(fields: &List[Mem]) -> bool:
+    if !uninhabited(fields):
+        return false
+    for f in fields:
+        if f.size != 0 || f.align != 1:
+            return false
+    true
+
+## An enum's layout from its variants' payload fields (rustc's
+## `layout_of_enum`).
+pub fn flat_of(variants: &List[List[Mem]]) -> Flat?:
+    let mut present: List[u32] = []
+    for k in 0..variants.len():
+        if !absent(&variants[k]):
+            present.push(u32(k))
+            if present.len() == 2:
+                break
+    if present.len() == 0:
+        return single(variants, .None)
+    if present.len() == 1:
+        return single(variants, .Some(present[0]))
+    tagged := tagged_flat(variants)?
+    free := fn(f: &Flat) -> u32: available_of(&f.mem)
+    let .Some(n) = niche_filled(variants)? else:
+        return .Some(tagged)
+    if n.mem.size < tagged.mem.size || n.mem.size == tagged.mem.size && free(&n) > free(&tagged):
+        .Some(n)
+    else:
+        .Some(tagged)
+
+## The layout of an enum whose one present variant is `only`; with none,
+## `never`.
+fn single(variants: &List[List[Mem]], only: u32?) -> Flat?:
+    let mut payloads: List[(Mem, List[Part])] = []
+    for ms in variants:
+        payloads.push(univariant(ms, 0)?)
+    let (mem, k) = match only:
+        .Some(k) => (payloads[usize(k)]._0.clone(), k)
+        .None => (never_mem(), 0)
+    .Some(assemble(&payloads, mem.size, mem.align, mem.niche, .One(k), variants))
+
+## The niche-filling layout: the largest variant (the last of equals)
+## untagged, its largest niche holding the other variants' values.
+## `.Some(.None)` when the largest has no niche with room or a variant
+## does not fit; `.None` past the value size.
+fn niche_filled(variants: &List[List[Mem]]) -> Flat??:
+    let mut payloads: List[(Mem, List[Part])] = []
+    for ms in variants:
+        payloads.push(univariant(ms, 0)?)
+    .Some(niche_layout(variants, &mut payloads))
+
+fn niche_layout(variants: &List[List[Mem]], payloads: &mut List[(Mem, List[Part])]) -> Flat?:
+    if payloads.len() == 0:
+        return .None
+    let mut untagged: usize = 0
+    for i in 0..payloads.len():
+        if payloads[i]._0.size >= payloads[untagged]._0.size:
+            untagged = i
+    let mut needs: List[usize] = []
+    for i in 0..payloads.len():
+        if i != untagged && !absent(&variants[i]):
+            needs.push(i)
+    if needs.len() == 0:
+        return .None
+    first := needs[0]
+    last := needs[needs.len() - 1]
+    count := u32(last - first + 1)
+    let .Some(niche) = payloads[untagged]._0.niche.clone() else:
+        return .None
+    let (start, valid_niche) = niche.reserve(count)?
+    let mut align: u32 = 1
+    for p in payloads.iter():
+        if p._0.align > align:
+            align = p._0.align
+    size := next_multiple(payloads[untagged]._0.size, align)
+    for i in 0..payloads.len():
+        if i == untagged || payloads[i]._0.size <= niche.offset:
+            continue
+        o := next_multiple(niche.offset + u32(niche.size), payloads[i]._0.align)
+        if o + payloads[i]._0.size > size:
+            return .None
+        for l in payloads[i]._0.leaves.iter_mut():
+            l.offset += o
+        for p in payloads[i]._1.iter_mut():
+            p.offset += o
+    cell := Leaf { offset: niche.offset, val: if niche.bytes == 8: VAL_I64 else: VAL_I32, bytes: niche.bytes, signed: false }
+    enc := Enc.Niche(u32(untagged), u32(first), u32(last), start, niche.bytes)
+    .Some(assemble(payloads, size, align, .Some(valid_niche), .Cell(cell, enc), variants))
+
+## The tagged layout (rustc's `finalize_tag_and_patch_variants`): the
+## smallest unsigned tag that counts the inhabited variants, widened to
+## the smallest first-field alignment up to eight bytes; each payload
+## behind it.
+fn tagged_flat(variants: &List[List[Mem]]) -> Flat?:
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
+    let mut any = false
+    for k in 0..variants.len():
+        if !uninhabited(&variants[k]):
+            if !any:
+                lo = u32(k)
+                any = true
+            hi = u32(k)
+    let min_bytes: u8 = if hi <= 0xFF: 1 else if hi <= 0xFFFF: 2 else: 4
+    min := u32(min_bytes)
+    let mut payloads: List[(Mem, List[Part])] = List::with_capacity(variants.len())
+    let mut start_align: u32 = 256
+    for ms in variants:
+        let (m, parts) = univariant(ms, min)?
+        let mut first_at: u32 = 0xFFFF_FFFF
+        let mut first_align: u32? = .None
+        for i in 0..ms.len():
+            f := &ms[i]
+            if (f.size > 0 || f.align > 1) && parts[i].offset < first_at:
+                first_at = parts[i].offset
+                first_align = .Some(f.align)
+        match first_align:
+            .Some(a) =>
+                if a < start_align:
+                    start_align = a
+            _ => pass
+        payloads.push((m, parts))
+    let cell_size: u8 = if start_align > u32(min_bytes) && start_align <= 8: u8(start_align) else: min_bytes
+    ity := u32(cell_size)
+    let mut size = ity
+    let mut align = ity
+    for p in payloads.iter_mut():
+        for q in p._1.iter_mut():
+            if q.offset == min && ity > q.offset:
+                q.offset = ity
+        if p._0.size > size:
+            size = p._0.size
+        if p._0.align > align:
+            align = p._0.align
+    size = fits(next_multiple64(u64(size), u64(align)))?
+    let bytes: u8 = if ity == 1: 1 else if ity == 2: 2 else: 4
+    tag := Leaf { offset: 0, val: VAL_I32, bytes, signed: false }
+    niche := Niche { offset: 0, bytes, size: cell_size, start: u64(lo), end: u64(hi) }
+    .Some(assemble(&payloads, size, align, .Some(niche), .Cell(tag, .Direct), variants))
+
+## An enum's [`Flat`] from its payloads at their places: its values, one
+## per distinct leaf of the cell and the payloads, in offset order.
+fn assemble(
+    payloads: &List[(Mem, List[Part])],
+    size: u32,
+    align: u32,
+    niche: Niche?,
+    say: Say,
+    variants: &List[List[Mem]],
+) -> Flat:
+    let mut values: List[Leaf] = []
+    match &say:
+        .Cell(cell, _) =>
+            values.push(cell)
+        _ => pass
+    for p in payloads:
+        for l in &p._0.leaves:
+            values.push(*l)
+    values.sort_by_key(fn(l): l.key())
+    values.dedup()
+    let mut index: Map[Leaf, u32] = Map::new()
+    for k in 0..values.len():
+        _ := index.insert(values[k], u32(k))
+    let mut positions: List[List[List[u32]]] = List::with_capacity(payloads.len())
+    let mut offsets: List[List[u32]] = List::with_capacity(payloads.len())
+    for p in payloads:
+        let mut fields: List[List[u32]] = []
+        for part in &p._1:
+            fields.push([for i in part.first..part.first + part.count => *index.get(&p._0.leaves[i]).unwrap()])
+        positions.push(fields)
+        offsets.push([for part in &p._1 => part.offset])
+    disc := match &say:
+        .One(k) => Disc.One(k)
+        .Cell(leaf, enc) => Disc.Cell(Discr { leaf, value: *index.get(&leaf).unwrap(), enc })
+    let mut all_uninhabited = true
+    for fs in variants:
+        if !uninhabited(fs):
+            all_uninhabited = false
+    let kept: Niche? = match niche:
+        .Some(n) => if n.available() > 0: .Some(n) else: .None
+        .None => .None
+    Flat {
+        mem: Mem { size, align, leaves: values, niche: kept, uninhabited: all_uninhabited },
+        disc,
+        positions,
+        offsets,
+    }
+
+## The view text of type `t`'s layout: what `hd_layout::replay` prints for
+## it, one line per fact, each after `name`: its values and an enum's
+## flat layout only where `shown` says the link asked for them (the
+## references among its values with its values), as a type
+## past [`INDIRECT`] values has a layout but never its leaves.
+pub fn text(cx: &mut Cx, t: u32, name: string, shown: u8) -> string:
+    let mut out: List[string] = []
+    if shown & SHOWN_MEM != 0:
+        match cx.mem(t):
+            .Some(m) => out.push("$name mem ${mem_text(&m)}\n")
+            .None => out.push("$name mem error\n")
+    match cx.layout(t):
+        .Some(l) =>
+            repr := match &l.repr:
+                .Scalars => "scalars"
+                .Memory => "memory"
+                .Vector(s) => "vector(${PRIM_DEBUG[usize(s.lane)]},${s.lanes},${bit(s.mask)})"
+            fields := match &l.fields:
+                .Some(offs) => nested_u32(offs)
+                .None => "primitive"
+            out.push("$name layout ${l.size} ${l.align} scalars=${l.scalars} repr=$repr contains=${bit(l.contains_memory)} fields=$fields ${niche_text(&l.niche)} uninhabited=${bit(l.uninhabited)}\n")
+        .None => out.push("$name layout error\n")
+    flat := if shown & SHOWN_FLAT != 0: cx.flat(t) else: .Some(.None)
+    match flat:
+        .Some(.Some(f)) =>
+            disc := match &f.disc:
+                .One(k) => "one($k)"
+                .Cell(d) => "cell(${discr_text(&d)})"
+            positions := "[" + [for v in &f.positions => "[" + [for fs in v => nested_u32(fs)].join(",") + "]"].join(",") + "]"
+            offsets := "[" + [for v in &f.offsets => nested_u32(v)].join(",") + "]"
+            out.push("$name flat $disc positions=$positions offsets=$offsets ${mem_text(&f.mem)}\n")
+        .Some(.None) => pass
+        .None => out.push("$name flat error\n")
+    tracked := cx.holds(t, TRACKED)
+    counted := cx.holds(t, COUNTED)
+    local := cx.holds(t, LOCAL)
+    thin := cx.holds(t, THIN)
+    drop := cx.holds_drop(t)
+    out.push("$name facts tracked=${bit(tracked)} counted=${bit(counted)} local=${bit(local)} thin=${bit(thin)} drop=${bit(drop)}\n")
+    if shown & SHOWN_MEM != 0:
+        refs := [for r in &cx.ref_leaves(t) => ref_text(r)].join(" ")
+        out.push("$name refs $refs\n")
+    out.join("")
+
+
+fn bit(b: bool) -> string:
+    if b: "1" else: "0"
+
+fn nested_u32(items: &List[u32]) -> string:
+    "[" + [for x in items => "$x"].join(",") + "]"
+
+fn leaf_text(l: &Leaf) -> string:
+    sign := if l.signed: "s" else: "u"
+    "${l.offset}:${VAL_NAMES[usize(l.val)]}:${l.bytes}$sign"
+
+fn niche_text(n: &(Niche?)) -> string:
+    match n:
+        .Some(n) => "niche=${n.offset}:${n.bytes}:${n.size}/${n.start}..=${n.end}"
+        .None => "niche=-"
+
+fn mem_text(m: &Mem) -> string:
+    leaves := [for l in &m.leaves => leaf_text(l)].join(" ")
+    "${m.size} ${m.align} [$leaves] ${niche_text(&m.niche)} uninhabited=${bit(m.uninhabited)}"
+
+fn enc_text(e: &Enc) -> string:
+    match e:
+        .Direct => "direct"
+        .Niche(untagged, first, last, start, bytes) => "niche($untagged,$first,$last,$start,$bytes)"
+
+fn discr_text(d: &Discr) -> string:
+    "${leaf_text(&d.leaf)} #${d.value} ${enc_text(&d.enc)}"
+
+fn ref_text(r: &RefLeaf) -> string:
+    guards := [for g in &r.guards => "${discr_text(&g._0)}=${g._1}/${g._2}"].join(",")
+    counted := if r.counted: "c" else: "l"
+    "${r.value}:$counted:[$guards]"

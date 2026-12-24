@@ -1399,7 +1399,9 @@ impl Build {
         if self.program {
             Goal::Program { entry: module }
         } else {
-            Goal::Fixture { module }
+            Goal::Fixture {
+                modules: vec![module],
+            }
         }
     }
 

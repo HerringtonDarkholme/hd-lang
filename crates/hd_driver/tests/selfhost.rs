@@ -12,7 +12,14 @@
 //! cargo test -p hd_driver --features wasmtime --test selfhost
 //! cargo test -p hd_driver --features wasmtime --test selfhost -- --report
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --features wasmtime --test selfhost
+//! HD_SELFHOST_STAGES=emit cargo test -p hd_driver --features wasmtime --test selfhost
+//! HD_SELFHOST_EMIT=all cargo test -p hd_driver --features wasmtime --test selfhost
 //! ```
+//!
+//! The emit stage links its corpus files, which takes about 1 s per batch
+//! per target. By default it links every [`EMIT_STRIDE`]th file, a fixed
+//! sample across every corpus area. `HD_SELFHOST_EMIT=all`, or an
+//! `HD_STAGE_ONLY` filter, links every file it names.
 //!
 //! Each stage executable is built once, in release for Wasmtime, and
 //! written as a `.cwasm` native image, as `hd build --release` writes one.
@@ -70,6 +77,11 @@ enum Input {
     /// ([`interface_inputs`]): the check stage's input until the
     /// self-hosted resolve stage writes them (#3384).
     Interfaces,
+    /// What a fixture link of a batch of corpus files laid out, with
+    /// what it read of the program ([`emit_inputs`]), on each target:
+    /// the emit stage's input until the self-hosted front end writes its
+    /// lowered TIR (#3384).
+    Links,
 }
 
 const STAGES: &[Stage] = &[
@@ -84,6 +96,12 @@ const STAGES: &[Stage] = &[
         entry: "bin.check",
         views: &["types", "unify"],
         input: Input::Interfaces,
+    },
+    Stage {
+        name: "emit",
+        entry: "bin.emit",
+        views: &["layout"],
+        input: Input::Links,
     },
 ];
 
@@ -137,10 +155,17 @@ fn main() {
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
     let mut wasm_size = 0;
-    for stage in STAGES {
+    // `HD_SELFHOST_STAGES=emit` runs the named stages alone.
+    let stages = std::env::var("HD_SELFHOST_STAGES").ok();
+    let picked = |name: &str| {
+        stages
+            .as_deref()
+            .is_none_or(|s| s.split(',').any(|n| n == name))
+    };
+    for stage in STAGES.iter().filter(|s| picked(s.name)) {
         let inputs = match stage.input {
             Input::Source => &files[..],
-            Input::Interfaces => &files[..corpus_files],
+            Input::Interfaces | Input::Links => &files[..corpus_files],
         };
         let outcome = run_stage(&root, stage, inputs, &known);
         print!("{}", outcome.report);
@@ -470,6 +495,14 @@ fn run_stage(
                 .join()
                 .expect("the interface builds")
         }),
+        Input::Links => std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(hd_sched::pool::WORKER_STACK)
+                .spawn_scoped(scope, || emit_inputs(root, files))
+                .expect("the link builds' thread")
+                .join()
+                .expect("the link builds")
+        }),
     };
     let prepared = started.elapsed();
     let mut args = vec!["--batch".to_owned()];
@@ -495,7 +528,7 @@ fn run_stage(
         let bytes = std::fs::read(path).expect("a stage input");
         let text = match stage.input {
             Input::Source => String::from_utf8(bytes.clone()).ok(),
-            Input::Interfaces => None,
+            Input::Interfaces | Input::Links => None,
         };
         for view in stage.views {
             let (name, status, hd_text) = records
@@ -519,6 +552,7 @@ fn run_stage(
             let rust = match stage.input {
                 Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                 Input::Interfaces => Some(check_view(view, &bytes)),
+                Input::Links => hd_layout::replay::view(&bytes),
             };
             // The Rust tables must read back to the bytes they were read
             // from, or both stages could agree on a lossy round trip.
@@ -1068,6 +1102,155 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     inputs
 }
 
+/// The emit stage's inputs: per batch of [`BATCH`] corpus files, the
+/// layouts one fixture link of the batch laid out, with the program's
+/// answers it read (`hd_layout::replay`), on Wasm32 and on Wasm64. Each
+/// file is one module of the batch's package, `app.f<k>`, and every
+/// module's definitions are roots of the link (`Goal::Fixture`). A file
+/// that does not build leaves its batch: the build's error diagnostics
+/// name it, and the batch builds again without it.
+///
+/// Cost: per target, one fixture build per batch over one store and one
+/// [`Reuse`], plus one per round that drops files with errors; a batch
+/// whose error names no file is split in two, so a file that fails alone
+/// costs O(log batch) builds.
+///
+/// [`Reuse`]: hd_driver::Reuse
+/// The conformance cases the suite links, by path under
+/// `spec/conformance/`: the `runtime` phase of `cases.tsv`. A `parse` or
+/// `type` case is only checked there, so the emit stage leaves it out too.
+/// gap: #3394, a by-value type of N bytes costs O(N) compile memory, so
+/// the `type accept` case at `types.limit.value-size` cannot be linked.
+fn conformance_linked(root: &Path) -> BTreeSet<String> {
+    let table =
+        std::fs::read_to_string(root.join("spec/conformance/cases.tsv")).expect("cases.tsv");
+    (table.lines().skip(1))
+        .filter_map(|line| {
+            let mut cols = line.split('\t');
+            let path = cols.next()?;
+            (cols.next()? == "runtime").then(|| path.to_owned())
+        })
+        .collect()
+}
+
+fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
+    let dir = scratch(root).join("selfhost-emit");
+    std::fs::create_dir_all(&dir).expect("the emit input directory");
+    let linked = conformance_linked(root);
+    let whole = std::env::var("HD_SELFHOST_EMIT").is_ok_and(|v| v == "all")
+        || std::env::var_os("HD_STAGE_ONLY").is_some();
+    let stride = if whole { 1 } else { EMIT_STRIDE };
+    let own: Vec<(usize, String)> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !f.starts_with("lib/std/"))
+        .filter(|(_, f)| {
+            f.strip_prefix("spec/conformance/")
+                .is_none_or(|c| linked.contains(c))
+        })
+        .enumerate()
+        .filter(|(n, _)| stride == 1 || n % stride == 0)
+        .map(|(_, kf)| kf)
+        .filter_map(|(k, f)| Some((k, std::fs::read_to_string(root.join(f)).ok()?)))
+        .collect();
+    hd_layout::replay::record_links(true);
+    let mut inputs = Vec::new();
+    for target in [hd_driver::WasmTarget::Wasm32, hd_driver::WasmTarget::Wasm64] {
+        let name = match target {
+            hd_driver::WasmTarget::Wasm32 => "wasm32",
+            hd_driver::WasmTarget::Wasm64 => "wasm64",
+        };
+        let store = hd_cache::MemoryStore::default();
+        let reuse = hd_driver::Reuse::default();
+        let mut pending: Vec<Vec<&(usize, String)>> = own
+            .chunks(emit_batch())
+            .map(|c| c.iter().collect())
+            .collect();
+        let mut batch = 0;
+        while let Some(chunk) = pending.pop() {
+            match fixture_link(&store, &reuse, target, &chunk) {
+                Linked::Recorded(bytes) => {
+                    let path = dir.join(format!("{name}-{batch}.bin"));
+                    std::fs::write(&path, &bytes).expect("write an emit input");
+                    inputs.push((format!("emit batch {batch} {name}"), path));
+                    batch += 1;
+                }
+                Linked::Drop(bad) => {
+                    let kept: Vec<_> = (chunk.into_iter())
+                        .filter(|(k, _)| !bad.contains(k))
+                        .collect();
+                    if !kept.is_empty() {
+                        pending.push(kept);
+                    }
+                }
+                Linked::Split if chunk.len() > 1 => {
+                    let (a, b) = chunk.split_at(chunk.len() / 2);
+                    pending.push(b.to_vec());
+                    pending.push(a.to_vec());
+                }
+                Linked::Split => {}
+            }
+        }
+    }
+    hd_layout::replay::record_links(false);
+    drop(hd_layout::replay::take_recorded());
+    inputs
+}
+
+/// What one fixture build of a batch gave ([`fixture_link`]).
+enum Linked {
+    /// The link's recording.
+    Recorded(Vec<u8>),
+    /// The files whose errors stopped the build.
+    Drop(BTreeSet<usize>),
+    /// An error that names no file of the batch.
+    Split,
+}
+
+/// One fixture build of `chunk`, each file the module `f<k>`.
+fn fixture_link(
+    store: &hd_cache::MemoryStore,
+    reuse: &hd_driver::Reuse,
+    target: hd_driver::WasmTarget,
+    chunk: &[&(usize, String)],
+) -> Linked {
+    let mut sources = hd_project::MemorySources::default();
+    sources.insert("main.hd", "");
+    for (k, text) in chunk {
+        sources.insert(&format!("f{k}.hd"), text);
+    }
+    let host = hd_testkit::serial_host(&sources, store);
+    let packages = hd_driver::Packages {
+        reuse: Some(reuse),
+        wasm_target: target,
+        ..hd_driver::Packages::default()
+    };
+    let goal = hd_driver::Goal::Fixture {
+        modules: chunk.iter().map(|(k, _)| format!("f{k}")).collect(),
+    };
+    let out = hd_driver::build_packages(&host, "app", &packages, &goal);
+    let mut recorded = hd_layout::replay::take_recorded();
+    if out.wasm.is_some()
+        && let Some(bytes) = recorded.pop()
+    {
+        return Linked::Recorded(bytes);
+    }
+    let d = &out.diags;
+    let bad: BTreeSet<usize> = (0..d.severity.len())
+        .filter(|&i| d.severity[i] == hd_diag::Severity::Error)
+        .filter_map(|i| out.files.get(d.primary[i].file.idx()))
+        .filter_map(|f| {
+            let name = f.rsplit('/').next()?;
+            name.strip_prefix('f')?.strip_suffix(".hd")?.parse().ok()
+        })
+        .collect();
+    if bad.is_empty() {
+        Linked::Split
+    } else {
+        Linked::Drop(bad)
+    }
+}
+
 /// One body's recorded unifier calls ([`hd_types::replay`]): its name,
 /// `PATH KIND`, and its recording.
 type Recorded = (String, Vec<u8>);
@@ -1098,6 +1281,19 @@ type Unit = (String, std::sync::Arc<[u8]>);
 /// under a fifth of the total, and a batch stays small enough that one
 /// file's impls rarely meet another's.
 const BATCH: usize = 64;
+
+/// The emit stage's default sample: every 16th file it would link, so
+/// a default run links about 9 batches per target in place of 138.
+const EMIT_STRIDE: usize = 16;
+
+/// The emit stage's batch size: [`BATCH`], or `HD_SELFHOST_BATCH` to
+/// measure a smaller one.
+fn emit_batch() -> usize {
+    std::env::var("HD_SELFHOST_BATCH")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(BATCH)
+}
 
 /// The Rust rendering of a check-stage view of one bundle
 /// ([`interface_inputs`]).

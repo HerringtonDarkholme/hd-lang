@@ -11,7 +11,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
     let store = crate::warm_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let goal = Goal::Fixture {
-        module: "main".into(),
+        modules: vec!["main".into()],
     };
     let mut by_level = [None, None];
     for target in [EngineTarget::V8, EngineTarget::Wasmtime] {
