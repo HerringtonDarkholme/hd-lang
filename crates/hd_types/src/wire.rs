@@ -903,6 +903,15 @@ impl Tables {
             .get(row as usize)
             .map(|p| DefId::from_raw(p.raw()))
     }
+    /// [`Self::def`] of a row that may name nothing, as a name its header
+    /// could not resolve: [`DefId::NONE`] then.
+    #[must_use]
+    pub fn def_or_none(&self, row: u32) -> Option<DefId> {
+        if row == NONE {
+            return Some(DefId::NONE);
+        }
+        self.def(row)
+    }
     #[must_use]
     pub fn ty(&self, row: u32) -> Option<Ty> {
         self.rows.get(row as usize).map(|&x| Ty(x))

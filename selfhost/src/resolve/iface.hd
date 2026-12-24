@@ -263,7 +263,8 @@ fn encode_paths(w: &mut Writer, paths: &List[string]) -> void:
         w.str(*p)
 
 ## Documentation is an auxiliary section: never part of a hash.
-fn encode_docs(items: &List[*Item]) -> List[u8]:
+## The documentation of `items`, in their order (`encode_docs`).
+pub fn encode_docs(items: &List[*Item]) -> List[u8]:
     let mut w = writer()
     w.len(items.len())
     for it in items:

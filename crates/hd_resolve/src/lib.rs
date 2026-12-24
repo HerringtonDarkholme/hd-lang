@@ -25,6 +25,7 @@ pub mod known;
 pub mod literal;
 mod locals;
 pub mod lower;
+pub mod module_wire;
 pub mod seed;
 pub mod variance;
 pub mod view;
