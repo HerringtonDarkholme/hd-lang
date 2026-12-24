@@ -125,6 +125,8 @@ pub enum Task:
     Decided
     ## Case `k` of a switch no branch answers, and the cases after it.
     Case(i: u32, k: u32)
+    ## The end of a cleanup suite, a forbidden context.
+    Allow
 
 ## The emitter of one link, and the state of the function being emitted.
 pub struct Em:
@@ -744,6 +746,7 @@ impl Em:
                     self.code.op(op.UNREACHABLE)
                 .Else => self.code.op(op.ELSE)
                 .Close => self.close()
+                .Allow => self.forbid_by(0xFFFF_FFFF)
                 .Known(to, value) =>
                     self.code.i32(value)
                     self.code.set(to)
@@ -752,6 +755,13 @@ impl Em:
                     self.close()
                     self.close()
         .Ok(())
+
+    ## Moves the count of forbidden contexts the code runs in by `by`, modulo 2^32.
+    fn forbid_by(&mut self, by: u32) -> void:
+        self.code.global_get(.Forbid)
+        self.code.i32(by)
+        self.code.op(op.I32_ADD)
+        self.code.global_set(.Forbid)
 
     fn block(&mut self, blk: u32, dest: u32) -> void:
         labelled := self.labelled.contains_key(&blk)
@@ -882,6 +892,12 @@ impl Em:
             self.code.block(op.BLOCK)
             self.open(.Plain)
             self.work.push(.Close)
+            # A cleanup suite is a forbidden context
+            # (`req.drive.block-on.indirect`). One that holds a bang call is
+            # shielded instead, and that call is refused where it is lowered.
+            if w == NONE:
+                self.forbid_by(1)
+                self.work.push(.Allow)
             self.enter(a, i)
             return .Ok(())
         if t == tag.BREAK:
