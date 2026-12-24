@@ -7,15 +7,18 @@
 ##   by depth, with its own tokens; then each diagnostic's line and code.
 ## - `lexed`: every column of the lexer's [`TokenBuf`] and every
 ##   diagnostic with its fixes, one record per line.
+## - `skim`: the header skeleton (`hd_syntax::skim`), its hashes, code
+##   lines, bodies and `use` lines; the harness renders the Rust side.
 use pkg.syntax.lexer.{Lexed, NONE, lex}
 use pkg.syntax.token.NAMES
 use pkg.syntax.kind.KIND_NAMES
 use pkg.syntax.parser.{Parse, parse_lexed}
+use pkg.syntax.skim.{render, skim_lexed}
 
 ## The names of the views this stage prints, in the order a batch prints
 ## them for each file.
 pub fn names() -> List[string]:
-    ["tokens", "tree", "lexed"]
+    ["tokens", "tree", "lexed", "skim"]
 
 ## The text of each view of [`names`] for one file's bytes, or `.None` for
 ## a view the port cannot render yet. The file is lexed once.
@@ -23,8 +26,9 @@ pub fn render_all(source: List[u8]) -> List[string?]:
     lexed := lex(source)
     token_view := tokens(&lexed)
     lexed_view := columns(&lexed)
+    skim_view := render(&skim_lexed(&lexed))
     parsed := parse_lexed(lexed)
-    [.Some(token_view), .Some(tree(&parsed)), .Some(lexed_view)]
+    [.Some(token_view), .Some(tree(&parsed)), .Some(lexed_view), .Some(skim_view)]
 
 fn tokens(lexed: &Lexed) -> string:
     t := &lexed.tokens

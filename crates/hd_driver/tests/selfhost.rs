@@ -45,7 +45,7 @@ struct Stage {
 const STAGES: &[Stage] = &[Stage {
     name: "syntax",
     entry: "bin.syntax",
-    views: &["tokens", "tree", "lexed"],
+    views: &["tokens", "tree", "lexed", "skim"],
 }];
 
 /// The directories whose `.hd` files are the corpus, below the checkout.
@@ -447,9 +447,7 @@ fn run_stage(
                 ),
             }
             let started = Instant::now();
-            let rust = text
-                .as_deref()
-                .and_then(|t| hd_testkit::stages::whole_view(view, t));
+            let rust = text.as_deref().and_then(|t| rust_view(view, t));
             count.rust += started.elapsed();
             count.compared += 1;
             let row = known.get(&(file.clone(), (*view).to_owned()));
@@ -657,6 +655,42 @@ fn lexer_times(root: &Path, files: &[String]) -> String {
         );
     }
     out
+}
+
+/// The Rust stage's rendering of `view` for a whole file: the stage
+/// views of `hd_testkit::stages::whole_view`, and `skim`, the header
+/// skeleton (`hd_syntax::skim`) one fact a line, as
+/// `selfhost/src/syntax/skim.hd` renders it.
+fn rust_view(view: &str, text: &str) -> Option<String> {
+    if view != "skim" {
+        return hd_testkit::stages::whole_view(view, text);
+    }
+    let skim = hd_syntax::skim(text.as_bytes());
+    let mut out = String::new();
+    let _ = writeln!(out, "source_hash {:032x}", skim.source_hash.0);
+    let _ = writeln!(out, "api_text_hash {:032x}", skim.api_text_hash.0);
+    let _ = writeln!(out, "template_text_hash {:032x}", skim.template_text_hash.0);
+    let _ = writeln!(out, "token_hash {:032x}", skim.token_hash.0);
+    let _ = writeln!(out, "broken {}", skim.broken);
+    out.push_str("code_lines");
+    for start in &skim.code_lines {
+        let _ = write!(out, " {start}");
+    }
+    out.push('\n');
+    for body in &skim.bodies {
+        let _ = writeln!(
+            out,
+            "body {} {} {} {} {:?}",
+            body.header_start, body.body_start, body.body_end, body.header_indent, body.kind
+        );
+    }
+    for (lo, hi) in &skim.uses {
+        let _ = writeln!(out, "use {lo} {hi}");
+    }
+    for (lo, hi) in &skim.test_uses {
+        let _ = writeln!(out, "test_use {lo} {hi}");
+    }
+    Some(out)
 }
 
 /// The stage's executable, built as `hd build --release` builds it for

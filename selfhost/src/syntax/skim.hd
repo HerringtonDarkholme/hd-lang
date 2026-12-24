@@ -1,0 +1,669 @@
+## The header skeleton of a file, as `hd_syntax::skim` computes it: the
+## suite bodies, the `use` lines, the code lines, and the hashes the
+## incremental driver keys its caches on (the source, the API text, the
+## text a template's check reads, and the code lines' contents).
+##
+## Every pass is one walk over the tokens, the lines or the bodies, in
+## order: O(tokens + lines) a file. Where the Rust stage finds a body's
+## end by scanning the logical lines after its header, O(lines x depth),
+## this port finds every end in one backward pass with a stack of open
+## indents (the "next smaller element" walk), O(lines).
+
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.syntax.lexer.{Lexed, NONE, PLAIN, TokenBuf}
+use pkg.syntax.token.{
+    AT,
+    ARROW,
+    COLON,
+    DOLLAR,
+    ERROR,
+    FAT_ARROW,
+    IDENT,
+    KW_ELSE,
+    KW_ENUM,
+    KW_FN,
+    KW_FOR,
+    KW_IF,
+    KW_IMPL,
+    KW_MATCH,
+    KW_PUB,
+    KW_SELF_VALUE,
+    KW_STRUCT,
+    KW_TESTS,
+    KW_TRAIT,
+    KW_TYPE,
+    KW_WHILE,
+    L_BRACE,
+    R_BRACE,
+}
+use pkg.syntax.layout.{closes, opens}
+
+## A header's kind, as `HeaderKind`.
+pub let FUNCTION: u8 = 0
+pub let STRUCT: u8 = 1
+pub let ENUM: u8 = 2
+pub let TRAIT: u8 = 3
+pub let IMPL: u8 = 4
+pub let TYPE: u8 = 5
+pub let TESTS: u8 = 6
+pub let CONTROL: u8 = 7
+pub let OTHER: u8 = 8
+
+## The `HeaderKind` Debug names, by kind.
+pub let HEADER_NAMES: List[string] = [
+    "Function", "Struct", "Enum", "Trait", "Impl", "Type", "Tests", "Control", "Other",
+]
+
+## A suite's header and body, as byte offsets.
+pub struct BodyRange:
+    pub header_start: u32
+    pub body_start: u32
+    pub body_end: u32
+    pub header_indent: u16
+    pub kind: u8
+
+## What `skim` reports of a file.
+pub struct HeaderSkeleton:
+    pub source_hash: Hash128
+    pub api_text_hash: Hash128
+    pub template_text_hash: Hash128
+    pub token_hash: Hash128
+    ## The start of each code line, in order.
+    pub code_lines: List[u32]
+    pub bodies: List[BodyRange]
+    ## Each `use` line outside the `tests:` blocks, as a byte range.
+    pub uses: List[(u32, u32)]
+    ## Each `use` line inside a `tests:` block.
+    pub test_uses: List[(u32, u32)]
+    pub broken: bool
+
+# A logical line: its physical line, first token and last token.
+struct Logical:
+    line: usize
+    first: usize
+    last: usize
+
+## The skeleton of `lexed`, a file's tokens.
+pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
+    source := &lexed.source
+    tokens := &lexed.tokens
+    if (
+        tokens.len() == 0
+        && lexed.diagnostics.len() == 1
+        && lexed.diagnostics[0].message == "source text is not valid UTF-8"
+    ):
+        zero := Hash128 { lo: 0, hi: 0 }
+        return HeaderSkeleton {
+            source_hash: zero,
+            api_text_hash: zero,
+            template_text_hash: zero,
+            token_hash: zero,
+            code_lines: [],
+            bodies: [],
+            uses: [],
+            test_uses: [],
+            broken: true,
+        }
+    logical := logical_lines(tokens)
+    bodies := body_ranges(source, tokens, &logical)
+    let (uses, test_uses) = split_test_uses(use_ranges(source, tokens), &bodies)
+    api := api_hash(source, tokens, &bodies, &logical)
+    template := template_text_hash(source, tokens, &bodies, &logical)
+    lines := code_lines(tokens)
+    let mut content: List[u8] = List::with_capacity(source.len() + lines.len())
+    let mut starts: List[u32] = List::with_capacity(lines.len())
+    for pair in &lines:
+        let (start, end) = *pair
+        starts.push(start)
+        for k in usize(start)..usize(end):
+            content.push(source[k])
+        # Never a byte of UTF-8 text.
+        content.push(0xff)
+    endings := crlf_lines(source, tokens)
+    if endings.len() > 0:
+        content.push(0xfe)
+        for b in &endings:
+            content.push(*b)
+    HeaderSkeleton {
+        source_hash: xxh3_128(source),
+        api_text_hash: with_endings(api, &endings),
+        template_text_hash: with_endings(template, &endings),
+        token_hash: xxh3_128(&content),
+        code_lines: starts,
+        bodies,
+        uses,
+        test_uses,
+        broken: lexed.diagnostics.len() > 0,
+    }
+
+# A hash that keys diagnostics covers the line-ending form too: the
+# hash's 16 little-endian bytes, then the CRLF line list.
+fn with_endings(hash: Hash128, endings: &List[u8]) -> Hash128:
+    if endings.len() == 0:
+        return hash
+    let mut bytes: List[u8] = List::with_capacity(16 + endings.len())
+    push_le64(&mut bytes, hash.lo)
+    push_le64(&mut bytes, hash.hi)
+    for b in endings:
+        bytes.push(*b)
+    xxh3_128(&bytes)
+
+fn push_le64(bytes: &mut List[u8], value: u64) -> void:
+    for k in 0..8:
+        bytes.push(u8((value >> u64(8 * k)) & 0xFF))
+
+# The words `use` and `by`, as bytes.
+let USE_WORD: List[u8] = [0x75, 0x73, 0x65]
+let BY_WORD: List[u8] = [0x62, 0x79]
+
+# Whether `source[start..end]` is the word `bytes`.
+fn word_is(source: &List[u8], start: u32, end: u32, bytes: &List[u8]) -> bool:
+    if usize(end - start) != bytes.len():
+        return false
+    for k in 0..bytes.len():
+        if source[usize(start) + k] != bytes[k]:
+            return false
+    true
+
+# The logical lines (`lex.line.logical`): each line whose first token is
+# outside brackets, with the lines inside brackets that it continues.
+fn logical_lines(tokens: &TokenBuf) -> List[Logical]:
+    let mut out: List[Logical] = []
+    let depth: u32 = 0
+    let line: usize = 0
+    for index in 0..tokens.len():
+        if depth == 0 && (index == 0 || tokens.is_line_first(index)):
+            start := tokens.start[index]
+            while line + 1 < tokens.line_start.len() && tokens.line_start[line + 1] <= start:
+                line += 1
+            out.push(Logical { line, first: index, last: index })
+        else if out.len() > 0:
+            last := out.len() - 1
+            out[last].last = index
+        kind := tokens.kind[index]
+        if opens(kind):
+            depth += 1
+        else if closes(kind) && depth > 0:
+            depth -= 1
+    out
+
+fn can_open_suite(kind: u8) -> bool:
+    (
+        kind == KW_FN
+        || kind == KW_STRUCT
+        || kind == KW_ENUM
+        || kind == KW_TRAIT
+        || kind == KW_IMPL
+        || kind == KW_TESTS
+        || kind == KW_IF
+        || kind == KW_FOR
+        || kind == KW_WHILE
+        || kind == KW_MATCH
+        || kind == KW_ELSE
+        || kind == FAT_ARROW
+    )
+
+fn header_kind(kind: u8) -> u8:
+    if kind == KW_FN:
+        return FUNCTION
+    if kind == KW_STRUCT:
+        return STRUCT
+    if kind == KW_ENUM:
+        return ENUM
+    if kind == KW_TRAIT:
+        return TRAIT
+    if kind == KW_IMPL:
+        return IMPL
+    if kind == KW_TYPE:
+        return TYPE
+    if kind == KW_TESTS:
+        return TESTS
+    if kind == KW_IF || kind == KW_FOR || kind == KW_WHILE || kind == KW_MATCH || kind == KW_ELSE:
+        return CONTROL
+    OTHER
+
+# For each logical line, the index of the first later logical line
+# indented no deeper, or the count for none: one backward pass with a
+# stack of lines whose indents rise toward the top.
+fn next_outdent(tokens: &TokenBuf, logical: &List[Logical]) -> List[usize]:
+    count := logical.len()
+    let mut out = List::filled(count, count)
+    let mut stack: List[usize] = []
+    let n = count
+    while n > 0:
+        n -= 1
+        indent := tokens.line_indent[logical[n].line]
+        while stack.len() > 0 && tokens.line_indent[logical[stack[stack.len() - 1]].line] > indent:
+            _ := stack.pop()
+        if stack.len() > 0:
+            out[n] = stack[stack.len() - 1]
+        stack.push(n)
+    out
+
+fn body_ranges(source: &List[u8], tokens: &TokenBuf, logical: &List[Logical]) -> List[BodyRange]:
+    let mut ranges: List[BodyRange] = []
+    outdent := next_outdent(tokens, logical)
+    for n in 0..logical.len():
+        line := logical[n].line
+        first := logical[n].first
+        last := logical[n].last
+        # The suite's colon: the last one outside the line's brackets.
+        let depth: u32 = 0
+        let colon = NONE
+        for index in first..last + 1:
+            kind := tokens.kind[index]
+            if opens(kind):
+                depth += 1
+            else if closes(kind):
+                if depth > 0:
+                    depth -= 1
+            else if kind == COLON && depth == 0:
+                colon = u32(index)
+        if colon == NONE:
+            continue
+        colon_at := usize(colon)
+        let opener = false
+        let head = ERROR
+        let head_found = false
+        for index in first..colon_at + 1:
+            kind := tokens.kind[index]
+            if can_open_suite(kind):
+                opener = true
+            if !head_found && kind != KW_PUB:
+                head = kind
+                head_found = true
+        if !opener:
+            continue
+        indent := tokens.line_indent[line]
+        header_start := tokens.line_start[line]
+        kind := header_kind(head)
+        if colon_at < last:
+            ranges.push(
+                BodyRange {
+                    header_start,
+                    body_start: tokens.start[colon_at + 1],
+                    body_end: tokens.end[last],
+                    header_indent: indent,
+                    kind,
+                },
+            )
+            continue
+        if n + 1 >= logical.len():
+            ranges.push(
+                BodyRange {
+                    header_start,
+                    body_start: tokens.end[colon_at],
+                    body_end: tokens.end[colon_at],
+                    header_indent: indent,
+                    kind,
+                },
+            )
+            continue
+        body_line := logical[n + 1].line
+        if tokens.line_indent[body_line] <= indent:
+            continue
+        end_line := outdent[n]
+        body_end := if end_line < logical.len():
+            tokens.line_start[logical[end_line].line]
+        else:
+            u32(source.len())
+        ranges.push(
+            BodyRange {
+                header_start,
+                body_start: tokens.line_start[body_line],
+                body_end,
+                header_indent: indent,
+                kind,
+            },
+        )
+    ranges
+
+# For each line, the token after the last one that starts on it, as
+# `TokenBuf::line_token_ends`.
+fn line_token_ends(tokens: &TokenBuf) -> List[usize]:
+    count := tokens.line_tok.len()
+    let mut ends = List::filled(count, tokens.len())
+    let next = tokens.len()
+    let line = count
+    while line > 0:
+        line -= 1
+        ends[line] = next
+        if tokens.line_tok[line] != NONE:
+            next = usize(tokens.line_tok[line])
+    ends
+
+# The byte range of each `use` line, from its `use` to its last token. A
+# group the line opens and does not close runs to the next `}`; the
+# search for it only moves forward, so all of them cost O(tokens).
+fn use_ranges(source: &List[u8], tokens: &TokenBuf) -> List[(u32, u32)]:
+    let mut result: List[(u32, u32)] = []
+    line_end := line_token_ends(tokens)
+    let brace: usize = 0
+    for line in 0..line_end.len():
+        next := line_end[line]
+        if tokens.line_tok[line] == NONE:
+            continue
+        let at = usize(tokens.line_tok[line])
+        if tokens.kind[at] == KW_PUB:
+            at += 1
+        is_use := (
+            at + 1 < next
+            && tokens.kind[at] == IDENT
+            && word_is(source, tokens.start[at], tokens.end[at], &USE_WORD)
+            && (tokens.kind[at + 1] == IDENT || tokens.kind[at + 1] == KW_SELF_VALUE)
+        )
+        if !is_use:
+            continue
+        let open = false
+        let closed = false
+        for i in at..next:
+            if tokens.kind[i] == L_BRACE:
+                open = true
+            else if tokens.kind[i] == R_BRACE:
+                closed = true
+        let last = next - 1
+        if open && !closed:
+            if brace < next:
+                brace = next
+            while brace < tokens.len() && tokens.kind[brace] != R_BRACE:
+                brace += 1
+            last = if brace < tokens.len(): brace else: tokens.len() - 1
+        result.push((tokens.start[at], tokens.end[last]))
+    result
+
+# The `use` lines split into those outside every `tests:` block and those
+# inside one, by one merge of the two ordered lists.
+fn split_test_uses(
+    uses: List[(u32, u32)],
+    bodies: &List[BodyRange],
+) -> (List[(u32, u32)], List[(u32, u32)]):
+    let mut outside: List[(u32, u32)] = []
+    let mut inside: List[(u32, u32)] = []
+    let block: usize = 0
+    let reach: u32 = 0
+    for span in uses:
+        let (lo, _) = span
+        while (
+            block < bodies.len()
+            && (bodies[block].kind != TESTS || bodies[block].body_start <= lo)
+        ):
+            if bodies[block].kind == TESTS && bodies[block].body_end > reach:
+                reach = bodies[block].body_end
+            block += 1
+        if lo < reach:
+            inside.push(span)
+        else:
+            outside.push(span)
+    (outside, inside)
+
+# The code lines: each line on which a token or a documentation comment
+# starts, as (line start, content end).
+fn code_lines(tokens: &TokenBuf) -> List[(u32, u32)]:
+    ends := line_token_ends(tokens)
+    let mut out: List[(u32, u32)] = []
+    let doc: usize = 0
+    comments := tokens.com_kind.len()
+    while doc < comments && tokens.com_kind[doc] == PLAIN:
+        doc += 1
+    for line in 0..tokens.line_start.len():
+        start := tokens.line_start[line]
+        next := if line + 1 < tokens.line_start.len(): tokens.line_start[line + 1] else: NONE
+        let end = NONE
+        if tokens.line_tok[line] != NONE:
+            first := usize(tokens.line_tok[line])
+            last := if ends[line] > first + 1: ends[line] else: first + 1
+            end = tokens.end[last - 1]
+        while doc < comments && tokens.com_start[doc] < next:
+            com_end := tokens.com_end[doc]
+            end = if end == NONE || com_end > end: com_end else: end
+            doc += 1
+            while doc < comments && tokens.com_kind[doc] == PLAIN:
+                doc += 1
+        if end != NONE:
+            out.push((start, end))
+    out
+
+# The indices of the lines that end in `\r\n`, as little-endian `u32`s.
+fn crlf_lines(source: &List[u8], tokens: &TokenBuf) -> List[u8]:
+    let mut out: List[u8] = []
+    for line in 1..tokens.line_start.len():
+        next := usize(tokens.line_start[line])
+        if next >= 2 && source[next - 2] == 0x0D && source[next - 1] == 0x0A:
+            ended := u32(line - 1)
+            for k in 0..4:
+                out.push(u8((ended >> u32(8 * k)) & 0xFF))
+    out
+
+# The starts of the lines that begin a `struct`, `enum`, `trait`, `impl`
+# or `type` declaration, in order.
+fn decl_line_starts(tokens: &TokenBuf) -> List[u32]:
+    let mut out: List[u32] = []
+    for first in &tokens.line_tok:
+        if *first == NONE:
+            continue
+        let i = usize(*first)
+        if tokens.kind[i] == KW_PUB:
+            i += 1
+        if i < tokens.len():
+            kind := tokens.kind[i]
+            if (
+                kind == KW_STRUCT
+                || kind == KW_ENUM
+                || kind == KW_TRAIT
+                || kind == KW_IMPL
+                || kind == KW_TYPE
+            ):
+                out.push(tokens.start[usize(*first)])
+    out
+
+# Whether `start..end` holds a line that declares a local item.
+fn declares_item(decls: &List[u32], start: u32, end: u32) -> bool:
+    i := decls.partition_point(fn(s): *s < start)
+    i < decls.len() && decls[i] < end
+
+# The api text hash: every token, with line and indent markers, except
+# function bodies, `tests:` blocks and top-level statements; a body or
+# statement that declares a local item stays.
+fn api_hash(
+    source: &List[u8],
+    tokens: &TokenBuf,
+    bodies: &List[BodyRange],
+    logical: &List[Logical],
+) -> Hash128:
+    decls := decl_line_starts(tokens)
+    let mut hidden: List[(u32, u32)] = []
+    for body in bodies:
+        hide := if body.kind == FUNCTION:
+            !declares_item(&decls, body.body_start, body.body_end)
+        else:
+            body.kind == TESTS
+        if hide:
+            hidden.push((body.body_start, body.body_end))
+    for span in top_level_statements(source, tokens, logical):
+        if !declares_item(&decls, span._0, span._1):
+            hidden.push(span)
+    text_hash(source, tokens, logical, hidden)
+
+# The hash of what a template's check of this module can read: as the
+# api text hash, but a function body stays unless its signature is
+# written in full and it lies outside every `by` implementation.
+fn template_text_hash(
+    source: &List[u8],
+    tokens: &TokenBuf,
+    bodies: &List[BodyRange],
+    logical: &List[Logical],
+) -> Hash128:
+    decls := decl_line_starts(tokens)
+    let mut by_impls: List[usize] = []
+    for k in 0..bodies.len():
+        if bodies[k].kind == IMPL && header_has_by(source, tokens, &bodies[k]):
+            by_impls.push(k)
+    let next: usize = 0
+    let reach: u32 = 0
+    let mut hidden: List[(u32, u32)] = []
+    for body in bodies:
+        let hide = false
+        if body.kind == FUNCTION:
+            if !declares_item(&decls, body.body_start, body.body_end):
+                while (
+                    next < by_impls.len()
+                    && bodies[by_impls[next]].header_start <= body.header_start
+                ):
+                    end := bodies[by_impls[next]].body_end
+                    if end > reach:
+                        reach = end
+                    next += 1
+                hide = !(body.body_end <= reach) && signature_written(tokens, body)
+        else:
+            hide = body.kind == TESTS
+        if hide:
+            hidden.push((body.body_start, body.body_end))
+    text_hash(source, tokens, logical, hidden)
+
+# The token range of a body's header.
+fn header_tokens(tokens: &TokenBuf, body: &BodyRange) -> (usize, usize):
+    first := tokens.start.partition_point(fn(s): *s < body.header_start)
+    last := tokens.start.partition_point(fn(s): *s < body.body_start)
+    (first, last)
+
+fn header_has_by(source: &List[u8], tokens: &TokenBuf, body: &BodyRange) -> bool:
+    let (first, last) = header_tokens(tokens, body)
+    for i in first..last:
+        if tokens.kind[i] == IDENT && word_is(source, tokens.start[i], tokens.end[i], &BY_WORD):
+            return true
+    false
+
+# Whether the function header writes what a caller sees: a result type,
+# and a row unless it is `pub`.
+fn signature_written(tokens: &TokenBuf, body: &BodyRange) -> bool:
+    let (first, last) = header_tokens(tokens, body)
+    let depth: i32 = 0
+    let result = false
+    let row = false
+    for i in first..last:
+        kind := tokens.kind[i]
+        if opens(kind):
+            depth += 1
+        else if closes(kind):
+            depth -= 1
+        else if depth == 0 && kind == ARROW:
+            result = true
+        else if depth == 0 && kind == DOLLAR:
+            row = true
+    public := first < tokens.len() && tokens.kind[first] == KW_PUB
+    result && (row || public)
+
+# The hash of the tokens, with a marker per logical line and per indent
+# change, without the tokens in each hidden byte range.
+fn text_hash(
+    source: &List[u8],
+    tokens: &TokenBuf,
+    logical: &List[Logical],
+    hidden_spans: List[(u32, u32)],
+) -> Hash128:
+    let mut hidden = hidden_spans
+    hidden.sort()
+    let mut bytes: List[u8] = List::with_capacity(source.len() + tokens.len())
+    let mut indents: List[u16] = [0]
+    let h: usize = 0
+    let l: usize = 0
+    for index in 0..tokens.len():
+        start := tokens.start[index]
+        let line = NONE
+        if l < logical.len() && logical[l].first == index:
+            line = u32(logical[l].line)
+            l += 1
+        while h < hidden.len() && start >= hidden[h]._1:
+            h += 1
+        if h < hidden.len() && start >= hidden[h]._0 && start < hidden[h]._1:
+            continue
+        if line != NONE:
+            bytes.push(0xf0)
+            indent := tokens.line_indent[usize(line)]
+            if indent > indents[indents.len() - 1]:
+                indents.push(indent)
+                bytes.push(0xf1)
+            else:
+                while indents[indents.len() - 1] > indent:
+                    _ := indents.pop()
+                    bytes.push(0xf2)
+        bytes.push(tokens.kind[index])
+        for k in usize(start)..usize(tokens.end[index]):
+            bytes.push(source[k])
+    xxh3_128(&bytes)
+
+# The top-level statements: each logical line at column 0 that starts no
+# declaration, `use` line, decorator or `tests:` block, through the lines
+# it indents.
+fn top_level_statements(
+    source: &List[u8],
+    tokens: &TokenBuf,
+    logical: &List[Logical],
+) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    let open = NONE
+    for entry in logical:
+        if tokens.line_indent[entry.line] != 0:
+            continue
+        start := tokens.start[entry.first]
+        if open != NONE:
+            out.push((open, start))
+            open = NONE
+        kind := tokens.kind[entry.first]
+        head := (
+            kind == KW_FN
+            || kind == KW_STRUCT
+            || kind == KW_ENUM
+            || kind == KW_TRAIT
+            || kind == KW_IMPL
+            || kind == KW_TYPE
+            || kind == KW_PUB
+            || kind == KW_TESTS
+            || kind == AT
+            || (kind == IDENT && word_is(source, start, tokens.end[entry.first], &USE_WORD))
+        )
+        if !head:
+            open = start
+    if open != NONE:
+        out.push((open, u32(source.len())))
+    out
+
+## The `skim` view: the skeleton as text, one fact a line.
+pub fn render(skeleton: &HeaderSkeleton) -> string:
+    let mut out = ""
+    out += "source_hash ${skeleton.source_hash.hex()}\n"
+    out += "api_text_hash ${skeleton.api_text_hash.hex()}\n"
+    out += "template_text_hash ${skeleton.template_text_hash.hex()}\n"
+    out += "token_hash ${skeleton.token_hash.hex()}\n"
+    out += "broken ${skeleton.broken}\n"
+    out += "code_lines"
+    for start in &skeleton.code_lines:
+        out += " $start"
+    out += "\n"
+    for body in &skeleton.bodies:
+        out += "body ${body.header_start} ${body.body_start} ${body.body_end} ${body.header_indent} ${HEADER_NAMES[usize(body.kind)]}\n"
+    for span in &skeleton.uses:
+        out += "use ${span._0} ${span._1}\n"
+    for span in &skeleton.test_uses:
+        out += "test_use ${span._0} ${span._1}\n"
+    out
+
+tests:
+    use pkg.syntax.lexer.lex
+
+    it("finds the bodies and splits the test uses"):
+        text := "use std.fs\n\nfn f() -> i32:\n    1\n\ntests:\n    use std.text\n    it(\"a\"):\n        pass\n"
+        skeleton := skim_lexed(&lex(text.to_utf8()))
+        assert_equal(skeleton.uses.len(), 1)
+        assert_equal(skeleton.test_uses.len(), 1)
+        # A trailing-block call such as `it(...):` opens no skimmed body.
+        assert_equal(skeleton.bodies.len(), 2)
+        assert_equal(skeleton.bodies[0].kind, FUNCTION)
+        assert_equal(skeleton.bodies[1].kind, TESTS)
+        assert_equal(skeleton.broken, false)
+
+    it("keeps the api hash over a function body edit"):
+        before := skim_lexed(&lex("pub fn f() -> i32:\n    1\n".to_utf8()))
+        after := skim_lexed(&lex("pub fn f() -> i32:\n    2\n".to_utf8()))
+        assert_equal(before.api_text_hash.hex(), after.api_text_hash.hex())
+        assert(before.token_hash.hex() != after.token_hash.hex())
