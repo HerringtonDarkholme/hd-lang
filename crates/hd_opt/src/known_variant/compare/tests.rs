@@ -74,7 +74,7 @@ fn body(fill: impl FnOnce(&mut TirBuilder, [LocalId; 3])) -> Body {
 /// body's size.
 fn folded(mut b: Body) -> (usize, usize, usize) {
     WORK.with(|w| w.set(0));
-    run(&mut b, &|_| true, &|_| None);
+    run(&mut b, &|_| true, &|_| None, hd_base::WasmTarget::Wasm32);
     let work = WORK.with(std::cell::Cell::get);
     let n = (0..b.len())
         .filter(|&i| b.tags[i] == Tag::Coerce && Ref(b.data[i][0]).as_inst().is_none())

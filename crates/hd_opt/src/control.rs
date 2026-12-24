@@ -21,8 +21,8 @@ mod values;
 
 /// Redirect only no-value void breaks through proven forwarding scopes.
 /// Runs on checked TIR; ownership/cancellation tables are not label-local.
-pub fn run(b: &mut Body) -> Result<bool, String> {
-    let merged = values::run(b)?;
+pub fn run(b: &mut Body, t: hd_base::WasmTarget) -> Result<bool, String> {
+    let merged = values::run(b, t)?;
     Ok(voids(b) || merged)
 }
 
@@ -453,7 +453,7 @@ mod tests {
                 let mut body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
                 let tags = body.tags.clone();
                 WORK.with(|w| w.set(0));
-                assert!(run(&mut body)?);
+                assert!(run(&mut body, hd_base::WasmTarget::Wasm32)?);
                 let work = WORK.with(std::cell::Cell::get);
                 assert!((body.len() + size..128 * body.len()).contains(&work));
                 assert_eq!(body.tags, tags);
@@ -466,7 +466,7 @@ mod tests {
                         .ok_or("lost break")?;
                     assert_eq!(body.data[row][0], 0);
                 }
-                assert!(!run(&mut body)?);
+                assert!(!run(&mut body, hd_base::WasmTarget::Wasm32)?);
             }
         }
         Ok(())
@@ -477,7 +477,7 @@ mod tests {
         let (mut body, _) = chain(3, 1, Barrier::None);
         let data = body.data.clone();
         let labels = body.label_inst.clone();
-        assert!(!run(&mut body).unwrap());
+        assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         assert_eq!(body.data, data);
         assert_eq!(body.label_inst, labels);
     }
@@ -490,7 +490,7 @@ mod tests {
             let original_tags = body.tags.clone();
             let original_len = body.len();
             WORK.with(|w| w.set(0));
-            assert!(run(&mut body).unwrap());
+            assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             let work = WORK.with(std::cell::Cell::get);
             assert!(work > 0 && work < 128 * original_len);
             if let Some(old) = previous {
@@ -517,7 +517,7 @@ mod tests {
             assert_eq!(forwarded, size);
             assert_eq!((0..body.len()).filter(|&i| body.tags[i] == Tag::Call && matches!(body.callee(i), Some(Callee::Item { def, .. }) if def == DefId::from_raw(9001))).count(), 1);
             assert!(
-                !run(&mut body).unwrap(),
+                !run(&mut body, hd_base::WasmTarget::Wasm32).unwrap(),
                 "static routes reach their normal form in one run"
             );
         }
@@ -544,7 +544,7 @@ mod tests {
     #[test]
     fn a_scope_without_a_forwarding_continuation_is_unchanged() {
         let (mut body, _) = chain(0, 2, Barrier::None);
-        assert!(!run(&mut body).unwrap());
+        assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
     }
 }
 
@@ -588,7 +588,7 @@ mod diamond_tests {
         let mut body = b.finish(root, &[]).expect("paired transfers");
         let data = body.data.clone();
         let labels = body.label_inst.clone();
-        assert!(!run(&mut body).unwrap());
+        assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         assert_eq!(body.data, data);
         assert_eq!(body.label_inst, labels);
     }

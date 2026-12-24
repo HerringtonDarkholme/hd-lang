@@ -488,6 +488,7 @@ pub fn const_arg<'a, S: Scope<'a>>(s: &mut S, argument: NodeRef<'_>, want: Optio
     let mut declared = None;
     // A named constant's initializer sees only the module's top level: no
     // parameter or local of the use (`in_binding`).
+    let target = s.pool().target();
     let mut lookup = |name: &str, in_binding: bool| {
         let sym = names.syms.intern(name);
         if !in_binding && let Some(Param::Const(p, prim)) = s.param(sym, argument) {
@@ -509,7 +510,8 @@ pub fn const_arg<'a, S: Scope<'a>>(s: &mut S, argument: NodeRef<'_>, want: Optio
         }
         found
     };
-    let result = crate::const_eval::const_argument(&src, argument, want, names.paths, &mut lookup);
+    let result =
+        crate::const_eval::const_argument(&src, argument, want, names.paths, target, &mut lookup);
     let pool = s.pool();
     match result {
         Ok(ConstArg::Value(v)) => pool.intern_ty(&TyData::Const(v)),

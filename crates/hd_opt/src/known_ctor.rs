@@ -167,8 +167,9 @@ pub fn map_returns(
     b: &mut Body,
     copies: &dyn Fn(Ty) -> bool,
     no_drop: &dyn Fn(Ty) -> bool,
+    target: hd_base::WasmTarget,
 ) -> bool {
-    mapping::run(b, copies, no_drop)
+    mapping::run(b, copies, no_drop, target)
 }
 
 /// The instructions in evaluation order from the body's root: each

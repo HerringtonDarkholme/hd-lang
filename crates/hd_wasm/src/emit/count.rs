@@ -54,6 +54,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn release_frame_referent(&mut self, held: u32, conditional: bool) {
         if conditional {
             self.f.get(held);
+            self.f.addr_nonzero();
             self.f.op(I::If(BlockType::Empty));
         }
         self.f.get(held);
@@ -155,7 +156,7 @@ impl Em<'_, '_, '_> {
         let portion = hd_layout::shims::Portion::from_reason(reason);
         if reason & hd_layout::shims::IN_PLACE != 0 {
             self.comp(value, 0)?;
-            let at = self.f.local(crate::module::Val::I32);
+            let at = self.f.local(self.f.ptr());
             self.f.set(at);
             let TyData::Ref { inner, .. } = self.input.pool.get(t) else {
                 return Err(hd_base::NotImplemented::bug(
@@ -1046,7 +1047,7 @@ impl Em<'_, '_, '_> {
                 None,
             ),
             Some(l) if let Some(&(at, off, _)) = self.mem_locals.get(&l.idx()) => {
-                let base = self.f.local(Val::I32);
+                let base = self.f.local(self.f.ptr());
                 super::indirect::address(&mut self.f, at, off);
                 self.f.set(base);
                 (self.b.local_ty[l.idx()], &p.proj[..], Some(base), None)
@@ -1111,8 +1112,7 @@ impl Em<'_, '_, '_> {
                 let at = |f: &mut crate::module::Func| {
                     f.get(c);
                     if off != 0 {
-                        f.u32(off);
-                        f.op(I::I32Add);
+                        f.addr_add(off);
                     }
                 };
                 counted.emit_at(&mut self.f, self.m, &at, &|_, _| {}, false);

@@ -131,6 +131,73 @@ impl EngineTarget {
     pub const ALL: [Self; 3] = [Self::V8, Self::Wasmtime, Self::Browser];
 }
 
+/// The Wasm target a build emits (`types.usize.targets`):
+/// the address width of the heap, which is the width of `usize`. It is
+/// the one data-layout parameter of a build, as rustc's
+/// `TargetDataLayout::pointer_size` and LLVM's `DataLayout` pointer size
+/// are: the type pool carries it (`InternPool::target`), and every stage
+/// that sizes a `usize` or an address reads it there. Its name is in the
+/// toolchain key, so no stage's cached output is shared across targets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum WasmTarget {
+    /// 32-bit addresses: a heap of at most 4 GiB (`module.rt.memory.pages.wasm32`).
+    #[default]
+    Wasm32,
+    /// 64-bit addresses, Wasm memory64 (`types.usize.width.wasm64`).
+    Wasm64,
+}
+
+impl WasmTarget {
+    /// Both targets, for tables that must cover them all.
+    pub const ALL: [Self; 2] = [Self::Wasm32, Self::Wasm64];
+
+    /// The target's name, as `types.usize.targets` spells it, and in the
+    /// toolchain key.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Wasm32 => "wasm32",
+            Self::Wasm64 => "wasm64",
+        }
+    }
+
+    /// The target `name` names, or `None` for any other text.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.name() == name)
+    }
+
+    /// The bytes of an address and of a `usize`: 4 or 8.
+    #[must_use]
+    pub const fn ptr_bytes(self) -> u8 {
+        match self {
+            Self::Wasm32 => 4,
+            Self::Wasm64 => 8,
+        }
+    }
+
+    /// The bits of an address and of a `usize`: 32 or 64.
+    #[must_use]
+    pub const fn ptr_bits(self) -> u8 {
+        self.ptr_bytes() * 8
+    }
+
+    /// The largest `usize` (`types.usize.behavior`).
+    #[must_use]
+    pub const fn usize_max(self) -> u64 {
+        match self {
+            Self::Wasm32 => u32::MAX as u64,
+            Self::Wasm64 => u64::MAX,
+        }
+    }
+
+    /// Whether the heap is a 64-bit memory (Wasm memory64).
+    #[must_use]
+    pub const fn memory64(self) -> bool {
+        matches!(self, Self::Wasm64)
+    }
+}
+
 /// How much a build optimizes (`crates/hd_opt/DESIGN.md` (optimization pipelines) §3.1): the dev pipeline, or
 /// the optimized one that `--release` selects. It is apart from the
 /// [`BuildProfile`]: `hd test --release` builds checked and optimized.

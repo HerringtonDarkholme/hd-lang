@@ -247,9 +247,13 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         if gates.runs_on(Step::KnownCtor, at(&[])) {
             let copies = |t| OwnCx::copies(self, t) == Tri::Yes;
             let payload = self.ctor_payload();
-            crate::known_ctor::map_returns(body, &copies, &|t| {
-                !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
-            });
+            let target = OptEnv::pool(self).target();
+            crate::known_ctor::map_returns(
+                body,
+                &copies,
+                &|t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No,
+                target,
+            );
             crate::known_ctor::run(body, &copies, payload)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
@@ -263,7 +267,8 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
             // Only the final instance grows. Priced callee copies cannot
             // expand again in each parent.
             expanded = gates.runs_on(Step::Unroll, at(&[]))
-                && crate::unroll::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+                && crate::unroll::run(body, OptEnv::pool(self).target())
+                    .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
             // A tag test a dominating test on the same place decides goes
             // to its known arm (#2993), before the folder settles what that
             // decides and sweeps what it leaves unreached.
@@ -281,11 +286,16 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                 }
             };
             known = gates.runs_on(Step::KnownVariant, at(&[]))
-                && crate::known_variant::run(body, &|c| self.declared_write(c), &access);
+                && crate::known_variant::run(
+                    body,
+                    &|c| self.declared_write(c),
+                    &access,
+                    OptEnv::pool(self).target(),
+                );
             known |= expanded;
-            hd_mono::defaults::fold(body, &shapes, known)
+            hd_mono::defaults::fold(body, &shapes, known, OptEnv::pool(self).target())
         } else if gates.runs_on(Step::Specialize, at(&[])) {
-            hd_mono::defaults::specialize(body, &[])
+            hd_mono::defaults::specialize(body, &[], OptEnv::pool(self).target())
         } else {
             None
         };
@@ -307,7 +317,9 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
                 let next = crate::inline::fold_initializers(self, body, hash);
                 if next != hash {
                     hash = next;
-                    if let Some(folded) = hd_mono::defaults::fold(body, &shapes, true) {
+                    if let Some(folded) =
+                        hd_mono::defaults::fold(body, &shapes, true, OptEnv::pool(self).target())
+                    {
                         *body = folded;
                     }
                     self.discard_dead(body);
@@ -383,7 +395,8 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         // Price the same void continuation graph that will be spliced.
         // This keeps lexical scopes and explicit cleanup operations intact.
         if gates.runs_on(Step::Control, facts) {
-            crate::control::run(body).map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+            crate::control::run(body, OptEnv::pool(self).target())
+                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
         Ok(hash)
     }

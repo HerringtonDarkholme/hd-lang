@@ -752,7 +752,7 @@ impl Em<'_, '_, '_> {
             let keys: Vec<Option<usize>> = self.borrows.begins[&i].iter().map(|x| x.1).collect();
             let slots = keys
                 .into_iter()
-                .map(|k| (self.f.local(Val::I32), k))
+                .map(|k| (self.f.local(self.f.ptr()), k))
                 .collect();
             self.borrows.begins.insert(i, slots);
         }
@@ -805,7 +805,7 @@ impl Em<'_, '_, '_> {
                 self.loan_end(i);
                 self.f.global_get(Global::LoanResult);
                 self.f.set(slot);
-                self.f.u32(0);
+                self.f.addr_const(0);
                 self.f.global_set(Global::LoanResult);
             }
             return;
@@ -833,6 +833,7 @@ impl Em<'_, '_, '_> {
                 LOAN_SHARED
             };
             self.f.get(h);
+            self.f.addr_nonzero();
             self.f.op(I::If(BlockType::Empty));
             self.slot_end(i, s, h, k, delta);
             self.f.op(I::End);
@@ -842,6 +843,7 @@ impl Em<'_, '_, '_> {
             let nullable = self.borrows.nullable.contains(&header);
             if nullable {
                 self.f.get(h);
+                self.f.addr_nonzero();
                 self.f.op(I::If(BlockType::Empty));
             }
             self.borrow_add(h, k, delta, 1);
@@ -873,10 +875,10 @@ impl Em<'_, '_, '_> {
         let word = begin.map_or(0, |b| self.b.data[b as usize][1]);
         let two_phase = begin.is_some_and(|b| self.borrows.active.contains_key(&b));
         let mutable = word & loan_word::EXCL != 0 || two_phase;
-        let header = self.f.local(Val::I32);
+        let header = self.f.local(self.f.ptr());
         self.f.get(o);
-        self.f.u32(crate::module::HEADER - 4);
-        self.f.op(I::I32Sub);
+        self.f.addr_const(u64::from(crate::module::HEADER - 4));
+        self.f.addr(I::I32Sub);
         self.f.set(header);
         let keep = self.m.kept.contains(&(self.inst, site, u32::MAX));
         let writes = mutable && !(two_phase && keep || self.elided_receiver(site));
@@ -949,6 +951,7 @@ impl Em<'_, '_, '_> {
                 LOAN_SHARED
             };
             self.f.get(h);
+            self.f.addr_nonzero();
             self.f.op(I::If(BlockType::Empty));
             if self.b.data[begin as usize][1] & loan_word::RESULT != 0 {
                 if transfer {
@@ -957,22 +960,26 @@ impl Em<'_, '_, '_> {
                     self.drop_guards(h);
                 }
             } else if transfer {
+                // A guard node: the next node's address, then the
+                // header's with the exclusive flag in its low bit.
+                let word = u32::from(self.f.target.ptr_bytes());
                 let node = self.because(hd_tir::own::Reason::PointerLoan, |em| {
-                    em.new_object(8, None, false, false)
+                    em.new_object(2 * word, None, false, false)
                 });
                 self.f.get(node);
                 self.f.get(node);
-                self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+                self.f.addr_store(0);
                 self.f.get(node);
                 self.f.get(h);
                 if let Some(&flag) = self.borrows.active.get(&begin).filter(|_| s == 0) {
                     self.f.get(flag);
-                    self.f.op(I::I32Or);
+                    self.f.widen_addr();
+                    self.f.addr(I::I32Or);
                 } else if delta == LOAN_EXCL {
-                    self.f.u32(1);
-                    self.f.op(I::I32Or);
+                    self.f.addr_const(1);
+                    self.f.addr(I::I32Or);
                 }
-                self.f.op(I::I32Store(mem(HEAP, 4, 2)));
+                self.f.addr_store(u64::from(word));
                 // Move the charge out of this frame's own-loan counter.
                 if kl.is_some() {
                     self.slot_end(begin, s, h, kl, delta);
@@ -989,36 +996,38 @@ impl Em<'_, '_, '_> {
 
     /// Concatenate nonempty circular guard lists by swapping successors.
     fn pass_guards(&mut self, node: u32) {
-        let old = self.f.local(Val::I32);
+        let old = self.f.local(self.f.ptr());
         self.f.global_get(Global::LoanResult);
         self.f.set(old);
         self.f.get(old);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         self.f.get(old);
         self.f.get(node);
-        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.addr_load(0);
         self.f.get(node);
         self.f.get(old);
-        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
-        self.f.op(I::I32Store(mem(HEAP, 0, 2)));
-        self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+        self.f.addr_load(0);
+        self.f.addr_store(0);
+        self.f.addr_store(0);
         self.f.op(I::End);
         self.f.get(node);
         self.f.global_set(Global::LoanResult);
     }
 
     fn guard_charge(&mut self, node: u32, sign: i32) {
-        let h = self.f.local(Val::I32);
+        let h = self.f.local(self.f.ptr());
         self.f.get(node);
-        self.f.op(I::I32Load(mem(HEAP, 4, 2)));
+        self.f.addr_load(u64::from(self.f.target.ptr_bytes()));
         self.f.set(h);
         self.f.get(h);
-        self.f.u32(1);
-        self.f.op(I::I32And);
+        self.f.addr_const(1);
+        self.f.addr(I::I32And);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         self.f.get(h);
-        self.f.u32(1);
-        self.f.op(I::I32Sub);
+        self.f.addr_const(1);
+        self.f.addr(I::I32Sub);
         self.f.set(h);
         self.loan_state_add(h, LOAN_EXCL, sign);
         self.f.op(I::Else);
@@ -1027,23 +1036,24 @@ impl Em<'_, '_, '_> {
     }
 
     fn drop_guards(&mut self, tail: u32) {
-        let node = self.f.local(Val::I32);
+        let node = self.f.local(self.f.ptr());
         self.f.get(tail);
-        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.addr_load(0);
         self.f.set(node);
         self.f.get(tail);
-        self.f.u32(0);
-        self.f.op(I::I32Store(mem(HEAP, 0, 2)));
+        self.f.addr_const(0);
+        self.f.addr_store(0);
         self.f.op(I::Loop(BlockType::Empty));
         self.guard_charge(node, -1);
         self.f.get(node);
-        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.addr_load(0);
         self.f.get(node);
         self.because(hd_tir::own::Reason::PointerLoan, |em| {
             em.f.helper(Helper::ReleaseRef);
         });
         self.f.set(node);
         self.f.get(node);
+        self.f.addr_nonzero();
         self.f.op(I::BrIf(0));
         self.f.op(I::End);
     }
@@ -1097,6 +1107,7 @@ impl Em<'_, '_, '_> {
                 .filter(|r| r.0 != u32::MAX)
             {
                 self.f.get(header);
+                self.f.addr_nonzero();
                 self.f.op(I::If(BlockType::Empty));
                 self.own_conflict(header, LOAN_STATE, key, 0);
                 self.f.op(I::If(BlockType::Empty));
@@ -1122,6 +1133,7 @@ impl Em<'_, '_, '_> {
             return;
         };
         self.f.get(h);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         self.own_conflict(h, LOAN_STATE, key, LOAN_SHARED);
         self.f.op(I::If(BlockType::Empty));
@@ -1408,7 +1420,7 @@ impl Em<'_, '_, '_> {
             let o = match (k, root_obj, slot, &read) {
                 (ROOT, Some((PlaceRoot::Local(l), _)), _, _) => self.cell_of(l)?,
                 (ROOT, _, Some(at), _) => {
-                    let o = self.f.local(Val::I32);
+                    let o = self.f.local(self.f.ptr());
                     self.f.address(at);
                     self.f.set(o);
                     o
@@ -1432,10 +1444,10 @@ impl Em<'_, '_, '_> {
                     o
                 }
             };
-            let header = self.f.local(Val::I32);
+            let header = self.f.local(self.f.ptr());
             self.f.get(o);
-            self.f.u32(crate::module::HEADER - 4);
-            self.f.op(I::I32Sub);
+            self.f.addr_const(u64::from(crate::module::HEADER - 4));
+            self.f.addr(I::I32Sub);
             self.f.set(header);
             if let Some(mask) = mask {
                 self.borrow_check(header, mask, key, object, writes);
@@ -1675,26 +1687,28 @@ impl Em<'_, '_, '_> {
         } else {
             self.at_i32(&at)
         };
-        let header = self.f.local(Val::I32);
+        let header = self.f.local(self.f.ptr());
         if dyn_recv.is_some() {
             // No object behind a data address of 0: header 0, no loan.
             self.borrows.nullable.insert(header);
             self.f.get(o);
-            self.f.u32(crate::module::HEADER - 4);
-            self.f.op(I::I32Sub);
-            self.f.i32(0);
+            self.f.addr_const(u64::from(crate::module::HEADER - 4));
+            self.f.addr(I::I32Sub);
+            self.f.addr_const(0);
             self.f.get(o);
+            self.f.addr_nonzero();
             self.f.op(I::Select);
             self.f.set(header);
             self.f.get(header);
+            self.f.addr_nonzero();
             self.f.op(I::If(BlockType::Empty));
         } else {
             // The read itself takes this pointer: one walk of the place,
             // its bounds checks once (#2906).
             self.lent_read = Some((i, o, at.in_memory()));
             self.f.get(o);
-            self.f.u32(crate::module::HEADER - 4);
-            self.f.op(I::I32Sub);
+            self.f.addr_const(u64::from(crate::module::HEADER - 4));
+            self.f.addr(I::I32Sub);
             self.f.set(header);
         }
         let keep = self.m.kept.contains(&(self.inst, i, u32::MAX));

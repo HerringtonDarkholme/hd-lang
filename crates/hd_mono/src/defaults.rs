@@ -2,7 +2,7 @@
 //! The transformed TIR keeps instruction indices stable for source locations
 //! and call targets; code generation receives this same body.
 
-use hd_base::{Hash128, Range32, StableHasher};
+use hd_base::{Hash128, Range32, StableHasher, WasmTarget};
 use hd_tir::ir::{
     Body, Coercion, NONE, Op, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Root, Tag, VecOp, Word,
     local_flags, ref_word, slots, use_counts,
@@ -95,7 +95,7 @@ pub fn key(plain: Hash128, known: &[(u32, Hash128)], defaults: &[(u32, Value)]) 
 /// besides its parameters' exit releases, moot once no call passes them.
 /// Returning a constant after a call or a write is deliberately not enough.
 #[must_use]
-pub fn constant(body: &Body) -> Option<Value> {
+pub fn constant(body: &Body, t: WasmTarget) -> Option<Value> {
     if body.tags.iter().enumerate().any(|(i, tag)| match tag {
         Tag::Block | Tag::Release => false,
         Tag::NewVariant => !body.record(body.data[i][1]).is_empty(),
@@ -105,7 +105,7 @@ pub fn constant(body: &Body) -> Option<Value> {
         return None;
     }
     let root = *body.sub_root.first()?;
-    Values::compute(body, &[], &|_| None).word(body, root)
+    Values::compute(body, &[], &|_| None, t).word(body, root)
 }
 
 /// Whether variant construction `i` carries no value: no fields, or only
@@ -191,13 +191,14 @@ impl Values {
         body: &Body,
         defaults: &[(u32, Value)],
         calls: &dyn Fn(usize) -> Option<Value>,
+        t: WasmTarget,
     ) -> Option<Self> {
         let params = params(body);
         let defaults = defaults
             .iter()
             .map(|&(parameter, value)| Some((*params.get(parameter as usize)?, value)))
             .collect::<Option<Vec<_>>>()?;
-        Some(Self::compute(body, &defaults, calls))
+        Some(Self::compute(body, &defaults, calls, t))
     }
 
     /// Defaults already name valid local indices; call-only analysis has none.
@@ -205,8 +206,9 @@ impl Values {
         body: &Body,
         defaults: &[(usize, Value)],
         calls: &dyn Fn(usize) -> Option<Value>,
+        t: WasmTarget,
     ) -> Self {
-        Self::compute_with(body, defaults, calls, false, None, &mut || {})
+        Self::compute_with(body, defaults, calls, false, None, t, &mut || {})
     }
 
     /// With `arithmetic`, integer operators fold too, where exact
@@ -218,6 +220,7 @@ impl Values {
         calls: &dyn Fn(usize) -> Option<Value>,
         arithmetic: bool,
         shapes: Option<Shapes<'_>>,
+        t: WasmTarget,
         visit: &mut impl FnMut(),
     ) -> Self {
         let n = body.len();
@@ -400,7 +403,7 @@ impl Values {
                             );
                             match (types, out.word(body, *x)) {
                                 ((Some(from), Some(to)), Some(Value::Scalar(bits))) => {
-                                    crate::scalar::convert(from, to, bits).map(Value::Scalar)
+                                    crate::scalar::convert(from, to, bits, t).map(Value::Scalar)
                                 }
                                 _ => None,
                             }
@@ -411,10 +414,10 @@ impl Values {
                             out.word(body, *y),
                         ) {
                             (Some(p), Some(Value::Scalar(x)), Some(Value::Scalar(y))) => {
-                                crate::scalar::comparison(op, p, x, y)
+                                crate::scalar::comparison(op, p, x, y, t)
                                     .or_else(|| {
                                         arithmetic
-                                            .then(|| crate::scalar::arithmetic(op, p, x, y))
+                                            .then(|| crate::scalar::arithmetic(op, p, x, y, t))
                                             .flatten()
                                     })
                                     .map(Value::Scalar)
@@ -429,7 +432,7 @@ impl Values {
                             (Some(p), x, y)
                                 if arithmetic
                                     && matches!(op, PrimOp::Mul | PrimOp::BitAnd)
-                                    && crate::scalar::integer_type(p).is_some()
+                                    && crate::scalar::integer_type(p, t).is_some()
                                     && (x == Some(Value::Scalar(0))
                                         || y == Some(Value::Scalar(0))) =>
                             {
@@ -972,10 +975,12 @@ fn index(n: usize) -> u32 {
 /// built with (`std-simd.from-fn.constant`). `None` when the value is not
 /// known, a step would panic in a debug build included. Cost: [`Values`].
 #[must_use]
-pub fn result_given(body: &Body, param: usize, value: u64) -> Option<u64> {
+pub fn result_given(body: &Body, param: usize, value: u64, t: WasmTarget) -> Option<u64> {
     let root = *body.sub_root.first()?;
     let seed = [(param, Value::Scalar(value))];
-    match Values::compute_with(body, &seed, &|_| None, true, None, &mut || {}).word(body, root)? {
+    match Values::compute_with(body, &seed, &|_| None, true, None, t, &mut || {})
+        .word(body, root)?
+    {
         Value::Scalar(bits) => Some(bits),
         Value::Variant(_) => None,
     }
@@ -986,14 +991,14 @@ pub fn result_given(body: &Body, param: usize, value: u64) -> Option<u64> {
 /// Unknown values include arithmetic that would panic in a debug build.
 /// Cost: [`Values`], O(instructions + record words).
 #[must_use]
-pub fn known_values(body: &Body) -> Vec<Option<Value>> {
-    Values::compute_with(body, &[], &|_| None, true, None, &mut || {}).val
+pub fn known_values(body: &Body, t: WasmTarget) -> Vec<Option<Value>> {
+    Values::compute_with(body, &[], &|_| None, true, None, t, &mut || {}).val
 }
 
 /// The scalar projection of [`known_values`], with the same linear cost.
 #[must_use]
-pub fn known_scalars(body: &Body) -> Vec<Option<u64>> {
-    known_values(body)
+pub fn known_scalars(body: &Body, t: WasmTarget) -> Vec<Option<u64>> {
+    known_values(body, t)
         .into_iter()
         .map(|v| match v? {
             Value::Scalar(bits) => Some(bits),
@@ -1025,8 +1030,8 @@ fn params(body: &Body) -> Vec<usize> {
 /// [`Values`], then, only when something folds, one copy and one marking
 /// walk, O(n).
 #[must_use]
-pub fn specialize(body: &Body, defaults: &[(u32, Value)]) -> Option<Body> {
-    specialize_values(body, &Values::new(body, defaults, &|_| None)?, None)
+pub fn specialize(body: &Body, defaults: &[(u32, Value)], t: WasmTarget) -> Option<Body> {
+    specialize_values(body, &Values::new(body, defaults, &|_| None, t)?, None)
 }
 
 /// [`specialize`] after inlining, in a release build: the integer
@@ -1042,8 +1047,8 @@ pub fn specialize(body: &Body, defaults: &[(u32, Value)]) -> Option<Body> {
 /// With `swept`, an earlier pass left instructions nothing reaches (a
 /// decided test's other targets), which go even when nothing here folds.
 #[must_use]
-pub fn fold(body: &Body, shapes: Shapes<'_>, swept: bool) -> Option<Body> {
-    let values = Values::compute_with(body, &[], &|_| None, true, Some(shapes), &mut || {});
+pub fn fold(body: &Body, shapes: Shapes<'_>, swept: bool, t: WasmTarget) -> Option<Body> {
+    let values = Values::compute_with(body, &[], &|_| None, true, Some(shapes), t, &mut || {});
     specialize_swept(body, &values, Some(shapes), swept)
 }
 
@@ -1237,11 +1242,11 @@ fn specialize_swept(
 /// other body, one with sub-bodies, or one already that small. Cost: one
 /// pass of [`Values`], O(n).
 #[must_use]
-pub fn collapse(body: &Body) -> Option<Body> {
+pub fn collapse(body: &Body, t: WasmTarget) -> Option<Body> {
     let &[root] = body.sub_root.as_slice() else {
         return None;
     };
-    let values = Values::compute(body, &[], &|_| None);
+    let values = Values::compute(body, &[], &|_| None, t);
     values
         .word(body, root)
         .filter(|_| values.pure[root as usize] & PURE != 0)
@@ -1258,11 +1263,15 @@ pub fn collapse(body: &Body) -> Option<Body> {
 /// LLVM's `FunctionAttrs` inferring `readnone` from local-only stores
 /// before IPSCCP folds its calls. Cost: one pass, O(n).
 #[must_use]
-pub fn collapse_quiet(body: &Body, quiet: &dyn Fn(&Body, usize) -> bool) -> Option<Body> {
+pub fn collapse_quiet(
+    body: &Body,
+    quiet: &dyn Fn(&Body, usize) -> bool,
+    t: WasmTarget,
+) -> Option<Body> {
     if !local_only(body, quiet) {
         return None;
     }
-    constant_copy(body, value_given(body, &|_| None)?)
+    constant_copy(body, value_given(body, &|_| None, t)?)
 }
 
 /// Whether running `body` has no effect its caller sees: its one root
@@ -1324,11 +1333,15 @@ pub fn local_only(body: &Body, quiet: &dyn Fn(&Body, usize) -> bool) -> bool {
 /// Kleene's strong three-valued logic reads unknowns. Cost: one pass,
 /// O(n).
 #[must_use]
-pub fn value_given(body: &Body, calls: &dyn Fn(usize) -> Option<Value>) -> Option<Value> {
+pub fn value_given(
+    body: &Body,
+    calls: &dyn Fn(usize) -> Option<Value>,
+    t: WasmTarget,
+) -> Option<Value> {
     let &[root] = body.sub_root.as_slice() else {
         return None;
     };
-    Values::compute(body, &[], calls).word(body, root)
+    Values::compute(body, &[], calls, t).word(body, root)
 }
 
 /// The explicit case targets and the default of a switch record.
@@ -1342,7 +1355,7 @@ fn switch_blocks(body: &Body, record: u32) -> impl Iterator<Item = u32> + '_ {
 // Only the reachability tests supply independent call results.
 #[cfg(test)]
 fn reachable_given(body: &Body, calls: &dyn Fn(usize) -> Option<Value>) -> Vec<bool> {
-    let values = Values::compute(body, &[], calls);
+    let values = Values::compute(body, &[], calls, WasmTarget::Wasm32);
     let chosen = |i: usize| match body.tags[i] {
         Tag::If | Tag::Match => values.chosen(body, i),
         Tag::SwitchTag | Tag::SwitchInt => values.switched_with(body, i, &mut || {}),
@@ -1795,8 +1808,11 @@ mod tests {
             let root = b.close_block(root, Some(operation), result_ty, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             assert_eq!(hd_tir::ir::verify(&body), []);
-            assert!(specialize(&body, &[]).is_none(), "unknown {op:?}");
-            let folded = specialize(&body, &[(0, Value::Scalar(bits))]);
+            assert!(
+                specialize(&body, &[], WasmTarget::Wasm32).is_none(),
+                "unknown {op:?}"
+            );
+            let folded = specialize(&body, &[(0, Value::Scalar(bits))], WasmTarget::Wasm32);
             if let Some(expected) = expected {
                 let out = folded.ok_or_else(|| format!("known total {op:?} must fold"))?;
                 assert_eq!(out.tags[operation.0 as usize], Tag::Coerce);
@@ -1834,7 +1850,7 @@ mod tests {
         let result = b.const_value(Ty::BOOL, 0);
         let root = b.close_block(block, Some(result), Ty::BOOL, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("valid default body");
-        assert_eq!(constant(&body), None);
+        assert_eq!(constant(&body, WasmTarget::Wasm32), None);
     }
 
     #[test]
@@ -1852,13 +1868,15 @@ mod tests {
         let branch = b.emit(Tag::If, cond.0, arms, Ty::VOID, n).0 as usize;
         let root = b.close_block(root, None, Ty::VOID, n);
         let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-        let out = specialize(&body, &[(0, Value::Scalar(1))]).ok_or("no fold")?;
+        let out =
+            specialize(&body, &[(0, Value::Scalar(1))], WasmTarget::Wasm32).ok_or("no fold")?;
         assert_eq!(out.tags[branch], Tag::Scope);
         assert_eq!(out.data[branch][0], yes.0);
         assert_eq!(out.ty[branch], Ty::NEVER);
         assert_eq!(out.tags[exit.0 as usize], Tag::Return);
         assert!(hd_tir::ir::verify(&out).is_empty());
-        let skipped = specialize(&body, &[(0, Value::Scalar(0))]).ok_or("no fold")?;
+        let skipped =
+            specialize(&body, &[(0, Value::Scalar(0))], WasmTarget::Wasm32).ok_or("no fold")?;
         assert_ne!(skipped.tags[exit.0 as usize], Tag::Return);
         assert!(hd_tir::ir::verify(&skipped).is_empty());
         Ok(())
@@ -1903,7 +1921,8 @@ mod tests {
         b.emit(Tag::If, cond.0, blocks, Ty::VOID, NodeIdx::NONE);
         let root = b.close_block(root, None, Ty::VOID, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("valid function body");
-        let out = specialize(&body, &[(0, Value::Scalar(0))]).expect("constant false branch");
+        let out = specialize(&body, &[(0, Value::Scalar(0))], WasmTarget::Wasm32)
+            .expect("constant false branch");
         assert_eq!(out.tags.len(), body.tags.len());
         assert_eq!(out.syn, body.syn);
         assert!(gone(&out, dead));
@@ -1972,7 +1991,7 @@ mod tests {
         let root = b.close_block(root, None, Ty::VOID, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("valid function body");
 
-        let out = specialize(&body, &[]).expect("constant false short circuit");
+        let out = specialize(&body, &[], WasmTarget::Wasm32).expect("constant false short circuit");
         assert_eq!(out.tags[left_call.0 as usize], Tag::Call);
         assert!(gone(&out, rhs_call));
         assert!(gone(&out, yes_call));
@@ -2062,7 +2081,8 @@ mod tests {
         });
         // ruled out: the constant condition settles the `if`, so the fold
         // has a decision to make.
-        let out = specialize(&body, &[]).expect("the dead arm's break is no value");
+        let out =
+            specialize(&body, &[], WasmTarget::Wasm32).expect("the dead arm's break is no value");
         assert_eq!(out.tags[two.0 as usize], Tag::Call);
         assert!(gone(&out, three));
         // The condition's `if` is no pure value, so the scope stays.
@@ -2079,7 +2099,7 @@ mod tests {
             cond = inlined(b, &[1], None);
             cond
         });
-        let out = specialize(&body, &[]).expect("a constant inlined result");
+        let out = specialize(&body, &[], WasmTarget::Wasm32).expect("a constant inlined result");
         assert_eq!(out.tags[two.0 as usize], Tag::Call);
         assert!(gone(&out, three));
         assert_eq!(out.tags[cond.0 as usize], Tag::Block);
@@ -2109,7 +2129,7 @@ mod tests {
             cond = b.close_scope(scope, inner, Ty::BOOL, n);
             cond
         });
-        let out = specialize(&body, &[]).expect("a constant after an effect");
+        let out = specialize(&body, &[], WasmTarget::Wasm32).expect("a constant after an effect");
         assert_eq!(out.tags[effect.0 as usize], Tag::Call);
         assert_eq!(out.tags[cond.0 as usize], Tag::Scope);
         assert!(gone(&out, two));
@@ -2151,25 +2171,25 @@ mod tests {
     fn breaks_after_a_member_that_never_finishes_never_run() {
         let n = NodeIdx::NONE;
         let (body, two, three) = decide(|b| inlined(b, &[0], Some(1)));
-        let out = specialize(&body, &[]).expect("the first break always runs");
+        let out = specialize(&body, &[], WasmTarget::Wasm32).expect("the first break always runs");
         assert!(gone(&out, two));
         assert_eq!(out.tags[three.0 as usize], Tag::Call);
         let (body, two, three) = decide(|b| inlined(b, &[0, 0], Some(0)));
-        let out = specialize(&body, &[]).expect("every way out agrees");
+        let out = specialize(&body, &[], WasmTarget::Wasm32).expect("every way out agrees");
         assert!(gone(&out, two));
         assert_eq!(out.tags[three.0 as usize], Tag::Call);
         let (body, two, three) = decide(|b| {
             let known = b.const_value(Ty::BOOL, 1);
             early_return(b, known)
         });
-        let out = specialize(&body, &[]).expect("the known arm always returns");
+        let out = specialize(&body, &[], WasmTarget::Wasm32).expect("the known arm always returns");
         assert!(gone(&out, two));
         assert_eq!(out.tags[three.0 as usize], Tag::Call);
         let (body, two, three) = decide(|b| {
             let known = b.const_value(Ty::BOOL, 0);
             early_return(b, known)
         });
-        let out = specialize(&body, &[]).expect("the later break always runs");
+        let out = specialize(&body, &[], WasmTarget::Wasm32).expect("the later break always runs");
         assert_eq!(out.tags[two.0 as usize], Tag::Call);
         assert!(gone(&out, three));
         let (body, ..) = decide(|b| {
@@ -2177,7 +2197,7 @@ mod tests {
             let unknown = b.get(flag, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n);
             early_return(b, unknown)
         });
-        assert!(specialize(&body, &[]).is_none());
+        assert!(specialize(&body, &[], WasmTarget::Wasm32).is_none());
     }
 
     #[test]
@@ -2228,7 +2248,7 @@ mod tests {
                 }
                 b.emit(Tag::Read, place, ReadMode::Copy as u32, Ty::BOOL, n)
             });
-            let folded = fold(&body, &|_| None, false).unwrap_or(body);
+            let folded = fold(&body, &|_| None, false, WasmTarget::Wasm32).unwrap_or(body);
             assert!(!gone(&folded, yes));
             assert_eq!(gone(&folded, no), !conditional && !borrow && !replace);
         }
@@ -2250,7 +2270,11 @@ mod tests {
                 }
                 b.get(l, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n)
             });
-            assert_eq!(specialize(&body, &[]).is_some(), !lend, "lent: {lend}");
+            assert_eq!(
+                specialize(&body, &[], WasmTarget::Wasm32).is_some(),
+                !lend,
+                "lent: {lend}"
+            );
         }
     }
 
@@ -2273,7 +2297,7 @@ mod tests {
                 b.get(l, hd_tir::ir::ReadMode::Copy, Ty::BOOL, n)
             });
             assert_eq!(
-                specialize(&body, &[]).is_some(),
+                specialize(&body, &[], WasmTarget::Wasm32).is_some(),
                 folds,
                 "result: {result:?}"
             );
@@ -2309,7 +2333,8 @@ mod tests {
             .iter()
             .position(|t| *t == Tag::Store)
             .expect("the store");
-        let out = specialize(&body, &[(0, Value::Scalar(1))]).expect("a decided if");
+        let out =
+            specialize(&body, &[(0, Value::Scalar(1))], WasmTarget::Wasm32).expect("a decided if");
         assert!(gone(&out, Ref(index(store))));
         assert!(gone(&out, read));
         assert_eq!(out.data[root.0 as usize][1], NONE);
@@ -2335,7 +2360,7 @@ mod tests {
             let and = b.emit(Tag::And, left.0, rhs.0, Ty::BOOL, n);
             let root = b.close_block(root, Some(and), Ty::BOOL, n);
             let body = b.finish(root, &[]).expect("valid function body");
-            let Some(out) = collapse(&body) else {
+            let Some(out) = collapse(&body, WasmTarget::Wasm32) else {
                 assert!(call, "a pure constant body collapses");
                 continue;
             };
@@ -2371,19 +2396,20 @@ mod tests {
                 let tuple = b.emit(Tag::NewTuple, NONE, fields, ty, n);
                 let root = b.close_block(root, Some(tuple), ty, n);
                 let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-                let folded = collapse(&body);
+                let folded = collapse(&body, WasmTarget::Wasm32);
                 assert_eq!(folded.is_some(), !effect && !unknown);
                 if let Some(out) = folded {
                     assert_eq!(out.tags, body.tags);
                     assert_eq!(out.strings, body.strings);
                 }
-                assert_eq!(value_given(&body, &|_| None), None);
+                assert_eq!(value_given(&body, &|_| None, WasmTarget::Wasm32), None);
                 if !effect && !unknown {
                     let mut scalar = body.clone();
                     let root = scalar.sub_root[0] as usize;
                     scalar.ty[root] = Ty::I32;
                     scalar.data[root][1] = number.0;
-                    let out = collapse(&scalar).ok_or("a retained literal body")?;
+                    let out =
+                        collapse(&scalar, WasmTarget::Wasm32).ok_or("a retained literal body")?;
                     assert!(
                         out.tags.contains(&Tag::NewTuple),
                         "constructors are not erasable"
@@ -2421,7 +2447,7 @@ mod tests {
             let body = b
                 .finish(root, &[])
                 .map_err(|errors| format!("{errors:?}"))?;
-            let out = collapse(&body).ok_or("pure boolean collapses")?;
+            let out = collapse(&body, WasmTarget::Wasm32).ok_or("pure boolean collapses")?;
             assert_eq!(out.local_ty, [Ty::I32]);
             assert_eq!(out.local_name, [Symbol::from_raw(1)]);
             assert_eq!(hd_tir::own::params(&out), [0]);
@@ -2514,7 +2540,7 @@ mod tests {
         let root = b.close_scope(scope, root, fn_ty, n);
         let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
         assert!(reachable_given(&body, &|_| None)[effect.0 as usize]);
-        assert_eq!(value_given(&body, &|_| None), None);
+        assert_eq!(value_given(&body, &|_| None, WasmTarget::Wasm32), None);
         Ok(())
     }
 
@@ -2653,11 +2679,11 @@ mod tests {
         for (tag, expected) in [(1, 11), (0, 22)] {
             let body = tagged_payload_match(tag)?;
             assert_eq!(
-                value_given(&body, &|_| None),
+                value_given(&body, &|_| None, WasmTarget::Wasm32),
                 Some(Value::Scalar(expected)),
                 "tag {tag}"
             );
-            let values = Values::compute(&body, &[], &|_| None);
+            let values = Values::compute(&body, &[], &|_| None, WasmTarget::Wasm32);
             let made = (0..body.len())
                 .find(|&i| body.tags[i] == Tag::NewVariant)
                 .ok_or("no variant")?;
@@ -2676,8 +2702,11 @@ mod tests {
         let literal = b.const_value(Ty::BOOL, 1);
         let root = b.close_block(root, Some(literal), Ty::BOOL, n);
         let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-        assert_eq!(constant(&body), Some(Value::Scalar(1)));
-        assert_eq!(value_given(&body, &|_| None), Some(Value::Scalar(1)));
+        assert_eq!(constant(&body, WasmTarget::Wasm32), Some(Value::Scalar(1)));
+        assert_eq!(
+            value_given(&body, &|_| None, WasmTarget::Wasm32),
+            Some(Value::Scalar(1))
+        );
 
         let mut b = TirBuilder::new(DefId::from_raw(39), BodyKind::Fn);
         let root = b.open_block();
@@ -2685,11 +2714,11 @@ mod tests {
         let root = b.close_block(root, Some(called), Ty::BOOL, n);
         let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
         assert_eq!(
-            value_given(&body, &|_| Some(Value::Scalar(0))),
+            value_given(&body, &|_| Some(Value::Scalar(0)), WasmTarget::Wasm32),
             Some(Value::Scalar(0))
         );
-        assert_eq!(value_given(&body, &|_| None), None);
-        assert_eq!(constant(&body), None);
+        assert_eq!(value_given(&body, &|_| None, WasmTarget::Wasm32), None);
+        assert_eq!(constant(&body, WasmTarget::Wasm32), None);
         Ok(())
     }
 
@@ -2745,9 +2774,12 @@ mod tests {
     fn pure_match_decisions_do_not_stop_at_depth_64() -> Result<(), String> {
         for depth in [20, 65, 20_000] {
             let (body, decisions) = match_decision_chains(1, depth)?;
-            let values = Values::compute(&body, &[], &|_| None);
+            let values = Values::compute(&body, &[], &|_| None, WasmTarget::Wasm32);
             assert_eq!(values.arm(decisions[0]), Some(0), "depth {depth}");
-            assert_eq!(value_given(&body, &|_| None), Some(Value::Scalar(11)));
+            assert_eq!(
+                value_given(&body, &|_| None, WasmTarget::Wasm32),
+                Some(Value::Scalar(11))
+            );
         }
         Ok(())
     }
@@ -2757,8 +2789,15 @@ mod tests {
         for (width, depth) in [(1_000, 20), (10_000, 20), (1, 20_000)] {
             let (body, decisions) = match_decision_chains(width, depth)?;
             let mut work = 0;
-            let values =
-                Values::compute_with(&body, &[], &|_| None, false, None, &mut || work += 1);
+            let values = Values::compute_with(
+                &body,
+                &[],
+                &|_| None,
+                false,
+                None,
+                WasmTarget::Wasm32,
+                &mut || work += 1,
+            );
             for decision in decisions {
                 assert_eq!(values.arm(decision), Some(0));
             }
@@ -2821,10 +2860,17 @@ mod tests {
             let root = b.close_block(root, Some(lane), u8_ty, at);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             let mut work = 0;
-            let values =
-                Values::compute_with(&body, &[], &|_| None, true, Some(&shapes), &mut || {
+            let values = Values::compute_with(
+                &body,
+                &[],
+                &|_| None,
+                true,
+                Some(&shapes),
+                WasmTarget::Wasm32,
+                &mut || {
                     work += 1;
-                });
+                },
+            );
             // One visit per instruction and one per block member.
             let members: usize = (0..body.len())
                 .filter(|&i| body.tags[i] == Tag::Block)
@@ -2832,7 +2878,8 @@ mod tests {
                 .sum();
             assert!(work <= body.len() + members, "{n}: {work}");
             assert_eq!(values.word(&body, lane.0), Some(Value::Scalar(expected)));
-            let out = fold(&body, &shapes, false).ok_or("the chain must fold")?;
+            let out =
+                fold(&body, &shapes, false, WasmTarget::Wasm32).ok_or("the chain must fold")?;
             let tail = out.data[out.sub_root[0] as usize][1] as usize;
             assert_eq!(out.tags[tail], Tag::Coerce, "{n}");
             assert!(

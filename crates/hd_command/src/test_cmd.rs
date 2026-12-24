@@ -93,6 +93,7 @@ fn parse_with_engine(
         Flag::Jobs,
         Flag::TimeLimit,
         Flag::Cap,
+        Flag::Target,
     ];
     let mut i = 0;
     while i < args.len() {

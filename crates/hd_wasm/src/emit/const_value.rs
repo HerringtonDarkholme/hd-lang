@@ -73,7 +73,7 @@ impl Em<'_, '_, '_> {
             for (room, pristine, len) in copies {
                 self.f.static_addr(room);
                 self.f.static_addr(pristine);
-                self.f.u32(len);
+                self.f.addr_const(u64::from(len));
                 self.f.push(crate::bulk::copy(HEAP, HEAP));
             }
             // A checked build's teardown releases what a written binding

@@ -329,14 +329,29 @@ pub fn mark(chunks: &mut [Chunk], at: u32) {
     }
 }
 
-pub fn active(section: &mut DataSection, bytes: &[u8], range: Range<usize>) {
-    // ruled out: Module allocated the original segment in 32-bit memory.
+pub fn active(
+    section: &mut DataSection,
+    bytes: &[u8],
+    range: Range<usize>,
+    target: hd_base::WasmTarget,
+) {
+    // ruled out: Module allocated the original segment below 4 GiB.
     let offset = crate::emit::required(u32::try_from(range.start).ok(), "static data offset fits");
     section.active(
         HEAP,
-        &ConstExpr::i32_const((STATIC_BASE + offset).cast_signed()),
+        &heap_offset(target, STATIC_BASE + offset),
         bytes[range].iter().copied(),
     );
+}
+
+/// The constant address `at` in the heap, of its index type: a memory64
+/// heap's is an `i64`.
+#[must_use]
+pub fn heap_offset(target: hd_base::WasmTarget, at: u32) -> ConstExpr {
+    match target {
+        hd_base::WasmTarget::Wasm32 => ConstExpr::i32_const(at.cast_signed()),
+        hd_base::WasmTarget::Wasm64 => ConstExpr::i64_const(i64::from(at)),
+    }
 }
 
 /// O(A + D) work/storage for A allocation records and D segment bytes.
@@ -344,8 +359,13 @@ pub fn active(section: &mut DataSection, bytes: &[u8], range: Range<usize>) {
 /// Exact encoded pricing guarantees a strict reduction or identical output.
 /// The heap-zero segment header is at most 13 bytes (flags, i32.const
 /// opcode and signed offset, end, and u32 payload length); leave smaller holes to avoid many tiny segments.
-pub fn section(bytes: &[u8], chunks: &[Chunk], visit: &mut impl FnMut()) -> DataSection {
-    write(bytes, &segments(bytes, chunks, visit), false)
+pub fn section(
+    bytes: &[u8],
+    chunks: &[Chunk],
+    visit: &mut impl FnMut(),
+    target: hd_base::WasmTarget,
+) -> DataSection {
+    write(bytes, &segments(bytes, chunks, visit), false, target)
 }
 
 /// The ranges of `bytes` that [`section`] initializes, in address order.
@@ -383,7 +403,7 @@ pub(crate) fn segments(
     kept.push(start..bytes.len());
     let size = |ranges: &[Range<usize>]| {
         let mut out = Vec::new();
-        write(bytes, ranges, false).encode(&mut out);
+        write(bytes, ranges, false, hd_base::WasmTarget::Wasm32).encode(&mut out);
         out.len()
     };
     if size(&kept) < size(&whole) {
@@ -395,13 +415,18 @@ pub(crate) fn segments(
 
 /// The segments of `ranges`: active at their addresses, or passive, for a
 /// shared heap that only its first instance fills (`module.rt.thread.heap`).
-pub(crate) fn write(bytes: &[u8], ranges: &[Range<usize>], passive: bool) -> DataSection {
+pub(crate) fn write(
+    bytes: &[u8],
+    ranges: &[Range<usize>],
+    passive: bool,
+    target: hd_base::WasmTarget,
+) -> DataSection {
     let mut section = DataSection::new();
     for range in ranges.iter().filter(|r| !r.is_empty()) {
         if passive {
             section.passive(bytes[range.clone()].iter().copied());
         } else {
-            active(&mut section, bytes, range.clone());
+            active(&mut section, bytes, range.clone(), target);
         }
     }
     section

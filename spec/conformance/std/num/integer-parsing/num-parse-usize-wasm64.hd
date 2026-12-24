@@ -1,0 +1,28 @@
+# test: on Wasm64 parse_usize reads the range of u64
+# fixture-target: wasm64
+# Spec std/num Integer Parsing: std-num.parse.usize-type-range, std-num.parse.usize-type-range.wasm64, std-num.parse.out-of-range.
+
+use std.num.ParseNumberError
+
+fn describe[T < Display](result: Result[T, ParseNumberError]) -> string:
+    match result:
+        .Ok(value) => "ok $value"
+        .Err(error) => "$error"
+
+tests:
+    use std.testing.assert_equal
+
+    it("parses past the u32 range up to the u64 maximum"):
+        assert_equal(describe("4294967296".parse::[usize]()), "ok 4294967296", reason="2^32 fits")
+        assert_equal(
+            describe("18446744073709551615".parse::[usize]()),
+            "ok 18446744073709551615",
+            reason="the usize maximum on Wasm64",
+        )
+
+    it("rejects a value past the u64 range"):
+        assert_equal(
+            describe("18446744073709551616".parse::[usize]()),
+            describe("18446744073709551616".parse::[u64]()),
+            reason="usize is as wide as u64 on Wasm64",
+        )

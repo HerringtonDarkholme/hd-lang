@@ -257,8 +257,10 @@ pub fn emit_tag_table(m: &mut Module, f: &mut Func, word: Val, values: &[u64]) {
     let at = m.static_bytes(&bytes, bytes_per_word);
     f.i32(if word == Val::I64 { 3 } else { 2 });
     f.op(I::I32Shl);
+    // The index's byte offset, then the table's address.
+    f.widen_addr();
     f.static_addr(at);
-    f.op(I::I32Add);
+    f.addr(I::I32Add);
     f.op(if word == Val::I64 {
         I::I64Load(mem(HEAP, 0, 3))
     } else {

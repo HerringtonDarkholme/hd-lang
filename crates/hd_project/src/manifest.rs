@@ -33,6 +33,9 @@ pub struct Manifest {
     /// `[source] root`, the source root when it is not `src`
     /// (`module.manifest.source-root`), and its line.
     pub source_root: Option<(String, u32)>,
+    /// `[build] target`, the Wasm target its builds are for
+    /// (`cli.target.manifest`), as written, and its line.
+    pub build_target: Option<(Option<String>, u32)>,
     pub dependencies: Vec<Requirement>,
     pub dev_dependencies: Vec<Requirement>,
     /// Package-owned host traits and their provider files. The root app's
@@ -628,6 +631,13 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
                     None => {}
                 }
             }
+            ("build", toml::Value::Table(t)) => {
+                only(&mut unknowns, "build", t, &["target"]);
+                if let Some(v) = t.get("target") {
+                    let text = v.as_str().map(str::to_owned);
+                    m.build_target = Some((text, at("build.target")));
+                }
+            }
             ("source", toml::Value::Table(t)) => {
                 only(&mut unknowns, "source", t, &["root"]);
                 if let Some(toml::Value::String(v)) = t.get("root") {
@@ -1101,6 +1111,17 @@ pub fn problems(m: &Manifest, toolchain: &str) -> Vec<Problem> {
                 message,
             });
         }
+    }
+    // `cli.target.manifest.invalid`.
+    if let Some((target, line)) = &m.build_target
+        && !matches!(target.as_deref(), Some("wasm32" | "wasm64"))
+    {
+        out.push(Problem {
+            code: Some(Code::InvalidManifest),
+            severity: Severity::Error,
+            line: Some(*line),
+            message: "`[build] target` is the string \"wasm32\" or \"wasm64\"".to_owned(),
+        });
     }
     if let Some((root, line)) = &m.source_root {
         let plain = !root.is_empty()

@@ -72,6 +72,7 @@ fn fresh(p: &super::Program, at: super::Build) -> Output {
                 inputs_from: p.repl.map(|_| 1),
                 instruction_origins: true,
                 target: at.target,
+                wasm_target: p.wasm_target,
                 level: if at.release {
                     hd_driver::OptLevel::Optimized
                 } else {

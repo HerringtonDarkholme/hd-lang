@@ -38,6 +38,7 @@ use std.collections.Set
 use std.ops.Tuple
 use std.hash.Hash
 use std.text.Parse
+use std.num.Integer
 use std.time.Timestamp
 use std.meta.{
     Structure,
@@ -2282,7 +2283,7 @@ impl Deserialize for u32:
 # Keep handwritten Deserialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Deserialize for usize:
     fn deserialize[R < Deserializer](input: &mut R) -> Result[usize, R::Error]:
-        .Ok(usize(unsigned_in(input, 4294967295, "usize")?))
+        .Ok(usize(unsigned_in(input, u64(usize::max_value()), "usize")?))
 
 # Keep handwritten Serialize: implement the builtin scalar protocol, which has no derivable declaration.
 impl Serialize for u64:
@@ -2723,7 +2724,7 @@ impl MapKey for usize:
         MapKeyValue.Uint(u64(*self))
 
     fn from_key(value: MapKeyValue) -> usize?:
-        unsigned_key(value, 4294967295u64).map(fn(found): usize(found))
+        unsigned_key(value, u64(usize::max_value())).map(fn(found): usize(found))
 
 # A MapKey's format-neutral scalar selects the wire key
 # (r-std-serde.std.map-key-bound).

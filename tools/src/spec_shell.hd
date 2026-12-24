@@ -81,7 +81,11 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
                 .None => pass
             if line.starts_with("# fixture-package-tree: "):
                 tree_values.push(line.slice("# fixture-package-tree: ".len(), line.len()))
-            if line.starts_with("# fixture-target: ") && line != "# fixture-target: wasm32":
+            if (
+                line.starts_with("# fixture-target: ")
+                && line != "# fixture-target: wasm32"
+                && line != "# fixture-target: wasm64"
+            ):
                 targets.push(location(file, index, line))
         if !tree_values.is_empty():
             trees.push((path, tree_values.join("\n")))
@@ -113,7 +117,7 @@ pub fn headers!(spec: Path, loaded: &Map[string, string?]) -> Result[Failure?, T
         if stat!(directory.join(value)).map_err(fn(error): ToolError.Host("$error"))?.is_some():
             return .Ok(failed("fixture $path takes $value, which the tree already holds"))
     if !targets.is_empty():
-        return .Ok(failed("fixture names a target other than wasm32", targets))
+        return .Ok(failed("fixture names a target other than wasm32 and wasm64", targets))
     .Ok(.None)
 
 fn grammar(text: string) -> Result[Failure?, ToolError]:
@@ -207,7 +211,10 @@ tests:
                     "# expect: test\n# fixture-target: native\n",
                     "fixture uses a header directive not defined in conformance/README.md",
                 ),
-                ("# fixture-target: native\n", "fixture names a target other than wasm32"),
+                (
+                    "# fixture-target: native\n",
+                    "fixture names a target other than wasm32 and wasm64",
+                ),
                 (
                     "# fixture-package-tree: missing/case.hd\n",
                     "fixture case.hd names a missing package tree missing",

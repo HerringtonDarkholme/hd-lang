@@ -336,6 +336,9 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
         .wasm_threads(true)
         .shared_memory(true)
         .wasm_extended_const(true)
+        // A Wasm64 program's heap is a 64-bit memory (`types.usize.targets`,
+        // `module.rt.memory.pages.wasm64`); the exchange buffer stays 32-bit.
+        .wasm_memory64(true)
         // Release builds lower marked calls to `return_call` (#2422).
         // Wasmtime's Cranelift code uses its `tail` convention whether or
         // not the proposal is on, so this changes no machine code.

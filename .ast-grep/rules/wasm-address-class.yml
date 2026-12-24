@@ -1,0 +1,51 @@
+# An address, length, index or pointer constant takes the target's pointer
+# class (owner, 2026-12-24: "you should not assume 32bit addr, usize is
+# defined for that"; #3385). In the back end, the layout and the hosts, a
+# Rust size reaches emitted code through `Func::addr_const` or `addr_len`,
+# and a pointer-class test through `Val::pointer(target)`. This rule flags
+# the two shapes that bypass that abstraction: a 32-bit constant pushed from
+# a converted Rust number, and a value-class test against `Val::I32` alone.
+# Where a width really is 32 bits on every target (a key count, a Wasm type
+# or table index, an offset in the 32-bit exchange buffer), the site says
+# so with a `ruled out:` comment and an `ast-grep-ignore` line. The count
+# starts at 0.
+id: wasm-address-class
+language: Rust
+severity: error
+message: "a 32-bit constant or class test bypasses the target's pointer class; use addr_const/addr_len or Val::pointer(target), or state why the width is 32 bits with `ruled out:`"
+files:
+  - crates/hd_wasm/src/**/*.rs
+  - crates/hd_layout/src/**/*.rs
+  - crates/hd_run_wasmtime/src/**/*.rs
+  - crates/hd_node/src/**/*.rs
+ignores:
+  - crates/*/src/**/tests.rs
+  - crates/*/src/**/*_tests.rs
+  - crates/*/src/**/tests/**
+rule:
+  any:
+    - pattern: $F.u32(u32::try_from($$$A).$M($$$B))
+    - pattern: $F.i32(i32::try_from($$$A).$M($$$B))
+    - pattern: $F.u32($E as u32)
+    - pattern: $F.i32($E as i32)
+    - pattern: $A == [Val::I32]
+    - pattern: $A == [crate::Val::I32]
+  not:
+    inside:
+      stopBy: end
+      matches: cfg-test-item
+utils:
+  cfg-test-item:
+    any:
+      - kind: mod_item
+      - kind: function_item
+      - kind: impl_item
+    follows:
+      stopBy:
+        not:
+          any:
+            - kind: attribute_item
+            - kind: line_comment
+            - kind: block_comment
+      kind: attribute_item
+      regex: '^#\[(test|cfg\(test\))\]$'

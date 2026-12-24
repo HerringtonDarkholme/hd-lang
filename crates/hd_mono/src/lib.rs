@@ -2171,7 +2171,10 @@ impl Cx<'_> {
                     return None;
                 }
                 let default = *body.record(body.data[i][0]).first()?;
-                let value = defaults::constant(self.env.body(DefId::from_raw(default))?)?;
+                let value = defaults::constant(
+                    self.env.body(DefId::from_raw(default))?,
+                    self.pool.target(),
+                )?;
                 Some((hd_tir::ir::u32_of(p), value))
             })
             .collect();
@@ -2186,7 +2189,7 @@ impl Cx<'_> {
         let Some(callee) = instance.as_deref().or_else(|| self.env.body(def)) else {
             return Ok(None);
         };
-        let Some(transformed) = defaults::specialize(callee, &values) else {
+        let Some(transformed) = defaults::specialize(callee, &values, self.pool.target()) else {
             return Ok(None);
         };
         let key = self.push_copy(def, inst, &values, || Arc::new(transformed), parent)?;
@@ -4776,8 +4779,8 @@ pub fn default_needs_bracket(body: &Body) -> bool {
 fn bitcast_size(pool: &InternPool, args: &[Ty]) -> StageResult<()> {
     let bytes = |lane, count| match (pool.get(lane), pool.get(count)) {
         (TyData::Prim(p), TyData::Const(hd_types::ConstValue::Int { bits, .. })) => {
-            let width =
-                scalar::integer_type(p).map_or(if p == Prim::F64 { 64 } else { 32 }, |t| t.0);
+            let width = scalar::integer_type(p, pool.target())
+                .map_or(if p == Prim::F64 { 64 } else { 32 }, |t| t.0);
             Some(u64::from(width) / 8 * bits)
         }
         _ => None,

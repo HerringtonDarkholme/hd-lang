@@ -41,6 +41,10 @@
 //! `HD_CONFORMANCE_TIER=lang|std` selects that tier's runtime cases for
 //! timing, without applying the rule.
 //!
+//! `HD_CONFORMANCE_TARGET=wasm32|wasm64` builds every case for that Wasm
+//! target (`types.usize.targets`, wasm32 by default) and runs the cases
+//! whose `# fixture-target:` allows it.
+//!
 //! Every case builds with the linear-memory backend, the default
 //! (`crates/hd_wasm/DESIGN.md` §23).
 //! `HD_CONFORMANCE_CHECKED=1` builds them in checked mode
@@ -79,7 +83,7 @@ use hd_cache::{CacheStore, EntryKind, FlightRun, MemoryStore, SingleFlight};
 use hd_diag::Severity;
 use hd_driver::{
     CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
-    Packages, PipelineReport, Reuse, ScenarioHold, build_packages,
+    Packages, PipelineReport, Reuse, ScenarioHold, WasmTarget, build_packages,
 };
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -234,13 +238,24 @@ fn cases() -> Vec<Case> {
     out
 }
 
-/// The target of every program this harness runs: each engine runs the
-/// wasm32 module `hd` builds (spec/conformance/README.md, Fixture Targets).
+/// The default target of every program this harness runs: each engine
+/// runs the wasm32 module `hd` builds (spec/conformance/README.md,
+/// Fixture Targets).
 const HARNESS_TARGET: &str = "wasm32";
 
-/// The targets a `# fixture-target:` header may name: those the
-/// specification defines (`types.usize.width` names Wasm32).
-const FIXTURE_TARGETS: &[&str] = &["wasm32"];
+/// The Wasm target `HD_CONFORMANCE_TARGET` selects, else wasm32.
+fn harness_target() -> WasmTarget {
+    let name = selection_env("HD_CONFORMANCE_TARGET");
+    let name = name
+        .as_deref()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(HARNESS_TARGET);
+    WasmTarget::parse(name).unwrap_or_else(|| panic!("unknown HD_CONFORMANCE_TARGET: {name}"))
+}
+
+/// The targets a `# fixture-target:` header may name: the Wasm targets
+/// the specification defines (`types.usize.targets`).
+const FIXTURE_TARGETS: &[&str] = &["wasm32", "wasm64"];
 
 /// Whether the case of fixture `text` runs on `target`: a fixture without
 /// a `# fixture-target:` header runs on every target, one with it only on
@@ -832,6 +847,7 @@ fn build_on(
             .collect(),
         profile: profile(fixture),
         target,
+        wasm_target: harness_target(),
         level: level(),
         checked: fixture.checked,
         report: true,
@@ -2977,7 +2993,7 @@ fn an_unknown_fixture_target_is_a_harness_error() {
     for target in [HARNESS_TARGET, "wasm64"] {
         assert_eq!(
             runs_on(text, target),
-            Err("unknown fixture target `wasm64`".to_owned())
+            Err("unknown fixture target `wasm16`".to_owned())
         );
     }
     assert_eq!(
@@ -3593,7 +3609,7 @@ fn specification_conformance_passes_except_known_failures() {
     let all = cases();
     let only = filtered(all.clone());
     local_selection_guard(only.as_ref().map(Vec::len), all.len());
-    let mut cases = on_target(only.clone().unwrap_or(all), HARNESS_TARGET)
+    let mut cases = on_target(only.clone().unwrap_or(all), harness_target().name())
         .unwrap_or_else(|error| panic!("conformance harness error: {error}"));
     let selected_tier = selection_env("HD_CONFORMANCE_TIER");
     if let Some(name) = &selected_tier {

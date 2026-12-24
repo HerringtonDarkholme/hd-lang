@@ -399,12 +399,12 @@ fn body_func<'i>(
     let mut params = Vec::new();
     // A suspending body takes its frame first (`susp::FRAME`).
     if suspending {
-        params.push(Val::I32);
+        params.push(em.m.ptr());
     }
     // A closure's code takes its environment first, then its own
     // parameters and one context (`closure.rs`, `ctx.rs`).
     let (plocals, ret, keys, closure) = if let Some((ci, _, result)) = closure {
-        params.push(Val::I32);
+        params.push(em.m.ptr());
         (sub_param_locals(b, sub), result, Vec::new(), Some(ci))
     } else {
         (
@@ -436,7 +436,7 @@ fn body_func<'i>(
             let at = hd_tir::ir::u32_of(params.len());
             em.mem_locals
                 .insert(l.idx(), (at, 0, std::rc::Rc::new(mem)));
-            params.push(Val::I32);
+            params.push(em.m.ptr());
             continue;
         }
         let ty = b.local_ty[l.idx()];
@@ -451,13 +451,13 @@ fn body_func<'i>(
     for key in keys {
         let at = u32::try_from(params.len()).expect("params");
         em.providers.push((key, [at, at + 1]));
-        params.extend([Val::I32, Val::I32]);
+        params.extend([em.m.ptr(); 2]);
     }
     // A function with row parameters takes their keys' context last, and
     // a closure's code its caller's (`ctx.rs`).
     let ctx = (closure.is_some() || hd_mono::has_row_params(input.env, item)).then(|| {
         let at = u32::try_from(params.len()).expect("params");
-        params.push(Val::I32);
+        params.push(em.m.ptr());
         at
     });
     // A closure's own row: each key's provider from the context, once the
@@ -478,7 +478,7 @@ fn body_func<'i>(
     // returns nothing (`indirect.rs`).
     if let Some(mem) = own.indirect.as_ref().and_then(|abi| abi.ret.clone()) {
         em.sret = Some((hd_tir::ir::u32_of(params.len()), mem));
-        params.push(Val::I32);
+        params.push(em.m.ptr());
     }
     let results = if em.sret.is_some() {
         Vec::new()
@@ -488,7 +488,7 @@ fn body_func<'i>(
     em.results.clone_from(&results);
     let mut fres = results.clone();
     if suspending {
-        fres.push(Val::I32);
+        fres.push(em.m.ptr());
     }
     em.frame_index.clear();
     em.frame_of.clear();
@@ -562,7 +562,7 @@ fn body_func<'i>(
     }
     em.bangs = plan.2;
     if suspending {
-        let [pc, cancelled, spill_base] = em.f.locals([Val::I32, Val::I32, Val::I32]);
+        let [pc, cancelled, spill_base] = em.f.locals([Val::I32, Val::I32, em.m.ptr()]);
         // A frame holds a count of each provider's data, and of the
         // context, which holds the closure's own.
         let provs = em.providers.iter().map(|p| p.1[0]).chain(ctx).collect();
@@ -591,7 +591,7 @@ fn body_func<'i>(
     if let Some(ci) = closure {
         if suspending {
             em.f.get(susp::FRAME);
-            em.f.op(Instruction::I32Eqz);
+            em.f.addr(Instruction::I32Eqz);
             em.f.op(Instruction::If(BlockType::Empty));
         }
         em.load_captures(ci, u32::from(suspending))?;
@@ -618,6 +618,7 @@ fn body_func<'i>(
     // frame; only a fresh start takes its parameters' counts.
     if suspending {
         em.f.get(susp::FRAME);
+        em.f.addr_nonzero();
         em.f.op(Instruction::If(BlockType::Empty));
         em.f.push(crate::module::Ins::LoadAll);
         em.f.get(susp::FRAME);
@@ -965,7 +966,7 @@ impl OnceCell<'_> {
         if let Some(label) = self.fact {
             let at = em.m.static_bytes(label.as_bytes(), 1);
             em.f.static_addr(at);
-            em.f.u32(u32::try_from(label.len()).expect("fact label"));
+            em.f.addr_len(label.len());
             em.f.helper(Helper::ToBuf);
             em.f.call(Self::fact_import());
             em.f.global_get(flag);
@@ -1110,7 +1111,7 @@ fn forward(
     (lends, borrowed_result): (u64, bool),
 ) -> StageResult<Func> {
     let (pool, env) = (input.pool, input.env);
-    let mut params = vec![Val::I32];
+    let mut params = vec![m.ptr()];
     let mut lent = Vec::new();
     let mut copied = Vec::new();
     for (k, p) in env
@@ -1142,11 +1143,11 @@ fn forward(
     }
     // The context of the value's caller, which holds the value's row.
     let c = u32::try_from(params.len()).expect("params");
-    params.push(Val::I32);
+    params.push(m.ptr());
     // A suspending target's plain call is its cold constructor, which
     // returns the frame.
     let results = if env.suspends(callee) {
-        vec![Val::I32]
+        vec![m.ptr()]
     } else {
         vals(pool, env, ret)?
     };
@@ -1320,7 +1321,7 @@ impl FrameRefs {
         for leaf in &plan.refs {
             let slot = *index.entry(leaf.value).or_insert_with(|| {
                 let slot = held.len();
-                held.push(f.local(Val::I32));
+                held.push(f.local(f.ptr()));
                 conditional.push(false);
                 slot
             });
@@ -2106,14 +2107,22 @@ impl Em<'_, '_, '_> {
             };
             self.f.mark_static(at);
             let len = u32::try_from(text.len()).expect("string constant");
+            let target = self.f.target;
             let at = if at.data == crate::module::DataId::ABS {
-                Ins::Op(I::I32Const(at.offset.cast_signed()))
+                Ins::Op(crate::module::addr_op(
+                    target,
+                    I::I32Const(at.offset.cast_signed()),
+                ))
             } else {
                 Ins::Static(at)
             };
+            // A string's length is a `usize`, as its address is.
             return Ok(vec![
                 vec![at],
-                vec![Ins::Op(I::I32Const(len.cast_signed()))],
+                vec![Ins::Op(crate::module::addr_op(
+                    target,
+                    I::I32Const(len.cast_signed()),
+                ))],
             ]);
         }
         Ok(self
@@ -2252,7 +2261,7 @@ impl Em<'_, '_, '_> {
         );
         // A shared local is its cell's address (`closure.rs`).
         let vs = if self.is_cell(l) {
-            vec![Val::I32]
+            vec![self.f.ptr()]
         } else {
             self.vals(self.b.local_ty[l])?
         };
@@ -3022,9 +3031,15 @@ impl Em<'_, '_, '_> {
                     if self.b.tags[i as usize] == Tag::SwitchTag {
                         self.is_variant(a, case)?;
                     } else {
+                        // A Wasm64 `usize` switches as an `i64`.
+                        let v = self.vals(self.ty(a))?.first().copied().unwrap_or(Val::I32);
                         self.comp(a, 0)?;
-                        self.f.u32(case);
-                        self.f.op(Instruction::I32Eq);
+                        self.f.int_const(v, u64::from(case));
+                        self.f.op(if v == Val::I64 {
+                            Instruction::I64Eq
+                        } else {
+                            Instruction::I32Eq
+                        });
                     }
                     self.resume_branch(i, then);
                     self.open_if();
@@ -3261,7 +3276,7 @@ impl Em<'_, '_, '_> {
                 continue;
             }
             // Else a trait (`hd_check`'s `key_node`, `unknown-trait`).
-            let ls = [self.f.local(Val::I32), self.f.local(Val::I32)];
+            let ls = [self.f.local(self.f.ptr()), self.f.local(self.f.ptr())];
             for (k, l) in ls.iter().enumerate() {
                 self.comp(c[1], k)?;
                 self.f.set(*l);
@@ -3716,7 +3731,7 @@ impl Em<'_, '_, '_> {
     ) -> StageResult<()> {
         let inner = self.susp_inner(self.ty(i));
         let values: Vec<u32> = self.vals(inner)?.iter().map(|v| self.f.local(*v)).collect();
-        let frame = self.f.local(Val::I32);
+        let frame = self.f.local(self.f.ptr());
         // Cold construction's argument loans end before block_on polls.
         // Keep that boundary when the first poll is fused here: the closes
         // between the call and its `block_on` run now (their own place
@@ -3746,13 +3761,13 @@ impl Em<'_, '_, '_> {
         self.f.origin_at = origin;
         let complete = self.input.ready.contains(&target.key);
         if !complete {
-            self.f.i32(0);
+            self.f.addr_const(0);
         }
         self.push_cold_args(i, args, target.item, target.args, None)?;
         let context = self.push_call_providers(i, target.item, target.args)?;
         self.f.call(Sym::Part(target.key, Part::Body));
         if complete {
-            self.f.i32(0);
+            self.f.addr_const(0);
         }
         self.f.set(frame);
         for value in values.iter().rev() {
@@ -3785,14 +3800,13 @@ impl Em<'_, '_, '_> {
         let (offset, previous) = self.drive_buffer.unwrap_or((size, 0));
         let capacity = previous.max(capacity);
         if base == NONE {
-            base = self.f.local(Val::I32);
+            base = self.f.local(self.f.ptr());
         }
         self.frame = Some((base, offset + capacity));
         self.drive_buffer = Some((offset, capacity));
-        let buffer = self.f.local(Val::I32);
+        let buffer = self.f.local(self.f.ptr());
         self.f.get(base);
-        self.f.u32(offset + crate::module::HEADER);
-        self.f.op(Instruction::I32Add);
+        self.f.addr_add(offset + crate::module::HEADER);
         self.f.set(buffer);
         Ok(buffer)
     }
@@ -3823,9 +3837,9 @@ impl Em<'_, '_, '_> {
         let takes_ctx = ctx::slot_ctx(self.pool(), self.env(), method);
         let results = match (result, drive) {
             // The drive slot (§23.39): the frame or 0, then the results.
-            (_, Some((t, _))) => [vec![Val::I32], self.vals(t)?].concat(),
+            (_, Some((t, _))) => [vec![self.f.ptr()], self.vals(t)?].concat(),
             (Some(t), _) => self.vals(t)?,
-            (None, _) => vec![Val::I32],
+            (None, _) => vec![self.f.ptr()],
         };
         let slot = match drive {
             Some((_, buffer)) => {
@@ -3858,7 +3872,7 @@ impl Em<'_, '_, '_> {
             }
             (Some(ls), loaded)
         };
-        let mut params = vec![Val::I32];
+        let mut params = vec![self.f.ptr()];
         if let Some(value) = &payload {
             self.f.get(value[0]);
         } else {
@@ -3878,14 +3892,14 @@ impl Em<'_, '_, '_> {
             self.push_cold_operand(i, operand, r, transfers, None)?;
         }
         let c = if takes_ctx {
-            params.push(Val::I32);
+            params.push(self.f.ptr());
             self.push_dyn_ctx(i, method, targs)?
         } else {
             None
         };
         if let Some((_, Some(buffer))) = drive {
             self.f.get(buffer);
-            params.push(Val::I32);
+            params.push(self.f.ptr());
         }
         let steps = self.dyn_steps(value_ty, trait_, targs)?;
         if let Some(value) = &payload {
@@ -3894,7 +3908,7 @@ impl Em<'_, '_, '_> {
             self.comp(recv, 1)?;
         }
         for at in steps {
-            self.f.op(Instruction::I32Load(mem(HEAP, u64::from(at), 2)));
+            self.f.vtable_step(at);
         }
         self.f.op(Instruction::I32Load(mem(
             HEAP,
@@ -4317,7 +4331,7 @@ impl Em<'_, '_, '_> {
             // word at the address, a thread block's state word or an
             // `AsyncMutex` waiter's, to change from `seen`.
             "task_thread_frame" => {
-                self.f.i32(0);
+                self.f.addr_const(0);
                 self.push(args[0])?;
                 self.push(args[1])?;
                 self.f.helper(crate::task::thread_watch());
@@ -4329,7 +4343,7 @@ impl Em<'_, '_, '_> {
                 let answer = self.susp_inner(self.ty_of(i));
                 let bytes = self.ty_of(args[0]);
                 let leaf = crate::boundary::step_leaf(self.input, self.m, bytes, answer)?;
-                self.f.i32(0);
+                self.f.addr_const(0);
                 // A Drop value moves into the leaf (`boundary::step_leaf`).
                 if crate::layout::holds_drop(self.pool(), self.env(), bytes) {
                     let src = self.consumed(args[0])?;
@@ -4398,7 +4412,7 @@ impl Em<'_, '_, '_> {
             // wait on with no wake: the driver polls again.
             "task_abandon" => {
                 self.f.helper(Helper::CancellationRoot);
-                let [s, before] = self.f.locals([Val::I32, Val::I32]);
+                let [s, before] = self.f.locals([self.f.ptr(), Val::I32]);
                 self.comp(args[0], 0)?;
                 self.f.set(s);
                 self.f.get(s);
@@ -4410,7 +4424,7 @@ impl Em<'_, '_, '_> {
                 self.f.get(s);
                 self.f
                     .op(Instruction::I32Load(mem(HEAP, crate::task::F_CANCEL, 2)));
-                self.f.call_indirect(vec![Val::I32], vec![]);
+                self.f.call_indirect(vec![self.f.ptr()], vec![]);
                 crate::task::abandon_by(&mut self.f, -1);
                 self.f.get(s);
                 self.f
@@ -4452,7 +4466,7 @@ impl Em<'_, '_, '_> {
                 self.f.call(out.clone());
                 let nl = self.m.static_bytes(b"\n", 1);
                 self.f.static_addr(nl);
-                self.f.i32(1);
+                self.f.addr_const(1);
                 self.f.helper(Helper::ToBuf);
                 self.f.call(out);
                 Ok(())
@@ -4534,7 +4548,7 @@ impl Em<'_, '_, '_> {
                     self.f.helper(Helper::RetainKnown);
                 }
                 self.push(args[1])?;
-                self.f.op(I::I32Add);
+                self.f.addr(I::I32Add);
                 self.push(args[2])?;
                 self.store(i)
             }
@@ -4622,10 +4636,11 @@ impl Em<'_, '_, '_> {
                 return self.store(i);
             }
             "mem_new_string" => {
-                let s = self.f.local(Val::I32);
-                self.f.u32(crate::module::EMPTY);
+                let s = self.f.local(self.f.ptr());
+                self.f.addr_const(u64::from(crate::module::EMPTY));
                 self.f.set(s);
                 self.push(args[0])?;
+                self.f.addr_nonzero();
                 self.f.op(I::If(BlockType::Empty));
                 self.push(args[0])?;
                 self.f.helper(Helper::Str);
@@ -4639,11 +4654,11 @@ impl Em<'_, '_, '_> {
             "mem_grow" => {
                 self.push(args[0])?;
                 self.f.op(I::MemoryGrow(HEAP));
-                let before = self.f.local(Val::I32);
+                let before = self.f.local(self.f.ptr());
                 self.f.set(before);
                 self.f.get(before);
-                self.f.i32(-1);
-                self.f.op(I::I32Ne);
+                self.f.addr_all_ones();
+                self.f.addr(I::I32Ne);
                 self.f.get(before);
                 return self.store(i);
             }
@@ -4704,16 +4719,16 @@ impl Em<'_, '_, '_> {
         if key == "ptr_offset" {
             self.push(args[0])?;
             self.push(args[1])?;
-            self.f.u32(m.size);
-            self.f.op(I::I32Mul);
-            self.f.op(I::I32Add);
+            self.f.addr_const(u64::from(m.size));
+            self.f.addr(I::I32Mul);
+            self.f.addr(I::I32Add);
         } else if key == "ptr_align_of" {
-            self.f.u32(m.align);
+            self.f.addr_const(u64::from(m.align));
         } else if key == "ptr_needs_drop" {
             let counted = crate::layout::counted(self.pool(), self.env(), t);
             self.f.u32(u32::from(counted));
         } else {
-            self.f.u32(m.size);
+            self.f.addr_const(u64::from(m.size));
         }
         self.store(i)
     }
@@ -4738,7 +4753,7 @@ impl Em<'_, '_, '_> {
         let store = self.b.tags[i as usize] == Tag::Store;
         let t = if store { self.ty_of(w) } else { self.ty(i) };
         let m = crate::layout::mem(self.pool(), self.env(), t)?;
-        let at = self.f.local(Val::I32);
+        let at = self.f.local(self.f.ptr());
         self.comp(p, 0)?;
         self.f.set(at);
         if !store {
@@ -4791,7 +4806,8 @@ impl Em<'_, '_, '_> {
         if fused.is_none() {
             self.f.helper(Helper::ForbidCheck);
         }
-        let [frame, ready, flags, seen] = self.f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
+        let [frame, ready, flags, seen] =
+            self.f.locals([self.f.ptr(), Val::I32, Val::I32, Val::I32]);
         let tmp: Vec<u32> = match &fused {
             Some(driven) => driven.values.clone(),
             None => result.iter().map(|v| self.f.local(*v)).collect(),
@@ -4812,7 +4828,8 @@ impl Em<'_, '_, '_> {
             em.f.get(frame);
             em.f.get(frame);
             em.f.op(Instruction::I32Load(mem(HEAP, crate::task::F_POLL, 2)));
-            em.f.call_indirect(vec![Val::I32], [vec![Val::I32], result.clone()].concat());
+            let p = em.f.ptr();
+            em.f.call_indirect(vec![p], [vec![Val::I32], result.clone()].concat());
             for l in tmp.iter().rev() {
                 em.f.set(*l);
             }
@@ -4820,7 +4837,7 @@ impl Em<'_, '_, '_> {
         };
         if fused.is_some() {
             self.f.get(frame);
-            self.f.op(Instruction::I32Eqz);
+            self.f.addr(Instruction::I32Eqz);
             self.f.set(ready);
         }
         self.f.op(Instruction::Block(BlockType::Empty));
@@ -4899,13 +4916,13 @@ impl Em<'_, '_, '_> {
         if let Some(buffer) = fused.and_then(|driven| driven.buffer) {
             self.f.get(frame);
             self.f.get(buffer);
-            self.f.op(Instruction::I32Eq);
+            self.f.addr(Instruction::I32Eq);
             self.f.op(Instruction::If(BlockType::Empty));
             let drop = self.f.local(Val::I32);
             self.f.get(frame);
             self.f.op(Instruction::I32Load(mem(
                 HEAP,
-                crate::task::BORROWED_DROP,
+                crate::task::borrowed_drop(self.f.target),
                 2,
             )));
             self.f.op(Instruction::LocalTee(drop));
@@ -4918,12 +4935,13 @@ impl Em<'_, '_, '_> {
             self.f.i32(-1);
             self.f.op(Instruction::I32Store(mem(
                 HEAP,
-                crate::task::BORROWED_DROP,
+                crate::task::borrowed_drop(self.f.target),
                 2,
             )));
             self.f.get(frame);
             self.f.get(drop);
-            self.f.call_indirect(vec![Val::I32], vec![]);
+            let p = self.f.ptr();
+            self.f.call_indirect(vec![p], vec![]);
             self.f.op(Instruction::End);
             self.f.op(Instruction::End);
         }
@@ -4969,7 +4987,7 @@ impl Em<'_, '_, '_> {
                 continue;
             }
             let layout = self.ref_layout(target)?;
-            let addr = self.f.local(Val::I32);
+            let addr = self.f.local(self.f.ptr());
             self.comp(a, 0)?;
             self.f.set(addr);
             let loaded = crate::rt::ref_load(&mut self.f, self.m, addr, &layout);
@@ -6025,6 +6043,8 @@ impl Em<'_, '_, '_> {
         }
         self.f.set(base);
         self.comp(ops[1], 0)?;
+        // ruled out: the exponent's own value class, not an address test.
+        // ast-grep-ignore: wasm-address-class
         if self.vals(self.ty_of(ops[1]))? == [Val::I32] {
             self.f.op(I::I64ExtendI32U);
         }

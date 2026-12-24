@@ -1,4 +1,5 @@
 # test: integer limit methods work at every width and through an Integer bound
+# fixture-target: wasm32
 # Spec 09 Numeric Traits: trait.num.integer.max-value, trait.num.integer.min-value.
 
 use std.num.Integer

@@ -20,15 +20,20 @@ pub struct Shape {
     pub mask: bool,
 }
 
+/// The target a lane's width is read at. ruled out: `usize` is no lane
+/// type (`std.simd`'s `Lane` implementations), so no lane's width depends
+/// on the Wasm target.
+const LANE_TARGET: hd_base::WasmTarget = hd_base::WasmTarget::Wasm32;
+
 impl Shape {
     /// Bytes of one lane; `None` for a float lane, which folds nothing.
     fn size(self) -> Option<usize> {
-        let (width, _) = crate::scalar::integer_type(self.lane)?;
+        let (width, _) = crate::scalar::integer_type(self.lane, LANE_TARGET)?;
         usize::try_from(width / 8).ok()
     }
 
     fn signed(self) -> bool {
-        crate::scalar::integer_type(self.lane).is_some_and(|(_, s)| s)
+        crate::scalar::integer_type(self.lane, LANE_TARGET).is_some_and(|(_, s)| s)
     }
 }
 
@@ -192,7 +197,7 @@ pub fn vector(
     };
     let set = |s: Shape, v: &[u8], k: usize| s.size().is_some_and(|size| get(v, size, k) != 0);
     let scalar_lane = |s: Shape, bits: u64| {
-        crate::scalar::integer_type(s.lane)?;
+        crate::scalar::integer_type(s.lane, LANE_TARGET)?;
         let size = s.size()?;
         Some(if s.signed() {
             signed(bits, size).cast_unsigned()

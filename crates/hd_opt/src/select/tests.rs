@@ -53,7 +53,7 @@ fn selects(b: &Body) -> usize {
 fn work_of(k: usize) -> (usize, Body) {
     let mut body = updates(k, PrimOp::Add);
     WORK.with(|w| w.set(0));
-    assert_eq!(run(&mut body, true), Ok(true));
+    assert_eq!(run(&mut body, true, hd_base::WasmTarget::Wasm32), Ok(true));
     (WORK.with(std::cell::Cell::get), body)
 }
 
@@ -86,10 +86,10 @@ fn every_update_becomes_a_select_and_the_work_is_linear() {
 #[test]
 fn a_checked_add_keeps_its_branch_and_an_or_does_not() {
     let mut add = updates(3, PrimOp::Add);
-    assert_eq!(run(&mut add, false), Ok(false));
+    assert_eq!(run(&mut add, false, hd_base::WasmTarget::Wasm32), Ok(false));
     assert_eq!(add.tags.iter().filter(|&&t| t == Tag::If).count(), 3);
     let mut or = updates(3, PrimOp::BitOr);
-    assert_eq!(run(&mut or, false), Ok(true));
+    assert_eq!(run(&mut or, false, hd_base::WasmTarget::Wasm32), Ok(true));
     assert_eq!(or.tags.iter().filter(|&&t| t == Tag::If).count(), 0);
     assert_eq!(selects(&or), 3);
     assert_eq!(verify(&or), []);
@@ -142,7 +142,7 @@ fn a_safe_right_side_runs_eagerly_in_linear_work() {
     let work = |k: usize| {
         let mut body = ors(k, PrimOp::Gt);
         WORK.with(|w| w.set(0));
-        assert_eq!(run(&mut body, true), Ok(true));
+        assert_eq!(run(&mut body, true, hd_base::WasmTarget::Wasm32), Ok(true));
         assert_eq!(body.tags.iter().filter(|&&t| t == Tag::Or).count(), 0);
         let eager = (0..body.len())
             .filter(|&i| body.tags[i] == Tag::Prim && body.data[i][0] == PrimOp::Or as u32)
@@ -157,7 +157,10 @@ fn a_safe_right_side_runs_eagerly_in_linear_work() {
         "work {small} then {large}"
     );
     let mut divided = ors(3, PrimOp::Div);
-    assert_eq!(run(&mut divided, true), Ok(false));
+    assert_eq!(
+        run(&mut divided, true, hd_base::WasmTarget::Wasm32),
+        Ok(false)
+    );
     assert_eq!(divided.tags.iter().filter(|&&t| t == Tag::Or).count(), 3);
 }
 
@@ -222,7 +225,7 @@ fn an_identity_coerced_read_is_a_select_arm() {
     let work = |k: usize| {
         let mut body = coerced_values(k);
         WORK.with(|w| w.set(0));
-        assert_eq!(run(&mut body, false), Ok(true));
+        assert_eq!(run(&mut body, false, hd_base::WasmTarget::Wasm32), Ok(true));
         (WORK.with(std::cell::Cell::get), body)
     };
     let (small, body) = work(100);

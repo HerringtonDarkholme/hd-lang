@@ -20,7 +20,7 @@ mod width_tests {
                 id: 91,
                 vals: vec![Val::I32, Val::I64],
             })),
-            LTy::Str,
+            LTy::Str(hd_wasm::testing::module::Val::I32),
         ]);
         let mut visits = 0;
         assert_eq!(ty.value_count_with(&mut || visits += 1), 7);
@@ -31,7 +31,11 @@ mod width_tests {
     #[test]
     fn signature_width_visits_wide_deep_records_once() {
         for (width, depth) in [(100, 20), (1_000, 20), (20, 1_000)] {
-            let mut ty = LTy::Record((0..width).map(|_| LTy::Str).collect());
+            let mut ty = LTy::Record(
+                (0..width)
+                    .map(|_| LTy::Str(hd_wasm::testing::module::Val::I32))
+                    .collect(),
+            );
             for _ in 0..depth {
                 ty = LTy::Record(vec![ty]);
             }

@@ -285,6 +285,8 @@ impl<T: Wire> Wire for Vec<T> {
 }
 impl<T: Wire + Ord> Wire for BTreeSet<T> {
     fn put(&self, o: &mut Out) {
+        // ruled out: the cache wire format's length word, not emitted code.
+        // ast-grep-ignore: wasm-address-class
         o.w.u32(u32::try_from(self.len()).unwrap_or(u32::MAX));
         for x in self {
             x.put(o);
@@ -296,6 +298,8 @@ impl<T: Wire + Ord> Wire for BTreeSet<T> {
 }
 impl<K: Wire + Ord, V: Wire> Wire for BTreeMap<K, V> {
     fn put(&self, o: &mut Out) {
+        // ruled out: the cache wire format's length word, not emitted code.
+        // ast-grep-ignore: wasm-address-class
         o.w.u32(u32::try_from(self.len()).unwrap_or(u32::MAX));
         for (k, v) in self {
             k.put(o);
@@ -821,6 +825,7 @@ wire_struct!(LWalk {
 });
 wire_struct!(LFill { calls, left });
 wire_struct!(LObject {
+    ptr,
     elem,
     recursive,
     tracked,
@@ -857,6 +862,7 @@ wire_enum!(HostArg {
     1 => Scalar(a),
     2 => Buf(a),
     4 => Span(a),
+    5 => Usize,
 });
 wire_enum!(HostRes {
     0 => Void,
@@ -868,6 +874,7 @@ wire_enum!(CallRes {
     1 => Scalar(a),
     2 => Buf(a),
     3 => Handle(a),
+    4 => Usize,
 });
 wire_enum!(LTy {
     0 => Void,
@@ -875,7 +882,7 @@ wire_enum!(LTy {
     2 => Char,
     3 => F32,
     4 => F64,
-    5 => Str,
+    5 => Str(a),
     9 => Record(a),
     10 => Enum(a),
     11 => Handle(a),
@@ -1024,6 +1031,7 @@ wire_struct!(super::memo::Summary {
 pub(super) fn put_func(f: &Func, o: &mut Out) {
     let Func {
         symbols: _,
+        target,
         labels,
         callees: _,
         name,
@@ -1059,6 +1067,7 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         // a unit's own static closure object's is the unit's.
         o.unstorable = true;
     }
+    target.memory64().put(o);
     labels.put(o);
     name.put(o);
     params.put(o);
@@ -1086,8 +1095,14 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
 }
 
 pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
+    let target = if bool::get(i)? {
+        hd_base::WasmTarget::Wasm64
+    } else {
+        hd_base::WasmTarget::Wasm32
+    };
     let mut f = Func {
         symbols: symbols.clone(),
+        target,
         labels: Wire::get(i)?,
         callees: Vec::new(),
         name: Wire::get(i)?,
@@ -1122,7 +1137,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 29;
+const VERSION: u32 = 30;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

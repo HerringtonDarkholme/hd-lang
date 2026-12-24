@@ -4978,7 +4978,8 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
     if !f.body.iter().any(|i| known(i).is_some()) {
         return false;
     }
-    let [t, b, c] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let ptr = f.ptr();
+    let [t, b, c] = f.locals([ptr, ptr, Val::I32]);
     let outer_anchor = f.at;
     // Leaves the header's address in `b` and its count in `c`, branching
     // out of the enclosing block for null.
@@ -4986,10 +4987,11 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
         f.set(t);
         f.op(I::Block(BlockType::Empty));
         f.get(t);
-        f.op(I::I32Eqz);
+        f.addr(I::I32Eqz);
         f.op(I::BrIf(0));
         f.get(t);
-        f.sub(8);
+        f.addr_const(8);
+        f.addr(I::I32Sub);
         f.op(I::LocalTee(b));
         f.op(I::I32Load(mem(HEAP, 0, 2)));
         f.op(I::LocalTee(c));

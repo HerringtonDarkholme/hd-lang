@@ -1,0 +1,17 @@
+# `[build] target` selects the package's Wasm target, and `--target` wins
+# over it: only the width of `usize` tells the builds apart.
+run: hd run
+exit: 0
+stdout: 18446744073709551615
+run: hd run --target wasm32
+exit: 0
+stdout: 4294967295
+run: hd run --target=wasm64
+exit: 0
+stdout: 18446744073709551615
+run: hd build --target wasm9
+exit: 101
+no-file: build/debug/widths.wasm
+run: hd run --target wasm9
+exit: 101
+stdout-json: []

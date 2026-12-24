@@ -1531,9 +1531,9 @@ impl dyn OptEnv + '_ {
                 continue;
             }
             if body.tags[c] == Tag::DefaultCall
-                && self
-                    .checked_body(def)
-                    .is_some_and(|(body, _)| hd_mono::defaults::constant(body).is_some())
+                && self.checked_body(def).is_some_and(|(body, _)| {
+                    hd_mono::defaults::constant(body, self.pool().target()).is_some()
+                })
             {
                 // Collection specializes the callee on scalar defaults.
                 // Keep that marker until it has folded those decisions.
@@ -1750,7 +1750,8 @@ impl dyn OptEnv + '_ {
                     threshold += 1 + CALL_PENALTY;
                 }
                 if !self.fits_size_by(&copy, threshold, &slots)
-                    && (!self.const_fold() || hd_mono::defaults::collapse(&copy).is_none())
+                    && (!self.const_fold()
+                        || hd_mono::defaults::collapse(&copy, self.pool().target()).is_none())
                 {
                     if release
                         && lent != 0
@@ -1960,8 +1961,10 @@ impl dyn OptEnv + '_ {
             }
             // Memory constants keep their ABI boundary unless explicitly Always.
             if self.const_fold()
-                && let Some(c) =
-                    hd_mono::defaults::collapse(nested.as_ref().map_or(&copy, |n| &n.0))
+                && let Some(c) = hd_mono::defaults::collapse(
+                    nested.as_ref().map_or(&copy, |n| &n.0),
+                    self.pool().target(),
+                )
             {
                 return (hint == InlineHint::Always
                     || !self.memory_value(c.ty[c.sub_root[0] as usize]).0)
@@ -2038,7 +2041,7 @@ impl dyn OptEnv + '_ {
         let h = self.inline_into(&mut scratch, prepared, stack).await;
         stack.pop();
         let quiet = |b: &Body, i: usize| self.quiet(b, i);
-        let mut c = hd_mono::defaults::collapse_quiet(&scratch, &quiet)?;
+        let mut c = hd_mono::defaults::collapse_quiet(&scratch, &quiet, self.pool().target())?;
         // A derived instance's constant is copied as any function's.
         c.kind = hd_tir::ir::BodyKind::Fn;
         Some((c, h))
@@ -2145,21 +2148,21 @@ impl dyn OptEnv + '_ {
                     self.clean_copy(&mut b);
                     self.simplify(&mut b, true, hash)?;
                     flag_fields::lengths(self, &mut b);
-                    if crate::unroll::run(&mut b).ok()? {
+                    if crate::unroll::run(&mut b, self.pool().target()).ok()? {
                         self.clean_copy(&mut b);
                         self.simplify(&mut b, true, hash)?;
-                        flag_fields::fold(&mut b, Some(self));
+                        flag_fields::fold(&mut b, Some(self), self.pool().target());
                     }
                 } else {
                     let candidate = flag_fields::candidate(&b);
                     if candidate {
                         flag_fields::lengths(self, &mut b);
                     }
-                    b = hd_mono::defaults::specialize(&b, &[]).unwrap_or(b);
+                    b = hd_mono::defaults::specialize(&b, &[], self.pool().target()).unwrap_or(b);
                     if candidate && flag_fields::candidate(&b) {
                         self.clean_copy(&mut b);
                         self.simplify(&mut b, true, hash)?;
-                        flag_fields::fold(&mut b, None);
+                        flag_fields::fold(&mut b, None, self.pool().target());
                     }
                 }
                 Some(b)
@@ -2221,7 +2224,8 @@ impl dyn OptEnv + '_ {
                     .and_then(seed)
                     .map(|v| hd_mono::defaults::Value::Scalar(u64::from(v)))
             };
-            let value = hd_mono::defaults::value_given(bodies[i].as_ref()?, &calls)?;
+            let value =
+                hd_mono::defaults::value_given(bodies[i].as_ref()?, &calls, self.pool().target())?;
             // ruled out: whole::is_flag_method admits only a `bool` result,
             // and value_given makes a variant only of a `NewVariant`.
             debug_assert!(
@@ -2320,8 +2324,8 @@ impl dyn OptEnv + '_ {
         let key_name = self.intrinsic(key.def)?;
         let result = hd_mono::subst(self.pool(), self, key.def, key.args, self.result(key.def)?);
         let bits = match key_name.as_str() {
-            "int_min" => hd_mono::scalar::integer_bound(result, true)?,
-            "int_max" => hd_mono::scalar::integer_bound(result, false)?,
+            "int_min" => hd_mono::scalar::integer_bound(result, true, self.pool().target())?,
+            "int_max" => hd_mono::scalar::integer_bound(result, false, self.pool().target())?,
             "is_copy" => {
                 let &[ty] = self.pool().list_items(key.args) else {
                     return None;
@@ -2800,9 +2804,11 @@ impl dyn OptEnv + '_ {
             let slots = hd_tir::inline::slot_params(copy, lent);
             substituted |= hd_tir::inline::substitute_fields(copy, fields, &slots, &scalar) != 0;
         }
-        let decided = !given.is_empty() && crate::known_variant::run_given(copy, &writes, given);
+        let decided = !given.is_empty()
+            && crate::known_variant::run_given(copy, &writes, given, self.pool().target());
         if (substituted || decided)
-            && let Some(folded) = hd_mono::defaults::fold(copy, &|_| None, true)
+            && let Some(folded) =
+                hd_mono::defaults::fold(copy, &|_| None, true, self.pool().target())
         {
             *copy = folded;
         }
