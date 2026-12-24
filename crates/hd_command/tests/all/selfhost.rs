@@ -389,15 +389,17 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
 fn a_match_at_the_work_limit_is_the_ported_checkers() {
     let dir = empty_package("match-work");
     let write = |arms: u64| {
-        let mut s = String::from(
-            "fn pick(a: i32, b: i32, c: i32, g: bool) -> i32:\n    match (a, b, c):\n",
-        );
-        s.push_str(&"        _ if g => 0\n".repeat(500));
-        for k in 0..arms {
-            s.push_str(&format!("        (0, {k}, _) => {k}\n"));
+        let mut text = String::new();
+        for line in include_str!("programs/selfhost/match_work.hd").split_inclusive('\n') {
+            if line.contains("if g") {
+                text.push_str(&line.repeat(500));
+            } else if line.contains("=> 8") {
+                text.extend((0..arms).map(|k| line.replace('8', &k.to_string())));
+            } else {
+                text.push_str(line);
+            }
         }
-        s.push_str("        _ => 1\n\nfn main() -> void:\n    _ := pick(0, 7, 1, false)\n");
-        std::fs::write(dir.join("src/main.hd"), s).unwrap();
+        std::fs::write(dir.join("src/main.hd"), text).unwrap();
     };
     let work = dir.join("work.json");
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");

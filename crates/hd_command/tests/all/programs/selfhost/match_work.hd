@@ -1,0 +1,10 @@
+# A match whose checks take `1009 * K + 4016` steps, with 500 of the guarded
+# arm and K of the arm for 8, each for its own number.
+fn pick(a: i32, b: i32, c: i32, g: bool) -> i32:
+    match (a, b, c):
+        _ if g => 0
+        (0, 8, _) => 8
+        _ => 1
+
+fn main() -> void:
+    _ := pick(0, 7, 1, false)
