@@ -128,7 +128,10 @@ impl Growth {
                             self.grows.extend(cycle.iter().map(|p| p.owner));
                         }
                     }
-                    _ => {}
+                    // A parameter alone in no cycle grows nothing.
+                    hd_base::scc::Event::Component(_, false)
+                    | hd_base::scc::Event::Edge(..)
+                    | hd_base::scc::Event::Finish(_) => {}
                 }
                 true
             });
