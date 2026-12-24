@@ -74,6 +74,7 @@ fn package_dir(stage: Ported) -> PathBuf {
 fn image(stage: Ported) -> Result<(hd_base::Hash128, PathBuf), String> {
     let dir = package_dir(stage);
     let name = stage.name();
+    let span = hd_base::trace::span("phase", || format!("selfhost {name} image key"));
     let what = || format!("the ported `{name}` stage ({})", dir.display());
     if !dir.join("hd.toml").is_file() {
         return Err(format!(
@@ -94,6 +95,7 @@ fn image(stage: Ported) -> Result<(hd_base::Hash128, PathBuf), String> {
     let path = crate::cache_root()
         .join("selfhost")
         .join(format!("{name}-{:032x}.cwasm", key.0));
+    drop(span);
     if hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
         return Ok((key, path));
     }

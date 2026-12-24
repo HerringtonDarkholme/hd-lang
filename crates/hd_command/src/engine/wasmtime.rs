@@ -308,6 +308,7 @@ pub(crate) fn stage_runner(
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let mut loaded = Vec::with_capacity(stages.len());
     for (stage, path) in stages {
+        let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
         let native = hd_run::artifact::Native::open(path)?;
         // SAFETY: hd built this image into its own cache directory and
         // publishes a new file for every build, never rewriting a mapped one.

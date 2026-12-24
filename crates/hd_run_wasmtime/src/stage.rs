@@ -4,9 +4,10 @@
 //!
 //! The call takes the stage's input frame and returns its output frame
 //! (`hd_syntax::frame`) over the ordinary exchange-buffer ABI: the frame
-//! is the instance's standard input, which one `StdinHandle.read` takes
-//! whole from an in-memory cursor, and the stage writes its answer with
-//! one `Write.write` to standard output. No call crosses per token or per
+//! is the instance's standard input, already in memory, which one
+//! `StdinHandle.read` takes whole on the instance's thread (no reader
+//! thread, `Reactor::preload`), and the stage writes its answer with one
+//! `Write.write` to standard output. No call crosses per token or per
 //! node, and no host function exists for stages alone.
 //!
 //! Prior art. Wasmtime's own guidance for a module run per request is an
@@ -22,11 +23,11 @@
 //!
 //! cost: instantiation is O(the module's data segments and imports'
 //! table), paid per call; the run's own work is the stage's; the frames
-//! cross with O(frame bytes) copies (the cursor's chunk, the exchange
-//! buffer, the guest heap, and the captured output), none per element.
+//! cross with O(frame bytes) copies (the exchange buffer, the guest heap
+//! and the captured output), none per element.
 
-use std::io::Cursor;
-use std::sync::Arc;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_run::{Grants, RunEnd, artifact::Native};
 use wasmtime::{InstancePre, Linker};
@@ -40,8 +41,22 @@ use crate::{Module, RuntimeProfile, WasmtimeEngine, thread_stack};
 /// capability a stage asks for is refused when it loads.
 const STAGE_TRAITS: [&str; 2] = ["Console", "ConsoleInput"];
 
-/// A loaded stage: its engine, module and resolved imports.
+/// A loaded stage: its engine, module and resolved imports, and the
+/// threads its calls run on.
 pub struct Stage {
+    core: Arc<Core>,
+    /// Threads with a run's stack, each waiting for its next call. A call
+    /// takes one, or starts one when all are busy, and puts it back: a
+    /// process starts as many as it makes calls at once, not one per call.
+    idle: Mutex<Vec<Sender<Job>>>,
+}
+
+/// A call's input frame, and where its answer goes.
+type Job = (Vec<u8>, Sender<Answer>);
+/// A call's end, times and captured streams.
+type Answer = Result<(RunEnd, StageTimes, Vec<u8>, Vec<u8>), String>;
+
+struct Core {
     name: String,
     engine: WasmtimeEngine,
     module: Module,
@@ -109,6 +124,7 @@ impl Stage {
                 ));
             }
         }
+        let _span = hd_base::trace::span("phase", || format!("stage {name} link"));
         let mut linker = Linker::new(&engine.engine);
         define(
             &mut linker,
@@ -135,11 +151,14 @@ impl Stage {
             .collect();
         let here = std::path::Path::new("");
         Ok(Stage {
-            name: name.to_owned(),
-            engine,
-            module,
-            linked: prepared,
-            grants: Grants::resolve(&table, here, &[], here),
+            core: Arc::new(Core {
+                name: name.to_owned(),
+                engine,
+                module,
+                linked: prepared,
+                grants: Grants::resolve(&table, here, &[], here),
+            }),
+            idle: Mutex::new(Vec::new()),
         })
     }
 
@@ -152,45 +171,72 @@ impl Stage {
 
     /// [`Self::call`] and what its parts cost.
     pub fn call_timed(&self, input: Vec<u8>) -> Result<(Vec<u8>, StageTimes), String> {
-        let (out, err) = (Shared::default(), Shared::default());
-        let io = HostIo {
-            out: Box::new(out.clone()),
-            err: Box::new(err.clone()),
-            input: Some(Box::new(Cursor::new(input))),
-        };
-        let config = self.engine.config;
-        // Wasm runs on the calling thread's stack; a stage gets the stack
-        // a run gets (`thread_stack`), whatever thread asked.
-        let ran = std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .name("hd-stage".into())
-                .stack_size(thread_stack(&config))
-                .spawn_scoped(scope, move || {
-                    self.run(Host::new(
-                        io,
-                        Vec::new(),
-                        self.name.clone(),
-                        self.grants.clone(),
-                        None,
-                    ))
-                })
-                .map_err(|e| e.to_string())?
-                .join()
-                .map_err(|_| format!("the `{}` stage's thread panicked", self.name))?
-        });
-        let (end, times) = ran?;
-        let mut stderr = err.take();
+        let name = &self.core.name;
+        let worker = self.worker()?;
+        let (answer, answered) = channel();
+        worker
+            .send((input, answer))
+            .map_err(|_| format!("the `{name}` stage's thread ended"))?;
+        let ran = answered
+            .recv()
+            .map_err(|_| format!("the `{name}` stage's thread panicked"))?;
+        self.idle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(worker);
+        let (end, times, out, mut stderr) = ran?;
         match end {
-            RunEnd::Exit(0) => Ok((out.take(), times)),
+            RunEnd::Exit(0) => Ok((out, times)),
             other => {
                 let status = other.report(|text| stderr.extend_from_slice(text.as_bytes()))?;
                 Err(format!(
-                    "the `{}` stage ended with status {status}: {}",
-                    self.name,
+                    "the `{name}` stage ended with status {status}: {}",
                     String::from_utf8_lossy(&stderr).trim_end()
                 ))
             }
         }
+    }
+
+    /// An idle call thread, or a new one. Wasm runs on its thread's
+    /// native stack, so each gets the stack a run gets (`thread_stack`),
+    /// whatever thread asked; it ends when the stage is dropped.
+    fn worker(&self) -> Result<Sender<Job>, String> {
+        if let Some(worker) = self
+            .idle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop()
+        {
+            return Ok(worker);
+        }
+        let (jobs, next) = channel::<Job>();
+        let core = Arc::clone(&self.core);
+        std::thread::Builder::new()
+            .name(format!("hd-stage-{}", core.name))
+            .stack_size(thread_stack(&core.engine.config))
+            .spawn(move || {
+                while let Ok((input, answer)) = next.recv() {
+                    let _ = answer.send(core.call(input));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(jobs)
+    }
+}
+
+impl Core {
+    /// One call on this thread: a fresh instance over `input`.
+    fn call(&self, input: Vec<u8>) -> Answer {
+        let (out, err) = (Shared::default(), Shared::default());
+        let io = HostIo {
+            out: Box::new(out.clone()),
+            err: Box::new(err.clone()),
+            input: None,
+        };
+        let mut host = Host::new(io, Vec::new(), self.name.clone(), self.grants.clone(), None);
+        host.reactor.preload(input);
+        let (end, times) = self.run(host)?;
+        Ok((end, times, out.take(), err.take()))
     }
 
     fn run(&self, mut host: Host) -> Result<(RunEnd, StageTimes), String> {

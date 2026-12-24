@@ -21,13 +21,15 @@ fn empty_package(name: &str) -> Scratch {
 
 fn check(dir: &Path, work: &Path) -> std::process::Output {
     // Its own object store: the toolchain key differs anyway, and the work
-    // report counts this run's calls.
+    // report counts this run's calls, serially (`hd_base::work::uncounted`
+    // is process-wide).
     let cache = dir.join("cache");
     crate::own_objects(&cache);
     crate::hd_cmd(dir, &cache)
         .env("HD_SELFHOST", "syntax")
         .env("HD_SELFHOST_PATH", stub())
         .env("HD_WORK", work)
+        .env("HD_JOBS", "1")
         .arg("check")
         .output()
         .unwrap()
@@ -60,7 +62,7 @@ fn an_empty_program_checks_through_the_stub_syntax_stage() {
     );
     // `src/main.hd` took the stub's columns; std's files went to it and
     // were declined to the Rust stage.
-    assert!(calls > declined, "{report}");
+    assert_eq!(calls - declined, 1, "{report}");
     assert!(declined > 0, "{report}");
     // The image was built once, under its key, and a second run maps it.
     let images: Vec<_> = std::fs::read_dir(dir.join("cache/selfhost"))

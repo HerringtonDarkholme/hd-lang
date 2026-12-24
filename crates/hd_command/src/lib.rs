@@ -2085,10 +2085,12 @@ fn stage_settings() -> (BuildProfile, Pipeline) {
 /// ([`stored_artifact`]) and the native compiler's settings.
 pub(crate) fn stage_image_key(program: &disk::Program) -> Option<hd_base::Hash128> {
     let store = hd_cache::DeferredStore::new(disk_store());
+    let native = hd_base::trace::span("phase", || "selfhost native key".to_owned());
     let tag = format!(
         "selfhost-stage-v1:{:032x}",
         engine::native_key(false).ok()?.0
     );
+    drop(native);
     stored_artifact(program, stage_settings(), &store, &tag)
         .map(|(key, client)| key.entry(client))
         .filter(|key| key.0 != 0)
