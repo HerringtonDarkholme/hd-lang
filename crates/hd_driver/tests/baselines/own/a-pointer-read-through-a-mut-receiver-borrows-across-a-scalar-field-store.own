@@ -53,7 +53,7 @@ struct Tree:
 >   %22 = Scope %21 [] : never
 >   %23 = Block - : ()
 >   %24 = Block - : ()
->   %26 = Block - : ()
+>   %25 = Block - : ()
 >   %27 = Block - : ()
 >   %28 = Block - : ()
 >   %29 = Block - : ()
@@ -68,25 +68,26 @@ struct Tree:
 >   %38 = Block - : ()
 >   %39 = Block - : ()
 >   %40 = Block - : ()
->   %41 = Block - : usize
->   %42 = Scope %41 [] : usize
->   %43 = NewStruct [%42] : Ptr[*mut Node]
->   %44 = Read copy [$3] : usize
->   %45 = NewStruct [%43 %44] : Buffer[*mut Node]
->   %46 = Break L1 %45 : never
->   %47 = Block - : Buffer[*mut Node]
->   %48 = Scope %47 [] : Buffer[*mut Node]
->   %49 = NewStruct [%48 0:usize] : List[*mut Node]
->   %50 = Break L2 %49 : never
->   %51 = Block - : List[*mut Node]
->   %52 = Scope %51 [] : List[*mut Node]
->   %53 = Break L3 %52 : never
->   %54 = Block - : List[*mut Node]
->   %55 = Scope %54 [] : List[*mut Node]
->   %56 = Store [$0] %55 : ()
->   %57 = Read move [$0] : List[*mut Node]
->   %58 = Intrinsic Empty [] : ()
->   %59 = Block %57 : List[*mut Node]
+>   %41 = Block - : ()
+>   %42 = Block - : usize
+>   %43 = Scope %42 [] : usize
+>   %44 = NewStruct [%43] : Ptr[*mut Node]
+>   %45 = Read copy [$3] : usize
+>   %46 = NewStruct [%44 %45] : Buffer[*mut Node]
+>   %47 = Break L1 %46 : never
+>   %48 = Block - : Buffer[*mut Node]
+>   %49 = Scope %48 [] : Buffer[*mut Node]
+>   %50 = NewStruct [%49 0:usize] : List[*mut Node]
+>   %51 = Break L2 %50 : never
+>   %52 = Block - : List[*mut Node]
+>   %53 = Scope %52 [] : List[*mut Node]
+>   %54 = Break L3 %53 : never
+>   %55 = Block - : List[*mut Node]
+>   %56 = Scope %55 [] : List[*mut Node]
+>   %57 = Store [$0] %56 : ()
+>   %58 = Read move [$0] : List[*mut Node]
+>   %59 = Intrinsic Empty [] : ()
+>   %60 = Block %58 : List[*mut Node]
 >   summary kept []
 
 impl Tree:

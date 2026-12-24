@@ -781,7 +781,7 @@
             local.get $t6
             i32.add
             local.tee $t11
-            i32.const 16
+            i32.const 16 ;; &"heap-exhausted"
             local.set $t12
             if
               local.get $t11
@@ -832,7 +832,7 @@
             local.get $t7
             i32.add
             local.tee $t11
-            i32.const 16
+            i32.const 16 ;; &"heap-exhausted"
             local.set $t6
             if
               local.get $t11
@@ -906,7 +906,7 @@
       local.get $t5
       i32.add
       local.tee $t11
-      i32.const 16
+      i32.const 16 ;; &"heap-exhausted"
       local.set $t12
       if
         local.get $t11

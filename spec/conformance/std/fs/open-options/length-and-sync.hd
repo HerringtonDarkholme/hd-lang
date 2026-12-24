@@ -1,8 +1,6 @@
 # fixture-test-layout: integration
 # test: handle length changes preserve cursor, zero-fill extensions and synchronize writable files
 # Spec std/fs: std-fs.file.set-len, std-fs.file.set-len-content, std-fs.file.set-len-range, std-fs.file.sync-all, std-fs.file.sync-data, std-fs.file.control-access, std-fs.memory.file-control, std-fs.memory.file-control-time.
-# fixture-target: wasm32
-# A length of 2^64 - 1 is past the byte-list index only where `usize` is 32 bits.
 use std.fs.{FsRead, FsWrite, MemoryFs, OpenOptions, open, read_bytes, stat, write_bytes}
 use std.io.{IoError, Read, ReadAt, Write}
 use std.num.Integer

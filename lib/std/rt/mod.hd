@@ -88,6 +88,7 @@ pub use std.rt.memory.{
     load_u64,
     load_u8,
     load_usize,
+    most_values,
     needs_drop,
     new_string,
     room,

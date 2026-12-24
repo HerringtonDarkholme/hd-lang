@@ -31,6 +31,7 @@ std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.memory/impl[T] Buffer[T].at#0 [string]
+std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[*std.net.ScriptedUdp]]]
 std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
 std/text/impl StringBuilder.value_at#0
 std/rt.loan/find#0
@@ -123,6 +124,7 @@ std/net/impl ScriptedNet.queue_connection#0
 std/rt.hash/impl HashBytes for string.byte#0
 std/rt.alloc/span_pages#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
+std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, List[string]]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
 std/net/impl AsyncDisposable for ScriptedStream.dispose#0
 std/rt.alloc/start#0
@@ -312,6 +314,7 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedUdp]]
 std/rt.memory/impl[T] Buffer[T].at#0 [string]
+std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[*std.net.ScriptedUdp]]]
 std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/core/impl[T < Hash] Hash for &T.hash#0 [string, std.rt.hash.FoldHasher]
@@ -416,6 +419,7 @@ std/rt.hash/impl HashBytes for string.byte#0
 std/rt.alloc/span_pages#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.checked/free_sized#0
+std/rt.memory/most_values#0 [std.collections.map.MapSlot[string, List[string]]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].clear_index#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
 std/net/impl AsyncDisposable for ScriptedStream.dispose#0
 std/rt.checked/fail#0

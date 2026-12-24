@@ -403,6 +403,15 @@ impl[T] Drop for Run[T]:
             _ := self.buffer.at(index).read()
             index += 1
 
+# The most bytes one room holds: its block's pages fit a 4 GiB heap, on
+# Wasm32 and, for now, on Wasm64 too.
+let ROOM_BYTES: u64 = 0xfffe0000
+
+## The most values of `T` that one room, and so one `List[T]` or `Buffer[T]`, holds: a longer one stops with `heap-exhausted` when it grows. A check that a length fits a list compares with this, not with `usize`'s range.
+pub fn most_values[T]() -> u64:
+    size := size_of::[T]()
+    if size == 0: u64(~usize(0)) else: ROOM_BYTES / u64(size)
+
 # A new room for `capacity` values of `size` bytes. A zero-byte room is
 # its type alignment: non-null and aligned, with no allocation to free. Its
 # block starts with an 8-byte header that no reference counts (#1336
@@ -419,8 +428,7 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     bytes := u64(capacity) * u64(size)
     if bytes == 0:
         return alignment
-    # The most bytes a room holds: its block's pages fit the 4 GiB heap.
-    if bytes > 0xfffe0000:
+    if bytes > ROOM_BYTES:
         panic_with("heap-exhausted", "a buffer does not fit the heap")
     block := alloc(usize(bytes) + 8)
     store_u32(block, 1)

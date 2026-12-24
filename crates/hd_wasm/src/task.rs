@@ -2699,7 +2699,7 @@ fn results_room(f: &mut Func, n: u32, size: u32) {
     // that cannot hold it.
     if wasm32 {
         f.get(bytes);
-        f.op(Instruction::I64Const(0xfffe_0000));
+        f.op(Instruction::I64Const(crate::ROOM_BYTES.cast_signed()));
         f.op(Instruction::I64GtU);
         f.op(Instruction::If(BlockType::Empty));
         panic(f, "heap-exhausted: a buffer does not fit the heap");

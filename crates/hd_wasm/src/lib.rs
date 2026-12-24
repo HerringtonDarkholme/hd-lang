@@ -522,6 +522,11 @@ pub(crate) fn absorb(input: &Input<'_>, reads: &SummaryReads) {
     }
 }
 
+/// The most bytes `std.rt.memory`'s `room` gives one room, its
+/// `ROOM_BYTES`: the block's pages, with the 128 KiB the allocator keeps,
+/// fit a 4 GiB heap. A test in `hd_driver` compares the two.
+pub const ROOM_BYTES: u64 = 0xfffe_0000;
+
 /// The std module whose functions emitted code calls by key, and their
 /// names: the driver roots them for this backend ([`Runtime`]).
 pub const RUNTIME_MODULE: &str = "std.rt.alloc";

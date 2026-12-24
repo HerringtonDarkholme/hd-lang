@@ -1,7 +1,5 @@
 # test: Cursor u64 positions allow past-end EOF, zero-filled gaps and checked address-space failures
 # Spec std/io: std-io.cursor.position-u64, std-io.cursor.set-position, std-io.cursor.read-past-end, std-io.cursor.write-positioned, std-io.cursor.write-gap, std-io.cursor.write-overflow, std-io.cursor.position-cost.
-# fixture-target: wasm32
-# Position 2^32 is past the byte-list index only where `usize` is 32 bits.
 use std.io.{Cursor, Read, ReadAt, Write}
 use std.num.Integer
 use std.testing.{assert, assert_equal}
