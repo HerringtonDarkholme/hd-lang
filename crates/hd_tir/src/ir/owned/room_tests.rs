@@ -1,7 +1,8 @@
 //! Invariant 23 for a borrow into a buffer room a local owns (#3379): the
 //! room is part of its owner's storage, so a call given an address into it,
 //! a raw memory write, and a write or `&mut` loan of the owner end the
-//! borrow, while a call given none crosses it.
+//! borrow, while a call given none, and a `&mut` of another local's frame
+//! storage, cross it.
 
 use super::verify_owned;
 use crate::ir::{
@@ -52,6 +53,9 @@ enum Between {
     OwnerStore,
     /// A `&mut` loan of the owner.
     OwnerLoan,
+    /// A `&mut` loan of another local, given to a call, as an inlined
+    /// `debug(m)` lends its output buffer.
+    OtherLocalLoan,
 }
 
 fn call(b: &mut TirBuilder, pool: &InternPool, def: u32, args: &[Ref], n: NodeIdx) {
@@ -101,6 +105,19 @@ fn body(pool: &InternPool, between: Between) -> Body {
             });
             b.emit(Tag::Ref, whole, ref_word::MUT, unique, n);
         }
+        Between::OtherLocalLoan => {
+            let out = b.local(Ty::I32, Symbol::from_raw(1), 0, n);
+            let zero = b.const_value(Ty::I32, 0);
+            let whole = b.place(&Place::local(out));
+            b.emit(Tag::Store, whole, zero.0, Ty::VOID, n);
+            let unique = pool.intern_ty(&TyData::Ref {
+                inner: Ty::I32,
+                mutable: true,
+                counted: false,
+            });
+            let lent = b.emit(Tag::Ref, whole, ref_word::MUT, unique, n);
+            call(&mut b, pool, 8, &[lent], n);
+        }
     }
     call(&mut b, pool, 8, &[r], n);
     let root = b.close_block(blk, None, Ty::VOID, n);
@@ -122,6 +139,18 @@ fn crossing(between: Between) -> Vec<String> {
 #[test]
 fn a_room_borrow_crosses_a_call_given_no_address() {
     assert_eq!(crossing(Between::CallClean), Vec::<String>::new());
+}
+
+/// The room is heap memory, so a `&mut` of another local's frame storage,
+/// even one a call is given, cannot reach it (`scan_tests` `$test10` in the
+/// optimized pipeline, where `debug(m)` inlines).
+#[test]
+fn a_room_borrow_crosses_a_loan_of_another_local() {
+    let found = crossing(Between::OtherLocalLoan);
+    assert!(
+        !found.iter().any(|w| w.contains("lives across")),
+        "{found:?}"
+    );
 }
 
 /// A call given an address into the room, a raw memory write, and a write

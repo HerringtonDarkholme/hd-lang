@@ -1902,8 +1902,33 @@ impl Backward for Live<'_> {
                 behind_param(cx, q).filter(|&m| apart(m) && !q.proj[1..].contains(&Proj::Deref));
             let trivial = self.trivial[i];
             let single = std::mem::take(&mut self.single);
+            // A buffer's room is heap memory, and the storage holding the
+            // buffer is its one owner (`module.rt.buffer.not-copyable`). A
+            // write to the frame storage of a local, through no dereference,
+            // so leaves an element of a room as it was, unless the local
+            // holds that room's buffer. The room is the one the borrow's
+            // reference was made from ([`Cx::rooms`]), followed as the
+            // derivation follows it, through scopes and calls that return
+            // an argument's memory. `room_writes` ends such a borrow at each
+            // write that may reach the room.
+            let other_frame = |p: &Place| {
+                let PlaceRoot::Local(m) = q.root else {
+                    return false;
+                };
+                let PlaceRoot::Value(v) = p.root else {
+                    return false;
+                };
+                let read = cx.rooms.get(v.0 as usize).copied().unwrap_or(NONE);
+                !q.proj.contains(&Proj::Deref)
+                    && p.proj.first() == Some(&Proj::Deref)
+                    && read != NONE
+                    && cx.places[read as usize]
+                        .as_ref()
+                        .is_some_and(|h| h.root != PlaceRoot::Local(m))
+            };
             self.check(x, s, live, |r, p| {
                 (!trivial || !single[r as usize])
+                    && !other_frame(p)
                     && q.root != PlaceRoot::Value(Ref(r))
                     && !fixed(p)
                     // Behind a frozen reference through borrows, as below.
