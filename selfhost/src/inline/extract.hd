@@ -1,0 +1,471 @@
+## Sparse copies of sub-bodies: a port of the extraction half of
+## `hd_tir::inline::closures`. An index groups an enclosing body's rows by
+## sub-body once; a copy then takes only a sub-body's instructions, records
+## and referenced locals.
+use std.collections.Set
+use pkg.tir.body.{Body, CONST_BIT, INLINED, KIND_FN, LoanSlot, L_PARAM, S_ONCE, is_const, word}
+use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, local_words, push_frame, side_groups}
+use pkg.tir.facts.{RecursiveBindings, Rows, buckets, params, recursive_bindings}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{BLOCK, CLOSURE}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, VOID}
+
+# No budget: no body has as many rows.
+let UNLIMITED: usize = 0x7FFF_FFFF
+
+## A sub-body copied as a body of its own, and each source local's copy.
+pub struct Extracted:
+    pub body: Body
+    pub locals: Map[u32, u32]
+
+## The instruction and side-row groups every closure copy of a body shares.
+pub struct Index:
+    rows: Rows
+    side: List[SideRows]
+    shared: List[List[u32]]
+    roots: Set[u32]
+    params: List[List[u32]]
+    pub recursive: RecursiveBindings
+    # The `(snapshot, creator)` locals of each sub-body.
+    snapshots: List[List[(u32, u32)]]
+
+## Cost: the instructions and side rows once, however many copies follow.
+pub fn index(b: &Body) -> Index:
+    n := b.sub_root.len()
+    subs := topology(b).sub
+    let mut shared: List[List[u32]] = [for _ in 0..n => []]
+    for (sub, capture) in &b.inlined.shared:
+        shared[usize(sub)].push(capture)
+    let mut own: List[List[u32]] = [params(b)]
+    for sub in 1..b.sub_params.len():
+        own.push(b.sub_param_locals(sub))
+    let mut snapshots: List[List[(u32, u32)]] = [for _ in 0..n => []]
+    for (sub, snapshot, creator) in &b.inlined.captures:
+        snapshots[usize(sub)].push((snapshot, creator))
+    let mut roots: Set[u32] = Set::new()
+    for r in &b.sub_root:
+        _ := roots.insert(*r)
+    Index {
+        rows: buckets(n, &subs),
+        side: side_groups(b, n, &subs),
+        shared,
+        roots,
+        params: own,
+        recursive: recursive_bindings(b),
+        snapshots,
+    }
+
+fn slot_words(rows: &List[LoanSlot]) -> usize:
+    let n: usize = 0
+    for row in rows:
+        n += 4 + row.path.len()
+    n
+
+fn text_bytes(b: &Body) -> usize:
+    let n: usize = 0
+    for s in &b.strings:
+        n += s.len()
+    n
+
+fn sorted(locals: &Set[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    for l in locals:
+        out.push(*l)
+    out.sort()
+    out
+
+fn numbered(list: &List[u32]) -> Map[u32, u32]:
+    let mut out: Map[u32, u32] = {}
+    for k in 0..list.len():
+        out[list[k]] = word(k)
+    out
+
+impl Index:
+    ## Sub-body `sub` of `b` as a function body, with the captures
+    ## `captures` among its locals: the first ones, in order, with
+    ## `leading`. `.None` past `budget`, which the rows, records, constants
+    ## and text count against, or for a row that names another sub-body.
+    ## Cost: what it copies.
+    pub fn extract(
+        &self,
+        b: &Body,
+        sub: usize,
+        captures: &List[u32],
+        leading: bool,
+        budget: usize,
+    ) -> Extracted?:
+        if sub >= b.sub_root.len():
+            return .None
+        own := &self.params[sub]
+        side := &self.side[sub]
+        shared := &self.shared[sub]
+        snapshots := &self.snapshots[sub]
+        from := self.rows.from(sub)
+        count := self.rows.to(sub) - from
+        fixed := (
+            count
+            + own.len()
+            + captures.len()
+            + side.fallback.len() * 2
+            + side.held.len() * 2
+            + slot_words(&side.loan_slots)
+            + shared.len() * 4
+            + snapshots.len() * 3
+        )
+        let left = budget.checked_sub(fixed)?
+        let mut order: List[u32] = List::with_capacity(count)
+        for k in from..from + count:
+            order.push(self.rows.items[k])
+        values := numbered(&order)
+        let mut parameters: Set[u32] = Set::new()
+        let mut named: Set[u32] = Set::new()
+        for l in own:
+            _ := parameters.insert(*l)
+            _ := named.insert(*l)
+        for l in captures:
+            _ := named.insert(*l)
+        for c in shared:
+            _ := named.insert(b.cap_local[usize(*c)])
+        for (snapshot, creator) in snapshots:
+            _ := named.insert(snapshot)
+            _ := named.insert(creator)
+        for (_, local) in &side.fallback:
+            if local != 0:
+                _ := named.insert(local - 1)
+        name_locals(b, &order, &mut named)
+        let mut locals = sorted(&named)
+        if leading:
+            let mut lead: Set[u32] = Set::new()
+            for l in captures:
+                _ := lead.insert(*l)
+            let mut rest = captures.clone()
+            for l in &locals:
+                if !lead.contains(l):
+                    rest.push(*l)
+            locals = rest
+        local_map := numbered(&locals)
+        let mut out = Body { item: b.item, kind: KIND_FN }
+        for local in &locals:
+            l := usize(*local)
+            param := if parameters.contains(local): L_PARAM else: 0
+            out.local_ty.push(b.local_ty[l])
+            out.local_name.push(b.local_name[l])
+            out.local_syn.push(b.local_syn[l])
+            out.local_flags.push(b.local_flags[l] & ~L_PARAM | param)
+        for c in shared:
+            out.inlined.shared.push((0, word(out.cap_local.len())))
+            out.cap_local.push(local_map[&b.cap_local[usize(*c)]])
+            out.cap_mode.push(b.cap_mode[usize(*c)])
+        for (snapshot, creator) in snapshots:
+            out.inlined.captures.push((0, local_map[&snapshot], local_map[&creator]))
+        rows := [for k in 0..order.len() => (order[k], word(k))]
+        grow(&mut out, rows.len())
+        let mut map = Sparse { body: b, values: &values, locals: &local_map, roots: &self.roots }
+        if copy_rows(b, &rows, &mut out, &mut map).is_err():
+            return .None
+        left = left.checked_sub(out.extra.len() + out.consts.len() + text_bytes(&out))?
+        # Every side row names the sub-body's own instructions.
+        if side.copy(&mut out, &mut map).is_err():
+            return .None
+        if (
+            out.fallback.len() != side.fallback.len()
+            || out.held_args.len() != side.held.len()
+            || out.loan_slots.len() != side.loan_slots.len()
+        ):
+            return .None
+        out.sub_root.push(values.get(&b.sub_root[sub]).copied()?)
+        out.sub_params.push((0, 0))
+        # A copy of a body that runs once takes its captures at its call.
+        out.sub_flags.push(b.sub_flags[sub] & S_ONCE)
+        if !copy_frames(b, &mut out, left):
+            return .None
+        .Some(Extracted { body: out, locals: local_map })
+
+fn name_locals(b: &Body, order: &List[u32], named: &mut Set[u32]) -> void:
+    let mut found: List[u32] = []
+    for i in order:
+        local_words(b, usize(*i), fn(l: u32) -> void: found.push(l))
+    for l in &found:
+        _ := named.insert(*l)
+
+# A sparse copy's tables: the sub-body's rows, its referenced locals, its
+# labels and constants as first named, and the roots of other sub-bodies,
+# which a block list declares but the copy does not run.
+struct Sparse['s]:
+    body: &'s Body
+    values: &'s Map[u32, u32]
+    locals: &'s Map[u32, u32]
+    roots: &'s Set[u32]
+    labels: Map[u32, u32] = {}
+    consts: Map[u32, u32] = {}
+
+impl['s] Remap for Sparse['s]:
+    fn inst(&self, w: u32) -> u32?:
+        self.values.get(&w).copied()
+
+    fn konst(&mut self, out: &mut Body, c: u32) -> u32?:
+        match self.consts.get(&c).copied():
+            .Some(new) => return .Some(new)
+            .None => pass
+        let (ty, bits) = self.body.consts[usize(c)]
+        let value = bits
+        if ty == u32(STRING):
+            text := self.body.strings.get(usize(bits))?
+            value = u64(out.strings.len())
+            out.strings.push(text)
+        new := word(out.consts.len())
+        out.consts.push((ty, value))
+        self.consts[c] = new
+        .Some(new)
+
+    fn local(&self, l: u32) -> u32?:
+        self.locals.get(&l).copied()
+
+    fn label(&mut self, out: &mut Body, l: u32) -> u32?:
+        match self.labels.get(&l).copied():
+            .Some(new) => return .Some(new)
+            .None => pass
+        inst := self.body.label_inst.get(usize(l))?
+        at := self.values.get(&inst).copied()?
+        new := word(out.label_inst.len())
+        out.label_inst.push(at)
+        self.labels[l] = new
+        .Some(new)
+
+    fn may_drop(&self, m: u32) -> bool:
+        self.roots.contains(&m)
+
+# The inlined frame anchor `a` of `b` is in, and its number.
+fn frame_of(b: &Body, a: u32) -> (u32, u32)?:
+    if a == NONE || a & INLINED == 0:
+        return .None
+    at := a & ~INLINED
+    frames := &b.inlined.frames
+    past := frames.partition_point(fn(f: &(u32, u32, u32, u32)) -> bool: f._0 <= at)
+    if past == 0:
+        return .None
+    f := frames[past - 1]
+    if at - f._0 < f._1: .Some((word(past - 1), at)) else: .None
+
+fn origin_of(b: &Body, first: u32, at: u32) -> u32:
+    origins := &b.inlined.origins
+    k := origins.partition_point(fn(r: &(u32, u32)) -> bool: r._0 < at)
+    if k < origins.len() && origins[k]._0 == at: origins[k]._1 else: at - first
+
+# Gives `out` the inlined frames its anchors name, and those they are
+# called from, renumbered densely. False past `budget`: six words a
+# projected row, checked before the walk goes on up an ancestry of any
+# depth. Cost: the anchors and the rows of the frames used.
+fn copy_frames(b: &Body, out: &mut Body, budget: usize) -> bool:
+    let left = budget
+    let mut todo = out.anchors.clone()
+    let mut seen: Set[(u32, u32)] = Set::new()
+    let mut used: List[(u32, u32)] = []
+    while !todo.is_empty():
+        match frame_of(b, todo.pop().unwrap_or(NONE)):
+            .Some(key) =>
+                if seen.insert(key):
+                    if left < 6:
+                        return false
+                    left -= 6
+                    used.push(key)
+                    todo.push(b.inlined.frames[usize(key._0)]._3)
+            .None => pass
+    used.sort()
+    let mut positions: Map[u32, u32] = {}
+    for k in 0..used.len():
+        positions[used[k]._1] = word(k)
+    for i in 0..out.anchors.len():
+        out.anchors[i] = reanchored(b, &positions, out.anchors[i])
+    let k: usize = 0
+    while k < used.len():
+        frame := used[k]._0
+        f := b.inlined.frames[usize(frame)]
+        let mut rows: List[u32] = []
+        while k < used.len() && used[k]._0 == frame:
+            rows.push(origin_of(b, f._0, used[k]._1))
+            k += 1
+        push_frame(out, &rows, f._2, reanchored(b, &positions, f._3))
+    true
+
+fn reanchored(b: &Body, positions: &Map[u32, u32], a: u32) -> u32:
+    match frame_of(b, a):
+        .Some(key) => INLINED | positions[&key._1]
+        .None => a
+
+## Generic local function `sub` of `b`, an instance of its template, as a
+## body of its own: its rows, its root last, and the captures the `Closure`
+## that defines it lists as its first locals, in that order, which a call's
+## environment binds to its caller's. `.None` without that `Closure` or
+## past `budget`. Cost: `b`.
+pub fn function_body(b: &Body, sub: usize, budget: usize) -> Body?:
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i) && usize(b.a[i]) == sub:
+            made := index(b).extract(b, sub, &captures_of(b, i), true, budget)?
+            return .Some(made.body)
+    .None
+
+## The captured locals of `Closure` `i`.
+pub fn captures_of(b: &Body, i: usize) -> List[u32]:
+    at := usize(b.b[i]) + 1
+    start := usize(b.extra[at])
+    [for c in start..start + usize(b.extra[at + 1]) => b.cap_local[c]]
+
+## `b` with the sub-bodies `keep` marks alone, each under its own id: a
+## lifted generic local function's own template, or an item's instance
+## without its generic local functions. A sub-body not kept is an empty root
+## block, holding those of `defining` it held: a kept function's defining
+## `Closure`, from which the backend reads its type and captures. The
+## defining `Closure` of one not kept, which makes no value, goes. With
+## `all_locals`, every local keeps its number (the item's own instance,
+## whose views name locals by the item's).
+##
+## Cost: the kept part, past one pass that groups the rows, one step a
+## sub-body and a held row, and the sort of the held rows. An error is a
+## kept row that names an instruction or label outside the kept part.
+pub fn extract_subs(
+    b: &Body,
+    keep: &List[bool],
+    defining: &Set[u32],
+    all_locals: bool,
+) -> Result[Body, string]:
+    topo := topology(b)
+    n := b.sub_root.len()
+    # Declared in a kept block list but not copied: the roots of the
+    # sub-bodies not kept and the defining `Closure`s that go.
+    let mut roots: Set[u32] = Set::new()
+    for r in &b.sub_root:
+        _ := roots.insert(*r)
+    let mut order: List[u32] = []
+    for i in 0..b.len():
+        listed := defining.contains(&word(i))
+        dropped := (
+            b.tags[i] == CLOSURE
+            && !b.is_instantiation(i)
+            && keep.get(usize(b.a[i])) != .Some(true)
+        )
+        if dropped && !listed:
+            _ := roots.insert(word(i))
+        if listed || (keep[usize(topo.sub[i])] && !dropped):
+            order.push(word(i))
+    values := numbered(&order)
+    # A local is a parameter only of a kept sub-body: the root's are read
+    # from the flags, so a dropped function's must not keep theirs.
+    let mut parameters: Set[u32] = Set::new()
+    let mut named: Set[u32] = Set::new()
+    for s in 0..n:
+        if keep[s]:
+            for l in (if s == 0: params(b) else: b.sub_param_locals(s)):
+                _ := parameters.insert(l)
+                _ := named.insert(l)
+    name_locals(b, &order, &mut named)
+    # With `all_locals`, one no kept row names keeps its number, typed
+    # `void`: it may be a dropped function's, of its open type.
+    locals := if all_locals: [for l in 0..b.local_ty.len() => word(l)] else: sorted(&named)
+    local_map := numbered(&locals)
+    let mut out = Body {
+        item: b.item,
+        kind: b.kind,
+        phase: b.phase,
+        instance: b.instance,
+        label: b.label,
+        const_inits: b.const_inits.clone(),
+        const_values: b.const_values.clone(),
+        const_words: b.const_words.clone(),
+    }
+    for local in &locals:
+        l := usize(*local)
+        flags := b.local_flags[l]
+        out.local_ty.push(if named.contains(local): b.local_ty[l] else: VOID)
+        out.local_name.push(b.local_name[l])
+        out.local_syn.push(b.local_syn[l])
+        out.local_flags.push(if parameters.contains(local): flags else: flags & ~L_PARAM)
+    grow(&mut out, order.len())
+    let mut map = Sparse { body: b, values: &values, locals: &local_map, roots: &roots }
+    rows := [for k in 0..order.len() => (order[k], word(k))]
+    copy_rows(b, &rows, &mut out, &mut map)?
+    side := side_groups(b, n, &topo.sub)
+    for s in 0..n:
+        if keep[s]:
+            side[s].copy(&mut out, &mut map)?
+    # Each kept sub-body's root and parameters; an empty root for the rest,
+    # holding, in instruction order as in `b`, its defining `Closure`s and
+    # the roots its blocks listed of the kept sub-bodies and of the empty
+    # roots that hold something. So every block but the root stays listed
+    # in one, and a pass that walks the tree from the root meets each kept
+    # sub-body (#3347).
+    let mut fresh: List[u32] = List::filled(n, NONE)
+    let row = word(out.len())
+    for s in 0..n:
+        if !keep[s]:
+            fresh[s] = row
+            row += 1
+    held := held_roots(b, &topo.blk, &topo.sub, keep, defining, &values, &fresh)
+    none := push_record(&mut out, &[])
+    for s in 0..n:
+        root := b.sub_root[s]
+        if keep[s]:
+            match values.get(&root).copied():
+                .Some(r) => out.sub_root.push(r)
+                .None => return .Err("a kept sub-body without its root")
+        else:
+            members := if held[s].is_empty(): none else: push_record(&mut out, &held[s])
+            out.tags.push(BLOCK)
+            out.a.push(members)
+            out.b.push(NONE)
+            out.ty.push(VOID)
+            out.syn.push(b.syn[usize(root)])
+            out.anchors.push(NONE)
+            out.sub_root.push(fresh[s])
+        let mut list: List[u32] = []
+        if keep[s] && s != 0:
+            for l in b.sub_param_locals(s):
+                list.push(local_map[&l])
+        start := if list.is_empty(): 0 else: push_record(&mut out, &list)
+        out.sub_params.push((start, word(list.len())))
+        out.sub_flags.push(b.sub_flags[s])
+    if !copy_frames(b, &mut out, UNLIMITED):
+        return .Err("an inlined frame outside the kept part")
+    .Ok(out)
+
+# The rows each empty root holds: `(row in b, the sub-body whose empty root
+# holds it, its new row)` sorted by the first, then grouped. An empty root
+# that holds something is listed in its lister's, up the chain, each once.
+fn held_roots(
+    b: &Body,
+    blk: &List[u32],
+    subs: &List[u32],
+    keep: &List[bool],
+    defining: &Set[u32],
+    values: &Map[u32, u32],
+    fresh: &List[u32],
+) -> List[List[u32]]:
+    n := b.sub_root.len()
+    # The unkept sub-body whose block lists each sub-body's root.
+    let mut above: List[u32] = List::filled(n, NONE)
+    for s in 1..n:
+        list := blk[usize(b.sub_root[s])]
+        if list != NONE && !keep[usize(subs[usize(list)])]:
+            above[s] = subs[usize(list)]
+    let mut rows: List[(u32, u32, u32)] = []
+    for d in defining:
+        rows.push((*d, subs[usize(*d)], values[d]))
+    for s in 0..n:
+        if keep[s] && above[s] != NONE:
+            rows.push((b.sub_root[s], above[s], values[&b.sub_root[s]]))
+    let mut chained: List[bool] = List::filled(n, false)
+    for k in 0..rows.len():
+        let at = usize(rows[k]._1)
+        while !keep[at] && !chained[at]:
+            chained[at] = true
+            if above[at] == NONE:
+                break
+            rows.push((b.sub_root[at], above[at], fresh[at]))
+            at = usize(above[at])
+    rows.sort()
+    let mut held: List[List[u32]] = [for _ in 0..n => []]
+    for (_, sub, row) in &rows:
+        held[usize(sub)].push(row)
+    held

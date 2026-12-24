@@ -1,0 +1,332 @@
+## Tests of [`pkg.mono.origins`]: the Rust unit tests of
+## `hd_mono::facts`, over bodies built here.
+use std.testing.{assert, assert_equal}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.canons
+use pkg.mono.origins.{
+    Builder,
+    Item,
+    Origin,
+    Origins,
+    Shape,
+    Sources,
+    UNKNOWN,
+    forwarded_call,
+    origins,
+    origins_for_local_folding,
+    prepare_sources,
+    starts_fact_list,
+}
+use pkg.tir.body.{Body, CHOICE_BOUND, KIND_FACT, KIND_FN, L_PARAM, READ_COPY, REF_MUT, local_place}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BREAK, NEW_STRUCT, NEW_TUPLE, REF}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, Pool, VOID, new_pool}
+
+let LIST: u32 = 5
+let START: u32 = 900
+let PUSH: u32 = 901
+
+fn close(b: TirBuilder, root: u32) -> Body:
+    b.finish(root, &[], &[]).ok().unwrap()
+
+# A call of `method` of the list protocol.
+fn protocol(b: &mut TirBuilder, method: u32, args: &List[u32], ty: u32) -> u32:
+    b.call(
+        &.TraitMethod(899, method, u32(I32), EMPTY_LIST, CHOICE_BOUND, 0),
+        args,
+        &.None,
+        ty,
+        NONE,
+    )
+
+fn item(b: &mut TirBuilder, def: u32, args: &List[u32]) -> u32:
+    b.call(&.Item(def, EMPTY_LIST), args, &.None, u32(I32), NONE)
+
+# The origins of `b`'s rows, and its root's.
+fn prove(o: &mut Origins, pool: &Pool, shape: &Shape, b: &Body, args: &List[Origin]) -> Origin:
+    let mut memo = canons()
+    let none: (fn(u32) -> string?)? = .None
+    let sources: Map[Item, Origin] = {}
+    values := o.analyze(pool, &Paths::new(), &mut memo, shape, b, args, &sources, &none, false)
+    values.get(usize(b.sub_root[0])).unwrap_or(UNKNOWN)
+
+fn dynamic(o: &mut Origins, pool: &Pool, t: u32) -> Origin:
+    let mut memo = canons()
+    o.dynamic(pool, &Paths::new(), &mut memo, t)
+
+# The number of `t`.
+fn number(o: &mut Origins, pool: &Pool, t: u32) -> u32:
+    let mut memo = canons()
+    o.type_identity(pool, &Paths::new(), &mut memo, t)
+
+# The list of `items`, proved as a built list is.
+fn listed(o: &mut Origins, pool: &Pool, items: &List[Origin]) -> Origin:
+    b := built(items.len(), false, false)
+    prove(o, pool, &shape([]), &b, items)
+
+fn facts(o: &mut Origins, pool: &Pool) -> Origin:
+    d := dynamic(o, pool, u32(I32))
+    list := listed(o, pool, &[d])
+    o.parts([list])
+
+fn shape(forwards: List[Item]) -> Shape:
+    Shape { items: .Some(LIST), builder: .Some(Builder { start: START, push: PUSH, forwards }) }
+
+# `l := start(n)`, then `push(&mut l, p)` for each of `n` parameters, then
+# the value of `l`; with `escapes`, another `&mut l` is passed on; with
+# `copied`, the start is an inlined copy of what it forwards to.
+fn built(n: usize, escapes: bool, copied: bool) -> Body:
+    let mut b = builder(1, KIND_FN)
+    let mut args: List[u32] = []
+    for k in 0..n:
+        args.push(b.local(u32(I32), u32(k), L_PARAM, NONE))
+    list := b.local(LIST, 0, 0, NONE)
+    root := b.open_block()
+    let made = NONE
+    if copied:
+        label := b.open_loop()
+        inner := b.open_block()
+        start := b.call(&.Item(903, EMPTY_LIST), &[], &.None, LIST, NONE)
+        _ := b.emit(BREAK, label, start, NEVER, NONE)
+        at := b.close_block(inner, NONE, LIST, NONE)
+        b.body.label_inst[usize(label)] = at
+        scope := b.open_scope()
+        made = b.close_scope(scope, at, LIST, NONE)
+    else:
+        size := b.const_value(u32(I32), u64(n))
+        made = protocol(&mut b, START, &[size], LIST)
+    b.set(list, made, NONE)
+    place := b.place(&local_place(list))
+    for p in args:
+        receiver := b.emit(REF, place, REF_MUT, u32(I32), NONE)
+        x := b.get(p, READ_COPY, u32(I32), NONE)
+        _ := protocol(&mut b, PUSH, &[receiver, x], VOID)
+    if escapes:
+        other := b.emit(REF, place, REF_MUT, u32(I32), NONE)
+        _ := protocol(&mut b, 902, &[other], VOID)
+    out := b.get(list, READ_COPY, LIST, NONE)
+    at := b.close_block(root, out, LIST, NONE)
+    close(b, at)
+
+# `width` chains of `depth` pairs of one value with itself, over the body's
+# one parameter.
+fn pairs(width: usize, depth: usize, mutable: bool) -> Body:
+    int := u32(I32)
+    let mut b = builder(1, KIND_FN)
+    p := b.local(int, 0, L_PARAM, NONE)
+    root := b.open_block()
+    let last = b.get(p, READ_COPY, int, NONE)
+    for _ in 0..width:
+        last = b.get(p, READ_COPY, int, NONE)
+        for _ in 0..depth:
+            both := b.record(&[last, last])
+            last = b.emit(NEW_TUPLE, NONE, both, int, NONE)
+    if mutable:
+        place := b.place(&local_place(p))
+        _ := b.emit(REF, place, REF_MUT, int, NONE)
+    at := b.close_block(root, last, int, NONE)
+    close(b, at)
+
+# A factory whose value is `width` calls of `callee`, or of the start.
+fn factory(def: u32, callee: u32?, width: usize) -> Body:
+    let mut b = builder(def, KIND_FACT)
+    root := b.open_block()
+    let tail = NONE
+    for _ in 0..width:
+        tail = match callee:
+            .Some(def) => b.call(&.Item(def, EMPTY_LIST), &[], &.None, LIST, NONE)
+            .None => protocol(&mut b, START, &[], LIST)
+    at := b.close_block(root, tail, LIST, NONE)
+    close(b, at)
+
+# Factory `k` calls factory `k - 1`; factory 0 starts the list, or with
+# `cyclic` calls factory `depth`.
+struct Chain:
+    depth: u32
+    cyclic: bool
+    visits: usize
+
+impl Sources for Chain:
+    fn fact_source(&mut self, item: Item) -> Body?:
+        self.visits += 1
+        let next: u32? = if item._0 > 0:
+            .Some(item._0 - 1)
+        else if self.cyclic:
+            .Some(self.depth)
+        else:
+            .None
+        .Some(factory(item._0, next, 1))
+
+# The visits and proved factories of a chain, whether its last is a known
+# empty list, and the visits after proving it again.
+fn chain(width: usize, depth: u32, cyclic: bool) -> (usize, usize, bool?, usize):
+    let mut env = Chain { depth, cyclic, visits: 0 }
+    root := factory(depth + 1, .Some(depth), width)
+    let mut o = origins()
+    let mut memo = canons()
+    let mut sources: Map[Item, Origin] = {}
+    pool := new_pool()
+    paths := Paths::new()
+    let mut visits: List[usize] = []
+    for _ in 0..2:
+        prepare_sources(
+            &mut o,
+            &pool,
+            &paths,
+            &mut memo,
+            &shape([]),
+            &mut sources,
+            &mut env,
+            &root,
+            fn(_b): pass,
+            false,
+        )
+        visits.push(env.visits)
+    (visits[0], sources.len(), o.items_empty(sources[&(depth, EMPTY_LIST)]), visits[1])
+
+# A literal record of `n` copies of `text`, proved for local folding.
+fn literal(o: &mut Origins, pool: &Pool, text: string, n: usize) -> Origin:
+    let mut b = builder(1, KIND_FACT)
+    let mut args: List[u32] = []
+    v := b.const_str(text)
+    for _ in 0..n:
+        args.push(v)
+    rec := b.record(&args)
+    row := b.emit(NEW_STRUCT, NONE, rec, u32(I32), NONE)
+    body := close(b, row)
+    prove(o, pool, &Shape { factory: true }, &body, &[])
+
+tests:
+    it("each source string is copied once per caller, and hashed by its text"):
+        pool := new_pool()
+        let mut o = origins_for_local_folding()
+        let mut caller = pairs(1, 1, false)
+        caller.strings.push("occupied")
+        let mut copied: Map[usize, u64] = {}
+        let mut hashes: List[Hash128] = []
+        for text in ["first", "second", "first"]:
+            row := literal(&mut o, &pool, text, 64)
+            hashes.push(o.signature(&[row]))
+            list := listed(&mut o, &pool, &[row])
+            fact := o.parts([list])
+            fields := o.literal_fields(fact, 0, u32(I32)).unwrap()
+            assert_equal(fields.len(), 64)
+            for f in &fields:
+                let (_, slot) = o.copy_field(f, &mut caller, &mut copied)
+                assert_equal(caller.strings[usize(slot)], text)
+        assert_equal(caller.strings[0], "occupied")
+        assert(hashes[0] != hashes[1])
+        assert_equal(hashes[0], hashes[2])
+
+    it("pairs of one value share their nodes, and the proof is linear"):
+        for width in [100usize, 1_000]:
+            pool := new_pool()
+            let mut o = origins()
+            fact := facts(&mut o, &pool)
+            before := (o.len(), o.work)
+            b := pairs(width, 20, false)
+            root := prove(&mut o, &pool, &Shape {}, &b, &[fact])
+            assert(o.contains_facts(root))
+            assert_equal(o.len() - before._0, 20)
+            assert_equal(o.work - before._1, 2 * b.len() + width * 20 * 2)
+            let leaf = root
+            for _ in 0..20:
+                assert_equal(o.field(leaf, 0), o.field(leaf, 1))
+                leaf = o.field(leaf, 0)
+            want := number(&mut o, &pool, u32(I32))
+            assert_equal(o.find(leaf, want), .Some(.Some(0usize)))
+
+    it("a mutable root is unknown even before the mutation"):
+        pool := new_pool()
+        let mut o = origins()
+        fact := facts(&mut o, &pool)
+        assert_equal(prove(&mut o, &pool, &Shape {}, &pairs(1, 2, true), &[fact]), UNKNOWN)
+
+    it("borrowing a known fact list keeps its length"):
+        let mut pool = new_pool()
+        borrowed := pool.reference(LIST, false, false)
+        let mut b = builder(1, KIND_FN)
+        p := b.local(LIST, 0, L_PARAM, NONE)
+        root := b.open_block()
+        place := b.place(&local_place(p))
+        r := b.emit(REF, place, 0, borrowed, NONE)
+        at := b.close_block(root, r, borrowed, NONE)
+        let mut o = origins()
+        empty := listed(&mut o, &pool, &[])
+        out := prove(&mut o, &pool, &shape([]), &close(b, at), &[empty])
+        assert_equal(o.items_empty(out), .Some(true))
+
+    it("an empty known list differs from an unknown and an incomplete one"):
+        pool := new_pool()
+        let mut o = origins()
+        empty := listed(&mut o, &pool, &[])
+        none := o.parts([empty])
+        assert_equal(o.find(none, 77), .Some(.None))
+        assert_equal(o.find(UNKNOWN, 77), .None)
+        partial := listed(&mut o, &pool, &[UNKNOWN])
+        some := o.parts([partial])
+        assert_equal(o.find(some, 77), .None)
+
+    it("a context's digest does not depend on allocation order"):
+        pool := new_pool()
+        let mut a = origins()
+        x := facts(&mut a, &pool)
+        let mut b = origins()
+        _ := dynamic(&mut b, &pool, u32(BOOL))
+        y := facts(&mut b, &pool)
+        assert(x != y)
+        assert_equal(a.signature(&[x, UNKNOWN]), b.signature(&[y, UNKNOWN]))
+
+    it("pushes onto a started list build its items in order"):
+        for escapes in [false, true]:
+            pool := new_pool()
+            let mut o = origins()
+            first := dynamic(&mut o, &pool, u32(I32))
+            second := dynamic(&mut o, &pool, u32(BOOL))
+            out := prove(&mut o, &pool, &shape([]), &built(2, escapes, false), &[first, second])
+            if escapes:
+                assert_equal(o.items_length(out), .None)
+            else:
+                assert_equal(o.items_length(out), .Some(2usize))
+                assert_equal((o.field(out, 0), o.field(out, 1)), (first, second))
+
+    it("an inlined start starts the list through the call it forwards to"):
+        for forwards in [false, true]:
+            pool := new_pool()
+            let mut o = origins()
+            known := dynamic(&mut o, &pool, u32(I32))
+            s := shape(if forwards: [(903u32, EMPTY_LIST)] else: [])
+            b := built(1, false, true)
+            assert_equal(starts_fact_list(&b, &s), forwards)
+            out := prove(&mut o, &pool, &s, &b, &[known])
+            assert_equal(o.items_length(out), if forwards: .Some(1) else: .None)
+
+    it("a body forwards its first parameter only when it is never stored to"):
+        for stored in [false, true]:
+            int := u32(I32)
+            let mut b = builder(1, KIND_FN)
+            p := b.local(int, 0, L_PARAM, NONE)
+            root := b.open_block()
+            if stored:
+                one := b.const_value(int, 1)
+                b.set(p, one, NONE)
+            x := b.get(p, READ_COPY, int, NONE)
+            c := item(&mut b, 7, &[x])
+            at := b.close_block(root, c, int, NONE)
+            assert_equal(
+                forwarded_call(&close(b, at)),
+                if stored: .None else: .Some((7u32, EMPTY_LIST))
+            )
+
+    it("factory graphs share wide requests and use no native stack"):
+        for (width, depth, cyclic) in [
+            (1_000usize, 20u32, false),
+            (1, 20_000, false),
+            (1, 20_000, true),
+        ]:
+            let (cold, proved, empty, warm) = chain(width, depth, cyclic)
+            assert_equal(cold, usize(depth) + 1)
+            assert_equal(proved, usize(depth) + 1)
+            assert_equal(empty, if cyclic: .None else: .Some(true))
+            assert_equal(warm, cold)

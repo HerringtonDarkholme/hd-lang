@@ -1,0 +1,1005 @@
+## Which annotation facts a body's values carry: a port of
+## `hd_mono::facts`. Declaration-fact argument contexts follow LLVM
+## `FunctionSpecialization`'s argument signatures and separate clones.
+## Values and their initializers stay in the ordinary body; only their
+## immutable, exact-type shape crosses calls.
+##
+## Cost: shapes are hash-consed DAGs, so `Pair(x, x)` adds one node, not two
+## expanded trees. Each body is visited in topological order, O(instructions
+## and operand and projection words); a mutable or multiply stored root is
+## unknown.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.calls.plain_call
+use pkg.mono.folds.known_scalars
+use pkg.mono.keys.Canons
+use pkg.mono.stable.{ZERO, stable}
+use pkg.tir.body.{
+    Body,
+    Callee,
+    KIND_FACT,
+    L_CAPTURED_ASSIGNED,
+    Proj,
+    REF_MUT,
+    is_call,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, anchor, buckets, local_read, params, stored_local}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.stores.{LocalStores, local_stores}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    C_REF_TO_TRAIT_VALUE,
+    C_WEAKEN,
+    DEFAULT_CALL,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    READ,
+    REF,
+    REF_DYN,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{PlaceView, Root, Topology, step, topology, view}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{POISON, Pool, STRING}
+use std.collections.Set
+use std.ops.FnMut
+
+## An item and its type arguments.
+pub type Item = (u32, u32)
+
+## The list protocol a fact list is built by (`std-iter.literal.traits`):
+## the trait methods that start a list and add one item to it, and
+## `forwards`, the start's instance at the fact list type and the calls it
+## gives its result by, outermost first. Each returns the start's value,
+## the same empty list, so a call of one starts a list, and so does the
+## root of an inlined copy of one, which the copy's provenance names.
+pub struct Builder:
+    pub start: u32
+    pub push: u32
+    pub forwards: List[Item] = []
+
+## What [`Origins::analyze`] reads besides the body: the fact list type and
+## the facts type, whether the body is a metadata factory's, and the
+## protocol fact lists are built by.
+pub struct Shape:
+    pub items: u32? = .None
+    pub facts: u32? = .None
+    pub factory: bool = false
+    pub builder: Builder? = .None
+
+impl Shape:
+    fn is_items(&self, t: u32) -> bool:
+        self.items == .Some(t)
+
+    # Whether row `i` of `b` starts a list: a call of the start itself or
+    # of one of the forwards, or the root `Scope` of an inlined copy of one
+    # of those, whose anchor is in `copies`.
+    fn starts(&self, b: &Body, i: usize, copies: &Set[u32]) -> bool:
+        match &self.builder:
+            .Some(builder) => builder.starts(b, i, copies)
+            .None => false
+
+    fn copies(&self, b: &Body) -> Set[u32]:
+        match &self.builder:
+            .Some(builder) => builder.copies(b)
+            .None => Set::new()
+
+impl Builder:
+    ## The anchors of `b`'s calls that were copies of one of the forwards:
+    ## each copy's frame names its callee and the anchor of the call it
+    ## replaced, which its root wrapper keeps.
+    fn copies(&self, b: &Body) -> Set[u32]:
+        let mut out: Set[u32] = Set::new()
+        for (_, _, callee, call) in &b.inlined.frames:
+            c := callee
+            if call != NONE && self.forwards.any(fn(f): f._0 == c):
+                out.insert(call)
+        out
+
+    fn starts(&self, b: &Body, i: usize, copies: &Set[u32]) -> bool:
+        if b.tags[i] == CALL:
+            return match b.callee(i):
+                .Some(.TraitMethod(_, method, _, _, _, _)) => method == self.start
+                .Some(.Item(def, targs)) =>
+                    self.forwards.any(fn(f): f._0 == def && f._1 == targs)
+                .None => false
+        b.tags[i] == SCOPE && !copies.is_empty() && copies.contains(&anchor(b, word(i)))
+
+## The call `b` gives its result by: its root's value, through blocks and
+## inlined calls' copies, when that is a call of an item whose one argument
+## is the body's first parameter as it came.
+pub fn forwarded_call(b: &Body) -> Item?:
+    param := params(b).get(0)?
+    let v = b.sub_root.get(0)?
+    while true:
+        i := usize(v)
+        tag := b.tags.get(i)?
+        if tag == CALL:
+            break
+        if tag == BLOCK && b.b[i] != NONE:
+            v = b.b[i]
+        else if tag == SCOPE:
+            v = b.wrapper_value(i)?
+        else:
+            return .None
+        if is_const(v):
+            return .None
+    let .Some(.Item(def, targs)) = plain_call(b, usize(v)) else:
+        return .None
+    args := b.call_args(usize(v))
+    if args.len() != 1 || is_const(args[0]):
+        return .None
+    a := usize(args[0])
+    if b.tags[a] != READ || local_read(b, a) != .Some(param):
+        return .None
+    for k in 0..b.len():
+        match stored_local(b, k):
+            .Some((l, _)) if l == param => return .None
+            _ => pass
+    .Some((def, targs))
+
+## The items `b` calls, in instruction order.
+pub fn factory_calls(b: &Body) -> List[Item]:
+    let mut out: List[Item] = []
+    for i in 0..b.len():
+        if b.tags[i] == DEFAULT_CALL:
+            r := b.record(b.a[i])
+            if r.len() > 1:
+                out.push((r[0], r[1]))
+        else if is_call(b.tags[i]):
+            match b.callee(i):
+                .Some(.Item(def, targs)) => out.push((def, targs))
+                _ => pass
+    out
+
+## Whether `b` starts a fact list by the list protocol, an origin
+## [`Origins::analyze`] makes with no parameter or factory to start from.
+pub fn starts_fact_list(b: &Body, shape: &Shape) -> bool:
+    if shape.builder.is_none() || shape.items.is_none():
+        return false
+    copies := shape.copies(b)
+    for i in 0..b.len():
+        if shape.is_items(b.ty[i]) && shape.starts(b, i, &copies):
+            return true
+    false
+
+## An interned shape. `UNKNOWN` proves nothing.
+pub type Origin = u32
+pub let UNKNOWN: Origin = 0
+
+## An exact fact field. A string's index belongs to this proof until
+## [`Origins::copy_field`] gives it a place in the caller.
+@derive(Eq, Hash, Debug)
+pub enum LiteralField:
+    Bits(ty: u32, bits: u64)
+    Text(at: usize)
+
+@derive(Eq, Hash)
+enum Node:
+    Unknown
+    Parts(parts: List[Origin])
+    Items(items: List[Origin])
+    Reference(inner: Origin)
+    Dynamic(ty: u32)
+    Literal(id: u32, ty: u32, fields: List[LiteralField])
+
+pub struct Origins:
+    local_literals: bool
+    ## Each payload string and its hash. Its text is hashed once, never the
+    ## order in which the proof visited its factory.
+    strings: List[(string, Hash128)]
+    nodes: List[Node]
+    ids: Map[Node, Origin]
+    hashes: List[Hash128]
+    ## Each type's number, one per canonical digest.
+    types: Map[u32, u32]
+    identities: Map[Hash128, u32]
+    type_hashes: List[Hash128]
+    has_facts: List[bool]
+    ## Per fact list, the first slot of each fact type; `.None` when an
+    ## item's type is unknown.
+    slots: Map[Origin, Map[u32, usize]?]
+    ## Rows and fields visited: the counted tests' work.
+    pub work: usize
+
+pub fn origins() -> Origins:
+    make(false)
+
+## Only local folding tracks payloads. Collection's context keys stay
+## type-only.
+pub fn origins_for_local_folding() -> Origins:
+    make(true)
+
+fn make(local_literals: bool) -> Origins:
+    Origins {
+        local_literals,
+        strings: [],
+        nodes: [.Unknown],
+        ids: {},
+        hashes: [ZERO],
+        types: {},
+        identities: {},
+        type_hashes: [],
+        has_facts: [false],
+        slots: {},
+        work: 0,
+    }
+
+impl Origins:
+    ## The number of distinct shapes.
+    pub fn len(&self) -> usize:
+        self.nodes.len()
+
+    # A fully literal record from a declaration factory. Each source string
+    # is copied once, even across repeated references to its slot.
+    fn literal(
+        &mut self,
+        pool: &Pool,
+        paths: &Paths,
+        canons: &mut Canons,
+        b: &Body,
+        i: usize,
+        strings: &mut Map[u64, usize],
+    ) -> Origin?:
+        let mut fields: List[LiteralField] = []
+        for arg in b.record(b.b[i]):
+            if !is_const(arg):
+                return .None
+            let (ty, bits) = b.const_of(arg)?
+            match pool.get(ty):
+                .Prim(_) => pass
+                _ => return .None
+            if ty != u32(STRING):
+                fields.push(.Bits(ty, bits))
+                continue
+            at := match strings.get(&bits):
+                .Some(at) => *at
+                .None =>
+                    text := b.strings.get(usize(bits))?
+                    let mut h = stable("fact-text-v1")
+                    h.str(text)
+                    self.strings.push((text, h.finish()))
+                    strings[bits] = self.strings.len() - 1
+                    self.strings.len() - 1
+            fields.push(.Text(at))
+        ty := b.ty[i]
+        id := self.type_identity(pool, paths, canons, ty)
+        let mut h = stable("local-fact-literal-v2")
+        h.hash(self.type_hashes[usize(id)])
+        h.len(fields.len())
+        for field in &fields:
+            match field:
+                .Text(at) =>
+                    h.hash(canons.of(pool, paths, u32(STRING)))
+                    h.hash(self.strings[at]._1)
+                .Bits(t, bits) =>
+                    h.hash(canons.of(pool, paths, t))
+                    h.u64(bits)
+        .Some(self.intern(.Literal(id, ty, fields), h.finish()))
+
+    ## Copies a literal field to a caller: its type and bits. All reads of
+    ## one source string share one place in `b`.
+    pub fn copy_field(
+        &self,
+        field: &LiteralField,
+        b: &mut Body,
+        copied: &mut Map[usize, u64],
+    ) -> (u32, u64):
+        match field:
+            .Bits(ty, bits) => (ty, bits)
+            .Text(at) =>
+                index := match copied.get(&at):
+                    .Some(index) => *index
+                    .None =>
+                        b.strings.push(self.strings[at]._0)
+                        copied[at] = u64(b.strings.len() - 1)
+                        u64(b.strings.len() - 1)
+                (u32(STRING), index)
+
+    ## The exact payload at slot `slot` of the facts at `origin`. The bits
+    ## are never used for another type, even one with the same identity.
+    pub fn literal_fields(&self, origin: Origin, slot: usize, want: u32) -> List[LiteralField]?:
+        let .Items(items) = &self.nodes[usize(self.read_list(origin))] else:
+            return .None
+        match &self.nodes[usize(items.get(slot)?)]:
+            .Literal(_, ty, fields) if ty == want => .Some(fields.clone())
+            _ => .None
+
+    fn intern(&mut self, node: Node, hash: Hash128) -> Origin:
+        match self.ids.get(&node):
+            .Some(id) => return *id
+            .None => pass
+        has := match &node:
+            .Items(_) => true
+            .Parts(parts) =>
+                parts.any(fn(p): self.has_facts[usize(*p)])
+            .Reference(inner) => self.has_facts[usize(inner)]
+            _ => false
+        id := word(self.nodes.len())
+        self.has_facts.push(has)
+        self.nodes.push(node.clone())
+        self.hashes.push(hash)
+        self.ids[node] = id
+        id
+
+    pub fn contains_facts(&self, origin: Origin) -> bool:
+        self.has_facts.get(usize(origin)).unwrap_or(false)
+
+    ## An aggregate of `parts`, one origin per field.
+    pub fn parts(&mut self, mut parts: List[Origin]) -> Origin:
+        self.work += parts.len()
+        while parts.last() == .Some(UNKNOWN):
+            _ := parts.pop()
+        if parts.is_empty():
+            return UNKNOWN
+        let mut h = stable("fact-origin-parts-v1")
+        h.len(parts.len())
+        for p in &parts:
+            h.hash(self.hashes[usize(*p)])
+        self.intern(.Parts(parts), h.finish())
+
+    fn items(&mut self, items: &List[Origin]) -> Origin:
+        let mut h = stable("fact-origin-items-v1")
+        h.len(items.len())
+        for p in items:
+            h.hash(self.hashes[usize(*p)])
+        id := self.intern(.Items(items.clone()), h.finish())
+        if !self.slots.contains_key(&id):
+            let mut slots: Map[u32, usize] = {}
+            let known = true
+            for slot in 0..items.len():
+                match self.concrete(items[slot]):
+                    .Some(identity) =>
+                        if !slots.contains_key(&identity):
+                            slots[identity] = slot
+                    .None =>
+                        known = false
+                        break
+            self.slots[id] = if known: .Some(slots) else: .None
+        id
+
+    pub fn reference(&mut self, origin: Origin) -> Origin:
+        if origin == UNKNOWN:
+            return UNKNOWN
+        let mut h = stable("fact-origin-reference-v1")
+        h.hash(self.hashes[usize(origin)])
+        self.intern(.Reference(origin), h.finish())
+
+    pub fn dereference(&self, origin: Origin) -> Origin:
+        match self.nodes.get_ref(usize(origin)):
+            .Some(.Reference(inner)) => inner
+            _ => UNKNOWN
+
+    # The origin a reference borrows; any other origin itself.
+    fn through(&self, origin: Origin) -> Origin:
+        match self.nodes.get_ref(usize(origin)):
+            .Some(.Reference(inner)) => inner
+            _ => origin
+
+    ## A value whose exact dynamic type is `ty`.
+    pub fn dynamic(&mut self, pool: &Pool, paths: &Paths, canons: &mut Canons, ty: u32) -> Origin:
+        id := self.type_identity(pool, paths, canons, ty)
+        hash := self.type_hashes[usize(id)]
+        self.intern(.Dynamic(id), hash)
+
+    ## The number of `ty`'s canonical digest: dependency maps are erased,
+    ## rows ordered, and closure arguments and captures kept. As instance
+    ## keys do, this assumes no two digests collide.
+    pub fn type_identity(
+        &mut self,
+        pool: &Pool,
+        paths: &Paths,
+        canons: &mut Canons,
+        ty: u32,
+    ) -> u32:
+        match self.types.get(&ty):
+            .Some(id) => return *id
+            .None => pass
+        hash := canons.of(pool, paths, ty)
+        id := match self.identities.get(&hash):
+            .Some(id) => *id
+            .None =>
+                self.type_hashes.push(hash)
+                self.identities[hash] = word(self.type_hashes.len() - 1)
+                word(self.type_hashes.len() - 1)
+        self.types[ty] = id
+        id
+
+    ## The slot of the fact of type number `want` among the facts at
+    ## `origin`, a `Facts` value or a reference to one: `.None` when the
+    ## facts are unknown, `.Some(.None)` when none has that type.
+    pub fn find(&self, origin: Origin, want: u32) -> (usize?)?:
+        match self.slots.get(&self.read_list(origin)):
+            .Some(.Some(slots)) => .Some(slots.get(&want).copied())
+            _ => .None
+
+    pub fn items_empty(&self, origin: Origin) -> bool?:
+        .Some(self.items_length(origin)? == 0)
+
+    ## The number of facts of the list at `origin`, or of the one it
+    ## borrows.
+    pub fn items_length(&self, origin: Origin) -> usize?:
+        let at = origin
+        while true:
+            match self.nodes.get_ref(usize(at)):
+                .Some(.Reference(inner)) => at = inner
+                .Some(.Items(items)) => return .Some(items.len())
+                _ => return .None
+        .None
+
+    ## The fact list a lookup on the `Facts` at `origin`, or on a borrow of
+    ## it, reads: the list its `items` field refers to, which every copy of
+    ## the `Facts` shares (`annot.structure.reference-facts`).
+    pub fn read_list(&self, origin: Origin) -> Origin:
+        self.through(self.field(self.through(origin), 0))
+
+    ## Whether `list` is a known fact list whose items are all literal
+    ## records, so reading it evaluates no fact expression.
+    pub fn literal_list(&self, list: Origin) -> bool:
+        match self.nodes.get_ref(usize(list)):
+            .Some(.Items(items)) =>
+                items.all(fn(i): self.is_literal(*i))
+            _ => false
+
+    fn is_literal(&self, origin: Origin) -> bool:
+        match &self.nodes[usize(origin)]:
+            .Literal(_, _, _) => true
+            _ => false
+
+    ## The digest of an argument context.
+    pub fn signature(&self, params: &List[Origin]) -> Hash128:
+        let mut h = stable("fact-argument-context-v1")
+        h.len(params.len())
+        for p in params:
+            h.hash(self.hashes.get(usize(*p)).unwrap_or(ZERO))
+        h.finish()
+
+    pub fn field(&self, origin: Origin, field: usize) -> Origin:
+        match self.nodes.get_ref(usize(origin)):
+            .Some(.Parts(parts)) => parts.get(field).unwrap_or(UNKNOWN)
+            .Some(.Items(parts)) => parts.get(field).unwrap_or(UNKNOWN)
+            _ => UNKNOWN
+
+    pub fn fields(&self, origin: Origin) -> List[Origin]:
+        match self.nodes.get_ref(usize(origin)):
+            .Some(.Parts(parts)) => parts.clone()
+            _ => []
+
+    ## The number of the exact dynamic type of the value at `origin`.
+    pub fn concrete(&self, origin: Origin) -> u32?:
+        match self.nodes.get_ref(usize(origin)):
+            .Some(.Dynamic(ty)) => .Some(ty)
+            .Some(.Literal(ty, _, _)) => .Some(ty)
+            _ => .None
+
+    # The origin at the place `v` of a value at `root`.
+    fn project(&self, b: &Body, v: &PlaceView, root: Origin) -> Origin:
+        let at = root
+        for k in v.from..v.to:
+            at = match step(b.extra[k]):
+                .Field(field) => self.field(at, usize(field))
+                .Deref => self.dereference(at)
+                .Variant(_) => UNKNOWN
+        at
+
+    ## The origin of every row of `b` with its parameters at `args`.
+    ## `sources` holds only compiler-owned metadata factories, proved
+    ## separately; an arbitrary user call never makes provenance.
+    ##
+    ## A fact list is the items its builder was given: the start call's
+    ## list at the fact list type, then the items of the pushes
+    ## [`built_lists`] finds on its local, in order.
+    ##
+    ## `ops` names the intrinsic of a callee; with it, a list element read
+    ## through a pointer at a constant offset ([`indexed`]) is known too.
+    pub fn analyze(
+        &mut self,
+        pool: &Pool,
+        paths: &Paths,
+        canons: &mut Canons,
+        shape: &Shape,
+        b: &Body,
+        args: &List[Origin],
+        sources: &Map[Item, Origin],
+        ops: &((fn(u32) -> string?)?),
+        wasm64: bool,
+    ) -> List[Origin]:
+        stores := local_stores(b)
+        copies := shape.copies(b)
+        pushes := built_lists(b, &stores, shape, &copies)
+        let mut locals: List[Origin] = List::filled(b.local_ty.len(), UNKNOWN)
+        own := params(b)
+        for k in 0..(if own.len() < args.len(): own.len() else: args.len()):
+            locals[usize(own[k])] = args[k]
+        changed := poisoned(pool, b, &stores, &pushes)
+        self.work += b.len()
+        for l in 0..locals.len():
+            if changed[l]:
+                locals[l] = UNKNOWN
+        let mut strings: Map[u64, usize] = {}
+        # Each built list's items so far, and whether its local's origin
+        # lags them; a read brings it up to date.
+        let mut built: Map[u32, Built] = {}
+        let mut values: List[Origin] = List::filled(b.len(), UNKNOWN)
+        breaks := break_rows(b)
+        let mut scalars: List[u64?]? = .None
+        for i in 0..b.len():
+            self.work += 1
+            tag := b.tags[i]
+            a := b.a[i]
+            w := b.b[i]
+            let origin = UNKNOWN
+            if tag == READ || tag == REF:
+                v := view(b, a)
+                match v.root:
+                    .Local(l) =>
+                        match built.get_mut(&l):
+                            .Some(list) if list.lags =>
+                                list.lags = false
+                                items := list.items.clone()
+                                locals[usize(l)] = self.items(&items)
+                            _ => pass
+                    _ => pass
+                # A push's receiver lends the list to the push alone.
+                if tag == READ || !pushes.is_receiver(word(i)):
+                    root := match v.root:
+                        .Local(l) => locals[usize(l)]
+                        .Value(x) => value(&values, x)
+                        _ => UNKNOWN
+                    origin = self.project(b, &v, root)
+                    if tag == REF:
+                        origin = if shape.factory || shape.aliases(pool, b.ty[i]):
+                            self.reference(origin)
+                        else:
+                            UNKNOWN
+            else if tag == NEW_STRUCT || tag == NEW_TUPLE:
+                let known: Origin? = .None
+                if self.local_literals && shape.factory && tag == NEW_STRUCT && b.kind == KIND_FACT:
+                    known = self.literal(pool, paths, canons, b, i, &mut strings)
+                origin = match known:
+                    .Some(o) => o
+                    .None => self.parts([for v in b.record(w) => value(&values, v)])
+            else if tag == BLOCK:
+                origin = exits(b, &breaks, &values, i)
+            # An inlined copy of the start starts its list as the call did,
+            # whatever its copied rows build.
+            else if (
+                (tag == SCOPE || tag == CALL)
+                && shape.is_items(b.ty[i])
+                && shape.starts(b, i, &copies)
+            ):
+                origin = self.items(&[])
+            else if tag == SCOPE || tag == REF_DYN:
+                origin = value(&values, a)
+            else if tag == COERCE:
+                if b.coercion(i) == C_REF_TO_TRAIT_VALUE:
+                    origin = self.erased(pool, paths, canons, b, a, value(&values, a))
+                else if b.same_value_coercion(i):
+                    origin = value(&values, a)
+            else if tag == CALL:
+                match pushes.at.get(&word(i)):
+                    .Some(push) =>
+                        item := value(&values, push.item)
+                        match built.get_mut(&push.local):
+                            .Some(list) =>
+                                list.items.push(item)
+                                list.lags = true
+                            .None => pass
+                    .None =>
+                        origin = self.called(
+                            pool,
+                            shape,
+                            b,
+                            i,
+                            sources,
+                            ops,
+                            &locals,
+                            &breaks,
+                            &mut scalars,
+                            wasm64,
+                        )
+            else if tag == DEFAULT_CALL:
+                r := b.record(a)
+                if r.len() > 1:
+                    origin = sources.get(&(r[0], r[1])).copied().unwrap_or(UNKNOWN)
+            match stored_local(b, i):
+                .Some((l, true)) if !changed[usize(l)] && stores.unique(usize(l)) == .Some(w) =>
+                    locals[usize(l)] = value(&values, w)
+                    if pushes.locals.contains(&l):
+                        built[l] = Built { items: [], lags: false }
+                _ => pass
+            values[i] = origin
+        values
+
+    # A reference turned into a trait value: its exact dynamic type.
+    fn erased(
+        &mut self,
+        pool: &Pool,
+        paths: &Paths,
+        canons: &mut Canons,
+        b: &Body,
+        from: u32,
+        origin: Origin,
+    ) -> Origin:
+        let .Some(t) = b.value_ty(from) else:
+            return UNKNOWN
+        let .Ref(inner, _, _) = pool.get(t) else:
+            return UNKNOWN
+        if (
+            inner == POISON
+            || pool.has_param(inner)
+            || pool.has_assoc(inner)
+            || pool.has_opaque(inner)
+        ):
+            return UNKNOWN
+        payload := self.dereference(origin)
+        match &self.nodes[usize(payload)]:
+            .Literal(_, ty, _) if ty == inner => return payload
+            _ => pass
+        self.dynamic(pool, paths, canons, inner)
+
+    # What call `i` of an item returns: an element of a known fact list, or
+    # what its factory makes.
+    fn called(
+        &mut self,
+        pool: &Pool,
+        shape: &Shape,
+        b: &Body,
+        i: usize,
+        sources: &Map[Item, Origin],
+        ops: &((fn(u32) -> string?)?),
+        locals: &List[Origin],
+        breaks: &Rows,
+        scalars: &mut (List[u64?]?),
+        wasm64: bool,
+    ) -> Origin:
+        match (ops, shape.items):
+            (.Some(ops), .Some(items)) =>
+                match indexed(ops, pool, b, i, items, breaks, scalars, wasm64):
+                    .Some((local, slot)) =>
+                        list := self.dereference(locals[usize(local)])
+                        item := match &self.nodes[usize(list)]:
+                            .Items(elements) => elements.get(slot).unwrap_or(UNKNOWN)
+                            _ => UNKNOWN
+                        return self.reference(item)
+                    .None => pass
+            _ => pass
+        match b.callee(i):
+            .Some(.Item(def, targs)) => sources.get(&(def, targs)).copied().unwrap_or(UNKNOWN)
+            _ => UNKNOWN
+
+impl Shape:
+    # Whether a reference of type `t` to a known value stays known.
+    # Metadata factories have finite source-owned shapes. An ordinary
+    # constructor may build a recursively linked aggregate, whose heap
+    # graph must not grow into an endless context. Facts, fact lists and
+    # references to references are not recursive.
+    fn aliases(&self, pool: &Pool, t: u32) -> bool:
+        let .Ref(inner, _, _) = pool.get(t) else:
+            return false
+        if self.facts == .Some(inner) || self.is_items(inner):
+            return true
+        match pool.get(inner):
+            .Ref(_, _, _) => true
+            _ => false
+
+struct Built:
+    items: List[Origin]
+    lags: bool
+
+fn value(values: &List[Origin], v: u32) -> Origin:
+    values.get(usize(v)).unwrap_or(UNKNOWN)
+
+# The `Break`s that leave each block.
+fn break_rows(b: &Body) -> Rows:
+    let mut target: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == BREAK:
+            target[i] = b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+    buckets(b.len(), &target)
+
+# The one origin block `i`'s tail and every `Break` to it agree on.
+fn exits(b: &Body, breaks: &Rows, values: &List[Origin], i: usize) -> Origin:
+    let first: Origin? = .None
+    if b.b[i] != NONE:
+        first = .Some(value(values, b.b[i]))
+    for k in breaks.from(i)..breaks.to(i):
+        o := value(values, b.b[usize(breaks.items[k])])
+        match first:
+            .Some(f) =>
+                if f != o:
+                    return UNKNOWN
+            .None => first = .Some(o)
+    first.unwrap_or(UNKNOWN)
+
+# The locals whose value is unknown for the whole proof: one a mutable
+# reference, a partial store or a collection mutation reaches, through any
+# alias made by a whole store.
+fn poisoned(pool: &Pool, b: &Body, stores: &LocalStores, pushes: &Pushes) -> List[bool]:
+    boxes := shared_boxes(pool, b)
+    n := b.local_ty.len()
+    let mut changed: List[bool] = List::filled(n, false)
+    for l in &b.cap_local:
+        changed[usize(*l)] = b.local_flags[usize(*l)] & L_CAPTURED_ASSIGNED != 0
+    let mut roots: List[u32] = List::filled(b.len(), NONE)
+    let mut alias: List[u32] = List::filled(n, NONE)
+    root_of := fn(roots: &List[u32], v: u32): roots.get(usize(v)).unwrap_or(NONE)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        if tag == READ || tag == REF:
+            roots[i] = match view(b, a).root:
+                .Local(l) =>
+                    if alias[usize(l)] == NONE: l else: alias[usize(l)]
+                .Value(v) => root_of(&roots, v)
+                _ => NONE
+        else if tag == COERCE:
+            roots[i] = root_of(&roots, a)
+        else if tag == BLOCK:
+            roots[i] = root_of(&roots, w)
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                if whole && stores.unique(usize(l)) == .Some(w):
+                    alias[usize(l)] = root_of(&roots, w)
+                else:
+                    changed[usize(l)] = true
+                    if alias[usize(l)] != NONE:
+                        changed[usize(alias[usize(l)])] = true
+            .None => pass
+        mutates := tag == REF && w & REF_MUT != 0 && !pushes.is_receiver(word(i))
+        if mutates && roots[i] != NONE && !boxes.contains(&word(i)):
+            changed[usize(roots[i])] = true
+    changed
+
+# Whether `t` is a counted reference, `mutable` or not.
+fn counted(pool: &Pool, t: u32, mutable: bool) -> bool:
+    match pool.get(t):
+        .Ref(_, m, true) => m == mutable
+        _ => false
+
+# The `box(v)` objects only ever read: a counted `*mut` of a whole local,
+# as `box` makes (`ref.box.new`), whose one use weakens it to a shared
+# counted reference. No write can reach the object through it. Any other
+# use leaves it a mutable borrow like any other.
+#
+# Cost: none for a body without such a weakening, else one operand scan.
+fn shared_boxes(pool: &Pool, b: &Body) -> Set[u32]:
+    let mut uses: Map[u32, u32] = {}
+    for i in 0..b.len():
+        if b.tags[i] != COERCE || b.coercion(i) != C_WEAKEN || !counted(pool, b.ty[i], false):
+            continue
+        r := b.a[i]
+        at := usize(r)
+        if is_const(r) || b.tags.get(at) != .Some(REF) || b.b[at] & REF_MUT == 0:
+            continue
+        v := view(b, b.a[at])
+        if counted(pool, b.ty[at], true) && v.whole() && v.local().is_some():
+            uses[r] = 0
+    let mut out: Set[u32] = Set::new()
+    if uses.is_empty():
+        return out
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if op.slot.uses_value():
+                match uses.get_mut(&op.value):
+                    .Some(n) => *n += 1
+                    .None => pass
+    for (r, n) in &uses:
+        if *n == 1:
+            out.insert(*r)
+    out
+
+# One `literal_push` onto a list [`built_lists`] follows.
+struct Push:
+    local: u32
+    item: u32
+
+struct Pushes:
+    ## By call.
+    at: Map[u32, Push] = {}
+    receivers: Set[u32] = Set::new()
+    locals: Set[u32] = Set::new()
+
+impl Pushes:
+    fn is_receiver(&self, i: u32) -> bool:
+        self.receivers.contains(&i)
+
+# The pushes of the lists built in place by the list protocol: a local
+# whose one store is the start call at the fact list type, then
+# `literal_push` calls whose receiver is `&mut` of the whole local. Each
+# push is in the store's own block and after it, so it runs once, in order,
+# while the local lives. Any other `&mut` of the local makes it unknown.
+#
+# Cost: O(instructions) with one call record per call; the topology is
+# built only for a body with a candidate push.
+fn built_lists(b: &Body, stores: &LocalStores, shape: &Shape, copies: &Set[u32]) -> Pushes:
+    let mut out = Pushes {}
+    let .Some(builder) = &shape.builder else:
+        return out
+    if shape.items.is_none():
+        return out
+    let mut topo: Topology? = .None
+    for call in 0..b.len():
+        if b.tags[call] != CALL:
+            continue
+        match b.callee(call):
+            .Some(.TraitMethod(_, method, _, _, _, _)) if method == builder.push => pass
+            _ => continue
+        args := b.call_args(call)
+        if args.len() != 2 || is_const(args[0]):
+            continue
+        r := usize(args[0])
+        if b.tags[r] != REF || b.b[r] & REF_MUT == 0:
+            continue
+        place := view(b, b.a[r])
+        let .Some(l) = place.local() else:
+            continue
+        rows := stores.of(usize(l))
+        if !place.whole() || rows.len() != 1:
+            continue
+        let (store, first) = rows[0]
+        # An inlined start's copy gives its value through its wrapper,
+        # which is itself the start when its copy's frame names one.
+        let start = first
+        while start != NONE && !is_const(start) && !builder.starts(b, usize(start), copies):
+            match b.wrapper_value(usize(start)):
+                .Some(v) => start = v
+                .None => start = NONE
+        if start == NONE || is_const(start) || !shape.is_items(b.ty[usize(start)]):
+            continue
+        if usize(store) > call:
+            continue
+        if topo.is_none():
+            topo = .Some(topology(b))
+        same := match &topo:
+            .Some(t) => t.blk[usize(store)] == t.blk[call]
+            .None => false
+        if same:
+            out.at[word(call)] = Push { local: l, item: args[1] }
+            out.receivers.insert(args[0])
+            out.locals.insert(l)
+    out
+
+# List indexing in owned TIR borrows the element at a pointer offset: the
+# list's local and the slot. As the optimizer's static data does, this
+# requires the exact buffer base and an exact constant offset; the effects
+# and the bounds check stay. The one extra forwarding is a scope with one
+# exit, which inlining the pointer helper makes.
+fn indexed(
+    ops: fn(u32) -> string?,
+    pool: &Pool,
+    b: &Body,
+    call: usize,
+    items: u32,
+    breaks: &Rows,
+    scalars: &mut (List[u64?]?),
+    wasm64: bool,
+) -> (u32, usize)?:
+    args := b.call_args(call)
+    match pool.get(b.ty[call]):
+        .Ref(_, false, _) => pass
+        _ => return .None
+    if args.len() != 1 || is_const(args[0]) || !operation(ops, b, call, "ptr_ref"):
+        return .None
+    let off = args[0]
+    if b.tags[usize(off)] == SCOPE:
+        block := usize(b.a[usize(off)])
+        n := breaks.to(block) - breaks.from(block)
+        if b.b[block] == NONE && n == 1:
+            off = b.b[usize(breaks.items[breaks.from(block)])]
+        else if n == 0:
+            off = b.b[block]
+        else:
+            return .None
+        if off == NONE || is_const(off):
+            return .None
+    at := usize(off)
+    if !operation(ops, b, at, "ptr_offset"):
+        return .None
+    parts := b.call_args(at)
+    if parts.len() != 2 || is_const(parts[0]):
+        return .None
+    let .Some(.Value(buffer)) = buffer_root(b, parts[0], READ) else:
+        return .None
+    let .Some(.Local(list)) = buffer_root(b, buffer, REF) else:
+        return .None
+    match pool.get(b.local_ty[usize(list)]):
+        .Ref(inner, false, _) if inner == items => pass
+        _ => return .None
+    index := parts[1]
+    if is_const(index):
+        return .Some((list, usize(b.const_of(index)?._1)))
+    if scalars.is_none():
+        *scalars = .Some(known_scalars(b, wasm64))
+    match scalars:
+        .Some(known) => .Some((list, usize(known[usize(index)]?)))
+        .None => .None
+
+# Whether call `i` is the pointer operation `key`.
+fn operation(ops: fn(u32) -> string?, b: &Body, i: usize, key: string) -> bool:
+    if b.tags[i] != CALL:
+        return false
+    match plain_call(b, i):
+        .Some(.Item(def, _)) => ops(def) == .Some(key)
+        _ => false
+
+# The root of the place `root.*.0` that instruction `v`, of tag `tag`,
+# reads or borrows.
+fn buffer_root(b: &Body, v: u32, tag: u8) -> Root?:
+    if is_const(v) || b.tags[usize(v)] != tag:
+        return .None
+    p := view(b, b.a[usize(v)])
+    if p.to - p.from != 2 || !p.first_is_deref(b) || step(b.extra[p.from + 1]) != .Field(0):
+        return .None
+    .Some(p.root)
+
+## The bodies of the compiler-owned metadata factories.
+pub trait Sources:
+    fn fact_source(&mut self, item: Item) -> Body?
+
+## Proves each metadata factory `b` reaches once, into `sources`; a cycle
+## contributes unknown. `simplify` runs on the private copy of a factory
+## before its facts are read; no executable body changes. The explicit
+## depth-first stack holds one frame per reachable factory, independent of
+## native depth.
+pub fn prepare_sources[S < Sources, F < FnMut(&mut Body) -> void](
+    origins: &mut Origins,
+    pool: &Pool,
+    paths: &Paths,
+    canons: &mut Canons,
+    shape: &Shape,
+    sources: &mut Map[Item, Origin],
+    env: &mut S,
+    b: &Body,
+    mut simplify: F,
+    wasm64: bool,
+) -> void:
+    let mut stack: List[(Item, Body?)] = [for key in factory_calls(b) => (key, .None)]
+    let mut visiting: Set[Item] = Set::new()
+    let none: (fn(u32) -> string?)? = .None
+    while true:
+        let .Some((key, ready)) = stack.pop() else:
+            break
+        match ready:
+            .Some(source) =>
+                values := origins.analyze(
+                    pool,
+                    paths,
+                    canons,
+                    shape,
+                    &source,
+                    &[],
+                    sources,
+                    &none,
+                    wasm64,
+                )
+                sources[key] = match source.sub_root.get(0):
+                    .Some(root) => value(&values, root)
+                    .None => UNKNOWN
+                _ := visiting.remove(&key)
+                continue
+            .None => pass
+        if sources.contains_key(&key):
+            continue
+        if !visiting.insert(key):
+            sources[key] = UNKNOWN
+            continue
+        match env.fact_source(key):
+            .Some(found) =>
+                let mut source = found
+                simplify(&mut source)
+                children := factory_calls(&source)
+                stack.push((key, .Some(source)))
+                for child in children:
+                    stack.push((child, .None))
+            .None =>
+                sources[key] = UNKNOWN
+                _ := visiting.remove(&key)

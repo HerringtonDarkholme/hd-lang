@@ -1,6 +1,7 @@
 pub use self.{
     body,
     builder,
+    captures,
     copy,
     facts,
     finish,
