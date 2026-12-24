@@ -558,6 +558,7 @@ impl Program {
             level: hd_driver::OptLevel::Dev,
             pipeline: None,
             doc_scopes: false,
+            resolve_trace: false,
             check_roots: None,
             query: None,
             check_output: hd_driver::CheckOutput::default(),

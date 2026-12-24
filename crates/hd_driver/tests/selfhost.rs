@@ -41,18 +41,49 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// A ported stage: its executable, the entry module the `hd.toml` table
-/// names, and the views it prints for each file, in batch order.
+/// names, the views it prints for each input, in batch order, and what
+/// each input is.
 struct Stage {
     name: &'static str,
     entry: &'static str,
     views: &'static [&'static str],
+    input: Input,
 }
 
-const STAGES: &[Stage] = &[Stage {
-    name: "syntax",
-    entry: "bin.syntax",
-    views: &["tokens", "tree", "lexed", "skim"],
-}];
+/// What a stage reads for each input of a batch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Input {
+    /// A corpus file's bytes.
+    Source,
+    /// The unit bundles of a corpus file built as a program
+    /// ([`program_inputs`]): each unit's modules and the world's answers
+    /// to its resolution, which the Rust driver writes down.
+    Programs,
+}
+
+const STAGES: &[Stage] = &[
+    Stage {
+        name: "syntax",
+        entry: "bin.syntax",
+        views: &["tokens", "tree", "lexed", "skim"],
+        input: Input::Source,
+    },
+    Stage {
+        name: "resolve",
+        entry: "bin.resolve",
+        views: &["scope"],
+        input: Input::Programs,
+    },
+];
+
+/// One input of a stage's batch: its name, as records and
+/// `KNOWN_MISMATCHES.tsv` name it, the file the stage reads, and, for an
+/// input that is no source file, the Rust stage's text of each view.
+struct StageInput {
+    name: String,
+    path: PathBuf,
+    rust: Option<Vec<String>>,
+}
 
 /// The directories whose `.hd` files are the corpus, below the checkout.
 /// `crates` contributes only its stage cases (`crates/*/tests/cases/`).
@@ -88,6 +119,8 @@ fn main() {
             .collect()
     });
     let mut files = corpus(&root, only.as_deref());
+    // The generated inputs are lexer fuzz, which only the source stages read.
+    let corpus_files = files.len();
     if only.as_deref().is_none_or(|only| {
         only.iter()
             .any(|p| GENERATED_PREFIX.starts_with(p.as_str()))
@@ -103,10 +136,25 @@ fn main() {
     let mut failed = Vec::new();
     let mut wasm_size = 0;
     for stage in STAGES {
-        let outcome = run_stage(&root, stage, &files, &known);
+        let started = Instant::now();
+        let inputs: Vec<StageInput> = match stage.input {
+            Input::Source => files
+                .iter()
+                .map(|f| StageInput {
+                    name: f.clone(),
+                    path: root.join(f),
+                    rust: None,
+                })
+                .collect(),
+            Input::Programs => program_inputs(&root, &files[..corpus_files]),
+        };
+        let prepared = started.elapsed();
+        let outcome = run_stage(&root, stage, &inputs, prepared, &known);
         print!("{}", outcome.report);
         failed.extend(outcome.failures);
-        wasm_size = outcome.wasm_size;
+        if stage.input == Input::Source {
+            wasm_size = outcome.wasm_size;
+        }
     }
     if report {
         print!("{}", lexer_times(&root, &files, wasm_size));
@@ -407,7 +455,8 @@ struct Counts {
 fn run_stage(
     root: &Path,
     stage: &Stage,
-    files: &[String],
+    inputs: &[StageInput],
+    prepared: Duration,
     known: &BTreeMap<(String, String), String>,
 ) -> Outcome {
     let started = Instant::now();
@@ -417,11 +466,7 @@ fn run_stage(
     let image = native_image(root, stage, &wasm);
     let precompiled = started.elapsed();
     let mut args = vec!["--batch".to_owned()];
-    args.extend(
-        files
-            .iter()
-            .map(|f| root.join(f).to_string_lossy().into_owned()),
-    );
+    args.extend(inputs.iter().map(|i| i.path.to_string_lossy().into_owned()));
     let started = Instant::now();
     let stdout = run(&image, stage, args);
     let ran = started.elapsed();
@@ -435,10 +480,13 @@ fn run_stage(
         bytes: &stdout,
         at: 0,
     };
-    for file in files {
-        let bytes = std::fs::read(root.join(file)).expect("corpus file");
-        let text = String::from_utf8(bytes).ok();
-        for view in stage.views {
+    for input in inputs {
+        let file = &input.name;
+        let text = match input.rust {
+            None => String::from_utf8(std::fs::read(&input.path).expect("corpus file")).ok(),
+            Some(_) => None,
+        };
+        for (k, view) in stage.views.iter().enumerate() {
             let (name, status, hd_text) = records
                 .next()
                 .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
@@ -457,7 +505,10 @@ fn run_stage(
                 ),
             }
             let started = Instant::now();
-            let rust = text.as_deref().and_then(|t| rust_view(view, t));
+            let rust = match &input.rust {
+                None => text.as_deref().and_then(|t| rust_view(view, t)),
+                Some(views) => views.get(k).cloned(),
+            };
             count.rust += started.elapsed();
             count.compared += 1;
             let row = known.get(&(file.clone(), (*view).to_owned()));
@@ -486,9 +537,10 @@ fn run_stage(
         stage.name
     );
     let mut report = format!(
-        "selfhost {}: {} files; release build {} ms, precompile {} ms, hd run {} ms\n",
+        "selfhost {}: {} inputs; inputs {} ms, release build {} ms, precompile {} ms, hd run {} ms\n",
         stage.name,
-        files.len(),
+        inputs.len(),
+        prepared.as_millis(),
         built.as_millis(),
         precompiled.as_millis(),
         ran.as_millis()
@@ -858,6 +910,82 @@ fn rust_view(view: &str, text: &str) -> Option<String> {
         let _ = writeln!(out, "test_use {lo} {hi}");
     }
     Some(out)
+}
+
+/// The resolve stage's inputs, one bundle file each under the scratch
+/// directory, with the Rust stage's views of them: for each corpus file
+/// outside `lib/std/`, the units of a traced interface-only build of the
+/// file as the `main.hd` of an `app` package
+/// ([`hd_driver::Packages::resolve_trace`]); first, std's units, each
+/// from the build that built it. All builds share one store, so each std
+/// unit is built once. A bundle is its units' bundles in build order, and each
+/// view is their views in the same order.
+///
+/// Cost: one interface-only build per file, std's units once; then one
+/// write of each bundle.
+fn program_inputs(root: &Path, files: &[String]) -> Vec<StageInput> {
+    let dir = scratch(root).join("selfhost-resolve");
+    std::fs::create_dir_all(&dir).expect("the resolve input directory");
+    let store = hd_cache::MemoryStore::default();
+    let analyze = |text: &str| {
+        let mut sources = hd_project::MemorySources::default();
+        sources.insert("main.hd", text);
+        let host = hd_testkit::serial_host(&sources, &store);
+        let packages = hd_driver::Packages {
+            resolve_trace: true,
+            ..hd_driver::Packages::default()
+        };
+        // Interfaces only: no body is checked.
+        hd_driver::granted_c_providers(&host, "app", &packages, &|_| false)
+            .0
+            .resolve_traces
+    };
+    let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
+        let mut bundle = Vec::new();
+        let mut view = String::new();
+        for unit in units {
+            bundle.extend_from_slice(&unit.bundle);
+            view.push_str(&unit.scope);
+        }
+        let path = dir.join(file);
+        std::fs::write(&path, &bundle).expect("write a resolve input");
+        StageInput {
+            name,
+            path,
+            rust: Some(vec![view]),
+        }
+    };
+    let mut inputs = Vec::new();
+    // Each build builds the std units it reaches that no earlier build
+    // did, after the ones they use: in this order, each comes after its
+    // dependencies.
+    let mut std_units: Vec<hd_driver::ResolveTrace> = Vec::new();
+    for (k, file) in files.iter().enumerate() {
+        if file.starts_with("lib/std/") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let (std, own): (Vec<_>, Vec<_>) = analyze(&text)
+            .into_iter()
+            .partition(|t| is_std_unit(&t.unit));
+        std_units.extend(std);
+        inputs.push(write(file.clone(), &format!("{k}.bundle"), &own));
+    }
+    if std_units.is_empty() {
+        std_units = analyze("")
+            .into_iter()
+            .filter(|t| is_std_unit(&t.unit))
+            .collect();
+    }
+    inputs.insert(0, write("std units".to_owned(), "std.bundle", &std_units));
+    inputs
+}
+
+/// Whether a unit path names a unit of std.
+fn is_std_unit(path: &str) -> bool {
+    path == "std" || path.starts_with("std/") || path.starts_with("std.")
 }
 
 /// The stage's executable, built as `hd build --release` builds it for

@@ -9476,6 +9476,180 @@ pub fn public_exports(cx: &Cx<'_>, mods: &[ModIn<'_>]) -> Vec<Export> {
     exports
 }
 
+/// Each module's scope, its kinds, and its `tests:` block's scope
+/// ([`scope_of`], [`test_scope_of`]): the first part of [`build_unit`],
+/// before any header is lowered. Without a frozen interface, a use that
+/// names nothing reports into `use_diags` when it is given
+/// ([`UnitOut::use_diags`]), else into `diags`. Cost: the scopes'
+/// heads and use names, each export chain link once (the memo).
+fn module_scopes(
+    r: &Resolver<'_, '_>,
+    mods: &[ModIn<'_>],
+    (all_heads, all_uses): (&[Vec<Head<'_>>], &[Vec<UseDecl>]),
+    diags: &mut DiagBuf,
+    mut use_diags: Option<&mut DiagBuf>,
+) -> Vec<ModScopes> {
+    let mut out = Vec::with_capacity(mods.len());
+    for ((m, hs), us) in mods.iter().zip(all_heads).zip(all_uses) {
+        // An interface leaves the use diagnostics to `HeaderCheck`,
+        // which reads them from `use_diags`.
+        let mut scoping = DiagBuf::default();
+        let (scope, mut kinds) = scope_of(r, m, hs, us, &mut scoping);
+        match use_diags.as_deref_mut() {
+            Some(use_diags) => {
+                let unfrozen_use = |c| r.frozen.is_none() && is_use_code(c);
+                diags.append_if(&scoping, &|c| !unfrozen_use(c));
+                use_diags.append_if(&scoping, &unfrozen_use);
+            }
+            None => diags.append(&scoping),
+        }
+        let mut test_diags = DiagBuf::default();
+        let tests = m.tests.then(|| {
+            let uses = test_use_decls(&m.src, &m.roots);
+            test_scope_of(
+                r,
+                (&m.src, &m.path),
+                hs,
+                (&scope, &mut kinds),
+                &uses,
+                &mut test_diags,
+            )
+        });
+        out.push(ModScopes {
+            scope,
+            kinds,
+            tests,
+            test_diags,
+        });
+    }
+    out
+}
+
+/// The unit's exports and the public names whose `pub use` chain loops
+/// (`module.pub-use.chain.loop`), each sorted by module and name; a loop
+/// is reported once. Cost: one export walk per public name, each link
+/// once (the memo).
+fn unit_exports(
+    r: &Resolver<'_, '_>,
+    mods: &[ModIn<'_>],
+    all_uses: &[Vec<UseDecl>],
+    diags: &mut DiagBuf,
+) -> (Vec<Export>, Vec<(String, Symbol)>) {
+    let names = &r.cx.names;
+    let mut exports = Vec::new();
+    let mut loop_names = Vec::new();
+    let mut seen = HashSet::default();
+    for ((m, us), publics) in mods
+        .iter()
+        .zip(all_uses)
+        .zip(public_names(r, mods, all_uses))
+    {
+        let module = r.module_keys[m.path.as_str()];
+        for name in publics {
+            if !seen.insert((module, name)) {
+                continue;
+            }
+            match r.export(&m.path, name) {
+                Ok((def, kind)) => exports.push(Export {
+                    module: m.path.clone(),
+                    name,
+                    def,
+                    kind,
+                }),
+                Err(Code::ReExportLoop) => {
+                    loop_names.push((m.path.clone(), name));
+                    let span = us
+                        .iter()
+                        .find(|u| u.public)
+                        .map_or(m.src.span(m.src.root()), |u| u.span);
+                    r.report_loop(diags, span, &m.path, name);
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    exports.sort_stable_by(|a, b| {
+        (a.module.as_str(), names.text(a.name)).cmp(&(b.module.as_str(), names.text(b.name)))
+    });
+    loop_names.sort_stable_by(|a, b| {
+        (a.0.as_str(), names.text(a.1)).cmp(&(b.0.as_str(), names.text(b.1)))
+    });
+    (exports, loop_names)
+}
+
+/// Names by (module path, name), as the interface's name sections hold them.
+type NameRows = Vec<(String, Symbol)>;
+
+/// The unit's private-name index and its broken names that no declaration
+/// binds ([`UnitOut::private_names`], [`UnitOut::broken_names`]), each
+/// sorted by module and name.
+fn unit_names(r: &Resolver<'_, '_>) -> (NameRows, NameRows) {
+    let names = &r.cx.names;
+    let by_text = |a: &(String, Symbol), b: &(String, Symbol)| {
+        (a.0.as_str(), names.text(a.1)).cmp(&(b.0.as_str(), names.text(b.1)))
+    };
+    let mut private: Vec<(String, Symbol)> = r
+        .own
+        .iter()
+        .filter(|(_, (_, _, public))| !public)
+        .map(|(&(module, name), _)| (r.module_text(module).to_owned(), name))
+        .collect();
+    private.sort_stable_by(by_text);
+    let mut broken: Vec<(String, Symbol)> = r
+        .broken
+        .iter()
+        .filter(|key| !r.own.contains_key(*key))
+        .map(|&(module, name)| (r.module_text(module).to_owned(), name))
+        .collect();
+    broken.sort_stable_by(by_text);
+    (private, broken)
+}
+
+/// What the scope stage of [`build_unit`] gives alone, before any header
+/// is lowered: each module's scope and `tests:` scope, the unit's exports,
+/// and its private, looping and broken names. The self-host harness
+/// compares it with the ported stage's (#3384).
+pub struct ScopeStage {
+    pub scopes: Vec<ModuleScope>,
+    pub tests: Vec<Option<ModuleScope>>,
+    pub exports: Vec<Export>,
+    pub private_names: Vec<(String, Symbol)>,
+    pub loop_names: Vec<(String, Symbol)>,
+    pub broken_names: Vec<(String, Symbol)>,
+}
+
+/// [`build_unit`]'s scope stage for every module of one unit, without a
+/// frozen interface: every diagnostic it reports goes to `diags`, the use
+/// diagnostics among them, each module's `tests:` block's after its own.
+/// Cost: as [`build_unit`]'s first part and its export walk.
+pub fn scope_stage(cx: &Cx<'_>, mods: &[ModIn<'_>], diags: &mut DiagBuf) -> ScopeStage {
+    let names = &cx.names;
+    let all_heads: Vec<Vec<Head<'_>>> = mods
+        .iter()
+        .map(|m| heads(names, &m.src, &m.path, m.tests))
+        .collect();
+    let all_uses: Vec<Vec<UseDecl>> = mods.iter().map(|m| use_decls(&m.src, &m.roots)).collect();
+    let r = resolver(cx, mods, &all_heads, &all_uses, None);
+    let mut scopes = Vec::with_capacity(mods.len());
+    let mut tests = Vec::with_capacity(mods.len());
+    for s in module_scopes(&r, mods, (&all_heads, &all_uses), diags, None) {
+        diags.append(&s.test_diags);
+        scopes.push(s.scope);
+        tests.push(s.tests);
+    }
+    r.memo.borrow_mut().clear();
+    let (exports, loop_names) = unit_exports(&r, mods, &all_uses, diags);
+    let (private_names, broken_names) = unit_names(&r);
+    ScopeStage {
+        scopes,
+        tests,
+        exports,
+        private_names,
+        loop_names,
+        broken_names,
+    }
+}
+
 /// Resolves and lowers the modules of one unit (§4.10 steps 1 to 4).
 /// Without `frozen`, `mods` must be every module of the unit: sibling
 /// uses resolve through their heads, and the unit's exports are
@@ -9504,39 +9678,13 @@ pub fn build_unit(
         module_uses: Vec::new(),
         use_diags: DiagBuf::default(),
     };
-    let use_diags = &mut out.use_diags;
-    let mut scopes: Vec<ModScopes> = mods
-        .iter()
-        .zip(&all_heads)
-        .zip(&all_uses)
-        .map(|((m, hs), us)| {
-            // An interface leaves the use diagnostics to `HeaderCheck`,
-            // which reads them from `use_diags`.
-            let mut scoping = DiagBuf::default();
-            let (scope, mut kinds) = scope_of(&r, m, hs, us, &mut scoping);
-            let unfrozen_use = |c| r.frozen.is_none() && is_use_code(c);
-            diags.append_if(&scoping, &|c| !unfrozen_use(c));
-            use_diags.append_if(&scoping, &unfrozen_use);
-            let mut test_diags = DiagBuf::default();
-            let tests = m.tests.then(|| {
-                let uses = test_use_decls(&m.src, &m.roots);
-                test_scope_of(
-                    &r,
-                    (&m.src, &m.path),
-                    hs,
-                    (&scope, &mut kinds),
-                    &uses,
-                    &mut test_diags,
-                )
-            });
-            ModScopes {
-                scope,
-                kinds,
-                tests,
-                test_diags,
-            }
-        })
-        .collect();
+    let mut scopes = module_scopes(
+        &r,
+        mods,
+        (&all_heads, &all_uses),
+        diags,
+        Some(&mut out.use_diags),
+    );
     // A use bound above may have filled the memo of this unit's own
     // `pub use` chains while its reads were held: they are read again,
     // recorded, when a lookup needs them.
@@ -9755,39 +9903,7 @@ pub fn build_unit(
     }
     if r.frozen.is_none() {
         decls::check(&r, mods, &all_heads, &out.modules, diags);
-        let mut seen = HashSet::default();
-        for ((m, us), publics) in mods
-            .iter()
-            .zip(&all_uses)
-            .zip(public_names(&r, mods, &all_uses))
-        {
-            let module = r.module_keys[m.path.as_str()];
-            for name in publics {
-                if !seen.insert((module, name)) {
-                    continue;
-                }
-                match r.export(&m.path, name) {
-                    Ok((def, kind)) => out.exports.push(Export {
-                        module: m.path.clone(),
-                        name,
-                        def,
-                        kind,
-                    }),
-                    Err(Code::ReExportLoop) => {
-                        out.loop_names.push((m.path.clone(), name));
-                        let span = us
-                            .iter()
-                            .find(|u| u.public)
-                            .map_or(m.src.span(m.src.root()), |u| u.span);
-                        r.report_loop(diags, span, &m.path, name);
-                    }
-                    Err(_) => {}
-                }
-            }
-        }
-        out.exports.sort_stable_by(|a, b| {
-            (a.module.as_str(), names.text(a.name)).cmp(&(b.module.as_str(), names.text(b.name)))
-        });
+        (out.exports, out.loop_names) = unit_exports(&r, mods, &all_uses, diags);
         for (m, o) in mods.iter().zip(&out.modules) {
             if m.session.is_none() {
                 continue;
@@ -9817,27 +9933,7 @@ pub fn build_unit(
             }
         }
         out.module_uses.sort_stable();
-        out.private_names = r
-            .own
-            .iter()
-            .filter(|(_, (_, _, public))| !public)
-            .map(|(&(module, name), _)| (r.module_text(module).to_owned(), name))
-            .collect();
-        out.private_names.sort_stable_by(|a, b| {
-            (a.0.as_str(), names.text(a.1)).cmp(&(b.0.as_str(), names.text(b.1)))
-        });
-        out.loop_names.sort_stable_by(|a, b| {
-            (a.0.as_str(), names.text(a.1)).cmp(&(b.0.as_str(), names.text(b.1)))
-        });
-        out.broken_names = r
-            .broken
-            .iter()
-            .filter(|key| !r.own.contains_key(*key))
-            .map(|&(module, name)| (r.module_text(module).to_owned(), name))
-            .collect();
-        out.broken_names.sort_stable_by(|a, b| {
-            (a.0.as_str(), names.text(a.1)).cmp(&(b.0.as_str(), names.text(b.1)))
-        });
+        (out.private_names, out.broken_names) = unit_names(&r);
         // A use read quietly while it bound (`bind_uses`); what the
         // lowering made of a name it binds depends on those reads, so
         // they count for each name a lookup consulted.

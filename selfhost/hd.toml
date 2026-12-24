@@ -8,6 +8,10 @@ name = "selfhost"
 name = "syntax"
 module = "bin.syntax"
 
+[[executable]]
+name = "resolve"
+module = "bin.resolve"
+
 [capabilities]
 Args = true
 Clock = true

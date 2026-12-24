@@ -1,0 +1,144 @@
+## A module's scope, as `crates/hd_resolve/src/lib.rs`'s `ModuleScope`:
+## one row per name, in binding order, and an index by name. A binding is
+## a kind and a value: an item's stable path, or a module's index in
+## `modules`, or an ambiguous name's row.
+##
+## Go's types2 `Scope` is the same shape: a name map per block, chained to
+## its parent. hd's module scope has one parent at most, the test scope
+## over the module scope (`nest`), and keeps the rows in binding order,
+## since the views and the ambiguity diagnostics print in that order.
+## rustc's ribs serve bodies, which this stage does not reach. Cost: one
+## hash probe per lookup or bind.
+##
+## Definitions are their stable paths as text here (`pkg/mod.sub/Item`),
+## the text the views print; the interned path table replaces them with
+## the type pool (#3384 milestone 2).
+
+## Binding kinds, as `BindingKind`.
+pub let ITEM: u8 = 0
+pub let MODULE: u8 = 1
+pub let PRELUDE: u8 = 2
+pub let AMBIGUOUS: u8 = 3
+pub let POISON: u8 = 4
+
+## Origins, as `Origin`.
+pub let OWN: u8 = 0
+pub let USE: u8 = 1
+pub let PUB_USE: u8 = 2
+pub let FROM_PRELUDE: u8 = 3
+
+## No use row: a declaration's or the prelude's binding.
+pub let NO_ROW: u32 = 0xFFFFFFFF
+
+## What a name is bound to: `def` for an item, `value` for the rest.
+@derive(Eq, Debug)
+pub struct Binding:
+    pub kind: u8
+    pub value: u32
+    pub def: string
+
+## An item binding.
+pub fn item(def: string) -> Binding:
+    Binding { kind: ITEM, value: 0, def }
+
+## A poisoned name: later references stay quiet.
+pub fn poison() -> Binding:
+    Binding { kind: POISON, value: 0, def: "" }
+
+pub struct ModuleScope:
+    pub name: List[string] = []
+    pub binding: List[Binding] = []
+    pub origin: List[u8] = []
+    pub use_row: List[u32] = []
+    pub index: Map[string, u32] = {}
+    ## Module paths that `MODULE` bindings name, by binding value.
+    pub modules: List[string] = []
+
+impl ModuleScope:
+    pub fn new() -> ModuleScope:
+        ModuleScope {}
+
+    ## The row of `name`, if bound.
+    pub fn row(&self, name: string) -> u32?:
+        self.index.get(&name).copied()
+
+    ## Binds a name; a second binding from a different origin is
+    ## ambiguous. Poison never replaces a binding, and anything replaces
+    ## poison.
+    pub fn bind(&mut self, name: string, b: Binding, origin: u8, use_row: u32) -> void:
+        match self.index.get(&name).copied():
+            .Some(row) =>
+                r := usize(row)
+                if b.kind == POISON:
+                    return
+                if self.binding[r].kind == POISON:
+                    self.binding[r] = b
+                    self.origin[r] = origin
+                    self.use_row[r] = use_row
+                    return
+                if self.binding[r] != b && self.origin[r] != OWN:
+                    self.binding[r] = Binding { kind: AMBIGUOUS, value: row, def: "" }
+            .None =>
+                row := u32(self.name.len())
+                self.name.push(name)
+                self.binding.push(b)
+                self.origin.push(origin)
+                self.use_row.push(use_row)
+                self.index[name] = row
+
+    ## The binding of `name`.
+    pub fn lookup(&self, name: string) -> Binding?:
+        match self.index.get(&name).copied():
+            .Some(r) => .Some(self.binding[usize(r)].clone())
+            .None => .None
+
+    ## Nests `inner` in this scope in place (`ModuleScope::nest`): each
+    ## name it binds replaces this scope's binding of that name. Cost:
+    ## `inner`'s names.
+    pub fn nest(&mut self, inner: &ModuleScope) -> void:
+        base := u32(self.modules.len())
+        for m in &inner.modules:
+            self.modules.push(*m)
+        for r in 0..inner.name.len():
+            name := inner.name[r]
+            if !self.index.contains_key(&name):
+                row := u32(self.name.len())
+                self.name.push(name)
+                self.binding.push(inner.binding[r].clone())
+                self.origin.push(inner.origin[r])
+                self.use_row.push(inner.use_row[r])
+                self.index[name] = row
+            row := self.index[&name]
+            let mut b = inner.binding[r].clone()
+            if b.kind == MODULE:
+                b.value += base
+            else if b.kind == AMBIGUOUS:
+                b.value = row
+            at := usize(row)
+            self.binding[at] = b
+            self.origin[at] = inner.origin[r]
+            self.use_row[at] = inner.use_row[r]
+
+    ## This scope with `inner` nested in it (`ModuleScope::overlay`).
+    pub fn overlay(&self, inner: &ModuleScope) -> ModuleScope:
+        let mut out = self.clone()
+        out.nest(inner)
+        out
+
+tests:
+    it("a name from two uses is ambiguous, but its own declaration wins"):
+        let mut scope = ModuleScope::new()
+        scope.bind("A", item("x/A"), USE, 0)
+        scope.bind("A", item("y/A"), USE, 1)
+        assert_equal(scope.lookup("A").unwrap().kind, AMBIGUOUS)
+        scope.bind("B", item("x/B"), OWN, NO_ROW)
+        scope.bind("B", item("y/B"), USE, 2)
+        assert_equal(scope.lookup("B").unwrap().def, "x/B")
+
+    it("poison never replaces a binding, and anything replaces poison"):
+        let mut scope = ModuleScope::new()
+        scope.bind("A", poison(), USE, 0)
+        scope.bind("A", item("x/A"), USE, 1)
+        assert_equal(scope.lookup("A").unwrap().def, "x/A")
+        scope.bind("A", poison(), USE, 2)
+        assert_equal(scope.lookup("A").unwrap().kind, ITEM)

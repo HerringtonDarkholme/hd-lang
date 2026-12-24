@@ -1,0 +1,37 @@
+## The diagnostics of name resolution, in report order, as an
+## `hd_diag::DiagBuf` holds them: each with its code, its span in one
+## module of the unit, its message and its fix-its.
+use pkg.resolve.src.Span
+use pkg.syntax.lexer.{Edit, Fix}
+
+pub struct Diag:
+    pub code: string
+    pub span: Span
+    pub message: string
+    pub fixes: List[Fix] = []
+
+pub struct Diags:
+    pub rows: List[Diag] = []
+
+impl Diags:
+    pub fn new() -> Diags:
+        Diags {}
+
+    ## Reports an error.
+    pub fn error(&mut self, code: string, span: Span, message: string) -> void:
+        self.rows.push(Diag { code, span, message })
+
+    ## Adds a fix-it of one edit to the last diagnostic: `exact` when it is
+    ## certain (`FixSafety::Exact`), else a suggestion.
+    pub fn add_fix(&mut self, title: string, exact: bool, at: Span, text: string) -> void:
+        n := self.rows.len()
+        if n == 0:
+            return
+        self.rows[n - 1].fixes.push(
+            Fix { message: title, exact, edits: [Edit { lo: at.lo, hi: at.hi, text }] },
+        )
+
+    ## Appends every row of `other`, in order.
+    pub fn append(&mut self, other: Diags) -> void:
+        for d in other.rows:
+            self.rows.push(d)

@@ -1,0 +1,169 @@
+## One parsed module as name resolution reads it, as
+## `crates/hd_resolve/src/view.rs`'s `Src`: its tokens, text and spans
+## over the green tree, and the tree walks `hd_syntax::NodeRef` gives.
+## A node is its preorder index; its descendants are the run of indices
+## after it, so every walk here is a loop, never a recursion.
+use pkg.syntax.lexer.NONE
+use pkg.syntax.parser.{Parse, parse}
+use pkg.syntax.token.{IDENT, KW_PUB, RAW_IDENT}
+use pkg.syntax.kind.{NAMED_TYPE, REQUIREMENT_ROW}
+
+## A byte span of one module's file: the module's index in its unit and
+## the bytes `lo..hi`.
+@derive(Eq, Debug)
+pub struct Span:
+    pub file: usize
+    pub lo: u32
+    pub hi: u32
+
+## A parsed module: its index in its unit, its parse and its text.
+pub struct Src:
+    pub file: usize
+    pub parse: Parse
+    pub text: string
+    ## The root's children that hold no parse error, in order
+    ## (`Src::items`).
+    pub items: List[usize]
+
+impl Src:
+    ## Parses `source`, the file of module `file` of its unit.
+    pub fn new(file: usize, source: List[u8]) -> Src:
+        text := string::from_utf8_lossy(source.clone())
+        parsed := parse(source)
+        let mut items: List[usize] = []
+        for c in parsed.tree.children(0):
+            if !is_broken(&parsed, c):
+                items.push(c)
+        Src { file, parse: parsed, text, items }
+
+    ## The node's kind.
+    pub fn kind(&self, node: usize) -> u16:
+        self.parse.tree.kind[node]
+
+    ## The node's children, in order.
+    pub fn children(&self, node: usize) -> List[usize]:
+        self.parse.tree.children(node)
+
+    ## One past the last node under `node`: its descendants are
+    ## `node + 1` up to it.
+    pub fn end(&self, node: usize) -> usize:
+        self.parse.tree.end(node)
+
+    ## The first child of `kind`.
+    pub fn child(&self, node: usize, kind: u16) -> usize?:
+        let c = node + 1
+        end := self.end(node)
+        while c < end:
+            if self.kind(c) == kind:
+                return .Some(c)
+            c += usize(self.parse.tree.subtree_len[c])
+        .None
+
+    ## The first child that is a type (`Src::type_child`).
+    pub fn type_child(&self, node: usize) -> usize?:
+        for c in self.children(node):
+            k := self.kind(c)
+            if is_type(k) && k != REQUIREMENT_ROW:
+                return .Some(c)
+        .None
+
+    ## Whether `node` is a top-level child that holds a parse error.
+    pub fn is_broken(&self, node: usize) -> bool:
+        is_broken(&self.parse, node)
+
+    ## The token's kind, or `.None` past the tokens.
+    pub fn tkind(&self, t: u32) -> u8?:
+        if t == NONE || usize(t) >= self.parse.tokens.len():
+            return .None
+        .Some(self.parse.tokens.kind[usize(t)])
+
+    ## A token's text; a raw identifier's without its backticks.
+    pub fn text(&self, t: u32) -> string:
+        let .Some(kind) = self.tkind(t) else:
+            return ""
+        lo := usize(self.parse.tokens.start[usize(t)])
+        hi := usize(self.parse.tokens.end[usize(t)])
+        if kind == RAW_IDENT && hi - lo >= 2:
+            return self.text.slice(lo + 1, hi - 1)
+        self.text.slice(lo, hi)
+
+    ## The tokens the node holds itself, outside its children.
+    pub fn direct_tokens(&self, node: usize) -> List[u32]:
+        self.parse.tree.direct_tokens(node)
+
+    ## The first direct token of `kind`.
+    pub fn direct_token(&self, node: usize, kind: u8) -> u32?:
+        for t in self.direct_tokens(node):
+            if self.parse.tokens.kind[usize(t)] == kind:
+                return .Some(t)
+        .None
+
+    ## The first direct identifier token (`NodeRef::name`).
+    pub fn name(&self, node: usize) -> u32?:
+        for t in self.direct_tokens(node):
+            k := self.parse.tokens.kind[usize(t)]
+            if k == IDENT || k == RAW_IDENT:
+                return .Some(t)
+        .None
+
+    ## Whether the node's own tokens hold `pub`.
+    pub fn is_pub(&self, node: usize) -> bool:
+        self.direct_token(node, KW_PUB).is_some()
+
+    ## The node's first and last token, `NONE` for none.
+    pub fn span_tokens(&self, node: usize) -> (u32, u32):
+        (self.parse.tree.first_token[node], self.parse.tree.last_token[node])
+
+    ## The node's tokens, in order.
+    pub fn tokens(&self, node: usize) -> List[u32]:
+        let (lo, hi) = self.span_tokens(node)
+        let mut out: List[u32] = []
+        if lo == NONE || hi == NONE:
+            return out
+        for t in lo..hi + 1:
+            out.push(t)
+        out
+
+    ## The node's byte span, `0..0` when it holds no token.
+    pub fn span(&self, node: usize) -> Span:
+        let (lo, hi) = self.span_tokens(node)
+        if self.tkind(lo).is_none() || self.tkind(hi).is_none():
+            return Span { file: self.file, lo: 0, hi: 0 }
+        Span {
+            file: self.file,
+            lo: self.parse.tokens.start[usize(lo)],
+            hi: self.parse.tokens.end[usize(hi)],
+        }
+
+    ## A token's byte span, `0..0` past the tokens.
+    pub fn token_span(&self, t: u32) -> Span:
+        if self.tkind(t).is_none():
+            return Span { file: self.file, lo: 0, hi: 0 }
+        Span {
+            file: self.file,
+            lo: self.parse.tokens.start[usize(t)],
+            hi: self.parse.tokens.end[usize(t)],
+        }
+
+    ## The root's span: the whole file's tokens.
+    pub fn root_span(&self) -> Span:
+        self.span(0)
+
+## Whether syntax kind `k` writes a type (`SyntaxKind::is_type`): the
+## type forms, an inferred type and a requirement row.
+pub fn is_type(k: u16) -> bool:
+    k >= NAMED_TYPE && k <= REQUIREMENT_ROW
+
+## Whether `node` is one of `parsed`'s broken top-level children: a binary
+## search of the sorted list.
+fn is_broken(parsed: &Parse, node: usize) -> bool:
+    broken := &parsed.broken
+    let low: usize = 0
+    let high = broken.len()
+    while low < high:
+        middle := low + (high - low) / 2
+        if broken[middle] < node:
+            low = middle + 1
+        else:
+            high = middle
+    low < broken.len() && broken[low] == node
