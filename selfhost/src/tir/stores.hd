@@ -1,0 +1,421 @@
+## Each local's stores and the fields a stored record holds: a port of
+## `hd_tir::ir::stores`. LLVM SCCP tracks a struct's elements apart; here
+## a whole definition supplies every untouched field on demand, without
+## expanding a wide record at each store, and explicit overwrites use the
+## straight-line rule of a value numbering.
+##
+## Cost: the instructions, the locals, the capture and storage rows and
+## each distinct `RefDyn` record, once. No recursive alias search.
+use pkg.tir.captures.exposure_routes
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_PARAM,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_COPY,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, buckets, local_read, stored_local}
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    COERCE,
+    CONTINUE,
+    C_IDENTITY,
+    C_WEAKEN,
+    DROP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    READ,
+    REF,
+    RETURN,
+    SCOPE,
+    STORE,
+    TO_ARM,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+
+## Each local's `Store`s into all or part of it, in instruction order.
+pub struct LocalStores:
+    rows: Rows
+    store: List[u32]
+    value: List[u32]
+
+pub fn local_stores(b: &Body) -> LocalStores:
+    let mut locals: List[u32] = []
+    let mut store: List[u32] = []
+    let mut value: List[u32] = []
+    for i in 0..b.len():
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                locals.push(l)
+                store.push(word(i))
+                value.push(if whole: b.b[i] else: NONE)
+            .None => pass
+    LocalStores { rows: buckets(b.local_ty.len(), &locals), store, value }
+
+impl LocalStores:
+    ## Local `l`'s stores, each with the value it stores, `NONE` for a
+    ## store into a part; none for a local the body does not have.
+    pub fn of(&self, l: usize) -> List[(u32, u32)]:
+        if l + 1 >= self.rows.at.len():
+            return []
+        let mut out: List[(u32, u32)] = []
+        for k in self.rows.from(l)..self.rows.to(l):
+            s := usize(self.rows.items[k])
+            out.push((self.store[s], self.value[s]))
+        out
+
+    ## The value of local `l`'s one store, when it stores all of `l`.
+    pub fn unique(&self, l: usize) -> u32?:
+        if l + 1 >= self.rows.at.len() || self.rows.to(l) - self.rows.from(l) != 1:
+            return .None
+        v := self.value[usize(self.rows.items[self.rows.from(l)])]
+        if v == NONE: .None else: .Some(v)
+
+# A place's definitions: whether several, and the last by preorder, with
+# the value it stores.
+struct Definition:
+    multiple: bool = false
+    last: (u32, u32)? = .None
+
+impl Definition:
+    fn record(&mut self, row: u32, value: u32, entry: &List[u32]) -> void:
+        let later = true
+        match self.last:
+            .Some(old) =>
+                self.multiple = true
+                later = entry[usize(old._0)] < entry[usize(row)]
+            .None => pass
+        if later:
+            self.last = .Some((row, value))
+
+struct RootInfo:
+    escaped: bool
+    # Preorder is meaningful within one sub-body, so a use in another
+    # rules the local out.
+    sub: u32 = NONE
+    changed: bool = false
+    whole: Definition = Definition {}
+    # The one `Ref` that lends the local, its only route out, and its
+    # entry; `NONE` for any other local.
+    lent: (u32, u32)
+    # The fields stored one by one.
+    fields: List[u32] = []
+    # The lent local's known fields at its lend.
+    known: List[(u32, u32)] = []
+
+## The fields each local's stores define.
+pub struct FieldStores:
+    roots: List[RootInfo] = []
+    members: Map[(u32, u32), Definition] = {}
+    reads: Map[u32, (u32, u32)] = {}
+    values: Map[u32, u32] = {}
+
+# The local and field that place word `w`, one field of a local, names.
+fn field(b: &Body, w: u32) -> (u32, u32)?:
+    v := view(b, w)
+    l := v.local()?
+    if v.to - v.from != 1 || b.extra[v.from] & PROJ_KIND != PROJ_FIELD:
+        return .None
+    .Some((l, b.extra[v.from] & PROJ_INDEX))
+
+fn candidate(b: &Body) -> bool:
+    for i in 0..b.len():
+        if (
+            b.tags[i] == READ
+            && b.b[i] == READ_COPY
+            && b.a[i] & BARE_LOCAL == 0
+            && field(b, b.a[i]).is_some()
+        ):
+            return true
+    false
+
+pub fn field_stores(b: &Body) -> FieldStores:
+    if !candidate(b):
+        return FieldStores {}
+    topo := topology(b)
+    index(b, &topo, &nest(b, &topo).entry)
+
+## Reuses a caller's block structure, whether or not the body reads a
+## field.
+pub fn field_stores_with(b: &Body, topo: &Topology, tree: &Nest) -> FieldStores:
+    index(b, topo, &tree.entry)
+
+## [`field_stores`] over the caller's preorder numbers.
+pub fn field_stores_in(b: &Body, topo: &Topology, entry: &List[u32]) -> FieldStores:
+    if candidate(b): index(b, topo, entry) else: FieldStores {}
+
+## The index with every local lent once by a `Ref` too, whether or not the
+## body reads a field: what [`FieldStores.lent_fields`] answers.
+pub fn field_stores_for_lends(b: &Body) -> FieldStores:
+    if b.sub_root.len() != 1 || !b.tags.contains(&REF):
+        return FieldStores {}
+    topo := topology(b)
+    index(b, &topo, &nest(b, &topo).entry)
+
+# The value each constructor-valued instruction holds: the instruction
+# that made it, or `NONE`.
+fn origin(constructors: &List[u32], w: u32) -> u32:
+    constructors.get(usize(w)).unwrap_or(NONE)
+
+fn index(b: &Body, topo: &Topology, entry: &List[u32]) -> FieldStores:
+    let (exposure, only_ref) = exposure_routes(b)
+    let mut out = FieldStores {}
+    for l in 0..exposure.len():
+        param := b.local_flags[l] & L_PARAM != 0
+        lend := only_ref[l]
+        out.roots.push(
+            RootInfo {
+                escaped: exposure[l] || param,
+                lent: if lend == NONE || param: (NONE, NONE) else: (lend, entry[usize(lend)])
+            }
+        )
+    for (_, local, _) in &b.storage:
+        out.roots[usize(local)].escaped = true
+        out.roots[usize(local)].lent = (NONE, NONE)
+    let end = NONE
+    # What the one `Break` to each block carries; `NONE` for several.
+    let mut exits: List[u32?] = List::filled(b.len(), .None)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        at := entry[i]
+        w := b.a[i]
+        mode := b.b[i]
+        if tag == BLOCK && !topo.is_root[i]:
+            owner := usize(topo.owner[i])
+            if (
+                (
+                    b.tags.get(owner) != .Some(SCOPE)
+                    || b.a[owner] != word(i)
+                    || b.b[owner] == NONE
+                    || b.record_len(b.b[owner]) != 0
+                )
+                && at < end
+            ):
+                end = at
+        if tag == BREAK || tag == CONTINUE || tag == RETURN || tag == TO_ARM:
+            if at < end:
+                end = at
+            if tag == BREAK:
+                target := usize(b.label_inst.get(usize(w)).unwrap_or(NONE))
+                if target < exits.len():
+                    exits[target] = .Some(if exits[target].is_none(): mode else: NONE)
+        if tag != READ && tag != STORE && tag != DROP:
+            continue
+        p := view(b, w)
+        let .Some(l) = p.local() else:
+            continue
+        root := &mut out.roots[usize(l)]
+        if root.sub == NONE:
+            root.sub = topo.sub[i]
+        if root.sub != topo.sub[i]:
+            root.escaped = true
+        if tag == READ && mode == READ_COPY:
+            match field(b, w):
+                .Some(key) => out.reads[word(i)] = key
+                .None => pass
+        else if tag == READ:
+            root.escaped = true
+        else if tag != STORE || at == NONE:
+            root.escaped = true
+            root.lent = (NONE, NONE)
+        else if p.whole():
+            root.whole.record(word(i), mode, entry)
+        else:
+            match field(b, w):
+                .Some(key) =>
+                    root.changed = true
+                    if !out.members.contains_key(&key):
+                        root.fields.push(key._1)
+                        out.members[key] = Definition {}
+                    out.members[&key].record(word(i), mode, entry)
+                .None =>
+                    root.escaped = true
+                    root.lent = (NONE, NONE)
+    let mut constructors: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        constructors[i] = out.made(b, i, &constructors, &exits)
+        let .Some(key) = out.reads.get(&word(i)).copied() else:
+            continue
+        read := entry[i]
+        if out.roots[usize(key._0)].escaped || read == NONE:
+            continue
+        match out.proven(b, &constructors, end, entry, key, read):
+            .Some(w) =>
+                if b.value_ty(w) == .Some(b.ty[i]):
+                    out.values[word(i)] = w
+            .None => pass
+    out.lends(b, topo, entry, &constructors, end)
+    out
+
+impl FieldStores:
+    ## The stored value that reaches a copy read, if proven.
+    pub fn reaching(&self, read: usize) -> u32?:
+        self.values.get(&word(read)).copied()
+
+    ## The local and member of an exact copy read on unexposed storage.
+    pub fn field(&self, read: usize) -> (u32, u32)?:
+        key := self.reads.get(&word(read)).copied()?
+        if self.roots[usize(key._0)].escaped: .None else: .Some(key)
+
+    ## The sole explicit member write, when the whole initialization and
+    ## this update are the only definitions a recurrence needs to check.
+    pub fn single_update(&self, local: u32, member: u32) -> (u32, u32)?:
+        _ := self.initializer(usize(local))?
+        match self.members.get(&(local, member)):
+            .Some(d) =>
+                if d.multiple: .None else: d.last
+            .None => .None
+
+    ## The single complete initialization, excluding aliased storage.
+    pub fn initializer(&self, local: usize) -> (u32, u32)?:
+        if local >= self.roots.len():
+            return .None
+        root := &self.roots[local]
+        if root.whole.multiple || root.escaped: .None else: root.whole.last
+
+    pub fn whole_unchanged(&self, local: usize) -> bool:
+        local < self.roots.len() && !self.roots[local].changed && !self.roots[local].escaped
+
+    ## The fields of the local that `Ref` `lend` lends whole, with the
+    ## value each holds when the lend is taken, where the stores prove it.
+    ## Only a local whose one route out is this lend: no other borrow can
+    ## have written it first. Empty for any other instruction.
+    pub fn lent_fields(&self, b: &Body, lend: usize) -> List[(u32, u32)]:
+        p := view(b, b.a[lend])
+        match p.local():
+            .Some(l) =>
+                if p.whole() && usize(l) < self.roots.len():
+                    root := &self.roots[usize(l)]
+                    if root.lent._0 == word(lend):
+                        return root.known.clone()
+                []
+            .None => []
+
+    ## The unique whole initializer behind a lend. This is a scheduling
+    ## dependency only: after it is inlined, `lent_fields` proves each
+    ## value again.
+    pub fn lent_initializer(&self, b: &Body, lend: usize) -> u32?:
+        p := view(b, b.a[lend])
+        l := usize(p.local()?)
+        if l >= self.roots.len():
+            return .None
+        root := &self.roots[l]
+        if !p.whole() || root.lent._0 != word(lend) || root.whole.multiple:
+            return .None
+        let (_, value) = root.whole.last?
+        if is_const(value): .None else: .Some(value)
+
+    # The constructor instruction `i`'s value is of, or `NONE`.
+    fn made(&self, b: &Body, i: usize, constructors: &List[u32], exits: &List[u32?]) -> u32:
+        tag := b.tags[i]
+        if tag == NEW_TUPLE || tag == NEW_STRUCT:
+            return word(i)
+        if tag == COERCE:
+            k := b.coercion(i)
+            return if k == C_IDENTITY || k == C_WEAKEN: origin(constructors, b.a[i]) else: NONE
+        if tag == SCOPE && b.record_len(b.b[i]) == 0:
+            tail := b.b[usize(b.a[i])]
+            return match exits[usize(b.a[i])]:
+                .None => origin(constructors, tail)
+                .Some(value) =>
+                    if tail == NONE: origin(constructors, value) else: NONE
+        if tag == READ && b.b[i] == READ_COPY:
+            match local_read(b, i):
+                .Some(l) =>
+                    if self.whole_unchanged(usize(l)):
+                        match self.initializer(usize(l)):
+                            .Some((_, value)) => return origin(constructors, value)
+                            .None => pass
+                .None => pass
+        NONE
+
+    # A local lent once: its fields at the lend, by the rule a field read
+    # is proven by. A `&mut` lend that runs again without the local's
+    # initializer running first, in a loop the initializer is outside of,
+    # sees what the callee wrote through the last one: its fields are
+    # known at its first run only.
+    fn lends(
+        &mut self,
+        b: &Body,
+        topo: &Topology,
+        entry: &List[u32],
+        constructors: &List[u32],
+        end: u32,
+    ) -> void:
+        for l in 0..self.roots.len():
+            let (lend, read) = self.roots[l].lent
+            if lend == NONE || read == NONE:
+                continue
+            again := topo.loop_of[usize(lend)]
+            last := self.roots[l].whole.last
+            if again != NONE && b.b[usize(lend)] & REF_MUT != 0:
+                inside := match last:
+                    .Some((init, _)) => topo.loop_of[usize(init)] == again
+                    .None => false
+                if !inside:
+                    continue
+            let width: usize = 0
+            match last:
+                .Some((_, value)) =>
+                    c := origin(constructors, value)
+                    if !self.roots[l].whole.multiple && c != NONE:
+                        width = b.record_len(b.b[usize(c)])
+                .None => pass
+            let mut known: List[(u32, u32)] = []
+            for k in self.roots[l].fields.clone():
+                match self.proven(b, constructors, end, entry, (word(l), k), read):
+                    .Some(w) => known.push((k, w))
+                    .None => pass
+            for k in 0..width:
+                key := (word(l), word(k))
+                if self.members.contains_key(&key):
+                    continue
+                match self.proven(b, constructors, end, entry, key, read):
+                    .Some(w) => known.push((word(k), w))
+                    .None => pass
+            self.roots[l].known = known
+
+    # The value field `key` of its local holds at an instruction of entry
+    # `read`, where proven: the field's last straight-line store before
+    # it, else the whole initializer's constructor's part.
+    fn proven(
+        &self,
+        b: &Body,
+        constructors: &List[u32],
+        end: u32,
+        entry: &List[u32],
+        key: (u32, u32),
+        read: u32,
+    ) -> u32?:
+        root := &self.roots[usize(key._0)]
+        whole := root.whole.last
+        stored := match self.members.get(&key):
+            .Some(d) => d.last
+            .None => .None
+        match stored:
+            .Some((row, w)) =>
+                at := entry[usize(row)]
+                after := match whole:
+                    .Some((init, _)) => entry[usize(init)] < at
+                    .None => true
+                if after:
+                    return if at < end && at < read: .Some(w) else: .None
+            .None => pass
+        let (init, value) = whole?
+        at := entry[usize(init)]
+        if at >= read || (at >= end && (root.whole.multiple || stored.is_some())):
+            return .None
+        c := origin(constructors, value)
+        if c == NONE:
+            return .None
+        record := b.b[usize(c)]
+        k := usize(key._1)
+        if k < b.record_len(record): .Some(b.extra[usize(record) + 1 + k]) else: .None

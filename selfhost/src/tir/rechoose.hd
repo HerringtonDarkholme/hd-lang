@@ -1,0 +1,40 @@
+## Choosing bound trait calls again: a port of `hd_tir::inline::rechoose`.
+use std.ops.FnMut
+use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_IMPL, is_call, word}
+
+## What a trait call runs once its receiver is concrete.
+@derive(Eq, Debug)
+pub enum Chosen:
+    Impl(def: u32)
+    Builtin(op: u32)
+
+impl Chosen:
+    ## The callee record's choice words.
+    pub fn choice(&self) -> (u32, u32):
+        match self:
+            .Impl(def) => (CHOICE_IMPL, def)
+            .Builtin(op) => (CHOICE_BUILTIN, op)
+
+## Chooses each `Bound` trait call of `b` again as what `pick` names for
+## its trait, receiver type and type arguments. A call `pick` answers
+## `.None` for (an open receiver, a trait value) stays `Bound`. One pass;
+## the calls whose choice changed.
+pub fn rechoose[F < FnMut(u32, u32, u32) -> Chosen?](b: &mut Body, mut pick: F) -> List[u32]:
+    let mut changed: List[u32] = []
+    for i in 0..b.len():
+        if !is_call(b.tags[i]):
+            continue
+        let .Some(.TraitMethod(trait_, _, self_ty, targs, how, _)) = b.callee(i) else:
+            continue
+        if how != CHOICE_BOUND:
+            continue
+        let .Some(chosen) = pick(trait_, self_ty, targs) else:
+            continue
+        # `[len, 1, trait, method, self_ty, targs, kind, value]`.
+        at := usize(b.a[i])
+        let (kind, value) = chosen.choice()
+        if b.extra[at + 6] != kind || b.extra[at + 7] != value:
+            changed.push(word(i))
+        b.extra[at + 6] = kind
+        b.extra[at + 7] = value
+    changed

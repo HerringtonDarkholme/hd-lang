@@ -1,1 +1,16 @@
-pub use self.{lanes, plan, scalar, type_depth}
+pub use self.{
+    dyn_graph,
+    effects,
+    env,
+    instance,
+    instances,
+    keys,
+    lanes,
+    plan,
+    rows,
+    scalar,
+    stable,
+    subst,
+    type_depth,
+    value,
+}
