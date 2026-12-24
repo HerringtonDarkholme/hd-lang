@@ -60,25 +60,32 @@ pub const STATIC_BASE: u32 = 16;
 pub const EMPTY: u32 = STATIC_BASE;
 
 /// A shared heap, the import of a program that starts threads
-/// (`module.rt.thread.heap`): one page at first, the host's, and at most
-/// the pages an unshared heap of `target` may grow to: 65,536 on Wasm32
-/// (`module.rt.memory.pages.wasm32`), 2^48 on Wasm64
-/// (`module.rt.memory.pages.wasm64`), the memory64 limit, as wasm-ld
-/// declares an unbounded `--shared-memory --mem64` heap. A shared memory
-/// cannot move, so its host reserves what it allows up front and may
-/// allow less (Wasmtime: its memory reservation; V8: 16 GiB).
+/// (`module.rt.thread.heap`): one page at first, the host's. A shared
+/// memory must declare its maximum, and an engine refuses to compile a
+/// module whose maximum passes its own limit. So the maximum is the most
+/// every engine hd runs on allows: 65,536 pages on Wasm32
+/// (`module.rt.memory.pages.wasm32`), and 262,144 pages (16 GiB) on Wasm64.
+/// That is the limit of V8 and of Firefox's engine for a 64-bit memory, a host's
+/// lower limit by `module.rt.memory.pages.wasm64`. A shared memory cannot
+/// move, so its host reserves what it allows up front and may allow less
+/// (Wasmtime: its memory reservation, 4 GiB by default).
 const fn shared_heap(target: WasmTarget) -> MemoryType {
     MemoryType {
         minimum: 1,
         maximum: Some(match target {
             WasmTarget::Wasm32 => 1 << 16,
-            WasmTarget::Wasm64 => 1 << 48,
+            WasmTarget::Wasm64 => 1 << 18,
         }),
         memory64: target.memory64(),
         shared: true,
         page_size_log2: None,
     }
 }
+
+/// The custom section, with no bytes, of a Wasm64 module that imports its
+/// shared heap: a JavaScript host must make the heap a 64-bit memory before
+/// it instantiates the module, and the JS API shows no import's type.
+pub const MEMORY64_SECTION: &str = "hd.memory64";
 
 /// The word below static data that the first instance on a shared heap
 /// sets (`heap_start`).
@@ -5674,6 +5681,12 @@ impl Module {
             name: hd_host_abi::schema::BUILD_SECTION.into(),
             data: std::borrow::Cow::Borrowed(if self.optimized() { &[1, 1] } else { &[1, 0] }),
         });
+        if self.threads && self.target.memory64() {
+            module.section(&wasm_encoder::CustomSection {
+                name: MEMORY64_SECTION.into(),
+                data: std::borrow::Cow::Borrowed(&[]),
+            });
+        }
         if !self.package_contract.interfaces.is_empty() {
             self.package_contract
                 .interfaces

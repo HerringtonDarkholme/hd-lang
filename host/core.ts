@@ -808,6 +808,15 @@ export function clearOperations(st: DynamicRecord): void {
 // `traitImports`) reads its own.
 export const usize = (raw: number): number => raw >>> 0;
 
+// Whether `module` is a Wasm64 program that imports its shared heap: its
+// `hd.memory64` section says so, as the JS API shows no import's type.
+export const memory64 = (module: WebAssembly.Module | undefined): boolean =>
+  module !== undefined && WebAssembly.Module.customSections(module, "hd.memory64").length > 0;
+
+// An address a thread import takes: an `i32` on Wasm32, a BigInt `i64` on
+// Wasm64, whose heap is at most 16 GiB, so a Number holds it exactly.
+const address = (raw: number | bigint): number => (typeof raw === "bigint" ? Number(raw) : usize(raw));
+
 function argsDecoder(
   message: Dynamic,
   view: (length: number) => Uint8Array,
@@ -1401,18 +1410,22 @@ function buildCoreImports(options: Dynamic): Dynamic {
   // threads; a platform without them refuses each (module.rt.thread.spawn).
   let heap: WebAssembly.Memory | null = env.heap ?? null;
   Object.defineProperty(imports["hd:rt"], "heap", {
-    get: () => (heap ??= new WebAssembly.Memory({ initial: 1, maximum: 65536, shared: true })),
+    // The module's own import type (`shared_heap` in hd_wasm's module.rs).
+    get: () =>
+      (heap ??= memory64(env.module)
+        ? new WebAssembly.Memory({ initial: 1n, maximum: 262144n, shared: true, address: "i64" } as Dynamic)
+        : new WebAssembly.Memory({ initial: 1, maximum: 65536, shared: true })),
   });
-  imports["hd:rt"].thread_spawn = (block: number): number =>
-    Number(layer?.startThread?.(env.module, heap, usize(block)) === true);
+  imports["hd:rt"].thread_spawn = (block: number | bigint): number =>
+    Number(layer?.startThread?.(env.module, heap, address(block)) === true);
   // A task's wait for a thread to end (module.rt.thread.running): done at
   // once when the word at `address` no longer holds `seen`, else pending
   // until a notify there. `Atomics.waitAsync` registers the wait now, so
   // it hears the notify whenever it comes, and a cancel only drops it.
   // A Promise, so a synchronous `block` resumes the event loop for it.
   const watch = "hd:rt thread_watch";
-  imports["hd:rt"]["thread_watch.start"] = (address: number, seen: number): number[] => {
-    const wait = Atomics.waitAsync(new Int32Array(heap!.buffer), usize(address) / 4, seen);
+  imports["hd:rt"]["thread_watch.start"] = (at: number | bigint, seen: number): number[] => {
+    const wait = Atomics.waitAsync(new Int32Array(heap!.buffer), address(at) / 4, seen);
     if (!wait.async) {
       return [0, 0];
     }
