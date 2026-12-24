@@ -125,12 +125,12 @@ fn malformed_columns_stop_the_run_with_an_internal_error() {
 }
 
 /// The real syntax stage, the checkout's `selfhost` package: every file,
-/// std's included, is lexed by the port, through lent lists with one
-/// copy per column, and the check reports what it reports on the Rust
-/// stages, a lexer error included.
+/// std's included, is lexed and parsed by the port, through lent lists
+/// with one copy per column, and the check reports what it reports on the
+/// Rust stages, a lexer error included.
 #[test]
-fn a_program_checks_through_the_ported_lexer_as_through_the_rust_one() {
-    let dir = empty_package("lexer");
+fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
+    let dir = empty_package("syntax");
     std::fs::write(
         dir.join("src/main.hd"),
         include_str!("programs/selfhost/lexer_errors.hd"),
@@ -156,8 +156,8 @@ fn a_program_checks_through_the_ported_lexer_as_through_the_rust_one() {
     let calls = counter(&report, "stage_calls");
     assert!(calls > 1, "{report}");
     assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
-    // The source in, and the 13 token columns out, for each file.
-    assert_eq!(counter(&report, "stage_copies"), calls * 14, "{report}");
+    // The source in, and the 13 token and 7 tree columns out, for each file.
+    assert_eq!(counter(&report, "stage_copies"), calls * 21, "{report}");
 }
 
 /// The real emit stage: the linker takes the units the port emits, makes
