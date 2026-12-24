@@ -2254,7 +2254,15 @@ impl Ck<'_, '_> {
                 _ => true,
             };
             if !ok {
-                let msg = format!("literal {v} does not fit {}", p.name());
+                // The value as written: `bits` read signed only when the
+                // checker negated it, so `18446744073709551615` is not
+                // shown as `-1`.
+                let shown = if negated {
+                    i128::from(v)
+                } else {
+                    i128::from(bits)
+                };
+                let msg = format!("literal {shown} does not fit {}", p.name());
                 self.err(Code::IntegerLiteralRange, node, &msg);
             }
         }
