@@ -45,3 +45,6 @@ hd> @literal_default
 hd> fn default_value() -> i32: Unit.unit().value
 hd> default_value()
 2 : i32
+hd> let meter = Unit.unit()
+hd> meter.value
+2 : i32
