@@ -1,0 +1,31 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A slice shares its source's bytes, so a slice whose one drop ends it on
+# every path takes no count. Here a nested early return ends `second` too:
+# the function's way out releases it, a second end that the proof did not
+# see. It dropped the count, and each call released the source once too
+# often, until the source's bytes were freed under it.
+fn known(text: string) -> u32?:
+    second := text.slice(1, 2)
+    if second != "x":
+        if second != "b":
+            return .None
+    .Some(1u32)
+
+fn make(n: usize) -> string:
+    let s = ""
+    for i in 0..n:
+        s += "a$i "
+    s + "0u32 0x32 tail"
+
+pub fn main() -> void $ Console:
+    text := make(20)
+    let found = 0
+    for k in 0..50:
+        at := text.len() - 5 * (k % 2) - 9
+        if known(text.slice(at, at + 4)).is_some():
+            found += 1
+    let mut kept: List[string] = []
+    for k in 0..50:
+        kept.push(make(20 + k % 2))
+    println("$found ${text == make(20)} ${kept.len()}")
