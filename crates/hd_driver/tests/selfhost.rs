@@ -82,7 +82,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "check",
         entry: "bin.check",
-        views: &["types", "unify"],
+        views: &["types", "unify", "solve"],
         input: Input::Interfaces,
     },
 ];
@@ -534,6 +534,15 @@ fn run_stage(
             }) {
                 failures.push(format!(
                     "{file} ({view}): the Rust tables do not write back: {line}\n"
+                ));
+            }
+            // A body whose goals were not recorded is not compared.
+            if let Some(line) = rust.as_deref().filter(|_| *view == "solve").and_then(|t| {
+                let at = t.lines().position(|l| l == "unrecorded")?;
+                t.lines().nth(at - 1)
+            }) {
+                failures.push(format!(
+                    "{file} ({view}): the goals of a body were not recorded: {line}\n"
                 ));
             }
             // The Rust replay must give the recorded answers, or the
@@ -996,8 +1005,9 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     // The first build's interners and unit interfaces, which every later
     // build adopts: std is read and decoded once, not once per file.
     let reuse = hd_driver::Reuse::default();
-    // Every body these builds check records its unifier calls, which the
-    // `unify` view replays ([`hd_types::replay`]).
+    // Every body these builds check records its unifier calls and its
+    // solver goals, which the `unify` and `solve` views replay
+    // ([`hd_types::replay`], [`hd_types::solve_replay`]).
     hd_types::replay::record_bodies(true);
     let write = |name: &str, units: &[&Unit], bodies: &[Recorded]| {
         let mut w = hd_base::wire::Writer::default();
@@ -1007,9 +1017,10 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             w.blob(blob);
         }
         w.len_of(bodies);
-        for (body, bytes) in bodies {
-            w.str(body);
-            w.blob(bytes);
+        for body in bodies {
+            w.str(&body.name);
+            w.blob(&body.unify);
+            w.blob(&body.solve);
         }
         let path = dir.join(format!("{name}.bin"));
         std::fs::write(&path, &w.bytes).expect("write a check input");
@@ -1074,9 +1085,10 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     inputs
 }
 
-/// One body's recorded unifier calls ([`hd_types::replay`]): its name,
-/// `PATH KIND`, and its recording.
-type Recorded = (String, Vec<u8>);
+/// One body's recordings, named `PATH KIND`: its unifier calls
+/// ([`hd_types::replay`]) and its solver goals
+/// ([`hd_types::solve_replay`]).
+type Recorded = hd_types::replay::Recorded;
 
 /// The bodies the last build recorded, by the input their module is:
 /// `input` maps a module path (`app.f3`) to the input number. A body of another module (`main.hd`, a dependency) is left out.
@@ -1085,7 +1097,7 @@ fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Re
     for body in hd_types::replay::take_recorded() {
         // A body path's module segments come first, `/`-separated; its
         // module is the longest prefix that names an input.
-        let segments: Vec<&str> = body.0.split('/').collect();
+        let segments: Vec<&str> = body.name.split('/').collect();
         let k = (1..segments.len())
             .rev()
             .find_map(|n| input(&segments[..n].join(".")));
@@ -1121,10 +1133,22 @@ fn check_view(view: &str, bundle: &[u8]) -> String {
     if view == "types" {
         return out;
     }
-    assert_eq!(view, "unify", "a check-stage view");
     for _ in 0..r.count() {
         let body = r.str().to_owned();
-        let recording = r.blob();
+        let calls = r.blob();
+        let goals = r.blob();
+        if view == "solve" {
+            // The recorded answers are the reference: a stage that solves
+            // every goal as the Rust solver did prints no line for them.
+            // A recording that could not be written is empty.
+            let _ = writeln!(out, "body {body} {}", goals.len());
+            if goals.is_empty() {
+                out.push_str("unrecorded\n");
+            }
+            continue;
+        }
+        assert_eq!(view, "unify", "a check-stage view");
+        let recording = calls;
         let _ = writeln!(out, "body {body} {}", recording.len());
         match hd_types::replay::replay(recording) {
             Some(text) => out.push_str(&text),

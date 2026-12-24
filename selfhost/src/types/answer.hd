@@ -1,0 +1,324 @@
+## What the trait solver answers: a port of the answer half of
+## `hd_types::solver` (§6.5, §7.1, §8.1 and §10.1 of
+## `crates/hd_types/DESIGN.md`): evidence, candidates, failures and the
+## deferred static requirements of a proof.
+##
+## Where the Rust `RegionObligations` are `Arc` nodes compared by
+## pointer, these are numbers in one arena, [`Proofs`], and equal nodes
+## are one node, as rustc interns its `Region` constraints: a proof is
+## freed with the arena, so no drop walks it, and two answers with the
+## same requirement compare equal however each was reached.
+##
+## Cost: a node is one hash probe over its steps; a map visits each
+## distinct node that may change once.
+use pkg.types.canon.{CanonGoal, Fold, unshared}
+use pkg.types.impls.{ImplOrigin, ImplRef}
+use pkg.types.pool.Pool
+
+## The proof with no deferred requirement.
+pub let NO_PROOF: u32 = 0
+
+## A compiler-supplied impl (§3.9).
+@derive(Eq, Hash, Debug)
+pub enum Builtin:
+    Any
+    AnyVal
+    AnyRef
+    Inspectable
+    Tuple
+    Union
+    Num
+    Integer
+    Float
+    Suspend
+    ## A concrete tuple type's `Structure`.
+    Structure
+    ## `'static` (`ref.generic.static`), from the type's parts.
+    Static
+    ## A plain function type's `Fn[I, O, $R]`.
+    Fn
+    ## A plain function type's `FnMut[I, O, $R]`.
+    FnMut
+    ## `Copy` (`ref.copy.structure`), from the type's parts.
+    Copy
+    ## A marker (`module.marker.structural`), from the type's parts.
+    Marker
+    ## `Clone` of a `Copy` type that no impl head matches
+    ## (`ref.clone.copy`).
+    Clone
+    ## Member-wise clone through the standard Structure template.
+    StructuralClone
+
+## What a `Holds` answer carries (§8.1).
+@derive(Eq, Hash, Debug)
+pub enum Evidence:
+    Impl(row: ImplRef, args: u32)
+    ## Clause `index` of the environment, about parameter `param` of
+    ## `owner`.
+    Bound(owner: u32, param: u16, index: u16)
+    TraitValue(trait_: u32)
+    Builtin(b: Builtin)
+    Poison
+
+@derive(Eq, Hash, Debug)
+pub struct ChainStep:
+    pub impl_row: ImplRef
+    pub step: u16
+    pub origin: ImplOrigin
+
+@derive(Eq, Hash, Debug)
+pub enum FailReason:
+    NoImpl
+    NotInspectable(arg: u32)
+    WrongCategory
+    ## A marker's part grows past `TYPE_DEPTH` through a generic recursion
+    ## (`types.limit.type-size.error`).
+    TypeTooLarge
+
+## Why a goal failed: the root cause and the committed path (§10.1).
+@derive(Eq, Debug)
+pub struct FailInfo:
+    pub leaf: CanonGoal
+    pub chain: List[ChainStep]
+    pub reason: FailReason
+    ## Values fixed by a uniquely committed head, independent of its
+    ## bounds: each variable, or its placeholder's number in a stored
+    ## answer, with its type.
+    pub learned: List[(u32, u32)]
+
+## A candidate of an `Instantiations` goal (§6.5): a scheme over the
+## impl's parameters. `impl_args` holds each impl parameter: the type the
+## target fixed, or the parameter itself when it is fresh (`n_fresh` of
+## them). `args` is the trait arguments over the same. `residual` lists
+## the plan steps the solver did not decide.
+@derive(Eq, Debug)
+pub struct Candidate:
+    pub obligations: u32
+    pub row: ImplRef
+    pub n_fresh: u8
+    pub impl_args: u32
+    pub args: u32
+    pub residual: List[u16]
+
+## A solver answer. A stored one ([`pkg.types.solver`]'s memo) has
+## placeholder numbers for variables and names no body-local type.
+@derive(Eq, Debug)
+pub enum Answer:
+    Holds(obligations: u32, evidence: Evidence, learned: List[(u32, u32)])
+    Candidates(cands: List[Candidate])
+    Fails(info: FailInfo)
+    ## `learned` holds the equations of a uniquely selected head whose
+    ## bound still waits.
+    Stalled(on: List[u32], learned: List[(u32, u32)])
+    Overflow
+    OutOfFuel
+
+## A failure of `leaf` itself, for `reason`.
+pub fn fails(leaf: CanonGoal, reason: FailReason) -> Answer:
+    .Fails(FailInfo { leaf, chain: [], reason, learned: [] })
+
+## A plain success: no variable learned and no requirement deferred.
+pub fn holds(evidence: Evidence) -> Answer:
+    .Holds(NO_PROOF, evidence, [])
+
+pub fn stalled(on: List[u32]) -> Answer:
+    .Stalled(on, [])
+
+## The parts of a proof a map may change: arguments holding a variable, a
+## placeholder, or a parameter.
+pub let PROOF_INFER: u8 = 1
+pub let PROOF_CANON: u8 = 2
+pub let PROOF_PARAM: u8 = 4
+
+## A deferred static requirement: the selected impl and its arguments, or
+## `.None` for the static leaf, with its plan steps' own requirements.
+## Impl edges retain positions through their selected row and plan step.
+@derive(Eq, Hash, Debug)
+pub struct Proof:
+    pub row: ImplRef?
+    pub args: u32
+    pub steps: List[(u16, u32)]
+    flags: u8
+
+## The arena of a run's proofs.
+pub struct Proofs:
+    nodes: List[Proof]
+    index: Map[Proof, u32]
+
+pub fn proofs() -> Proofs:
+    Proofs { nodes: [], index: {} }
+
+impl Proofs:
+    ## The node with these parts.
+    pub fn node(&mut self, pool: &Pool, row: ImplRef?, args: u32, steps: List[(u16, u32)]) -> u32:
+        let flags = (if pool.has_infer(args): PROOF_INFER else: 0u8)
+        if pool.has_canon(args):
+            flags |= PROOF_CANON
+        if pool.has_param(args):
+            flags |= PROOF_PARAM
+        for (_, p) in &steps:
+            flags |= self.flags(p)
+        n := Proof { row, args, steps, flags }
+        match self.index.get(&n):
+            .Some(id) => return *id
+            .None => pass
+        self.nodes.push(n.clone())
+        id := u32(self.nodes.len())
+        self.index[n] = id
+        id
+
+    fn flags(&self, p: u32) -> u8:
+        if p == NO_PROOF: 0 else: self.nodes[usize(p) - 1].flags
+
+    ## Whether [`Proofs.mapped`] with `flag` may change `p`.
+    pub fn holds_any(&self, p: u32, flag: u8) -> bool:
+        self.flags(p) & flag != 0
+
+    ## The parts of `p`; `.None` for [`NO_PROOF`].
+    pub fn parts(&self, p: u32) -> Proof?:
+        if p == NO_PROOF: .None else: .Some(self.nodes[usize(p) - 1].clone())
+
+    ## The argument lists of `p`'s distinct nodes that hold `flag`, each
+    ## node after the ones below it.
+    pub fn lists(&self, p: u32, flag: u8) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        let mut met: Map[u32, bool] = {}
+        let mut work: List[(u32, bool)] = [(p, false)]
+        while true:
+            let .Some((q, exit)) = work.pop() else:
+                break
+            if exit:
+                out.push((q, self.nodes[usize(q) - 1].args))
+                continue
+            if !self.holds_any(q, flag) || met.contains_key(&q):
+                continue
+            met[q] = true
+            work.push((q, true))
+            for (_, s) in &self.nodes[usize(q) - 1].steps:
+                work.push((s, false))
+        out
+
+    ## `p` with the argument list of each node of `lists` replaced by the
+    ## one at its place in `mapped`: one visit per node.
+    pub fn rebuilt(
+        &mut self,
+        pool: &Pool,
+        p: u32,
+        lists: &List[(u32, u32)],
+        mapped: &List[u32],
+    ) -> u32:
+        let mut done: Map[u32, u32] = {}
+        for k in 0..lists.len():
+            q := lists[k]._0
+            row := self.nodes[usize(q) - 1].row
+            let mut steps = self.nodes[usize(q) - 1].steps.clone()
+            for i in 0..steps.len():
+                let (s, below) = steps[i]
+                match done.get(&below):
+                    .Some(b) => steps[i] = (s, *b)
+                    .None => pass
+            done[q] = self.node(pool, row, mapped[k], steps)
+        done.get(&p).copied().unwrap_or(p)
+
+    ## A retained candidate's proof with `owner`'s parameters replaced by
+    ## `args`, once the candidate is selected.
+    pub fn subst(&mut self, pool: &mut Pool, p: u32, owner: u32, args: &List[u32]) -> u32:
+        lists := self.lists(p, PROOF_PARAM)
+        let mut mapped: List[u32] = []
+        for (_, l) in &lists:
+            let mut items = pool.list_items(l)
+            for i in 0..items.len():
+                items[i] = pool.subst_owner(items[i], owner, args)
+            mapped.push(pool.list(&items))
+        self.rebuilt(pool, p, &lists, &mapped)
+
+## `a` with each variable changed by `f`: placing puts an answer over its
+## goal's placeholders, as a memo stores it (§7.1 "Remapping"), and
+## restoring gives a stored answer in the asker's variables. `flag` is
+## the proof parts `f` changes. `.None` for an answer that names a
+## variable the goal does not, or that ran out of fuel, which is never
+## stored.
+pub fn mapped(pool: &mut Pool, ps: &mut Proofs, a: &Answer, f: &mut Fold, flag: u8) -> Answer?:
+    match a:
+        .Holds(obligations, evidence, learned) =>
+            p := proof(pool, ps, obligations, f, flag)?
+            e := match evidence:
+                .Impl(row, args) => Evidence.Impl(row, f.list(pool, args, &mut unshared())?)
+                _ => evidence
+            .Some(.Holds(p, e, equations(pool, learned, f)?))
+        .Candidates(cands) =>
+            let mut out: List[Candidate] = List::with_capacity(cands.len())
+            for c in cands:
+                obligations := proof(pool, ps, c.obligations, f, flag)?
+                impl_args := f.list(pool, c.impl_args, &mut unshared())?
+                args := f.list(pool, c.args, &mut unshared())?
+                out.push(
+                    Candidate {
+                        obligations,
+                        row: c.row,
+                        n_fresh: c.n_fresh,
+                        impl_args,
+                        args,
+                        residual: c.residual.clone(),
+                    },
+                )
+            .Some(.Candidates(out))
+        # The leaf is canonical already; a reason's type is global.
+        .Fails(info) =>
+            match info.reason:
+                .NotInspectable(t) if pool.has_infer(t) => return .None
+                _ => pass
+            learned := equations(pool, &info.learned, f)?
+            .Some(
+                .Fails(
+                    FailInfo {
+                        leaf: info.leaf,
+                        chain: info.chain.clone(),
+                        reason: info.reason,
+                        learned,
+                    },
+                ),
+            )
+        .Stalled(on, learned) =>
+            let mut vars: List[u32] = List::with_capacity(on.len())
+            for v in on:
+                vars.push(f.var(*v)?)
+            .Some(.Stalled(vars, equations(pool, learned, f)?))
+        .Overflow => .Some(.Overflow)
+        .OutOfFuel => .None
+
+fn equations(pool: &mut Pool, learned: &List[(u32, u32)], f: &mut Fold) -> List[(u32, u32)]?:
+    let mut out: List[(u32, u32)] = List::with_capacity(learned.len())
+    for (v, t) in learned:
+        w := f.var(v)?
+        out.push((w, f.ty(pool, t, &mut unshared())?))
+    .Some(out)
+
+fn proof(pool: &mut Pool, ps: &mut Proofs, p: u32, f: &mut Fold, flag: u8) -> u32?:
+    if !ps.holds_any(p, flag):
+        return .Some(p)
+    lists := ps.lists(p, flag)
+    let mut to: List[u32] = List::with_capacity(lists.len())
+    for (_, l) in &lists:
+        to.push(f.list(pool, l, &mut unshared())?)
+    .Some(ps.rebuilt(pool, p, &lists, &to))
+
+tests:
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, new_pool}
+
+    it("maps each distinct node of a shared proof once"):
+        let mut pool = new_pool()
+        let mut ps = proofs()
+        t := pool.intern_ty(&.Param(3, 0))
+        l := pool.list(&[t])
+        leaf := ps.node(&pool, .None, EMPTY_LIST, [])
+        assert_equal(ps.node(&pool, .None, EMPTY_LIST, []), leaf)
+        let mut p = ps.node(&pool, .Some(ImplRef { module: 0, row: 1 }), l, [(0u16, leaf)])
+        for _ in 0..500:
+            p = ps.node(&pool, .None, EMPTY_LIST, [(0u16, p), (1u16, p)])
+        assert_equal(ps.lists(p, PROOF_PARAM).len(), 501)
+        q := ps.subst(&mut pool, p, 3, &[u32(I32)])
+        assert(!ps.holds_any(q, PROOF_PARAM))
+        assert_equal(ps.subst(&mut pool, q, 3, &[u32(BOOL)]), q)
+        assert_equal(ps.subst(&mut pool, p, 4, &[u32(BOOL)]), p)
+        assert(ps.parts(q).is_some() && ps.parts(NO_PROOF).is_none())

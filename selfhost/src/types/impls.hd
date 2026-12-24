@@ -1,0 +1,743 @@
+## Impl tables and owner lookup: a port of `hd_types::solver`'s
+## `HeadKey` and `ImplTable` and of `hd_types::lookup` (§3.2 and §3.3 of
+## `crates/hd_types/DESIGN.md`).
+##
+## A unit's impls are one table, its rows sorted by content rank and
+## grouped by trait. Within a trait's range [`ImplTable.index`] sorts the
+## rows by head key, so a goal reads only the buckets its self type can
+## match, as rustc's `SimplifiedType` keys `trait_impls_of`. A goal's
+## candidates come from the tables of its owner units (the trait's, the
+## self type's and each known argument's), the universe's unowned rows,
+## and, when an argument's owner is unknown, the directory of the impls
+## owned only through an argument ([`ImplView.candidates`]). The last two
+## are persistent maps that a context's units merge into
+## ([`RefTable`], over `pkg.types.context_map`).
+##
+## The method-name indexes of the Rust tables (`traits_named`) come with
+## method lookup, their only reader.
+##
+## Cost: indexing sorts each trait's rows once; a bucket is two binary
+## searches; a candidate probe is one bucket read per owner and head
+## code, then a sort of the rows it found.
+use std.collections.Set
+
+use pkg.types.context_map.{ContextMaps, EMPTY, Key, key}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+
+## An impl head's index key (§3.3).
+@derive(Eq, Hash, Debug)
+pub enum HeadKey:
+    Ctor(def: u32)
+    Prim(prim: u8)
+    Tuple(arity: u32)
+    TupleAny
+    UnionAny
+    Fn
+    SuspendFn
+    ## A reference by its kind, `mutable | counted << 1`.
+    Ref(kind: u8)
+    Param
+    Any
+
+## The head key of type `t`: what a candidate lookup indexes by.
+pub fn head_key(pool: &Pool, t: u32) -> HeadKey:
+    match pool.get(t):
+        .Adt(id, args) =>
+            match id:
+                .Sum => .UnionAny
+                .Product(rest) =>
+                    if rest: .TupleAny else: .Tuple(u32(pool.list_len(args)))
+                .Declared(def) => .Ctor(def)
+        .TraitValue(def, _, _) => .Ctor(def)
+        .Prim(p) => .Prim(p)
+        .Fn(_, _, _, suspends, _, _) =>
+            if suspends: .SuspendFn else: .Fn
+        .Ref(_, mutable, counted) =>
+            .Ref((if mutable: 1u8 else: 0u8) | (if counted: 2u8 else: 0u8))
+        .Param(_, _) => .Param
+        .Opaque(_, _, _, _, _) => .Param
+        _ => .Any
+
+impl HeadKey:
+    ## A bucket code: rows of one trait are grouped by it. Candidates
+    ## still come out in row order, so no id reaches an answer.
+    pub fn code(&self) -> u64:
+        let (tag, payload) = match self:
+            .Ctor(d) => (1u64, d)
+            .Prim(p) => (2u64, u32(p))
+            .Tuple(n) => (3u64, n)
+            .TupleAny => (4u64, 0u32)
+            .UnionAny => (5u64, 0u32)
+            .Fn => (6u64, 0u32)
+            .SuspendFn => (7u64, 0u32)
+            .Param => (8u64, 0u32)
+            .Any => (9u64, 0u32)
+            .Ref(kind) => (10u64, u32(kind))
+        (tag << 32) | u64(payload)
+
+    # The codes whose rows a goal of this key may take: its own, the
+    # parameter heads' and, for a tuple, the any-tuple heads'. `Any`
+    # takes every row, and asks no code.
+    fn codes(&self) -> List[u64]:
+        match self:
+            .Any => []
+            .Param => [self.code()]
+            .Tuple(_) => [self.code(), HeadKey.Param.code(), HeadKey.TupleAny.code()]
+            _ => [self.code(), HeadKey.Param.code()]
+
+## Where an impl row comes from.
+@derive(Eq, Hash, Debug)
+pub enum ImplOrigin:
+    Written
+    Derived(template: u32)
+    Delegated(field: u16)
+    Error
+    NumericFamily
+    TupleTemplate
+    UnionTemplate
+
+## A row of an impl table: module and row.
+@derive(Eq, Hash, Debug)
+pub struct ImplRef:
+    pub module: u32
+    pub row: u32
+
+## One step of an impl's bound plan (§3.6).
+@derive(Eq, Debug)
+pub enum PlanStep:
+    Bound(param: u8, trait_: u32, args: u32)
+    ## `P < Tr[A, Name = Q]` with `Q` a bare impl parameter: `Q` is the
+    ## normal form of `<P as Tr[A]>::Name`
+    ## (`trait.overlap.constrained-binding`).
+    Bind(param: u8, trait_: u32, args: u32, assoc: u32, target: u8)
+    ## `P < Fn[I, O, $R]` or `FnMut`: a concrete `P`'s one callable
+    ## instantiation fixes the impl parameters they name. `suspend` is
+    ## `Suspend`, a suspending callable's constructor output.
+    Call(param: u8, args: u32, suspend: u32)
+
+## The member placeholder of a tuple template's member steps: the
+## template parameter that stands for the member a step asks about.
+pub let MEMBER_PARAM: u16 = 0xFFFF
+
+## Which members of a tuple a member step asks about
+## (`annot.walker.obligation`, `annot.walker.obligation.rest`).
+@derive(Eq, Hash, Debug)
+pub enum MemberOn:
+    ## Every element before a rest element.
+    Elements
+    ## A rest element `List[I]...`, through its item type `I`.
+    RestItem
+    ## A rest element `List[I]...`, as its `List[I]` member.
+    RestList
+
+## One member step of a tuple template's bound plan (§3.9), over the
+## template's `T` and [`MEMBER_PARAM`].
+@derive(Eq, Hash, Debug)
+pub struct MemberStep:
+    pub on: MemberOn
+    pub trait_: u32
+    pub args: u32
+
+## One unit's impl rows as columns, sorted by content rank and grouped by
+## trait ([`ImplTable.index`] builds the last three).
+pub struct ImplTable:
+    pub trait_: List[u32]
+    pub def: List[u32]
+    pub head_key: List[HeadKey]
+    pub n_params: List[u8]
+    pub head_self: List[u32]
+    pub head_args: List[u32]
+    ## Written head slots that need positional outlives checking.
+    pub head_outlives: List[bool]
+    ## Whether every parameter occurs in the self head.
+    pub self_head_params: List[bool]
+    pub plan: List[List[PlanStep]]
+    pub assoc: List[List[(u32, u32)]]
+    pub origin: List[ImplOrigin]
+    pub rank: List[u64]
+    ## Each trait's row range.
+    by_trait: Map[u32, (usize, usize)]
+    # Within each trait's range, the rows sorted by (head key code, row).
+    by_key: List[u32]
+    # Each head key code's traits, each once.
+    traits_by_key: Map[u64, List[u32]]
+
+pub fn impl_table() -> ImplTable:
+    ImplTable {
+        trait_: [],
+        def: [],
+        head_key: [],
+        n_params: [],
+        head_self: [],
+        head_args: [],
+        head_outlives: [],
+        self_head_params: [],
+        plan: [],
+        assoc: [],
+        origin: [],
+        rank: [],
+        by_trait: {},
+        by_key: [],
+        traits_by_key: {},
+    }
+
+## One row of an [`ImplTable`], to append.
+pub struct ImplRow:
+    pub trait_: u32
+    pub def: u32
+    pub n_params: u8
+    pub head_self: u32
+    pub head_args: u32
+    pub head_outlives: bool
+    pub self_head_params: bool
+    pub plan: List[PlanStep]
+    pub assoc: List[(u32, u32)]
+    pub origin: ImplOrigin
+    pub rank: u64
+
+impl ImplTable:
+    pub fn len(&self) -> usize:
+        self.def.len()
+
+    pub fn is_empty(&self) -> bool:
+        self.def.is_empty()
+
+    ## Appends a row; rows of one trait come together, by rank.
+    ## An anonymous-shape template's head is its parameter `T`, but stands
+    ## for every tuple or union, so its key is that shape's.
+    pub fn push(&mut self, pool: &Pool, row: ImplRow) -> void:
+        self.trait_.push(row.trait_)
+        self.def.push(row.def)
+        self.head_key.push(
+            match row.origin:
+                .TupleTemplate => HeadKey.TupleAny
+                .UnionTemplate => HeadKey.UnionAny
+                _ => head_key(pool, row.head_self)
+        )
+        self.n_params.push(row.n_params)
+        self.head_self.push(row.head_self)
+        self.head_args.push(row.head_args)
+        self.head_outlives.push(row.head_outlives)
+        self.self_head_params.push(row.self_head_params)
+        self.plan.push(row.plan)
+        self.assoc.push(row.assoc)
+        self.origin.push(row.origin)
+        self.rank.push(row.rank)
+
+    ## Builds the head index once the rows are in place. The traits are
+    ## visited in id order, as the Rust table's ordered map gives them.
+    pub fn index(&mut self) -> void:
+        n := self.def.len()
+        self.by_trait = {}
+        let s: usize = 0
+        while s < n:
+            let e = s + 1
+            while e < n && self.trait_[e] == self.trait_[s]:
+                e += 1
+            self.by_trait[self.trait_[s]] = (s, e)
+            s = e
+        let mut traits: List[u32] = self.by_trait.keys().map(fn(t): *t).collect()
+        traits.sort()
+        codes := [for k in &self.head_key => k.code()]
+        let mut by_key: List[u32] = [for r in 0..n => u32(r)]
+        let mut traits_by_key: Map[u64, List[u32]] = {}
+        for t in &traits:
+            let (from, to) = self.by_trait[t]
+            rows := by_key.slice(from, to).sorted_by_key(fn(r): (codes[usize(*r)], *r))
+            let last: u64 = 0
+            for k in 0..rows.len():
+                by_key[from + k] = rows[k]
+                code := codes[usize(rows[k])]
+                if code != last:
+                    last = code
+                    traits_by_key.get_or_insert(code, []).push(*t)
+        self.by_key = by_key
+        self.traits_by_key = traits_by_key
+
+    ## Whether the table has a row a goal of head key `k` may take: one
+    ## probe per key code; every row for `Any` and `Param`.
+    pub fn has_rows_at(&self, k: HeadKey) -> bool:
+        match k:
+            .Any => return !self.is_empty()
+            .Param => return !self.is_empty()
+            _ => pass
+        for code in k.codes():
+            if self.traits_by_key.contains_key(&code):
+                return true
+        false
+
+    ## Appends the traits with a row at head key `k`: one probe per code.
+    pub fn traits_at(&self, k: HeadKey, out: &mut List[u32]) -> void:
+        for code in k.codes():
+            match self.traits_by_key.get(&code):
+                .Some(ts) =>
+                    for t in ts:
+                        out.push(*t)
+                .None => pass
+
+    # The first position in `by_key[lo..hi]` whose code is at least
+    # `code`, by binary search.
+    fn lower(&self, lo0: usize, hi0: usize, code: u64) -> usize:
+        let lo = lo0
+        let hi = hi0
+        while lo < hi:
+            mid := lo + (hi - lo) / 2
+            if self.head_key[usize(self.by_key[mid])].code() < code:
+                lo = mid + 1
+            else:
+                hi = mid
+        lo
+
+    ## Rows of one trait whose head key can match `k`, in row order: the
+    ## exact bucket, the parameter rows and, for a tuple, the any-tuple
+    ## rows. A goal whose key is `Any` sees every row of the trait.
+    pub fn candidates(&self, trait_: u32, k: HeadKey) -> List[u32]:
+        let .Some((s, e)) = self.by_trait.get(&trait_).copied() else:
+            return []
+        if k == .Any:
+            return [for r in s..e => u32(r)]
+        let mut out: List[u32] = []
+        let buckets: usize = 0
+        for code in k.codes():
+            lo := self.lower(s, e, code)
+            hi := self.lower(lo, e, code + 1)
+            if lo < hi:
+                buckets += 1
+            for j in lo..hi:
+                out.push(self.by_key[j])
+        if buckets > 1:
+            out.sort()
+        out
+
+## The table id of the asking module's own impls. Its rows sit in its
+## unit's table too; this table is read first.
+pub let OWN_TABLE: u32 = 0xFFFF_FFFE
+
+## Which unit declares what: module path node to unit.
+pub struct OwnerMap:
+    by_module: Map[u32, u32]
+
+pub fn owner_map() -> OwnerMap:
+    OwnerMap { by_module: {} }
+
+impl OwnerMap:
+    pub fn insert(&mut self, module: u32, unit: u32) -> void:
+        self.by_module[module] = unit
+
+    ## The unit of the module that declares `d`: two array reads and a
+    ## probe, as the path table keeps each node's module.
+    pub fn owner(&self, paths: &Paths, d: u32) -> u32?:
+        if d == NONE:
+            return .None
+        self.by_module.get(&paths.def_module(d)).copied()
+
+    ## The unit that owns a type's outer constructor: a declared type's or
+    ## a trait value's trait's. Other types own nothing.
+    pub fn owner_of_ty(&self, paths: &Paths, pool: &Pool, t: u32) -> u32?:
+        match head_key(pool, t):
+            .Ctor(def) => self.owner(paths, def)
+            _ => .None
+
+## Whether a goal's trait argument leaves its owner unknown: a variable, a
+## placeholder, or poison (which matches every head).
+pub fn open_arg(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Infer(_) => true
+        .Canon(_) => true
+        .Poison => true
+        _ => false
+
+## One unit's impls (§3.2).
+pub struct UnitImpls:
+    pub table: *ImplTable
+    ## Rows the unit owns only through a trait argument, in row order.
+    pub arg_impls: List[u32]
+    ## Rows no owner unit holds: std's impls for built-in targets kept in
+    ## another std unit, and impls the ownership check rejected.
+    pub unowned: List[u32]
+
+## Sorts unit `unit`'s rows by how owner lookup reaches them.
+pub fn unit_impls(
+    unit: u32,
+    table: ImplTable,
+    pool: &Pool,
+    paths: &Paths,
+    owners: &OwnerMap,
+) -> UnitImpls:
+    let mut arg_impls: List[u32] = []
+    let mut unowned: List[u32] = []
+    for r in 0..table.len():
+        by_trait := owners.owner(paths, table.trait_[r]) == .Some(unit)
+        if by_trait || owners.owner_of_ty(paths, pool, table.head_self[r]) == .Some(unit):
+            continue
+        let mine = false
+        for a in &pool.list_items(table.head_args[r]):
+            if owners.owner_of_ty(paths, pool, *a) == .Some(unit):
+                mine = true
+                break
+        if mine:
+            arg_impls.push(u32(r))
+        else:
+            unowned.push(u32(r))
+    UnitImpls { table: box(table), arg_impls, unowned }
+
+impl UnitImpls:
+    ## Whether the unit joins the impl universe of a closure holding it.
+    pub fn in_universe(&self) -> bool:
+        !self.arg_impls.is_empty() || !self.unowned.is_empty()
+
+## A persistent index of impl rows of several units: its root maps
+## (trait, head code) to a map of the rows, keyed by (module, row), and
+## the traits by head code (`RefTable`). Both live in one arena.
+@derive(Eq, Debug)
+pub struct RefTable:
+    by_trait: u32
+    traits_by_key: u32
+
+pub fn ref_table() -> RefTable:
+    RefTable { by_trait: EMPTY, traits_by_key: EMPTY }
+
+# A row's place in an inner map.
+fn row_key(r: ImplRef) -> Key:
+    key(0, (u64(r.module) << 32) | u64(r.row))
+
+impl RefTable:
+    ## Adds one row.
+    pub fn insert(&mut self, maps: &mut ContextMaps, trait_: u32, code: u64, r: ImplRef) -> void:
+        at := key(u64(trait_), code)
+        rows := maps.get(self.by_trait, at).unwrap_or(EMPTY)
+        inner := maps.insert(rows, row_key(r), 0)
+        self.by_trait = maps.insert(self.by_trait, at, inner)
+        by := trait_at(code, trait_)
+        if maps.get(self.traits_by_key, by).is_none():
+            self.traits_by_key = maps.insert(self.traits_by_key, by, trait_)
+
+    ## The rows of both tables.
+    pub fn union(&self, maps: &mut ContextMaps, other: &RefTable) -> RefTable:
+        RefTable {
+            by_trait: maps.nested_union(self.by_trait, other.by_trait),
+            traits_by_key: maps.left_union(self.traits_by_key, other.traits_by_key),
+        }
+
+    # The inner maps a goal on `trait_` at head key `k` may take.
+    fn buckets(&self, maps: &ContextMaps, trait_: u32, k: HeadKey) -> List[u32]:
+        if k == .Any:
+            return [for (_, m) in maps.prefix(self.by_trait, key(u64(trait_), 0), 64) => m]
+        let mut out: List[u32] = []
+        for code in k.codes():
+            match maps.get(self.by_trait, key(u64(trait_), code)):
+                .Some(m) => out.push(m)
+                .None => pass
+        out
+
+    pub fn candidates(
+        &self,
+        maps: &ContextMaps,
+        trait_: u32,
+        k: HeadKey,
+        out: &mut List[ImplRef],
+    ) -> void:
+        for m in self.buckets(maps, trait_, k):
+            for (at, _) in maps.entries(m):
+                out.push(ImplRef { module: u32(at.lo >> 32), row: u32(at.lo & 0xFFFFFFFF) })
+
+    pub fn has(&self, maps: &ContextMaps, trait_: u32, k: HeadKey) -> bool:
+        !self.buckets(maps, trait_, k).is_empty()
+
+    ## Appends the traits with a row at head key `k`.
+    pub fn traits_at(&self, maps: &ContextMaps, k: HeadKey, out: &mut List[u32]) -> void:
+        for code in k.codes():
+            for (_, t) in maps.prefix(self.traits_by_key, trait_at(code, 0), 32):
+                out.push(t)
+
+# A trait's place under a head code: the code above the trait's 32 bits.
+fn trait_at(code: u64, trait_: u32) -> Key:
+    key(code >> 32, (code << 32) | u64(trait_))
+
+## The unowned rows and argument-owner directory a context's units give.
+@derive(Eq, Debug)
+pub struct UniverseImpls:
+    pub unowned: RefTable
+    pub directory: RefTable
+
+pub fn universe_impls() -> UniverseImpls:
+    UniverseImpls { unowned: ref_table(), directory: ref_table() }
+
+impl UniverseImpls:
+    ## Adds unit `unit`'s contribution.
+    pub fn add(&mut self, maps: &mut ContextMaps, unit: u32, u: &UnitImpls) -> void:
+        for r in &u.unowned:
+            i := usize(*r)
+            self.unowned.insert(
+                maps,
+                u.table.trait_[i],
+                u.table.head_key[i].code(),
+                ImplRef { module: unit, row: *r },
+            )
+        for r in &u.arg_impls:
+            i := usize(*r)
+            self.directory.insert(
+                maps,
+                u.table.trait_[i],
+                u.table.head_key[i].code(),
+                ImplRef { module: unit, row: *r },
+            )
+
+    pub fn union(&self, maps: &mut ContextMaps, other: &UniverseImpls) -> UniverseImpls:
+        UniverseImpls {
+            unowned: self.unowned.union(maps, &other.unowned),
+            directory: self.directory.union(maps, &other.directory),
+        }
+
+## The rows a probe read whose visibility the impl universe decides
+## (§3.2): an answer that read neither is the same in every universe.
+@derive(Eq, Debug)
+pub struct UniverseReads:
+    ## The probe read the candidate directory.
+    pub dir: bool
+    ## The universe's unowned rows had some for the probe.
+    pub unowned: bool
+
+pub fn universe_reads() -> UniverseReads:
+    UniverseReads { dir: false, unowned: false }
+
+## The block-local impls a context at byte `at` of its module does not
+## see: those whose extent `[lo, hi)` does not hold it.
+pub struct Unseen:
+    pub extents: Map[u32, (u32, u32)]
+    pub at: u32
+
+pub fn unseen() -> Unseen:
+    Unseen { extents: {}, at: 0 }
+
+impl Unseen:
+    ## Whether `def` is a local impl this context does not see.
+    pub fn hides(&self, def: u32) -> bool:
+        match self.extents.get(&def):
+            .Some((lo, hi)) => !(lo <= self.at && self.at < hi)
+            .None => false
+
+## A candidate row with its table.
+pub struct Row:
+    pub at: ImplRef
+    pub table: *ImplTable
+
+impl Row:
+    ## The row's index in its table.
+    pub fn r(&self) -> usize:
+        usize(self.at.row)
+
+## A solving context's view of the impls (§3.2): its own module's table,
+## its closure's unit tables, read by owner, and its universe's unowned
+## rows and directory.
+pub struct ImplView:
+    pub paths: *mut Paths
+    pub owners: OwnerMap
+    pub own: (*ImplTable)?
+    ## The units of the closure, by unit id.
+    pub units: Map[u32, UnitImpls]
+    pub universe: u32
+    pub maps: *mut ContextMaps
+    pub extra: UniverseImpls
+    ## A trait's number of arguments: a projection that leaves them
+    ## implicit (`Self::Out`) has open arguments.
+    pub arity: fn(u32) -> usize
+    ## Block-local impls this context does not see
+    ## (`trait.impl.local.lookup`).
+    pub hidden: *mut Unseen
+    ## The member steps of the tuple templates (§3.9), `.None` for one
+    ## this context has no plan for.
+    pub plans: fn(u32) -> List[MemberStep]?
+
+# A table's place in the candidate order: the asking module's own table,
+# then units in path order.
+fn position(m: u32) -> u64:
+    if m == OWN_TABLE: 0 else: u64(m) + 1
+
+impl ImplView:
+    ## The table an impl row lives in.
+    pub fn table(&self, m: u32) -> (*ImplTable)?:
+        if m == OWN_TABLE:
+            return self.own
+        match self.units.get(&m):
+            .Some(u) => .Some(u.table)
+            .None => .None
+
+    ## The member steps of a tuple template's plan, when this context has
+    ## them.
+    pub fn tuple_plan(&self, template: u32) -> List[MemberStep]?:
+        (self.plans)(template)
+
+    ## Whether `n` written arguments leave some of the trait's implicit.
+    pub fn implicit_args(&self, trait_: u32, n: usize) -> bool:
+        n < (self.arity)(trait_)
+
+    ## Whether the universe's unowned rows answer a probe of
+    ## `(trait_, k)`: what the probe sees then depends on the universe.
+    pub fn unowned_at(&self, trait_: u32, k: HeadKey) -> bool:
+        self.extra.unowned.has(self.maps, trait_, k)
+
+    ## Whether the asking module's own table has a row for the probe.
+    pub fn own_at(&self, trait_: u32, k: HeadKey) -> bool:
+        match self.own:
+            .Some(t) => !t.candidates(trait_, k).is_empty()
+            .None => false
+
+    ## The candidate rows of `self_ty: trait_[args]` in content order: the
+    ## head-index buckets of the owner units' tables, the unowned rows
+    ## and, when `open` (an argument's owner is unknown), the directory.
+    ## `seen` records which universe-decided rows the probe read. A
+    ## module's own impls are rows of its own table and again of its
+    ## unit's: each impl is kept at its first place (rule TS-2).
+    pub fn candidates(
+        &self,
+        pool: &Pool,
+        trait_: u32,
+        self_ty: u32,
+        args: &List[u32],
+        open: bool,
+        seen: &mut UniverseReads,
+    ) -> List[Row]:
+        k := head_key(pool, self_ty)
+        let mut owners: List[u32] = List::with_capacity(2 + args.len())
+        match self.owners.owner(self.paths, trait_):
+            .Some(u) => owners.push(u)
+            .None => pass
+        match self.owners.owner_of_ty(self.paths, pool, self_ty):
+            .Some(u) => owners.push(u)
+            .None => pass
+        for a in args:
+            match self.owners.owner_of_ty(self.paths, pool, *a):
+                .Some(u) => owners.push(u)
+                .None => pass
+        owners.sort()
+        owners.dedup()
+        let mut refs: List[ImplRef] = []
+        match self.own:
+            .Some(t) =>
+                for row in t.candidates(trait_, k):
+                    refs.push(ImplRef { module: OWN_TABLE, row })
+            .None => pass
+        for unit in owners:
+            match self.units.get(&unit):
+                .Some(u) =>
+                    for row in u.table.candidates(trait_, k):
+                        refs.push(ImplRef { module: unit, row })
+                .None => pass
+        before := refs.len()
+        self.extra.unowned.candidates(self.maps, trait_, k, &mut refs)
+        if refs.len() > before:
+            seen.unowned = true
+        if open:
+            seen.dir = true
+            self.extra.directory.candidates(self.maps, trait_, k, &mut refs)
+        if refs.len() > 1:
+            refs.sort_by_key(fn(r): (position(r.module), r.row))
+            refs.dedup()
+        let mut met: Set[u32] = Set::new()
+        let mut out: List[Row] = []
+        for at in refs:
+            let .Some(table) = self.table(at.module) else:
+                continue
+            def := table.def[usize(at.row)]
+            if met.insert(def) && !self.hidden.hides(def):
+                out.push(Row { at, table })
+        out
+
+tests:
+    use pkg.types.context_map.context_maps
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, new_pool}
+
+    fn row(trait_: u32, def: u32, head_self: u32) -> ImplRow:
+        ImplRow {
+            trait_,
+            def,
+            n_params: 0,
+            head_self,
+            head_args: EMPTY_LIST,
+            head_outlives: false,
+            self_head_params: true,
+            plan: [],
+            assoc: [],
+            origin: .Written,
+            rank: 0,
+        }
+
+    it("reads the buckets a head key can match, in row order"):
+        let mut pool = new_pool()
+        p := pool.intern_ty(&.Param(90, 0))
+        pair := pool.list(&[u32(I32), u32(BOOL)])
+        tuple := pool.product(pair, NONE)
+        rest := pool.intern_ty(&.Adt(.Product(true), pair))
+        let mut t = impl_table()
+        t.push(&pool, row(1, 10, u32(STRING)))
+        t.push(&pool, row(1, 11, p))
+        t.push(&pool, row(1, 12, rest))
+        t.push(&pool, row(1, 13, tuple))
+        t.push(&pool, row(1, 14, u32(STRING)))
+        t.push(&pool, row(2, 15, u32(STRING)))
+        t.index()
+        assert_equal(t.candidates(1, head_key(&pool, u32(STRING))), [0u32, 1, 4])
+        assert_equal(t.candidates(1, head_key(&pool, tuple)), [1u32, 2, 3])
+        assert_equal(t.candidates(1, .Any), [0u32, 1, 2, 3, 4])
+        assert_equal(t.candidates(1, .Param), [1u32])
+        assert_equal(t.candidates(3, .Any), [])
+        let mut traits: List[u32] = []
+        t.traits_at(head_key(&pool, u32(STRING)), &mut traits)
+        assert_equal(traits, [1u32, 2, 1])
+        assert(!t.has_rows_at(.Fn) || t.has_rows_at(.Param))
+
+    it("merges units' unowned rows and finds a module's own impl once"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        tr := paths.item("app", "a", "Tr")
+        s := paths.item("app", "b", "S")
+        i1 := paths.item("app", "b", "impl1")
+        i2 := paths.item("app", "c", "impl2")
+        st := pool.intern_ty(&.Adt(.Declared(s), EMPTY_LIST))
+        let mut owners = owner_map()
+        owners.insert(paths.def_module(tr), 0)
+        owners.insert(paths.def_module(s), 1)
+        owners.insert(paths.def_module(i2), 2)
+        let mut b = impl_table()
+        b.push(&pool, row(tr, i1, st))
+        b.index()
+        let mut own = impl_table()
+        own.push(&pool, row(tr, i1, st))
+        own.index()
+        let mut c = impl_table()
+        c.push(&pool, row(tr, i2, u32(STRING)))
+        c.index()
+        ub := unit_impls(1, b, &pool, &paths, &owners)
+        uc := unit_impls(2, c, &pool, &paths, &owners)
+        assert(!ub.in_universe())
+        assert_equal(&uc.unowned, &[0u32])
+        let mut maps = context_maps()
+        let mut one = universe_impls()
+        one.add(&mut maps, 2, &uc)
+        extra := universe_impls().union(&mut maps, &one)
+        let mut units: Map[u32, UnitImpls] = {}
+        units[1] = ub
+        units[2] = uc
+        view := ImplView {
+            paths: box(paths),
+            owners,
+            own: .Some(box(own)),
+            units,
+            universe: 0,
+            maps: box(maps),
+            extra,
+            arity: fn(t: u32) -> usize: 0,
+            hidden: box(unseen()),
+            plans: fn(t: u32) -> List[MemberStep]?: .None
+        }
+        let mut seen = universe_reads()
+        found := view.candidates(&pool, tr, st, &[], false, &mut seen)
+        assert_equal(found.map(fn(r): r.at), [ImplRef { module: OWN_TABLE, row: 0 }])
+        assert(!seen.unowned && !seen.dir)
+        found2 := view.candidates(&pool, tr, u32(STRING), &[], true, &mut seen)
+        assert_equal(found2.map(fn(r): r.at), [ImplRef { module: 2, row: 0 }])
+        assert(seen.unowned && seen.dir)
+        assert(view.unowned_at(tr, .Prim(STRING)))
+        assert(!view.unowned_at(tr, .Fn))

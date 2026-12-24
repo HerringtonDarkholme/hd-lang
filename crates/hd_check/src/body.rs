@@ -745,12 +745,13 @@ pub(crate) struct Ck<'a, 'c> {
 }
 
 /// One recording body's sink ([`hd_types::replay`]): its name, its
-/// table's recorder, and the pools and tables its recording is written
+/// table's and its solver goals' recorders, and the pools and tables its recording is written
 /// with when the checker drops.
 #[cfg(feature = "testing")]
 pub(crate) struct ReplaySink<'c> {
     name: String,
     rec: std::rc::Rc<hd_types::replay::Recorder>,
+    goals: std::sync::Arc<std::sync::Mutex<hd_types::solve_replay::Recorder>>,
     global: &'c hd_types::InternPool,
     local: &'c hd_types::LocalPool,
     paths: &'c hd_intern::PathTable,
@@ -763,8 +764,14 @@ impl Drop for ReplaySink<'_> {
         let types = hd_types::Types::with_local(self.global, self.local);
         // A recording the tables cannot write is submitted empty, which
         // the replay reads as malformed and the harness reports.
-        let bytes = (self.rec.encode(types, self.paths, self.syms)).unwrap_or_default();
-        hd_types::replay::submit(std::mem::take(&mut self.name), bytes);
+        let unify = (self.rec.encode(types, self.paths, self.syms)).unwrap_or_default();
+        let goals = (self.goals.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let solve = (goals.encode(types, self.paths, self.syms)).unwrap_or_default();
+        hd_types::replay::submit(hd_types::replay::Recorded {
+            name: std::mem::take(&mut self.name),
+            unify,
+            solve,
+        });
     }
 }
 
@@ -1074,9 +1081,13 @@ pub(crate) fn new_ck<'a, 'c>(
     #[cfg(feature = "testing")]
     if let Some(rec) = ck.infer.recorder() {
         let name = format!("{} {kind:?}", cx.names.path(item));
+        let goals = std::sync::Arc::default();
+        ck.memo = BodyMemo::recording(&goals);
+        ck.advice_memo = BodyMemo::recording(&goals);
         ck.replay = Some(ReplaySink {
             name,
             rec,
+            goals,
             global: cx.names.pool,
             local,
             paths: cx.names.paths,
@@ -4641,8 +4652,8 @@ impl Ck<'_, '_> {
         let stretch = self.cx.locals.impl_stretch(at);
         if stretch != self.impl_stretch {
             self.impl_stretch = stretch;
-            self.memo = BodyMemo::default();
-            self.advice_memo = BodyMemo::default();
+            self.memo.reset();
+            self.advice_memo.reset();
         }
     }
 

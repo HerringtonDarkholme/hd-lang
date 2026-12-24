@@ -277,6 +277,13 @@ impl Fold:
                     done.push(pool.row(&RowData { keys, params: d.params }))
         done.pop()
 
+    ## A variable's number when placing, or a number's variable when
+    ## restoring; `.None` for one the goal does not have.
+    pub fn var(&self, v: u32) -> u32?:
+        match self.mode:
+            .Restore => self.vars.get(usize(v))
+            _ => self.index.get(&v).copied()
+
     # Numbers `v` if it has no number yet.
     fn number(&mut self, v: u32) -> void:
         if !self.index.contains_key(&v):

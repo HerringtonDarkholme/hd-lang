@@ -1,0 +1,337 @@
+## The elaborated parameter environment: a port of
+## `hd_types::solver::ParamEnv` (§2.3 of `crates/hd_types/DESIGN.md`).
+##
+## Clauses are kept as columns and added only through [`ParamEnv.push`],
+## which keeps two indexes: the clauses on each self type, and the clause
+## of each (self, trait, arguments) triple present. The clauses an
+## associated type's bounds give a projection
+## (`trait.assoc.bound-use`) are added on demand, once per projection a
+## body or header names; [`ParamEnv.elaborated`] records which.
+##
+## The environment's key names its clause list, as rustc interns a
+## `ParamEnv`: [`EnvKeys`] links each clause to the key of the clauses
+## before it, so equal lists get equal keys. A change drops the keys of
+## the prefixes it touched, and [`ParamEnv.renew_key`] links only the
+## clauses after the longest prefix still keyed.
+##
+## Cost: a push, a lookup and a duplicate check are one hash probe each;
+## a merge is linear in the two binding lists; a truncation is linear in
+## the clauses it drops; a renewal links each unkeyed clause once.
+use std.collections.Set
+
+use pkg.types.walk_memo.{WalkMemo, walk_memo}
+
+## The key of an environment with no clause: it names no parameter.
+pub let EMPTY_ENV: u32 = 0
+
+# An environment's last clause and the key of the clauses before it.
+@derive(Eq, Hash)
+struct EnvLink:
+    parent: u32
+    self_ty: u32
+    trait_: u32
+    args: u32
+    bindings: List[(u32, u32)]
+
+## The interned environment keys of a run (`GlobalMemo::envs`).
+pub struct EnvKeys:
+    links: Map[EnvLink, u32]
+    ## Clauses linked: the work, as `hd_types::work::env_links` counts it.
+    pub work: u64
+
+pub fn env_keys() -> EnvKeys:
+    EnvKeys { links: {}, work: 0 }
+
+impl EnvKeys:
+    # The key of `env`'s clauses `0..=i`, given the key of those before.
+    fn link(&mut self, parent: u32, env: &ParamEnv, i: usize) -> u32:
+        self.work += 1
+        link := EnvLink {
+            parent,
+            self_ty: env.clause_self[i],
+            trait_: env.clause_trait[i],
+            args: env.clause_args[i],
+            bindings: env.clause_bindings[i].clone(),
+        }
+        match self.links.get(&link):
+            .Some(k) => return *k
+            .None => pass
+        k := u32(self.links.len() + 1)
+        self.links[link] = k
+        k
+
+## What a waiting projection reads: a clause on a type and trait, with
+## its arguments or with any.
+@derive(Eq, Hash)
+pub struct Wait:
+    pub base: u32
+    pub trait_: u32
+    pub args: u32?
+
+## A clause's triple.
+@derive(Eq, Hash)
+struct Clause:
+    self_ty: u32
+    trait_: u32
+    args: u32
+
+pub struct ParamEnv:
+    # The key of each clause prefix the last renewal covered.
+    keys: List[u32]
+    ## The clauses, as columns.
+    pub clause_self: List[u32]
+    pub clause_trait: List[u32]
+    pub clause_args: List[u32]
+    pub clause_bindings: List[List[(u32, u32)]]
+    by_self: Map[u32, List[usize]]
+    first_trait: Map[(u32, u32), usize]
+    present: Map[Clause, usize]
+    # The projections whose bounds are elaborated, in order, each with the
+    # clause count once it was.
+    done: List[(u32, usize)]
+    done_set: Set[u32]
+    walk: WalkMemo[u32, Wait]
+    waits: Map[u32, Wait]
+    truncations: u64
+    merges: usize
+
+pub fn param_env() -> ParamEnv:
+    ParamEnv {
+        keys: [],
+        clause_self: [],
+        clause_trait: [],
+        clause_args: [],
+        clause_bindings: [],
+        by_self: {},
+        first_trait: {},
+        present: {},
+        done: [],
+        done_set: Set::new(),
+        walk: walk_memo(),
+        waits: {},
+        truncations: 0,
+        merges: 0,
+    }
+
+impl ParamEnv:
+    ## The number of truncations that dropped clauses so far: a reader's
+    ## index of the clauses is valid while it is unchanged, and covers a
+    ## prefix of each self type's list.
+    pub fn epoch(&self) -> u64:
+        self.truncations
+
+    ## A count that grows with every change [`ParamEnv.push`] makes: a
+    ## clause appended or a binding merged.
+    pub fn changes(&self) -> usize:
+        self.clause_self.len() + self.merges
+
+    ## How many clauses the environment holds.
+    pub fn len(&self) -> usize:
+        self.clause_self.len()
+
+    pub fn is_empty(&self) -> bool:
+        self.clause_self.is_empty()
+
+    ## Appends a clause unless the same self type, trait and arguments are
+    ## already present: whether the environment changed. A present clause
+    ## takes the bindings it lacks (`trait.binding.meaning`), as rustc
+    ## keeps a projection predicate beside its trait predicate; a binding
+    ## already present wins.
+    pub fn push(
+        &mut self,
+        self_ty: u32,
+        trait_: u32,
+        args: u32,
+        bindings: List[(u32, u32)],
+    ) -> bool:
+        i := self.clause_self.len()
+        clause := Clause { self_ty, trait_, args }
+        match self.present.get(&clause).copied():
+            .Some(c) =>
+                merged := merge_bindings(&mut self.clause_bindings[c], bindings)
+                if merged:
+                    self.merges += 1
+                    self.keys.truncate(c)
+                return merged
+            .None => pass
+        self.present[clause] = i
+        self.by_self.get_or_insert(self_ty, []).push(i)
+        if !self.first_trait.contains_key(&(self_ty, trait_)):
+            self.first_trait[(self_ty, trait_)] = i
+        self.clause_self.push(self_ty)
+        self.clause_trait.push(trait_)
+        self.clause_args.push(args)
+        self.clause_bindings.push(bindings)
+        self.wake(self_ty, trait_, args)
+        true
+
+    # The projections that wait on this clause are walked again.
+    fn wake(&mut self, base: u32, trait_: u32, args: u32) -> void:
+        self.walk.changed(Wait { base, trait_, args: .Some(args) })
+        self.walk.changed(Wait { base, trait_, args: .None })
+
+    ## The environment's key, if every clause is keyed: `.None` after a
+    ## change until [`ParamEnv.renew_key`].
+    pub fn key(&self) -> u32?:
+        if self.keys.len() != self.len():
+            return .None
+        .Some(self.keys.last().unwrap_or(EMPTY_ENV))
+
+    ## Keys the clauses added since the longest prefix still keyed.
+    pub fn renew_key(&mut self, envs: &mut EnvKeys) -> u32:
+        while self.keys.len() < self.len():
+            parent := self.keys.last().unwrap_or(EMPTY_ENV)
+            k := envs.link(parent, self, self.keys.len())
+            self.keys.push(k)
+        self.keys.last().unwrap_or(EMPTY_ENV)
+
+    ## Whether a clause on `self_ty`, `trait_` and `args` is present.
+    pub fn contains(&self, self_ty: u32, trait_: u32, args: u32) -> bool:
+        self.present.contains_key(&Clause { self_ty, trait_, args })
+
+    ## The indices of the clauses on `self_ty`, in order.
+    pub fn clauses_of(&self, self_ty: u32) -> (&List[usize])?:
+        self.by_self.get(&self_ty)
+
+    ## The first clause on this self type and trait, whatever its
+    ## arguments: one probe, as insertion and truncation keep the order.
+    pub fn first_clause(&self, self_ty: u32, trait_: u32) -> usize?:
+        self.first_trait.get(&(self_ty, trait_)).copied()
+
+    ## Drops the clauses from index `n` on, and the record of each
+    ## projection elaborated into them. A self type's clause indices
+    ## ascend, so the dropped ones are the tail of its list.
+    pub fn truncate(&mut self, n: usize) -> void:
+        if n < self.len():
+            self.truncations += 1
+        let k = n
+        while k < self.len():
+            s := self.clause_self[k]
+            t := self.clause_trait[k]
+            a := self.clause_args[k]
+            k += 1
+            self.wake(s, t, a)
+            _ := self.present.remove(&Clause { self_ty: s, trait_: t, args: a })
+            match self.first_trait.get(&(s, t)).copied():
+                .Some(i) if i >= n => _ := self.first_trait.remove(&(s, t))
+                _ => pass
+            let gone = false
+            match self.by_self.get_mut(&s):
+                .Some(list) =>
+                    _ := list.pop()
+                    gone = list.is_empty()
+                .None => pass
+            if gone:
+                _ := self.by_self.remove(&s)
+        self.clause_self.truncate(n)
+        self.clause_trait.truncate(n)
+        self.clause_args.truncate(n)
+        self.clause_bindings.truncate(n)
+        self.keys.truncate(n)
+        while true:
+            let .Some((p, end)) = self.done.last() else:
+                break
+            if end <= n:
+                break
+            _ := self.done.pop()
+            _ := self.done_set.remove(&p)
+            self.walk.forget(p)
+
+    ## Whether the bounds of projection `p` are already elaborated.
+    pub fn elaborated(&self, p: u32) -> bool:
+        self.done_set.contains(&p)
+
+    ## Records that the bounds of projection `p` are now elaborated.
+    pub fn mark_elaborated(&mut self, p: u32) -> void:
+        match self.waits.remove(&p):
+            .Some(base) => self.walk.unwatch(base, p)
+            .None => pass
+        if self.done_set.insert(p):
+            self.done.push((p, self.len()))
+
+    ## Starts a bounds walk only when its previous walk is not valid.
+    pub fn projection_scan_enter(&mut self, ty: u32) -> bool:
+        self.walk.enter(ty)
+
+    ## A subtype's bounds walk is a dependency of its containing type's.
+    pub fn projection_scan_child(&mut self, child: u32, parent: u32) -> void:
+        self.walk.link(child, parent)
+
+    ## Completes a bounds walk unless a child became stale during it.
+    pub fn projection_scan_done(&mut self, ty: u32) -> void:
+        self.walk.finish(ty)
+
+    ## A missing clause on `base` must wake this projection's bounds walk.
+    pub fn projection_scan_wait(&mut self, ty: u32, base: u32, trait_: u32, args: u32?) -> void:
+        key := Wait { base, trait_, args }
+        self.waits[ty] = key
+        self.walk.watch(key, ty)
+
+# Adds to `have` the bindings of `more` it lacks: whether it grew.
+fn merge_bindings(have: &mut List[(u32, u32)], more: List[(u32, u32)]) -> bool:
+    before := have.len()
+    let mut known: Set[u32] = Set::new()
+    if !more.is_empty():
+        for (a, _) in &*have:
+            _ := known.insert(a)
+    for (a, t) in more:
+        if !known.contains(&a):
+            have.push((a, t))
+    have.len() != before
+
+tests:
+    it("keys equal clause lists alike and links only what changed"):
+        let mut envs = env_keys()
+        let mut a = param_env()
+        assert_equal(a.renew_key(&mut envs), EMPTY_ENV)
+        for k in 0u32..100:
+            assert(a.push(k, 7, 0, []))
+            _ := a.renew_key(&mut envs)
+        assert_equal(envs.work, 100, reason="n added bounds cost n links")
+        let mut b = param_env()
+        for k in 0u32..100:
+            assert(b.push(k, 7, 0, []))
+        assert_equal(b.key(), .None)
+        assert_equal(b.renew_key(&mut envs), a.key().unwrap())
+        # A binding merged into clause 98 renews the last two keys.
+        assert(b.push(98, 7, 0, [(5, 6)]))
+        assert(!b.push(98, 7, 0, [(5, 9)]), reason="a binding present wins")
+        before := envs.work
+        assert(b.renew_key(&mut envs) != a.key().unwrap())
+        assert_equal(envs.work - before, 2)
+        assert_equal(b.changes(), 101)
+
+    it("truncates clauses, their indexes and the projections past the mark"):
+        let mut envs = env_keys()
+        let mut e = param_env()
+        assert(e.push(1, 2, 3, []))
+        first := e.renew_key(&mut envs)
+        e.mark_elaborated(50)
+        assert(e.push(1, 2, 4, []))
+        assert(e.push(9, 2, 4, []))
+        e.mark_elaborated(51)
+        assert_equal(e.clauses_of(1).unwrap(), &[0, 1])
+        assert_equal(e.first_clause(9, 2), .Some(2usize))
+        e.truncate(1)
+        assert_equal(e.epoch(), 1)
+        assert(e.elaborated(50))
+        assert(!e.elaborated(51))
+        assert_equal(e.clauses_of(1).unwrap(), &[0])
+        assert(e.clauses_of(9).is_none())
+        assert_equal(e.first_clause(9, 2), .None)
+        assert_equal(e.first_clause(1, 2), .Some(0usize))
+        assert(!e.contains(1, 2, 4))
+        assert_equal(e.key(), .Some(first))
+
+    it("walks a waiting projection again once its clause arrives"):
+        let mut e = param_env()
+        assert(e.projection_scan_enter(20))
+        assert(e.projection_scan_enter(10))
+        e.projection_scan_child(10, 20)
+        e.projection_scan_wait(10, 1, 2, .None)
+        e.projection_scan_done(10)
+        e.projection_scan_done(20)
+        assert(!e.projection_scan_enter(20))
+        assert(e.push(1, 2, 3, []))
+        assert(e.projection_scan_enter(20))
+        assert(e.projection_scan_enter(10))
