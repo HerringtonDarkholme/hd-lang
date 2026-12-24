@@ -33,7 +33,7 @@ use std.sync.AsyncMutex
 use std.ops.AsyncDisposable
 use std.iter.Iterable
 use std.num.Integer
-use std.rt.most_values
+use std.rt.{most_values}
 
 # std.io: `Read`, the trait of every byte source read in chunks, `Write`, the
 # trait of every byte sink, their error `IoError`, `Cursor`, the in-memory

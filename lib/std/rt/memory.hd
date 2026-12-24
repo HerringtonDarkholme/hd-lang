@@ -403,14 +403,15 @@ impl[T] Drop for Run[T]:
             _ := self.buffer.at(index).read()
             index += 1
 
-# The most bytes one room holds: its block's pages fit a 4 GiB heap, on
-# Wasm32 and, for now, on Wasm64 too.
-pub let ROOM_BYTES: u64 = 0xfffe0000
+## The most bytes one room holds: its block's pages fit a 4 GiB heap, on Wasm32 and, for now, on Wasm64 too. It is a function, as `word` is, so that no code reads a module binding for it.
+@inline(.Always)
+pub fn room_bytes() -> u64:
+    0xfffe0000
 
 ## The most values of `T` that one room, and so one `List[T]` or `Buffer[T]`, holds: a longer one stops with `heap-exhausted` when it grows. A check that a length fits a list compares with this, not with `usize`'s range.
 pub fn most_values[T]() -> u64:
     size := size_of::[T]()
-    if size == 0: u64(~usize(0)) else: ROOM_BYTES / u64(size)
+    if size == 0: u64(~usize(0)) else: room_bytes() / u64(size)
 
 # A new room for `capacity` values of `size` bytes. A zero-byte room is
 # its type alignment: non-null and aligned, with no allocation to free. Its
@@ -428,7 +429,7 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     bytes := u64(capacity) * u64(size)
     if bytes == 0:
         return alignment
-    if bytes > ROOM_BYTES:
+    if bytes > room_bytes():
         panic_with("heap-exhausted", "a buffer does not fit the heap")
     block := alloc(usize(bytes) + 8)
     store_u32(block, 1)

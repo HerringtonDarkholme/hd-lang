@@ -41,10 +41,9 @@ struct Config:
 >   %21 = Block - : never
 >   %22 = Scope %21 [] : never
 >   %23 = Block - : ()
->   %24 = Block - : ()
 >   %25 = Block - : ()
+>   %26 = Block - : ()
 >   %27 = Block - : ()
->   %28 = Block - : ()
 >   %29 = Block - : ()
 >   %30 = Block - : ()
 >   %31 = Block - : ()
@@ -58,22 +57,24 @@ struct Config:
 >   %39 = Block - : ()
 >   %40 = Block - : ()
 >   %41 = Block - : ()
->   %42 = Block - : usize
->   %43 = Scope %42 [] : usize
->   %44 = NewStruct [%43] : Ptr[string]
->   %45 = Read copy [$3] : usize
->   %46 = NewStruct [%44 %45] : Buffer[string]
->   %47 = Break L1 %46 : never
->   %48 = Block - : Buffer[string]
->   %49 = Scope %48 [] : Buffer[string]
->   %50 = NewStruct [%49 0:usize] : List[string]
->   %51 = Break L2 %50 : never
->   %52 = Block - : List[string]
->   %53 = Scope %52 [] : List[string]
->   %54 = Break L3 %53 : never
->   %55 = Block - : List[string]
->   %56 = Scope %55 [] : List[string]
->   %57 = Block %56 : List[string]
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Block - : usize
+>   %45 = Scope %44 [] : usize
+>   %46 = NewStruct [%45] : Ptr[string]
+>   %47 = Read copy [$3] : usize
+>   %48 = NewStruct [%46 %47] : Buffer[string]
+>   %49 = Break L1 %48 : never
+>   %50 = Block - : Buffer[string]
+>   %51 = Scope %50 [] : Buffer[string]
+>   %52 = NewStruct [%51 0:usize] : List[string]
+>   %53 = Break L2 %52 : never
+>   %54 = Block - : List[string]
+>   %55 = Scope %54 [] : List[string]
+>   %56 = Break L3 %55 : never
+>   %57 = Block - : List[string]
+>   %58 = Scope %57 [] : List[string]
+>   %59 = Block %58 : List[string]
 >   summary kept []
     name: string
 

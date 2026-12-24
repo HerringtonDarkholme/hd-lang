@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "hd:session:0/hd.session.f.39" (func $hd:session:0/hd.session.f.39 (param i32)))
   (import "fixture" "rt:frame_ensure" (func $rt:frame_ensure (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "hd:session:0/hd.session.f.108" (func $hd:session:0/hd.session.f.108 (param i32)))
+  (import "fixture" "hd:session:0/hd.session.f.107" (func $hd:session:0/hd.session.f.107 (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -100,11 +100,11 @@
           local.set $t4
         else
           global.get $session_data
-          i32.const 864
+          i32.const 848
           i32.add
           global.set $binding'1
           global.get $session_data
-          i32.const 888
+          i32.const 872
           i32.add
           global.set $binding'2
           i32.const 2048
@@ -112,7 +112,7 @@
           i32.const 2048
           global.set $binding.2'1
           global.get $session_data
-          i32.const 9088
+          i32.const 9072
           i32.add
           global.set $binding'3
           i32.const 26
@@ -120,7 +120,7 @@
           i32.const 26
           global.set $binding.2'2
           global.get $session_data
-          i32.const 9304
+          i32.const 9288
           i32.add
           global.set $binding'4
           i32.const 30
@@ -128,7 +128,7 @@
           i32.const 30
           global.set $binding.2'3
           global.get $session_data
-          i32.const 9552
+          i32.const 9536
           i32.add
           global.set $binding'5
           i32.const 21
@@ -136,7 +136,7 @@
           i32.const 21
           global.set $binding.2'4
           global.get $session_data
-          i32.const 9648
+          i32.const 9632
           i32.add
           global.set $binding'6
           i32.const 19
@@ -144,7 +144,7 @@
           i32.const 19
           global.set $binding.2'5
           global.get $session_data
-          i32.const 9736
+          i32.const 9720
           i32.add
           global.set $binding'7
           i32.const 26
@@ -187,7 +187,7 @@
             i32.const 0
             local.set $t5
             global.get $session_data
-            i32.const 9944
+            i32.const 9928
             i32.add
             i32.const 12
             local.set $t5
@@ -301,7 +301,7 @@
                   i32.const 0
                   i32.store $heap offset=16
                   local.get $provider0
-                  call $hd:session:0/hd.session.f.108
+                  call $hd:session:0/hd.session.f.107
                 end
               end
               i32.const 0
@@ -326,13 +326,13 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider0
-              call $hd:session:0/hd.session.f.108
+              call $hd:session:0/hd.session.f.107
             end
             i32.const 0
             local.set $t4
             local.get $t1
             i32.load $heap offset=8
-            call $hd:session:0/hd.session.f.108
+            call $hd:session:0/hd.session.f.107
             i32.const 0
             local.set $t5
             local.get $t1
@@ -349,7 +349,7 @@
           end
           local.get $t1
           i32.load $heap offset=8
-          call $hd:session:0/hd.session.f.108
+          call $hd:session:0/hd.session.f.107
           i32.const 0
           local.set $t5
           local.get $t1

@@ -54,7 +54,7 @@ use std.rt.{map_hash_seed}
 use std.rt.{Drop, unique}
 use std.rt.{panic_with}
 use std.rt.{hash_key}
-use std.rt.{Buffer, ROOM_BYTES, copy_bytes, fill, load_u32, load_u64, size_of, store_u8, store_u32}
+use std.rt.{Buffer, copy_bytes, fill, load_u32, load_u64, room_bytes, size_of, store_u8, store_u32}
 
 enum MapSlot[K < Eq & Hash, V]:
     Deleted
@@ -137,8 +137,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
         entries := u64(room)
         slot_bytes := u64(size_of::[MapSlot[K, V]]())
         if (
-            entries > ROOM_BYTES
-            || (entries + (entries * 10 + slot_bytes - 1) / slot_bytes) * slot_bytes > ROOM_BYTES
+            entries > room_bytes()
+            || (entries + (entries * 10 + slot_bytes - 1) / slot_bytes) * slot_bytes > room_bytes()
         ):
             panic_with("heap-exhausted", "map capacity does not fit the heap")
         Map::[K, V].allocate_seeded(room, seed)

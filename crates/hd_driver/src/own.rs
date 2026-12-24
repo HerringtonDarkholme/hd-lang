@@ -6841,16 +6841,16 @@ impl CleanupEnv for Env<'_> {
 #[cfg(test)]
 mod room_bytes_tests {
     /// The range proofs bound a list's length by [`hd_wasm::ROOM_BYTES`];
-    /// std's `ROOM_BYTES`, which `room` compares with, is what enforces it.
+    /// std's `room_bytes`, which `room` compares with, is what enforces it.
     /// A change to either side alone fails here, rather than leave a proof
     /// that removes a check which can fire.
     #[test]
     fn room_bytes_match_std() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/memory.hd");
         let text = std::fs::read_to_string(path).expect("std's memory module");
-        let limits: Vec<u64> = text
-            .lines()
-            .filter_map(|l| l.strip_prefix("pub let ROOM_BYTES: u64 = 0x"))
+        let limit = text.find("pub fn room_bytes(").expect("its limit");
+        let limits: Vec<u64> = (text[limit..].lines().skip(1).take(1))
+            .filter_map(|l| l.trim().strip_prefix("0x"))
             .map(|hex| u64::from_str_radix(hex, 16).expect("a hexadecimal byte limit"))
             .collect();
         assert_eq!(limits, [hd_wasm::ROOM_BYTES], "std's room limit");
@@ -6864,8 +6864,8 @@ mod room_bytes_tests {
             .collect();
         assert_eq!(
             tests,
-            ["ROOM_BYTES:"],
-            "`room` must refuse more than ROOM_BYTES bytes, in one test"
+            ["room_bytes():"],
+            "`room` must refuse more than room_bytes() bytes, in one test"
         );
     }
 
