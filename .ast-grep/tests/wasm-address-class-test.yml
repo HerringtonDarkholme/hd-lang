@@ -1,0 +1,24 @@
+id: wasm-address-class
+valid:
+  - |
+    fn emit(f: &mut Func, text: &str) { f.addr_len(text.len()); f.addr_const(u64::from(size)); }
+  - |
+    fn class(vs: &[Val], t: WasmTarget) -> bool { vs == [Val::pointer(t)] }
+  - |
+    fn emit(f: &mut Func) { f.u32(7); f.i32(-1); }
+  - |
+    #[cfg(test)]
+    mod tests { fn emit(f: &mut Func) { f.u32(u32::try_from(n).expect("n")); } }
+invalid:
+  - |
+    fn emit(f: &mut Func, label: &str) { f.u32(u32::try_from(label.len()).expect("label")); }
+  - |
+    fn emit(f: &mut Func, n: usize) { f.i32(i32::try_from(n).expect("n")); }
+  - |
+    fn emit(f: &mut Func, size: usize) { f.u32(size as u32); }
+  - |
+    fn emit(f: &mut Func, size: usize) { f.i32(size as i32); }
+  - |
+    fn single(vs: Vec<Val>) -> bool { vs == [Val::I32] }
+  - |
+    fn single(vs: Vec<crate::Val>) -> bool { vs == [crate::Val::I32] }

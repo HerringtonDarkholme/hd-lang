@@ -1,4 +1,5 @@
 # test: integer limits remain callable as generic function values
+# fixture-target: wasm32
 # Spec 09 Numeric Traits: trait.num.integer.min-value, trait.num.integer.max-value.
 
 use std.num.Integer

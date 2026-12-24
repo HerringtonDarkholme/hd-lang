@@ -488,7 +488,7 @@ fn body_func<'i>(
     em.results.clone_from(&results);
     let mut fres = results.clone();
     if suspending {
-        fres.push(Val::I32);
+        fres.push(em.m.ptr());
     }
     em.frame_index.clear();
     em.frame_of.clear();
@@ -567,7 +567,7 @@ fn body_func<'i>(
         // context, which holds the closure's own.
         let provs = em.providers.iter().map(|p| p.1[0]).chain(ctx).collect();
         // A frame its slots made, still this invocation's (#1707).
-        let own = (em.susp_slots != 0).then(|| em.f.local(em.m.ptr()));
+        let own = (em.susp_slots != 0).then(|| em.f.local(Val::I32));
         em.susp = Some(susp::Susp {
             key,
             pc,
@@ -591,7 +591,7 @@ fn body_func<'i>(
     if let Some(ci) = closure {
         if suspending {
             em.f.get(susp::FRAME);
-            em.f.op(Instruction::I32Eqz);
+            em.f.addr(Instruction::I32Eqz);
             em.f.op(Instruction::If(BlockType::Empty));
         }
         em.load_captures(ci, u32::from(suspending))?;
@@ -618,6 +618,7 @@ fn body_func<'i>(
     // frame; only a fresh start takes its parameters' counts.
     if suspending {
         em.f.get(susp::FRAME);
+        em.f.addr_nonzero();
         em.f.op(Instruction::If(BlockType::Empty));
         em.f.push(crate::module::Ins::LoadAll);
         em.f.get(susp::FRAME);
@@ -965,7 +966,7 @@ impl OnceCell<'_> {
         if let Some(label) = self.fact {
             let at = em.m.static_bytes(label.as_bytes(), 1);
             em.f.static_addr(at);
-            em.f.u32(u32::try_from(label.len()).expect("fact label"));
+            em.f.addr_len(label.len());
             em.f.helper(Helper::ToBuf);
             em.f.call(Self::fact_import());
             em.f.global_get(flag);
@@ -3760,13 +3761,13 @@ impl Em<'_, '_, '_> {
         self.f.origin_at = origin;
         let complete = self.input.ready.contains(&target.key);
         if !complete {
-            self.f.i32(0);
+            self.f.addr_const(0);
         }
         self.push_cold_args(i, args, target.item, target.args, None)?;
         let context = self.push_call_providers(i, target.item, target.args)?;
         self.f.call(Sym::Part(target.key, Part::Body));
         if complete {
-            self.f.i32(0);
+            self.f.addr_const(0);
         }
         self.f.set(frame);
         for value in values.iter().rev() {
@@ -3907,7 +3908,7 @@ impl Em<'_, '_, '_> {
             self.comp(recv, 1)?;
         }
         for at in steps {
-            self.f.op(Instruction::I32Load(mem(HEAP, u64::from(at), 2)));
+            self.f.vtable_step(at);
         }
         self.f.op(Instruction::I32Load(mem(
             HEAP,
@@ -4330,7 +4331,7 @@ impl Em<'_, '_, '_> {
             // word at the address, a thread block's state word or an
             // `AsyncMutex` waiter's, to change from `seen`.
             "task_thread_frame" => {
-                self.f.i32(0);
+                self.f.addr_const(0);
                 self.push(args[0])?;
                 self.push(args[1])?;
                 self.f.helper(crate::task::thread_watch());
@@ -4342,7 +4343,7 @@ impl Em<'_, '_, '_> {
                 let answer = self.susp_inner(self.ty_of(i));
                 let bytes = self.ty_of(args[0]);
                 let leaf = crate::boundary::step_leaf(self.input, self.m, bytes, answer)?;
-                self.f.i32(0);
+                self.f.addr_const(0);
                 // A Drop value moves into the leaf (`boundary::step_leaf`).
                 if crate::layout::holds_drop(self.pool(), self.env(), bytes) {
                     let src = self.consumed(args[0])?;
@@ -4411,7 +4412,7 @@ impl Em<'_, '_, '_> {
             // wait on with no wake: the driver polls again.
             "task_abandon" => {
                 self.f.helper(Helper::CancellationRoot);
-                let [s, before] = self.f.locals([Val::I32, Val::I32]);
+                let [s, before] = self.f.locals([self.f.ptr(), Val::I32]);
                 self.comp(args[0], 0)?;
                 self.f.set(s);
                 self.f.get(s);
@@ -4423,7 +4424,7 @@ impl Em<'_, '_, '_> {
                 self.f.get(s);
                 self.f
                     .op(Instruction::I32Load(mem(HEAP, crate::task::F_CANCEL, 2)));
-                self.f.call_indirect(vec![Val::I32], vec![]);
+                self.f.call_indirect(vec![self.f.ptr()], vec![]);
                 crate::task::abandon_by(&mut self.f, -1);
                 self.f.get(s);
                 self.f
@@ -4465,7 +4466,7 @@ impl Em<'_, '_, '_> {
                 self.f.call(out.clone());
                 let nl = self.m.static_bytes(b"\n", 1);
                 self.f.static_addr(nl);
-                self.f.i32(1);
+                self.f.addr_const(1);
                 self.f.helper(Helper::ToBuf);
                 self.f.call(out);
                 Ok(())
@@ -4805,7 +4806,8 @@ impl Em<'_, '_, '_> {
         if fused.is_none() {
             self.f.helper(Helper::ForbidCheck);
         }
-        let [frame, ready, flags, seen] = self.f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
+        let [frame, ready, flags, seen] =
+            self.f.locals([self.f.ptr(), Val::I32, Val::I32, Val::I32]);
         let tmp: Vec<u32> = match &fused {
             Some(driven) => driven.values.clone(),
             None => result.iter().map(|v| self.f.local(*v)).collect(),
@@ -4826,7 +4828,8 @@ impl Em<'_, '_, '_> {
             em.f.get(frame);
             em.f.get(frame);
             em.f.op(Instruction::I32Load(mem(HEAP, crate::task::F_POLL, 2)));
-            em.f.call_indirect(vec![Val::I32], [vec![Val::I32], result.clone()].concat());
+            let p = em.f.ptr();
+            em.f.call_indirect(vec![p], [vec![Val::I32], result.clone()].concat());
             for l in tmp.iter().rev() {
                 em.f.set(*l);
             }
@@ -4834,7 +4837,7 @@ impl Em<'_, '_, '_> {
         };
         if fused.is_some() {
             self.f.get(frame);
-            self.f.op(Instruction::I32Eqz);
+            self.f.addr(Instruction::I32Eqz);
             self.f.set(ready);
         }
         self.f.op(Instruction::Block(BlockType::Empty));
@@ -4913,13 +4916,13 @@ impl Em<'_, '_, '_> {
         if let Some(buffer) = fused.and_then(|driven| driven.buffer) {
             self.f.get(frame);
             self.f.get(buffer);
-            self.f.op(Instruction::I32Eq);
+            self.f.addr(Instruction::I32Eq);
             self.f.op(Instruction::If(BlockType::Empty));
             let drop = self.f.local(Val::I32);
             self.f.get(frame);
             self.f.op(Instruction::I32Load(mem(
                 HEAP,
-                crate::task::BORROWED_DROP,
+                crate::task::borrowed_drop(self.f.target),
                 2,
             )));
             self.f.op(Instruction::LocalTee(drop));
@@ -4932,12 +4935,13 @@ impl Em<'_, '_, '_> {
             self.f.i32(-1);
             self.f.op(Instruction::I32Store(mem(
                 HEAP,
-                crate::task::BORROWED_DROP,
+                crate::task::borrowed_drop(self.f.target),
                 2,
             )));
             self.f.get(frame);
             self.f.get(drop);
-            self.f.call_indirect(vec![Val::I32], vec![]);
+            let p = self.f.ptr();
+            self.f.call_indirect(vec![p], vec![]);
             self.f.op(Instruction::End);
             self.f.op(Instruction::End);
         }
@@ -6039,6 +6043,8 @@ impl Em<'_, '_, '_> {
         }
         self.f.set(base);
         self.comp(ops[1], 0)?;
+        // ruled out: the exponent's own value class, not an address test.
+        // ast-grep-ignore: wasm-address-class
         if self.vals(self.ty_of(ops[1]))? == [Val::I32] {
             self.f.op(I::I64ExtendI32U);
         }

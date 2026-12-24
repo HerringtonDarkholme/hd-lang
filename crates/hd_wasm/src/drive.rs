@@ -347,12 +347,15 @@ pub fn vtable(
 fn slot(input: &Input<'_>, method: DefId, cold: &Helper, blocking: bool) -> StageResult<Sym> {
     let (pool, env) = (input.pool, input.env);
     let (ptys, ret) = crate::boundary::signature(pool, env, method, None);
-    let mut params = vec![Val::I32];
+    // The receiver's data, the context and the blocking buffer are
+    // addresses; the frame result too.
+    let ptr = Val::pointer(pool.target());
+    let mut params = vec![ptr];
     for p in ptys {
         params.extend(crate::layout::vals(pool, env, p)?);
     }
     if crate::emit::slot_ctx(pool, env, method) {
-        params.push(Val::I32);
+        params.push(ptr);
     }
     let results = crate::layout::vals(pool, env, ret)?;
     Ok(Sym::Helper(match cold {
@@ -374,11 +377,11 @@ fn slot(input: &Input<'_>, method: DefId, cold: &Helper, blocking: bool) -> Stag
         },
         Helper::DynTrap { .. } => Helper::DynTrap {
             params: if blocking {
-                [params, vec![Val::I32]].concat()
+                [params, vec![ptr]].concat()
             } else {
                 params
             },
-            results: [vec![Val::I32], results].concat(),
+            results: [vec![ptr], results].concat(),
         },
         other => {
             let mut cold = other.clone();

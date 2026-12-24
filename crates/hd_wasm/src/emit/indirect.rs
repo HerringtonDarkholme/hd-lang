@@ -938,7 +938,7 @@ impl Em<'_, '_, '_> {
     fn copy_in(&mut self, base: u32, off: u32, at: u32, from: u32, size: u32) {
         address(&mut self.f, base, off);
         address(&mut self.f, at, from);
-        self.f.op(I::I32Const(size.cast_signed()));
+        self.f.addr_const(u64::from(size));
         self.f.push(crate::bulk::copy(HEAP, HEAP));
     }
 

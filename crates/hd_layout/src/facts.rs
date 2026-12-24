@@ -30,7 +30,7 @@ pub fn counted_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
 /// Whether the value's representation is one counted address at word zero.
 #[must_use]
 pub fn single_counted_address_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
-    crate::vals(pool, env, ty).is_ok_and(|vs| vs == [crate::Val::I32])
+    crate::vals(pool, env, ty).is_ok_and(|vs| vs == [crate::Val::pointer(pool.target())])
         && crate::one_ref_first(pool, env, ty)
 }
 

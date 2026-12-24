@@ -253,6 +253,8 @@ impl Em<'_, '_, '_> {
             provs.push(self.call_provider(i, *k)?);
         }
         let c = self.f.local(self.f.ptr());
+        // ruled out: a key count, `rt:ctx_new`'s `i32` parameter.
+        // ast-grep-ignore: wasm-address-class
         self.f.u32(u32::try_from(keys.len()).expect("keys"));
         match base {
             Some(b) => self.f.get(b),
@@ -436,6 +438,8 @@ impl Em<'_, '_, '_> {
             provs.push((ls, take));
         }
         let c = self.f.local(self.f.ptr());
+        // ruled out: a key count, `rt:ctx_new`'s `i32` parameter.
+        // ast-grep-ignore: wasm-address-class
         self.f.u32(u32::try_from(keys.len()).expect("keys"));
         self.f.addr_const(0);
         self.f.helper(Helper::CtxNew);

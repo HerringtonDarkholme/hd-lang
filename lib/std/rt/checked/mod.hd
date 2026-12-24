@@ -95,7 +95,8 @@ fn notify(block: usize, count: usize, event: usize) -> void:
 # Executed sole-owner tests, separate from a release's last-owner branch.
 let uniqueness_tests: u64 = 0
 
-pub fn observe_unique(count: usize) -> usize:
+# The count word: 32 bits on every target.
+pub fn observe_unique(count: u32) -> u32:
     uniqueness_tests = uniqueness_tests + 1
     count
 

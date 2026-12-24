@@ -131,7 +131,7 @@ impl EngineTarget {
     pub const ALL: [Self; 3] = [Self::V8, Self::Wasmtime, Self::Browser];
 }
 
-/// The Wasm target a build emits (`types.usize.targets`, `cli.target.*`):
+/// The Wasm target a build emits (`types.usize.targets`):
 /// the address width of the heap, which is the width of `usize`. It is
 /// the one data-layout parameter of a build, as rustc's
 /// `TargetDataLayout::pointer_size` and LLVM's `DataLayout` pointer size
@@ -151,8 +151,8 @@ impl WasmTarget {
     /// Both targets, for tables that must cover them all.
     pub const ALL: [Self; 2] = [Self::Wasm32, Self::Wasm64];
 
-    /// The target's name on the command line and in `hd.toml`
-    /// (`cli.target.flag.commands`), and in the toolchain key.
+    /// The target's name, as `types.usize.targets` spells it, and in the
+    /// toolchain key.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -161,8 +161,7 @@ impl WasmTarget {
         }
     }
 
-    /// The target `name` names, or `None` for any other text
-    /// (`cli.target.unknown`).
+    /// The target `name` names, or `None` for any other text.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.name() == name)

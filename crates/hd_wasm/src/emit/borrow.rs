@@ -805,7 +805,7 @@ impl Em<'_, '_, '_> {
                 self.loan_end(i);
                 self.f.global_get(Global::LoanResult);
                 self.f.set(slot);
-                self.f.u32(0);
+                self.f.addr_const(0);
                 self.f.global_set(Global::LoanResult);
             }
             return;

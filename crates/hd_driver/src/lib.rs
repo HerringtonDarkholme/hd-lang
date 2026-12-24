@@ -2399,8 +2399,8 @@ pub enum CheckOutput {
 /// The packages around a build's root package.
 #[derive(Default)]
 pub struct Packages<'a> {
-    /// The Wasm target the build is for (`types.usize.targets`,
-    /// `cli.target.select`): the width of `usize` and of an address. The
+    /// The Wasm target the build is for (`types.usize.targets`):
+    /// the width of `usize` and of an address. The
     /// run's type pool carries it to every stage, and its name is in the
     /// toolchain key. The default is Wasm32.
     pub wasm_target: WasmTarget,

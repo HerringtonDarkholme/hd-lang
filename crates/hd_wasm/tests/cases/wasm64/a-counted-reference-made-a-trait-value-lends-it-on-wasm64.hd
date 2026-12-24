@@ -1,0 +1,17 @@
+# @dump: own
+# @target: wasm64
+# expected: the trait value made of a `*Email` lends the box (`LoanEnd`),
+# as on Wasm32: one counted address is the data itself whatever its class.
+# It was dropped on Wasm64, which freed the box under the list (#3385).
+trait Channel:
+    fn send(&self, message: string) -> string
+
+struct Email:
+    address: string
+
+impl Channel for Email:
+    fn send(&self, message: string) -> string:
+        message
+
+pub fn main() -> void:
+    let all: List[*dyn Channel] = [box(Email { address: "a" })]

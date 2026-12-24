@@ -290,7 +290,7 @@ fn every_runtime_helper_validates() {
         method: "wait".into(),
         args: vec![
             hd_wasm::testing::task::HostArg::Scalar(Val::I32),
-            hd_wasm::testing::task::HostArg::Buf(LTy::Str),
+            hd_wasm::testing::task::HostArg::Buf(LTy::Str(hd_wasm::testing::module::Val::I32)),
         ],
         area: Elem {
             size: 12,
@@ -400,7 +400,7 @@ fn every_boundary_type() -> LTy {
         ),
         variants: vec![
             vec![],
-            vec![LTy::Str],
+            vec![LTy::Str(hd_wasm::testing::module::Val::I32)],
             vec![LTy::Int {
                 bits: 64,
                 signed: true,
@@ -423,7 +423,7 @@ fn every_boundary_type() -> LTy {
         },
         LTy::F32,
         LTy::F64,
-        LTy::Str,
+        LTy::Str(hd_wasm::testing::module::Val::I32),
         opt,
     ])
 }
@@ -1639,6 +1639,7 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
         method: "open".into(),
         args: vec![HostArg::Scalar(Val::I32)],
         result: hd_wasm::testing::boundary::CallRes::Handle(hd_wasm::testing::boundary::LHandle {
+            ptr: hd_wasm::testing::module::Val::I32,
             vtable: 0,
             wrap: Hash128(9),
             release: None,

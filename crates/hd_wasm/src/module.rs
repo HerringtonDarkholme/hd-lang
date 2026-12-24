@@ -1816,6 +1816,14 @@ impl Func {
         }
     }
 
+    /// An `i64` byte count on the stack as the address class: wrapped on
+    /// Wasm32, where the caller checked it fits, kept on Wasm64.
+    pub fn addr_from_i64(&mut self) {
+        if self.target == hd_base::WasmTarget::Wasm32 {
+            self.op(Instruction::I32WrapI64);
+        }
+    }
+
     /// An address or a length: the bits of `v` as an `i32` immediate.
     pub fn u32(&mut self, v: u32) {
         self.op(Instruction::I32Const(v.cast_signed()));
@@ -1848,10 +1856,14 @@ impl Func {
     /// Emits `while x != 0 { body }` over the `i32` local `x`, under the
     /// same conditions on `body` as [`Func::while_lt`].
     pub fn while_nonzero(&mut self, x: u32, body: impl FnOnce(&mut Self)) {
+        let eqz = match self.local_val(x) {
+            Val::I64 => Instruction::I64Eqz,
+            _ => Instruction::I32Eqz,
+        };
         self.loop_until(
             |f| {
                 f.get(x);
-                f.op(Instruction::I32Eqz);
+                f.op(eqz);
             },
             body,
         );

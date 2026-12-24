@@ -1,4 +1,5 @@
 # test: swap_bytes, reverse_bits and the byte conversions read the two's-complement form of every width
+# fixture-target: wasm32
 # Spec std/num Byte And Bit Order: std-num.order.swap-bytes, std-num.order.reverse-bits, std-num.order.to-le-bytes, std-num.order.to-be-bytes, std-num.order.from-le-bytes, std-num.order.from-be-bytes, std-num.order.widths, std-num.order.length, std-num.order.signed, std-num.order.round-trip, std-num.order.no-panic.
 fn length_prefix(length: u32) -> List[u8]:
     length.to_be_bytes()

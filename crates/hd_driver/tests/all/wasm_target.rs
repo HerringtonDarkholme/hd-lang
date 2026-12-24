@@ -110,9 +110,17 @@ fn wasm64_errors(name: &str, src: &str, level: hd_driver::OptLevel, goal: &Goal)
     sources.insert("main.hd", src);
     let store = crate::warm_store();
     let host = hd_testkit::serial_host(&sources, &store);
+    // A fixture's runtime profile, as the conformance runner passes it.
+    let profile = src
+        .lines()
+        .find_map(|l| l.strip_prefix("# fixture-runtime-profile:"))
+        .and_then(|name| hd_testkit::profile_traits(name.trim(), "app.main"));
     let packages = Packages {
         wasm_target: WasmTarget::Wasm64,
         level,
+        profile,
+        // `HD_WASM64_CHECKED=1` builds with the checked runtime.
+        checked: std::env::var("HD_WASM64_CHECKED").is_ok_and(|v| v == "1"),
         ..Packages::default()
     };
     let mut out = build_packages(&host, "app", &packages, goal);
@@ -167,6 +175,24 @@ fn the_wasm64_fixtures_test_programs_validate() {
         "lang/types/primitive-types/usize-width-wasm64.hd",
         "lang/types/numeric-conversions/usize-width-u64.hd",
         "std/num/integer-parsing/num-parse-usize-wasm64.hd",
+        // Suspension: frames, wakers, a race, a shielded host drive, a
+        // property test's prop_case; and a supertrait's vtable step.
+        "lang/types/numeric-conversions/integer-display-every-width.hd",
+        "lang/control-flow/using-bindings/using-race-loser-disposes.hd",
+        "lang/control-flow/using-bindings/host-drive-slot-shielded-await.hd",
+        "lang/control-flow/using-bindings/using-trait-value-dispose-waits.hd",
+        "std/text/more-string-methods/a-supertrait-bound-at-a-trait-value-reads-the-parent-vtable.hd",
+        // A returned loan's reset, a large value's copy length, a cold
+        // frame's held referent and its null frame argument, a niche
+        // switch on an address, `abandon`, a fact's label and a line end.
+        "lang/references/local-references/through-pointer/alias-write-under-returned-loan.hd",
+        "lang/references/identity/constant-size-reference-allocation.hd",
+        "lang/references/conversions/cold-frame-keeps-conditional-reference-objects.hd",
+        "lang/references/writing-through-a-reference/suspension-writes-through-two-references.hd",
+        "lang/references/moves/a-part-moves-while-another-part-is-read-on.hd",
+        "lang/references/dependent-results/conflicts-through-aliases/alias-write-after-abandoned-call-result-loan-passes.hd",
+        "lang/annotations/typed-derivation/facts/structure-facts-arrive-in-source-order-per-derivation.hd",
+        "lang/expressions/primary-expressions/write-line-suspending-call-argument.hd",
     ];
     paths.extend(extra.split(',').filter(|p| !p.is_empty()));
     for path in paths {

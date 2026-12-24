@@ -54,6 +54,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn release_frame_referent(&mut self, held: u32, conditional: bool) {
         if conditional {
             self.f.get(held);
+            self.f.addr_nonzero();
             self.f.op(I::If(BlockType::Empty));
         }
         self.f.get(held);

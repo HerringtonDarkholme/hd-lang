@@ -47,8 +47,9 @@ pub enum LTy {
     /// Raw IEEE 754 little-endian bytes.
     F32,
     F64,
-    /// A string `(address, length)`: its length, then its bytes.
-    Str,
+    /// A string `(address, length)`, both of the address class: its
+    /// length, then its bytes.
+    Str(Val),
     /// A struct or a tuple, inline: its fields in order, whose values
     /// follow one another.
     Record(Vec<LTy>),
@@ -176,6 +177,8 @@ pub struct LFill {
 /// Only an object that can be on a cycle (`cycle::holding`) is marked.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LObject {
+    /// The address class of the reference.
+    pub ptr: Val,
     /// The referent's layout in the object and the object's release
     /// glue: its counted references, and whether it takes part in cycle
     /// collection. No std type with a `Drop` hook crosses into hd (none
@@ -253,6 +256,8 @@ pub struct LEnum {
 /// a trait value reference (`std-net.handles.ref`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LHandle {
+    /// The address class of the trait value's two words.
+    pub ptr: Val,
     pub vtable: usize,
     pub wrap: Hash128,
     /// Package handles release the JS registry record on the last HD count.
@@ -289,7 +294,7 @@ impl LTy {
             count += match ty {
                 LTy::Void | LTy::Never(_) => 0,
                 LTy::Int { .. } | LTy::Char | LTy::F32 | LTy::F64 | LTy::Object(_) => 1,
-                LTy::Str | LTy::Handle(_) => 2,
+                LTy::Str(_) | LTy::Handle(_) => 2,
                 LTy::Seq(q) => q.held.vals.len(),
                 LTy::Table(t) => t.held.vals.len(),
                 LTy::Record(fields) => {
@@ -313,8 +318,9 @@ impl LTy {
             LTy::Char => vec![Val::I32],
             LTy::F32 => vec![Val::F32],
             LTy::F64 => vec![Val::F64],
-            LTy::Str | LTy::Handle(_) => vec![Val::I32, Val::I32],
-            LTy::Object(_) => vec![Val::I32],
+            LTy::Str(p) => vec![*p, *p],
+            LTy::Handle(h) => vec![h.ptr, h.ptr],
+            LTy::Object(o) => vec![o.ptr],
             LTy::Record(fields) => fields.iter().flat_map(LTy::vals).collect(),
             LTy::Enum(e) => e.layout.mem.vals(),
             LTy::Codec(c) => c.vals.clone(),
@@ -363,7 +369,7 @@ impl LTy {
                 | LTy::Char
                 | LTy::F32
                 | LTy::F64
-                | LTy::Str
+                | LTy::Str(_)
                 | LTy::Codec(_) => {}
             }
         }
@@ -460,7 +466,7 @@ fn of_at(
             Prim::U64 => int(64, false),
             Prim::Bool => int(1, false),
             Prim::Char => LTy::Char,
-            Prim::String => LTy::Str,
+            Prim::String => LTy::Str(Val::pointer(pool.target())),
         },
         // A rest element is one more member, its `List[T]`
         // (`types.tuple.rest.list`).
@@ -613,6 +619,7 @@ fn handle_of(
         HandleHost::Profile(_) | HandleHost::Abi(_) => None,
     };
     Ok(LHandle {
+        ptr: Val::pointer(input.pool.target()),
         vtable: handle_vtable(input, m, def, host)?,
         wrap,
         release,
@@ -643,6 +650,7 @@ fn object_of(
     };
     let ty = of_at(input, m, target, path, at)?;
     Ok(LTy::Object(Box::new(LObject {
+        ptr: Val::pointer(pool.target()),
         elem,
         recursive: crate::cycle::recursive_object(pool, env, target),
         tracked,
@@ -2222,12 +2230,23 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             });
             f.bump(0, n);
         }
-        LTy::Str => {
+        LTy::Str(_) => {
             put(f, 0, |f| {
                 f.get(2);
-                f.op(I::I64ExtendI32U);
+                f.addr_to_i64();
             });
-            copy(f, 0, 2, true, |f| f.get(1));
+            // The exchange buffer is a 32-bit memory: a length that
+            // crosses it is an `i32`.
+            let n = if f.target == hd_base::WasmTarget::Wasm32 {
+                2
+            } else {
+                let n = f.local(Val::I32);
+                f.get(2);
+                f.narrow_addr();
+                f.set(n);
+                n
+            };
+            copy(f, 0, n, true, |f| f.get(1));
         }
         LTy::Record(fields) => {
             let mut params = 1..;
@@ -2279,21 +2298,21 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             }
         }
         LTy::Codec(c) => {
-            let text = [f.local(Val::I32), f.local(Val::I32)];
-            let [base, at] = f.locals([Val::I32, Val::I32]);
+            let p = f.ptr();
+            let text = [f.local(p), f.local(p)];
+            let [base, at] = f.locals([p, p]);
             f.get(base);
             f.op(I::I64Const(0));
             f.op(I::I64Store(mem(HEAP, 0, 3)));
             f.get(base);
-            f.u32(crate::module::HEADER);
-            f.op(I::I32Add);
+            f.addr_add(crate::module::HEADER);
             f.set(at);
             f.store_locals(at, &c.leaves, 1..);
             f.get(at);
             f.call(Sym::Inst(c.codec));
             f.set(text[1]);
             f.set(text[0]);
-            enc_call(f, 0, &LTy::Str, |f| {
+            enc_call(f, 0, &LTy::Str(p), |f| {
                 f.get(text[0]);
                 f.get(text[1]);
             });
@@ -2306,11 +2325,11 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
         }
         LTy::Object(o) => {
             // The count word, marked while the object is on the path.
-            let count = f.local(Val::I32);
+            let count = f.local(o.ptr);
             if o.tracked {
                 f.get(1);
-                f.u32(crate::module::HEADER);
-                f.op(I::I32Sub);
+                f.addr_const(u64::from(crate::module::HEADER));
+                f.addr(I::I32Sub);
                 f.set(count);
                 f.get(count);
                 f.op(I::I32Load(mem(HEAP, 0, 2)));
@@ -2348,13 +2367,12 @@ fn hold(
     held: &LHeld,
     ls: impl IntoIterator<Item = u32>,
 ) -> u32 {
-    let at = f.local(Val::I32);
+    let at = f.local(f.ptr());
     f.get(base);
     f.op(I::I64Const(0));
     f.op(I::I64Store(mem(HEAP, u64::from(from), 3)));
     f.get(base);
-    f.u32(from + crate::module::HEADER);
-    f.op(I::I32Add);
+    f.addr_add(from + crate::module::HEADER);
     f.set(at);
     f.store_locals(at, &held.leaves, ls);
     at
@@ -2393,13 +2411,16 @@ fn enc_seq(f: &mut Func, q: &LSeq) {
     let Some([base, len]) = q.span else {
         return unrecorded(f);
     };
-    let [frame, p, n] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let ptr = f.ptr();
+    let [frame, p, n] = f.locals([ptr, ptr, Val::I32]);
     let at = hold(f, frame, 0, &q.held, 1..);
     f.get(at);
     f.call(Sym::Inst(base));
     f.set(p);
+    // The count crosses the 32-bit exchange buffer.
     f.get(at);
     f.call(Sym::Inst(len));
+    f.narrow_addr();
     f.set(n);
     put(f, 0, |f| {
         f.get(n);
@@ -2412,8 +2433,7 @@ fn enc_seq(f: &mut Func, q: &LSeq) {
             f.while_lt(i, n, |f| {
                 enc_call(f, 0, ty, |f| f.push_leaves(p, &q.leaves));
                 f.get(p);
-                f.u32(q.size);
-                f.op(I::I32Add);
+                f.addr_add(q.size);
                 f.set(p);
             });
         }
@@ -2431,7 +2451,7 @@ fn enc_table(f: &mut Func, t: &LTable, m: &Module) {
         return unrecorded(f);
     };
     let [iter, len, next] = w.calls;
-    let [frame, n] = f.locals([Val::I32, Val::I32]);
+    let [frame, n] = f.locals([f.ptr(), Val::I32]);
     let at = hold(f, frame, 0, &t.held, 1..);
     f.get(at);
     f.call(Sym::Inst(iter));
@@ -2439,6 +2459,7 @@ fn enc_table(f: &mut Func, t: &LTable, m: &Module) {
     let cur = hold(f, frame, slot(&t.held), &w.cursor, cursor);
     f.get(cur);
     f.call(Sym::Inst(len));
+    f.narrow_addr();
     f.set(n);
     put(f, 0, |f| {
         f.get(n);
@@ -2495,37 +2516,40 @@ fn dec_seq(f: &mut Func, q: &LSeq, m: &Module) {
         return unrecorded(f);
     };
     let [room, run_of_room, with_capacity, extend] = b.calls;
-    let [n, room_at, frame] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let ptr = f.ptr();
+    let [n, room_at, frame] = f.locals([Val::I32, ptr, ptr]);
     get_len(f, 0);
     f.set(n);
     // Every element takes at least one byte.
     check_room(f, 0, n);
     f.get(n);
-    f.u32(q.size);
-    f.u32(q.align);
+    f.widen_addr();
+    f.addr_const(u64::from(q.size));
+    f.addr_const(u64::from(q.align));
     f.call(Sym::Inst(room));
     f.set(room_at);
     match &q.ty {
         None => copy(f, 0, n, false, |f| f.get(room_at)),
         Some(ty) => {
-            let [at, i] = f.locals([Val::I32, Val::I32]);
+            let [at, i] = f.locals([ptr, Val::I32]);
             f.get(room_at);
             f.set(at);
             f.while_lt(i, n, |f| {
                 let vals = dec_into(f, 0, ty);
                 f.store_locals(at, &q.leaves, vals.iter().copied());
                 f.get(at);
-                f.u32(q.size);
-                f.op(I::I32Add);
+                f.addr_add(q.size);
                 f.set(at);
             });
         }
     }
     f.get(room_at);
     f.get(n);
+    f.widen_addr();
     f.call(Sym::Inst(run_of_room));
     let run = take(f, &b.run);
     f.get(n);
+    f.widen_addr();
     f.call(Sym::Inst(with_capacity));
     let made = take(f, &q.held.vals);
     let at = hold(f, frame, 0, &q.held, made);
@@ -2550,12 +2574,13 @@ fn dec_table(f: &mut Func, t: &LTable, m: &Module) {
         return unrecorded(f);
     };
     let [with_capacity, insert] = b.calls;
-    let [n, i, frame] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let [n, i, frame] = f.locals([Val::I32, Val::I32, f.ptr()]);
     get_len(f, 0);
     f.set(n);
     // Every entry takes at least one byte.
     check_room(f, 0, n);
     f.get(n);
+    f.widen_addr();
     f.call(Sym::Inst(with_capacity));
     let made = take(f, &t.held.vals);
     let at = hold(f, frame, 0, &t.held, made);
@@ -2694,30 +2719,32 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             });
             f.bump(0, n);
         }
-        LTy::Str => {
-            let [n, s] = f.locals([Val::I32, Val::I32]);
+        LTy::Str(p) => {
+            let [n, s] = f.locals([Val::I32, *p]);
             get_len(f, 0);
             f.set(n);
             check_room(f, 0, n);
             // Every empty string is the one static view (§23.7).
-            f.u32(EMPTY);
+            f.addr_const(u64::from(EMPTY));
             f.set(s);
             f.get(n);
             f.op(I::If(BlockType::Empty));
             f.get(n);
+            f.widen_addr();
             f.helper(Helper::Str);
             f.set(s);
             copy(f, 0, n, false, |f| f.get(s));
             f.op(I::End);
             f.get(s);
             f.get(n);
+            f.widen_addr();
         }
         LTy::Object(o) => {
             // The referent's values, each with its count, move into a new
             // object, as `box` makes one (`emit::value`'s `object_parts`).
             let vals = dec_into(f, 0, &o.ty);
-            let obj = f.local(Val::I32);
-            f.u32(o.elem.size);
+            let obj = f.local(o.ptr);
+            f.addr_const(u64::from(o.elem.size));
             let glue = o.elem.counted.counts().then(|| {
                 Sym::Helper(Helper::DropParts {
                     leaves: o.elem.leaves.clone(),
@@ -2756,6 +2783,8 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             get_len(f, 0);
             f.set(tag);
             f.get(tag);
+            // ruled out: a variant count, compared with an `i32` tag.
+            // ast-grep-ignore: wasm-address-class
             f.i32(i32::try_from(e.variants.len()).expect("variants"));
             f.op(I::I32GeU);
             f.op(I::If(BlockType::Empty));
@@ -2809,7 +2838,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             // The decoded string's count goes to the codec, which owns its
             // argument (`layout::Pass`); a value that does not deserialize
             // is its `host-contract` panic (`module.boundary.deserialize.exact`).
-            let text = dec_into(f, 0, &LTy::Str);
+            let text = dec_into(f, 0, &LTy::Str(f.ptr()));
             for l in text {
                 f.get(l);
             }
@@ -2831,10 +2860,10 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
 /// its `host_provider` wrapper. Pushes the trait value's
 /// two values. A decoded handle and a C provider's returned one share it.
 fn wrap_handle(f: &mut Func, m: &Module, h: &LHandle, number: u32) {
-    let data = f.local(Val::I32);
+    let data = f.local(h.ptr);
     // The number owns one host binding. Aliases count this box;
     // its last release drops the binding, never an I/O resource.
-    f.i32(4);
+    f.addr_const(4);
     crate::rt::push_desc(
         f,
         h.release.as_ref().map(|module| {
@@ -2854,7 +2883,7 @@ fn wrap_handle(f: &mut Func, m: &Module, h: &LHandle, number: u32) {
     // The reference arrives with a count of its own; the box's first
     // goes. `wrap` owns its argument (`layout::Pass`), so it takes a
     // count of the box of its own.
-    own_arg(f, m, &[Val::I32], &ADDRESS, &|f| f.get(data));
+    own_arg(f, m, &[h.ptr], &ADDRESS, &|f| f.get(data));
     f.call(Sym::Inst(h.wrap));
     release(f, m, &[data], &ADDRESS);
 }

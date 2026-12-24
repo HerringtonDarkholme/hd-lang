@@ -203,6 +203,13 @@ impl IsOps for Is {
     /// width is masked; one that does not wrap needs no mask, as a value
     /// below `start` leaves a negative, a large unsigned index.
     fn rel(start: u32, count: u32, bytes: u8) -> Vec<I> {
+        if bytes == 8 {
+            // ruled out: an 8-byte niche is a Wasm64 address's, whose one
+            // free value is 0 (`hd_layout::Enc::is`). Its index is 0 for
+            // null and 1 for any address, an `i32`.
+            debug_assert!(start == 0 && count == 1, "an 8-byte niche is an address's");
+            return vec![I::I64Const(0), I::I64Ne];
+        }
         let max = u32::MAX >> (32 - 8 * u32::from(bytes));
         let mut ops = Vec::new();
         if start != 0 {

@@ -2103,7 +2103,8 @@ fn checked_end(f: &mut Func, m: &Module, audit: Hash128, status: u32, reinit: &[
     // Nodes invalidate their weak slots during teardown/collection, and a
     // dropped frame leaves the wake table, so both stay until then.
     free_tables(f, m);
-    f.i32(0);
+    // `audit(expected: usize)`.
+    f.addr_const(0);
     f.call(Sym::Inst(audit));
     for k in reinit.iter().filter(|k| !m.quiet_inits.contains(k)) {
         call_init(f, *k, true);
@@ -2134,11 +2135,12 @@ fn free_tables(f: &mut Func, m: &Module) {
     let tables = [&[Global::WakeTab, Global::WakeCap][..], wakers];
     for globals in &tables[..if m.wakers { 2 } else { 1 }] {
         f.global_get(globals[0]);
+        f.addr_nonzero();
         f.op(Instruction::If(BlockType::Empty));
         f.global_get(globals[0]);
         f.call(Sym::Inst(m.runtime.acyclic.free));
         for g in *globals {
-            f.i32(0);
+            f.push_zero(g.val(m.target()));
             f.global_set(*g);
         }
         f.op(Instruction::End);
@@ -5619,22 +5621,26 @@ pub fn checked_kind(f: &mut Func, m: &Module, kind: u8) {
 /// to `cap` (a local) entries of `stride` bytes: a zeroed block that takes
 /// the old entries, whose block is freed.
 pub(crate) fn grow_table(m: &Module, f: &mut Func, [tab, len]: [Global; 2], cap: u32, stride: i32) {
-    let fresh = f.local(Val::I32);
+    let fresh = f.local(m.ptr());
     f.get(cap);
     f.mul(stride);
+    f.widen_addr();
     f.call(Sym::Inst(m.runtime.alloc));
     f.set(fresh);
     f.get(fresh);
     f.i32(0);
     f.get(cap);
     f.mul(stride);
+    f.widen_addr();
     f.push(crate::bulk::fill(HEAP));
     f.global_get(tab);
+    f.addr_nonzero();
     f.op(Instruction::If(BlockType::Empty));
     f.get(fresh);
     f.global_get(tab);
     f.global_get(len);
     f.mul(stride);
+    f.widen_addr();
     f.push(crate::bulk::copy(HEAP, HEAP));
     {
         let r = m.runtime;
