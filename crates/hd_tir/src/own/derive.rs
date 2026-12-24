@@ -25,6 +25,8 @@
 
 use hd_base::SliceSort as _;
 
+pub(crate) mod rooms;
+
 use super::{CallMemory, Loc, OwnCx, Pass, Role, Tri, fill, moves_value, operands, splice};
 use crate::ir::flow::{Backward, BitArena, Flow, backward};
 use crate::ir::paths::may_alias_storage;
@@ -79,6 +81,11 @@ struct Source {
     frame: bool,
     /// Whether a link goes behind a reference.
     behind: bool,
+    /// Its only dereferences go into buffer rooms a local owns, and no
+    /// address into them leaves [`rooms::reach`]'s view: it is that local's
+    /// storage, not heap memory, so only a write at the local's link, a
+    /// write through a reference, or a call [`rooms::reach`] marks changes it.
+    room: bool,
 }
 
 /// What a `Drop` empties, which is no write if that owns nothing.
@@ -108,6 +115,10 @@ struct Write {
 #[derive(Clone, Copy)]
 struct Effect {
     reach: bool,
+    /// [`Effect::reach`] through memory, a dereference or a raw or global
+    /// place, rather than into a local others reach: only such a write can
+    /// change a buffer room ([`Source::room`]), which is no local's slot.
+    reach_memory: bool,
     /// A `Store` of a value that holds no counted leaf to a field: it
     /// releases nothing and, in typed storage, overwrites no counted word.
     trivial: bool,
@@ -215,6 +226,13 @@ pub(crate) struct Tables {
     // source.
     calls: Vec<u64>,
     kept_calls: Vec<u64>,
+    /// Which lived across an instruction that may change a room a local
+    /// owns ([`rooms::reach`]).
+    room_calls: Vec<u64>,
+    /// Which lived across a write [`Effect::reach_memory`] marks.
+    reached_memory: Vec<u64>,
+    /// The body's [`rooms::Rooms`].
+    room_reach: rooms::Rooms,
     reached: Vec<u64>,
     suspended: Vec<u64>,
     mask: Vec<u64>,
@@ -327,6 +345,7 @@ impl Tables {
         };
         let effect = Effect {
             reach: false,
+            reach_memory: false,
             trivial: false,
             may: false,
             through: NONE,
@@ -371,6 +390,9 @@ impl Tables {
         let (mut word, mut below_start, mut below) = (word, 0, 0);
         let (mut derefs, mut first_deref) = (0, false);
         let (mut seen_deref, mut above) = (false, false);
+        // The dereferences that enter a buffer room through an element
+        // address ([`ReferenceOrigins::element`]).
+        let mut room_derefs = 0;
         // Whether the walk went through a value: a borrow rooted at one is
         // of no frame slot of a parameter, though that value was read out of
         // one (a moved `match` subject), so it may not cross a suspension.
@@ -456,6 +478,15 @@ impl Tables {
                 && origin != NONE
                 && let Some(left) = follows.checked_sub(1)
             {
+                if d == 1
+                    && self
+                        .origins
+                        .element
+                        .get(room_key)
+                        .is_some_and(|&e| e != NONE)
+                {
+                    room_derefs += 1;
+                }
                 follows = left;
                 followed = true;
                 self.links.push(Link { key, ..link });
@@ -480,7 +511,19 @@ impl Tables {
                     }
                     let param = b.local_flags[l as usize] & local_flags::PARAM != 0;
                     out.known = !f.escapes || self.capture_drops.immutable_cell(l as usize);
-                    out.heap = derefs > 0;
+                    // A room the local owns is its storage, while no
+                    // address into it is exposed ([`rooms::reach`]).
+                    out.room = room_derefs > 0
+                        && derefs == room_derefs
+                        && !f.escapes
+                        && !f.captured
+                        && !self
+                            .room_reach
+                            .exposed
+                            .get(l as usize)
+                            .copied()
+                            .unwrap_or(true);
+                    out.heap = derefs > 0 && !out.room;
                     let one = derefs == 1 && first_deref && !above;
                     out.excl =
                         (one && f.excl != NONE && (!param || f.stores == 0)).then_some((l, f.excl));
@@ -738,6 +781,9 @@ impl Tables {
                 }
             }
             mark(&mut self.reached, row, &self.mask, except);
+            if e.reach_memory {
+                mark(&mut self.reached_memory, row, &self.mask, except);
+            }
             self.mask.fill(!0);
         }
         if e.may {
@@ -772,6 +818,10 @@ impl Tables {
                 }
             }
             mark(&mut self.kept_calls, row, &self.mask, NONE);
+        }
+        if self.room_reach.at.get(i).copied().unwrap_or(false) {
+            self.mask.fill(!0);
+            mark(&mut self.room_calls, row, &self.mask, NONE);
         }
         if tag.is_await() {
             self.mask.fill(!0);
@@ -1468,6 +1518,8 @@ fn candidates(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     for mask in [
         &mut t.calls,
         &mut t.kept_calls,
+        &mut t.room_calls,
+        &mut t.reached_memory,
         &mut t.reached,
         &mut t.suspended,
         &mut t.mask,
@@ -1642,6 +1694,7 @@ fn effective(t: &mut Tables, all: Option<bool>) {
                     frozen: !deref && up.source.frozen,
                     frame: bound == Some(true) && !deref && up.source.frame,
                     behind: up.source.behind || own.behind,
+                    room: !deref && up.source.room,
                 },
                 levels: up.levels + u32::from(f.stop != NONE),
             }
@@ -1666,7 +1719,8 @@ fn source_changed(t: &Tables, bit: u32) -> bool {
     !s.known
         || t.bits[bit as usize].levels <= e.levels
         || (s.heap && !s.frozen && get(calls, bit))
-        || ((s.heap || s.behind) && !s.frozen && get(&t.reached, bit))
+        || ((s.heap || s.behind) && !s.frozen && !s.room && get(&t.reached, bit))
+        || (s.room && (get(&t.reached_memory, bit) || get(&t.room_calls, bit)))
         || (!s.frame && get(&t.suspended, bit))
 }
 
@@ -1734,7 +1788,7 @@ fn borrowed_callee(b: &Body, cx: &dyn OwnCx, i: usize) -> u32 {
 /// What each instruction writes.
 fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     let n = b.len();
-    let silent = silent_ends(b, cx, Some(&t.origins));
+    let silent = silent_ends(b, cx, Some(&t.origins), &t.room_reach);
     fill(&mut t.write_start, n + 1, 0);
     for i in 0..n {
         let [a, w] = b.data[i];
@@ -1788,11 +1842,12 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                 Root::Const(_) => 0,
                 _ => p.derefs(b),
             };
-            t.effects[i].reach = derefs > 0
+            t.effects[i].reach_memory =
+                derefs > 0 || !matches!(p.root, Root::Local(_) | Root::Value(_));
+            t.effects[i].reach = t.effects[i].reach_memory
                 || match p.root {
                     Root::Local(l) => t.l[l as usize].escapes,
-                    Root::Value(_) => false,
-                    _ => true,
+                    _ => false,
                 };
             t.effects[i].through = p.value().unwrap_or(NONE);
             t.effects[i].trivial = trivial_store(b, cx, i);
@@ -1852,19 +1907,31 @@ pub(crate) fn trivial_store(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
 /// release, move or overwrite of that owner, a write at a link of the
 /// read's source. So such a read needs no other end. MIR's `StorageDead`
 /// of a `&T` temporary likewise ends no borrow of the place it points to.
-/// A room a local owns can change by a move of that local, which reaches
-/// nothing, so that reference's end stays a write; so does the end of one
-/// into storage another place owns, as a call's dependent result reaches,
-/// whose owner's release the read's source does not see (#3206). The
-/// verifier's invariant 23 reads such a `Drop` as no write by this same
-/// rule. Cost: O(n), and nothing without a candidate.
-pub(crate) fn silent_reference_ends(b: &Body, cx: &dyn OwnCx) -> Vec<bool> {
-    silent_ends(b, cx, None)
+/// A room a local owns, whose room pointer is read with no dereference, is
+/// part of the local's storage while no address into it is exposed
+/// ([`rooms::reach`]): every change to it is a write at the owner's link,
+/// a write through memory, or an instruction [`rooms::reach`] marks, which
+/// the derivation marks for a [`Source::room`] read. So the end of a
+/// reference into it is silent too. A room whose address is exposed can
+/// change by a move of its owner, which reaches nothing, so that
+/// reference's end stays a write; so does the end of one into storage
+/// another place owns, as a call's dependent result reaches, whose owner's
+/// release the read's source does not see (#3206). The verifier's invariant
+/// 23 reads such a `Drop` as no write by this same rule, and ends a borrow
+/// into a room a local owns at each change [`rooms::reach`] names. Cost:
+/// O(n), and nothing without a candidate.
+pub(crate) fn silent_reference_ends(b: &Body, cx: &dyn OwnCx, rooms: &rooms::Rooms) -> Vec<bool> {
+    silent_ends(b, cx, None, rooms)
 }
 
 /// [`silent_reference_ends`], with the body's [`reference_origins`] when
 /// the caller has them.
-fn silent_ends(b: &Body, cx: &dyn OwnCx, origins: Option<&ReferenceOrigins>) -> Vec<bool> {
+fn silent_ends(
+    b: &Body,
+    cx: &dyn OwnCx,
+    origins: Option<&ReferenceOrigins>,
+    owned_rooms: &rooms::Rooms,
+) -> Vec<bool> {
     let n = b.len();
     let mut silent = vec![false; n];
     let Some(pool) = cx.pool() else { return silent };
@@ -1901,7 +1968,11 @@ fn silent_ends(b: &Body, cx: &dyn OwnCx, origins: Option<&ReferenceOrigins>) -> 
             && room != NONE
         {
             let p = b.view(b.data[room as usize][0]);
-            *at = p.derefs(b) > 0 && owned_origin(b, pool, origins, p.root);
+            let owned_room = match p.root {
+                Root::Local(l) => owned_rooms.exposed.get(l as usize) == Some(&false),
+                _ => false,
+            };
+            *at = (p.derefs(b) > 0 || owned_room) && owned_origin(b, pool, origins, p.root);
         }
     }
     silent
@@ -2942,6 +3013,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
         frozen_params(b, cx, t);
         element_rooms(b, cx, t);
         t.origins = reference_origins(b, &element_room_reads(b, cx));
+        t.room_reach = rooms::reach(b, cx);
         candidates(b, cx, t);
     }
     takers(b, cx, t);
@@ -4209,6 +4281,98 @@ mod lending_tests {
             }
         }
     );
+
+    struct RoomFacts;
+    crate::own::test_cx::own_cx!(
+        RoomFacts,
+        [temporary_owner_name, pass_value, parts, received],
+        lent = [holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
+            fn copies(&self, _: Ty) -> Tri {
+                Tri::Yes
+            }
+            fn holds_drop(&self, _: Ty) -> Tri {
+                Tri::No
+            }
+            fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
+                Pass::Lent
+            }
+            fn may_write(&self, _: &Callee) -> bool {
+                true
+            }
+            fn keeps(&self, _: &Callee, _: usize, _: usize) -> bool {
+                false
+            }
+            // Field 0 of parameter 0 is its room pointer.
+            fn room_pointer(&self, b: &Body, word: u32) -> bool {
+                let p = b.view(word);
+                matches!(p.root, Root::Local(0)) && !p.whole()
+            }
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
+            fn parameter_count(&self, _: DefId) -> Option<usize> {
+                Some(1)
+            }
+        }
+    );
+
+    /// `width` room pointer reads of parameter 0, each through `depth`
+    /// coercions into one of `fields` field paths of a local, read back and
+    /// passed to a call that may write.
+    fn room_body(width: usize, depth: usize, fields: usize) -> Result<Body, String> {
+        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+        let n = NodeIdx::from_raw(1);
+        let block = b.open_block();
+        let owner = b.local(Ty::STRING, Symbol::NONE, local_flags::PARAM, n);
+        let holder = b.local(Ty::STRING, Symbol::NONE, 0, n);
+        let pointer = b.place(&crate::ir::Place {
+            root: crate::ir::PlaceRoot::Local(owner),
+            proj: vec![Proj::Field(0)],
+        });
+        for k in 0..width {
+            let mut value = b.emit(Tag::Read, pointer, ReadMode::Copy as u32, Ty::STRING, n);
+            for _ in 0..depth {
+                value = b.coerce(Coercion::Identity, NONE, value, Ty::STRING, n);
+            }
+            let part = b.place(&crate::ir::Place {
+                root: crate::ir::PlaceRoot::Local(holder),
+                proj: vec![Proj::Field(u32_of(k % fields))],
+            });
+            b.emit(Tag::Store, part, value.0, Ty::VOID, n);
+            let back = b.emit(Tag::Read, part, ReadMode::Copy as u32, Ty::STRING, n);
+            call(&mut b, 9, &[back], Ty::VOID);
+        }
+        let root = b.close_block(block, None, Ty::VOID, n);
+        b.finish(root, &[]).map_err(|e| format!("{e:?}"))
+    }
+
+    /// The room walk settles in work linear in the body at width, depth,
+    /// and the number of field paths one local holds addresses at: each
+    /// value's taint and each local's record rises a bounded number of
+    /// times, and a local keeps at most `rooms::PATHS` paths apart.
+    #[test]
+    fn room_reach_settles_in_linear_work() -> Result<(), String> {
+        for (width, depth, fields) in [
+            (1, 1, 1),
+            (2_000, 1, 1),
+            (1, 2_000, 1),
+            (2_000, 1, 2_000),
+            (200, 20, 50),
+        ] {
+            let b = room_body(width, depth, fields)?;
+            let (rooms, work) = crate::ir::flow::work::measure(|| rooms::reach(&b, &RoomFacts));
+            let calls = (0..b.len()).filter(|&i| b.tags[i] == Tag::Call).count();
+            assert_eq!(calls, width);
+            // Every call is given an address into the room, or a holder.
+            assert!((0..b.len()).all(|i| b.tags[i] != Tag::Call || rooms.at[i]));
+            assert!(work <= 40 * b.len(), "{work} for {} rows", b.len());
+        }
+        Ok(())
+    }
 
     fn call(b: &mut TirBuilder, def: u32, args: &[Ref], ty: Ty) -> Ref {
         b.call(

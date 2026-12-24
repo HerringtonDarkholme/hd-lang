@@ -158,8 +158,8 @@ fn listed() -> usize:
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %58 = Box #1 #0 : ()
->   %123 = Drop [$0] : ()
->   %124 = Block %121 : usize
+>   %121 = Drop [$0] : ()
+>   %122 = Block %119 : usize
     let fs: List[fn() -> void] = [fn() -> void: n += 1]
 >   %2 = Block - : ()
 >   %3 = Block - : ()
@@ -275,15 +275,13 @@ fn listed() -> usize:
 >   %112 = Break L3 %111 : never
 >   %113 = Block - : &(fn() -> ())
 >   %114 = Scope %113 [] : &(fn() -> ())
->   %115 = Read copy [*%114] : fn() -> ()
->   %116 = Retain %115 Value #0 : ()
->   %117 = LoanEnd [%114] : ()
->   %118 = CallValue %115 [] : ()
->   %119 = Drop [%115] : ()
->   %120 = Drop [$2] : ()
+>   %115 = Read borrow [*%114] : fn() -> ()
+>   %116 = LoanEnd [%114] : ()
+>   %117 = CallValue %115 [] : ()
+>   %118 = Drop [$2] : ()
     n
->   %121 = Read copy [$0] : usize
->   %122 = Drop [$0] : ()
+>   %119 = Read copy [$0] : usize
+>   %120 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   storage sub 0: $0 cell, $1 slot

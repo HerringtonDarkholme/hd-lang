@@ -1,11 +1,13 @@
 # @dump: own counts stdout
 # @build: release checked
 # The end of a local reference into a buffer's room writes nothing when
-# the room pointer is read behind a dereference (#3170): `key` reads the
-# node that `self.nodes[i]` holds with no count of its own. A list a
-# local owns can move whole while a copy read out of its element is
-# still used, so in `kept` that end stays a write: `first` takes its
-# count before `xs` moves, and the checked build audits it.
+# the room pointer is read behind a dereference (#3170), or when a local
+# owns the room and no address into it is exposed (#3379): `key` reads
+# the node that `self.nodes[i]` holds with no count of its own, and so
+# does `main` through its own `t`. A list a local owns can move whole
+# while a copy read out of its element is still used. The move writes
+# the owner, so in `kept` `first` takes its count before `xs` moves, and
+# the checked build audits it.
 struct Node:
     key: usize
 

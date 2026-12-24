@@ -2,7 +2,8 @@
 == @build: dev
 # @dump: counts stdout
 # @build: dev | checked | release
-# expected: first_len and wide_len borrow the indexed value in release.
+# first_len and wide_len borrow the indexed value in release: the list
+# their parameter owns is part of its storage (#3379).
 # A dependent result keeps the constructor's snapshot through later writes.
 use std.ops.Index
 use std.meta.cold
@@ -69,7 +70,8 @@ pub fn main() -> void $ Console:
 == @build: checked
 # @dump: counts stdout
 # @build: dev | checked | release
-# expected: first_len and wide_len borrow the indexed value in release.
+# first_len and wide_len borrow the indexed value in release: the list
+# their parameter owns is part of its storage (#3379).
 # A dependent result keeps the constructor's snapshot through later writes.
 use std.ops.Index
 use std.meta.cold
@@ -136,7 +138,8 @@ pub fn main() -> void $ Console:
 == @build: release
 # @dump: counts stdout
 # @build: dev | checked | release
-# expected: first_len and wide_len borrow the indexed value in release.
+# first_len and wide_len borrow the indexed value in release: the list
+# their parameter owns is part of its storage (#3379).
 # A dependent result keeps the constructor's snapshot through later writes.
 use std.ops.Index
 use std.meta.cold
@@ -162,8 +165,6 @@ fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
 fn first_len(items: List[string]) -> usize:
     first(items).len()
 > app/main/first_len
->   retain string (stored)
->   release string (last use)
 >   release List[string] (last use)
 
 type Wide = (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)
@@ -174,8 +175,6 @@ fn make_wide(text: string) -> Wide:
 fn wide_len(items: List[Wide]) -> usize:
     first(items)._0.len()
 > app/main/wide_len
->   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
->   release string (last use)
 >   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 
 @cold
@@ -195,12 +194,8 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 pub fn main() -> void $ Console:
     println(first_len(["b" + "eta", "other" + "word"]))
 > app/main/main
->   retain string (stored)
->   release string (last use)
 >   release List[string] (last use)
     println(wide_len([make_wide("b" + "eta")]))
->   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
->   release string (last use)
 >   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
     shared := box(Names { first: "alpha" + "one", second: "b" + "eta" })
     println(after_alias(shared, shared))
