@@ -15,14 +15,17 @@
 ## path could be one no value takes.
 ##
 ## The tree is built from a work stack, so its depth is not the native
-## stack's. Cost: each step costs the rows it splits.
+## stack's. Cost: each step costs the rows it splits and the parts their
+## patterns have there: a switch groups its rows by variant once, and each
+## case takes only its own rows, as rustc's `sort_candidate` does.
 use std.collections.Set
+use std.mem.replace
 use pkg.tir.body.{Place, PlaceRoot, Proj, READ_USE, is_const, word}
-use pkg.tir.builder.TirBuilder
+use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{GUARD, IF, READ, SWITCH_TAG, TO_ARM, UNREACHABLE}
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, NEVER, Pool}
-use pkg.types.unify.InferTable
+use pkg.types.pool.{BOOL, NEVER, Pool, U32, new_pool}
+use pkg.types.unify.{InferTable, infer_table}
 
 ## A pattern whose names are resolved, by the node it is written at. Its
 ## parts are numbers of the list all patterns of one match are kept in.
@@ -82,6 +85,12 @@ impl Row:
     fn with_column(&self, j: usize, cells: &List[u32]) -> Row:
         Row { cells: replaced(&self.cells, j, cells), sets: self.sets.clone(), arm: self.arm }
 
+    fn tests_nothing_before(&self, j: usize) -> bool:
+        for k in 0..j:
+            if self.cells[k] != NONE:
+                return false
+        true
+
 fn replaced[T < Clone](list: &List[T], j: usize, new: &List[T]) -> List[T]:
     let mut out = list.slice(0, j)
     out.extend(new.clone())
@@ -122,6 +131,10 @@ struct Chain:
     j: usize
     switch: bool
     cases: List[Case]
+    # A switch's rows, in order: those of each variant, and those with no
+    # test in the column.
+    by_tag: Map[u32, List[usize]] = {}
+    wild: List[usize] = []
     next: usize = 0
     # The case whose tree is being built: its test, block and node.
     open: (u32, usize, u32)? = .None
@@ -153,6 +166,9 @@ pub struct Decision:
     start: usize
     root: u32
     stack: List[Step] = []
+    ## The rows and the pattern parts looked at so far, for cost tests
+    ## (`work::decision_rows`).
+    pub work: usize = 0
     ## The arms some leaf goes to, and whether some value reaches none.
     pub reached: Set[usize] = Set::new()
     pub uncovered: bool = false
@@ -206,9 +222,11 @@ impl Decision:
         let .Some(.Asked(asked)) = self.stack.pop() else:
             panic("no test was asked for")
         let mut c = asked
-        case := c.cases[c.next - 1].clone_rows()
-        c.open = .Some((cond, b.open_block(), case._1))
-        m := Matrix { columns: c.m.columns.clone(), rows: case._0, dead: c.m.dead }
+        case := &mut c.cases[c.next - 1]
+        at := case.at
+        rows := replace(&mut case.rows, [])
+        c.open = .Some((cond, b.open_block(), at))
+        m := Matrix { columns: c.m.columns.clone(), rows, dead: c.m.dead }
         self.stack.push(.Links(c))
         self.stack.push(.Tree(m))
 
@@ -250,6 +268,7 @@ impl Decision:
         let settled = false
         while true:
             if !settled:
+                self.work += m.rows.len()
                 let last = m.rows.len()
                 for i in 0..m.rows.len():
                     self.settle(&m.columns, &mut m.rows[i])
@@ -407,39 +426,48 @@ impl Decision:
             return Column { v: NONE, ty: part.ty, place: at, moves }
         Column { v: b.emit(READ, at, READ_USE, part.ty, part.at), ty: part.ty, moves }
 
-    # The columns of the parts that some row of `subs` reads, each with its
-    # field, in the order of `fields`.
+    # The columns of the parts that some row of `subs` reads, and each
+    # field's column: in the fields' order when `sorted`, else in that of
+    # the rows' parts. Cost: one pass over the parts, and the sort.
     fn part_columns(
-        &self,
+        &mut self,
         b: &mut TirBuilder,
         pool: &mut Pool,
         infer: &mut InferTable,
         base: &Place,
-        fields: &List[u32],
         subs: &List[List[Part]],
-    ) -> List[(u32, Column)]:
-        let mut out: List[(u32, Column)] = []
-        for k in fields:
-            let first: Part? = .None
-            let tested = false
-            for parts in subs:
-                for p in parts:
-                    if p.k == *k:
-                        if first.is_none() && self.reads(p.pattern):
-                            first = p.clone()
-                        tested = tested || self.needs_value(p.pattern)
-            let .Some(part) = first else:
-                continue
+        sorted: bool,
+    ) -> (List[Column], Map[u32, usize]):
+        # The first part that reads each field, and whether any tests it.
+        let mut found: List[(Part, bool)] = []
+        let mut index: Map[u32, usize] = {}
+        for parts in subs:
+            self.work += parts.len()
+            for p in parts:
+                if !self.reads(p.pattern):
+                    continue
+                tested := self.needs_value(p.pattern)
+                match index.get(&p.k):
+                    .Some(at) => found[*at]._1 = found[*at]._1 || tested
+                    .None =>
+                        index[p.k] = found.len()
+                        found.push((p.clone(), tested))
+        if sorted:
+            found.sort_by_key(fn(x: &(Part, bool)) -> u32: x._0.k)
+            for at in 0..found.len():
+                index[found[at]._0.k] = at
+        let mut columns: List[Column] = []
+        for (part, tested) in &found:
             let mut proj = base.proj.clone()
-            proj.push(.Field(*k))
+            proj.push(.Field(part.k))
             place := Place { root: base.root.clone(), proj }
-            out.push((*k, self.column(b, pool, infer, &place, &part, tested)))
-        out
+            columns.push(self.column(b, pool, infer, &place, &part, tested))
+        (columns, index)
 
     # Replaces struct or tuple column `j` by a column a part that some row
     # tests or binds (`expand_tuple`, `expand_data`).
     fn expand(
-        &self,
+        &mut self,
         b: &mut TirBuilder,
         pool: &mut Pool,
         infer: &mut InferTable,
@@ -448,113 +476,148 @@ impl Decision:
     ) -> Matrix:
         base := self.base(b, pool, infer, &m.columns[j])
         subs := [for r in &m.rows => self.parts(r.cells[j])]
-        let mut fields: List[u32] = []
-        for parts in &subs:
-            for p in parts:
-                if self.reads(p.pattern) && !fields.contains(&p.k):
-                    fields.push(p.k)
         # A tuple's columns are in its elements' order, a struct's in that
         # of the rows' fields.
-        match &self.patterns[usize(m.rows[0].cells[j])].what:
-            .Tuple(_) => fields.sort()
-            _ => pass
-        columns := self.part_columns(b, pool, infer, &base, &fields, &subs)
-        self.specialized(m, j, &columns, &[for i in 0..m.rows.len() => i], &subs)
+        sorted := match &self.patterns[usize(m.rows[0].cells[j])].what:
+            .Tuple(_) => true
+            _ => false
+        parts := self.part_columns(b, pool, infer, &base, &subs, sorted)
+        self.specialized(m, j, &parts, &[for i in 0..m.rows.len() => i], &subs)
 
-    # The `picked` rows of `m` with column `j` replaced by `columns`.
+    # The `picked` rows of `m` with column `j` replaced by the columns
+    # `parts` gives, by field. Cost: the parts, and a cell a row and column.
     fn specialized(
         &self,
         m: &Matrix,
         j: usize,
-        columns: &List[(u32, Column)],
+        parts: &(List[Column], Map[u32, usize]),
         picked: &List[usize],
         subs: &List[List[Part]],
     ) -> Matrix:
+        let (columns, index) = parts
         let mut rows: List[Row] = []
         for i in 0..picked.len():
-            let mut cells: List[u32] = []
-            let mut sets: List[(u32, Column, u32)] = []
-            for (k, column) in columns:
-                let cell = NONE
-                for p in &subs[i]:
-                    if p.k == k:
-                        match &self.patterns[usize(p.pattern)].what:
-                            .Bind(l) if p.short => sets.push((l, column.clone(), p.at))
-                            _ => cell = p.pattern
-                cells.push(cell)
+            let mut cells: List[u32] = List::filled(columns.len(), NONE)
+            # The names bound to a whole field, by its column.
+            let mut names: List[(usize, u32, u32)] = []
+            for p in &subs[i]:
+                let .Some(at) = index.get(&p.k).copied() else:
+                    continue
+                match &self.patterns[usize(p.pattern)].what:
+                    .Bind(l) if p.short => names.push((at, l, p.at))
+                    _ => cells[at] = p.pattern
+            names.sort_by_key(fn(x: &(usize, u32, u32)) -> usize: x._0)
             let mut row = m.rows[picked[i]].with_column(j, &cells)
-            row.sets.extend(sets)
+            for (at, l, syn) in &names:
+                row.sets.push((l, columns[at].clone(), syn))
             rows.push(row)
-        new := [for (_, c) in columns => c.clone()]
-        Matrix { columns: replaced(&m.columns, j, &new), rows, dead: m.dead }
+        Matrix { columns: replaced(&m.columns, j, columns), rows, dead: m.dead }
 
     # A switch on the variant in column `j`. A table that names every
     # variant takes its last by default; another's default keeps the rows
     # with no test in the column.
-    fn switch(&self, m: Matrix, j: usize) -> Chain:
+    fn switch(&mut self, m: Matrix, j: usize) -> Chain:
+        self.work += m.rows.len()
         let mut cases: List[Case] = []
+        let mut by_tag: Map[u32, List[usize]] = {}
+        let mut wild: List[usize] = []
         let count: usize = 0
-        for r in &m.rows:
-            if r.cells[j] == NONE:
+        for i in 0..m.rows.len():
+            cell := m.rows[i].cells[j]
+            if cell == NONE:
+                wild.push(i)
                 continue
-            p := &self.patterns[usize(r.cells[j])]
+            p := &self.patterns[usize(cell)]
             match &p.what:
                 .Variant(k, all, _) =>
                     count = all
-                    if !cases.iter().any(fn(c): c.test == k):
-                        cases.push(Case { test: k, at: p.at })
+                    match by_tag.get_mut(&k):
+                        .Some(rows) => rows.push(i)
+                        .None =>
+                            by_tag[k] = [i]
+                            cases.push(Case { test: k, at: p.at })
                 _ => pass
         let rest: Rest = if cases.len() == count:
             .Unreachable
         else:
-            left := [for r in &m.rows if r.cells[j] == NONE => r.with_column(j, &[])]
+            left := [for i in &wild => m.rows[*i].with_column(j, &[])]
             .Tree(Matrix { columns: replaced(&m.columns, j, &[]), rows: left, dead: m.dead })
-        Chain { m, j, switch: true, cases, rest }
+        Chain { m, j, switch: true, cases, by_tag, wild, rest }
 
     # The tests of literal column `j`, starting with the first row's: the
     # rows are split by value once (`value_split`), and the chain tests the
     # head rows' values while each row left names one and tests nothing
     # before the column. A test's passing side keeps the rows of its value
     # and those with no test there, up to the first that takes everything.
+    # Cost: the rows, and the sides built.
     fn literals(&mut self, m: Matrix, j: usize, t: u32) -> Chain:
-        let mut group: Map[string, usize] = {}
-        keys := [for r in &m.rows => self.key(r.cells[j])]
-        let mut cases: List[Case] = []
+        self.work += m.rows.len()
+        # Each row's value, as the number of its class; the rows of each
+        # class, and those with no test here.
+        let mut class: Map[string, usize] = {}
+        let mut keys: List[usize?] = []
+        let mut groups: List[List[usize]] = []
+        let mut wild: List[usize] = []
         for i in 0..m.rows.len():
-            let .Some(key) = &keys[i] else:
-                break
-            if group.contains_key(&key):
+            let .Some(key) = self.key(m.rows[i].cells[j]) else:
+                keys.push(.None)
+                wild.push(i)
                 continue
-            if m.rows[i].cells.slice(0, j).iter().any(fn(c): *c != NONE):
+            k := class.get(&key).copied().unwrap_or(groups.len())
+            if k == groups.len():
+                class[key] = k
+                groups.push([])
+            groups[k].push(i)
+            keys.push(.Some(k))
+        let mut tested: List[bool] = List::filled(groups.len(), false)
+        let mut cases: List[Case] = []
+        let mut columns = m.columns.clone()
+        for i in 0..m.rows.len():
+            let .Some(k) = keys[i] else:
                 break
-            group[key.clone()] = cases.len()
+            if tested[k]:
+                continue
+            if !m.rows[i].tests_nothing_before(j):
+                break
+            tested[k] = true
             p := m.rows[i].cells[j]
-            cases.push(Case { test: p, at: self.patterns[usize(p)].at })
-        let mut full: List[bool] = [for _ in &cases => false]
+            if t == u32(BOOL):
+                columns[j].failed |= if self.key(p) == .Some("true"): 2 else: 1
+            rows := self.passing(&m, j, &groups[k], &wild)
+            cases.push(Case { test: p, at: self.patterns[usize(p)].at, rows })
         let mut left: List[Row] = []
         for i in 0..m.rows.len():
-            match &keys[i]:
-                .Some(key) =>
-                    match group.get(&key):
-                        .Some(c) =>
-                            if !full[*c]:
-                                row := m.rows[i].with_column(j, &[NONE])
-                                full[*c] = self.done(&row)
-                                cases[*c].rows.push(row)
-                        .None => left.push(m.rows[i].clone())
-                .None =>
-                    for c in 0..cases.len():
-                        if !full[c]:
-                            full[c] = self.done(&m.rows[i])
-                            cases[c].rows.push(m.rows[i].clone())
-                    left.push(m.rows[i].clone())
-        let mut columns = m.columns.clone()
-        if t == u32(BOOL):
-            for (key, _) in &group:
-                columns[j].failed |= if key == "true": 2 else: 1
+            gone := match keys[i]:
+                .Some(k) => tested[k]
+                .None => false
+            if !gone:
+                left.push(m.rows[i].clone())
         dead := m.dead || columns[j].failed == 3
         let rest: Rest = .Tree(Matrix { columns, rows: left, dead })
         Chain { m, j, switch: false, cases, rest }
+
+    # The rows the passing side of a literal test keeps: its value's, `own`,
+    # whose test it implies, merged in order with those with no test there,
+    # `wild`, up to the first that takes everything. Cost: the rows kept.
+    fn passing(&mut self, m: &Matrix, j: usize, own: &List[usize], wild: &List[usize]) -> List[Row]:
+        let mut out: List[Row] = []
+        let (x, y) = (0usize, 0usize)
+        while x < own.len() || y < wild.len():
+            let i: usize = 0
+            if y == wild.len() || (x < own.len() && own[x] < wild[y]):
+                i = own[x]
+                x += 1
+            else:
+                i = wild[y]
+                y += 1
+            let mut row = m.rows[i].clone()
+            row.cells[j] = NONE
+            settles := self.done(&row)
+            out.push(row)
+            if settles:
+                break
+        self.work += out.len()
+        out
 
     fn key(&self, p: u32) -> string?:
         if p == NONE:
@@ -596,7 +659,9 @@ impl Decision:
             # The payload is read inside the case; a single constructor
             # needs no block around its straight line.
             let mark: usize? = if !last || !c.closed.is_empty(): .Some(b.open_block()) else: .None
-            m := self.variant_case(b, pool, infer, &c.m, c.j, test)
+            own := c.by_tag.get(&test).map(fn(l: &List[usize]) -> List[usize]: l.clone())
+            picked := merged(&own.unwrap_or([]), &c.wild)
+            m := self.variant_case(b, pool, infer, &c.m, c.j, test, &picked)
             if last:
                 c.rest = .Built(mark)
             else:
@@ -639,46 +704,97 @@ impl Decision:
             _ := b.emit(IF, x.test, sides, NEVER, x.at)
         .None
 
-    # The rows that variant `k` in column `j` leaves, its payload as new
-    # columns.
+    # What variant `k` in column `j` leaves of the rows `picked`, which
+    # name it or test nothing there, its payload as new columns.
     fn variant_case(
-        &self,
+        &mut self,
         b: &mut TirBuilder,
         pool: &mut Pool,
         infer: &mut InferTable,
         m: &Matrix,
         j: usize,
         k: u32,
+        picked: &List[usize],
     ) -> Matrix:
-        let mut picked: List[usize] = []
-        let mut subs: List[List[Part]] = []
-        let mut fields: List[u32] = []
-        for i in 0..m.rows.len():
-            p := m.rows[i].cells[j]
-            named := p == NONE || self.variant_of(p) == k
-            if !named:
-                continue
-            parts := self.parts(p)
-            for x in &parts:
-                if !fields.contains(&x.k):
-                    fields.push(x.k)
-            picked.push(i)
-            subs.push(parts)
-        fields.sort()
+        self.work += picked.len()
+        subs := [for i in picked => self.parts(m.rows[*i].cells[j])]
         base := Place { root: .Value(m.columns[j].v), proj: [.Variant(k)] }
-        columns := self.part_columns(b, pool, infer, &base, &fields, &subs)
-        self.specialized(m, j, &columns, &picked, &subs)
+        parts := self.part_columns(b, pool, infer, &base, &subs, true)
+        self.specialized(m, j, &parts, picked, &subs)
 
-    fn variant_of(&self, p: u32) -> u32:
-        match &self.patterns[usize(p)].what:
-            .Variant(k, _, _) => k
-            _ => NONE
+# Two ascending lists as one.
+fn merged(a: &List[usize], b: &List[usize]) -> List[usize]:
+    let mut out: List[usize] = List::with_capacity(a.len() + b.len())
+    let (x, y) = (0usize, 0usize)
+    while x < a.len() || y < b.len():
+        if y == b.len() || (x < a.len() && a[x] < b[y]):
+            out.push(a[x])
+            x += 1
+        else:
+            out.push(b[y])
+            y += 1
+    out
 
 fn is_deref(p: &Proj) -> bool:
     match p:
         .Deref => true
         _ => false
 
-impl Case:
-    fn clone_rows(&self) -> (List[Row], u32):
-        (self.rows.clone(), self.at)
+# The work of deciding `patterns`, whose arms are `roots`, over a value of
+# type `u32`; each literal's test is a constant.
+fn work_of(patterns: List[Pattern], roots: &List[u32]) -> usize:
+    let mut b = builder(1, 0)
+    let mut pool = new_pool()
+    let mut infer = infer_table()
+    _ := b.open_block()
+    v := b.local(u32(U32), 1, 0, NONE)
+    arms := [for p in roots => Arm { pattern: *p, guard: NONE }]
+    read := b.get(v, READ_USE, u32(U32), NONE)
+    let mut d = decision(&b, patterns, arms, {}, (read, u32(U32), false))
+    while d.run(&mut b, &mut pool, &mut infer).is_some():
+        cond := b.const_value(u32(BOOL), 0)
+        d.answer(&mut b, cond)
+    if d.uncovered || d.reached.len() != roots.len():
+        panic("every arm is reached and every value taken")
+    d.work
+
+fn leaf_pattern(what: What) -> Pattern:
+    Pattern { at: 0, what }
+
+tests:
+    it("switches on a variant an arm in work linear in the arms"):
+        for wild in [false, true]:
+            let base: usize = 0
+            for n in [500usize, 1000, 2000]:
+                # The last of the enum's variants is `_` when `wild`.
+                let mut list = [for k in 0..n => leaf_pattern(.Variant(word(k), n, []))]
+                if wild:
+                    list[n - 1] = leaf_pattern(.Wild)
+                work := work_of(list, &[for k in 0..n => word(k)])
+                if n == 500:
+                    base = work
+                assert(work <= 10 * n, reason="$n arms: $work")
+                assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")
+
+    it("tests a literal an arm in work linear in the arms"):
+        let base: usize = 0
+        for n in [500usize, 1000, 2000]:
+            let mut list = [for k in 0..n => leaf_pattern(.Literal("$k"))]
+            list.push(leaf_pattern(.Wild))
+            work := work_of(list, &[for k in 0..=n => word(k)])
+            if n == 500:
+                base = work
+            assert(work <= 10 * n, reason="$n arms: $work")
+            assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")
+
+    it("splits a variant of many fields in work linear in them"):
+        let base: usize = 0
+        for n in [500usize, 1000, 2000]:
+            let mut list = [for k in 0..n => leaf_pattern(.Bind(0))]
+            parts := [for k in 0..n => Part { k: word(k), ty: u32(U32), at: 0, pattern: word(k) }]
+            list.push(leaf_pattern(.Variant(0, 1, parts)))
+            work := work_of(list, &[word(n)])
+            if n == 500:
+                base = work
+            assert(work <= 10 * n, reason="$n fields: $work")
+            assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")

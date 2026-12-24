@@ -117,14 +117,20 @@ fn runtime_sites(b: &Body, pool: &Pool) -> List[bool]:
         sites[i] = crosses[i] || (tag == READ && is_counted(pool, b.ty[i]))
     sites
 
-fn add(rows: &mut List[(Holder, u32)], held: &mut Map[u32, List[u32]], v: u32, k: u32) -> void:
-    match held.get_mut(&v):
-        .Some(ks) =>
-            if ks.contains(&k):
-                return
-            ks.push(k)
-        .None => held[v] = [k]
-    rows.push((.Value(v), k))
+# The rows of a body's loans, each once, and the sites each value holds.
+struct Held:
+    rows: List[(Holder, u32)] = []
+    seen: Set[(u32, u32)] = Set::new()
+    of: Map[u32, List[u32]] = {}
+
+impl Held:
+    fn add(&mut self, v: u32, k: u32) -> void:
+        if !self.seen.insert((v, k)):
+            return
+        match self.of.get_mut(&v):
+            .Some(ks) => ks.push(k)
+            .None => self.of[v] = [k]
+        self.rows.push((.Value(v), k))
 
 ## The run-time loans of the body (`Gen::run_loans`). `lent` lists the
 ## references in the order of their calls.
@@ -132,9 +138,7 @@ pub fn run_loans(b: &Body, pool: &Pool, lent: &List[Lent]) -> Loans:
     sites_of := if lent.is_empty(): [] else: runtime_sites(b, pool)
     let mut index: Map[u32, u32] = {}
     let mut sites: List[Site] = []
-    let mut rows: List[(Holder, u32)] = []
-    # The sites each value holds.
-    let mut held: Map[u32, List[u32]] = {}
+    let mut held = Held {}
     let mut lent_reads: Set[u32] = Set::new()
     for x in lent:
         let .Some(at) = direct(b, x.arg) else:
@@ -161,9 +165,9 @@ pub fn run_loans(b: &Body, pool: &Pool, lent: &List[Lent]) -> Loans:
             sites[usize(k)].word |= LOAN_EXCL
         let v = x.arg
         while v != at:
-            add(&mut rows, &mut held, v, k)
+            held.add(v, k)
             v = b.a[usize(v)]
-        add(&mut rows, &mut held, at, k)
+        held.add(at, k)
     for k in 0..sites.len():
         at := usize(sites[k].at)
         if b.tags[at] != REF:
@@ -171,25 +175,19 @@ pub fn run_loans(b: &Body, pool: &Pool, lent: &List[Lent]) -> Loans:
         match view(b, b.a[at]).root:
             .Value(x) if !is_const(x) && b.tags[usize(x)] == READ =>
                 if view(b, b.a[usize(x)]).has_deref(b):
-                    add(&mut rows, &mut held, x, word(k))
+                    held.add(x, word(k))
             _ => pass
     if !sites.is_empty():
-        through_pointers(b, pool, &lent_reads, &mut rows, &mut held)
-    Loans { sites, rows, transfers: Set::new() }
+        through_pointers(b, pool, &lent_reads, &mut held)
+    Loans { sites, rows: held.rows, transfers: Set::new() }
 
 # A place on a pointer value is reached through what the value was read
 # through, so it holds the value's loans (`ref.excl.alias.path-pointer`),
 # but for a scalar's copy and for a pointer no place is reached through
 # afterwards.
-fn through_pointers(
-    b: &Body,
-    pool: &Pool,
-    lent_reads: &Set[u32],
-    rows: &mut List[(Holder, u32)],
-    held: &mut Map[u32, List[u32]],
-) -> void:
+fn through_pointers(b: &Body, pool: &Pool, lent_reads: &Set[u32], held: &mut Held) -> void:
     let mut from_of: Map[u32, List[u32]] = {}
-    for (v, ks) in &*held:
+    for (v, ks) in &held.of:
         from_of[*v] = ks.clone()
     let mut holds: Set[u32] = Set::new()
     let mut places: Map[u32, List[u32]] = {}
@@ -213,7 +211,7 @@ fn through_pointers(
             pointers.push((at, from.clone()))
         else if !(copy && scalar):
             for k in &from:
-                add(rows, held, at, *k)
+                held.add(at, *k)
             _ := holds.insert(at)
         match places.get_mut(&x):
             .Some(list) => list.push(at)
@@ -230,7 +228,7 @@ fn through_pointers(
             .None => false
         if reached:
             for k in &from:
-                add(rows, held, at, *k)
+                held.add(at, *k)
             _ := holds.insert(at)
 
 # The binding whose storage each value's place starts from: a local, or a

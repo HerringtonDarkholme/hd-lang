@@ -298,6 +298,8 @@ pub struct Module:
     results: *mut Map[u32, u32]
     # The types whose values a body may hold.
     carried: *mut Carried
+    # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
+    fields: *mut Map[u32, Map[u32, u32]]
     # The module's own top-level bindings: each name's statement and, once
     # asked, its definition and type.
     tops: Map[string, usize]
@@ -367,6 +369,7 @@ pub fn check_module(
             open_methods,
             results,
             carried: box(Carried::new()),
+            fields: box({}),
             tops: top_bindings(src),
             globals,
         },
@@ -734,6 +737,18 @@ fn fn_body(
     ck.finish(end)
 
 impl Ck:
+    # The index of the field `name` of struct `def`, whose fields are
+    # `fields`: one probe, after one pass over the fields for the module's
+    # first question about the struct.
+    fn field_index(&self, def: u32, fields: &List[Field], name: u32) -> u32?:
+        index := &mut *self.m.fields
+        if !index.contains_key(&def):
+            let mut names: Map[u32, u32] = {}
+            for k in 0..fields.len():
+                names[fields[k].name] = word(k)
+            index[def] = names
+        index.get(&def)?.get(&name).copied()
+
     # Whether a value of the solved type `t`, which the port checks, copies.
     fn carry(&self, t: u32) -> Result[bool, Declined]:
         if t == VOID || t == NEVER:
@@ -1944,14 +1959,13 @@ impl Ck:
                 let .Struct(fields, _) = &item.data else:
                     return .Err("field of no struct")
                 sym := self.sym(name)
-                for k in 0..fields.len():
-                    if fields[k].name == sym:
-                        if !self.visible(def, &fields[k]):
-                            return .Err("private field")
-                        types := self.names.pool.list_items(args)
-                        ft := self.names.pool.subst_owner(fields[k].ty, def, &types)
-                        return .Ok((word(k), ft))
-                .Err("promoted or unknown field")
+                let .Some(k) = self.field_index(def, fields, sym) else:
+                    return .Err("promoted or unknown field")
+                f := &fields[usize(k)]
+                if !self.visible(def, f):
+                    return .Err("private field")
+                types := self.names.pool.list_items(args)
+                .Ok((k, self.names.pool.subst_owner(f.ty, def, &types)))
             _ => .Err("field")
 
     # Whether this module may use the field `f` of `def`.
@@ -2101,10 +2115,10 @@ impl Ck:
                 return .Err("copy-update")
             label := self.first(a)
             sym := self.sym(label)
-            let k: usize = 0
-            while k < fields.len() && fields[k].name != sym:
-                k += 1
-            if k == fields.len() || seen[k]:
+            let .Some(at) = self.field_index(def, fields, sym) else:
+                return .Err("unknown or repeated field")
+            k := usize(at)
+            if seen[k]:
                 return .Err("unknown or repeated field")
             ft := self.names.pool.subst_owner(fields[k].ty, def, &types)
             inits := self.src.children(a)
@@ -2969,13 +2983,14 @@ impl Ck:
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         let mut parts: List[Part] = []
+        let mut named: Set[u32] = Set::new()
         for f in self.src.children(p):
             if self.src.kind(f) != DATA_PATTERN_FIELD:
                 continue
             let .Some(name) = self.src.direct_token(f, IDENT) else:
                 return .Err("struct pattern")
             let (k, ty) = self.field_named(t, name)?
-            if parts.iter().any(fn(x): x.k == k):
+            if !named.insert(k):
                 return .Err("struct pattern")
             subs := self.src.children(f)
             pattern := if subs.is_empty():
