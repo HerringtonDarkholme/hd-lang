@@ -3941,7 +3941,6 @@ fn run_output(
     counters.iface_records -= records;
     counters.iface_other_records -= other;
     counters.sort();
-    run.settle_poison();
     let report = std::mem::take(&mut *lock(&run.report));
     let mut diags = std::mem::take(&mut *lock(&run.diags));
     // Tasks report independently: one item's header check and body each
@@ -4962,23 +4961,23 @@ impl Run<'_> {
         }
     }
 
-    /// Poison in a body that no error of the finished run explains is a
-    /// compiler bug (invariant 3, `crates/hd_tir/DESIGN.md` §4.13.11).
+    /// Poison in a body with no error to explain it is a compiler bug
+    /// (invariant 3, `crates/hd_tir/DESIGN.md` §4.13.11). `PackageResult`
+    /// asks: every header check and body of the run has reported by then,
+    /// and nothing is lowered yet.
     fn settle_poison(&self) {
         let Some(path) = lock(&self.unexplained_poison).take() else {
             return;
         };
-        if !lock(&self.diags).has_errors() {
-            self.stage::<()>(
-                Stage::ModuleFinish,
-                Err(NotImplemented::bug(
-                    Stage::ModuleFinish,
-                    format!(
-                        "TIR verifier: invariant 3: poison in `{path}`, in a program without errors"
-                    ),
-                )),
-            );
+        if lock(&self.diags).has_errors() {
+            return;
         }
+        let what =
+            format!("TIR verifier: invariant 3: poison in `{path}`, in a program without errors");
+        self.stage::<()>(
+            Stage::ModuleFinish,
+            Err(NotImplemented::bug(Stage::ModuleFinish, what)),
+        );
     }
 
     /// Reports a stop at the construct, or at the sentinel span when the
@@ -10403,9 +10402,9 @@ impl Run<'_> {
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
         // `Poison` only where something reported an error. The error may
         // be another unit's, whose `HeaderCheck` can finish after this
-        // module, so with none yet the run's end decides
-        // ([`Run::settle_poison`]), and the entry is not stored: a stored
-        // one would hide the bug from the next run.
+        // module, so with none yet `PackageResult` decides
+        // ([`Run::settle_poison`]). The entry is not stored: a stored one
+        // would hide a compiler bug from the next run.
         let unexplained = (!diags.has_errors() && !use_errors && !lock(&self.diags).has_errors())
             .then(|| {
                 bodies
@@ -11094,6 +11093,7 @@ impl Run<'_> {
         if self.metadata_only {
             return;
         }
+        self.settle_poison();
         self.inline_inputs();
         self.opaque_inputs();
         // Recompute the unit graph from current module summaries, including
