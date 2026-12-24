@@ -22,7 +22,21 @@
 ## no native stack depth and costs its length.
 use std.collections.Set
 use pkg.types.pool.{
-    BOOL, CHAR, F32, F64, I16, I32, I64, I8, Pool, STRING, TyData, U16, U64, U8, USIZE,
+    BOOL,
+    CHAR,
+    F32,
+    F64,
+    I16,
+    I32,
+    I64,
+    I8,
+    Pool,
+    STRING,
+    TyData,
+    U16,
+    U64,
+    U8,
+    USIZE,
     is_integer,
 }
 
@@ -113,10 +127,27 @@ impl Niche:
         end := self.end.wrapping_add(u64(count)) & self.max()
         if start > 0xFFFF_FFFF:
             return .None
-        .Some((u32(start), Niche { offset: self.offset, bytes: self.bytes, size: self.size, start: self.start, end }))
+        .Some(
+            (
+                u32(start),
+                Niche {
+                    offset: self.offset,
+                    bytes: self.bytes,
+                    size: self.size,
+                    start: self.start,
+                    end,
+                },
+            ),
+        )
 
     fn at(&self, offset: u32) -> Niche:
-        Niche { offset: self.offset + offset, bytes: self.bytes, size: self.size, start: self.start, end: self.end }
+        Niche {
+            offset: self.offset + offset,
+            bytes: self.bytes,
+            size: self.size,
+            start: self.start,
+            end: self.end,
+        }
 
 ## A type's layout: its size and alignment, its values, its largest
 ## niche, and whether no value has the type.
@@ -187,10 +218,14 @@ pub struct VectorShape:
 impl VectorShape:
     fn lane_bytes(&self) -> u32:
         l := self.lane
-        if l == I8 || l == U8: 1
-        else if l == I16 || l == U16: 2
-        else if l == I64 || l == U64 || l == F64: 8
-        else: 4
+        if l == I8 || l == U8:
+            1
+        else if l == I16 || l == U16:
+            2
+        else if l == I64 || l == U64 || l == F64:
+            8
+        else:
+            4
 
     ## The memory form: the lanes packed, aligned to the smaller of the
     ## size and 16, one `v128` leaf per 16 bytes.
@@ -281,7 +316,13 @@ impl Layout:
             .Vector(shape) =>
                 if self.by_address(): [] else: shape.mem().leaves
             .Memory => []
-        Mem { size: self.size, align: self.align, leaves, niche: self.niche.clone(), uninhabited: self.uninhabited }
+        Mem {
+            size: self.size,
+            align: self.align,
+            leaves,
+            niche: self.niche.clone(),
+            uninhabited: self.uninhabited,
+        }
 
 fn new_layout(m: Mem, scalars: u32, fields: List[u32]?) -> Layout:
     n := if scalars > INDIRECT + 1: INDIRECT + 1 else: scalars
@@ -318,7 +359,14 @@ pub fn new_env() -> Env:
 
 impl Env:
     ## Adds one type's answers; a later row of a type replaces an earlier.
-    pub fn add(&mut self, t: u32, strip: u32, flags: u8, variants: List[List[u32]], fields: List[u32]) -> void:
+    pub fn add(
+        &mut self,
+        t: u32,
+        strip: u32,
+        flags: u8,
+        variants: List[List[u32]],
+        fields: List[u32],
+    ) -> void:
         _ := self.strip.insert(t, strip)
         _ := self.flags.insert(t, flags)
         if flags & ENUM != 0:
@@ -510,8 +558,7 @@ impl Cx:
     pub fn mem(&mut self, t: u32) -> Mem?:
         u := self.strip(t)
         match self.mems.get(&u):
-            .Some(got) =>
-                return got.clone()
+            .Some(got) => return got.clone()
             _ => pass
         if self.layout(u).is_none():
             _ := self.mems.insert(u, .None)
@@ -578,18 +625,30 @@ impl Cx:
 
     fn prim_mem(&self, p: u8) -> Mem:
         w := self.wasm64
-        if p == I8: one(VAL_I32, 1, true)
-        else if p == U8: one(VAL_I32, 1, false)
-        else if p == BOOL: valid(1, 0, 1)
-        else if p == I16: one(VAL_I32, 2, true)
-        else if p == U16: one(VAL_I32, 2, false)
-        else if p == USIZE: address(w)
-        else if p == CHAR: valid(4, 0, 0x10_FFFF)
-        else if p == I64 || p == U64: one(VAL_I64, 8, false)
-        else if p == F32: one(VAL_F32, 4, false)
-        else if p == F64: one(VAL_F64, 8, false)
-        else if p == STRING: string_mem(w)
-        else: one(VAL_I32, 4, false)
+        if p == I8:
+            one(VAL_I32, 1, true)
+        else if p == U8:
+            one(VAL_I32, 1, false)
+        else if p == BOOL:
+            valid(1, 0, 1)
+        else if p == I16:
+            one(VAL_I32, 2, true)
+        else if p == U16:
+            one(VAL_I32, 2, false)
+        else if p == USIZE:
+            address(w)
+        else if p == CHAR:
+            valid(4, 0, 0x10_FFFF)
+        else if p == I64 || p == U64:
+            one(VAL_I64, 8, false)
+        else if p == F32:
+            one(VAL_F32, 4, false)
+        else if p == F64:
+            one(VAL_F64, 8, false)
+        else if p == STRING:
+            string_mem(w)
+        else:
+            one(VAL_I32, 4, false)
 
     ## The layout of a struct's or a payload's `fields`, each read as a
     ## part ([`Cx.part_mem`]).
@@ -620,8 +679,7 @@ impl Cx:
     pub fn layout(&mut self, t: u32) -> Layout?:
         u := self.strip(t)
         match self.layouts.get(&u):
-            .Some(got) =>
-                return got.clone()
+            .Some(got) => return got.clone()
             _ => pass
         for v in &self.parts_order(u, &self.layouts):
             got := self.build_layout(*v)
@@ -718,8 +776,7 @@ impl Cx:
     pub fn holds(&mut self, t: u32, which: u8) -> bool:
         u := self.strip(t)
         match self.fact_memo(which).get(&u):
-            .Some(got) =>
-                return *got
+            .Some(got) => return *got
             _ => pass
         for v in &self.parts_order(u, self.fact_memo(which)):
             got := self.holds_one(*v, which)
@@ -727,16 +784,24 @@ impl Cx:
         *self.fact_memo(which).get(&u).unwrap()
 
     fn fact_memo(&self, which: u8) -> &Map[u32, bool]:
-        if which == TRACKED: &self.tracks
-        else if which == COUNTED: &self.counts
-        else if which == LOCAL: &self.local_refs
-        else: &self.thin_refs
+        if which == TRACKED:
+            &self.tracks
+        else if which == COUNTED:
+            &self.counts
+        else if which == LOCAL:
+            &self.local_refs
+        else:
+            &self.thin_refs
 
     fn fact_memo_mut(&mut self, which: u8) -> &mut Map[u32, bool]:
-        if which == TRACKED: &mut self.tracks
-        else if which == COUNTED: &mut self.counts
-        else if which == LOCAL: &mut self.local_refs
-        else: &mut self.thin_refs
+        if which == TRACKED:
+            &mut self.tracks
+        else if which == COUNTED:
+            &mut self.counts
+        else if which == LOCAL:
+            &mut self.local_refs
+        else:
+            &mut self.thin_refs
 
     fn part_fact(&self, f: u32, which: u8) -> bool:
         match self.fact_memo(which).get(&self.strip(f)):
@@ -873,7 +938,17 @@ impl Cx:
                                                 if usize(k) != v:
                                                     continue
                                             .Cell(d) =>
-                                                g.push((Discr { leaf: d.leaf, value: at[usize(d.value)], enc: d.enc.clone() }, v, vs.len()))
+                                                g.push(
+                                                    (
+                                                        Discr {
+                                                            leaf: d.leaf,
+                                                            value: at[usize(d.value)],
+                                                            enc: d.enc.clone(),
+                                                        },
+                                                        v,
+                                                        vs.len(),
+                                                    ),
+                                                )
                                         fs := &vs[v]
                                         ps := &flat.positions[v]
                                         let mut f = fs.len()
@@ -993,7 +1068,9 @@ fn place(fields: &List[Mem], offsets: &List[u32], prefix: u32, end: bool) -> (Me
         offset := offsets[k]
         parts.push(Part { first: out.leaves.len(), count: f.leaves.len(), offset })
         for l in &f.leaves:
-            out.leaves.push(Leaf { offset: l.offset + offset, val: l.val, bytes: l.bytes, signed: l.signed })
+            out.leaves.push(
+                Leaf { offset: l.offset + offset, val: l.val, bytes: l.bytes, signed: l.signed },
+            )
         if offset + f.size > out.size:
             out.size = offset + f.size
         if f.align > out.align:
@@ -1172,7 +1249,12 @@ fn niche_layout(variants: &List[List[Mem]], payloads: &mut List[(Mem, List[Part]
             l.offset += o
         for p in payloads[i]._1.iter_mut():
             p.offset += o
-    cell := Leaf { offset: niche.offset, val: if niche.bytes == 8: VAL_I64 else: VAL_I32, bytes: niche.bytes, signed: false }
+    cell := Leaf {
+        offset: niche.offset,
+        val: if niche.bytes == 8: VAL_I64 else: VAL_I32,
+        bytes: niche.bytes,
+        signed: false,
+    }
     enc := Enc.Niche(u32(untagged), u32(first), u32(last), start, niche.bytes)
     .Some(assemble(payloads, size, align, .Some(valid_niche), .Cell(cell, enc), variants))
 
@@ -1209,7 +1291,10 @@ fn tagged_flat(variants: &List[List[Mem]]) -> Flat?:
                     start_align = a
             _ => pass
         payloads.push((m, parts))
-    let cell_size: u8 = if start_align > u32(min_bytes) && start_align <= 8: u8(start_align) else: min_bytes
+    let cell_size: u8 = if start_align > u32(min_bytes) && start_align <= 8:
+        u8(start_align)
+    else:
+        min_bytes
     ity := u32(cell_size)
     let mut size = ity
     let mut align = ity
@@ -1239,8 +1324,7 @@ fn assemble(
 ) -> Flat:
     let mut values: List[Leaf] = []
     match &say:
-        .Cell(cell, _) =>
-            values.push(cell)
+        .Cell(cell, _) => values.push(cell)
         _ => pass
     for p in payloads:
         for l in &p._0.leaves:
@@ -1255,7 +1339,10 @@ fn assemble(
     for p in payloads:
         let mut fields: List[List[u32]] = []
         for part in &p._1:
-            fields.push([for i in part.first..part.first + part.count => *index.get(&p._0.leaves[i]).unwrap()])
+            fields.push(
+                [for i in part.first..part.first + part.count => *index.get(&p._0.leaves[i])
+                    .unwrap()],
+            )
         positions.push(fields)
         offsets.push([for part in &p._1 => part.offset])
     disc := match &say:
@@ -1266,7 +1353,8 @@ fn assemble(
         if !uninhabited(fs):
             all_uninhabited = false
     let kept: Niche? = match niche:
-        .Some(n) => if n.available() > 0: .Some(n) else: .None
+        .Some(n) =>
+            if n.available() > 0: .Some(n) else: .None
         .None => .None
     Flat {
         mem: Mem { size, align, leaves: values, niche: kept, uninhabited: all_uninhabited },
@@ -1295,7 +1383,9 @@ pub fn text(cx: &mut Cx, t: u32, name: string, shown: u8) -> string:
             fields := match &l.fields:
                 .Some(offs) => nested_u32(offs)
                 .None => "primitive"
-            out.push("$name layout ${l.size} ${l.align} scalars=${l.scalars} repr=$repr contains=${bit(l.contains_memory)} fields=$fields ${niche_text(&l.niche)} uninhabited=${bit(l.uninhabited)}\n")
+            out.push(
+                "$name layout ${l.size} ${l.align} scalars=${l.scalars} repr=$repr contains=${bit(l.contains_memory)} fields=$fields ${niche_text(&l.niche)} uninhabited=${bit(l.uninhabited)}\n",
+            )
         .None => out.push("$name layout error\n")
     flat := if shown & SHOWN_FLAT != 0: cx.flat(t) else: .Some(.None)
     match flat:
@@ -1303,7 +1393,13 @@ pub fn text(cx: &mut Cx, t: u32, name: string, shown: u8) -> string:
             disc := match &f.disc:
                 .One(k) => "one($k)"
                 .Cell(d) => "cell(${discr_text(&d)})"
-            positions := "[" + [for v in &f.positions => "[" + [for fs in v => nested_u32(fs)].join(",") + "]"].join(",") + "]"
+            positions := (
+                "["
+                + [for v in &f.positions => "[" + [for fs in v => nested_u32(fs)].join(
+                    ",",
+                ) + "]"].join(",")
+                + "]"
+            )
             offsets := "[" + [for v in &f.offsets => nested_u32(v)].join(",") + "]"
             out.push("$name flat $disc positions=$positions offsets=$offsets ${mem_text(&f.mem)}\n")
         .Some(.None) => pass
@@ -1313,12 +1409,13 @@ pub fn text(cx: &mut Cx, t: u32, name: string, shown: u8) -> string:
     local := cx.holds(t, LOCAL)
     thin := cx.holds(t, THIN)
     drop := cx.holds_drop(t)
-    out.push("$name facts tracked=${bit(tracked)} counted=${bit(counted)} local=${bit(local)} thin=${bit(thin)} drop=${bit(drop)}\n")
+    out.push(
+        "$name facts tracked=${bit(tracked)} counted=${bit(counted)} local=${bit(local)} thin=${bit(thin)} drop=${bit(drop)}\n",
+    )
     if shown & SHOWN_MEM != 0:
         refs := [for r in &cx.ref_leaves(t) => ref_text(r)].join(" ")
         out.push("$name refs $refs\n")
     out.join("")
-
 
 fn bit(b: bool) -> string:
     if b: "1" else: "0"

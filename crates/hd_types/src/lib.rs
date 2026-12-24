@@ -12,6 +12,8 @@ pub mod pool;
 #[cfg(feature = "testing")]
 pub mod replay;
 pub mod sealed;
+#[cfg(feature = "testing")]
+pub mod solve_replay;
 pub mod solver;
 pub mod unify;
 mod walk_memo;
