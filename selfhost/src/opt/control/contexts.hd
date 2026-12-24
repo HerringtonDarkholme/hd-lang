@@ -1,0 +1,249 @@
+## Constant-only lexical continuations: a port of
+## `hd_opt::control::contexts`. No value analysis lives here: the constant
+## lattice comes from the caller; this proves that crossing the suffix
+## after an instruction skips no effect.
+use pkg.opt.value.Value
+use pkg.tir.body.{Body, CONST_BIT, is_const, word}
+use pkg.tir.nest.Nest
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{BLOCK, BREAK, COERCE, IF, MATCH, SCOPE}
+use pkg.tir.topo.Topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+## A continuation: the label of the join it reaches and the constant it
+## carries there, or [`NO_CONT`].
+@derive(Eq)
+pub struct Cont:
+    pub root: u32
+    pub word: u32
+
+pub let NO_CONT: Cont = Cont { root: NONE, word: NONE }
+
+pub struct Contexts:
+    ## The continuation after each instruction.
+    pub after: List[Cont]
+    ## What falling out of each block's end reaches.
+    pub fall: List[Cont]
+    ## What a void break to each label reaches.
+    pub aliases: List[Cont]
+    ## Nodes and members looked at: the counted tests' work.
+    pub work: usize
+
+enum Frame:
+    Node(row: u32, after: Cont)
+    Finish(row: u32, after: Cont)
+    Members(row: u32, pos: usize, current: Cont)
+    Resume(row: u32, pos: usize, child: u32)
+
+## Whether block member `m` only declares a block that its owner runs, or
+## is an empty unlabelled marker.
+pub fn declaration(b: &Body, topo: &Topology, m: u32) -> bool:
+    i := usize(m)
+    (
+        b.tags[i] == BLOCK
+        && (
+            topo.owner[i] != NONE
+            || (topo.label_of[i] == NONE && b.b[i] == NONE && b.record_len(b.a[i]) == 0)
+        )
+    )
+
+fn plain_type(ty: u32) -> bool:
+    ty == VOID || ty == NEVER
+
+# Literal materializers only. Loads, stores, loans, calls and arithmetic
+# are barriers even when their result is known.
+fn literals(b: &Body, topo: &Topology, work: &mut usize) -> List[bool]:
+    let mut literal: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        *work += 1
+        tag := b.tags[i]
+        if tag == COERCE:
+            literal[i] = b.same_value_coercion(i) && carries(b.a[i], &literal)
+        else if tag == SCOPE:
+            literal[i] = b.record_len(b.b[i]) == 0 && literal[usize(b.a[i])]
+        else if tag == BLOCK:
+            let all = b.b[i] == NONE || carries(b.b[i], &literal)
+            at := usize(b.a[i]) + 1
+            n := b.record_len(b.a[i])
+            let k: usize = 0
+            while all && k < n:
+                *work += 1
+                r := b.extra[at + k]
+                all = declaration(b, topo, r) || literal[usize(r)]
+                k += 1
+            literal[i] = all
+    literal
+
+fn carries(w: u32, literal: &List[bool]) -> bool:
+    w != NONE && (is_const(w) || literal[usize(w)])
+
+struct Words:
+    # Each constant entry's first row, so equal continuations compare in
+    # O(1) though the pool holds duplicate entries.
+    constants: Map[(u32, u64), u32]
+    literal: List[bool]
+
+impl Words:
+    # The canonical constant word of a literal value word.
+    fn of(&self, b: &Body, known: &List[Value?], w: u32) -> u32?:
+        if w == NONE:
+            return .None
+        if is_const(w):
+            return self.constants.get(&b.const_of(w)?).copied()
+        i := usize(w)
+        if !self.literal[i]:
+            return .None
+        match known[i]:
+            .Some(.Scalar(bits)) => self.constants.get(&(b.ty[i], bits)).copied()
+            _ => .None
+
+    fn cont(&self, b: &Body, known: &List[Value?], root: u32, w: u32) -> Cont:
+        match self.of(b, known, w):
+            .Some(c) => Cont { root, word: c }
+            .None => NO_CONT
+
+## The continuations of `b`: `known` holds each instruction's known value,
+## `eligible` the labels whose joins may take a constant. Cost: each
+## instruction's frames once.
+pub fn compute(
+    b: &Body,
+    topo: &Topology,
+    nest: &Nest,
+    known: &List[Value?],
+    eligible: &List[bool],
+) -> Contexts:
+    n := b.len()
+    let mut count: usize = 0
+    literal := literals(b, topo, &mut count)
+    let mut constants: Map[(u32, u64), u32] = {}
+    for k in 0..b.consts.len():
+        count += 1
+        if !constants.contains_key(&b.consts[k]):
+            constants[b.consts[k]] = word(k) | CONST_BIT
+    words := Words { constants, literal }
+    let mut out = Contexts {
+        after: List::filled(n, NO_CONT),
+        fall: List::filled(n, NO_CONT),
+        aliases: List::filled(b.label_inst.len(), NO_CONT),
+        work: count,
+    }
+    let mut before: List[Cont] = List::filled(n, NO_CONT)
+    let mut seen: List[bool] = List::filled(n, false)
+    let mut scratch: List[Operand] = []
+    let mut frames: List[Frame] = []
+    for k in 0..b.sub_root.len():
+        frames.push(.Node(b.sub_root[b.sub_root.len() - 1 - k], NO_CONT))
+    while true:
+        let .Some(frame) = frames.pop() else:
+            break
+        out.work += 1
+        match frame:
+            .Node(r, after) =>
+                i := usize(r)
+                if seen[i]:
+                    continue
+                seen[i] = true
+                out.after[i] = after
+                tag := b.tags[i]
+                if tag == BLOCK:
+                    label := topo.label_of[i]
+                    let end = NO_CONT
+                    if b.b[i] == NONE:
+                        end = after
+                    else if label != NONE && eligible[usize(label)]:
+                        end = words.cont(b, known, label, b.b[i])
+                    out.fall[i] = end
+                    frames.push(.Members(r, b.record_len(b.a[i]), end))
+                else if tag == SCOPE:
+                    enter_scope(b, topo, nest, eligible, r, after, &mut out, &mut frames)
+                else if tag == IF || tag == MATCH:
+                    frames.push(.Finish(r, after))
+                    blocks := b.record(b.b[i])
+                    let k = blocks.len()
+                    while k > 0:
+                        k -= 1
+                        if blocks[k] != NONE:
+                            frames.push(
+                                .Node(blocks[k], if tag == MATCH && k == 0: NO_CONT else: after)
+                            )
+                else if tag == BREAK:
+                    l := usize(b.a[i])
+                    if eligible[l]:
+                        before[i] = words.cont(b, known, word(l), b.b[i])
+                    else if b.b[i] == NONE:
+                        before[i] = out.aliases[l]
+                else:
+                    if words.literal[i]:
+                        before[i] = after
+                    slots(b, i, &mut scratch)
+                    for s in &scratch:
+                        if s.slot.is_block() && topo.owner.get(usize(s.value)) == .Some(r):
+                            frames.push(.Node(s.value, NO_CONT))
+            .Finish(r, after) =>
+                i := usize(r)
+                tag := b.tags[i]
+                if tag == SCOPE && words.literal[i]:
+                    before[i] = after
+                else if tag == SCOPE && b.record_len(b.b[i]) == 0 && plain_type(b.ty[i]):
+                    before[i] = before[usize(b.a[i])]
+                else if tag == IF:
+                    let same: Cont? = .None
+                    for arm in b.record(b.b[i]):
+                        out.work += 1
+                        value := if arm == NONE: after else: before[usize(arm)]
+                        same = match same:
+                            .None => .Some(value)
+                            .Some(old) =>
+                                .Some(if old == value: value else: NO_CONT)
+                    before[i] = same.unwrap_or(NO_CONT)
+                # A match's decision may perform ordinary loads; it is
+                # retained, never skipped as a transparent continuation.
+            .Members(r, start, current) =>
+                at := usize(b.a[usize(r)]) + 1
+                let pos = start
+                while pos > 0 && declaration(b, topo, b.extra[at + pos - 1]):
+                    out.work += 1
+                    pos -= 1
+                if pos == 0:
+                    before[usize(r)] = current
+                else:
+                    child := b.extra[at + pos - 1]
+                    frames.push(.Resume(r, pos - 1, child))
+                    frames.push(.Node(child, current))
+            .Resume(r, pos, child) => frames.push(.Members(r, pos, before[usize(child)]))
+    out
+
+fn enter_scope(
+    b: &Body,
+    topo: &Topology,
+    nest: &Nest,
+    eligible: &List[bool],
+    r: u32,
+    after: Cont,
+    out: &mut Contexts,
+    frames: &mut List[Frame],
+) -> void:
+    i := usize(r)
+    blk := usize(b.a[i])
+    l := topo.label_of[blk]
+    suites := b.record(b.b[i])
+    open := (
+        suites.is_empty()
+        && b.ty[i] == VOID
+        && b.ty[blk] == VOID
+        && l != NONE
+        && after.root != NONE
+    )
+    if open && eligible[usize(after.root)]:
+        target := usize(b.label_inst[usize(after.root)])
+        if (
+            topo.sub[i] == topo.sub[target]
+            && nest.entry[target] < nest.entry[blk]
+            && nest.entry[blk] <= nest.exit[target]
+        ):
+            out.aliases[usize(l)] = after
+    frames.push(.Finish(r, after))
+    frames.push(.Node(word(blk), if suites.is_empty() && plain_type(b.ty[i]): after else: NO_CONT))
+    for suite in &suites:
+        frames.push(.Node(*suite, NO_CONT))

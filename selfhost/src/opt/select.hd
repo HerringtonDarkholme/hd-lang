@@ -201,10 +201,13 @@ impl Select:
     # Whether arm `blk` is absent, or a block with no member, no value and
     # no label.
     fn empty(&self, b: &Body, blk: u32) -> bool:
-        blk == NONE || (
-            self.plain_block(b, blk)
-            && b.record_len(b.a[usize(blk)]) == 0
-            && b.b[usize(blk)] == NONE
+        (
+            blk == NONE
+            || (
+                self.plain_block(b, blk)
+                && b.record_len(b.a[usize(blk)]) == 0
+                && b.b[usize(blk)] == NONE
+            )
         )
 
     # Whether value arm `blk` computes nothing but reads of locals, each

@@ -1,0 +1,134 @@
+## Questions about the parts of a [`Nest`]: the marked instructions of a
+## loop, the instructions of some statements, the blocks around one. They
+## are `hd_tir::ir::nest`'s `loop_holds`, `loop_members`, `statements` and
+## `block_path`. Each reads the preorder numbers, never the whole body.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{Body, word}
+use pkg.tir.builder.builder
+use pkg.tir.nest.{Nest, nest, nest_in_order}
+use pkg.tir.tag.{BLOCK, BREAK, IF, P_ADD, P_LT}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+
+## Whether loop `l`'s body holds an instruction of `marked`, which pairs
+## each with its preorder number, sorted by it. Cost: a binary search for
+## each block the loop runs.
+pub fn loop_holds(t: &Nest, l: u32, marked: &List[(u32, u32)]) -> bool:
+    for blk in t.children(l):
+        from := marked.partition_point(fn(m: &(u32, u32)) -> bool: m._0 <= t.entry[usize(blk)])
+        if from < marked.len() && marked[from]._0 <= t.exit[usize(blk)]:
+            return true
+    false
+
+## The instructions of `marked` in loop `l`'s body, in index order.
+pub fn loop_members(t: &Nest, l: u32, marked: &List[(u32, u32)]) -> List[u32]:
+    let mut out: List[u32] = []
+    for blk in t.children(l):
+        let from = marked.partition_point(fn(m: &(u32, u32)) -> bool: m._0 <= t.entry[usize(blk)])
+        while from < marked.len() && marked[from]._0 <= t.exit[usize(blk)]:
+            out.push(marked[from]._1)
+            from += 1
+    out.sort()
+    out
+
+## Every instruction of the statements of block `blk` at positions `from`
+## to before `to`, each statement included, in index order. Cost: their
+## number, log.
+pub fn statements(t: &Nest, b: &Body, blk: u32, from: usize, to: usize) -> List[u32]:
+    let mut out: List[u32] = []
+    rec := b.a[usize(blk)]
+    n := b.record_len(rec)
+    # A child block listed here sits under the statement that runs it.
+    for p in from..(if to < n: to else: n):
+        m := usize(b.extra[usize(rec) + 1 + p])
+        if b.tags[m] != BLOCK:
+            for q in t.entry[m]..t.exit[m] + 1:
+                out.push(t.order[usize(q)])
+    out.sort()
+    out
+
+## The blocks around `x`, innermost first, each with the position of the
+## statement in it that holds `x`; `.None` when the chain does not reach a
+## sub-body's root. Cost: the depth.
+pub fn block_path(topo: &Topology, b: &Body, from: u32) -> List[(u32, usize)]?:
+    let mut out: List[(u32, usize)] = []
+    let x = from
+    while true:
+        if b.tags[usize(x)] == BLOCK:
+            if topo.is_root[usize(x)]:
+                return .Some(out)
+            x = topo.owner[usize(x)]
+            if x == NONE:
+                return .None
+            continue
+        blk := topo.blk[usize(x)]
+        if blk == NONE:
+            return .None
+        out.push((blk, usize(topo.pos[usize(x)])))
+        x = blk
+
+tests:
+    it("follows the block tree in dominance and loops"):
+        us := u32(USIZE)
+        let mut b = builder(4, 0)
+        rb := b.open_block()
+        one := b.const_value(us, 1)
+        s0 := b.prim(P_ADD, &[one, one], us, 1)
+        lp := b.open_loop()
+        bb := b.open_block()
+        s1 := b.prim(P_LT, &[s0, one], u32(BOOL), 1)
+        tb := b.open_block()
+        _ := b.emit(BREAK, lp, NONE, NEVER, 1)
+        then := b.close_block(tb, NONE, VOID, 1)
+        eb := b.open_block()
+        els := b.close_block(eb, NONE, VOID, 1)
+        arms := b.record(&[then, els])
+        test := b.emit(IF, s1, arms, VOID, 1)
+        s2 := b.prim(P_ADD, &[s0, one], us, 1)
+        body := b.close_block(bb, NONE, VOID, 1)
+        l := b.close_loop(lp, body, VOID, 1)
+        s3 := b.prim(P_ADD, &[s0, one], us, 1)
+        root := b.close_block(rb, s3, us, 1)
+        done := b.finish(root, &[], &[]).unwrap()
+        topo := topology(&done)
+        t := nest(&done, &topo)
+        assert(t.dominates(&topo, s0, s1) && t.dominates(&topo, s0, s3))
+        assert(t.dominates(&topo, s1, s2) && t.dominates(&topo, test, s2))
+        assert(!t.dominates(&topo, s1, s0) && !t.dominates(&topo, s2, s3))
+        assert(!t.dominates(&topo, s1, s1) && !t.dominates(&topo, root, s0))
+        assert(t.in_loop(s1, l) && t.in_loop(s2, l) && !t.in_loop(s3, l))
+        assert(!t.in_loop(s0, l) && !t.in_loop(l, l))
+        assert_equal(t.child_above(root, s1), .Some(l))
+        assert_equal(t.child_above(body, s0), .None)
+        assert_equal(t.child_above(body, body), .None)
+        inside := t.loop_body(l)
+        assert(inside.contains(&then) && inside.contains(&s1) && !inside.contains(&s3))
+        assert(t.own(l).contains(&s1) && !t.own(l).contains(&s0))
+        assert_equal(statements(&t, &done, root, 0, 1), [s0])
+        assert_equal(statements(&t, &done, body, usize(topo.pos[usize(s2)]), 1000), [s2])
+        assert_equal(
+            block_path(&topo, &done, s1),
+            .Some([(body, usize(topo.pos[usize(s1)])), (root, usize(topo.pos[usize(l)]))]),
+        )
+        assert_equal(block_path(&topo, &done, root), .Some([]))
+
+    it("numbers a non-block's blocks as its operands name them"):
+        let mut b = builder(4, 0)
+        rb := b.open_block()
+        truth := b.const_value(u32(BOOL), 1)
+        fb := b.open_block()
+        first := b.close_block(fb, NONE, VOID, 1)
+        sb := b.open_block()
+        second := b.close_block(sb, NONE, VOID, 1)
+        arms := b.record(&[second, first])
+        test := b.emit(IF, truth, arms, VOID, 1)
+        root := b.close_block(rb, NONE, VOID, 1)
+        done := b.finish(root, &[], &[]).unwrap()
+        topo := topology(&done)
+        plain := nest(&done, &topo)
+        assert(plain.entry[usize(first)] < plain.entry[usize(second)])
+        named := nest_in_order(&done, &topo)
+        assert(named.entry[usize(second)] < named.entry[usize(first)])
+        assert_equal(named.parent[usize(first)], test)
+        assert(named.holds(test, first) && !named.holds(first, second))

@@ -1,0 +1,368 @@
+## Closed constant-return trees become value trees, without speculation: a
+## port of `hd_opt::control::values`. As LLVM `SimplifyCFG`'s return
+## merging and `FoldTwoEntryPHINode`; unlike a speculative select, the
+## same `If` and `Match` arms and their effects still run. Each region is
+## committed only at the scope owning its common exit.
+use pkg.opt.control.contexts.{Contexts, compute, declaration}
+use pkg.opt.value.Value
+use pkg.tir.body.{Body, CHECKED, is_const, word}
+use pkg.tir.labels.compact_labels
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{BLOCK, BREAK, COERCE, CONTINUE, C_IDENTITY, IF, MATCH, RETURN, SCOPE, UNREACHABLE}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, POISON, VOID}
+
+## Whether `b` is as the checker built it: the ownership and cancellation
+## tables are not label-local, so a body that has them is left alone.
+pub fn untouched(b: &Body) -> bool:
+    (
+        b.phase == CHECKED
+        && b.exit_drops.is_empty()
+        && b.storage.is_empty()
+        && b.cancel.is_empty()
+        && b.exit_tree.is_empty()
+        && b.exits.is_empty()
+        && b.exit_empty.is_empty()
+    )
+
+## The labels whose joins may take a constant: a scope with no suite whose
+## value is the block's. `.None` when there is none, or no `Break`.
+fn joins(b: &Body, topo: &Topology) -> List[bool]:
+    let mut eligible: List[bool] = List::filled(b.label_inst.len(), false)
+    for l in 0..b.label_inst.len():
+        if b.label_inst[l] == NONE:
+            continue
+        i := usize(b.label_inst[l])
+        s := usize(topo.owner[i])
+        ty := b.ty[i]
+        eligible[l] = (
+            ty != VOID
+            && ty != NEVER
+            && ty != POISON
+            && topo.owner[i] != NONE
+            && b.tags[s] == SCOPE
+            && b.ty[s] == ty
+            && b.record_len(b.b[s]) == 0
+        )
+    eligible
+
+fn has_value(known: &List[Value?], w: u32) -> bool:
+    w != NONE && (is_const(w) || known[usize(w)].is_some())
+
+## For each instruction, the smallest preorder number a transfer inside it
+## jumps to, or `NONE`. `paired` marks the labels an exit reaches from
+## inside a nested block.
+pub fn escapes(b: &Body, topo: &Topology, nest: &Nest, paired: &mut List[bool]) -> List[u32]:
+    let mut escape: List[u32] = List::filled(b.len(), NONE)
+    let k = nest.order.len()
+    while k > 0:
+        k -= 1
+        i := usize(nest.order[k])
+        tag := b.tags[i]
+        let at = NONE
+        if tag == BREAK || tag == CONTINUE:
+            at = b.label_inst[usize(b.a[i])]
+            if tag == BREAK && topo.blk[i] != at:
+                paired[usize(b.a[i])] = true
+        else if tag == RETURN || tag == UNREACHABLE:
+            at = b.sub_root[usize(topo.sub[i])]
+        if at != NONE && nest.entry[usize(at)] < escape[i]:
+            escape[i] = nest.entry[usize(at)]
+        p := nest.parent[i]
+        if p != NONE && escape[i] < escape[usize(p)]:
+            escape[usize(p)] = escape[i]
+    escape
+
+# The return trees found below each join.
+struct Trees:
+    # The join each instruction flows to, or `NONE`.
+    flow: List[u32]
+    # What a `Break` or a block passes on: a value, or the member that
+    # yields it.
+    tail: List[u32]
+    # The member position a block's tree begins at.
+    chosen: List[u32]
+    # The constant a missing `If` arm yields.
+    missing: List[u32]
+    # The joins whose whole scope is one tree.
+    found: List[bool]
+
+fn trees(
+    b: &Body,
+    topo: &Topology,
+    nest: &Nest,
+    eligible: &List[bool],
+    cx: &Contexts,
+    escape: &List[u32],
+    work: &mut usize,
+) -> Trees:
+    n := b.len()
+    let mut t = Trees {
+        flow: List::filled(n, NONE),
+        tail: List::filled(n, NONE),
+        chosen: List::filled(n, NONE),
+        missing: List::filled(n, NONE),
+        found: List::filled(eligible.len(), false),
+    }
+    let at = nest.order.len()
+    while at > 0:
+        at -= 1
+        *work += 1
+        i := usize(nest.order[at])
+        tag := b.tags[i]
+        if tag == BREAK:
+            l := usize(b.a[i])
+            if eligible[l]:
+                t.flow[i] = word(l)
+                t.tail[i] = b.b[i]
+            else if b.b[i] == NONE && cx.aliases[l].root != NONE:
+                t.flow[i] = cx.aliases[l].root
+                t.tail[i] = cx.aliases[l].word
+        else if tag == BLOCK:
+            let clear = true
+            let pos: usize = 0
+            members := b.record(b.a[i])
+            let last = members.len()
+            while last > 0 && declaration(b, topo, members[last - 1]):
+                last -= 1
+            while pos < members.len():
+                m := usize(members[pos])
+                *work += 1
+                if !declaration(b, topo, word(m)):
+                    root := t.flow[m]
+                    if (
+                        clear
+                        && root != NONE
+                        && compatible(b, i, root)
+                        && ((pos + 1 == last && b.b[i] == NONE) || cx.after[m].root == root)
+                    ):
+                        t.flow[i] = root
+                        t.tail[i] = word(m)
+                        t.chosen[i] = word(pos)
+                        break
+                    clear = clear && escape[m] >= nest.entry[m]
+                pos += 1
+            if t.flow[i] != NONE || !clear:
+                continue
+            own := topo.label_of[i]
+            fall := cx.fall[i]
+            if b.b[i] != NONE && own != NONE && eligible[usize(own)]:
+                t.flow[i] = own
+                t.tail[i] = b.b[i]
+            else if b.b[i] == NONE && fall.root != NONE && compatible(b, i, fall.root):
+                t.flow[i] = fall.root
+                t.tail[i] = fall.word
+        else if tag == SCOPE:
+            if b.record_len(b.b[i]) != 0:
+                continue
+            blk := usize(b.a[i])
+            root := t.flow[blk]
+            if root == NONE:
+                continue
+            if topo.label_of[blk] == root:
+                t.found[usize(root)] = true
+            else if compatible(b, i, root):
+                t.flow[i] = root
+        else if tag == IF || tag == MATCH:
+            blocks := b.record(b.b[i])
+            let from: usize = 0
+            if tag == MATCH:
+                if blocks.is_empty():
+                    continue
+                if escape[usize(blocks[0])] < nest.entry[usize(blocks[0])]:
+                    continue
+                from = 1
+            if from == blocks.len():
+                continue
+            let root = cx.after[i].root
+            for k in from..blocks.len():
+                a := blocks[k]
+                if a != NONE && t.flow[usize(a)] != NONE:
+                    root = t.flow[usize(a)]
+                    break
+            if root == NONE || !compatible(b, i, root):
+                continue
+            let all = true
+            let absent = false
+            for k in from..blocks.len():
+                *work += 1
+                a := blocks[k]
+                if a == NONE:
+                    absent = true
+                    all = all && tag == IF && cx.after[i].root == root
+                else:
+                    all = all && t.flow[usize(a)] == root
+            if all:
+                t.flow[i] = root
+                if absent:
+                    t.missing[i] = cx.after[i].word
+    t
+
+fn compatible(b: &Body, i: usize, root: u32) -> bool:
+    ty := b.ty[i]
+    ty == VOID || ty == NEVER || ty == b.ty[usize(b.label_inst[usize(root)])]
+
+## Merges the constant returns of `b` whose exits are all known; `values`
+## gives each instruction's known value (`known_values`), asked only when
+## some join could take one. Whether it changed anything; `work` counts the
+## rows and edges looked at.
+pub fn merge(
+    b: &mut Body,
+    values: fn(&Body) -> List[Value?],
+    work: &mut usize,
+) -> Result[bool, string]:
+    if !untouched(b) || !b.tags.contains(&BREAK):
+        return .Ok(false)
+    n := b.len()
+    topo := topology(b)
+    let mut eligible = joins(b, &topo)
+    if !eligible.contains(&true):
+        return .Ok(false)
+    nst := nest(b, &topo)
+    # One constant lattice: no per-edge value query.
+    known := values(b)
+    let mut exits: List[u32] = List::filled(b.label_inst.len(), 0)
+    for l in 0..b.label_inst.len():
+        *work += 1
+        if eligible[l]:
+            tail := b.b[usize(b.label_inst[l])]
+            if tail != NONE && !has_value(&known, tail):
+                eligible[l] = false
+    for i in 0..n:
+        *work += 1
+        tag := b.tags[i]
+        if tag != BREAK && tag != CONTINUE:
+            continue
+        l := usize(b.a[i])
+        exits[l] += 1
+        target := b.label_inst[l]
+        if (
+            tag == CONTINUE
+            || target == NONE
+            || b.value_ty(b.b[i]) != .Some(b.ty[usize(target)])
+            || !has_value(&known, b.b[i])
+        ):
+            eligible[l] = false
+    cx := compute(b, &topo, &nst, &known, &eligible)
+    let mut paired: List[bool] = List::filled(b.label_inst.len(), false)
+    escape := escapes(b, &topo, &nst, &mut paired)
+    *work += cx.work + n
+    let t = trees(b, &topo, &nst, &eligible, &cx, &escape, work)
+    commit(b, &topo, t, &exits, work)
+
+# Adopts only each sealed value tree, not unrelated computations in its
+# prefix, then rewrites the trees whose every exit was adopted.
+fn commit(
+    b: &mut Body,
+    topo: &Topology,
+    t: Trees,
+    exits: &List[u32],
+    work: &mut usize,
+) -> Result[bool, string]:
+    n := b.len()
+    labels := b.label_inst.len()
+    let mut adopt: List[u32] = List::filled(n, NONE)
+    let mut pending: List[(u32, u32)] = []
+    for l in 0..labels:
+        if t.found[l]:
+            pending.push((b.label_inst[l], word(l)))
+    let mut valid = t.found.clone()
+    # A single return without a decision is not a merge: it stays for the
+    # caller's constant propagation.
+    let mut branched: List[bool] = List::filled(labels, false)
+    while true:
+        let .Some((r, root)) = pending.pop() else:
+            break
+        *work += 1
+        i := usize(r)
+        if adopt[i] != NONE:
+            if adopt[i] != root:
+                valid[usize(adopt[i])] = false
+                valid[usize(root)] = false
+            continue
+        adopt[i] = root
+        tag := b.tags[i]
+        if tag == BLOCK:
+            if t.chosen[i] != NONE:
+                at := usize(b.a[i]) + 1
+                for k in usize(t.chosen[i])..b.record_len(b.a[i]):
+                    *work += 1
+                    m := b.extra[at + k]
+                    if !declaration(b, topo, m) && t.flow[usize(m)] == root:
+                        pending.push((m, root))
+        else if tag == SCOPE:
+            pending.push((b.a[i], root))
+        else if tag == IF || tag == MATCH:
+            branched[usize(root)] = true
+            blocks := b.record(b.b[i])
+            for k in (if tag == MATCH: 1usize else: 0usize)..blocks.len():
+                *work += 1
+                if blocks[k] != NONE:
+                    pending.push((blocks[k], root))
+        else if tag != BREAK:
+            return .Err("return merge adopted a non-control node")
+    let mut converted: List[u32] = List::filled(labels, 0)
+    for i in 0..n:
+        *work += 1
+        if adopt[i] != NONE && b.tags[i] == BREAK:
+            # Credit only the same adopted tree: its validity gates both
+            # this edge's conversion and the target label's erasure.
+            target := b.label_inst[usize(b.a[i])]
+            if target != NONE && adopt[usize(target)] == adopt[i]:
+                converted[usize(b.a[i])] += 1
+    for l in 0..labels:
+        *work += 1
+        target := b.label_inst[l]
+        if target != NONE && adopt[usize(target)] != NONE && converted[l] != exits[l]:
+            valid[usize(adopt[usize(target)])] = false
+    for l in 0..labels:
+        valid[l] = valid[l] && branched[l]
+    if !valid.contains(&true):
+        return .Ok(false)
+    identity := push_record(b, &[C_IDENTITY, NONE])
+    empty := push_record(b, &[])
+    let mut ed = edits()
+    for i in 0..n:
+        *work += 1
+        root := adopt[i]
+        if root == NONE || !valid[usize(root)]:
+            continue
+        ty := b.ty[usize(b.label_inst[usize(root)])]
+        tag := b.tags[i]
+        if tag == BREAK:
+            b.tags[i] = COERCE
+            b.a[i] = t.tail[i]
+            b.b[i] = identity
+        else if tag == BLOCK:
+            b.b[i] = t.tail[i]
+        else if tag == IF && t.missing[i] != NONE:
+            new := (
+                word(n)
+                + ed.insert(
+                    Insert {
+                        block: topo.blk[i],
+                        pos: topo.pos[i],
+                        tag: BLOCK,
+                        a: empty,
+                        b: t.missing[i],
+                        ty,
+                        syn: b.syn[i],
+                    },
+                )
+            )
+            arms := [for a in b.record(b.b[i]) => if a == NONE: new else: a]
+            b.b[i] = push_record(b, &arms)
+        b.ty[i] = ty
+    # Every edge to a retyped block was adopted, including void aliases.
+    for l in 0..labels:
+        target := b.label_inst[l]
+        if target != NONE:
+            root := adopt[usize(target)]
+            if root != NONE && valid[usize(root)]:
+                b.label_inst[l] = NONE
+    if !ed.is_empty():
+        _ := ed.apply(b, topo)?
+    compact_labels(b)
+    .Ok(true)
