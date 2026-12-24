@@ -250,3 +250,19 @@ pub fn count_scope_builds<R>(run: impl FnOnce() -> R) -> (R, u64) {
 pub(crate) fn scope_build() {
     hd_base::work::tally(&SCOPE_BUILDS, 1);
 }
+
+thread_local! {
+    static CONST_NODES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the expression nodes const evaluation reads on this thread
+/// ([`crate::const_eval`]): one per node evaluated or asked its type. Use
+/// the driver's serial executor to measure a whole build.
+pub fn count_const_nodes<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    hd_base::work::count(&CONST_NODES, run)
+}
+
+/// One node read by const evaluation.
+pub(crate) fn const_node() {
+    hd_base::work::tally(&CONST_NODES, 1);
+}

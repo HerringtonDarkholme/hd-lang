@@ -1277,7 +1277,7 @@ impl Ck<'_, '_> {
         let src = self.cx.src;
         let tops = self.cx.init.borrow_mut().top_bindings(&src);
         let mut lookup = |name: &str, _: bool| tops.get(&src, name).unwrap_or(ConstName::Runtime);
-        match const_initializer(&src, n, want, self.pool().target(), &mut lookup) {
+        match const_initializer(&src, n, want, self.pool().target(), &tops, &mut lookup) {
             Ok(Some(v)) => Some(v.bits()),
             Ok(None) => None,
             Err(e) => {
