@@ -501,7 +501,7 @@ impl Effects for Fixed:
         self.quiet
 
     fn drops(&self, ty: u32) -> bool:
-        self.drops && ty == I32
+        self.drops && ty == INT
 
     fn access(&self, _b: &Body, _i: usize) -> bool:
         false

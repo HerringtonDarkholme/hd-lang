@@ -14,7 +14,7 @@
 ##
 ## Types are kept: a copy that substitutes types maps the body first.
 use std.mem.replace
-use std.ops.Fn
+use std.ops.FnMut
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -341,7 +341,7 @@ fn map_word[M < Remap](
 
 ## Calls `f` with each local instruction `i` names: a place's root, and a
 ## closure's captures.
-pub fn local_words(b: &Body, i: usize, f: impl Fn(u32) -> void) -> void:
+pub fn local_words(b: &Body, i: usize, mut f: impl FnMut(u32) -> void) -> void:
     tag := usize(b.tags[i])
     for (w, op) in [(b.a[i], OPS_A[tag]), (b.b[i], OPS_B[tag])]:
         if op != OP_PLACE || w == NONE:
