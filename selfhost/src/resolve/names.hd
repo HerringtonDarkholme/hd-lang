@@ -76,6 +76,9 @@ pub struct Known:
     pub sync: u32
     pub wire: u32
     pub remote: u32
+    ## What a list and a map literal build through.
+    pub from_list_literal: u32
+    pub from_map_literal: u32
     pub suspend: u32
     pub annotate: u32
     pub inline: u32
@@ -170,6 +173,8 @@ impl Known:
             sync: paths.intern(meta, ITEM, "Sync"),
             wire: paths.intern(meta, ITEM, "Wire"),
             remote: paths.intern(remote, ITEM, "Remote"),
+            from_list_literal: paths.intern(iter, ITEM, "FromListLiteral"),
+            from_map_literal: paths.intern(iter, ITEM, "FromMapLiteral"),
             suspend: paths.intern(task, ITEM, "Suspend"),
             annotate: paths.intern(meta, ITEM, "annotate"),
             inline: paths.intern(hint, ITEM, "inline"),

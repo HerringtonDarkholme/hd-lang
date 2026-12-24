@@ -400,7 +400,10 @@ impl Bounds:
     ## The implementation that gives the solved type `t` the trait `trait_`,
     ## which has no parameters, as a call names it (`Ck::choice_of`).
     pub fn choice(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
-        bound := self.u.names.pool.bare_trait(trait_)
+        self.chosen(t, self.u.names.pool.bare_trait(trait_))
+
+    ## [`Bounds.choice`] for the trait value `bound`.
+    pub fn chosen(&mut self, t: u32, bound: u32) -> (u32, u32)?:
         match self.evidence(t, bound)?:
             .Impl(row, _) =>
                 table := self.view.units.get(&row.module)?.table

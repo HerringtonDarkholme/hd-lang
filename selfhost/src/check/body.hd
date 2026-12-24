@@ -102,6 +102,9 @@ use pkg.syntax.kind.{
     SPREAD_EXPR,
     STRING_EXPR,
     TUPLE_EXPR,
+    LIST_EXPR,
+    MAP_EXPR,
+    COMPREHENSION_EXPR,
     TRY_EXPR,
     TYPE_ARGS_EXPR,
     UNARY_EXPR,
@@ -229,7 +232,7 @@ use pkg.tir.tag.{
     SWITCH_TAG,
 }
 use pkg.types.fuel.{BODY_FUEL, Fuel, fuel}
-use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.impls.{HeadKey, head_key}
 use pkg.types.pool.{
     BOOL,
@@ -325,6 +328,9 @@ pub struct Module:
     # Whether every name in the scope could be read, so that `by_method`
     # misses no trait.
     knows_traits: bool
+    # The implementation that a list literal and a map literal build with,
+    # each found when first asked for.
+    builders: *mut Map[bool, (u32, u32)]
     # Whether a block declares a trait or an implementation.
     local_traits: bool
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
@@ -411,6 +417,7 @@ pub fn check_module(
             bounds: box(bounds(u)),
             by_method,
             knows_traits,
+            builders: box({}),
             local_traits,
             fields: box({}),
             tops: top_bindings(src),
@@ -979,7 +986,7 @@ impl Ck:
     fn join_target(&mut self, want: u32?) -> (u32, bool):
         match want:
             .Some(w) =>
-                if self.joins.contains_key(&w) || !self.open_within(w):
+                if self.joins.contains_key(&w) || !self.is_open(w):
                     return (w, false)
             .None => pass
         (self.open_join(), true)
@@ -1268,6 +1275,10 @@ impl Ck:
 
     # The type written at `n` in the body.
     fn written_ty(&mut self, n: usize) -> Result[u32, Declined]:
+        # A `_` is an argument that the uses solve
+        # (`types.generic.placeholder.local`).
+        if self.src.tokens(n).iter().any(fn(t): self.src.text(*(*t)) == "_"):
+            return .Err("placeholder in a type")
         m := self.m
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         l.at = self.src.span(n).lo
@@ -1532,6 +1543,8 @@ impl Ck:
             return self.variant(self.shallow(w), self.src.span_tokens(n)._1, &[], n)
         if kind == TUPLE_EXPR:
             return self.tuple_expr(n, want)
+        if kind == LIST_EXPR || kind == MAP_EXPR:
+            return self.builder_expr(n, kind == MAP_EXPR, want)
         if kind == BINDING_EXPR:
             kids := self.parts(n)
             name := self.sym(self.first(kids[0]))
@@ -2492,6 +2505,121 @@ impl Ck:
         record := self.b.record(&values)
         .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
 
+    # `[items]` or `{entries}` that builds a `List` or a `Map`
+    # (`Ck::build_literal`): `literal_with_capacity` of the count, then a
+    # call that adds each item, once every item is checked, as each joins
+    # the type of those before it (`types.lct.sites`). A spread, and a
+    # literal of another collection, are left to Rust hd. Cost: one check
+    # and one call an item.
+    fn builder_expr(&mut self, n: usize, map: bool, want: u32?) -> Result[Value, Declined]:
+        known := &self.names.known
+        let (of, trait_) = if map:
+            (known.map, known.from_map_literal)
+        else:
+            (known.list, known.from_list_literal)
+        arity := if map: 2usize else: 1usize
+        choice := self.builder_choice(map)?
+        # An optional expects its payload, and another value's join nothing.
+        let target: u32? = .None
+        match want:
+            .Some(w) if !self.joins.contains_key(&w) =>
+                let at = self.shallow(w)
+                while true:
+                    let .Some(inner) = self.option_arg(at) else:
+                        break
+                    at = self.shallow(inner)
+                target = .Some(at)
+            _ => pass
+        let mut targs: List[u32] = []
+        match target:
+            .Some(t) if t != NEVER && t != VOID && !self.is_open(t) =>
+                match self.nominal(t):
+                    .Some((def, args)) if def == of => targs = self.names.pool.list_items(args)
+                    _ => return .Err("literal of another collection")
+            _ => pass
+        if targs.is_empty():
+            while targs.len() < arity:
+                targs.push(self.infer.fresh(&mut self.names.pool, GENERAL))
+        ty := self.applied(of, self.names.pool.list(&targs))
+        if map:
+            # The bounds of the implementation's parameters
+            # (`expr.map.builder`).
+            match self.m.u.item(choice._1):
+                .Some(block) => self.owe(&block.generics, block.def, &targs)
+                .None => return .Err("literal of another collection")
+        kids := self.parts(n)
+        syn := self.syn(n)
+        count := self.b.const_value(u32(USIZE), u64(kids.len()))
+        l := self.b.local(ty, self.names.sym("\$ref"), L_ASSIGNED, syn)
+        made := self.builder_call("literal_with_capacity", trait_, ty, &targs, choice, [count], syn)
+        self.b.set(l, made, syn)
+        sites := [for t in &targs => self.join_target(.Some(*t))]
+        let mut items: List[List[u32]] = []
+        for k in &kids:
+            kind := self.src.kind(*k)
+            if kind == SPREAD_EXPR || kind == COMPREHENSION_EXPR:
+                return .Err("spread in a literal")
+            parts := if map: self.parts(*k) else: [*k]
+            if parts.len() != arity:
+                return .Err("form of a literal")
+            let mut parts_of: List[u32] = []
+            for i in 0..arity:
+                parts_of.push(self.stored(parts[i], sites[i]._0)?)
+            items.push(parts_of)
+        for i in 0..arity:
+            let (site, closes) = sites[arity - 1 - i]
+            if closes:
+                self.close_join(site)
+                self.expect_ty(targs[arity - 1 - i], site)?
+        add := if map: "literal_insert" else: "literal_push"
+        for i in 0..items.len():
+            at := self.syn(kids[i])
+            spot := Spot { root: .Local(l), path: [], ty }
+            recv := self.make_ref(&spot, true, false, at)
+            let mut args = [recv]
+            args.extend(items[i].clone())
+            call := self.builder_call(add, trait_, ty, &targs, choice, args, at)
+            self.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
+        .Ok((self.b.get(l, READ_USE, ty, syn), ty))
+
+    # How std builds a list or a map literal: the `@literal_default`
+    # implementation, which one ground instance names.
+    fn builder_choice(&mut self, map: bool) -> Result[(u32, u32), Declined]:
+        match self.m.builders.get(&map):
+            .Some(found) => return .Ok(*found)
+            .None => pass
+        known := &self.names.known
+        let (of, trait_, args) = if map:
+            (known.map, known.from_map_literal, [u32(I32), u32(I32)])
+        else:
+            (known.list, known.from_list_literal, [u32(I32)])
+        list := self.names.pool.list(&args)
+        bound := self.names.pool.intern_ty(&.TraitValue(trait_, list, []))
+        self.assume()
+        let .Some(found) = self.m.bounds.chosen(self.applied(of, list), bound) else:
+            return .Err("literal std does not build")
+        self.m.builders[map] = found
+        .Ok(found)
+
+    # A call of the method `name` of a literal's builder trait on `ty`,
+    # `args` its receiver and arguments (`Ck::builder_method`).
+    fn builder_call(
+        &mut self,
+        name: string,
+        trait_: u32,
+        ty: u32,
+        targs: &List[u32],
+        choice: (u32, u32),
+        args: List[u32],
+        syn: u32,
+    ) -> u32:
+        method := self.names.child(trait_, MEMBER, name)
+        list := self.names.pool.list(targs)
+        callee := Callee.TraitMethod(trait_, method, ty, list, choice._0, choice._1)
+        let none: Providers = .None
+        ret := if args.len() == 1: ty else: VOID
+        self.b.call(&callee, &args, &none, ret, syn)
+
     fn literal(&mut self, n: usize) -> Result[Value, Declined]:
         self.literal_at(self.first(n))
 
@@ -2874,9 +3002,9 @@ impl Ck:
             return .Ok((r, self.b.body.ty[usize(r)]))
         if self.m.open_rows.contains(&c.def):
             _ := self.assumed.insert(c.def)
-        # A method's result has the types its arguments solved.
-        if c.owner != NONE:
-            ret = self.infer.resolve(&mut self.names.pool, ret)
+        # The result has the types its arguments solved
+        # (`Ck::open_projections`).
+        ret = self.infer.resolve(&mut self.names.pool, ret)
         # Through a bound, the caller's lifetimes in the trait's arguments
         # reach the result (`Ck::bound_ids`), which the port does not map.
         by_bound := c.through.is_some_and(fn(by): by.choice == CHOICE_BOUND)
