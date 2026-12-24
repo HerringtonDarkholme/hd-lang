@@ -120,6 +120,10 @@ impl Reader:
     pub fn at_end(&self) -> bool:
         self.pos == self.bytes.len()
 
+    ## How many bytes are left.
+    pub fn left(&self) -> usize:
+        self.bytes.len() - self.pos
+
     ## How many bytes have been read: where the next field starts.
     pub fn pos(&self) -> usize:
         self.pos

@@ -745,13 +745,15 @@ pub(crate) struct Ck<'a, 'c> {
 }
 
 /// One recording body's sink ([`hd_types::replay`]): its name, its
-/// table's and its solver goals' recorders, and the pools and tables its recording is written
-/// with when the checker drops.
+/// table's and its solver goals' recorders, the wire form of its finished
+/// TIR, and the pools and tables its recording is written with when the
+/// checker drops.
 #[cfg(feature = "testing")]
 pub(crate) struct ReplaySink<'c> {
     name: String,
     rec: std::rc::Rc<hd_types::replay::Recorder>,
     goals: std::sync::Arc<std::sync::Mutex<hd_types::solve_replay::Recorder>>,
+    tir: Vec<u8>,
     global: &'c hd_types::InternPool,
     local: &'c hd_types::LocalPool,
     paths: &'c hd_intern::PathTable,
@@ -771,6 +773,7 @@ impl Drop for ReplaySink<'_> {
             name: std::mem::take(&mut self.name),
             unify,
             solve,
+            tir: std::mem::take(&mut self.tir),
         });
     }
 }
@@ -1088,6 +1091,7 @@ pub(crate) fn new_ck<'a, 'c>(
             name,
             rec,
             goals,
+            tir: Vec::new(),
             global: cx.names.pool,
             local,
             paths: cx.names.paths,
@@ -7410,6 +7414,12 @@ impl Ck<'_, '_> {
             .b
             .finish_tolerating(root, &modes, tolerated)
             .map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
+        #[cfg(feature = "testing")]
+        if let Some(sink) = &mut self.replay {
+            // A body with no wire form records none, as its cache entry.
+            sink.tir = hd_tir::wire::write_body(&body, sink.global, sink.paths, sink.syms)
+                .unwrap_or_default();
+        }
         if let Some(sink) = &self.cx.source_facts
             && (!self.diags.has_errors() || sink.borrow().with_errors)
         {

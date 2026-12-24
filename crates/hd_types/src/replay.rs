@@ -48,13 +48,15 @@ use crate::wire::{TableWriter, Tables};
 static ON: AtomicBool = AtomicBool::new(false);
 static RECORDED: Mutex<Vec<Recorded>> = Mutex::new(Vec::new());
 
-/// One body's recordings: its inference table's calls ([`Recorder`]) and
-/// its solver goals ([`crate::solve_replay`]).
+/// One body's recordings: its inference table's calls ([`Recorder`]), its
+/// solver goals ([`crate::solve_replay`]) and the wire form of its checked
+/// TIR, empty for a body that stopped before it had one.
 #[derive(Clone, Debug)]
 pub struct Recorded {
     pub name: String,
     pub unify: Vec<u8>,
     pub solve: Vec<u8>,
+    pub tir: Vec<u8>,
 }
 
 /// Turns body recording on or off for the bodies checked from now on.

@@ -12,6 +12,7 @@ pub use self.{
     projection,
     replay,
     sealed,
+    show,
     solve_replay,
     solver,
     unify,

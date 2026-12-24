@@ -221,7 +221,7 @@ check keys, so it cannot reuse an unchecked result.
   CI, as a `.cwasm` on Wasmtime), once over every stage case and every
   `.hd` file of `lib/std`, `spec/conformance`, `tools` and `examples`. It
   compares the output byte for byte with the Rust stage's views, which
-  `STAGES` in `tests/selfhost.rs` lists. The syntax stage also reads 4,008
+  `STAGES` in `crates/hd_driver/tests/selfhost.rs` lists. The syntax stage also reads 4,008
   generated lexer inputs. A stage whose front end isn't ported yet reads
   what the Rust compiler recorded for it. A mismatch fails unless
   `selfhost/KNOWN_MISMATCHES.tsv` names its issue; `-- --report` prints
