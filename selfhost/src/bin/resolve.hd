@@ -16,9 +16,11 @@ use std.process.ExitCode
 use std.text.StringBuilder
 use pkg.resolve.resolver.scope_stage
 use pkg.resolve.iface.{unit_iface, write_iface}
-use pkg.resolve.unit.build_unit
-use pkg.resolve.view.{diags_view, iface_view, items_view, scope_view}
-use pkg.resolve.world.{new_store, read_bundle}
+use pkg.resolve.module.{module_out, parts_of}
+use pkg.resolve.unit.{UnitOut, build_unit}
+use pkg.resolve.uses.tests_block
+use pkg.resolve.view.{diags_view, iface_view, items_view, module_view, scope_view}
+use pkg.resolve.world.{Store, UnitIn, new_store, read_bundle}
 
 fn record(name: string, status: string, text: string) -> void $ Console:
     print("$name $status ${text.len()}\n")
@@ -27,6 +29,36 @@ fn record(name: string, status: string, text: string) -> void $ Console:
 ## Whether a unit path names a unit of std.
 fn is_std_unit(path: string) -> bool:
     path == "std" || path.starts_with("std.") || path.starts_with("std/")
+
+# The modules of `unit`, whose interface `store` holds: from its build
+# into `held`, and lowered over that interface into `module`, with their
+# `tests:` blocks too.
+fn modules_views(
+    unit: &UnitIn,
+    built: &UnitOut,
+    store: *mut Store,
+    held: *mut StringBuilder,
+    module: *mut StringBuilder,
+) -> void:
+    parts := parts_of(built)
+    for k in 0..unit.mods.len():
+        m := &unit.mods[k]
+        module_view(m.path, false, &module_out(unit, built, &parts, k), held)
+        for with_tests in &[false, true]:
+            if *with_tests && tests_block(m.src).is_none():
+                continue
+            let mut mine = m.clone()
+            mine.with_tests = *with_tests
+            let mut one = UnitIn {
+                path: unit.path,
+                mods: [mine],
+                answers: unit.answers.clone(),
+                over: true,
+            }
+            over := build_unit(&mut one, store)
+            module_view(m.path, *with_tests, &module_out(&one, &over, &parts_of(&over), 0), module)
+            for q in &over.missing:
+                module.push("asked $q\n")
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead:
     values := args()
@@ -45,6 +77,8 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                 shown := StringBuilder::new()
                 sections := StringBuilder::new()
                 found := StringBuilder::new()
+                held := StringBuilder::new()
+                module := StringBuilder::new()
                 let mut added: List[string] = []
                 for unit in units:
                     let mut u = unit
@@ -57,6 +91,10 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                     iface := write_iface(&u, &built, &mut r.world, store)
                     iface_view(u.path, &iface, &r.world.missing, sections)
                     store.add(u.path, unit_iface(&u, &built, &iface))
+                    held.push("unit ${u.path}\n")
+                    module.push("unit ${u.path}\n")
+                    if iface.is_some():
+                        modules_views(&u, &built, store, held, module)
                     if !is_std_unit(u.path):
                         added.push(u.path)
                 for path in &added:
@@ -65,9 +103,13 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                 record("items", "ok", shown.build())
                 record("iface", "ok", sections.build())
                 record("diags", "ok", found.build())
+                record("held", "ok", held.build())
+                record("module", "ok", module.build())
             .Err(message) =>
                 record("scope", "error", message)
                 record("items", "error", message)
                 record("iface", "error", message)
                 record("diags", "error", message)
+                record("held", "error", message)
+                record("module", "error", message)
     ExitCode(0)

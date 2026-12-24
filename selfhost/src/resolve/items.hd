@@ -108,6 +108,15 @@ struct SiteReads:
 #
 # Cost: one pass over the body's tokens and one probe per name.
 fn caller_reads(l: &mut Lower, def: u32, block: usize) -> SiteReads:
+    # A finished interface holds what its unit's chains settled, while the
+    # module lowered over it leaves out a chain's callees.
+    if l.u.r.over:
+        match l.u.item(def):
+            .Some(it) =>
+                match &it.data:
+                    .Fn(_, a) => return SiteReads { site: a.reads_site, args: a.reads_args }
+                    _ => pass
+            .None => pass
     src := l.src
     toks := src.tokens(block)
     let mut seen: Map[u32, bool] = {}
@@ -494,6 +503,9 @@ pub struct Mods:
     pub locals: List[*Locals]
     ## The session of each module that is a REPL input.
     pub sessions: List[(*mut Session)?]
+    ## The nodes of each module's derivation blocks (`ModOut::blocks`),
+    ## in the modules' order as each is lowered.
+    pub blocks: List[List[usize]] = []
     pub diags: Diags
     ## Each module's diagnostics of its `tests:` block.
     pub test_diags: List[Diags]

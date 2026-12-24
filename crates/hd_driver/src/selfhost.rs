@@ -17,24 +17,22 @@
 //! and the other way round. The stage itself is built by the Rust stages,
 //! before the install, as a bootstrap's stage 0 builds its stage 1.
 //!
-//! `syntax` alone is a program called
-//! once per file. `resolve` is the front stage, one instance that lives
-//! for a run of the driver ([`Session`]) and holds the parser and the
-//! resolver: a unit is resolved from the trees that instance parsed, and
-//! from the interfaces it built, so neither crosses back into hd. With
-//! both selected it gives each file's syntax too, so each file is parsed
-//! once. What crosses out is what the next Rust stage reads, once: a
-//! file's columns and a unit's interface entry.
+//! `syntax` alone is a program called once per file. `resolve` is the
+//! front stage, one instance that lives for a run of the driver
+//! ([`Session`]) and holds the parser and the resolver: a unit is resolved
+//! from the trees that instance parsed, and from the interfaces it built,
+//! so neither crosses back into hd. With both selected it gives each
+//! file's syntax too, so each file is parsed once. What crosses out is
+//! what the next Rust stage reads, once: a file's columns, a unit's
+//! interface entry and a module's items and scopes.
 //!
-//! The syntax stage is called where the pipeline lexes a module: its
-//! skim's lex and its parse's ([`Session::syntax`]). A stage hands back the
-//! columns it built and the Rust stages build the rest: when it gives
-//! the tree, no Rust parser runs; when it gives tokens only, as a ported
-//! lexer does, the Rust parser reads them; when it gives none,
-//! the stage declined the file and the Rust lexer and parser take it, so
-//! a stage can be ported, and switched on, one part at a time. Tools that lex text outside
-//! the pipeline (import hints, docs, the language server) keep the Rust
-//! stage until the Rust stage is deleted.
+//! A stage hands back the columns it built and the Rust stages build the
+//! rest: when it gives the tree, no Rust parser runs; when it gives tokens
+//! only, as a ported lexer does, the Rust parser reads them; when it gives
+//! none, the stage declined the file and the Rust lexer and parser take
+//! it, so a stage can be ported, and switched on, one part at a time.
+//! Tools that lex text outside the pipeline (import hints, docs, the
+//! language server) keep the Rust stage until it is deleted.
 
 use std::fmt::Write as _;
 
@@ -94,7 +92,7 @@ pub trait StageRunner: Send + Sync {
 /// until it is dropped, and keeps what they made for the jobs after
 /// them.
 pub trait Front: Send {
-    /// Runs `job` ([`syntax_job`], or a unit's bundle), whose columns go
+    /// Runs `job` (`syntax KEY`, or a unit's bundle), whose columns go
     /// into `given`. `serve` answers each request the stage makes, on
     /// this thread, while the job runs.
     ///
@@ -258,11 +256,9 @@ impl Session {
             Ok(Given::Syntax(_)) => return Err(resolve_bug(path, "a unit's job gave a file")),
             Err(why) => return Err(resolve_bug(path, &why)),
         };
-        if columns.iter().all(Option::is_none) {
-            hd_base::work::add(Counter::StageDeclined, 1);
-            return Ok(None);
-        }
-        Ok(Some(columns))
+        let given = crate::unit_stage::given(columns);
+        hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
+        Ok(given)
     }
 }
 

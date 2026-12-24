@@ -1261,7 +1261,7 @@ pub enum HeadKind {
 }
 
 impl HeadKind {
-    const ALL: [HeadKind; 8] = [
+    pub(crate) const ALL: [HeadKind; 8] = [
         HeadKind::Fn,
         HeadKind::Struct,
         HeadKind::Enum,
