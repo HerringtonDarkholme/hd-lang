@@ -29,7 +29,7 @@ use pkg.resolve.hints.numeric_type_hint
 use pkg.resolve.item.{AliasUse, Generic, ResultPath}
 use pkg.resolve.known.PRELUDE
 use pkg.resolve.names.Names
-use pkg.resolve.resolver.{export_failure, hidden_prefix}
+use pkg.resolve.resolver.{Written, export_failure, hidden_prefix}
 use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.{Span, is_type}
@@ -181,6 +181,37 @@ fn builtin_ty(name: string) -> u32?:
 
 ## The declaration a (possibly qualified) name reaches.
 pub fn find_path(l: &mut Lower, segs: &Segs, span: Span) -> Found:
+    found := path_target(l, segs, span)
+    match &found:
+        .Item(def, _) => note_written(l, segs, def)
+        _ => pass
+    found
+
+# Records that the header being lowered names `def` by `segs`: each module
+# the path goes through at its last name (`cli.lint.deprecated.module`),
+# then `def` at the path's.
+fn note_written(l: &mut Lower, segs: &Segs, def: u32) -> void:
+    owner := l.u.use_item
+    let written = fn(l: &mut Lower, def: u32, token: u32) -> void:
+        l.u.written.push(Written { owner, def, span: l.src.token_span(token) })
+    let module: string? = .None
+    if segs.len() >= 2:
+        match l.scope.lookup(segs[0]._0):
+            .Some(b) =>
+                if b.kind == MODULE_BINDING:
+                    module = l.scope.modules.get(usize(b.value))
+            .None => pass
+    match module:
+        .Some(root) =>
+            let path = root
+            written(l, l.names.module(path), segs[0]._1)
+            for k in 1..segs.len() - 1:
+                path += "." + segs[k]._0
+                written(l, l.names.module(path), segs[k]._1)
+        .None => pass
+    written(l, def, segs[segs.len() - 1]._1)
+
+fn path_target(l: &mut Lower, segs: &Segs, span: Span) -> Found:
     if segs.is_empty():
         return .Missing
     let (first, token) = segs[0]

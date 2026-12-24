@@ -172,6 +172,32 @@ fn a_reused_interface_reports_its_header_findings_again() {
     assert!(reused.diags.has_errors());
 }
 
+/// A crossing parameter whose marker names nothing keeps its function: a
+/// check that reads the interface back reports the marker alone, as the
+/// check that built it did.
+#[test]
+fn a_function_with_an_unknown_marker_is_read_back() {
+    let user = include_str!("programs/reuse_ifaces/unknown_marker_user.hd");
+    let check = |main: &str, store: &MemoryStore| {
+        let mut src = MemorySources::default();
+        src.insert("main.hd", main);
+        src.insert(
+            "low.hd",
+            include_str!("programs/reuse_ifaces/unknown_marker.hd"),
+        );
+        let host = hd_testkit::serial_host(&src, store);
+        build_packages(&host, "app", &Packages::default(), &Goal::Analyze)
+    };
+    let store = MemoryStore::default();
+    let cold = check(user, &store);
+    assert!(cold.render().contains("unknown-trait"), "{}", cold.render());
+    assert_eq!(cold.diags.len(), 1, "{}", cold.render());
+    // The user's body is checked again, over the stored interface.
+    let warm = check(&user.replace(": 1)", ": 2)"), &store);
+    assert!(warm.counters.ifaces_built.is_empty());
+    assert_eq!(warm.render(), cold.render());
+}
+
 /// A new run decodes the anonymous sum from its stored interface and bodies,
 /// preserving nested positional identities through checking and collection.
 #[test]

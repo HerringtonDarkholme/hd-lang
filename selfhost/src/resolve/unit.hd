@@ -65,6 +65,8 @@ pub struct UnitOut:
     pub use_diags: Diags
     ## Each module's diagnostics of its `tests:` block.
     pub test_diags: List[Diags]
+    ## The nodes of each module's derivation blocks.
+    pub blocks: List[List[usize]]
     ## The declared parameters of the unit's traits, aliases and types.
     pub unit: *mut Unit
     ## The world questions the bundle did not answer.
@@ -301,9 +303,24 @@ fn lower_module(
                     rows.push(AnchorRow { def, slot: NEGATIVE_CLONE_SLOT, at: rows[r].at.clone() })
                 .None => pass
     anchors.push(rows)
+    let mut blocks: List[usize] = []
+    for h in &m.heads[k]:
+        if h.kind != IMPL:
+            continue
+        match index.at(h.def):
+            .Some(i) =>
+                match &items[i].data:
+                    .Impl(d) =>
+                        if is_block(u.names, d):
+                            blocks.push(h.node)
+                    _ => pass
+            .None => pass
+    m.blocks.push(blocks)
     items
 
-## Resolves and lowers the modules of one unit, every module of it.
+## Resolves and lowers the modules of one unit, every module of it; or
+## any of them over the unit's finished interface ([`UnitIn.over`]), whose
+## build made the names and marks this one then leaves empty.
 pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
     s := bind_scopes(unit, store, true)
     let mut u = box(Unit::new(store, s.r))
@@ -354,11 +371,15 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
             if !u.own.contains_key(&it.def):
                 u.own[it.def] = *it
     check_declarations(u, &mut m)
-    let mut names = unit_exports(u.r, unit, &s.uses, store, &mut m.diags)
-    names.module_uses = module_uses(unit, &m.scopes)
+    let mut names = Exports { exports: [], private_names: [], loop_names: [], broken_names: [] }
+    if !unit.over:
+        names = unit_exports(u.r, unit, &s.uses, store, &mut m.diags)
+        names.module_uses = module_uses(unit, &m.scopes)
     # What the lowering made of a name a use binds depends on that use's
     # reads, held while it bound, so they count for each consulted name.
     for k in 0..unit.mods.len():
+        if unit.over:
+            break
         let .Some(seen) = m.scopes[k].scope.looked_up else:
             continue
         reread_uses(u.r, store, &s.uses[k], seen)
@@ -374,6 +395,7 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
         diags: m.diags,
         use_diags: s.use_diags,
         test_diags: m.test_diags,
+        blocks: m.blocks,
         unit: u,
         missing: u.r.world.missing.clone(),
     }

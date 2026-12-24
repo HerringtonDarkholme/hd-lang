@@ -37,6 +37,11 @@ pub enum UnitGoal {
     /// The unit's function bodies, for the check stage ([`bodies`]): the
     /// first column alone.
     Bodies,
+    /// One module of the unit, the only one the bundle names, as the
+    /// checks read it (`Run::lower_module`): five columns, its items, their
+    /// documentation, its facts (`hd_resolve::module_wire`), and what its
+    /// uses and its `tests:` block report.
+    Module,
 }
 
 impl UnitGoal {
@@ -45,6 +50,7 @@ impl UnitGoal {
             UnitGoal::Entry => "entry",
             UnitGoal::Uses => "uses",
             UnitGoal::Bodies => "bodies",
+            UnitGoal::Module => "module",
         }
     }
 }
@@ -277,6 +283,12 @@ pub(crate) fn bodies(bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
     Some(out)
 }
 
+/// The columns a job gave, or `None` when it gave none: the stage
+/// declines the job.
+pub(crate) fn given(columns: Columns) -> Option<Columns> {
+    columns.iter().any(Option::is_some).then_some(columns)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,13 +305,15 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_takes_every_column() {
+    fn a_stage_gives_every_column_or_none() {
+        assert!(given(Default::default()).is_none());
         let mut columns: [Option<Vec<u8>>; COLUMNS] =
             std::array::from_fn(|k| Some(vec![u8::try_from(k).unwrap()]));
         let entry = UnitEntry::of(columns.clone()).unwrap();
         assert_eq!((entry.reads[0], entry.sections[9][0]), (0, 10));
         assert_eq!((entry.broken[0], entry.use_diags[0]), (11, 12));
         columns[4] = None;
+        let columns = given(columns).unwrap();
         assert_eq!(
             UnitEntry::of(columns).unwrap_err(),
             "the stage gave no column 5"
