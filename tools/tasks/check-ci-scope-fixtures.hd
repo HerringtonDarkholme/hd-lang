@@ -181,6 +181,8 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
 NOT_INPUTS := [
     # crates/hd_project/src/edit.rs: a manifest key.
     "tools",
+    # crates/hd_driver/src/resolve_trace.rs: a column of the resolve trace.
+    "docs",
     # crates/hd_driver/tests/count_reasons.rs walks crates/*/tests/cases;
     # it is its own test target, in the workspace remainder shard, which
     # every run runs.
