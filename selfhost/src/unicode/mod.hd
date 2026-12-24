@@ -1,10 +1,11 @@
 ## The Unicode facts the lexer needs (#3387): `XID_Start` and
 ## `XID_Continue` for identifiers (`unicode-ident` in the Rust lexer), and
 ## NFC, its quick check and normalization (`unicode-normalization`), all
-## of Unicode `tables.UNICODE_VERSION`.
+## of Unicode `tables.UNICODE_VERSION`; and Rust's `char::is_alphanumeric`,
+## which the lexer asks after a radix literal.
 ##
 ## Scalar values are `u32`s. Each lookup is a constant number of loads:
-## the identifier and quick-check properties are bit tries as
+## the identifier, quick-check and alphanumeric properties are bit tries as
 ## `unicode-ident` builds them, and the combining class, composition and
 ## decomposition are the minimal perfect hashes of `unicode-normalization`
 ## (`perfect_hash.rs`), copied from the crates by
@@ -12,6 +13,9 @@
 ## the text, except that each run of combining marks is sorted, in
 ## O(k log k) for a run of k.
 use self.tables.{
+    ALNUM_LEAF,
+    ALNUM_TRIE,
+    ALNUM_ZERO,
     ASCII_CONTINUE_HIGH,
     ASCII_CONTINUE_LOW,
     ASCII_START_HIGH,
@@ -74,6 +78,17 @@ pub fn is_xid_continue(c: u32) -> bool:
     if c < 128:
         return ascii_bit(ASCII_CONTINUE_LOW, ASCII_CONTINUE_HIGH, c)
     trie_bit(&TRIE_CONTINUE, TRIE_CONTINUE[ZERO_CONTINUE], &LEAF, LEAF_CONTINUE, c)
+
+## Whether `c` is `Alphabetic` or `Numeric`, as Rust's
+## `char::is_alphanumeric` answers.
+pub fn is_alphanumeric(c: u32) -> bool:
+    if c < 128:
+        lower := c | 0x20
+        return (
+            (lower >= 'a'.to_u32() && lower <= 'z'.to_u32())
+            || (c >= '0'.to_u32() && c <= '9'.to_u32())
+        )
+    trie_bit(&ALNUM_TRIE, u8(ALNUM_ZERO * 2), &ALNUM_LEAF, 0, c)
 
 ## The NFC quick-check property of `c`: [`YES`], [`NO`] or [`MAYBE`].
 pub fn quick_check(c: u32) -> u8:

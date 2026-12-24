@@ -21,6 +21,7 @@ module = "bin.syntax_stage"
 
 [capabilities]
 Args = true
+Clock = true
 Console = true
 FsRead = true
 "pkg.host.Compiler" = true

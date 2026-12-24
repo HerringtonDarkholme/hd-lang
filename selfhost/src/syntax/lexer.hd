@@ -1,0 +1,1351 @@
+## The lexer of the self-hosted compiler (#3384, step 1): a port of the
+## Rust lexer, `crates/hd_syntax/src/lexer.rs`, token for token and
+## diagnostic for diagnostic.
+##
+## It keeps the Rust lexer's layout: [`TokenBuf`] is a struct of columns
+## of the same widths (`kind` a byte, offsets `u32`, the line tables, the
+## comments and the resync points), never a list of token objects, so the
+## driver can take each column with one copy (#3389).
+##
+## Cost: one pass over the bytes. Every token, comment and line is pushed
+## once into its columns, and each scalar value of a non-ASCII identifier
+## costs a constant number of table loads (`pkg.unicode`). Two steps
+## after the pass are linear too: matching the brackets is one walk with
+## a stack and a binary search for the line of each column-0 item start,
+## and the module documentation reads the leading comments. Strings and
+## their interpolations nest without recursion: the lexer keeps a stack
+## of open strings and interpolations ([`Frame`]) where the Rust lexer
+## recurses, so no input drives the native stack. The stack is bounded
+## by the Rust lexer's own limit of 64 open strings.
+use pkg.syntax.token.{
+    AMP,
+    AMP_EQ,
+    AND_AND,
+    ARROW,
+    AT,
+    BANG,
+    CARET,
+    CARET_EQ,
+    CHAR,
+    COLON,
+    COLON_COLON,
+    COLON_EQ,
+    COMMA,
+    DOLLAR,
+    DOT,
+    DOT_DOT,
+    DOT_DOT_EQ,
+    ELLIPSIS,
+    EQ,
+    EQ_EQ,
+    ERROR,
+    FAT_ARROW,
+    FORMAT_SPEC,
+    GT,
+    GT_EQ,
+    IDENT,
+    KW_ENUM,
+    KW_FN,
+    KW_IMPL,
+    KW_PUB,
+    KW_SELF_VALUE,
+    KW_STRUCT,
+    KW_TESTS,
+    KW_TRAIT,
+    KW_TYPE,
+    LIFETIME,
+    LT,
+    LT_EQ,
+    L_BRACE,
+    L_BRACKET,
+    L_PAREN,
+    MINUS,
+    MINUS_EQ,
+    NOT_EQ,
+    NUMBER,
+    OR_OR,
+    PERCENT,
+    PERCENT_EQ,
+    PIPE,
+    PIPE_EQ,
+    PIPE_GT,
+    PLACEHOLDER,
+    PLUS,
+    PLUS_EQ,
+    QUESTION,
+    RAW_IDENT,
+    R_BRACE,
+    R_BRACKET,
+    R_PAREN,
+    SEMICOLON,
+    SHL,
+    SHL_EQ,
+    SHR,
+    SHR_EQ,
+    SLASH,
+    SLASH_EQ,
+    STAR,
+    STAR_EQ,
+    STAR_STAR,
+    STRING,
+    STR_HEAD,
+    STR_MID,
+    STR_TAIL,
+    TILDE,
+    is_close_delimiter,
+    is_open_delimiter,
+    keyword,
+}
+use pkg.unicode.{is_alphanumeric, is_nfc, is_xid_continue, is_xid_start, scalars}
+
+## `line_tok` of a line no token starts.
+pub let NONE: u32 = 4294967295
+
+## A line flag: the line holds a byte outside ASCII.
+pub let NON_ASCII: u8 = 1
+## A line flag: the line holds a tab.
+pub let HAS_TAB: u8 = 2
+## A line flag: the line continues a string begun on an earlier line.
+pub let CONTINUES_STRING: u8 = 4
+
+## A comment kind: `#`.
+pub let PLAIN: u8 = 0
+## A comment kind: `##`.
+pub let DOC: u8 = 1
+## A comment kind: the `##` block that documents the module.
+pub let MODULE_DOC: u8 = 2
+
+## The largest source file, in bytes (`hd_base::limits::FILE_SIZE`).
+pub let FILE_SIZE: usize = 16777216
+
+# What `Lexer.consume_identifier_chars` consumed.
+let NO_WORD: u8 = 0
+let ASCII_WORD: u8 = 1
+let WIDE_WORD: u8 = 2
+
+# Interpolations nested deeper than this are text (`nesting-too-deep`).
+let MAX_STRING_DEPTH: u32 = 64
+
+let TAB_IN_LITERAL: string = "a tab inside a literal must be written as the '\\t' escape"
+
+## The tokens, lines and comments of one file, column by column.
+pub struct TokenBuf:
+    ## Each token's kind, a `pkg.syntax.token` number.
+    pub kind: List[u8] = []
+    ## Each token's first byte.
+    pub start: List[u32] = []
+    ## Each token's end byte, exclusive.
+    pub end: List[u32] = []
+    ## A bit per token, 32 to a word: the token is the first on its line.
+    pub line_first: List[u32] = []
+    ## Each line's first byte.
+    pub line_start: List[u32] = []
+    ## Each line's first token, or [`NONE`].
+    pub line_tok: List[u32] = []
+    ## Each line's leading spaces.
+    pub line_indent: List[u16] = []
+    ## Each line's flags: [`NON_ASCII`], [`HAS_TAB`], [`CONTINUES_STRING`].
+    pub line_flags: List[u8] = []
+    ## Each comment's first byte.
+    pub com_start: List[u32] = []
+    ## Each comment's end byte, exclusive.
+    pub com_end: List[u32] = []
+    ## Each comment's kind: [`PLAIN`], [`DOC`] or [`MODULE_DOC`].
+    pub com_kind: List[u8] = []
+    ## The tokens, in order, where a column-0 item start ended the scope
+    ## of brackets left open before it (`grammar.recovery.unclosed`).
+    pub resync: List[u32] = []
+
+impl TokenBuf:
+    ## The number of tokens.
+    pub fn len(&self) -> usize:
+        self.kind.len()
+
+    ## Whether token `index` is the first on its line.
+    pub fn is_line_first(&self, index: usize) -> bool:
+        word := index / 32
+        word < self.line_first.len() && (self.line_first[word] >> u32(index % 32)) & 1 == 1
+
+    ## The line that holds byte `offset`: a binary search of the line
+    ## starts.
+    pub fn line_of(&self, offset: u32) -> usize:
+        let low: usize = 0
+        let high = self.line_start.len()
+        while low < high:
+            middle := low + (high - low) / 2
+            if self.line_start[middle] <= offset:
+                low = middle + 1
+            else:
+                high = middle
+        if low == 0: 0 else: low - 1
+
+    fn push(&mut self, kind: u8, start: usize, end: usize, line: usize) -> void:
+        token := self.kind.len()
+        self.kind.push(kind)
+        self.start.push(u32(start))
+        self.end.push(u32(end))
+        while self.line_first.len() <= token / 32:
+            self.line_first.push(0)
+        if self.line_tok[line] == NONE && self.line_flags[line] & CONTINUES_STRING == 0:
+            self.line_tok[line] = u32(token)
+            word := token / 32
+            self.line_first[word] = self.line_first[word] | (1u32 << u32(token % 32))
+
+## One text edit of a fix: the bytes `lo..hi` become `text`.
+pub struct Edit:
+    pub lo: u32
+    pub hi: u32
+    pub text: string
+
+## A fix-it: its title, whether it is certain (`Exact`) or a suggestion,
+## and its edits.
+pub struct Fix:
+    pub message: string
+    pub exact: bool
+    pub edits: List[Edit]
+
+## A diagnostic: its code's name, its span in bytes, its message and its
+## fixes.
+pub struct Diagnostic:
+    pub code: string
+    pub lo: u32
+    pub hi: u32
+    pub message: string
+    pub fixes: List[Fix] = []
+
+## What lexing one file gives: the source bytes, the tokens and the
+## diagnostics.
+pub struct Lexed:
+    pub source: List[u8]
+    pub tokens: TokenBuf
+    pub diagnostics: List[Diagnostic]
+
+# An open string, or an open interpolation inside one: what the Rust
+# lexer keeps in the locals of `string` and `interpolation` as it
+# recurses. A string's fields are `start` to `escaped`; an
+# interpolation's are `braces` and `brackets`.
+struct Frame:
+    string: bool
+    start: usize
+    prefixed: bool
+    delimiter: usize
+    piece_start: usize
+    piece_line: usize
+    interpolated: bool
+    escaped: bool
+    braces: u32
+    brackets: u32
+
+struct Lexer:
+    bytes: List[u8]
+    pos: usize
+    line: usize
+    tokens: TokenBuf
+    diagnostics: List[Diagnostic]
+    # Open string frames: a newline inside one continues the string's line.
+    string_depth: u32
+    frames: List[Frame]
+    # The last answer of `in_indentation` and the cursor it was for, so a
+    # run of tabs scans each byte once.
+    blank_at: usize
+    blank: bool
+    blank_known: bool
+
+## Lexes one file's bytes, as `hd_syntax::lex` does.
+pub fn lex(source: List[u8]) -> Lexed:
+    if source.len() > FILE_SIZE:
+        d := diagnostic(
+            "file-too-large",
+            0,
+            0,
+            "this file is larger than the compiler allows (16 MiB); split it into modules",
+        )
+        return Lexed { source, tokens: TokenBuf {}, diagnostics: [d] }
+    if !valid_utf8(&source):
+        d := diagnostic("invalid-token", 0, source.len(), "source text is not valid UTF-8")
+        return Lexed { source, tokens: TokenBuf {}, diagnostics: [d] }
+    let mut lexer = Lexer::new(source)
+    lexer.run()
+    lexer.match_delimiters()
+    lexer.module_doc()
+    Lexed { source: lexer.bytes, tokens: lexer.tokens, diagnostics: lexer.diagnostics }
+
+fn diagnostic(code: string, start: usize, end: usize, message: string) -> Diagnostic:
+    Diagnostic { code, lo: u32(start), hi: u32(end), message }
+
+# Whether `bytes` are UTF-8, as Rust's `str::from_utf8` decides: no
+# overlong form, no surrogate, nothing past U+10FFFF. std's check
+# (Keiser-Lemire, 16 bytes a step) takes its list, so it checks a copy.
+fn valid_utf8(bytes: &List[u8]) -> bool:
+    string::from_utf8(bytes.clone()).is_ok()
+
+# The line table, as `build_lines` makes it: a line ends at `\n`, `\r\n`
+# or a bare `\r`.
+fn build_lines(source: &List[u8], tokens: &mut TokenBuf) -> void:
+    size := source.len()
+    let start: usize = 0
+    while true:
+        let end = start
+        let indent: usize = 0
+        let flags: u8 = 0
+        let leading = true
+        while end < size && source[end] != 0x0A && source[end] != 0x0D:
+            byte := source[end]
+            if leading && byte == 0x20:
+                indent += 1
+            else:
+                leading = false
+            if byte >= 0x80:
+                flags = flags | NON_ASCII
+            else if byte == 0x09:
+                flags = flags | HAS_TAB
+            end += 1
+        tokens.line_start.push(u32(start))
+        tokens.line_tok.push(NONE)
+        tokens.line_indent.push(if indent > 65535: 65535 else: u16(indent))
+        tokens.line_flags.push(flags)
+        if end == size:
+            break
+        crlf := source[end] == 0x0D && end + 1 < size && source[end + 1] == 0x0A
+        start = end + (if crlf: 2 else: 1)
+        if start > size:
+            break
+
+fn is_ascii_alpha(byte: u8) -> bool:
+    (byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x7A
+
+fn is_ascii_digit(byte: u8) -> bool:
+    byte >= 0x30 && byte <= 0x39
+
+fn is_ascii_alnum(byte: u8) -> bool:
+    is_ascii_alpha(byte) || is_ascii_digit(byte)
+
+# Whether ASCII `byte` is a digit of `radix` (2, 8, 10 or 16).
+fn is_digit(byte: u8, radix: u32) -> bool:
+    if radix == 16:
+        return is_ascii_digit(byte) || ((byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x66)
+    byte >= 0x30 && u32(byte - 0x30) < radix
+
+fn hex_value(byte: u8) -> u32?:
+    if is_ascii_digit(byte):
+        return .Some(u32(byte - 0x30))
+    lower := byte | 0x20
+    if lower >= 0x61 && lower <= 0x66:
+        return .Some(u32(lower - 0x61) + 10)
+    .None
+
+# The length of the UTF-8 sequence that starts with `lead`.
+fn width_of(lead: u8) -> usize:
+    if lead < 0x80: 1 else if lead < 0xE0: 2 else if lead < 0xF0: 3 else: 4
+
+# Rust's `char::is_control`: the general category Cc.
+fn is_control(c: u32) -> bool:
+    c < 0x20 || (c >= 0x7F && c <= 0x9F)
+
+impl Lexer:
+    fn new(bytes: List[u8]) -> Lexer:
+        size := bytes.len()
+        lines := size / 32 + 1
+        let mut tokens = TokenBuf {
+            line_start: List::with_capacity(lines),
+            line_tok: List::with_capacity(lines),
+            line_indent: List::with_capacity(lines),
+            line_flags: List::with_capacity(lines),
+            kind: List::with_capacity(size / 4),
+            start: List::with_capacity(size / 4),
+            end: List::with_capacity(size / 4),
+            line_first: List::with_capacity(size / 128 + 1),
+            com_start: List::with_capacity(lines / 4 + 1),
+            com_end: List::with_capacity(lines / 4 + 1),
+            com_kind: List::with_capacity(lines / 4 + 1),
+        }
+        build_lines(&bytes, &mut tokens)
+        Lexer {
+            bytes,
+            pos: 0,
+            line: 0,
+            tokens,
+            diagnostics: [],
+            string_depth: 0,
+            frames: [],
+            blank_at: 0,
+            blank: true,
+            blank_known: false,
+        }
+
+    # The byte `ahead` past the cursor, or 256 past the end.
+    fn peek(&self, ahead: usize) -> u32:
+        at := self.pos + ahead
+        if at < self.bytes.len(): u32(self.bytes[at]) else: 256
+
+    # The scalar value at byte `at`, a sequence start, and its length.
+    fn decode(&self, at: usize) -> (u32, usize):
+        lead := self.bytes[at]
+        if lead < 0x80:
+            return (u32(lead), 1)
+        width := width_of(lead)
+        let c: u32 = if width == 2:
+            u32(lead & 0x1F)
+        else if width == 3:
+            u32(lead & 0x0F)
+        else:
+            u32(lead & 0x07)
+        let k: usize = 1
+        while k < width:
+            c = (c << 6) | u32(self.bytes[at + k] & 0x3F)
+            k += 1
+        (c, width)
+
+    # The length of the scalar at byte `at`; 1 past the end.
+    fn char_len(&self, at: usize) -> usize:
+        if at < self.bytes.len(): width_of(self.bytes[at]) else: 1
+
+    # The source text `start..end`, for a message.
+    fn text(&self, start: usize, end: usize) -> string:
+        string::from_utf8_lossy(self.bytes.slice(start, end))
+
+    # Whether the identifier `start..end`, which is not all ASCII, is in NFC.
+    fn is_nfc_text(&self, start: usize, end: usize) -> bool:
+        is_nfc(&scalars(&self.bytes, start, end))
+
+    fn error(&mut self, code: string, start: usize, end: usize, message: string) -> void:
+        self.diagnostics.push(diagnostic(code, start, end, message))
+
+    # Gives the diagnostic pushed last the one certain fix-it `title`:
+    # `text` inserted at byte `at`.
+    fn fix_last(&mut self, title: string, at: usize, text: string) -> void:
+        last := self.diagnostics.len()
+        if last == 0:
+            return
+        edit := Edit { lo: u32(at), hi: u32(at), text }
+        self.diagnostics[last - 1].fixes.push(Fix { message: title, exact: true, edits: [edit] })
+
+    fn is_ident_start_byte(&self, byte: u8, at: usize) -> bool:
+        if byte == 0x5F || is_ascii_alpha(byte):
+            return true
+        byte >= 0x80 && is_xid_start(self.decode(at)._0)
+
+    fn run(&mut self) -> void:
+        size := self.bytes.len()
+        if size >= 3 && self.bytes[0] == 0xEF && self.bytes[1] == 0xBB && self.bytes[2] == 0xBF:
+            self.pos = 3
+        while true:
+            top := self.frames.len()
+            if top == 0:
+                if self.pos >= size:
+                    break
+                self.step()
+            else if self.frames[top - 1].string:
+                self.string_run()
+            else:
+                self.interpolation_step()
+
+    # One token, comment, or run of trivia in code mode.
+    fn step(&mut self) -> void:
+        byte := self.bytes[self.pos]
+        match byte:
+            0x20 => self.pos += 1
+            0x09 =>
+                message := if self.in_indentation():
+                    "indentation must contain spaces only"
+                else:
+                    "tab characters are not permitted as whitespace"
+                self.error("tab-whitespace", self.pos, self.pos + 1, message)
+                self.pos += 1
+            0x0A =>
+                self.pos += 1
+                self.new_line()
+            0x0D =>
+                if self.peek(1) == 0x0A:
+                    self.pos += 2
+                else:
+                    self.error(
+                        "invalid-token",
+                        self.pos,
+                        self.pos + 1,
+                        "a bare carriage return is not a line ending",
+                    )
+                    self.pos += 1
+                self.new_line()
+            0x23 => self.comment()
+            0x60 => self.raw_identifier()
+            0x22 => self.open_string(self.pos, false)
+            0x27 => self.lifetime_or_character()
+            0x30..=0x39 => self.number()
+            _ =>
+                if self.is_ident_start_byte(byte, self.pos):
+                    self.identifier()
+                else:
+                    self.punctuation_or_error()
+
+    # Crosses a line ending; inside a string frame the new line continues it.
+    fn new_line(&mut self) -> void:
+        self.line += 1
+        if self.string_depth > 0 && self.line < self.tokens.line_flags.len():
+            self.tokens.line_flags[self.line] = self.tokens.line_flags[self.line] | CONTINUES_STRING
+
+    # Whether only spaces and tabs precede the cursor on its line. The
+    # scan stops at the cursor of the last answer when only blanks lie
+    # between, so the answers for a line of tabs cost one scan in all.
+    fn in_indentation(&mut self) -> bool:
+        let at = self.pos
+        let answer = true
+        while at > 0:
+            if self.blank_known && at == self.blank_at:
+                answer = self.blank
+                break
+            byte := self.bytes[at - 1]
+            if byte != 0x20 && byte != 0x09:
+                answer = byte == 0x0A || byte == 0x0D
+                break
+            at -= 1
+        self.blank_at = self.pos
+        self.blank = answer
+        self.blank_known = true
+        answer
+
+    fn comment(&mut self) -> void:
+        start := self.pos
+        doc := self.peek(1) == 0x23
+        size := self.bytes.len()
+        while self.pos < size && self.bytes[self.pos] != 0x0A && self.bytes[self.pos] != 0x0D:
+            self.pos += 1
+        self.tokens.com_start.push(u32(start))
+        self.tokens.com_end.push(u32(self.pos))
+        self.tokens.com_kind.push(if doc: DOC else: PLAIN)
+
+    fn raw_identifier(&mut self) -> void:
+        start := self.pos
+        self.pos += 1
+        content_start := self.pos
+        size := self.bytes.len()
+        content := self.consume_identifier_chars()
+        if content == NO_WORD || self.peek(0) != 0x60:
+            while (
+                self.pos < size
+                && self.bytes[self.pos] != 0x60
+                && self.bytes[self.pos] != 0x0A
+                && self.bytes[self.pos] != 0x0D
+            ):
+                self.pos += self.char_len(self.pos)
+            if self.peek(0) == 0x60:
+                self.pos += 1
+            self.error(
+                "invalid-token",
+                start,
+                self.pos,
+                "a backtick must enclose an identifier or reserved word",
+            )
+            self.tokens.push(ERROR, start, self.pos, self.line)
+            return
+        content_end := self.pos
+        self.pos += 1
+        if content_end - content_start == 1 && self.bytes[content_start] == 0x5F:
+            self.error(
+                "invalid-token",
+                start,
+                self.pos,
+                "a backtick must enclose an identifier or reserved word",
+            )
+        else if content == WIDE_WORD && !self.is_nfc_text(content_start, content_end):
+            message := "identifier '${self.text(content_start, content_end)}' is not NFC-normalized"
+            self.error("invalid-token", start, self.pos, message)
+        self.tokens.push(RAW_IDENT, start, self.pos, self.line)
+
+    fn identifier(&mut self) -> void:
+        start := self.pos
+        scanned := self.consume_identifier_chars()
+        word := keyword(&self.bytes, start, self.pos)
+        if self.peek(0) == 0x22:
+            if word == 0:
+                self.open_string(start, true)
+                return
+            # lex.literal-fn.reserved-glued: a reserved word in prefix position.
+            text := self.text(start, self.pos)
+            message := "'$text' is a reserved word, so it cannot prefix a string: write '$text \"...'"
+            self.error("syntax-error", start, self.pos, message)
+            self.fix_last("insert a space", self.pos, " ")
+        let kind = word
+        if kind == 0:
+            kind = if self.pos - start == 1 && self.bytes[start] == 0x5F: PLACEHOLDER else: IDENT
+        if scanned == WIDE_WORD && !self.is_nfc_text(start, self.pos):
+            message := "identifier '${self.text(start, self.pos)}' is not NFC-normalized"
+            self.error("invalid-token", start, self.pos, message)
+        self.tokens.push(kind, start, self.pos, self.line)
+
+    # Consumes an identifier's characters: `NO_WORD` when there are none,
+    # `ASCII_WORD` when all are ASCII (so in NFC with no rescan), and
+    # `WIDE_WORD` when one is not.
+    fn consume_identifier_chars(&mut self) -> u8:
+        start := self.pos
+        size := self.bytes.len()
+        if self.pos >= size:
+            return NO_WORD
+        first_byte := self.bytes[self.pos]
+        if first_byte < 0x80:
+            if first_byte != 0x5F && !is_ascii_alpha(first_byte):
+                return NO_WORD
+            self.pos += 1
+            while (
+                self.pos < size
+                && (self.bytes[self.pos] == 0x5F || is_ascii_alnum(self.bytes[self.pos]))
+            ):
+                self.pos += 1
+            if self.pos >= size || self.bytes[self.pos] < 0x80:
+                return ASCII_WORD
+        let (first, width) = self.decode(self.pos)
+        if self.pos == start && !is_xid_start(first):
+            return NO_WORD
+        if self.pos == start || is_xid_continue(first):
+            self.pos += width
+        else:
+            return ASCII_WORD
+        while self.pos < size:
+            let (c, length) = self.decode(self.pos)
+            if c == 0x5F || is_xid_continue(c):
+                self.pos += length
+            else:
+                break
+        WIDE_WORD
+
+    fn number(&mut self) -> void:
+        start := self.pos
+        size := self.bytes.len()
+        let radix: u32 = 10
+        if self.peek(0) == 0x30:
+            next := self.peek(1)
+            radix = if next == 0x62 || next == 0x42:
+                2
+            else if next == 0x6F || next == 0x4F:
+                8
+            else if next == 0x78 || next == 0x58:
+                16
+            else:
+                10
+            if radix != 10:
+                self.pos += 2
+        let bad_separator = false
+        let previous_separator = false
+        while self.pos < size:
+            byte := self.bytes[self.pos]
+            if is_digit(byte, radix):
+                previous_separator = false
+                self.pos += 1
+            else if byte == 0x5F:
+                bad_separator = bad_separator || previous_separator
+                previous_separator = true
+                self.pos += 1
+            else:
+                break
+        bad_separator = bad_separator || previous_separator
+        if radix == 10:
+            if self.peek(0) == 0x2E && self.peek(1) >= 0x30 && self.peek(1) <= 0x39:
+                self.pos += 1
+                bad_separator = self.consume_decimal_digits(bad_separator)
+            if self.peek(0) == 0x65 || self.peek(0) == 0x45:
+                exponent := self.pos
+                let look = self.pos + 1
+                if look < size && (self.bytes[look] == 0x2B || self.bytes[look] == 0x2D):
+                    look += 1
+                if look < size && is_ascii_digit(self.bytes[look]):
+                    self.pos = look
+                    bad_separator = self.consume_decimal_digits(bad_separator)
+                else if look < size && self.bytes[look] == 0x5F:
+                    self.pos = look + 1
+                    while (
+                        self.pos < size
+                        && (is_ascii_alnum(self.bytes[self.pos]) || self.bytes[self.pos] == 0x5F)
+                    ):
+                        self.pos += 1
+                    bad_separator = true
+                else:
+                    self.pos = exponent
+            if self.pos < size && is_xid_start(self.decode(self.pos)._0):
+                suffix := self.pos
+                _ := self.consume_identifier_chars()
+                if keyword(&self.bytes, suffix, self.pos) != 0:
+                    # lex.literal-fn.reserved-glued: a reserved word as a suffix.
+                    number := self.text(start, suffix)
+                    word := self.text(suffix, self.pos)
+                    message := "'$word' is a reserved word, so '$number$word' needs a space: write '$number $word'"
+                    self.error("syntax-error", start, self.pos, message)
+                    self.fix_last("insert a space", suffix, " ")
+        else if self.pos == start + 2:
+            message := "invalid integer literal '${self.text(start, self.pos)}'"
+            self.error("syntax-error", start, self.pos, message)
+        else if self.pos < size && self.continues_radix(self.pos):
+            while self.pos < size && self.continues_radix(self.pos):
+                self.pos += self.char_len(self.pos)
+            self.radix_suffix(start)
+        if bad_separator:
+            kind := if radix == 10: "numeric" else: "integer"
+            message := "invalid $kind literal '${self.text(start, self.pos)}'"
+            self.error("invalid-token", start, self.pos, message)
+        self.tokens.push(NUMBER, start, self.pos, self.line)
+
+    # Whether the scalar at `at` continues a radix literal's bad suffix:
+    # `_` or alphanumeric.
+    fn continues_radix(&self, at: usize) -> bool:
+        c := self.decode(at)._0
+        c == 0x5F || is_alphanumeric(c)
+
+    # A radix literal `start..pos` that runs into letters: a conversion
+    # suffix such as `u8` names its conversion.
+    fn radix_suffix(&mut self, start: usize) -> void:
+        literal := self.text(start, self.pos)
+        # Radix literals do not call suffix functions. A recognized
+        # numeric suffix has an unambiguous conversion spelling.
+        targets := ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "usize", "f32", "f64"]
+        let found: string? = .None
+        for target in targets:
+            if literal.ends_with(target):
+                found = .Some(target)
+                break
+        match found:
+            .Some(target) =>
+                digits := literal.slice(0, literal.len() - target.len()).trim_end_matches("_")
+                let mut d = diagnostic(
+                    "syntax-error",
+                    start,
+                    self.pos,
+                    "a radix literal uses a conversion, not a suffix: write `$target(value)` with any unary sign inside",
+                )
+                # The lexer cannot distinguish a unary sign from a binary
+                # operator. Leave signed cases to the hint rather than
+                # move a sign across a checked conversion.
+                last := self.tokens.kind.last()
+                if last != .Some(PLUS) && last != .Some(MINUS):
+                    edit := Edit { lo: d.lo, hi: d.hi, text: "$target($digits)" }
+                    d.fixes.push(
+                        Fix {
+                            message: "convert the radix literal with a call",
+                            exact: true,
+                            edits: [edit],
+                        },
+                    )
+                self.diagnostics.push(d)
+            .None =>
+                self.error("syntax-error", start, self.pos, "invalid integer literal '$literal'")
+
+    # Decimal digits and separators; the answer is `bad` or a misplaced
+    # separator.
+    fn consume_decimal_digits(&mut self, bad: bool) -> bool:
+        let result = bad
+        let previous_separator = false
+        size := self.bytes.len()
+        while self.pos < size:
+            byte := self.bytes[self.pos]
+            if is_ascii_digit(byte):
+                previous_separator = false
+                self.pos += 1
+            else if byte == 0x5F:
+                result = result || previous_separator
+                previous_separator = true
+                self.pos += 1
+            else:
+                break
+        result || previous_separator
+
+    # Opens a string at the cursor's `"` (or `"""`); its first piece
+    # starts at `start`, before the prefix of a prefixed string.
+    fn open_string(&mut self, start: usize, prefixed: bool) -> void:
+        multiline := self.peek(0) == 0x22 && self.peek(1) == 0x22 && self.peek(2) == 0x22
+        let delimiter: usize = if multiline: 3 else: 1
+        self.pos += delimiter
+        self.string_depth += 1
+        self.frames.push(
+            Frame {
+                string: true,
+                start,
+                prefixed,
+                delimiter,
+                piece_start: start,
+                piece_line: self.line,
+                interpolated: false,
+                escaped: false,
+                braces: 0,
+                brackets: 0,
+            },
+        )
+
+    # Whether the closing delimiter of a string of `delimiter` quotes
+    # starts at the cursor.
+    fn at_delimiter(&self, delimiter: usize) -> bool:
+        if self.pos + delimiter > self.bytes.len():
+            return false
+        let k: usize = 0
+        while k < delimiter:
+            if self.bytes[self.pos + k] != 0x22:
+                return false
+            k += 1
+        true
+
+    # Lexes the string on top of the frame stack up to its end, or up to
+    # an interpolation, which it opens as a frame above it.
+    fn string_run(&mut self) -> void:
+        top := self.frames.len() - 1
+        let mut f = self.frames[top]
+        size := self.bytes.len()
+        let closed = false
+        while self.pos < size:
+            if !f.escaped && self.at_delimiter(f.delimiter):
+                self.pos += f.delimiter
+                closed = true
+                break
+            byte := self.bytes[self.pos]
+            if f.delimiter == 1 && (byte == 0x0A || byte == 0x0D):
+                break
+            if byte == 0x09:
+                self.error("tab-whitespace", self.pos, self.pos + 1, TAB_IN_LITERAL)
+            if byte == 0x24 && !f.escaped:
+                if self.peek(1) == 0x7B && self.string_depth <= MAX_STRING_DEPTH:
+                    kind := if f.interpolated: STR_MID else: STR_HEAD
+                    self.pos += 2
+                    self.tokens.push(kind, f.piece_start, self.pos, f.piece_line)
+                    f.interpolated = true
+                    self.frames[top] = f
+                    self.frames.push(
+                        Frame {
+                            string: false,
+                            start: 0,
+                            prefixed: false,
+                            delimiter: 0,
+                            piece_start: 0,
+                            piece_line: 0,
+                            interpolated: false,
+                            escaped: false,
+                            braces: 0,
+                            brackets: 0,
+                        },
+                    )
+                    return
+                if self.peek(1) == 0x7B:
+                    self.error(
+                        "nesting-too-deep",
+                        self.pos,
+                        self.pos + 2,
+                        "source nests deeper than the implementation limit",
+                    )
+                self.dollar_name()
+                continue
+            if byte == 0x0A:
+                self.pos += 1
+                self.new_line()
+                f.escaped = false
+                continue
+            if byte == 0x0D && self.peek(1) == 0x0A:
+                self.pos += 2
+                self.new_line()
+                f.escaped = false
+                continue
+            if !f.prefixed && byte == 0x5C && !f.escaped:
+                if !self.valid_escape(self.pos):
+                    self.invalid_escape()
+                f.escaped = true
+            else:
+                f.escaped = f.prefixed && byte == 0x5C && !f.escaped
+            self.pos += 1
+        self.string_depth -= 1
+        _ := self.frames.pop()
+        if !closed:
+            self.error("unterminated-string", f.start, self.pos, "unterminated literal")
+        kind := if f.interpolated: STR_TAIL else if closed: STRING else: ERROR
+        self.tokens.push(kind, f.piece_start, self.pos, f.piece_line)
+
+    # One step of the code inside the interpolation on top of the frame
+    # stack: its `}` or format spec ends it, the end of input fails it.
+    # The first `:` at bracket depth 0 starts a format spec
+    # (`lex.interp.spec`); `::` and `:=` are other tokens.
+    fn interpolation_step(&mut self) -> void:
+        if self.pos >= self.bytes.len():
+            self.close_interpolation(false)
+            return
+        top := self.frames.len() - 1
+        let mut f = self.frames[top]
+        match self.bytes[self.pos]:
+            0x7B => f.braces += 1
+            0x7D =>
+                if f.braces == 0:
+                    self.close_interpolation(true)
+                    return
+                f.braces -= 1
+            0x28 => f.brackets += 1
+            0x5B => f.brackets += 1
+            0x29 =>
+                if f.brackets > 0:
+                    f.brackets -= 1
+            0x5D =>
+                if f.brackets > 0:
+                    f.brackets -= 1
+            0x3A =>
+                if f.braces == 0 && f.brackets == 0 && self.peek(1) != 0x3A && self.peek(1) != 0x3D:
+                    ended := self.format_spec()
+                    self.close_interpolation(ended)
+                    return
+            _ => pass
+        self.frames[top] = f
+        self.step()
+
+    # Ends the interpolation on top of the frame stack, at its `}` when
+    # `ended`, else at the end of input, which ends its string too with
+    # no tail piece.
+    fn close_interpolation(&mut self, ended: bool) -> void:
+        _ := self.frames.pop()
+        top := self.frames.len() - 1
+        let mut f = self.frames[top]
+        if !ended:
+            self.string_depth -= 1
+            _ := self.frames.pop()
+            self.error(
+                "unterminated-string",
+                f.start,
+                self.pos,
+                "unterminated '\${...}' interpolation",
+            )
+            return
+        f.piece_start = self.pos
+        f.piece_line = self.line
+        self.pos += 1
+        self.frames[top] = f
+
+    # The raw spec from its `:` to the `}`, left unconsumed. A spec never
+    # crosses a line: false at a line end or the end of input.
+    fn format_spec(&mut self) -> bool:
+        start := self.pos
+        size := self.bytes.len()
+        let end = start
+        while (
+            end < size
+            && self.bytes[end] != 0x7D
+            && self.bytes[end] != 0x0A
+            && self.bytes[end] != 0x0D
+        ):
+            end += 1
+        self.pos = end
+        self.tokens.push(FORMAT_SPEC, start, end, self.line)
+        end < size && self.bytes[end] == 0x7D
+
+    # `$name` in a string: a reserved word other than `self` is an error
+    # (`lex.interp.reserved-dollar`); any other `$` is text.
+    fn dollar_name(&mut self) -> void:
+        dollar := self.pos
+        self.pos += 1
+        if self.pos >= self.bytes.len():
+            return
+        if !self.is_ident_start_byte(self.bytes[self.pos], self.pos):
+            return
+        name := self.pos
+        _ := self.consume_identifier_chars()
+        word := keyword(&self.bytes, name, self.pos)
+        if word != 0 && word != KW_SELF_VALUE:
+            self.error(
+                "syntax-error",
+                dollar,
+                self.pos,
+                "an unescaped '$' must be followed by an identifier, 'self', or '{'",
+            )
+
+    # `lex.lifetime.form`: an apostrophe and an identifier with no closing
+    # `'` is a lifetime; anything else is a character literal.
+    fn lifetime_or_character(&mut self) -> void:
+        start := self.pos
+        self.pos += 1
+        if self.consume_identifier_chars() != NO_WORD && self.peek(0) != 0x27:
+            self.tokens.push(LIFETIME, start, self.pos, self.line)
+            return
+        self.pos = start
+        self.character()
+
+    fn character(&mut self) -> void:
+        start := self.pos
+        self.pos += 1
+        size := self.bytes.len()
+        let closed = false
+        let count: u32 = 0
+        while self.pos < size:
+            byte := self.bytes[self.pos]
+            if byte == 0x0A || byte == 0x0D:
+                break
+            if byte == 0x09:
+                self.error("tab-whitespace", self.pos, self.pos + 1, TAB_IN_LITERAL)
+            if byte == 0x27:
+                self.pos += 1
+                closed = true
+                break
+            count += 1
+            if byte == 0x5C:
+                if !self.valid_escape(self.pos):
+                    self.invalid_escape()
+                self.pos += 1
+                if self.peek(0) == 0x75 && self.peek(1) == 0x7B:
+                    while self.pos < size && !self.ends_unicode_escape(self.bytes[self.pos]):
+                        self.pos += 1
+                    if self.peek(0) == 0x7D:
+                        self.pos += 1
+                    continue
+                if self.pos >= size || self.bytes[self.pos] == 0x0A || self.bytes[self.pos] == 0x0D:
+                    break
+            self.pos += self.char_len(self.pos)
+        if !closed:
+            self.error("unterminated-string", start, self.pos, "unterminated literal")
+        else if count != 1:
+            # lex.char.one-scalar
+            self.error(
+                "invalid-token",
+                start,
+                self.pos,
+                "a character literal must contain one Unicode scalar value",
+            )
+        self.tokens.push(CHAR, start, self.pos, self.line)
+
+    fn ends_unicode_escape(&self, byte: u8) -> bool:
+        byte == 0x7D || byte == 0x27 || byte == 0x0A || byte == 0x0D
+
+    # The escape at `at`, a backslash, is one the language has.
+    fn valid_escape(&self, at: usize) -> bool:
+        size := self.bytes.len()
+        if at + 1 >= size:
+            return false
+        match self.bytes[at + 1]:
+            0x5C => true
+            0x22 => true
+            0x27 => true
+            0x6E => true
+            0x72 => true
+            0x74 => true
+            0x30 => true
+            0x24 => true
+            0x75 =>
+                let k = at + 2
+                if k >= size || self.bytes[k] != 0x7B:
+                    return false
+                k += 1
+                first := k
+                # At most six hex digits, so the value fits a u32 as it grows.
+                let value: u32 = 0
+                while k < size && k - first < 6:
+                    match hex_value(self.bytes[k]):
+                        .Some(digit) =>
+                            value = value * 16 + digit
+                            k += 1
+                        .None => break
+                (
+                    k > first
+                    && k < size
+                    && self.bytes[k] == 0x7D
+                    && value <= 0x10FFFF
+                    && (value < 0xD800 || value > 0xDFFF)
+                )
+            _ => false
+
+    # The escape at the cursor (a backslash) is not one the language has.
+    fn invalid_escape(&mut self) -> void:
+        size := self.bytes.len()
+        end := if self.pos + 2 < size: self.pos + 2 else: size
+        message := if self.peek(1) == 0x75:
+            "invalid Unicode escape sequence"
+        else:
+            let shown = ""
+            if self.pos + 1 < size:
+                let (c, width) = self.decode(self.pos + 1)
+                if !is_control(c):
+                    shown = self.text(self.pos + 1, self.pos + 1 + width)
+            "invalid escape sequence '\\$shown'"
+        self.error("invalid-escape", self.pos, end, message)
+
+    fn punctuation_or_error(&mut self) -> void:
+        start := self.pos
+        second := self.peek(1)
+        third := self.peek(2)
+        let (kind, width) = match self.bytes[self.pos]:
+            0x2E =>
+                if second == 0x2E:
+                    if third == 0x2E:
+                        (ELLIPSIS, 3)
+                    else if third == 0x3D:
+                        (DOT_DOT_EQ, 3)
+                    else:
+                        (DOT_DOT, 2)
+                else:
+                    (DOT, 1)
+            0x3C =>
+                if second == 0x3C:
+                    if third == 0x3D: (SHL_EQ, 3) else: (SHL, 2)
+                else if second == 0x3D:
+                    (LT_EQ, 2)
+                else:
+                    (LT, 1)
+            0x3E =>
+                if second == 0x3E:
+                    if third == 0x3D: (SHR_EQ, 3) else: (SHR, 2)
+                else if second == 0x3D:
+                    (GT_EQ, 2)
+                else:
+                    (GT, 1)
+            0x2A =>
+                if second == 0x2A:
+                    (STAR_STAR, 2)
+                else if second == 0x3D:
+                    (STAR_EQ, 2)
+                else:
+                    (STAR, 1)
+            0x26 =>
+                if second == 0x26: (AND_AND, 2) else if second == 0x3D: (AMP_EQ, 2) else: (AMP, 1)
+            0x7C =>
+                if second == 0x7C:
+                    (OR_OR, 2)
+                else if second == 0x3E:
+                    (PIPE_GT, 2)
+                else if second == 0x3D:
+                    (PIPE_EQ, 2)
+                else:
+                    (PIPE, 1)
+            0x3D =>
+                if second == 0x3D: (EQ_EQ, 2) else if second == 0x3E: (FAT_ARROW, 2) else: (EQ, 1)
+            0x21 =>
+                if second == 0x3D: (NOT_EQ, 2) else: (BANG, 1)
+            0x3A =>
+                if second == 0x3D:
+                    (COLON_EQ, 2)
+                else if second == 0x3A:
+                    (COLON_COLON, 2)
+                else:
+                    (COLON, 1)
+            0x2D =>
+                if second == 0x3E: (ARROW, 2) else if second == 0x3D: (MINUS_EQ, 2) else: (MINUS, 1)
+            0x2B =>
+                if second == 0x3D: (PLUS_EQ, 2) else: (PLUS, 1)
+            0x2F =>
+                if second == 0x3D: (SLASH_EQ, 2) else: (SLASH, 1)
+            0x25 =>
+                if second == 0x3D: (PERCENT_EQ, 2) else: (PERCENT, 1)
+            0x5E =>
+                if second == 0x3D: (CARET_EQ, 2) else: (CARET, 1)
+            0x28 => (L_PAREN, 1)
+            0x29 => (R_PAREN, 1)
+            0x5B => (L_BRACKET, 1)
+            0x5D => (R_BRACKET, 1)
+            0x7B => (L_BRACE, 1)
+            0x7D => (R_BRACE, 1)
+            0x2C => (COMMA, 1)
+            0x3B => (SEMICOLON, 1)
+            0x7E => (TILDE, 1)
+            0x3F => (QUESTION, 1)
+            0x24 => (DOLLAR, 1)
+            0x40 => (AT, 1)
+            _ => (ERROR, self.char_len(start))
+        self.pos = start + width
+        if kind == ERROR:
+            text := self.text(start, self.pos)
+            if text == "\u{feff}":
+                self.error(
+                    "unexpected-bom",
+                    start,
+                    self.pos,
+                    "a byte-order mark is only allowed at the start of a file",
+                )
+            else:
+                self.error("invalid-token", start, self.pos, "unexpected character '$text'")
+        else if kind == SEMICOLON:
+            self.error(
+                "reserved-semicolon",
+                start,
+                self.pos,
+                "semicolon is reserved and cannot separate statements",
+            )
+        self.tokens.push(kind, start, self.pos, self.line)
+
+    # The token at `index` begins a column-0 line with a word that only a
+    # top-level item can start: `fn name`, `struct`, `enum`, `trait`,
+    # `impl`, `type`, `pub` or `tests`.
+    fn starts_item_at_column_zero(&self, index: usize) -> bool:
+        t := &self.tokens
+        if !t.is_line_first(index) || t.line_indent[t.line_of(t.start[index])] != 0:
+            return false
+        kind := t.kind[index]
+        if kind == KW_FN:
+            return (
+                index + 1 < t.kind.len()
+                && (t.kind[index + 1] == IDENT || t.kind[index + 1] == RAW_IDENT)
+            )
+        (
+            kind == KW_STRUCT
+            || kind == KW_ENUM
+            || kind == KW_TRAIT
+            || kind == KW_IMPL
+            || kind == KW_TYPE
+            || kind == KW_PUB
+            || kind == KW_TESTS
+        )
+
+    # `lex.delim.match`: each closer matches the most recent opener. A
+    # column-0 item start ends the scope of the openers still open before
+    # it (`grammar.recovery.unclosed`), so each reports
+    # `unclosed-delimiter` there and the next item is matched on its own.
+    fn match_delimiters(&mut self) -> void:
+        let mut stack: List[usize] = []
+        count := self.tokens.len()
+        let index: usize = 0
+        while index < count:
+            kind := self.tokens.kind[index]
+            if !stack.is_empty() && self.starts_item_at_column_zero(index):
+                for opener in &stack:
+                    self.unclosed(*opener)
+                stack.clear()
+                self.tokens.resync.push(u32(index))
+            if is_open_delimiter(kind):
+                stack.push(index)
+            else if is_close_delimiter(kind):
+                let matches = false
+                match stack.last():
+                    .Some(opener) =>
+                        open := self.tokens.kind[opener]
+                        matches = (
+                            (open == L_PAREN && kind == R_PAREN)
+                            || (open == L_BRACKET && kind == R_BRACKET)
+                            || (open == L_BRACE && kind == R_BRACE)
+                        )
+                    .None => pass
+                if !matches:
+                    lo := usize(self.tokens.start[index])
+                    hi := usize(self.tokens.end[index])
+                    self.error(
+                        "unmatched-delimiter",
+                        lo,
+                        hi,
+                        "unexpected '${self.text(lo, hi)}' delimiter",
+                    )
+                # A wrong closer still closes the innermost opener, so one
+                # mistake reports once.
+                _ := stack.pop()
+            index += 1
+        for opener in &stack:
+            self.unclosed(*opener)
+
+    fn unclosed(&mut self, opener: usize) -> void:
+        lo := usize(self.tokens.start[opener])
+        hi := usize(self.tokens.end[opener])
+        self.error("unclosed-delimiter", lo, hi, "unclosed '${self.text(lo, hi)}' delimiter")
+
+    # The number of tokens of the module's lifecycle line
+    # (`grammar.annot.module-line`): the file's first line when it starts
+    # at column 0 with `@deprecated` or `@experimental`; 0 when it has none.
+    fn module_mark(&self) -> usize:
+        t := &self.tokens
+        if (
+            t.len() < 2
+            || t.kind[0] != AT
+            || t.start[0] != 0
+            || t.kind[1] != IDENT
+            || t.end[0] != t.start[1]
+        ):
+            return 0
+        word := self.text(usize(t.start[1]), usize(t.end[1]))
+        if word != "deprecated" && word != "experimental":
+            return 0
+        second_line := if t.line_start.len() > 1: t.line_start[1] else: NONE
+        let count: usize = 0
+        while count < t.len() && t.start[count] < second_line:
+            count += 1
+        count
+
+    # Whether line `line` holds only ASCII whitespace.
+    fn line_is_blank(&self, line: usize) -> bool:
+        let at = usize(self.tokens.line_start[line])
+        end := if line + 1 < self.tokens.line_start.len():
+            usize(self.tokens.line_start[line + 1])
+        else:
+            self.bytes.len()
+        while at < end:
+            byte := self.bytes[at]
+            if byte != 0x20 && byte != 0x09 && byte != 0x0A && byte != 0x0C && byte != 0x0D:
+                return false
+            at += 1
+        true
+
+    # `lex.doc.module.v2`: the file's first documentation block, before
+    # any token but the module's lifecycle line and followed by a blank
+    # line, documents the module.
+    fn module_doc(&mut self) -> void:
+        mark := self.module_mark()
+        first_token := if mark < self.tokens.len(): self.tokens.start[mark] else: NONE
+        # A `##` after the lifecycle line, on its line, is commentary
+        # (`lex.doc.trailing`).
+        after_mark := if mark > 0: self.tokens.end[mark - 1] else: 0
+        comments := self.tokens.com_kind.len()
+        let begin: usize = 0
+        while (
+            begin < comments
+            && (self.tokens.com_kind[begin] != DOC || self.tokens.com_start[begin] < after_mark)
+        ):
+            begin += 1
+        if begin == comments:
+            return
+        let end = begin
+        while (
+            end < comments
+            && self.tokens.com_kind[end] == DOC
+            && self.tokens.com_start[end] < first_token
+        ):
+            line := self.tokens.line_of(self.tokens.com_start[end])
+            if end != begin && self.tokens.line_of(self.tokens.com_start[end - 1]) + 1 != line:
+                break
+            end += 1
+        if end == begin:
+            return
+        last_line := self.tokens.line_of(self.tokens.com_start[end - 1])
+        if last_line + 1 < self.tokens.line_start.len() && self.line_is_blank(last_line + 1):
+            let k = begin
+            while k < end:
+                self.tokens.com_kind[k] = MODULE_DOC
+                k += 1
+
+tests:
+    it("reports bytes that are not UTF-8 once, with no lines"):
+        lexed := lex([0x78, 0xC0, 0x80])
+        assert_equal(lexed.tokens.len(), 0)
+        assert_equal(lexed.tokens.line_start.len(), 0)
+        assert_equal(lexed.diagnostics.len(), 1)
+        assert_equal(lexed.diagnostics[0].code, "invalid-token")
+        assert_equal(lexed.diagnostics[0].hi, 3)
+
+    it("rejects surrogates, overlong forms and scalars past U+10FFFF"):
+        for bad in [
+            [0xED, 0xA0, 0x80],
+            [0xE0, 0x80, 0x80],
+            [0xF4, 0x90, 0x80, 0x80],
+            [0xF0, 0x9F, 0x98],
+        ]:
+            assert_equal(lex(bad).diagnostics.len(), 1)
+        assert_equal(lex([0xF0, 0x9F, 0x98, 0x80]).diagnostics.len(), 1)
+        assert_equal(lex([0xF0, 0x9F, 0x98, 0x80]).diagnostics[0].code, "invalid-token")
+        assert_equal(lex([0x78, 0xC3, 0xA9]).diagnostics.len(), 0)
+
+    it("lexes a file at the size limit and refuses one byte more"):
+        at_limit := lex(List::filled(FILE_SIZE, 0x20))
+        assert_equal(at_limit.diagnostics.len(), 0)
+        over := lex(List::filled(FILE_SIZE + 1, 0x20))
+        assert_equal(over.diagnostics[0].code, "file-too-large")
+
+    it("answers a line of tabs in one scan"):
+        # Without the remembered answer, each tab would rescan the tabs
+        # before it: 10^10 steps for this line.
+        let mut source: List[u8] = [0x78, 0x20]
+        source.extend(List::filled(100000, 0x09))
+        lexed := lex(source)
+        assert_equal(lexed.diagnostics.len(), 100000)
+        assert_equal(lexed.diagnostics[0].message, "tab characters are not permitted as whitespace")
+
+    it("nests strings past the limit without recursion"):
+        # The 65th open string keeps its `${` as text, so the strings
+        # alternate between 64 and 65 deep, each 65th reporting.
+        let mut text = "x := "
+        for _ in 0..200:
+            text += "\"\${"
+        lexed := lex(text.to_utf8())
+        let deep: usize = 0
+        for d in &lexed.diagnostics:
+            if d.code == "nesting-too-deep":
+                deep += 1
+        assert(deep > 1)
+        assert_equal(lexed.diagnostics[0].code, "nesting-too-deep")

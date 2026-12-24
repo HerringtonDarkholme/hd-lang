@@ -1,0 +1,5119 @@
+## The parser, as `crates/hd_syntax/src/parser/` (DESIGN.md §4.4):
+## recursive descent over the token stream that the layout cursor
+## interleaves with `NEWLINE`, `INDENT` and `DEDENT`, writing events that
+## [`build`] turns into the green tree. Each diagnostic comes from the
+## grammar point that rejects the input; a statement reports its first
+## error only, and recovery skips to the statement's end.
+##
+## Depth: brackets, suites and every other nesting form pass `enter`,
+## which stops at `MAX_NESTING` (`grammar.limit.nesting`), so the descent
+## is at most that many levels deep whatever the input. Operator chains
+## never recurse: binary operators climb by binding power on an explicit
+## stack of open operators, and prefix and postfix runs are loops, so a
+## chain of `MAX_CHAIN_LINKS` links costs no native stack.
+use std.num.Integer
+use std.mem.{replace, take}
+use pkg.syntax.codes.CODES
+use pkg.syntax.green.{Events, FINISH, GreenTree, START, START_PENDING, TOKEN_EVENT, build}
+use pkg.syntax.lexer.{CONTINUES_STRING, DOC, Diagnostic, Edit, Fix, Lexed, NONE, TokenBuf, lex}
+use pkg.syntax.layout.{
+    DEDENT,
+    EOF,
+    INDENT,
+    INDENTED,
+    LayoutCursor,
+    MISSING,
+    NEWLINE,
+    SAME_LINE,
+    TOKEN,
+    closes,
+    describe,
+    opens,
+}
+use pkg.syntax.token.{
+    AMP,
+    AMP_EQ,
+    AND_AND,
+    ARROW,
+    AT,
+    BANG,
+    CARET,
+    CARET_EQ,
+    CHAR,
+    COLON,
+    COLON_COLON,
+    COLON_EQ,
+    COMMA,
+    DOLLAR,
+    DOT,
+    DOT_DOT,
+    DOT_DOT_EQ,
+    ELLIPSIS,
+    EQ,
+    EQ_EQ,
+    ERROR,
+    FAT_ARROW,
+    FORMAT_SPEC,
+    GT,
+    GT_EQ,
+    IDENT,
+    KW_BREAK,
+    KW_CONTINUE,
+    KW_DYN,
+    KW_ELSE,
+    KW_ENUM,
+    KW_FALSE,
+    KW_FN,
+    KW_FOR,
+    KW_IF,
+    KW_IMPL,
+    KW_IN,
+    KW_IS,
+    KW_LET,
+    KW_MATCH,
+    KW_MUT,
+    KW_PASS,
+    KW_PUB,
+    KW_RETURN,
+    KW_SELF_TYPE,
+    KW_SELF_VALUE,
+    KW_STRUCT,
+    KW_TESTS,
+    KW_TRAIT,
+    KW_TRUE,
+    KW_TYPE,
+    KW_WHILE,
+    LIFETIME,
+    LT,
+    LT_EQ,
+    L_BRACE,
+    L_BRACKET,
+    L_PAREN,
+    MINUS,
+    MINUS_EQ,
+    NOT_EQ,
+    NUMBER,
+    OR_OR,
+    PERCENT,
+    PERCENT_EQ,
+    PIPE,
+    PIPE_EQ,
+    PIPE_GT,
+    PLACEHOLDER,
+    PLUS,
+    PLUS_EQ,
+    QUESTION,
+    RAW_IDENT,
+    R_BRACE,
+    R_BRACKET,
+    R_PAREN,
+    SEMICOLON,
+    SHL,
+    SHL_EQ,
+    SHR,
+    SHR_EQ,
+    SLASH,
+    SLASH_EQ,
+    STAR,
+    STAR_EQ,
+    STAR_STAR,
+    STRING,
+    STR_HEAD,
+    STR_MID,
+    STR_TAIL,
+    TILDE,
+}
+use pkg.syntax.kind.{
+    ADDITIVE_EXPR,
+    ARGUMENT,
+    ARGUMENT_LIST,
+    ASSIGNMENT_STMT,
+    ASSOCIATED_TYPE_BINDING,
+    ASSOCIATED_TYPE_DECL,
+    BINDING_EXPR,
+    BINDING_PATTERN,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    BLOCK,
+    BOUND_LIST,
+    BREAK_STMT,
+    CALL_EXPR,
+    CLOSURE_EXPR,
+    COMPARISON_EXPR,
+    COMPREHENSION_EXPR,
+    COMPREHENSION_FOR,
+    COMPREHENSION_IF,
+    CONST_ARGUMENT,
+    CONST_PARAMETER,
+    CONTEXT_ENTRY,
+    CONTEXT_EXPR,
+    CONTEXT_TYPE,
+    CONTINUE_STMT,
+    DATA_EXPR,
+    DATA_FIELD,
+    DATA_FIELD_INIT,
+    DATA_PATTERN,
+    DATA_PATTERN_FIELD,
+    DECORATOR,
+    DEFAULT_VALUE,
+    DEREF_EXPR,
+    DERIVATION,
+    DISCARD_STMT,
+    DYN_TYPE,
+    ELSE_CLAUSE,
+    ELSE_IF_CLAUSE,
+    EMBEDDED_FIELD,
+    ENUM_DECL,
+    ENUM_VARIANT,
+    ERROR_NODE,
+    EXPR_STMT,
+    FIELD_EXPR,
+    FN_DECL,
+    FOR_EXPR,
+    FUNCTION_TYPE,
+    GENERIC_PARAMETER,
+    GENERIC_PARAMETER_LIST,
+    IF_EXPR,
+    IMPL_DECL,
+    IMPL_TYPE,
+    INDEX_EXPR,
+    INFER_TYPE,
+    INTERPOLATION,
+    LET_STMT,
+    LIFETIME_PARAMETER,
+    LIST_EXPR,
+    LITERAL_EXPR,
+    LITERAL_PATTERN,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MAP_ENTRY,
+    MAP_EXPR,
+    MARKER_BOUND,
+    MATCH_ARM,
+    MATCH_EXPR,
+    MATCH_GUARD,
+    MULTIPLICATIVE_EXPR,
+    NAMED_ARGUMENT,
+    NAMED_PATTERN,
+    NAMED_TYPE,
+    NAME_EXPR,
+    OPTIONAL_TYPE,
+    PARAMETER,
+    PARAMETER_LIST,
+    PAREN_EXPR,
+    PAREN_TYPE,
+    PATH_EXPR,
+    PATTERN_ARGUMENT_LIST,
+    PIPE_EXPR,
+    PLACEHOLDER_EXPR,
+    POWER_EXPR,
+    PROJECTION_TYPE,
+    RANGE_EXPR,
+    RANGE_PATTERN,
+    REF_EXPR,
+    REF_TYPE,
+    REQUIREMENT_ROW,
+    REST_TYPE,
+    RETURN_STMT,
+    ROOT,
+    SHIFT_EXPR,
+    SPREAD_EXPR,
+    SPREAD_PATTERN,
+    STRING_EXPR,
+    STRUCT_DECL,
+    SUSPEND_EXPR,
+    TESTS_BLOCK,
+    TRAILING_CALL_EXPR,
+    TRAIT_DECL,
+    TRY_EXPR,
+    TUPLE_EXPR,
+    TUPLE_PATTERN,
+    TUPLE_TYPE,
+    TYPE_ARGS_EXPR,
+    TYPE_ARGUMENT_LIST,
+    TYPE_DECL,
+    TYPE_DEFAULT,
+    UNARY_EXPR,
+    UNION_TYPE,
+    USE_DECL,
+    USE_GROUP,
+    USE_ITEM,
+    USING_STMT,
+    VARIANT_EXPR,
+    VARIANT_PATTERN,
+    VARIANT_SHARED_DATA,
+    WHERE_BOUND,
+    WHERE_CLAUSE,
+    WHILE_EXPR,
+    WILDCARD_PATTERN,
+}
+use pkg.syntax.token.is_keyword
+use pkg.unicode.{is_xid_continue, is_xid_start}
+
+# No token kind: `current` at a layout token or the end, or a kind past
+# the last token.
+let NO_KIND: u8 = 255
+# No layout token: `layout` at a real token or the end.
+let NO_LAYOUT: u8 = 255
+
+# Where an expression stands, which decides the suite forms it may take
+# (02-grammar.md: `suite_statement`, `closed_expression`,
+# `inline_expression`, `continued_expression`).
+# A statement's start: a binding chain may end in any suite.
+let CTX_STMT: u8 = 0
+# A right-hand side: a suite expression, a trailing block call, or a
+# closed expression.
+let CTX_RHS: u8 = 1
+# A same-line suite body: no `if`, `match` or indented suite.
+let CTX_INLINE: u8 = 2
+# Followed by another token outside brackets: no suite.
+let CTX_CLOSED: u8 = 3
+# Inside brackets: any suite.
+let CTX_EXPR: u8 = 4
+# Inside brackets and followed by another token: no same-line suite at
+# its end.
+let CTX_CONTINUED: u8 = 5
+
+fn inside_brackets(ctx: u8) -> bool:
+    ctx == CTX_EXPR || ctx == CTX_CONTINUED
+
+# The context of a header expression (`if`, `while`, `for ... in`).
+fn header_ctx(ctx: u8) -> u8:
+    if inside_brackets(ctx): CTX_CONTINUED else: CTX_CLOSED
+
+# Where an item stands.
+let PLACE_TOP: u8 = 0
+let PLACE_TESTS: u8 = 1
+let PLACE_BODY: u8 = 2
+
+# What a run of decorator lines held: none, only `@deprecated` and
+# `@experimental` lines, or another.
+let DECORATED_NO: u8 = 0
+let DECORATED_LIFECYCLE: u8 = 1
+let DECORATED_OTHER: u8 = 2
+
+# What a function declaration belongs to.
+let OWNER_FREE: u8 = 0
+let OWNER_TRAIT: u8 = 1
+let OWNER_INHERENT_IMPL: u8 = 2
+let OWNER_TRAIT_IMPL: u8 = 3
+
+# Which generic parameter list a declaration takes: `type_params`
+# (variance and defaults), `function_generic_params` (defaults), or an
+# implementation's (neither).
+let GENERICS_TYPE: u8 = 0
+let GENERICS_FUNCTION: u8 = 1
+let GENERICS_IMPL: u8 = 2
+
+# Which parameter list.
+let PARAMS_FUNCTION: u8 = 0
+let PARAMS_CLOSURE: u8 = 1
+let PARAMS_ENUM: u8 = 2
+let PARAMS_VARIANT: u8 = 3
+
+# What `suite_items` parses for each item: a statement, a match arm, or
+# the member of a declaration's block.
+let ITEMS_STATEMENT: u8 = 0
+let ITEMS_MATCH_ARM: u8 = 1
+let ITEMS_DATA_MEMBER: u8 = 2
+let ITEMS_ENUM_VARIANT: u8 = 3
+let ITEMS_TRAIT_MEMBER: u8 = 4
+let ITEMS_INHERENT_MEMBER: u8 = 5
+let ITEMS_TRAIT_IMPL_MEMBER: u8 = 6
+let ITEMS_TESTS: u8 = 7
+
+let MAX_NESTING: u32 = 160
+
+## Binary operators, prefix operators and postfix operations on one path
+## from an expression down to an operand, brackets included
+## (`grammar.limit.chain`), as `hd_syntax`'s native limit.
+pub let MAX_CHAIN_LINKS: u32 = 10000
+
+let NESTING_TOO_DEEP: string = "source nests deeper than the implementation limit"
+
+# `grammar.limit.chain.error`.
+let CHAIN_TOO_LONG: string = "an expression chains more operators and postfix operations than the implementation limit"
+
+# `grammar.type.rest.elsewhere`.
+let REST_ELSEWHERE: string = "a rest element is only allowed last in a tuple type or a function parameter list"
+
+# `grammar.pattern.mut-let-only`.
+let MUT_LET_ONLY: string = "'mut' before a binding name is only valid in a 'let' pattern"
+
+# `grammar.impl.pub-method`.
+let TRAIT_METHOD_VISIBILITY: string = "trait methods inherit the trait's visibility and cannot be declared pub"
+
+## A completed node: the index of its start event and its kind.
+pub struct Done:
+    pub start: usize
+    pub kind: u16
+
+## What parsing one file gives, as `hd_syntax::Parse`.
+pub struct Parse:
+    ## The file's bytes.
+    pub source: List[u8]
+    pub tokens: TokenBuf
+    pub tree: GreenTree
+    ## Every diagnostic, the lexer's included, sorted by start and then
+    ## by code (`hd_diag::Code` order), one per start and code.
+    pub diagnostics: List[Diagnostic]
+    ## The root's children but `use` and error nodes, in order.
+    pub items: List[usize]
+    ## The top-level children that hold a parse error, in tree order.
+    pub broken: List[usize]
+    ## The broken items whose trees are whole (`cli.lsp.documents`).
+    pub whole: List[usize]
+
+## Parses one file's bytes.
+pub fn parse(source: List[u8]) -> Parse:
+    parse_lexed(lex(source))
+
+## [`parse`] over the lexer's result for the file.
+pub fn parse_lexed(lexed: Lexed) -> Parse:
+    lexed_diagnostics := lexed.diagnostics
+    let mut parser = Parser::new(lexed.tokens, lexed.source, &lexed_diagnostics)
+    parser.source_file()
+    let mut diagnostics = lexed_diagnostics.clone()
+    let (parsed, placed_parsed) = parser.finish_diagnostics()
+    let mut placed = placed_parsed
+    for d in parsed:
+        diagnostics.push(d)
+    for d in &lexed_diagnostics:
+        placed.push(d.lo)
+    placed.sort()
+    tree := build(&mut parser.events)
+    items := build_item_index(&tree)
+    let mut rank: Map[string, u16] = Map::new()
+    for k in 0..CODES.len():
+        _ := rank.insert(CODES[k], u16(k))
+    let mut keyed: List[(u32, u16, usize)] = []
+    for k in 0..diagnostics.len():
+        code := match rank.get(&diagnostics[k].code):
+            .Some(r) => *r
+            .None => 65535
+        keyed.push((diagnostics[k].lo, code, k))
+    keyed.sort()
+    let mut sorted: List[Diagnostic] = []
+    let last_lo: u32 = NONE
+    let last_rank: u16 = 65535
+    let first = true
+    for (lo, code, k) in keyed:
+        if !first && lo == last_lo && code == last_rank:
+            continue
+        first = false
+        last_lo = lo
+        last_rank = code
+        sorted.push(diagnostics[k].clone())
+    let mut unclosed_at: List[u32] = []
+    for d in &lexed_diagnostics:
+        if d.code == "unclosed-delimiter":
+            unclosed_at.push(d.lo)
+    unclosed_at.sort()
+    toks := parser.cur.toks
+    let (broken, whole) = broken_items(
+        &tree,
+        &toks,
+        &placed,
+        &parser.errored_items,
+        &parser.whole_items,
+        &unclosed_at,
+    )
+    Parse { source: parser.cur.src, tokens: toks, tree, diagnostics: sorted, items, broken, whole }
+
+fn diag(code: string, lo: u32, hi: u32, message: string) -> Diagnostic:
+    Diagnostic { code, lo, hi, message }
+
+# A tab at `at` inside a line's indentation: the span from it through the
+# line's first token, whose column the tab left undefined.
+fn tabbed_indentation(src: &List[u8], at: u32) -> (u32, u32)?:
+    position := usize(at)
+    let back = if position < src.len(): position else: src.len()
+    while back > 0:
+        byte := src[back - 1]
+        if byte == 0x0A || byte == 0x0D:
+            break
+        if byte != 0x20 && byte != 0x09:
+            return .None
+        back -= 1
+    if position > src.len():
+        return .None
+    let first = position
+    while first < src.len() && (src[first] == 0x20 || src[first] == 0x09):
+        first += 1
+    .Some((at, u32(first + 1)))
+
+# The scope of each `unclosed-delimiter` the lexer reported: from its
+# opener to the next column-0 item start, else to the end of the file.
+fn unclosed_scopes(toks: &TokenBuf, lexed: &List[Diagnostic]) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for d in lexed:
+        if d.code != "unclosed-delimiter":
+            continue
+        lo := d.lo
+        let end: u32 = NONE
+        for token in &toks.resync:
+            start := toks.start[usize(*token)]
+            if start > lo:
+                end = start
+                break
+        out.push((lo, end))
+    out
+
+# The top-level children that hold a parse error (`grammar.recovery.item`),
+# and those of them whose trees are whole, as `broken_items`. One pass
+# over the root's children, with a binary search each.
+fn broken_items(
+    tree: &GreenTree,
+    toks: &TokenBuf,
+    placed: &List[u32],
+    errored: &List[u32],
+    whole: &List[u32],
+    unclosed_at: &List[u32],
+) -> (List[usize], List[usize]):
+    let mut out: List[usize] = []
+    let mut kept: List[usize] = []
+    if placed.len() == 0 && errored.len() == 0 && whole.len() == 0:
+        return (out, kept)
+    if tree.len() == 0:
+        return (out, kept)
+    let mut starts: List[(usize, u32, u32)] = []
+    for child in tree.children(0):
+        first := tree.first_token[child]
+        if first != NONE && usize(first) < toks.len():
+            starts.push((child, first, toks.start[usize(first)]))
+    for i in 0..starts.len():
+        let (node, first, lo) = starts[i]
+        hi := if i + 1 < starts.len(): starts[i + 1]._2 else: NONE
+        at := placed.partition_point(fn(p): *p < lo)
+        let held_end = at
+        while held_end < placed.len() && placed[held_end] < hi:
+            held_end += 1
+        is_errored := errored.binary_search(&first).is_ok()
+        is_whole := whole.binary_search(&first).is_ok()
+        junk := tree.kind[node] == ERROR_NODE
+        if is_errored || is_whole || held_end > at || junk:
+            out.push(node)
+            let all_unclosed = true
+            for k in at..held_end:
+                if unclosed_at.binary_search(&placed[k]).is_err():
+                    all_unclosed = false
+                    break
+            if !is_errored && !junk && all_unclosed:
+                kept.push(node)
+    (out, kept)
+
+fn build_item_index(tree: &GreenTree) -> List[usize]:
+    let mut out: List[usize] = []
+    if tree.len() == 0:
+        return out
+    for child in tree.children(0):
+        kind := tree.kind[child]
+        if kind != USE_DECL && kind != ERROR_NODE:
+            out.push(child)
+    out
+
+# The column of a token that starts its line, or 65535 when another token
+# stands before it on the line (`docs::column_of`).
+fn column_of(src: &List[u8], toks: &TokenBuf, start: u32) -> u16:
+    line := toks.line_of(start)
+    for at in usize(toks.line_start[line])..usize(start):
+        if src[at] != 0x20:
+            return 65535
+    toks.line_indent[line]
+
+fn is_ascii_space(byte: u8) -> bool:
+    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D
+
+# The `##` comments directly above the token starting at `start`, one per
+# line, at `column` (`docs::attached_above`): their index range.
+fn attached_above(src: &List[u8], toks: &TokenBuf, start: u32, column: u16) -> (usize, usize):
+    end := toks.com_end.partition_point(fn(e): *e <= start)
+    let index = end
+    let next = start
+    while index > 0:
+        comment := index - 1
+        if toks.com_kind[comment] != DOC:
+            break
+        lo := usize(toks.com_start[comment])
+        hi := usize(toks.com_end[comment])
+        # Reject an intervening declaration before counting newlines.
+        let blank = true
+        let newlines: usize = 0
+        for at in hi..usize(next):
+            if !is_ascii_space(src[at]):
+                blank = false
+                break
+            if src[at] == 0x0A:
+                newlines += 1
+        if !blank || newlines != 1:
+            break
+        line := toks.line_of(toks.com_start[comment])
+        own := usize(toks.line_start[line]) + usize(toks.line_indent[line]) == lo
+        if !own || toks.line_indent[line] != column:
+            break
+        next = toks.com_start[comment]
+        index -= 1
+    (index, end)
+
+# Binding power and node of an infix operator, or (0, 0) for none.
+fn infix(kind: u8) -> (u8, u16):
+    if kind == OR_OR:
+        (1, LOGICAL_OR_EXPR)
+    else if kind == AND_AND:
+        (2, LOGICAL_AND_EXPR)
+    else if (
+        kind == EQ_EQ
+        || kind == NOT_EQ
+        || kind == LT
+        || kind == LT_EQ
+        || kind == GT
+        || kind == GT_EQ
+        || kind == KW_IS
+    ):
+        (3, COMPARISON_EXPR)
+    else if kind == PIPE_GT:
+        (4, PIPE_EXPR)
+    else if kind == PIPE:
+        (5, BITWISE_OR_EXPR)
+    else if kind == CARET:
+        (6, BITWISE_XOR_EXPR)
+    else if kind == AMP:
+        (7, BITWISE_AND_EXPR)
+    else if kind == SHL || kind == SHR:
+        (8, SHIFT_EXPR)
+    else if kind == PLUS || kind == MINUS:
+        (9, ADDITIVE_EXPR)
+    else if kind == STAR || kind == SLASH || kind == PERCENT:
+        (10, MULTIPLICATIVE_EXPR)
+    else:
+        (0, 0)
+
+# Postfix-expression kinds: the callee of a trailing block call.
+fn is_postfix(kind: u16) -> bool:
+    (
+        kind == NAME_EXPR
+        || kind == VARIANT_EXPR
+        || kind == FIELD_EXPR
+        || kind == CALL_EXPR
+        || kind == PATH_EXPR
+        || kind == TYPE_ARGS_EXPR
+        || kind == INDEX_EXPR
+    )
+
+fn is_name(kind: u8) -> bool:
+    kind == IDENT || kind == RAW_IDENT
+
+# The context of a right-hand side in `ctx`.
+fn rhs_ctx(ctx: u8) -> u8:
+    if ctx == CTX_INLINE: CTX_INLINE else: CTX_RHS
+
+fn is_assignment(kind: u8) -> bool:
+    (
+        kind == EQ
+        || kind == PLUS_EQ
+        || kind == MINUS_EQ
+        || kind == STAR_EQ
+        || kind == SLASH_EQ
+        || kind == PERCENT_EQ
+        || kind == AMP_EQ
+        || kind == PIPE_EQ
+        || kind == CARET_EQ
+        || kind == SHL_EQ
+        || kind == SHR_EQ
+    )
+
+fn is_digit(byte: u8) -> bool:
+    byte >= 0x30 && byte <= 0x39
+
+# A decimal literal `src[lo..hi]` followed by a suffix name (`5px`, `1.5kb`).
+fn number_has_suffix(src: &List[u8], lo: usize, hi: usize) -> bool:
+    if hi - lo > 1 && src[lo] == 0x30:
+        second := src[lo + 1]
+        if (
+            second == 0x78
+            || second == 0x58
+            || second == 0x62
+            || second == 0x42
+            || second == 0x6F
+            || second == 0x4F
+        ):
+            return false
+    let index = lo
+    while index < hi && (is_digit(src[index]) || src[index] == 0x5F || src[index] == 0x2E):
+        index += 1
+    if index < hi && (src[index] == 0x65 || src[index] == 0x45):
+        let look = index + 1
+        if look < hi && (src[look] == 0x2B || src[look] == 0x2D):
+            look += 1
+        if look < hi && is_digit(src[look]):
+            index = look
+            while index < hi && (is_digit(src[index]) || src[index] == 0x5F):
+                index += 1
+    index < hi
+
+fn is_decimal_exponent(src: &List[u8], lo: usize, hi: usize) -> bool:
+    if hi - lo > 1 && src[lo] == 0x30 && (src[lo + 1] == 0x78 || src[lo + 1] == 0x58):
+        return false
+    for k in lo..hi:
+        if src[k] == 0x65 || src[k] == 0x45:
+            return true
+    false
+
+# A token that starts a const expression and no type.
+fn expression_starter(kind: u8) -> bool:
+    (
+        kind == NUMBER
+        || kind == STRING
+        || kind == STR_HEAD
+        || kind == CHAR
+        || kind == KW_TRUE
+        || kind == KW_FALSE
+        || kind == PLUS
+        || kind == MINUS
+        || kind == BANG
+        || kind == TILDE
+    )
+
+# An operator that makes a type argument a const expression.
+fn is_const_operator(kind: u8) -> bool:
+    (
+        kind == OR_OR
+        || kind == AND_AND
+        || kind == EQ_EQ
+        || kind == NOT_EQ
+        || kind == LT
+        || kind == LT_EQ
+        || kind == GT
+        || kind == GT_EQ
+        || kind == KW_IS
+        || kind == PIPE_GT
+        || kind == CARET
+        || kind == AMP
+        || kind == SHL
+        || kind == SHR
+        || kind == PLUS
+        || kind == MINUS
+        || kind == STAR
+        || kind == STAR_STAR
+        || kind == SLASH
+        || kind == PERCENT
+        || kind == DOT_DOT
+        || kind == DOT_DOT_EQ
+    )
+
+# Whether `src[lo..hi]` holds a line feed.
+fn has_newline(src: &List[u8], lo: usize, hi: usize) -> bool:
+    for at in lo..hi:
+        if src[at] == 0x0A:
+            return true
+    false
+
+# The states of `Parser.binary`'s climb: read an operand, look for an
+# operator, or finish an operand and pop the frame that waited for it.
+let CLIMB_ENTER: u8 = 0
+let CLIMB_LOOP: u8 = 1
+let CLIMB_RETURN: u8 = 2
+
+# A binary operator waiting for its right operand: the climb's minimum
+# power, the links state of the level, and the node to complete.
+struct BinaryFrame:
+    min: u8
+    outer: u32
+    links: u32
+    marker: usize
+    kind: u16
+    operator: usize
+
+# The kinds of `Parser.unary`'s frames: a prefix operator's node, a `*`'s
+# node, a place where a `**` may follow the operand below, and a `**`'s
+# node with the links of its left operand.
+let FRAME_PREFIX: u8 = 0
+let FRAME_DEREF: u8 = 1
+let FRAME_POWER_TAIL: u8 = 2
+let FRAME_POWER: u8 = 3
+
+struct UnaryFrame:
+    tag: u8
+    marker: usize
+    kind: u16
+    left: u32
+
+fn is_numeric_type(word: string) -> bool:
+    (
+        word == "i8"
+        || word == "u8"
+        || word == "i16"
+        || word == "u16"
+        || word == "i32"
+        || word == "u32"
+        || word == "i64"
+        || word == "u64"
+        || word == "usize"
+        || word == "f32"
+        || word == "f64"
+    )
+
+# The scalar at byte `at` of valid UTF-8 and its width.
+fn decode_at(src: &List[u8], at: usize) -> (u32, usize):
+    lead := u32(src[at])
+    if lead < 0x80:
+        return (lead, 1)
+    if lead < 0xE0:
+        return (((lead & 0x1F) << 6) | (u32(src[at + 1]) & 0x3F), 2)
+    if lead < 0xF0:
+        return (
+            ((lead & 0x0F) << 12) | ((u32(src[at + 1]) & 0x3F) << 6) | (u32(src[at + 2]) & 0x3F),
+            3,
+        )
+    (
+        ((lead & 0x07) << 18) | ((u32(src[at + 1]) & 0x3F) << 12) | (
+            (u32(src[at + 2]) & 0x3F)
+            << 6
+        ) | (u32(src[at + 3]) & 0x3F),
+        4,
+    )
+
+let FORMAT_GRAMMAR: string = "[[fill]align][+][#][0][width][,][.precision][x|X|o|b]"
+
+fn is_align(c: u32) -> bool:
+    c == 0x3C || c == 0x5E || c == 0x3E
+
+# The first error in the format spec `src[lo..hi]` (`format_spec::parse`):
+# its offset from `lo` and its message, or `.None` for a valid spec.
+# `text` is the same bytes as a string, for the messages.
+fn format_spec_error(src: &List[u8], text: &string, lo: usize, hi: usize) -> (usize, string)?:
+    if lo >= hi:
+        return .Some((0, "an empty format spec; write the interpolation with no ':'"))
+    let at = lo
+    let (c0, w0) = decode_at(src, lo)
+    if lo + w0 < hi && is_align(decode_at(src, lo + w0)._0):
+        if c0 == 0x7B || c0 == 0x7D:
+            return .Some((0, "'${text.slice(lo, lo + w0)}' cannot be a fill character"))
+        at = lo + w0 + 1
+    else if is_align(c0):
+        at = lo + 1
+    if at < hi && src[at] == 0x2B:
+        at += 1
+    if at < hi && src[at] == 0x23:
+        at += 1
+    if at < hi && src[at] == 0x30:
+        at += 1
+    let (width_end, width_error) = format_count(src, text, lo, at, hi, "width")
+    match width_error:
+        .Some(error) => return .Some(error)
+        .None => pass
+    at = width_end
+    if at < hi && src[at] == 0x2C:
+        at += 1
+    if at < hi && src[at] == 0x2E:
+        at += 1
+        precision := at
+        let (precision_end, precision_error) = format_count(src, text, lo, at, hi, "precision")
+        match precision_error:
+            .Some(error) => return .Some(error)
+            .None => pass
+        if precision_end == at:
+            return .Some((precision - lo, "expected a precision after '.'"))
+        if is_digit(src[at]):
+            let value: u64 = 0
+            for k in at..precision_end:
+                value = value * 10 + u64(src[k] - 0x30)
+                if value > 1000:
+                    break
+            if value > 100:
+                return .Some((precision - lo, "a precision is at most 100"))
+        at = precision_end
+    if at < hi:
+        letter := src[at]
+        if letter == 0x78 || letter == 0x58 || letter == 0x6F || letter == 0x62:
+            at += 1
+    if at < hi:
+        width := decode_at(src, at)._1
+        return .Some(
+            (
+                at - lo,
+                "unexpected '${text.slice(at, at + width)}' in a format spec; the form is $FORMAT_GRAMMAR",
+            ),
+        )
+    .None
+
+# A width or precision at `at` (`format_spec::count`): where it ends, and
+# its error. A count is digits that fit in 32 bits, or `$` and a name.
+fn format_count(
+    src: &List[u8],
+    text: &string,
+    lo: usize,
+    at: usize,
+    hi: usize,
+    what: string,
+) -> (usize, (usize, string)?):
+    if at >= hi:
+        return (at, .None)
+    if is_digit(src[at]):
+        let end = at
+        let value: u64 = 0
+        let fits = true
+        while end < hi && is_digit(src[end]):
+            value = value * 10 + u64(src[end] - 0x30)
+            if value > 4294967295:
+                fits = false
+            end += 1
+        if !fits:
+            return (end, .Some((at - lo, "a literal $what must fit in 32 bits")))
+        return (end, .None)
+    if src[at] != 0x24:
+        return (at, .None)
+    name := at + 1
+    if name >= hi:
+        return (name, .Some((name - lo, "expected a name after '$' in the $what")))
+    let (first, width) = decode_at(src, name)
+    if !(first == 0x5F || is_xid_start(first)):
+        return (name, .Some((name - lo, "expected a name after '$' in the $what")))
+    let end = name + width
+    while end < hi:
+        let (c, w) = decode_at(src, end)
+        if !is_xid_continue(c):
+            break
+        end += w
+    (end, .None)
+
+## The parser's state over one file.
+pub struct Parser:
+    cur: LayoutCursor
+    # The file's text, for token text without a copy.
+    text: string
+    events: Events
+    errors: List[Diagnostic] = []
+    # Spans the lexer already reported, sorted, with the greatest end so
+    # far at each: no second diagnostic there.
+    lexed: List[(u32, u32)]
+    lexed_reach: List[u32]
+    # The scope of each delimiter the lexer found unclosed.
+    unclosed: List[(u32, u32)]
+    # The current statement already reported its error.
+    stmt_errored: bool = false
+    # A top-level item is being parsed.
+    in_item: bool = false
+    # The top-level item being parsed raised an error.
+    item_errored: bool = false
+    # The current top-level item raised an error whose recovery left its
+    # tree whole (`cli.lsp.documents`).
+    item_whole: bool = false
+    whole_items: List[u32] = []
+    errored_items: List[u32] = []
+    # Alongside `errors`: whether a top-level item raised it.
+    raised_in_item: List[bool] = []
+    # A `nesting-too-deep` is among `errors`.
+    nesting_reported: bool = false
+    # The last construct consumed ended in a suite.
+    suite_closed: bool = false
+    # The last suite consumed was a same-line suite.
+    suite_inline: bool = false
+    nesting: u32 = 0
+    # The most links (`MAX_CHAIN_LINKS`) on any path of an expression
+    # finished since `binary` or `postfix` last took it.
+    links: u32 = 0
+    # Opaque type occurrences are syntax only in a named function's
+    # return annotation, including its nested type arguments.
+    opaque_result: bool = false
+    # An opaque bound cannot itself declare another opaque occurrence.
+    opaque_bound: bool = false
+    # A named function's parameter type that starts with `fn` may end its
+    # result with a marker bound (`grammar.fn.crossing-parameter`).
+    crossing_bound: bool = false
+    # `_` stands for an inferred type inside a `let` annotation and an
+    # expression's type-argument list.
+    infer_types: bool = false
+    attached: List[bool]
+    # Reserved words the current top-level item tried to bind with `:=`.
+    bound_keywords: List[u8] = []
+    # The type parameter names the last generic parameter list declared,
+    # and those of the trait or implementation around the members.
+    declared_generics: List[string] = []
+    enclosing_generics: List[string] = []
+    # For the next suite, an `if` header whose `):` closes a later line
+    # than the keyword's: the `)`'s offset (NONE for none) and the
+    # header's indentation.
+    header_close_at: u32 = NONE
+    header_close_indent: string = ""
+
+impl Parser:
+    fn new(toks: TokenBuf, src: List[u8], lexed: &List[Diagnostic]) -> Parser:
+        let mut spans: List[(u32, u32)] = []
+        for d in lexed:
+            spans.push((d.lo, d.hi))
+        for d in lexed:
+            if d.code == "tab-whitespace":
+                match tabbed_indentation(&src, d.lo):
+                    .Some(span) => spans.push(span)
+                    .None => pass
+        spans.sort()
+        let mut reach: List[u32] = []
+        let greatest: u32 = 0
+        for (_, hi) in &spans:
+            reach_hi := if hi > 1: hi else: 1
+            if reach_hi > greatest:
+                greatest = reach_hi
+            reach.push(greatest)
+        unclosed := unclosed_scopes(&toks, lexed)
+        text := match string::from_utf8(src.clone()):
+            .Ok(text) => text
+            .Err(_) => ""
+        comments := toks.com_kind.len()
+        tokens := toks.len()
+        let mut events = Events {}
+        events.tag.reserve(tokens * 3)
+        events.value.reserve(tokens * 3)
+        events.forward.reserve(tokens * 3)
+        Parser {
+            cur: LayoutCursor::new(toks, src),
+            text,
+            events,
+            lexed: spans,
+            lexed_reach: reach,
+            unclosed,
+            attached: List::filled(comments, false),
+        }
+
+    # The parse's diagnostics, and the starts of those no top-level item
+    # raised, which belong to the item whose source holds them.
+    fn finish_diagnostics(&mut self) -> (List[Diagnostic], List[u32]):
+        let mut out: List[Diagnostic] = []
+        for k in 0..self.cur.errors.len():
+            at := self.cur.errors[k].at
+            let (lo, hi) = self.token_span(at)
+            if self.lexed_covers(lo):
+                continue
+            let mut d = diag(self.cur.errors[k].code, lo, hi, self.cur.errors[k].message)
+            fix := self.cur.errors[k].fix
+            if fix != "":
+                d.fixes.push(
+                    Fix {
+                        message: "write `$fix`",
+                        exact: true,
+                        edits: [Edit { lo, hi, text: fix }],
+                    },
+                )
+            out.push(d)
+        let mut placed: List[u32] = []
+        for d in &out:
+            placed.push(d.lo)
+        for k in 0..self.errors.len():
+            if !self.raised_in_item[k]:
+                placed.push(self.errors[k].lo)
+        for d in &self.errors:
+            out.push(d.clone())
+        docs := out.len()
+        self.doc_comments(&mut out)
+        for k in docs..out.len():
+            placed.push(out[k].lo)
+        (out, placed)
+
+    # ------------------------------------------------------------ tokens
+
+    fn pos(&self) -> usize:
+        self.cur.pos()
+
+    fn count(&self) -> usize:
+        self.cur.toks.len()
+
+    # The kind of token `index`, or NO_KIND past the last.
+    fn kind_at(&self, index: usize) -> u8:
+        if index < self.cur.toks.len(): self.cur.toks.kind[index] else: NO_KIND
+
+    fn start_of(&self, index: usize) -> u32:
+        self.cur.toks.start[index]
+
+    fn end_of(&self, index: usize) -> u32:
+        self.cur.toks.end[index]
+
+    # The text of token `index`.
+    fn text_of(&self, index: usize) -> string:
+        self.text.slice(usize(self.cur.toks.start[index]), usize(self.cur.toks.end[index]))
+
+    fn line_of(&self, offset: u32) -> usize:
+        self.cur.toks.line_of(offset)
+
+    # The next real token's kind, or NO_KIND at a layout token or the end.
+    fn current(&mut self) -> u8:
+        if self.cur.peek() == TOKEN: self.cur.toks.kind[self.cur.pos()] else: NO_KIND
+
+    fn layout(&mut self) -> u8:
+        next := self.cur.peek()
+        if next == NEWLINE || next == INDENT || next == DEDENT: next else: NO_LAYOUT
+
+    fn at_eof(&mut self) -> bool:
+        self.cur.peek() == EOF
+
+    fn at(&mut self, kind: u8) -> bool:
+        self.current() == kind
+
+    fn at_layout(&mut self, kind: u8) -> bool:
+        self.layout() == kind
+
+    # The raw token `n` places after the current one (layout ignored).
+    fn nth(&mut self, n: usize) -> u8:
+        if self.current() == NO_KIND:
+            return NO_KIND
+        self.kind_at(self.pos() + n)
+
+    fn nth_text(&self, n: usize) -> string:
+        index := self.pos() + n
+        if index >= self.count(): "" else: self.text_of(index)
+
+    fn at_word(&mut self, word: string) -> bool:
+        self.at(IDENT) && self.nth_text(0) == word
+
+    # The token `n` places ahead begins its physical line.
+    fn nth_line_first(&self, n: usize) -> bool:
+        index := self.pos() + n
+        index < self.count() && self.cur.toks.is_line_first(index)
+
+    # The token `n` places ahead touches the one before it.
+    fn nth_glued(&self, n: usize) -> bool:
+        index := self.pos() + n
+        index > 0 && index < self.count() && self.end_of(index - 1) == self.start_of(index)
+
+    fn bump(&mut self) -> void:
+        next := self.cur.peek()
+        if next == TOKEN:
+            token := self.cur.pos()
+            # A token the lexer rejected is the statement's first error.
+            if self.lexed.len() > 0 && self.lexed_covers(self.start_of(token)):
+                self.stmt_errored = true
+            self.events.push(TOKEN_EVENT, u32(token))
+            self.suite_closed = false
+            self.cur.bump()
+        else if next != EOF:
+            self.cur.bump()
+
+    fn eat(&mut self, kind: u8) -> bool:
+        if self.at(kind):
+            self.bump()
+            return true
+        false
+
+    fn eat_layout(&mut self, kind: u8) -> bool:
+        if self.at_layout(kind):
+            self.bump()
+            return true
+        false
+
+    # Eats `kind`, or reports "expected `what`, found ...".
+    fn expect_token(&mut self, kind: u8, what: string) -> bool:
+        if self.eat(kind):
+            return true
+        # grammar.recovery.unclosed: a closer missing where an unclosed
+        # delimiter's scope ends closes it there.
+        if (kind == R_PAREN || kind == R_BRACKET || kind == R_BRACE) && self.at_unclosed_end():
+            return false
+        if kind == COLON && self.kind_at(self.pos()) == COLON && self.at_layout(NEWLINE):
+            self.error(
+                "syntax-error",
+                "keep ':' on the header's final line; wrap a multiline expression in parentheses",
+            )
+        else:
+            self.expected(what)
+        false
+
+    fn eat_name(&mut self) -> bool:
+        if is_name(self.current()):
+            self.bump()
+            return true
+        false
+
+    # Eats a name, or reports "expected `what`, found ...".
+    fn expect_name(&mut self, what: string) -> bool:
+        if self.eat_name():
+            return true
+        self.expected_name(what)
+        false
+
+    fn expected_name(&mut self, what: string) -> void:
+        self.expected_name_at(what, self.pos())
+
+    # A keyword in a name position has the same raw-identifier repair for
+    # declarations, parameters, fields, members and import segments.
+    fn expected_name_at(&mut self, what: string, at: usize) -> void:
+        let keyword = is_keyword(self.kind_at(at))
+        if keyword && at == self.pos():
+            keyword = self.current() != NO_KIND
+        distance := at - self.pos()
+        follow := self.kind_at(at + 1)
+        follows_name := (
+            !self.nth_line_first(distance + 1)
+            && (
+                follow == COLON
+                || follow == COLON_EQ
+                || follow == EQ
+                || follow == COMMA
+                || follow == L_PAREN
+                || follow == R_PAREN
+                || follow == L_BRACKET
+                || follow == R_BRACKET
+                || follow == R_BRACE
+                || follow == DOT
+                || follow == COLON_COLON
+                || follow == FAT_ARROW
+                || follow == LT
+                || follow == ELLIPSIS
+            )
+        )
+        after_dot := at > 0 && self.kind_at(at - 1) == DOT && !self.nth_line_first(distance)
+        if keyword && (follows_name || after_dot):
+            word := self.nth_text(distance)
+            error := self.errors.len()
+            self.error_at(
+                "syntax-error",
+                at,
+                "expected $what; '$word' is reserved: write `$word` between backticks",
+            )
+            let (lo, hi) = self.token_span(at)
+            self.fix_error(
+                error,
+                "escape the reserved name with backticks",
+                [Edit { lo, hi, text: "`$word`" }],
+            )
+        else:
+            self.expected_at(what, at)
+
+    # ----------------------------------------------------------- markers
+
+    fn start(&mut self) -> usize:
+        at := self.events.len()
+        self.events.push(START_PENDING, u32(ERROR_NODE))
+        at
+
+    fn complete(&mut self, marker: usize, kind: u16) -> Done:
+        self.events.tag[marker] = START
+        self.events.value[marker] = u32(kind)
+        self.events.push(FINISH, 0)
+        Done { start: marker, kind }
+
+    # Drops a marker that wraps nothing (its tokens stay with the parent).
+    fn abandon(&mut self, marker: usize) -> void:
+        if marker + 1 == self.events.len():
+            self.events.pop()
+
+    fn precede(&mut self, done: Done) -> usize:
+        marker := self.start()
+        self.events.forward[done.start] = u32(marker - done.start)
+        marker
+
+    # One token wrapped in a node.
+    fn token_node(&mut self, kind: u16) -> Done:
+        marker := self.start()
+        self.bump()
+        self.complete(marker, kind)
+
+    # ------------------------------------------------------------ errors
+
+    fn token_span(&self, at: usize) -> (u32, u32):
+        if at < self.count():
+            return (self.start_of(at), self.end_of(at))
+        end := u32(self.cur.src.len())
+        (end, end)
+
+    # Whether the lexer already reported at `offset`. Cost: the unclosed
+    # scopes, then a binary search; `lexed_reach` holds the greatest end
+    # of each prefix, where the Rust parser scans the prefix.
+    fn lexed_covers(&self, offset: u32) -> bool:
+        # grammar.recovery.unclosed: the lines after an unclosed opener are
+        # inside it until the item start that ended it.
+        for (lo, end) in &self.unclosed:
+            if lo < offset && offset <= end:
+                return true
+        index := self.lexed.partition_point(fn(span): span._0 <= offset)
+        if index == 0:
+            return false
+        offset < self.lexed_reach[index - 1] || self.lexed[index - 1]._0 == offset
+
+    # The current token ends the scope of a delimiter the lexer found
+    # unclosed: the end of the file, or the item start that ended it.
+    fn at_unclosed_end(&self) -> bool:
+        let (at, _) = self.token_span(self.pos())
+        end_of_file := self.pos() >= self.count()
+        for (lo, end) in &self.unclosed:
+            if lo < at && (at == end || (end_of_file && end == NONE)):
+                return true
+        false
+
+    # A lexer error's span or an unclosed delimiter's scope reaches the
+    # end of the file, so an error found there is its fallout.
+    fn lexed_reaches_end(&self) -> bool:
+        end := u32(self.cur.src.len())
+        for (_, scope) in &self.unclosed:
+            if scope == NONE:
+                return true
+        for (_, hi) in &self.lexed:
+            if hi >= end:
+                return true
+        false
+
+    # Reports `code` at the current token, once per statement, and never
+    # where the lexer already reported.
+    fn error(&mut self, code: string, message: string) -> void:
+        at := self.pos()
+        self.error_at(code, at, message)
+
+    fn error_at(&mut self, code: string, at: usize, message: string) -> void:
+        if self.raise(at):
+            let (lo, hi) = self.token_span(at)
+            self.push_error(diag(code, lo, hi, message))
+
+    # A `syntax-error` at the current token: "expected `what`, found X".
+    fn expected(&mut self, what: string) -> void:
+        at := self.pos()
+        self.expected_at(what, at)
+
+    fn expected_at(&mut self, what: string, at: usize) -> void:
+        if self.raise(at):
+            message := "expected $what, found ${self.found(at)}"
+            let (lo, hi) = self.token_span(at)
+            self.push_error(diag("syntax-error", lo, hi, message))
+
+    # Whether an error at token `at` is reported: once per statement, and
+    # never at a token or span the lexer reported.
+    fn raise(&mut self, at: usize) -> bool:
+        self.item_errored = true
+        if self.stmt_errored:
+            return false
+        self.stmt_errored = true
+        kind := self.kind_at(at)
+        if at < self.count() && (kind == ERROR || kind == SEMICOLON):
+            return false
+        if at >= self.count() && self.lexed_reaches_end():
+            return false
+        let (lo, _) = self.token_span(at)
+        if self.lexed_covers(lo):
+            return false
+        _ := self.cur.peek()
+        true
+
+    fn push_error(&mut self, diagnostic: Diagnostic) -> void:
+        if diagnostic.code == "nesting-too-deep":
+            self.nesting_reported = true
+        self.errors.push(diagnostic)
+        self.raised_in_item.push(self.in_item)
+
+    # A diagnostic that does not end the statement's reporting.
+    fn report(&mut self, code: string, at: usize, message: string) -> void:
+        self.item_errored = true
+        let (lo, hi) = self.token_span(at)
+        if !self.lexed_covers(lo):
+            self.push_error(diag(code, lo, hi, message))
+
+    # `error_at` with the one certain fix-it `title`; none when `edits`
+    # is empty.
+    fn error_fixed(
+        &mut self,
+        code: string,
+        at: usize,
+        message: string,
+        title: string,
+        edits: List[Edit],
+    ) -> void:
+        index := self.errors.len()
+        self.error_at(code, at, message)
+        if edits.len() > 0:
+            self.fix_error(index, title, edits)
+
+    fn fix_error(&mut self, index: usize, message: string, edits: List[Edit]) -> void:
+        self.error_fix(index, message, true, edits)
+
+    fn suggest_error(&mut self, index: usize, message: string, edits: List[Edit]) -> void:
+        self.error_fix(index, message, false, edits)
+
+    # Attaches to the just-reported error only; a suppressed error has no
+    # row at `index`.
+    fn error_fix(&mut self, index: usize, message: string, exact: bool, edits: List[Edit]) -> void:
+        if index >= self.errors.len():
+            return
+        self.errors[index].fixes.push(Fix { message, exact, edits })
+
+    # What stands at token `at`, for an "expected ..., found ..." message:
+    # the layout the cursor would produce there, else the token.
+    fn found(&self, at: usize) -> string:
+        if at == self.cur.pos():
+            queued := self.cur.queued()
+            if queued == NEWLINE:
+                return "a line ending"
+            if queued == INDENT:
+                return "an indented block"
+            if queued == DEDENT:
+                return "the end of an indented block"
+        describe(&self.cur.toks, &self.cur.src, at)
+
+    # Skips to the end of the statement: the next `NEWLINE` at this
+    # level, or before a `DEDENT`, wrapping the junk in an `Error` node.
+    fn recover_line(&mut self) -> void:
+        marker := self.start()
+        let indents: u32 = 0
+        while true:
+            layout := self.layout()
+            if (layout == NEWLINE || layout == DEDENT) && indents == 0:
+                break
+            if layout == INDENT:
+                indents += 1
+            else if layout == DEDENT:
+                indents -= 1
+            if self.at_eof():
+                break
+            self.bump()
+        _ := self.complete(marker, ERROR_NODE)
+
+    # Skips one token into an `Error` node.
+    fn junk(&mut self) -> void:
+        marker := self.start()
+        self.bump()
+        _ := self.complete(marker, ERROR_NODE)
+
+    # ------------------------------------------------------------ suites
+
+    # After a suite-introducing `:`: the suite body as a `Block`.
+    fn suite(&mut self, closure: bool, inline_ctx: u8) -> Done:
+        marker := self.start()
+        close_at := self.header_close_at
+        close_indent := self.header_close_indent
+        self.header_close_at = NONE
+        self.header_close_indent = ""
+        if !self.enter():
+            self.skip_balanced()
+            return self.complete(marker, BLOCK)
+        kind := self.cur.open_suite(closure)
+        self.leave()
+        self.nesting += 1
+        if kind == SAME_LINE:
+            self.inline_statement(inline_ctx)
+            self.cur.close_inline()
+            self.suite_inline = true
+        else if kind == INDENTED:
+            self.indented_body()
+            self.suite_inline = false
+        else:
+            message := "expected an indented suite, found a line that is not indented deeper"
+            self.missing_suite(message, close_at, close_indent)
+            self.suite_inline = false
+        self.nesting -= 1
+        self.suite_closed = true
+        self.complete(marker, BLOCK)
+
+    # `NEWLINE INDENT statement+ DEDENT`, the cursor having queued the
+    # first two.
+    fn indented_body(&mut self) -> void:
+        _ := self.eat_layout(NEWLINE)
+        _ := self.eat_layout(INDENT)
+        self.statements(false)
+        _ := self.eat_layout(DEDENT)
+
+    # Statements until the block's `DEDENT`. With `first_reported`, the
+    # first one already carries an error.
+    fn statements(&mut self, first_reported: bool) -> void:
+        self.suite_items(first_reported, ITEMS_STATEMENT)
+
+    # Own layout and recovery for each item up to the enclosing dedent.
+    fn suite_items(&mut self, first_reported: bool, items: u8) -> void:
+        let first = first_reported
+        while true:
+            next := self.cur.peek()
+            if next == DEDENT || next == EOF:
+                break
+            if next == NEWLINE:
+                self.bump()
+            else if next == INDENT:
+                self.stray_indent()
+            else:
+                before := self.pos()
+                self.stmt_errored = first
+                first = false
+                self.suite_item(items)
+                self.statement_end()
+                if self.pos() == before && self.cur.peek() == TOKEN:
+                    self.junk()
+
+    fn suite_item(&mut self, items: u8) -> void:
+        if items == ITEMS_STATEMENT:
+            self.statement()
+        else if items == ITEMS_MATCH_ARM:
+            self.match_arm()
+        else if self.at(KW_PASS):
+            _ := self.token_node(LITERAL_EXPR)
+        else if items == ITEMS_DATA_MEMBER:
+            self.data_member()
+        else if items == ITEMS_ENUM_VARIANT:
+            self.enum_variant()
+        else if items == ITEMS_TRAIT_MEMBER:
+            self.trait_member()
+        else if items == ITEMS_INHERENT_MEMBER:
+            self.impl_member(OWNER_INHERENT_IMPL)
+        else if items == ITEMS_TRAIT_IMPL_MEMBER:
+            self.impl_member(OWNER_TRAIT_IMPL)
+        else:
+            self.item(PLACE_TESTS)
+
+    # After a statement: its `NEWLINE`, unless it ended in a suite. A
+    # statement that reported an error also takes the lines its error
+    # left unread (`grammar.recovery.statement`).
+    fn statement_end(&mut self) -> void:
+        ended := (
+            self.eat_layout(NEWLINE)
+            || (self.suite_closed && !self.suite_inline)
+            || self.at_layout(DEDENT)
+            || self.at_layout(INDENT)
+            || self.at_eof()
+        )
+        if !ended:
+            self.expected("a line ending")
+            self.recover_line()
+            _ := self.eat_layout(NEWLINE)
+        if self.stmt_errored:
+            self.skip_fallout()
+
+    # The rest of a statement that already reported: the indented body
+    # its header would have opened and the `else` lines that continue it.
+    fn skip_fallout(&mut self) -> void:
+        while true:
+            if self.at_layout(INDENT):
+                self.skip_indented()
+            else if self.at(KW_ELSE):
+                self.recover_line()
+                _ := self.eat_layout(NEWLINE)
+            else:
+                return
+
+    # Skips an indented region, `INDENT` to its `DEDENT`, into an `Error`
+    # node.
+    fn skip_indented(&mut self) -> void:
+        marker := self.start()
+        let depth: u32 = 0
+        while true:
+            layout := self.layout()
+            if layout == INDENT:
+                depth += 1
+            else if layout == DEDENT:
+                depth -= 1
+                if depth == 0:
+                    self.bump()
+                    break
+            if self.at_eof():
+                break
+            self.bump()
+        _ := self.complete(marker, ERROR_NODE)
+        self.suite_closed = true
+
+    # An `INDENT` no suite opened: one error, which is its first line's,
+    # then its lines are read as part of the current suite.
+    fn stray_indent(&mut self) -> void:
+        self.stmt_errored = false
+        continuation := infix(self.kind_at(self.pos()))._0 != 0
+        self.error(
+            "syntax-error",
+            if continuation:
+                "unexpected indentation; wrap a continued expression in parentheses"
+            else:
+                "unexpected indentation"
+        )
+        marker := self.start()
+        self.bump()
+        self.statements(true)
+        _ := self.eat_layout(DEDENT)
+        _ := self.complete(marker, ERROR_NODE)
+
+    # ----------------------------------------------------------- nesting
+
+    fn enter(&mut self) -> bool:
+        if self.nesting >= MAX_NESTING:
+            at := self.pos()
+            if !self.nesting_reported:
+                self.report("nesting-too-deep", at, NESTING_TOO_DEEP)
+            self.stmt_errored = true
+            return false
+        self.nesting += 1
+        true
+
+    fn leave(&mut self) -> void:
+        self.nesting -= 1
+
+    # `grammar.limit.chain`: past `MAX_CHAIN_LINKS`, reports the link that
+    # began at token `at` and skips the rest of the chain into an error
+    # node around `done`. Returns the error node, or `.None` within the
+    # limit.
+    fn chain_too_long(&mut self, done: Done, links: u32, at: usize) -> Done?:
+        if links <= MAX_CHAIN_LINKS:
+            return .None
+        self.chain_past_limit(at)
+        marker := self.precede(done)
+        self.skip_balanced()
+        .Some(self.complete(marker, ERROR_NODE))
+
+    # `grammar.limit.chain.error`: the link at token `at` is the first past
+    # the limit. Reports it, once per file as every nesting error.
+    fn chain_past_limit(&mut self, at: usize) -> void:
+        if !self.nesting_reported:
+            self.report("nesting-too-deep", at, CHAIN_TOO_LONG)
+        self.stmt_errored = true
+
+    # Past the nesting limit: skips a balanced run of tokens.
+    fn skip_balanced(&mut self) -> void:
+        marker := self.start()
+        let depth: u32 = 0
+        while true:
+            kind := self.current()
+            if kind == NO_KIND:
+                break
+            if opens(kind):
+                depth += 1
+            else if closes(kind) || kind == STR_MID:
+                if depth == 0:
+                    break
+                if kind != STR_MID:
+                    depth -= 1
+            else if depth == 0 && kind == COMMA:
+                break
+            self.bump()
+        _ := self.complete(marker, ERROR_NODE)
+
+    # ------------------------------------------------------ doc comments
+
+    # `lex.doc.attach`: documentation lines directly above the token that
+    # starts a declaration or member, at its indentation.
+    fn attach_docs(&mut self) -> void:
+        at := self.pos()
+        if at >= self.count():
+            return
+        start := self.start_of(at)
+        column := column_of(&self.cur.src, &self.cur.toks, start)
+        let (lo, hi) = attached_above(&self.cur.src, &self.cur.toks, start, column)
+        for comment in lo..hi:
+            self.attached[comment] = true
+
+    # `lex.doc.unattached`: an own-line documentation comment that no
+    # declaration claimed.
+    fn doc_comments(&self, out: &mut List[Diagnostic]) -> void:
+        toks := &self.cur.toks
+        for index in 0..toks.com_kind.len():
+            if toks.com_kind[index] != DOC || self.attached[index]:
+                continue
+            lo := toks.com_start[index]
+            line := toks.line_of(lo)
+            own := toks.line_start[line] + u32(toks.line_indent[line]) == lo
+            if own && toks.line_flags[line] & CONTINUES_STRING == 0:
+                out.push(
+                    diag(
+                        "doc-comment-without-target",
+                        lo,
+                        toks.com_end[index],
+                        "documentation comments must attach to a declaration or member",
+                    ),
+                )
+
+    # ------------------------------------------------- statements (stmts.rs)
+
+    # One statement of an indented suite, local declarations included.
+    fn statement(&mut self) -> void:
+        if self.keyword_as_name():
+            self.simple_statement(CTX_STMT)
+            return
+        if self.at(KW_TESTS):
+            # grammar.tests.top-level
+            self.error("syntax-error", "a 'tests:' block may appear only at module top level")
+            self.recover_line()
+            return
+        if self.declaration_start():
+            self.declaration(PLACE_BODY)
+            return
+        if self.at(COLON):
+            # grammar.call.trailing-block.not-header: a second block.
+            at := self.pos()
+            self.error_at(
+                "trailing-block-position",
+                at,
+                "a call accepts only one trailing callback block",
+            )
+            self.recover_line()
+            return
+        self.simple_statement(CTX_STMT)
+
+    # A reserved word that a `:=` binds, or that an earlier failed binding
+    # in this item named (`grammar.tests.keyword`).
+    fn keyword_as_name(&mut self) -> bool:
+        kind := self.current()
+        if kind == NO_KIND || !is_keyword(kind):
+            return false
+        self.bound_keywords.contains(&kind) || self.nth(1) == COLON_EQ
+
+    # A same-line suite body.
+    fn inline_statement(&mut self, ctx: u8) -> void:
+        self.simple_statement(ctx)
+
+    fn simple_statement(&mut self, ctx: u8) -> void:
+        if self.at_word("const") && is_name(self.nth(1)) && self.nth(2) == COLON:
+            at := self.pos()
+            line := self.line_of(self.start_of(at))
+            toks := &self.cur.toks
+            end := if line + 1 < toks.line_start.len(): toks.line_start[line + 1] else: NONE
+            let depth: u32 = 0
+            let initialized = false
+            let i = at + 3
+            while i < toks.len() && toks.start[i] < end:
+                kind := toks.kind[i]
+                if (
+                    kind == EQ
+                    && depth == 0
+                    && i + 1 < toks.len()
+                    && toks.line_of(toks.start[i + 1]) == line
+                ):
+                    initialized = true
+                    break
+                if opens(kind):
+                    depth += 1
+                if closes(kind) && depth > 0:
+                    depth -= 1
+                i += 1
+            if initialized:
+                error := self.errors.len()
+                let (lo, hi) = self.token_span(at)
+                self.error("syntax-error", "a typed binding begins with 'let', not 'const'")
+                self.fix_error(error, "replace `const` with `let`", [Edit { lo, hi, text: "let" }])
+                self.let_statement(ctx)
+                return
+        if self.at_word("use") && self.use_root_follows():
+            self.error_at(
+                "syntax-error",
+                self.pos() + 1,
+                "'use' goes at the top of the file or a 'tests:' block, not inside a function",
+            )
+        kind := self.current()
+        if kind == KW_LET:
+            self.let_statement(ctx)
+        else if kind == PLACEHOLDER && self.nth(1) == COLON_EQ:
+            marker := self.start()
+            self.bump()
+            self.bump()
+            _ := self.expr(rhs_ctx(ctx))
+            _ := self.complete(marker, DISCARD_STMT)
+        else if kind == KW_RETURN || kind == KW_BREAK:
+            node := if kind == KW_RETURN: RETURN_STMT else: BREAK_STMT
+            marker := self.start()
+            self.bump()
+            if self.can_begin_expr():
+                _ := self.expr(rhs_ctx(ctx))
+            _ := self.complete(marker, node)
+        else if kind == KW_CONTINUE:
+            _ := self.token_node(CONTINUE_STMT)
+        else if kind == IDENT && self.at_using():
+            self.using_statement(ctx)
+        else:
+            self.expression_statement(ctx)
+
+    fn expression_statement(&mut self, ctx: u8) -> void:
+        if self.at(KW_MUT) && is_name(self.nth(1)) && self.nth(2) == COLON_EQ:
+            # grammar.stmt.let-mut.only-let: `mut x := e` is `let mut x = e`.
+            at := self.pos()
+            let (lo, _) = self.token_span(at)
+            let (op_lo, op_hi) = self.token_span(at + 2)
+            message := "'mut' is only accepted by 'let': write 'let mut name = ...'"
+            self.error_fixed(
+                "syntax-error",
+                at,
+                message,
+                "bind with `let mut`",
+                [Edit { lo, hi: lo, text: "let " }, Edit { lo: op_lo, hi: op_hi, text: "=" }],
+            )
+            self.junk()
+        marker := self.start()
+        first := self.pos()
+        lhs := self.expr(ctx)
+        kind := self.current()
+        if kind == COLON_EQ:
+            # grammar.stmt.short-binding.let-only
+            at := self.pos()
+            error := self.errors.len()
+            if (ctx == CTX_STMT || ctx == CTX_INLINE) && lhs.kind != PAREN_EXPR:
+                self.error_at(
+                    "missing-let",
+                    at,
+                    "':=' binds one name; a pattern before it needs 'let', as in 'let (a, b) = pair'",
+                )
+            else:
+                self.error_at(
+                    "syntax-error",
+                    at,
+                    "':=' binds one name; several names need 'let', as in 'let (a, b) = pair'",
+                )
+            if (
+                lhs.kind == TUPLE_EXPR
+                && self.names_only(first, at)
+                && self.tuple_of_names(marker + 1)
+            ):
+                let (start, _) = self.token_span(first)
+                let (lo, hi) = self.token_span(at)
+                self.fix_error(
+                    error,
+                    "bind the tuple pattern with `let`",
+                    [Edit { lo: start, hi: start, text: "let " }, Edit { lo, hi, text: "=" }],
+                )
+            self.bump()
+            _ := self.expr(rhs_ctx(ctx))
+            _ := self.complete(marker, EXPR_STMT)
+        else if is_assignment(kind) && !self.suite_closed:
+            self.bump()
+            _ := self.expr(rhs_ctx(ctx))
+            _ := self.complete(marker, ASSIGNMENT_STMT)
+        else:
+            _ := self.complete(marker, EXPR_STMT)
+
+    # The tokens `first..at` are names, `_`, parentheses and commas.
+    fn names_only(&self, first: usize, at: usize) -> bool:
+        for i in first..at:
+            kind := self.kind_at(i)
+            if !(
+                kind == IDENT
+                || kind == RAW_IDENT
+                || kind == PLACEHOLDER
+                || kind == L_PAREN
+                || kind == R_PAREN
+                || kind == COMMA
+            ):
+                return false
+        true
+
+    # The completed nodes from event `from` on are tuples, names and `_`.
+    fn tuple_of_names(&self, from: usize) -> bool:
+        for e in from..self.events.len():
+            if self.events.tag[e] == START:
+                node := u16(self.events.value[e])
+                if node != TUPLE_EXPR && node != NAME_EXPR && node != PLACEHOLDER_EXPR:
+                    return false
+        true
+
+    # `using` or `using!` at the start of a statement, before a name on its
+    # line (grammar.stmt.using-split).
+    fn at_using(&mut self) -> bool:
+        if !self.at_word("using") || self.nth_line_first(1):
+            return false
+        (
+            is_name(self.nth(1))
+            || (
+                self.nth(1) == BANG
+                && self.nth_glued(1)
+                && !self.nth_line_first(2)
+                && is_name(self.nth(2))
+            )
+        )
+
+    # `using[!] name [: T] = e` (grammar.stmt.using-split).
+    fn using_statement(&mut self, ctx: u8) -> void:
+        marker := self.start()
+        self.bump()
+        if self.at(BANG) && self.nth_glued(0):
+            self.bump()
+        _ := self.token_node(BINDING_PATTERN)
+        if self.eat(COLON):
+            _ := self.ty()
+        if self.expect_token(EQ, "'='"):
+            _ := self.expr(rhs_ctx(ctx))
+        _ := self.complete(marker, USING_STMT)
+
+    fn let_statement(&mut self, ctx: u8) -> void:
+        marker := self.start()
+        self.let_rest(marker, ctx)
+
+    # `let pattern [: T] = e [else: ...]` from `let`, completing `marker`
+    # as a `LetStmt`: a statement's own, or one a `pub` already opened.
+    fn let_rest(&mut self, marker: usize, ctx: u8) -> void:
+        self.bump()
+        binding := self.pos()
+        self.pattern(true)
+        if !(self.at(COLON) || self.at(EQ)):
+            # grammar.stmt.let-list.bare and friends.
+            if self.at(COMMA):
+                # `let a, b = e` is `let (a, b) = e` when only names and
+                # commas reach the `=`.
+                let end = self.pos()
+                while self.kind_at(end) == COMMA || is_name(self.kind_at(end)):
+                    end += 1
+                let mut edits: List[Edit] = []
+                if self.kind_at(end) == EQ:
+                    lo := self.token_span(binding)._0
+                    hi := self.token_span(end - 1)._1
+                    edits = [Edit { lo, hi: lo, text: "(" }, Edit { lo: hi, hi, text: ")" }]
+                message := "several names after 'let' need parentheses: write 'let (a, b) = ...'"
+                self.error_fixed(
+                    "syntax-error",
+                    self.pos(),
+                    message,
+                    "wrap the names in parentheses",
+                    edits,
+                )
+            else:
+                self.expected("':' or '=' after the pattern")
+            self.recover_line()
+            _ := self.complete(marker, LET_STMT)
+            return
+        if self.eat(COLON):
+            before := self.infer_types
+            self.infer_types = true
+            self.ty_binding(binding, false)
+            self.infer_types = before
+        if self.expect_token(EQ, "'='"):
+            _ := self.expr(rhs_ctx(ctx))
+        if ctx != CTX_INLINE && self.at(KW_ELSE) && !self.suite_closed:
+            clause := self.start()
+            self.bump()
+            if self.expect_token(COLON, "':'"):
+                _ := self.suite(false, CTX_INLINE)
+            _ := self.complete(clause, ELSE_CLAUSE)
+        _ := self.complete(marker, LET_STMT)
+
+    # ------------------------------------------------------ items (items.rs)
+
+    fn source_file(&mut self) -> void:
+        root := self.start()
+        # `grammar.annot.module-line`: the module's own lifecycle line,
+        # never a decorator of the declaration after it.
+        if self.module_mark() > 0:
+            self.decorator_line()
+            self.attach_docs()
+        while true:
+            layout := self.layout()
+            if layout == NEWLINE || layout == DEDENT:
+                self.bump()
+                continue
+            if layout == INDENT:
+                self.stray_indent()
+                continue
+            if self.at_eof():
+                break
+            before := self.pos()
+            self.stmt_errored = false
+            self.item_errored = false
+            self.item_whole = false
+            self.in_item = true
+            self.bound_keywords.clear()
+            self.item(PLACE_TOP)
+            self.statement_end()
+            if self.pos() == before && self.layout() == NO_LAYOUT && !self.at_eof():
+                self.junk()
+            self.in_item = false
+            if self.item_errored:
+                self.errored_items.push(u32(before))
+            else if self.item_whole:
+                self.whole_items.push(u32(before))
+        _ := self.complete(root, ROOT)
+
+    # The number of tokens of the module's lifecycle line
+    # (`grammar.annot.module-line`), or 0 when the file has none.
+    fn module_mark(&self) -> usize:
+        toks := &self.cur.toks
+        marked := (
+            toks.len() > 1
+            && toks.kind[0] == AT
+            && toks.start[0] == 0
+            && toks.kind[1] == IDENT
+            && toks.end[0] == toks.start[1]
+            && (self.text_of(1) == "deprecated" || self.text_of(1) == "experimental")
+        )
+        if !marked:
+            return 0
+        second_line := if toks.line_start.len() > 1: toks.line_start[1] else: NONE
+        toks.start.partition_point(fn(start): *start < second_line)
+
+    # A top-level or `tests:` item: a use declaration, a declaration, or a
+    # statement.
+    fn item(&mut self, place: u8) -> void:
+        if self.at_word("use") && self.use_root_follows():
+            self.use_decl()
+            return
+        if self.at(KW_PUB) && self.nth(1) == IDENT && self.nth_text(1) == "use":
+            self.use_decl()
+            return
+        if (
+            self.at(IDENT)
+            && self.nth(1) == IDENT
+            && !self.nth_line_first(1)
+            && self.at_word("newtype")
+        ):
+            let (lo, hi) = self.token_span(self.pos())
+            message := "a newtype is declared with 'type': write 'type Name(Base)'"
+            self.error_fixed(
+                "syntax-error",
+                self.pos() + 1,
+                message,
+                "replace `newtype` with `type`",
+                [Edit { lo, hi, text: "type" }],
+            )
+        if self.at(KW_TESTS):
+            if place == PLACE_TOP:
+                self.tests_block()
+            else:
+                # grammar.tests.top-level: a `tests:` block inside another.
+                self.error("syntax-error", "a 'tests:' block may appear only at module top level")
+                self.recover_line()
+            return
+        if self.declaration_start():
+            self.declaration(place)
+            return
+        # `lex.doc.attach`: a module's binding is a declaration.
+        if place == PLACE_TOP && self.at(KW_LET):
+            self.attach_docs()
+        self.statement()
+
+    fn use_root_follows(&mut self) -> bool:
+        if self.nth_line_first(1):
+            return false
+        next := self.nth(1)
+        if next == KW_SELF_VALUE:
+            return true
+        if next == IDENT:
+            word := self.nth_text(1)
+            return word == "pkg" || word == "std" || word == "dep" || word == "super"
+        false
+
+    # The current token starts a declaration (after decorators and `pub`).
+    fn declaration_start(&mut self) -> bool:
+        if self.at(AT):
+            return true
+        n := if self.at(KW_PUB): 1 else: 0
+        kind := self.nth(n)
+        if kind == KW_FN:
+            return is_name(self.nth(n + 1))
+        if (
+            kind == KW_STRUCT
+            || kind == KW_ENUM
+            || kind == KW_TRAIT
+            || kind == KW_IMPL
+            || kind == KW_TYPE
+        ):
+            return true
+        n == 1
+
+    # `[decorators] [pub] declaration`.
+    fn declaration(&mut self, place: u8) -> void:
+        self.attach_docs()
+        marker := self.start()
+        decorated := self.decorators(place == PLACE_BODY)
+        public := self.eat(KW_PUB)
+        if public && place == PLACE_BODY:
+            # names.local.no-pub, fn.local.private
+            at := self.pos() - 1
+            self.error_at("syntax-error", at, "'pub' is not accepted on local declarations")
+        kind := self.current()
+        if kind == KW_FN:
+            self.fn_decl(marker, OWNER_FREE)
+        else if kind == KW_STRUCT:
+            self.data_decl(marker)
+        else if kind == KW_ENUM:
+            self.enum_decl(marker)
+        else if kind == KW_TRAIT:
+            self.trait_decl(marker)
+        else if kind == KW_IMPL:
+            if public:
+                # grammar.decl.impl-no-pub
+                at := self.pos() - 1
+                self.error_at("syntax-error", at, "'pub' is not accepted before 'impl'")
+            self.impl_decl(marker)
+        else if kind == KW_TYPE:
+            self.type_decl(marker, decorated)
+        else if kind == KW_LET && place == PLACE_TOP && decorated == DECORATED_LIFECYCLE && !public:
+            # grammar.annot.binding-lines: a module's binding takes only
+            # lifecycle lines.
+            self.let_rest(marker, CTX_STMT)
+        else if kind == KW_LET && public && decorated != DECORATED_OTHER:
+            self.pub_let(marker)
+        else:
+            self.expected("a declaration")
+            self.recover_line()
+            _ := self.complete(marker, ERROR_NODE)
+
+    # `pub let NAME: T = value` (`module.vis.pub.binding`).
+    fn pub_let(&mut self, marker: usize) -> void:
+        at := self.pos() + 1
+        next := self.nth(1)
+        if next == KW_MUT:
+            self.error_at(
+                "pub-mutable-binding",
+                at,
+                "a public binding cannot be 'mut': other modules only read it; expose a function that changes it",
+            )
+        else if is_name(next) && self.nth(2) == COLON:
+            pass
+        else if is_name(next) && self.nth(2) == EQ:
+            self.error_at(
+                "missing-binding-type",
+                at,
+                "a public binding writes its type, which other modules read: write 'pub let NAME: T = value'",
+            )
+        else:
+            self.error_at(
+                "syntax-error",
+                at,
+                "'pub let' binds one name: write 'pub let NAME = value'",
+            )
+        self.let_rest(marker, CTX_STMT)
+
+    # Decorator lines, each `@ closed_expression NEWLINE`.
+    fn decorators(&mut self, local: bool) -> u8:
+        let decorated = DECORATED_NO
+        while self.at(AT):
+            lifecycle := (
+                self.nth(1) == IDENT
+                && (self.nth_text(1) == "deprecated" || self.nth_text(1) == "experimental")
+            )
+            decorated = if decorated != DECORATED_OTHER && lifecycle:
+                DECORATED_LIFECYCLE
+            else:
+                DECORATED_OTHER
+            if local:
+                at := self.pos()
+                self.error_at(
+                    "decorator-not-top-level",
+                    at,
+                    "decorators are only valid on top-level declarations",
+                )
+            self.decorator_line()
+        # `lex.doc.attach`: a block after the last decorator documents the
+        # declaration.
+        self.attach_docs()
+        decorated
+
+    # One `@ closed_expression NEWLINE` line, as a `Decorator`.
+    fn decorator_line(&mut self) -> void:
+        marker := self.start()
+        self.bump()
+        _ := self.expr(CTX_CLOSED)
+        _ := self.complete(marker, DECORATOR)
+        if !self.eat_layout(NEWLINE):
+            self.expected("a line ending after a decorator")
+            self.recover_line()
+            _ := self.eat_layout(NEWLINE)
+
+    fn use_decl(&mut self) -> void:
+        self.attach_docs()
+        marker := self.start()
+        public := self.eat(KW_PUB)
+        self.bump()
+        let grouped = false
+        if self.at_word("dep"):
+            self.bump()
+            if self.expect_token(DOT, "'.'"):
+                _ := self.expect_name("a dependency name")
+        else if self.at_word("super"):
+            self.bump()
+            while self.at(DOT) && self.nth_text(1) == "super":
+                self.bump()
+                self.bump()
+        else:
+            self.bump()
+        while self.eat(DOT):
+            if self.at(L_BRACE):
+                self.use_group()
+                grouped = true
+                break
+            if !self.expect_name("a module path component"):
+                break
+        if !grouped && self.at_word("as"):
+            self.bump()
+            _ := self.expect_name("an import alias")
+        if public && !grouped:
+            # `pub use` takes a group: `pub use m.Name` is `pub use m.{Name}`.
+            at := if self.pos() > 0: self.pos() - 1 else: 0
+            let (lo, hi) = self.token_span(at)
+            named := at > 0 && self.kind_at(at - 1) == DOT && is_name(self.kind_at(at))
+            edits := if named:
+                [Edit { lo, hi: lo, text: "{" }, Edit { lo: hi, hi, text: "}" }]
+            else:
+                []
+            message := "only the grouped use form accepts 'pub'; write 'pub use module.{Name}'"
+            self.error_fixed("syntax-error", at, message, "group the imported name", edits)
+        _ := self.complete(marker, USE_DECL)
+
+    fn use_group(&mut self) -> void:
+        marker := self.start()
+        self.bump()
+        while !self.at(R_BRACE) && self.current() != NO_KIND:
+            item := self.start()
+            if !self.expect_name("an imported declaration name"):
+                self.abandon(item)
+                break
+            if self.at(BANG) && (self.nth(1) == COMMA || self.nth(1) == R_BRACE):
+                error := self.errors.len()
+                let (lo, hi) = self.token_span(self.pos())
+                self.expected("',' or '}' after an imported declaration name")
+                self.fix_error(
+                    error,
+                    "import the function's plain name",
+                    [Edit { lo, hi, text: "" }],
+                )
+            if self.at(DOT):
+                at := self.pos()
+                self.error_at("direct-variant-use", at, "enum variants cannot be imported directly")
+                while self.eat(DOT):
+                    _ := self.eat_name()
+            if self.at_word("as"):
+                self.bump()
+                _ := self.expect_name("an import alias")
+            _ := self.complete(item, USE_ITEM)
+            if !self.eat(COMMA):
+                break
+        _ := self.expect_token(R_BRACE, "'}'")
+        _ := self.complete(marker, USE_GROUP)
+
+    # `fn name[!] [generics] (params) [-> result] [$ row] (: suite | NEWLINE)`.
+    fn fn_decl(&mut self, marker: usize, owner: u8) -> void:
+        self.bump()
+        _ := self.expect_name("a function name")
+        if self.at(BANG) && self.nth_glued(0):
+            self.bump()
+        self.declared_generics.clear()
+        if self.at(L_BRACKET):
+            self.generic_params(GENERICS_FUNCTION)
+        own := take(&mut self.declared_generics)
+        if self.at(L_PAREN):
+            self.param_list(PARAMS_FUNCTION)
+        else:
+            self.expected("'(' after the function name")
+        if self.eat(ARROW):
+            self.ty_result()
+        if self.at_word("where"):
+            self.where_clause(owner, &own)
+        if self.at(DOLLAR):
+            self.requirement_clause()
+        if self.eat(COLON):
+            _ := self.suite(false, CTX_INLINE)
+        else if !(self.at_layout(NEWLINE) || self.at_eof() || self.at_layout(DEDENT)):
+            self.expected("':' or a line ending after the function signature")
+            self.recover_line()
+        else if owner == OWNER_FREE:
+            # A free function needs a body.
+            self.expected("':' and a function body")
+        _ := self.complete(marker, FN_DECL)
+
+    # `where T < A & B, U < C`: bounds on the enclosing trait's or
+    # implementation's parameters (`trait.where.clause`).
+    fn where_clause(&mut self, owner: u8, own: &List[string]) -> void:
+        marker := self.start()
+        self.bump()
+        while true:
+            bound := self.start()
+            at := self.pos()
+            name := self.nth_text(0)
+            message := if owner == OWNER_FREE:
+                "a `where` clause bounds the parameters of the trait or implementation around a method; write a function's bounds inline, as `fn pick[T < Ord](value: T)`"
+            else if self.at(KW_SELF_TYPE):
+                "a `where` clause bounds the parameters of the trait or implementation around the method, not `Self`"
+            else if own.contains(&name):
+                "`$name` is the method's own parameter: write its bound inline, as `[$name < ...]`"
+            else if !self.enclosing_generics.contains(&name):
+                "`$name` is not a type parameter of the trait or implementation around the method"
+            else:
+                ""
+            if message != "":
+                self.error_at("syntax-error", at, message)
+            if !self.eat(KW_SELF_TYPE):
+                _ := self.expect_name("a type parameter name")
+            if self.at(LT):
+                self.bound_list(false)
+            else:
+                self.expected("'<' and a bound after the parameter name")
+            _ := self.complete(bound, WHERE_BOUND)
+            if !self.eat(COMMA):
+                break
+        _ := self.complete(marker, WHERE_CLAUSE)
+
+    # `[ param, ... ]` of a declaration.
+    fn generic_params(&mut self, mode: u8) -> void:
+        marker := self.start()
+        self.bump()
+        while !self.at(R_BRACKET) && self.current() != NO_KIND:
+            param := self.start()
+            # grammar.generic.lifetime.alone; `'static` is reserved.
+            if self.at(LIFETIME) && self.nth_text(0) == "'static":
+                self.error(
+                    "syntax-error",
+                    "`'static` is a reserved lifetime name, so no generic list declares it",
+                )
+            if self.eat(LIFETIME):
+                _ := self.complete(param, LIFETIME_PARAMETER)
+                if !self.list_sep(R_BRACKET, false, false):
+                    break
+                continue
+            variance := (self.at(PLUS) || self.at(MINUS)) && mode == GENERICS_TYPE
+            if variance:
+                self.bump()
+            row := self.eat(DOLLAR)
+            self.declared_generics.push(self.nth_text(0))
+            _ := self.expect_name("a generic parameter name")
+            const_parameter := self.at(LT) && self.nth(1) == IDENT && self.nth_text(1) == "const"
+            if const_parameter:
+                if variance:
+                    self.error("syntax-error", "a const generic parameter takes no variance marker")
+                if row:
+                    self.error("syntax-error", "a const generic parameter takes no row marker")
+                self.bump()
+                self.bump()
+                _ := self.ty()
+            else if self.at(LT):
+                if row:
+                    # grammar.generic.row-marker.no-bound
+                    self.error("syntax-error", "a row parameter takes no bound")
+                self.bound_list(true)
+            else if self.at(COLON):
+                # grammar.decl.bound-vs-colon
+                self.error("syntax-error", "a generic parameter bound is written with '<', not ':'")
+                self.bump()
+                _ := self.ty()
+            if self.at(EQ):
+                if const_parameter:
+                    # grammar.generic.const.no-default
+                    self.error("syntax-error", "a const generic parameter takes no default")
+                else if mode == GENERICS_IMPL:
+                    # grammar.generic.default.impl
+                    self.error(
+                        "syntax-error",
+                        "generic parameters of an implementation take no default",
+                    )
+                default := self.start()
+                self.bump()
+                self.ty_argument()
+                _ := self.complete(default, TYPE_DEFAULT)
+            _ := self.complete(param, if const_parameter: CONST_PARAMETER else: GENERIC_PARAMETER)
+            if !self.list_sep(R_BRACKET, false, false):
+                break
+        _ := self.expect_token(R_BRACKET, "']'")
+        _ := self.complete(marker, GENERIC_PARAMETER_LIST)
+
+    # `< Bound & Bound ...` as a `BoundList`. A type parameter's list
+    # (`lifetimes`) may hold a lifetime bound.
+    fn bound_list(&mut self, lifetimes: bool) -> void:
+        marker := self.start()
+        self.bump()
+        while true:
+            if self.at(LIFETIME):
+                if !lifetimes:
+                    self.error(
+                        "syntax-error",
+                        "a lifetime bound is written only on a type parameter",
+                    )
+                self.bump()
+            else:
+                self.ty_bound_trait(true)
+            if !self.eat(AMP):
+                break
+        _ := self.complete(marker, BOUND_LIST)
+
+    # Skips to a closing token of the current list, at its depth.
+    fn skip_to_list_end(&mut self, close: u8) -> void:
+        marker := self.start()
+        let depth: u32 = 0
+        while true:
+            kind := self.current()
+            if kind == NO_KIND:
+                break
+            if depth == 0 && (kind == close || kind == COMMA || closes(kind)):
+                break
+            if opens(kind):
+                depth += 1
+            else if closes(kind):
+                depth -= 1
+            self.bump()
+        _ := self.complete(marker, ERROR_NODE)
+
+    # A parenthesized parameter list.
+    fn param_list(&mut self, mode: u8) -> void:
+        marker := self.start()
+        self.bump()
+        while !self.at(R_PAREN) && self.current() != NO_KIND:
+            self.parameter(mode)
+            if !self.list_sep(R_PAREN, true, false):
+                break
+        _ := self.expect_token(R_PAREN, "')'")
+        _ := self.complete(marker, PARAMETER_LIST)
+
+    fn parameter(&mut self, mode: u8) -> void:
+        self.attach_docs()
+        marker := self.start()
+        while self.at(AT):
+            decorator := self.start()
+            self.bump()
+            _ := self.expr(CTX_CONTINUED)
+            _ := self.complete(decorator, DECORATOR)
+        self.attach_docs()
+        if mode == PARAMS_FUNCTION:
+            # grammar.fn.param-mut, grammar.fn.receiver-ref,
+            # grammar.fn.receiver-counted, ref.lifetime.receiver.
+            amp := self.at(AMP)
+            let at: usize = if amp && self.nth(1) == LIFETIME: 1 else: 0
+            let amp_self = false
+            if amp || self.at(STAR):
+                after := self.nth(1 + at)
+                amp_self = (
+                    after == KW_SELF_VALUE
+                    || (after == KW_MUT && self.nth(2 + at) == KW_SELF_VALUE)
+                )
+            if amp_self:
+                self.bump()
+                _ := self.eat(LIFETIME)
+            binding := self.pos()
+            _ := self.eat(KW_MUT)
+            if self.at(KW_SELF_VALUE):
+                self.bump()
+            else:
+                _ := self.expect_name("a parameter name")
+                vararg := self.eat(ELLIPSIS)
+                if self.expect_token(COLON, "':'"):
+                    self.ty_binding(binding, true)
+                if self.at(ELLIPSIS):
+                    # grammar.type.rest.elsewhere
+                    self.error("syntax-error", REST_ELSEWHERE)
+                    self.bump()
+                if self.at(EQ):
+                    if vararg:
+                        # grammar.fn.vararg-name
+                        self.error("syntax-error", "a vararg parameter takes no default")
+                    self.default_value(CTX_EXPR)
+        else if mode == PARAMS_CLOSURE:
+            # grammar.fn.param-mut
+            binding := self.pos()
+            _ := self.eat(KW_MUT)
+            _ := self.expect_name("a closure parameter name")
+            if self.eat(COLON):
+                self.ty_binding(binding, false)
+        else:
+            if is_name(self.current()) && self.nth(1) == COLON:
+                self.bump()
+                self.bump()
+            _ := self.ty()
+            if self.at(EQ):
+                if mode == PARAMS_VARIANT:
+                    # grammar.enum.defaults
+                    self.error(
+                        "syntax-error",
+                        "only shared enum constructor parameters declare defaults",
+                    )
+                self.default_value(CTX_EXPR)
+        _ := self.complete(marker, PARAMETER)
+
+    # `= expression` of a parameter or field.
+    fn default_value(&mut self, ctx: u8) -> void:
+        marker := self.start()
+        self.bump()
+        _ := self.expr(ctx)
+        _ := self.complete(marker, DEFAULT_VALUE)
+
+    fn data_decl(&mut self, marker: usize) -> void:
+        # `struct` (data.struct.decl).
+        self.bump()
+        _ := self.expect_name("a struct name")
+        if self.at(L_BRACKET):
+            self.generic_params(GENERICS_TYPE)
+        if self.expect_token(COLON, "':'"):
+            self.member_block(true, ITEMS_DATA_MEMBER)
+        _ := self.complete(marker, STRUCT_DECL)
+
+    fn data_member(&mut self) -> void:
+        self.attach_docs()
+        if self.at(AT):
+            marker := self.start()
+            _ := self.decorators(false)
+            self.data_field_or_embedded(marker)
+            return
+        marker := self.start()
+        self.data_field_or_embedded(marker)
+
+    fn data_field_or_embedded(&mut self, marker: usize) -> void:
+        public := self.eat(KW_PUB)
+        if is_name(self.current()) && self.nth(1) == COLON:
+            self.bump()
+            self.bump()
+            _ := self.ty()
+            if self.at(EQ):
+                self.default_value(CTX_CLOSED)
+            _ := self.complete(marker, DATA_FIELD)
+            return
+        if public:
+            # grammar.data.embedded.no-pub
+            at := self.pos() - 1
+            self.error_at("syntax-error", at, "an embedded field takes no 'pub'")
+        if self.at(IDENT):
+            _ := self.ty()
+            _ := self.complete(marker, EMBEDDED_FIELD)
+            return
+        self.expected_name("a struct field name")
+        self.recover_line()
+        _ := self.complete(marker, ERROR_NODE)
+
+    fn enum_decl(&mut self, marker: usize) -> void:
+        self.bump()
+        _ := self.expect_name("an enum type name")
+        if self.at(L_BRACKET):
+            self.generic_params(GENERICS_TYPE)
+        if self.at(L_PAREN):
+            self.param_list(PARAMS_ENUM)
+        if self.expect_token(COLON, "':'"):
+            self.member_block(false, ITEMS_ENUM_VARIANT)
+        _ := self.complete(marker, ENUM_DECL)
+
+    fn enum_variant(&mut self) -> void:
+        self.attach_docs()
+        marker := self.start()
+        _ := self.decorators(false)
+        _ := self.expect_name("an enum variant name")
+        if self.at(L_PAREN):
+            self.param_list(PARAMS_VARIANT)
+        if self.eat(ARROW):
+            shared := self.start()
+            _ := self.expect_name("the enum name after '->'")
+            if self.at(L_PAREN):
+                self.arguments()
+            else:
+                self.expected("an argument clause after the enum name")
+            _ := self.complete(shared, VARIANT_SHARED_DATA)
+        if self.at(COLON):
+            # A variant takes no block.
+            self.expected("a line ending after an enum variant")
+            self.recover_line()
+        _ := self.complete(marker, ENUM_VARIANT)
+
+    # The indented member block after a declaration's `:`, as a `Block`.
+    # `pass` alone may stand on the header's line where `pass_inline`.
+    fn member_block(&mut self, pass_inline: bool, members: u8) -> void:
+        block := self.start()
+        kind := self.cur.open_suite(false)
+        if kind == SAME_LINE:
+            if !(pass_inline && self.eat(KW_PASS)):
+                self.expected(
+                    if pass_inline:
+                        "a line ending or 'pass' after ':'"
+                    else:
+                        "a line ending after ':'"
+                )
+                self.recover_line()
+            self.cur.close_inline()
+            self.suite_inline = true
+        else if kind == INDENTED:
+            _ := self.eat_layout(NEWLINE)
+            _ := self.eat_layout(INDENT)
+            self.suite_items(false, members)
+            _ := self.eat_layout(DEDENT)
+            self.suite_inline = false
+        else:
+            self.error(
+                "syntax-error",
+                "expected an indented block, found a line that is not indented deeper",
+            )
+        self.suite_closed = true
+        _ := self.complete(block, BLOCK)
+
+    fn trait_decl(&mut self, marker: usize) -> void:
+        self.bump()
+        _ := self.expect_name("a trait name")
+        self.declared_generics.clear()
+        if self.at(L_BRACKET):
+            self.generic_params(GENERICS_TYPE)
+        enclosing := take(&mut self.declared_generics)
+        around := replace(&mut self.enclosing_generics, enclosing)
+        if self.at(LT):
+            self.bound_list(false)
+        if self.eat(COLON):
+            if self.nth_line_first(0) || self.at_layout(NEWLINE) || self.at_eof():
+                self.member_block(false, ITEMS_TRAIT_MEMBER)
+            else:
+                # grammar.trait.supertrait: `:` opens the body.
+                if !self.empty_declaration_pass():
+                    self.expected("a line ending after the trait header")
+                self.recover_line()
+        self.enclosing_generics = around
+        _ := self.complete(marker, TRAIT_DECL)
+
+    # Empty traits and impls omit the body; struct `: pass` remains valid.
+    fn empty_declaration_pass(&mut self) -> bool:
+        # Before opening an impl suite, do not peek the layout cursor.
+        if self.nth_line_first(0) || self.kind_at(self.pos()) != KW_PASS:
+            return false
+        error := self.errors.len()
+        self.error("syntax-error", "an empty trait or impl omits its body; remove `: pass`")
+        if self.nth(1) == NO_KIND || self.nth_line_first(1):
+            let (lo, _) = self.token_span(self.pos() - 1)
+            let (_, hi) = self.token_span(self.pos())
+            self.fix_error(error, "omit the empty declaration body", [Edit { lo, hi, text: "" }])
+        true
+
+    fn trait_member(&mut self) -> void:
+        self.attach_docs()
+        if self.at(KW_TYPE):
+            self.associated_type(false)
+            return
+        marker := self.start()
+        _ := self.decorators(false)
+        if self.at(KW_PUB):
+            # grammar.impl.pub-method
+            at := self.pos()
+            self.error_at("trait-method-visibility", at, TRAIT_METHOD_VISIBILITY)
+            self.bump()
+        if self.at(KW_FN):
+            self.fn_decl(marker, OWNER_TRAIT)
+        else:
+            self.expected("'fn' or 'type'")
+            self.recover_line()
+            _ := self.complete(marker, ERROR_NODE)
+
+    fn associated_type(&mut self, with_value: bool) -> void:
+        marker := self.start()
+        self.bump()
+        _ := self.expect_name("an associated type name")
+        # grammar.trait.associated-type.bound
+        if self.at(LT):
+            if with_value:
+                self.error(
+                    "syntax-error",
+                    "an associated type in an implementation states no bound",
+                )
+            self.bound_list(false)
+        if self.at(EQ):
+            if !with_value:
+                self.error("syntax-error", "an associated type in a trait declares no value")
+            self.bump()
+            _ := self.ty()
+        _ := self.complete(marker, ASSOCIATED_TYPE_DECL)
+
+    fn impl_decl(&mut self, marker: usize) -> void:
+        self.bump()
+        self.declared_generics.clear()
+        if self.at(L_BRACKET):
+            self.generic_params(GENERICS_IMPL)
+        enclosing := take(&mut self.declared_generics)
+        # A negative implementation, `impl !Copy for T`.
+        negative := self.eat(BANG)
+        kind := self.current()
+        if is_name(kind) || kind == KW_SELF_TYPE:
+            # A trait_type takes no binding.
+            let done = self.ty_named(false)
+            while self.at(QUESTION):
+                wrap := self.precede(done)
+                self.bump()
+                done = self.complete(wrap, OPTIONAL_TYPE)
+        else:
+            _ := self.ty()
+        trait_impl := self.eat(KW_FOR)
+        if trait_impl:
+            _ := self.ty()
+        else if negative:
+            self.error(
+                "syntax-error",
+                "a negative implementation names a trait and a target, as `impl !Copy for T`",
+            )
+        if self.at_word("by"):
+            self.bump()
+            _ := self.expect_name("an embedded field name")
+        around := replace(&mut self.enclosing_generics, enclosing)
+        if self.eat(COLON):
+            if self.empty_declaration_pass():
+                self.recover_line()
+            else:
+                self.member_block(
+                    false,
+                    if trait_impl: ITEMS_TRAIT_IMPL_MEMBER else: ITEMS_INHERENT_MEMBER
+                )
+        self.enclosing_generics = around
+        _ := self.complete(marker, IMPL_DECL)
+
+    fn impl_member(&mut self, owner: u8) -> void:
+        self.attach_docs()
+        if self.at(KW_TYPE):
+            self.associated_type(true)
+            return
+        marker := self.start()
+        _ := self.decorators(false)
+        if self.at(KW_PUB):
+            if owner == OWNER_TRAIT_IMPL:
+                at := self.pos()
+                self.error_at("trait-method-visibility", at, TRAIT_METHOD_VISIBILITY)
+            self.bump()
+        if self.at(KW_FN):
+            self.fn_decl(marker, owner)
+            return
+        # derivation_line: (identifier | Self) (= | +=) closed_expression
+        kind := self.current()
+        if (is_name(kind) || kind == KW_SELF_TYPE) && (self.nth(1) == EQ || self.nth(1) == PLUS_EQ):
+            self.bump()
+            self.bump()
+            _ := self.expr(CTX_RHS)
+            _ := self.complete(marker, DERIVATION)
+            return
+        self.expected("a method, an associated type, or a derivation")
+        self.recover_line()
+        _ := self.complete(marker, ERROR_NODE)
+
+    fn type_decl(&mut self, marker: usize, decorated: u8) -> void:
+        self.bump()
+        _ := self.expect_name("a type name")
+        if self.at(L_BRACKET):
+            self.generic_params(GENERICS_TYPE)
+        if self.at(L_PAREN):
+            self.bump()
+            _ := self.ty()
+            _ := self.expect_token(R_PAREN, "')'")
+        else if self.eat(EQ):
+            if decorated == DECORATED_OTHER:
+                # grammar.annot.alias-lines
+                at := self.pos() - 1
+                self.error_at(
+                    "syntax-error",
+                    at,
+                    "a transparent alias takes only `@deprecated` and `@experimental` lines",
+                )
+            if self.at(DOLLAR):
+                self.requirement_clause()
+            else:
+                row := self.start()
+                _ := self.ty()
+                if self.at(PLUS):
+                    while self.eat(PLUS):
+                        self.ty_bound_trait(true)
+                    _ := self.complete(row, REQUIREMENT_ROW)
+                else:
+                    self.abandon(row)
+        else:
+            self.expected("'=' or '('")
+        _ := self.complete(marker, TYPE_DECL)
+
+    fn tests_block(&mut self) -> void:
+        marker := self.start()
+        self.bump()
+        if self.expect_token(COLON, "':'"):
+            self.member_block(false, ITEMS_TESTS)
+        _ := self.complete(marker, TESTS_BLOCK)
+
+    # ------------------------------------------------------ types (types.rs)
+
+    # `type`: function types own a requirement clause.
+    fn ty(&mut self) -> Done:
+        self.ty_with(true)
+
+    # An annotation with a named binding: prefer moving a displaced `mut`
+    # to that binding over changing the type to a reference.
+    fn ty_binding(&mut self, binding: usize, parameter: bool) -> void:
+        annotation := self.pos()
+        has_error := self.at(KW_MUT)
+        error := self.errors.len()
+        keyword := self.token_span(self.pos())._0
+        if parameter:
+            _ := self.ty_parameter()
+        else:
+            _ := self.ty()
+        annotation_end := self.pos()
+        if !has_error || error >= self.errors.len() || self.errors[error].lo != keyword:
+            return
+        fixes := self.errors[error].fixes.len()
+        if fixes == 0:
+            return
+        let (lo, _) = self.token_span(binding)
+        already_mutable := self.kind_at(binding) == KW_MUT
+        let mut preferred = self.errors[error].fixes[fixes - 1].clone()
+        if already_mutable:
+            self.errors[error].fixes.clear()
+        else:
+            preferred.edits.insert(0, Edit { lo, hi: lo, text: "mut " })
+        preferred.message = if already_mutable:
+            "remove `mut` from the type"
+        else:
+            "move `mut` before the binding"
+        if !already_mutable && !parameter:
+            # A reference annotation alone would leave an ordinary
+            # initializer and value returns ill-typed. Infer the existing
+            # value's type as the second binding repair.
+            self.errors[error].fixes.clear()
+            if (
+                annotation > 0
+                && annotation_end > annotation
+                && self.kind_at(annotation - 1) == COLON
+            ):
+                let mut inferred = preferred.clone()
+                inferred.message = "make the binding mutable and infer its type"
+                colon := self.start_of(annotation - 1)
+                end := self.end_of(annotation_end - 1)
+                inferred.edits.truncate(1)
+                inferred.edits.push(Edit { lo: colon, hi: end, text: "" })
+                self.errors[error].fixes.push(inferred)
+        else if parameter && !already_mutable:
+            # Removing `mut` alone leaves writes to the parameter invalid.
+            # Retain the writable-reference alternative.
+            _ := self.errors[error].fixes.pop()
+        self.errors[error].fixes.insert(0, preferred)
+
+    # `result_type`: a function type here carries no requirement clause,
+    # so a header's clause belongs to the header.
+    fn ty_result(&mut self) -> void:
+        before := self.opaque_result
+        self.opaque_result = true
+        _ := self.ty_with(false)
+        self.opaque_result = before
+
+    # A closure's result remains an ordinary type in this stage.
+    fn ty_result_plain(&mut self) -> void:
+        before := self.opaque_result
+        self.opaque_result = false
+        _ := self.ty_with(false)
+        self.opaque_result = before
+
+    # A named function's parameter annotation. `impl Trait` is accepted
+    # only as the complete annotation.
+    fn ty_parameter(&mut self) -> Done:
+        if !self.at(KW_IMPL):
+            self.crossing_bound = self.at(KW_FN)
+            done := self.ty()
+            self.crossing_bound = false
+            return done
+        marker := self.start()
+        self.bump()
+        before := self.opaque_bound
+        self.opaque_bound = true
+        _ := self.ty_bound_trait(true)
+        self.opaque_bound = before
+        if self.eat(AMP):
+            _ := self.expect_token(LIFETIME, "a lifetime after '&'")
+        self.complete(marker, IMPL_TYPE)
+
+    fn ty_with(&mut self, rows: bool) -> Done:
+        if !self.enter():
+            marker := self.start()
+            self.skip_balanced()
+            return self.complete(marker, ERROR_NODE)
+        done := self.ty_union(rows)
+        self.leave()
+        done
+
+    # `union_type`: `|` is the loosest type operator, and one node owns an
+    # unparenthesized chain.
+    fn ty_union(&mut self, rows: bool) -> Done:
+        first := self.ty_inner(rows)
+        if !self.at(PIPE):
+            return first
+        marker := self.precede(first)
+        while self.eat(PIPE):
+            _ := self.ty_inner(rows)
+        self.complete(marker, UNION_TYPE)
+
+    fn ty_inner(&mut self, rows: bool) -> Done:
+        if self.at(KW_FN):
+            return self.ty_function(rows)
+        marker := self.start()
+        # ref.type.forms, ref.type.counted-forms: `&T` and `*T` share one
+        # node, told apart by its first token.
+        let done = Done { start: marker, kind: ERROR_NODE }
+        if self.at(AMP) || self.at(STAR):
+            amp := self.at(AMP)
+            self.bump()
+            # ref.lifetime.form, ref.result.path.form.
+            if amp && self.eat(LIFETIME):
+                while self.eat(DOT):
+                    _ := self.expect_name("a field name")
+            _ := self.eat(KW_MUT)
+            if amp && self.at(STAR):
+                # ref.type.forms: `&*T`, `&*mut T`, `&mut *T`.
+                counted := self.start()
+                self.bump()
+                _ := self.eat(KW_MUT)
+                if self.at(KW_FN):
+                    # ref.type.counted-no-function
+                    self.error(
+                        "syntax-error",
+                        "'*' cannot directly precede 'fn'; a function value is already a reference",
+                    )
+                    _ := self.ty_function(rows)
+                else:
+                    _ := self.ty_reference(rows)
+                _ := self.complete(counted, REF_TYPE)
+            else if self.at(KW_FN):
+                # ref.type.no-function, ref.type.counted-no-function
+                sigil := if amp: "&" else: "*"
+                self.error(
+                    "syntax-error",
+                    "'$sigil' cannot directly precede 'fn'; a function value is already a reference",
+                )
+                _ := self.ty_function(rows)
+            else:
+                _ := self.ty_reference(rows)
+            done = self.complete(marker, REF_TYPE)
+        else if self.at(STAR_STAR):
+            # ref.type.counted-no-nesting: `**` is one token.
+            self.error(
+                "syntax-error",
+                "'**' is the power operator; write a counted reference to one as '*(*T)'",
+            )
+            self.bump()
+            _ := self.eat(KW_MUT)
+            _ := self.ty_reference(rows)
+            done = self.complete(marker, ERROR_NODE)
+        else if self.at(KW_MUT):
+            # Recover a whole repeated prefix iteratively.
+            error := self.errors.len()
+            self.error(
+                "syntax-error",
+                "a type cannot start with `mut`: write `let mut name: T` or `mut name: T` for a binding that changes, or `&mut T` for a writable reference",
+            )
+            let mut remove: List[Edit] = []
+            while self.at(KW_MUT):
+                let (lo, hi) = self.token_span(self.pos())
+                remove.push(Edit { lo, hi, text: "" })
+                self.bump()
+            let mut reference = remove.clone()
+            if reference.len() > 0:
+                reference[0].text = "&mut"
+            self.suggest_error(error, "use a writable reference type", reference)
+            self.suggest_error(error, "remove `mut` from the type", remove)
+            self.abandon(marker)
+            return self.ty_inner(rows)
+        else:
+            self.abandon(marker)
+            done = self.ty_reference(rows)
+        # grammar.limit.chain: each `?` of a type's suffix is a link.
+        let links: u32 = 0
+        while self.at(QUESTION):
+            links += 1
+            if links > MAX_CHAIN_LINKS:
+                return self.suffix_too_long(done)
+            wrap := self.precede(done)
+            self.bump()
+            done = self.complete(wrap, OPTIONAL_TYPE)
+        done
+
+    # The type `done` with more `?` than `MAX_CHAIN_LINKS` after it.
+    fn suffix_too_long(&mut self, done: Done) -> Done:
+        if !self.nesting_reported:
+            at := self.pos()
+            self.report(
+                "nesting-too-deep",
+                at,
+                "a type has more `?` suffixes than the implementation limit",
+            )
+        self.stmt_errored = true
+        marker := self.precede(done)
+        while self.at(QUESTION):
+            self.bump()
+        self.complete(marker, ERROR_NODE)
+
+    fn ty_reference(&mut self, rows: bool) -> Done:
+        kind := self.current()
+        if kind == KW_IMPL && (self.opaque_result || self.opaque_bound):
+            marker := self.start()
+            if self.opaque_bound:
+                self.error(
+                    "syntax-error",
+                    "an `impl` type may not appear inside another `impl` bound",
+                )
+            self.bump()
+            before := self.opaque_bound
+            self.opaque_bound = true
+            _ := self.ty_bound_trait(true)
+            self.opaque_bound = before
+            return self.complete(marker, IMPL_TYPE)
+        if kind == KW_DYN:
+            marker := self.start()
+            self.bump()
+            if self.at(KW_MUT):
+                # grammar.type.dyn.mut: `&dyn mut T` is `&mut dyn T`.
+                at := self.pos()
+                let (dyn_lo, _) = self.token_span(at - 1)
+                let (_, mut_hi) = self.token_span(at)
+                amp := at >= 2 && self.kind_at(at - 2) == AMP
+                edits := if amp: [Edit { lo: dyn_lo, hi: mut_hi, text: "mut dyn" }] else: []
+                self.error_fixed(
+                    "syntax-error",
+                    at,
+                    "'mut' goes before 'dyn': write '&mut dyn Trait'",
+                    "write `mut dyn`",
+                    edits,
+                )
+                self.bump()
+            _ := self.ty_bound_trait(true)
+            return self.complete(marker, DYN_TYPE)
+        if kind == L_PAREN:
+            return self.ty_paren(rows)
+        if kind == DOLLAR && self.nth(1) == DOT:
+            marker := self.start()
+            self.bump()
+            self.bump()
+            if !(self.at(IDENT) && self.nth_text(0) == "Context"):
+                self.expected("'Context' after '$.'")
+            self.bump()
+            if self.expect_token(L_BRACKET, "'['"):
+                _ := self.ty_argument()
+                _ := self.expect_token(R_BRACKET, "']'")
+            return self.complete(marker, CONTEXT_TYPE)
+        if is_name(kind) || kind == KW_SELF_TYPE:
+            done := self.ty_named(true)
+            if self.at(COLON_COLON):
+                marker := self.precede(done)
+                self.bump()
+                _ := self.expect_name("an associated type name")
+                return self.complete(marker, PROJECTION_TYPE)
+            return done
+        marker := self.start()
+        self.expected("a type")
+        next := self.current()
+        if next != NO_KIND && !closes(next) && next != COMMA && next != COLON && next != EQ:
+            self.bump()
+        self.complete(marker, ERROR_NODE)
+
+    # `qualified_name [type arguments]` (or `Self`).
+    fn ty_named(&mut self, bindings: bool) -> Done:
+        marker := self.start()
+        if !self.eat(KW_SELF_TYPE):
+            _ := self.expect_name("a type name")
+            while self.at(DOT) && is_name(self.nth(1)):
+                self.bump()
+                self.bump()
+        if self.at(L_BRACKET):
+            _ := self.ty_arguments(bindings)
+        self.complete(marker, NAMED_TYPE)
+
+    # `bound_trait_type`: a trait with arguments that may end in bindings.
+    fn ty_bound_trait(&mut self, bindings: bool) -> Done:
+        if self.at(KW_MUT):
+            # grammar.type.row.no-mut-key and friends.
+            at := self.pos()
+            let (lo, _) = self.token_span(at)
+            next := self.token_span(at + 1)._0
+            self.error_fixed(
+                "syntax-error",
+                at,
+                "a requirement key or bound takes no 'mut' prefix",
+                "remove `mut`",
+                [Edit { lo, hi: next, text: "" }],
+            )
+            self.bump()
+        if (self.at_word("Fn") || self.at_word("FnMut")) && self.nth(1) == L_PAREN:
+            return self.ty_fn_trait()
+        self.ty_named(bindings)
+
+    # `Fn(A, B) -> O [$ row]`, the bound spelling of `Fn[(A, B), O, $ row]`;
+    # it stays a `NamedType`.
+    fn ty_fn_trait(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        _ := self.ty_fn_inputs()
+        if self.expect_token(ARROW, "'->'"):
+            _ := self.ty_with(false)
+        if self.at(DOLLAR):
+            _ := self.requirement_clause()
+        self.complete(marker, NAMED_TYPE)
+
+    # The input list of `Fn(A, B) -> O`: always a tuple.
+    fn ty_fn_inputs(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        self.parameter_types()
+        self.complete(marker, TUPLE_TYPE)
+
+    # After the opening parenthesis in a function type or an Fn trait.
+    fn parameter_types(&mut self) -> void:
+        let rest_seen = false
+        while true:
+            kind := self.current()
+            if kind == NO_KIND || kind == R_PAREN:
+                break
+            if rest_seen:
+                self.error("syntax-error", "a rest element must be the last parameter type")
+            element := self.ty()
+            if self.at(ELLIPSIS):
+                rest := self.precede(element)
+                self.bump()
+                _ := self.complete(rest, REST_TYPE)
+                rest_seen = true
+            if !self.eat(COMMA):
+                break
+        _ := self.expect_token(R_PAREN, "')'")
+
+    # `[ type_argument, ..., Name = type, ... ]`.
+    fn ty_arguments(&mut self, bindings: bool) -> Done:
+        marker := self.start()
+        self.bump()
+        let saw_binding = false
+        while !self.at(R_BRACKET) && self.current() != NO_KIND:
+            if is_name(self.current()) && self.nth(1) == EQ:
+                if !bindings:
+                    # grammar.generic.binding.trait-type-only
+                    self.error(
+                        "syntax-error",
+                        "set an associated type with `type Item = T` in the impl body; bindings in type arguments belong to `dyn Trait[Item = T]`",
+                    )
+                saw_binding = true
+                binding := self.start()
+                self.bump()
+                self.bump()
+                _ := self.ty()
+                _ := self.complete(binding, ASSOCIATED_TYPE_BINDING)
+            else if self.at(LIFETIME):
+                # grammar.type.lifetime-argument
+                self.bump()
+            else:
+                if saw_binding:
+                    # grammar.generic.binding.order
+                    self.error("syntax-error", "bindings follow every positional type argument")
+                _ := self.ty_argument()
+                if self.at(ELLIPSIS):
+                    # grammar.type.rest.elsewhere
+                    self.error("syntax-error", REST_ELSEWHERE)
+                    self.bump()
+            if !self.list_sep(R_BRACKET, true, false):
+                break
+        _ := self.expect_token(R_BRACKET, "']'")
+        self.complete(marker, TYPE_ARGUMENT_LIST)
+
+    # Whether the positional argument beginning here is unambiguously a
+    # const expression (`grammar.generic.const.argument`). Cost: a scan to
+    # the argument's end.
+    fn const_argument_ahead(&mut self) -> bool:
+        if expression_starter(self.current()):
+            return true
+        # Parentheses are shared by types and expressions: peel them.
+        let leading_parens: usize = 0
+        while self.nth(leading_parens) == L_PAREN:
+            leading_parens += 1
+        start := leading_parens
+        if leading_parens > 0 && expression_starter(self.nth(start)):
+            return true
+        if !is_name(self.nth(start)):
+            return false
+        if self.nth(start + 1) == L_PAREN:
+            return true
+        let depth = leading_parens
+        let bracket_depth: usize = 0
+        let prev = IDENT
+        for index in (self.pos() + start + 1)..self.count():
+            kind := self.kind_at(index)
+            before := prev
+            prev = kind
+            operand := (before == PIPE || before == L_PAREN) && bracket_depth == 0
+            if operand && expression_starter(kind):
+                return true
+            if (kind == COMMA || kind == R_BRACKET) && depth == 0:
+                break
+            if kind == COMMA && bracket_depth == 0:
+                return false
+            if (kind == AMP || kind == STAR) && operand:
+                continue
+            if (kind == KW_FN || kind == KW_DYN) && operand:
+                return false
+            if kind == L_PAREN && bracket_depth == 0 && is_name(before):
+                return true
+            if kind == L_BRACKET:
+                depth += 1
+                bracket_depth += 1
+                continue
+            if kind == R_BRACKET && bracket_depth > 0:
+                depth -= 1
+                bracket_depth -= 1
+                continue
+            if opens(kind):
+                depth += 1
+                continue
+            if closes(kind):
+                if depth == 0:
+                    break
+                depth -= 1
+                continue
+            if bracket_depth == 0 && is_const_operator(kind):
+                return true
+        false
+
+    # `type | const expression | $ row`.
+    fn ty_argument(&mut self) -> Done:
+        if self.at(DOLLAR) && self.nth(1) != DOT:
+            before := self.opaque_result
+            self.opaque_result = false
+            done := self.requirement_clause()
+            self.opaque_result = before
+            return done
+        if self.at(PLACEHOLDER):
+            # types.generic.placeholder.local
+            if !self.infer_types:
+                self.error("syntax-error", "'_' is no type here; a declaration names its types")
+            return self.token_node(INFER_TYPE)
+        if self.const_argument_ahead():
+            marker := self.start()
+            _ := self.expr(CTX_CONTINUED)
+            return self.complete(marker, CONST_ARGUMENT)
+        self.ty()
+
+    # `( )`, `( type )`, `( type, ... )`, with a rest element last.
+    fn ty_paren(&mut self, rows: bool) -> Done:
+        marker := self.start()
+        self.bump()
+        if self.eat(R_PAREN):
+            return self.complete(marker, TUPLE_TYPE)
+        let count: usize = 0
+        let comma = false
+        let rest_seen = false
+        while !self.at(R_PAREN) && self.current() != NO_KIND:
+            if rest_seen:
+                # grammar.type.rest: a rest element is last.
+                self.error(
+                    "syntax-error",
+                    "a rest element must be the last element of a tuple type",
+                )
+            element := self.ty()
+            if self.at(ELLIPSIS):
+                rest := self.precede(element)
+                self.bump()
+                _ := self.complete(rest, REST_TYPE)
+                rest_seen = true
+            count += 1
+            if !self.eat(COMMA):
+                break
+            comma = true
+        if rest_seen && !comma:
+            # `(T...)`: a rest element alone keeps the comma.
+            at := self.pos()
+            lo := self.token_span(at)._0
+            edits := if self.at(R_PAREN): [Edit { lo, hi: lo, text: "," }] else: []
+            self.error_fixed(
+                "syntax-error",
+                at,
+                "a lone rest element keeps its trailing comma: write '(T...,)'",
+                "add the trailing comma",
+                edits,
+            )
+        if self.at(DOLLAR):
+            self.error(
+                "syntax-error",
+                "a row belongs to the function type; group the whole type as `(fn(...) -> T $ Row)`",
+            )
+        _ := self.expect_token(R_PAREN, "')'")
+        self.complete(marker, if count == 1 && !comma: PAREN_TYPE else: TUPLE_TYPE)
+
+    # `fn [!] ( types ) -> type [$ row]`.
+    fn ty_function(&mut self, rows: bool) -> Done:
+        before := self.opaque_result
+        self.opaque_result = false
+        marker := self.start()
+        self.bump()
+        if self.at(BANG):
+            self.bump()
+        if self.expect_token(L_PAREN, "'('"):
+            self.parameter_types()
+        # Only the parameter's whole type takes a marker bound.
+        crossing := self.crossing_bound
+        self.crossing_bound = false
+        if self.expect_token(ARROW, "'->'"):
+            _ := self.ty_with(rows)
+        if crossing && self.at(PLUS):
+            # grammar.fn.crossing-parameter: `+ M`, then `& 's`.
+            bound := self.start()
+            self.bump()
+            _ := self.ty_bound_trait(true)
+            if self.eat(AMP):
+                _ := self.expect_token(LIFETIME, "a lifetime after '&'")
+            _ := self.complete(bound, MARKER_BOUND)
+        if rows && self.at(DOLLAR):
+            _ := self.requirement_clause()
+        done := self.complete(marker, FUNCTION_TYPE)
+        if self.at(QUESTION):
+            # grammar.type.optional.function: `?` needs a group.
+            self.error(
+                "syntax-error",
+                "an optional function type needs parentheses: write '(fn() -> T)?'",
+            )
+        self.opaque_result = before
+        done
+
+    # `$ key + key`, `$()`.
+    fn requirement_clause(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        if self.at(L_PAREN):
+            open := self.token_span(self.pos())
+            self.bump()
+            let error: usize = usize::max_value()
+            if !self.at(R_PAREN):
+                _ := self.ty_bound_trait(true)
+                while self.at(PLUS):
+                    # grammar.type.row.no-parentheses
+                    if error == usize::max_value():
+                        error = self.errors.len()
+                    self.error(
+                        "syntax-error",
+                        "parentheses never surround a requirement row: write '$ A + B'",
+                    )
+                    self.bump()
+                    _ := self.ty_bound_trait(true)
+            if error != usize::max_value() && self.at(R_PAREN):
+                close := self.token_span(self.pos())
+                edits := [
+                    Edit { lo: open._0, hi: open._1, text: "" },
+                    Edit { lo: close._0, hi: close._1, text: "" },
+                ]
+                self.fix_error(error, "remove the parentheses", edits)
+            _ := self.expect_token(R_PAREN, "')'")
+        else:
+            _ := self.ty_bound_trait(true)
+            while self.eat(PLUS):
+                _ := self.ty_bound_trait(true)
+        self.complete(marker, REQUIREMENT_ROW)
+
+    # ------------------------------------------------ patterns (patterns.rs)
+
+    # A pattern; `mut` before a name is valid only where `let_pattern`.
+    fn pattern(&mut self, let_pattern: bool) -> Done:
+        if !self.enter():
+            marker := self.start()
+            self.skip_balanced()
+            return self.complete(marker, ERROR_NODE)
+        done := self.pattern_inner(let_pattern)
+        self.leave()
+        done
+
+    fn pattern_inner(&mut self, let_pattern: bool) -> Done:
+        kind := self.current()
+        if kind == PLACEHOLDER:
+            marker := self.start()
+            self.bump()
+            if self.at(ELLIPSIS):
+                self.bump()
+                return self.complete(marker, SPREAD_PATTERN)
+            return self.complete(marker, WILDCARD_PATTERN)
+        if kind == MINUS || kind == NUMBER:
+            return self.literal_or_range_pattern()
+        if kind == DOT_DOT || kind == DOT_DOT_EQ:
+            marker := self.start()
+            self.bump()
+            _ := self.range_bound()
+            return self.complete(marker, RANGE_PATTERN)
+        if kind == KW_TRUE || kind == KW_FALSE:
+            return self.token_node(LITERAL_PATTERN)
+        if kind == CHAR:
+            done := self.token_node(LITERAL_PATTERN)
+            if self.at(DOT_DOT) || self.at(DOT_DOT_EQ):
+                # grammar.pattern.range.bound
+                self.error("syntax-error", "a range pattern bound is an integer literal")
+            return done
+        if kind == STRING:
+            if self.prefixed_string(0):
+                # grammar.pattern.no-literal-call
+                self.error("syntax-error", "a prefixed string cannot be a pattern")
+            return self.token_node(LITERAL_PATTERN)
+        if kind == DOT:
+            marker := self.start()
+            self.bump()
+            _ := self.expect_name("a variant name after '.'")
+            if self.at(L_PAREN) && !self.nth_line_first(0):
+                self.pattern_arguments(let_pattern)
+            return self.complete(marker, VARIANT_PATTERN)
+        if kind == KW_MUT:
+            marker := self.start()
+            if !let_pattern:
+                # grammar.pattern.mut-let-only
+                self.error("syntax-error", MUT_LET_ONLY)
+            self.bump()
+            _ := self.expect_name("a binding name after 'mut'")
+            if self.at(ELLIPSIS):
+                self.bump()
+                return self.complete(marker, SPREAD_PATTERN)
+            return self.complete(marker, BINDING_PATTERN)
+        if is_name(kind) || kind == KW_SELF_TYPE:
+            return self.name_pattern(let_pattern)
+        if kind == L_PAREN:
+            return self.tuple_pattern(let_pattern)
+        marker := self.start()
+        self.expected_name("a pattern")
+        next := self.current()
+        if (
+            next != NO_KIND
+            && !closes(next)
+            && next != COMMA
+            && next != COLON
+            && next != EQ
+            && next != FAT_ARROW
+            && next != KW_IN
+        ):
+            self.bump()
+        self.complete(marker, ERROR_NODE)
+
+    fn literal_or_range_pattern(&mut self) -> Done:
+        marker := self.start()
+        integer := self.range_bound()
+        if self.at(DOT_DOT) || self.at(DOT_DOT_EQ):
+            if !integer:
+                self.error("syntax-error", "a range pattern bound is an integer literal")
+            inclusive := self.at(DOT_DOT_EQ)
+            self.bump()
+            if self.at(MINUS) || self.at(NUMBER):
+                _ := self.range_bound()
+            else if inclusive:
+                self.error("syntax-error", "an inclusive range pattern needs an end bound")
+            return self.complete(marker, RANGE_PATTERN)
+        self.complete(marker, LITERAL_PATTERN)
+
+    # `[-] number`; true for an integer.
+    fn range_bound(&mut self) -> bool:
+        _ := self.eat(MINUS)
+        if !self.at(NUMBER):
+            self.expected("an integer literal")
+            return false
+        at := self.pos()
+        lo := usize(self.start_of(at))
+        hi := usize(self.end_of(at))
+        if number_has_suffix(&self.cur.src, lo, hi):
+            # grammar.pattern.no-literal-call
+            self.error("syntax-error", "a suffixed literal cannot be a pattern")
+        let dotted = false
+        for k in lo..hi:
+            if self.cur.src[k] == 0x2E:
+                dotted = true
+        integer := !dotted && !is_decimal_exponent(&self.cur.src, lo, hi)
+        self.bump()
+        integer
+
+    fn name_pattern(&mut self, let_pattern: bool) -> Done:
+        marker := self.start()
+        self.bump()
+        let qualified = false
+        while true:
+            end := self.variant_type_arguments_end()
+            if end != usize::max_value():
+                error := self.errors.len()
+                let (lo, _) = self.token_span(self.pos())
+                let (_, hi) = self.token_span(end)
+                self.error(
+                    "syntax-error",
+                    "a variant pattern takes its type arguments from the matched value",
+                )
+                reported := self.errors.len() == error + 1
+                _ := self.ty_arguments(false)
+                if reported && self.pos() == end + 1:
+                    self.fix_error(
+                        error,
+                        "remove type arguments from the variant pattern",
+                        [Edit { lo, hi, text: "" }],
+                    )
+            else if self.at(DOT) && is_name(self.nth(1)):
+                self.bump()
+                self.bump()
+                qualified = true
+            else:
+                break
+        if self.at(L_BRACE) && !self.nth_line_first(0):
+            self.data_pattern_fields(let_pattern)
+            return self.complete(marker, DATA_PATTERN)
+        if self.at(L_PAREN) && !self.nth_line_first(0):
+            self.pattern_arguments(let_pattern)
+            return self.complete(marker, VARIANT_PATTERN)
+        if qualified:
+            return self.complete(marker, VARIANT_PATTERN)
+        if self.at(ELLIPSIS):
+            self.bump()
+            return self.complete(marker, SPREAD_PATTERN)
+        self.complete(marker, BINDING_PATTERN)
+
+    # A type-path argument list followed by a qualified variant name: the
+    # `]` that closes it, or the greatest `usize` for none.
+    fn variant_type_arguments_end(&mut self) -> usize:
+        none := usize::max_value()
+        if !self.at(L_BRACKET):
+            return none
+        let depth: u32 = 0
+        for index in self.pos()..self.count():
+            kind := self.kind_at(index)
+            if kind == L_BRACKET:
+                depth += 1
+            else if kind == R_BRACKET:
+                depth -= 1
+                if depth == 0:
+                    if self.kind_at(index + 1) == DOT && is_name(self.kind_at(index + 2)):
+                        return index
+                    return none
+            else if !(is_name(kind) || kind == DOT || kind == COMMA):
+                return none
+        none
+
+    # `( positional, ..., name = pattern, ... )`.
+    fn pattern_arguments(&mut self, let_pattern: bool) -> void:
+        marker := self.start()
+        self.bump()
+        let named = false
+        while !self.at(R_PAREN) && self.current() != NO_KIND:
+            if is_name(self.current()) && self.nth(1) == EQ:
+                named = true
+                field := self.start()
+                self.bump()
+                self.bump()
+                _ := self.pattern(let_pattern)
+                _ := self.complete(field, NAMED_PATTERN)
+            else:
+                if named:
+                    # grammar.pattern.named-last
+                    at := self.pos()
+                    self.error_at(
+                        "pattern-order",
+                        at,
+                        "positional patterns must precede named patterns",
+                    )
+                at := self.pos()
+                element := self.pattern(let_pattern)
+                if element.kind == SPREAD_PATTERN:
+                    # grammar.pattern.variant-no-spread
+                    self.error_at(
+                        "syntax-error",
+                        at,
+                        "a variant pattern takes no spread pattern: spread patterns belong to tuple patterns",
+                    )
+            if !self.list_sep(R_PAREN, false, false):
+                break
+        _ := self.expect_token(R_PAREN, "')'")
+        _ := self.complete(marker, PATTERN_ARGUMENT_LIST)
+
+    fn data_pattern_fields(&mut self, let_pattern: bool) -> void:
+        self.bump()
+        while !self.at(R_BRACE) && self.current() != NO_KIND:
+            field := self.start()
+            if self.at(KW_MUT):
+                if !let_pattern:
+                    self.error("syntax-error", MUT_LET_ONLY)
+                self.bump()
+                _ := self.expect_name("a field name after 'mut'")
+            else:
+                _ := self.expect_name("a record pattern field name")
+                if self.eat(COLON):
+                    _ := self.pattern(let_pattern)
+                else if self.at(EQ):
+                    # grammar.label.data-pattern-equals
+                    self.error(
+                        "syntax-error",
+                        "a record pattern field is written 'field: pattern', not 'field = pattern'",
+                    )
+                    self.bump()
+                    _ := self.pattern(let_pattern)
+            _ := self.complete(field, DATA_PATTERN_FIELD)
+            if !self.list_sep(R_BRACE, false, false):
+                break
+        _ := self.expect_token(R_BRACE, "'}'")
+
+    # `()`, `(p,)`, `(p, q, rest...)`; `(p)` alone is no pattern.
+    fn tuple_pattern(&mut self, let_pattern: bool) -> Done:
+        marker := self.start()
+        self.bump()
+        let count: usize = 0
+        let comma = false
+        let spread_seen = false
+        while !self.at(R_PAREN) && self.current() != NO_KIND:
+            if spread_seen:
+                # grammar.pattern.tuple-spread: a spread is last.
+                self.error(
+                    "syntax-error",
+                    "a spread pattern must be the last element of a tuple pattern",
+                )
+            element := self.pattern(let_pattern)
+            if element.kind == SPREAD_PATTERN:
+                spread_seen = true
+            count += 1
+            if !self.eat(COMMA):
+                break
+            comma = true
+        if count > 0 && !comma:
+            # grammar.stmt.let-pattern.parenthesized, grammar.pattern.tuple-spread
+            at := self.pos()
+            lo := self.token_span(at)._0
+            edits := if self.at(R_PAREN): [Edit { lo, hi: lo, text: "," }] else: []
+            self.error_fixed(
+                "syntax-error",
+                at,
+                "a one-element tuple pattern keeps its trailing comma: write '(p,)'",
+                "add the trailing comma",
+                edits,
+            )
+        _ := self.expect_token(R_PAREN, "')'")
+        self.complete(marker, TUPLE_PATTERN)
+
+    # ---------------------------------------------- expressions (exprs.rs)
+
+    fn can_begin_expr(&mut self) -> bool:
+        kind := self.current()
+        (
+            kind == IDENT
+            || kind == RAW_IDENT
+            || kind == PLACEHOLDER
+            || kind == NUMBER
+            || kind == STRING
+            || kind == STR_HEAD
+            || kind == CHAR
+            || kind == L_PAREN
+            || kind == L_BRACKET
+            || kind == L_BRACE
+            || kind == DOT
+            || kind == PLUS
+            || kind == MINUS
+            || kind == BANG
+            || kind == TILDE
+            || kind == AMP
+            || kind == STAR
+            || kind == DOLLAR
+            || kind == DOT_DOT
+            || kind == DOT_DOT_EQ
+            || kind == KW_SELF_TYPE
+            || kind == KW_SELF_VALUE
+            || kind == KW_TRUE
+            || kind == KW_FALSE
+            || kind == KW_PASS
+            || kind == KW_IF
+            || kind == KW_FOR
+            || kind == KW_WHILE
+            || kind == KW_MATCH
+            || kind == KW_FN
+        )
+
+    # The token may begin a range's end bound (`grammar.expr.range.open-end`).
+    fn can_begin_operand(&mut self) -> bool:
+        if !self.can_begin_expr():
+            return false
+        kind := self.current()
+        !(
+            kind == KW_IF
+            || kind == KW_FOR
+            || kind == KW_WHILE
+            || kind == KW_MATCH
+            || kind == KW_FN
+            || kind == DOT_DOT
+            || kind == DOT_DOT_EQ
+        )
+
+    fn prefixed_string(&mut self, n: usize) -> bool:
+        index := self.pos() + n
+        if index >= self.count():
+            return false
+        lo := usize(self.start_of(index))
+        lo < usize(self.end_of(index)) && self.cur.src[lo] != 0x22
+
+    fn expr(&mut self, ctx: u8) -> Done:
+        if !self.enter():
+            marker := self.start()
+            self.skip_balanced()
+            return self.complete(marker, ERROR_NODE)
+        done := self.expr_inner(ctx)
+        self.leave()
+        done
+
+    # `name := expr`, the name being the current token.
+    fn binding_expr(&mut self, ctx: u8) -> Done:
+        marker := self.start()
+        _ := self.token_node(BINDING_PATTERN)
+        self.bump()
+        inner := if ctx == CTX_RHS: CTX_CLOSED else: ctx
+        _ := self.expr(inner)
+        self.complete(marker, BINDING_EXPR)
+
+    fn expr_inner(&mut self, ctx: u8) -> Done:
+        if is_name(self.current()) && self.nth(1) == COLON_EQ:
+            return self.binding_expr(ctx)
+        kind := self.current()
+        if kind != NO_KIND && is_keyword(kind) && self.nth(1) == COLON_EQ:
+            # grammar.tests.keyword: a reserved word never names a binding.
+            self.expected_name("a binding name")
+            self.bound_keywords.push(kind)
+            return self.binding_expr(ctx)
+        if self.suite_start():
+            bad := if ctx == CTX_CLOSED:
+                true
+            else if ctx == CTX_INLINE:
+                self.at(KW_IF) || self.at(KW_MATCH)
+            else:
+                false
+            if bad:
+                # grammar.closed.*, grammar.inline.no-if
+                message := if ctx == CTX_CLOSED:
+                    "an expression followed by another token outside brackets cannot end in a suite"
+                else:
+                    "a same-line suite cannot contain '${self.nth_text(0)}'; put the body on an indented line"
+                self.error("syntax-error", message)
+            done := self.suite_expr(ctx)
+            if ctx == CTX_CONTINUED && self.suite_inline:
+                # grammar.continued.no-same-line-suite
+                self.error(
+                    "syntax-error",
+                    "a same-line suite cannot end an expression that is followed by another token inside brackets",
+                )
+            return done
+        done := self.range_expr()
+        if (ctx == CTX_STMT || ctx == CTX_RHS) && self.at(COLON):
+            return self.trailing_block(done, ctx)
+        done
+
+    # `postfix_expression ":" indented_suite_body`.
+    fn trailing_block(&mut self, callee: Done, ctx: u8) -> Done:
+        if !is_postfix(callee.kind):
+            # grammar.call.trailing-block.accepted
+            self.expected("a line ending")
+            return callee
+        if !self.nth_line_first(1) && self.nth(1) != NO_KIND:
+            # grammar.call.trailing-block.next-line, grammar.stmt.typed-binding.let
+            if ctx == CTX_STMT && callee.kind == NAME_EXPR:
+                error := self.errors.len()
+                self.error(
+                    "missing-let",
+                    "a binding with a type annotation must begin with 'let'; write `let x: T = ...`, or `x := ...` without the type",
+                )
+                at := self.pos()
+                line := self.line_of(self.start_of(at))
+                starts := &self.cur.toks.line_start
+                end := if line + 1 < starts.len(): starts[line + 1] else: NONE
+                let initialized = false
+                let i = at + 1
+                while i < self.count() && self.start_of(i) < end:
+                    if self.kind_at(i) == EQ:
+                        initialized = true
+                        break
+                    i += 1
+                if initialized:
+                    let (lo, _) = self.token_span(if at > 0: at - 1 else: 0)
+                    self.fix_error(
+                        error,
+                        "insert `let` before the binding",
+                        [Edit { lo, hi: lo, text: "let " }],
+                    )
+            else:
+                found := describe(&self.cur.toks, &self.cur.src, self.pos() + 1)
+                self.error("syntax-error", "expected a line ending after ':', found $found")
+            self.recover_line()
+            return callee
+        marker := self.precede(callee)
+        self.bump()
+        _ := self.suite(false, CTX_INLINE)
+        self.complete(marker, TRAILING_CALL_EXPR)
+
+    fn suite_start(&mut self) -> bool:
+        kind := self.current()
+        if kind == KW_IF || kind == KW_FOR || kind == KW_WHILE || kind == KW_MATCH:
+            return true
+        if kind == KW_FN:
+            next := self.nth(1)
+            return next == L_PAREN || (next == BANG && self.nth(2) == L_PAREN)
+        if kind == DOLLAR:
+            return self.nth(1) == DOT && self.nth_text(2) == "with"
+        false
+
+    fn suite_expr(&mut self, ctx: u8) -> Done:
+        kind := self.current()
+        if kind == KW_IF:
+            self.if_expr(ctx)
+        else if kind == KW_FOR:
+            self.for_expr(ctx)
+        else if kind == KW_WHILE:
+            self.while_expr(ctx)
+        else if kind == KW_MATCH:
+            self.match_expr(ctx)
+        else if kind == KW_FN:
+            self.closure()
+        else:
+            self.context_expr()
+
+    # `else` continues the construct: directly, or on the next line after
+    # a same-line suite.
+    fn at_else(&mut self) -> bool:
+        if self.at(KW_ELSE):
+            return true
+        if (
+            self.suite_closed
+            && self.suite_inline
+            && self.at_layout(NEWLINE)
+            && self.cur.pending_is_one_newline()
+            && self.kind_at(self.pos()) == KW_ELSE
+        ):
+            self.cur.bump()
+            return true
+        false
+
+    # Recover only the invalid `elif condition:` continuation of an if.
+    fn at_elif(&mut self) -> bool:
+        at := self.pos()
+        next := self.kind_at(at + 1)
+        if (
+            self.kind_at(at) != IDENT
+            || self.nth_text(0) != "elif"
+            || !(is_name(next) || next == NUMBER || next == KW_TRUE || next == KW_FALSE)
+            || self.nth_line_first(1)
+        ):
+            return false
+        line := self.line_of(self.start_of(at))
+        starts := &self.cur.toks.line_start
+        end := if line + 1 < starts.len(): starts[line + 1] else: NONE
+        let depth: u32 = 0
+        let colon = false
+        for index in (at + 1)..self.count():
+            if self.start_of(index) >= end:
+                break
+            kind := self.kind_at(index)
+            if kind == COLON && depth == 0:
+                colon = true
+                break
+            if opens(kind):
+                depth += 1
+            else if closes(kind):
+                if depth == 0:
+                    break
+                depth -= 1
+        if !colon:
+            return false
+        if self.at_word("elif"):
+            return true
+        if (
+            self.suite_closed
+            && self.suite_inline
+            && self.at_layout(NEWLINE)
+            && self.cur.pending_is_one_newline()
+        ):
+            self.cur.bump()
+            return true
+        false
+
+    # `flow.if.else-if`: the chain is one `IfExpr` whose branches are
+    # siblings, so the parser loops rather than recurses.
+    fn if_expr(&mut self, ctx: u8) -> Done:
+        marker := self.start()
+        keyword := self.pos()
+        self.bump()
+        _ := self.expr(header_ctx(ctx))
+        if self.header_colon(keyword):
+            self.closed_on_later_line(keyword)
+            _ := self.suite(false, CTX_INLINE)
+            while true:
+                elif := self.at_elif()
+                if !elif && !self.at_else():
+                    break
+                clause := self.start()
+                if elif:
+                    error := self.errors.len()
+                    let (lo, hi) = self.token_span(self.pos())
+                    self.error("syntax-error", "write 'else if' instead of 'elif'")
+                    self.fix_error(
+                        error,
+                        "replace `elif` with `else if`",
+                        [Edit { lo, hi, text: "else if" }],
+                    )
+                    self.bump()
+                else:
+                    self.bump()
+                if !elif && !self.eat(KW_IF):
+                    if self.expect_token(COLON, "':'"):
+                        _ := self.suite(false, CTX_INLINE)
+                    _ := self.complete(clause, ELSE_CLAUSE)
+                    break
+                _ := self.expr(header_ctx(ctx))
+                closed := self.expect_token(COLON, "':'")
+                if closed:
+                    _ := self.suite(false, CTX_INLINE)
+                _ := self.complete(clause, ELSE_IF_CLAUSE)
+                if !closed:
+                    break
+        self.complete(marker, IF_EXPR)
+
+    # The `:` that ends the `if` or `match` header starting at token
+    # `keyword`; a header continued to a `:` on a later, deeper line gets
+    # the hint and fix-it that wrap it in parentheses (#2750).
+    fn header_colon(&mut self, keyword: usize) -> bool:
+        if self.eat(COLON):
+            return true
+        at := self.pos()
+        continued := self.at_layout(NEWLINE)
+        colon := if continued: self.continued_colon(keyword) else: usize::max_value()
+        if colon == usize::max_value():
+            return self.expect_token(COLON, "':'")
+        indent := self.line_indent(self.start_of(keyword))
+        message := "expected ':', found ${self.found(at)}; to continue a header on the next line, wrap it in parentheses and put `):` at the header's indentation"
+        open := self.start_of(keyword + 1)
+        close := "\n$indent):"
+        lo := self.start_of(colon)
+        hi := self.end_of(colon)
+        self.error_fixed(
+            "syntax-error",
+            at,
+            message,
+            "wrap the header in parentheses",
+            [Edit { lo: open, hi: open, text: "(" }, Edit { lo, hi, text: close }],
+        )
+        false
+
+    # The `:` that ends a header continued past its first line, or the
+    # greatest `usize` for none.
+    fn continued_colon(&self, keyword: usize) -> usize:
+        none := usize::max_value()
+        floor := self.line_indent(self.start_of(keyword)).len()
+        let depth: usize = 0
+        src := &self.cur.src
+        for i in self.pos()..self.count():
+            lo := self.start_of(i)
+            kind := self.kind_at(i)
+            if (
+                depth == 0
+                && has_newline(src, usize(self.end_of(i - 1)), usize(lo))
+                && self.line_indent(lo).len() <= floor
+            ):
+                return none
+            if kind == L_PAREN || kind == L_BRACKET || kind == L_BRACE:
+                depth += 1
+            else if kind == R_PAREN || kind == R_BRACKET || kind == R_BRACE:
+                if depth == 0:
+                    return none
+                depth -= 1
+            else if depth == 0 && kind == COLON:
+                next := if i + 1 < self.count(): usize(self.start_of(i + 1)) else: src.len()
+                if has_newline(src, usize(self.end_of(i)), next) || next == src.len():
+                    return i
+                return none
+        none
+
+    # For a header whose `:`, just consumed, follows a `)` on a later line
+    # than token `keyword`'s: records that `)`'s offset and the header's
+    # indentation for the next suite.
+    fn closed_on_later_line(&mut self, keyword: usize) -> void:
+        self.header_close_at = NONE
+        self.header_close_indent = ""
+        if self.pos() < 2:
+            return
+        paren := self.pos() - 2
+        first := self.start_of(keyword)
+        last := self.start_of(paren)
+        if self.kind_at(paren) == R_PAREN && has_newline(&self.cur.src, usize(first), usize(last)):
+            self.header_close_at = last
+            self.header_close_indent = self.line_indent(first)
+
+    # The indentation of the line that holds byte `at`.
+    fn line_indent(&self, at: u32) -> string:
+        src := &self.cur.src
+        let start = usize(at)
+        while start > 0 && src[start - 1] != 0x0A:
+            start -= 1
+        let end = start
+        while end < src.len() && (src[end] == 0x20 || src[end] == 0x09):
+            end += 1
+        self.text.slice(start, end)
+
+    # `message` for a header's missing suite; after a multi-line header,
+    # with where its `):` goes and the fix-it that moves it there (#2750).
+    fn missing_suite(&mut self, message: string, close_at: u32, close_indent: string) -> void:
+        if close_at == NONE:
+            self.error("syntax-error", message)
+            return
+        at := self.pos()
+        self.error_fixed(
+            "syntax-error",
+            at,
+            "$message; a multi-line header's `):` goes at the header's indentation",
+            "put `):` at the header's indentation",
+            [Edit { lo: close_at, hi: close_at, text: "\n$close_indent" }],
+        )
+
+    fn loop_else(&mut self) -> void:
+        if self.at_else():
+            clause := self.start()
+            self.bump()
+            if self.expect_token(COLON, "':'"):
+                _ := self.suite(false, CTX_INLINE)
+            _ := self.complete(clause, ELSE_CLAUSE)
+
+    fn for_expr(&mut self, ctx: u8) -> Done:
+        marker := self.start()
+        self.bump()
+        _ := self.pattern(false)
+        if self.expect_token(KW_IN, "'in'"):
+            _ := self.expr(header_ctx(ctx))
+            if self.expect_token(COLON, "':'"):
+                _ := self.suite(false, CTX_INLINE)
+                self.loop_else()
+        self.complete(marker, FOR_EXPR)
+
+    fn while_expr(&mut self, ctx: u8) -> Done:
+        marker := self.start()
+        self.bump()
+        _ := self.expr(header_ctx(ctx))
+        if self.expect_token(COLON, "':'"):
+            _ := self.suite(false, CTX_INLINE)
+            self.loop_else()
+        self.complete(marker, WHILE_EXPR)
+
+    fn match_expr(&mut self, ctx: u8) -> Done:
+        marker := self.start()
+        keyword := self.pos()
+        self.bump()
+        _ := self.expr(header_ctx(ctx))
+        if self.header_colon(keyword):
+            self.closed_on_later_line(keyword)
+            close_at := self.header_close_at
+            close_indent := self.header_close_indent
+            self.header_close_at = NONE
+            self.header_close_indent = ""
+            kind := self.cur.open_suite(false)
+            if kind == INDENTED:
+                _ := self.eat_layout(NEWLINE)
+                _ := self.eat_layout(INDENT)
+                self.match_arms()
+                _ := self.eat_layout(DEDENT)
+            else if kind == SAME_LINE:
+                # A match takes an indented arm list.
+                self.cur.close_inline()
+                self.expected("a line ending after the match header")
+                self.recover_line()
+            else:
+                self.missing_suite(
+                    "expected indented match arms, found a line that is not indented deeper",
+                    close_at,
+                    close_indent,
+                )
+        self.suite_closed = true
+        self.suite_inline = false
+        self.complete(marker, MATCH_EXPR)
+
+    fn match_arms(&mut self) -> void:
+        errored := self.stmt_errored
+        self.suite_items(false, ITEMS_MATCH_ARM)
+        self.stmt_errored = errored
+
+    fn match_arm(&mut self) -> void:
+        marker := self.start()
+        _ := self.pattern(false)
+        if self.at(KW_IF):
+            guard := self.start()
+            self.bump()
+            _ := self.expr(CTX_CLOSED)
+            _ := self.complete(guard, MATCH_GUARD)
+        if self.at(PIPE):
+            self.error(
+                "syntax-error",
+                "match patterns do not use '|'; write a separate arm for each pattern",
+            )
+        if self.expect_token(FAT_ARROW, "'=>'"):
+            body := self.start()
+            kind := self.cur.open_arm()
+            if kind == INDENTED:
+                self.indented_body()
+                self.suite_closed = true
+                self.suite_inline = false
+            else if kind == SAME_LINE:
+                self.simple_statement(CTX_STMT)
+            else:
+                self.error(
+                    "syntax-error",
+                    "expected an indented match arm body, found a line that is not indented deeper",
+                )
+            _ := self.complete(body, BLOCK)
+        else:
+            self.recover_line()
+        _ := self.complete(marker, MATCH_ARM)
+
+    # `fn [!] (params) [-> result] [$ row] : suite`.
+    fn closure(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        if self.at(BANG):
+            self.bump()
+        self.param_list(PARAMS_CLOSURE)
+        if self.eat(ARROW):
+            self.ty_result_plain()
+        if self.at(DOLLAR):
+            _ := self.requirement_clause()
+        if self.expect_token(COLON, "':'"):
+            _ := self.suite(true, CTX_INLINE)
+        self.complete(marker, CLOSURE_EXPR)
+
+    # `$.use(...)`, `$.context(...)`, `$.with(...): suite`, `$.Context[...]`.
+    fn context_expr(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        if !self.expect_token(DOT, "'.'"):
+            return self.complete(marker, CONTEXT_EXPR)
+        word := self.nth_text(0)
+        if !self.at(IDENT):
+            self.expected("a provider-context operation after '$.'")
+            return self.complete(marker, CONTEXT_EXPR)
+        operation := self.pos()
+        self.bump()
+        if word == "use":
+            # At least one key (`context_use`).
+            if self.expect_token(L_PAREN, "'('"):
+                while true:
+                    _ := self.ty_bound_trait(true)
+                    if !self.eat(COMMA) || self.at(R_PAREN):
+                        break
+                _ := self.expect_token(R_PAREN, "')'")
+        else if word == "context" || word == "with":
+            if self.at(L_PAREN):
+                self.context_entries()
+            else:
+                self.expected("'(' after the context operation")
+            if word == "with" && self.expect_token(COLON, "':'"):
+                _ := self.suite(false, CTX_INLINE)
+        else if word == "Context":
+            if self.expect_token(L_BRACKET, "'['"):
+                _ := self.ty_argument()
+                _ := self.expect_token(R_BRACKET, "']'")
+        else:
+            self.error_at(
+                "syntax-error",
+                operation,
+                "unknown provider-context operation '$.$word'; expected 'use', 'context', 'with', or 'Context'",
+            )
+        self.complete(marker, CONTEXT_EXPR)
+
+    fn context_entries(&mut self) -> void:
+        list := self.start()
+        self.bump()
+        while !self.at(R_PAREN) && self.current() != NO_KIND:
+            entry := self.start()
+            if self.key_entry_ahead():
+                _ := self.ty_bound_trait(true)
+                if self.expect_token(EQ, "'='"):
+                    _ := self.expr(CTX_EXPR)
+            else:
+                if self.at(ELLIPSIS):
+                    # grammar.primary.prefix-elsewhere
+                    self.error(
+                        "syntax-error",
+                        "a spread is written after its value: write 'value...'",
+                    )
+                    self.bump()
+                value := self.expr(CTX_CONTINUED)
+                if self.at(ELLIPSIS):
+                    spread := self.precede(value)
+                    self.bump()
+                    _ := self.complete(spread, SPREAD_EXPR)
+                else:
+                    self.error(
+                        "syntax-error",
+                        "a provider entry is 'Key = value' or a spread 'value...'",
+                    )
+            _ := self.complete(entry, CONTEXT_ENTRY)
+            if !self.eat(COMMA):
+                break
+        _ := self.expect_token(R_PAREN, "')'")
+        _ := self.complete(list, ARGUMENT_LIST)
+
+    # `[mut] Name.Name [args] =` ahead: a provider entry with a key.
+    fn key_entry_ahead(&self) -> bool:
+        let index = self.pos()
+        if self.kind_at(index) == KW_MUT:
+            index += 1
+        if !is_name(self.kind_at(index)):
+            return false
+        index += 1
+        while self.kind_at(index) == DOT && is_name(self.kind_at(index + 1)):
+            index += 2
+        if self.kind_at(index) == L_BRACKET:
+            let depth: u32 = 0
+            while index < self.count():
+                kind := self.kind_at(index)
+                if opens(kind):
+                    depth += 1
+                else if closes(kind):
+                    depth -= 1
+                    if depth == 0:
+                        index += 1
+                        break
+                index += 1
+        self.kind_at(index) == EQ
+
+    # `grammar.expr.range.inclusive-needs-end`, reported at the `..=`.
+    fn missing_range_end(&mut self, operator: usize) -> void:
+        self.error_at(
+            "syntax-error",
+            operator,
+            "an inclusive range needs an end bound: write 'a..=b'",
+        )
+
+    fn range_expr(&mut self) -> Done:
+        if self.at(DOT_DOT) || self.at(DOT_DOT_EQ):
+            marker := self.start()
+            operator := self.pos()
+            inclusive := self.at(DOT_DOT_EQ)
+            self.bump()
+            if self.can_begin_operand():
+                _ := self.binary(0)
+            else if inclusive:
+                self.missing_range_end(operator)
+            return self.complete(marker, RANGE_EXPR)
+        lhs := self.binary(0)
+        if self.at(DOT_DOT) || self.at(DOT_DOT_EQ):
+            marker := self.precede(lhs)
+            operator := self.pos()
+            inclusive := self.at(DOT_DOT_EQ)
+            self.bump()
+            if self.can_begin_operand():
+                _ := self.binary(0)
+            else if inclusive:
+                self.missing_range_end(operator)
+            done := self.complete(marker, RANGE_EXPR)
+            if self.at(DOT_DOT) || self.at(DOT_DOT_EQ):
+                # grammar.expr.range.non-assoc
+                self.error(
+                    "syntax-error",
+                    "ranges do not chain: parenthesize a range used as a bound",
+                )
+            return done
+        lhs
+
+    # Binary operators by binding power, as the Rust parser's recursive
+    # precedence climb `binary(min)`, with its frames on an explicit stack:
+    # an operator whose right operand climbs at `power + 1` pushes a frame
+    # and the climb restarts at that minimum; finishing an operand pops it.
+    # Each token is read once, so a chain costs O(links) time and no
+    # native stack. `self.links` composes as the recursion's does.
+    fn binary(&mut self, min_power: u8) -> Done:
+        let mut frames: List[BinaryFrame] = []
+        let min = min_power
+        let outer: u32 = 0
+        let links: u32 = 0
+        let lhs = Done { start: 0, kind: ERROR_NODE }
+        let state = CLIMB_ENTER
+        while true:
+            if state == CLIMB_ENTER:
+                outer = self.links
+                self.links = 0
+                first := self.pos()
+                lhs = self.unary()
+                self.foreign_cast(first, lhs.kind)
+                links = self.links
+                state = CLIMB_LOOP
+            else if state == CLIMB_LOOP:
+                let (power, kind) = infix(self.current())
+                if power == 0 || power < min:
+                    self.links = if outer > links: outer else: links
+                    state = CLIMB_RETURN
+                    continue
+                operator := self.pos()
+                marker := self.precede(lhs)
+                self.bump()
+                frames.push(BinaryFrame { min, outer, links, marker, kind, operator })
+                min = power + 1
+                state = CLIMB_ENTER
+            else:
+                if frames.len() == 0:
+                    return lhs
+                frame := frames[frames.len() - 1]
+                _ := frames.pop()
+                min = frame.min
+                outer = frame.outer
+                links = frame.links
+                lhs = self.complete(frame.marker, frame.kind)
+                links = (if links > self.links: links else: self.links) + 1
+                match self.chain_too_long(lhs, links, frame.operator):
+                    .Some(error) =>
+                        self.links = if outer > links: outer else: links
+                        lhs = error
+                        continue
+                    .None => pass
+                if frame.kind == COMPARISON_EXPR && infix(self.current())._1 == COMPARISON_EXPR:
+                    # grammar.expr.no-comparison-chain
+                    at := self.pos()
+                    self.error_at("comparison-chaining", at, "comparisons do not chain")
+                state = CLIMB_LOOP
+        lhs
+
+    # Diagnose `as` after the whole unary operand. Only a clearly bounded
+    # postfix or grouped operand receives an edit.
+    fn foreign_cast(&mut self, first: usize, operand: u16) -> void:
+        if !self.at_word("as") || self.nth_line_first(0):
+            return
+        error := self.errors.len()
+        self.error(
+            "syntax-error",
+            "write a numeric cast as `T(value)`; for a collection, annotate the binding",
+        )
+        after := self.nth(2)
+        bounded := (
+            after == NO_KIND
+            || self.nth_line_first(2)
+            || after == R_PAREN
+            || after == R_BRACKET
+            || after == R_BRACE
+            || after == COMMA
+        )
+        target := self.nth_text(1)
+        if (
+            (is_postfix(operand) || operand == LITERAL_EXPR || operand == PAREN_EXPR)
+            && bounded
+            && !self.nth_line_first(1)
+            && is_numeric_type(target)
+        ):
+            let (lo, _) = self.token_span(first)
+            end := self.end_of(self.pos() - 1)
+            let (_, type_end) = self.token_span(self.pos() + 1)
+            self.fix_error(
+                error,
+                "write the numeric conversion as a call",
+                [Edit { lo, hi: lo, text: "$target(" }, Edit { lo: end, hi: type_end, text: ")" }],
+            )
+
+    # A prefix expression and its `**` tail, without recursion, as the
+    # Rust parser's `unary`: each prefix operator, `*` and `**` is one
+    # link of `grammar.limit.chain`, and the frames a recursive descent
+    # would hold are entries of `frames`.
+    fn unary(&mut self) -> Done:
+        outer := self.links
+        self.links = 0
+        let mut frames: List[UnaryFrame] = []
+        # The operator frames on `frames`: links above the next operand.
+        let above: u32 = 0
+        while true:
+            let tail = true
+            let done = Done { start: 0, kind: ERROR_NODE }
+            while true:
+                deref := self.at(STAR)
+                if deref && self.nth(1) == KW_MUT:
+                    error := self.errors.len()
+                    self.error(
+                        "syntax-error",
+                        "construct a writable reference with `&mut value`; `*mut T` is a type",
+                    )
+                    let (lo, hi) = self.token_span(self.pos())
+                    self.fix_error(
+                        error,
+                        "construct the writable reference",
+                        [Edit { lo, hi, text: "&" }],
+                    )
+                kind := self.current()
+                prefix := (
+                    kind == PLUS
+                    || kind == MINUS
+                    || kind == BANG
+                    || kind == TILDE
+                    || kind == AMP
+                )
+                if !deref && !prefix:
+                    if tail:
+                        frames.push(
+                            UnaryFrame { tag: FRAME_POWER_TAIL, marker: 0, kind: 0, left: 0 },
+                        )
+                    done = self.chain_operand(above)
+                    break
+                match self.prefix_too_long(above):
+                    .Some(error) =>
+                        done = error
+                        break
+                    .None => pass
+                marker := self.start()
+                if deref:
+                    # The first `*` of a run takes the `**` after the whole
+                    # run; the `*`s inside it, and their operand, take none.
+                    if tail:
+                        frames.push(
+                            UnaryFrame { tag: FRAME_POWER_TAIL, marker: 0, kind: 0, left: 0 },
+                        )
+                        tail = false
+                    self.bump()
+                    frames.push(UnaryFrame { tag: FRAME_DEREF, marker, kind: DEREF_EXPR, left: 0 })
+                else:
+                    let node = UNARY_EXPR
+                    if self.at(AMP):
+                        # ref.expr.make
+                        self.bump()
+                        _ := self.eat(KW_MUT)
+                        node = REF_EXPR
+                    else:
+                        self.bump()
+                    frames.push(UnaryFrame { tag: FRAME_PREFIX, marker, kind: node, left: 0 })
+                    # A prefix operator's operand is a whole `unary`.
+                    tail = true
+                above += 1
+            # Unwind: complete each frame around the operand, bottom-up.
+            let links = self.links
+            let restart = false
+            while frames.len() > 0:
+                frame := frames[frames.len() - 1]
+                _ := frames.pop()
+                if frame.tag == FRAME_PREFIX || frame.tag == FRAME_DEREF:
+                    above -= 1
+                    done = self.complete(frame.marker, frame.kind)
+                    links += 1
+                else if frame.tag == FRAME_POWER:
+                    above -= 1
+                    done = self.complete(frame.marker, POWER_EXPR)
+                    links = (if links > frame.left: links else: frame.left) + 1
+                else:
+                    if !self.at(STAR_STAR):
+                        continue
+                    # The left operand sits below this `**` too.
+                    match self.power_too_long(done, above + 1 + links):
+                        .Some(error) =>
+                            done = error
+                            links = 0
+                            continue
+                        .None => pass
+                    marker := self.precede(done)
+                    self.bump()
+                    frames.push(
+                        UnaryFrame { tag: FRAME_POWER, marker, kind: POWER_EXPR, left: links },
+                    )
+                    above += 1
+                    self.links = 0
+                    restart = true
+                    break
+            if restart:
+                continue
+            self.links = if outer > links: outer else: links
+            return done
+        Done { start: 0, kind: ERROR_NODE }
+
+    # The operand of a prefix chain, `above` links below its top: a
+    # postfix expression, whose own links add to those above it.
+    fn chain_operand(&mut self, above: u32) -> Done:
+        at := self.pos()
+        self.links = 0
+        done := self.postfix()
+        if above + self.links > MAX_CHAIN_LINKS:
+            self.chain_past_limit(at)
+        done
+
+    # A prefix operator or `*` under `above` links, past
+    # `grammar.limit.chain`: reports it and skips the rest into an error
+    # node.
+    fn prefix_too_long(&mut self, above: u32) -> Done?:
+        if above < MAX_CHAIN_LINKS:
+            return .None
+        at := self.pos()
+        self.chain_past_limit(at)
+        marker := self.start()
+        self.skip_balanced()
+        self.links = 0
+        .Some(self.complete(marker, ERROR_NODE))
+
+    # A `**` whose left operand `done` would lie `links` links deep under
+    # it: past `grammar.limit.chain`, reports the `**` and skips it.
+    fn power_too_long(&mut self, done: Done, links: u32) -> Done?:
+        if links <= MAX_CHAIN_LINKS:
+            return .None
+        at := self.pos()
+        self.chain_past_limit(at)
+        marker := self.precede(done)
+        self.skip_balanced()
+        .Some(self.complete(marker, ERROR_NODE))
+
+    fn postfix(&mut self) -> Done:
+        first := self.pos()
+        start := if first < self.count(): usize(self.start_of(first)) else: 0
+        let callee_end = start
+        let callee_bang = start
+        let type_arguments_start = start
+        outer := self.links
+        self.links = 0
+        let lhs = self.primary()
+        let links = self.links
+        while true:
+            kind := self.current()
+            if kind == NO_KIND:
+                break
+            same_line := !self.nth_line_first(0)
+            link := self.pos()
+            callee := lhs.kind
+            if kind == DOT:
+                next := self.nth(1)
+                dangling := (
+                    next == NO_KIND
+                    || next == R_PAREN
+                    || next == R_BRACKET
+                    || next == R_BRACE
+                    || next == COMMA
+                    || (self.nth_line_first(1) && self.cur.line_ends_after())
+                )
+                if dangling:
+                    # cli.lsp.documents: a member name missing at the end of
+                    # a logical line or before a closer.
+                    at := self.pos() + 1
+                    errored := self.item_errored
+                    self.expected_name_at("a member name after '.'", at)
+                    self.item_errored = errored
+                    self.item_whole = true
+                    self.bump()
+                else if is_name(next):
+                    marker := self.precede(lhs)
+                    self.bump()
+                    self.bump()
+                    lhs = self.complete(marker, FIELD_EXPR)
+                else if (next == STRING || next == STR_HEAD) && self.prefixed_string(1):
+                    # grammar.primary.prefix-after-dot
+                    at := self.pos() + 1
+                    self.error_at(
+                        "qualified-string-prefix",
+                        at,
+                        "a string prefix is a bare name in scope: write 'tag\"...\"' without the qualifier",
+                    )
+                    marker := self.precede(lhs)
+                    self.bump()
+                    _ := self.primary()
+                    lhs = self.complete(marker, FIELD_EXPR)
+                else:
+                    # grammar.expr.no-numeric-member, lex.raw.*
+                    at := self.pos() + 1
+                    error := self.errors.len()
+                    self.expected_name_at("a member name after '.'", at)
+                    if self.nth(1) == NUMBER && self.all_digits(at):
+                        let (lo, _) = self.token_span(at)
+                        self.fix_error(
+                            error,
+                            "prefix the tuple index with `_`",
+                            [Edit { lo, hi: lo, text: "_" }],
+                        )
+                    marker := self.precede(lhs)
+                    self.bump()
+                    member := self.current()
+                    if member != NO_KIND && (member == NUMBER || is_keyword(member)):
+                        self.bump()
+                    lhs = self.complete(marker, FIELD_EXPR)
+            else if kind == L_PAREN && same_line:
+                callee_end = usize(self.start_of(self.pos()))
+                callee_bang = if lhs.kind == TYPE_ARGS_EXPR: type_arguments_start else: callee_end
+                marker := self.precede(lhs)
+                self.arguments()
+                lhs = self.complete(marker, CALL_EXPR)
+            else if kind == L_BRACKET && same_line:
+                marker := self.precede(lhs)
+                self.bump()
+                _ := self.expr(CTX_EXPR)
+                _ := self.expect_token(R_BRACKET, "']'")
+                lhs = self.complete(marker, INDEX_EXPR)
+            else if kind == QUESTION && same_line:
+                marker := self.precede(lhs)
+                self.bump()
+                lhs = self.complete(marker, TRY_EXPR)
+            else if (
+                kind == BANG
+                && same_line
+                && self.nth_glued(0)
+                && self.nth_glued(1)
+                && (self.nth(1) == L_PAREN || self.nth(1) == COLON_COLON)
+            ):
+                if lhs.kind == TYPE_ARGS_EXPR:
+                    # grammar.primary.method-reference.no-bang
+                    self.error(
+                        "syntax-error",
+                        "a bang call puts '!' before the type arguments: write 'name!::[T](...)'",
+                    )
+                marker := self.precede(lhs)
+                self.bump()
+                lhs = self.complete(marker, SUSPEND_EXPR)
+            else if kind == BANG && same_line && self.nth_glued(0) && lhs.kind == CALL_EXPR:
+                prefix := self.text.slice(start, callee_bang).trim_end()
+                suffix := self.text.slice(callee_bang, callee_end).trim_end()
+                already_bang := prefix.ends_with("!")
+                message := if already_bang:
+                    "a bang call already puts '!' before the arguments; delete the trailing '!'"
+                else:
+                    "a bang call puts '!' before the arguments: write '$prefix!$suffix(...)'"
+                error := self.errors.len()
+                self.error("syntax-error", message)
+                let (lo, hi) = self.token_span(self.pos())
+                if already_bang:
+                    self.fix_error(error, "delete the trailing `!`", [Edit { lo, hi, text: "" }])
+                else:
+                    before := u32(callee_bang)
+                    self.fix_error(
+                        error,
+                        "move `!` before the call arguments",
+                        [Edit { lo: before, hi: before, text: "!" }, Edit { lo, hi, text: "" }],
+                    )
+                break
+            else if kind == COLON_COLON && same_line:
+                qualifier := (
+                    lhs.kind == NAME_EXPR
+                    || lhs.kind == FIELD_EXPR
+                    || lhs.kind == PATH_EXPR
+                    || lhs.kind == TYPE_ARGS_EXPR
+                    || lhs.kind == SUSPEND_EXPR
+                )
+                if !qualifier:
+                    # grammar.expr.type-arguments.unmarked
+                    self.error(
+                        "syntax-error",
+                        "'::' follows a name or a path, not another expression",
+                    )
+                marker := self.precede(lhs)
+                qualifier_start := usize(self.start_of(self.pos()))
+                self.bump()
+                if self.at(L_BRACKET):
+                    type_arguments_start = qualifier_start
+                    self.function_type_arguments()
+                    lhs = self.complete(marker, TYPE_ARGS_EXPR)
+                else:
+                    _ := self.expect_name("an associated function name")
+                    lhs = self.complete(marker, PATH_EXPR)
+            else if kind == L_BRACE && same_line:
+                if !(lhs.kind == NAME_EXPR || lhs.kind == FIELD_EXPR || lhs.kind == TYPE_ARGS_EXPR):
+                    if lhs.kind == INDEX_EXPR:
+                        # grammar.expr.type-arguments.unmarked
+                        self.error(
+                            "syntax-error",
+                            "type arguments in an expression follow '::', as in 'Box::[i32] { ... }'",
+                        )
+                    else:
+                        break
+                marker := self.precede(lhs)
+                self.data_body()
+                lhs = self.complete(marker, DATA_EXPR)
+            else:
+                break
+            # A call of a member, a path, a type-argument list or a `!` is
+            # one link with its name, so a link is at most two levels.
+            continues := (
+                lhs.kind == CALL_EXPR
+                && (
+                    callee == FIELD_EXPR
+                    || callee == PATH_EXPR
+                    || callee == SUSPEND_EXPR
+                    || callee == TYPE_ARGS_EXPR
+                )
+            )
+            links = (if links > self.links: links else: self.links) + (if continues: 0 else: 1)
+            match self.chain_too_long(lhs, links, link):
+                .Some(error) =>
+                    self.links = if outer > links: outer else: links
+                    return error
+                .None => pass
+        self.links = if outer > links: outer else: links
+        lhs
+
+    # Whether token `at` is all ASCII digits.
+    fn all_digits(&self, at: usize) -> bool:
+        for k in usize(self.start_of(at))..usize(self.end_of(at)):
+            if !is_digit(self.cur.src[k]):
+                return false
+        true
+
+    # `::[ type | _, ... ]`.
+    fn function_type_arguments(&mut self) -> void:
+        marker := self.start()
+        self.bump()
+        while !self.at(R_BRACKET) && self.current() != NO_KIND:
+            if self.at(PLACEHOLDER):
+                _ := self.token_node(INFER_TYPE)
+            else if is_name(self.current()) && self.nth(1) == EQ:
+                # grammar.generic.binding.trait-type-only
+                self.error(
+                    "syntax-error",
+                    "a type-argument list in an expression takes no 'Name = type' binding",
+                )
+                binding := self.start()
+                self.bump()
+                self.bump()
+                _ := self.ty()
+                _ := self.complete(binding, ASSOCIATED_TYPE_BINDING)
+            else:
+                before := self.infer_types
+                self.infer_types = true
+                _ := self.ty_argument()
+                self.infer_types = before
+            if !self.eat(COMMA):
+                break
+        _ := self.expect_token(R_BRACKET, "']'")
+        _ := self.complete(marker, TYPE_ARGUMENT_LIST)
+
+    # `( positional, ..., name = value, ... )`.
+    fn arguments(&mut self) -> void:
+        marker := self.start()
+        self.bump()
+        let named = false
+        while !self.at(R_PAREN) && self.current() != NO_KIND:
+            if is_name(self.current()) && self.nth(1) == EQ:
+                named = true
+                argument := self.start()
+                self.bump()
+                self.bump()
+                _ := self.expr(CTX_EXPR)
+                _ := self.complete(argument, NAMED_ARGUMENT)
+            else:
+                if named:
+                    # grammar.call.positional-first
+                    at := self.pos()
+                    self.error_at(
+                        "argument-order",
+                        at,
+                        "positional arguments must precede named arguments",
+                    )
+                argument := self.start()
+                _ := self.element(CTX_EXPR)
+                _ := self.complete(argument, ARGUMENT)
+            if !self.list_sep(R_PAREN, true, true):
+                break
+        _ := self.expect_token(R_PAREN, "')'")
+        _ := self.complete(marker, ARGUMENT_LIST)
+
+    # An element that may end in a suffix spread `...`.
+    fn element(&mut self, ctx: u8) -> Done:
+        if self.at(ELLIPSIS):
+            let (lo, hi) = self.token_span(self.pos())
+            error := self.errors.len()
+            self.error("syntax-error", "a spread is written after its value: write 'value...'")
+            reported := self.errors.len() == error + 1
+            self.bump()
+            operand := self.pos()
+            value := self.expr(ctx)
+            # A single name needs no guessed boundary.
+            if (
+                reported
+                && self.errors.len() == error + 1
+                && value.kind == NAME_EXPR
+                && self.pos() == operand + 1
+                && (self.at(COMMA) || self.at(R_PAREN) || self.at(R_BRACKET))
+            ):
+                let (_, end) = self.token_span(self.pos() - 1)
+                self.fix_error(
+                    error,
+                    "move the spread after its value",
+                    [Edit { lo, hi, text: "" }, Edit { lo: end, hi: end, text: "..." }],
+                )
+            return value
+        value := self.expr(ctx)
+        if self.at(ELLIPSIS):
+            spread := self.precede(value)
+            self.bump()
+            return self.complete(spread, SPREAD_EXPR)
+        value
+
+    # The end of a list element: a `,`, or else, unless at `close`, the
+    # missing-separator error (`colon`: a trailing block gets its own), a
+    # skip to the list end and, with `retry`, a `,` found there. False
+    # stops the list loop.
+    fn list_sep(&mut self, close: u8, retry: bool, colon: bool) -> bool:
+        if self.eat(COMMA):
+            return true
+        # grammar.recovery.unclosed: the list closes where an unclosed
+        # delimiter's scope ends.
+        if !self.at(close) && !self.at_unclosed_end():
+            closer := if close == R_PAREN: ")" else if close == R_BRACKET: "]" else: "}"
+            if colon:
+                self.list_error(closer)
+            else:
+                self.expected("',' or '$closer'")
+            self.skip_to_list_end(close)
+            return retry && self.eat(COMMA)
+        false
+
+    fn list_error(&mut self, closer: string) -> void:
+        if self.at(COLON):
+            # grammar.call.trailing-block.not-header: inside brackets.
+            at := self.pos()
+            self.error_at(
+                "trailing-block-position",
+                at,
+                "a trailing callback block is not valid inside brackets",
+            )
+        else:
+            self.expected("',' or '$closer'")
+
+    fn primary(&mut self) -> Done:
+        kind := self.current()
+        if kind != NO_KIND && self.bound_keywords.contains(&kind):
+            return self.token_node(NAME_EXPR)
+        if kind == NUMBER || kind == CHAR || kind == KW_TRUE || kind == KW_FALSE || kind == KW_PASS:
+            return self.token_node(LITERAL_EXPR)
+        if kind == STRING:
+            return self.token_node(STRING_EXPR)
+        if kind == STR_HEAD:
+            return self.interpolated_string()
+        if is_name(kind) || kind == KW_SELF_VALUE || kind == KW_SELF_TYPE:
+            return self.token_node(NAME_EXPR)
+        if kind == PLACEHOLDER:
+            return self.token_node(PLACEHOLDER_EXPR)
+        if kind == DOT:
+            marker := self.start()
+            if self.nth(1) == NUMBER && self.nth_glued(1):
+                # lex.float.no-bare-point
+                at := self.pos()
+                lo := self.token_span(at)._0
+                self.error_fixed(
+                    "invalid-token",
+                    at,
+                    "a number needs a digit before '.': write '0.5'",
+                    "write `0` before the `.`",
+                    [Edit { lo, hi: lo, text: "0" }],
+                )
+                self.bump()
+                self.bump()
+                return self.complete(marker, ERROR_NODE)
+            self.bump()
+            _ := self.expect_name("an enum variant name after '.'")
+            return self.complete(marker, VARIANT_EXPR)
+        if kind == L_PAREN:
+            return self.paren()
+        if kind == L_BRACKET:
+            return self.list()
+        if kind == L_BRACE:
+            return self.map()
+        if kind == DOLLAR:
+            return self.context_expr()
+        if kind == KW_IF || kind == KW_FOR || kind == KW_WHILE || kind == KW_MATCH || kind == KW_FN:
+            # A suite expression as an operand needs parentheses.
+            self.error(
+                "syntax-error",
+                "a '${self.nth_text(0)}' expression used as an operand needs parentheses",
+            )
+            if self.suite_start():
+                return self.suite_expr(CTX_CLOSED)
+            marker := self.start()
+            self.bump()
+            return self.complete(marker, ERROR_NODE)
+        marker := self.start()
+        line := self.continued_line()
+        if self.at_layout(NEWLINE):
+            self.error(
+                "syntax-error",
+                "a continued expression needs parentheses around the whole expression",
+            )
+        else if line != 0:
+            self.error(
+                "syntax-error",
+                "a line cannot begin with '${self.nth_text(0)}': to continue the expression of line $line, put parentheses around the whole expression",
+            )
+        else if self.at(PIPE) || self.at(OR_OR):
+            self.foreign_closure()
+        else:
+            self.expected("an expression")
+        next := self.current()
+        if (
+            next != NO_KIND
+            && !closes(next)
+            && next != COMMA
+            && next != COLON
+            && next != STR_MID
+            && next != FAT_ARROW
+        ):
+            self.bump()
+        self.complete(marker, ERROR_NODE)
+
+    # The 1-based line a binary operator at the start of this line would
+    # continue, or 0: the current token begins its line, is an operator no
+    # expression starts with, and the token before it ends an operand.
+    fn continued_line(&self) -> usize:
+        at := self.pos()
+        if at == 0 || !self.nth_line_first(0):
+            return 0
+        kind := self.kind_at(at)
+        binary_only := (
+            kind == OR_OR
+            || kind == AND_AND
+            || kind == PIPE_GT
+            || kind == PIPE
+            || kind == EQ_EQ
+            || kind == NOT_EQ
+            || kind == LT
+            || kind == LT_EQ
+            || kind == GT
+            || kind == GT_EQ
+            || kind == SLASH
+            || kind == PERCENT
+            || kind == STAR_STAR
+            || kind == CARET
+            || kind == SHL
+            || kind == SHR
+        )
+        previous := self.kind_at(at - 1)
+        ends_operand := (
+            is_name(previous)
+            || previous == NUMBER
+            || previous == STRING
+            || previous == STR_TAIL
+            || previous == CHAR
+            || previous == R_PAREN
+            || previous == R_BRACKET
+            || previous == R_BRACE
+            || previous == QUESTION
+            || previous == KW_TRUE
+            || previous == KW_FALSE
+            || previous == KW_SELF_VALUE
+            || previous == KW_SELF_TYPE
+        )
+        if binary_only && ends_operand: self.line_of(self.start_of(at - 1)) + 1 else: 0
+
+    # Bare closure parameter lists: scan only that prefix, once for a
+    # newly emitted diagnostic.
+    fn foreign_closure(&mut self) -> void:
+        error := self.errors.len()
+        self.error("syntax-error", "write a closure as `fn(x): expression` or `fn(): expression`")
+        if self.errors.len() == error:
+            return
+        first := self.pos()
+        let (lo, hi) = self.token_span(first)
+        if self.at(OR_OR):
+            self.fix_error(error, "write the closure with `fn`", [Edit { lo, hi, text: "fn():" }])
+            return
+        let at = first + 1
+        while true:
+            if self.nth_line_first(at - first):
+                return
+            if self.kind_at(at) == PIPE:
+                let (end, after) = self.token_span(at)
+                self.fix_error(
+                    error,
+                    "write the closure with `fn`",
+                    [Edit { lo, hi, text: "fn(" }, Edit { lo: end, hi: after, text: "):" }],
+                )
+                return
+            if !is_name(self.kind_at(at)):
+                return
+            at += 1
+            if self.kind_at(at) == COMMA:
+                at += 1
+            else if self.kind_at(at) != PIPE:
+                return
+
+    fn interpolated_string(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        while true:
+            part := self.start()
+            let inline_if = false
+            if self.at(KW_IF):
+                end := self.inline_if_spec()
+                if end != usize::max_value():
+                    self.inline_if_needs_parentheses(end)
+                    inline_if = true
+            if !inline_if && !self.at(STR_MID) && !self.at(STR_TAIL):
+                _ := self.expr(CTX_EXPR)
+            if self.at(FORMAT_SPEC):
+                self.format_spec()
+            if !(self.at(STR_MID) || self.at(STR_TAIL)):
+                self.expected("the end of an interpolation expression")
+                self.skip_balanced()
+            _ := self.complete(part, INTERPOLATION)
+            if self.eat(STR_MID):
+                continue
+            _ := self.eat(STR_TAIL)
+            break
+        self.complete(marker, STRING_EXPR)
+
+    # The spec token after an interpolated value, checked against its
+    # grammar (`lex.interp.spec`); an error spans from the first byte the
+    # grammar rejects to the spec's end.
+    fn format_spec(&mut self) -> void:
+        at := self.pos()
+        let (lo, hi) = self.token_span(at)
+        match format_spec_error(&self.cur.src, &self.text, usize(lo) + 1, usize(hi)):
+            .Some((offset, message)) =>
+                # A spec the lexer left unterminated was reported there.
+                if !self.lexed_covers(lo):
+                    start := lo + 1 + u32(offset)
+                    self.item_errored = true
+                    self.push_error(
+                        diag("invalid-format-spec", if start < hi: start else: hi, hi, message)
+                    )
+            .None => pass
+        self.bump()
+
+    # The index of the token ending an interpolation that starts with `if`
+    # and holds a spec at its own level, or the greatest `usize` for none
+    # (`lex.interp.spec.inline-if`).
+    fn inline_if_spec(&self) -> usize:
+        let depth: u32 = 0
+        let spec = false
+        for at in self.pos()..self.count():
+            kind := self.kind_at(at)
+            if kind == STR_HEAD:
+                depth += 1
+            else if depth == 0 && (kind == STR_MID || kind == STR_TAIL):
+                return if spec: at else: usize::max_value()
+            else if kind == STR_TAIL:
+                depth -= 1
+            else if depth == 0 && kind == FORMAT_SPEC:
+                spec = true
+        usize::max_value()
+
+    # Skips an inline `if` whose `:` started a spec, with the fix-it that
+    # wraps it in parentheses.
+    fn inline_if_needs_parentheses(&mut self, end: usize) -> void:
+        at := self.pos()
+        let (lo, _) = self.token_span(at)
+        let (close, _) = self.token_span(end)
+        self.error_fixed(
+            "invalid-format-spec",
+            at,
+            "an inline 'if' inside '\${...}' needs parentheses: its ':' starts a format spec",
+            "wrap the 'if' in parentheses",
+            [Edit { lo, hi: lo, text: "(" }, Edit { lo: close, hi: close, text: ")" }],
+        )
+        marker := self.start()
+        while self.pos() < end && self.current() != NO_KIND:
+            self.bump()
+        _ := self.complete(marker, ERROR_NODE)
+
+    # `()`, `(e)`, `(e, ...)`, with a spread last.
+    fn paren(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        if self.eat(R_PAREN):
+            return self.complete(marker, TUPLE_EXPR)
+        let count: usize = 0
+        let comma = false
+        let spread_seen = false
+        while !self.at(R_PAREN) && self.current() != NO_KIND:
+            if spread_seen:
+                # grammar.primary.tuple-spread
+                self.error("syntax-error", "a spread must be the last element of a tuple")
+            element := self.element(CTX_EXPR)
+            if element.kind == SPREAD_EXPR:
+                spread_seen = true
+            count += 1
+            if !self.eat(COMMA):
+                if !self.at(R_PAREN):
+                    self.list_error(")")
+                    self.skip_to_list_end(R_PAREN)
+                    if self.eat(COMMA):
+                        comma = true
+                        continue
+                break
+            comma = true
+        if spread_seen && !comma:
+            at := self.pos()
+            lo := self.token_span(at)._0
+            edits := if self.at(R_PAREN): [Edit { lo, hi: lo, text: "," }] else: []
+            self.error_fixed(
+                "syntax-error",
+                at,
+                "a lone spread in a tuple keeps its trailing comma: write '(xs...,)'",
+                "add the trailing comma",
+                edits,
+            )
+        _ := self.expect_token(R_PAREN, "')'")
+        self.complete(marker, if count == 1 && !comma: PAREN_EXPR else: TUPLE_EXPR)
+
+    fn list(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        if self.at(COLON) && self.nth(1) == R_BRACKET:
+            error := self.errors.len()
+            self.error("syntax-error", "write an empty map as `{}`")
+            let (lo, _) = self.token_span(self.pos() - 1)
+            let (_, hi) = self.token_span(self.pos() + 1)
+            self.fix_error(error, "use the empty map literal", [Edit { lo, hi, text: "{}" }])
+        if self.at(KW_FOR) && self.comprehension_ahead():
+            self.comprehension_clauses()
+            if self.expect_token(FAT_ARROW, "'=>'"):
+                _ := self.expr(CTX_EXPR)
+            _ := self.expect_token(R_BRACKET, "']'")
+            return self.complete(marker, COMPREHENSION_EXPR)
+        while !self.at(R_BRACKET) && self.current() != NO_KIND:
+            _ := self.element(CTX_EXPR)
+            if !self.list_sep(R_BRACKET, true, true):
+                break
+        _ := self.expect_token(R_BRACKET, "']'")
+        self.complete(marker, LIST_EXPR)
+
+    fn map(&mut self) -> Done:
+        marker := self.start()
+        self.bump()
+        if self.at(COLON) && self.nth(1) == R_BRACE:
+            error := self.errors.len()
+            let (lo, hi) = self.token_span(self.pos())
+            self.expected("an expression")
+            self.fix_error(
+                error,
+                "remove the colon from the empty map",
+                [Edit { lo, hi, text: "" }],
+            )
+        if self.at(KW_FOR):
+            self.comprehension_clauses()
+            if self.expect_token(FAT_ARROW, "'=>'"):
+                entry := self.start()
+                _ := self.expr(CTX_CONTINUED)
+                if self.expect_token(COLON, "':'"):
+                    _ := self.expr(CTX_EXPR)
+                _ := self.complete(entry, MAP_ENTRY)
+            _ := self.expect_token(R_BRACE, "'}'")
+            return self.complete(marker, COMPREHENSION_EXPR)
+        while !self.at(R_BRACE) && self.current() != NO_KIND:
+            entry := self.start()
+            _ := self.expr(CTX_CONTINUED)
+            if self.expect_token(COLON, "':'"):
+                _ := self.expr(CTX_EXPR)
+            _ := self.complete(entry, MAP_ENTRY)
+            if !self.list_sep(R_BRACE, true, false):
+                break
+        _ := self.expect_token(R_BRACE, "'}'")
+        self.complete(marker, MAP_EXPR)
+
+    # After `[for`: a `=>` before any `:` at this depth makes a
+    # comprehension; a `:` makes a `for` loop element.
+    fn comprehension_ahead(&self) -> bool:
+        let depth: u32 = 0
+        for at in self.pos()..self.count():
+            kind := self.kind_at(at)
+            if kind == FAT_ARROW && depth == 0:
+                return true
+            if kind == COLON && depth == 0:
+                return false
+            if opens(kind):
+                depth += 1
+            else if closes(kind):
+                if depth == 0:
+                    return true
+                depth -= 1
+        true
+
+    fn comprehension_clauses(&mut self) -> void:
+        while true:
+            if self.at(KW_FOR):
+                clause := self.start()
+                self.bump()
+                _ := self.pattern(false)
+                if self.expect_token(KW_IN, "'in'"):
+                    _ := self.expr(CTX_CONTINUED)
+                _ := self.complete(clause, COMPREHENSION_FOR)
+            else if self.at(KW_IF):
+                clause := self.start()
+                self.bump()
+                _ := self.expr(CTX_CONTINUED)
+                _ := self.complete(clause, COMPREHENSION_IF)
+            else:
+                break
+
+    # `{ ...base, field: value, shorthand }` after a type name.
+    fn data_body(&mut self) -> void:
+        self.bump()
+        let first = true
+        while !self.at(R_BRACE) && self.current() != NO_KIND:
+            if self.at(ELLIPSIS):
+                if !first:
+                    # grammar: the copy-update spread comes first.
+                    self.error(
+                        "syntax-error",
+                        "the copy-update spread '...base' comes first in a struct expression",
+                    )
+                spread := self.start()
+                self.bump()
+                _ := self.expr(CTX_EXPR)
+                _ := self.complete(spread, SPREAD_EXPR)
+            else:
+                field := self.start()
+                _ := self.expect_name("a struct field name")
+                if self.eat(COLON):
+                    _ := self.expr(CTX_EXPR)
+                _ := self.complete(field, DATA_FIELD_INIT)
+            first = false
+            if !self.list_sep(R_BRACE, true, false):
+                break
+        _ := self.expect_token(R_BRACE, "'}'")
+
+tests:
+    it("climbs binary operators by binding power"):
+        parsed := parse("x := 1 + 2 * 3 - 4\n".to_utf8())
+        assert_equal(parsed.diagnostics.len(), 0)
+        tree := parsed.tree.kind.clone()
+        # The `-` takes `1 + 2 * 3` as its left operand.
+        let at: usize = 0
+        while tree[at] != ADDITIVE_EXPR:
+            at += 1
+        assert_equal(tree[at + 1], ADDITIVE_EXPR)
+        assert_equal(tree[at + 3], MULTIPLICATIVE_EXPR)
+
+    it("reports a comparison chain once"):
+        parsed := parse("x := a < b < c\n".to_utf8())
+        assert_equal(parsed.diagnostics.len(), 1)
+        assert_equal(parsed.diagnostics[0].code, "comparison-chaining")
+
+    it("parses a long operator chain with no native recursion"):
+        text := "x := 1" + " + 1 ** -2".repeat(3000) + "\n"
+        parsed := parse(text.to_utf8())
+        assert_equal(parsed.diagnostics.len(), 0)
+        assert(parsed.tree.len() > 9000)
+
+    it("stops a chain past the link limit"):
+        text := "x := 1" + " + 1".repeat(10001) + "\n"
+        parsed := parse(text.to_utf8())
+        assert_equal(parsed.diagnostics[0].code, "nesting-too-deep")
