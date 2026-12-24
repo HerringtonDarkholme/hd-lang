@@ -51,10 +51,12 @@
 //! one thread). The resolve stage's inputs cost one interface-only build
 //! per batch of 64 corpus files over one store and one `Reuse`, so each
 //! std unit is built once (about 6 s for the 14,892 inputs). Records are
-//! compared as they are parsed, with no per-file process.
+//! compared as the stage prints them, so the harness holds one record at
+//! a time.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -508,113 +510,111 @@ fn run_stage(
             .iter()
             .map(|(_, path)| path.to_string_lossy().into_owned()),
     );
-    let started = Instant::now();
-    let stdout = run(&image, stage, &args);
-    let ran = started.elapsed();
     let mut counts: BTreeMap<&str, Counts> = stage
         .views
         .iter()
         .map(|v| (*v, Counts::default()))
         .collect();
     let mut failures = Vec::new();
-    let mut records = Records {
-        bytes: &stdout,
-        at: 0,
-    };
-    for (at, (file, path)) in inputs.iter().enumerate() {
-        let bytes = std::fs::read(path).expect("a stage input");
-        // A check input is this run's own (the unifier recordings make
-        // the set about 150 MB): read once, it goes, so the disk a run
-        // leaves stays flat.
-        if stage.input == Input::Interfaces {
-            std::fs::remove_file(path).expect("remove a check input");
-        }
-        let text = match stage.input {
-            Input::Source => String::from_utf8(bytes.clone()).ok(),
-            Input::Interfaces | Input::Programs => None,
-        };
-        for view in stage.views {
-            let (name, status, hd_text) = records
-                .next()
-                .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
-            assert_eq!(name, *view, "{}: record order at {file}", stage.name);
-            let count = counts.get_mut(view).expect("a stage view");
-            match status {
-                "todo" => {
-                    count.todo += 1;
-                    continue;
-                }
-                "ok" => {}
-                other => panic!(
-                    "{}: {file}: status `{other}`: {}",
-                    stage.name,
-                    lossy(hd_text)
-                ),
-            }
-            let started = Instant::now();
-            let rust = match stage.input {
-                Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
-                Input::Interfaces => Some(check_view(view, &bytes)),
-                Input::Programs => program_views.get(at).cloned(),
+    let started = Instant::now();
+    run(&image, stage, &args, &mut |output| {
+        let mut records = Records(output);
+        for (at, (file, path)) in inputs.iter().enumerate() {
+            let bytes = std::fs::read(path).expect("a stage input");
+            let text = match stage.input {
+                Input::Source => String::from_utf8(bytes.clone()).ok(),
+                Input::Interfaces | Input::Programs => None,
             };
-            // The Rust tables must read back to the bytes they were read
-            // from, or both stages could agree on a lossy round trip.
-            if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
-                t.lines()
-                    .find(|l| l.starts_with("reencode ") && !l.ends_with(" identical"))
-            }) {
-                failures.push(format!(
-                    "{file} ({view}): the Rust tables do not write back: {line}\n"
-                ));
-            }
-            // A body whose goals were not recorded is not compared.
-            if let Some(line) = rust.as_deref().filter(|_| *view == "solve").and_then(|t| {
-                let at = t.lines().position(|l| l == "unrecorded")?;
-                t.lines().nth(at - 1)
-            }) {
-                failures.push(format!(
-                    "{file} ({view}): the goals of a body were not recorded: {line}\n"
-                ));
-            }
-            // The Rust replay must give the recorded answers, or the
-            // recording would not pin the unifier's answers down.
-            if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
-                t.lines()
-                    .find(|l| l.contains(" want ") || *l == "malformed")
-            }) {
-                failures.push(format!(
-                    "{file} ({view}): the Rust replay differs from the recorded run, or its recording is malformed: {line}\n"
-                ));
-            }
-            count.rust += started.elapsed();
-            count.compared += 1;
-            let row = known.get(&(file.clone(), (*view).to_owned()));
-            match (
-                compare(file, view, rust.as_deref().map(str::as_bytes), hd_text),
-                row,
-            ) {
-                (None, None) => count.identical += 1,
-                (None, Some(issue)) => {
-                    count.identical += 1;
+            for view in stage.views {
+                let (name, status, hd_text) = records
+                    .next()
+                    .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
+                assert_eq!(name, *view, "{}: record order at {file}", stage.name);
+                let count = counts.get_mut(view).expect("a stage view");
+                match status.as_str() {
+                    "todo" => {
+                        count.todo += 1;
+                        continue;
+                    }
+                    "ok" => {}
+                    other => panic!(
+                        "{}: {file}: status `{other}`: {}",
+                        stage.name,
+                        lossy(&hd_text)
+                    ),
+                }
+                let started = Instant::now();
+                let rust = match stage.input {
+                    Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
+                    Input::Interfaces => Some(check_view(view, &bytes)),
+                    Input::Programs => program_views.get(at).cloned(),
+                };
+                // The Rust tables must read back to the bytes they were read
+                // from, or both stages could agree on a lossy round trip.
+                if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
+                    t.lines()
+                        .find(|l| l.starts_with("reencode ") && !l.ends_with(" identical"))
+                }) {
                     failures.push(format!(
-                        "{file} ({view}): matches, so remove its KNOWN_MISMATCHES.tsv row ({issue})\n"
+                        "{file} ({view}): the Rust tables do not write back: {line}\n"
                     ));
                 }
-                (Some(_), Some(_)) => count.known += 1,
-                (Some(difference), None) => {
-                    count.mismatched += 1;
-                    failures.push(difference);
+                // A body whose goals were not recorded is not compared.
+                if let Some(line) = rust.as_deref().filter(|_| *view == "solve").and_then(|t| {
+                    let at = t.lines().position(|l| l == "unrecorded")?;
+                    t.lines().nth(at - 1)
+                }) {
+                    failures.push(format!(
+                        "{file} ({view}): the goals of a body were not recorded: {line}\n"
+                    ));
+                }
+                // The Rust replay must give the recorded answers, or the
+                // recording would not pin the unifier's answers down.
+                if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
+                    t.lines()
+                        .find(|l| l.contains(" want ") || *l == "malformed")
+                }) {
+                    failures.push(format!(
+                    "{file} ({view}): the Rust replay differs from the recorded run, or its recording is malformed: {line}\n"
+                ));
+                }
+                count.rust += started.elapsed();
+                count.compared += 1;
+                let row = known.get(&(file.clone(), (*view).to_owned()));
+                match (
+                    compare(file, view, rust.as_deref().map(str::as_bytes), &hd_text),
+                    row,
+                ) {
+                    (None, None) => count.identical += 1,
+                    (None, Some(issue)) => {
+                        count.identical += 1;
+                        failures.push(format!(
+                        "{file} ({view}): matches, so remove its KNOWN_MISMATCHES.tsv row ({issue})\n"
+                    ));
+                    }
+                    (Some(_), Some(_)) => count.known += 1,
+                    (Some(difference), None) => {
+                        count.mismatched += 1;
+                        failures.push(difference);
+                    }
                 }
             }
+            // A check input is this run's own (the unifier recordings make the
+            // set about 150 MB). Its records are here, so the stage has read it:
+            // it goes, and the disk a run leaves stays flat.
+            if stage.input == Input::Interfaces {
+                std::fs::remove_file(path).expect("remove a check input");
+            }
         }
-    }
-    assert!(
-        records.next().is_none(),
-        "{}: records past the corpus",
-        stage.name
-    );
+        assert!(
+            records.next().is_none(),
+            "{}: records past the corpus",
+            stage.name
+        );
+    });
+    let ran = started.elapsed();
     let mut report = format!(
-        "selfhost {}: {} inputs; release build {} ms, precompile {} ms, inputs {} ms, hd run {} ms\n",
+        "selfhost {}: {} inputs; release build {} ms, precompile {} ms, inputs {} ms, hd run and compare {} ms\n",
         stage.name,
         inputs.len(),
         built.as_millis(),
@@ -643,35 +643,27 @@ fn run_stage(
 
 /// The batch records of a stage's output: a header line
 /// `VIEW STATUS LENGTH`, then LENGTH bytes of text.
-struct Records<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
+struct Records<'a>(&'a mut dyn BufRead);
 
-impl<'a> Iterator for Records<'a> {
-    type Item = (&'a str, &'a str, &'a [u8]);
+impl Iterator for Records<'_> {
+    type Item = (String, String, Vec<u8>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let rest = &self.bytes[self.at..];
-        if rest.is_empty() {
+        let mut header = String::new();
+        self.0.read_line(&mut header).expect("a record header");
+        if header.is_empty() {
             return None;
         }
-        let line_end = rest
-            .iter()
-            .position(|b| *b == b'\n')
-            .expect("a record header line");
-        let header = std::str::from_utf8(&rest[..line_end]).expect("an ASCII record header");
-        let mut words = header.split(' ');
+        let mut words = header.trim_end_matches('\n').split(' ');
         let (Some(view), Some(status), Some(len), None) =
             (words.next(), words.next(), words.next(), words.next())
         else {
             panic!("bad record header `{header}`");
         };
         let len: usize = len.parse().expect("a record length");
-        let start = line_end + 1;
-        let text = rest.get(start..start + len).expect("a whole record");
-        self.at += start + len;
-        Some((view, status, text))
+        let mut text = vec![0; len];
+        self.0.read_exact(&mut text).expect("a whole record");
+        Some((view.to_owned(), status.to_owned(), text))
     }
 }
 
@@ -758,7 +750,13 @@ fn lexer_times(root: &Path, files: &[String], main_wasm: usize) -> String {
             .iter()
             .map(|f| root.join(f).to_string_lossy().into_owned()),
     );
-    let main = parse_times(&lossy(&run(&image, stage, &args)));
+    let mut times = String::new();
+    run(&image, stage, &args, &mut |output| {
+        output
+            .read_to_string(&mut times)
+            .expect("the stage's times");
+    });
+    let main = parse_times(&times);
     let mut out = String::new();
     let old = match stage0(root) {
         Ok(hd) => {
@@ -1644,52 +1642,108 @@ fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
     path
 }
 
-/// Runs the stage's module on Node and returns its standard output. A
-/// nonzero exit fails the run. The first argument is the stage's mode,
+/// Runs the stage's module on Node and gives its standard output to `read`
+/// as it is printed.
+#[cfg(not(feature = "wasmtime"))]
+fn run(module: &Path, stage: &Stage, args: &[String], read: &mut dyn FnMut(&mut dyn BufRead)) {
+    let (mode, rest) = args.split_first().expect("a stage mode");
+    let rest: Vec<&Path> = rest.iter().map(Path::new).collect();
+    // Inputs of one directory are named from it: their full paths pass
+    // what one process may start with.
+    let dir = rest.first().and_then(|first| first.parent());
+    let dir = dir.filter(|dir| rest.iter().all(|path| path.parent() == Some(*dir)));
+    let rest: Vec<&std::ffi::OsStr> = rest
+        .iter()
+        .map(|path| match dir {
+            Some(_) => path.file_name().expect("an input file"),
+            None => path.as_os_str(),
+        })
+        .collect();
+    let output = NodeOutput {
+        module,
+        stage,
+        mode,
+        dir,
+        rest: &rest,
+        child: None,
+    };
+    read(&mut std::io::BufReader::with_capacity(64 << 10, output));
+}
+
+/// The joined standard output of the Node processes that run a stage over
+/// its inputs, one after another. The first argument is the stage's mode,
 /// which each process gets; the inputs are split over as many processes as
 /// [`ARG_BYTES`] asks for, but for a program stage, whose first input (std)
-/// serves the rest.
+/// serves the rest. A process that fails panics with its status, below its
+/// own standard error.
 ///
 /// Cost: one Node process per [`ARG_BYTES`] of input paths.
 #[cfg(not(feature = "wasmtime"))]
-fn run(module: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
-    let (mode, inputs) = args.split_first().expect("a stage mode");
-    let mut out = Vec::new();
-    let mut rest = inputs;
-    loop {
+struct NodeOutput<'a> {
+    module: &'a Path,
+    stage: &'a Stage,
+    mode: &'a str,
+    /// The working directory, when `rest` is named from it.
+    dir: Option<&'a Path>,
+    rest: &'a [&'a std::ffi::OsStr],
+    child: Option<std::process::Child>,
+}
+
+#[cfg(not(feature = "wasmtime"))]
+impl NodeOutput<'_> {
+    fn start(&mut self) -> std::io::Result<std::process::Child> {
         let mut bytes = 0;
-        let fits = rest
+        let fits = self
+            .rest
             .iter()
             .take_while(|a| {
                 bytes += a.len() + 1;
                 bytes <= ARG_BYTES
             })
             .count();
-        let (now, later) = rest.split_at(fits);
+        let (now, later) = self.rest.split_at(fits);
         assert!(
-            later.is_empty() || (!now.is_empty() && stage.input != Input::Programs),
+            later.is_empty() || (!now.is_empty() && self.stage.input != Input::Programs),
             "selfhost {}: its inputs' paths pass one process's arguments",
-            stage.name
+            self.stage.name
         );
+        self.rest = later;
         // cost: one Node process per `ARG_BYTES` of input paths.
-        let run = hd_testkit::node::command()
+        let mut command = hd_testkit::node::command();
+        if let Some(dir) = self.dir {
+            command.current_dir(dir);
+        }
+        command
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/run.ts"))
-            .arg(module)
-            .arg(mode)
+            .arg(self.module)
+            .arg(self.mode)
             .args(now)
-            .output()
-            .expect("run the stage on Node");
-        assert!(
-            run.status.success(),
-            "selfhost {} ended with {}: {}",
-            stage.name,
-            run.status,
-            lossy(&run.stderr)
-        );
-        out.extend(run.stdout);
-        rest = later;
-        if rest.is_empty() {
-            return out;
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+    }
+}
+
+#[cfg(not(feature = "wasmtime"))]
+impl Read for NodeOutput<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let mut child = match self.child.take() {
+                Some(child) => child,
+                None if self.rest.is_empty() => return Ok(0),
+                None => self.start()?,
+            };
+            let count = child.stdout.as_mut().expect("piped").read(into)?;
+            if count > 0 {
+                self.child = Some(child);
+                return Ok(count);
+            }
+            let status = child.wait()?;
+            assert!(
+                status.success(),
+                "selfhost {} ended with {status}",
+                self.stage.name
+            );
         }
     }
 }
@@ -1709,11 +1763,12 @@ fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
     path
 }
 
-/// Runs the native image with `args`, every capability granted, and
-/// returns its standard output. A nonzero exit fails the run.
+/// Runs the native image with `args`, every capability granted, and gives
+/// its standard output to `read` as it is printed: the stage runs on its
+/// own thread and writes to a pipe. A nonzero exit fails the run.
 #[cfg(feature = "wasmtime")]
 #[allow(unsafe_code)]
-fn run(image: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
+fn run(image: &Path, stage: &Stage, args: &[String], read: &mut dyn FnMut(&mut dyn BufRead)) {
     let native = hd_run::artifact::Native::open(image).expect("open the native image");
     let setup = hd_run::HostSetup {
         grants: hd_run::Grants::default(),
@@ -1721,25 +1776,33 @@ fn run(image: &Path, stage: &Stage, args: &[String]) -> Vec<u8> {
         args: args.to_vec(),
         program: stage.name.to_owned(),
     };
-    let (out, err) = (Capture::default(), Capture::default());
+    let (output, out) = std::io::pipe().expect("a pipe for the stage's output");
+    let err = Capture::default();
     let io = hd_run_wasmtime::HostIo {
-        out: Box::new(out.clone()),
+        out: Box::new(out),
         err: Box::new(err.clone()),
         input: None,
     };
-    // SAFETY: `native_image` wrote this image from this process's own
-    // precompile a moment ago, and nothing rewrites it while it is mapped.
-    let end = unsafe {
-        hd_run_wasmtime::run_native(&native, &setup, io, &hd_run_wasmtime::RunOptions::default())
-    }
-    .expect("run the stage");
-    let stderr = lossy(&err.take());
-    assert!(
-        matches!(end, hd_run::RunEnd::Exit(0)),
-        "selfhost {} ended with {end:?}: {stderr}",
-        stage.name
-    );
-    out.take()
+    let runs = || {
+        let options = hd_run_wasmtime::RunOptions::default();
+        // SAFETY: `native_image` wrote this image from this process's own
+        // precompile a moment ago, and nothing rewrites it while it is mapped.
+        let end = unsafe { hd_run_wasmtime::run_native(&native, &setup, io, &options) }
+            .expect("run the stage");
+        let stderr = lossy(&err.take());
+        assert!(
+            matches!(end, hd_run::RunEnd::Exit(0)),
+            "selfhost {} ended with {end:?}: {stderr}",
+            stage.name
+        );
+    };
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(hd_sched::pool::WORKER_STACK)
+            .spawn_scoped(scope, runs)
+            .expect("the stage's thread");
+        read(&mut std::io::BufReader::with_capacity(64 << 10, output));
+    });
 }
 
 /// A shared byte sink for a run's standard stream.
