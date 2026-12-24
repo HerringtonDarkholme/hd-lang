@@ -547,10 +547,10 @@ fn recorded_world_node_queries_preserve_text_and_track_only_lookups() {
     );
 }
 
-/// `module.rt.std-only`: neither a runtime module nor a public re-export
-/// of its declaration is a usable import repair in another package.
+/// Import advice follows the public path, including a re-export
+/// of a runtime declaration. A direct runtime path stays hidden.
 #[test]
-fn import_hints_exclude_runtime_reexports_and_cache_unrelated_exports() {
+fn import_hints_follow_public_paths_and_cache_unrelated_exports() {
     use hd_resolve::HeadKind;
     use hd_resolve::iface::{Export, ImportHint, ImportIndex};
     use hd_resolve::work::count_hint_work;
@@ -569,6 +569,8 @@ fn import_hints_exclude_runtime_reexports_and_cache_unrelated_exports() {
             kind: HeadKind::Struct,
         };
         let mut exports = vec![
+            export("std.a", "Shared", names.item("std.a", "Shared")),
+            export("std.b", "Shared", names.item("std.b", "Shared")),
             export("std.text", "Shared", visible),
             export("std.facade", "Shared", visible),
             export("std.other_facade", "Shared", hidden),
@@ -587,8 +589,11 @@ fn import_hints_exclude_runtime_reexports_and_cache_unrelated_exports() {
             let hint = index.hint("Shared");
             (index, hint)
         });
-        assert_eq!(hint.path.as_deref(), Some("std.text.Shared"));
-        assert_eq!(hint.text, "; add `use std.text.Shared`");
+        assert_eq!(hint.path, None);
+        assert_eq!(
+            hint.text,
+            "; `Shared` has several public std homes: `std.a`, `std.b`, `std.other_facade`, `std.text`; add a `use` from the intended module"
+        );
         // Explicit advice is independent of the lookup's visible interfaces.
         let directory = IfaceIndex::default();
         let interfaces = [];
@@ -601,19 +606,14 @@ fn import_hints_exclude_runtime_reexports_and_cache_unrelated_exports() {
         assert_eq!(lookup.import_hint("Shared"), hint);
 
         assert!(cold >= width, "the first hint indexes all exports");
-        for label in [
-            "RuntimeOnly",
-            "RootOnly",
-            "NestedOnly",
-            "leaky",
-            "rt",
-            "memory",
-        ] {
+        for label in ["RootOnly", "NestedOnly", "rt", "memory"] {
             let (hint, work) = count_hint_work(|| index.hint(label));
             assert_eq!(hint, ImportHint::default(), "{width}: {label}");
             assert_eq!(work, 1, "an absent name probes the explicit index once");
         }
         for (label, path) in [
+            ("RuntimeOnly", "std.leaky.RuntimeOnly"),
+            ("leaky", "std.leaky"),
             ("Node", "std.rtree.Node"),
             ("rtree", "std.rtree"),
             ("text", "std.text"),
