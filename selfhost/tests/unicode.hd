@@ -3,7 +3,17 @@
 # `cargo test -p hd_syntax --test all unicode_fixture` writes from
 # `unicode-ident` and `unicode-normalization`, and Unicode's
 # `NormalizationTest.txt` of the same version, `tests/data/normalization.txt`.
-use pkg.unicode.{MAYBE, NO, YES, is_nfc, is_xid_continue, is_xid_start, nfc, quick_check}
+use pkg.unicode.{
+    MAYBE,
+    NO,
+    YES,
+    is_alphanumeric,
+    is_nfc,
+    is_xid_continue,
+    is_xid_start,
+    nfc,
+    quick_check,
+}
 use std.fs.{FsRead, read_text}
 use std.path.Path
 
@@ -14,7 +24,7 @@ fn data!(name: string) -> List[string] $ FsRead:
     text := read_text!(Path("tests/data/$name")).expect("a fixture")
     [for line in text.lines() if !line.starts_with("#") => line]
 
-it("answers XID_Start, XID_Continue and the quick check for every scalar value"):
+it("answers XID_Start, XID_Continue, the quick check and alphanumeric for every scalar value"):
     runs := data!("unicode-scalars.txt")
     let checked: usize = 0
     for k in 0..runs.len():
@@ -34,9 +44,10 @@ it("answers XID_Start, XID_Continue and the quick check for every scalar value")
                     is_xid_start(c) != (bits & 1 != 0)
                     || is_xid_continue(c) != (bits & 2 != 0)
                     || quick_check(c) != quick
+                    || is_alphanumeric(c) != (bits & 16 != 0)
                 ):
                     panic(
-                        "U+${c:X}: XID_Start ${is_xid_start(c)}, XID_Continue ${is_xid_continue(c)}, quick check ${quick_check(c)}; expected flags $bits",
+                        "U+${c:X}: XID_Start ${is_xid_start(c)}, XID_Continue ${is_xid_continue(c)}, quick check ${quick_check(c)}, alphanumeric ${is_alphanumeric(c)}; expected flags $bits",
                     )
                 checked += 1
             c += 1

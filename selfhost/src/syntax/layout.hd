@@ -1,0 +1,537 @@
+## The layout cursor, as `crates/hd_syntax/src/layout.rs` (DESIGN.md
+## §4.2): the parser pulls tokens through it, and it inserts the abstract
+## `NEWLINE`, `INDENT` and `DEDENT` tokens of Physical And Logical Lines
+## (spec/lang/01-lexical-structure.md). The parser tells it when a colon
+## or `=>` opens a suite; everything else is the indentation stack, the
+## bracket depth and the continuation rules.
+##
+## The cursor owns the file's [`TokenBuf`] and bytes, so the parser reads
+## them through it with no second borrow. Cost: each token is prepared
+## once; a line start pops at most the blocks it closes, so a file costs
+## O(tokens + lines).
+use std.num.Integer
+use pkg.syntax.lexer.{NONE, TokenBuf}
+use pkg.syntax.token.{
+    COMMA,
+    COLON,
+    DOT,
+    FAT_ARROW,
+    IDENT,
+    L_BRACE,
+    L_BRACKET,
+    L_PAREN,
+    PIPE_GT,
+    RAW_IDENT,
+    R_BRACE,
+    R_BRACKET,
+    R_PAREN,
+    STR_HEAD,
+    STR_MID,
+    STR_TAIL,
+}
+
+## A layout token: a logical line's end.
+pub let NEWLINE: u8 = 0
+## A layout token: a suite's body begins.
+pub let INDENT: u8 = 1
+## A layout token: a suite's body ends.
+pub let DEDENT: u8 = 2
+## What [`LayoutCursor.peek`] returns at a real token.
+pub let TOKEN: u8 = 3
+## What [`LayoutCursor.peek`] returns past the last token and layout.
+pub let EOF: u8 = 4
+
+## How a suite opened by [`LayoutCursor.open_suite`] continues: a token on
+## the header's line.
+pub let SAME_LINE: u8 = 0
+## An indented body.
+pub let INDENTED: u8 = 1
+## The next line is not indented farther: the suite has no body.
+pub let MISSING: u8 = 2
+
+## Opens a nesting level for layout: a bracket or an interpolation.
+pub fn opens(kind: u8) -> bool:
+    kind == L_PAREN || kind == L_BRACKET || kind == L_BRACE || kind == STR_HEAD
+
+## Closes a nesting level for layout.
+pub fn closes(kind: u8) -> bool:
+    kind == R_PAREN || kind == R_BRACKET || kind == R_BRACE || kind == STR_TAIL
+
+# One open block: the file's root, a suite, or a stray indentation.
+struct Block:
+    # Column of the body's statements.
+    indent: u16
+    # Bracket depth of the body's statements.
+    depth: u16
+    # Column of the physical line holding the header (`lex.nested.reference`).
+    header: u16
+    closure: bool
+    # Opened inside brackets that its parent block's statement opened.
+    in_brackets: bool
+    # Column of the first physical line of the current logical line.
+    logical: u16
+    # The current logical line holds `|>` at this depth (`lex.pipe.no-dot-line`).
+    piped: bool
+    # An indentation the parser did not open (recovery for a stray indent).
+    stray: bool
+
+## One error the cursor found: its code, its token, its message, and the
+## text that replaces that token when one edit is certain (empty if none).
+pub struct LayoutError:
+    pub code: string
+    pub at: usize
+    pub message: string
+    pub fix: string
+
+# What `line_ends_after` restores after its look past the current token.
+struct Saved:
+    pos: usize
+    depth: u16
+    blocks: List[Block]
+    inline: List[u16]
+    pending: List[u8]
+    pending_head: usize
+    prepared: usize
+    opening: u8
+    eof: bool
+    errors: usize
+
+## The cursor over one file's tokens.
+pub struct LayoutCursor:
+    ## The file's tokens.
+    pub toks: TokenBuf
+    ## The file's bytes.
+    pub src: List[u8]
+    pos: usize
+    depth: u16
+    # The open blocks: the root first, which never closes, then the
+    # suites opened inside it, innermost last.
+    blocks: List[Block]
+    # Bracket depths of the open same-line suites, innermost last.
+    inline: List[u16]
+    # The queued layout tokens, from `pending_head` on.
+    pending: List[u8]
+    pending_head: usize
+    # The line-first token whose layout is already queued.
+    prepared: usize
+    # For the suite `open_suite` is opening: 1 a closure's, 0 not, 2 none.
+    opening: u8
+    eof: bool
+    ## Each error, in the order found.
+    pub errors: List[LayoutError] = []
+
+fn root_block() -> Block:
+    Block {
+        indent: 0,
+        depth: 0,
+        header: 0,
+        closure: false,
+        in_brackets: false,
+        logical: 0,
+        piped: false,
+        stray: false,
+    }
+
+## `lex.indent.unknown-column`, with the 1-based column the line starts at.
+fn not_active_level(column: u16) -> string:
+    "column ${u32(column) + 1} is not an active indentation level"
+
+## How a message names the token at `index`: its text in quotes
+## (shortened when long), or the end of the file past the last token.
+pub fn describe(toks: &TokenBuf, src: &List[u8], index: usize) -> string:
+    if index >= toks.len():
+        return "the end of the file"
+    lo := usize(toks.start[index])
+    hi := usize(toks.end[index])
+    # The first line of the text (`str::lines`), at most 24 characters of it.
+    let line_end = lo
+    while line_end < hi && src[line_end] != 0x0A:
+        line_end += 1
+    if line_end < hi && line_end > lo && src[line_end - 1] == 0x0D:
+        line_end -= 1
+    let at = lo
+    let chars = 0
+    while at < line_end && chars < 24:
+        at += utf8_width(src[at])
+        chars += 1
+    let shown = string::from_utf8_lossy(src.slice(lo, at))
+    if at - lo < hi - lo:
+        shown += "..."
+    "'$shown'"
+
+fn utf8_width(lead: u8) -> usize:
+    if lead < 0x80: 1 else if lead < 0xE0: 2 else if lead < 0xF0: 3 else: 4
+
+impl LayoutCursor:
+    ## A cursor at the first token of `toks`.
+    pub fn new(toks: TokenBuf, src: List[u8]) -> LayoutCursor:
+        LayoutCursor {
+            toks,
+            src,
+            pos: 0,
+            depth: 0,
+            blocks: [root_block()],
+            inline: [],
+            pending: [],
+            pending_head: 0,
+            prepared: usize::max_value(),
+            opening: 2,
+            eof: false,
+        }
+
+    ## The token index the cursor stands at.
+    pub fn pos(&self) -> usize:
+        self.pos
+
+    # The innermost open block.
+    fn top(&self) -> Block:
+        self.blocks[self.blocks.len() - 1]
+
+    # Whether a suite is open above the root.
+    fn has_nested(&self) -> bool:
+        self.blocks.len() > 1
+
+    fn has_pending(&self) -> bool:
+        self.pending_head < self.pending.len()
+
+    fn queue(&mut self, layout: u8) -> void:
+        if self.pending_head == self.pending.len() && self.pending_head > 0:
+            self.pending.clear()
+            self.pending_head = 0
+        self.pending.push(layout)
+
+    ## What stands next: a layout token ([`NEWLINE`], [`INDENT`],
+    ## [`DEDENT`]), [`TOKEN`] for the token at [`pos`], or [`EOF`].
+    pub fn peek(&mut self) -> u8:
+        self.prepare()
+        if self.has_pending():
+            return self.pending[self.pending_head]
+        if self.pos < self.toks.len(): TOKEN else: EOF
+
+    ## The layout token [`peek`] would return, if it is already prepared;
+    ## [`TOKEN`] when none is.
+    pub fn queued(&self) -> u8:
+        if self.has_pending(): self.pending[self.pending_head] else: TOKEN
+
+    ## Whether exactly one layout token, a [`NEWLINE`], is queued before
+    ## the next token.
+    pub fn pending_is_one_newline(&mut self) -> bool:
+        self.prepare()
+        self.pending.len() - self.pending_head == 1 && self.pending[self.pending_head] == NEWLINE
+
+    ## Whether the logical line ends after the current token: a line
+    ## ending, a dedent or the end of the file follows it. Cost: a copy of
+    ## the open blocks and the queue, as the Rust cursor's clone.
+    pub fn line_ends_after(&mut self) -> bool:
+        saved := Saved {
+            pos: self.pos,
+            depth: self.depth,
+            blocks: self.blocks.clone(),
+            inline: self.inline.clone(),
+            pending: self.pending.clone(),
+            pending_head: self.pending_head,
+            prepared: self.prepared,
+            opening: self.opening,
+            eof: self.eof,
+            errors: self.errors.len(),
+        }
+        self.bump()
+        next := self.peek()
+        self.pos = saved.pos
+        self.depth = saved.depth
+        self.blocks = saved.blocks
+        self.inline = saved.inline
+        self.pending = saved.pending
+        self.pending_head = saved.pending_head
+        self.prepared = saved.prepared
+        self.opening = saved.opening
+        self.eof = saved.eof
+        self.errors.truncate(saved.errors)
+        next != TOKEN
+
+    ## Consumes the next layout token, or else the next token.
+    pub fn bump(&mut self) -> void:
+        self.prepare()
+        if self.has_pending():
+            self.pending_head += 1
+            return
+        if self.pos >= self.toks.len():
+            return
+        kind := self.toks.kind[self.pos]
+        if opens(kind):
+            if self.depth < 65535:
+                self.depth += 1
+        else if closes(kind):
+            if self.depth > 0:
+                self.depth -= 1
+        if kind == PIPE_GT:
+            top := self.blocks.len() - 1
+            if self.blocks[top].depth == self.depth:
+                self.blocks[top].piped = true
+        self.pos += 1
+
+    ## Called right after the parser consumes a suite-introducing `:` (or
+    ## a match arm's `=>`). A token on the same line starts a same-line
+    ## suite.
+    pub fn open_suite(&mut self, closure: bool) -> u8:
+        if self.is_resync(self.pos):
+            # The next item ends the brackets holding this header.
+            return MISSING
+        if self.pos < self.toks.len() && !self.toks.is_line_first(self.pos):
+            self.inline.push(self.depth)
+            return SAME_LINE
+        block := self.top()
+        header := self.header_column()
+        need := if header > block.logical: header else: block.logical
+        if self.pos >= self.toks.len() || self.column(self.pos) <= need:
+            if (
+                self.depth > block.depth
+                && self.pos < self.toks.len()
+                && !closes(self.toks.kind[self.pos])
+                && self.toks.kind[self.pos] != COMMA
+            ):
+                # lex.nested.body-depth: the body is still read as one.
+                self.error(
+                    "unexpected-indentation",
+                    self.pos,
+                    "a nested suite's body must be deeper than the statement that contains its header",
+                    "",
+                )
+                self.opening = if closure: 1 else: 0
+                self.force_open(header)
+                return INDENTED
+            return MISSING
+        self.opening = if closure: 1 else: 0
+        self.force_open(header)
+        INDENTED
+
+    ## After a match arm's `=>`: an indented body, or a statement on the
+    ## same line, which leaves no same-line suite open.
+    pub fn open_arm(&mut self) -> u8:
+        kind := self.open_suite(false)
+        if kind == SAME_LINE:
+            _ := self.inline.pop()
+        kind
+
+    ## The parser finished a same-line suite body.
+    pub fn close_inline(&mut self) -> void:
+        _ := self.inline.pop()
+
+    fn error(&mut self, code: string, at: usize, message: string, fix: string) -> void:
+        self.errors.push(LayoutError { code, at, message, fix })
+
+    fn is_resync(&self, index: usize) -> bool:
+        resync := &self.toks.resync
+        let low: usize = 0
+        let high = resync.len()
+        target := u32(index)
+        while low < high:
+            middle := low + (high - low) / 2
+            if resync[middle] < target:
+                low = middle + 1
+            else:
+                high = middle
+        low < resync.len() && resync[low] == target
+
+    fn force_open(&mut self, header: u16) -> void:
+        closure := self.opening == 1
+        self.opening = 2
+        indent := self.column(self.pos)
+        in_brackets := self.depth > self.top().depth
+        self.blocks.push(
+            Block {
+                indent,
+                depth: self.depth,
+                header,
+                closure,
+                in_brackets,
+                logical: indent,
+                piped: false,
+                stray: false,
+            },
+        )
+        self.prepared = self.pos
+        self.queue(NEWLINE)
+        self.queue(INDENT)
+
+    fn header_column(&self) -> u16:
+        colon := if self.pos > 0: self.pos - 1 else: 0
+        offset := if colon < self.toks.len(): self.toks.start[colon] else: 0
+        let line = self.toks.line_of(offset)
+        # A header on a line that continues a string: walk to its first line.
+        while line > 0 && self.toks.line_tok[line] == NONE:
+            line -= 1
+        self.toks.line_indent[line]
+
+    fn column(&self, token: usize) -> u16:
+        self.toks.line_indent[self.toks.line_of(self.toks.start[token])]
+
+    fn prepare(&mut self) -> void:
+        if self.has_pending():
+            return
+        if self.pos >= self.toks.len():
+            if !self.eof:
+                self.eof = true
+                if self.pos > 0:
+                    self.queue(NEWLINE)
+                while self.has_nested():
+                    _ := self.blocks.pop()
+                    self.queue(DEDENT)
+            return
+        kind := self.toks.kind[self.pos]
+        if self.prepared != self.pos && self.pos > 0 && self.toks.is_line_first(self.pos):
+            self.prepared = self.pos
+            self.line_start(kind)
+            if self.has_pending():
+                return
+        if closes(kind) || kind == STR_MID:
+            self.close_nested_at_closer()
+
+    # `lex.nested.closer`: a closer at a nested suite's depth ends it.
+    fn close_nested_at_closer(&mut self) -> void:
+        let newline = false
+        while self.has_nested():
+            block := self.top()
+            if block.depth != self.depth || !block.in_brackets:
+                break
+            if block.closure && self.prepared != self.pos:
+                # lex.closure.closer-on-body.
+                found := describe(&self.toks, &self.src, self.pos)
+                self.error(
+                    "syntax-error",
+                    self.pos,
+                    "expected a line ending before $found after a closure body",
+                    "",
+                )
+            if !newline:
+                self.queue(NEWLINE)
+                newline = true
+            self.queue(DEDENT)
+            _ := self.blocks.pop()
+
+    fn line_start(&mut self, kind: u8) -> void:
+        if self.depth > 0 && self.is_resync(self.pos):
+            # grammar.recovery.unclosed: a column-0 item start ends the
+            # unclosed brackets' scope, and the suites nested in them.
+            self.depth = 0
+        column := self.column(self.pos)
+        let newline = false
+        while true:
+            block := self.top()
+            if self.depth > block.depth:
+                return
+            if column >= block.indent || !self.has_nested():
+                if self.continues(kind, column, block):
+                    return
+                if !newline:
+                    self.queue(NEWLINE)
+                if column > block.indent:
+                    # An indentation no suite opened: INDENT, then the
+                    # parser reports it (spec `lex.indent.greater`).
+                    self.blocks.push(
+                        Block {
+                            indent: column,
+                            depth: self.depth,
+                            header: block.indent,
+                            closure: false,
+                            in_brackets: false,
+                            logical: column,
+                            piped: false,
+                            stray: true,
+                        },
+                    )
+                    self.queue(INDENT)
+                    return
+                top := self.blocks.len() - 1
+                self.blocks[top].logical = column
+                self.blocks[top].piped = false
+                return
+            # Dedent out of `block`.
+            nested := block.in_brackets
+            if nested && column > block.header && !block.stray:
+                # A line between the header and the body.
+                if block.closure:
+                    message := "expected a closure body line at column ${u32(block.indent) + 1}, found a line at column ${u32(column) + 1}"
+                    self.error("syntax-error", self.pos, message, "")
+                else:
+                    self.error("invalid-dedent", self.pos, not_active_level(column), "")
+            if !newline:
+                self.queue(NEWLINE)
+                newline = true
+            self.queue(DEDENT)
+            _ := self.blocks.pop()
+            if (
+                block.closure
+                && nested
+                && self.depth == block.depth
+                && !(closes(kind) || kind == COMMA)
+            ):
+                # lex.closure.end-token.
+                found := describe(&self.toks, &self.src, self.pos)
+                message := "expected ',' or a closing delimiter after the closure body, found $found"
+                self.error("syntax-error", self.pos, message, "")
+            parent := self.top()
+            if !nested && parent.depth == self.depth && column > parent.indent:
+                # lex.indent.unknown-column: go on at the parent's level.
+                self.error("invalid-dedent", self.pos, not_active_level(column), "")
+                top := self.blocks.len() - 1
+                self.blocks[top].logical = column
+                self.blocks[top].piped = false
+                return
+
+    # Leading-dot and leading-pipe continuation (`lex.dot.*`, `lex.pipe.*`).
+    fn continues(&mut self, kind: u8, column: u16, block: Block) -> bool:
+        next := if self.pos + 1 < self.toks.len(): self.toks.kind[self.pos + 1] else: 255
+        dot := kind == DOT && (next == IDENT || next == RAW_IDENT)
+        if !(dot || kind == PIPE_GT) || column <= block.logical:
+            return false
+        previous := self.toks.kind[self.pos - 1]
+        if previous == COLON || previous == FAT_ARROW:
+            return false
+        inline_open := self.inline.len() > 0 && self.inline[self.inline.len() - 1] == self.depth
+        if inline_open:
+            # lex.dot.open-suite, lex.pipe.open-suite
+            what := if dot: "leading-dot" else: "leading-'|>'"
+            message := "a $what line cannot continue a line whose same-line suite is still open"
+            self.error("syntax-error", self.pos, message, "")
+        else if dot && block.piped:
+            # lex.pipe.no-dot-line
+            message := "a leading-dot line cannot continue a pipe chain; write the call as a step, such as '|> _.name()'"
+            self.error("syntax-error", self.pos, message, "|> _.")
+        true
+
+tests:
+    use pkg.syntax.lexer.lex
+
+    # The layout tokens a walk that opens a suite after each `:` meets.
+    fn layouts(text: string) -> List[u8]:
+        lexed := lex(text.to_utf8())
+        let mut cursor = LayoutCursor::new(lexed.tokens, lexed.source)
+        let mut out: List[u8] = []
+        while true:
+            next := cursor.peek()
+            if next == EOF:
+                break
+            if next == TOKEN:
+                kind := cursor.toks.kind[cursor.pos()]
+                cursor.bump()
+                if kind == COLON:
+                    _ := cursor.open_suite(false)
+            else:
+                out.push(next)
+                cursor.bump()
+        out
+
+    it("emits depth-zero layout"):
+        assert_equal(
+            layouts("fn f():\n    x := 1\nnext := 2\n"),
+            [NEWLINE, INDENT, NEWLINE, DEDENT, NEWLINE],
+        )
+
+    it("keeps a bracketed continuation one line"):
+        assert_equal(layouts("values := [\n    1,\n    2,\n]\nnext := 3\n"), [NEWLINE, NEWLINE])
+
+    it("names a long token by its first 24 characters"):
+        lexed := lex("x := \"abcdefghijklmnopqrstuvwxyz\"\n".to_utf8())
+        assert_equal(describe(&lexed.tokens, &lexed.source, 2), "'\"abcdefghijklmnopqrstuvw...'")
+        assert_equal(describe(&lexed.tokens, &lexed.source, 9), "the end of the file")

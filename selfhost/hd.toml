@@ -10,6 +10,7 @@ module = "bin.syntax"
 
 [capabilities]
 Args = true
+Clock = true
 Console = true
 FsRead = true
 

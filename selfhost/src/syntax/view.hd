@@ -1,27 +1,129 @@
 ## The views of the syntax stage, as the Rust stage prints them for a
 ## whole file: `hd_testkit::stages::whole_view` in
 ## `crates/hd_testkit/src/stages.rs` is the reference.
+##
+## - `tokens`: each token with bytes, its kind's name and its text.
+## - `tree`: the outline of the syntax tree, one node per line, indented
+##   by depth, with its own tokens; then each diagnostic's line and code.
+## - `lexed`: every column of the lexer's [`TokenBuf`] and every
+##   diagnostic with its fixes, one record per line.
+## - `skim`: the header skeleton (`hd_syntax::skim`), its hashes, code
+##   lines, bodies and `use` lines; the harness renders the Rust side.
+use pkg.syntax.lexer.{Lexed, NONE, lex}
+use pkg.syntax.token.NAMES
+use pkg.syntax.kind.KIND_NAMES
+use pkg.syntax.parser.{Parse, parse_lexed}
+use pkg.syntax.skim.{render, skim_lexed}
 
 ## The names of the views this stage prints, in the order a batch prints
 ## them for each file.
 pub fn names() -> List[string]:
-    ["tokens", "tree"]
+    ["tokens", "tree", "lexed", "skim"]
 
-## The text of view `view` for one file's bytes, or `.None` while the port
-## cannot render this file yet.
-pub fn render(source: &List[u8], view: string) -> string?:
-    if view != "tokens" && view != "tree":
-        return .None
-    if source.is_empty():
-        return .Some("")
-    .None
+## The text of each view of [`names`] for one file's bytes, or `.None` for
+## a view the port cannot render yet. The file is lexed once.
+pub fn render_all(source: List[u8]) -> List[string?]:
+    lexed := lex(source)
+    token_view := tokens(&lexed)
+    lexed_view := columns(&lexed)
+    skim_view := render(&skim_lexed(&lexed))
+    parsed := parse_lexed(lexed)
+    [.Some(token_view), .Some(tree(&parsed)), .Some(lexed_view), .Some(skim_view)]
+
+fn tokens(lexed: &Lexed) -> string:
+    t := &lexed.tokens
+    if t.len() == 0:
+        return ""
+    text := string::from_utf8_lossy(lexed.source.clone())
+    let mut out = ""
+    for k in 0..t.len():
+        lo := usize(t.start[k])
+        hi := usize(t.end[k])
+        if lo < hi:
+            out += NAMES[usize(t.kind[k])]
+            out += " "
+            out += text.slice(lo, hi)
+            out += "\n"
+    out
+
+# The byte span of `node`'s tokens, or (0, 0) when it holds none.
+fn span(parsed: &Parse, node: usize) -> (usize, usize):
+    first := parsed.tree.first_token[node]
+    last := parsed.tree.last_token[node]
+    if first == NONE || last == NONE:
+        return (0, 0)
+    (usize(parsed.tokens.start[usize(first)]), usize(parsed.tokens.end[usize(last)]))
+
+# The tree view, as `hd_testkit::stages::tree` over a whole file: a node
+# with one child of its own span and no token of its own, or one with an
+# empty span, shows only what is under it. The walk is a stack.
+fn tree(parsed: &Parse) -> string:
+    let mut out = ""
+    text := string::from_utf8_lossy(parsed.source.clone())
+    let mut stack: List[(usize, usize)] = []
+    if parsed.tree.len() > 0:
+        stack.push((0, 0))
+    while stack.len() > 0:
+        let (node, depth) = stack[stack.len() - 1]
+        _ := stack.pop()
+        own := span(parsed, node)
+        inside := own._0 < own._1
+        children := parsed.tree.children(node)
+        direct := parsed.tree.direct_tokens(node)
+        passes := (
+            !inside
+            || (children.len() == 1 && span(parsed, children[0]) == own && direct.len() == 0)
+        )
+        child_depth := if passes: depth else: depth + 1
+        if !passes:
+            out += "  ".repeat(depth)
+            out += KIND_NAMES[usize(parsed.tree.kind[node])]
+            if direct.len() > 0:
+                out += " "
+                for k in 0..direct.len():
+                    if k > 0:
+                        out += " "
+                    t := usize(direct[k])
+                    piece := text.slice(usize(parsed.tokens.start[t]), usize(parsed.tokens.end[t]))
+                    out += piece.replace("\n", "\\n")
+            out += "\n"
+        let c = children.len()
+        while c > 0:
+            c -= 1
+            stack.push((children[c], child_depth))
+    for d in &parsed.diagnostics:
+        out += "diagnostic line ${parsed.tokens.line_of(d.lo) + 1}: ${d.code}\n"
+    out
+
+fn columns(lexed: &Lexed) -> string:
+    t := &lexed.tokens
+    let mut out = ""
+    for k in 0..t.len():
+        out += "token ${t.kind[k]} ${t.start[k]} ${t.end[k]}\n"
+    for l in 0..t.line_start.len():
+        out += "line ${t.line_start[l]} ${t.line_tok[l]} ${t.line_indent[l]} ${t.line_flags[l]}\n"
+    for word in &t.line_first:
+        out += "first $word\n"
+    for c in 0..t.com_start.len():
+        out += "comment ${t.com_start[c]} ${t.com_end[c]} ${t.com_kind[c]}\n"
+    for r in &t.resync:
+        out += "resync $r\n"
+    for d in &lexed.diagnostics:
+        out += "diagnostic ${d.code} ${d.lo} ${d.hi} ${d.message}\n"
+        for f in &d.fixes:
+            out += "fix ${(if f.exact: "exact" else: "suggestion")} ${f.message}\n"
+            for e in &f.edits:
+                out += "edit ${e.lo} ${e.hi} ${e.text}\n"
+    out
 
 tests:
     it("renders an empty program as empty text"):
         let empty: List[u8] = []
-        assert_equal(render(&empty, "tokens"), .Some(""))
-        assert_equal(render(&empty, "tree"), .Some(""))
+        views := render_all(empty)
+        assert_equal(views[0], .Some(""))
+        assert_equal(views[1], .Some(""))
+        assert_equal(views[2], .Some("line 0 $NONE 0 0\n"))
 
-    it("does not render a view it does not know"):
-        let empty: List[u8] = []
-        assert_equal(render(&empty, "tir"), .None)
+    it("renders each token with bytes"):
+        views := render_all("x := 1\n".to_utf8())
+        assert_equal(views[0], .Some("Ident x\nColonEq :=\nNumber 1\n"))

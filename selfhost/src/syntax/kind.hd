@@ -1,0 +1,254 @@
+## The syntax node kinds, numbered as `hd_syntax::SyntaxKind`
+## (`crates/hd_syntax/src/green.rs`, `#[repr(u16)]`, in declaration order).
+## Generated from that enum; [`KIND_NAMES`] holds each one's `Debug` name.
+
+pub let ROOT: u16 = 0
+pub let USE_DECL: u16 = 1
+pub let USE_GROUP: u16 = 2
+pub let USE_ITEM: u16 = 3
+pub let FN_DECL: u16 = 4
+pub let STRUCT_DECL: u16 = 5
+pub let ENUM_DECL: u16 = 6
+pub let TRAIT_DECL: u16 = 7
+pub let IMPL_DECL: u16 = 8
+pub let TYPE_DECL: u16 = 9
+pub let TESTS_BLOCK: u16 = 10
+pub let DECORATOR: u16 = 11
+pub let PARAMETER_LIST: u16 = 12
+pub let PARAMETER: u16 = 13
+pub let DEFAULT_VALUE: u16 = 14
+pub let GENERIC_PARAMETER_LIST: u16 = 15
+pub let GENERIC_PARAMETER: u16 = 16
+pub let CONST_PARAMETER: u16 = 17
+pub let LIFETIME_PARAMETER: u16 = 18
+pub let BOUND_LIST: u16 = 19
+pub let WHERE_CLAUSE: u16 = 20
+pub let WHERE_BOUND: u16 = 21
+pub let TYPE_DEFAULT: u16 = 22
+pub let TYPE_ARGUMENT_LIST: u16 = 23
+pub let CONST_ARGUMENT: u16 = 24
+pub let ASSOCIATED_TYPE_BINDING: u16 = 25
+pub let ARGUMENT_LIST: u16 = 26
+pub let ARGUMENT: u16 = 27
+pub let NAMED_ARGUMENT: u16 = 28
+pub let DATA_FIELD: u16 = 29
+pub let EMBEDDED_FIELD: u16 = 30
+pub let ENUM_VARIANT: u16 = 31
+pub let VARIANT_SHARED_DATA: u16 = 32
+pub let ASSOCIATED_TYPE_DECL: u16 = 33
+pub let DERIVATION: u16 = 34
+pub let BLOCK: u16 = 35
+pub let LET_STMT: u16 = 36
+pub let DISCARD_STMT: u16 = 37
+pub let ASSIGNMENT_STMT: u16 = 38
+pub let RETURN_STMT: u16 = 39
+pub let BREAK_STMT: u16 = 40
+pub let CONTINUE_STMT: u16 = 41
+pub let USING_STMT: u16 = 42
+pub let EXPR_STMT: u16 = 43
+pub let ELSE_CLAUSE: u16 = 44
+pub let ELSE_IF_CLAUSE: u16 = 45
+pub let MATCH_ARM: u16 = 46
+pub let MATCH_GUARD: u16 = 47
+pub let BINDING_EXPR: u16 = 48
+pub let RANGE_EXPR: u16 = 49
+pub let LOGICAL_OR_EXPR: u16 = 50
+pub let LOGICAL_AND_EXPR: u16 = 51
+pub let COMPARISON_EXPR: u16 = 52
+pub let PIPE_EXPR: u16 = 53
+pub let BITWISE_OR_EXPR: u16 = 54
+pub let BITWISE_XOR_EXPR: u16 = 55
+pub let BITWISE_AND_EXPR: u16 = 56
+pub let SHIFT_EXPR: u16 = 57
+pub let ADDITIVE_EXPR: u16 = 58
+pub let MULTIPLICATIVE_EXPR: u16 = 59
+pub let UNARY_EXPR: u16 = 60
+pub let REF_EXPR: u16 = 61
+pub let DEREF_EXPR: u16 = 62
+pub let POWER_EXPR: u16 = 63
+pub let CALL_EXPR: u16 = 64
+pub let INDEX_EXPR: u16 = 65
+pub let FIELD_EXPR: u16 = 66
+pub let TRY_EXPR: u16 = 67
+pub let SUSPEND_EXPR: u16 = 68
+pub let PATH_EXPR: u16 = 69
+pub let TYPE_ARGS_EXPR: u16 = 70
+pub let TRAILING_CALL_EXPR: u16 = 71
+pub let LITERAL_EXPR: u16 = 72
+pub let NAME_EXPR: u16 = 73
+pub let VARIANT_EXPR: u16 = 74
+pub let PLACEHOLDER_EXPR: u16 = 75
+pub let PAREN_EXPR: u16 = 76
+pub let TUPLE_EXPR: u16 = 77
+pub let LIST_EXPR: u16 = 78
+pub let MAP_EXPR: u16 = 79
+pub let MAP_ENTRY: u16 = 80
+pub let DATA_EXPR: u16 = 81
+pub let DATA_FIELD_INIT: u16 = 82
+pub let SPREAD_EXPR: u16 = 83
+pub let CLOSURE_EXPR: u16 = 84
+pub let IF_EXPR: u16 = 85
+pub let FOR_EXPR: u16 = 86
+pub let WHILE_EXPR: u16 = 87
+pub let MATCH_EXPR: u16 = 88
+pub let COMPREHENSION_EXPR: u16 = 89
+pub let COMPREHENSION_FOR: u16 = 90
+pub let COMPREHENSION_IF: u16 = 91
+pub let CONTEXT_EXPR: u16 = 92
+pub let CONTEXT_ENTRY: u16 = 93
+pub let STRING_EXPR: u16 = 94
+pub let INTERPOLATION: u16 = 95
+pub let WILDCARD_PATTERN: u16 = 96
+pub let BINDING_PATTERN: u16 = 97
+pub let LITERAL_PATTERN: u16 = 98
+pub let VARIANT_PATTERN: u16 = 99
+pub let PATTERN_ARGUMENT_LIST: u16 = 100
+pub let NAMED_PATTERN: u16 = 101
+pub let DATA_PATTERN: u16 = 102
+pub let DATA_PATTERN_FIELD: u16 = 103
+pub let TUPLE_PATTERN: u16 = 104
+pub let SPREAD_PATTERN: u16 = 105
+pub let RANGE_PATTERN: u16 = 106
+pub let NAMED_TYPE: u16 = 107
+pub let DYN_TYPE: u16 = 108
+pub let IMPL_TYPE: u16 = 109
+pub let REF_TYPE: u16 = 110
+pub let OPTIONAL_TYPE: u16 = 111
+pub let UNION_TYPE: u16 = 112
+pub let TUPLE_TYPE: u16 = 113
+pub let PAREN_TYPE: u16 = 114
+pub let FUNCTION_TYPE: u16 = 115
+pub let PROJECTION_TYPE: u16 = 116
+pub let CONTEXT_TYPE: u16 = 117
+pub let REST_TYPE: u16 = 118
+pub let INFER_TYPE: u16 = 119
+pub let REQUIREMENT_ROW: u16 = 120
+pub let MARKER_BOUND: u16 = 121
+pub let ERROR_NODE: u16 = 122
+
+## Each kind's `Debug` name, by number.
+pub let KIND_NAMES: List[string] = [
+    "Root",
+    "UseDecl",
+    "UseGroup",
+    "UseItem",
+    "FnDecl",
+    "StructDecl",
+    "EnumDecl",
+    "TraitDecl",
+    "ImplDecl",
+    "TypeDecl",
+    "TestsBlock",
+    "Decorator",
+    "ParameterList",
+    "Parameter",
+    "DefaultValue",
+    "GenericParameterList",
+    "GenericParameter",
+    "ConstParameter",
+    "LifetimeParameter",
+    "BoundList",
+    "WhereClause",
+    "WhereBound",
+    "TypeDefault",
+    "TypeArgumentList",
+    "ConstArgument",
+    "AssociatedTypeBinding",
+    "ArgumentList",
+    "Argument",
+    "NamedArgument",
+    "DataField",
+    "EmbeddedField",
+    "EnumVariant",
+    "VariantSharedData",
+    "AssociatedTypeDecl",
+    "Derivation",
+    "Block",
+    "LetStmt",
+    "DiscardStmt",
+    "AssignmentStmt",
+    "ReturnStmt",
+    "BreakStmt",
+    "ContinueStmt",
+    "UsingStmt",
+    "ExprStmt",
+    "ElseClause",
+    "ElseIfClause",
+    "MatchArm",
+    "MatchGuard",
+    "BindingExpr",
+    "RangeExpr",
+    "LogicalOrExpr",
+    "LogicalAndExpr",
+    "ComparisonExpr",
+    "PipeExpr",
+    "BitwiseOrExpr",
+    "BitwiseXorExpr",
+    "BitwiseAndExpr",
+    "ShiftExpr",
+    "AdditiveExpr",
+    "MultiplicativeExpr",
+    "UnaryExpr",
+    "RefExpr",
+    "DerefExpr",
+    "PowerExpr",
+    "CallExpr",
+    "IndexExpr",
+    "FieldExpr",
+    "TryExpr",
+    "SuspendExpr",
+    "PathExpr",
+    "TypeArgsExpr",
+    "TrailingCallExpr",
+    "LiteralExpr",
+    "NameExpr",
+    "VariantExpr",
+    "PlaceholderExpr",
+    "ParenExpr",
+    "TupleExpr",
+    "ListExpr",
+    "MapExpr",
+    "MapEntry",
+    "DataExpr",
+    "DataFieldInit",
+    "SpreadExpr",
+    "ClosureExpr",
+    "IfExpr",
+    "ForExpr",
+    "WhileExpr",
+    "MatchExpr",
+    "ComprehensionExpr",
+    "ComprehensionFor",
+    "ComprehensionIf",
+    "ContextExpr",
+    "ContextEntry",
+    "StringExpr",
+    "Interpolation",
+    "WildcardPattern",
+    "BindingPattern",
+    "LiteralPattern",
+    "VariantPattern",
+    "PatternArgumentList",
+    "NamedPattern",
+    "DataPattern",
+    "DataPatternField",
+    "TuplePattern",
+    "SpreadPattern",
+    "RangePattern",
+    "NamedType",
+    "DynType",
+    "ImplType",
+    "RefType",
+    "OptionalType",
+    "UnionType",
+    "TupleType",
+    "ParenType",
+    "FunctionType",
+    "ProjectionType",
+    "ContextType",
+    "RestType",
+    "InferType",
+    "RequirementRow",
+    "MarkerBound",
+    "Error",
+]

@@ -24,6 +24,12 @@
 //! (`todo`) is counted as not ported. `--report` prints the same counts
 //! and never fails, so the port's progress is a number at every commit.
 //!
+//! The port must also build with its stage0 compiler, the released `hd`
+//! that `selfhost/STAGE0` pins (version and release checksums). With
+//! `HD_STAGE0` naming that `hd`, `--report` builds the package with it
+//! too and prints the stage's Wasm size and lexer and parser times from
+//! both builds; without it, those columns are left out.
+//!
 //! Cost: one release build and one precompile per stage, then one run of
 //! each stage over the corpus, O(corpus bytes); the Rust reference views
 //! are O(corpus bytes) too. Records are compared as they are parsed, with
@@ -45,7 +51,7 @@ struct Stage {
 const STAGES: &[Stage] = &[Stage {
     name: "syntax",
     entry: "bin.syntax",
-    views: &["tokens", "tree"],
+    views: &["tokens", "tree", "lexed", "skim"],
 }];
 
 /// The directories whose `.hd` files are the corpus, below the checkout.
@@ -81,7 +87,13 @@ fn main() {
             .map(str::to_owned)
             .collect()
     });
-    let files = corpus(&root, only.as_deref());
+    let mut files = corpus(&root, only.as_deref());
+    if only.as_deref().is_none_or(|only| {
+        only.iter()
+            .any(|p| GENERATED_PREFIX.starts_with(p.as_str()))
+    }) {
+        files.extend(generated(&root));
+    }
     assert!(
         !files.is_empty(),
         "HD_STAGE_ONLY={} selects no corpus file",
@@ -89,10 +101,15 @@ fn main() {
     );
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
+    let mut wasm_size = 0;
     for stage in STAGES {
         let outcome = run_stage(&root, stage, &files, &known);
         print!("{}", outcome.report);
         failed.extend(outcome.failures);
+        wasm_size = outcome.wasm_size;
+    }
+    if report {
+        print!("{}", lexer_times(&root, &files, wasm_size));
     }
     if !failed.is_empty() && !report {
         let mut message = format!("{} self-host mismatches:\n", failed.len());
@@ -105,6 +122,211 @@ fn main() {
         eprint!("{message}");
         std::process::exit(101);
     }
+}
+
+/// What `HD_STAGE_ONLY` names to select the generated inputs alone.
+const GENERATED_PREFIX: &str = "generated/";
+
+/// How many inputs [`generated`] writes.
+const GENERATED: usize = 4000;
+
+/// The pieces [`generated`] strings together: every lexical form and its
+/// edges, where the corpus of real programs rarely goes. Strings,
+/// interpolations, escapes, format specs and brackets are cut apart so
+/// the pieces nest and fail to close in every order; with them come
+/// tabs and every line ending, numbers of each radix with bad separators
+/// and suffixes, characters and lifetimes, raw identifiers, reserved
+/// words in prefix and suffix position, non-ASCII identifiers in and out
+/// of NFC, and column-0 item starts that end unclosed brackets.
+const FRAGMENTS: &[&str] = &[
+    "\"",
+    "\"\"\"",
+    "${",
+    "}",
+    "{",
+    "(",
+    ")",
+    "[",
+    "]",
+    ":",
+    "::",
+    ":=",
+    ":>8.2",
+    "\\",
+    "\\n",
+    "\\u{1F600}",
+    "\\u{D800}",
+    "\\u{110000}",
+    "\\u{}",
+    "\\u{1234567}",
+    "\\q",
+    "\\\u{7}",
+    "$",
+    "$x",
+    "$self",
+    "$if",
+    "$\u{e9}t\u{e9}",
+    "\t",
+    "\r",
+    "\n",
+    "\r\n",
+    " ",
+    "    ",
+    "#",
+    "# note",
+    "##",
+    "## doc",
+    "'a",
+    "'x'",
+    "'ab'",
+    "'\\n'",
+    "'\\u{41}'",
+    "'\\u{41",
+    "'\\",
+    "''",
+    "`fn`",
+    "`_`",
+    "`",
+    "`x y`",
+    "`\u{e9}`",
+    "0",
+    "0x",
+    "0x1F",
+    "0b102",
+    "0o7_7",
+    "1__0",
+    "1_",
+    "1.5e+3",
+    "1e_",
+    "1e+",
+    "2.x",
+    "12u8",
+    "0xFFu8",
+    "0x1_i32",
+    "0x1\u{b2}",
+    "0b1z",
+    "1fn",
+    "1if",
+    "fn",
+    "struct",
+    "pub",
+    "tests",
+    "impl",
+    "type",
+    "enum",
+    "trait",
+    "match",
+    "self",
+    "Self",
+    "x",
+    "_",
+    "abc_1",
+    "\u{e9}",
+    "e\u{301}",
+    "\u{212b}",
+    "\u{feff}",
+    "\u{663}",
+    "\u{65e5}\u{672c}",
+    "\u{1f600}",
+    "\u{200d}",
+    ";",
+    "...",
+    "..=",
+    "..",
+    ".",
+    "<<=",
+    ">>=",
+    "<<",
+    ">>",
+    "<=",
+    ">=",
+    "|>",
+    "||",
+    "&&",
+    "->",
+    "=>",
+    "==",
+    "!=",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "%=",
+    "&=",
+    "|=",
+    "^=",
+    "**",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "&",
+    "|",
+    "^",
+    "~",
+    "?",
+    "!",
+    "@",
+    "@deprecated",
+    "@experimental",
+    "x\"",
+    "f\"a\\\"b\"",
+    "if\"",
+    "1if\"",
+    "\nfn name",
+    "\nstruct S",
+    "\npub ",
+    "\ntests",
+    "\n  fn f",
+    "\nfn (",
+    "\u{0}",
+    "\u{7f}",
+    "\u{85}",
+    "\u{2028}",
+];
+
+/// Generated lexer inputs, written as `.hd` files under the test's
+/// scratch directory: [`GENERATED`] strings of 1 to 40 [`FRAGMENTS`]
+/// picked by a fixed xorshift sequence, so every run sees the same
+/// inputs, then strings nested to either side of the lexer's limit of
+/// 64 open strings, closed and not. This is differential testing, as
+/// Csmith and the rustc fuzzers do it with a fixed seed: the Rust lexer
+/// is the oracle for each input. Cost: O(generated bytes), about 0.3 MB.
+fn generated(root: &Path) -> Vec<String> {
+    let dir = option_env!("CARGO_TARGET_TMPDIR")
+        .map_or_else(|| root.join("target/tmp"), PathBuf::from)
+        .join("selfhost-generated");
+    std::fs::create_dir_all(&dir).expect("the generated input directory");
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let mut texts = Vec::new();
+    for _ in 0..GENERATED {
+        let count = 1 + next() % 40;
+        let mut text = String::new();
+        for _ in 0..count {
+            let pick = usize::try_from(next() % FRAGMENTS.len() as u64).expect("an index");
+            text.push_str(FRAGMENTS[pick]);
+        }
+        texts.push(text);
+    }
+    for depth in [63, 64, 65, 70] {
+        let open = "\"${".repeat(depth);
+        texts.push(format!("x := {open}1{}\n", "}\"".repeat(depth)));
+        texts.push(format!("x := {open}1\n"));
+    }
+    let mut files = Vec::new();
+    for (k, text) in texts.iter().enumerate() {
+        let path = dir.join(format!("{k}.hd"));
+        std::fs::write(&path, text).expect("write a generated input");
+        files.push(path.to_string_lossy().into_owned());
+    }
+    files
 }
 
 /// The corpus files, as paths relative to the checkout in sorted order:
@@ -167,6 +389,8 @@ fn known_mismatches(root: &Path) -> BTreeMap<(String, String), String> {
 struct Outcome {
     report: String,
     failures: Vec<String>,
+    /// The size of the stage's portable release Wasm module.
+    wasm_size: usize,
 }
 
 /// The counts of one view.
@@ -233,9 +457,7 @@ fn run_stage(
                 ),
             }
             let started = Instant::now();
-            let rust = text
-                .as_deref()
-                .and_then(|t| hd_testkit::stages::whole_view(view, t));
+            let rust = text.as_deref().and_then(|t| rust_view(view, t));
             count.rust += started.elapsed();
             count.compared += 1;
             let row = known.get(&(file.clone(), (*view).to_owned()));
@@ -283,7 +505,11 @@ fn run_stage(
             c.rust.as_millis()
         );
     }
-    Outcome { report, failures }
+    Outcome {
+        report,
+        failures,
+        wasm_size: wasm.len(),
+    }
 }
 
 /// The batch records of a stage's output: a header line
@@ -370,6 +596,268 @@ fn comparison_names_the_file_of_a_one_byte_difference() {
     );
     hd.truncate(rust.len() - 1);
     assert!(compare("a.hd", "tokens", Some(rust), &hd).is_some());
+}
+
+/// How many of the largest corpus files `--report` times the lexers on.
+const TIMED_FILES: usize = 5;
+
+/// How many lexes of each file the fastest time is taken from.
+const TIMED_ROUNDS: usize = 20;
+
+/// `--report`'s lexer and parser times: the self-hosted stage on the
+/// release `.cwasm` (`syntax --time`), built by this checkout and by the
+/// stage0 compiler ([`stage0`]), against `hd_syntax::lex` and
+/// `hd_syntax::parse_lexed`, each the fastest of [`TIMED_ROUNDS`] runs
+/// over each of the [`TIMED_FILES`] largest corpus files; and the
+/// stage's Wasm size from both compilers. Run after [`run_stage`] wrote
+/// the native image; `main_wasm` is the size of the module it built.
+fn lexer_times(root: &Path, files: &[String], main_wasm: usize) -> String {
+    let mut sized: Vec<(u64, &String)> = files
+        .iter()
+        .map(|f| (std::fs::metadata(root.join(f)).map_or(0, |m| m.len()), f))
+        .collect();
+    hd_base::SliceSort::sort_stable_by(sized.as_mut_slice(), |a, b| {
+        b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1))
+    });
+    let largest: Vec<&String> = sized.iter().take(TIMED_FILES).map(|(_, f)| *f).collect();
+    let stage = &STAGES[0];
+    let dir = scratch(root);
+    let image = dir.join(format!("selfhost-{}.cwasm", stage.name));
+    let mut args = vec!["--time".to_owned(), TIMED_ROUNDS.to_string()];
+    args.extend(
+        largest
+            .iter()
+            .map(|f| root.join(f).to_string_lossy().into_owned()),
+    );
+    let main = parse_times(&lossy(&run(&image, stage, args.clone())));
+    let mut out = String::new();
+    let old = match stage0(root) {
+        Ok(hd) => {
+            let built = stage0_build(root, &hd, stage, &args);
+            let _ = writeln!(
+                out,
+                "stage0 {} (selfhost/STAGE0): {} Wasm {} bytes, this checkout's {} bytes ({}{} bytes)",
+                hd.version,
+                stage.name,
+                built.wasm_size,
+                main_wasm,
+                if main_wasm >= built.wasm_size {
+                    "+"
+                } else {
+                    "-"
+                },
+                main_wasm.abs_diff(built.wasm_size)
+            );
+            Some(built.times)
+        }
+        Err(why) => {
+            let _ = writeln!(out, "stage0: {why}; its columns are left out");
+            None
+        }
+    };
+    let _ = writeln!(
+        out,
+        "lexer and parser, fastest of {TIMED_ROUNDS} (hd: release .cwasm on Wasmtime, built by this checkout{}; Rust: this test binary's profile):",
+        if old.is_some() { " and by stage0" } else { "" }
+    );
+    for (k, file) in largest.iter().enumerate() {
+        let (hd_tokens, hd_lex, hd_nodes, hd_parse) = main[k];
+        let bytes = std::fs::read(root.join(file)).expect("a timed file");
+        let mut best = Duration::MAX;
+        let mut best_parse = Duration::MAX;
+        let mut tokens = 0;
+        let mut nodes = 0;
+        for _ in 0..TIMED_ROUNDS {
+            let started = Instant::now();
+            let lexed = hd_syntax::lex(&bytes);
+            best = best.min(started.elapsed());
+            tokens = lexed.tokens.len();
+            let started = Instant::now();
+            let parsed = hd_syntax::parse_lexed(&bytes, lexed);
+            best_parse = best_parse.min(started.elapsed());
+            nodes = parsed.tree.len();
+        }
+        let line = |hd: f64, rust: Duration, stage0: Option<f64>| {
+            let rust = rust.as_secs_f64() * 1e9;
+            let mut text = format!(
+                "hd {:.0} us, Rust {:.0} us, {:.1}x",
+                hd / 1e3,
+                rust / 1e3,
+                hd / rust
+            );
+            if let Some(old) = stage0 {
+                let _ = write!(
+                    text,
+                    "; stage0-built hd {:.0} us, {:.2}x of it",
+                    old / 1e3,
+                    hd / old
+                );
+            }
+            text
+        };
+        let row = old.as_ref().map(|t| t[k]);
+        let _ = writeln!(
+            out,
+            "  {file}: {} bytes, {tokens} tokens (hd {hd_tokens}), {nodes} nodes (hd {hd_nodes})\n    lex: {}\n    parse: {}",
+            bytes.len(),
+            line(hd_lex, best, row.map(|r| r.1)),
+            line(hd_parse, best_parse, row.map(|r| r.3)),
+        );
+    }
+    out
+}
+
+/// The lines of `syntax --time`, `FILE BYTES TOKENS LEX_NANOS NODES
+/// PARSE_NANOS`, as (tokens, lex ns, nodes, parse ns).
+fn parse_times(stdout: &str) -> Vec<(usize, f64, usize, f64)> {
+    stdout
+        .lines()
+        .map(|line| {
+            let words: Vec<&str> = line.rsplitn(6, ' ').collect();
+            let number = |w: &str| w.parse::<f64>().expect("a number in `syntax --time`");
+            (
+                words[3].parse().expect("a token count"),
+                number(words[2]),
+                words[1].parse().expect("a node count"),
+                number(words[0]),
+            )
+        })
+        .collect()
+}
+
+/// This run's scratch directory.
+fn scratch(root: &Path) -> PathBuf {
+    option_env!("CARGO_TARGET_TMPDIR").map_or_else(|| root.join("target/tmp"), PathBuf::from)
+}
+
+/// The stage0 compiler: the released `hd` that `selfhost/STAGE0` pins.
+struct Stage0 {
+    hd: PathBuf,
+    version: String,
+}
+
+/// The stage0 `hd`, named by `HD_STAGE0`, whose `--version` must be the
+/// pinned one; or why there is none to measure.
+fn stage0(root: &Path) -> Result<Stage0, String> {
+    let pin = std::fs::read_to_string(root.join("selfhost/STAGE0")).expect("selfhost/STAGE0");
+    let version = pin
+        .lines()
+        .find_map(|l| l.strip_prefix("version = \""))
+        .and_then(|v| v.strip_suffix('"'))
+        .expect("a `version = \"...\"` line in selfhost/STAGE0")
+        .to_owned();
+    let Some(hd) = std::env::var_os("HD_STAGE0") else {
+        return Err(format!(
+            "set HD_STAGE0 to the released hd {version} to compare with it"
+        ));
+    };
+    let hd = PathBuf::from(hd);
+    let output = std::process::Command::new(&hd)
+        .arg("--version")
+        .output()
+        .map_err(|e| format!("HD_STAGE0={}: {e}", hd.display()))?;
+    let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if said != format!("hd {version}") {
+        return Err(format!(
+            "HD_STAGE0={} is `{said}`, not the pinned hd {version}",
+            hd.display()
+        ));
+    }
+    Ok(Stage0 { hd, version })
+}
+
+/// What the stage0-built stage measures.
+struct Stage0Build {
+    wasm_size: usize,
+    times: Vec<(usize, f64, usize, f64)>,
+}
+
+/// Builds the selfhost package with the stage0 `hd`, from a copy of its
+/// `hd.toml` and `src/` in the scratch directory, as portable Wasm for
+/// its size and as a release `.cwasm`, and runs `syntax` with `args`.
+fn stage0_build(root: &Path, stage0: &Stage0, stage: &Stage, args: &[String]) -> Stage0Build {
+    let package = scratch(root).join("selfhost-stage0");
+    if package.exists() {
+        std::fs::remove_dir_all(&package).expect("clear the stage0 package copy");
+    }
+    let from = root.join("selfhost");
+    let mut pending = vec![PathBuf::from("src")];
+    while let Some(next) = pending.pop() {
+        std::fs::create_dir_all(package.join(&next)).expect("a stage0 package directory");
+        for entry in std::fs::read_dir(from.join(&next)).expect("selfhost sources") {
+            let name = next.join(entry.expect("directory entry").file_name());
+            if from.join(&name).is_dir() {
+                pending.push(name);
+            } else {
+                std::fs::copy(from.join(&name), package.join(&name)).expect("copy a source");
+            }
+        }
+    }
+    std::fs::copy(from.join("hd.toml"), package.join("hd.toml")).expect("copy hd.toml");
+    let hd = |args: &[&str]| {
+        let output = std::process::Command::new(&stage0.hd)
+            .args(args)
+            .current_dir(&package)
+            .output()
+            .expect("run the stage0 hd");
+        assert!(
+            output.status.success(),
+            "stage0 hd {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    hd(&[
+        "build",
+        "--release",
+        "--engine",
+        "wasmtime",
+        "--format",
+        "wasm",
+    ]);
+    let wasm = package.join(format!("build/release/{}.wasm", stage.name));
+    let wasm_size = std::fs::read(&wasm).map_or(0, |bytes| bytes.len());
+    let mut run = vec!["run", "--release", "--engine", "wasmtime", stage.name, "--"];
+    run.extend(args.iter().map(String::as_str));
+    let times = parse_times(&lossy(&hd(&run)));
+    Stage0Build { wasm_size, times }
+}
+
+/// The Rust stage's rendering of `view` for a whole file: the stage
+/// views of `hd_testkit::stages::whole_view`, and `skim`, the header
+/// skeleton (`hd_syntax::skim`) one fact a line, as
+/// `selfhost/src/syntax/skim.hd` renders it.
+fn rust_view(view: &str, text: &str) -> Option<String> {
+    if view != "skim" {
+        return hd_testkit::stages::whole_view(view, text);
+    }
+    let skim = hd_syntax::skim(text.as_bytes());
+    let mut out = String::new();
+    let _ = writeln!(out, "source_hash {:032x}", skim.source_hash.0);
+    let _ = writeln!(out, "api_text_hash {:032x}", skim.api_text_hash.0);
+    let _ = writeln!(out, "template_text_hash {:032x}", skim.template_text_hash.0);
+    let _ = writeln!(out, "token_hash {:032x}", skim.token_hash.0);
+    let _ = writeln!(out, "broken {}", skim.broken);
+    out.push_str("code_lines");
+    for start in &skim.code_lines {
+        let _ = write!(out, " {start}");
+    }
+    out.push('\n');
+    for body in &skim.bodies {
+        let _ = writeln!(
+            out,
+            "body {} {} {} {} {:?}",
+            body.header_start, body.body_start, body.body_end, body.header_indent, body.kind
+        );
+    }
+    for (lo, hi) in &skim.uses {
+        let _ = writeln!(out, "use {lo} {hi}");
+    }
+    for (lo, hi) in &skim.test_uses {
+        let _ = writeln!(out, "test_use {lo} {hi}");
+    }
+    Some(out)
 }
 
 /// The stage's executable, built as `hd build --release` builds it for

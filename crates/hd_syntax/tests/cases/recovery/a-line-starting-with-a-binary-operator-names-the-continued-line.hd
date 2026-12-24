@@ -1,0 +1,13 @@
+# @dump: diagnostics
+# expected: `||` and `&&` at the start of a line begin a new statement, so each names the line whose expression it would continue and asks for parentheses; a closure argument inside brackets keeps the closure message.
+fn small(c: u32) -> bool:
+    if c < 128:
+        return c == 1
+        || c == 2
+    let both = c > 1
+    && c < 9
+    both
+
+fn apply(c: u32) -> bool:
+    check(
+        || c == 2)

@@ -1520,6 +1520,12 @@ impl Parser<'_> {
                         Code::SyntaxError,
                         "a continued expression needs parentheses around the whole expression",
                     );
+                } else if let Some(line) = self.continued_line() {
+                    let message = format!(
+                        "a line cannot begin with '{}': to continue the expression of line {line}, put parentheses around the whole expression",
+                        self.nth_text(0)
+                    );
+                    self.error(Code::SyntaxError, &message);
                 } else if self.at(TokenKind::Pipe) || self.at(TokenKind::OrOr) {
                     self.foreign_closure();
                 } else {
@@ -1540,6 +1546,58 @@ impl Parser<'_> {
                 self.complete(marker, SyntaxKind::Error)
             }
         }
+    }
+
+    /// The 1-based line a binary operator at the start of this line
+    /// would continue: the current token begins its line, is an operator
+    /// no expression starts with, and the token before it ends an
+    /// operand. A layout newline ended that line's statement, so the
+    /// operator begins a new one (`lex.process.join` joins only bracketed
+    /// and leading-dot lines).
+    fn continued_line(&self) -> Option<usize> {
+        let at = self.pos();
+        if at == 0 || !self.nth_line_first(0) {
+            return None;
+        }
+        let binary_only = matches!(
+            self.toks.kind.get(at),
+            Some(
+                TokenKind::OrOr
+                    | TokenKind::AndAnd
+                    | TokenKind::PipeGt
+                    | TokenKind::Pipe
+                    | TokenKind::EqEq
+                    | TokenKind::NotEq
+                    | TokenKind::Lt
+                    | TokenKind::LtEq
+                    | TokenKind::Gt
+                    | TokenKind::GtEq
+                    | TokenKind::Slash
+                    | TokenKind::Percent
+                    | TokenKind::StarStar
+                    | TokenKind::Caret
+                    | TokenKind::Shl
+                    | TokenKind::Shr
+            )
+        );
+        let ends_operand = matches!(
+            self.toks.kind[at - 1],
+            TokenKind::Ident
+                | TokenKind::RawIdent
+                | TokenKind::Number
+                | TokenKind::String
+                | TokenKind::StrTail
+                | TokenKind::Char
+                | TokenKind::RParen
+                | TokenKind::RBracket
+                | TokenKind::RBrace
+                | TokenKind::Question
+                | TokenKind::KwTrue
+                | TokenKind::KwFalse
+                | TokenKind::KwSelfValue
+                | TokenKind::KwSelfType
+        );
+        (binary_only && ends_operand).then(|| self.toks.line_of(self.toks.start[at - 1]) + 1)
     }
 
     /// Bare closure parameter lists have the same spelling in hd. Scan
