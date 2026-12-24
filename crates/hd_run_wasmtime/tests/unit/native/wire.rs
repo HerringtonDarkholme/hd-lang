@@ -276,7 +276,13 @@ mod tests {
     }
 
     #[allow(clippy::unnecessary_wraps)]
-    fn none(_: &mut dyn std::any::Any, _: usize, _: &[u8], _: &mut Handles) -> Dispatched {
+    fn none(
+        _: &mut dyn std::any::Any,
+        _: usize,
+        _: &[u8],
+        _: &mut hd_run_wasmtime::native::Borrowed<'_>,
+        _: &mut Handles,
+    ) -> Dispatched {
         Ok(Answer::Ready(Vec::new()))
     }
 

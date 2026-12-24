@@ -13,7 +13,10 @@ export type ContractValue =
   | [13 | 18, ContractValue, ContractValue]
   | [15, string]
   | [16, number, ContractValue]
-  | [17, number];
+  | [17, number]
+  // A lent reference (module.host.package.native-references): its C
+  // number code, whether it is `&mut`, and whether it is a list.
+  | [20, number, boolean, boolean];
 export type ContractField = [string, ContractValue];
 export interface ContractIdentity {
   package: string;
@@ -111,6 +114,9 @@ function validateContract(interfaces: ContractInterface[]): void {
     if (tag === 16 || tag === 17) {
       checkRecursive(value);
     }
+    if (tag === 20) {
+      fail("a lent reference outside a parameter");
+    }
   };
   // `[16, id, body]` binds `id` over a struct or enum body; `[17, id]`
   // names a binder around it, guarded since.
@@ -159,7 +165,17 @@ function validateContract(interfaces: ContractInterface[]): void {
         : [method.name]) {
         unique(imports, name);
       }
-      method.params.forEach(checkValue);
+      // A whole parameter of a method that returns at once may be lent
+      // (module.host.package.native-references).
+      for (const param of method.params) {
+        if (param[0] === 20) {
+          if (method.wait === "may" || param[1] > 10) {
+            fail("invalid lent parameter");
+          }
+          continue;
+        }
+        checkValue(param);
+      }
       if (method.result[0] !== 19) {
         checkValue(method.result);
       }
@@ -265,6 +281,9 @@ export function readPackageContract(bytes: Uint8Array): ContractInterface[] {
     }
     if (tag === 17) {
       return [tag, number()];
+    }
+    if (tag === 20) {
+      return [tag, byte(), boolean(), boolean()];
     }
     return fail("unknown contract value tag");
   };

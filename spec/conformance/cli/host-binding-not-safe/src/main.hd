@@ -12,7 +12,7 @@ pub trait Holder[T]:
 @host
 pub trait Surface:
     fn apply(&self, f: fn(i32) -> i32) -> i32
-    fn borrow(&self, n: &i32) -> i32
+    fn borrow(&self, n: &string) -> i32
     fn shape(&self, s: *dyn Shape) -> i32
     fn holder(&self) -> *dyn Holder[i32]
     fn node(&self) -> *dyn Node

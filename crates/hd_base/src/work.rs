@@ -72,6 +72,8 @@ counters! {
     LexedBytes = "lexed_bytes",
     StageCalls = "stage_calls",
     StageDeclined = "stage_declined",
+    StageCopies = "stage_copies",
+    StageCopiedBytes = "stage_copied_bytes",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);

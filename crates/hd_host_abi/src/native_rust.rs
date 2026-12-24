@@ -261,6 +261,7 @@ impl Gen {
         // dispatch of a trait whose methods do neither leaves `args` or
         // `handles` unread.
         let mut reads = false;
+        let mut borrows = false;
         let mut encodes = false;
         for (index, m) in i.methods.iter().enumerate() {
             let base = format!("{name}{}", camel(&m.member));
@@ -304,12 +305,14 @@ impl Gen {
             } else {
                 let _ = writeln!(out, ") -> {NATIVE}::HostResult<{}>;", result.rust);
             }
-            reads |= !params.is_empty();
+            reads |= m.params.iter().any(|p| !matches!(p.value, Value::Lent(_)));
+            borrows |= m.params.iter().any(|p| matches!(p.value, Value::Lent(_)));
             encodes |= m.suspends || !matches!(m.result, Value::Void | Value::Never);
             arms.push_str(&Self::arm(index, m, &member, &params, &result));
         }
         out.push_str("}\n");
         let args = if reads { "args" } else { "_args" };
+        let borrowed = if borrows { "borrowed" } else { "_borrowed" };
         let handles = if encodes { "handles" } else { "_handles" };
         let whose = if i.handle {
             "a returned"
@@ -325,7 +328,7 @@ impl Gen {
         };
         let _ = write!(
             dispatches,
-            "\n/// Calls the method at index `method` of {whose} `{name}` with its\n/// encoded arguments and returns its encoded result, or a suspending\n/// method's pending call.\n#[allow(non_snake_case)]\npub fn dispatch_{name}(provider: &mut dyn std::any::Any, method: usize, {args}: &[u8], {handles}: &mut {NATIVE}::Handles) -> {NATIVE}::Dispatched {{\n    {bind}{WIRE}::provider::<Box<dyn {name}>>(provider)?;\n    match method {{\n{arms}        _ => Err({WIRE}::unknown_method(method).into()),\n    }}\n}}\n"
+            "\n/// Calls the method at index `method` of {whose} `{name}` with its\n/// encoded arguments and returns its encoded result, or a suspending\n/// method's pending call.\n#[allow(non_snake_case)]\npub fn dispatch_{name}(provider: &mut dyn std::any::Any, method: usize, {args}: &[u8], {borrowed}: &mut {NATIVE}::Borrowed<'_>, {handles}: &mut {NATIVE}::Handles) -> {NATIVE}::Dispatched {{\n    {bind}{WIRE}::provider::<Box<dyn {name}>>(provider)?;\n    match method {{\n{arms}        _ => Err({WIRE}::unknown_method(method).into()),\n    }}\n}}\n"
         );
     }
 
@@ -349,9 +352,18 @@ impl Gen {
         ) {
             let _ = writeln!(arm, "            let arg0 = {WIRE}::text(args);");
         } else if !params.is_empty() {
-            let _ = writeln!(arm, "            let d = &mut {WIRE}::Decoder::new(args);");
+            // The lent references, taken from the call's spans in
+            // parameter order, and the decoder over the other arguments.
+            let decodes = m.params.iter().any(|p| !matches!(p.value, Value::Lent(_)));
+            if decodes {
+                let _ = writeln!(arm, "            let d = &mut {WIRE}::Decoder::new(args);");
+            }
+            let mut lent = 0;
             for (n, p) in params.iter().enumerate() {
-                if p.drop.is_some() {
+                if let Value::Lent(param) = m.params[n].value {
+                    let _ = writeln!(arm, "            let arg{n} = {};", lent_take(param, lent));
+                    lent += 1;
+                } else if p.drop.is_some() {
                     // Taken apart when the arm ends, on every path.
                     let _ = writeln!(
                         arm,
@@ -364,7 +376,9 @@ impl Gen {
                     let _ = writeln!(arm, "            let arg{n} = {};", p.dec);
                 }
             }
-            arm.push_str("            d.finish()?;\n");
+            if decodes {
+                arm.push_str("            d.finish()?;\n");
+            }
         }
         let args: Vec<String> = params
             .iter()
@@ -465,6 +479,9 @@ impl Gen {
             Ty::new(rust, enc, dec)
         };
         match v {
+            // A lent reference is taken from the call's borrowed spans,
+            // not decoded (`Gen::arm`).
+            Value::Lent(param) => Ty::new(lent_rust(*param), String::new(), String::new()),
             Value::Void => Ty::new("()", format!("let _ = {V};"), "()"),
             Value::Bool => Ty::new("bool", format!("e.bool({V});"), "d.bool()?"),
             Value::Char => Ty::new("char", format!("e.char({V});"), "d.char()?"),
@@ -1036,6 +1053,60 @@ fn mark(v: &Value, spine: &mut HashSet<usize>) -> bool {
         spine.insert(addr(v));
     }
     reaches
+}
+
+/// The Rust number of a lent reference's elements (the native value
+/// table's scalar of the same width).
+fn lent_num(num: crate::c::Num) -> &'static str {
+    use crate::c::Num;
+    match num {
+        Num::I8 => "i8",
+        Num::I16 => "i16",
+        Num::I32 => "i32",
+        Num::I64 => "i64",
+        Num::U8 => "u8",
+        Num::U16 => "u16",
+        Num::U32 | Num::Usize => "u32",
+        Num::U64 => "u64",
+        Num::F32 => "f32",
+        Num::F64 => "f64",
+    }
+}
+
+/// The provider's parameter type of a lent reference
+/// (`module.host.package.native-references`): a slice for a list, a
+/// reference for one number, `mut` for `&mut`.
+fn lent_rust(param: crate::c::Param) -> String {
+    use crate::c::Param;
+    match param {
+        Param::List { num, mutable } => {
+            format!("&{}[{}]", if mutable { "mut " } else { "" }, lent_num(num))
+        }
+        Param::Ref { num, mutable } => {
+            format!("&{}{}", if mutable { "mut " } else { "" }, lent_num(num))
+        }
+        // ruled out: `Contract::validate` lends only references.
+        Param::Bool | Param::Num(_) | Param::Str => "()".to_owned(),
+    }
+}
+
+/// The expression taking lent reference `k` of a call from `borrowed`.
+fn lent_take(param: crate::c::Param, k: usize) -> String {
+    use crate::c::Param;
+    let (take, num) = match param {
+        Param::List {
+            num,
+            mutable: false,
+        } => ("slice", num),
+        Param::List { num, mutable: true } => ("slice_mut", num),
+        Param::Ref {
+            num,
+            mutable: false,
+        } => ("one", num),
+        Param::Ref { num, mutable: true } => ("one_mut", num),
+        Param::Bool | Param::Num(_) | Param::Str => return "()".to_owned(),
+    };
+    format!("borrowed.{take}::<{}>({k})?", lent_num(num))
 }
 
 /// The explicit-stack codec of one recursive group (`Value::Rec` and every

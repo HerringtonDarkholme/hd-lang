@@ -267,6 +267,17 @@ fn codec(out: &mut String, v: &Value) {
         Value::Ref(id) => {
             let _ = write!(out, "r{id}");
         }
+        // A lent reference is a view of the guest heap, read from the
+        // import's parameters (`module.host.package.native-references`).
+        Value::Lent(param) => {
+            let (num, mutable, list) = match *param {
+                Param::List { num, mutable } => (num, mutable, true),
+                Param::Ref { num, mutable } => (num, mutable, false),
+                // ruled out: `Contract::validate` lends only references.
+                Param::Bool | Param::Num(_) | Param::Str => (Num::U8, false, false),
+            };
+            let _ = write!(out, "runtime.lent({},{mutable},{list})", num.code());
+        }
     }
 }
 

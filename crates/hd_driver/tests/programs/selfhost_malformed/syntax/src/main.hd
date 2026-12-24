@@ -1,8 +1,13 @@
-# A ported syntax stage with a bug (#3389): it answers every file with
-# bytes that are no stage frame, so the driver's decode refuses them and
-# the run stops with an internal error at stage Parse.
-use std.io.{IoError, Write, stdout}
+# A ported syntax stage with a bug (#3389): for every file it gives the
+# token kinds and no other column, so the columns make no syntax and the
+# run stops with an internal error at stage Parse.
 
-pub fn main!() -> Result[void, IoError] $ Console:
-    # "hdsf" with no version or table: shorter than a frame's header.
-    stdout().write!([104, 100, 115, 102])
+# The compiler's side of the stage (crates/hd_syntax/DESIGN.md §4.7).
+@host
+pub trait Compiler:
+    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void
+
+pub fn main() -> void $ Compiler:
+    compiler := $.use(Compiler)
+    let kinds: List[u8] = [0]
+    compiler.bytes(1, &kinds)

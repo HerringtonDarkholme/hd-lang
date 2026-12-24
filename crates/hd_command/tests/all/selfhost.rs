@@ -1,7 +1,8 @@
 //! `HD_SELFHOST` (#3389): `hd` runs a ported stage, built from its package
 //! by this `hd`'s Rust stages and kept in the cache, in place of the Rust
-//! stage. The stub syntax stage returns the Rust stage's columns for an
-//! empty file and declines every other file.
+//! stage. The stub syntax stage gives the Rust stage's columns for an
+//! empty file and declines every other file, through the compiler's
+//! native provider of its `@host` trait.
 use std::path::{Path, PathBuf};
 
 use hd_testkit::Scratch;
@@ -71,6 +72,9 @@ fn an_empty_program_checks_through_the_stub_syntax_stage() {
     // were declined to the Rust stage.
     assert_eq!(calls - declined, 1, "{report}");
     assert!(declined > 0, "{report}");
+    // One copy of each file's source into the stage, and one of each of
+    // the 20 columns it gave for the empty file.
+    assert_eq!(counter(&report, "stage_copies"), calls + 20, "{report}");
     // The image was built once, under its key, and a second run maps it.
     let images: Vec<_> = std::fs::read_dir(dir.join("cache/selfhost"))
         .unwrap()
@@ -86,12 +90,12 @@ fn an_empty_program_checks_through_the_stub_syntax_stage() {
     );
 }
 
-/// A ported stage that answers bytes that are no frame is a compiler bug:
+/// A ported stage whose columns make no syntax is a compiler bug:
 /// the run stops with stage Parse's internal error, naming the stage and
 /// the file, and status 101, as any stage's bug does. No Rust stage
 /// stands in for it, and nothing panics.
 #[test]
-fn a_malformed_frame_stops_the_run_with_an_internal_error() {
+fn malformed_columns_stop_the_run_with_an_internal_error() {
     let dir = empty_package("malformed");
     let work = dir.join("work.json");
     let out = check_with(&dir, &work, "selfhost_malformed");
@@ -99,7 +103,7 @@ fn a_malformed_frame_stops_the_run_with_an_internal_error() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         stderr.contains(
-            "the compiler hit a bug in stage Parse (the ported `syntax` stage failed on src/main.hd: "
+            "the compiler hit a bug in stage Parse (the ported `syntax` stage failed on src/main.hd: the stage gave no TokStart column"
         ),
         "{out:?}"
     );

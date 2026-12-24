@@ -23,8 +23,8 @@ use wasm_encoder::{
 use hd_run_wasmtime::HostIo;
 use hd_run_wasmtime::internals::Shared;
 use hd_run_wasmtime::internals::native::{
-    Answer, Bindings, Completion, Dispatch, Dispatched, Failure, Handles, HostError, HostResult,
-    NativeCall, pending, wire,
+    Answer, Bindings, Borrowed, Completion, Dispatch, Dispatched, Failure, Handles, HostError,
+    HostResult, NativeCall, pending, wire,
 };
 use hd_run_wasmtime::{EngineConfig, WasmtimeEngine};
 
@@ -213,7 +213,13 @@ struct Recorder {
     failure: Option<&'static str>,
 }
 
-fn dispatch(provider: &mut dyn Any, method: usize, args: &[u8], _: &mut Handles) -> Dispatched {
+fn dispatch(
+    provider: &mut dyn Any,
+    method: usize,
+    args: &[u8],
+    _: &mut Borrowed<'_>,
+    _: &mut Handles,
+) -> Dispatched {
     let recorder = provider
         .downcast_mut::<Recorder>()
         .expect("the registered recorder");
@@ -744,6 +750,7 @@ fn dispatch_waiter(
     provider: &mut dyn Any,
     method: usize,
     args: &[u8],
+    _: &mut Borrowed<'_>,
     handles: &mut Handles,
 ) -> Dispatched {
     let waiter = provider.downcast_mut::<Waiter>().expect("the waiter");
@@ -1192,6 +1199,7 @@ fn dispatch_opener(
     provider: &mut dyn Any,
     method: usize,
     _: &[u8],
+    _: &mut Borrowed<'_>,
     handles: &mut Handles,
 ) -> Dispatched {
     let opener = wire::provider::<Opener>(provider)?;
@@ -1224,6 +1232,7 @@ fn dispatch_conn(
     provider: &mut dyn Any,
     method: usize,
     args: &[u8],
+    _: &mut Borrowed<'_>,
     handles: &mut Handles,
 ) -> Dispatched {
     let conn = wire::provider::<Conn>(provider)?;
@@ -1239,7 +1248,13 @@ fn dispatch_conn(
     }
 }
 
-fn dispatch_file(provider: &mut dyn Any, _: usize, _: &[u8], handles: &mut Handles) -> Dispatched {
+fn dispatch_file(
+    provider: &mut dyn Any,
+    _: usize,
+    _: &[u8],
+    _: &mut Borrowed<'_>,
+    handles: &mut Handles,
+) -> Dispatched {
     wire::provider::<File>(provider)?.0.call();
     Ok(Answer::Ready(encode_int(3, handles)?))
 }

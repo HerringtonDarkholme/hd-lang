@@ -5329,7 +5329,16 @@ impl Module {
         #[cfg(not(feature = "checked-report"))]
         let report = false;
         let property = imports.iter().any(|im| im.module == "hd:TestExecution");
-        if report || property || !self.c_tables.is_empty() {
+        // A native provider reads the references a call lends it there
+        // too (`module.host.package.native-references`).
+        let lends = self.package_contract.interfaces.iter().any(|i| {
+            i.methods.iter().any(|m| {
+                m.params
+                    .iter()
+                    .any(|p| matches!(p.value, hd_host_abi::schema::Value::Lent(_)))
+            })
+        });
+        if report || property || lends || !self.c_tables.is_empty() {
             exports.export("hd.heap", ExportKind::Memory, HEAP);
         }
         let mut manifest = previous.cloned().unwrap_or_default();

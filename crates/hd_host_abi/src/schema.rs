@@ -69,6 +69,15 @@ pub enum Value {
     /// provider that returns broke its contract
     /// (`module.boundary.never-result`). No other position holds it.
     Never,
+    /// A local reference a method that returns at once lends its native
+    /// provider (`module.host.package.native-references`): `&T` or
+    /// `&mut T` of a number ([`crate::c::Param::Ref`]), or of a list of
+    /// numbers or an `AsSpan` of them ([`crate::c::Param::List`]). It
+    /// crosses as its address, and its length for a list, as the C value
+    /// table's row does, so the provider reads it, and writes a `&mut`
+    /// one, in the guest heap until the call returns. Only a whole
+    /// parameter holds it.
+    Lent(crate::c::Param),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -296,8 +305,20 @@ impl Contract {
                         return Err("colliding package host import names");
                     }
                 }
-                let result = (m.result != Value::Never).then_some(&m.result);
-                for v in m.params.iter().map(|p| &p.value).chain(result) {
+                // A whole parameter may be lent (`Value::Lent`), by a
+                // method that returns at once: a suspending call outlives
+                // the frame that lends it.
+                let mut values = Vec::with_capacity(m.params.len() + 1);
+                for p in &m.params {
+                    match &p.value {
+                        Value::Lent(crate::c::Param::Ref { .. } | crate::c::Param::List { .. })
+                            if !m.suspends => {}
+                        Value::Lent(_) => return Err("invalid lent package host parameter"),
+                        v => values.push(v),
+                    }
+                }
+                values.extend((m.result != Value::Never).then_some(&m.result));
+                for v in values {
                     self.validate_value(v, 0, &mut Binders::default())?;
                 }
             }
@@ -341,6 +362,7 @@ impl Contract {
                 return Err("invalid package host integer width");
             }
             Value::Never => return Err("`never` outside a package host method's whole result"),
+            Value::Lent(_) => return Err("a lent reference outside a package host parameter"),
             Value::Handle(module)
                 if !self
                     .interfaces
@@ -461,6 +483,7 @@ impl Writer {
             Value::Ref(_) => 17,
             Value::Map(..) => 18,
             Value::Never => 19,
+            Value::Lent(_) => 20,
         });
         match v {
             Value::Int { bits, signed } => self.0.extend_from_slice(&[*bits, u8::from(*signed)]),
@@ -488,6 +511,17 @@ impl Writer {
                 self.value(body);
             }
             Value::Ref(id) => self.number(*id),
+            Value::Lent(param) => {
+                let (num, mutable, list) = match *param {
+                    crate::c::Param::Ref { num, mutable } => (num, mutable, false),
+                    crate::c::Param::List { num, mutable } => (num, mutable, true),
+                    // ruled out: `Contract::validate` admits only these
+                    // two rows, and only it builds a contract's bytes.
+                    _ => (crate::c::Num::U8, false, false),
+                };
+                self.0
+                    .extend_from_slice(&[num.code(), u8::from(mutable), u8::from(list)]);
+            }
             _ => {}
         }
     }
@@ -605,6 +639,15 @@ impl<'a> Reader<'a> {
                 Box::new(self.value(depth + 1)?),
             ),
             19 => Value::Never,
+            20 => {
+                let num = crate::c::Num::of(self.byte()?)?;
+                let mutable = self.boolean()?;
+                if self.boolean()? {
+                    Value::Lent(crate::c::Param::List { num, mutable })
+                } else {
+                    Value::Lent(crate::c::Param::Ref { num, mutable })
+                }
+            }
             _ => return Err("unknown package host value codec"),
         })
     }
@@ -938,6 +981,60 @@ pub(crate) mod tests {
             Contract::decode(&Contract::default().encode()).unwrap(),
             Contract::default()
         );
+    }
+
+    /// A lent reference (`module.host.package.native-references`) round
+    /// trips as a whole parameter of a method that returns at once, and
+    /// is refused anywhere else: in a result, inside another value, or on
+    /// a suspending method.
+    #[test]
+    fn a_lent_reference_is_a_whole_parameter_of_a_method_that_returns_at_once() {
+        use crate::c::{Num, Param};
+        let lent = |param| Field {
+            name: "column".into(),
+            value: Value::Lent(param),
+        };
+        let mut c = sample();
+        let m = &mut c.interfaces[0].methods[0];
+        m.suspends = false;
+        m.params = vec![
+            lent(Param::List {
+                num: Num::U32,
+                mutable: false,
+            }),
+            lent(Param::Ref {
+                num: Num::F64,
+                mutable: true,
+            }),
+            Field {
+                name: "tag".into(),
+                value: Value::Int {
+                    bits: 32,
+                    signed: false,
+                },
+            },
+        ];
+        m.result = Value::Void;
+        assert_eq!(Contract::decode(&c.encode()).unwrap(), c);
+        let mut suspends = c.clone();
+        suspends.interfaces[0].methods[0].suspends = true;
+        assert!(suspends.validate().is_err());
+        let mut nested = c.clone();
+        nested.interfaces[0].methods[0].params[2].value =
+            Value::List(Box::new(Value::Lent(Param::List {
+                num: Num::U8,
+                mutable: false,
+            })));
+        assert!(nested.validate().is_err());
+        let mut result = c.clone();
+        result.interfaces[0].methods[0].result = Value::Lent(Param::Ref {
+            num: Num::U8,
+            mutable: false,
+        });
+        assert!(result.validate().is_err());
+        let mut scalar = c;
+        scalar.interfaces[0].methods[0].params[0].value = Value::Lent(Param::Num(Num::U8));
+        assert!(scalar.validate().is_err());
     }
 
     #[test]
