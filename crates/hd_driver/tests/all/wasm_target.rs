@@ -193,6 +193,16 @@ fn the_wasm64_fixtures_test_programs_validate() {
         "lang/references/dependent-results/conflicts-through-aliases/alias-write-after-abandoned-call-result-loan-passes.hd",
         "lang/annotations/typed-derivation/facts/structure-facts-arrive-in-source-order-per-derivation.hd",
         "lang/expressions/primary-expressions/write-line-suspending-call-argument.hd",
+        // A vector `load`, `load_str` and `store` at a `usize` offset, a
+        // lane index, `count`, `first_n` and `first_set`, and base64's
+        // vector decoder.
+        "std/simd/memory/simd-load-str-reads-bytes.hd",
+        "std/simd/memory/simd-store-writes-the-lanes-in-place.hd",
+        "std/simd/memory/simd-load-past-the-end-panics.hd",
+        "std/simd/masks/simd-mask-any-all-count-and-first-set.hd",
+        "std/simd/masks/simd-mask-first-n-counts-from-lane-0.hd",
+        "std/simd/lanes/simd-with-lane-past-the-count-panics.hd",
+        "std/encoding/base64/encoding-base64-vectors.hd",
     ];
     paths.extend(extra.split(',').filter(|p| !p.is_empty()));
     for path in paths {
