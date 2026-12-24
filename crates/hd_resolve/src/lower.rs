@@ -6685,11 +6685,7 @@ impl Lower<'_, '_, '_> {
     /// counting as one, or a module of the trait's package whose scope
     /// re-exports it with `pub use`.
     fn template_placed(&self, def: DefId, trait_: DefId) -> bool {
-        let session: Vec<PathId> = (self.r.session_modules.get(self.module))
-            .map_or(&[][..], Vec::as_slice)
-            .iter()
-            .map(|m| self.names.module(m))
-            .collect();
+        let session = session_paths(&self.names, self.module, &self.r.session_modules);
         if same_module(&self.names, &session, def, trait_) {
             return true;
         }
