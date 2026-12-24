@@ -1,0 +1,28 @@
+## Functions the ported checker takes, and `limit`, which it leaves to
+## the Rust one.
+let LIMIT: i32 = 40
+
+## The greatest common divisor, by Euclid.
+pub fn gcd(a: u64, b: u64) -> u64:
+    let x = a
+    let y = b
+    while y != 0:
+        rest := x % y
+        x = y
+        y = rest
+    x
+
+pub fn limit() -> i32:
+    LIMIT + 2
+
+# Its row is inferred from its body.
+fn doubled(n: u32) -> u32:
+    n * 2
+
+pub fn power_of_two(n: u32) -> u32:
+    let out: u32 = 1
+    let left = n
+    while left > 0:
+        out = doubled(out)
+        left -= 1
+    out

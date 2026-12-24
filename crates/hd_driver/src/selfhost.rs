@@ -47,10 +47,13 @@ pub enum Ported {
     /// `hd_resolve::build_unit`: a unit's modules and its dependencies'
     /// interfaces in; the unit's interface entry out.
     Resolve,
+    /// `hd_check::check_fn`: a unit, as the resolve stage reads it, in;
+    /// the finished TIR of the function bodies it checked out.
+    Check,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 2] = [Ported::Syntax, Ported::Resolve];
+    pub const ALL: [Ported; 3] = [Ported::Syntax, Ported::Resolve, Ported::Check];
 
     /// The name `HD_SELFHOST` and the `selfhost/` package use.
     #[must_use]
@@ -58,6 +61,7 @@ impl Ported {
         match self {
             Ported::Syntax => "syntax",
             Ported::Resolve => "resolve",
+            Ported::Check => "check",
         }
     }
 
@@ -78,12 +82,18 @@ pub trait StageRunner: Send + Sync {
     /// declines the unit, or why the stage failed. `serve` answers each
     /// request the stage makes, on this thread, while the stage runs.
     fn resolve(&self, serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Result<Option<UnitEntry>, String>;
+
+    /// The check stage's bodies of one unit ([`crate::unit_stage::bodies`]
+    /// reads them), or why the stage failed. `serve` is
+    /// [`StageRunner::resolve`]'s.
+    fn check(&self, serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Result<Vec<u8>, String>;
 }
 
 struct Installed {
     runner: Arc<dyn StageRunner>,
     syntax: bool,
     resolve: bool,
+    check: bool,
     identity: String,
 }
 
@@ -103,6 +113,7 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
         runner,
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
         resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
+        check: stages.iter().any(|(s, _)| *s == Ported::Check),
         identity,
     };
     INSTALLED
@@ -166,6 +177,33 @@ pub(crate) fn resolve(
         hd_base::work::add(Counter::StageDeclined, 1);
     }
     Ok(entry)
+}
+
+/// The bodies the ported check stage gives of the unit at `path`, one
+/// table for each of its `modules` modules, or `None` when no such stage
+/// is selected. The Rust checker takes every body a table leaves out;
+/// `HD_WORK`'s `stage_bodies` counts those the stage gave.
+///
+/// # Errors
+/// As [`syntax`]'s.
+pub(crate) fn check(
+    path: &str,
+    modules: usize,
+    serve: &mut dyn FnMut(&str) -> Vec<u8>,
+) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
+    let Some(installed) = INSTALLED.get().filter(|i| i.check) else {
+        return Ok(None);
+    };
+    hd_base::work::add(Counter::StageCalls, 1);
+    let given = installed.runner.check(serve).and_then(|bytes| {
+        crate::unit_stage::bodies(&bytes, modules).ok_or_else(|| "its bodies do not read".into())
+    });
+    given.map(Some).map_err(|why| {
+        NotImplemented::bug(
+            Stage::Body,
+            format!("the ported `check` stage failed on unit {path}: {why}"),
+        )
+    })
 }
 
 /// The stop of a resolve stage that failed on the unit at `path`.

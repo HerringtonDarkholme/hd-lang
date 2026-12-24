@@ -9,43 +9,17 @@
 # Cost: the unit's own resolution, one question per module or unit it
 # asks about, and one read of the tables of each interface it opens; an
 # item is decoded when it is asked for.
+use pkg.driver.driver_unit
 use pkg.host.Compiler
 use pkg.resolve.anchor.encode_diags
 use pkg.resolve.iface.{encode_names, write_iface}
 use pkg.resolve.unit.build_unit
-use pkg.resolve.world.{Questions, new_store, read_bundle}
-
-# The driver, asked through the compiler's host trait: a request is a line
-# of words, and its answer is read back in a second call, once the list
-# that takes it has its length.
-struct Driver:
-    compiler: *mut dyn Compiler
-
-impl Driver:
-    fn read(&mut self, request: string) -> List[u8]:
-        let mut into = List::filled(self.compiler.ask(&request.to_utf8()), u8(0))
-        self.compiler.answer(&mut into)
-        into
-
-impl Questions for Driver:
-    fn ask(&mut self, question: string, key: string) -> string:
-        string::from_utf8_lossy(self.read("$question $key"))
-
-    fn interface(&mut self, key: string) -> List[u8]:
-        self.read("interface $key")
+use pkg.resolve.world.new_store
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    driver := box(Driver { compiler })
-    # The driver writes the bundle, so only a bug makes it malformed.
     store := new_store()
-    let mut units = match read_bundle(store.names, driver.read("bundle")):
-        .Ok(units) => units
-        .Err(message) => panic(message)
-    let .Some(taken) = units.pop() else:
-        return
-    let mut unit = taken
-    unit.answers.live = .Some(driver)
+    let mut unit = driver_unit(compiler, store)
     built := build_unit(&mut unit, store)
     r := built.unit.r
     # A type with no wire form: the Rust stage reports it.

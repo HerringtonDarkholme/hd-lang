@@ -1,7 +1,7 @@
-//! The compiler's side of a ported resolve stage (#3389,
+//! The compiler's side of a ported resolve or check stage (#3389, #3384,
 //! `crates/hd_resolve/DESIGN.md` §4.13): the native provider of the
 //! stage's host trait, and the call that runs the stage through it
-//! (`hd_driver::selfhost::StageRunner::resolve`).
+//! (`hd_driver::selfhost::StageRunner::resolve` and `check`).
 //!
 //! Beside `bytes`, the stage calls two methods of the trait:
 //!
@@ -30,7 +30,7 @@ use super::{Op, Ops, copied};
 
 type Columns = [Option<Vec<u8>>; UNIT_COLUMNS];
 
-/// One call of the resolve stage: where its requests go, and what it
+/// One call of a unit stage: where its requests go, and what it
 /// gives back.
 struct UnitCall {
     ops: Arc<Ops>,
@@ -115,26 +115,38 @@ fn dispatch(
     wire::provider::<UnitCall>(provider)?.serve(method, args, borrowed)
 }
 
-/// A loaded resolve stage and the ops of its trait.
-pub(crate) struct ResolveStage {
+/// A loaded stage that reads a unit, and the ops of its trait.
+pub(crate) struct UnitStage {
     stage: hd_run_wasmtime::Stage,
     ops: Arc<Ops>,
 }
 
-impl ResolveStage {
-    pub(crate) fn new(stage: hd_run_wasmtime::Stage) -> Result<ResolveStage, String> {
+impl UnitStage {
+    pub(crate) fn new(name: &str, stage: hd_run_wasmtime::Stage) -> Result<UnitStage, String> {
         let contract: Option<&Contract> = stage.contract();
-        let ops = Arc::new(Ops::of("resolve", contract, &[])?);
-        Ok(ResolveStage { stage, ops })
+        let ops = Arc::new(Ops::of(name, contract, &[])?);
+        Ok(UnitStage { stage, ops })
     }
 
     /// One call: the entry of the unit `serve` answers about, or `None`
-    /// when the stage gave no column. cost: the stage's run, one copy of
-    /// each request, answer and column, and two thread handoffs a request.
+    /// when the stage gave no column.
     pub(crate) fn resolve(
         &self,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
     ) -> Result<Option<UnitEntry>, String> {
+        UnitEntry::of(self.call(serve)?)
+    }
+
+    /// One call: the bodies of the unit `serve` answers about, which the
+    /// stage gives as column 1.
+    pub(crate) fn check(&self, serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Result<Vec<u8>, String> {
+        let [bodies, ..] = self.call(serve)?;
+        bodies.ok_or_else(|| "the stage gave no column 1".to_owned())
+    }
+
+    /// The columns one call gives. cost: the stage's run, one copy of
+    /// each request, answer and column, and two thread handoffs a request.
+    fn call(&self, serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Result<Columns, String> {
         let (requests, asked) = channel::<String>();
         let (given, answers) = channel::<Vec<u8>>();
         let taken: Arc<Mutex<Columns>> = Arc::default();
@@ -157,7 +169,7 @@ impl ResolveStage {
                 }
             },
         )?;
-        let columns = std::mem::take(&mut *taken.lock().unwrap_or_else(PoisonError::into_inner));
-        UnitEntry::of(columns)
+        let mut taken = taken.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(std::mem::take(&mut *taken))
     }
 }

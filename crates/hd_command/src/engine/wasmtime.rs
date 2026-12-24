@@ -295,7 +295,8 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 /// and linked once for the process.
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
-    resolve: Option<stage::unit::ResolveStage>,
+    resolve: Option<stage::unit::UnitStage>,
+    check: Option<stage::unit::UnitStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -318,6 +319,13 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         loaded.resolve(serve)
     }
+
+    fn check(&self, serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Result<Vec<u8>, String> {
+        let Some(loaded) = &self.check else {
+            return Err("the `check` stage is not loaded".to_owned());
+        };
+        loaded.check(serve)
+    }
 }
 
 #[allow(unsafe_code)]
@@ -327,6 +335,7 @@ pub(crate) fn stage_runner(
     let mut loaded = Stages {
         syntax: None,
         resolve: None,
+        check: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -339,7 +348,10 @@ pub(crate) fn stage_runner(
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
             }
             hd_driver::selfhost::Ported::Resolve => {
-                loaded.resolve = Some(stage::unit::ResolveStage::new(image)?);
+                loaded.resolve = Some(stage::unit::UnitStage::new("resolve", image)?);
+            }
+            hd_driver::selfhost::Ported::Check => {
+                loaded.check = Some(stage::unit::UnitStage::new("check", image)?);
             }
         }
     }

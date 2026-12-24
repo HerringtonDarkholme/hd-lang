@@ -1,0 +1,37 @@
+## The compiler's driver as a stage that `hd` runs sees it: the unit it
+## gives, and its answers to what the stage asks, through the host trait
+## (`crates/hd_resolve/DESIGN.md` §4.13).
+use pkg.host.Compiler
+use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
+
+# A request is a line of words, and its answer is read back in a second
+# call, once the list that takes it has its length.
+struct Driver:
+    compiler: *mut dyn Compiler
+
+impl Driver:
+    fn read(&mut self, request: string) -> List[u8]:
+        let mut into = List::filled(self.compiler.ask(&request.to_utf8()), u8(0))
+        self.compiler.answer(&mut into)
+        into
+
+impl Questions for Driver:
+    fn ask(&mut self, question: string, key: string) -> string:
+        string::from_utf8_lossy(self.read("$question $key"))
+
+    fn interface(&mut self, key: string) -> List[u8]:
+        self.read("interface $key")
+
+## The unit the driver gives this call, which asks the driver what it
+## reads of the rest of the program.
+pub fn driver_unit(compiler: *mut dyn Compiler, store: *mut Store) -> UnitIn:
+    driver := box(Driver { compiler })
+    # The driver writes the bundle, so only a bug makes it malformed.
+    let mut units = match read_bundle(store.names, driver.read("bundle")):
+        .Ok(units) => units
+        .Err(message) => panic(message)
+    let .Some(taken) = units.pop() else:
+        panic("the driver gave no unit")
+    let mut unit = taken
+    unit.answers.live = .Some(driver)
+    unit

@@ -96,6 +96,8 @@ pub struct BodyCx<'a> {
     pub fuel: u64,
     /// Run the checked-body invariant verifier, selected once per compiler run.
     pub verify_tir: bool,
+    /// The module's bodies a ported check stage gave.
+    pub ported: Option<&'a crate::ported::Ported>,
 }
 
 /// A module's `tests:` block, when its items are checked: its extent (a
@@ -1658,6 +1660,14 @@ fn check_fn_body_as(
     infer: Infer,
     inferred: Option<(Option<Ty>, Option<RowId>)>,
 ) -> StageResult<(Body, Ty, crate::results::RowFacts)> {
+    // A template's method and a configured pair's second body are checked
+    // against more than their declarations, which no stage was given.
+    if matches!(hooks, (None, None))
+        && inferred.is_none()
+        && let Some(done) = crate::ported::body(cx, def, node.index())?
+    {
+        return Ok(done);
+    }
     // A `pub` callable without its result type is checked as an omitted
     // private result is, so its report names the type (`unstated_result`).
     let unstated = cx.src.is_pub(node) && Src::type_child(node).is_none();

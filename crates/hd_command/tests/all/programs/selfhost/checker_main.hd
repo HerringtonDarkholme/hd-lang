@@ -1,0 +1,7 @@
+use std.console.Console
+use pkg.numbers.{gcd, limit, power_of_two}
+
+pub fn main() -> void $ Console:
+    println(gcd(48u64, 36))
+    println(limit())
+    println(power_of_two(10))

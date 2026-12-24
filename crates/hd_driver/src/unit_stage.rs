@@ -1,4 +1,4 @@
-//! The driver's side of a ported resolve stage (#3389,
+//! The driver's side of a ported resolve or check stage (#3389, #3384,
 //! `crates/hd_resolve/DESIGN.md` §4.14): the unit it gives, its answers to
 //! what the stage asks, and the interface entry it takes back.
 //!
@@ -13,7 +13,8 @@
 use std::fmt::Write as _;
 
 use hd_base::DefId;
-use hd_base::wire::Writer;
+use hd_base::wire::{Reader, Writer};
+use hd_check::ported::Ported;
 use hd_resolve::iface::Names;
 use hd_resolve::{BindingKind, ModIn, SessionScope, UnitIface, World};
 
@@ -191,9 +192,40 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
+/// The bodies a check stage gave of a unit of `modules` modules: for each,
+/// its module's index in the unit, its node, and its TIR's wire form
+/// (`selfhost/src/bin/check_stage.hd`). `None` when they do not read.
+pub(crate) fn bodies(bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
+    let mut out: Vec<Ported> = std::iter::repeat_with(Ported::default)
+        .take(modules)
+        .collect();
+    let mut r = Reader::new(bytes);
+    while !r.at_end() {
+        let (module, node) = (r.u32(), r.u32());
+        let body = r.blob().to_vec();
+        if !r.ok() {
+            return None;
+        }
+        out.get_mut(module as usize)?
+            .add(hd_base::NodeIdx::from_raw(node), body);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_unit_has_a_table_per_module_and_a_torn_one_does_not_read() {
+        let mut w = Writer::default();
+        w.u32(1);
+        w.u32(7);
+        w.blob(b"tir");
+        assert_eq!(bodies(&w.bytes, 2).unwrap().len(), 2);
+        assert!(bodies(&w.bytes, 1).is_none());
+        assert!(bodies(&w.bytes[..w.bytes.len() - 1], 2).is_none());
+    }
 
     #[test]
     fn a_stage_gives_every_column_or_none() {
