@@ -51,7 +51,7 @@ struct Stage {
 const STAGES: &[Stage] = &[Stage {
     name: "syntax",
     entry: "bin.syntax",
-    views: &["tokens", "tree", "lexed", "skim"],
+    views: &["tokens", "tree", "lexed", "skim", "fmt"],
 }];
 
 /// The directories whose `.hd` files are the corpus, below the checkout.
@@ -824,11 +824,35 @@ fn stage0_build(root: &Path, stage0: &Stage0, stage: &Stage, args: &[String]) ->
     Stage0Build { wasm_size, times }
 }
 
+/// The `fmt` view: what `hd fmt` writes for the file, or for a file that
+/// does not parse, `refused` and its diagnostics' starts and codes,
+/// sorted, as `selfhost/src/syntax/view.hd` renders it.
+fn rust_fmt(text: &str) -> String {
+    match hd_fmt::format(text) {
+        Ok(formatted) => formatted,
+        Err(diagnostics) => {
+            let mut refused: Vec<(u32, &str)> = diagnostics
+                .iter()
+                .map(|d| (d.primary.lo, d.code.as_str()))
+                .collect();
+            hd_base::SliceSort::sort_stable(refused.as_mut_slice());
+            let mut out = "refused\n".to_owned();
+            for (lo, code) in refused {
+                let _ = writeln!(out, "{lo} {code}");
+            }
+            out
+        }
+    }
+}
+
 /// The Rust stage's rendering of `view` for a whole file: the stage
 /// views of `hd_testkit::stages::whole_view`, and `skim`, the header
 /// skeleton (`hd_syntax::skim`) one fact a line, as
 /// `selfhost/src/syntax/skim.hd` renders it.
 fn rust_view(view: &str, text: &str) -> Option<String> {
+    if view == "fmt" {
+        return Some(rust_fmt(text));
+    }
     if view != "skim" {
         return hd_testkit::stages::whole_view(view, text);
     }
