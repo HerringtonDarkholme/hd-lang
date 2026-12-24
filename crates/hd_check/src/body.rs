@@ -786,16 +786,15 @@ impl Drop for ReplaySink<'_> {
 
 /// What [`Ck::finish_with`]'s last steps read, for the replay of the
 /// `tir-finish` view: the body before its loans are placed and its places
-/// rooted, its capture modes, its run-time loans, and last whether the
-/// checker reported anything of the body (`reported`), which decides
-/// whether another checker may take it. Empty for a body with no wire form.
+/// rooted, its capture modes, its run-time loans, and last its
+/// [`hd_types::replay::Ending`]. Empty for a body with no wire form.
 #[cfg(feature = "testing")]
 fn finish_input(
     sink: &ReplaySink<'_>,
     body: &Body,
     modes: &[hd_tir::ir::CaptureMode],
     loans: Option<&crate::dep_results::RunLoans>,
-    reported: bool,
+    ending: hd_types::replay::Ending,
 ) -> Vec<u8> {
     use hd_tir::own::loans::Holder;
     let Ok(bytes) = hd_tir::wire::write_body(body, sink.global, sink.paths, sink.syms) else {
@@ -831,7 +830,7 @@ fn finish_input(
     for v in transfers {
         w.u32(v);
     }
-    w.u8(u8::from(reported));
+    w.u8(ending as u8);
     w.bytes
 }
 
@@ -7445,12 +7444,22 @@ impl Ck<'_, '_> {
         }
         // The run-time loans, in the body as the checks left it, before
         // the places are rooted (`ref.excl.alias.loan`).
-        let loans = self.run_loans.take().filter(|_| !errors);
+        let found = self.run_loans.take();
+        #[cfg(feature = "testing")]
+        let unplaced = errors && found.as_ref().is_some_and(|loans| !loans.0.is_empty());
+        let loans = found.filter(|_| !errors);
         #[cfg(feature = "testing")]
         if let Some(sink) = &mut self.replay {
+            use hd_types::replay::Ending;
             // The module's bodies share one buffer.
-            let reported = self.spec.read_poison_name || self.diags.len() != sink.before;
-            sink.finish = finish_input(sink, body, &modes, loans.as_ref(), reported);
+            let ending = if self.spec.read_poison_name || self.diags.len() != sink.before {
+                Ending::Reported
+            } else if unplaced {
+                Ending::Unfinished
+            } else {
+                Ending::Clean
+            };
+            sink.finish = finish_input(sink, body, &modes, loans.as_ref(), ending);
         }
         if let Some((sites, rows, transfers)) = loans {
             hd_tir::own::loans::place(body, &sites, &rows, &transfers)

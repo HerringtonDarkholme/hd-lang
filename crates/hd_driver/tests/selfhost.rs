@@ -578,7 +578,7 @@ fn run_stage(
                     ),
                 }
                 if stage.input == Input::Bodies {
-                    hd_text = tally.take(&hd_text);
+                    hd_text = tally.take(file, &hd_text);
                 }
                 let started = Instant::now();
                 let rust = match stage.input {
@@ -696,7 +696,7 @@ fn run_stage(
     if stage.input == Input::Bodies {
         tally.report(&mut report);
         // No body checked in hd would leave the comparison empty.
-        if tally.same == 0 && tally.declined.values().sum::<usize>() > 0 {
+        if tally.folders.values().all(|f| f.same == 0) && !tally.declined.is_empty() {
             failures.push("bodies: the hd checker took no body\n".to_owned());
         }
     }
@@ -708,19 +708,40 @@ fn run_stage(
 }
 
 /// What the hd checker did with the bodies of a run: how many came out as
-/// the Rust checker's bytes, and how many it left to the Rust checker, by
-/// reason.
+/// the Rust checker's bytes, how many it left to the Rust checker, by
+/// reason, and how many are wrong, for each part of the corpus.
 #[derive(Default)]
 struct Tally {
-    same: usize,
+    folders: BTreeMap<String, Verdicts>,
     declined: BTreeMap<String, usize>,
+}
+
+#[derive(Default)]
+struct Verdicts {
+    same: usize,
+    declined: usize,
+    differs: usize,
+    /// Taken by the hd checker, though the Rust checker reported something.
+    accepted: usize,
+}
+
+/// The part of the corpus `file` counts in: its first folder, and for the
+/// specification's fixtures their tier.
+fn folder(file: &str) -> String {
+    let depth = if file.starts_with("spec/conformance/") {
+        3
+    } else {
+        1
+    };
+    file.split('/').take(depth).collect::<Vec<_>>().join("/")
 }
 
 impl Tally {
     /// Counts the `same COUNT` and `declined COUNT REASON` lines of a
     /// `bodies` record, and gives back its other lines: the bodies that
     /// differ.
-    fn take(&mut self, text: &[u8]) -> Vec<u8> {
+    fn take(&mut self, file: &str, text: &[u8]) -> Vec<u8> {
+        let of = self.folders.entry(folder(file)).or_default();
         let mut rest = Vec::new();
         for line in text.split_inclusive(|b| *b == b'\n') {
             let shown = lossy(line);
@@ -731,23 +752,36 @@ impl Tally {
                 words.next(),
             );
             match row {
-                (Some("same"), Some(n), None) => self.same += n,
+                (Some("same"), Some(n), None) => of.same += n,
                 (Some("declined"), Some(n), Some(why)) => {
+                    of.declined += n;
                     *self.declined.entry(why.to_owned()).or_default() += n;
                 }
-                _ => rest.extend_from_slice(line),
+                (word, ..) => {
+                    match word {
+                        Some("differs" | "unwritten") => of.differs += 1,
+                        Some("accepts") => of.accepted += 1,
+                        _ => {}
+                    }
+                    rest.extend_from_slice(line);
+                }
             }
         }
         rest
     }
 
     fn report(&self, out: &mut String) {
-        let declined: usize = self.declined.values().sum();
         let _ = writeln!(
             out,
-            "  the hd checker's bodies: {} identical, {declined} left to the Rust checker",
-            self.same
+            "  the hd checker's bodies: identical, left to the Rust checker, different, wrongly accepted"
         );
+        for (name, v) in &self.folders {
+            let _ = writeln!(
+                out,
+                "    {name}: {}, {}, {}, {}",
+                v.same, v.declined, v.differs, v.accepted
+            );
+        }
         let mut reasons: Vec<_> = self.declined.iter().collect();
         hd_base::SliceSort::sort_stable_by_key(reasons.as_mut_slice(), |(why, n)| {
             (std::cmp::Reverse(**n), *why)
@@ -1236,7 +1270,7 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
 /// One body's recordings, named `PATH KIND`: its unifier calls
 /// ([`hd_types::replay`]) and its solver goals
 /// ([`hd_types::solve_replay`]).
-type Recorded = hd_types::replay::Recorded;
+use hd_types::replay::{Ending, Recorded};
 
 /// The bodies the last build recorded, by the input their module is:
 /// `input` maps a module path (`app.f3`) to the input number. A body of another module (`main.hd`, a dependency) is left out.
@@ -1367,7 +1401,8 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
 /// ([`program_inputs`]) with the finished TIR of every body the Rust
 /// checker made of the same modules ([`interface_inputs`]): the bundle,
 /// a body count, then each body's name and bytes (`hd_tir::wire`), empty
-/// for a body the Rust checker reported something of.
+/// for a body the Rust checker reported something of. A body it left
+/// unfinished ([`Ending::Unfinished`]) is no reference, and is left out.
 ///
 /// Cost: the two input builds, and one copy of each bundle.
 fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
@@ -1398,8 +1433,11 @@ fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             let _ = r.blob();
             let _ = r.blob();
             let tir = r.blob().to_vec();
-            // `finish_input` ends with whether the body was reported.
-            let clean = r.blob().last() == Some(&0) && !tir.is_empty();
+            let ending = r.blob().last().copied();
+            if ending == Some(Ending::Unfinished as u8) {
+                continue;
+            }
+            let clean = ending == Some(Ending::Clean as u8) && !tir.is_empty();
             // A body the Rust checker reported something of goes in with
             // no TIR: the hd checker must decline it.
             bodies.push((body, if clean { tir } else { Vec::new() }));

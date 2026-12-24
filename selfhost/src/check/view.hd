@@ -21,15 +21,19 @@ use pkg.types.wire.reader
 fn is_std_unit(path: string) -> bool:
     path == "std" || path.starts_with("std.") || path.starts_with("std/")
 
-# Whether the body `name` is of one of `modules`, whose path starts it.
+# Whether the body `name` is of one of `modules`, whose path starts it. A
+# package's root module has the path that every module of the package starts
+# with, so a body is the root's only when no other part follows.
 fn in_modules(modules: &Set[string], name: string) -> bool:
     let at: usize = 0
     while true:
         let .Some(k) = name.slice(at, name.len()).find("/") else:
             return false
-        if modules.contains(&name.slice(0, at + k)):
-            return true
+        found := modules.contains(&name.slice(0, at + k))
+        root := at == 0
         at += k + 1
+        if found && (!root || name.slice(at, name.len()).find("/").is_none()):
+            return true
     false
 
 fn count(declined: &mut Map[string, usize], why: string) -> void:
@@ -84,7 +88,9 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     for (name, _) in &wanted:
         if !name.ends_with(" Fn"):
             continue
-        if name.contains("/error ") || name.contains("/derive "):
+        # `@error`, `@derive` and `impl T for S by field` write bodies.
+        written := !name.contains("/error ") && !name.contains("/derive ") && !name.contains(" by ")
+        if !written:
             count(&mut declined, "generated with no source")
         else if in_modules(&modules, *name):
             out.push("unvisited $name\n")
