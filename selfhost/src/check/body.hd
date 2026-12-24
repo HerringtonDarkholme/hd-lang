@@ -84,11 +84,13 @@ use pkg.syntax.kind.{
     PAREN_EXPR,
     POWER_EXPR,
     REQUIREMENT_ROW,
+    REF_EXPR,
     RETURN_STMT,
     SHIFT_EXPR,
     SPREAD_EXPR,
     STRING_EXPR,
     TUPLE_EXPR,
+    TRY_EXPR,
     TYPE_ARGS_EXPR,
     UNARY_EXPR,
     VARIANT_EXPR,
@@ -212,6 +214,7 @@ use pkg.tir.tag.{
     REF,
     RETURN,
     STORE,
+    SWITCH_TAG,
 }
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.impls.{HeadKey, head_key}
@@ -1165,7 +1168,7 @@ impl Ck:
         kind := self.src.kind(lhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
             return .Err("assignment to an element")
-        let .Place(p) = self.place_of(lhs)? else:
+        let .Place(p) = self.place_of(lhs, .None)? else:
             return .Err("assignment to a value")
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
@@ -1231,6 +1234,10 @@ impl Ck:
             return self.while_expr(n)
         if kind == MATCH_EXPR:
             return self.match_expr(n, want)
+        if kind == TRY_EXPR:
+            return self.try_expr(n, want)
+        if kind == REF_EXPR:
+            return self.ref_expr(n, want)
         if kind == FIELD_EXPR:
             return self.field_expr(n, want)
         if kind == DEREF_EXPR:
@@ -1508,10 +1515,10 @@ impl Ck:
 
     # The place `n` names, or its value (`Ck::place_of`): a name is not
     # read, and a field of a place extends it.
-    fn place_of(&mut self, n: usize) -> Result[Operand, Declined]:
+    fn place_of(&mut self, n: usize, want: u32?) -> Result[Operand, Declined]:
         kind := self.src.kind(n)
         if kind == PAREN_EXPR:
-            return self.place_of(self.parts(n)[0])
+            return self.place_of(self.parts(n)[0], want)
         if kind == NAME_EXPR:
             match self.find_local(self.sym(self.first(n))):
                 .Some(l) =>
@@ -1532,9 +1539,9 @@ impl Ck:
         if kind == FIELD_EXPR:
             base := self.parts(n)[0]
             if self.named_type(base)?.is_none():
-                b := self.place_of(base)?
+                b := self.place_of(base, .None)?
                 return self.field_step(b, self.src.span_tokens(n)._1, base, n)
-        let (v, t) = self.expr(n, .None)?
+        let (v, t) = self.expr(n, want)?
         .Ok(.Value(v, t))
 
     # The field `name` of an operand (`Ck::field_step`): it extends a place
@@ -1600,7 +1607,90 @@ impl Ck:
         at := self.b.place(&Place { root, proj })
         inner := self.infer.resolve(&mut self.names.pool, p.ty)
         t := self.names.pool.reference(inner, mutable, counted)
-        self.b.emit(REF, at, if mutable: REF_MUT else: 0, t, syn)
+        # A local reference says so for the backend (`Ck::lower_body_refs`).
+        kind := (if mutable: REF_MUT else: 0) | (if counted: 0 else: REF_LOCAL)
+        self.b.emit(REF, at, kind, t, syn)
+
+    # `&e` and `&mut e` (`Ck::ref_expr`): a local reference, which the types
+    # that `finish` carries keep to the call that takes it.
+    fn ref_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        mutable := self.src.direct_token(n, KW_MUT).is_some()
+        e := self.parts(n)[0]
+        inner := match want:
+            .Some(w) => self.ref_inner(self.shallow(w))
+            .None => .None
+        let spot = match self.place_of(e, inner)?:
+            .Place(p) =>
+                if mutable && !self.writable(&p):
+                    return .Err("reference to a place not writable")
+                p
+            .Value(v, t) =>
+                found := self.shallow(t)
+                if v == NONE || found == NEVER || found == VOID:
+                    return .Err("reference to no value")
+                kind := self.src.kind(self.unwrapped(e))
+                if !mutable && v & CONST_BIT != 0 && (kind == LITERAL_EXPR || kind == STRING_EXPR):
+                    # A literal is kept in static data (`ref.static.literal`).
+                    rt := self.names.pool.reference(found, false, false)
+                    at := self.b.place(&Place { root: .Value(v), proj: [] })
+                    return .Ok((self.b.emit(REF, at, REF_LOCAL, rt, self.syn(n)), rt))
+                self.hold(v, t, self.syn(e))
+        r := self.make_ref(&spot, mutable, false, self.syn(n))
+        .Ok((r, self.b.body.ty[usize(r)]))
+
+    # `e?` (`Ck::try_expr`): the payload, or a return of the failure. An
+    # error that `From` converts is left to Rust hd.
+    fn try_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        target := self.ret
+        if self.joins.contains_key(&target):
+            return .Err("propagation to an inferred result")
+        ret := self.infer.resolve(&mut self.names.pool, target)
+        known := &self.names.known
+        let .Some((kind, targs)) = self.names.pool.adt(ret) else:
+            return .Err("propagation from another result")
+        optional := kind == known.option
+        if !optional && kind != known.result:
+            return .Err("propagation from another result")
+        success := match want:
+            .Some(w) => self.shallow(w)
+            .None => self.infer.fresh(&mut self.names.pool, GENERAL)
+        let mut args = self.names.pool.list_items(targs)
+        args[0] = success
+        hint := self.applied(kind, self.names.pool.list(&args))
+        e := self.parts(n)[0]
+        let (r, found) = self.expr(e, .Some(hint))?
+        let t = self.infer.resolve(&mut self.names.pool, found)
+        if self.names.pool.has_infer(t):
+            mark := self.infer.snapshot()
+            if self.infer.unify(&mut self.names.pool, t, hint).is_some():
+                self.infer.rollback(mark)
+            t = self.infer.resolve(&mut self.names.pool, t)
+        let .Some((of, from)) = self.names.pool.adt(t) else:
+            return .Err("propagation of another value")
+        if of != kind:
+            return .Err("propagation of another value")
+        syn := self.syn(n)
+        inner := self.names.pool.list_at(from, 0)
+        # `Some` is the optional's second variant, `Ok` the result's first.
+        let good: u32 = if optional: 1 else: 0
+        taken := self.b.open_block()
+        v := self.b.payload(r, good, 0, READ_USE, inner, syn)
+        ok := self.b.close_block(taken, v, inner, syn)
+        other := self.b.open_block()
+        let mut kept: List[u32] = []
+        if !optional:
+            et := self.names.pool.list_at(from, 1)
+            failure := self.b.payload(r, 1, 0, READ_USE, et, syn)
+            if self.infer.unify(&mut self.names.pool, et, args[1]).is_some():
+                return .Err("propagation that converts the error")
+            kept.push(failure)
+        payload := self.b.record(&kept)
+        left := self.b.emit(NEW_VARIANT, 1 - good, payload, ret, syn)
+        back := self.coerce(left, ret, target, n)?
+        _ := self.b.emit(RETURN, back, NONE, NEVER, syn)
+        failed := self.b.close_block(other, NONE, NEVER, syn)
+        table := self.b.record(&[good, ok, failed])
+        .Ok((self.b.emit(SWITCH_TAG, r, table, inner, syn), inner))
 
     # A new object that holds `v`, as a place (`Ck::hold`).
     fn hold(&mut self, v: u32, t: u32, syn: u32) -> Spot:
@@ -1677,12 +1767,11 @@ impl Ck:
                         spot := self.hold(v, t, self.syn(n))
                         self.make_ref(&spot, mutable, false, self.syn(n))
                     .None =>
-                        let .Place(p) = self.place_of(base)? else:
+                        let .Place(p) = self.place_of(base, .None)? else:
                             return .Err("receiver place")
                         if mutable && !self.writable(&p):
                             return .Err("receiver not writable")
                         self.make_ref(&p, mutable, false, self.syn(base))
-                self.b.body.b[usize(r)] |= REF_LOCAL
                 r
         self.call_member(&c, .Some(recv), args, n, want)
 
