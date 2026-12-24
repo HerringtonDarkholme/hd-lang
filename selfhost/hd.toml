@@ -8,6 +8,10 @@ name = "selfhost"
 name = "syntax"
 module = "bin.syntax"
 
+[[executable]]
+name = "check"
+module = "bin.check"
+
 [capabilities]
 Args = true
 Clock = true

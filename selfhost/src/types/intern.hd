@@ -1,0 +1,241 @@
+## Interned strings and stable paths: a port of `hd_intern`
+## (`crates/hd_intern/src/paths.rs`).
+##
+## Every package, module segment and item segment is one trie node, and a
+## definition is a path whose node is an item. Equal paths are the same
+## node. Each node's 128-bit stable hash is computed once, when it is
+## interned: `hash(node) = H(hash(parent) ‖ kind ‖ segment bytes)`, as
+## `hd_base::StableHasher` writes those bytes, so a path hashes alike in
+## both compilers.
+##
+## The Rust tables are sharded and read-through cached for its threads;
+## this compiler runs one thread, so each table is a column per field and
+## one map index, as rustc's `DefPathTable` is within one crate. Ids are
+## given in interning order, as the Rust tables give them on one thread.
+## Cost: one map probe per intern or find, plus the segment's bytes once
+## for the hash.
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+
+## The absent id: `PathId::NONE`, `DefId::NONE`, `Symbol::NONE`
+## (`u32::MAX`).
+pub let NONE: u32 = 0xFFFFFFFF
+
+## The path kinds, numbered as `hd_intern::PathKind`.
+pub let PACKAGE: u8 = 0
+pub let MODULE: u8 = 1
+pub let ITEM: u8 = 2
+pub let MEMBER: u8 = 3
+pub let VARIANT: u8 = 4
+pub let IMPL: u8 = 5
+pub let HIDDEN: u8 = 6
+## The text of a string const generic argument, as a root path: its
+## interned path gives the value a stable hash and wire form.
+pub let TEXT: u8 = 7
+## How many path kinds there are: a kind byte at or past it is malformed.
+pub let KINDS: u8 = 8
+
+## The interned strings (`hd_intern::ShardedInterner`): each spelling once,
+## numbered by first use.
+pub struct Symbols:
+    text: List[string]
+    index: Map[string, u32]
+
+impl Symbols:
+    pub fn new() -> Symbols:
+        Symbols { text: [], index: {} }
+
+    ## The symbol of `s`, added on first use.
+    pub fn intern(&mut self, s: string) -> u32:
+        match self.index.get(&s):
+            .Some(id) => *id
+            .None =>
+                id := u32(self.text.len())
+                self.text.push(s)
+                self.index[s] = id
+                id
+
+    ## The symbol of `s`, without adding it.
+    pub fn find(&self, s: string) -> u32?:
+        self.index.get(&s).copied()
+
+    ## The text of `symbol`.
+    pub fn resolve(&self, symbol: u32) -> string:
+        self.text[usize(symbol)]
+
+    pub fn len(&self) -> usize:
+        self.text.len()
+
+## A node's dedup key: its parent, kind and segment symbol.
+@derive(Eq, Hash)
+struct Key:
+    parent: u32
+    kind: u8
+    seg: u32
+
+## The stable-path trie (`hd_intern::PathTable`): one row per node in each
+## column, and the symbols its segments are spelled with, which the run's
+## tokens and declarations share.
+pub struct Paths:
+    parent: List[u32]
+    seg: List[u32]
+    kind: List[u8]
+    hash: List[Hash128]
+    def_module: List[u32]
+    index: Map[Key, u32]
+    ## The names declared type and row parameters are written with, by
+    ## owner and position, for messages (the trie holds no parameter
+    ## nodes).
+    param_names: Map[(u32, u16), string]
+    pub symbols: Symbols
+
+impl Paths:
+    pub fn new() -> Paths:
+        Paths {
+            parent: [],
+            seg: [],
+            kind: [],
+            hash: [],
+            def_module: [],
+            index: {},
+            param_names: {},
+            symbols: Symbols::new(),
+        }
+
+    ## The node `(parent, kind, seg)`, without adding a path or a symbol.
+    pub fn find(&self, parent: u32, kind: u8, seg: string) -> u32?:
+        let .Some(symbol) = self.symbols.find(seg) else:
+            return .None
+        self.index.get(&Key { parent, kind, seg: symbol }).copied()
+
+    ## Interns one node under `parent` (`NONE` for a root).
+    pub fn intern(&mut self, parent: u32, kind: u8, seg: string) -> u32:
+        symbol := self.symbols.intern(seg)
+        key := Key { parent, kind, seg: symbol }
+        match self.index.get(&key):
+            .Some(id) => return *id
+            .None => pass
+        parent_hash := if parent == NONE: Hash128 { lo: 0, hi: 0 } else: self.hash[usize(parent)]
+        id := u32(self.parent.len())
+        self.parent.push(parent)
+        self.seg.push(symbol)
+        self.kind.push(kind)
+        self.hash.push(child_hash(parent_hash, kind, seg))
+        module := if kind == PACKAGE || kind == MODULE: id else: self.def_module(parent)
+        self.def_module.push(module)
+        self.index[key] = id
+        id
+
+    ## Interns a dotted module path under a package root, then an item.
+    pub fn item(&mut self, package: string, module: string, item: string) -> u32:
+        let p = self.intern(NONE, PACKAGE, package)
+        for seg in module.split("."):
+            p = self.intern(p, MODULE, seg)
+        self.intern(p, ITEM, item)
+
+    ## Records that parameter `index` of `owner` is written `name`.
+    pub fn set_param_name(&mut self, owner: u32, index: u16, name: string) -> void:
+        self.param_names[(owner, index)] = name
+
+    ## The name parameter `index` of `owner` is written with, if recorded.
+    pub fn param_name(&self, owner: u32, index: u16) -> string?:
+        self.param_names.get(&(owner, index)).copied()
+
+    pub fn parent(&self, id: u32) -> u32:
+        self.parent[usize(id)]
+
+    pub fn kind(&self, id: u32) -> u8:
+        self.kind[usize(id)]
+
+    pub fn hash(&self, id: u32) -> Hash128:
+        self.hash[usize(id)]
+
+    pub fn segment(&self, id: u32) -> string:
+        self.symbols.resolve(self.seg[usize(id)])
+
+    ## The module or package a node is declared in, itself for one;
+    ## `NONE` for `NONE`.
+    pub fn def_module(&self, id: u32) -> u32:
+        if id == NONE: NONE else: self.def_module[usize(id)]
+
+    pub fn len(&self) -> usize:
+        self.parent.len()
+
+    ## The path as `hd_intern::PathTable::print` writes it:
+    ## `pkg/mod.sub/Item.member`. The ancestors are collected first, so
+    ## the walk is a loop at any depth.
+    pub fn display(&self, id: u32) -> string:
+        let mut chain: List[u32] = []
+        let p = id
+        while p != NONE:
+            chain.push(p)
+            p = self.parent[usize(p)]
+        let mut out: List[string] = []
+        let prev: u8 = KINDS
+        let k = chain.len()
+        while k > 0:
+            k -= 1
+            q := chain[k]
+            kind := self.kind[usize(q)]
+            if prev != KINDS:
+                if prev == PACKAGE:
+                    out.push("/")
+                else if prev == MODULE && (kind == ITEM || kind == IMPL || kind == HIDDEN):
+                    out.push("/")
+                else:
+                    out.push(".")
+            out.push(self.segment(q))
+            prev = kind
+        out.join("")
+
+## The stable hash of the path `seg` of kind `kind` under the path whose
+## hash is `parent` (zero for a root), as `PathTable::child_hash` gives it:
+## `StableHasher::new("path")`, then the parent's 16 bytes, the kind byte
+## and the segment, length first. XXH3-128 over those bytes is what the
+## streaming hasher computes.
+pub fn child_hash(parent: Hash128, kind: u8, seg: string) -> Hash128:
+    text := seg.to_utf8()
+    let mut bytes: List[u8] = List::with_capacity(33 + text.len())
+    put_str(&mut bytes, &"path".to_utf8())
+    put_u64(&mut bytes, parent.lo)
+    put_u64(&mut bytes, parent.hi)
+    bytes.push(kind)
+    put_str(&mut bytes, &text)
+    xxh3_128(&bytes)
+
+fn put_u64(bytes: &mut List[u8], value: u64) -> void:
+    for k in 0..8:
+        bytes.push(u8((value >> u64(8 * k)) & 0xFF))
+
+fn put_str(bytes: &mut List[u8], text: &List[u8]) -> void:
+    n := u64(text.len())
+    for k in 0..4:
+        bytes.push(u8((n >> u64(8 * k)) & 0xFF))
+    for b in text:
+        bytes.push(*b)
+
+tests:
+    it("interns each path once, with the stable hash the Rust table gives"):
+        let mut t = Paths::new()
+        a := t.item("std", "collections.list", "List")
+        b := t.item("std", "collections.list", "List")
+        assert_equal(a, b)
+        c := t.item("std", "collections.map", "List")
+        assert(a != c)
+        assert_equal(t.display(a), "std/collections.list/List")
+        assert_equal(t.def_module(a), t.parent(a))
+        let mut other = Paths::new()
+        _ := other.intern(NONE, PACKAGE, "other")
+        a2 := other.item("std", "collections.list", "List")
+        assert_equal(t.hash(a).hex(), other.hash(a2).hex())
+        assert_equal(t.find(NONE, PACKAGE, "std"), .Some(0u32))
+        assert_equal(t.find(NONE, PACKAGE, "nope"), .None)
+
+    it("shares segment symbols with the run's interner"):
+        let mut t = Paths::new()
+        root := t.intern(NONE, PACKAGE, "app")
+        for i in 0..100:
+            name := "name$i"
+            if i % 2 == 0:
+                _ := t.symbols.intern(name)
+            _ := t.intern(root, ITEM, name)
+            assert_equal(t.symbols.len(), i + 2)

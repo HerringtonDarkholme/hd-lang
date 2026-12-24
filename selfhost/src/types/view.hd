@@ -1,0 +1,178 @@
+## The views of the check stage, as the equivalence harness renders the
+## Rust stages' for each input (`check_view` in
+## `crates/hd_driver/tests/selfhost.rs` is the reference).
+##
+## - `types`: for each unit interface blob of a bundle, its entry-local
+##   tables (`pkg.types.wire`) read into a fresh pool, path table and
+##   interner, one row a line with what this run interned it as: each
+##   path with its id, parent, kind, stable hash and segment; each symbol;
+##   each list, row and type with its id, its decoded content, and for a
+##   type its flags, depth and reference slots. Then the tables written
+##   again from those items in row order, which must give the blob's
+##   bytes, and in reverse row order, whose bytes are hashed, so the
+##   writer's walk is compared too.
+use pkg.hash.xxh3.xxh3_128
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{FIXED, PRIM_NAMES, Pool, REST, TyData, new_pool}
+use pkg.types.wire.{TAG_LIST, TAG_ROW, Reader, Tables, read_tables, reader, table_writer, writer}
+
+## The names of the views this stage prints, in batch order.
+pub fn names() -> List[string]:
+    ["types"]
+
+## The text of each view of [`names`] for one bundle's bytes.
+pub fn render_all(bundle: List[u8]) -> List[string?]:
+    [.Some(types(bundle))]
+
+## The path kinds' names, by number.
+let KIND_NAMES: List[string] = [
+    "package", "module", "item", "member", "variant", "impl", "hidden", "text",
+]
+
+## The `types` view of a bundle: a unit count, then each unit's path and
+## blob.
+pub fn types(bundle: List[u8]) -> string:
+    let mut out: List[string] = []
+    let mut r = reader(bundle)
+    count := r.count()
+    for _ in 0..count:
+        unit := r.str()
+        blob := r.blob()
+        out.push("unit $unit ${blob.len()}\n")
+        unit_types(blob, &mut out)
+    out.join("")
+
+fn ids(items: &List[u32]) -> string:
+    [for t in items => "#$t"].join(" ")
+
+fn words(items: &List[u32]) -> string:
+    [for w in items => "$w"].join(" ")
+
+fn unit_types(blob: List[u8], out: &mut List[string]) -> void:
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    let mut r = reader(blob.clone())
+    let .Some(t) = read_tables(&mut r, &mut pool, &mut paths, &[]) else:
+        out.push("malformed\n")
+        return
+    end := r.pos()
+    for k in 0..t.paths.len():
+        p := t.paths[k]
+        parent := paths.parent(p)
+        shown := if parent == NONE: "-" else: "p$parent"
+        kind := KIND_NAMES[usize(paths.kind(p))]
+        out.push("path $k p$p $shown $kind ${paths.hash(p).hex()} ${paths.segment(p)}\n")
+    for k in 0..t.syms.len():
+        s := t.syms[k]
+        out.push("sym $k s$s ${paths.symbols.resolve(s)}\n")
+    for k in 0..t.rows.len():
+        id := t.rows[k]
+        tag := t.tags[k]
+        if tag == TAG_LIST:
+            out.push("list $k #$id [${ids(&pool.list_items(id))}]\n")
+            continue
+        if tag == TAG_ROW:
+            d := pool.row_data(id)
+            params := [for p in &d.params => "p${p.owner}:${p.index}"].join(" ")
+            out.push("row $k #$id keys [${ids(&d.keys)}] params [$params]\n")
+            continue
+        desc := describe(&pool, id)
+        out.push(
+            "ty $k #$id $desc ${flags(&pool, id)} d${pool.depth(id)} s${pool.ref_slots(id)}/${pool.fn_written_slots(id)}\n",
+        )
+    match rewrite(&pool, &paths, &t, false):
+        .Some(bytes) =>
+            if bytes == blob.slice(0, end):
+                out.push("reencode ${bytes.len()} identical\n")
+            else:
+                let at: usize = 0
+                while at < bytes.len() && at < blob.len() && bytes[at] == blob[at]:
+                    at += 1
+                out.push("reencode ${bytes.len()} differs at $at\n")
+        .None => out.push("reencode error\n")
+    match rewrite(&pool, &paths, &t, true):
+        .Some(bytes) => out.push("reverse ${bytes.len()} ${xxh3_128(&bytes).hex()}\n")
+        .None => out.push("reverse error\n")
+    out.push("rest ${blob.len() - end}\n")
+
+## The letters of a type's meta flags, in flag order, or `-`.
+fn flags(pool: &Pool, t: u32) -> string:
+    let mut s = ""
+    if pool.has_infer(t):
+        s += "i"
+    if pool.has_poison(t):
+        s += "x"
+    if pool.has_param(t):
+        s += "p"
+    if pool.has_assoc(t):
+        s += "a"
+    if pool.has_canon(t):
+        s += "c"
+    if pool.has_ref(t):
+        s += "r"
+    if pool.has_opaque(t):
+        s += "o"
+    if pool.has_fn(t):
+        s += "f"
+    if s.is_empty(): "-" else: s
+
+fn describe(pool: &Pool, t: u32) -> string:
+    match pool.get(t):
+        .Prim(p) => "prim ${PRIM_NAMES[usize(p)]}"
+        .Never => "never"
+        .Poison => "poison"
+        .Adt(id, args) =>
+            match id:
+                .Declared(d) => "adt declared p$d #$args"
+                .Sum => "adt sum #$args"
+                .Product(rest) =>
+                    if rest: "adt rest #$args" else: "adt product #$args"
+        .Fn(params, result, row, suspends, inputs, deps) =>
+            form := if inputs == FIXED: "fixed" else if inputs == REST: "rest" else: "tuple"
+            shown := match pool.deps_of(deps):
+                .Some((ins, outs)) => "[${words(&ins)}] [${words(&outs)}]"
+                .None => "none"
+            "fn #$params #$result #$row suspends=$suspends inputs=$form deps=$shown"
+        .TraitValue(def, args, bindings) =>
+            shown := [for (d, b) in &bindings => "p$d=#$b"].join(" ")
+            "trait p$def #$args [$shown]"
+        .Opaque(owner, site, borrows, args, bound) =>
+            "opaque p$owner site=$site borrows=$borrows #$args #$bound"
+        .Closure(item, sub, args, sig, captures, writes) =>
+            "closure p$item sub=$sub #$args #$sig #$captures writes=$writes"
+        .Param(owner, index) => "param p$owner $index"
+        .Const(value) => "const ${PRIM_NAMES[usize(value.prim())]} ${value.bits()}"
+        .Assoc(assoc, trait_def, self_ty, args) => "assoc p$assoc p$trait_def #$self_ty #$args"
+        .Ref(inner, mutable, counted) =>
+            kind := if counted:
+                (if mutable: "cref_mut" else: "cref")
+            else:
+                (if mutable: "ref_mut" else: "ref")
+            "$kind #$inner"
+        .Infer(v) => "infer $v"
+        .Canon(i) => "canon $i"
+        .Row(r) => "rowty #$r"
+        .Context(r) => "context #$r"
+
+## Every path, symbol and row of `t` written again into a fresh writer,
+## the rows in their order or reversed; `.None` when a row does not write.
+fn rewrite(pool: &Pool, paths: &Paths, t: &Tables, reverse: bool) -> List[u8]?:
+    let mut w = table_writer()
+    for p in &t.paths:
+        _ := w.path(paths, *p)
+    for s in &t.syms:
+        _ := w.sym(*s)
+    n := t.rows.len()
+    for j in 0..n:
+        k := if reverse: n - 1 - j else: j
+        id := t.rows[k]
+        tag := t.tags[k]
+        if tag == TAG_LIST:
+            _ := w.list(pool, paths, id)?
+        else if tag == TAG_ROW:
+            _ := w.row_id(pool, paths, id)?
+        else:
+            _ := w.ty(pool, paths, id)?
+    let mut bytes = writer()
+    w.write(paths, &mut bytes)
+    .Some(bytes.bytes)

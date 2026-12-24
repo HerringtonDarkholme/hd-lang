@@ -24,6 +24,14 @@
 //! (`todo`) is counted as not ported. `--report` prints the same counts
 //! and never fails, so the port's progress is a number at every commit.
 //!
+//! The check stage reads what resolve writes, not source: for each corpus
+//! file the Rust stages build, the unit interface blobs of its package,
+//! and once the blobs of every std unit (`interface_inputs`). Its `types`
+//! view reads each blob's entry-local tables into the self-hosted type
+//! pool and writes them back, and the Rust tables must write back to the
+//! same bytes too. Until the self-hosted resolve stage writes the blobs,
+//! the Rust builds do (#3384).
+//!
 //! The port must also build with its stage0 compiler, the released `hd`
 //! that `selfhost/STAGE0` pins (version and release checksums). With
 //! `HD_STAGE0` naming that `hd`, `--report` builds the package with it
@@ -32,8 +40,11 @@
 //!
 //! Cost: one release build and one precompile per stage, then one run of
 //! each stage over the corpus, O(corpus bytes); the Rust reference views
-//! are O(corpus bytes) too. Records are compared as they are parsed, with
-//! no per-file process.
+//! are O(corpus bytes) too. The check stage's inputs cost one
+//! `Goal::Analyze` build per corpus file over one store, so std is
+//! analyzed once (about 230 s for the 14,945 inputs on a laptop, one
+//! thread). Records are compared as they are parsed, with no per-file
+//! process.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -41,18 +52,40 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// A ported stage: its executable, the entry module the `hd.toml` table
-/// names, and the views it prints for each file, in batch order.
+/// names, the views it prints for each input, in batch order, and what
+/// each input is.
 struct Stage {
     name: &'static str,
     entry: &'static str,
     views: &'static [&'static str],
+    input: Input,
 }
 
-const STAGES: &[Stage] = &[Stage {
-    name: "syntax",
-    entry: "bin.syntax",
-    views: &["tokens", "tree", "lexed", "skim"],
-}];
+/// What a stage reads for each input of a batch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Input {
+    /// A corpus file's bytes.
+    Source,
+    /// The unit interface blobs the Rust stages write for a corpus file
+    /// ([`interface_inputs`]): the check stage's input until the
+    /// self-hosted resolve stage writes them (#3384).
+    Interfaces,
+}
+
+const STAGES: &[Stage] = &[
+    Stage {
+        name: "syntax",
+        entry: "bin.syntax",
+        views: &["tokens", "tree", "lexed", "skim"],
+        input: Input::Source,
+    },
+    Stage {
+        name: "check",
+        entry: "bin.check",
+        views: &["types"],
+        input: Input::Interfaces,
+    },
+];
 
 /// The directories whose `.hd` files are the corpus, below the checkout.
 /// `crates` contributes only its stage cases (`crates/*/tests/cases/`).
@@ -88,6 +121,8 @@ fn main() {
             .collect()
     });
     let mut files = corpus(&root, only.as_deref());
+    // The generated inputs are lexer fuzz, which only the source stages read.
+    let corpus_files = files.len();
     if only.as_deref().is_none_or(|only| {
         only.iter()
             .any(|p| GENERATED_PREFIX.starts_with(p.as_str()))
@@ -103,7 +138,11 @@ fn main() {
     let mut failed = Vec::new();
     let mut wasm_size = 0;
     for stage in STAGES {
-        let outcome = run_stage(&root, stage, &files, &known);
+        let inputs = match stage.input {
+            Input::Source => &files[..],
+            Input::Interfaces => &files[..corpus_files],
+        };
+        let outcome = run_stage(&root, stage, inputs, &known);
         print!("{}", outcome.report);
         failed.extend(outcome.failures);
         wasm_size = outcome.wasm_size;
@@ -416,11 +455,28 @@ fn run_stage(
     let started = Instant::now();
     let image = native_image(root, stage, &wasm);
     let precompiled = started.elapsed();
+    let started = Instant::now();
+    // Each input's name, as records and KNOWN_MISMATCHES.tsv name it, and
+    // the file the stage reads.
+    let inputs: Vec<(String, PathBuf)> = match stage.input {
+        Input::Source => files.iter().map(|f| (f.clone(), root.join(f))).collect(),
+        // The builds take the compiler's worker stack, as `hd` runs them
+        // (`hd_command::main`): a corpus case nests past a main thread's.
+        Input::Interfaces => std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(hd_sched::pool::WORKER_STACK)
+                .spawn_scoped(scope, || interface_inputs(root, files))
+                .expect("the interface builds' thread")
+                .join()
+                .expect("the interface builds")
+        }),
+    };
+    let prepared = started.elapsed();
     let mut args = vec!["--batch".to_owned()];
     args.extend(
-        files
+        inputs
             .iter()
-            .map(|f| root.join(f).to_string_lossy().into_owned()),
+            .map(|(_, path)| path.to_string_lossy().into_owned()),
     );
     let started = Instant::now();
     let stdout = run(&image, stage, args);
@@ -435,9 +491,12 @@ fn run_stage(
         bytes: &stdout,
         at: 0,
     };
-    for file in files {
-        let bytes = std::fs::read(root.join(file)).expect("corpus file");
-        let text = String::from_utf8(bytes).ok();
+    for (file, path) in &inputs {
+        let bytes = std::fs::read(path).expect("a stage input");
+        let text = match stage.input {
+            Input::Source => String::from_utf8(bytes.clone()).ok(),
+            Input::Interfaces => None,
+        };
         for view in stage.views {
             let (name, status, hd_text) = records
                 .next()
@@ -457,7 +516,20 @@ fn run_stage(
                 ),
             }
             let started = Instant::now();
-            let rust = text.as_deref().and_then(|t| rust_view(view, t));
+            let rust = match stage.input {
+                Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
+                Input::Interfaces => Some(check_view(view, &bytes)),
+            };
+            // The Rust tables must read back to the bytes they were read
+            // from, or both stages could agree on a lossy round trip.
+            if let Some(line) = rust.as_deref().and_then(|t| {
+                t.lines()
+                    .find(|l| l.starts_with("reencode ") && !l.ends_with(" identical"))
+            }) {
+                failures.push(format!(
+                    "{file} ({view}): the Rust tables do not write back: {line}\n"
+                ));
+            }
             count.rust += started.elapsed();
             count.compared += 1;
             let row = known.get(&(file.clone(), (*view).to_owned()));
@@ -486,11 +558,12 @@ fn run_stage(
         stage.name
     );
     let mut report = format!(
-        "selfhost {}: {} files; release build {} ms, precompile {} ms, hd run {} ms\n",
+        "selfhost {}: {} inputs; release build {} ms, precompile {} ms, inputs {} ms, hd run {} ms\n",
         stage.name,
-        files.len(),
+        inputs.len(),
         built.as_millis(),
         precompiled.as_millis(),
+        prepared.as_millis(),
         ran.as_millis()
     );
     for (view, c) in &counts {
@@ -858,6 +931,362 @@ fn rust_view(view: &str, text: &str) -> Option<String> {
         let _ = writeln!(out, "test_use {lo} {hi}");
     }
     Some(out)
+}
+
+/// The check stage's inputs, one bundle file each under the scratch
+/// directory: for each corpus file outside `lib/std/`, the interface blobs
+/// of its own units (`hd_resolve::encode_items`) from a `Goal::Analyze`
+/// build of the file as the `main.hd` of an `app` package; and when the
+/// corpus holds `lib/std/` files, one bundle per std unit, from an analyze
+/// build of std itself as the root package. A bundle is a unit count, then
+/// each unit's path and blob (`hd_base::wire`). The self-hosted resolve
+/// stage will write the same blobs, and replace these builds (#3384).
+///
+/// Cost: one analyze build per file, over one store, so std is prepared
+/// once; then one write of each bundle.
+fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
+    let dir = scratch(root).join("selfhost-check");
+    std::fs::create_dir_all(&dir).expect("the check input directory");
+    let store = hd_cache::MemoryStore::default();
+    let write = |name: &str, units: &[&(String, std::sync::Arc<[u8]>)]| {
+        let mut w = hd_base::wire::Writer::default();
+        w.len_of(units);
+        for (path, blob) in units {
+            w.str(path);
+            w.blob(blob);
+        }
+        let path = dir.join(format!("{name}.bin"));
+        std::fs::write(&path, &w.bytes).expect("write a check input");
+        path
+    };
+    let mut inputs = Vec::new();
+    for (k, file) in files.iter().enumerate() {
+        if file.starts_with("lib/std/") {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let mut sources = hd_project::MemorySources::default();
+        sources.insert("main.hd", &text);
+        let host = hd_testkit::serial_host(&sources, &store);
+        let packages = hd_driver::Packages::default();
+        let goal = hd_driver::Goal::Analyze;
+        let units = hd_driver::build_packages(&host, "app", &packages, &goal).ifaces;
+        let own: Vec<_> = units
+            .iter()
+            .filter(|(path, _)| !is_std_unit(path))
+            .collect();
+        inputs.push((file.clone(), write(&k.to_string(), &own)));
+    }
+    if files.iter().any(|f| f.starts_with("lib/std/")) {
+        let sources = hd_testkit::std_sources();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let packages = hd_driver::Packages::default();
+        let goal = hd_driver::Goal::Analyze;
+        let units = hd_driver::build_packages(&host, "std", &packages, &goal).ifaces;
+        for (k, unit) in units.iter().enumerate() {
+            let path = write(&format!("std-{k}"), &[unit]);
+            inputs.push((format!("std unit {}", unit.0), path));
+        }
+    }
+    inputs
+}
+
+/// Whether a unit path names a unit of std.
+fn is_std_unit(path: &str) -> bool {
+    path == "std" || path.starts_with("std/") || path.starts_with("std.")
+}
+
+/// The Rust rendering of a check-stage view of one bundle
+/// ([`interface_inputs`]).
+fn check_view(view: &str, bundle: &[u8]) -> String {
+    assert_eq!(view, "types", "a check-stage view");
+    let mut out = String::new();
+    let mut r = hd_base::wire::Reader::new(bundle);
+    for _ in 0..r.count() {
+        let unit = r.str().to_owned();
+        let blob = r.blob();
+        let _ = writeln!(out, "unit {unit} {}", blob.len());
+        unit_types(blob, &mut out);
+    }
+    out
+}
+
+/// The wire row tags (`hd_types::wire`'s `tag`) of a type list and a row.
+const LIST_TAG: u8 = 9;
+const ROW_TAG: u8 = 14;
+
+/// The path kinds' names, by `hd_intern::PathKind` number.
+const PATH_KINDS: [&str; 8] = [
+    "package", "module", "item", "member", "variant", "impl", "hidden", "text",
+];
+
+/// The `types` view of one interface blob, as `selfhost/src/types/view.hd`
+/// renders it: the blob's entry-local tables (`hd_types::wire`), read
+/// into a fresh pool, path table and interner, one row a line, each with
+/// what this run interned it as; then the tables written again from
+/// those items, in row order, which must give the same bytes, and in
+/// reverse row order, whose bytes are hashed. Cost: one read of the
+/// tables and two writes, O(table bytes) but for each row key's
+/// content-order encoding.
+fn unit_types(blob: &[u8], out: &mut String) {
+    use hd_base::wire::{Reader, Writer};
+    use hd_types::wire::{TableWriter, Tables};
+    use hd_types::{AdtId, Inputs, RowId, Ty, TyData, TyList};
+    let pool = hd_types::InternPool::new();
+    let paths = hd_intern::PathTable::new();
+    let syms = paths.symbols();
+    let mut r = Reader::new(blob);
+    let Some(t) = Tables::read(&mut r, &pool, &paths, &syms) else {
+        out.push_str("malformed\n");
+        return;
+    };
+    let end = r.pos();
+    let tags = row_tags(&blob[..end]);
+    for (k, &p) in t.paths.iter().enumerate() {
+        let parent = paths.parent(p);
+        let parent = parent
+            .get()
+            .map_or("-".to_owned(), |q| format!("p{}", q.raw()));
+        let _ = writeln!(
+            out,
+            "path {k} p{} {parent} {} {:032x} {}",
+            p.raw(),
+            PATH_KINDS[paths.kind(p) as usize],
+            paths.hash(p).0,
+            paths.segment(p)
+        );
+    }
+    for (k, &s) in t.syms.iter().enumerate() {
+        let _ = writeln!(out, "sym {k} s{} {}", s.raw(), syms.resolve(s));
+    }
+    let types = pool.types();
+    let ids = |items: &[Ty]| {
+        items
+            .iter()
+            .map(|t| format!("#{}", t.0))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    for (k, (&tag, &id)) in tags.iter().zip(&t.rows).enumerate() {
+        if tag == LIST_TAG {
+            let _ = writeln!(out, "list {k} #{id} [{}]", ids(pool.list_items(TyList(id))));
+            continue;
+        }
+        if tag == ROW_TAG {
+            let d = pool.row_data(RowId(id));
+            let params: Vec<String> = d
+                .params
+                .iter()
+                .map(|p| format!("p{}:{}", p.owner.raw(), p.index))
+                .collect();
+            let _ = writeln!(
+                out,
+                "row {k} #{id} keys [{}] params [{}]",
+                ids(&d.keys),
+                params.join(" ")
+            );
+            continue;
+        }
+        let t = Ty(id);
+        let desc = match pool.get(t) {
+            TyData::Prim(p) => format!("prim {}", p.name()),
+            TyData::Never => "never".to_owned(),
+            TyData::Poison => "poison".to_owned(),
+            TyData::Adt(adt, args) => match adt {
+                AdtId::Declared(d) => format!("adt declared p{} #{}", d.raw(), args.0),
+                AdtId::Sum => format!("adt sum #{}", args.0),
+                AdtId::Product { rest: false } => format!("adt product #{}", args.0),
+                AdtId::Product { rest: true } => format!("adt rest #{}", args.0),
+            },
+            TyData::Fn {
+                params,
+                result,
+                row,
+                suspends,
+                inputs,
+                deps,
+            } => {
+                let inputs = match inputs {
+                    Inputs::Fixed => "fixed",
+                    Inputs::Rest => "rest",
+                    Inputs::Tuple => "tuple",
+                };
+                let words = |w: &[u32]| w.iter().map(u32::to_string).collect::<Vec<_>>().join(" ");
+                let deps = types.deps_of(deps).map_or("none".to_owned(), |(i, o)| {
+                    format!("[{}] [{}]", words(i), words(o))
+                });
+                format!(
+                    "fn #{} #{} #{} suspends={suspends} inputs={inputs} deps={deps}",
+                    params.0, result.0, row.0
+                )
+            }
+            TyData::TraitValue {
+                def,
+                args,
+                bindings,
+            } => {
+                let bindings: Vec<String> = bindings
+                    .iter()
+                    .map(|(d, b)| format!("p{}=#{}", d.raw(), b.0))
+                    .collect();
+                format!("trait p{} #{} [{}]", def.raw(), args.0, bindings.join(" "))
+            }
+            TyData::Opaque {
+                owner,
+                site,
+                borrows,
+                args,
+                bound,
+            } => format!(
+                "opaque p{} site={site} borrows={borrows} #{} #{}",
+                owner.raw(),
+                args.0,
+                bound.0
+            ),
+            TyData::Closure {
+                item,
+                sub,
+                args,
+                sig,
+                captures,
+                writes,
+            } => format!(
+                "closure p{} sub={sub} #{} #{} #{} writes={writes}",
+                item.raw(),
+                args.0,
+                sig.0,
+                captures.0
+            ),
+            TyData::Param(p) => format!("param p{} {}", p.owner.raw(), p.index),
+            TyData::Const(v) => format!("const {} {}", v.prim().name(), v.bits()),
+            TyData::Assoc {
+                assoc,
+                trait_,
+                self_ty,
+                args,
+            } => format!(
+                "assoc p{} p{} #{} #{}",
+                assoc.raw(),
+                trait_.raw(),
+                self_ty.0,
+                args.0
+            ),
+            TyData::Ref {
+                inner,
+                mutable,
+                counted,
+            } => {
+                let kind = match (counted, mutable) {
+                    (false, false) => "ref",
+                    (false, true) => "ref_mut",
+                    (true, false) => "cref",
+                    (true, true) => "cref_mut",
+                };
+                format!("{kind} #{}", inner.0)
+            }
+            TyData::Infer(v) => format!("infer {}", v.raw()),
+            TyData::Canon(i) => format!("canon {i}"),
+            TyData::Row(r) => format!("rowty #{}", r.0),
+            TyData::Context(r) => format!("context #{}", r.0),
+        };
+        let mut flags = String::new();
+        for (set, letter) in [
+            (types.has_infer(t), 'i'),
+            (types.has_poison(t), 'x'),
+            (types.has_param(t), 'p'),
+            (types.has_assoc(t), 'a'),
+            (types.has_canon(t), 'c'),
+            (types.has_ref(t), 'r'),
+            (types.has_opaque(t), 'o'),
+            (types.has_fn(t), 'f'),
+        ] {
+            if set {
+                flags.push(letter);
+            }
+        }
+        if flags.is_empty() {
+            flags.push('-');
+        }
+        let _ = writeln!(
+            out,
+            "ty {k} #{id} {desc} {flags} d{} s{}/{}",
+            types.depth(t),
+            types.ref_slots(t),
+            types.fn_written_slots(t)
+        );
+    }
+    // Writes every path, symbol and row again into a fresh writer, in row
+    // order or reversed; `None` when a row does not write.
+    let rewrite = |reverse: bool| -> Option<Vec<u8>> {
+        let mut w = TableWriter::new(&pool, &paths, &syms);
+        for &p in &t.paths {
+            w.path(p);
+        }
+        for &s in &t.syms {
+            w.sym(s);
+        }
+        let n = t.rows.len();
+        for k in 0..n {
+            let k = if reverse { n - 1 - k } else { k };
+            let id = t.rows[k];
+            let written = match tags[k] {
+                LIST_TAG => w.list(TyList(id)).is_ok(),
+                ROW_TAG => w.row_id(RowId(id)).is_ok(),
+                _ => w.ty(Ty(id)).is_ok(),
+            };
+            if !written {
+                return None;
+            }
+        }
+        let mut bytes = Writer::default();
+        w.write(&mut bytes);
+        Some(bytes.bytes)
+    };
+    match rewrite(false) {
+        Some(bytes) if bytes == blob[..end] => {
+            let _ = writeln!(out, "reencode {} identical", bytes.len());
+        }
+        Some(bytes) => {
+            let at = bytes.iter().zip(blob).take_while(|(a, b)| a == b).count();
+            let _ = writeln!(out, "reencode {} differs at {at}", bytes.len());
+        }
+        None => out.push_str("reencode error\n"),
+    }
+    match rewrite(true) {
+        Some(bytes) => {
+            let _ = writeln!(
+                out,
+                "reverse {} {:032x}",
+                bytes.len(),
+                hd_base::hash128(&bytes).0
+            );
+        }
+        None => out.push_str("reverse error\n"),
+    }
+    let _ = writeln!(out, "rest {}", blob.len() - end);
+}
+
+/// The tag of each type row of the tables `tables` holds: its paths and
+/// symbols are skipped, then each row's tag is read and its words skipped.
+fn row_tags(tables: &[u8]) -> Vec<u8> {
+    let mut r = hd_base::wire::Reader::new(tables);
+    for _ in 0..r.count() {
+        r.u32();
+        r.u8();
+        r.str();
+    }
+    for _ in 0..r.count() {
+        r.str();
+    }
+    let mut tags = Vec::new();
+    for _ in 0..r.count() {
+        tags.push(r.u8());
+        let n = r.count();
+        r.skip(4 * n);
+    }
+    tags
 }
 
 /// The stage's executable, built as `hd build --release` builds it for
