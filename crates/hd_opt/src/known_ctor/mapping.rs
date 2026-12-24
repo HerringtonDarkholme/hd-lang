@@ -8,7 +8,12 @@ use hd_tir::ir::{
 };
 use hd_types::Ty;
 
-pub(super) fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, no_drop: &dyn Fn(Ty) -> bool) -> bool {
+pub(super) fn run(
+    b: &mut Body,
+    copies: &dyn Fn(Ty) -> bool,
+    no_drop: &dyn Fn(Ty) -> bool,
+    target: hd_base::WasmTarget,
+) -> bool {
     if !b.tags.iter().enumerate().any(|(i, &tag)| {
         charge(1);
         tag == Tag::Intrinsic && IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::TagMap)
@@ -71,6 +76,7 @@ pub(super) fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, no_drop: &dyn Fn(Ty
                 crate::known_variant::mapped_bits(
                     b.ty[m],
                     TagMap::at_record(b, record, b.data[v as usize][0])?,
+                    target,
                 )
             })
             .collect();
@@ -243,7 +249,12 @@ mod tests {
         );
         let root = b.close_block(root, Some(mapped), Ty::prim(Prim::U8), at);
         let mut b = b.finish(root, &[]).expect("direct tag map");
-        assert!(run(&mut b, &|_| true, &|_| true));
+        assert!(run(
+            &mut b,
+            &|_| true,
+            &|_| true,
+            hd_base::WasmTarget::Wasm32
+        ));
         assert_eq!(b.tags[made.0 as usize], Tag::NewVariant);
         let value = b.data[mapped.0 as usize][0];
         assert_eq!(
@@ -262,7 +273,12 @@ mod tests {
             .filter(|(_, t)| matches!(t, Tag::Call | Tag::NewVariant))
             .map(|(i, t)| (i, *t, b.data[i], b.ty[i]))
             .collect();
-        assert!(run(&mut b, &|_| true, &|_| true));
+        assert!(run(
+            &mut b,
+            &|_| true,
+            &|_| true,
+            hd_base::WasmTarget::Wasm32
+        ));
         for (i, tag, data, ty) in operations {
             assert_eq!((b.tags[i], b.data[i], b.ty[i]), (tag, data, ty));
         }
@@ -298,7 +314,12 @@ mod tests {
                 b.extra.clone(),
                 b.consts.clone(),
             );
-            assert!(!run(&mut b, &|_| copies, &|_| no_drop));
+            assert!(!run(
+                &mut b,
+                &|_| copies,
+                &|_| no_drop,
+                hd_base::WasmTarget::Wasm32
+            ));
             assert_eq!((b.tags, b.data, b.ty, b.extra, b.consts), old);
         }
     }
@@ -315,7 +336,12 @@ mod tests {
                     false,
                 );
                 super::super::WORK.with(|w| w.set(0));
-                assert!(run(&mut b, &|_| true, &|_| true));
+                assert!(run(
+                    &mut b,
+                    &|_| true,
+                    &|_| true,
+                    hd_base::WasmTarget::Wasm32
+                ));
                 let work = super::super::WORK.with(std::cell::Cell::get);
                 println!("mapping depth={depth} n={n} nodes={} work={work}", b.len());
                 let effects = b.tags.iter().filter(|&&t| t == Tag::Call).count();

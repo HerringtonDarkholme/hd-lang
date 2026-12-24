@@ -13,7 +13,10 @@ export type ContractValue =
   | [13 | 18, ContractValue, ContractValue]
   | [15, string]
   | [16, number, ContractValue]
-  | [17, number];
+  | [17, number]
+  // A lent reference (module.host.package.native-references): its C
+  // number code, whether it is `&mut`, and whether it is a list.
+  | [20, number, boolean, boolean];
 export type ContractField = [string, ContractValue];
 export interface ContractIdentity {
   package: string;
@@ -111,6 +114,9 @@ function validateContract(interfaces: ContractInterface[]): void {
     if (tag === 16 || tag === 17) {
       checkRecursive(value);
     }
+    if (tag === 20) {
+      fail("a lent reference outside a parameter");
+    }
   };
   // `[16, id, body]` binds `id` over a struct or enum body; `[17, id]`
   // names a binder around it, guarded since.
@@ -130,7 +136,37 @@ function validateContract(interfaces: ContractInterface[]): void {
       }
     }
   };
-  for (const item of interfaces) {
+  // A whole parameter of a method that returns at once may be lent
+  // (module.host.package.native-references).
+  const checkParam = (method: ContractMethod, param: ContractValue): void => {
+    if (param[0] !== 20) {
+      checkValue(param);
+    } else if (method.wait === "may" || param[1] > 10) {
+      fail("invalid lent parameter");
+    }
+  };
+  const checkMethod = (
+    method: ContractMethod,
+    methods: Set<string>,
+    imports: Set<string>,
+  ): void => {
+    unique(methods, method.name);
+    if (!method.member) {
+      fail("empty method member");
+    }
+    for (const name of method.wait === "may"
+      ? [`${method.name}.start`, `${method.name}.finish`]
+      : [method.name]) {
+      unique(imports, name);
+    }
+    for (const param of method.params) {
+      checkParam(method, param);
+    }
+    if (method.result[0] !== 19) {
+      checkValue(method.result);
+    }
+  };
+  const checkIdentity = (item: ContractInterface): void => {
     if (
       !item.identity.package ||
       !item.identity.trait_path ||
@@ -147,22 +183,13 @@ function validateContract(interfaces: ContractInterface[]): void {
       }
       unique(selectors, selector);
     }
+  };
+  for (const item of interfaces) {
+    checkIdentity(item);
     const methods = new Set<string>();
     const imports = new Set<string>(item.handle ? ["$release"] : []);
     for (const method of item.methods) {
-      unique(methods, method.name);
-      if (!method.member) {
-        fail("empty method member");
-      }
-      for (const name of method.wait === "may"
-        ? [`${method.name}.start`, `${method.name}.finish`]
-        : [method.name]) {
-        unique(imports, name);
-      }
-      method.params.forEach(checkValue);
-      if (method.result[0] !== 19) {
-        checkValue(method.result);
-      }
+      checkMethod(method, methods, imports);
     }
   }
 }
@@ -265,6 +292,9 @@ export function readPackageContract(bytes: Uint8Array): ContractInterface[] {
     }
     if (tag === 17) {
       return [tag, number()];
+    }
+    if (tag === 20) {
+      return [tag, byte(), boolean(), boolean()];
     }
     return fail("unknown contract value tag");
   };

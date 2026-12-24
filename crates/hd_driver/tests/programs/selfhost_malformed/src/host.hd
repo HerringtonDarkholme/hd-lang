@@ -1,0 +1,4 @@
+# The compiler's side of the stage (crates/hd_syntax/DESIGN.md §4.7).
+@host
+pub trait Compiler:
+    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void

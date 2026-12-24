@@ -182,7 +182,7 @@ impl Source {
         let moved = if binding {
             None
         } else {
-            values::evaluate(&body, op, &mut frozen)
+            values::evaluate(&body, op, &mut frozen, pool.target())
                 .or_else(|| {
                     frozen = values::Frozen::default();
                     None

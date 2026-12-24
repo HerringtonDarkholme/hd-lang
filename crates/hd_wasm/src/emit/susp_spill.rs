@@ -59,23 +59,30 @@ pub fn resident(f: &mut Func, plan: Plan<'_>, base: u32, stack: u32, stack_offse
     }
     // One test of the frame: a frame's area, or a fresh one on the local
     // stack, zeroed and given the arguments.
-    let mut out = vec![
-        Ins::Op(I::LocalGet(FRAME)),
+    // Addresses and sizes in the target's address class.
+    let t = f.target;
+    let addr = |k: u32| Ins::Op(crate::module::addr_op(t, I::I32Const(k.cast_signed())));
+    let add = Ins::Op(crate::module::addr_op(t, I::I32Add));
+    let mut out = vec![Ins::Op(I::LocalGet(FRAME))];
+    if t == hd_base::WasmTarget::Wasm64 {
+        out.extend([Ins::Op(I::I64Const(0)), Ins::Op(I::I64Ne)]);
+    }
+    out.extend([
         Ins::Op(I::If(BlockType::Empty)),
         Ins::Op(I::LocalGet(FRAME)),
-        Ins::Op(I::I32Const(start.cast_signed())),
-        Ins::Op(I::I32Add),
+        addr(start),
+        add,
         Ins::Op(I::LocalSet(base)),
         Ins::Op(I::Else),
         Ins::Op(I::LocalGet(stack)),
-        Ins::Op(I::I32Const(stack_offset.cast_signed())),
-        Ins::Op(I::I32Add),
+        addr(stack_offset),
+        add,
         Ins::Op(I::LocalSet(base)),
         Ins::Op(I::LocalGet(base)),
         Ins::Op(I::I32Const(0)),
-        Ins::Op(I::I32Const((size - start).cast_signed())),
+        addr(size - start),
         crate::bulk::fill(HEAP),
-    ];
+    ]);
     // Fresh direct calls arrive through the original signature. A cold or
     // resumed call already owns its argument slots; its zero poll arguments
     // must never overwrite them.
@@ -121,8 +128,8 @@ pub fn resident(f: &mut Func, plan: Plan<'_>, base: u32, stack: u32, stack_offse
             }
         }
         Ins::SpillBase => {
-            out.push(Ins::Op(I::I32Const(start.cast_signed())));
-            out.push(Ins::Op(I::I32Add));
+            out.push(addr(start));
+            out.push(add);
         }
         Ins::LoadAll => {}
         other => out.push(other),

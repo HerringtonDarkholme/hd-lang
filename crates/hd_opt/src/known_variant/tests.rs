@@ -128,7 +128,7 @@ fn folded(
     let pool = InternPool::default();
     let mut b = body(&pool, width, depth, through, between);
     WORK.with(|w| w.set(0));
-    run(&mut b, &|_| writes, &|_| None);
+    run(&mut b, &|_| writes, &|_| None, hd_base::WasmTarget::Wasm32);
     let work = WORK.with(std::cell::Cell::get);
     let one = (0..b.len())
         .filter(|&i| b.tags[i] == Tag::SwitchTag && b.record(b.data[i][1]).len() == 1)
@@ -170,6 +170,7 @@ fn a_body_without_a_key_in_memory_asks_no_call_whether_it_writes() {
                 true
             },
             &|_| None,
+            hd_base::WasmTarget::Wasm32,
         );
         let one = (0..b.len())
             .filter(|&i| b.tags[i] == Tag::SwitchTag && b.record(b.data[i][1]).len() == 1)
@@ -278,7 +279,7 @@ fn scoped(width: usize, depth: usize, twice: bool) -> (usize, usize, usize) {
     // ruled out: every local is stored before it is read.
     let mut body = b.finish(root, &[]).expect("the scopes build");
     WORK.with(|w| w.set(0));
-    run(&mut body, &|_| true, &|_| None);
+    run(&mut body, &|_| true, &|_| None, hd_base::WasmTarget::Wasm32);
     let work = WORK.with(std::cell::Cell::get);
     let one = (0..body.len())
         .filter(|&i| body.tags[i] == Tag::SwitchTag && body.record(body.data[i][1]).len() == 1)
@@ -401,7 +402,12 @@ fn lent(width: usize, given: bool, lend: Lend) -> (usize, usize, usize) {
         deref: false,
         variant: 1,
     }];
-    super::run_given(&mut body, &|_| true, if given { &facts } else { &[] });
+    super::run_given(
+        &mut body,
+        &|_| true,
+        if given { &facts } else { &[] },
+        hd_base::WasmTarget::Wasm32,
+    );
     let work = WORK.with(std::cell::Cell::get);
     let one = (0..body.len())
         .filter(|&i| body.tags[i] == Tag::SwitchTag && body.record(body.data[i][1]).len() == 1)
@@ -485,7 +491,12 @@ fn a_value_switch_whose_decided_target_never_finishes_stays() {
     let root = b.close_block(root, None, Ty::VOID, N);
     // ruled out: every local is stored before it is read.
     let mut body = b.finish(root, &[]).expect("the unwrap builds");
-    assert!(!run(&mut body, &|_| true, &|_| None));
+    assert!(!run(
+        &mut body,
+        &|_| true,
+        &|_| None,
+        hd_base::WasmTarget::Wasm32
+    ));
     let s = unwrapped.0 as usize;
     assert_eq!(body.record(body.data[s][1]), [0, leave.0, NONE]);
     assert_eq!(body.ty[s], Ty::I32);
@@ -554,7 +565,12 @@ fn a_decided_guard_keeps_both_of_its_arms() {
     let root = b.close_block(root, None, Ty::VOID, N);
     // ruled out: every local is stored before it is read.
     let mut body = b.finish(root, &[]).expect("the guarded match builds");
-    assert!(run(&mut body, &|_| true, &|_| None));
+    assert!(run(
+        &mut body,
+        &|_| true,
+        &|_| None,
+        hd_base::WasmTarget::Wasm32
+    ));
     let arm_ends = |arm: Ref| {
         let members = body.record(body.data[arm.0 as usize][0]);
         members
@@ -690,7 +706,7 @@ fn a_variant_stored_in_a_field_of_an_unborrowed_local_decides_the_match() {
         let root = b.close_block(root, None, Ty::VOID, N);
         // ruled out: the parameter initializes the pair and the field read initializes tested.
         let mut body = b.finish(root, &[]).expect("initialized locals");
-        super::run_given(&mut body, &|_| true, &[]);
+        super::run_given(&mut body, &|_| true, &[], hd_base::WasmTarget::Wasm32);
         let switch = body
             .tags
             .iter()
@@ -794,7 +810,12 @@ fn tag_map_constants_preserve_result_width_signed_bits_and_wrap() {
         ),
     ] {
         let (mut body, maps) = tag_map_body(&plan, ty, Some(variant), false, false);
-        assert!(super::run_given(&mut body, &|_| true, &[]));
+        assert!(super::run_given(
+            &mut body,
+            &|_| true,
+            &[],
+            hd_base::WasmTarget::Wasm32
+        ));
         for row in maps {
             assert_eq!(body.tags[row], Tag::Coerce);
             let word = body.data[row][0];
@@ -817,7 +838,12 @@ fn tag_map_given_reference_facts_survive_maps_but_not_unknown_writes() {
     for clobber in [false, true] {
         let (mut body, maps) =
             tag_map_body(&TagMap::Table(vec![4, 9]), Ty::I32, None, true, clobber);
-        assert!(super::run_given(&mut body, &|_| true, &given));
+        assert!(super::run_given(
+            &mut body,
+            &|_| true,
+            &given,
+            hd_base::WasmTarget::Wasm32
+        ));
         assert_eq!(body.tags[maps[0]], Tag::Coerce);
         assert_eq!(
             body.tags[maps[1]],
@@ -825,7 +851,12 @@ fn tag_map_given_reference_facts_survive_maps_but_not_unknown_writes() {
         );
     }
     let (mut body, maps) = tag_map_body(&TagMap::One(7), Ty::I32, None, false, false);
-    assert!(!super::run_given(&mut body, &|_| true, &[]));
+    assert!(!super::run_given(
+        &mut body,
+        &|_| true,
+        &[],
+        hd_base::WasmTarget::Wasm32
+    ));
     assert!(maps.into_iter().all(|i| body.tags[i] == Tag::Intrinsic));
 }
 
@@ -842,7 +873,12 @@ fn tag_map_table_folding_work_is_linear_in_body_metadata() {
             false,
         );
         WORK.with(|w| w.set(0));
-        assert!(super::run_given(&mut body, &|_| true, &[]));
+        assert!(super::run_given(
+            &mut body,
+            &|_| true,
+            &[],
+            hd_base::WasmTarget::Wasm32
+        ));
         let work = WORK.with(std::cell::Cell::get);
         for row in maps {
             assert_eq!(body.tags[row], Tag::Coerce);
@@ -923,7 +959,7 @@ fn overwritten_tags(width: usize, indirect: bool) -> usize {
     for &(row, _, _) in &targets {
         assert_eq!(body.record(body.data[row as usize][1]).len(), 3);
     }
-    run(&mut body, &|_| true, &|_| None);
+    run(&mut body, &|_| true, &|_| None, hd_base::WasmTarget::Wasm32);
     for (row, payload, expected) in targets {
         assert_eq!(forwarded.get(&row).copied(), (!indirect).then_some(payload));
         let cases = body.record(body.data[row as usize][1]);

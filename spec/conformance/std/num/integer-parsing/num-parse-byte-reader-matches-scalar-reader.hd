@@ -1,6 +1,6 @@
 # test: the byte-reading integer and float parsers give the results of the one-character-string readers they replaced
 # Spec std/num Integer Parsing: std-num.parse.grammar, std-num.parse.invalid-digit-byte, std-num.parse.end-of-text-bytes, std-num.parse.out-of-range, std-num.parse.unsigned-type-grammar; Float Parsing: std-num.parse-f64.invalid-digit-byte (issue 358).
-use std.num.{ParseNumberError}
+use std.num.{Integer, ParseNumberError}
 use std.testing.{assert_equal, Choices, it_prop_with}
 
 # The old readers: the text as a list of one-character strings, each tested
@@ -142,7 +142,7 @@ fn old_u64(text: string) -> Result[u64, ParseNumberError]:
     old_unsigned(text, 18446744073709551615)
 
 fn old_usize(text: string) -> Result[usize, ParseNumberError]:
-    match old_unsigned(text, 4294967295):
+    match old_unsigned(text, u64(usize::max_value())):
         .Ok(value) => .Ok(usize(value))
         .Err(error) => .Err(error)
 

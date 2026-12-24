@@ -186,6 +186,9 @@ interface CTables {
   methods: Record<string, Record<string, CMethod>>;
 }
 
+// The C number names by their contract code (hd_host_abi `c::Num`).
+const NUMS = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "f32", "f64"];
+
 // The typed array of each C number, which a pointer argument is a view of
 // (module.host.package.c-references): the provider reads it, and writes a
 // `&mut` one, until the call returns.
@@ -563,6 +566,15 @@ export function createPackageRuntime(
   // A method that never returns (module.boundary.never-result): a provider
   // that returns at all broke the contract, which `write` reports with
   // the method's name.
+  // A lent reference (module.host.package.native-references): an import
+  // parameter, its address and a list's length, read as a view of the
+  // guest heap by `argumentsFor`, never encoded or decoded.
+  const lent = (code: number, mutable: boolean, list: boolean): RuntimeCodec =>
+    codec(
+      [20, code, mutable, list],
+      () => fail("a lent reference is never a result"),
+      () => fail("a lent reference is not in the argument buffer"),
+    );
   const never = codec(
     [19],
     () => fail("the method never returns, but its provider returned"),
@@ -901,6 +913,7 @@ export function createPackageRuntime(
     enumeration,
     result,
     handle,
+    lent,
   };
   const registrationsFor = (providers: ProviderRegistration[]) => {
     if (!Array.isArray(providers)) {
@@ -1016,6 +1029,25 @@ export function createPackageRuntime(
   const argumentsFor = (method: RuntimeMethod, isHandle: boolean, raw: Dynamic[]): Dynamic[] => {
     if (!method.params.length) {
       return [];
+    }
+    // The lent references come first, as views of the guest heap
+    // (module.host.package.native-references), as a C-bound method's are
+    // (`cArguments`); the other arguments follow in the buffer.
+    const lentAt = method.params.flatMap((type, k) => (type.shape[0] === 20 ? [k] : []));
+    if (lentAt.length) {
+      const params: CParam[] = lentAt.map((k) => {
+        const [, code, , list] = method.params[k]!.shape as [20, number, boolean, boolean];
+        return [list ? "list" : "ref", NUMS[code] ?? fail("unknown lent number type")];
+      });
+      const pointers = params.reduce((count, [kind]) => count + (kind === "list" ? 2 : 1), 0);
+      const views = cArguments(params, raw.splice(0, pointers), io.heap);
+      // The rest cross as any method's, never as a lone string's bytes,
+      // as the guest lowers them (hd_wasm `host_slot`).
+      const rest = method.params.filter((type) => type.shape[0] !== 20);
+      const others = rest.length ? argumentsFor({ ...method, params: rest }, true, raw) : [];
+      let view = 0;
+      let other = 0;
+      return method.params.map((type) => (type.shape[0] === 20 ? views[view++] : others[other++]));
     }
     const length = raw.shift();
     if (!Number.isInteger(length) || (length as number) < 0) {

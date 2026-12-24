@@ -1,0 +1,66 @@
+# The syntax stage that `hd` runs in place of its Rust lexer when
+# `HD_SELFHOST=syntax` names it (#3389). It reads the source through the
+# compiler's host trait, lexes it with the port, and gives the token
+# columns back; the compiler's Rust parser then parses them. Each column
+# is lent to the compiler for one call, by address and length, and the
+# compiler copies it once (module.host.package.native-references; the
+# column tags are in crates/hd_syntax/DESIGN.md §4.7).
+#
+# Cost: the lex, O(the file's bytes), then one call per column and an
+# encoding of the diagnostics, O(their text).
+use pkg.host.Compiler
+use pkg.syntax.lexer.{Diagnostic, lex}
+
+pub fn main() -> void $ Compiler:
+    compiler := $.use(Compiler)
+    let mut source = List::filled(compiler.source_len(), u8(0))
+    compiler.source(&mut source)
+    lexed := lex(source)
+    tokens := &lexed.tokens
+    compiler.bytes(1, &tokens.kind)
+    compiler.words(2, &tokens.start)
+    compiler.words(3, &tokens.end)
+    compiler.words(4, &tokens.line_first)
+    compiler.words(5, &tokens.line_start)
+    compiler.words(6, &tokens.line_tok)
+    compiler.halves(7, &tokens.line_indent)
+    compiler.bytes(8, &tokens.line_flags)
+    compiler.words(9, &tokens.com_start)
+    compiler.words(10, &tokens.com_end)
+    compiler.bytes(11, &tokens.com_kind)
+    compiler.words(12, &tokens.resync)
+    compiler.bytes(13, &encode(&lexed.diagnostics))
+
+# The diagnostics column: a count, then each record as
+# `hd_syntax::columns::encode_diagnostics` writes it, little-endian. Every
+# lexer diagnostic is an error.
+fn encode(diagnostics: &List[Diagnostic]) -> List[u8]:
+    let mut out: List[u8] = []
+    word(&mut out, u32(diagnostics.len()))
+    for d in diagnostics:
+        text(&mut out, d.code)
+        out.push(0)
+        word(&mut out, d.lo)
+        word(&mut out, d.hi)
+        text(&mut out, d.message)
+        word(&mut out, u32(d.fixes.len()))
+        for fix in &d.fixes:
+            text(&mut out, fix.message)
+            out.push(if fix.exact: 0 else: 1)
+            word(&mut out, u32(fix.edits.len()))
+            for edit in &fix.edits:
+                word(&mut out, edit.lo)
+                word(&mut out, edit.hi)
+                text(&mut out, edit.text)
+    out
+
+fn word(out: &mut List[u8], value: u32) -> void:
+    out.push(u8(value & 255))
+    out.push(u8((value >> 8) & 255))
+    out.push(u8((value >> 16) & 255))
+    out.push(u8(value >> 24))
+
+fn text(out: &mut List[u8], value: string) -> void:
+    word(out, u32(value.len()))
+    for byte in value.bytes():
+        out.push(byte)

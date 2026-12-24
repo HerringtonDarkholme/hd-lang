@@ -275,7 +275,6 @@ impl WasmtimeEngine {
             host.c_providers = c.providers;
             host.c_handles = c.handles;
         }
-        let c_bound = host.c_providers.iter().any(Option::is_some);
         let mut store = new_store(&self.engine, host, self.config.epochs)?;
         if entry != Entry::Worker {
             package::define(&mut linker, &m.0, package, &mut defined)?;
@@ -294,10 +293,11 @@ impl WasmtimeEngine {
             }
             Err(error) => return Err(StartError::Engine(error.to_string())),
         };
-        if c_bound {
-            // A C call's pointer arguments address the guest heap.
-            store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
-        }
+        // A C call's pointer arguments, and the references a native call
+        // lends its provider (`module.host.package.native-references`),
+        // address the guest heap, which a module exports when it has
+        // either.
+        store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
         let mut run = WasmtimeInstance::from_instance(
             store,
             Arc::clone(&self.engine),
@@ -336,6 +336,9 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
         .wasm_threads(true)
         .shared_memory(true)
         .wasm_extended_const(true)
+        // A Wasm64 program's heap is a 64-bit memory (`types.usize.targets`,
+        // `module.rt.memory.pages.wasm64`); the exchange buffer stays 32-bit.
+        .wasm_memory64(true)
         // Release builds lower marked calls to `return_call` (#2422).
         // Wasmtime's Cranelift code uses its `tail` convention whether or
         // not the proposal is on, so this changes no machine code.

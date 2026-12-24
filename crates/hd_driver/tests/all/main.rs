@@ -247,3 +247,4 @@ mod trait_reference_coverage;
 mod supplied_tuple_specialize;
 
 mod path_dialect_runtime;
+mod wasm_target;

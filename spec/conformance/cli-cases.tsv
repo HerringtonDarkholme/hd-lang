@@ -363,6 +363,8 @@ host-binding-node	cli.host.package.entry,cli.host.package.provider-hosts,cli.hos
 host-binding-wasmtime-refused	cli.host.package.native-provider-missing,cli.host.package.native-cli-binds-c,cli.host.package.native-cli-named,cli.host.package.no-fallback,cli.host.package.provider-hosts,cli.cap.order.deny
 host-binding-default-node	cli.host.package.native-cli-choice,cli.host.package.native-cli-startup,cli.host.package.no-fallback,cli.engine.select,cli.cap.order.deny
 host-binding-native-companion	cli.host.package.native-artifact-companion,cli.host.package.artifact-companion
+host-binding-native-references	cli.host.package.generated,cli.host.package.provider-hosts,cli.host.package.native-artifact-companion
+host-binding-native-references-refused	cli.host.package.generated
 host-binding-outside-package	cli.host.package.provider-containment,cli.host.declaration.provider-relative
 host-binding-private-values	cli.host.package.value-conversion,cli.host.package.plain-provider,cli.host.package.generated-wrapper,cli.host.package.prebuilt-manifest
 host-binding-fieldless-struct	cli.host.package.value-conversion
@@ -562,3 +564,5 @@ lsp-call-single-file	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
 lsp-completion	cli.lsp.completion,cli.lsp.documents,cli.lsp.lifecycle.capabilities
 lsp-references	cli.lsp.references,cli.lsp.documents,cli.lsp.lifecycle.capabilities
 entry-suspension-deadlock	cli.exit.program,cli.engine.select
+target-select	cli.target.flag.commands,cli.target.manifest,cli.target.select,cli.target.unknown,cli.target.engines
+target-manifest-invalid	cli.target.manifest.invalid

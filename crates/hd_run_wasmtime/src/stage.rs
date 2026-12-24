@@ -2,34 +2,39 @@
 //! `hd_driver::selfhost`): a release image linked once per process, then
 //! one fresh instance per call.
 //!
-//! The call takes the stage's input frame and returns its output frame
-//! (`hd_syntax::frame`) over the ordinary exchange-buffer ABI: the frame
-//! is the instance's standard input, already in memory, which one
-//! `StdinHandle.read` takes whole on the instance's thread (no reader
-//! thread, `Reactor::preload`), and the stage writes its answer with one
-//! `Write.write` to standard output. No call crosses per token or per
-//! node, and no host function exists for stages alone.
+//! A stage reaches the compiler through its own package host trait
+//! (`@host`, `module.host.package.*`), whose native provider the caller
+//! registers for each call ([`Stage::call`]). Its columns cross as local
+//! references the call lends the provider
+//! (`module.host.package.native-references`): the source is written once
+//! into a guest list, and each output column is read once from the guest
+//! heap, so each crosses with one copy, and no call crosses per token or
+//! per node. No host function exists for stages alone.
 //!
 //! Prior art. Wasmtime's own guidance for a module run per request is an
 //! `InstancePre`, which resolves the imports once, so an instantiation
 //! only allocates the store and copies the data segments; the test
 //! engine (`test_engine/engine.rs`) does the same per case. Zig's
 //! bootstrap runs `zig1.wasm` through a small host whose WASI calls copy
-//! file bytes in and out of guest memory (`stage1/wasi.c`), as standard
-//! input and output do here. hd differs in two ways: the stage is
-//! compiled by Cranelift to a cached native image instead of being
-//! translated to C, and each call gets a fresh instance, so a stage keeps
-//! no state between files and a trap poisons one call only.
+//! file bytes in and out of guest memory (`stage1/wasi.c`). The component
+//! model's canonical ABI lends a list as its address and length and
+//! copies it once (`cabi_realloc`), as a lent reference does here. hd
+//! differs in two ways: the stage is compiled by Cranelift to a cached
+//! native image instead of being translated to C, and each call gets a
+//! fresh instance, so a stage keeps no state between files and a trap
+//! poisons one call only.
 //!
 //! cost: instantiation is O(the module's data segments and imports'
-//! table), paid per call; the run's own work is the stage's; the frames
-//! cross with O(frame bytes) copies (the exchange buffer, the guest heap
-//! and the captured output), none per element.
+//! table), paid per call, with one provider preflight, O(the stage's
+//! contract); the run's own work is the stage's; each column crosses
+//! with one copy.
 
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_run::{Grants, RunEnd, artifact::Native};
+
+use crate::native::Bindings;
 use wasmtime::{InstancePre, Linker};
 
 use crate::host::{Host, HostIo, define};
@@ -37,9 +42,15 @@ use crate::instance::WasmtimeInstance;
 use crate::run::Shared;
 use crate::{Module, RuntimeProfile, WasmtimeEngine, thread_stack};
 
-/// The host traits a stage may import: its two streams. Every other
+/// The std host trait a stage may import besides its own package host
+/// trait: `Console`, for what it reports on standard error. Every other
 /// capability a stage asks for is refused when it loads.
-const STAGE_TRAITS: [&str; 2] = ["Console", "ConsoleInput"];
+const STAGE_TRAITS: [&str; 1] = ["Console"];
+
+/// Builds a call's native provider registrations, on the thread the call
+/// runs on (a provider stays on its instance's thread,
+/// `cli.host.package.native-thread`).
+pub type Bind = Box<dyn FnOnce() -> Bindings + Send>;
 
 /// A loaded stage: its engine, module and resolved imports, and the
 /// threads its calls run on.
@@ -51,10 +62,10 @@ pub struct Stage {
     idle: Mutex<Vec<Sender<Job>>>,
 }
 
-/// A call's input frame, and where its answer goes.
-type Job = (Vec<u8>, Sender<Answer>);
-/// A call's end, times and captured streams.
-type Answer = Result<(RunEnd, StageTimes, Vec<u8>, Vec<u8>), String>;
+/// A call's providers, and where its answer goes.
+type Job = (Bind, Sender<Answer>);
+/// A call's end, times and captured standard error.
+type Answer = Result<(RunEnd, StageTimes, Vec<u8>), String>;
 
 struct Core {
     name: String,
@@ -109,28 +120,30 @@ impl Stage {
     }
 
     fn link(name: &str, engine: WasmtimeEngine, module: Module) -> Result<Stage, String> {
-        if module.2.is_some() {
-            return Err(format!(
-                "the `{name}` stage declares package host traits; a stage reads only its input frame"
-            ));
-        }
         for import in module.0.imports() {
             let m = import.module();
             let key = m.strip_prefix("hd:").unwrap_or(m);
-            if key != "rt" && key != "prim" && !STAGE_TRAITS.contains(&key) {
+            if key != "rt"
+                && key != "prim"
+                && !key.starts_with("pkg:")
+                && !STAGE_TRAITS.contains(&key)
+            {
                 return Err(format!(
-                    "the `{name}` stage imports `{m}` `{}`; a stage reads only its input frame and writes only its output frame",
+                    "the `{name}` stage imports `{m}` `{}`; a stage reaches the compiler only through its package host trait",
                     import.name()
                 ));
             }
         }
         let _span = hd_base::trace::span("phase", || format!("stage {name} link"));
         let mut linker = Linker::new(&engine.engine);
+        let mut defined = hd_base::HashSet::default();
+        crate::host::package::define(&mut linker, &module.0, module.2.as_deref(), &mut defined)
+            .map_err(start_error)?;
         define(
             &mut linker,
             &module.0,
             RuntimeProfile::Default,
-            &mut hd_base::HashSet::default(),
+            &mut defined,
         )?;
         let heap = module.0.imports().any(|i| i.ty().memory().is_some());
         let prepared = if heap {
@@ -144,10 +157,21 @@ impl Stage {
         };
         // Every trait but the stage's streams is totally denied, so a
         // stage that reached one anyway sees `NotGranted`.
+        // Its own host trait is the one the compiler provides, so the
+        // stage consents to it, as an app's manifest does.
+        let own = module.2.iter().flat_map(|p| {
+            p.contract()
+                .interfaces
+                .iter()
+                .filter(|i| !i.handle)
+                .flat_map(|i| i.selectors.iter())
+                .map(|s| (s.clone(), hd_run::GrantValue::All))
+        });
         let table: Vec<(String, hd_run::GrantValue)> = hd_host_abi::TABLE
             .iter()
             .filter(|t| !STAGE_TRAITS.contains(&t.key))
             .map(|t| (t.key.to_owned(), hd_run::GrantValue::Deny))
+            .chain(own)
             .collect();
         let here = std::path::Path::new("");
         Ok(Stage {
@@ -162,20 +186,16 @@ impl Stage {
         })
     }
 
-    /// Runs the stage on `input`, its input frame, and returns its output
-    /// frame, or why the run did not end with status 0, with its
-    /// standard error.
-    pub fn call(&self, input: Vec<u8>) -> Result<Vec<u8>, String> {
-        self.call_timed(input).map(|(out, _)| out)
-    }
-
-    /// [`Self::call`] and what its parts cost.
-    pub fn call_timed(&self, input: Vec<u8>) -> Result<(Vec<u8>, StageTimes), String> {
+    /// Runs the stage once, with the providers `bind` registers, and
+    /// returns what its parts cost, or why the run did not end with
+    /// status 0, with its standard error. What the stage gave back is
+    /// the providers' to keep.
+    pub fn call(&self, bind: Bind) -> Result<StageTimes, String> {
         let name = &self.core.name;
         let worker = self.worker()?;
         let (answer, answered) = channel();
         worker
-            .send((input, answer))
+            .send((bind, answer))
             .map_err(|_| format!("the `{name}` stage's thread ended"))?;
         let ran = answered
             .recv()
@@ -184,9 +204,9 @@ impl Stage {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(worker);
-        let (end, times, out, mut stderr) = ran?;
+        let (end, times, mut stderr) = ran?;
         match end {
-            RunEnd::Exit(0) => Ok((out, times)),
+            RunEnd::Exit(0) => Ok(times),
             other => {
                 let status = other.report(|text| stderr.extend_from_slice(text.as_bytes()))?;
                 Err(format!(
@@ -195,6 +215,17 @@ impl Stage {
                 ))
             }
         }
+    }
+
+    /// The contract of the stage's package host traits, which a call's
+    /// [`Bindings`] are made for.
+    #[must_use]
+    pub fn contract(&self) -> Option<&hd_host_abi::schema::Contract> {
+        self.core
+            .module
+            .2
+            .as_deref()
+            .map(crate::host::package::Package::contract)
     }
 
     /// An idle call thread, or a new one. Wasm runs on its thread's
@@ -217,8 +248,8 @@ impl Stage {
             // cost: one thread per process, reused by every call (one per
             // call made at once, when callers overlap).
             .spawn(move || {
-                while let Ok((input, answer)) = next.recv() {
-                    let _ = answer.send(core.call(input));
+                while let Ok((bind, answer)) = next.recv() {
+                    let _ = answer.send(core.call(bind));
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -227,18 +258,23 @@ impl Stage {
 }
 
 impl Core {
-    /// One call on this thread: a fresh instance over `input`.
-    fn call(&self, input: Vec<u8>) -> Answer {
-        let (out, err) = (Shared::default(), Shared::default());
+    /// One call on this thread: a fresh instance with `bind`'s providers.
+    fn call(&self, bind: Bind) -> Answer {
+        let err = Shared::default();
         let io = HostIo {
-            out: Box::new(out.clone()),
+            out: Box::new(std::io::sink()),
             err: Box::new(err.clone()),
             input: None,
         };
         let mut host = Host::new(io, Vec::new(), self.name.clone(), self.grants.clone(), None);
-        host.reactor.preload(input);
+        host.natives = crate::host::package::preflight(
+            self.module.2.as_deref(),
+            Some(bind()),
+            &host.grants.consent,
+        )
+        .map_err(start_error)?;
         let (end, times) = self.run(host)?;
-        Ok((end, times, out.take(), err.take()))
+        Ok((end, times, err.take()))
     }
 
     fn run(&self, mut host: Host) -> Result<(RunEnd, StageTimes), String> {
@@ -248,7 +284,7 @@ impl Core {
             engine: Arc::clone(&self.engine.engine),
             profile: RuntimeProfile::Default,
             module: Arc::clone(&self.module.0),
-            package: None,
+            package: self.module.2.clone(),
             test: None,
         });
         let mut store = crate::new_store(&self.engine.engine, host, self.engine.config.epochs)
@@ -263,6 +299,8 @@ impl Core {
             }
         }
         .map_err(|e| format!("cannot instantiate the `{}` stage: {e:#}", self.name))?;
+        // The references a call lends its provider address the guest heap.
+        store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
         let mut inst = WasmtimeInstance::from_instance(
             store,
             Arc::clone(&self.engine.engine),
@@ -280,6 +318,13 @@ impl Core {
         drop(inst);
         let run_ns = elapsed(started) - start_ns;
         Ok((end, StageTimes { start_ns, run_ns }))
+    }
+}
+
+/// A refused or failed start's message.
+fn start_error(e: hd_run::StartError) -> String {
+    match e {
+        hd_run::StartError::Refused(m) | hd_run::StartError::Engine(m) => m,
     }
 }
 

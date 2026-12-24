@@ -68,6 +68,7 @@
 //! per evaluation; then each candidate's operands read once.
 
 use hd_base::SliceSort as _;
+use hd_base::WasmTarget;
 use hd_tir::ir::{
     Body, Coercion, LocalStores, NONE, PrimOp, Proj, Ref, Root, Step, Tag, local_flags,
 };
@@ -107,13 +108,21 @@ struct Int {
 }
 
 impl Int {
-    fn of(t: Ty) -> Option<Int> {
+    /// Whether integer type `t` is signed, `None` for any other type: what
+    /// a census reads, which no target's width changes.
+    fn signed(t: Ty) -> Option<bool> {
+        Int::of(t, WasmTarget::Wasm32).map(|t| t.signed)
+    }
+
+    /// Integer type `t`'s width and sign; a `usize` has the width of
+    /// `target`'s addresses (`types.usize.behavior`).
+    fn of(t: Ty, target: WasmTarget) -> Option<Int> {
         let p = *Prim::ALL.get(t.0 as usize)?;
         let bits = match p {
             Prim::I8 | Prim::U8 => 8,
             Prim::I16 | Prim::U16 => 16,
-            // `usize` is a Wasm32 address.
-            Prim::I32 | Prim::U32 | Prim::Usize => 32,
+            Prim::I32 | Prim::U32 => 32,
+            Prim::Usize => u32::from(target.ptr_bits()),
             Prim::I64 | Prim::U64 => 64,
             _ => return None,
         };
@@ -226,7 +235,7 @@ fn division(b: &Body, i: usize) -> bool {
             PrimOp::from_u32(b.data[i][0]),
             Some(PrimOp::Div | PrimOp::Rem)
         )
-        && Int::of(b.ty[i]).is_some_and(|t| t.signed)
+        && Int::signed(b.ty[i]) == Some(true)
 }
 
 /// Whether instruction `i` is an integer `+`, `-`, `*` or unary `-`: the
@@ -237,7 +246,7 @@ fn sum(b: &Body, i: usize) -> bool {
             PrimOp::from_u32(b.data[i][0]),
             Some(PrimOp::Add | PrimOp::Sub | PrimOp::Mul | PrimOp::Neg)
         )
-        && Int::of(b.ty[i]).is_some()
+        && Int::signed(b.ty[i]).is_some()
 }
 
 /// Whether `b` has a signed `/` or `%`, and whether it has an integer
@@ -300,7 +309,7 @@ impl<'a> Signs<'a> {
         let shared: Vec<usize> = b.storage.iter().map(|&(_, l, _)| l.idx()).collect();
         let mut comp = vec![NONE; locals];
         for (l, c) in comp.iter_mut().enumerate() {
-            let candidate = Int::of(b.local_ty[l]).is_some()
+            let candidate = Int::signed(b.local_ty[l]).is_some()
                 && b.local_flags[l] & (local_flags::PARAM | local_flags::CAPTURED_ASSIGNED) == 0
                 && !f.sets.referenced[l]
                 && !stores[l].is_empty()
@@ -456,8 +465,8 @@ impl<'a> Signs<'a> {
             _ => return None,
         };
         let local = self.candidate_read(i_side)?;
-        Int::of(b.value_ty(n_side)?)
-            .filter(|&t| Some(t) == Int::of(b.local_ty[local]))
+        Int::of(b.value_ty(n_side)?, self.cx.target())
+            .filter(|&t| Some(t) == Int::of(b.local_ty[local], self.cx.target()))
             .map(|_| (local, n_side, strict))
     }
 
@@ -492,7 +501,7 @@ impl<'a> Signs<'a> {
             return None;
         }
         let (ty, bits) = *self.b.consts.get((r & !Ref::CONST_BIT) as usize)?;
-        let t = Int::of(ty)?;
+        let t = Int::of(ty, self.cx.target())?;
         let low = if t.bits == 64 {
             bits
         } else {
@@ -775,7 +784,7 @@ impl<'a> Signs<'a> {
     /// `n`'s largest value plus `c` does. An empty span when the test
     /// never holds.
     fn guarded(&mut self, local: usize, v: u32, g: Guard) -> Option<Span> {
-        let t = Int::of(self.b.local_ty[local])?;
+        let t = Int::of(self.b.local_ty[local], self.cx.target())?;
         let s = self.guarded_sum(local, v, g)?;
         Some(if s.lo > s.hi || s.within(t.full()) {
             s
@@ -803,7 +812,7 @@ impl<'a> Signs<'a> {
     /// dominates it; or one whose operands' ranges keep it in range.
     fn exact(&mut self, i: usize, g: Option<&Guard>) -> bool {
         let b = self.b;
-        let Some(t) = Int::of(b.ty[i]) else {
+        let Some(t) = Int::of(b.ty[i], self.cx.target()) else {
             return false;
         };
         let at = hd_tir::ir::u32_of(i);
@@ -893,7 +902,7 @@ impl<'a> Signs<'a> {
     /// Local `l`'s type's whole range; every value, for a local of no
     /// integer type.
     fn whole(&self, l: usize) -> Span {
-        Int::of(self.b.local_ty[l]).map_or(
+        Int::of(self.b.local_ty[l], self.cx.target()).map_or(
             Span {
                 lo: i128::MIN,
                 hi: i128::MAX,
@@ -917,13 +926,13 @@ impl<'a> Signs<'a> {
             return self.konst(r).map(|c| Span { lo: c, hi: c });
         }
         let root = r as usize;
-        let t = Int::of(self.b.ty.get(root).copied()?)?;
+        let t = Int::of(self.b.ty.get(root).copied()?, self.cx.target())?;
         let mut stack = vec![(root, false)];
         let mut ops = Vec::new();
         while let Some((i, ready)) = stack.pop() {
             if ready {
                 self.open[i] = false;
-                if let Some(t) = Int::of(self.b.ty[i]) {
+                if let Some(t) = Int::of(self.b.ty[i], self.cx.target()) {
                     let e = self.compute(i, t);
                     self.memo[i] = Some(e);
                 }
@@ -937,7 +946,7 @@ impl<'a> Signs<'a> {
             self.operands(i, &mut ops);
             for &o in &ops {
                 if let Some(x) = Ref(o).as_inst().map(|x| x.0 as usize)
-                    && Int::of(self.b.ty[x]).is_some()
+                    && Int::of(self.b.ty[x], self.cx.target()).is_some()
                     && !self.open[x]
                 {
                     stack.push((x, false));
@@ -958,7 +967,7 @@ impl<'a> Signs<'a> {
             return (self.konst(r).map(|c| Span { lo: c, hi: c }), false);
         }
         let i = r as usize;
-        let Some(t) = self.b.ty.get(i).copied().and_then(Int::of) else {
+        let Some(t) = self.b.ty.get(i).and_then(|&t| Int::of(t, self.cx.target())) else {
             return (None, false);
         };
         match self.memo[i] {

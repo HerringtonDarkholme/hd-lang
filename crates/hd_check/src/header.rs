@@ -2402,7 +2402,8 @@ enum Fault {
 /// ([`c_fault`], `module.host.package.c-types`), and so are the handle
 /// traits it returns, which share its library ([`CLibraries`]). The
 /// sequences their methods' parameters lend go to `spans`
-/// (`FnSig::spans`).
+/// (`FnSig::spans`), as do those a package host method lends its
+/// provider of another kind (`module.host.package.native-references`).
 pub fn boundary(
     cx: &HeaderCx<'_>,
     roots: &[(DefId, bool)],
@@ -2593,6 +2594,7 @@ pub fn boundary(
                 traits.push((def, package));
             }
         }
+        let lends = (c.package_host)(def);
         for &(_, m) in &t.methods {
             let Some(mi) = cx.lookup.item(m) else {
                 continue;
@@ -2602,15 +2604,45 @@ pub fn boundary(
             };
             let mut found = Vec::new();
             let mut hc = ItemCheck::new(cx, mi, &mut out);
-            let crossing: Vec<(Ty, bool)> = sig
-                .params
-                .iter()
+            // Each parameter with its index in `sig.params`, as
+            // `Crossing::param` counts it; the result has none.
+            let crossing: Vec<(Ty, Option<u16>)> = (0u16..)
+                .zip(&sig.params)
                 .skip(usize::from(sig.receiver))
-                .map(|p| (p.1, true))
-                .chain([(sig.ret, false)])
+                .map(|(k, p)| (p.1, Some(k)))
+                .chain([(sig.ret, None)])
                 .collect();
-            for (t, way_out) in crossing {
+            // The sequences the lent parameters lend, recorded in the
+            // method's signature as a C-bound method's are.
+            let mut lent = Vec::new();
+            for (t, param) in crossing {
+                let way_out = param.is_some();
                 let tr = if way_out { serialize } else { deserialize };
+                // A package host method lends its provider a local
+                // reference to a number, to a list of numbers or to an
+                // `AsSpan` of numbers, as a C provider is lent one
+                // (`module.host.package.native-references`); a suspending
+                // call outlives the frame, so it is lent none.
+                let lent_as = match param {
+                    Some(k) if lends => Some((k, lent_param(&mut hc, t)?)),
+                    _ => None,
+                };
+                if let Some((k, how)) = lent_as
+                    && !matches!(how, Lent::No)
+                {
+                    if !sig.suspends {
+                        if let Lent::Span(elem) = how {
+                            lent.push((k, elem));
+                        }
+                        continue;
+                    }
+                    let message = format!(
+                        "{} cannot cross out of hd here: a suspending host method is lent no reference, since its call outlives the caller's frame",
+                        hc.show(t)
+                    );
+                    hc.report(0, Code::BoundaryNotSafe, message);
+                    break;
+                }
                 let mut handles = Vec::new();
                 let fault = hc.crossing_fault(t, tr, way_out, &returned, &mut handles)?;
                 for h in handles {
@@ -2645,16 +2677,61 @@ pub fn boundary(
                 generic(h, "host handle", &mut out);
                 shape(h, "host handle", &mut out);
             }
+            if !lent.is_empty() {
+                spans.push(Inferred {
+                    def: m,
+                    ret: None,
+                    row: None,
+                    spans: lent,
+                });
+            }
         }
     }
     Ok(out)
 }
 
-/// What the boundary check knows of a package's C providers from its
-/// manifest (`cli.host.c.file`): the library of a C-bound root trait, and
-/// which root trait of the package of a definition takes an entry name in
-/// a library.
+/// Whether parameter type `t` is a local reference a package host method
+/// may lend its provider (`module.host.package.native-references`): a
+/// row of the C value table that is a reference, to a number, to a list
+/// of numbers or to an `AsSpan` of numbers.
+///
+/// Cost: at most one `AsSpan` proof, then a constant number of pool reads.
+fn lent_param(hc: &mut ItemCheck<'_, '_>, t: Ty) -> StageResult<Lent> {
+    use hd_host_abi::c::Param;
+    if !matches!(hc.pool().get(t), TyData::Ref { counted: false, .. }) {
+        return Ok(Lent::No);
+    }
+    let span = hc.span_elem(t)?;
+    let lent = matches!(
+        c_param(&hc.cx.names, t, false, span),
+        Ok(Param::Ref { .. } | Param::List { .. })
+    );
+    Ok(match (lent, span) {
+        (false, _) => Lent::No,
+        (true, None) => Lent::Plain,
+        (true, Some(elem)) => Lent::Span(elem),
+    })
+}
+
+/// Whether a parameter is lent ([`lent_param`]).
+enum Lent {
+    /// It is not a reference a provider may be lent.
+    No,
+    /// A reference to a number.
+    Plain,
+    /// A reference to a sequence of `elem` it lends through `AsSpan`.
+    Span(Ty),
+}
+
+/// What the boundary check knows of a package's host traits from its
+/// manifest: which traits are `@host` ones, and of its C providers
+/// (`cli.host.c.file`), the library of a C-bound root trait and which root
+/// trait of the package of a definition takes an entry name in a library.
 pub struct CLibraries<'a> {
+    /// Whether a trait is a package's `@host` trait, whose methods may lend
+    /// their provider a local reference
+    /// (`module.host.package.native-references`).
+    pub package_host: &'a dyn Fn(DefId) -> bool,
     /// The `c` library of a root trait's `[host]` entry, when it has one.
     pub library: &'a dyn Fn(DefId) -> Option<String>,
     /// The path of a C-bound root trait of `near`'s package whose entry

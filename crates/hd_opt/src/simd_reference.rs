@@ -39,9 +39,17 @@ pub fn fold(
             continue;
         };
         let lanes = if def == from_fn {
-            from_fn_lanes(body, lane, n, arg)
+            from_fn_lanes(body, lane, n, arg, pool.target())
         } else {
-            from_list_lanes(body, lane, n, arg, push, with_capacity, &mut index)
+            from_list_lanes(
+                body,
+                lane,
+                n,
+                arg,
+                (push, with_capacity),
+                &mut index,
+                pool.target(),
+            )
         };
         if let Some(lanes) = lanes {
             constant_vector(body, i, lane, lanes);
@@ -53,7 +61,13 @@ pub fn fold(
 
 /// Evaluate a capture-free integer closure at each index. Cost: one
 /// extraction, then O(closure size) per lane, at most 64 lanes.
-fn from_fn_lanes(body: &Body, lane: Ty, n: u64, c: u32) -> Option<Vec<u64>> {
+fn from_fn_lanes(
+    body: &Body,
+    lane: Ty,
+    n: u64,
+    c: u32,
+    t: hd_base::WasmTarget,
+) -> Option<Vec<u64>> {
     let p = hd_mono::scalar::primitive(lane)?;
     let closure = c & Ref::CONST_BIT == 0
         && body.tags[c as usize] == Tag::Closure
@@ -75,7 +89,7 @@ fn from_fn_lanes(body: &Body, lane: Ty, n: u64, c: u32) -> Option<Vec<u64>> {
     }
     let param = (closure.local_flags.iter()).position(|f| f & hd_tir::ir::local_flags::PARAM != 0);
     (0..n)
-        .map(|k| hd_mono::defaults::result_given(&closure, param?, k))
+        .map(|k| hd_mono::defaults::result_given(&closure, param?, k, t))
         .collect()
 }
 
@@ -108,7 +122,7 @@ struct ListIndex {
 }
 
 impl ListIndex {
-    fn new(body: &Body, push: DefId) -> Self {
+    fn new(body: &Body, push: DefId, t: hd_base::WasmTarget) -> Self {
         let values = |w| matches!(w, hd_tir::ir::Word::Value(_));
         let uses = hd_tir::ir::use_counts(body, 0..body.len(), values, |_| {});
         let mut places = vec![Vec::new(); body.local_ty.len()];
@@ -130,7 +144,7 @@ impl ListIndex {
             }
         }
         Self {
-            known: hd_mono::defaults::known_scalars(body),
+            known: hd_mono::defaults::known_scalars(body, t),
             uses,
             places,
             pushes,
@@ -211,12 +225,12 @@ fn from_list_lanes(
     lane: Ty,
     n: u64,
     list: u32,
-    push: DefId,
-    with_capacity: DefId,
+    (push, with_capacity): (DefId, DefId),
     index: &mut Option<ListIndex>,
+    t: hd_base::WasmTarget,
 ) -> Option<Vec<u64>> {
     hd_mono::scalar::primitive(lane)?;
-    let index = index.get_or_insert_with(|| ListIndex::new(body, push));
+    let index = index.get_or_insert_with(|| ListIndex::new(body, push, t));
     let (items, built) = literal_items(body, index, list, with_capacity)?;
     if items.len() as u64 != n || index.uses[list as usize] != 1 {
         return None;

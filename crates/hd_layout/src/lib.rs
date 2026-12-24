@@ -37,14 +37,14 @@ pub mod work;
 pub use layouts::{Fields, Layout, LayoutId, Layouts, Repr, layout, layouts};
 
 use hd_base::limits::VALUE_SIZE;
-use hd_base::{NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
 use hd_mono::layout::StdKind;
 pub use hd_mono::layout::strip_newtype;
 use hd_mono::{ProgramEnv, subst};
 use hd_types::{AdtId, InternPool, Prim, Ty, TyData};
 
-/// A scalar value class (rustc's `Primitive`): every reference is an
-/// `i32` address.
+/// A scalar value class (rustc's `Primitive`). An address is the target's
+/// pointer class ([`Val::pointer`]): `i32` on Wasm32, `i64` on Wasm64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Val {
     I32,
@@ -56,6 +56,17 @@ pub enum Val {
 }
 
 impl Val {
+    /// The class of an address on `target`, as Cranelift's
+    /// `TargetIsa::pointer_type` and LLVM's `ptr` under its `DataLayout`
+    /// give one: what every reference, buffer and `usize` is.
+    #[must_use]
+    pub const fn pointer(target: WasmTarget) -> Val {
+        match target {
+            WasmTarget::Wasm32 => Val::I32,
+            WasmTarget::Wasm64 => Val::I64,
+        }
+    }
+
     #[must_use]
     pub const fn index(self) -> usize {
         match self {
@@ -101,33 +112,38 @@ pub struct Niche {
     pub offset: u32,
     pub bytes: u8,
     pub size: u8,
-    pub start: u32,
-    pub end: u32,
+    /// The valid range, as wide as the scalar: a Wasm64 address's runs to
+    /// `u64::MAX`, as rustc's `WrappingRange` holds a `u128`.
+    pub start: u64,
+    pub end: u64,
 }
 
 impl Niche {
     /// The largest value of the niche's width.
     #[must_use]
-    pub fn max(self) -> u32 {
-        u32::MAX >> (32 - 8 * u32::from(self.bytes))
+    pub fn max(self) -> u64 {
+        u64::MAX >> (64 - 8 * u32::from(self.bytes))
     }
 
-    /// How many values are free: rustc's `Niche::available`.
+    /// How many values are free, at most `u32::MAX`: rustc's
+    /// `Niche::available`. An enum has fewer variants than that.
     #[must_use]
     pub fn available(self) -> u32 {
-        self.start.wrapping_sub(self.end).wrapping_sub(1) & self.max()
+        let free = self.start.wrapping_sub(self.end).wrapping_sub(1) & self.max();
+        u32::try_from(free).unwrap_or(u32::MAX)
     }
 
     /// `count` free values for an enclosing enum's variants (decision 3:
     /// always upward from the valid range's end, wrapping): the first one
-    /// and the niche with them now valid. `None` when fewer are free.
+    /// and the niche with them now valid. `None` when fewer are free, or
+    /// when the first is past `u32`, which a variant's niche value is.
     fn reserve(self, count: u32) -> Option<(u32, Niche)> {
         if count == 0 || count > self.available() {
             return None;
         }
         let start = self.end.wrapping_add(1) & self.max();
-        let end = self.end.wrapping_add(count) & self.max();
-        Some((start, Niche { end, ..self }))
+        let end = self.end.wrapping_add(u64::from(count)) & self.max();
+        Some((u32::try_from(start).ok()?, Niche { end, ..self }))
     }
 
     fn at(self, offset: u32) -> Niche {
@@ -175,10 +191,12 @@ impl Mem {
         }
     }
 
-    /// An unsigned `i32` scalar of `bytes` whose valid values are
-    /// `start..=end`: `bool`, `char`, a non-null address.
+    /// An unsigned integer scalar of `bytes` whose valid values are
+    /// `start..=end`: `bool`, `char`, a non-null address. An 8-byte one
+    /// is an `i64`.
     #[must_use]
-    pub fn valid(bytes: u8, start: u32, end: u32) -> Mem {
+    pub fn valid(bytes: u8, start: u64, end: u64) -> Mem {
+        let val = if bytes == 8 { Val::I64 } else { Val::I32 };
         Mem {
             niche: Some(Niche {
                 offset: 0,
@@ -187,28 +205,29 @@ impl Mem {
                 start,
                 end,
             }),
-            ..Mem::one(Val::I32, bytes, false)
+            ..Mem::one(val, bytes, false)
         }
     }
 
-    /// An address: a frame, a context, data no rule says is never null.
+    /// An address on `target`: a frame, a context, data no rule says is
+    /// never null; also a `usize`, which is as wide.
     #[must_use]
-    pub fn address() -> Mem {
-        Mem::one(Val::I32, 4, false)
+    pub fn address(target: WasmTarget) -> Mem {
+        Mem::one(Val::pointer(target), target.ptr_bytes(), false)
     }
 
     /// An address that is never null (decision 2: null is an address's one
     /// niche): a thin reference, a boxed cell, a list's or a map's buffer,
     /// a string's bytes, a vtable.
     #[must_use]
-    pub fn nonnull() -> Mem {
-        Mem::valid(4, 1, u32::MAX)
+    pub fn nonnull(target: WasmTarget) -> Mem {
+        Mem::valid(target.ptr_bytes(), 1, target.usize_max())
     }
 
     /// A string: its bytes' address, never null, and its length.
     #[must_use]
-    pub fn string() -> Mem {
-        pair(Mem::nonnull(), Mem::address())
+    pub fn string(target: WasmTarget) -> Mem {
+        pair(Mem::nonnull(target), Mem::address(target))
     }
 
     #[must_use]
@@ -808,12 +827,13 @@ fn mem_one(
             Prim::Bool => Mem::valid(1, 0, 1),
             Prim::I16 => Mem::one(Val::I32, 2, true),
             Prim::U16 => Mem::one(Val::I32, 2, false),
-            Prim::I32 | Prim::U32 | Prim::Usize => Mem::one(Val::I32, 4, false),
+            Prim::I32 | Prim::U32 => Mem::one(Val::I32, 4, false),
+            Prim::Usize => Mem::address(pool.target()),
             Prim::Char => Mem::valid(4, 0, 0x10_FFFF),
             Prim::I64 | Prim::U64 => Mem::one(Val::I64, 8, false),
             Prim::F32 => Mem::one(Val::F32, 4, false),
             Prim::F64 => Mem::one(Val::F64, 8, false),
-            Prim::String => Mem::string(),
+            Prim::String => Mem::string(pool.target()),
         },
         TyData::Never => Mem::NEVER,
         TyData::Adt(AdtId::Product { .. }, _) => {
@@ -821,7 +841,7 @@ fn mem_one(
         }
         TyData::Adt(..) if let Some(shape) = vector_shape(pool, env, t) => shape?.mem(),
         TyData::Adt(def, args) => match def.get().map_or(StdKind::Other, |d| env.std_kind(d)) {
-            StdKind::Suspend => Mem::address(),
+            StdKind::Suspend => Mem::address(pool.target()),
             StdKind::Other => match hd_mono::layout::enum_variants(pool, env, def, args) {
                 Some(variants) => enum_flat_by(t, &variants, part, &named, full)?,
                 None => payload_mem_by(&value_parts(pool, env, t), part, &named)?.0,
@@ -830,12 +850,12 @@ fn mem_one(
         // A function value is the payload address of a closure object
         // `[count][descriptor][code][captures...]`, never 0: a capture-free
         // one's is a static object's.
-        TyData::Fn { .. } | TyData::Closure { .. } => Mem::nonnull(),
-        TyData::TraitValue { .. } => pair(Mem::address(), Mem::nonnull()),
+        TyData::Fn { .. } | TyData::Closure { .. } => Mem::nonnull(pool.target()),
+        TyData::TraitValue { .. } => pair(Mem::address(pool.target()), Mem::nonnull(pool.target())),
         // A `$.Context` value is the address of a counted context
         // (`rt::ctx_elem`).
-        TyData::Context(_) => Mem::address(),
-        TyData::Ref { inner, .. } => ref_mem(fat(pool, env, inner)),
+        TyData::Context(_) => Mem::address(pool.target()),
+        TyData::Ref { inner, .. } => ref_mem(fat(pool, env, inner), pool.target()),
         // An instance that collection shares among reference arguments
         // (A1, `crates/hd_mono/DESIGN.md` §13.2) holds one as an address:
         // Collection selects it with [`crate::facts::shared_reference_layout`].
@@ -846,18 +866,18 @@ fn mem_one(
             // Rows and const arguments are metadata, never value layouts.
             // The only remaining value form is Cx::classify's A1 reference.
             assert!(matches!(other, TyData::Canon(_)) && hd_mono::is_class_ref(pool, t));
-            Mem::address()
+            Mem::address(pool.target())
         }
     })
 }
 
 /// A reference's layout: its place's address, nonnull, or, to a trait
 /// value (`fat`), that trait value.
-fn ref_mem(fat: bool) -> Mem {
+fn ref_mem(fat: bool, target: WasmTarget) -> Mem {
     if fat {
-        pair(Mem::address(), Mem::nonnull())
+        pair(Mem::address(target), Mem::nonnull(target))
     } else {
-        Mem::nonnull()
+        Mem::nonnull(target)
     }
 }
 
@@ -1096,13 +1116,17 @@ pub fn env_mem(
     env: &dyn ProgramEnv,
     fields: &[(Ty, bool)],
 ) -> StageResult<(Mem, Vec<Part>)> {
-    // The code's table slot comes first, at the payload's offset 0.
+    // The code's table slot comes first, at the payload's offset 0: a
+    // 4-byte table index on every target.
     let laid = |of: &dyn Fn(Ty) -> StageResult<Mem>| {
-        let ms = std::iter::once(Ok(Mem::address()))
-            .chain(
-                (fields.iter())
-                    .map(|(t, shared)| if *shared { Ok(Mem::address()) } else { of(*t) }),
-            )
+        let ms = std::iter::once(Ok(Mem::one(Val::I32, 4, false)))
+            .chain((fields.iter()).map(|(t, shared)| {
+                if *shared {
+                    Ok(Mem::address(pool.target()))
+                } else {
+                    of(*t)
+                }
+            }))
             .collect::<StageResult<Vec<_>>>()?;
         let (m, mut parts) = record(&ms).map_err(|TooLarge| too_large("a closure's captures"))?;
         parts.remove(0);
@@ -1125,7 +1149,10 @@ fn record(fields: &[Mem]) -> Result<(Mem, Vec<Part>), TooLarge> {
 /// Two 4-byte scalars one after the other: a string, a function value, a
 /// trait value, a reference to one.
 fn pair(a: Mem, b: Mem) -> Mem {
-    place(&[a, b], &[0, 4], 0, Bias::Start).0
+    // The second word follows the first: at 4 on Wasm32, at 8 where an
+    // address is 8 bytes.
+    let second = a.size.next_multiple_of(b.align);
+    place(&[a, b], &[0, second], 0, Bias::Start).0
 }
 
 /// A layout whose values would take more than [`VALUE_SIZE`] bytes
@@ -1410,6 +1437,12 @@ pub enum Is {
     /// The cell holds none of the `count` values from `start`, wrapping at
     /// `bytes`: a niche's untagged variant.
     Outside { start: u32, count: u32, bytes: u8 },
+    /// The cell, an 8-byte address, is null: the one niche variant of a
+    /// Wasm64 address ([`Mem::nonnull`]), whose only free value is 0.
+    Null,
+    /// The cell, an 8-byte address, is not null: the untagged variant
+    /// beside [`Is::Null`].
+    NonNull,
 }
 
 impl Enc {
@@ -1418,6 +1451,28 @@ impl Enc {
     pub fn is(self, v: u32) -> Is {
         match self {
             Enc::Direct => Is::Eq(v),
+            Enc::Niche {
+                untagged,
+                first,
+                last,
+                start,
+                bytes: 8,
+            } => {
+                // ruled out: an 8-byte niche is a Wasm64 address's
+                // (`Mem::nonnull`), whose one free value, 0, is the niche
+                // variant's (`first == last`, `start == 0`).
+                debug_assert!(
+                    first == last && start == 0,
+                    "an 8-byte niche is an address's"
+                );
+                if v == untagged {
+                    Is::NonNull
+                } else if v == first {
+                    Is::Null
+                } else {
+                    Is::Never
+                }
+            }
             Enc::Niche {
                 untagged,
                 first,
@@ -1481,7 +1536,8 @@ impl Enc {
 
 /// The `k`th value from `start` of a niche `bytes` wide.
 fn niche_value(k: u32, start: u32, bytes: u8) -> u32 {
-    start.wrapping_add(k) & (u32::MAX >> (32 - 8 * u32::from(bytes)))
+    // A 4- or 8-byte cell's values wrap at `u32`: an enum has fewer.
+    start.wrapping_add(k) & (u32::MAX >> (32 - 8 * u32::from(bytes.min(4))))
 }
 
 /// An enum's discriminant cell: the leaf that holds its tag or niche,
@@ -1752,9 +1808,10 @@ fn niche_layout(variants: &[Vec<Mem>], payloads: &mut [(Mem, Vec<Part>)]) -> Opt
             p.offset += o;
         }
     }
+    // An 8-byte niche is a Wasm64 address's, read whole as an `i64`.
     let cell = Leaf {
         offset: niche.offset,
-        val: Val::I32,
+        val: if niche.bytes == 8 { Val::I64 } else { Val::I32 },
         bytes: niche.bytes,
         signed: false,
     };
@@ -1845,8 +1902,8 @@ fn tagged(variants: &[Vec<Mem>]) -> Result<Flat, TooLarge> {
         offset: 0,
         bytes,
         size: cell_size,
-        start: lo,
-        end: hi,
+        start: u64::from(lo),
+        end: u64::from(hi),
     };
     Ok(assemble(
         &payloads,
@@ -2076,8 +2133,8 @@ impl NumWidth {
 }
 
 /// The width, signedness and float kind of a primitive type, as
-/// arithmetic sees it: `bool` is an unsigned byte, `char` and `usize`
-/// unsigned 32-bit words.
+/// arithmetic sees it: `bool` is an unsigned byte, `char` an unsigned
+/// 32-bit word, and `usize` an unsigned word of the target's address width.
 #[inline]
 pub fn num_width(pool: &InternPool, t: Ty) -> (NumWidth, bool, bool) {
     use NumWidth::{W8, W16, W32, W64};
@@ -2088,7 +2145,11 @@ pub fn num_width(pool: &InternPool, t: Ty) -> (NumWidth, bool, bool) {
             Prim::I16 => (W16, true, false),
             Prim::U16 => (W16, false, false),
             Prim::I32 | Prim::String => (W32, true, false),
-            Prim::U32 | Prim::Usize | Prim::Char => (W32, false, false),
+            Prim::U32 | Prim::Char => (W32, false, false),
+            Prim::Usize => match pool.target() {
+                WasmTarget::Wasm32 => (W32, false, false),
+                WasmTarget::Wasm64 => (W64, false, false),
+            },
             Prim::I64 => (W64, true, false),
             Prim::U64 => (W64, false, false),
             Prim::F32 => (W32, true, true),
@@ -2115,7 +2176,7 @@ mod tests {
                 for minimum in [false, true] {
                     assert_eq!(
                         Some(width.integer_bound(signed, minimum)),
-                        hd_mono::scalar::integer_bound(ty, minimum),
+                        hd_mono::scalar::integer_bound(ty, minimum, pool.target()),
                         "{primitive:?}, minimum={minimum}"
                     );
                 }
@@ -2363,7 +2424,7 @@ mod tests {
         let item = elems[0];
         let computed = match pool.get(item) {
             TyData::Prim(Prim::I64) => Mem::one(Val::I64, 8, false),
-            TyData::Prim(Prim::String) => Mem::string(),
+            TyData::Prim(Prim::String) => Mem::string(WasmTarget::Wasm32),
             _ => panic!("test tuple item"),
         };
         remember(|s| &mut s.mems, ty, Ok(computed.clone()));
@@ -2543,7 +2604,7 @@ mod tests {
             assert_eq!((f.mem.size, raw(&f, 0)), (1, Some(none)));
             b = f.mem.clone();
         }
-        let ptr = flat_of(&[vec![], vec![Mem::nonnull()]]).expect("fits");
+        let ptr = flat_of(&[vec![], vec![Mem::nonnull(WasmTarget::Wasm32)]]).expect("fits");
         assert_eq!(
             (ptr.mem.size, raw(&ptr, 0), ptr.mem.niche),
             (4, Some(0), None)

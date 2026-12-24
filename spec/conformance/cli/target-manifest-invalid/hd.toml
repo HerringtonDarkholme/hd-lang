@@ -1,0 +1,8 @@
+[package]
+name = "widths"
+
+[build]
+target = "wasm9"
+
+[capabilities]
+Console = true

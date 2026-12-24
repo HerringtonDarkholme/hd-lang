@@ -109,6 +109,7 @@ impl Sample for Ieee64 {
 impl Sample for LHandle {
     fn sample(seed: u32) -> Self {
         Self {
+            ptr: crate::module::Val::I64,
             vtable: s(seed),
             wrap: s(seed + 1),
             release: s(seed + 2),
@@ -444,7 +445,7 @@ impl Sample for LSeq {
             size: s(seed + 1),
             align: s(seed + 6),
             leaves: s(seed + 2),
-            ty: Some(LTy::Str),
+            ty: Some(LTy::Str(crate::module::Val::I32)),
             span: s(seed + 4),
             build: s(seed + 5),
         }
@@ -463,7 +464,7 @@ impl Sample for LTable {
     fn sample(seed: u32) -> Self {
         Self {
             held: s(seed),
-            key: LTy::Str,
+            key: LTy::Str(crate::module::Val::I32),
             val: LTy::F64,
             walk: s(seed + 3),
             build: s(seed + 4),
@@ -494,6 +495,7 @@ impl Sample for LFill {
 impl Sample for LObject {
     fn sample(seed: u32) -> Self {
         Self {
+            ptr: crate::module::Val::I64,
             elem: s(seed),
             recursive: s(seed + 1),
             tracked: s(seed + 2),
@@ -1157,7 +1159,7 @@ pub fn round_trip_records() {
     check(&LTy::Char);
     check(&LTy::F32);
     check(&LTy::F64);
-    check(&LTy::Str);
+    check(&LTy::Str(crate::module::Val::I32));
     check(&LTy::Record(s(11)));
     check(&LTy::Enum(s(11)));
     check(&LTy::Handle(s(11)));

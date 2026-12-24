@@ -1,0 +1,16 @@
+# Each value is 2^32 or past it: out of `usize`'s range on Wasm32 only.
+let LIMIT: usize = 4294967295 + 1
+
+fn size() -> usize:
+    4294967296
+
+fn sized[N < const usize]() -> usize:
+    0
+
+fn wide() -> usize:
+    sized::[4294967296]()
+
+fn bucket(n: usize) -> i32:
+    match n:
+        0..=4294967296 => 0
+        _ => 1

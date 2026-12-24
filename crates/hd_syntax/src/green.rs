@@ -144,7 +144,7 @@ pub enum SyntaxKind {
 
 const _: () = assert!(core::mem::size_of::<SyntaxKind>() == 2);
 
-/// Every [`SyntaxKind`], at its discriminant (`frame::decode`).
+/// Every [`SyntaxKind`], at its discriminant (`columns::Columns`).
 #[allow(clippy::enum_glob_use)]
 pub(crate) const ALL_SYNTAX_KINDS: [SyntaxKind; SyntaxKind::Error as usize + 1] = {
     use SyntaxKind::*;
@@ -287,7 +287,7 @@ pub struct GreenTree {
 }
 
 impl GreenTree {
-    /// A tree of the four columns a stage frame carries (`frame::decode`,
+    /// A tree of the four columns a ported stage gives (`columns::Columns`,
     /// which checks them). cost: O(1), the columns are moved in.
     pub(crate) fn from_columns(
         kind: Vec<SyntaxKind>,
@@ -304,7 +304,7 @@ impl GreenTree {
         }
     }
 
-    /// The four columns, for a stage frame (`frame::encode_parse`).
+    /// The four columns, for a ported stage (`columns::export`).
     pub(crate) fn columns(&self) -> (&[SyntaxKind], &[TokenIdx], &[TokenIdx], &[u32]) {
         (
             &self.kind,

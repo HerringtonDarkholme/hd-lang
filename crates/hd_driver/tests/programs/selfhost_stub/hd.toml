@@ -1,0 +1,16 @@
+[package]
+name = "selfhost-stub"
+
+# The stage: its executable is named after the stage it ports.
+[[executable]]
+name = "syntax-stage"
+module = "bin.syntax_stage"
+
+# The compiler provides `host.Compiler` natively when it runs the stage;
+# the JS provider lets `hd check` and `hd run --engine node` see a
+# provider file, and serves an empty source.
+[host]
+"host.Compiler" = "provider.ts"
+
+[capabilities]
+"pkg.host.Compiler" = true

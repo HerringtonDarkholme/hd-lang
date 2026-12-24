@@ -2,10 +2,11 @@
 //! place of its Rust ones (`hd_driver::selfhost`).
 //!
 //! `HD_SELFHOST=syntax` (a comma list, later with more stage names)
-//! selects the hd stage built from the package `selfhost/<stage>`. The
-//! package ships beside `hd` as std does: `HD_SELFHOST_PATH`, else
-//! `selfhost/` beside a shipped executable, else the checkout's. Its
-//! release image is built once, by this `hd`'s Rust stages, and kept in
+//! selects the hd stage built from the executable `<stage>-stage` of the
+//! one `selfhost` package, whose other executables (`syntax`) print the
+//! views the equivalence harness compares. The package ships beside `hd`
+//! as std does: `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped
+//! executable, else the checkout's. A stage's release image is built once, by this `hd`'s Rust stages, and kept in
 //! `<cache>/selfhost/` under the key of the build's inputs (the stage's
 //! sources, std and this compiler, `hd_driver::result_key`), the key
 //! `hd build --release` keeps its `.cwasm` under. A warm run reads the
@@ -52,9 +53,9 @@ pub(crate) fn install() -> Result<(), String> {
     hd_driver::selfhost::install(runner, &keys)
 }
 
-/// Where stage `stage`'s package is.
-fn package_dir(stage: Ported) -> PathBuf {
-    let root = std::env::var_os("HD_SELFHOST_PATH")
+/// Where the `selfhost` package is.
+fn package_dir() -> PathBuf {
+    std::env::var_os("HD_SELFHOST_PATH")
         .map(PathBuf::from)
         .or_else(|| {
             cfg!(all(feature = "dist", not(debug_assertions), not(test)))
@@ -62,8 +63,7 @@ fn package_dir(stage: Ported) -> PathBuf {
                 .flatten()
                 .and_then(|exe| exe.parent().map(|dir| dir.join("selfhost")))
         })
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost"));
-    root.join(stage.name())
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost"))
 }
 
 /// The key and path of stage `stage`'s release image, built now when the
@@ -72,20 +72,24 @@ fn package_dir(stage: Ported) -> PathBuf {
 /// cost: a warm call loads the stage package's manifest and stamps and
 /// hashes its key, O(its files); a cold one builds it, once per key.
 fn image(stage: Ported) -> Result<(hd_base::Hash128, PathBuf), String> {
-    let dir = package_dir(stage);
+    let dir = package_dir();
     let name = stage.name();
     let span = hd_base::trace::span("phase", || format!("selfhost {name} image key"));
     let what = || format!("the ported `{name}` stage ({})", dir.display());
     if !dir.join("hd.toml").is_file() {
         return Err(format!(
-            "{} has no hd.toml; set HD_SELFHOST_PATH to the directory of the stage packages",
+            "{} has no hd.toml; set HD_SELFHOST_PATH to the `selfhost` package",
             what()
         ));
     }
     let package = disk::package_name(&dir).map_err(|e| format!("{}: {e}", what()))?;
-    let entry = match disk::executables(&dir, &package).as_slice() {
-        [one] => one.file.clone(),
-        _ => return Err(format!("{} must have exactly one executable", what())),
+    let executable = format!("{name}-stage");
+    let Some(entry) = disk::executables(&dir, &package)
+        .into_iter()
+        .find(|e| e.name == executable)
+        .map(|e| e.file)
+    else {
+        return Err(format!("{} has no executable `{executable}`", what()));
     };
     let mut program = disk::load_package(&dir, &entry).map_err(|e| format!("{}: {e}", what()))?;
     program.only_program(&entry);

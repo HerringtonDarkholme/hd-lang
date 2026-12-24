@@ -30,7 +30,7 @@ pub fn counted_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
 /// Whether the value's representation is one counted address at word zero.
 #[must_use]
 pub fn single_counted_address_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
-    crate::vals(pool, env, ty).is_ok_and(|vs| vs == [crate::Val::I32])
+    crate::vals(pool, env, ty).is_ok_and(|vs| vs == [crate::Val::pointer(pool.target())])
         && crate::one_ref_first(pool, env, ty)
 }
 
@@ -302,7 +302,11 @@ pub fn place_part(
                     && let crate::Enc::Niche { start, bytes, .. } = d.enc
                     && d.enc.reads(0) != v
                 {
-                    let last = start.wrapping_sub(1) & (u32::MAX >> (32 - 8 * u32::from(bytes)));
+                    // An 8-byte niche is a Wasm64 address's null: any
+                    // nonzero value, `u32::MAX` among them, is valid.
+                    let mask =
+                        u32::try_from(u64::MAX >> (64 - 8 * u32::from(bytes))).unwrap_or(u32::MAX);
+                    let last = start.wrapping_sub(1) & mask;
                     part.niches
                         .push((part.slots[d.value as usize], ty, v, d.value, last));
                 }

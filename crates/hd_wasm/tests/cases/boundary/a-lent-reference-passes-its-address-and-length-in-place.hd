@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: program
+# @host: main.Lend
+# @helpers: hd:pkg:d2049c31b0716124222c6f4dd5572a83/total hd:pkg:d2049c31b0716124222c6f4dd5572a83/fill hd:pkg:d2049c31b0716124222c6f4dd5572a83/read
+# A package host method's local reference to a number or to a list of
+# numbers (module.host.package.native-references) is an import
+# parameter: a list's address and length, or a number's address, as a C
+# provider's is. Nothing is encoded into the exchange buffer, and a `&mut`
+# one is lent in place: no copy precedes the call.
+
+@host
+pub trait Lend:
+    fn total(&mut self, words: &List[u32]) -> u32
+    fn fill(&mut self, into: &mut List[i32]) -> void
+    fn read(&mut self, n: &i64) -> i64
+
+pub fn main() -> void $ Lend + Console:
+    lend := $.use(Lend)
+    let words: List[u32] = [1, 2]
+    let mut into: List[i32] = [3]
+    let big: i64 = 4
+    n := lend.total(&words)
+    lend.fill(&mut into)
+    m := lend.read(&big)
+    println("${n} ${into.len()} ${m}")

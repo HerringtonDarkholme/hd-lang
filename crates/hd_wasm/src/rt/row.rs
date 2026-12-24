@@ -2,7 +2,7 @@
 //! and superclass selectors (GHC/Tc/Types/Evidence.hs). Unlike GHC's direct
 //! dictionary arguments, hd packs dictionaries in a counted flat context.
 
-use super::{CTX_DATA, CTX_ENTRY, CTX_VTABLE, Helper, LIST_ELEMS, LIST_LEN, ctx_elem};
+use super::{CTX_DATA, Helper, LIST_ELEMS, LIST_LEN, ctx_elem, ctx_entry, ctx_vtable};
 use crate::module::{Func, HEAP, Module, Sym, Val, mem};
 use crate::op::Op as I;
 use std::collections::BTreeMap;
@@ -46,27 +46,23 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
     }
     let groups: Vec<_> = groups.into_iter().collect();
     let u = hd_tir::ir::u32_of(groups.len());
-    let [tail, out, flags, at, end, id, remaining] = f.locals([
-        Val::I32,
-        Val::I32,
-        Val::I32,
-        Val::I32,
-        Val::I32,
-        Val::I64,
-        Val::I32,
-    ]);
+    let (t, p) = (m.target(), m.ptr());
+    let (entry_size, vtable) = (ctx_entry(t), ctx_vtable(t));
+    let [tail, out, flags, at, end, id, remaining] =
+        f.locals([Val::I32, p, p, p, p, Val::I64, Val::I32]);
     if row.open {
         f.get(incoming);
+        f.addr_nonzero();
         f.op(I::If(BlockType::Empty));
         f.get(incoming);
         f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
         f.set(tail);
         f.op(I::End);
     }
-    f.u32(q + u.div_ceil(CTX_ENTRY));
+    f.u32(q + u.div_ceil(entry_size));
     f.get(tail);
     f.op(I::I32Add);
-    f.helper(Helper::ListBuf { elem: ctx_elem() });
+    f.helper(Helper::ListBuf { elem: ctx_elem(t) });
     f.set(out);
     f.get(out);
     f.u32(q);
@@ -77,54 +73,55 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
     f.u32(q);
     f.get(tail);
     f.op(I::I32Add);
-    f.u32(CTX_ENTRY);
+    f.u32(entry_size);
     f.op(I::I32Mul);
-    f.op(I::I32Add);
-    f.u32(LIST_ELEMS);
-    f.op(I::I32Add);
+    f.widen_addr();
+    f.addr(I::I32Add);
+    f.addr_add(LIST_ELEMS);
     f.set(flags);
     f.get(flags);
     f.i32(0);
-    f.u32(u);
+    f.addr_const(u64::from(u));
     f.push(crate::bulk::fill(HEAP));
     if row.open {
         f.get(tail);
         f.op(I::If(BlockType::Empty));
         f.get(out);
-        f.u32(LIST_ELEMS + q * CTX_ENTRY);
-        f.op(I::I32Add);
+        f.addr_add(LIST_ELEMS + q * entry_size);
         f.set(at);
         f.get(at);
         f.get(incoming);
-        f.u32(LIST_ELEMS);
-        f.op(I::I32Add);
+        f.addr_add(LIST_ELEMS);
         f.get(tail);
-        f.u32(CTX_ENTRY);
+        f.u32(entry_size);
         f.op(I::I32Mul);
+        f.widen_addr();
         f.push(crate::bulk::copy(HEAP, HEAP));
         f.get(at);
         f.get(tail);
-        f.helper(Helper::CopyElems { elem: ctx_elem() });
+        f.helper(Helper::CopyElems { elem: ctx_elem(t) });
         f.op(I::End);
     }
     f.u32(u);
     f.set(remaining);
     f.get(incoming);
+    f.addr_nonzero();
     f.op(I::If(BlockType::Empty));
     f.get(incoming);
     f.set(at);
     f.get(incoming);
     f.get(incoming);
     f.op(I::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.u32(CTX_ENTRY);
+    f.u32(entry_size);
     f.op(I::I32Mul);
-    f.op(I::I32Add);
+    f.widen_addr();
+    f.addr(I::I32Add);
     f.set(end);
     f.op(I::Block(BlockType::Empty));
     f.op(I::Loop(BlockType::Empty));
     f.get(at);
     f.get(end);
-    f.op(I::I32GeU);
+    f.addr(I::I32GeU);
     f.get(remaining);
     f.op(I::I32Eqz);
     f.op(I::I32Or);
@@ -157,23 +154,23 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
                 f.set(remaining);
                 for &j in &groups[mid].1 {
                     let entry = &row.entries[j];
-                    let off = j as u64 * u64::from(CTX_ENTRY);
+                    let off = j as u64 * u64::from(entry_size);
                     f.get(out);
                     f.op(I::I64Const(entry.required));
                     f.op(I::I64Store(mem(HEAP, u64::from(LIST_ELEMS) + off, 3)));
                     f.get(out);
                     f.get(at);
-                    f.op(I::I32Load(mem(HEAP, CTX_DATA, 2)));
-                    f.op(I::I32Store(mem(HEAP, CTX_DATA + off, 2)));
+                    f.addr_load(CTX_DATA);
+                    f.addr_store(CTX_DATA + off);
                     f.get(out);
                     f.get(at);
-                    f.op(I::I32Load(mem(HEAP, CTX_VTABLE, 2)));
+                    f.addr_load(vtable);
                     for &step in &entry.projection {
-                        f.op(I::I32Load(mem(HEAP, u64::from(step), 2)));
+                        f.vtable_step(step);
                     }
-                    f.op(I::I32Store(mem(HEAP, CTX_VTABLE + off, 2)));
+                    f.addr_store(vtable + off);
                     f.get(at);
-                    f.op(I::I32Load(mem(HEAP, CTX_DATA, 2)));
+                    f.addr_load(CTX_DATA);
                     f.retain(Sym::Inst(m.runtime.retain));
                 }
                 f.op(I::End);
@@ -194,8 +191,7 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
         }
     }
     f.get(at);
-    f.u32(CTX_ENTRY);
-    f.op(I::I32Add);
+    f.addr_add(entry_size);
     f.set(at);
     f.op(I::Br(0));
     f.op(I::End);

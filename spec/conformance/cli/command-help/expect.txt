@@ -37,7 +37,7 @@ run: hd fix
 exit: 101
 stderr: error: `fix` is no command of hd; `hd help` lists them
 run: hd help run
-stdout: usage: hd run [--release] [--engine NAME] [--durable] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]
+stdout: usage: hd run [--release] [--engine NAME] [--target NAME] [--durable] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]
 stdout:
 stdout: Run the package's executable, or the executable or task named NAME.
 stdout:
@@ -48,6 +48,7 @@ stdout:
 stdout: flags:
 stdout:   --release              build for release: integer overflow wraps instead of panicking
 stdout:   --engine NAME          run on the engine NAME; the default is HD_ENGINE, else the implementation's own
+stdout:   --target NAME          build for the Wasm target NAME, wasm32 or wasm64; the default is [build] target, else wasm32
 stdout:   --durable              run on wasmtime as a durable run, which hd resume continues after Ctrl-C, its time limit or a crash
 stdout:   --profile[=FILE]       record Wasmtime guest samples as Firefox profiler JSON; default profile.json
 stdout:   -p, --package NAME     act on the workspace member NAME only; may be repeated

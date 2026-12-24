@@ -1842,24 +1842,26 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 2. r[module.rt.memory.heap] The **heap** is an array of bytes in one program instance, at the `usize` addresses from 0. Its size is a whole number of pages of 65,536 bytes, and it never shrinks.
 3. r[module.rt.memory.pages] `pages()` returns the heap's size in pages.
 4. r[module.rt.memory.grow] `grow(count)` adds `count` pages at the heap's end and returns `.Some(before)`, where `before` is the heap's size in pages before the call. Every added byte is 0.
-5. r[module.rt.memory.grow.refused] When the heap cannot grow by `count` pages, `grow(count)` returns `.None` and the heap keeps its size. A heap never holds more than 65,536 pages.
-6. r[module.rt.memory.grow.owner] The pages that a `grow` call adds belong to its caller. No other part of the program reads or writes them.
-7. r[module.rt.memory.load] `load_u8`, `load_u16`, `load_u32`, and `load_u64` return the 1, 2, 4, or 8 bytes from `address` as an unsigned integer, least significant byte first.
-8. r[module.rt.memory.store] `store_u8`, `store_u16`, `store_u32`, and `store_u64` write the bytes of `value` from `address`, least significant byte first.
-9. r[module.rt.memory.unaligned] A load or a store may use any address, aligned or not.
-10. r[module.rt.memory.copy] `copy(to, from, count)` writes the `count` bytes from `from` to the `count` bytes from `to`. The two ranges may overlap: the bytes written are the ones read before the call.
-11. r[module.rt.memory.fill] `fill(to, byte, count)` sets each of the `count` bytes from `to` to `byte`.
-12. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, `fill`, or atomic call that std makes writes a byte of its referent, by [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared). The exception is the state and value of a [`std.sync`](../std/sync.md) atomic or lock. The standard library reads and writes these only through these calls and a reference that `lock` lends, never as a place.
-13. r[module.rt.memory.bounds] A call that reaches a byte outside the heap stops the program instance with no panic category. Only the standard library makes these calls, and it never makes one that reaches outside.
-14. r[module.rt.memory.atomic] `atomic_load_u32(address)` returns the 4 bytes from `address` as one step: no other thread's write to them is seen in part. `atomic_store_u32(address, value)` writes them as one step. Every atomic call is sequentially consistent: all threads see all atomic calls in one order.
-15. r[module.rt.memory.atomic.add] `atomic_add_u32` and `atomic_sub_u32` add `value` to the 4 bytes, or subtract it, wrapping, as one step, and return what the bytes held before.
-16. r[module.rt.memory.atomic.exchange] `atomic_compare_exchange_u32(address, expected, new)` writes `new` when the 4 bytes hold `expected`, as one step, and returns what they held before.
-17. r[module.rt.memory.atomic.bits] `atomic_swap_u32` writes `value` to the 4 bytes, and `atomic_and_u32`, `atomic_or_u32` and `atomic_xor_u32` set them to their bitwise and, or, or exclusive or with `value`. Each is one step and returns what the bytes held before.
-18. r[module.rt.memory.atomic.wide] Each `_u64` call is its `_u32` call on the 8 bytes from `address`, with `u64` values.
-19. r[module.rt.memory.atomic.fence] `atomic_fence()` orders the calling thread's heap accesses before it against the ones after it, as seen by every thread.
-20. r[module.rt.memory.atomic.aligned] The `address` of an atomic call is a multiple of its width, 4 or 8. A call with another address stops the program instance with no panic category, as rule 13's does.
-21. r[module.rt.memory.atomic.wait] `atomic_wait_u32(address, expected, timeout)` returns 1 at once when the 4 bytes from `address` do not hold `expected`. Otherwise the calling thread waits until an `atomic_notify` at `address` wakes it, which returns 0, or until `timeout` nanoseconds pass, which returns 2. A negative `timeout` never passes. `atomic_notify(address, count)` wakes at most `count` of the threads waiting at `address`, those that started waiting first, and returns how many it woke. Both are atomic calls.
-22. r[module.rt.memory.atomic.wait.shared] Only a heap that threads share, by [`module.rt.thread.heap`](#r-module.rt.thread.heap), may wait. A wait on another heap stops the program instance with no panic category, and a notify there wakes none.
+5. r[module.rt.memory.grow.none] When the heap cannot grow by `count` pages, `grow(count)` returns `.None` and the heap keeps its size.
+6. r[module.rt.memory.pages.wasm32] On the Wasm32 target, by [`types.usize.targets`](04-type-system.md#r-types.usize.targets), a heap never holds more than 65,536 pages, 4 GiB.
+7. r[module.rt.memory.pages.wasm64] On the Wasm64 target a heap never holds more than 2^48 pages, the most a 64-bit Wasm memory has. Its host may set a lower limit.
+8. r[module.rt.memory.grow.owner] The pages that a `grow` call adds belong to its caller. No other part of the program reads or writes them.
+9. r[module.rt.memory.load] `load_u8`, `load_u16`, `load_u32`, and `load_u64` return the 1, 2, 4, or 8 bytes from `address` as an unsigned integer, least significant byte first.
+10. r[module.rt.memory.store] `store_u8`, `store_u16`, `store_u32`, and `store_u64` write the bytes of `value` from `address`, least significant byte first.
+11. r[module.rt.memory.unaligned] A load or a store may use any address, aligned or not.
+12. r[module.rt.memory.copy] `copy(to, from, count)` writes the `count` bytes from `from` to the `count` bytes from `to`. The two ranges may overlap: the bytes written are the ones read before the call.
+13. r[module.rt.memory.fill] `fill(to, byte, count)` sets each of the `count` bytes from `to` to `byte`.
+14. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, `fill`, or atomic call that std makes writes a byte of its referent, by [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared). The exception is the state and value of a [`std.sync`](../std/sync.md) atomic or lock. The standard library reads and writes these only through these calls and a reference that `lock` lends, never as a place.
+15. r[module.rt.memory.bounds] A call that reaches a byte outside the heap stops the program instance with no panic category. Only the standard library makes these calls, and it never makes one that reaches outside.
+16. r[module.rt.memory.atomic] `atomic_load_u32(address)` returns the 4 bytes from `address` as one step: no other thread's write to them is seen in part. `atomic_store_u32(address, value)` writes them as one step. Every atomic call is sequentially consistent: all threads see all atomic calls in one order.
+17. r[module.rt.memory.atomic.add] `atomic_add_u32` and `atomic_sub_u32` add `value` to the 4 bytes, or subtract it, wrapping, as one step, and return what the bytes held before.
+18. r[module.rt.memory.atomic.exchange] `atomic_compare_exchange_u32(address, expected, new)` writes `new` when the 4 bytes hold `expected`, as one step, and returns what they held before.
+19. r[module.rt.memory.atomic.bits] `atomic_swap_u32` writes `value` to the 4 bytes, and `atomic_and_u32`, `atomic_or_u32` and `atomic_xor_u32` set them to their bitwise and, or, or exclusive or with `value`. Each is one step and returns what the bytes held before.
+20. r[module.rt.memory.atomic.wide] Each `_u64` call is its `_u32` call on the 8 bytes from `address`, with `u64` values.
+21. r[module.rt.memory.atomic.fence] `atomic_fence()` orders the calling thread's heap accesses before it against the ones after it, as seen by every thread.
+22. r[module.rt.memory.atomic.aligned] The `address` of an atomic call is a multiple of its width, 4 or 8. A call with another address stops the program instance with no panic category, as rule 15's does.
+23. r[module.rt.memory.atomic.wait] `atomic_wait_u32(address, expected, timeout)` returns 1 at once when the 4 bytes from `address` do not hold `expected`. Otherwise the calling thread waits until an `atomic_notify` at `address` wakes it, which returns 0, or until `timeout` nanoseconds pass, which returns 2. A negative `timeout` never passes. `atomic_notify(address, count)` wakes at most `count` of the threads waiting at `address`, those that started waiting first, and returns how many it woke. Both are atomic calls.
+24. r[module.rt.memory.atomic.wait.shared] Only a heap that threads share, by [`module.rt.thread.heap`](#r-module.rt.thread.heap), may wait. A wait on another heap stops the program instance with no panic category, and a notify there wakes none.
 
 > **Why.** Std's atomic calls write only its own blocks: an `Arc`'s counts
 > and the allocator's registry and free lists. So no call writes the referent
@@ -2889,6 +2891,11 @@ pub trait Surface:
 26. r[module.host.package.c-no-supertraits] Such a trait declares no supertraits: its C function table holds its own methods, in source order. Error: `boundary-not-safe`.
 27. r[module.host.package.c-handles] An immediately returning method of such a trait may return a trait value reference for a program trait. This is a returned host handle. That trait is bound to the same C provider and is held to these rules too.
 28. r[module.host.package.c-js-views] For such a trait, JavaScript providers receive certain local references as typed arrays over guest memory. These references point to numbers, lists of numbers or an `AsSpan[T]` of numbers. A provider may read the array, and write it for `&mut`, only until the call returns.
+29. r[module.host.package.native-references] A method of a package host trait that returns at once may take the local references that [`c-references`](#r-module.host.package.c-references) makes boundary-safe, whatever provider the trait binds. A reference to an `AsSpan[T]` lends its span, as [`c-span`](#r-module.host.package.c-span) says.
+30. r[module.host.package.native-borrows] A native provider receives such a reference as a Rust `&T`, `&mut T`, `&[T]` or `&mut [T]` over guest memory, by the [native value table](#native-value-table). The borrow ends when the call returns, so the provider cannot keep it.
+31. r[module.host.package.native-js-views] A JavaScript provider receives such a reference as the typed array that [`c-js-views`](#r-module.host.package.c-js-views) describes. It may read the array, and write it for `&mut`, only until the call returns.
+32. r[module.host.package.native-reference-checks] Before a native provider's call, the host checks that each such reference lies in the guest heap. Its address must be a multiple of its number type's size. It also checks that no `&mut` one overlaps another reference of the call. A reference that fails a check fails the call. Boundary failure: `host-contract`.
+33. r[module.host.package.native-references-suspend] A suspending method of a package host trait takes no local reference, since its call can outlive the caller's frame. Error: `boundary-not-safe`.
 
 > **Why.** The invoker binds one provider for a host trait, and one host
 > object behind a handle. No instance of a generic trait would choose it.
@@ -2916,6 +2923,8 @@ A native package provider sees each hd boundary value as an owned Rust value:
 | Optional, result | `Option<T>`, `Result<T, E>` |
 | Private-field type | Typed Serde tree |
 | Returned host handle | Generated handle trait object |
+| `&T`, `&mut T`, `T` a number type | `&T`, `&mut T`, borrowed for the call |
+| `&List[T]`, `&mut List[T]`, `T` a number type | `&[T]`, `&mut [T]`, borrowed for the call |
 
 #### C Value Table
 
