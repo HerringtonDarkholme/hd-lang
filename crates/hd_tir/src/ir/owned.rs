@@ -1335,6 +1335,9 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     for ((silent, end), lent_end) in silent_drops.iter_mut().zip(ends).zip(lent_ends) {
         *silent |= end || lent_end;
     }
+    let moves = (0..n)
+        .map(|i| crate::own::derive::emptying_move(b, own, i))
+        .collect();
     let trivial = (0..n)
         .map(|i| crate::own::derive::trivial_store(b, own, i))
         .collect();
@@ -1362,6 +1365,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         root_uses,
         capture_drops,
         silent_drops,
+        moves,
         trivial,
         single,
         may,
@@ -1554,6 +1558,9 @@ struct Live<'a> {
     /// counts nothing (`own::derive::silent_reference_ends`), or of one
     /// into storage the caller holds (`own::derive::lent_reference_ends`).
     silent_drops: Vec<bool>,
+    /// Per instruction: a `move` that empties its place
+    /// (`own::derive::emptying_move`).
+    moves: Vec<bool>,
     /// Per instruction: a `Store` that changes no read of one counted
     /// address (`own::derive::trivial_store`), and a read of one counted
     /// address ([`OwnCx::single_counted_address`]).
@@ -1869,7 +1876,7 @@ impl Backward for Live<'_> {
                     if proj.is_empty() && b.provider_ref(v.0 as usize))
             }
             Tag::Store => true,
-            Tag::Read => w == ReadMode::Move as u32,
+            Tag::Read => self.moves[i],
             Tag::Ref => w & super::ref_word::MUT != 0,
             _ => false,
         };

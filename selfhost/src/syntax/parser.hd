@@ -513,9 +513,9 @@ fn build_item_index(tree: &GreenTree) -> List[usize]:
             out.push(child)
     out
 
-# The column of a token that starts its line, or 65535 when another token
-# stands before it on the line (`docs::column_of`).
-fn column_of(src: &List[u8], toks: &TokenBuf, start: u32) -> u16:
+## The column of a token that starts its line, or 65535 when another token
+## stands before it on the line (`docs::column_of`).
+pub fn column_of(src: &List[u8], toks: &TokenBuf, start: u32) -> u16:
     line := toks.line_of(start)
     for at in usize(toks.line_start[line])..usize(start):
         if src[at] != 0x20:
@@ -525,9 +525,9 @@ fn column_of(src: &List[u8], toks: &TokenBuf, start: u32) -> u16:
 fn is_ascii_space(byte: u8) -> bool:
     byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D
 
-# The `##` comments directly above the token starting at `start`, one per
-# line, at `column` (`docs::attached_above`): their index range.
-fn attached_above(src: &List[u8], toks: &TokenBuf, start: u32, column: u16) -> (usize, usize):
+## The `##` comments directly above the token starting at `start`, one per
+## line, at `column` (`docs::attached_above`): their index range.
+pub fn attached_above(src: &List[u8], toks: &TokenBuf, start: u32, column: u16) -> (usize, usize):
     end := toks.com_end.partition_point(fn(e): *e <= start)
     let index = end
     let next = start
@@ -1873,7 +1873,7 @@ impl Parser:
         root := self.start()
         # `grammar.annot.module-line`: the module's own lifecycle line,
         # never a decorator of the declaration after it.
-        if self.module_mark() > 0:
+        if self.cur.toks.module_mark(&self.cur.src) > 0:
             self.decorator_line()
             self.attach_docs()
         while true:
@@ -1902,23 +1902,6 @@ impl Parser:
             else if self.item_whole:
                 self.whole_items.push(u32(before))
         _ := self.complete(root, ROOT)
-
-    # The number of tokens of the module's lifecycle line
-    # (`grammar.annot.module-line`), or 0 when the file has none.
-    fn module_mark(&self) -> usize:
-        toks := &self.cur.toks
-        marked := (
-            toks.len() > 1
-            && toks.kind[0] == AT
-            && toks.start[0] == 0
-            && toks.kind[1] == IDENT
-            && toks.end[0] == toks.start[1]
-            && (self.text_of(1) == "deprecated" || self.text_of(1) == "experimental")
-        )
-        if !marked:
-            return 0
-        second_line := if toks.line_start.len() > 1: toks.line_start[1] else: NONE
-        toks.start.partition_point(fn(start): *start < second_line)
 
     # A top-level or `tests:` item: a use declaration, a declaration, or a
     # statement.

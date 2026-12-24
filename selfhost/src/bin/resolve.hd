@@ -1,6 +1,6 @@
 # The resolve stage of the self-hosted compiler (#3384).
 #
-#     resolve --batch BUNDLE...   prints the scope view of each BUNDLE
+#     resolve --batch BUNDLE...   prints the views of each BUNDLE
 #
 # A bundle is one program's units, in build order, as the Rust driver
 # writes them (`crates/hd_driver/src/resolve_trace.rs`); the harness
@@ -13,9 +13,12 @@ use std.console.{eprintln, print}
 use std.fs.{FsRead, read_bytes}
 use std.path.Path
 use std.process.ExitCode
-use pkg.resolve.resolver.{iface_of, scope_stage}
-use pkg.resolve.view.scope_view
-use pkg.resolve.world.{Store, read_bundle}
+use std.text.StringBuilder
+use pkg.resolve.resolver.scope_stage
+use pkg.resolve.iface.{unit_iface, write_iface}
+use pkg.resolve.unit.build_unit
+use pkg.resolve.view.{diags_view, iface_view, items_view, scope_view}
+use pkg.resolve.world.{new_store, read_bundle}
 
 fn record(name: string, status: string, text: string) -> void $ Console:
     print("$name $status ${text.len()}\n")
@@ -30,25 +33,41 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
     if values.is_empty() || values[0] != "--batch":
         eprintln("usage: resolve --batch BUNDLE...")
         return ExitCode(2)
-    let mut store = Store {}
+    store := new_store()
     for k in 1..values.len():
         file := values[k]
         let .Ok(bytes) = read_bytes!(Path(file)) else:
             record("scope", "error", "cannot read $file")
             continue
-        match read_bundle(bytes):
+        match read_bundle(store.names, bytes):
             .Ok(units) =>
-                let text = ""
+                text := StringBuilder::new()
+                shown := StringBuilder::new()
+                sections := StringBuilder::new()
+                found := StringBuilder::new()
                 let mut added: List[string] = []
                 for unit in units:
                     let mut u = unit
-                    stage := scope_stage(&mut u, &store)
-                    text += scope_view(&u, &stage)
-                    store.units[u.path] = iface_of(&stage)
+                    stage := scope_stage(&mut u, store)
+                    scope_view(store.names, &u, &stage, text)
+                    built := build_unit(&mut u, store)
+                    items_view(store.names, &u, &built, shown)
+                    diags_view(&u, &built, found)
+                    r := built.unit.r
+                    iface := write_iface(&u, &built, &mut r.world, store)
+                    iface_view(u.path, &iface, &r.world.missing, sections)
+                    store.add(u.path, unit_iface(&u, &built, &iface))
                     if !is_std_unit(u.path):
                         added.push(u.path)
                 for path in &added:
-                    _ := store.units.remove(path)
-                record("scope", "ok", text)
-            .Err(message) => record("scope", "error", message)
+                    store.drop(*path)
+                record("scope", "ok", text.build())
+                record("items", "ok", shown.build())
+                record("iface", "ok", sections.build())
+                record("diags", "ok", found.build())
+            .Err(message) =>
+                record("scope", "error", message)
+                record("items", "error", message)
+                record("iface", "error", message)
+                record("diags", "error", message)
     ExitCode(0)

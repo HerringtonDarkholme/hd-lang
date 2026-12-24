@@ -1813,6 +1813,7 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
             t.effects[i].callee = borrowed_callee(b, cx, i);
         }
         t.write_start[i] = u32_of(t.writes.len());
+        let moved = emptying_move(b, cx, i);
         let k = t.frame_uses.partition_point(|u| (u.0 as usize) < i);
         for u in k..t.frame_uses.len() {
             let (at, key) = t.frame_uses[u];
@@ -1826,7 +1827,7 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
             // storage. Keep every use for the verifier's alias checks.
             // Move reads still write, as Swift SIL's MemoryBehavior
             // specifies.
-            if tag == Tag::Read && w != ReadMode::Move as u32
+            if tag == Tag::Read && !moved
                 || tag == Tag::Call && !t.effects[i].may
                 || tag.writes_nothing()
             {
@@ -1842,7 +1843,6 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
             });
         }
         let mutable_ref = tag == Tag::Ref && w & ref_word::MUT != 0;
-        let moved = tag == Tag::Read && w == ReadMode::Move as u32;
         if silent[i] {
             continue;
         }
@@ -1903,6 +1903,15 @@ pub(crate) fn trivial_store(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
     matches!(p.steps(b).last(), Some(Proj::Field(_)))
         && !p.steps(b).any(|s| matches!(s, Proj::Variant(_)))
         && b.value_ty(w).is_some_and(|ty| !cx.counted(ty))
+}
+
+/// Whether instruction `i` is a `move` read that empties its place. A
+/// value with no counted leaf is copied by either mode, as rustc turns a
+/// move of a `Copy` place into a copy, so its read writes nothing: a list
+/// iterator's `Ptr.read` of a `usize` ends no borrow (invariant 23), and
+/// the proofs may hoist one past it (`hd_opt`'s `loop_loads`).
+pub(crate) fn emptying_move(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
+    b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Move as u32 && cx.counted(b.ty[i])
 }
 
 /// Per instruction: a `Drop` that empties nothing. It ends a whole value

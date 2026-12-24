@@ -1,0 +1,760 @@
+## What header lowering of one unit knows and records, as
+## `crates/hd_resolve/src/lower.rs`'s `Resolver`, `Gen` and `Lower`: the
+## declarations it can look up ([`Unit`]), the generic parameters in scope
+## ([`Gen`]) and the header being lowered ([`Lower`]).
+##
+## rust-analyzer splits the same facts between `DefMap` and its lowering
+## context, and rustc between the resolver and `ItemCtxt`; as there, one
+## unit-wide table answers every lookup and one short-lived context walks
+## a header. Every lookup is a hash probe.
+use pkg.resolve.assoc.TraitView
+use pkg.resolve.const_eval.{ConstName, ConstRead, ConstScope, new_const_read}
+use pkg.resolve.diag.Diags
+use pkg.resolve.enclosing.Enclosing
+use pkg.resolve.generic_scope.{Entry, Scoped}
+use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
+use pkg.resolve.hints.ImportHint
+use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
+use pkg.resolve.locals.Locals
+use pkg.resolve.names.{MEMBER, Names}
+use pkg.resolve.resolver.{Res, Resolver}
+use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.variance.Variances
+use pkg.resolve.world.Store
+use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
+use pkg.types.intern.NONE
+use pkg.types.pool.PRIM_NAMES
+
+## Lifetime number of `'static` (`iface::STATIC_LIFETIME`).
+pub let STATIC_LIFETIME: u16 = 0xFFFF
+
+## Generic parameters, and lifetimes, one declaration has in scope
+## (`types.limit.generic-params`).
+pub let GENERIC_PARAMS: usize = 1024
+
+## Value parameters a function declares (`fn.limit.parameters`).
+pub let FN_PARAMS: usize = 32
+
+## The kind of a generic parameter's argument slot (`written::Slot`):
+## a const slot's primitive when its declared type is one.
+pub enum Slot:
+    Type
+    Row
+    Const(prim: u8?)
+
+## The slot of the parameter `g`.
+pub fn slot_of(g: &Generic) -> Slot:
+    if g.const_type.is_some():
+        return .Const(g.const_type)
+    if g.row: .Row else: .Type
+
+## An alias's body, whether each parameter is a row parameter, and the
+## lifetime of each of the body's reference slots.
+pub struct AliasBody:
+    pub rows: List[bool]
+    pub body: u32
+    pub lifetimes: List[u16]
+
+## The head kind of an item, if a scope can name it (`Item::kind`).
+pub fn item_kind(it: &Item) -> u8?:
+    match &it.data:
+        .Fn(_, _) => .Some(FN)
+        .Struct(_, _) => .Some(STRUCT)
+        .Builtin(_) => .Some(STRUCT)
+        .Enum(_, _, _) => .Some(ENUM)
+        .Trait(_) => .Some(TRAIT)
+        .Impl(_) => .Some(IMPL)
+        .Alias(_, _) => .Some(ALIAS)
+        .Newtype(_, _) => .Some(NEWTYPE)
+        .Binding(_) => .Some(BINDING)
+        .Method(_, _, _, _) => .None
+        .AssocType(_, _, _) => .None
+
+## One unit's lookups and the facts its headers record.
+pub struct Unit:
+    pub names: *mut Names
+    pub store: *mut Store
+    pub r: *mut Resolver
+    ## The width of `usize` in bits (`types.usize.behavior`).
+    pub ptr_bits: u32 = 32
+    ## The head kind of each of the unit's own declarations.
+    pub kinds: Map[u32, u8] = {}
+    pub seeds: Map[u32, *Item] = {}
+    ## The unit's lowered items, once every module is lowered.
+    pub own: Map[u32, *Item] = {}
+    ## The declared parameters of the unit's traits, aliases and types,
+    ## each recorded after the declarations its header names.
+    pub generics: Map[u32, *List[Generic]] = {}
+    ## The supertraits of the unit's traits, over each one's `Self`.
+    pub supers: Map[u32, List[u32]] = {}
+    ## The supertrait edges dropped to break a reported cycle, by trait.
+    pub cut_supers: Map[u32, List[u32]] = {}
+    ## Associated type names of the unit's traits, from their heads.
+    pub trait_assoc: Map[u32, List[u32]] = {}
+    ## The written variance markers of the unit's declarations.
+    pub variances: Map[u32, List[i8]] = {}
+    ## Each non-lifetime parameter's slot, from the unit's heads.
+    pub slots: Map[u32, List[Slot]] = {}
+    pub aliases: Map[u32, *AliasBody] = {}
+    pub in_order: Map[u32, bool] = {}
+    pub alias_uses: Map[u32, List[AliasUse]] = {}
+    ## The item and written slot being lowered, and the slot its next
+    ## field takes.
+    pub use_item: u32 = NONE
+    pub use_slot: u32 = 0
+    pub use_next: u32 = 0
+    ## The types an `impl !Copy` or `impl !Clone` names.
+    pub not_copy: Map[u32, bool] = {}
+    pub not_clone: Map[u32, (u32, Span)] = {}
+    pub inline_sites: Map[u32, Span] = {}
+    # The unit that holds each module, by the module's node.
+    units: Map[u32, string?] = {}
+    # Each module's top-level bindings and what was read of them.
+    tops: Map[string, *Map[string, usize]] = {}
+    const_reads: Map[string, *mut ConstRead] = {}
+    # Each module's enclosing parameters, built on its first local header.
+    enclosing: Map[string, *Enclosing] = {}
+    ## Module nodes whose interface a lookup read, in first-read order.
+    pub reads: List[u32] = []
+
+impl Unit:
+    pub fn new(store: *mut Store, r: *mut Resolver) -> Unit:
+        Unit { names: store.names, store, r }
+
+    # The unit of the module node `module`, asked of the world once.
+    fn unit_of(&mut self, module: u32) -> string?:
+        match self.units.get(&module).copied():
+            .Some(found) => found
+            .None =>
+                # A definition outside every module, as one that did not
+                # resolve, asks nothing of the world.
+                if module == NONE:
+                    return .None
+                path := self.names.module_of(module)
+                found := self.r.world.module_unit(path)
+                self.units[module] = found
+                self.reads.push(module)
+                found
+
+    # The unit whose interface declares `d`, when it is another's.
+    fn iface_unit(&mut self, d: u32) -> string?:
+        module := self.names.module_node(d)
+        unit := self.unit_of(module)?
+        if unit == self.r.unit || !self.store.open(&mut self.r.world, unit):
+            return .None
+        .Some(unit)
+
+    ## The items lowered from here on belong to `item`, their slots counted
+    ## from 1.
+    pub fn enter_item(&mut self, item: u32) -> void:
+        self.use_item = item
+        self.use_slot = 0
+        self.use_next = 1
+
+    ## Whether the unit declares `d`.
+    pub fn is_own(&mut self, d: u32) -> bool:
+        module := self.names.module_node(d)
+        self.unit_of(module) == .Some(self.r.unit)
+
+    ## The item `d` of a seed or of another unit's interface.
+    pub fn item(&mut self, d: u32) -> (*Item)?:
+        match self.own.get(&d).copied():
+            .Some(it) => return .Some(it)
+            .None => pass
+        match self.seeds.get(&d).copied():
+            .Some(it) => return .Some(it)
+            .None => pass
+        unit := self.iface_unit(d)?
+        match self.store.units.get_mut(&unit):
+            .Some(i) => i.item(d)
+            .None => .None
+
+    ## The declared parameters of `d`, when they are known
+    ## (`with_generics`).
+    pub fn generics_of(&mut self, d: u32) -> (*List[Generic])?:
+        match self.generics.get(&d).copied():
+            .Some(g) => return .Some(g)
+            .None => pass
+        unit := self.iface_unit(d)?
+        match self.store.units.get_mut(&unit):
+            .Some(i) => i.generics_of(d)
+            .None => .None
+
+    ## The head kind of the declaration `d`.
+    pub fn kind_of(&mut self, d: u32) -> u8?:
+        match self.kinds.get(&d).copied():
+            .Some(k) => return .Some(k)
+            .None => pass
+        match self.r.kinds.get(&d).copied():
+            .Some(k) => return .Some(k)
+            .None => pass
+        match self.item(d):
+            .Some(it) => item_kind(it)
+            .None => .None
+
+    ## How many lifetime parameters `d` declares.
+    pub fn lifetime_count(&mut self, d: u32) -> usize:
+        let count: usize = 0
+        match self.generics_of(d):
+            .Some(gs) =>
+                for g in gs.iter():
+                    if g.lifetime:
+                        count += 1
+            .None => pass
+        count
+
+    ## The slot kind of `d`'s non-lifetime parameter at `position`: a
+    ## declaration of the unit is read from its written list, as its
+    ## parameters may not be lowered yet.
+    pub fn slot(&mut self, d: u32, position: usize) -> Slot?:
+        match self.slots.get(&d):
+            .Some(own) =>
+                return if position < own.len(): .Some(own[position].clone()) else: .None
+            .None => pass
+        gs := self.generics_of(d)?
+        let at: usize = 0
+        for g in gs.iter():
+            if g.lifetime || g.outer:
+                continue
+            if at == position:
+                return .Some(slot_of(g))
+            at += 1
+        .None
+
+    ## The names of the associated types the trait `d` itself declares.
+    fn assoc_names(&mut self, d: u32) -> List[u32]:
+        match self.trait_assoc.get(&d):
+            .Some(own) => return own.clone()
+            .None => pass
+        let mut out: List[u32] = []
+        match self.item(d):
+            .Some(it) =>
+                match &it.data:
+                    .Trait(t) =>
+                        for (name, _) in &t.assoc:
+                            out.push(name)
+                    _ => pass
+            .None => pass
+        out
+
+    ## The arguments `args` of the trait `d` with omitted trailing ones
+    ## filled from its defaults, `self_ty` read as `Self`; as written when
+    ## one cannot be (`fill_trait_args`).
+    pub fn fill_trait_args(&mut self, d: u32, args: u32, self_ty: u32?) -> u32:
+        let .Some(gs) = self.generics_of(d) else:
+            return args
+        let mut v = self.names.pool.list_items(args)
+        n := v.len()
+        if n >= gs.len():
+            return args
+        for k in n..gs.len():
+            let .Some(default) = gs[k].default else:
+                return args
+            if self.names.pool.has_poison(default):
+                return args
+            if self_ty.is_none() && self.names_param(default, d, 0):
+                return args
+            t := self.names.pool.subst_trait_params(default, d, self_ty, &v)
+            v.push(t)
+        self.names.pool.list(&v)
+
+    ## Whether `t` holds `owner`'s parameter `index`: each distinct part
+    ## once, on an explicit stack.
+    pub fn names_param(&self, t: u32, owner: u32, index: u16) -> bool:
+        if !self.names.pool.has_param(t):
+            return false
+        let mut seen: Map[u32, bool] = {}
+        let mut stack: List[u32] = [t]
+        while true:
+            let .Some(x) = stack.pop() else:
+                break
+            if seen.contains_key(&x) || !self.names.pool.has_param(x):
+                continue
+            seen[x] = true
+            match self.names.pool.get(x):
+                .Param(o, i) =>
+                    if o == owner && i == index:
+                        return true
+                .Row(r) =>
+                    row := self.names.pool.row_data(r)
+                    for p in &row.params:
+                        if p.owner == owner && p.index == index:
+                            return true
+                    stack.extend(row.keys)
+                _ => self.names.pool.children(x, &mut stack)
+        false
+
+    ## An alias's body: the unit's own once lowered, or an interface's.
+    pub fn alias_body(&mut self, d: u32) -> (*AliasBody)?:
+        match self.aliases.get(&d).copied():
+            .Some(a) => return .Some(a)
+            .None => pass
+        it := self.item(d)?
+        let .Alias(body, lifetimes) = &it.data else:
+            return .None
+        let mut rows: List[bool] = []
+        for g in &it.generics:
+            rows.push(g.row)
+        a := box(AliasBody { rows, body, lifetimes: lifetimes.clone() })
+        # An interface's body never changes: keep it for the next use.
+        self.aliases[d] = a
+        .Some(a)
+
+    pub fn export(&mut self, module: string, name: string) -> Res:
+        self.r.export(self.store, module, name)
+
+    ## The top-level bindings of module `module`, indexed once.
+    pub fn tops_of(&mut self, module: string, src: &Src) -> *Map[string, usize]:
+        match self.tops.get(&module).copied():
+            .Some(t) => t
+            .None =>
+                t := box(top_bindings(src))
+                self.tops[module] = t
+                t
+
+    ## What was read of the named constants of module `module`.
+    pub fn const_read(&mut self, module: string) -> *mut ConstRead:
+        match self.const_reads.get(&module).copied():
+            .Some(r) => r
+            .None =>
+                r := new_const_read()
+                self.const_reads[module] = r
+                r
+
+    ## The enclosing parameters of module `module`, built once.
+    pub fn enclosing_of(&mut self, module: string, src: &Src, locals: &Locals) -> *Enclosing:
+        match self.enclosing.get(&module).copied():
+            .Some(e) => e
+            .None =>
+                e := box(Enclosing::new(self.names, src, locals))
+                self.enclosing[module] = e
+                e
+
+impl Variances for Unit:
+    ## The declared variance of each of `def`'s parameters.
+    fn variances(&mut self, def: u32) -> List[i8]:
+        match self.names.known.language_variance(def):
+            .Some(v) => return v
+            .None => pass
+        match self.variances.get(&def):
+            .Some(v) => return v.clone()
+            .None => pass
+        match self.generics_of(def):
+            .Some(gs) => [for g in gs.iter() => g.variance]
+            .None => []
+
+impl TraitView for Unit:
+    ## A trait's direct supertraits, as trait values over its `Self`.
+    fn supers(&mut self, trait_def: u32) -> List[u32]:
+        match self.supers.get(&trait_def):
+            .Some(own) => return own.clone()
+            .None => pass
+        match self.item(trait_def):
+            .Some(it) =>
+                match &it.data:
+                    .Trait(t) => t.supers.clone()
+                    _ => []
+            .None => []
+
+    ## The associated type `name` the trait `d` itself declares.
+    fn own_assoc(&mut self, trait_def: u32, name: u32) -> u32?:
+        if !self.assoc_names(trait_def).contains(&name):
+            return .None
+        text := self.names.text(name)
+        .Some(self.names.child(trait_def, MEMBER, text))
+
+    ## Every associated type the trait `d` itself declares.
+    fn own_assocs(&mut self, trait_def: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        for name in self.assoc_names(trait_def):
+            text := self.names.text(name)
+            out.push(self.names.child(trait_def, MEMBER, text))
+        out
+
+## A type parameter in scope, with each bound's trait and arguments.
+pub struct TyParam:
+    pub name: u32
+    pub ty: u32
+    pub bounds: List[(u32, u32)] = []
+    ## Its bounds are not lowered yet.
+    pub pending: bool = false
+    ## A bound names no trait, already reported.
+    pub poisoned: bool = false
+
+impl Entry for TyParam:
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .Some(self.ty)
+
+## A row parameter in scope: its name, owner and index.
+pub struct RowEntry:
+    pub name: u32
+    pub owner: u32
+    pub index: u16
+
+impl Entry for RowEntry:
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .None
+
+## A const parameter in scope, with its declared type.
+pub struct ConstEntry:
+    pub name: u32
+    pub owner: u32
+    pub index: u16
+    pub ty: u32
+    pub span: Span
+
+impl Entry for ConstEntry:
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .None
+
+## A lifetime in scope, or a type parameter's declared name.
+pub struct NameEntry:
+    pub name: u32
+    pub span: Span
+
+impl Entry for NameEntry:
+    fn name(&self) -> u32:
+        self.name
+    fn ty(&self) -> u32?:
+        .None
+
+## The generic parameters in scope while one header is lowered.
+pub struct Gen:
+    pub tys: Scoped[TyParam] = Scoped::new()
+    pub rows: Scoped[RowEntry] = Scoped::new()
+    pub consts: Scoped[ConstEntry] = Scoped::new()
+    pub lifetimes: Scoped[NameEntry] = Scoped::new()
+    ## A lifetime past the limit was reported.
+    pub lifetimes_past: bool = false
+    pub decls: Scoped[NameEntry] = Scoped::new()
+    ## Every non-lifetime parameter in declaration order, and whether it
+    ## is a row.
+    pub opaque_params: List[(u32, u16, bool)] = []
+    # The argument list an opaque type of this scope takes, by the
+    # parameter count and `Self` it was built for.
+    opaque_cache: (usize, u32?, u32)? = .None
+    pub self_ty: u32? = .None
+    ## The lifetime of each reference slot of an implementation's target.
+    pub self_slots: List[u16] = []
+    pub self_trait: (u32, u32)? = .None
+
+## A scope's lengths, to return to.
+pub struct Mark:
+    tys: usize
+    rows: usize
+    consts: usize
+    lifetimes: usize
+    decls: usize
+    opaque: usize
+    opaque_cache: (usize, u32?, u32)?
+    self_ty: u32?
+    self_trait: (u32, u32)?
+
+impl Gen:
+    pub fn new() -> Gen:
+        Gen {}
+
+    ## Marks the scope before a header adds its own parameters.
+    pub fn mark(&self) -> Mark:
+        Mark {
+            tys: self.tys.len(),
+            rows: self.rows.len(),
+            consts: self.consts.len(),
+            lifetimes: self.lifetimes.len(),
+            decls: self.decls.len(),
+            opaque: self.opaque_params.len(),
+            opaque_cache: self.opaque_cache,
+            self_ty: self.self_ty,
+            self_trait: self.self_trait,
+        }
+
+    ## Drops what was added since `m` (`Gen::with_scope`).
+    pub fn restore(&mut self, m: Mark) -> void:
+        self.tys.truncate(m.tys)
+        self.rows.truncate(m.rows)
+        self.consts.truncate(m.consts)
+        self.lifetimes.truncate(m.lifetimes)
+        self.decls.truncate(m.decls)
+        self.opaque_params.truncate(m.opaque)
+        self.opaque_cache = m.opaque_cache
+        self.self_ty = m.self_ty
+        self.self_trait = m.self_trait
+
+    ## The type of the innermost type parameter `name`.
+    pub fn ty_named(&self, name: u32) -> u32?:
+        match self.tys.last_index(name):
+            .Some(i) => .Some(self.tys.items[i].ty)
+            .None => .None
+
+    ## The arguments an opaque type of this scope captures: a trait's
+    ## `Self`, then every parameter. Built once per scope length, so a
+    ## result with n opaque types reads the scope once.
+    pub fn opaque_args(&mut self, names: *mut Names) -> u32:
+        self_ty := if self.self_trait.is_some(): self.self_ty else: .None
+        n := self.opaque_params.len()
+        match self.opaque_cache:
+            .Some((len, s, args)) =>
+                if len == n && s == self_ty:
+                    return args
+            .None => pass
+        let mut args: List[u32] = []
+        match self_ty:
+            .Some(t) => args.push(t)
+            .None => pass
+        for (owner, index, row) in &self.opaque_params:
+            args.push(names.pool.generic_param(owner, index, row))
+        list := names.pool.list(&args)
+        self.opaque_cache = .Some((n, self_ty, list))
+        list
+
+## A result being lowered: the parameters, their reference slot count and
+## the field paths written so far (`ref.result.path.form`).
+pub struct ResultPaths:
+    pub params: List[(u32, u32)]
+    pub ins: usize
+    pub paths: List[ResultPath] = []
+
+## One module's headers being lowered.
+pub struct Lower:
+    pub u: *mut Unit
+    pub names: *mut Names
+    pub src: *Src
+    pub module: string
+    pub scope: *ModuleScope
+    pub locals: *Locals
+    pub diags: Diags = Diags::new()
+    ## The parameters in scope.
+    pub gn: Gen = Gen {}
+    ## The function whose result is being lowered, its next opaque
+    ## occurrence, and whether its opaque results borrow from a parameter.
+    pub opaque_result: (u32, u32, bool)? = .None
+    pub result_paths: ResultPaths? = .None
+    ## Type parameters already reported as used in a row, by first byte.
+    pub kind_reported: Map[u32, bool] = {}
+    ## The lifetime of each local reference slot so far.
+    pub slots: List[u16]? = .None
+    ## The lifetimes function types lowered so far write.
+    pub fn_written: List[u16] = []
+    ## The lifetime each `Suspend` names.
+    pub held: List[u16]? = .None
+    ## The declared type of the const parameter a const argument named.
+    pub const_declared: u8? = .None
+    ## While a field's type is lowered.
+    pub in_field: bool = false
+    ## The byte the header being lowered starts at.
+    pub at: u32 = 0
+    ## What a local declaration sees around it: every enclosing list and
+    ## whether an impl or trait is among the declarations.
+    pub outer_raw: List[usize] = []
+    pub outer_has_self: bool = false
+    # The names of `outer_raw`'s parameters, read on the first use.
+    outer_names: Map[u32, bool]? = .None
+    ## The generic lists a local declaration takes as its own.
+    pub outer_lists: List[usize] = []
+    pub outer_self: usize? = .None
+    pub outer_trait: usize? = .None
+    pub outer_takes_self: bool = false
+    ## `@track_caller` functions and the ones they may call.
+    pub chains: List[(u32, u32)] = []
+    ## Traits whose `@literal_default` implementation was lowered.
+    pub literal_defaults: Map[u32, bool] = {}
+
+impl Lower:
+    pub fn new(
+        u: *mut Unit,
+        src: *Src,
+        module: string,
+        scope: *ModuleScope,
+        locals: *Locals,
+    ) -> Lower:
+        Lower { u, names: u.names, src, module, scope, locals }
+
+    pub fn error(&mut self, code: string, span: Span, message: string) -> void:
+        self.diags.error(code, span, message)
+
+    ## How many slots are recorded, while a signature or a field is lowered.
+    pub fn slot_count(&self) -> usize?:
+        match &self.slots:
+            .Some(s) => .Some(s.len())
+            .None => .None
+
+    pub fn push_slot(&mut self, lifetime: u16) -> void:
+        match &mut self.slots:
+            .Some(s) => s.push(lifetime)
+            .None => pass
+
+    ## Whether a slot recorded since `before` writes a lifetime.
+    pub fn slot_written(&self, before: usize) -> bool:
+        match &self.slots:
+            .Some(s) =>
+                for k in before..s.len():
+                    if s[k] != 0:
+                        return true
+            .None => pass
+        false
+
+    ## The symbol of a token's text.
+    pub fn sym(&self, t: u32) -> u32:
+        text := self.src.text(t)
+        self.names.sym(text)
+
+    ## Whether the module is std's.
+    pub fn in_std(&self) -> bool:
+        self.module == "std" || self.module.starts_with("std.")
+
+    ## Whether a name was bound by a failed `use`.
+    pub fn is_poisoned(&self, name: u32) -> bool:
+        if self.locals.at(name, self.at).is_some():
+            return false
+        match self.scope.lookup(self.names.text(name)):
+            .Some(b) => b.kind == POISON
+            .None => false
+
+    ## Where std offers `name`; std itself takes no hint.
+    pub fn import_hint(&self, name: string) -> ImportHint:
+        if self.in_std(): ImportHint {} else: self.u.r.world.hint(name)
+
+    ## The definition of the item `name` in the module's own scope.
+    pub fn scope_def(&self, name: string) -> u32?:
+        match self.scope.lookup(name):
+            .Some(b) =>
+                if b.kind == ITEM: .Some(b.value) else: .None
+            .None => .None
+
+    ## Sets what a local declaration at `self.at` sees around it.
+    pub fn set_outer(&mut self, raw: List[usize], has_self: bool) -> void:
+        self.outer_raw = raw
+        self.outer_has_self = has_self
+        self.outer_names = .None
+
+    ## Whether `name` is a parameter, or the `Self`, of a declaration
+    ## around this local one: one probe per use after one pass over the
+    ## enclosing lists.
+    pub fn is_outer(&mut self, name: u32) -> bool:
+        if self.outer_raw.is_empty() && !self.outer_has_self:
+            return false
+        if self.outer_names.is_none():
+            let mut found: Map[u32, bool] = {}
+            for gl in &self.outer_raw:
+                for g in self.src.children(*gl):
+                    match self.src.name(g):
+                        .Some(t) => found[self.sym(t)] = true
+                        .None => pass
+            if self.outer_has_self:
+                found[self.names.sym("Self")] = true
+            self.outer_names = .Some(found)
+        match &self.outer_names:
+            .Some(found) => found.contains_key(&name)
+            .None => false
+
+## A generic parameter in scope, by kind.
+pub enum Param:
+    Type(t: u32)
+    Row
+    Const(owner: u32, index: u16, prim: u8?)
+
+## The generic parameter `name` names.
+pub fn param_named(l: &Lower, name: u32) -> Param?:
+    match l.gn.ty_named(name):
+        .Some(t) => return .Some(.Type(t))
+        .None => pass
+    if l.gn.rows.contains(name):
+        return .Some(.Row)
+    i := l.gn.consts.first_index(name)?
+    c := l.gn.consts.items[i]
+    .Some(.Const(c.owner, c.index, prim_of(l, c.ty)))
+
+## The primitive `t` is.
+pub fn prim_of(l: &Lower, t: u32) -> u8?:
+    match l.names.pool.get(t):
+        .Prim(p) => .Some(p)
+        _ => .None
+
+## What a const argument's names denote where the header is lowered.
+impl ConstScope for Lower:
+    fn const_name(&mut self, name: string, top: bool) -> ConstName:
+        sym := self.names.sym(name)
+        if !top:
+            match param_named(self, sym):
+                .Some(.Const(owner, index, prim)) =>
+                    self.const_declared = prim
+                    return .Param(owner, index)
+                _ => pass
+        for p in &PRIM_NAMES:
+            if *p == name:
+                return .Type
+        match self.u.tops_of(self.module, self.src).get(&name).copied():
+            .Some(init) => return .Binding(self.src, init)
+            .None => pass
+        let kind: u8? = .None
+        if !top:
+            match self.locals.at(sym, self.at):
+                .Some((_, k)) => kind = .Some(k)
+                .None => pass
+        if kind.is_none():
+            match self.scope_def(name):
+                .Some(d) => kind = self.u.kind_of(d)
+                .None => pass
+        match kind:
+            .Some(k) =>
+                return if k == FN: .Runtime else: .Type
+            .None => pass
+        if self.is_poisoned(sym):
+            return .Poison
+        if !top && self.is_outer(sym):
+            return .Untaken
+        .Unknown
+
+## A module's top-level `:=` bindings, by name: the initializer's node.
+## Cost: one pass over the root's statements (#1673).
+pub fn top_bindings(src: &Src) -> Map[string, usize]:
+    let mut out: Map[string, usize] = {}
+    for stmt in &src.items:
+        if src.kind(*stmt) != EXPR_STMT:
+            continue
+        let mut waiting: List[string] = []
+        let node = src.first_child(*stmt)
+        while true:
+            let .Some(b) = node else:
+                break
+            if src.kind(b) != BINDING_EXPR:
+                break
+            kids := src.children(b)
+            if kids.is_empty():
+                break
+            pattern := kids[0]
+            rhs := kids[kids.len() - 1]
+            if src.kind(pattern) == BINDING_PATTERN:
+                let (lo, hi) = src.span_tokens(pattern)
+                if lo != NONE && lo == hi:
+                    waiting.push(src.text(lo))
+            if src.kind(rhs) != BINDING_EXPR:
+                for name in &waiting:
+                    if !out.contains_key(name):
+                        out[*name] = rhs
+                break
+            node = .Some(rhs)
+    out
+
+tests:
+    use pkg.resolve.names.new_names
+
+    it("an opaque type reads each parameter in scope once per scope"):
+        names := new_names()
+        owner := names.item("app", "f")
+        let mut gn = Gen {}
+        for k in 0..1000:
+            gn.opaque_params.push((owner, u16(k), false))
+        first := gn.opaque_args(names)
+        assert_equal(names.pool.list_len(first), 1000usize)
+        items := names.pool.item_count()
+        for _ in 0..1000:
+            assert_equal(gn.opaque_args(names), first)
+        assert_equal(names.pool.item_count(), items)

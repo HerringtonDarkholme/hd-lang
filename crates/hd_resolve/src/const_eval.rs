@@ -9,6 +9,7 @@ use hd_types::{ConstValue, ParamRef, Prim};
 
 use crate::Src;
 use crate::literal::{Piece, decode_piece, radix_digits, split_suffix, strip_piece};
+use crate::lower::TopBindings;
 use hd_base::{HashMap, HashSet, WasmTarget};
 
 /// What a name in a const argument denotes, as the scope it is read in sees
@@ -165,6 +166,12 @@ fn int(v: i128, p: Prim, t: WasmTarget) -> Result<V, Fail> {
     }
 }
 
+/// [`int`] of a wide step, `None` when it left even 128 bits: the product
+/// of two `u64`s can.
+fn checked(v: Option<i128>, p: Prim, t: WasmTarget) -> Result<V, Fail> {
+    int(v.unwrap_or(i128::MAX), p, t)
+}
+
 /// `v` wrapped to the bits of `p` (a shift discards its high bits,
 /// `expr.shift.fixed-width`).
 fn wrap(v: i128, p: Prim, t: WasmTarget) -> i128 {
@@ -182,7 +189,8 @@ fn wrap(v: i128, p: Prim, t: WasmTarget) -> i128 {
 /// Evaluates `arg`, the argument of a const parameter of type `want`
 /// (`types.generic.const.evaluate`). `want` is `None` when the parameter's
 /// declared type is itself an error. `lookup` reads a name in the
-/// argument's scope.
+/// argument's scope, and `tops`, the module's top-level bindings, keeps
+/// what was read of each named constant for the module's later arguments.
 ///
 /// # Errors
 ///
@@ -194,6 +202,7 @@ pub fn const_argument<'a>(
     want: Option<Prim>,
     paths: &hd_intern::PathTable,
     target: WasmTarget,
+    tops: &TopBindings,
     lookup: &mut dyn FnMut(&str, bool) -> ConstName<'a>,
 ) -> Result<ConstArg, ConstError> {
     let arg = match arg.kind() {
@@ -208,15 +217,14 @@ pub fn const_argument<'a>(
     {
         return Ok(ConstArg::Param(p));
     }
+    let mut read = tops.read();
     let mut ev = Eval {
         lookup,
         active: HashSet::default(),
-        typing: HashSet::default(),
-        values: HashMap::default(),
-        naturals: HashMap::default(),
+        read: &mut read,
         target,
     };
-    let v = match ev.eval(src, arg, want) {
+    let v = match ev.run(src, arg, want) {
         Ok(v) => v,
         Err(Fail::Poison) => return Ok(ConstArg::Poison),
         Err(Fail::Error(e)) => return Err(e),
@@ -254,17 +262,17 @@ pub fn const_initializer<'a>(
     init: NodeRef<'a>,
     want: Prim,
     target: WasmTarget,
+    tops: &TopBindings,
     lookup: &mut dyn FnMut(&str, bool) -> ConstName<'a>,
 ) -> Result<Option<ConstValue>, ConstError> {
+    let mut read = tops.read();
     let mut ev = Eval {
         lookup,
         active: HashSet::default(),
-        typing: HashSet::default(),
-        values: HashMap::default(),
-        naturals: HashMap::default(),
+        read: &mut read,
         target,
     };
-    match ev.eval(src, init, Some(want)) {
+    match ev.run(src, init, Some(want)) {
         Ok(v) if v.prim() == want => Ok(scalar(&v)),
         Err(Fail::Error(e)) if e.code == Code::ConstEvaluationFailed => Err(e),
         _ => Ok(None),
@@ -309,11 +317,68 @@ fn bare_name<'a>(src: &Src<'a>, n: NodeRef<'_>) -> Option<&'a str> {
 /// A named constant by its initializer: its file and node.
 type BindingKey = (hd_base::FileId, hd_base::NodeIdx);
 
-/// One argument's evaluation. Each named constant's initializer is read
-/// once per type its uses give it, and once for its natural type, so an
-/// argument costs time linear in the bindings it reaches, however long or
-/// shared the chain; only a binding read while its own initializer is
-/// being read is a cycle (`types.generic.const.evaluate`).
+/// What was read of a module's named constants, kept in its
+/// [`TopBindings`]: a constant's initializer sees only the module's top
+/// level, so its value and type are the same for every use.
+#[derive(Debug, Default)]
+pub(crate) struct ConstRead {
+    /// The value of each binding read so far, by the type its use gave
+    /// it. A failed read ends the evaluation, so only values are kept.
+    values: HashMap<(BindingKey, Option<Prim>), V>,
+    /// The natural type of each binding read so far.
+    naturals: HashMap<BindingKey, Option<Prim>>,
+}
+
+/// One step of the evaluation; a step that joins values takes them from
+/// the value stack.
+enum Step<'a> {
+    /// Reads an expression at the type its context gives it.
+    Eval(Src<'a>, NodeRef<'a>, Option<Prim>),
+    /// The value is a `bool`, negated for `!`.
+    Bool {
+        negate: bool,
+    },
+    /// The left operand of `&&` (`and`) or `||` was read: the right one is
+    /// read unless the left decides (`types.generic.const.short-circuit`).
+    Logic {
+        and: bool,
+        src: Src<'a>,
+        right: NodeRef<'a>,
+    },
+    /// A unary `-`, `+` or `~`.
+    Unary(TokenKind),
+    Compare(Option<TokenKind>),
+    /// Joins the next operand of a flat `|` chain of type `.0`.
+    Join(Prim),
+    /// A shift or a power whose left operand was read at `prim`.
+    Count {
+        power: bool,
+        op: Option<TokenKind>,
+        prim: Prim,
+    },
+    Binary(Option<TokenKind>),
+    /// A named constant's initializer was read.
+    Bound(BindingKey, Option<Prim>),
+}
+
+/// A step of [`Eval::natural`].
+enum Look<'a> {
+    At(Src<'a>, NodeRef<'a>),
+    /// A binding's initializer was read and has no type of its own.
+    Untyped(BindingKey),
+}
+
+/// One argument's evaluation: a stack machine, so neither a long operator
+/// chain nor a long chain of named constants recurses natively. A step
+/// pushes the step that joins its operands and then the operands, last
+/// first.
+///
+/// Each named constant's initializer is read once per type its uses give
+/// it, and once for its natural type, over all the arguments and
+/// initializers of its module ([`ConstRead`]), so a module's constants cost
+/// time linear in their nodes, however long or shared the chain; only a
+/// binding read while its own initializer is being read is a cycle
+/// (`types.generic.const.evaluate`).
 struct Eval<'l, 'a> {
     /// Looks a name up where it is read: in the argument's own scope, or,
     /// with `true`, in a named constant's initializer, where only the
@@ -321,143 +386,290 @@ struct Eval<'l, 'a> {
     lookup: &'l mut dyn FnMut(&str, bool) -> ConstName<'a>,
     /// The bindings whose initializers are being evaluated.
     active: HashSet<BindingKey>,
-    /// The bindings whose natural types are being read.
-    typing: HashSet<BindingKey>,
-    /// The value of each binding read so far, by the type its use gave
-    /// it. A failed read ends the evaluation, so only values are kept.
-    values: HashMap<(BindingKey, Option<Prim>), V>,
-    /// The natural type of each binding read so far.
-    naturals: HashMap<BindingKey, Option<Prim>>,
+    read: &'l mut ConstRead,
     /// The build's Wasm target, the width of `usize` (`types.usize.behavior`).
     target: WasmTarget,
+}
+
+fn unavailable() -> Fail {
+    nonconstant("this operation is not available to const evaluation")
+}
+
+fn pop(vals: &mut Vec<V>) -> Result<V, Fail> {
+    vals.pop().ok_or(Fail::Poison)
+}
+
+fn pop_bool(vals: &mut Vec<V>) -> Result<bool, Fail> {
+    match pop(vals)? {
+        V::Bool(b) => Ok(b),
+        v => Err(mismatch(Prim::Bool, v.prim())),
+    }
 }
 
 impl<'a> Eval<'_, 'a> {
     /// The type `n` has on its own, before a context types its literals:
     /// a suffix, a non-integer literal, an operator's result, or a named
-    /// constant's. `None` for an unsuffixed integer.
+    /// constant's. `None` for an unsuffixed integer. The first typed
+    /// operand in reading order decides, for every constant being read on
+    /// the way to it.
     fn natural(&mut self, src: &Src<'a>, n: NodeRef<'a>) -> Option<Prim> {
-        let kids: Vec<_> = n.children().collect();
-        match n.kind() {
-            SyntaxKind::LiteralExpr => {
-                let t = src.first(n);
-                match src.tkind(t)? {
-                    TokenKind::KwTrue | TokenKind::KwFalse => Some(Prim::Bool),
-                    TokenKind::Char => Some(Prim::Char),
-                    TokenKind::Number => {
-                        let (_, suffix) = split_suffix(src.text(t));
-                        Prim::ALL.iter().copied().find(|p| p.name() == suffix)
-                    }
-                    _ => None,
+        let mut typing: HashSet<BindingKey> = HashSet::default();
+        let mut stack = vec![Look::At(*src, n)];
+        let mut found = None;
+        while let Some(look) = stack.pop() {
+            let (src, n) = match look {
+                Look::At(src, n) => (src, n),
+                Look::Untyped(key) => {
+                    typing.remove(&key);
+                    self.read.naturals.insert(key, None);
+                    continue;
                 }
-            }
-            SyntaxKind::StringExpr => Some(Prim::String),
-            SyntaxKind::ParenExpr => self.natural(src, *kids.first()?),
-            SyntaxKind::UnaryExpr => match src.tkind(src.first(n))? {
-                TokenKind::Bang => Some(Prim::Bool),
-                _ => self.natural(src, *kids.first()?),
-            },
-            SyntaxKind::ComparisonExpr | SyntaxKind::LogicalAndExpr | SyntaxKind::LogicalOrExpr => {
-                Some(Prim::Bool)
-            }
-            SyntaxKind::ShiftExpr | SyntaxKind::PowerExpr => self.natural(src, *kids.first()?),
-            SyntaxKind::AdditiveExpr
-            | SyntaxKind::MultiplicativeExpr
-            | SyntaxKind::BitwiseAndExpr
-            | SyntaxKind::BitwiseOrExpr
-            | SyntaxKind::BitwiseXorExpr => {
-                let l = self.natural(src, *kids.first()?);
-                l.or_else(|| self.natural(src, *kids.get(1)?))
-            }
-            SyntaxKind::NameExpr | SyntaxKind::NamedType => {
-                let name = bare_name(src, n)?;
-                let in_binding = !self.active.is_empty() || !self.typing.is_empty();
-                match (self.lookup)(name, in_binding) {
-                    ConstName::Binding { src, init } => {
-                        let key = (src.file, init.index());
-                        if let Some(t) = self.naturals.get(&key) {
-                            return *t;
+            };
+            crate::work::const_node();
+            let mut kids = n.children();
+            // An arm that pushes a step has no type yet.
+            found = match n.kind() {
+                SyntaxKind::LiteralExpr => {
+                    let t = src.first(n);
+                    match src.tkind(t) {
+                        Some(TokenKind::KwTrue | TokenKind::KwFalse) => Some(Prim::Bool),
+                        Some(TokenKind::Char) => Some(Prim::Char),
+                        Some(TokenKind::Number) => {
+                            let (_, suffix) = split_suffix(src.text(t));
+                            Prim::ALL.iter().copied().find(|p| p.name() == suffix)
                         }
+                        _ => None,
+                    }
+                }
+                SyntaxKind::StringExpr => Some(Prim::String),
+                SyntaxKind::UnaryExpr if src.tkind(src.first(n)) == Some(TokenKind::Bang) => {
+                    Some(Prim::Bool)
+                }
+                SyntaxKind::ComparisonExpr
+                | SyntaxKind::LogicalAndExpr
+                | SyntaxKind::LogicalOrExpr => Some(Prim::Bool),
+                SyntaxKind::ParenExpr
+                | SyntaxKind::UnaryExpr
+                | SyntaxKind::ShiftExpr
+                | SyntaxKind::PowerExpr => {
+                    stack.extend(kids.next().map(|k| Look::At(src, k)));
+                    None
+                }
+                SyntaxKind::AdditiveExpr
+                | SyntaxKind::MultiplicativeExpr
+                | SyntaxKind::BitwiseAndExpr
+                | SyntaxKind::BitwiseOrExpr
+                | SyntaxKind::BitwiseXorExpr => {
+                    let (l, r) = (kids.next(), kids.next());
+                    stack.extend(r.into_iter().chain(l).map(|k| Look::At(src, k)));
+                    None
+                }
+                SyntaxKind::NameExpr | SyntaxKind::NamedType => {
+                    let Some(name) = bare_name(&src, n) else {
+                        continue;
+                    };
+                    let in_binding = !self.active.is_empty() || !typing.is_empty();
+                    let ConstName::Binding { src, init } = (self.lookup)(name, in_binding) else {
+                        continue;
+                    };
+                    let key = (src.file, init.index());
+                    let read = self.read.naturals.get(&key).copied();
+                    if read.is_none() && typing.insert(key) {
                         // A cycle has no type; evaluating it reports it.
-                        if !self.typing.insert(key) {
-                            return None;
-                        }
-                        let t = self.natural(&src, init);
-                        self.typing.remove(&key);
-                        self.naturals.insert(key, t);
-                        t
+                        stack.push(Look::Untyped(key));
+                        stack.push(Look::At(src, init));
                     }
-                    _ => None,
+                    read.flatten()
                 }
+                // Any other kind has no type of its own; evaluating it
+                // reports it.
+                _ => None,
+            };
+            if found.is_some() {
+                break;
             }
-            _ => None,
         }
+        for key in typing {
+            self.read.naturals.insert(key, found);
+        }
+        found
     }
 
-    /// The common type of two operands, or `fallback` when neither has one.
-    fn common(
+    /// Reads the expression `n` of `src` at type `want`.
+    fn run(&mut self, src: &Src<'a>, n: NodeRef<'a>, want: Option<Prim>) -> Result<V, Fail> {
+        let mut steps = vec![Step::Eval(*src, n, want)];
+        let mut vals: Vec<V> = Vec::new();
+        while let Some(step) = steps.pop() {
+            let v = match step {
+                Step::Eval(src, n, want) => {
+                    crate::work::const_node();
+                    match self.enter(&src, n, want, &mut steps)? {
+                        Some(v) => v,
+                        None => continue,
+                    }
+                }
+                Step::Bound(key, want) => {
+                    self.active.remove(&key);
+                    let v = pop(&mut vals)?;
+                    self.read.values.insert((key, want), v.clone());
+                    v
+                }
+                Step::Bool { negate } => V::Bool(pop_bool(&mut vals)? != negate),
+                Step::Logic { and, src, right } => {
+                    let left = pop_bool(&mut vals)?;
+                    if left == and {
+                        steps.push(Step::Bool { negate: false });
+                        steps.push(Step::Eval(src, right, Some(Prim::Bool)));
+                        continue;
+                    }
+                    V::Bool(left)
+                }
+                Step::Unary(op) => self.unary(op, &pop(&mut vals)?)?,
+                Step::Compare(op) => {
+                    let (b, a) = (pop(&mut vals)?, pop(&mut vals)?);
+                    compare(op, &a, &b)?
+                }
+                Step::Join(p) => match (pop(&mut vals)?, pop(&mut vals)?) {
+                    (V::Int(x, q), V::Int(acc, _)) if q == p => V::Int(acc | x, p),
+                    (v, _) => return Err(mismatch(p, v.prim())),
+                },
+                Step::Count { power, op, prim } => {
+                    let (b, a) = (pop(&mut vals)?, pop(&mut vals)?);
+                    self.counted((power, op, prim), &a, &b)?
+                }
+                Step::Binary(op) => {
+                    let (b, a) = (pop(&mut vals)?, pop(&mut vals)?);
+                    self.binary(op, a, b)?
+                }
+            };
+            vals.push(v);
+        }
+        pop(&mut vals)
+    }
+
+    /// Starts one expression: its value, or `None` with the steps that
+    /// compute it pushed.
+    fn enter(
         &mut self,
         src: &Src<'a>,
-        (l, r): (NodeRef<'a>, NodeRef<'a>),
+        n: NodeRef<'a>,
         want: Option<Prim>,
-        fallback: Prim,
-    ) -> Prim {
-        want.or_else(|| self.natural(src, l))
-            .or_else(|| self.natural(src, r))
-            .unwrap_or(fallback)
-    }
-
-    fn eval(&mut self, src: &Src<'a>, n: NodeRef<'a>, want: Option<Prim>) -> Result<V, Fail> {
+        steps: &mut Vec<Step<'a>>,
+    ) -> Result<Option<V>, Fail> {
         let kids: Vec<_> = n.children().collect();
         match n.kind() {
-            SyntaxKind::LiteralExpr => literal(src, n, want, false, self.target),
-            SyntaxKind::StringExpr => string(src, n),
+            SyntaxKind::LiteralExpr => return literal(src, n, want, false, self.target).map(Some),
+            SyntaxKind::StringExpr => return string(src, n).map(Some),
+            SyntaxKind::NameExpr | SyntaxKind::NamedType => {
+                return self.name(src, n, want, steps);
+            }
             SyntaxKind::ParenExpr | SyntaxKind::ParenType => match kids.as_slice() {
-                [e] => self.eval(src, *e, want),
-                _ => Err(nonconstant("a tuple is not a scalar")),
+                [e] => steps.push(Step::Eval(*src, *e, want)),
+                _ => return Err(nonconstant("a tuple is not a scalar")),
             },
-            SyntaxKind::UnionType => self.union(src, &kids, want),
-            SyntaxKind::NameExpr | SyntaxKind::NamedType => self.name(src, n, want),
-            SyntaxKind::UnaryExpr => self.unary(src, n, &kids, want),
+            // A `|` chain of names in a const slot: the parser cannot tell
+            // it from a union type, so it keeps one flat node, which is a
+            // left-to-right bitwise or (`grammar.generic.const.argument`).
+            SyntaxKind::UnionType => {
+                let p = want
+                    .or_else(|| kids.iter().find_map(|k| self.natural(src, *k)))
+                    .unwrap_or(Prim::I32);
+                for k in kids.iter().rev() {
+                    steps.push(Step::Join(p));
+                    steps.push(Step::Eval(*src, *k, Some(p)));
+                }
+                return Ok(Some(V::Int(0, p)));
+            }
+            SyntaxKind::UnaryExpr => {
+                let [e] = kids.as_slice() else {
+                    return Err(Fail::Poison);
+                };
+                let op = match src.tkind(src.first(n)) {
+                    Some(TokenKind::Bang) => {
+                        steps.push(Step::Bool { negate: true });
+                        steps.push(Step::Eval(*src, *e, Some(Prim::Bool)));
+                        return Ok(None);
+                    }
+                    Some(op @ (TokenKind::Minus | TokenKind::Plus | TokenKind::Tilde)) => op,
+                    _ => return Err(unavailable()),
+                };
+                let p = want.or_else(|| self.natural(src, *e)).unwrap_or(Prim::I32);
+                if op == TokenKind::Minus
+                    && e.kind() == SyntaxKind::LiteralExpr
+                    && src.tkind(src.first(*e)) == Some(TokenKind::Number)
+                {
+                    return literal(src, *e, Some(p), true, self.target).map(Some);
+                }
+                steps.push(Step::Unary(op));
+                steps.push(Step::Eval(*src, *e, Some(p)));
+            }
             SyntaxKind::LogicalAndExpr | SyntaxKind::LogicalOrExpr => {
                 let [l, r] = kids.as_slice() else {
                     return Err(Fail::Poison);
                 };
-                let and = n.kind() == SyntaxKind::LogicalAndExpr;
-                let a = self.bool(src, *l)?;
-                // `types.generic.const.short-circuit`.
-                if a != and {
-                    return Ok(V::Bool(a));
-                }
-                Ok(V::Bool(self.bool(src, *r)?))
+                steps.push(Step::Logic {
+                    and: n.kind() == SyntaxKind::LogicalAndExpr,
+                    src: *src,
+                    right: *r,
+                });
+                steps.push(Step::Eval(*src, *l, Some(Prim::Bool)));
             }
-            SyntaxKind::ComparisonExpr => self.comparison(src, &kids),
-            SyntaxKind::AdditiveExpr
+            SyntaxKind::ComparisonExpr
+            | SyntaxKind::AdditiveExpr
             | SyntaxKind::MultiplicativeExpr
             | SyntaxKind::BitwiseAndExpr
             | SyntaxKind::BitwiseOrExpr
             | SyntaxKind::BitwiseXorExpr
             | SyntaxKind::ShiftExpr
-            | SyntaxKind::PowerExpr => self.binary(src, n, &kids, want),
-            SyntaxKind::CallExpr => Err(nonconstant("a call or cast is not a const operation")),
-            _ => Err(nonconstant(
-                "this operation is not available to const evaluation",
-            )),
+            | SyntaxKind::PowerExpr => {
+                let [l, r] = kids.as_slice() else {
+                    return Err(Fail::Poison);
+                };
+                let op = op_after(src, *l);
+                // A comparison's operands type each other, not from its use.
+                let comparison = n.kind() == SyntaxKind::ComparisonExpr;
+                let left = want
+                    .filter(|_| !comparison)
+                    .or_else(|| self.natural(src, *l));
+                // A shift count and an exponent type apart from the left
+                // operand (`expr.shift.count-literal`,
+                // `expr.power.int.literal`).
+                let (join, p, q) =
+                    if matches!(n.kind(), SyntaxKind::ShiftExpr | SyntaxKind::PowerExpr) {
+                        let prim = left.unwrap_or(Prim::I32);
+                        let power = n.kind() == SyntaxKind::PowerExpr;
+                        let count = self.natural(src, *r).unwrap_or(Prim::U32);
+                        (Step::Count { power, op, prim }, prim, count)
+                    } else {
+                        let p = left.or_else(|| self.natural(src, *r)).unwrap_or(Prim::I32);
+                        let join = if comparison {
+                            Step::Compare(op)
+                        } else {
+                            Step::Binary(op)
+                        };
+                        (join, p, p)
+                    };
+                steps.push(join);
+                steps.push(Step::Eval(*src, *r, Some(q)));
+                steps.push(Step::Eval(*src, *l, Some(p)));
+            }
+            SyntaxKind::CallExpr => {
+                return Err(nonconstant("a call or cast is not a const operation"));
+            }
+            _ => return Err(unavailable()),
         }
+        Ok(None)
     }
 
-    fn bool(&mut self, src: &Src<'a>, n: NodeRef<'a>) -> Result<bool, Fail> {
-        match self.eval(src, n, Some(Prim::Bool))? {
-            V::Bool(b) => Ok(b),
-            v => Err(mismatch(Prim::Bool, v.prim())),
-        }
-    }
-
-    fn name(&mut self, src: &Src<'a>, n: NodeRef<'a>, want: Option<Prim>) -> Result<V, Fail> {
+    fn name(
+        &mut self,
+        src: &Src<'a>,
+        n: NodeRef<'a>,
+        want: Option<Prim>,
+        steps: &mut Vec<Step<'a>>,
+    ) -> Result<Option<V>, Fail> {
         let Some(name) = bare_name(src, n) else {
-            return Err(nonconstant(
-                "this operation is not available to const evaluation",
-            ));
+            return Err(unavailable());
         };
         match (self.lookup)(name, !self.active.is_empty()) {
             ConstName::Param(_) => Err(nonconstant(&format!(
@@ -484,192 +696,88 @@ impl<'a> Eval<'_, 'a> {
             // The use's type types the initializer (`types.generic.const.evaluate`).
             ConstName::Binding { src: at, init } => {
                 let key = (at.file, init.index());
-                if let Some(v) = self.values.get(&(key, want)) {
-                    return Ok(v.clone());
+                if let Some(v) = self.read.values.get(&(key, want)) {
+                    return Ok(Some(v.clone()));
                 }
                 if !self.active.insert(key) {
                     return Err(nonconstant(&format!("`{name}` refers to itself")));
                 }
-                let v = self.eval(&at, init, want);
-                self.active.remove(&key);
-                let v = v?;
-                self.values.insert((key, want), v.clone());
-                Ok(v)
+                steps.push(Step::Bound(key, want));
+                steps.push(Step::Eval(at, init, want));
+                Ok(None)
             }
         }
     }
 
-    fn unary(
-        &mut self,
-        src: &Src<'a>,
-        n: NodeRef<'a>,
-        kids: &[NodeRef<'a>],
-        want: Option<Prim>,
+    fn unary(&self, op: TokenKind, v: &V) -> Result<V, Fail> {
+        let sign = match op {
+            TokenKind::Minus => "-",
+            TokenKind::Plus => "+",
+            _ => "~",
+        };
+        match (op, v) {
+            // `expr.arith.unary-minus`.
+            (TokenKind::Minus, V::Int(v, p)) if !p.is_unsigned() => int(-v, *p, self.target),
+            (TokenKind::Plus, V::Int(v, p)) => Ok(V::Int(*v, *p)),
+            (TokenKind::Tilde, V::Int(v, p)) => Ok(V::Int(wrap(!v, *p, self.target), *p)),
+            (_, v) => Err(unary_mismatch(sign, v.prim())),
+        }
+    }
+
+    /// A shift (`op`), or a power, of `a` read at `want` by the count or
+    /// exponent `b`.
+    fn counted(
+        &self,
+        (power, op, want): (bool, Option<TokenKind>, Prim),
+        a: &V,
+        b: &V,
     ) -> Result<V, Fail> {
-        let [e] = kids else {
-            return Err(Fail::Poison);
+        let (V::Int(x, p), V::Int(c, cp)) = (a, b) else {
+            let bad = if matches!(a, V::Int(..)) { b } else { a };
+            return Err(mismatch(want, bad.prim()));
         };
-        match src.tkind(src.first(n)) {
-            Some(TokenKind::Bang) => Ok(V::Bool(!self.bool(src, *e)?)),
-            Some(TokenKind::Minus) => {
-                let p = want.or_else(|| self.natural(src, *e)).unwrap_or(Prim::I32);
-                if e.kind() == SyntaxKind::LiteralExpr
-                    && src.tkind(src.first(*e)) == Some(TokenKind::Number)
-                {
-                    return literal(src, *e, Some(p), true, self.target);
-                }
-                match self.eval(src, *e, Some(p))? {
-                    // `expr.arith.unary-minus`.
-                    V::Int(_, p) if p.is_unsigned() => Err(unary_mismatch("-", p)),
-                    V::Int(v, p) => int(-v, p, self.target),
-                    v => Err(unary_mismatch("-", v.prim())),
-                }
-            }
-            Some(TokenKind::Plus) => {
-                let p = want.or_else(|| self.natural(src, *e)).unwrap_or(Prim::I32);
-                match self.eval(src, *e, Some(p))? {
-                    v @ V::Int(..) => Ok(v),
-                    v => Err(unary_mismatch("+", v.prim())),
-                }
-            }
-            Some(TokenKind::Tilde) => {
-                let p = want.or_else(|| self.natural(src, *e)).unwrap_or(Prim::I32);
-                match self.eval(src, *e, Some(p))? {
-                    V::Int(v, p) => Ok(V::Int(wrap(!v, p, self.target), p)),
-                    v => Err(unary_mismatch("~", v.prim())),
-                }
-            }
-            _ => Err(nonconstant(
-                "this operation is not available to const evaluation",
-            )),
-        }
-    }
-
-    fn comparison(&mut self, src: &Src<'a>, kids: &[NodeRef<'a>]) -> Result<V, Fail> {
-        let [l, r] = kids else {
-            return Err(Fail::Poison);
-        };
-        let op = op_after(src, *l);
-        let p = self.common(src, (*l, *r), None, Prim::I32);
-        let (a, b) = (self.eval(src, *l, Some(p))?, self.eval(src, *r, Some(p))?);
-        if a.prim() != b.prim() {
-            return Err(mismatch(a.prim(), b.prim()));
-        }
-        let ord = match (&a, &b) {
-            (V::Int(x, _), V::Int(y, _)) => x.cmp(y),
-            (V::Char(x), V::Char(y)) => x.cmp(y),
-            (V::Str(x), V::Str(y)) => x.cmp(y),
-            (V::Bool(x), V::Bool(y)) if matches!(op, Some(TokenKind::EqEq | TokenKind::NotEq)) => {
-                x.cmp(y)
-            }
-            _ => return Err(mismatch(Prim::I32, a.prim())),
-        };
-        Ok(V::Bool(match op {
-            Some(TokenKind::EqEq) => ord.is_eq(),
-            Some(TokenKind::NotEq) => ord.is_ne(),
-            Some(TokenKind::Lt) => ord.is_lt(),
-            Some(TokenKind::LtEq) => ord.is_le(),
-            Some(TokenKind::Gt) => ord.is_gt(),
-            Some(TokenKind::GtEq) => ord.is_ge(),
-            _ => {
-                return Err(nonconstant(
-                    "this operation is not available to const evaluation",
-                ));
-            }
-        }))
-    }
-
-    /// A `|` chain of names in a const slot: the parser cannot tell it
-    /// from a union type, so it keeps one flat node, which is a
-    /// left-to-right bitwise or (`grammar.generic.const.argument`).
-    fn union(
-        &mut self,
-        src: &Src<'a>,
-        kids: &[NodeRef<'a>],
-        want: Option<Prim>,
-    ) -> Result<V, Fail> {
-        let p = want
-            .or_else(|| kids.iter().find_map(|k| self.natural(src, *k)))
-            .unwrap_or(Prim::I32);
-        let mut acc = 0;
-        for k in kids {
-            match self.eval(src, *k, Some(p))? {
-                V::Int(x, q) if q == p => acc |= x,
-                v => return Err(mismatch(p, v.prim())),
-            }
-        }
-        Ok(V::Int(acc, p))
-    }
-
-    fn binary(
-        &mut self,
-        src: &Src<'a>,
-        n: NodeRef<'a>,
-        kids: &[NodeRef<'a>],
-        want: Option<Prim>,
-    ) -> Result<V, Fail> {
-        let [l, r] = kids else {
-            return Err(Fail::Poison);
-        };
-        let op = op_after(src, *l);
-        // A shift count and an exponent type apart from the left operand
-        // (`expr.shift.count-literal`, `expr.power.int.literal`).
-        if matches!(n.kind(), SyntaxKind::ShiftExpr | SyntaxKind::PowerExpr) {
-            let p = want.or_else(|| self.natural(src, *l)).unwrap_or(Prim::I32);
-            let count = self.natural(src, *r).unwrap_or(Prim::U32);
-            let (a, b) = (
-                self.eval(src, *l, Some(p))?,
-                self.eval(src, *r, Some(count))?,
-            );
-            let (V::Int(x, p), V::Int(c, cp)) = (&a, &b) else {
-                let bad = if matches!(a, V::Int(..)) { &b } else { &a };
-                return Err(mismatch(p, bad.prim()));
-            };
-            let (x, p, c) = (*x, *p, *c);
-            if n.kind() == SyntaxKind::PowerExpr {
-                if !cp.is_unsigned() {
-                    return Err(mismatch(Prim::U32, *cp));
-                }
-                // `expr.power.checked`: a base of magnitude two or more
-                // overflows every type within 64 steps.
-                let acc = match x {
-                    0 => i128::from(c == 0),
-                    1 => 1,
-                    -1 => 1 - 2 * (c % 2),
-                    _ => {
-                        let mut acc: i128 = 1;
-                        for _ in 0..c {
-                            acc = int(acc * x, p, self.target).map(|_| acc * x)?;
-                        }
-                        acc
-                    }
-                };
-                return int(acc, p, self.target);
-            }
-            // `types.arith.shift-count`.
-            if c < 0 || c >= i128::from(width(p, self.target)) {
-                return Err(failed(&format!(
-                    "invalid shift: the count {c} is outside 0 to {} for `{}`",
-                    width(p, self.target) - 1,
-                    p.name()
-                )));
-            }
+        let (x, p, c) = (*x, *p, *c);
+        if power {
             if !cp.is_unsigned() {
                 return Err(mismatch(Prim::U32, *cp));
             }
-            let c = u32::try_from(c).unwrap_or(0);
-            return Ok(match op {
-                Some(TokenKind::Shl) => V::Int(wrap(x << c, p, self.target), p),
-                _ => V::Int(wrap(x, p, self.target) >> c, p),
-            });
+            // `expr.power.checked`: a base of magnitude two or more
+            // overflows every type within 64 steps.
+            let acc = match x {
+                0 => i128::from(c == 0),
+                1 => 1,
+                -1 => 1 - 2 * (c % 2),
+                _ => {
+                    let mut acc: i128 = 1;
+                    for _ in 0..c {
+                        let next = acc.checked_mul(x);
+                        checked(next, p, self.target)?;
+                        acc = next.unwrap_or(acc);
+                    }
+                    acc
+                }
+            };
+            return int(acc, p, self.target);
         }
-        let fallback = if want == Some(Prim::String) {
-            Prim::String
-        } else {
-            Prim::I32
-        };
-        let p = self.common(src, (*l, *r), want, fallback);
-        let (a, b) = (self.eval(src, *l, Some(p))?, self.eval(src, *r, Some(p))?);
+        // `types.arith.shift-count`.
+        if c < 0 || c >= i128::from(width(p, self.target)) {
+            return Err(failed(&format!(
+                "invalid shift: the count {c} is outside 0 to {} for `{}`",
+                width(p, self.target) - 1,
+                p.name()
+            )));
+        }
+        if !cp.is_unsigned() {
+            return Err(mismatch(Prim::U32, *cp));
+        }
+        let c = u32::try_from(c).unwrap_or(0);
+        Ok(match op {
+            Some(TokenKind::Shl) => V::Int(wrap(x << c, p, self.target), p),
+            _ => V::Int(wrap(x, p, self.target) >> c, p),
+        })
+    }
+
+    fn binary(&self, op: Option<TokenKind>, a: V, b: V) -> Result<V, Fail> {
         match (a, b) {
             (V::Str(x), V::Str(y)) if op == Some(TokenKind::Plus) => {
                 string_fits(x.len().saturating_add(y.len()))?;
@@ -682,7 +790,7 @@ impl<'a> Eval<'_, 'a> {
                 match op {
                     Some(TokenKind::Plus) => int(x + y, p, self.target),
                     Some(TokenKind::Minus) => int(x - y, p, self.target),
-                    Some(TokenKind::Star) => int(x * y, p, self.target),
+                    Some(TokenKind::Star) => checked(x.checked_mul(y), p, self.target),
                     Some(TokenKind::Slash | TokenKind::Percent) if y == 0 => {
                         Err(failed("division by zero"))
                     }
@@ -692,14 +800,36 @@ impl<'a> Eval<'_, 'a> {
                     Some(TokenKind::Amp) => Ok(V::Int(x & y, p)),
                     Some(TokenKind::Pipe) => Ok(V::Int(x | y, p)),
                     Some(TokenKind::Caret) => Ok(V::Int(x ^ y, p)),
-                    _ => Err(nonconstant(
-                        "this operation is not available to const evaluation",
-                    )),
+                    _ => Err(unavailable()),
                 }
             }
             (a, b) => Err(mismatch(a.prim(), b.prim())),
         }
     }
+}
+
+fn compare(op: Option<TokenKind>, a: &V, b: &V) -> Result<V, Fail> {
+    if a.prim() != b.prim() {
+        return Err(mismatch(a.prim(), b.prim()));
+    }
+    let ord = match (a, b) {
+        (V::Int(x, _), V::Int(y, _)) => x.cmp(y),
+        (V::Char(x), V::Char(y)) => x.cmp(y),
+        (V::Str(x), V::Str(y)) => x.cmp(y),
+        (V::Bool(x), V::Bool(y)) if matches!(op, Some(TokenKind::EqEq | TokenKind::NotEq)) => {
+            x.cmp(y)
+        }
+        _ => return Err(mismatch(Prim::I32, a.prim())),
+    };
+    Ok(V::Bool(match op {
+        Some(TokenKind::EqEq) => ord.is_eq(),
+        Some(TokenKind::NotEq) => ord.is_ne(),
+        Some(TokenKind::Lt) => ord.is_lt(),
+        Some(TokenKind::LtEq) => ord.is_le(),
+        Some(TokenKind::Gt) => ord.is_gt(),
+        Some(TokenKind::GtEq) => ord.is_ge(),
+        _ => return Err(unavailable()),
+    }))
 }
 
 /// The operator token after a binary node's left operand.
@@ -754,7 +884,8 @@ fn literal(
                 return Err(mismatch(want.unwrap_or(Prim::I32), p));
             }
             let digits = digits.replace('_', "");
-            let v = match radix_digits(&digits) {
+            let radix = radix_digits(&digits);
+            let v = match radix {
                 Some((radix, d)) => u128::from_str_radix(d, radix).ok(),
                 None => digits.parse::<u128>().ok(),
             };
@@ -766,7 +897,9 @@ fn literal(
                 })),
                 Some(v) => int(if negated { -v } else { v }, p, target),
                 // A float literal, which no const type holds.
-                None if digits.contains(['.', 'e', 'E']) => Err(mismatch(p, Prim::F64)),
+                None if radix.is_none() && digits.contains(['.', 'e', 'E']) => {
+                    Err(mismatch(p, Prim::F64))
+                }
                 None => Err(failed("overflow: the literal is too large")),
             }
         }

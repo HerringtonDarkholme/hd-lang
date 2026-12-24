@@ -407,6 +407,9 @@ impl World for Recorded<'_> {
         self.world.module_path_node(module)
     }
     fn module_unit_node(&self, names: &Names<'_>, module: PathId) -> Option<u32> {
+        // A definition outside every module, as one that did not resolve,
+        // asks nothing of the world, so it keys nothing.
+        module.get()?;
         if let Some(text) = self.world.module_path_node(module) {
             self.module(text);
         } else {
@@ -6682,11 +6685,7 @@ impl Lower<'_, '_, '_> {
     /// counting as one, or a module of the trait's package whose scope
     /// re-exports it with `pub use`.
     fn template_placed(&self, def: DefId, trait_: DefId) -> bool {
-        let session: Vec<PathId> = (self.r.session_modules.get(self.module))
-            .map_or(&[][..], Vec::as_slice)
-            .iter()
-            .map(|m| self.names.module(m))
-            .collect();
+        let session = session_paths(&self.names, self.module, &self.r.session_modules);
         if same_module(&self.names, &session, def, trait_) {
             return true;
         }
@@ -7522,7 +7521,10 @@ impl Lower<'_, '_, '_> {
                 if self.r.frozen.is_none()
                     && let Some(gl) = gl
                 {
-                    for (g, node) in generics.iter().zip(gl.children().filter(|c| {
+                    // The parameters a local trait takes from around it lead
+                    // its own and have no node in its list.
+                    let own = generics.iter().filter(|g| !g.outer);
+                    for (g, node) in own.zip(gl.children().filter(|c| {
                         matches!(
                             c.kind(),
                             SyntaxKind::GenericParameter | SyntaxKind::ConstParameter
@@ -9368,10 +9370,23 @@ fn resolver<'a, 'b>(
 /// A named constant reads its initializer here (`types.generic.const.argument`).
 /// Built once per module, so a read is one hash lookup (#1673).
 /// Cost: one pass over the module's root statements.
+///
+/// It also keeps what const evaluation read of each named constant, so
+/// the module's arguments and initializers together read each once.
 #[derive(Debug, Default)]
-pub struct TopBindings(HashMap<Box<str>, hd_base::NodeIdx>);
+pub struct TopBindings(
+    HashMap<Box<str>, hd_base::NodeIdx>,
+    std::sync::Mutex<crate::const_eval::ConstRead>,
+);
 
 impl TopBindings {
+    /// What was read of the module's named constants.
+    pub(crate) fn read(&self) -> std::sync::MutexGuard<'_, crate::const_eval::ConstRead> {
+        self.1
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// The index of `src`'s root statements.
     #[must_use]
     pub fn of(src: &Src<'_>) -> Self {
@@ -9405,7 +9420,7 @@ impl TopBindings {
                 node = Some(rhs);
             }
         }
-        Self(by_name)
+        Self(by_name, std::sync::Mutex::default())
     }
 
     /// The binding `name` reaches in `src`, the module this index is of.
@@ -10649,6 +10664,8 @@ mod module_key_tests {
             assert_eq!(recorded.reads().modules, vec!["app.a"]);
             recorded.hold_reads(false);
             assert_eq!(recorded.module_unit_node(names, missing), None);
+            assert_eq!(recorded.reads().modules, vec!["app.a", "missing"]);
+            assert_eq!(recorded.module_unit_node(names, PathId::NONE), None);
             assert_eq!(recorded.reads().modules, vec!["app.a", "missing"]);
         });
     }
