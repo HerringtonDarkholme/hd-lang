@@ -1,0 +1,7 @@
+# @dump: diagnostics
+# types.variance.trait-params: the parameter a local trait takes from the
+# function around it does not hide the marker on its own.
+fn outer[T](x: T) -> void:
+    trait Sink[+A]:
+        fn put(&self, value: A) -> void
+    _ := x

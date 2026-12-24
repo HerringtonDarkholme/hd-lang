@@ -7522,7 +7522,10 @@ impl Lower<'_, '_, '_> {
                 if self.r.frozen.is_none()
                     && let Some(gl) = gl
                 {
-                    for (g, node) in generics.iter().zip(gl.children().filter(|c| {
+                    // The parameters a local trait takes from around it lead
+                    // its own and have no node in its list.
+                    let own = generics.iter().filter(|g| !g.outer);
+                    for (g, node) in own.zip(gl.children().filter(|c| {
                         matches!(
                             c.kind(),
                             SyntaxKind::GenericParameter | SyntaxKind::ConstParameter
