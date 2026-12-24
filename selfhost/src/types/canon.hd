@@ -1,7 +1,7 @@
 ## Canonical goals and the folds over a goal's variables: a port of the
 ## canonicalization half of `hd_types::solver` (`canonicalize`,
 ## `fold_vars`, `canon_answer`'s and `decanon_answer`'s folds, §2.2 and
-## §7.1 of `crates/hd_types/DESIGN.md`).
+## §7.1 of `crates/hd_check/DESIGN.md`).
 ##
 ## A goal's inference variables become placeholders `Canon(i)`, numbered
 ## by first occurrence, so goals that differ only in their variables
@@ -276,6 +276,13 @@ impl Fold:
                     d := pool.row_data(r)
                     done.push(pool.row(&RowData { keys, params: d.params }))
         done.pop()
+
+    ## A variable's number when placing, or a number's variable when
+    ## restoring; `.None` for one the goal does not have.
+    pub fn var(&self, v: u32) -> u32?:
+        match self.mode:
+            .Restore => self.vars.get(usize(v))
+            _ => self.index.get(&v).copied()
 
     # Numbers `v` if it has no number yet.
     fn number(&mut self, v: u32) -> void:

@@ -14,19 +14,31 @@
 ## - `unify`: for each body recording after the units, its name and
 ##   length, then the answers its replay on this stage's unifier gives
 ##   that differ from the recorded ones (`pkg.types.replay`).
+## - `solve`: for each body's recorded solver goals, its name and length,
+##   then the answers and fuel balances this stage's solver gives that
+##   differ from the recorded ones (`pkg.types.solve_replay`).
+## - `tir-read`: for each body's recorded TIR, its name and length, then
+##   the body as `pkg.tir.view` reads it.
 use pkg.hash.xxh3.xxh3_128
+use pkg.tir.view as tir_view
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.replay
+use pkg.types.solve_replay
 use pkg.types.pool.{FIXED, PRIM_NAMES, Pool, REST, TyData, new_pool}
 use pkg.types.wire.{TAG_LIST, TAG_ROW, Reader, Tables, read_tables, reader, table_writer, writer}
 
 ## The names of the views this stage prints, in batch order.
 pub fn names() -> List[string]:
-    ["types", "unify"]
+    ["types", "unify", "solve", "tir-read"]
 
 ## The text of each view of [`names`] for one bundle's bytes.
 pub fn render_all(bundle: List[u8]) -> List[string?]:
-    [.Some(types(bundle.clone())), .Some(unify(bundle))]
+    [
+        .Some(types(bundle.clone())),
+        .Some(unify(bundle.clone())),
+        .Some(solve(bundle.clone())),
+        .Some(tir_read(bundle)),
+    ]
 
 ## The path kinds' names, by number.
 let KIND_NAMES: List[string] = [
@@ -47,8 +59,32 @@ pub fn types(bundle: List[u8]) -> string:
     out.join("")
 
 ## The `unify` view of a bundle: past the units, a body count, then each
-## body's name and recording.
+## body's name, unifier recording, solver recording and TIR.
 pub fn unify(bundle: List[u8]) -> string:
+    bodies(
+        bundle,
+        fn(calls: List[u8], goals: List[u8], tir: List[u8]) -> (usize, string?):
+            (calls.len(), replay.replay(calls))
+    )
+
+## The `solve` view of a bundle: each body's solver recording.
+pub fn solve(bundle: List[u8]) -> string:
+    bodies(
+        bundle,
+        fn(calls: List[u8], goals: List[u8], tir: List[u8]) -> (usize, string?):
+            (goals.len(), solve_replay.replay(goals))
+    )
+
+## The `tir-read` view of a bundle: each body's TIR.
+pub fn tir_read(bundle: List[u8]) -> string:
+    bodies(
+        bundle,
+        fn(calls: List[u8], goals: List[u8], tir: List[u8]) -> (usize, string?):
+            (tir.len(), .Some(tir_view.read(tir)))
+    )
+
+# Each body's name, the length of the recording shown and its text.
+fn bodies(bundle: List[u8], shown: fn(List[u8], List[u8], List[u8]) -> (usize, string?)) -> string:
     let mut out: List[string] = []
     let mut r = reader(bundle)
     for _ in 0..r.count():
@@ -56,11 +92,12 @@ pub fn unify(bundle: List[u8]) -> string:
         _ := r.blob()
     for _ in 0..r.count():
         body := r.str()
-        recording := r.blob()
-        out.push("body $body ${recording.len()}\n")
-        match replay.replay(recording):
-            .Some(text) => out.push(text)
-            .None => out.push("malformed\n")
+        calls := r.blob()
+        goals := r.blob()
+        tir := r.blob()
+        let (n, text) = shown(calls, goals, tir)
+        out.push("body $body $n\n")
+        out.push(text.unwrap_or("malformed\n"))
     out.join("")
 
 fn ids(items: &List[u32]) -> string:

@@ -9,9 +9,7 @@
 use hd_base::SliceSort as _;
 use std::fmt::Write as _;
 
-use hd_base::{
-    CaptureId, DefId, LabelId, LocalId, NodeIdx, NotImplemented, Range32, Stage, SubId, Symbol,
-};
+use hd_base::{DefId, LabelId, LocalId, NodeIdx, NotImplemented, Range32, Stage, SubId, Symbol};
 use hd_types::{Ty, TyList};
 
 mod copy;
@@ -2482,6 +2480,9 @@ pub struct TirBuilder {
     scratch: Vec<u32>,
     open: Vec<u32>,
     open_caps: Vec<(SubId, LocalId)>,
+    /// The entries of `open_caps`, so a read of a captured local asks once
+    /// and never scans what the closure captured before it.
+    captured: hd_base::HashSet<(SubId, LocalId)>,
 }
 
 impl TirBuilder {
@@ -2497,6 +2498,7 @@ impl TirBuilder {
             scratch: vec![],
             open: vec![],
             open_caps: vec![],
+            captured: hd_base::HashSet::default(),
         }
     }
 
@@ -2654,7 +2656,7 @@ impl TirBuilder {
         let mut at = 0;
         self.open_caps.retain(|c| {
             at += 1;
-            at <= m.1 as usize || c.0 != m.0
+            at <= m.1 as usize || c.0 != m.0 || !self.captured.remove(c)
         });
     }
 
@@ -2669,7 +2671,9 @@ impl TirBuilder {
         });
         for c in self.open_caps.get_mut(m.1 as usize..).unwrap_or(&mut []) {
             if let Some(&(_, new)) = to.iter().find(|(old, _)| c.0 == m.0 && *old == c.1) {
+                self.captured.remove(c);
                 c.1 = new;
+                self.captured.insert(*c);
             }
         }
     }
@@ -2945,15 +2949,13 @@ impl TirBuilder {
         self.body.sub_flags.push(0);
         SubMark(s, u32::try_from(self.open_caps.len()).expect("caps"))
     }
-    pub fn capture(&mut self, sub: SubMark, outer: LocalId) -> CaptureId {
-        if let Some(i) = self.open_caps[sub.1 as usize..]
-            .iter()
-            .position(|c| *c == (sub.0, outer))
-        {
-            return CaptureId::from_raw(sub.1 + u32::try_from(i).expect("cap"));
+    /// The open sub-body `sub` captures the outer local `outer`. Cost: one
+    /// table probe, whatever the sub-body captured before.
+    pub fn capture(&mut self, sub: SubMark, outer: LocalId) {
+        let key = (sub.0, outer);
+        if self.captured.insert(key) {
+            self.open_caps.push(key);
         }
-        self.open_caps.push((sub.0, outer));
-        CaptureId::from_raw(u32::try_from(self.open_caps.len() - 1).expect("caps"))
     }
     pub fn close_sub(&mut self, m: SubMark, root: Ref, fn_ty: Ty, syn: NodeIdx) -> Ref {
         self.body.sub_root[m.0.idx()] = root.0;
@@ -2964,6 +2966,9 @@ impl TirBuilder {
             .drain(m.1 as usize..)
             .partition(|c| c.0 == m.0);
         self.open_caps.extend(outer);
+        for c in &mine {
+            self.captured.remove(c);
+        }
         let mine: Vec<LocalId> = mine.into_iter().map(|c| c.1).collect();
         let start = u32::try_from(self.body.cap_local.len()).expect("caps");
         self.body.cap_local.extend(&mine);
@@ -3005,7 +3010,10 @@ impl TirBuilder {
         b.strings.truncate(c.strings as usize);
         b.cap_local.truncate(c.cap_local as usize);
         self.scratch.truncate(c.scratch as usize);
-        self.open_caps.truncate(c.captures as usize);
+        let kept = self.open_caps.len().min(c.captures as usize);
+        for key in self.open_caps.drain(kept..) {
+            self.captured.remove(&key);
+        }
     }
 }
 
@@ -3209,43 +3217,60 @@ pub fn global_place_types(b: &Body) -> Vec<usize> {
     out
 }
 
-/// The instructions of a cleanup suite that invariant 6 forbids: a
-/// suspension point, a `Return`, or a `Break` or `Continue` whose loop
-/// is outside the suite. A closure inside the suite is its own body and
-/// is not searched: its root block, though listed in the suite, is a
-/// sub-body root.
-#[must_use]
-pub fn cleanup_suite_violations(b: &Body, suite: u32) -> Vec<u32> {
-    let mut seen = vec![false; b.len()];
-    for &r in &b.sub_root {
-        if let Some(s) = seen.get_mut(r as usize) {
-            *s = true;
+/// The walks of a body's cleanup suites (invariant 6). The marks are one
+/// column for the whole body, each cell the last suite that reached it,
+/// so a suite costs its own instructions and not the body's length:
+/// clearing a column per suite made a body of `n` `defer`s cost `n`
+/// times its length.
+#[derive(Default)]
+pub struct CleanupSuites {
+    /// Per instruction, the suite whose walk last reached it.
+    seen: Vec<u32>,
+    is_root: Vec<bool>,
+    stack: Vec<u32>,
+    /// How many instructions the walks have reached.
+    steps: usize,
+}
+
+impl CleanupSuites {
+    /// The instructions of the suite `suite` that invariant 6 forbids, in
+    /// order: a suspension point, a `Return`, or a `Break` or `Continue`
+    /// whose loop is outside the suite. A closure inside the suite is its
+    /// own body and is not searched: its root block, though listed in the
+    /// suite, is a sub-body root. Every call is of the same `b`.
+    pub fn violations(&mut self, b: &Body, suite: u32) -> Vec<u32> {
+        if self.seen.is_empty() {
+            self.seen = vec![NONE; b.len()];
+            self.is_root = vec![false; b.len()];
+            for &r in &b.sub_root {
+                if let Some(s) = self.is_root.get_mut(r as usize) {
+                    *s = true;
+                }
+            }
         }
+        let (seen, is_root, steps) = (&mut self.seen, &self.is_root, &mut self.steps);
+        let mut jumps = Vec::new();
+        inside(b, &[suite], &mut self.stack, |i| {
+            let fresh = !is_root[i] && std::mem::replace(&mut seen[i], suite) != suite;
+            if fresh {
+                *steps += 1;
+                let tag = b.tags[i];
+                if matches!(tag, Tag::Return | Tag::Break | Tag::Continue) || tag.is_await() {
+                    jumps.push(u32_of(i));
+                }
+            }
+            fresh
+        });
+        jumps.retain(|&i| {
+            let [label, _] = b.data[i as usize];
+            !matches!(b.tags[i as usize], Tag::Break | Tag::Continue)
+                || b.label_inst
+                    .get(label as usize)
+                    .is_none_or(|&t| self.seen.get(t as usize) != Some(&suite))
+        });
+        jumps.sort_stable();
+        jumps
     }
-    let (mut found, mut in_suite) = (Vec::new(), vec![false; b.len()]);
-    inside(b, &[suite], &mut Vec::new(), |i| {
-        let fresh = !std::mem::replace(&mut seen[i], true);
-        if fresh {
-            found.push(u32_of(i));
-            in_suite[i] = true;
-        }
-        fresh
-    });
-    let within = |l: u32| {
-        b.label_inst
-            .get(l as usize)
-            .is_some_and(|&t| in_suite.get(t as usize) == Some(&true))
-    };
-    let mut out: Vec<u32> = found
-        .into_iter()
-        .filter(|&i| match b.tags[i as usize] {
-            Tag::Return => true,
-            Tag::Break | Tag::Continue => !within(b.data[i as usize][0]),
-            tag => tag.is_await(),
-        })
-        .collect();
-    out.sort_stable();
-    out
 }
 
 /// Verifies the checker's TIR of a body (§4.13.11 "Invariants"): the
@@ -3480,6 +3505,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
             }
         }
     }
+    let mut suites = CleanupSuites::default();
     for (i, &tag) in b.tags.iter().enumerate() {
         let [a, w] = b.data[i];
         // Of invariant 4, the operands a body's own columns type: a
@@ -3554,8 +3580,8 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
         if tag == Tag::Defer {
             // A suspension point may stand in a suite: a `using!` binding's
             // `dispose!` (flow.using.async.suite-suspends).
-            let suites = cleanup_suite_violations(b, b.data[i][0]);
-            for v in suites
+            let found = suites.violations(b, b.data[i][0]);
+            for v in found
                 .into_iter()
                 .filter(|v| !b.tags[*v as usize].is_await())
             {
@@ -4196,6 +4222,50 @@ mod tests {
         let mut b = sample();
         b.consts.clear();
         assert_eq!(invariants(&b), [12]);
+    }
+
+    #[test]
+    fn a_rolled_back_capture_is_made_again() {
+        let mut t = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let l = |n| LocalId::from_raw(n);
+        let sub = t.open_sub(&[]);
+        t.capture(sub, l(0));
+        let mark = t.checkpoint();
+        t.capture(sub, l(1));
+        t.capture(sub, l(0));
+        t.rollback(mark);
+        assert_eq!(t.open_captures(sub), [l(0)]);
+        t.capture(sub, l(1));
+        t.capture(sub, l(0));
+        assert_eq!(t.open_captures(sub), [l(0), l(1)]);
+        // Renamed, the new local is the captured one and the old is not.
+        t.rename_captures(sub, 0, &[(l(1), l(2))]);
+        t.capture(sub, l(2));
+        t.capture(sub, l(1));
+        assert_eq!(t.open_captures(sub), [l(0), l(2), l(1)]);
+    }
+
+    #[test]
+    fn cleanup_suites_cost_their_own_instructions() {
+        for n in [100, 1000] {
+            let mut t = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let root = t.open_block();
+            for _ in 0..n {
+                let suite = t.open_block();
+                t.emit(Tag::Return, NONE, NONE, Ty::NEVER, NodeIdx::NONE);
+                let suite = t.close_block(suite, None, Ty::NEVER, NodeIdx::NONE);
+                t.defer(suite, NodeIdx::NONE);
+            }
+            t.close_block(root, None, Ty::VOID, NodeIdx::NONE);
+            let b = t.body();
+            let mut suites = super::CleanupSuites::default();
+            for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Defer) {
+                let suite = b.data[i][0];
+                assert_eq!(suites.violations(b, suite), [suite - 1]);
+            }
+            // The block and its `Return`, whatever the body's length.
+            assert_eq!(suites.steps, 2 * n);
+        }
     }
 
     #[test]

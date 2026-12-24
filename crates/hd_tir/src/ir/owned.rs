@@ -112,7 +112,7 @@ pub fn verify_owned(b: &Body, cx: &dyn OwnCx) -> Vec<VerifyError> {
     );
     let reference_values = reference_values(b);
     let reference_sources = reference_sources(b, &reference_values, &places);
-    let rooms = crate::own::derive::element_room_reads(b, cx);
+    let rooms = crate::own::derive::element_room_reads(b, cx, &reference_values);
     let own = cx;
     let cx = Cx {
         b,

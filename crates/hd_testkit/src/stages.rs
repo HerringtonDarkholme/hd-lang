@@ -798,8 +798,14 @@ pub fn tokens(p: &Program) -> String {
     out.finish()
 }
 
+/// The deepest level [`tree`] indents.
+const INDENT_LEVELS: usize = 64;
+
 /// The tree view: the outline of each largest syntax node inside the
 /// subject, one node per line, indented by depth, with its own tokens.
+/// Past [`INDENT_LEVELS`] a line starts with `@DEPTH` instead, so the view
+/// is O(nodes): indenting a chain of n nested nodes would take n² bytes,
+/// 200 MB at the grammar's nesting limit.
 #[must_use]
 pub fn tree(p: &Program) -> String {
     fn span(node: hd_syntax::NodeRef<'_>, parsed: &hd_syntax::Parse) -> Option<(usize, usize)> {
@@ -839,7 +845,11 @@ pub fn tree(p: &Program) -> String {
             .direct_tokens()
             .map(|t| parsed.tokens.text(t, &p.text))
             .collect();
-        let _ = write!(out, "{}{:?}", "  ".repeat(depth), node.kind());
+        if depth > INDENT_LEVELS {
+            let _ = write!(out, "@{depth} {:?}", node.kind());
+        } else {
+            let _ = write!(out, "{}{:?}", "  ".repeat(depth), node.kind());
+        }
         if !own.is_empty() {
             let _ = write!(out, " {}", own.join(" ").replace('\n', "\\n"));
         }

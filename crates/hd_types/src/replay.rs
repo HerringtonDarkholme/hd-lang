@@ -46,7 +46,18 @@ use crate::unify::{InferTable, Snapshot, TrialMark, UnifyError, VarKind};
 use crate::wire::{TableWriter, Tables};
 
 static ON: AtomicBool = AtomicBool::new(false);
-static RECORDED: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
+static RECORDED: Mutex<Vec<Recorded>> = Mutex::new(Vec::new());
+
+/// One body's recordings: its inference table's calls ([`Recorder`]), its
+/// solver goals ([`crate::solve_replay`]) and the wire form of its checked
+/// TIR, empty for a body that stopped before it had one.
+#[derive(Clone, Debug)]
+pub struct Recorded {
+    pub name: String,
+    pub unify: Vec<u8>,
+    pub solve: Vec<u8>,
+    pub tir: Vec<u8>,
+}
 
 /// Turns body recording on or off for the bodies checked from now on.
 pub fn record_bodies(on: bool) {
@@ -60,9 +71,8 @@ pub fn recording() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
-/// Hands out the bodies recorded so far, each with its name, in the order
-/// they ended.
-pub fn take_recorded() -> Vec<(String, Vec<u8>)> {
+/// Hands out the bodies recorded so far, in the order they ended.
+pub fn take_recorded() -> Vec<Recorded> {
     std::mem::take(
         &mut *RECORDED
             .lock()
@@ -70,12 +80,12 @@ pub fn take_recorded() -> Vec<(String, Vec<u8>)> {
     )
 }
 
-/// Adds one body's recording.
-pub fn submit(name: String, bytes: Vec<u8>) {
+/// Adds one body's recordings.
+pub fn submit(body: Recorded) {
     RECORDED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push((name, bytes));
+        .push(body);
 }
 
 /// One recorded call and its answer.

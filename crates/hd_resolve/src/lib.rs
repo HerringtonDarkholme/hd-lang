@@ -42,7 +42,7 @@ pub use iface::{
     encode_private_names, fill_trait_args, fill_type_args, generic_kind_mismatch, header_parts,
     impl_table, instantiate_alias, interface_items, item_fingerprint, lifetime_arg, mentioned_defs,
     named_values, params_owner, private_impl_items, show_ty, show_ty_full, show_ty_full_in,
-    show_ty_in, show_ty_rows_in, transitive_hash, ty_parts, unit_iface,
+    show_ty_in, show_ty_rows_in, show_ty_within, transitive_hash, ty_parts, unit_iface,
 };
 pub use known::KnownItems;
 pub use locals::{Innermost, Locals};

@@ -1,0 +1,33 @@
+## The `tir-read` view: one body's wire form, as the equivalence harness
+## renders it from the Rust stage (`tir_read` in
+## `crates/hd_driver/tests/selfhost.rs`). The body is read into fresh
+## tables, verified, written again, which must give the same bytes, hashed
+## and printed, its fields by number.
+use pkg.tir.render.{TYPE_BYTES, render}
+use pkg.tir.verify.verify_checked
+use pkg.tir.wire.{content_hash, read_body, tir_hash, write_body}
+use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
+use pkg.types.pool.new_pool
+use pkg.types.show.within
+
+pub fn read(bytes: List[u8]) -> string:
+    if bytes.is_empty():
+        return "unrecorded\n"
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    let .Some(body) = read_body(bytes.clone(), &mut pool, &mut paths) else:
+        return "malformed\n"
+    let mut out: List[string] = []
+    for e in &verify_checked(&body):
+        out.push("invariant ${e.invariant} at ${e.inst}: ${e.what}\n")
+    same := match write_body(&body, &pool, &paths):
+        .Some(again) => again == bytes
+        .None => false
+    out.push(if same: "reencode identical\n" else: "reencode differs\n")
+    out.push("hash ${tir_hash(&bytes).hex()} content ${content_hash(&bytes).hex()}\n")
+    std_root := paths.intern(NONE, PACKAGE, "std")
+    core := paths.intern(std_root, MODULE, "core")
+    option := paths.intern(core, ITEM, "Option")
+    let mut types = within(&mut pool, &paths, option, TYPE_BYTES)
+    out.push(render(&body, &mut types, fn(t: u32, k: u32) -> (string, u32)?: .None))
+    out.join("")

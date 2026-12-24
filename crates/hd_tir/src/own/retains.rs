@@ -183,7 +183,9 @@ pub(super) fn anchor(b: &mut Body) {
 /// A parameter is held for the entire frame. Any other local is held
 /// from its one store until a drop of its own, so every such drop must
 /// come after the result's end, which is its drop as a temporary, through
-/// wrapper scopes, or the drop of the one local it fills. Index local and
+/// wrapper scopes, or the drop of the one local it fills. That drop is the
+/// local's only end when no way out releases it too: a row of the exit set
+/// would release a count the result never took. Index local and
 /// SSA uses once: O(instructions + locals + operand edges), with no body
 /// scan or lifetime search per call, plus, for a source that is no
 /// parameter, one walk up the blocks from each of its drops. Other sources
@@ -204,6 +206,9 @@ pub(crate) fn returned_ends(
         source: Option<u32>,
         /// Whether a whole move ends it, which a filled local may not have.
         moved: bool,
+        /// Whether some way out releases it (`Body::exit_drops`), an end no
+        /// statement states: its one `Drop` does not end every path.
+        exits: bool,
         /// Its drops and whole moves, kept for a local that is no
         /// parameter: each ends its hold where it runs.
         drops: Vec<u32>,
@@ -230,6 +235,10 @@ pub(crate) fn returned_ends(
     for l in &b.cap_local {
         locals[l.idx()].invalid = true;
         locals[l.idx()].donor_invalid = true;
+    }
+    for &(_, l) in &b.exit_drops {
+        crate::ir::flow::charge(1);
+        locals[l.idx()].exits = true;
     }
     let mut invalid = vec![false; b.len()];
     let mut ends = vec![None; b.len()];
@@ -389,7 +398,8 @@ pub(crate) fn returned_ends(
         let last = match stores[w] {
             Some(Some(l)) if ends[w].is_none() => {
                 let info = &locals[l as usize];
-                (!info.invalid && !info.moved && info.stores == 1 && info.ends == 1)
+                let one = info.stores == 1 && info.ends == 1;
+                (one && !info.invalid && !info.moved && !info.exits)
                     .then_some(info.end)
                     .flatten()
             }
@@ -629,8 +639,11 @@ pub(crate) fn handed(
 fn read_through_end(b: &Body, store: usize, end: Tag) -> Option<u32> {
     let p = b.view(b.data[store][0]);
     let l = p.local().filter(|_| p.whole())?;
-    // A frame's way out at a suspension point releases the locals it holds.
-    if b.cap_local.iter().any(|c| c.idx() == l as usize) || b.tags.iter().any(|&tag| tag.is_await())
+    // A frame's way out at a suspension point releases the locals it holds,
+    // and any way out the locals of the exit set.
+    if b.cap_local.iter().any(|c| c.idx() == l as usize)
+        || b.exit_drops.iter().any(|(_, x)| x.idx() == l as usize)
+        || b.tags.iter().any(|&tag| tag.is_await())
     {
         return None;
     }

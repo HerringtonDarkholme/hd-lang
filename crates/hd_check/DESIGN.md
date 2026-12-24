@@ -2794,7 +2794,9 @@ already in `met` costs nothing and is not entered; the asked goal itself
 costs 1 when it is already met. A goal computed now is charged the same
 way when its probe is done (`charge`). So a body pays once for each
 distinct goal in the union of the proof DAGs it used, whatever the memo
-held. A rollback refunds nothing and does not clear `met`.
+held. The goals answered inside a coinductive `Clone` cycle have no entry
+of their own, so the entry of the cycle's root lists them with their heads
+(`members`), and a reuse charges them there. A rollback refunds nothing and does not clear `met`.
 
 Charging the full DAG on every hit would bill 1,600 `Cents::from(N)`
 lines 1,600 times for one goal. Charging only what was computed would
