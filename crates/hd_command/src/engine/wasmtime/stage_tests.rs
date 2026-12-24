@@ -201,16 +201,14 @@ fn a_call_copies_the_source_and_each_column_once() {
     assert_eq!(columns::export(&lexed, &parse), *columns);
 }
 
+const LEXER_ERRORS: &str = include_str!("../../../tests/all/programs/selfhost/lexer_errors.hd");
+
 /// The ported lexer, run as the compiler runs it, gives the Rust lexer's
 /// tokens, lines, comments and diagnostics, each column lent to the
 /// compiler and copied once, and leaves the parse to the Rust parser.
 #[test]
 fn the_ported_lexer_gives_the_rust_lexers_columns_through_lent_lists() {
-    let texts = [
-        String::new(),
-        std_text(400),
-        "fn main() -> void:\n\tx := \"open\n    y := 'ab' # a comment\n".to_owned(),
-    ];
+    let texts = [String::new(), std_text(400), LEXER_ERRORS.to_owned()];
     for text in texts {
         let text: Arc<str> = Arc::from(text);
         let (syntax, cost) = lexer()

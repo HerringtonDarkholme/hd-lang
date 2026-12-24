@@ -133,7 +133,7 @@ fn a_program_checks_through_the_ported_lexer_as_through_the_rust_one() {
     let dir = empty_package("lexer");
     std::fs::write(
         dir.join("src/main.hd"),
-        "# A comment.\nfn main() -> void:\n    x := 1\n    println(\"$x\\tdone\")\n    y := \"open\n",
+        include_str!("programs/selfhost/lexer_errors.hd"),
     )
     .unwrap();
     let work = dir.join("work.json");
