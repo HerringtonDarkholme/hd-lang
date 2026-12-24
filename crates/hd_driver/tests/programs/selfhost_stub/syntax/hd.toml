@@ -1,0 +1,6 @@
+[package]
+name = "selfhost-stub-syntax"
+
+[capabilities]
+Console = true
+ConsoleInput = true

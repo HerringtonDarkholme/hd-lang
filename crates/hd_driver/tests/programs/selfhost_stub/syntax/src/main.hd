@@ -1,0 +1,104 @@
+# A stub of the ported syntax stage (#3389), for the driver's tests of
+# the call through Wasmtime (`hd_driver::selfhost`). It reads one stage
+# frame (crates/hd_syntax/DESIGN.md §4.7) on standard input and writes one
+# on standard output:
+#
+# - a source frame of an empty file gives the columns the Rust stage
+#   builds for an empty file: one line, no token, a root node;
+# - any other frame is echoed unchanged, so a test can send the columns
+#   of a large file and time the call with output of their real size.
+#
+# - a source frame of any other file is declined with a frame of no
+#   section, which hands that file to the Rust stage: the stub lexes
+#   nothing.
+use std.console.{ConsoleInput, stdin}
+use std.io.{IoError, Read, Write, stdout}
+
+let SOURCE_TAG: u32 = 1
+let NONE: u32 = 4294967295
+
+# The whole input, in one read when the host has it all.
+fn read_input!() -> Result[List[u8], IoError] $ ConsoleInput:
+    let mut input = stdin()
+    let mut all: List[u8] = []
+    while true:
+        chunk := input.read!(1 << 30)?
+        if chunk.is_empty():
+            break
+        if all.is_empty():
+            all = chunk
+        else:
+            all.extend(chunk)
+    .Ok(all)
+
+fn le32(bytes: &List[u8], at: usize) -> u32:
+    let mut value: u32 = 0
+    for i in 0..4:
+        value = value | u32(bytes.get(at + i).unwrap_or(0)) << u32(8 * i)
+    value
+
+fn put32(out: &mut List[u8], value: u32) -> void:
+    for i in 0..4:
+        out.push(u8(value >> u32(8 * i) & 255))
+
+# A frame of `sections`, each a tag and its payload, for a source of
+# `source_len` bytes; every payload starts 8-byte aligned.
+fn frame(source_len: u32, sections: List[(u32, List[u8])]) -> List[u8]:
+    let mut out: List[u8] = [104, 100, 115, 102]
+    put32(&mut out, 1)
+    put32(&mut out, u32(sections.len()))
+    put32(&mut out, source_len)
+    for (tag, payload) in &sections:
+        put32(&mut out, tag)
+        put32(&mut out, u32(payload.len()))
+    for (_, payload) in &sections:
+        for byte in payload:
+            out.push(*byte)
+        while out.len() % 8 != 0:
+            out.push(0)
+    out
+
+fn u32s(values: List[u32]) -> List[u8]:
+    let mut out: List[u8] = []
+    for value in values:
+        put32(&mut out, value)
+    out
+
+# The Rust stage's columns for an empty file.
+fn empty_file() -> List[u8]:
+    no_diagnostics := u32s([0])
+    frame(
+        0,
+        [
+            (2, []), # token kinds
+            (3, []), # token starts
+            (4, []), # token ends
+            (5, []), # line-first bitset
+            (6, u32s([0])), # line starts: one line
+            (7, u32s([NONE])), # the line's first token: none
+            (8, [0, 0]), # its indent
+            (9, [0]), # its flags
+            (10, []), # comment starts
+            (11, []), # comment ends
+            (12, []), # comment kinds
+            (13, []), # resync tokens
+            (14, no_diagnostics.clone()),
+            (15, [0, 0]), # node kinds: the root
+            (16, u32s([NONE])), # its first token
+            (17, u32s([NONE])), # its last token
+            (18, u32s([1])), # its subtree length
+            (19, no_diagnostics),
+            (20, []), # broken items
+            (21, []), # whole items
+        ],
+    )
+
+pub fn main!() -> Result[void, IoError] $ Console + ConsoleInput:
+    input := read_input!()?
+    # The first section's tag, after the 16-byte header.
+    if le32(&input, 16) != SOURCE_TAG:
+        return stdout().write!(input)
+    source_len := le32(&input, 12)
+    if source_len != 0:
+        return stdout().write!(frame(source_len, []))
+    stdout().write!(empty_file())

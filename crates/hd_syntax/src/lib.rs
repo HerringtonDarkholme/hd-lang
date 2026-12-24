@@ -2,6 +2,7 @@
 
 mod docs;
 pub mod format_spec;
+pub mod frame;
 mod green;
 pub mod highlight;
 mod layout;

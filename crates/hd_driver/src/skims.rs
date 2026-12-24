@@ -9,7 +9,7 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
-use hd_syntax::Lexed;
+use hd_syntax::frame::Syntax;
 
 pub use hd_project::file_skim::{EntryFacts, FileSkim};
 
@@ -17,7 +17,7 @@ pub use hd_project::file_skim::{EntryFacts, FileSkim};
 type RecordRows = HashMap<String, (Hash128, Arc<FileSkim>)>;
 
 /// A text a skim lexed and its tokens, until the module's parse.
-type KeptTokens = Mutex<Option<(Arc<str>, Lexed)>>;
+type KeptTokens = Mutex<Option<(Arc<str>, Syntax)>>;
 
 /// A source set's last-run record (`crates/hd_cache/DESIGN.md` §5.5): per
 /// file listed with a stamp, the stamp and the file's skim, in one
@@ -110,7 +110,7 @@ impl<'a> FileSkims<'a> {
 
     /// The tokens module `m`'s skim lexed from `text`, once: `None` when
     /// the skim lexed none, they were taken, or they are of another text.
-    pub(crate) fn take_lexed(&self, m: usize, text: &Arc<str>) -> Option<Lexed> {
+    pub(crate) fn take_lexed(&self, m: usize, text: &Arc<str>) -> Option<Syntax> {
         let (of, lexed) = self.lexed.as_ref()?[m]
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -146,12 +146,12 @@ impl<'a> FileSkims<'a> {
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let text = text();
-            let lexed = hd_syntax::lex(text.as_bytes());
-            let skim = FileSkim::of_lexed(&text, &lexed);
+            let syntax = crate::selfhost::syntax(&text, path);
+            let skim = FileSkim::of_lexed(&text, &syntax.lexed);
             if let Some(kept) = &self.lexed {
                 *kept[m]
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((text, lexed));
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((text, syntax));
             }
             Arc::new(skim)
         }))

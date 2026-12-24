@@ -288,3 +288,31 @@ pub(crate) fn precompile_reusing(
 pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
     hd_run_wasmtime::thread_stack(&hd_run_wasmtime::EngineConfig::pipeline(level))
 }
+
+/// The ported stages of `HD_SELFHOST` (`crate::selfhost`), each loaded
+/// and linked once for the process.
+struct Stages(Vec<(hd_driver::selfhost::Ported, hd_run_wasmtime::Stage)>);
+
+impl hd_driver::selfhost::StageRunner for Stages {
+    fn call(&self, stage: hd_driver::selfhost::Ported, input: Vec<u8>) -> Result<Vec<u8>, String> {
+        let Some((_, loaded)) = self.0.iter().find(|(s, _)| *s == stage) else {
+            return Err(format!("the `{}` stage is not loaded", stage.name()));
+        };
+        loaded.call(input)
+    }
+}
+
+#[allow(unsafe_code)]
+pub(crate) fn stage_runner(
+    stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
+) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
+    let mut loaded = Vec::with_capacity(stages.len());
+    for (stage, path) in stages {
+        let native = hd_run::artifact::Native::open(path)?;
+        // SAFETY: hd built this image into its own cache directory and
+        // publishes a new file for every build, never rewriting a mapped one.
+        let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
+        loaded.push((*stage, image));
+    }
+    Ok(std::sync::Arc::new(Stages(loaded)))
+}

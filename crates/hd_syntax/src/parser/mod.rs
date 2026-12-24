@@ -151,6 +151,28 @@ impl Parse {
         })
     }
 
+    /// A parse of a stage's columns (`frame::Syntax::into_parse`): the
+    /// item index is the tree's, as [`parse_lexed`] builds it.
+    pub(crate) fn from_parts(
+        tokens: TokenBuf,
+        tree: GreenTree,
+        diagnostics: Vec<Diagnostic>,
+        broken: Vec<NodeIdx>,
+        whole: Vec<NodeIdx>,
+    ) -> Parse {
+        let items = build_item_index(&tree);
+        Parse {
+            tokens,
+            tree,
+            diagnostics,
+            items,
+            broken,
+            whole,
+            lines: std::sync::OnceLock::new(),
+            use_at: std::sync::OnceLock::new(),
+        }
+    }
+
     #[must_use]
     pub fn is_ok(&self) -> bool {
         self.diagnostics.is_empty()
