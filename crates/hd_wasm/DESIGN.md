@@ -1909,6 +1909,10 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `ACTIVE` or `RUNNING` is set, its saved slots may be stale: what it
   holds counts as held from outside, and its candidate stays buffered
   until an idle collection. An idle frame participates like any other object.
+- **A type that unfolds without end**, as `struct N[T]: next: *N[List[T]]`
+  does, counts as able to be on a cycle. The declarations alone decide it
+  (`cycle_graph::Growth`, ECMA-335 §II.9.2's test of recursive generics),
+  so an answer never depends on which type was asked first.
 - **The collector's state** is three bits of the descriptor word
   (§23.4): bits 22 and 23 are the color (black, gray, white) and bit 24
   marks a frame. `rt:new` writes the descriptor whole, so a new object is
