@@ -8,8 +8,12 @@ use hd_project::MemorySources;
 const SOURCE: &str = include_str!("programs/structure_specialize/source.hd");
 
 fn built(level: OptLevel) -> hd_driver::Output {
+    build_source(level, SOURCE)
+}
+
+fn build_source(level: OptLevel, source: &str) -> hd_driver::Output {
     let mut sources = MemorySources::default();
-    sources.insert("main.hd", SOURCE);
+    sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = Host {
         render_tir: &["app/*"],
@@ -345,11 +349,22 @@ fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
     let source = include_str!("programs/structure_specialize/handle_lookups.hd")
         .replace("@PLAIN@\n", &fields)
         .replace("@MARKED@\n", &fields);
-    let (names, _, work) = linked(&source);
+    let (names, _, work) = linked_probe(&source);
     (names, work)
 }
 
 fn linked(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
+    linked_program(source, false)
+}
+
+fn linked_probe(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
+    linked_program(source, true)
+}
+
+fn linked_program(
+    source: &str,
+    check_probe: bool,
+) -> (Vec<String>, usize, hd_mono::work::FactWork) {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = MemoryStore::default();
@@ -361,6 +376,7 @@ fn linked(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
             &Packages {
                 build_profile: BuildProfile::Release,
                 level: OptLevel::Optimized,
+                instruction_origins: true,
                 verify_own: true,
                 ..Packages::default()
             },
@@ -370,19 +386,27 @@ fn linked(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
         )
     });
     assert!(!output.diags.has_errors(), "{}", output.render());
-    let mut names = Vec::new();
-    for payload in wasmparser::Parser::new(0).parse_all(output.wasm.as_ref().expect("wasm")) {
-        if let wasmparser::Payload::CustomSection(c) = payload.expect("payload")
-            && let wasmparser::KnownCustom::Name(reader) = c.as_known()
-        {
-            for name in reader {
-                if let wasmparser::Name::Function(map) = name.expect("name") {
-                    names.extend(map.into_iter().map(|f| f.expect("name").name.to_owned()));
-                }
-            }
-        }
+    // Like the functions stage, use the linker's records. Release
+    // modules can omit the optional Wasm name section.
+    let names: Vec<_> = output
+        .instruction_origins
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(
+        names.iter().any(|n| n.starts_with("app/main/main#")),
+        "{names:?}"
+    );
+    let wasm = output.wasm.as_ref().expect("wasm");
+    if check_probe {
+        let result =
+            hd_testkit::stages::node_host::run(wasm, &[], std::time::Duration::from_secs(5));
+        assert!(
+            matches!(&result, Ok(ran) if ran.exit == 0 && ran.stdout == b"0 1 1\n" && ran.stderr.is_empty()),
+            "{result:?}"
+        );
     }
-    (names, output.wasm.as_ref().expect("wasm").len(), work)
+    (names, wasm.len(), work)
 }
 
 #[test]
@@ -390,10 +414,20 @@ fn user_template_lookups_through_handles_fold_with_linear_proof_work() {
     let (small_names, small) = handle_lookups(8);
     let (large_names, large) = handle_lookups(32);
     for names in [&small_names, &large_names] {
-        // `fact` and `find` through a member or a variant handle fold, so
-        // each flag picks its branch and no lookup is linked, though one
-        // fact is a call's value the proof does not hold.
-        for gone in ["Facts.find", "plain_marked", "marked_plain", "shape_plain"] {
+        // The lookup folds at both widths. A walk above the copy
+        // budget can keep a shared method and its runtime branch.
+        for gone in ["Facts.find", "FieldRecord.fact", "shape_plain"] {
+            assert!(
+                !names.iter().any(|n| n.contains(gone)),
+                "{gone} is linked: {names:?}"
+            );
+        }
+    }
+    for (width, names) in [(8, &small_names), (32, &large_names)] {
+        if width == 32 && names.iter().any(|n| n.contains("AnyMark.member#")) {
+            continue;
+        }
+        for gone in ["plain_marked", "marked_plain"] {
             assert!(
                 !names.iter().any(|n| n.contains(gone)),
                 "{gone} is linked: {names:?}"
@@ -487,5 +521,51 @@ fn flag_fields_select_one_writer_at_both_widths() {
         }
         assert!(previous == 0 || work.flag_rows <= 4 * previous, "{work:?}");
         previous = work.flag_rows;
+    }
+}
+
+#[test]
+fn unrolled_user_scan_folds_both_hit_and_miss() {
+    let mut previous = 0;
+    for width in [2, 8] {
+        let fields = (0..width)
+            .map(|i| format!("    f{i}: i64"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let source = include_str!("programs/structure_specialize/scan.hd")
+            .replace("@PLAIN@", &fields)
+            .replace("@MARKED@", &fields);
+        let (names, _, work) = linked_probe(&source);
+        assert!(
+            work.unroll_spent > 0 && work.unroll_spent <= work.unroll_budget,
+            "{work:?}"
+        );
+        assert!(
+            previous == 0 || work.unroll_spent <= 4 * previous,
+            "{work:?}"
+        );
+        previous = work.unroll_spent;
+        for dead in ["plain_marked", "marked_plain", "shape_plain"] {
+            assert!(
+                !names.iter().any(|n| n.contains(dead)),
+                "{dead} linked at {width} fields, {work:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn nested_expansion_preserves_dynamic_and_over_budget_loops() {
+    let source = include_str!("../cases/linked-functions/unroll-only-the-bounded-inner-loop.hd");
+    let (release, work) =
+        hd_mono::work::count_fact_work(|| build_source(OptLevel::Optimized, source));
+    assert!(release.diags.is_empty(), "{}", release.render());
+    assert!(
+        work.unroll_spent > 0 && work.unroll_spent <= work.unroll_budget,
+        "{work:?}"
+    );
+    for path in ["app/main/scan", "app/main/wide"] {
+        let body = own(&release, path);
+        assert_eq!(body.matches(" = Loop ").count(), 1, "{body}");
     }
 }

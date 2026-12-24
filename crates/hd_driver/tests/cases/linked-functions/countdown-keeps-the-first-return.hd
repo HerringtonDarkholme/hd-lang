@@ -1,0 +1,27 @@
+# @dump: functions stdout
+# @build: dev | release
+use std.meta.cold
+
+@cold
+fn outside() -> void $ Console:
+    println("outside")
+
+@cold
+fn visit(left: usize) -> void $ Console:
+    println(left)
+
+@cold
+fn scan(stop: usize) -> usize $ Console:
+    let left: usize = 2
+    while left != 0:
+        visit(left)
+        if left == stop:
+            return left
+        left = left - 1
+        if left > 1:
+            outside()
+    left
+
+pub fn main() -> void $ Console:
+    println(scan(2))
+    println(scan(0))

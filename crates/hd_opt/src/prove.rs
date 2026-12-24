@@ -420,14 +420,19 @@ fn induction_guard(
     l: u32,
     conditions: &Conditions,
 ) -> Option<(u32, [u32; 2], bool, u32)> {
+    let (test, first, target) = loop_guard(b, l)?;
+    let pair = conditions.strict(b, (b.data[test as usize][0], !first))?;
+    Some((test, pair, first, target))
+}
+
+fn loop_guard(b: &Body, l: u32) -> Option<(u32, bool, u32)> {
     if let Some((test, _, [first, second])) = hd_tir::own::loop_test(b, l)
         && first != second
         // A literal outer branch may wrap the actual induction test.
         // Follow its selected arm in the same prefix walk as a scope.
         && selected_arm(b, test as usize).is_none()
     {
-        let pair = conditions.strict(b, (b.data[test as usize][0], !first))?;
-        return Some((test, pair, first, l));
+        return Some((test, first, l));
     }
     let mut block = b.data[l as usize][0];
     'prefix: loop {
@@ -461,8 +466,7 @@ fn induction_guard(
                         (None, Some(target)) => (false, target),
                         _ => return None,
                     };
-                    let pair = conditions.strict(b, (a, !first))?;
-                    return Some((x, pair, first, target));
+                    return Some((x, first, target));
                 }
                 _ => return None,
             }

@@ -2141,16 +2141,29 @@ impl dyn OptEnv + '_ {
                     &Stack::new((def, Some(targs)), true, self.inline_hint(def)),
                 );
                 crate::fact_specialize::after_inline(self, &mut b);
-                let candidate = flag_fields::candidate(&b);
-                if candidate {
-                    flag_fields::lengths(self, &mut b);
-                }
-                let mut b =
-                    hd_mono::defaults::specialize(&b, &[], self.pool().target()).unwrap_or(b);
-                if candidate && flag_fields::candidate(&b) {
+                // Price one expansion on the disposable flag copy.
+                // Clean away inlined mutable loans before asking for
+                // immutable lengths. No expanded copy is inlined again.
+                if b.tags.contains(&Tag::Loop) && b.ty.iter().any(|&ty| self.fact_handle_type(ty)) {
                     self.clean_copy(&mut b);
                     self.simplify(&mut b, true, hash)?;
-                    flag_fields::fold(&mut b, self.pool().target());
+                    flag_fields::lengths(self, &mut b);
+                    if crate::unroll::run(&mut b, self.pool().target()).ok()? {
+                        self.clean_copy(&mut b);
+                        self.simplify(&mut b, true, hash)?;
+                        flag_fields::fold(&mut b, Some(self), self.pool().target());
+                    }
+                } else {
+                    let candidate = flag_fields::candidate(&b);
+                    if candidate {
+                        flag_fields::lengths(self, &mut b);
+                    }
+                    b = hd_mono::defaults::specialize(&b, &[], self.pool().target()).unwrap_or(b);
+                    if candidate && flag_fields::candidate(&b) {
+                        self.clean_copy(&mut b);
+                        self.simplify(&mut b, true, hash)?;
+                        flag_fields::fold(&mut b, None, self.pool().target());
+                    }
                 }
                 Some(b)
             });
@@ -2195,7 +2208,11 @@ impl dyn OptEnv + '_ {
         let local: Vec<bool> = (0..nodes.len())
             .map(|i| {
                 bodies[i].as_ref().is_some_and(|b| {
-                    let quiet = |b: &Body, c: usize| site(i, c).is_some() || self.quiet(b, c);
+                    let quiet = |b: &Body, c: usize| {
+                        site(i, c).is_some()
+                            || self.quiet(b, c)
+                            || flag_fields::quiet_address(self, b, c)
+                    };
                     hd_mono::defaults::local_only(b, &quiet)
                 })
             })

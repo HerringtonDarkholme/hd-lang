@@ -49,6 +49,7 @@ struct Dispatch {
 struct Index {
     test: u32,
     trips: u32,
+    descending: bool,
     exits_on_true: bool,
     terminal: Option<(u32, u32)>,
     terminal_arms: HashSet<u32>,
@@ -61,6 +62,17 @@ struct Index {
 }
 
 impl Index {
+    fn ordinal(&self, iteration: u32, offset: u32) -> u32 {
+        // Arithmetic here is in the guest usize width. A reachable
+        // post-step read is strictly before the final header visit.
+        let phase = iteration.wrapping_add(offset);
+        if self.descending {
+            self.trips.wrapping_sub(phase)
+        } else {
+            phase
+        }
+    }
+
     fn new(
         b: &Body,
         topo: &Topology,
@@ -138,6 +150,7 @@ impl Index {
         Some(Self {
             test: counted.test,
             trips: counted.trips,
+            descending: counted.descending,
             exits_on_true: counted.exits_on_true,
             terminal: counted.terminal,
             terminal_arms,
@@ -201,7 +214,7 @@ impl Index {
                         continue;
                     }
                     if let Some(dispatch) = self.switches.get(&m) {
-                        let key = iteration.checked_add(dispatch.offset)?;
+                        let key = self.ordinal(iteration, dispatch.offset);
                         let arm = *dispatch.arms.get(&key).unwrap_or(&dispatch.default);
                         if arm == NONE {
                             return None;
@@ -266,7 +279,7 @@ fn append(
     for &row in &selected.rows {
         if let Some(&offset) = index.reads.get(&row) {
             let i = row as usize;
-            let value = u64::from(iteration) + u64::from(offset);
+            let value = u64::from(index.ordinal(iteration, offset));
             let word = Ref::konst(u32_of(out.consts.len()));
             out.consts.push((scratch.ty[i], value));
             scratch.tags[i] = Tag::Coerce;
@@ -331,6 +344,7 @@ fn expand(
             sum.saturating_add(side)
         })
         .saturating_mul(2);
+    let limit = budget;
     // Copies share local storage. A named borrowed parameter records
     // exactly one argument in that storage. Repeating its definition
     // would associate the same local with two distinct SSA values.
@@ -373,6 +387,7 @@ fn expand(
             plans.push((at, index, copies));
         }
     }
+    hd_mono::work::unroll_work(limit, budget);
     if plans.is_empty() {
         return Ok(false);
     }
@@ -494,6 +509,7 @@ mod tests {
             Trip {
                 at,
                 trips: width,
+                descending: false,
                 test,
                 exits_on_true: false,
                 terminal: None,

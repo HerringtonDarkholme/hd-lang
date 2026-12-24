@@ -9,10 +9,12 @@ fn stage_fixtures_match() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
     hd_testkit::stages::run_dir(&dir, &hd_testkit::stages::view);
     // Every `stdout` case of the target shares one Node host; another
-    // starts only after one crashed or overran.
+    // starts only after one crashed or overran. A run narrowed by
+    // HD_STAGE_ONLY may select no `stdout` case and start none.
     let (starts, crashes) = node_host::starts();
+    let least = usize::from(std::env::var_os("HD_STAGE_ONLY").is_none());
     assert!(
-        (1..=1 + crashes).contains(&starts),
+        (least..=1 + crashes).contains(&starts),
         "{starts} Node hosts started after {crashes} crashes"
     );
 }
