@@ -94,6 +94,30 @@ pub fn atomic_swap_usize(address: usize, value: usize) -> usize:
     else:
         usize(atomic_swap_u32(address, u32(value)))
 
+## Writes the address word `value` from `address` as one atomic step; `address` is a multiple of `word()`.
+@inline(.Always)
+pub fn atomic_store_usize(address: usize, value: usize) -> void:
+    if word() == 8:
+        atomic_store_u64(address, u64(value))
+    else:
+        atomic_store_u32(address, u32(value))
+
+## Adds `value` to the `usize` from `address`, wrapping, as one atomic step, and returns what it held before.
+@inline(.Always)
+pub fn atomic_add_usize(address: usize, value: usize) -> usize:
+    if word() == 8:
+        usize(atomic_add_u64(address, u64(value)))
+    else:
+        usize(atomic_add_u32(address, u32(value)))
+
+## Subtracts `value` from the `usize` from `address`, wrapping, as one atomic step, and returns what it held before.
+@inline(.Always)
+pub fn atomic_sub_usize(address: usize, value: usize) -> usize:
+    if word() == 8:
+        usize(atomic_sub_u64(address, u64(value)))
+    else:
+        usize(atomic_sub_u32(address, u32(value)))
+
 ## Writes `new` to the address word from `address` when it holds `expected`, as one atomic step, and returns what it held before.
 @inline(.Always)
 pub fn atomic_compare_exchange_usize(address: usize, expected: usize, new: usize) -> usize:

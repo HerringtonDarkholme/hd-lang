@@ -4329,7 +4329,9 @@ fn small_class(size: u32) -> Option<(u32, u32)> {
 }
 
 /// The offset of each class's freed list in std's allocator metadata
-/// (`std.rt.alloc`'s `FREED`): class `c`'s is at `FREED + 4 * c`.
+/// (`std.rt.alloc`'s `freed_lists`, in address words): on Wasm32, the only
+/// target these inline paths serve ([`new_helper`]), class `c`'s is at
+/// `FREED + 4 * c`.
 const FREED: u32 = 640;
 
 /// Pop the class's freed list, else a free slot, or bump within the head
@@ -4559,7 +4561,9 @@ pub(crate) fn new_helper(m: &Module, fixed: Option<u32>, cyclic: bool) -> Helper
 /// [`CYCLIC`] takes part in collections; the descriptor written here has
 /// its collector bits clear, black and no frame (§23.28).
 fn new_object(m: &Module, fixed: Option<u32>, indexed: bool) -> Func {
-    let overhead = HEADER + if indexed { 4 } else { 0 };
+    // The candidate slot is an index, one address word (`std.rt.cycle`'s
+    // `slot`).
+    let overhead = HEADER + if indexed { m.ptr().bytes() } else { 0 };
     let small = fixed.and_then(|size| {
         if m.runtime.checked.is_some() {
             return None;
@@ -5155,7 +5159,7 @@ fn dispatch_glue(f: &mut Func, glues: &[Sym], block: u32, slot: u32) {
 /// Zero-sized elements consume no payload bytes.
 fn list_capacity_limit(elem: &Elem, m: &Module) -> Option<u32> {
     let slot = if m.threads && elem.cyclic && elem.counted.counts() {
-        4
+        m.ptr().bytes()
     } else {
         0
     };
@@ -5167,7 +5171,7 @@ fn list_buf(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:list_buf", vec![Val::I32], vec![m.ptr()]);
     let b = f.local(m.ptr());
     let slot = if m.threads && elem.cyclic && elem.counted.counts() {
-        4
+        m.ptr().bytes()
     } else {
         0
     };
