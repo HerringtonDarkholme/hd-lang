@@ -74,6 +74,7 @@ counters! {
     StageDeclined = "stage_declined",
     StageCopies = "stage_copies",
     StageCopiedBytes = "stage_copied_bytes",
+    StageParses = "stage_parses",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);

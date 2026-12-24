@@ -81,7 +81,7 @@ pub use run::{
 };
 pub use runtime::io::io_started;
 pub use session::{Ran, Stopper, WasmtimeSession};
-pub use stage::{Stage, StageTimes};
+pub use stage::{Stage, StageCall, StageTimes};
 pub use test_engine::{
     NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment, TestHostKind,
     TestModule, TestPoolConfig,

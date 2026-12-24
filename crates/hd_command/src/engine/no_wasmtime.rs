@@ -97,7 +97,7 @@ pub(crate) fn precompile_reusing(
 }
 
 pub(crate) fn stage_runner(
-    _stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
+    _stages: &[(crate::selfhost::Program, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     missing()
 }

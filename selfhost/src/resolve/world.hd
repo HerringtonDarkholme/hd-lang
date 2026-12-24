@@ -12,6 +12,7 @@ use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
+use pkg.syntax.file.File
 use pkg.types.wire.{Reader, reader}
 
 ## One module of a unit.
@@ -66,10 +67,21 @@ impl Session:
             self.declared_by[v[1]] = v[3]
         true
 
+## What the driver wants of a unit, the first line of the job it gives
+## (`UnitGoal`).
+@derive(Eq, Debug)
+pub enum Goal:
+    ## Its interface entry.
+    Entry
+    ## What its uses report, for an interface the run reused.
+    Uses
+
 ## The driver, asked while a unit is resolved in the compiler. A question
 ## is a bundle's `ask` word, and its answer the bundle's words after the
 ## key.
 pub trait Questions:
+    ## The file the driver calls `key`, parsed once a run.
+    fn file(&mut self, key: string) -> *File
     fn ask(&mut self, question: string, key: string) -> string
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
@@ -426,9 +438,34 @@ fn rest(line: string, k: usize) -> string:
         seen += 1
     line.slice(at, line.len())
 
+## The unit of the driver's job `bytes`, and what the driver wants of it.
+## The driver wrote the job, so only a bug makes it malformed.
+pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) -> (Goal, UnitIn):
+    let mut c = Cursor { bytes, at: 0 }
+    line := c.line()
+    goal := match line:
+        "goal entry" => Goal.Entry
+        "goal uses" => Goal.Uses
+        _ => panic("expected a goal, found '$line'")
+    match read_units(names, &mut c, .Some(live)):
+        .Ok(units) =>
+            let mut all = units
+            let .Some(unit) = all.pop() else:
+                panic("the driver's job holds no unit")
+            (goal, unit)
+        .Err(message) => panic(message)
+
 ## The units of one bundle, in build order.
 pub fn read_bundle(names: *mut Names, bytes: List[u8]) -> Result[List[UnitIn], string]:
-    let mut c = Cursor { bytes, at: 0 }
+    read_units(names, &mut Cursor { bytes, at: 0 }, .None)
+
+# The units the cursor reads. `live` holds the files they name, and
+# answers what they ask.
+fn read_units(
+    names: *mut Names,
+    c: &mut Cursor,
+    live: (*mut dyn Questions)?,
+) -> Result[List[UnitIn], string]:
     let mut units: List[UnitIn] = []
     while !c.done():
         line := c.line()
@@ -438,7 +475,7 @@ pub fn read_bundle(names: *mut Names, bytes: List[u8]) -> Result[List[UnitIn], s
         if w[0] != "unit" || w.len() < 2:
             return .Err("expected a unit line, found '$line'")
         let mut mods: List[ModIn] = []
-        let mut answers = Answers {}
+        let mut answers = Answers { live }
         while true:
             if c.done():
                 return .Err("unit ${w[1]}: no end line")
@@ -456,6 +493,18 @@ pub fn read_bundle(names: *mut Names, bytes: List[u8]) -> Result[List[UnitIn], s
                         path: v[1],
                         with_tests: v[2] == "1",
                         src: box(Src::new(file, source)),
+                        roots: UseRoots { pkg: "", base: "", floor: "" },
+                    },
+                )
+            else if v[0] == "file" && v.len() == 5:
+                let .Some(driver) = live else:
+                    return .Err("unit ${w[1]}: no driver holds the file of '$next'")
+                file := driver.file(v[3])
+                mods.push(
+                    ModIn {
+                        path: v[1],
+                        with_tests: v[2] == "1",
+                        src: box(Src::of(mods.len(), file.parse, file.text, v[4] == "1")),
                         roots: UseRoots { pkg: "", base: "", floor: "" },
                     },
                 )
