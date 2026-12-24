@@ -47,6 +47,10 @@ const ENGINE: (&str, &str) = (
     "--engine NAME",
     "run on the engine NAME; the default is HD_ENGINE, else the implementation's own",
 );
+const TARGET: (&str, &str) = (
+    "--target NAME",
+    "build for the Wasm target NAME, wasm32 or wasm64; the default is [build] target, else wasm32",
+);
 const FORMAT: (&str, &str) = (
     "--format FORMAT",
     "print diagnostics as text (the default) or as JSON lines",
@@ -61,13 +65,13 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "FILE",
         summary: "run FILE as a single-file program, which may use only std",
-        usage: "hd [--release] [--engine NAME] [--durable] [--profile[=FILE]] [--cap NAME=VALUE] [--time-limit DURATION] FILE [-- ARGS]",
+        usage: "hd [--release] [--engine NAME] [--target NAME] [--durable] [--profile[=FILE]] [--cap NAME=VALUE] [--time-limit DURATION] FILE [-- ARGS]",
         about: &[
             "Run FILE as a single-file program. Outside a package it may use only std;",
             "words after -- are the program's arguments.",
         ],
         flags: &[
-            RELEASE, ENGINE, DURABLE, SAMPLING, CAP, TIME_LIMIT, FORMAT, JOBS,
+            RELEASE, ENGINE, TARGET, DURABLE, SAMPLING, CAP, TIME_LIMIT, FORMAT, JOBS,
         ],
     },
     Command {
@@ -105,7 +109,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "build",
         summary: "build the package's executables, or the module of one FILE in the package",
-        usage: "hd build [--release] [--engine NAME] [--format wasm] [-p NAME] [FILE]",
+        usage: "hd build [--release] [--engine NAME] [--target NAME] [--format wasm] [-p NAME] [FILE]",
         about: &[
             "Build each executable NAME of the package to build/debug/NAME.wasm, or to",
             "build/release/ with --release. With FILE, a file of the package, build its module",
@@ -117,6 +121,7 @@ const COMMANDS: &[Command] = &[
         flags: &[
             RELEASE,
             ENGINE,
+            TARGET,
             PACKAGE,
             FORMAT,
             JOBS,
@@ -129,7 +134,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "run",
         summary: "run the package's executable, or the executable or task named NAME",
-        usage: "hd run [--release] [--engine NAME] [--durable] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]",
+        usage: "hd run [--release] [--engine NAME] [--target NAME] [--durable] [--profile[=FILE]] [-p NAME] [--cap NAME=VALUE] [NAME] [-- ARGS]",
         about: &[
             "Run the package's executable, or the executable or task named NAME.",
             "",
@@ -138,7 +143,7 @@ const COMMANDS: &[Command] = &[
             "one [[executable]] table of hd.toml. Words after -- are the program's arguments.",
         ],
         flags: &[
-            RELEASE, ENGINE, DURABLE, SAMPLING, PACKAGE, CAP, TIME_LIMIT, FORMAT, JOBS,
+            RELEASE, ENGINE, TARGET, DURABLE, SAMPLING, PACKAGE, CAP, TIME_LIMIT, FORMAT, JOBS,
         ],
     },
     Command {
@@ -168,7 +173,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "test",
         summary: "run the test cases of the package, or of FILE",
-        usage: "hd test [--release] [--engine NAME] [-p NAME] [--filter PATTERN] [--seed N] [--shrink-fresh] [--durable] [--affected] [--update] [FILE]",
+        usage: "hd test [--release] [--engine NAME] [--target NAME] [-p NAME] [--filter PATTERN] [--seed N] [--shrink-fresh] [--durable] [--affected] [--update] [FILE]",
         about: &[
             "Run the test cases of the package, or of FILE's module. Test builds are",
             "always checked; --release only selects the optimizing pipeline.",
@@ -176,6 +181,7 @@ const COMMANDS: &[Command] = &[
         flags: &[
             TEST_RELEASE,
             ENGINE,
+            TARGET,
             PACKAGE,
             (
                 "--filter PATTERN",
@@ -204,12 +210,13 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "check",
         summary: "type-check the package, or FILE, without running it",
-        usage: "hd check [-p NAME] [--tests | --all] [--fix] [--max-errors N] [--summary] [FILE]",
+        usage: "hd check [--target NAME] [-p NAME] [--tests | --all] [--fix] [--max-errors N] [--summary] [FILE]",
         about: &[
             "Check the package's library and executables, or FILE's module and the modules",
             "it uses, without building or running anything.",
         ],
         flags: &[
+            TARGET,
             PACKAGE,
             (
                 "--tests",
@@ -365,7 +372,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "install",
         summary: "install a package's executables as commands on PATH",
-        usage: "hd install [--root DIR] [--engine NAME] [--format wasm] [--deny CAP]... SOURCE | hd install [--root DIR] --list",
+        usage: "hd install [--root DIR] [--engine NAME] [--target NAME] [--format wasm] [--deny CAP]... SOURCE | hd install [--root DIR] --list",
         about: &[
             "Build each executable for release and install a launcher using hd from PATH.",
             "Wasmtime uses .cwasm; Node or --format wasm uses portable .wasm.",
@@ -374,6 +381,7 @@ const COMMANDS: &[Command] = &[
         ],
         flags: &[
             ENGINE,
+            TARGET,
             (
                 "--format wasm",
                 "install portable Wasm instead of a native artifact",

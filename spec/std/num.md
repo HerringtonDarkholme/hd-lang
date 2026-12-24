@@ -443,6 +443,7 @@ pub enum ParseNumberError:
 11. r[std-num.parse.unsigned-type-grammar] Unsigned integer types read the same grammar without the `-`: an optional `+`, then one or more digits. Every other rule above holds for them, with the result type's range.
 12. r[std-num.parse.unsigned.minus] A `-` at the start of the text is an invalid digit, so `"-1"`, `"-0"`, and `"-"` give `.Err(ParseNumberError.InvalidDigit(0))`.
 13. r[std-num.parse.usize-type-range] `usize` parsing uses the target width by [`types.usize.width`](../lang/04-type-system.md#r-types.usize.width); on Wasm32 its range matches `u32`.
+14. r[std-num.parse.usize-type-range.wasm64] On Wasm64 `usize` parsing has the range of `u64`, by [`types.usize.width.wasm64`](../lang/04-type-system.md#r-types.usize.width.wasm64).
 
 | Text | `text.parse::[i32]()` gives |
 | --- | --- |

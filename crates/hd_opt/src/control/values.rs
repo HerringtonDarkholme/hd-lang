@@ -10,7 +10,7 @@ use hd_tir::ir::{Body, Coercion, NONE, Nest, Phase, Ref, Tag, Topology, u32_of};
 mod contexts;
 use hd_types::Ty;
 
-pub(super) fn run(b: &mut Body) -> Result<bool, String> {
+pub(super) fn run(b: &mut Body, t: hd_base::WasmTarget) -> Result<bool, String> {
     if b.phase != Phase::Checked
         || !b.exit_drops.is_empty()
         || !b.storage.is_empty()
@@ -44,7 +44,7 @@ pub(super) fn run(b: &mut Body) -> Result<bool, String> {
         return Ok(false);
     }
     // One SCCP lattice; no per-edge value query or second constant analysis.
-    let known = hd_mono::defaults::known_values(b);
+    let known = hd_mono::defaults::known_values(b, t);
     let value = |w: u32| {
         if w == NONE {
             None
@@ -536,7 +536,7 @@ mod tests {
         let root = b.close_block(root, Some(result), Ty::I32, at);
         let mut body = b.finish(root, &[]).expect("single literal exit");
         let tags = body.tags.clone();
-        assert!(!run(&mut body).unwrap());
+        assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         assert_eq!(body.tags, tags);
     }
 
@@ -547,7 +547,7 @@ mod tests {
             .filter(|&i| body.tags[i] == Tag::Call)
             .map(|i| (i, body.data[i]))
             .collect();
-        assert!(run(&mut body).unwrap());
+        assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         assert_eq!(body.ty[decision as usize], Ty::I32);
         assert!(!body.tags.contains(&Tag::Break));
         assert!(body.label_inst.is_empty());
@@ -564,7 +564,7 @@ mod tests {
             .collect();
         constants.sort_stable_by_key(|x| x.1);
         assert_eq!(constants, vec![(Ty::I32, 9), (Ty::I32, u64::MAX - 6)]);
-        assert!(!run(&mut body).unwrap());
+        assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
     }
 
     #[test]
@@ -579,7 +579,7 @@ mod tests {
             let tags = body.tags.clone();
             let data = body.data.clone();
             let labels = body.label_inst.clone();
-            assert!(!run(&mut body).unwrap());
+            assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             assert_eq!(body.tags, tags);
             assert_eq!(body.data, data);
             assert_eq!(body.label_inst, labels);
@@ -597,7 +597,7 @@ mod tests {
                 .filter(|(_, t)| **t == Tag::Call)
                 .map(|(i, _)| body.data[i])
                 .collect();
-            assert!(run(&mut body).unwrap());
+            assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             assert!(!body.tags.contains(&Tag::Break));
             let after: Vec<_> = body
                 .tags
@@ -611,7 +611,7 @@ mod tests {
                 "selected calls are neither copied nor removed"
             );
             assert!(body.label_inst.is_empty());
-            assert!(!run(&mut body).unwrap());
+            assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         }
     }
 
@@ -621,7 +621,7 @@ mod tests {
         for depth in [100, 1000] {
             let (mut body, _) = diamond(depth, Case::Closed);
             super::super::WORK.with(|w| w.set(0));
-            assert!(run(&mut body).unwrap());
+            assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             let work = super::super::WORK.with(std::cell::Cell::get);
             assert!(work < 64 * body.len());
             if let Some(old) = previous {
@@ -730,7 +730,7 @@ mod wide_tests {
             let mut body = wide(width);
             let count = body.len();
             super::super::WORK.with(|w| w.set(0));
-            assert!(run(&mut body).unwrap());
+            assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             let work = super::super::WORK.with(std::cell::Cell::get);
             assert!(work < 64 * count);
             if let Some(old) = previous {
@@ -749,7 +749,7 @@ mod wide_tests {
             let mut body = wide_case(width, true, false);
             let n = body.len();
             super::super::WORK.with(|w| w.set(0));
-            assert!(run(&mut body).unwrap());
+            assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             let work = super::super::WORK.with(std::cell::Cell::get);
             assert!(work < 64 * n);
             if let Some(old) = previous {
@@ -762,7 +762,7 @@ mod wide_tests {
         let mut body = wide_case(100, true, true);
         let tags = body.tags.clone();
         let data = body.data.clone();
-        assert!(!run(&mut body).unwrap());
+        assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         assert_eq!(body.tags, tags);
         assert_eq!(body.data, data, "an effectful continuation is not threaded");
     }
@@ -812,7 +812,7 @@ mod type_tests {
             let root = b.close_block(root, Some(result), ty, at);
             let mut body = b.finish(root, &[]).expect("typed constant exits");
             let constants = body.consts.clone();
-            assert!(run(&mut body).unwrap());
+            assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             assert_eq!(
                 body.consts, constants,
                 "existing literal entries are reused"
@@ -870,7 +870,7 @@ mod variant_tests {
         let root = b.close_block(root, Some(result), ty, at);
         let mut body = b.finish(root, &[]).expect("enum return tree");
         let before: Vec<_> = values.iter().map(|&i| (i, body.data[i as usize])).collect();
-        assert!(run(&mut body).unwrap());
+        assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         for (i, data) in before {
             assert_eq!(body.tags[i as usize], Tag::NewVariant);
             assert_eq!(body.data[i as usize], data);
@@ -979,7 +979,7 @@ mod landing_tests {
             let mut body = landing(depth, false);
             let n = body.len();
             super::super::WORK.with(|w| w.set(0));
-            assert!(run(&mut body).unwrap());
+            assert!(run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
             let work = super::super::WORK.with(std::cell::Cell::get);
             assert!(work < 64 * n);
             if let Some(old) = previous {
@@ -993,7 +993,7 @@ mod landing_tests {
         let mut body = landing(3, true);
         let tags = body.tags.clone();
         let data = body.data.clone();
-        assert!(!run(&mut body).unwrap());
+        assert!(!run(&mut body, hd_base::WasmTarget::Wasm32).unwrap());
         assert_eq!(body.tags, tags);
         assert_eq!(body.data, data);
     }

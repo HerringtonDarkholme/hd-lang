@@ -1,8 +1,0 @@
-# A ported syntax stage with a bug (#3389): it answers every file with
-# bytes that are no stage frame, so the driver's decode refuses them and
-# the run stops with an internal error at stage Parse.
-use std.io.{IoError, Write, stdout}
-
-pub fn main!() -> Result[void, IoError] $ Console:
-    # "hdsf" with no version or table: shorter than a frame's header.
-    stdout().write!([104, 100, 115, 102])

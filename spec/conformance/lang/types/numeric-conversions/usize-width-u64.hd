@@ -1,0 +1,9 @@
+# test: on Wasm64 usize is as wide as u64: it holds u64's maximum, and one more overflows
+# fixture-target: wasm64
+# Spec 04 Numeric Conversions: types.num.usize-width.wasm64.
+fn next(value: usize) -> usize:
+    value + 1 # panic: integer-overflow
+
+tests:
+    it("u64's maximum is usize's maximum"):
+        _ := next(usize(u64(18446744073709551615)))

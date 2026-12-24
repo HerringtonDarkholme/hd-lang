@@ -22,7 +22,7 @@ use wasm_encoder::BlockType;
 use super::Em;
 use super::value::{Dst, Src};
 use crate::layout::{Mem, Part, env_mem, mem as mem_of, strip_newtype};
-use crate::module::{Sym, Val};
+use crate::module::Sym;
 
 /// The defining `Closure` of sub-body `sub`, not an instantiation of a
 /// generic local function, at type arguments `args`: the instruction,
@@ -263,7 +263,7 @@ impl Em<'_, '_, '_> {
         if base != NONE {
             return Some(base);
         }
-        let base = self.f.local(Val::I32);
+        let base = self.f.local(self.f.ptr());
         self.frame = Some((base, size));
         Some(base)
     }
@@ -281,6 +281,7 @@ impl Em<'_, '_, '_> {
         // the slot's own end finds it cleared. Its whole flag guards this
         // in TIR (`hd_tir::own::elaborate`).
         self.f.get(c);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         if !matches!(self.kind(t), crate::layout::Kind::Value) || self.cell_layout(t).is_none() {
             let ls = self.f.load_locals(c, &m.leaves);
@@ -346,7 +347,7 @@ impl Em<'_, '_, '_> {
     /// A new cell of kind `kind` for local `l`, in a fresh local: a heap
     /// cell, its frame slot, or its static data. Its payload is unwritten.
     fn make_cell(&mut self, l: LocalId, kind: Storage) -> StageResult<u32> {
-        let at = self.f.local(Val::I32);
+        let at = self.f.local(self.f.ptr());
         if kind == Storage::Slot
             && let Some(&off) = self.slots.get(&l.idx())
             && let Some(base) = self.frame_base()
@@ -356,8 +357,7 @@ impl Em<'_, '_, '_> {
                 self.slot_header(base, off);
             }
             self.f.get(base);
-            self.f.u32(off);
-            self.f.op(I::I32Add);
+            self.f.addr_add(off);
             self.f.set(at);
             return Ok(at);
         }
@@ -743,10 +743,9 @@ impl Em<'_, '_, '_> {
             u64::from(off),
             3,
         )));
-        let at = self.f.local(Val::I32);
+        let at = self.f.local(self.f.ptr());
         self.f.get(base);
-        self.f.u32(off + crate::module::HEADER);
-        self.f.op(I::I32Add);
+        self.f.addr_add(off + crate::module::HEADER);
         self.f.set(at);
         Ok(at)
     }
@@ -885,10 +884,10 @@ impl Em<'_, '_, '_> {
     /// loses its release glue, so its last release frees its block alone,
     /// whoever holds it then. One load and one store.
     pub(super) fn give_up_captures(&mut self, env: u32) {
-        let desc = self.f.local(Val::I32);
+        let desc = self.f.local(self.f.ptr());
         self.f.get(env);
-        self.f.u32(4);
-        self.f.op(I::I32Sub);
+        self.f.addr_const(4);
+        self.f.addr(I::I32Sub);
         self.f.op(I::LocalTee(desc));
         self.f.get(desc);
         self.f
@@ -914,7 +913,7 @@ impl Em<'_, '_, '_> {
         else {
             unreachable!("checking calls only a function value");
         };
-        let mut ps = vec![Val::I32];
+        let mut ps = vec![self.f.ptr()];
         let mut tys = Vec::new();
         for p in self.pool().list_items(params).to_vec() {
             let t = p;
@@ -946,10 +945,9 @@ impl Em<'_, '_, '_> {
                         "a body with a frame area has no frame",
                     ));
                 };
-                let env = self.f.local(Val::I32);
+                let env = self.f.local(self.f.ptr());
                 self.f.get(base);
-                self.f.u32(off + crate::module::HEADER);
-                self.f.op(I::I32Add);
+                self.f.addr_add(off + crate::module::HEADER);
                 self.f.set(env);
                 // The code reads the captures alone: its table slot, the
                 // image's first leaf, stays unwritten.
@@ -968,7 +966,7 @@ impl Em<'_, '_, '_> {
             Some(repr) => {
                 let (m, _) = self.closure_env(repr)?;
                 let size = (crate::module::HEADER + m.size).next_multiple_of(8);
-                let base = self.f.local(Val::I32);
+                let base = self.f.local(self.f.ptr());
                 let (enter, _) = crate::wide::frame_enter(&mut self.f, base, size);
                 for ins in enter {
                     self.f.push(ins);
@@ -978,10 +976,9 @@ impl Em<'_, '_, '_> {
                 self.f.op(I::I64Const(0));
                 self.f
                     .op(I::I64Store(crate::module::mem(crate::module::HEAP, 0, 3)));
-                let env = self.f.local(Val::I32);
+                let env = self.f.local(self.f.ptr());
                 self.f.get(base);
-                self.f.u32(crate::module::HEADER);
-                self.f.op(I::I32Add);
+                self.f.addr_add(crate::module::HEADER);
                 self.f.set(env);
                 self.store_src(crate::module::HEAP, env, 0, &m.leaves, &Src::Ref(callee))?;
                 self.f.get(env);
@@ -996,7 +993,7 @@ impl Em<'_, '_, '_> {
         // noncopy values retain their ownership transfer.
         self.push_args(i, args, Some(&tys), None, None)?;
         let c = self.push_fn_ctx(i, ft)?;
-        ps.push(Val::I32);
+        ps.push(self.f.ptr());
         let results = self.vals(self.ty(i))?;
         if let Some(&Target::KnownClosure(key)) = self.calls.get(&i) {
             self.f.call(Sym::Inst(key));
@@ -1012,8 +1009,7 @@ impl Em<'_, '_, '_> {
         if let Some((base, size, _)) = frame.filter(|f| f.0 != NONE) {
             let top = self.f.intern_global(crate::module::Global::Stack);
             self.f.get(base);
-            self.f.u32(size);
-            self.f.op(I::I32Add);
+            self.f.addr_add(size);
             self.f.push(crate::module::Ins::GlobalSet(top));
         }
         let ty = match self.pool().get(strip_newtype(self.pool(), self.env(), sig)) {

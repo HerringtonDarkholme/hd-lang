@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use hd_base::{AppendVec, DefId, HashMap, HashSet, InferVar, PathId};
+use hd_base::{AppendVec, DefId, HashMap, HashSet, InferVar, PathId, WasmTarget};
 
 /// A type: an `InternPool` index. Bit 31 set: a body-local index (§3.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -828,6 +828,9 @@ pub struct InternPool {
     append: Mutex<()>,
     shards: Box<[Shard]>,
     uid: u64,
+    /// The build's Wasm target: the width of `usize` and of an address
+    /// (`types.usize.targets`), as rustc's `TyCtxt::data_layout`.
+    target: WasmTarget,
 }
 
 impl Default for InternPool {
@@ -837,6 +840,7 @@ impl Default for InternPool {
             append: Mutex::new(()),
             shards: (0..SHARDS).map(|_| Shard::default()).collect(),
             uid: NEXT_POOL.fetch_add(1, Ordering::Relaxed),
+            target: WasmTarget::Wasm32,
         };
         // Pre-seeding (§3.3 item 5): primitives first, so `Ty::I32` etc. are constants.
         for prim in Prim::ALL {
@@ -955,6 +959,18 @@ impl<'a> Types<'a> {
         }
     }
 
+    /// The build's Wasm target ([`InternPool::target`]).
+    #[must_use]
+    pub fn target(self) -> WasmTarget {
+        self.global.target
+    }
+
+    /// The bits of a `usize` on the build's target ([`InternPool::usize_bits`]).
+    #[must_use]
+    pub fn usize_bits(self) -> u8 {
+        self.global.target.ptr_bits()
+    }
+
     /// The columns and row of an index.
     fn at(self, id: u32) -> (&'a Cols, u32) {
         if id & LOCAL == 0 {
@@ -1032,6 +1048,28 @@ impl InternPool {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A pool for a build of `target`: every type it holds is sized for
+    /// that target's `usize` and addresses.
+    #[must_use]
+    pub fn for_target(target: WasmTarget) -> Self {
+        Self {
+            target,
+            ..Self::default()
+        }
+    }
+
+    /// The build's Wasm target.
+    #[must_use]
+    pub fn target(&self) -> WasmTarget {
+        self.target
+    }
+
+    /// The bits of a `usize` on the build's target: 32 or 64.
+    #[must_use]
+    pub fn usize_bits(&self) -> u8 {
+        self.target.ptr_bits()
     }
 
     /// Interns `tag` with an inline `data` word or with the record `head`

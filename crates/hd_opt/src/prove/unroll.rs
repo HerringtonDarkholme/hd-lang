@@ -14,6 +14,8 @@ use hd_types::{Prim, Ty};
 pub struct Index<'a> {
     body: &'a Body,
     facts: BodyFacts,
+    /// The build's Wasm target, whose width a `usize` literal has.
+    target: hd_base::WasmTarget,
 }
 
 /// Iteration ordinals and the actual reads to substitute when copying.
@@ -33,12 +35,16 @@ pub struct Trip {
 }
 
 impl<'a> Index<'a> {
-    pub fn new(body: &'a Body) -> Self {
+    pub fn new(body: &'a Body, target: hd_base::WasmTarget) -> Self {
         let facts = BodyFacts::new(body);
         // Eagerly share this once, rather than build it at the first query
         // and accidentally charge a per-loop certificate for a body census.
         facts.counters(body);
-        Self { body, facts }
+        Self {
+            body,
+            facts,
+            target,
+        }
     }
 
     pub fn into_parts(self) -> (Topology, Nest) {
@@ -269,8 +275,12 @@ impl<'a> Index<'a> {
         let (current, bound, descending) = match (PrimOp::from_u32(b.data[at][0])?, !exits) {
             (PrimOp::Lt, true) | (PrimOp::Ge, false) => (a, z, false),
             (PrimOp::Gt, true) | (PrimOp::Le, false) => (z, a, false),
-            (PrimOp::Eq, false) | (PrimOp::Ne, true) if literal(b, z) == Some(0) => (a, z, true),
-            (PrimOp::Eq, false) | (PrimOp::Ne, true) if literal(b, a) == Some(0) => (z, a, true),
+            (PrimOp::Eq, false) | (PrimOp::Ne, true) if literal(b, z, self.target) == Some(0) => {
+                (a, z, true)
+            }
+            (PrimOp::Eq, false) | (PrimOp::Ne, true) if literal(b, a, self.target) == Some(0) => {
+                (z, a, true)
+            }
             _ => return None,
         };
         if b.value_ty(current) != Some(Ty::prim(Prim::Usize)) {
@@ -278,7 +288,7 @@ impl<'a> Index<'a> {
         }
         let step = if descending { PrimOp::Sub } else { PrimOp::Add };
         let ind = self.facts.recurrence(b, l, guard, [current, bound], step)?;
-        if !descending && literal(b, ind.initial) != Some(0) {
+        if !descending && literal(b, ind.initial, self.target) != Some(0) {
             return None;
         }
         if let Some(route) = &route
@@ -290,8 +300,12 @@ impl<'a> Index<'a> {
             return None;
         }
         let counters = self.facts.counters(b);
-        let trips =
-            u32::try_from(literal(b, if descending { ind.initial } else { ind.len })?).ok()?;
+        let trips = u32::try_from(literal(
+            b,
+            if descending { ind.initial } else { ind.len },
+            self.target,
+        )?)
+        .ok()?;
         let arms = b.record(b.data[ind.test as usize][1]);
         let exit = arms.get(usize::from(ind.outcome)).copied().unwrap_or(NONE);
         if b.data[b.data[l as usize][0] as usize][1] != NONE {
@@ -388,12 +402,12 @@ fn row(value: u32, len: usize) -> Option<usize> {
         .map(|r| r.0 as usize)
         .filter(|&i| i < len)
 }
-fn literal(b: &Body, value: u32) -> Option<u64> {
+fn literal(b: &Body, value: u32, target: hd_base::WasmTarget) -> Option<u64> {
     if value == NONE || value & Ref::CONST_BIT == 0 {
         return None;
     }
     let &(ty, bits) = b.consts.get((value & !Ref::CONST_BIT) as usize)?;
-    (ty == Ty::prim(Prim::Usize)).then_some(bits & u64::from(u32::MAX))
+    (ty == Ty::prim(Prim::Usize)).then_some(bits & target.usize_max())
 }
 
 #[cfg(test)]
@@ -499,7 +513,7 @@ mod tests {
     #[test]
     fn indexed_trip_queries_do_not_rebuild_body_facts() {
         let (b, l, _, _) = body(PrimOp::Lt, false, 9, false);
-        let index = Index::new(&b);
+        let index = Index::new(&b, hd_base::WasmTarget::Wasm32);
         let mut measurements = Vec::new();
         for width in [100, 1000] {
             let ((), work) = super::super::count_scans(|| {
@@ -523,7 +537,9 @@ mod tests {
         ] {
             for count in [0, 1, 19, u64::from(u32::MAX)] {
                 let (b, l, before, after) = body(op, exits, count, false);
-                let trip = Index::new(&b).exact(l).expect("exact induction");
+                let trip = Index::new(&b, hd_base::WasmTarget::Wasm32)
+                    .exact(l)
+                    .expect("exact induction");
                 assert_eq!(u64::from(trip.trips), count);
                 assert_eq!(trip.descending, matches!(op, PrimOp::Eq | PrimOp::Ne));
                 assert!(trip.reads.contains(&(before, 0)));
@@ -536,7 +552,11 @@ mod tests {
             (PrimOp::Lt, false, true),
         ] {
             let (b, l, _, _) = body(op, exits, 3, captured);
-            assert!(Index::new(&b).exact(l).is_none());
+            assert!(
+                Index::new(&b, hd_base::WasmTarget::Wasm32)
+                    .exact(l)
+                    .is_none()
+            );
         }
     }
 
@@ -555,7 +575,11 @@ mod tests {
                 pair[1] = pair[0];
             }
             b.data[i][1] = b.push_record(&pair);
-            assert!(Index::new(&b).exact(l).is_none());
+            assert!(
+                Index::new(&b, hd_base::WasmTarget::Wasm32)
+                    .exact(l)
+                    .is_none()
+            );
         }
     }
 
@@ -563,7 +587,8 @@ mod tests {
     fn alias_chains_are_linear_and_do_not_limit_the_count() {
         for depth in [100, 1000] {
             let (b, l, ..) = fixture(PrimOp::Lt, false, 4, false, depth, false, None);
-            let (index, work) = super::super::count_scans(|| Index::new(&b));
+            let (index, work) =
+                super::super::count_scans(|| Index::new(&b, hd_base::WasmTarget::Wasm32));
             assert!(work <= 24 * b.len() as u64, "{work}");
             assert_eq!(index.exact(l).unwrap().trips, 4);
         }
@@ -572,13 +597,22 @@ mod tests {
     fn literal_outer_condition_controls_which_exit_counts() {
         for bit in [true, false] {
             let (b, l, ..) = fixture(PrimOp::Ge, true, 1, false, 0, false, Some(bit));
-            assert_eq!(Index::new(&b).exact(l).map(|t| t.trips), bit.then_some(1));
+            assert_eq!(
+                Index::new(&b, hd_base::WasmTarget::Wasm32)
+                    .exact(l)
+                    .map(|t| t.trips),
+                bit.then_some(1)
+            );
         }
     }
     #[test]
     fn conditional_step_is_not_a_counted_loop() {
         let (b, l, ..) = fixture(PrimOp::Lt, false, 4, false, 0, true, None);
-        assert!(Index::new(&b).exact(l).is_none());
+        assert!(
+            Index::new(&b, hd_base::WasmTarget::Wasm32)
+                .exact(l)
+                .is_none()
+        );
     }
     fn fields(
         width: usize,
@@ -654,7 +688,7 @@ mod tests {
     #[test]
     fn scalar_fields_share_the_place_proof_and_preserve_read_phase() {
         let (b, loops, _) = fields(3, 12, false, false, false);
-        let index = Index::new(&b);
+        let index = Index::new(&b, hd_base::WasmTarget::Wasm32);
         for (lp, before, after) in loops {
             let trip = index.exact(lp).expect("field induction");
             assert_eq!(trip.trips, 19);
@@ -663,16 +697,30 @@ mod tests {
         }
         for (escape, snapshot) in [(true, false), (false, true)] {
             let (b, loops, _) = fields(1, 0, escape, snapshot, false);
-            assert!(Index::new(&b).exact(loops[0].0).is_none());
+            assert!(
+                Index::new(&b, hd_base::WasmTarget::Wasm32)
+                    .exact(loops[0].0)
+                    .is_none()
+            );
         }
     }
 
     #[test]
     fn folded_handle_length_reaches_literal_through_shared_aliases() {
         let (b, loops, _) = fields(1, 100, false, false, false);
-        assert_eq!(Index::new(&b).exact(loops[0].0).unwrap().trips, 19);
+        assert_eq!(
+            Index::new(&b, hd_base::WasmTarget::Wasm32)
+                .exact(loops[0].0)
+                .unwrap()
+                .trips,
+            19
+        );
         let (b, loops, _) = fields(1, 100, false, false, true);
-        assert!(Index::new(&b).exact(loops[0].0).is_none());
+        assert!(
+            Index::new(&b, hd_base::WasmTarget::Wasm32)
+                .exact(loops[0].0)
+                .is_none()
+        );
     }
 
     #[test]
@@ -681,7 +729,7 @@ mod tests {
         for n in [100, 1000] {
             let (b, loops, _) = fields(n, n, false, false, false);
             let ((), work) = super::super::count_scans(|| {
-                let index = Index::new(&b);
+                let index = Index::new(&b, hd_base::WasmTarget::Wasm32);
                 for &(lp, _, _) in &loops {
                     assert_eq!(index.exact(lp).unwrap().trips, 19);
                 }
@@ -812,8 +860,14 @@ mod tests {
     fn routed_constructor_exit_proves_trip_and_retains_continuation_effects() {
         for direction in [RouteChange::Good, RouteChange::Countdown] {
             let (mut b, lp) = routed_fixture(4, direction);
-            assert_eq!(Index::new(&b).exact(lp).expect("routed exit").trips, 1);
-            assert!(crate::unroll::run(&mut b).expect("copy route"));
+            assert_eq!(
+                Index::new(&b, hd_base::WasmTarget::Wasm32)
+                    .exact(lp)
+                    .expect("routed exit")
+                    .trips,
+                1
+            );
+            assert!(crate::unroll::run(&mut b, hd_base::WasmTarget::Wasm32).expect("copy route"));
             assert!(!b.tags.contains(&Tag::Loop));
             let effects = (0..b.len())
                 .filter(|&i| {
@@ -842,7 +896,11 @@ mod tests {
             RouteChange::Snapshot,
         ] {
             let (b, lp) = routed_fixture(3, change);
-            assert!(Index::new(&b).exact(lp).is_none());
+            assert!(
+                Index::new(&b, hd_base::WasmTarget::Wasm32)
+                    .exact(lp)
+                    .is_none()
+            );
         }
     }
 
@@ -852,7 +910,7 @@ mod tests {
         for depth in [100, 1000] {
             let (b, lp) = routed_fixture(depth, RouteChange::Good);
             let ((), work) = super::super::count_scans(|| {
-                let index = Index::new(&b);
+                let index = Index::new(&b, hd_base::WasmTarget::Wasm32);
                 assert_eq!(index.exact(lp).expect("deep route").trips, 1);
             });
             assert!(work > 0 && work <= 128 * b.len() as u64, "{depth}: {work}");

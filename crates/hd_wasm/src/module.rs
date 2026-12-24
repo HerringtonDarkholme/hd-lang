@@ -933,40 +933,42 @@ pub enum Global {
 }
 
 impl Global {
-    const fn val(&self) -> Val {
+    /// The global's value class on `target`: an address global's is the
+    /// address class ([`Val::pointer`]), a counter's or a flag's `i32`.
+    pub(crate) const fn val(&self, target: hd_base::WasmTarget) -> Val {
         match self {
+            Global::HeapFloor
+            | Global::HeapTop
+            | Global::HeapEnd
+            | Global::Stack
+            | Global::StackLimit
+            | Global::SessionData
+            | Global::Binding(_)
+            | Global::IdleHook
+            | Global::Root
+            | Global::WakeTab
+            | Global::NodeTab
+            | Global::BlockingWakes
+            | Global::Waker
+            | Global::ReleaseHead
+            | Global::LoanResult
+            | Global::StepRoots => Val::pointer(target),
             Global::Forbid
             | Global::HashSeedReady
             | Global::PathDialect
             | Global::HeldLocks
-            | Global::StepRoots
-            | Global::HeapFloor
-            | Global::HeapTop
-            | Global::HeapEnd
             | Global::Aband
             | Global::AbSeen
             | Global::Rewake
-            | Global::IdleHook
-            | Global::Root
             | Global::Owner
-            | Global::WakeTab
             | Global::WakeCap
-            | Global::BlockingWakes
-            | Global::NodeTab
             | Global::NodeCap
             | Global::NodeLen
             | Global::NodeFree
-            | Global::Waker
             | Global::WakeBit
             | Global::AllPolls
-            | Global::LoanResult
-            | Global::ReleaseHead
             | Global::Releasing
-            | Global::Tracing
-            | Global::Stack
-            | Global::StackLimit
-            | Global::SessionData
-            | Global::Binding(_) => Val::I32,
+            | Global::Tracing => Val::I32,
             Global::HashSeed | Global::MapSeedCounter => Val::I64,
             Global::Storage(_, _, v) => *v,
         }
@@ -1132,6 +1134,9 @@ type Leaf = (Vec<Ins>, Vec<DataAddr>, Option<BTreeSet<DataAddr>>);
 #[derive(Clone, Debug, Default)]
 pub struct Func {
     pub symbols: Symbols,
+    /// The module's Wasm target, which [`Func::ptr`] and the address
+    /// instructions ([`Func::addr`]) read.
+    pub target: hd_base::WasmTarget,
     pub labels: Vec<Vec<u32>>,
     callees: Vec<Edge>,
     pub name: String,
@@ -1494,7 +1499,7 @@ impl Func {
     pub fn static_addr(&mut self, at: DataAddr) {
         self.mark_static(at);
         if at.data == DataId::ABS {
-            self.u32(at.offset);
+            self.addr_const(u64::from(at.offset));
         } else {
             self.push(Ins::Static(at));
         }
@@ -1650,8 +1655,8 @@ impl Func {
         // a cold call ([`Func::cold_helper`]), so an engine copies none of
         // it into a hot caller.
         match h {
-            Helper::PanicStr => self.cold_helper(h, vec![Val::I32; 2], vec![]),
-            Helper::PanicWith => self.cold_helper(h, vec![Val::I32; 4], vec![]),
+            Helper::PanicStr => self.cold_helper(h, vec![self.ptr(); 2], vec![]),
+            Helper::PanicWith => self.cold_helper(h, vec![self.ptr(); 4], vec![]),
             Helper::RetainKnown => self.count(true, (Of::Known, 1), Sym::Helper(h)),
             Helper::ReleaseRef => self.count(false, (Of::Address, 1), Sym::Helper(h)),
             Helper::ReleaseKnown => self.count(false, (Of::Known, 1), Sym::Helper(h)),
@@ -1678,6 +1683,145 @@ impl Func {
 
     pub fn i32(&mut self, v: i32) {
         self.op(Instruction::I32Const(v));
+    }
+
+    /// The class of an address on this function's target
+    /// ([`Val::pointer`]): the type of an address local or parameter.
+    #[must_use]
+    pub fn ptr(&self) -> Val {
+        Val::pointer(self.target)
+    }
+
+    /// An address instruction: `ins`, written as its `i32` form, on the
+    /// target's address class ([`addr_op`]). On Wasm32 it is `ins`.
+    pub fn addr(&mut self, ins: Instruction) {
+        self.op(addr_op(self.target, ins));
+    }
+
+    /// An address or a size in bytes: `v` as an immediate of the
+    /// address class, at the target's width. On Wasm32 it is the low 32
+    /// bits: an address or a size there fits them, as memory32 indexes
+    /// with an `i32`.
+    pub fn addr_const(&mut self, v: u64) {
+        match self.target {
+            hd_base::WasmTarget::Wasm32 => {
+                self.op(Instruction::I32Const(crate::emit::low_u32(v).cast_signed()));
+            }
+            hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(v.cast_signed())),
+        }
+    }
+
+    /// The length of a static literal, `len` bytes, as an address-class
+    /// immediate ([`Func::addr_const`]).
+    pub fn addr_len(&mut self, len: usize) {
+        self.addr_const(len as u64);
+    }
+
+    /// The address class's all-ones value: `memory.grow`'s failure.
+    pub fn addr_all_ones(&mut self) {
+        self.addr_signed(-1);
+    }
+
+    /// `v` sign-extended to the address class: a mask such as `-8`
+    /// clears the low bits of a 64-bit address as of a 32-bit one.
+    pub fn addr_signed(&mut self, v: i32) {
+        match self.target {
+            hd_base::WasmTarget::Wasm32 => self.op(Instruction::I32Const(v)),
+            hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(i64::from(v))),
+        }
+    }
+
+    /// The value class of local `l`, a parameter or a local.
+    #[must_use]
+    pub fn local_val(&self, l: u32) -> Val {
+        let l = l as usize;
+        self.params
+            .get(l)
+            .copied()
+            .unwrap_or_else(|| self.locals[l - self.params.len()])
+    }
+
+    /// `bits` as a constant of class `v`, an integer class: an `i32`'s
+    /// low 32 bits.
+    pub fn int_const(&mut self, v: Val, bits: u64) {
+        if v == Val::I64 {
+            self.op(Instruction::I64Const(bits.cast_signed()));
+        } else {
+            self.op(Instruction::I32Const(
+                crate::emit::low_u32(bits).cast_signed(),
+            ));
+        }
+    }
+
+    /// The address on the stack as an `i64`, zero-extended on Wasm32.
+    pub fn addr_to_i64(&mut self) {
+        if self.target == hd_base::WasmTarget::Wasm32 {
+            self.op(Instruction::I64ExtendI32U);
+        }
+    }
+
+    /// The address or size on the stack as an `i32` condition, nonzero
+    /// when it is: nothing on Wasm32, where it is one already.
+    pub fn addr_nonzero(&mut self) {
+        if self.target == hd_base::WasmTarget::Wasm64 {
+            self.op(Instruction::I64Const(0));
+            self.op(Instruction::I64Ne);
+        }
+    }
+
+    /// `addr += k` on the stack's address.
+    pub fn addr_add(&mut self, k: u32) {
+        self.addr_const(u64::from(k));
+        self.addr(Instruction::I32Add);
+    }
+
+    /// Widens the `i32` on the stack, a byte count or an index, to the
+    /// address class, zero-extended: nothing on Wasm32.
+    pub fn widen_addr(&mut self) {
+        if self.target == hd_base::WasmTarget::Wasm64 {
+            self.op(Instruction::I64ExtendI32U);
+        }
+    }
+
+    /// Loads the address-class word at `offset` from the address on the
+    /// stack.
+    pub fn addr_load(&mut self, offset: u64) {
+        self.op(match self.target {
+            hd_base::WasmTarget::Wasm32 => Instruction::I32Load(mem(HEAP, offset, 2)),
+            hd_base::WasmTarget::Wasm64 => Instruction::I64Load(mem(HEAP, offset, 3)),
+        });
+    }
+
+    /// Stores the address-class value on the stack at `offset` from the
+    /// address under it.
+    pub fn addr_store(&mut self, offset: u64) {
+        self.op(match self.target {
+            hd_base::WasmTarget::Wasm32 => Instruction::I32Store(mem(HEAP, offset, 2)),
+            hd_base::WasmTarget::Wasm64 => Instruction::I64Store(mem(HEAP, offset, 3)),
+        });
+    }
+
+    /// One step of a vtable widening: the parent table's address, a
+    /// 4-byte static word at `offset` of the table on the stack.
+    pub fn vtable_step(&mut self, offset: u32) {
+        self.op(Instruction::I32Load(mem(HEAP, u64::from(offset), 2)));
+        self.widen_addr();
+    }
+
+    /// Narrows the address-class value on the stack, a count the caller
+    /// bounded below 4 GiB, to an `i32`: nothing on Wasm32.
+    pub fn narrow_addr(&mut self) {
+        if self.target == hd_base::WasmTarget::Wasm64 {
+            self.op(Instruction::I32WrapI64);
+        }
+    }
+
+    /// An `i64` byte count on the stack as the address class: wrapped on
+    /// Wasm32, where the caller checked it fits, kept on Wasm64.
+    pub fn addr_from_i64(&mut self) {
+        if self.target == hd_base::WasmTarget::Wasm32 {
+            self.op(Instruction::I32WrapI64);
+        }
     }
 
     /// An address or a length: the bits of `v` as an `i32` immediate.
@@ -1712,10 +1856,14 @@ impl Func {
     /// Emits `while x != 0 { body }` over the `i32` local `x`, under the
     /// same conditions on `body` as [`Func::while_lt`].
     pub fn while_nonzero(&mut self, x: u32, body: impl FnOnce(&mut Self)) {
+        let eqz = match self.local_val(x) {
+            Val::I64 => Instruction::I64Eqz,
+            _ => Instruction::I32Eqz,
+        };
         self.loop_until(
             |f| {
                 f.get(x);
-                f.op(Instruction::I32Eqz);
+                f.op(eqz);
             },
             body,
         );
@@ -1755,6 +1903,46 @@ impl Func {
     pub fn global_set(&mut self, g: Global) {
         let id = self.intern_global(g);
         self.push(Ins::GlobalSet(id));
+    }
+}
+
+/// Instruction `ins`, written in its `i32` form, on `target`'s address
+/// class: on Wasm64 the `i64` instruction of the same operation, as
+/// Cranelift's legalizer gives an `iadd` the ISA's pointer type. A load or
+/// a store keeps its width and takes an `i64` address from the memory64
+/// heap's index type; only one whose value is an address widens to `i64`.
+/// Cost: one match.
+#[must_use]
+pub fn addr_op(target: hd_base::WasmTarget, ins: Instruction) -> Instruction {
+    use Instruction as I;
+    if target == hd_base::WasmTarget::Wasm32 {
+        return ins;
+    }
+    match ins {
+        I::I32Const(v) => I::I64Const(i64::from(v.cast_unsigned())),
+        I::I32Add => I::I64Add,
+        I::I32Sub => I::I64Sub,
+        I::I32Mul => I::I64Mul,
+        I::I32And => I::I64And,
+        I::I32Or => I::I64Or,
+        I::I32Xor => I::I64Xor,
+        I::I32Shl => I::I64Shl,
+        I::I32ShrU => I::I64ShrU,
+        I::I32DivU => I::I64DivU,
+        I::I32RemU => I::I64RemU,
+        I::I32Eqz => I::I64Eqz,
+        I::I32Eq => I::I64Eq,
+        I::I32Ne => I::I64Ne,
+        I::I32LtU => I::I64LtU,
+        I::I32LeU => I::I64LeU,
+        I::I32GtU => I::I64GtU,
+        I::I32GeU => I::I64GeU,
+        I::I32Load(m) => I::I64Load(m),
+        I::I32Store(m) => I::I64Store(m),
+        // ruled out: every other instruction is no address operation; a
+        // caller that names one keeps it, and validation of a Wasm64
+        // module rejects a mixed operand.
+        other => other,
     }
 }
 
@@ -2058,6 +2246,9 @@ pub struct InitValue {
 /// emit at once (#2383). [`Module`] reads it through `Deref`.
 #[derive(Clone)]
 pub struct Facts {
+    /// The build's Wasm target (`types.usize.targets`): the class of an
+    /// address ([`Val::pointer`]) and whether the heap is a memory64.
+    pub target: hd_base::WasmTarget,
     pub track_origins: bool,
     #[cfg(feature = "checked-report")]
     pub count_audit: bool,
@@ -2329,6 +2520,7 @@ impl Module {
     pub fn new(runtime: &crate::Runtime) -> Self {
         Self {
             facts: Arc::new(Facts {
+                target: hd_base::WasmTarget::default(),
                 track_origins: Default::default(),
                 #[cfg(feature = "checked-report")]
                 count_audit: Default::default(),
@@ -2535,7 +2727,21 @@ impl Module {
         Arc::make_mut(&mut self.facts)
     }
     pub fn func(&self, name: impl Into<String>, params: Vec<Val>, results: Vec<Val>) -> Func {
-        Func::new(self.symbols.clone(), name, params, results)
+        let mut f = Func::new(self.symbols.clone(), name, params, results);
+        f.target = self.facts.target;
+        f
+    }
+
+    /// The class of an address on the module's target ([`Val::pointer`]).
+    #[must_use]
+    pub fn ptr(&self) -> Val {
+        Val::pointer(self.facts.target)
+    }
+
+    /// The module's Wasm target.
+    #[must_use]
+    pub fn target(&self) -> hd_base::WasmTarget {
+        self.facts.target
     }
     /// Defines a symbol without moving its semantic ordering into the id.
     /// The function key of `t`'s `kind` shim, queued for the drain the
@@ -4996,7 +5202,7 @@ impl Module {
                     &module,
                     &name,
                     EntityType::Global(GlobalType {
-                        val_type: g.val().wasm(),
+                        val_type: g.val(self.target).wasm(),
                         mutable,
                         shared: false,
                     }),
@@ -5051,6 +5257,7 @@ impl Module {
         // the run knows; each instruction maps to the origin of the one it
         // stands for.
         let session_base = previous.map(|_| gindex[&Global::SessionData]);
+        let target = self.facts.target;
         for (s, f) in &defined {
             let name = if f.name.starts_with("rt:") && seen[f.name.as_str()] > 1 {
                 let k = taken.entry(f.name.as_str()).or_default();
@@ -5112,10 +5319,10 @@ impl Module {
                     Kind::Static(at) => {
                         let at = layout.resolve(at);
                         if let Some(base) = session_base {
-                            sink.ops(session_address(base, at), true);
+                            sink.ops(session_address(target, base, at), true);
                             return Ok(());
                         }
-                        WasmInstruction::I32Const(at.cast_signed())
+                        address_const(target, at)
                     }
                     Kind::Static64(words) => {
                         let Some(base) = session_base else {
@@ -5127,7 +5334,11 @@ impl Module {
                         // Each word, widened, the address's from the base.
                         for (k, &w) in words.iter().enumerate() {
                             let ops = match Word::from(w) {
-                                Word::Static(at) => session_address(base, layout.resolve(at)),
+                                // ruled out: a Wasm64 session's pair. Two
+                                // words pack only into a Wasm32 `i64`.
+                                Word::Static(at) => {
+                                    session_address(target, base, layout.resolve(at))
+                                }
                                 Word::Number(n) => vec![WasmInstruction::I32Const(n)],
                             };
                             let shift = [
@@ -5161,10 +5372,10 @@ impl Module {
                     }
                     Kind::VTable(k) => {
                         if let Some(base) = session_base {
-                            sink.ops(session_address(base, vtable_at[k]), true);
+                            sink.ops(session_address(target, base, vtable_at[k]), true);
                             return Ok(());
                         }
-                        WasmInstruction::I32Const(vtable_at[k].cast_signed())
+                        address_const(target, vtable_at[k])
                     }
                 };
                 sink.ops([op], true);
@@ -5239,7 +5450,7 @@ impl Module {
             memories.memory(MemoryType {
                 minimum: u64::from(heap_pages),
                 maximum: None,
-                memory64: false,
+                memory64: self.target.memory64(),
                 shared: false,
                 page_size_log2: None,
             });
@@ -5254,7 +5465,7 @@ impl Module {
         });
         let mut global_sec = GlobalSection::new();
         for g in globals.iter().filter(|g| !imported_global(g)) {
-            let v = g.val();
+            let v = g.val(self.target);
             let init = match (g, v) {
                 (Global::Binding(key), _) => {
                     let at = layout.resolve(self.binding_slots[key]);
@@ -5265,7 +5476,7 @@ impl Module {
                             WasmInstruction::I32Add,
                         ])
                     } else {
-                        ConstExpr::i32_const(at.cast_signed())
+                        crate::static_data::heap_offset(self.target, at)
                     }
                 }
                 (Global::Storage(h, 0, _), v)
@@ -5279,15 +5490,20 @@ impl Module {
                 // the helper, which checks ownership independently.
                 // An extension without an imported floor may see earlier
                 // allocations, so only null can be excluded there.
-                (Global::HeapFloor, _) => ConstExpr::i32_const(if previous.is_some() {
-                    1
-                } else {
-                    (heap_base & !0xfff).max(1).cast_signed()
-                }),
-                (Global::HeapTop, _) => ConstExpr::i32_const(heap_base.cast_signed()),
-                (Global::HeapEnd, _) => ConstExpr::i32_const((heap_pages << 16).cast_signed()),
-                (Global::Stack, _) => ConstExpr::i32_const(heap_base.cast_signed()),
-                (Global::StackLimit, _) => ConstExpr::i32_const(stack_base.cast_signed()),
+                (Global::HeapFloor, _) => crate::static_data::heap_offset(
+                    self.target,
+                    if previous.is_some() {
+                        1
+                    } else {
+                        (heap_base & !0xfff).max(1)
+                    },
+                ),
+                (Global::HeapTop, _) => crate::static_data::heap_offset(self.target, heap_base),
+                (Global::HeapEnd, _) => {
+                    crate::static_data::heap_offset(self.target, heap_pages << 16)
+                }
+                (Global::Stack, _) => crate::static_data::heap_offset(self.target, heap_base),
+                (Global::StackLimit, _) => crate::static_data::heap_offset(self.target, stack_base),
                 (_, Val::I32) => ConstExpr::i32_const(0),
                 (_, Val::I64) => ConstExpr::i64_const(0),
                 (_, Val::F32) => ConstExpr::f32_const(wasm_encoder::Ieee32::from(0.0)),
@@ -5329,7 +5545,16 @@ impl Module {
         #[cfg(not(feature = "checked-report"))]
         let report = false;
         let property = imports.iter().any(|im| im.module == "hd:TestExecution");
-        if report || property || !self.c_tables.is_empty() {
+        // A native provider reads the references a call lends it there
+        // too (`module.host.package.native-references`).
+        let lends = self.package_contract.interfaces.iter().any(|i| {
+            i.methods.iter().any(|m| {
+                m.params
+                    .iter()
+                    .any(|p| matches!(p.value, hd_host_abi::schema::Value::Lent(_)))
+            })
+        });
+        if report || property || lends || !self.c_tables.is_empty() {
             exports.export("hd.heap", ExportKind::Memory, HEAP);
         }
         let mut manifest = previous.cloned().unwrap_or_default();
@@ -5405,7 +5630,7 @@ impl Module {
                     &if previous.is_some() {
                         ConstExpr::global_get(gindex[&Global::SessionData])
                     } else {
-                        ConstExpr::i32_const(STATIC_BASE.cast_signed())
+                        crate::static_data::heap_offset(self.target, STATIC_BASE)
                     },
                     layout.bytes.iter().copied(),
                 );
@@ -5416,9 +5641,9 @@ impl Module {
             funcs.function(ty(&[], &[], &mut types));
             code.function(&heap_start(&ranges, heap_pages));
             own.push((heap_init, "rt:heap_init".to_owned()));
-            crate::static_data::write(&layout.bytes, &ranges, true)
+            crate::static_data::write(&layout.bytes, &ranges, true, self.target)
         } else {
-            crate::static_data::section(&layout.bytes, &layout.chunks, &mut || {})
+            crate::static_data::section(&layout.bytes, &layout.chunks, &mut || {}, self.target)
         };
         let mut module = wasm_encoder::Module::new();
         module.section(&wasm_encoder::CustomSection {
@@ -5559,12 +5784,29 @@ impl Module {
 #[inline(never)]
 /// A session extension's static address `at`: its segment's base, global
 /// `base`, plus its offset in the segment.
-fn session_address(base: u32, at: u32) -> Vec<WasmInstruction<'static>> {
+fn session_address(
+    target: hd_base::WasmTarget,
+    base: u32,
+    at: u32,
+) -> Vec<WasmInstruction<'static>> {
+    let add = match target {
+        hd_base::WasmTarget::Wasm32 => WasmInstruction::I32Add,
+        hd_base::WasmTarget::Wasm64 => WasmInstruction::I64Add,
+    };
     vec![
         WasmInstruction::GlobalGet(base),
-        WasmInstruction::I32Const((at - STATIC_BASE).cast_signed()),
-        WasmInstruction::I32Add,
+        address_const(target, at - STATIC_BASE),
+        add,
     ]
+}
+
+/// A static address, or an offset from one, as the target's address
+/// class: `i64.const` on Wasm64, whose heap is a 64-bit memory.
+fn address_const(target: hd_base::WasmTarget, at: u32) -> WasmInstruction<'static> {
+    match target {
+        hd_base::WasmTarget::Wasm32 => WasmInstruction::I32Const(at.cast_signed()),
+        hd_base::WasmTarget::Wasm64 => WasmInstruction::I64Const(i64::from(at)),
+    }
 }
 
 fn function_origin(

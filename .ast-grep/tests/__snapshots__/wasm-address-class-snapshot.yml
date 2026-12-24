@@ -1,0 +1,38 @@
+id: wasm-address-class
+snapshots:
+  "fn emit(f: &mut Func, label: &str) { f.u32(u32::try_from(label.len()).expect(\"label\")); }\n":
+    labels:
+    - source: f.u32(u32::try_from(label.len()).expect("label"))
+      style: primary
+      start: 37
+      end: 86
+  "fn emit(f: &mut Func, n: usize) { f.i32(i32::try_from(n).expect(\"n\")); }\n":
+    labels:
+    - source: f.i32(i32::try_from(n).expect("n"))
+      style: primary
+      start: 34
+      end: 69
+  "fn emit(f: &mut Func, size: usize) { f.i32(size as i32); }\n":
+    labels:
+    - source: f.i32(size as i32)
+      style: primary
+      start: 37
+      end: 55
+  "fn emit(f: &mut Func, size: usize) { f.u32(size as u32); }\n":
+    labels:
+    - source: f.u32(size as u32)
+      style: primary
+      start: 37
+      end: 55
+  "fn single(vs: Vec<Val>) -> bool { vs == [Val::I32] }\n":
+    labels:
+    - source: vs == [Val::I32]
+      style: primary
+      start: 34
+      end: 50
+  "fn single(vs: Vec<crate::Val>) -> bool { vs == [crate::Val::I32] }\n":
+    labels:
+    - source: vs == [crate::Val::I32]
+      style: primary
+      start: 41
+      end: 64

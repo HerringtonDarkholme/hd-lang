@@ -772,7 +772,8 @@ fn init_steps(
     } else {
         ck.b.close_block(blk, None, Ty::VOID, NodeIdx::NONE)
     };
-    let body = ck.finish_body(root)?;
+    // The checker's box goes here, before `diags` is borrowed again.
+    let body = { ck }.finish_body(root)?;
     if matches!(top, TopLevel::Module | TopLevel::Entry) {
         // An empty ambient row does not reject a locally supplied scope.
         // Only the initializer's own operations are constrained here;
@@ -1276,7 +1277,7 @@ impl Ck<'_, '_> {
         let src = self.cx.src;
         let tops = self.cx.init.borrow_mut().top_bindings(&src);
         let mut lookup = |name: &str, _: bool| tops.get(&src, name).unwrap_or(ConstName::Runtime);
-        match const_initializer(&src, n, want, &mut lookup) {
+        match const_initializer(&src, n, want, self.pool().target(), &mut lookup) {
             Ok(Some(v)) => Some(v.bits()),
             Ok(None) => None,
             Err(e) => {

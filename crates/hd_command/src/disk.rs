@@ -457,6 +457,9 @@ pub struct Program {
     /// This selected package's `[lint]` table. Dependency policy is never
     /// carried into the root command.
     pub lint: Option<hd_project::LintTable>,
+    /// Its package's `[build] target` (`cli.target.manifest`); `None`
+    /// outside a package, without the key, or when the key is invalid.
+    pub manifest_target: Option<hd_driver::WasmTarget>,
 }
 
 impl Program {
@@ -482,6 +485,7 @@ impl Program {
             package_dir: None,
             entries: Vec::new(),
             lint: None,
+            manifest_target: None,
         }
     }
 }
@@ -554,6 +558,11 @@ impl Program {
             single_file: self.single_file,
             build_profile: BuildProfile::Checked,
             target: hd_driver::EngineTarget::default(),
+            // `cli.target.select`: `--target`, else `[build] target`,
+            // else Wasm32.
+            wasm_target: crate::target_flag()
+                .or(self.manifest_target)
+                .unwrap_or(hd_driver::WasmTarget::Wasm32),
             features: None,
             level: hd_driver::OptLevel::Dev,
             pipeline: None,
@@ -1419,7 +1428,11 @@ fn loaded_package(
         problems,
     } = selected;
     let problems = manifest_problems(root, &package, problems, local_paths)?;
-    let lint = manifest_of(root)?.and_then(|manifest| manifest.lint);
+    let manifest = manifest_of(root)?;
+    let manifest_target = (manifest.as_ref())
+        .and_then(|m| m.build_target.as_ref())
+        .and_then(|(t, _)| hd_driver::WasmTarget::parse(t.as_deref()?));
+    let lint = manifest.and_then(|manifest| manifest.lint);
     let entries = executables(root, &package)
         .iter()
         .filter(|e| e.file.starts_with("src/"))
@@ -1440,6 +1453,7 @@ fn loaded_package(
         package_dir: Some(root.to_path_buf()),
         entries,
         lint,
+        manifest_target,
         ..Program::base(crate::stdlib::library()?)
     })
 }

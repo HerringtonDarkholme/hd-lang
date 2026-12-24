@@ -737,6 +737,35 @@ pub(crate) struct Ck<'a, 'c> {
     /// Whether the body is a `by Structure` template's, which names no
     /// top-level binding (`module.package.template-private.no-binding`).
     pub in_template: Option<DefId>,
+    /// Where the body's unifier calls go when a replay records them
+    /// ([`hd_types::replay`]): dropped with the checker, after its last
+    /// call, while the body's local pool is still alive.
+    #[cfg(feature = "testing")]
+    pub(crate) replay: Option<ReplaySink<'c>>,
+}
+
+/// One recording body's sink ([`hd_types::replay`]): its name, its
+/// table's recorder, and the pools and tables its recording is written
+/// with when the checker drops.
+#[cfg(feature = "testing")]
+pub(crate) struct ReplaySink<'c> {
+    name: String,
+    rec: std::rc::Rc<hd_types::replay::Recorder>,
+    global: &'c hd_types::InternPool,
+    local: &'c hd_types::LocalPool,
+    paths: &'c hd_intern::PathTable,
+    syms: &'c hd_intern::ShardedInterner,
+}
+
+#[cfg(feature = "testing")]
+impl Drop for ReplaySink<'_> {
+    fn drop(&mut self) {
+        let types = hd_types::Types::with_local(self.global, self.local);
+        // A recording the tables cannot write is submitted empty, which
+        // the replay reads as malformed and the harness reports.
+        let bytes = (self.rec.encode(types, self.paths, self.syms)).unwrap_or_default();
+        hd_types::replay::submit(std::mem::take(&mut self.name), bytes);
+    }
 }
 
 /// A node index kept for a later diagnostic.
@@ -843,6 +872,16 @@ pub(crate) enum ProjectSite {
     Argument,
 }
 
+/// A body's inference table: one that records its calls while a replay
+/// records bodies ([`hd_types::replay::recording`], `testing` only).
+fn new_table() -> InferTable {
+    #[cfg(feature = "testing")]
+    if hd_types::replay::recording() {
+        return InferTable::recording();
+    }
+    InferTable::default()
+}
+
 /// The checker of one body: the item whose parameters and bounds are in
 /// scope (`env`), the TIR item and kind, its result and row.
 /// On the heap: a `Ck` is 6 KiB, and a caller's frame stays small
@@ -861,7 +900,7 @@ pub(crate) fn new_ck<'a, 'c>(
         cx,
         local,
         b: TirBuilder::new(item, kind).with_verification(cx.verify_tir),
-        infer: InferTable::default(),
+        infer: new_table(),
         spec: crate::speculative::Speculative::new(crate::speculative::Values {
             tool_facts: crate::comparison::SourceFacts::default(),
             comparison_tys: Vec::new(),
@@ -1029,7 +1068,21 @@ pub(crate) fn new_ck<'a, 'c>(
         row_keys: std::cell::RefCell::default(),
         gen_owner: env,
         in_template: None,
+        #[cfg(feature = "testing")]
+        replay: None,
     });
+    #[cfg(feature = "testing")]
+    if let Some(rec) = ck.infer.recorder() {
+        let name = format!("{} {kind:?}", cx.names.path(item));
+        ck.replay = Some(ReplaySink {
+            name,
+            rec,
+            global: cx.names.pool,
+            local,
+            paths: cx.names.paths,
+            syms: cx.names.syms,
+        });
+    }
     // No local declaration holds byte 0: every local impl starts hidden.
     ck.move_to(0);
     let Some(it) = cx.lookup.item(env) else {
@@ -2250,18 +2303,21 @@ impl Ck<'_, '_> {
                 }
                 Prim::U8 => u8::try_from(bits).is_ok(),
                 Prim::U16 => u16::try_from(bits).is_ok(),
-                Prim::U32 | Prim::Usize => u32::try_from(bits).is_ok(),
+                Prim::U32 => u32::try_from(bits).is_ok(),
+                // `usize` has the target's width (`types.usize.behavior`).
+                Prim::Usize => bits <= self.pool().target().usize_max(),
                 _ => true,
             };
             if !ok {
-                // A plain literal is the unsigned value written; only a
-                // negated one has a sign. `0xFFFF_FFFF_FFFF_FFFF` is
-                // 18446744073709551615, not the -1 its bits read as.
-                let msg = if negated {
-                    format!("literal {v} does not fit {}", p.name())
+                // The value as written: `bits` read signed only when the
+                // checker negated it, so `18446744073709551615` is not
+                // shown as `-1`.
+                let shown = if negated {
+                    i128::from(v)
                 } else {
-                    format!("literal {bits} does not fit {}", p.name())
+                    i128::from(bits)
                 };
+                let msg = format!("literal {shown} does not fit {}", p.name());
                 self.err(Code::IntegerLiteralRange, node, &msg);
             }
         }
@@ -3206,7 +3262,7 @@ impl Ck<'_, '_> {
     }
 
     /// The bit widths of two numeric primitives of one family
-    /// (`types.num.families`), `usize` counting as 32 bits.
+    /// (`types.num.families`), `usize` counting as the target's width.
     fn family_widths(&self, got: Ty, want: Ty) -> Option<(u32, u32)> {
         let pool = self.pool();
         let prim = |t: Ty| {
@@ -3218,13 +3274,12 @@ impl Ck<'_, '_> {
         };
         let (g, w) = (prim(got)?, prim(want)?);
         let family = |p: hd_types::Prim| (p.is_float(), p.is_unsigned());
+        let usize_bits = u32::from(pool.usize_bits());
         let width = |p: hd_types::Prim| match p {
             hd_types::Prim::I8 | hd_types::Prim::U8 => 8,
             hd_types::Prim::I16 | hd_types::Prim::U16 => 16,
-            hd_types::Prim::I32
-            | hd_types::Prim::U32
-            | hd_types::Prim::Usize
-            | hd_types::Prim::F32 => 32,
+            hd_types::Prim::Usize => usize_bits,
+            hd_types::Prim::I32 | hd_types::Prim::U32 | hd_types::Prim::F32 => 32,
             _ => 64,
         };
         (family(g) == family(w)).then(|| (width(g), width(w)))

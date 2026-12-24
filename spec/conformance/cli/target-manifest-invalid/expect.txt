@@ -1,0 +1,5 @@
+# A `[build] target` that names no Wasm target is an error at its line,
+# and the package does not build.
+run: hd check
+exit: 101
+stderr: error: hd.toml:5:1: invalid-manifest: `[build] target` is the string "wasm32" or "wasm64"

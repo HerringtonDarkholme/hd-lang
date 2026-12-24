@@ -60,7 +60,7 @@ pub(super) fn parameters(b: &Body) -> Vec<Removal> {
 // the scalar prefix in execution order; reject unknown effects, branches
 // and trapping arithmetic. Both the prefix and the selected return arm
 // are scanned at most once, independent of the number of parameters.
-pub(super) fn early_return(b: &Body) -> Removal {
+pub(super) fn early_return(b: &Body, t: hd_base::WasmTarget) -> Removal {
     let Some(&root) = b.sub_root.first() else {
         return Never;
     };
@@ -96,14 +96,14 @@ pub(super) fn early_return(b: &Body) -> Removal {
             Tag::Prim => match (PrimOp::from_u32(a), b.record(arg)) {
                 (Some(PrimOp::Conv), [v])
                     if b.value_ty(*v).is_some_and(|src| {
-                        integer_bound(src, true) == Some(0)
-                            && integer_bound(b.ty[i], true) == Some(0)
-                            && integer_bound(src, false) <= integer_bound(b.ty[i], false)
+                        integer_bound(src, true, t) == Some(0)
+                            && integer_bound(b.ty[i], true, t) == Some(0)
+                            && integer_bound(src, false, t) <= integer_bound(b.ty[i], false, t)
                     }) =>
                 {
                     zero[i] = at(*v, &zero);
                 }
-                (Some(PrimOp::Mul), [x, y]) if integer_bound(b.ty[i], false).is_some() => {
+                (Some(PrimOp::Mul), [x, y]) if integer_bound(b.ty[i], false, t).is_some() => {
                     let l = at(*x, &zero);
                     let r = at(*y, &zero);
                     zero[i] = if l == Always || r == Always {

@@ -47,8 +47,9 @@ pub enum LTy {
     /// Raw IEEE 754 little-endian bytes.
     F32,
     F64,
-    /// A string `(address, length)`: its length, then its bytes.
-    Str,
+    /// A string `(address, length)`, both of the address class: its
+    /// length, then its bytes.
+    Str(Val),
     /// A struct or a tuple, inline: its fields in order, whose values
     /// follow one another.
     Record(Vec<LTy>),
@@ -176,6 +177,8 @@ pub struct LFill {
 /// Only an object that can be on a cycle (`cycle::holding`) is marked.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LObject {
+    /// The address class of the reference.
+    pub ptr: Val,
     /// The referent's layout in the object and the object's release
     /// glue: its counted references, and whether it takes part in cycle
     /// collection. No std type with a `Drop` hook crosses into hd (none
@@ -253,6 +256,8 @@ pub struct LEnum {
 /// a trait value reference (`std-net.handles.ref`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LHandle {
+    /// The address class of the trait value's two words.
+    pub ptr: Val,
     pub vtable: usize,
     pub wrap: Hash128,
     /// Package handles release the JS registry record on the last HD count.
@@ -289,7 +294,7 @@ impl LTy {
             count += match ty {
                 LTy::Void | LTy::Never(_) => 0,
                 LTy::Int { .. } | LTy::Char | LTy::F32 | LTy::F64 | LTy::Object(_) => 1,
-                LTy::Str | LTy::Handle(_) => 2,
+                LTy::Str(_) | LTy::Handle(_) => 2,
                 LTy::Seq(q) => q.held.vals.len(),
                 LTy::Table(t) => t.held.vals.len(),
                 LTy::Record(fields) => {
@@ -313,8 +318,9 @@ impl LTy {
             LTy::Char => vec![Val::I32],
             LTy::F32 => vec![Val::F32],
             LTy::F64 => vec![Val::F64],
-            LTy::Str | LTy::Handle(_) => vec![Val::I32, Val::I32],
-            LTy::Object(_) => vec![Val::I32],
+            LTy::Str(p) => vec![*p, *p],
+            LTy::Handle(h) => vec![h.ptr, h.ptr],
+            LTy::Object(o) => vec![o.ptr],
             LTy::Record(fields) => fields.iter().flat_map(LTy::vals).collect(),
             LTy::Enum(e) => e.layout.mem.vals(),
             LTy::Codec(c) => c.vals.clone(),
@@ -363,7 +369,7 @@ impl LTy {
                 | LTy::Char
                 | LTy::F32
                 | LTy::F64
-                | LTy::Str
+                | LTy::Str(_)
                 | LTy::Codec(_) => {}
             }
         }
@@ -455,11 +461,12 @@ fn of_at(
             Prim::I64 => int(64, true),
             Prim::U8 => int(8, false),
             Prim::U16 => int(16, false),
-            Prim::U32 | Prim::Usize => int(32, false),
+            Prim::U32 => int(32, false),
+            Prim::Usize => int(8 * pool.target().ptr_bytes(), false),
             Prim::U64 => int(64, false),
             Prim::Bool => int(1, false),
             Prim::Char => LTy::Char,
-            Prim::String => LTy::Str,
+            Prim::String => LTy::Str(Val::pointer(pool.target())),
         },
         // A rest element is one more member, its `List[T]`
         // (`types.tuple.rest.list`).
@@ -612,6 +619,7 @@ fn handle_of(
         HandleHost::Profile(_) | HandleHost::Abi(_) => None,
     };
     Ok(LHandle {
+        ptr: Val::pointer(input.pool.target()),
         vtable: handle_vtable(input, m, def, host)?,
         wrap,
         release,
@@ -642,6 +650,7 @@ fn object_of(
     };
     let ty = of_at(input, m, target, path, at)?;
     Ok(LTy::Object(Box::new(LObject {
+        ptr: Val::pointer(pool.target()),
         elem,
         recursive: crate::cycle::recursive_object(pool, env, target),
         tracked,
@@ -1010,6 +1019,18 @@ pub fn host_slot(
     );
     for (pt, c) in params.iter().zip(codecs) {
         let vals = layout::vals(pool, env, *pt)?;
+        // A local reference a package host method lends its native
+        // provider is its address, and a sequence's length through
+        // `AsSpan`, as a C reference is (`c_slot`,
+        // `module.host.package.native-references`).
+        if let Some(param) = lent_param(input, *pt) {
+            args.push(match param {
+                hd_host_abi::c::Param::List { .. } => HostArg::Span(span_of(input, *pt)?),
+                _ => HostArg::Scalar(Val::I32),
+            });
+            types.push(*pt);
+            continue;
+        }
         args.push(match *c {
             // A parameter with no values passes nothing.
             Codec::Void => {
@@ -1032,8 +1053,17 @@ pub fn host_slot(
             }
             Codec::Scalar(s) => {
                 let v = scalar(s);
-                debug_assert_eq!(vals, [v], "a scalar row parameter of other values");
-                HostArg::Scalar(v)
+                // A `usize` whose row states an `i32` crosses as one on
+                // Wasm64, wrapped: the host ABI's scalars stay 32 bits.
+                if vals == [Val::I64]
+                    && v == Val::I32
+                    && pool.get(*pt) == hd_types::TyData::Prim(hd_types::Prim::Usize)
+                {
+                    HostArg::Usize
+                } else {
+                    debug_assert_eq!(vals, [v], "a scalar row parameter of other values");
+                    HostArg::Scalar(v)
+                }
             }
         });
         types.push(*pt);
@@ -1049,8 +1079,15 @@ pub fn host_slot(
             }
             Codec::Scalar(s) => {
                 let v = scalar(s);
-                debug_assert_eq!(rvals, [v], "a scalar row result of other values");
-                CallRes::Scalar(v)
+                if rvals == [Val::I64]
+                    && v == Val::I32
+                    && pool.get(ret) == hd_types::TyData::Prim(hd_types::Prim::Usize)
+                {
+                    CallRes::Usize
+                } else {
+                    debug_assert_eq!(rvals, [v], "a scalar row result of other values");
+                    CallRes::Scalar(v)
+                }
             }
             Codec::Buffer(_) => CallRes::Buf(result_type(input, mm, m, ret, at)?),
         };
@@ -1148,30 +1185,7 @@ pub fn c_slot(
                 args.push(HostArg::Scalar(one(*pt)?));
             }
             Param::Str => args.extend([HostArg::Scalar(Val::I32), HostArg::Scalar(Val::I32)]),
-            Param::List { .. } => {
-                // A sequence crosses through `AsSpan`, lending its span
-                // (`module.boundary.sequence`); hd_mono's
-                // note_boundary_value recorded its instances.
-                let span = match pool.get(*pt) {
-                    TyData::Ref { inner, .. } => {
-                        let collected = &input.collected.boundary;
-                        let s = layout::strip_newtype(pool, env, inner);
-                        collected
-                            .get(&inner)
-                            .or_else(|| collected.get(&s))
-                            .and_then(|c| c.seq.as_ref()?.span.as_ref())
-                            .map(|[base, len]| [base.key, len.key])
-                    }
-                    _ => None,
-                };
-                let Some(span) = span else {
-                    return Err(hd_base::NotImplemented::bug(
-                        hd_base::Stage::Emit,
-                        "a C list parameter without its `AsSpan` instances",
-                    ));
-                };
-                args.push(HostArg::Span(span));
-            }
+            Param::List { .. } => args.push(HostArg::Span(span_of(input, *pt)?)),
         }
     }
     let module = format!("hd:{key}");
@@ -1223,6 +1237,85 @@ pub fn c_slot(
         area,
         counts: Box::new(counts),
         res,
+    })
+}
+
+/// The `AsSpan` instances through which reference `t` to a sequence
+/// lends its elements (`module.boundary.sequence`): `hd_mono`'s
+/// `note_boundary_value` recorded them for each host parameter.
+fn span_of(input: &Input<'_>, t: Ty) -> StageResult<[hd_base::Hash128; 2]> {
+    let (pool, env) = (input.pool, input.env);
+    let span = match pool.get(t) {
+        TyData::Ref { inner, .. } => {
+            let collected = &input.collected.boundary;
+            let s = layout::strip_newtype(pool, env, inner);
+            collected
+                .get(&inner)
+                .or_else(|| collected.get(&s))
+                .and_then(|c| c.seq.as_ref()?.span.as_ref())
+                .map(|[base, len]| [base.key, len.key])
+        }
+        _ => None,
+    };
+    span.ok_or_else(|| {
+        hd_base::NotImplemented::bug(
+            hd_base::Stage::Emit,
+            "a lent list parameter without its `AsSpan` instances",
+        )
+    })
+}
+
+/// The C number of `t`, when it is a number type.
+fn num_of(input: &Input<'_>, t: Ty) -> Option<hd_host_abi::c::Num> {
+    use hd_host_abi::c::Num;
+    let s = layout::strip_newtype(input.pool, input.env, t);
+    Some(match input.pool.get(s) {
+        TyData::Prim(p) => match p {
+            Prim::I8 => Num::I8,
+            Prim::I16 => Num::I16,
+            Prim::I32 => Num::I32,
+            Prim::I64 => Num::I64,
+            Prim::U8 => Num::U8,
+            Prim::U16 => Num::U16,
+            Prim::U32 => Num::U32,
+            Prim::U64 => Num::U64,
+            Prim::Usize => Num::Usize,
+            Prim::F32 => Num::F32,
+            Prim::F64 => Num::F64,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+/// The row of host parameter `t` when it is a local reference a package
+/// host method lends its provider (`module.host.package.native-references`):
+/// a `&` or `&mut` of a number, or of a sequence of numbers that crosses
+/// through `AsSpan`. The checker admits no other local reference in a
+/// host method's parameters (`hd_check` header `lent_param`).
+fn lent_param(input: &Input<'_>, t: Ty) -> Option<hd_host_abi::c::Param> {
+    use hd_host_abi::c::Param;
+    let TyData::Ref {
+        inner,
+        mutable,
+        counted: false,
+    } = input.pool.get(t)
+    else {
+        return None;
+    };
+    if let Some(num) = num_of(input, inner) {
+        return Some(Param::Ref { num, mutable });
+    }
+    let collected = &input.collected.boundary;
+    let s = layout::strip_newtype(input.pool, input.env, inner);
+    let seq = collected
+        .get(&inner)
+        .or_else(|| collected.get(&s))
+        .and_then(|c| c.seq.as_ref())?;
+    seq.span.as_ref()?;
+    Some(Param::List {
+        num: num_of(input, seq.elem)?,
+        mutable,
     })
 }
 
@@ -1774,6 +1867,8 @@ pub fn add_package_method(
 pub enum CallRes {
     Void,
     Scalar(Val),
+    /// A Wasm64 `usize` the import returns as an `i32`, zero-extended.
+    Usize,
     Buf(LTy),
     /// A returned handle's number, the import's result, which the slot
     /// puts behind its trait value as a decoded handle is
@@ -1787,6 +1882,7 @@ impl CallRes {
         match self {
             CallRes::Void => vec![],
             CallRes::Scalar(v) => vec![*v],
+            CallRes::Usize => vec![Val::I64],
             CallRes::Buf(b) => b.vals(),
             CallRes::Handle(_) => vec![Val::I32, Val::I32],
         }
@@ -1796,7 +1892,7 @@ impl CallRes {
         match self {
             CallRes::Void => vec![],
             CallRes::Scalar(v) => vec![*v],
-            CallRes::Buf(_) | CallRes::Handle(_) => vec![Val::I32],
+            CallRes::Usize | CallRes::Buf(_) | CallRes::Handle(_) => vec![Val::I32],
         }
     }
 }
@@ -1814,7 +1910,9 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
     let mut scalars: Vec<(u32, &HostArg)> = Vec::new();
     let mut k = 0;
     for a in args {
-        let n = u32::try_from(a.vals().len()).expect("values");
+        // ruled out: an argument's values are parameters of the helper,
+        // and a Wasm function's locals are numbered by a `u32`.
+        let n = u32::try_from(a.vals(f.ptr()).len()).expect("values");
         match a {
             HostArg::Str => {
                 get(f, k);
@@ -1832,7 +1930,7 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.set(len);
                 structured = true;
             }
-            HostArg::Scalar(_) | HostArg::Span(_) => scalars.push((k, a)),
+            HostArg::Scalar(_) | HostArg::Usize | HostArg::Span(_) => scalars.push((k, a)),
         }
         k += n;
     }
@@ -1842,6 +1940,11 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
             HostArg::Scalar(v) => {
                 get(f, k);
                 params.push(*v);
+            }
+            HostArg::Usize => {
+                get(f, k);
+                f.narrow_addr();
+                params.push(Val::I32);
             }
             HostArg::Span([base, len]) => {
                 get(f, k);
@@ -1871,8 +1974,8 @@ pub fn host_call(
     result: &CallRes,
     owned: Option<&Elem>,
 ) -> Func {
-    let mut params = vec![Val::I32];
-    params.extend(args.iter().flat_map(HostArg::vals));
+    let mut params = vec![m.ptr()];
+    params.extend(args.iter().flat_map(|a| a.vals(m.ptr())));
     let mut f = m.func(format!("rt:{module}/{method}"), params, result.vals());
     let imp = push_args(&mut f, args, &|f, k| f.get(k + 1));
     f.call(Sym::Import(Import::new(
@@ -1881,6 +1984,9 @@ pub fn host_call(
         &imp,
         &result.import(),
     )));
+    if let CallRes::Usize = result {
+        f.widen_addr();
+    }
     if let CallRes::Buf(b) = result {
         f.op(I::Drop);
         f.i32(0);
@@ -1903,10 +2009,10 @@ pub fn host_call(
 /// the inner host call with it first. A host method has no row, so the
 /// slot ignores a context.
 pub fn handle_slot(m: &Module, inner: &Helper, params: &[Val], ctx: bool, results: &[Val]) -> Func {
-    let mut all = vec![Val::I32];
+    let mut all = vec![m.ptr()];
     all.extend(params.iter().copied());
     if ctx {
-        all.push(Val::I32);
+        all.push(m.ptr());
     }
     let mut f = m.func("rt:handle_slot", all, results.to_vec());
     f.get(0);
@@ -2192,12 +2298,23 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             });
             f.bump(0, n);
         }
-        LTy::Str => {
+        LTy::Str(_) => {
             put(f, 0, |f| {
                 f.get(2);
-                f.op(I::I64ExtendI32U);
+                f.addr_to_i64();
             });
-            copy(f, 0, 2, true, |f| f.get(1));
+            // The exchange buffer is a 32-bit memory: a length that
+            // crosses it is an `i32`.
+            let n = if f.target == hd_base::WasmTarget::Wasm32 {
+                2
+            } else {
+                let n = f.local(Val::I32);
+                f.get(2);
+                f.narrow_addr();
+                f.set(n);
+                n
+            };
+            copy(f, 0, n, true, |f| f.get(1));
         }
         LTy::Record(fields) => {
             let mut params = 1..;
@@ -2249,21 +2366,21 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             }
         }
         LTy::Codec(c) => {
-            let text = [f.local(Val::I32), f.local(Val::I32)];
-            let [base, at] = f.locals([Val::I32, Val::I32]);
+            let p = f.ptr();
+            let text = [f.local(p), f.local(p)];
+            let [base, at] = f.locals([p, p]);
             f.get(base);
             f.op(I::I64Const(0));
             f.op(I::I64Store(mem(HEAP, 0, 3)));
             f.get(base);
-            f.u32(crate::module::HEADER);
-            f.op(I::I32Add);
+            f.addr_add(crate::module::HEADER);
             f.set(at);
             f.store_locals(at, &c.leaves, 1..);
             f.get(at);
             f.call(Sym::Inst(c.codec));
             f.set(text[1]);
             f.set(text[0]);
-            enc_call(f, 0, &LTy::Str, |f| {
+            enc_call(f, 0, &LTy::Str(p), |f| {
                 f.get(text[0]);
                 f.get(text[1]);
             });
@@ -2276,11 +2393,11 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
         }
         LTy::Object(o) => {
             // The count word, marked while the object is on the path.
-            let count = f.local(Val::I32);
+            let count = f.local(o.ptr);
             if o.tracked {
                 f.get(1);
-                f.u32(crate::module::HEADER);
-                f.op(I::I32Sub);
+                f.addr_const(u64::from(crate::module::HEADER));
+                f.addr(I::I32Sub);
                 f.set(count);
                 f.get(count);
                 f.op(I::I32Load(mem(HEAP, 0, 2)));
@@ -2318,13 +2435,12 @@ fn hold(
     held: &LHeld,
     ls: impl IntoIterator<Item = u32>,
 ) -> u32 {
-    let at = f.local(Val::I32);
+    let at = f.local(f.ptr());
     f.get(base);
     f.op(I::I64Const(0));
     f.op(I::I64Store(mem(HEAP, u64::from(from), 3)));
     f.get(base);
-    f.u32(from + crate::module::HEADER);
-    f.op(I::I32Add);
+    f.addr_add(from + crate::module::HEADER);
     f.set(at);
     f.store_locals(at, &held.leaves, ls);
     at
@@ -2363,13 +2479,16 @@ fn enc_seq(f: &mut Func, q: &LSeq) {
     let Some([base, len]) = q.span else {
         return unrecorded(f);
     };
-    let [frame, p, n] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let ptr = f.ptr();
+    let [frame, p, n] = f.locals([ptr, ptr, Val::I32]);
     let at = hold(f, frame, 0, &q.held, 1..);
     f.get(at);
     f.call(Sym::Inst(base));
     f.set(p);
+    // The count crosses the 32-bit exchange buffer.
     f.get(at);
     f.call(Sym::Inst(len));
+    f.narrow_addr();
     f.set(n);
     put(f, 0, |f| {
         f.get(n);
@@ -2382,8 +2501,7 @@ fn enc_seq(f: &mut Func, q: &LSeq) {
             f.while_lt(i, n, |f| {
                 enc_call(f, 0, ty, |f| f.push_leaves(p, &q.leaves));
                 f.get(p);
-                f.u32(q.size);
-                f.op(I::I32Add);
+                f.addr_add(q.size);
                 f.set(p);
             });
         }
@@ -2401,7 +2519,7 @@ fn enc_table(f: &mut Func, t: &LTable, m: &Module) {
         return unrecorded(f);
     };
     let [iter, len, next] = w.calls;
-    let [frame, n] = f.locals([Val::I32, Val::I32]);
+    let [frame, n] = f.locals([f.ptr(), Val::I32]);
     let at = hold(f, frame, 0, &t.held, 1..);
     f.get(at);
     f.call(Sym::Inst(iter));
@@ -2409,6 +2527,7 @@ fn enc_table(f: &mut Func, t: &LTable, m: &Module) {
     let cur = hold(f, frame, slot(&t.held), &w.cursor, cursor);
     f.get(cur);
     f.call(Sym::Inst(len));
+    f.narrow_addr();
     f.set(n);
     put(f, 0, |f| {
         f.get(n);
@@ -2465,37 +2584,40 @@ fn dec_seq(f: &mut Func, q: &LSeq, m: &Module) {
         return unrecorded(f);
     };
     let [room, run_of_room, with_capacity, extend] = b.calls;
-    let [n, room_at, frame] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let ptr = f.ptr();
+    let [n, room_at, frame] = f.locals([Val::I32, ptr, ptr]);
     get_len(f, 0);
     f.set(n);
     // Every element takes at least one byte.
     check_room(f, 0, n);
     f.get(n);
-    f.u32(q.size);
-    f.u32(q.align);
+    f.widen_addr();
+    f.addr_const(u64::from(q.size));
+    f.addr_const(u64::from(q.align));
     f.call(Sym::Inst(room));
     f.set(room_at);
     match &q.ty {
         None => copy(f, 0, n, false, |f| f.get(room_at)),
         Some(ty) => {
-            let [at, i] = f.locals([Val::I32, Val::I32]);
+            let [at, i] = f.locals([ptr, Val::I32]);
             f.get(room_at);
             f.set(at);
             f.while_lt(i, n, |f| {
                 let vals = dec_into(f, 0, ty);
                 f.store_locals(at, &q.leaves, vals.iter().copied());
                 f.get(at);
-                f.u32(q.size);
-                f.op(I::I32Add);
+                f.addr_add(q.size);
                 f.set(at);
             });
         }
     }
     f.get(room_at);
     f.get(n);
+    f.widen_addr();
     f.call(Sym::Inst(run_of_room));
     let run = take(f, &b.run);
     f.get(n);
+    f.widen_addr();
     f.call(Sym::Inst(with_capacity));
     let made = take(f, &q.held.vals);
     let at = hold(f, frame, 0, &q.held, made);
@@ -2520,12 +2642,13 @@ fn dec_table(f: &mut Func, t: &LTable, m: &Module) {
         return unrecorded(f);
     };
     let [with_capacity, insert] = b.calls;
-    let [n, i, frame] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let [n, i, frame] = f.locals([Val::I32, Val::I32, f.ptr()]);
     get_len(f, 0);
     f.set(n);
     // Every entry takes at least one byte.
     check_room(f, 0, n);
     f.get(n);
+    f.widen_addr();
     f.call(Sym::Inst(with_capacity));
     let made = take(f, &t.held.vals);
     let at = hold(f, frame, 0, &t.held, made);
@@ -2664,30 +2787,32 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             });
             f.bump(0, n);
         }
-        LTy::Str => {
-            let [n, s] = f.locals([Val::I32, Val::I32]);
+        LTy::Str(p) => {
+            let [n, s] = f.locals([Val::I32, *p]);
             get_len(f, 0);
             f.set(n);
             check_room(f, 0, n);
             // Every empty string is the one static view (§23.7).
-            f.u32(EMPTY);
+            f.addr_const(u64::from(EMPTY));
             f.set(s);
             f.get(n);
             f.op(I::If(BlockType::Empty));
             f.get(n);
+            f.widen_addr();
             f.helper(Helper::Str);
             f.set(s);
             copy(f, 0, n, false, |f| f.get(s));
             f.op(I::End);
             f.get(s);
             f.get(n);
+            f.widen_addr();
         }
         LTy::Object(o) => {
             // The referent's values, each with its count, move into a new
             // object, as `box` makes one (`emit::value`'s `object_parts`).
             let vals = dec_into(f, 0, &o.ty);
-            let obj = f.local(Val::I32);
-            f.u32(o.elem.size);
+            let obj = f.local(o.ptr);
+            f.addr_const(u64::from(o.elem.size));
             let glue = o.elem.counted.counts().then(|| {
                 Sym::Helper(Helper::DropParts {
                     leaves: o.elem.leaves.clone(),
@@ -2726,6 +2851,8 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             get_len(f, 0);
             f.set(tag);
             f.get(tag);
+            // ruled out: a variant count, compared with an `i32` tag.
+            // ast-grep-ignore: wasm-address-class
             f.i32(i32::try_from(e.variants.len()).expect("variants"));
             f.op(I::I32GeU);
             f.op(I::If(BlockType::Empty));
@@ -2779,7 +2906,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             // The decoded string's count goes to the codec, which owns its
             // argument (`layout::Pass`); a value that does not deserialize
             // is its `host-contract` panic (`module.boundary.deserialize.exact`).
-            let text = dec_into(f, 0, &LTy::Str);
+            let text = dec_into(f, 0, &LTy::Str(f.ptr()));
             for l in text {
                 f.get(l);
             }
@@ -2801,10 +2928,10 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
 /// its `host_provider` wrapper. Pushes the trait value's
 /// two values. A decoded handle and a C provider's returned one share it.
 fn wrap_handle(f: &mut Func, m: &Module, h: &LHandle, number: u32) {
-    let data = f.local(Val::I32);
+    let data = f.local(h.ptr);
     // The number owns one host binding. Aliases count this box;
     // its last release drops the binding, never an I/O resource.
-    f.i32(4);
+    f.addr_const(4);
     crate::rt::push_desc(
         f,
         h.release.as_ref().map(|module| {
@@ -2824,7 +2951,7 @@ fn wrap_handle(f: &mut Func, m: &Module, h: &LHandle, number: u32) {
     // The reference arrives with a count of its own; the box's first
     // goes. `wrap` owns its argument (`layout::Pass`), so it takes a
     // count of the box of its own.
-    own_arg(f, m, &[Val::I32], &ADDRESS, &|f| f.get(data));
+    own_arg(f, m, &[h.ptr], &ADDRESS, &|f| f.get(data));
     f.call(Sym::Inst(h.wrap));
     release(f, m, &[data], &ADDRESS);
 }
@@ -2922,7 +3049,10 @@ pub fn package_method(
                         .get(index + 1)
                         .cloned()
                         .unwrap_or_else(|| "_".into()),
-                    value: package_value(input, t, &mut Binders::new())?,
+                    value: match lent_param(input, t) {
+                        Some(param) => hd_host_abi::schema::Value::Lent(param),
+                        None => package_value(input, t, &mut Binders::new())?,
+                    },
                 })
             })
             .collect::<StageResult<_>>()?,
@@ -2984,7 +3114,8 @@ fn package_value(
             Prim::I64 => int(64, true),
             Prim::U8 => int(8, false),
             Prim::U16 => int(16, false),
-            Prim::U32 | Prim::Usize => int(32, false),
+            Prim::U32 => int(32, false),
+            Prim::Usize => int(8 * pool.target().ptr_bytes(), false),
             Prim::U64 => int(64, false),
             Prim::F32 => Value::F32,
             Prim::F64 => Value::F64,

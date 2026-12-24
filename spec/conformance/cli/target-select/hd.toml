@@ -1,0 +1,8 @@
+[package]
+name = "widths"
+
+[build]
+target = "wasm64"
+
+[capabilities]
+Console = true

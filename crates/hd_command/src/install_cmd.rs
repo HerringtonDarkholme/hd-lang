@@ -116,6 +116,17 @@ fn options(args: &[OsString], remove: bool) -> Result<Options, String> {
             break;
         }
         match word.to_str() {
+            // `cli.target.flag.commands`.
+            Some("--target") if !remove => {
+                let name = words
+                    .next()
+                    .ok_or("`--target` needs a value: wasm32 or wasm64")?
+                    .to_string_lossy();
+                crate::set_target(crate::parse_target(&name)?);
+            }
+            Some(text) if !remove && text.starts_with("--target=") => {
+                crate::set_target(crate::parse_target(&text["--target=".len()..])?);
+            }
             Some("--engine") if !remove => {
                 let name = words
                     .next()

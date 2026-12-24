@@ -21,7 +21,7 @@ use wasm_encoder::BlockType;
 use super::{Ctl, Em};
 use crate::Input;
 use crate::layout::IsOps as _;
-use crate::module::{Global, HEAP, Ins, Part, Sym, Val, mem};
+use crate::module::{Global, HEAP, Ins, Part, Sym, Val, WasmVal as _, mem};
 use crate::rt::Helper;
 
 use crate::task::{
@@ -508,8 +508,7 @@ impl Em<'_, '_, '_> {
         self.f.op(I::If(BlockType::Empty));
         self.f.get(FRAME);
         self.f.helper(Helper::FreeFrame);
-        self.f.i32(0);
-        self.f.set(FRAME);
+        self.f.zero(FRAME);
         self.f.op(I::End);
     }
 
@@ -558,7 +557,7 @@ impl Em<'_, '_, '_> {
         self.materialize();
         self.f.get(FRAME);
         self.f.get(child);
-        self.f.op(I::I32Store(mem(HEAP, F_CHILD, 2)));
+        self.f.addr_store(F_CHILD);
         self.f.get(FRAME);
         state(&mut self.f);
         self.f.op(I::I32Store(mem(HEAP, F_STATE, 2)));
@@ -573,7 +572,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn open_park(&mut self) {
         let points = self.susp.as_ref().is_some_and(|s| !s.states.is_empty());
         if points {
-            let park = (self.f.local(Val::I32), self.f.local(Val::I32));
+            let park = (self.f.local(self.f.ptr()), self.f.local(Val::I32));
             if let Some(s) = self.susp.as_mut() {
                 s.park = Some(park);
             }
@@ -626,7 +625,7 @@ impl Em<'_, '_, '_> {
         if let Some(c) = child {
             self.f.get(FRAME);
             self.f.get(c);
-            self.f.op(I::I32Store(mem(HEAP, F_CHILD, 2)));
+            self.f.addr_store(F_CHILD);
         }
         crate::task::flags_or(&mut self.f, FRAME, CANCELLED | UNWINDING);
         let d = u32::try_from(self.ctl.len() - 1 - at).expect("depth");
@@ -637,11 +636,13 @@ impl Em<'_, '_, '_> {
     /// `wait` when it is left unwinding.
     fn cancel_task(&mut self, c: u32, wait: u32) {
         self.f.get(c);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         self.f.get(c);
         self.f.get(c);
         self.f.op(I::I32Load(mem(HEAP, F_CANCEL, 2)));
-        self.f.call_indirect(vec![Val::I32], vec![]);
+        let p = self.f.ptr();
+        self.f.call_indirect(vec![p], vec![]);
         self.f.get(c);
         self.f.op(I::I32Load(mem(HEAP, F_FLAGS, 2)));
         self.f.i32(UNWINDING);
@@ -700,7 +701,7 @@ impl Em<'_, '_, '_> {
         // (`hd_tir::own::scopes`). A child left unwinding is waited for here first; the
         // child cancels are bracketed as a frame's cancel brackets its
         // work (`req.abandon.carry`).
-        let [c, wait, seen] = self.f.locals([Val::I32, Val::I32, Val::I32]);
+        let [c, wait, seen] = self.f.locals([self.f.ptr(), Val::I32, Val::I32]);
         if let Some((lo, hi)) = inside {
             self.in_range(lo, hi);
             self.f.op(I::I32Eqz);
@@ -725,8 +726,7 @@ impl Em<'_, '_, '_> {
                 self.cancel_task(c, wait);
                 self.close();
             }
-            self.f.i32(0);
-            self.f.set(c);
+            self.f.zero(c);
             self.f.get(FRAME);
             self.f.get(seen);
             self.f.helper(Helper::CancelLeave);
@@ -735,7 +735,7 @@ impl Em<'_, '_, '_> {
             self.f.helper(Helper::CancelChild);
             self.f.set(wait);
             self.f.get(FRAME);
-            self.f.op(I::I32Load(mem(HEAP, F_CHILD, 2)));
+            self.f.addr_load(F_CHILD);
             self.f.set(c);
         }
         self.f.get(wait);
@@ -758,8 +758,7 @@ impl Em<'_, '_, '_> {
             self.f.i32(0);
             self.f.set(all.done);
             self.count_point_ref(i, CountPart::Waker, all.node, false);
-            self.f.i32(0);
-            self.f.set(all.node);
+            self.f.zero(all.node);
         } else {
             // A waiting suite's point keeps its own child in the frame's slot.
             // A join's local c is zero: its children live in the argument list.
@@ -814,6 +813,7 @@ impl Em<'_, '_, '_> {
         }
         self.await_point(i, k, a, bw)?;
         self.f.get(FRAME);
+        self.f.addr_nonzero();
         self.f
             .op(I::If(BlockType::Result(wasm_encoder::ValType::I32)));
         self.is_cancelled(FRAME);
@@ -874,20 +874,19 @@ impl Em<'_, '_, '_> {
     ) -> StageResult<()> {
         ledger!("susp/await-direct-body-call");
         let pc = self.pc();
-        let ch = self.f.local(Val::I32);
-        self.f.i32(0);
-        self.f.set(ch);
+        let ch = self.f.local(self.f.ptr());
+        self.f.zero(ch);
         self.f.get(pc);
         self.f.u32(k);
         self.f.op(I::I32Eq);
         self.f.op(I::If(BlockType::Empty));
         self.f.get(FRAME);
-        self.f.op(I::I32Load(mem(HEAP, F_CHILD, 2)));
+        self.f.addr_load(F_CHILD);
         self.f.set(ch);
         self.f.op(I::End);
         let res = self.vals(self.ty(i))?;
         let tmp: Vec<u32> = res.iter().map(|v| self.f.local(*v)).collect();
-        let nc = self.f.local(Val::I32);
+        let nc = self.f.local(self.f.ptr());
         let shielded = self.shield > 0;
         if shielded {
             self.shield_enter(k, ch, &tmp, nc);
@@ -909,6 +908,7 @@ impl Em<'_, '_, '_> {
             self.shield_leave(i, nc, ch);
         }
         self.f.get(nc);
+        self.f.addr_nonzero();
         self.open_if();
         // A child that ended cancelled hands back its frame: this task is
         // cancelled too (`req.cancel.await`).
@@ -992,10 +992,11 @@ impl Em<'_, '_, '_> {
     /// held, and none held any more.
     fn release_child(&mut self, i: u32, c: u32) {
         self.f.get(c);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         self.f.get(FRAME);
-        self.f.i32(0);
-        self.f.op(I::I32Store(mem(HEAP, F_CHILD, 2)));
+        self.f.addr_const(0);
+        self.f.addr_store(F_CHILD);
         self.count_child(i, c, false);
         self.f.op(I::End);
     }
@@ -1037,13 +1038,13 @@ impl Em<'_, '_, '_> {
     ) -> StageResult<()> {
         ledger!(if owned => "susp/await-stored-dyn-call" else "susp/await-stored-value");
         let pc = self.pc();
-        let [s, held] = self.f.locals([Val::I32, Val::I32]);
+        let [s, held] = self.f.locals([self.f.ptr(), Val::I32]);
         self.f.get(pc);
         self.f.u32(k);
         self.f.op(I::I32Eq);
         self.open_if();
         self.f.get(FRAME);
-        self.f.op(I::I32Load(mem(HEAP, F_CHILD, 2)));
+        self.f.addr_load(F_CHILD);
         self.f.set(s);
         self.f.i32(1);
         self.f.set(held);
@@ -1064,8 +1065,9 @@ impl Em<'_, '_, '_> {
         self.f.get(s);
         self.f.get(s);
         self.f.op(I::I32Load(mem(HEAP, F_POLL, 2)));
+        let p = self.f.ptr();
         self.f
-            .call_indirect(vec![Val::I32], [vec![Val::I32], res].concat());
+            .call_indirect(vec![p], [vec![Val::I32], res].concat());
         for l in tmp.iter().rev() {
             self.f.set(*l);
         }
@@ -1124,12 +1126,12 @@ impl Em<'_, '_, '_> {
     fn await_driven(&mut self, i: u32, k: u32, a: u32, args: &[u32]) -> StageResult<()> {
         ledger!("susp/await-driven-vtable-slot");
         let pc = self.pc();
-        let [s, held] = self.f.locals([Val::I32, Val::I32]);
+        let [s, held] = self.f.locals([self.f.ptr(), Val::I32]);
         let res = self.vals(self.ty(i))?;
         let tmp: Vec<u32> = res.iter().map(|v| self.f.local(*v)).collect();
         let ready = self.f.local(Val::I32);
         let shielded = self.shield > 0;
-        let gone = self.f.local(Val::I32);
+        let gone = self.f.local(self.f.ptr());
         self.f.get(pc);
         self.f.u32(k);
         self.f.op(I::I32Eq);
@@ -1152,8 +1154,9 @@ impl Em<'_, '_, '_> {
         self.f.get(s);
         self.f.get(s);
         self.f.op(I::I32Load(mem(HEAP, F_POLL, 2)));
+        let p = self.f.ptr();
         self.f
-            .call_indirect(vec![Val::I32], [vec![Val::I32], res.clone()].concat());
+            .call_indirect(vec![p], [vec![Val::I32], res.clone()].concat());
         for l in tmp.iter().rev() {
             self.f.set(*l);
         }
@@ -1170,18 +1173,18 @@ impl Em<'_, '_, '_> {
             self.f.set(held);
         }
         self.f.get(s);
-        self.f.op(I::I32Eqz);
+        self.f.addr(I::I32Eqz);
         self.f.set(ready);
         self.close();
         if shielded {
-            self.f.i32(0);
+            self.f.addr_const(0);
             self.f.get(s);
             self.f.get(ready);
             self.f.op(I::Select);
             self.f.set(gone);
             self.shield_leave(i, gone, held);
             self.f.get(gone);
-            self.f.op(I::I32Eqz);
+            self.f.addr(I::I32Eqz);
             self.f.set(ready);
         }
         self.f.get(ready);
@@ -1210,7 +1213,7 @@ impl Em<'_, '_, '_> {
     /// Loads this frame's child into local `s`.
     fn load_child(&mut self, s: u32) {
         self.f.get(FRAME);
-        self.f.op(I::I32Load(mem(HEAP, F_CHILD, 2)));
+        self.f.addr_load(F_CHILD);
         self.f.set(s);
     }
 
@@ -1236,14 +1239,14 @@ impl Em<'_, '_, '_> {
             self.pool(),
             crate::layout::strip_newtype(self.pool(), self.env(), self.ty(i)),
         );
-        let [done, gone, ready, s] = self.f.locals([Val::I32, Val::I32, Val::I32, Val::I32]);
+        let [done, gone, ready, s] = self.f.locals([Val::I32, Val::I32, Val::I32, self.f.ptr()]);
         let mut parts = Vec::new();
         for (&ch, &t) in children.iter().zip(&tys) {
             let vs = self.vals(t)?;
             let ls: Vec<u32> = vs.iter().map(|v| self.f.local(*v)).collect();
             parts.push((ch, ls, t));
         }
-        let node = self.f.local(Val::I32);
+        let node = self.f.local(self.f.ptr());
         // ruled out: req.combinator.join-arity bounds children.len() to 0..=31.
         let all = i32::MAX >> (31 - children.len());
         let point = AllPoint { done, node, parts };
@@ -1260,7 +1263,7 @@ impl Em<'_, '_, '_> {
         })?;
         self.f.get(node);
         self.f.helper(Helper::WakerParent);
-        let [parent, parent_bit] = self.f.locals([Val::I32, Val::I32]);
+        let [parent, parent_bit] = self.f.locals([self.f.ptr(), Val::I32]);
         self.f.global_get(Global::Waker);
         self.f.set(parent);
         self.f.global_get(Global::WakeBit);
@@ -1274,7 +1277,11 @@ impl Em<'_, '_, '_> {
             self.f.op(I::I32And);
             self.f.op(I::I32Eqz);
             self.f.get(node);
-            self.f.op(I::I32Load(mem(HEAP, crate::task::W_READY, 2)));
+            self.f.op(I::I32Load(mem(
+                HEAP,
+                crate::task::w_ready(self.f.target),
+                2,
+            )));
             self.f.i32(bit);
             self.f.op(I::I32And);
             self.f.i32(0);
@@ -1283,10 +1290,18 @@ impl Em<'_, '_, '_> {
             self.open_if();
             self.f.get(node);
             self.f.get(node);
-            self.f.op(I::I32Load(mem(HEAP, crate::task::W_READY, 2)));
+            self.f.op(I::I32Load(mem(
+                HEAP,
+                crate::task::w_ready(self.f.target),
+                2,
+            )));
             self.f.i32(!bit);
             self.f.op(I::I32And);
-            self.f.op(I::I32Store(mem(HEAP, crate::task::W_READY, 2)));
+            self.f.op(I::I32Store(mem(
+                HEAP,
+                crate::task::w_ready(self.f.target),
+                2,
+            )));
             self.f.get(node);
             self.f.global_set(Global::Waker);
             self.f.i32(bit);
@@ -1303,8 +1318,8 @@ impl Em<'_, '_, '_> {
             self.f.get(s);
             self.f.op(I::I32Load(mem(HEAP, F_POLL, 2)));
             let vs = self.vals(*t)?;
-            self.f
-                .call_indirect(vec![Val::I32], [vec![Val::I32], vs].concat());
+            let p = self.f.ptr();
+            self.f.call_indirect(vec![p], [vec![Val::I32], vs].concat());
             for l in ls.iter().rev() {
                 self.f.set(*l);
             }
@@ -1337,12 +1352,11 @@ impl Em<'_, '_, '_> {
             self.cancel_here(at, None);
             self.close();
         }
-        let no_child = self.f.local(Val::I32);
+        let no_child = self.f.local(self.f.ptr());
         self.suspend(k, no_child);
         self.close();
         self.count_point_ref(i, CountPart::Waker, node, false);
-        self.f.i32(0);
-        self.f.set(node);
+        self.f.zero(node);
         // The results move into the tuple; a stale mask must not name
         // them to the release glue.
         self.f.i32(0);
@@ -1393,20 +1407,26 @@ impl Em<'_, '_, '_> {
     fn shield_leave(&mut self, i: u32, out: u32, fresh: u32) {
         let wait = self.f.local(Val::I32);
         self.f.get(out);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         self.f.global_get(crate::module::Global::Aband);
         self.is_cancelled(out);
         self.f.op(I::I32Or);
         self.f.op(I::If(BlockType::Empty));
         self.f.get(FRAME);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         crate::task::flags_or(&mut self.f, FRAME, ABANDONED);
         self.f.op(I::End);
         crate::task::abandon_by(&mut self.f, 1);
         self.cancel_task(out, wait);
         crate::task::abandon_by(&mut self.f, -1);
+        // `fresh` is a flag, or the saved child's address.
         self.f.get(fresh);
-        self.f.op(I::I32Eqz);
+        self.f.op(match self.f.local_val(fresh) {
+            Val::I64 => I::I64Eqz,
+            _ => I::I32Eqz,
+        });
         self.f.op(I::If(BlockType::Empty));
         self.count_child(i, out, false);
         self.f.op(I::End);
@@ -1455,17 +1475,18 @@ impl Em<'_, '_, '_> {
     /// unwinding. `own` is [`Susp::own`].
     pub(super) fn exit_frame(&mut self, cancelled: u32, own: Option<u32>) {
         self.f.get(FRAME);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         crate::task::flags_or(&mut self.f, FRAME, EXITED);
         self.f.op(I::End);
         self.f.get(cancelled);
-        self.f
-            .op(I::If(BlockType::Result(wasm_encoder::ValType::I32)));
+        let p = self.f.ptr();
+        self.f.op(I::If(BlockType::Result(p.wasm())));
         self.unwound();
         self.f.get(FRAME);
         self.f.op(I::Else);
         self.free_own_frame(own);
-        self.f.i32(0);
+        self.f.addr_const(0);
         self.f.op(I::End);
     }
 
@@ -1486,6 +1507,7 @@ impl Em<'_, '_, '_> {
             return;
         }
         self.f.get(FRAME);
+        self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
         self.f.get(FRAME);
         self.f.get(FRAME);
@@ -1495,7 +1517,7 @@ impl Em<'_, '_, '_> {
         self.f.op(I::I32Store(mem(HEAP, F_FLAGS, 2)));
         self.f.op(I::End);
         self.free_own_frame(self.susp.as_ref().and_then(|s| s.own));
-        self.f.i32(0);
+        self.f.addr_const(0);
     }
 
     /// A cancellation's final step, at way out `i`: with the function's
@@ -1663,7 +1685,7 @@ pub(super) fn finish(
 
     // The release glue: the places the body owns while it waits, unless
     // it has left, then the child.
-    em.f = em.m.func(format!("{name}.drop"), vec![Val::I32], vec![]);
+    em.f = em.m.func(format!("{name}.drop"), vec![em.m.ptr()], vec![]);
     em.inherit_origin_source(Reason::Conservative("frame drop"));
     em.counting = true;
     em.f.get(FRAME);
@@ -1799,10 +1821,11 @@ pub(super) fn finish(
     if let Some(reason) = em.stated_count(Tag::Release, CountAt::FrameDrop, CountPart::Child) {
         em.because(reason, |em| {
             em.f.get(FRAME);
-            em.f.op(I::I32Load(mem(HEAP, F_CHILD, 2)));
+            em.f.addr_load(F_CHILD);
+            em.f.addr_nonzero();
             em.f.op(I::If(BlockType::Empty));
             em.f.get(FRAME);
-            em.f.op(I::I32Load(mem(HEAP, F_CHILD, 2)));
+            em.f.addr_load(F_CHILD);
             em.f.helper(Helper::ReleaseRef);
             em.f.op(I::End);
         });
@@ -1822,9 +1845,9 @@ pub(super) fn finish(
         } else {
             name.clone()
         };
-        em.f = em.m.func(cname, cold_params.clone(), vec![Val::I32]);
+        em.f = em.m.func(cname, cold_params.clone(), vec![em.m.ptr()]);
         em.inherit_origin_source(Reason::Conservative("cold constructor"));
-        let fr = em.f.local(Val::I32);
+        let fr = em.f.local(em.f.ptr());
         em.f.helper(Helper::Frame(key));
         em.f.set(fr);
         // Borrowed arguments take a count or collection copy before the
@@ -1929,7 +1952,7 @@ pub(super) fn finish(
                     let (at, value) =
                         super::required(at_of(*held), "saved referent owners have frame slots");
                     em.f.get(fr);
-                    em.f.i32(0);
+                    em.f.push_zero(value);
                     em.f.op(I::heap_store(value, at));
                 }
             }
@@ -2054,7 +2077,7 @@ pub(super) fn finish(
     if has_points {
         // Scalar storage is disjoint from stable addressable slots and any
         // synchronous host-drive buffer in this invocation's existing frame.
-        let (stack, stack_offset) = local_frame.unwrap_or_else(|| (body.local(Val::I32), 0));
+        let (stack, stack_offset) = local_frame.unwrap_or_else(|| (body.local(body.ptr()), 0));
         super::susp_spill::resident(
             &mut body,
             super::susp_spill::Plan {
@@ -2104,10 +2127,10 @@ pub(super) fn finish(
     // The poll: the runtime checks, then the body over the frame.
     let mut pres = vec![Val::I32];
     pres.extend(results.iter().copied());
-    let mut f = em.m.func(format!("{name}.poll"), vec![Val::I32], pres);
+    let mut f = em.m.func(format!("{name}.poll"), vec![em.m.ptr()], pres);
     em.annotate_func(&mut f);
     let tmp: Vec<u32> = results.iter().map(|v| f.local(*v)).collect();
-    let nf = f.local(Val::I32);
+    let nf = f.local(f.ptr());
     let pending = |f: &mut crate::module::Func| {
         f.i32(0);
         for v in &results {
@@ -2132,7 +2155,7 @@ pub(super) fn finish(
     }
     set_flags(&mut f, ACTIVE, false);
     f.get(nf);
-    f.op(I::I32Eqz);
+    f.addr(I::I32Eqz);
     f.op(I::If(BlockType::Empty));
     set_flags(&mut f, DONE, true);
     f.i32(1);
@@ -2150,11 +2173,12 @@ pub(super) fn finish(
 
     // The cancel (§14.6): a frame that never started is only marked; a
     // started one unwinds until its body leaves by its cancellation.
-    em.f = em.m.func(format!("{name}.cancel"), vec![Val::I32], vec![]);
+    em.f =
+        em.m.func(format!("{name}.cancel"), vec![em.m.ptr()], vec![]);
     em.inherit_origin_source(Reason::Cancelled);
     let seen = em.f.local(Val::I32);
     let tmp: Vec<u32> = results.iter().map(|v| em.f.local(*v)).collect();
-    let back = em.f.local(Val::I32);
+    let back = em.f.local(em.f.ptr());
     em.f.helper(Helper::CancelEnter);
     em.f.set(seen);
     em.f.op(I::Block(BlockType::Empty));
@@ -2179,7 +2203,7 @@ pub(super) fn finish(
     // A body that completed after all leaves nothing to unwind, and its
     // result is let go.
     em.f.get(back);
-    em.f.op(I::I32Eqz);
+    em.f.addr(I::I32Eqz);
     em.f.op(I::If(BlockType::Empty));
     em.unwound();
     em.release_locals(&tmp, ret)?;
@@ -2197,7 +2221,7 @@ pub(super) fn finish(
     let (body, poll) = match held {
         None => (body, poll),
         Some(active) => {
-            let mut p = em.m.func(format!("{name}.poll"), vec![Val::I32], {
+            let mut p = em.m.func(format!("{name}.poll"), vec![em.m.ptr()], {
                 let mut r = vec![Val::I32];
                 r.extend(results.iter().copied());
                 r
@@ -2210,11 +2234,11 @@ pub(super) fn finish(
                 p.push_zero(*v);
             }
             let mut bres = results.clone();
-            bres.push(Val::I32);
+            bres.push(em.m.ptr());
             let mut b = em.m.func(name.clone(), params.to_vec(), bres);
-            let fr = b.local(Val::I32);
+            let fr = b.local(b.ptr());
             b.get(FRAME);
-            b.op(I::I32Eqz);
+            b.addr(I::I32Eqz);
             b.op(I::If(BlockType::Empty));
             // cost: the same parameter forwarding, excluding frame slot zero.
             for j in (0u32..=u32::MAX).take(params.len()).skip(1) {
@@ -2251,7 +2275,7 @@ pub(super) fn finish(
 fn direct_body(f: &mut crate::module::Func) {
     let np = hd_tir::ir::u32_of(f.params.len());
     f.params.remove(0);
-    f.locals.insert(0, Val::I32);
+    f.locals.insert(0, f.ptr());
     let _ = f.results.pop();
     let local = |l: u32| {
         if l == FRAME {
@@ -2297,7 +2321,7 @@ fn ready_poll(
     let results = em.results.clone();
     let mut pres = vec![Val::I32];
     pres.extend(&results);
-    em.f = em.m.func(format!("{name}.poll"), vec![Val::I32], pres);
+    em.f = em.m.func(format!("{name}.poll"), vec![em.m.ptr()], pres);
     em.inherit_origin_source(Reason::Conservative("ready poll"));
     let out: Vec<u32> = results.iter().map(|v| em.f.local(*v)).collect();
     em.f.get(FRAME);

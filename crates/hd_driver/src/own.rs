@@ -520,14 +520,30 @@ pub(super) struct CopyFacts {
     normal: hd_types::solver::ConcreteNorm,
 }
 
-/// The most bytes `std.rt.memory`'s `room` allows a room: a list's length
-/// is at most this over its element size ([`hd_opt::prove::Cx::field_max`]).
-/// `room_bytes_match_std` fails when std's limit differs.
+/// The most bytes `std.rt.memory`'s `room` allows a room on Wasm32: a
+/// list's length is at most this over its element size
+/// ([`hd_opt::prove::Cx::field_max`]). `room_bytes_match_std` fails when
+/// std's limit differs.
 const ROOM_BYTES: u64 = 0xfffe_0000;
+
+/// The most bytes a room holds on `target`: its block's pages, with the
+/// 128 KiB the allocator keeps, fit the target's address space
+/// (`module.rt.memory.pages.wasm32`, `module.rt.memory.pages.wasm64`).
+/// On Wasm64 std refuses at most the Wasm32 limit's bytes or the heap's,
+/// both within this bound, so a proof from it holds.
+const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
+    match target {
+        hd_base::WasmTarget::Wasm32 => ROOM_BYTES,
+        hd_base::WasmTarget::Wasm64 => 0xffff_ffff_fffe_0000,
+    }
+}
 
 /// The check proofs' type and call facts (`hd_opt::prove`), from the
 /// backend's layout and the call record.
 impl hd_opt::prove::Cx for Env<'_> {
+    fn target(&self) -> hd_base::WasmTarget {
+        self.run.pool.target()
+    }
     fn tracked(&self, t: Ty) -> bool {
         hd_layout::tracked(&self.run.pool, self, t)
     }
@@ -599,7 +615,7 @@ impl hd_opt::prove::Cx for Env<'_> {
             return None;
         }
         let size = hd_layout::mem(&self.run.pool, self, elem).ok()?.size;
-        (size > 0).then(|| ROOM_BYTES / u64::from(size))
+        (size > 0).then(|| room_bytes(self.run.pool.target()) / u64::from(size))
     }
 }
 
@@ -2404,7 +2420,11 @@ impl Env<'_> {
             // After the proofs, which read a conditional step as written.
             let refused = refused.and_then(|()| {
                 if gates.runs(Step::Select) {
-                    hd_opt::select::run(&mut body, gates.reads(Step::Select, Release))?;
+                    hd_opt::select::run(
+                        &mut body,
+                        gates.reads(Step::Select, Release),
+                        self.run.pool.target(),
+                    )?;
                 }
                 Ok(())
             });
@@ -3025,9 +3045,12 @@ impl OptEnv for Env<'_> {
         if self.run.gates.runs(Step::SiteKnownCtor) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
-            let mapped = hd_opt::known_ctor::map_returns(copy, &copies, &|t| {
-                !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No
-            });
+            let mapped = hd_opt::known_ctor::map_returns(
+                copy,
+                &copies,
+                &|t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No,
+                self.run.pool.target(),
+            );
             let threaded = hd_opt::known_ctor::run(copy, &copies, payload).ok()? || mapped;
             if self
                 .run
@@ -3036,12 +3059,14 @@ impl OptEnv for Env<'_> {
             {
                 // The site's first fold precedes threading. Normalize the
                 // newly exposed landings once before pricing what will splice.
-                if let Some(folded) = hd_mono::defaults::fold(copy, &|_| None, true) {
+                if let Some(folded) =
+                    hd_mono::defaults::fold(copy, &|_| None, true, self.run.pool.target())
+                {
                     *copy = folded;
                 }
                 self.discard_dead(copy);
             }
-            hd_opt::control::run(copy).ok()?;
+            hd_opt::control::run(copy, self.run.pool.target()).ok()?;
         }
         Some(())
     }
@@ -3979,7 +4004,9 @@ impl Env<'_> {
             .copied()
             .filter(|(p, _)| *p < parameter_count)
             .collect();
-        if let Some(folded) = hd_mono::defaults::specialize(&body, &defaults) {
+        if let Some(folded) =
+            hd_mono::defaults::specialize(&body, &defaults, self.run.pool.target())
+        {
             body = folded;
         }
         let promoted = hd_mono::defaults::promoted_mask(context.defaults);
@@ -4043,7 +4070,9 @@ impl Env<'_> {
         let payload = self.run.syms.intern("$payload");
         hd_opt::known_ctor::run(&mut body, &copies, payload)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        if let Some(folded) = hd_mono::defaults::fold(&body, &|_| None, false) {
+        if let Some(folded) =
+            hd_mono::defaults::fold(&body, &|_| None, false, self.run.pool.target())
+        {
             body = folded;
         }
         if context.defaults.contains(&hd_mono::defaults::EXCLUSIVE) {

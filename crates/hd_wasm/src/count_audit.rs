@@ -28,8 +28,14 @@ pub(crate) fn instrument(
     }
     let generated = f.origin_item.is_none();
     let outer_anchor = f.at;
-    let [saved, value, wide, address, source, length] =
-        f.locals([Val::I32, Val::I32, Val::I64, Val::I32, Val::I32, Val::I32]);
+    // std's hooks take `usize`s: sites, addresses, offsets and widths are
+    // in the pointer class. A copy from the 32-bit exchange buffer has an
+    // `i32` length on Wasm64 (memory64's narrower index), widened for
+    // the hook.
+    let p = f.ptr();
+    let [saved, value, wide, address, source, length] = f.locals([p, Val::I32, Val::I64, p, p, p]);
+    // A copy from the exchange buffer on Wasm64: its `i32` source and length.
+    let short = (p != Val::I32).then(|| f.locals([Val::I32; 2]));
     f.replay(|f, _, ins| {
         f.at = ins.call_anchor();
         let count = match ins {
@@ -54,7 +60,7 @@ pub(crate) fn instrument(
                     .and_then(|o| f.count_origin(o))
                     .map_or_else(|| "source call".to_owned(), |n| n.reason.to_string()),
             );
-            f.u32(site);
+            f.addr_const(u64::from(site));
             f.call(Sym::Inst(if generated {
                 hooks.generated
             } else {
@@ -67,7 +73,7 @@ pub(crate) fn instrument(
             f.op(I::Drop);
             return;
         }
-        let load = match ins {
+        let load: Option<(_, u32)> = match ins {
             Ins::Op(I::I32Load(m) | I::F32Load(m)) => Some((m, 4)),
             Ins::Op(I::I32Load8U(m) | I::I32Load8S(m)) => Some((m, 1)),
             Ins::Op(I::I32Load16U(m) | I::I32Load16S(m)) => Some((m, 2)),
@@ -78,37 +84,47 @@ pub(crate) fn instrument(
             && m.memory_index == HEAP
             && u32::try_from(m.offset).is_ok()
         {
-            f.u32(u32::try_from(m.offset).expect("memory32 offset"));
-            f.u32(width);
+            f.addr_const(m.offset);
+            f.addr_const(u64::from(width));
             f.call(Sym::Inst(hooks.header));
         }
         match ins {
             // Treat raw integer bits conservatively as possible addresses.
             // This can hide a candidate but cannot flag a real escape.
-            Ins::Op(I::I32Store(m) | I::I64Store(m))
-                if m.memory_index == HEAP && u32::try_from(m.offset).is_ok() =>
-            {
+            Ins::Op(I::I32Store(m) | I::I64Store(m)) if m.memory_index == HEAP => {
                 let is_wide = matches!(ins, Ins::Op(I::I64Store(_)));
                 f.set(if is_wide { wide } else { value });
                 f.op(I::LocalTee(address));
                 f.get(if is_wide { wide } else { value });
                 f.push(ins);
                 f.get(address);
-                f.u32(u32::try_from(m.offset).expect("memory32 offset"));
-                f.op(I::I32Add);
-                f.u32(if is_wide { 8 } else { 4 });
+                f.addr_const(m.offset);
+                f.addr(I::I32Add);
+                f.addr_const(if is_wide { 8 } else { 4 });
                 f.call(Sym::Inst(hooks.escape_range));
                 return;
             }
-            Ins::Op(I::MemoryCopy { dst_mem: HEAP, .. }) => {
-                f.set(length);
-                f.set(source);
+            Ins::Op(I::MemoryCopy {
+                dst_mem: HEAP,
+                src_mem,
+            }) => {
+                // The length's class: the address class, or `i32` when
+                // the source is the 32-bit exchange buffer.
+                let (from, len) = match short {
+                    Some([from, len]) if src_mem != HEAP => (from, len),
+                    _ => (source, length),
+                };
+                f.set(len);
+                f.set(from);
                 f.op(I::LocalTee(address));
-                f.get(source);
-                f.get(length);
+                f.get(from);
+                f.get(len);
                 f.push(ins);
                 f.get(address);
-                f.get(length);
+                f.get(len);
+                if len != length {
+                    f.widen_addr();
+                }
                 f.call(Sym::Inst(hooks.escape_range));
                 return;
             }

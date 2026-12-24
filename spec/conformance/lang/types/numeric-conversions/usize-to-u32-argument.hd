@@ -1,4 +1,5 @@
 # test: a usize argument for a u32 parameter is a type of the same width, which needs a cast
+# fixture-target: wasm32
 # Spec 04 The usize Type: types.usize.convert; Numeric Conversions: types.num.same-width.
 fn take_count(count: u32) -> u32:
     count

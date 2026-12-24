@@ -24,7 +24,7 @@ use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
-pub use hd_base::{BuildProfile, EngineTarget, OptLevel};
+pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
@@ -206,18 +206,20 @@ pub use report::{Counters, PipelineReport, Tally};
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
 /// the workspace's lockfile and the build's configuration.
 const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
-const TARGET: &str = "wasm32";
 
-/// The toolchain key of a run with `options` (`hd_cache::toolchain_key`):
-/// this compiler's, or, in a test, the one [`testing::as_compiler`] names.
-fn toolchain(options: &str) -> Hash128 {
+/// The toolchain key of a run for Wasm target `target` with `options`
+/// (`hd_cache::toolchain_key`): this compiler's, or, in a test, the one
+/// [`testing::as_compiler`] names. The target's name is in it, as rustc
+/// puts the target triple in every crate's hash, so no stage's output is
+/// shared between targets, and a Wasm32 key is the one it always was.
+fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
     #[cfg(feature = "testing")]
     if let Some(compiler) = testing::compiler() {
-        return toolchain_key(&compiler, TARGET, options);
+        return toolchain_key(&compiler, target.name(), options);
     }
     match selfhost::identity() {
-        Some(stages) => toolchain_key(&format!("{COMPILER} {stages}"), TARGET, options),
-        None => toolchain_key(COMPILER, TARGET, options),
+        Some(stages) => toolchain_key(&format!("{COMPILER} {stages}"), target.name(), options),
+        None => toolchain_key(COMPILER, target.name(), options),
     }
 }
 const ROLE: &str = "lib";
@@ -2408,6 +2410,11 @@ pub enum CheckOutput {
 /// The packages around a build's root package.
 #[derive(Default)]
 pub struct Packages<'a> {
+    /// The Wasm target the build is for (`types.usize.targets`):
+    /// the width of `usize` and of an address. The
+    /// run's type pool carries it to every stage, and its name is in the
+    /// toolchain key. The default is Wasm32.
+    pub wasm_target: WasmTarget,
     /// Source/manifest host declaration metadata, with no authority implied.
     pub host_packages: Vec<HostPackage>,
     /// Complete package source trees used only to resolve `[host]` trait
@@ -2903,7 +2910,13 @@ pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
 /// `host.store` under that key, so a later run reads it back. A failed
 /// build is an error that names its diagnostics.
 pub fn engine_wasm(host: &Host<'_>) -> Result<Arc<[u8]>, String> {
-    let key = toolchain(&format!("engine;std={:032x}", host.std.hash.0));
+    // The property engine is a module of its own, which talks to the
+    // program under test through the host, so it is Wasm32 for programs of
+    // either target.
+    let key = toolchain(
+        WasmTarget::Wasm32,
+        &format!("engine;std={:032x}", host.std.hash.0),
+    );
     if let Some(wasm) = host.store.get(EntryKind::Link, &key) {
         return Ok(wasm);
     }
@@ -3129,7 +3142,10 @@ pub fn result_key(
     let e = host.std;
     let ins = package_ins(host, package, packages, e);
     let mut table = ModuleTable::discover_all(&ins);
-    let toolchain = toolchain(&format!("a1=bounded;std={:032x}", e.hash.0));
+    let toolchain = toolchain(
+        packages.wasm_target,
+        &format!("a1=bounded;std={:032x}", e.hash.0),
+    );
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
     let texts = Texts::lazy(&table.sources, &sets);
     stamps::resolve(
@@ -3276,7 +3292,10 @@ fn build_packages_inner(
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
     let lazy = Texts::lazy(&table.sources, &sets).with_read(read);
     let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
-    let toolchain = toolchain(&format!("a1=bounded;std={:032x}", std_hash.0));
+    let toolchain = toolchain(
+        packages.wasm_target,
+        &format!("a1=bounded;std={:032x}", std_hash.0),
+    );
     if !stamped {
         let _span = phase("stamps");
         stamps::resolve(
@@ -3465,7 +3484,12 @@ fn run_setup<'r>(
     let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
-    let reused = packages.reuse.and_then(|r| r.snapshot.get());
+    // A pool sizes `usize` for one target, so only a filling build of
+    // this build's target is reused.
+    let reused = packages
+        .reuse
+        .and_then(|r| r.snapshot.get())
+        .filter(|r| r.pool.target() == packages.wasm_target);
     let (pool, paths, syms, known) = if let Some(r) = reused {
         (
             Arc::clone(&r.pool),
@@ -3478,7 +3502,7 @@ fn run_setup<'r>(
         let syms = paths.symbols();
         let known = hd_resolve::KnownItems::new(&paths);
         (
-            Arc::new(InternPool::new()),
+            Arc::new(InternPool::for_target(packages.wasm_target)),
             Arc::new(paths),
             syms,
             Arc::new(known),
@@ -4598,7 +4622,11 @@ fn package_skims<'a>(
     table: &ModuleTable,
 ) -> skims::FileSkims<'a> {
     let std = STD_HASH;
-    let toolchain = toolchain(&format!("a1=bounded;std={:032x}", std.0));
+    // A skim holds lexical facts alone, which no target changes.
+    let toolchain = toolchain(
+        WasmTarget::Wasm32,
+        &format!("a1=bounded;std={:032x}", std.0),
+    );
     skims::FileSkims::new(
         store,
         toolchain,
@@ -9593,7 +9621,9 @@ impl Run<'_> {
         }
         let library = |def| self.package_host_library(def);
         let root_named = |near, library: &str, name: &str| self.c_root_named(near, library, name);
+        let package_host = |def| self.package_host_identity(def).is_some();
         let c = hd_check::header::CLibraries {
+            package_host: &package_host,
             library: &library,
             root_named: &root_named,
         };

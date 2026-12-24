@@ -259,7 +259,9 @@ impl Num for usize:
     fn one() -> usize:
         1
     fn from_i64(n: i64) -> usize:
-        usize(fit(n, 0, 4294967295))
+        # The target's usize maximum, at most i64's (types.usize.targets).
+        high := u64(usize::max_value())
+        usize(fit(n, 0, if high > u64(i64::max_value()): i64::max_value() else: i64(high)))
 
 impl Num for u64:
     fn zero() -> u64:
@@ -331,7 +333,7 @@ impl Integer for usize:
     fn to_u64(self) -> u64:
         u64(self)
     fn from_u64(n: u64) -> usize:
-        usize(fit_u64(n, 4294967295))
+        usize(fit_u64(n, u64(usize::max_value())))
 
 impl Integer for u64:
     fn to_u64(self) -> u64:

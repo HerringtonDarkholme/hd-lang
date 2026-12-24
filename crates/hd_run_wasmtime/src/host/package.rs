@@ -110,6 +110,11 @@ impl Package {
 
     /// The first root interface no C provider serves, the one a refusal
     /// names when no embedder registered a provider.
+    /// The contract this module's package host imports describe.
+    pub(crate) fn contract(&self) -> &Contract {
+        &self.contract
+    }
+
     fn first_root(&self) -> Option<&Interface> {
         self.contract
             .interfaces
@@ -517,6 +522,71 @@ fn heap(caller: &mut wasmtime::Caller<'_, Host>) -> Result<(usize, usize), Stop>
             "a C provider's call needs the guest heap, which the module does not export".into(),
         )),
     }
+}
+
+/// The spans a native call lends its provider from `regions`
+/// (`module.host.package.native-references`), each checked to lie in the
+/// guest heap of `size` bytes at `base`. A `&mut` span overlaps no other:
+/// hd's references never lend one place twice when one is mutable, and a
+/// module that does broke its contract.
+///
+/// Cost: O(k log k) for k lent references, for the overlap check.
+#[allow(unsafe_code)]
+fn borrow<'a>(
+    base: usize,
+    size: usize,
+    params: &[wasmtime::Val],
+    regions: &[Region],
+) -> Result<crate::native::Borrowed<'a>, &'static str> {
+    use crate::native::HeapSpan;
+    let mut extents = Vec::with_capacity(regions.len());
+    for r in regions {
+        let at =
+            usize_arg(params, r.at).map_err(|_| "a lent reference's address is not a number")?;
+        let len = match r.len {
+            Len::Fixed(n) => n as usize,
+            Len::Count { count, width } => usize_arg(params, count)
+                .ok()
+                .and_then(|n| n.checked_mul(width as usize))
+                .ok_or("a lent list's length is past the guest heap")?,
+        };
+        if at.checked_add(len).is_none_or(|end| end > size) {
+            return Err("a lent reference is past the guest heap");
+        }
+        extents.push((at, len, r.mutable));
+    }
+    let mut order: Vec<usize> = (0..extents.len()).filter(|&k| extents[k].1 > 0).collect();
+    hd_base::SliceSort::sort_stable_by_key(&mut order[..], |&k| extents[k].0);
+    // The furthest end of any span so far, and of any `&mut` one.
+    let (mut any_end, mut mut_end) = (0, 0);
+    for k in order {
+        let (at, len, mutable) = extents[k];
+        if at < mut_end || (mutable && at < any_end) {
+            return Err("a `&mut` lent reference overlaps another");
+        }
+        any_end = any_end.max(at + len);
+        if mutable {
+            mut_end = mut_end.max(at + len);
+        }
+    }
+    let spans = extents
+        .into_iter()
+        .map(|(at, len, mutable)| {
+            let ptr = (base + at) as *mut u8;
+            // SAFETY: the span lies in the guest heap (checked above),
+            // which stays mapped and unmoved while the provider runs: it
+            // has no access to the store. A `&mut` span overlaps no other
+            // span (checked above), and no guest code runs during the call.
+            unsafe {
+                if mutable {
+                    HeapSpan::Mut(std::slice::from_raw_parts_mut(ptr, len))
+                } else {
+                    HeapSpan::Shared(std::slice::from_raw_parts(ptr, len))
+                }
+            }
+        })
+        .collect();
+    Ok(crate::native::Borrowed::new(spans))
 }
 
 /// Defines the import of the C-bound method `row`, method `index` and
@@ -937,9 +1007,27 @@ pub(crate) fn define(
         // `.start` a status and its length or handle, `.finish` a length,
         // `$release` nothing.
         let on_handle = declared.handle && matches!(part, Part::Call | Part::Start);
+        // A lent reference (`module.host.package.native-references`) is
+        // an import parameter, its address and a list's length, as a C
+        // reference is (`c_regions`), after the handle; the other
+        // arguments cross in the buffer, whose length comes last.
+        let lent: Vec<Param> = method
+            .params
+            .iter()
+            .filter_map(|p| match p.value {
+                Value::Lent(param) => Some(param),
+                _ => None,
+            })
+            .collect();
+        let buffered = method
+            .params
+            .iter()
+            .any(|p| !matches!(p.value, Value::Lent(_)));
+        let regions = c_regions(&lent, on_handle);
+        let length_at = usize::from(on_handle) + plan_len(&lent);
         let takes = match part {
             Part::Finish | Part::Release => 1,
-            _ => usize::from(on_handle) + usize::from(!method.params.is_empty()),
+            _ => length_at + usize::from(buffered),
         };
         let gives = match (part, &method.result) {
             (Part::Release, _) => Some(0),
@@ -965,14 +1053,22 @@ pub(crate) fn define(
             Part::Finish => Form::Finish,
             Part::Release => Form::Release,
         };
-        let input = (matches!(part, Part::Call | Part::Start) && !method.params.is_empty())
-            .then_some(usize::from(on_handle));
+        let calls = matches!(part, Part::Call | Part::Start);
+        let input = (calls && buffered).then_some(length_at);
+        let data = if calls && !regions.is_empty() {
+            Data::Lent {
+                len: input,
+                regions: regions.clone(),
+            }
+        } else {
+            Data::Exchange(input)
+        };
         boundary::define(
             linker,
             defined,
             (m, n),
             ty,
-            (form, Data::Exchange(input)),
+            (form, data),
             move |caller, params, out| {
                 let fail = |why: &str| Stop::Contract(format!("{label}: {why}"));
                 // The JS host names no method for a bad handle.
@@ -1009,11 +1105,18 @@ pub(crate) fn define(
                             .map_err(|failure| Stop::Contract(failure.message(&label)))?
                     }
                     Part::Call | Part::Start => {
-                        let args = if params.len() == usize::from(on_handle) {
-                            Vec::new()
-                        } else {
-                            bytes(caller, usize_arg(params, usize::from(on_handle))?)?
+                        let args = match input {
+                            Some(at) => bytes(caller, usize_arg(params, at)?)?,
+                            None => Vec::new(),
                         };
+                        // The lent spans point into the guest heap, which
+                        // no code grows or moves until the call returns.
+                        let (base, size) = if regions.is_empty() {
+                            (0, 0)
+                        } else {
+                            heap(caller)?
+                        };
+                        let borrowed = &mut borrow(base, size, params, &regions).map_err(fail)?;
                         let host = caller.data_mut();
                         let answer = if on_handle {
                             // A handle this instance issued for this trait
@@ -1029,6 +1132,7 @@ pub(crate) fn define(
                                 lent.value.as_mut(),
                                 index,
                                 &args,
+                                borrowed,
                                 &mut host.handles,
                             );
                             host.handles.restore(lent);
@@ -1041,6 +1145,7 @@ pub(crate) fn define(
                                 native.provider.as_mut(),
                                 index,
                                 &args,
+                                borrowed,
                                 &mut host.handles,
                             )
                         }
@@ -1090,4 +1195,78 @@ pub(crate) fn define(
         .map_err(|error| StartError::Engine(error.to_string()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Len, Region, borrow};
+    use wasmtime::Val;
+
+    /// A list whose address is parameter `at` and whose element count is
+    /// parameter `count`.
+    fn list(at: usize, count: usize, width: u32, mutable: bool) -> Region {
+        Region {
+            at,
+            len: Len::Count { count, width },
+            mutable,
+        }
+    }
+
+    /// `module.host.package.native-reference-checks`: each lent span lies
+    /// in the heap, a `&mut` one overlaps no other, and a slice is taken
+    /// at its element type's alignment.
+    #[test]
+    fn lent_spans_are_checked_before_the_provider_sees_them() {
+        let mut heap = [0u32; 8];
+        let (base, size) = (heap.as_mut_ptr() as usize, size_of_val(&heap));
+        let args = |v: &[u32]| {
+            v.iter()
+                .map(|n| Val::I32(n.cast_signed()))
+                .collect::<Vec<_>>()
+        };
+        // Two shared views may overlap; a `&mut` one is written in place.
+        let params = args(&[0, 2, 4, 2, 16, 2]);
+        let regions = [
+            list(0, 1, 4, false),
+            list(2, 3, 4, false),
+            list(4, 5, 4, true),
+        ];
+        let mut lent = borrow(base, size, &params, &regions).unwrap();
+        assert_eq!(lent.slice::<u32>(0).unwrap(), &[0, 0]);
+        lent.slice_mut::<u32>(2).unwrap()[1] = 7;
+        assert!(
+            lent.slice::<u32>(0).is_err(),
+            "each reference is taken once"
+        );
+        drop(lent);
+        assert_eq!(heap[5], 7);
+        let refused = |params: &[u32], regions: &[Region]| {
+            borrow(base, size, &args(params), regions).err().unwrap()
+        };
+        assert_eq!(
+            refused(&[28, 2], &[list(0, 1, 4, false)]),
+            "a lent reference is past the guest heap"
+        );
+        assert_eq!(
+            refused(&[0, 4, 12, 1], &[list(0, 1, 4, true), list(2, 3, 4, false)]),
+            "a `&mut` lent reference overlaps another"
+        );
+        assert_eq!(
+            refused(&[0, 4, 12, 1], &[list(0, 1, 4, false), list(2, 3, 4, true)]),
+            "a `&mut` lent reference overlaps another"
+        );
+        // An empty `&mut` list overlaps nothing.
+        assert!(
+            borrow(
+                base,
+                size,
+                &args(&[4, 0, 0, 2]),
+                &[list(0, 1, 4, true), list(2, 3, 4, false)]
+            )
+            .is_ok()
+        );
+        // A misaligned `u32` view fails the call.
+        let mut lent = borrow(base, size, &args(&[2, 1]), &[list(0, 1, 4, false)]).unwrap();
+        assert!(lent.slice::<u32>(0).is_err());
+    }
 }

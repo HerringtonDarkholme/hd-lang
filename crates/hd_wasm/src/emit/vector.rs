@@ -207,24 +207,33 @@ impl Em<'_, '_, '_> {
                 }
             }
             VecOp::Count => {
+                // A `usize`: the address class.
                 self.comp(arg(0)?, 0)?;
                 self.f.op(I::I64Popcnt);
-                self.f.op(I::I32WrapI64);
+                self.f.addr_from_i64();
             }
             VecOp::FirstSet => return self.first_set(i, arg(0)?, t),
             VecOp::FirstN => {
                 let s = self.shape_of(t)?;
                 let (p, k) = s.pieces();
-                // `min(count, N)` fits every lane type as a signed lane.
-                let c = self.f.local(Val::I32);
+                // `min(count, N)`, of the `usize` count's address class,
+                // fits every lane type as a signed lane, and an `i32`.
+                let p_class = self.f.ptr();
+                let wide = self.f.local(p_class);
                 self.comp(arg(0)?, 0)?;
-                self.f.set(c);
-                self.f.get(c);
-                self.f.u32(s.lanes);
-                self.f.get(c);
-                self.f.u32(s.lanes);
-                self.f.op(I::I32LtU);
+                self.f.set(wide);
+                self.f.get(wide);
+                self.f.addr_const(u64::from(s.lanes));
+                self.f.get(wide);
+                self.f.addr_const(u64::from(s.lanes));
+                self.f.addr(I::I32LtU);
                 self.f.op(I::Select);
+                self.f.narrow_addr();
+                let c = if p_class == Val::I32 {
+                    wide
+                } else {
+                    self.f.local(Val::I32)
+                };
                 self.f.set(c);
                 for piece in 0..p {
                     self.f.get(c);
@@ -473,19 +482,28 @@ impl Em<'_, '_, '_> {
         self.store(i)
     }
 
-    /// A local holding index `r`, checked below `n` (`index-out-of-bounds`).
+    /// An `i32` local holding the `usize` index `r`, checked below `n`
+    /// (`index-out-of-bounds`) in its address class. Below `n`, at most
+    /// 64 lanes, it fits an `i32`; unchecked, a proof put it there.
     fn lane_index(&mut self, r: u32, n: u32, checked: bool) -> StageResult<u32> {
-        let ix = self.f.local(Val::I32);
+        let p = self.f.ptr();
+        let ix = self.f.local(p);
         self.comp(r, 0)?;
         self.f.set(ix);
-        if !checked {
+        if checked {
+            self.f.get(ix);
+            self.f.addr_const(u64::from(n));
+            self.f.addr(I::I32GeU);
+            self.trap_if("index-out-of-bounds: vector lane out of bounds");
+        }
+        if p == Val::I32 {
             return Ok(ix);
         }
+        let narrow = self.f.local(Val::I32);
         self.f.get(ix);
-        self.f.u32(n);
-        self.f.op(I::I32GeU);
-        self.trap_if("index-out-of-bounds: vector lane out of bounds");
-        Ok(ix)
+        self.f.narrow_addr();
+        self.f.set(narrow);
+        Ok(narrow)
     }
 
     /// `with_lane(v, index, x)` of type `t`: `replace_lane` at a constant
@@ -559,7 +577,8 @@ impl Em<'_, '_, '_> {
             self.ty(i)
         };
         let s = self.shape_of(vt)?;
-        let [base, len] = self.f.locals([Val::I32, Val::I32]);
+        let p = self.f.ptr();
+        let [base, len] = self.f.locals([p, p]);
         if op == VecOp::LoadStr {
             self.comp(list, 0)?;
             self.f.set(base);
@@ -569,30 +588,31 @@ impl Em<'_, '_, '_> {
             let (data, count) = self.uniq_offsets(self.ty_of(list))?;
             for (local, off) in [(base, data), (len, count)] {
                 self.comp(list, 0)?;
-                self.f.op(I::I32Load(mem(HEAP, u64::from(off), 2)));
+                self.f.addr_load(u64::from(off));
                 self.f.set(local);
             }
         }
-        let ix = self.f.local(Val::I32);
+        let ix = self.f.local(p);
         self.comp(at, 0)?;
         self.f.set(ix);
         if checked {
             self.f.get(ix);
             self.f.get(len);
-            self.f.op(I::I32GtU);
-            self.f.u32(s.lanes);
+            self.f.addr(I::I32GtU);
+            self.f.addr_const(u64::from(s.lanes));
             self.f.get(len);
             self.f.get(ix);
-            self.f.op(I::I32Sub);
-            self.f.op(I::I32GtU);
+            self.f.addr(I::I32Sub);
+            self.f.addr(I::I32GtU);
             self.f.op(I::I32Or);
             self.trap_if("index-out-of-bounds: vector load or store out of bounds");
         }
         self.f.get(base);
         self.f.get(ix);
-        self.f.u32(s.lane_bytes().trailing_zeros());
-        self.f.op(I::I32Shl);
-        self.f.op(I::I32Add);
+        self.f
+            .addr_const(u64::from(s.lane_bytes().trailing_zeros()));
+        self.f.addr(I::I32Shl);
+        self.f.addr(I::I32Add);
         self.f.set(base);
         let leaves = s.mem().leaves;
         for (k, leaf) in leaves.iter().enumerate() {
@@ -636,13 +656,14 @@ impl Em<'_, '_, '_> {
     /// `first_set` of the `u64` bitmask `bits`: `None` when it is zero,
     /// else `Some(ctz)`.
     fn first_set(&mut self, i: u32, bits: u32, t: Ty) -> StageResult<()> {
-        let at = self.f.local(Val::I32);
+        // `Some`'s `usize`: the address class.
+        let at = self.f.local(self.f.ptr());
         let none = (self.variant_tys(t).iter())
             .position(Vec::is_empty)
             .ok_or_else(|| bug("an option of no `None`"))?;
         self.comp(bits, 0)?;
         self.f.op(I::I64Ctz);
-        self.f.op(I::I32WrapI64);
+        self.f.addr_from_i64();
         self.f.set(at);
         self.comp(bits, 0)?;
         self.f.op(I::I64Eqz);

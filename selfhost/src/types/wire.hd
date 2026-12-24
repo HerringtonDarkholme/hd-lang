@@ -1,0 +1,1078 @@
+## Entry-local tables: a port of `hd_types::wire`
+## (`crates/hd_types/src/wire.rs`, `docs/compiler/data-structures.md`
+## §3.20.2), over the little-endian codec of `hd_base::wire`.
+##
+## Run ids never reach a cache entry. A writer collects the stable paths,
+## types, type lists and symbols one blob mentions and gives each a row;
+## the reader re-interns the rows into this run's tables. Rows refer only
+## to earlier rows. rustc's on-disk cache does the same with its
+## `AbsoluteBytePos` back references (`encode_with_shorthand`); here a
+## row number stands for the item, and a type is written after its parts
+## with an explicit stack, so the native stack stays flat at any type
+## depth (#2423). The bytes are the Rust writer's, byte for byte.
+use std.mem.replace
+use pkg.hash.xxh3.Hash128
+use pkg.types.intern.{KINDS, NONE, Paths}
+use pkg.types.pool.{
+    AdtId,
+    CANON_MARKERS,
+    CHAR,
+    ConstValue,
+    EMPTY_LIST,
+    F32,
+    F64,
+    NEVER,
+    NO_DEPS,
+    POISON,
+    PRIMS,
+    Pool,
+    RowData,
+    RowParam,
+    STRING,
+    TyData,
+    const_from_bits,
+    inputs_from_bits,
+    inputs_word,
+}
+
+## Reads little-endian fields and never panics (`hd_base::wire::Reader`): a
+## read past the end yields zeros and marks the reader bad, which the
+## caller checks once.
+pub struct Reader:
+    bytes: List[u8]
+    pos: usize
+    bad: bool
+
+pub fn reader(bytes: List[u8]) -> Reader:
+    Reader { bytes, pos: 0, bad: false }
+
+impl Reader:
+    # The start of the next `n` bytes, moved past; past the end, marks the
+    # reader bad and gives `.None`.
+    fn take(&mut self, n: usize) -> usize?:
+        if n > self.bytes.len() - self.pos:
+            self.bad = true
+            self.pos = self.bytes.len()
+            return .None
+        at := self.pos
+        self.pos += n
+        .Some(at)
+
+    ## Moves past `n` bytes unread.
+    pub fn skip(&mut self, n: usize) -> void:
+        _ := self.take(n)
+
+    pub fn u8(&mut self) -> u8:
+        match self.take(1):
+            .Some(at) => self.bytes[at]
+            .None => 0
+
+    pub fn u32(&mut self) -> u32:
+        match self.take(4):
+            .Some(at) =>
+                b := &self.bytes
+                u32(b[at]) | (u32(b[at + 1]) << 8) | (u32(b[at + 2]) << 16) | (u32(b[at + 3]) << 24)
+            .None => 0
+
+    pub fn u64(&mut self) -> u64:
+        lo := u64(self.u32())
+        hi := u64(self.u32())
+        lo | (hi << 32)
+
+    pub fn hash(&mut self) -> Hash128:
+        lo := self.u64()
+        hi := self.u64()
+        Hash128 { lo, hi }
+
+    ## A length, then that many bytes, copied out.
+    pub fn blob(&mut self) -> List[u8]:
+        n := usize(self.u32())
+        match self.take(n):
+            .Some(at) => self.bytes.slice(at, at + n)
+            .None => []
+
+    ## A blob that must be UTF-8; else the reader is bad and the text empty.
+    pub fn str(&mut self) -> string:
+        match string::from_utf8(self.blob()):
+            .Ok(text) => text
+            .Err(_) =>
+                self.bad = true
+                ""
+
+    ## A list length, capped by the bytes left, so a corrupt length cannot
+    ## make the caller allocate without bound.
+    pub fn count(&mut self) -> usize:
+        n := usize(self.u32())
+        if n > self.bytes.len() - self.pos:
+            self.bad = true
+            return 0
+        n
+
+    pub fn ok(&self) -> bool:
+        !self.bad
+
+    pub fn at_end(&self) -> bool:
+        self.pos == self.bytes.len()
+
+    ## How many bytes have been read: where the next field starts.
+    pub fn pos(&self) -> usize:
+        self.pos
+
+## Appends little-endian fields (`hd_base::wire::Writer`).
+pub struct Writer:
+    pub bytes: List[u8]
+
+pub fn writer() -> Writer:
+    Writer { bytes: [] }
+
+impl Writer:
+    pub fn u8(&mut self, v: u8) -> void:
+        self.bytes.push(v)
+
+    pub fn u32(&mut self, v: u32) -> void:
+        self.bytes.push(u8(v & 0xFF))
+        self.bytes.push(u8((v >> 8) & 0xFF))
+        self.bytes.push(u8((v >> 16) & 0xFF))
+        self.bytes.push(u8(v >> 24))
+
+    pub fn u64(&mut self, v: u64) -> void:
+        self.u32(u32(v & 0xFFFFFFFF))
+        self.u32(u32(v >> 32))
+
+    pub fn hash(&mut self, h: Hash128) -> void:
+        self.u64(h.lo)
+        self.u64(h.hi)
+
+    ## Length then bytes.
+    pub fn blob(&mut self, b: &List[u8]) -> void:
+        self.u32(u32(b.len()))
+        for x in b:
+            self.bytes.push(*x)
+
+    pub fn str(&mut self, s: string) -> void:
+        self.blob(&s.to_utf8())
+
+    pub fn len(&mut self, n: usize) -> void:
+        self.u32(u32(n))
+
+## The type-row tags (`wire::tag`). Retired numbers are never reused: 3
+## was the declaration-only ADT row, 4 and 11 tuple rows, 5 an optional,
+## 7 unused, 10 a canonical variable, 17 to 20 owned and borrowed types and
+## lifetimes, 27 a union.
+pub let TAG_PRIM: u8 = 0
+pub let TAG_NEVER: u8 = 1
+pub let TAG_POISON: u8 = 2
+pub let TAG_PARAM: u8 = 6
+pub let TAG_FN: u8 = 8
+pub let TAG_LIST: u8 = 9
+pub let TAG_TRAIT_VALUE: u8 = 12
+pub let TAG_ASSOC: u8 = 13
+pub let TAG_ROW: u8 = 14
+pub let TAG_ROW_TY: u8 = 15
+pub let TAG_CONTEXT: u8 = 16
+pub let TAG_REF: u8 = 21
+pub let TAG_REF_MUT: u8 = 22
+pub let TAG_OPAQUE: u8 = 23
+pub let TAG_CREF: u8 = 24
+pub let TAG_CREF_MUT: u8 = 25
+pub let TAG_CONST: u8 = 26
+pub let TAG_ADT: u8 = 28
+## A type by its content hash, in a fingerprint only
+## ([`TableWriter.hashing`]); a cache entry never holds one.
+pub let TAG_HASHED: u8 = 29
+pub let TAG_CLOSURE: u8 = 30
+## A monomorphization marker, `[index]` (`CANON_MARKERS`).
+pub let TAG_MARKER: u8 = 31
+## A type the reader supplies, by its position in the list both sides
+## hold ([`TableWriter.knowing`], [`read_tables`]).
+pub let TAG_KNOWN: u8 = 32
+## An inference variable, `[number]`, in a unifier replay recording only
+## ([`read_variables`]).
+pub let TAG_INFER: u8 = 33
+## A canonical placeholder below the markers, `[index]`, in a replay
+## recording only.
+pub let TAG_CANON: u8 = 34
+
+## A type row the writer has: its tag and where its words lie.
+struct TyRow:
+    tag: u8
+    start: usize
+    end: usize
+
+## Collects the rows of one blob's tables (`TableWriter`). Its methods take
+## the pool and the path table, which the Rust writer borrows for its life.
+pub struct TableWriter:
+    path_rows: List[(u32, u32)]
+    path_index: Map[u32, u32]
+    ## Unwritten ancestors, collected leaf first and emitted parent first.
+    path_walk: List[u32]
+    ty_rows: List[TyRow]
+    ty_words: List[u32]
+    ty_index: Map[u32, u32]
+    list_index: Map[u32, u32]
+    row_index: Map[u32, u32]
+    sym_rows: List[u32]
+    sym_index: Map[u32, u32]
+    ## The explicit stack of [`TableWriter.ty`]: each type with whether its
+    ## parts are pushed. A nested call (a row's keys) works above the
+    ## caller's entries, so one buffer serves every call.
+    walk: List[(u32, bool)]
+    ## Whether the content hashes of `hashes` stand for their types
+    ## ([`table_hashing`]).
+    hashing: bool
+    hashes: Map[u32, Hash128]
+    ## The types written as their hash, each once, in first-use order.
+    hashed_tys: List[u32]
+    ## The types the reader supplies ([`TableWriter.knowing`]), each by its
+    ## first position in that list.
+    known: Map[u32, u32]
+
+pub fn table_writer() -> TableWriter:
+    TableWriter {
+        path_rows: [],
+        path_index: {},
+        path_walk: [],
+        ty_rows: [],
+        ty_words: [],
+        ty_index: {},
+        list_index: {},
+        row_index: {},
+        sym_rows: [],
+        sym_index: {},
+        walk: [],
+        hashing: false,
+        hashes: {},
+        hashed_tys: [],
+        known: {},
+    }
+
+## A writer for a fingerprint, never a cache entry: each type `hashes`
+## holds a hash for is one row of that hash, not its rows, so a
+## fingerprint over a memo of type hashes costs the record's own size
+## (#2423). The Rust writer asks a function; its callers answer from a
+## memo of hashes, which is this map.
+pub fn table_hashing(hashes: Map[u32, Hash128]) -> TableWriter:
+    let mut w = table_writer()
+    w.hashing = true
+    w.hashes = hashes
+    w
+
+## `t` and its parts, in the order the writer walks them: the types an
+## entry keyed on `t` may name by position ([`TableWriter.knowing`]). Cost:
+## one visit per direct part of `t`, not per nested one.
+pub fn with_parts(pool: &Pool, t: u32) -> List[u32]:
+    let mut parts: List[(u32, bool)] = []
+    nested_parts(pool, &{}, t, &mut parts)
+    let mut out: List[u32] = [t]
+    for (p, _) in &parts:
+        out.push(p)
+    out
+
+## Pushes the parts of `t` not `written` yet, unexpanded, in the order
+## [`TableWriter.ty_row`] writes them: not a row's keys or a trait value's
+## bindings, which it writes in a content order of their own.
+fn nested_parts(pool: &Pool, written: &Map[u32, u32], t: u32, out: &mut List[(u32, bool)]) -> void:
+    match pool.get(t):
+        .Adt(_, args) => push_list(pool, written, args, out)
+        .TraitValue(_, args, _) => push_list(pool, written, args, out)
+        .Opaque(_, _, _, args, bound) =>
+            push_list(pool, written, args, out)
+            push_part(written, bound, out)
+        .Closure(_, _, args, sig, captures, _) =>
+            push_list(pool, written, args, out)
+            push_part(written, sig, out)
+            push_list(pool, written, captures, out)
+        .Ref(inner, _, _) => push_part(written, inner, out)
+        .Fn(params, result, _, _, _, _) =>
+            push_list(pool, written, params, out)
+            push_part(written, result, out)
+        .Assoc(_, _, self_ty, args) =>
+            push_part(written, self_ty, out)
+            push_list(pool, written, args, out)
+        # A leaf, or parts written in an order of their own.
+        _ => pass
+
+fn push_part(written: &Map[u32, u32], p: u32, out: &mut List[(u32, bool)]) -> void:
+    if !written.contains_key(&p):
+        out.push((p, false))
+
+fn push_list(pool: &Pool, written: &Map[u32, u32], l: u32, out: &mut List[(u32, bool)]) -> void:
+    for k in 0..pool.list_len(l):
+        push_part(written, pool.list_at(l, k), out)
+
+## Byte strings in lexicographic order, as Rust orders `Vec<u8>`.
+fn compare_bytes(a: &List[u8], b: &List[u8]) -> Ordering:
+    n := if a.len() < b.len(): a.len() else: b.len()
+    for k in 0..n:
+        if a[k] < b[k]:
+            return .Less
+        if a[k] > b[k]:
+            return .Greater
+    a.len().cmp(&b.len())
+
+impl TableWriter:
+    ## A writer whose tables name each of `known` by its position, not by
+    ## its rows (#3342). Cost: one map entry per known type.
+    pub fn knowing(&mut self, known: &List[u32]) -> void:
+        for k in 0..known.len():
+            if !self.known.contains_key(&known[k]):
+                self.known[known[k]] = u32(k)
+
+    ## The types written as their hash, each once, in first-use order.
+    pub fn hashed_tys(&self) -> List[u32]:
+        self.hashed_tys.clone()
+
+    ## How many type rows the tables hold.
+    pub fn ty_rows(&self) -> usize:
+        self.ty_rows.len()
+
+    ## The row of path `p`, after the rows of its ancestors. Cost: each new
+    ## ancestor is collected and inserted once per blob; a known path stops
+    ## the walk, as rustc's `DefPath::make` walks parents with a loop.
+    pub fn path(&mut self, paths: &Paths, p: u32) -> u32:
+        let parent = NONE
+        let at = p
+        while at != NONE:
+            match self.path_index.get(&at):
+                .Some(row) =>
+                    parent = *row
+                    break
+                .None => pass
+            self.path_walk.push(at)
+            at = paths.parent(at)
+        while !self.path_walk.is_empty():
+            path := self.path_walk.pop().unwrap()
+            row := u32(self.path_rows.len())
+            self.path_rows.push((parent, path))
+            self.path_index[path] = row
+            parent = row
+        parent
+
+    pub fn def(&mut self, paths: &Paths, d: u32) -> u32:
+        self.path(paths, d)
+
+    ## Every path the blob names so far, each once, with its ancestors.
+    pub fn paths(&self) -> List[u32]:
+        [for (_, p) in &self.path_rows => p]
+
+    pub fn sym(&mut self, s: u32) -> u32:
+        match self.sym_index.get(&s):
+            .Some(row) => return *row
+            .None => pass
+        row := u32(self.sym_rows.len())
+        self.sym_rows.push(s)
+        self.sym_index[s] = row
+        row
+
+    fn row(&mut self, tag: u8, words: &List[u32]) -> u32:
+        start := self.ty_words.len()
+        for w in words:
+            self.ty_words.push(*w)
+        self.finish_row(tag, start, self.ty_words.len())
+
+    ## Reserves a row's words before nested calls append their rows; only
+    ## the range is kept across them.
+    fn reserve_words(&mut self, len: usize) -> usize:
+        start := self.ty_words.len()
+        self.ty_words.resize(start + len, 0)
+        start
+
+    ## Gives the row its number after its dependencies, wherever its words
+    ## lie.
+    fn finish_row(&mut self, tag: u8, start: usize, end: usize) -> u32:
+        row := u32(self.ty_rows.len())
+        self.ty_rows.push(TyRow { tag, start, end })
+        row
+
+    ## The row of list `l`, after its items' rows. `.None` when an item
+    ## holds a variable.
+    pub fn list(&mut self, pool: &Pool, paths: &Paths, l: u32) -> u32?:
+        match self.list_index.get(&l):
+            .Some(row) => return .Some(*row)
+            .None => pass
+        n := pool.list_len(l)
+        start := self.reserve_words(n)
+        for k in 0..n:
+            row := self.ty(pool, paths, pool.list_at(l, k))?
+            self.ty_words[start + k] = row
+        row := self.finish_row(TAG_LIST, start, start + n)
+        self.list_index[l] = row
+        .Some(row)
+
+    ## A row (§3.4): its keys in content order, then its row parameters
+    ## as (owner, index) in path order. The pool lists keys by this run's
+    ## interning order, which must not reach a cache entry, so each key
+    ## sorts by its own encoding in a fresh table, which holds only stable
+    ## paths and content (`crates/hd_sched/DESIGN.md` §6.5).
+    pub fn row_id(&mut self, pool: &Pool, paths: &Paths, r: u32) -> u32?:
+        match self.row_index.get(&r):
+            .Some(row) => return .Some(*row)
+            .None => pass
+        d := pool.row_data(r)
+        let mut keyed: List[(List[u8], u32)] = List::with_capacity(d.keys.len())
+        for k in &d.keys:
+            # The key's own table takes the hashes for its write and gives
+            # them back: a move each way, where a copy per key would cost
+            # the memo's size per key.
+            let mut tmp = table_writer()
+            tmp.hashing = self.hashing
+            tmp.hashes = replace(&mut self.hashes, {})
+            written := tmp.ty(pool, paths, *k)
+            self.hashes = replace(&mut tmp.hashes, {})
+            at := written?
+            let mut w = writer()
+            tmp.write(paths, &mut w)
+            w.u32(at)
+            keyed.push((w.bytes, *k))
+        keyed.sort_by(fn(a, b): compare_bytes(&a._0, &b._0))
+        let mut params: List[(string, RowParam)] = [for p in &d.params => (
+            paths.display(p.owner),
+            *p,
+        )]
+        params.sort_by(fn(a, b): (a._0, a._1.index).cmp(&(b._0, b._1.index)))
+        start := self.reserve_words(1 + keyed.len() + 2 * params.len())
+        self.ty_words[start] = u32(keyed.len())
+        let at = start + 1
+        for (_, k) in &keyed:
+            row := self.ty(pool, paths, k)?
+            self.ty_words[at] = row
+            at += 1
+        for (_, p) in &params:
+            owner := self.def(paths, p.owner)
+            self.ty_words[at] = owner
+            self.ty_words[at + 1] = u32(p.index)
+            at += 2
+        row := self.finish_row(TAG_ROW, start, at)
+        self.row_index[r] = row
+        .Some(row)
+
+    ## The row of `t`, after the rows of its parts: each part is written
+    ## before the type that holds it, with an explicit stack. A type whose
+    ## parts are all written is one probe. Cost: one visit per part not
+    ## written yet, plus a nested call per row key and trait-value binding,
+    ## which keep a content order of their own. `.None` when `t` holds a
+    ## variable, which a cache entry never does.
+    pub fn ty(&mut self, pool: &Pool, paths: &Paths, t: u32) -> u32?:
+        match self.ty_index.get(&t):
+            .Some(row) => return .Some(*row)
+            .None => pass
+        base := self.walk.len()
+        self.walk.push((t, false))
+        row := self.walk_from(pool, paths, base)
+        self.walk.truncate(base)
+        row
+
+    ## Pops the walk down to `base`, writing each type after its parts; the
+    ## row of the type at `base`, which is written last.
+    fn walk_from(&mut self, pool: &Pool, paths: &Paths, base: usize) -> u32?:
+        let last = NONE
+        while self.walk.len() > base:
+            let (u, expanded) = self.walk.pop().unwrap()
+            if self.ty_index.contains_key(&u):
+                continue
+            if expanded:
+                last = self.ty_row(pool, paths, u)?
+                continue
+            match self.known.get(&u):
+                .Some(i) =>
+                    position := *i
+                    last = self.row(TAG_KNOWN, &[position])
+                    self.ty_index[u] = last
+                    continue
+                .None => pass
+            if self.hashing:
+                match self.hashes.get(&u):
+                    .Some(h) =>
+                        hash := *h
+                        words := [
+                            u32(hash.lo & 0xFFFFFFFF),
+                            u32(hash.lo >> 32),
+                            u32(hash.hi & 0xFFFFFFFF),
+                            u32(hash.hi >> 32),
+                        ]
+                        last = self.row(TAG_HASHED, &words)
+                        self.ty_index[u] = last
+                        self.hashed_tys.push(u)
+                        continue
+                    .None => pass
+            self.walk.push((u, true))
+            first := self.walk.len()
+            nested_parts(pool, &self.ty_index, u, &mut self.walk)
+            # Popped in the order `ty_row` writes them.
+            let lo = first
+            let hi = self.walk.len()
+            while lo + 1 < hi:
+                hi -= 1
+                self.walk.swap(lo, hi)
+                lo += 1
+        .Some(last)
+
+    ## The row of `t`, which is not written yet.
+    fn ty_row(&mut self, pool: &Pool, paths: &Paths, t: u32) -> u32?:
+        row := match pool.get(t):
+            .Prim(p) => self.row(TAG_PRIM, &[u32(p)])
+            .Never => self.row(TAG_NEVER, &[])
+            .Poison => self.row(TAG_POISON, &[])
+            .Adt(id, args) =>
+                let (shape, declared) = match id:
+                    .Declared(def) => (0u32, self.def(paths, def))
+                    .Sum => (1u32, NONE)
+                    .Product(rest) =>
+                        (if rest: 3u32 else: 2u32, NONE)
+                list := self.list(pool, paths, args)?
+                self.row(TAG_ADT, &[shape, declared, list])
+            .Opaque(owner, site, borrows, args, bound) =>
+                owner_row := self.def(paths, owner)
+                list := self.list(pool, paths, args)?
+                bound_row := self.ty(pool, paths, bound)?
+                self.row(TAG_OPAQUE, &[owner_row, site, list, bound_row, if borrows: 1 else: 0])
+            .Closure(item, sub, args, sig, captures, writes) =>
+                item_row := self.def(paths, item)
+                list := self.list(pool, paths, args)?
+                sig_row := self.ty(pool, paths, sig)?
+                captured := self.list(pool, paths, captures)?
+                self.row(
+                    TAG_CLOSURE,
+                    &[item_row, sub, list, sig_row, captured, if writes: 1 else: 0]
+                )
+            .Param(owner, index) =>
+                owner_row := self.def(paths, owner)
+                self.row(TAG_PARAM, &[owner_row, u32(index)])
+            .Ref(inner, mutable, counted) =>
+                inner_row := self.ty(pool, paths, inner)?
+                tag := if counted:
+                    (if mutable: TAG_CREF_MUT else: TAG_CREF)
+                else:
+                    (if mutable: TAG_REF_MUT else: TAG_REF)
+                self.row(tag, &[inner_row])
+            .Fn(params, result, r, suspends, inputs, deps) =>
+                let mut words: List[u32] = [
+                    self.list(pool, paths, params)?,
+                    self.ty(pool, paths, result)?,
+                    self.row_id(pool, paths, r)?,
+                    inputs_word(inputs, suspends),
+                ]
+                # A dependency map follows as its lifetimes, inputs first.
+                match pool.deps_of(deps):
+                    .Some((ins, outs)) =>
+                        words.push(u32(ins.len()))
+                        for w in &ins:
+                            words.push(*w)
+                        for w in &outs:
+                            words.push(*w)
+                    .None => pass
+                self.row(TAG_FN, &words)
+            .TraitValue(def, args, bindings) =>
+                start := self.reserve_words(2 + 2 * bindings.len())
+                def_row := self.def(paths, def)
+                list := self.list(pool, paths, args)?
+                self.ty_words[start] = def_row
+                self.ty_words[start + 1] = list
+                let mut sorted: List[(string, u32, u32)] = [for (d, b) in &bindings => (
+                    paths.display(d),
+                    d,
+                    b,
+                )]
+                sorted.sort_by(fn(a, b): a._0.cmp(&b._0))
+                for k in 0..sorted.len():
+                    let (_, d, b) = sorted[k]
+                    d_row := self.def(paths, d)
+                    b_row := self.ty(pool, paths, b)?
+                    self.ty_words[start + 2 + 2 * k] = d_row
+                    self.ty_words[start + 3 + 2 * k] = b_row
+                self.finish_row(TAG_TRAIT_VALUE, start, start + 2 + 2 * sorted.len())
+            .Assoc(assoc, trait_def, self_ty, args) =>
+                assoc_row := self.def(paths, assoc)
+                trait_row := self.def(paths, trait_def)
+                self_row := self.ty(pool, paths, self_ty)?
+                list := self.list(pool, paths, args)?
+                self.row(TAG_ASSOC, &[assoc_row, trait_row, self_row, list])
+            # `[prim, low, high]`; a string's value is its path row.
+            .Const(value) =>
+                bits := match value:
+                    .Str(p) => u64(self.path(paths, p))
+                    _ => value.bits()
+                self.row(TAG_CONST, &[u32(value.prim()), u32(bits & 0xFFFFFFFF), u32(bits >> 32)])
+            .Row(r) =>
+                row_row := self.row_id(pool, paths, r)?
+                self.row(TAG_ROW_TY, &[row_row])
+            .Context(r) =>
+                row_row := self.row_id(pool, paths, r)?
+                self.row(TAG_CONTEXT, &[row_row])
+            # A monomorphized body's marker argument: a finished type.
+            .Canon(i) =>
+                if i < CANON_MARKERS:
+                    return .None
+                self.row(TAG_MARKER, &[i])
+            # A cache entry holds finished types: inference variables are
+            # solved before a body's facts are written.
+            .Infer(_) => return .None
+        self.ty_index[t] = row
+        .Some(row)
+
+    ## Writes the tables: paths, symbols, then type rows.
+    pub fn write(&self, paths: &Paths, w: &mut Writer) -> void:
+        w.len(self.path_rows.len())
+        for (parent, path) in &self.path_rows:
+            w.u32(parent)
+            w.u8(paths.kind(path))
+            w.str(paths.segment(path))
+        w.len(self.sym_rows.len())
+        for s in &self.sym_rows:
+            w.str(paths.symbols.resolve(*s))
+        w.len(self.ty_rows.len())
+        for r in &self.ty_rows:
+            w.u8(r.tag)
+            w.len(r.end - r.start)
+            for k in r.start..r.end:
+                w.u32(self.ty_words[k])
+
+## A blob's rows re-interned into this run (`Tables`): each path, symbol
+## and row's item, and each row's wire tag.
+pub struct Tables:
+    pub paths: List[u32]
+    pub syms: List[u32]
+    ## A type, or a list for `TAG_LIST` rows, or a row for `TAG_ROW` rows.
+    pub rows: List[u32]
+    pub tags: List[u8]
+
+## Reads the tables a [`TableWriter.knowing`] `known` wrote, or `[]`;
+## `.None` when a row is malformed, which a cache entry reads as a miss.
+## Cost: one intern per row, its words read once.
+pub fn read_tables(
+    r: &mut Reader,
+    pool: &mut Pool,
+    paths: &mut Paths,
+    known: &List[u32],
+) -> Tables?:
+    read_in(r, pool, paths, known, false)
+
+## Reads the tables of a unifier replay recording, whose rows may hold
+## inference variables and canonical placeholders (`TAG_INFER`,
+## `TAG_CANON`), into a pool with an open body (`Pool.begin_body`).
+pub fn read_variables(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> Tables?:
+    read_in(r, pool, paths, &[], true)
+
+fn read_in(
+    r: &mut Reader,
+    pool: &mut Pool,
+    paths: &mut Paths,
+    known: &List[u32],
+    variables: bool,
+) -> Tables?:
+    let mut t = Tables { paths: [], syms: [], rows: [], tags: [] }
+    count := r.count()
+    t.paths.reserve(count)
+    for _ in 0..count:
+        parent_row := r.u32()
+        kind := r.u8()
+        seg := r.str()
+        if kind >= KINDS:
+            return .None
+        parent := if parent_row == NONE: NONE else: t.paths.get(usize(parent_row))?
+        t.paths.push(paths.intern(parent, kind, seg))
+    syms := r.count()
+    t.syms.reserve(syms)
+    for _ in 0..syms:
+        text := r.str()
+        t.syms.push(paths.symbols.intern(text))
+    rows := r.count()
+    t.rows.reserve(rows)
+    let mut words: List[u32] = []
+    for _ in 0..rows:
+        tag := r.u8()
+        n := r.count()
+        words.clear()
+        for _ in 0..n:
+            words.push(r.u32())
+        v := read_row(&t, pool, tag, &words, known, variables)?
+        t.rows.push(v)
+        t.tags.push(tag)
+    if r.ok(): .Some(t) else: .None
+
+# The item of row `words[i]`, an earlier row.
+fn row_at(t: &Tables, words: &List[u32], i: usize) -> u32?:
+    w := words.get(i)?
+    t.rows.get(usize(w))
+
+# The definition of path row `words[i]`.
+fn def_at(t: &Tables, words: &List[u32], i: usize) -> u32?:
+    w := words.get(i)?
+    t.paths.get(usize(w))
+
+# Whether a scalar is a `char`: no surrogate, nothing past U+10FFFF.
+fn is_scalar(s: u64) -> bool:
+    s <= 0x10FFFF && (s < 0xD800 || s > 0xDFFF)
+
+## One row read and interned: the item it names.
+fn read_row(
+    t: &Tables,
+    pool: &mut Pool,
+    tag: u8,
+    words: &List[u32],
+    known: &List[u32],
+    variables: bool,
+) -> u32?:
+    if tag == TAG_PRIM:
+        p := words.get(0)?
+        if p >= u32(PRIMS):
+            return .None
+        return .Some(pool.intern_ty(&.Prim(u8(p))))
+    if tag == TAG_NEVER:
+        return .Some(NEVER)
+    if tag == TAG_POISON:
+        return .Some(POISON)
+    if tag == TAG_ADT:
+        if words.len() != 3:
+            return .None
+        shape := words[0]
+        args := row_at(t, words, 2)?
+        id := if shape == 0:
+            AdtId.Declared(def_at(t, words, 1)?)
+        else if shape == 1 && words[1] == NONE:
+            AdtId.Sum
+        else if shape == 2 && words[1] == NONE:
+            AdtId.Product(false)
+        else if shape == 3 && words[1] == NONE && pool.list_len(args) > 0:
+            AdtId.Product(true)
+        else:
+            return .None
+        return .Some(pool.intern_ty(&.Adt(id, args)))
+    if tag == TAG_OPAQUE:
+        owner := def_at(t, words, 0)?
+        site := words.get(1)?
+        borrows := words.get(4)? != 0
+        args := row_at(t, words, 2)?
+        bound := row_at(t, words, 3)?
+        return .Some(pool.intern_ty(&.Opaque(owner, site, borrows, args, bound)))
+    if tag == TAG_CLOSURE:
+        item := def_at(t, words, 0)?
+        sub := words.get(1)?
+        args := row_at(t, words, 2)?
+        sig := row_at(t, words, 3)?
+        captures := row_at(t, words, 4)?
+        writes := words.get(5)? != 0
+        return .Some(pool.intern_ty(&.Closure(item, sub, args, sig, captures, writes)))
+    if tag == TAG_PARAM:
+        owner := def_at(t, words, 0)?
+        index := words.get(1)?
+        if index > 0xFFFF:
+            return .None
+        return .Some(pool.intern_ty(&.Param(owner, u16(index))))
+    if tag == TAG_CONST:
+        prim := words.get(0)?
+        if prim >= u32(PRIMS):
+            return .None
+        bits := u64(words.get(1)?) | (u64(words.get(2)?) << 32)
+        p := u8(prim)
+        value := if p == STRING:
+            if bits > 0xFFFFFFFF:
+                return .None
+            ConstValue.Str(t.paths.get(usize(bits))?)
+        else if p == CHAR:
+            if !is_scalar(bits):
+                return .None
+            ConstValue.Char(u32(bits))
+        else if p == F32 || p == F64:
+            return .None
+        else:
+            const_from_bits(p, bits)
+        return .Some(pool.intern_ty(&.Const(value)))
+    if tag == TAG_REF || tag == TAG_REF_MUT || tag == TAG_CREF || tag == TAG_CREF_MUT:
+        inner := row_at(t, words, 0)?
+        mutable := tag == TAG_REF_MUT || tag == TAG_CREF_MUT
+        counted := tag == TAG_CREF || tag == TAG_CREF_MUT
+        return .Some(pool.reference(inner, mutable, counted))
+    if tag == TAG_FN:
+        let deps = NO_DEPS
+        match words.get(4):
+            .Some(n) =>
+                rest := words.len() - 5
+                if usize(n) > rest:
+                    return .None
+                ins := words.slice(5, 5 + usize(n))
+                outs := words.slice(5 + usize(n), words.len())
+                if outs.is_empty():
+                    open := [for x in &ins => x != 0]
+                    deps = pool.fn_deps_open(&open)
+                else:
+                    deps = pool.fn_deps(&ins, &outs)
+            .None => pass
+        params := row_at(t, words, 0)?
+        result := row_at(t, words, 1)?
+        row := row_at(t, words, 2)?
+        flags := words.get(3)?
+        return .Some(
+            pool.intern_ty(
+                &.Fn(params, result, row, flags & 1 != 0, inputs_from_bits(flags), deps),
+            ),
+        )
+    if tag == TAG_TRAIT_VALUE:
+        let mut bindings: List[(u32, u32)] = []
+        let i: usize = 2
+        while i + 1 < words.len():
+            bindings.push((def_at(t, words, i)?, row_at(t, words, i + 1)?))
+            i += 2
+        def := def_at(t, words, 0)?
+        args := row_at(t, words, 1)?
+        return .Some(pool.intern_ty(&.TraitValue(def, args, bindings)))
+    if tag == TAG_ASSOC:
+        assoc := def_at(t, words, 0)?
+        trait_def := def_at(t, words, 1)?
+        self_ty := row_at(t, words, 2)?
+        args := row_at(t, words, 3)?
+        return .Some(pool.intern_ty(&.Assoc(assoc, trait_def, self_ty, args)))
+    if tag == TAG_ROW:
+        n := usize(words.get(0)?)
+        let mut keys: List[u32] = List::with_capacity(n)
+        for i in 1..n + 1:
+            keys.push(row_at(t, words, i)?)
+        let mut params: List[RowParam] = []
+        let i = n + 1
+        while i + 1 < words.len():
+            owner := def_at(t, words, i)?
+            index := words[i + 1]
+            if index > 0xFFFF:
+                return .None
+            params.push(RowParam { owner, index: u16(index) })
+            i += 2
+        return .Some(pool.row(&RowData { keys, params }))
+    if tag == TAG_LIST:
+        let mut items: List[u32] = List::with_capacity(words.len())
+        for i in 0..words.len():
+            items.push(row_at(t, words, i)?)
+        return .Some(pool.list(&items))
+    if tag == TAG_MARKER:
+        i := words.get(0)?
+        if i < CANON_MARKERS:
+            return .None
+        return .Some(pool.intern_ty(&.Canon(i)))
+    if tag == TAG_KNOWN:
+        return known.get(usize(words.get(0)?))
+    if tag == TAG_INFER && variables:
+        return .Some(pool.intern_ty(&.Infer(words.get(0)?)))
+    if tag == TAG_CANON && variables:
+        i := words.get(0)?
+        if i >= CANON_MARKERS:
+            return .None
+        return .Some(pool.intern_ty(&.Canon(i)))
+    if tag == TAG_ROW_TY:
+        r := row_at(t, words, 0)?
+        return .Some(pool.intern_ty(&.Row(r)))
+    if tag == TAG_CONTEXT:
+        r := row_at(t, words, 0)?
+        return .Some(pool.intern_ty(&.Context(r)))
+    .None
+
+impl Tables:
+    pub fn def(&self, row: u32) -> u32?:
+        self.paths.get(usize(row))
+
+    pub fn ty(&self, row: u32) -> u32?:
+        self.rows.get(usize(row))
+
+    pub fn list(&self, row: u32) -> u32?:
+        self.rows.get(usize(row))
+
+    pub fn sym(&self, row: u32) -> u32?:
+        self.syms.get(usize(row))
+
+# A fresh pool and path table, with an item path in each.
+fn item(paths: &mut Paths, module: string, name: string) -> u32:
+    paths.item("app", module, name)
+
+# The bytes of a writer's tables.
+fn bytes_of(w: &TableWriter, paths: &Paths) -> List[u8]:
+    let mut out = writer()
+    w.write(paths, &mut out)
+    out.bytes
+
+tests:
+    use pkg.types.intern.{MEMBER}
+    use pkg.types.pool.{BOOL, I32, REST, TUPLE, new_pool, sum}
+
+    it("writes the hand-specified format of nested rows"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        point := item(&mut paths, "geo", "Point")
+        bound := item(&mut paths, "geo", "Bound")
+        zulu := paths.intern(bound, MEMBER, "Zulu")
+        alpha := paths.intern(bound, MEMBER, "Alpha")
+        symbol := paths.symbols.intern("noteλ")
+        i32_t := u32(I32)
+        bool_t := u32(BOOL)
+        optional := pool.reference(i32_t, false, false)
+        members := pool.list(&[optional, bool_t])
+        adt := pool.intern_ty(&.Adt(.Declared(point), members))
+        row := pool.row(
+            &RowData { keys: [bool_t, i32_t], params: [RowParam { owner: point, index: 2 }] },
+        )
+        first := pool.list(&[i32_t])
+        result := pool.product(first, adt)
+        params := pool.list(&[adt, optional])
+        function := pool.intern_ty(&.Fn(params, result, row, true, 0, NO_DEPS))
+        trait_value := pool.intern_ty(
+            &.TraitValue(bound, EMPTY_LIST, [(zulu, bool_t), (alpha, optional)]),
+        )
+        let mut tables = table_writer()
+        assert_equal(tables.sym(symbol), 0)
+        assert_equal(tables.ty(&pool, &paths, adt), .Some(4u32))
+        assert_equal(tables.row_id(&pool, &paths, row), .Some(5u32))
+        assert_equal(tables.ty(&pool, &paths, function), .Some(9u32))
+        assert_equal(tables.ty(&pool, &paths, trait_value), .Some(11u32))
+        actual := bytes_of(&tables, &paths)
+        let mut expected = writer()
+        expected.u32(6)
+        for (parent, kind, segment) in [
+            (NONE, 0u8, "app"),
+            (0u32, 1u8, "geo"),
+            (1u32, 2u8, "Point"),
+            (1u32, 2u8, "Bound"),
+            (3u32, 3u8, "Alpha"),
+            (3u32, 3u8, "Zulu"),
+        ]:
+            expected.u32(parent)
+            expected.u8(kind)
+            expected.str(segment)
+        expected.u32(1)
+        expected.str("noteλ")
+        let rows: List[(u8, List[u32])] = [
+            (0, [2]),
+            (21, [0]),
+            (0, [11]),
+            (9, [1, 2]),
+            (28, [0, 2, 3]),
+            (14, [2, 0, 2, 2, 2]),
+            (9, [0, 4]),
+            (28, [3, NONE, 6]),
+            (9, [4, 1]),
+            (8, [8, 7, 5, 1]),
+            (9, []),
+            (12, [3, 10, 4, 1, 5, 2]),
+        ]
+        expected.u32(u32(rows.len()))
+        for (tag, words) in &rows:
+            expected.u8(tag)
+            expected.u32(u32(words.len()))
+            for w in words:
+                expected.u32(*w)
+        assert_equal(&actual, &expected.bytes)
+        # A fresh run, with other items interned first, reads the rows to
+        # its own ids and writes the same bytes from them.
+        let mut pool2 = new_pool()
+        let mut paths2 = Paths::new()
+        _ := item(&mut paths2, "primed", "Different")
+        _ := paths2.symbols.intern("other")
+        let mut r = reader(actual.clone())
+        let .Some(decoded) = read_tables(&mut r, &mut pool2, &mut paths2, &[]) else:
+            panic("tables")
+        assert(r.ok() && r.at_end())
+        assert_equal(paths2.symbols.resolve(decoded.sym(0).unwrap()), "noteλ")
+        let .Fn(_, _, decoded_row, _, _, _) = pool2.get(decoded.ty(9).unwrap()) else:
+            panic("function row")
+        let mut rewritten = table_writer()
+        _ := rewritten.sym(decoded.sym(0).unwrap())
+        _ := rewritten.ty(&pool2, &paths2, decoded.ty(4).unwrap())
+        _ := rewritten.row_id(&pool2, &paths2, decoded_row)
+        _ := rewritten.ty(&pool2, &paths2, decoded.ty(9).unwrap())
+        _ := rewritten.ty(&pool2, &paths2, decoded.ty(11).unwrap())
+        assert_equal(&bytes_of(&rewritten, &paths2), &actual)
+
+    it("writes a type nested 20,000 deep with a flat stack and reads it back"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        boxed := item(&mut paths, "values", "Box")
+        view := item(&mut paths, "values", "View")
+        member := item(&mut paths, "values", "Item")
+        let t = u32(I32)
+        for level in 0..20000:
+            data := match level % 8:
+                0 => TyData.Adt(.Declared(boxed), pool.list(&[t]))
+                1 => TyData.Adt(.Product(false), pool.list(&[u32(BOOL), t]))
+                2 => sum(pool.list(&[u32(STRING), t]))
+                3 => TyData.Ref(t, level % 16 == 3, false)
+                4 => TyData.Fn(pool.list(&[t]), u32(BOOL), 17, false, 0, NO_DEPS)
+                5 => TyData.TraitValue(view, pool.list(&[t]), [])
+                6 => TyData.Assoc(member, view, t, EMPTY_LIST)
+                _ => TyData.Opaque(view, 3, false, pool.list(&[t]), u32(BOOL))
+            t = pool.intern_ty(&data)
+        let mut tables = table_writer()
+        row := tables.ty(&pool, &paths, t).unwrap()
+        bytes := bytes_of(&tables, &paths)
+        let mut r = reader(bytes.clone())
+        decoded := read_tables(&mut r, &mut pool, &mut paths, &[]).unwrap()
+        assert_equal(decoded.ty(row), .Some(t))
+        let mut again = table_writer()
+        assert_equal(again.ty(&pool, &paths, t), .Some(row))
+        assert_equal(&bytes_of(&again, &paths), &bytes)
+
+    it("names a nest's known parts by position: one row per entry"):
+        # #3342: each entry of a nest, keyed on one level, holds the level
+        # below; named by its known parts it writes one row at any depth,
+        # where writing its whole type was quadratic over the nest.
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        for depth in [8, 32]:
+            let mut levels: List[u32] = [u32(STRING)]
+            for i in 0..depth:
+                pair := pool.list(&[levels[i], u32(STRING)])
+                levels.push(pool.intern_ty(&.Adt(.Product(false), pair)))
+            let rows: usize = 0
+            for i in 0..depth:
+                part := levels[i]
+                t := levels[i + 1]
+                known := with_parts(&pool, t)
+                let mut tables = table_writer()
+                tables.knowing(&known)
+                row := tables.ty(&pool, &paths, part).unwrap()
+                rows += tables.ty_rows()
+                let mut r = reader(bytes_of(&tables, &paths))
+                read := read_tables(&mut r, &mut pool, &mut paths, &known).unwrap()
+                assert_equal(read.ty(row), .Some(part))
+            assert_equal(rows, depth)
+
+    it("writes a row's keys in content order, whatever order they were interned in"):
+        let mut first: List[u8] = []
+        for flip in [false, true]:
+            let mut pool = new_pool()
+            let mut paths = Paths::new()
+            names := if flip: ["Tag", "Clock"] else: ["Clock", "Tag"]
+            let mut keys: List[u32] = []
+            for name in &names:
+                def := item(&mut paths, "keys", *name)
+                keys.push(pool.bare_trait(def))
+            row := pool.row(&RowData { keys, params: [] })
+            let mut w = table_writer()
+            _ := w.row_id(&pool, &paths, row)
+            bytes := bytes_of(&w, &paths)
+            if flip:
+                assert_equal(&bytes, &first)
+            else:
+                first = bytes
+
+    it("reads a corrupt row or a truncated table as a miss"):
+        table := fn(tag: u8, words: List[u32]) -> List[u8]:
+            let mut w = writer()
+            w.u32(0)
+            w.u32(0)
+            w.u32(1)
+            w.u8(tag)
+            w.u32(u32(words.len()))
+            for x in &words:
+                w.u32(*x)
+            w.bytes
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        good := table(TAG_CONST, [u32(BOOL), 1, 0])
+        let mut r = reader(good.clone())
+        decoded := read_tables(&mut r, &mut pool, &mut paths, &[]).unwrap()
+        assert_equal(pool.get(decoded.ty(0).unwrap()), .Const(.Bool(true)))
+        for prim in [F32, F64]:
+            let mut bad = reader(table(TAG_CONST, [u32(prim), 0, 0]))
+            assert(read_tables(&mut bad, &mut pool, &mut paths, &[]).is_none())
+        for tag in [5u8, 7, 10, 17, 18, 19, 20, 255]:
+            let mut bad = reader(table(tag, []))
+            assert(read_tables(&mut bad, &mut pool, &mut paths, &[]).is_none())
+        for end in 0..good.len():
+            let mut cut = reader(good.slice(0, end))
+            assert(read_tables(&mut cut, &mut pool, &mut paths, &[]).is_none())

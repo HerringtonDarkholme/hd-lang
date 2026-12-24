@@ -327,7 +327,7 @@ pub(crate) fn wrapper(
         worker.params.len()
     );
     let mut f = m.func(format!("{}#leaves", worker.name), params, results);
-    let base = f.local(Val::I32);
+    let base = f.local(f.ptr());
     let size = size.cast_signed();
     reserve(&mut f, base, size);
     for &(at, addr) in &plan {
@@ -389,8 +389,8 @@ pub(crate) fn reserve(f: &mut Func, base: u32, size: i32) {
 /// Gives back what [`reserve`] took.
 pub(crate) fn release(f: &mut Func, base: u32, size: i32) {
     f.get(base);
-    f.op(I::I32Const(size));
-    f.op(I::I32Add);
+    f.addr(I::I32Const(size));
+    f.addr(I::I32Add);
     f.global_set(Global::Stack);
 }
 
@@ -398,8 +398,7 @@ pub(crate) fn release(f: &mut Func, base: u32, size: i32) {
 pub(super) fn address(f: &mut Func, base: u32, off: u32) {
     f.get(base);
     if off != 0 {
-        f.op(I::I32Const(off.cast_signed()));
-        f.op(I::I32Add);
+        f.addr_add(off);
     }
 }
 
@@ -587,7 +586,7 @@ impl Em<'_, '_, '_> {
             }
         }
         let block = (size != 0).then(|| {
-            let base = self.f.local(Val::I32);
+            let base = self.f.local(self.f.ptr());
             reserve(&mut self.f, base, size.cast_signed());
             (base, size.cast_signed())
         });
@@ -887,7 +886,7 @@ impl Em<'_, '_, '_> {
         {
             address(&mut self.f, base, off);
             self.f.static_addr(at);
-            self.f.u32(layout.size);
+            self.f.addr_const(u64::from(layout.size));
             self.f.push(crate::bulk::copy(crate::module::HEAP, HEAP));
             self.written.insert(r);
             return Ok(true);
@@ -939,7 +938,7 @@ impl Em<'_, '_, '_> {
     fn copy_in(&mut self, base: u32, off: u32, at: u32, from: u32, size: u32) {
         address(&mut self.f, base, off);
         address(&mut self.f, at, from);
-        self.f.op(I::I32Const(size.cast_signed()));
+        self.f.addr_const(u64::from(size));
         self.f.push(crate::bulk::copy(HEAP, HEAP));
     }
 
@@ -949,7 +948,7 @@ impl Em<'_, '_, '_> {
         if let Some(&(base, off)) = self.placed.get(&i) {
             return Dest::Placed(base, off);
         }
-        let base = self.f.local(Val::I32);
+        let base = self.f.local(self.f.ptr());
         let size = mem.size.next_multiple_of(8).cast_signed();
         reserve(&mut self.f, base, size);
         Dest::Block(base, size, mem.clone())
@@ -1248,7 +1247,7 @@ impl Em<'_, '_, '_> {
             return Ok(());
         }
         kept.sort_stable_by_key(|k| k.0);
-        let base = self.f.local(Val::I32);
+        let base = self.f.local(self.f.ptr());
         let mut size = 0u32;
         for (l, mem, v) in kept {
             // A read copies only from memory: an address parameter or a

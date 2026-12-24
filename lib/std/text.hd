@@ -3118,12 +3118,13 @@ impl Parse for u64:
     fn parse(text: string) -> Result[u64, ParseNumberError]:
         parse_unsigned(text, 18446744073709551615)
 
-# `usize` has the target's width, 32 bits on Wasm32 (r-std-num.parse.usize-type-range).
+# `usize` has the target's width: 32 bits on Wasm32, 64 on Wasm64
+# (r-std-num.parse.usize-type-range).
 impl Parse for usize:
     type Error = ParseNumberError
 
     fn parse(text: string) -> Result[usize, ParseNumberError]:
-        match parse_unsigned(text, 4294967295):
+        match parse_unsigned(text, u64(usize::max_value())):
             .Ok(value) => .Ok(usize(value))
             .Err(error) => .Err(error)
 

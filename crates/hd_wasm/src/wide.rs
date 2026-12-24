@@ -51,12 +51,12 @@ pub fn wide(params: &[Val], results: &[Val]) -> bool {
 /// The signature that a wide one lowers to: one frame address for wide
 /// parameters, and the frame address after the parameters for wide
 /// results.
-fn lowered(params: &[Val], results: &[Val]) -> (Vec<Val>, Vec<Val>) {
+fn lowered(params: &[Val], results: &[Val], ptr: Val) -> (Vec<Val>, Vec<Val>) {
     let wp = params.len() > WIDTH;
     let wr = results.len() > WIDTH;
     let mut p = if wp { Vec::new() } else { params.to_vec() };
     if wp || wr {
-        p.push(Val::I32);
+        p.push(ptr);
     }
     let r = if wr { Vec::new() } else { results.to_vec() };
     (p, r)
@@ -144,21 +144,19 @@ fn reserve(f: &mut Func, base: u32, bytes: u32, align: u32, saved: Option<u32>) 
     };
     let stack = f.intern_global(Global::Stack);
     let mut out = vec![Ins::GlobalGet(stack), Ins::Op(I::LocalSet(previous))];
-    out.extend(enter(
-        f,
-        base,
-        &[
-            Ins::Op(I::I32Const(bytes.cast_signed())),
-            Ins::Op(I::LocalGet(previous)),
-            Ins::Op(I::I32Const((align - 1).cast_signed())),
-            Ins::Op(I::I32And),
-            Ins::Op(I::I32Add),
-        ],
-    ));
+    let size = [
+        addr(f, I::I32Const(bytes.cast_signed())),
+        Ins::Op(I::LocalGet(previous)),
+        addr(f, I::I32Const((align - 1).cast_signed())),
+        addr(f, I::I32And),
+        addr(f, I::I32Add),
+    ];
+    out.extend(enter(f, base, &size));
     out
 }
 
 fn restore_frame(
+    target: hd_base::WasmTarget,
     base: u32,
     bytes: u32,
     saved: Option<u32>,
@@ -168,10 +166,11 @@ fn restore_frame(
     if let Some(previous) = saved {
         out.push(Ins::Op(I::LocalGet(previous)));
     } else {
+        let a = |i| Ins::Op(crate::module::addr_op(target, i));
         out.extend([
             Ins::Op(I::LocalGet(base)),
-            Ins::Op(I::I32Const(bytes.cast_signed())),
-            Ins::Op(I::I32Add),
+            a(I::I32Const(bytes.cast_signed())),
+            a(I::I32Add),
         ]);
     }
     out.push(Ins::GlobalSet(stack));
@@ -259,22 +258,23 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
     let np = u32::try_from(f.params.len()).expect("params");
     let locals = f.locals.clone();
     let end = np + u32::try_from(locals.len()).expect("locals");
-    let base = f.local(Val::I32);
+    let base = f.local(f.ptr());
     let mut temps = BTreeMap::new();
     for &v in &locals {
         temps.entry(v).or_insert_with(|| f.local(v));
     }
     let selector = f.local(Val::I32);
     let stack = f.intern_global(Global::Stack);
-    let saved = (slots.align > SLOT).then(|| f.local(Val::I32));
+    let saved = (slots.align > SLOT).then(|| f.local(f.ptr()));
     let mut out = reserve(f, base, size, slots.align, saved);
     out.extend([
         Ins::Op(I::LocalGet(base)),
         Ins::Op(I::I32Const(0)),
-        Ins::Op(I::I32Const(size.cast_signed())),
+        addr(f, I::I32Const(size.cast_signed())),
         crate::bulk::fill(HEAP),
     ]);
-    let restore = |out: &mut Vec<Ins>| restore_frame(base, size, saved, stack, out);
+    let target = f.target;
+    let restore = |out: &mut Vec<Ins>| restore_frame(target, base, size, saved, stack, out);
     let mut depth = 0;
     f.rewrite(out, |f, _, ins, out| match ins {
         Ins::Op(I::LocalGet(l)) if (np..end).contains(&l) => {
@@ -382,11 +382,12 @@ pub fn locals_frame(f: &mut Func, base: u32, size: u32) {
     let (out, size) = frame_enter(f, base, size);
     let selector = f.local(Val::I32);
     let top = f.intern_global(Global::Stack);
+    let (size_const, add) = (addr(f, I::I32Const(size)), addr(f, I::I32Add));
     let restore = |out: &mut Vec<Ins>| {
         out.extend([
             Ins::Op(I::LocalGet(base)),
-            Ins::Op(I::I32Const(size)),
-            Ins::Op(I::I32Add),
+            size_const,
+            add,
             Ins::GlobalSet(top),
         ]);
     };
@@ -404,7 +405,8 @@ pub fn locals_frame(f: &mut Func, base: u32, size: u32) {
 /// size as an `i32.const` takes it. O(1) code.
 pub fn frame_enter(f: &mut Func, base: u32, size: u32) -> (Vec<Ins>, i32) {
     let size = size.cast_signed();
-    (enter(f, base, &[Ins::Op(I::I32Const(size))]), size)
+    let bytes = addr(f, I::I32Const(size));
+    (enter(f, base, &[bytes]), size)
 }
 
 /// Check available bytes before subtraction so a large frame cannot wrap.
@@ -417,11 +419,11 @@ fn enter(f: &mut Func, base: u32, size: &[Ins]) -> Vec<Ins> {
     let mut out = vec![
         Ins::GlobalGet(top),
         Ins::GlobalGet(limit),
-        Ins::Op(I::I32Sub),
+        addr(f, I::I32Sub),
     ];
     out.extend_from_slice(size);
     out.extend([
-        Ins::Op(I::I32LtU),
+        addr(f, I::I32LtU),
         Ins::Op(I::If(BlockType::Empty)),
         Ins::Call(panic, crate::module::Site::at(f.at)),
         Ins::Op(I::Unreachable),
@@ -430,11 +432,18 @@ fn enter(f: &mut Func, base: u32, size: &[Ins]) -> Vec<Ins> {
     ]);
     out.extend_from_slice(size);
     out.extend([
-        Ins::Op(I::I32Sub),
+        addr(f, I::I32Sub),
         Ins::Op(I::LocalTee(base)),
         Ins::GlobalSet(top),
     ]);
     out
+}
+
+/// Address instruction `i`, in its `i32` form, on `f`'s address class
+/// ([`crate::module::addr_op`]): the stack pointer and every frame base
+/// are addresses.
+fn addr(f: &Func, i: I) -> Ins {
+    Ins::Op(crate::module::addr_op(f.target, i))
 }
 
 fn bug(what: &str) -> NotImplemented {
@@ -502,7 +511,7 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
             f.name
         )));
     }
-    let (np, nr) = lowered(&params, &results);
+    let (np, nr) = lowered(&params, &results, f.ptr());
     let (param_slots, result_slots, bytes, _) = frame(&params, &results);
     if frame_size(bytes).is_none() {
         f.params = np;
@@ -625,8 +634,9 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
             out.extend(exhausted(f));
             return;
         };
-        let base = scratch.take(f, Val::I32);
-        let saved = (align > SLOT).then(|| scratch.take(f, Val::I32));
+        let ptr = f.ptr();
+        let base = scratch.take(f, ptr);
+        let saved = (align > SLOT).then(|| scratch.take(f, ptr));
         out.extend(reserve(f, base, size, align, saved));
         if params.len() > WIDTH {
             spill(f, &mut scratch, &params, &param_slots, base, out);
@@ -635,7 +645,7 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
         match index {
             Some(t) => {
                 out.push(Ins::Op(I::LocalGet(t)));
-                let (p, r) = lowered(&params, &results);
+                let (p, r) = lowered(&params, &results, f.ptr());
                 out.push(Ins::CallIndirect(
                     f.symbols.intern_signature(p, r),
                     crate::module::Site::at(i.call_anchor()),
@@ -654,7 +664,7 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
                 out.push(Ins::Op(I::heap_load(*v, result_slots.offsets[k])));
             }
         }
-        restore_frame(base, size, saved, stack, out);
+        restore_frame(f.target, base, size, saved, stack, out);
     });
     Ok(true)
 }

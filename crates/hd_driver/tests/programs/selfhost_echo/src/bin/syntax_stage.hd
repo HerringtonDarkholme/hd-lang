@@ -1,0 +1,37 @@
+# An echo of the ported syntax stage (#3389), for the measurement of a
+# call with columns of a real file's size: it reads the source, then
+# takes each column from the test's provider and gives it back, so each
+# column crosses once each way through lent lists
+# (module.host.package.native-references; the column tags are in
+# crates/hd_syntax/DESIGN.md §4.7).
+
+use pkg.host.Compiler
+
+# The bytes in one element of column `tag`.
+fn width(tag: u32) -> u32:
+    if tag == 1 || tag == 8 || tag == 11 || tag == 13 || tag == 18:
+        return 1
+    if tag == 7 || tag == 14:
+        return 2
+    4
+
+pub fn main() -> void $ Compiler:
+    compiler := $.use(Compiler)
+    let mut source = List::filled(compiler.source_len(), u8(0))
+    compiler.source(&mut source)
+    let mut tag: u32 = 1
+    while tag <= 20:
+        n := compiler.input_len(tag)
+        if width(tag) == 1:
+            let mut column = List::filled(n, u8(0))
+            compiler.input_bytes(tag, &mut column)
+            compiler.bytes(tag, &column)
+        else if width(tag) == 2:
+            let mut column = List::filled(n, u16(0))
+            compiler.input_halves(tag, &mut column)
+            compiler.halves(tag, &column)
+        else:
+            let mut column = List::filled(n, u32(0))
+            compiler.input_words(tag, &mut column)
+            compiler.words(tag, &column)
+        tag = tag + 1

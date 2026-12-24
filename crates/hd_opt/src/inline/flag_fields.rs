@@ -114,6 +114,8 @@ struct Walk<'a> {
     joined: Vec<bool>,
     bits: Vec<Option<u64>>,
     text: Vec<usize>,
+    /// The build's Wasm target, the width a `usize` folds at.
+    target: hd_base::WasmTarget,
 }
 
 // Flow joins states by bitwise union. A word paired with its
@@ -216,7 +218,8 @@ impl Walk<'_> {
         }
         let op = PrimOp::from_u32(op)?;
         let p = scalar::primitive(b.value_ty(x)?)?;
-        scalar::comparison(op, p, l, r).or_else(|| scalar::arithmetic(op, p, l, r))
+        scalar::comparison(op, p, l, r, self.target)
+            .or_else(|| scalar::arithmetic(op, p, l, r, self.target))
     }
     // A reference to an immutable list with a proved origin is
     // the only source of a cursor. An offset can reach the end,
@@ -402,7 +405,7 @@ impl Forward for Walk<'_> {
 /// One acyclic pass. At most `MAX_PLACES` words cross an edge, each
 /// constructor projection has at most two steps, and interning touches
 /// each string's bytes once. No analysis of a loop or a cleanup suite.
-pub(super) fn fold(b: &mut Body, env: Option<&dyn super::OptEnv>) {
+pub(super) fn fold(b: &mut Body, env: Option<&dyn super::OptEnv>, target: hd_base::WasmTarget) {
     if b.sub_root.len() != 1 {
         return;
     }
@@ -466,6 +469,7 @@ pub(super) fn fold(b: &mut Body, env: Option<&dyn super::OptEnv>) {
         slots: HashMap::default(),
         reads: vec![NONE; b.len()],
         fields,
+        target,
     };
 
     for i in 0..b.len() {

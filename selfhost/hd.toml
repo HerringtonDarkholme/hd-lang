@@ -12,11 +12,27 @@ module = "bin.syntax"
 name = "resolve"
 module = "bin.resolve"
 
+# The syntax stage `hd` runs in place of its Rust lexer when
+# `HD_SELFHOST=syntax` names it (`crates/hd_command/src/selfhost.rs`).
+# It reaches the compiler only through `host.Compiler`, which `hd`
+# provides natively; `provider.ts` stands in for it elsewhere.
+[[executable]]
+name = "syntax-stage"
+module = "bin.syntax_stage"
+
+[[executable]]
+name = "check"
+module = "bin.check"
+
+[host]
+"host.Compiler" = "provider.ts"
+
 [capabilities]
 Args = true
 Clock = true
 Console = true
 FsRead = true
+"pkg.host.Compiler" = true
 
 [dev-capabilities]
 FsRead = true

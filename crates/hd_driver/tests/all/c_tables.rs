@@ -259,12 +259,9 @@ fn provider_changes_recheck_only_the_boundary() -> Result<(), String> {
         assert_eq!(second.counters.modules_checked, ["app.disk"]);
         assert_eq!(second.render(), cold.render());
         assert_eq!(second.wasm, cold.wasm);
-        assert_eq!(
-            second.diags.has_errors(),
-            b == script,
-            "{}",
-            second.render()
-        );
+        // Either provider accepts the trait's lent references
+        // (`module.host.package.native-references`), so neither build errs.
+        assert!(!second.diags.has_errors(), "{}", second.render());
     }
     Ok(())
 }

@@ -10,7 +10,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, NotImplemented};
 use hd_cache::{CacheStore, EntryKind};
 use hd_project::{ModuleTable, SourceSet};
-use hd_syntax::frame::Syntax;
+use hd_syntax::columns::Syntax;
 
 pub use hd_project::file_skim::{EntryFacts, FileSkim};
 

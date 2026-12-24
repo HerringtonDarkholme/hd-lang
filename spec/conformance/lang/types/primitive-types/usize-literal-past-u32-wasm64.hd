@@ -1,0 +1,9 @@
+# test: on Wasm64 a usize literal may be 2^32 or more, up to u64's maximum
+# fixture-target: wasm64
+# Spec 04 The usize Type: types.usize.width.wasm64; Literal Types: types.literal.local.default.
+
+fn sizes() -> List[usize]:
+    [4294967296, 18446744073709551615]
+
+fn shown() -> impl Debug:
+    [4294967296]

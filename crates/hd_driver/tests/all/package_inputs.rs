@@ -10,7 +10,8 @@ use hd_cache::MemoryStore;
 use hd_driver::ide::{Ask, Query};
 use hd_driver::{
     BuildProfile, CacheVerification, CheckOutput, ChunkPrice, Dependency, Discovered, EngineTarget,
-    Goal, HostPackage, HostTargets, OptLevel, Packages, Reuse, Session, WasmFeatures, result_key,
+    Goal, HostPackage, HostTargets, OptLevel, Packages, Reuse, Session, WasmFeatures, WasmTarget,
+    result_key,
 };
 use hd_project::{MemorySources, SourceSet};
 
@@ -37,6 +38,7 @@ fn key(packages: &Packages<'_>) -> Option<Hash128> {
 #[test]
 fn each_package_field_changes_the_key_rules_out_a_stored_result_or_is_a_handle() {
     let all = every_field!(
+        wasm_target,
         host_packages,
         host_declaration_sources,
         entry_capabilities,
@@ -161,6 +163,13 @@ fn each_package_field_changes_the_key_rules_out_a_stored_result_or_is_a_handle()
             "target",
             Packages {
                 target: EngineTarget::Wasmtime,
+                ..plain()
+            },
+        ),
+        (
+            "wasm_target",
+            Packages {
+                wasm_target: WasmTarget::Wasm64,
                 ..plain()
             },
         ),

@@ -42,7 +42,11 @@ fn options(args: &[OsString], command: &str) -> Result<Options, String> {
     let mut flags = Flags::default();
     let mut i = 0;
     while i < args.len() {
-        if flags.take(args, &mut i, &[Flag::Format, Flag::Jobs, Flag::Package])? {
+        if flags.take(
+            args,
+            &mut i,
+            &[Flag::Format, Flag::Jobs, Flag::Package, Flag::Target],
+        )? {
             continue;
         }
         let a = &args[i];

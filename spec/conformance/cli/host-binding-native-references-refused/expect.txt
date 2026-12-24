@@ -1,0 +1,4 @@
+# A reference to a list of strings, or to a string, is still not boundary-safe, and a suspending method is lent no reference.
+run: hd check --format json
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"boundary-not-safe","severity":"error","message":"&List[string] cannot cross out of hd here: a local reference is not boundary-safe","file":"src/main.hd","line":8,"column":5},{"kind":"diagnostic","code":"boundary-not-safe","severity":"error","message":"&string cannot cross out of hd here: a local reference is not boundary-safe","file":"src/main.hd","line":9,"column":5},{"kind":"diagnostic","code":"boundary-not-safe","severity":"error","message":"&mut List[u8] cannot cross out of hd here: a suspending host method is lent no reference, since its call outlives the caller's frame","file":"src/main.hd","line":10,"column":5},{"kind":"summary","errors":3,"warnings":0,"status":101}]

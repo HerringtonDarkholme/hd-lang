@@ -1,0 +1,152 @@
+## Completed graph walks with watched dependencies: a port of
+## `hd_types::walk_memo` (`crates/hd_types/src/walk_memo.rs`).
+##
+## A walk enters a key, links it to its parent and finishes it; a finished
+## key is not walked again. A key may watch a dependency (a row that may
+## still change under inference); when the dependency changes, the key and
+## every ancestor linked above it become dirty and are walked again,
+## including active walks whose earlier child became stale. Links are kept
+## in a pending list until the first watch, so a walk with no watch pays
+## no index. This is the invalidation half of an incremental computation
+## (rustc's red-green marking runs the same reverse-edge walk from a
+## changed input), kept per call rather than across runs.
+##
+## Cost: `enter`, `finish`, `link` and `watch` are one probe each; a change
+## dirties each key above it once, each parent edge read once, and consumes
+## the dependency's watchers so a later change does not rescan them.
+
+use std.mem.take
+
+## One walk's finished and dirty keys, the parent links and the watches.
+pub struct WalkMemo[K < Eq & Hash & Copy, D < Eq & Hash & Copy]:
+    done: Map[K, bool]
+    dirty: Map[K, bool]
+    parents: Map[K, Map[K, bool]]
+    pending: List[(K, K)]
+    watches: Map[D, Map[K, bool]]
+    indexed: bool
+    ## Keys dirtied: the work a change costs, as `hd_types::work` counts it.
+    pub work: u64
+
+pub fn walk_memo[K < Eq & Hash & Copy, D < Eq & Hash & Copy]() -> WalkMemo[K, D]:
+    WalkMemo { done: {}, dirty: {}, parents: {}, pending: [], watches: {}, indexed: false, work: 0 }
+
+impl[K < Eq & Hash & Copy, D < Eq & Hash & Copy] WalkMemo[K, D]:
+    ## Whether a watch has been registered, so links are indexed.
+    pub fn active(&self) -> bool:
+        self.indexed
+
+    ## Whether `key` must be walked: false when it finished clean.
+    pub fn enter(&mut self, key: K) -> bool:
+        if self.done.contains_key(&key):
+            return false
+        _ := self.dirty.remove(&key)
+        true
+
+    ## Marks `key` finished, unless a change dirtied it during its walk.
+    pub fn finish(&mut self, key: K) -> void:
+        if !self.dirty.contains_key(&key):
+            self.done[key] = true
+
+    ## Links `child` below `parent`, so a change to `child` dirties it.
+    pub fn link(&mut self, child: K, parent: K) -> void:
+        if self.indexed:
+            self.add_parent(child, parent)
+        else:
+            self.pending.push((child, parent))
+
+    fn add_parent(&mut self, child: K, parent: K) -> void:
+        if !self.parents.contains_key(&child):
+            self.parents[child] = {}
+        self.parents[&child][parent] = true
+
+    ## `key` reads `dependency`, which may change.
+    pub fn watch(&mut self, dependency: D, key: K) -> void:
+        if !self.indexed:
+            pending := take(&mut self.pending)
+            for (child, parent) in pending:
+                self.add_parent(child, parent)
+            self.indexed = true
+        if !self.watches.contains_key(&dependency):
+            self.watches[dependency] = {}
+        self.watches[&dependency][key] = true
+
+    ## `key` no longer reads `dependency`.
+    pub fn unwatch(&mut self, dependency: D, key: K) -> void:
+        match self.watches.get_mut(&dependency):
+            .Some(keys) => _ := keys.remove(&key)
+            .None => pass
+
+    ## `dependency` changed: its watchers and their ancestors are dirty.
+    ## A watcher must run again before it can be invalidated again, so the
+    ## watch is consumed.
+    pub fn changed(&mut self, dependency: D) -> void:
+        let mut todo: List[K] = []
+        match self.watches.remove(&dependency):
+            .Some(keys) =>
+                for (k, _) in keys:
+                    todo.push(k)
+            .None => pass
+        self.invalidate(todo)
+
+    ## Dirties `key` and its ancestors.
+    pub fn forget(&mut self, key: K) -> void:
+        self.invalidate([key])
+
+    fn invalidate(&mut self, todo0: List[K]) -> void:
+        let mut todo = todo0
+        while true:
+            let .Some(key) = todo.pop() else:
+                break
+            if self.dirty.contains_key(&key):
+                continue
+            self.dirty[key] = true
+            self.work += 1
+            _ := self.done.remove(&key)
+            match self.parents.get(&key):
+                .Some(ps) =>
+                    for (p, _) in ps:
+                        todo.push(*p)
+                .None => pass
+
+tests:
+    it("dirties one watcher's ancestors and keeps another's after an unwatch"):
+        let mut memo: WalkMemo[u32, u32] = walk_memo()
+        for key in [1u32, 2, 10, 20]:
+            memo.finish(key)
+        memo.link(1, 10)
+        memo.link(2, 20)
+        memo.watch(7, 1)
+        memo.watch(7, 2)
+        memo.unwatch(7, 1)
+        memo.changed(7)
+        assert_equal(memo.work, 2, reason="only reader 2 and its parent become dirty")
+        assert(!memo.enter(1))
+        assert(!memo.enter(10))
+        assert(memo.enter(2))
+        assert(memo.enter(20))
+
+    it("consumes a watch, and registers one again"):
+        let mut memo: WalkMemo[u32, u32] = walk_memo()
+        memo.finish(1)
+        memo.finish(10)
+        memo.link(1, 10)
+        memo.unwatch(7, 1)
+        memo.watch(7, 1)
+        memo.unwatch(7, 99)
+        memo.unwatch(7, 1)
+        memo.changed(7)
+        assert_equal(memo.work, 0)
+        assert(!memo.enter(1))
+        assert(!memo.enter(10))
+        memo.watch(7, 1)
+        memo.changed(7)
+        assert_equal(memo.work, 2)
+        assert(memo.enter(1))
+        assert(memo.enter(10))
+        memo.finish(1)
+        memo.finish(10)
+        memo.changed(7)
+        assert_equal(memo.work, 2, reason="a change consumes the subscription")
+        assert(!memo.enter(1))
+        assert(!memo.enter(10))

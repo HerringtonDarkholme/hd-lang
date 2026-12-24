@@ -185,10 +185,9 @@ impl Em<'_, '_, '_> {
         if off == 0 {
             return at;
         }
-        let x = self.f.local(Val::I32);
+        let x = self.f.local(self.f.ptr());
         self.f.get(at);
-        self.f.u32(off);
-        self.f.op(I::I32Add);
+        self.f.addr_add(off);
         self.f.set(x);
         x
     }
@@ -337,7 +336,8 @@ impl Em<'_, '_, '_> {
         }
         for (slot, value) in repairs {
             if let Some(value) = value {
-                self.f.u32(value);
+                let v = self.f.local_val(ls[slot]);
+                self.f.int_const(v, u64::from(value));
             } else {
                 // A static address, which the merge relocates; the plain
                 // constant keeps no data label (`Func::static_addr`).
@@ -643,8 +643,7 @@ impl Em<'_, '_, '_> {
         }
         self.f.get(a);
         if offset != 0 {
-            self.f.u32(offset);
-            self.f.op(I::I32Add);
+            self.f.addr_add(offset);
         }
         self.store(i)?;
         Ok(())
@@ -698,8 +697,7 @@ impl Em<'_, '_, '_> {
             ValueAt::Mem(at, _) => {
                 self.f.get(at);
                 if off != 0 {
-                    self.f.u32(off);
-                    self.f.op(I::I32Add);
+                    self.f.addr_add(off);
                 }
             }
             ValueAt::Vals(ls) if fat => {
@@ -794,9 +792,11 @@ impl Em<'_, '_, '_> {
                 if self.lazy_borrow(i, target, ref_ty) {
                     // Its discriminant cell, a tag or a niche, once; an
                     // enum of one variant has none to read.
-                    let word = self.f.local(Val::I32);
                     // `lazy_borrow` holds only for an enum or an optional.
-                    if let Some(d) = self.enum_flat(target)?.cell() {
+                    // The cell is an `i32`, or a Wasm64 address's niche.
+                    let cell = self.enum_flat(target)?.cell();
+                    let word = self.f.local(cell.map_or(Val::I32, |d| d.leaf.val));
+                    if let Some(d) = cell {
                         self.f.get(r);
                         self.f.op(d.leaf.load(0));
                         self.f.set(word);
@@ -1074,7 +1074,7 @@ impl Em<'_, '_, '_> {
             (root, Some((0, through)))
                 if tag == Tag::Store || tag == Tag::Read && matches!(through, Some((_, false))) =>
             {
-                let x = self.f.local(Val::I32);
+                let x = self.f.local(self.f.ptr());
                 match ValueRoot::checked(root) {
                     ValueRoot::Local(l) => {
                         let ls = self.local_value(l.raw())?;
@@ -1153,12 +1153,12 @@ impl Em<'_, '_, '_> {
     /// (lib/std/cmp.hd) as `base: *dyn Any`, `serial: i64`, `key: string`:
     /// a trait value's two words, an `i64`, then a string's two words.
     pub(super) fn ref_identity(&mut self, i: u32, r: u32) -> StageResult<()> {
-        self.f.i32(0);
-        self.f.i32(0);
+        self.f.addr_const(0);
+        self.f.addr_const(0);
         self.comp(r, 0)?;
-        self.f.op(I::I64ExtendI32U);
-        self.f.u32(EMPTY);
-        self.f.i32(0);
+        self.f.addr_to_i64();
+        self.f.addr_const(u64::from(EMPTY));
+        self.f.addr_const(0);
         self.store(i)
     }
 
@@ -1249,7 +1249,7 @@ impl Em<'_, '_, '_> {
     fn at_root(&mut self, root: PlaceRoot) -> StageResult<(At, Ty)> {
         if let PlaceRoot::Global(def, t) = root {
             if let Some(slot) = self.def_slot(def) {
-                let a = self.f.local(Val::I32);
+                let a = self.f.local(self.f.ptr());
                 self.f.address(slot);
                 self.f.set(a);
                 return Ok((At::Mem(a, 0), t));
@@ -1290,13 +1290,13 @@ impl Em<'_, '_, '_> {
                 a,
                 Leaf {
                     offset: off,
-                    val: Val::I32,
-                    bytes: 4,
+                    val: self.f.ptr(),
+                    bytes: self.f.target.ptr_bytes(),
                     signed: false,
                 },
             ),
         };
-        let x = self.f.local(Val::I32);
+        let x = self.f.local(self.f.ptr());
         self.f.get(base);
         self.f.op(leaf.load(0));
         self.f.set(x);

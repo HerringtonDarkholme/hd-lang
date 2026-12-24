@@ -18,7 +18,7 @@ use hd_types::{Ty, TyData, TyList};
 use super::Em;
 use crate::layout::strip_newtype;
 use crate::module::{Func, HEAP, Val, mem};
-use crate::rt::{CTX_DATA, CTX_ENTRY, CTX_VTABLE, Helper};
+use crate::rt::{CTX_DATA, Helper, ctx_entry, ctx_vtable};
 
 /// The id a context gives key `k`: the low bits of its content hash, so
 /// `Repo[User]` and `Repo[Post]` have two ids
@@ -77,16 +77,16 @@ fn with_self(pool: &hd_types::InternPool, args: hd_types::TyList) -> hd_types::T
 /// two fresh locals of `f`, its data and its vtable. The provider is
 /// borrowed from the context.
 pub(crate) fn ctx_lookup(f: &mut Func, c: u32, id: i64) -> [u32; 2] {
-    let [at, d, v] = f.locals([Val::I32, Val::I32, Val::I32]);
+    let [at, d, v] = f.locals([f.ptr(); 3]);
     f.get(c);
     f.op(I::I64Const(id));
     f.helper(Helper::CtxFind);
     f.set(at);
     f.get(at);
-    f.op(I::I32Load(mem(HEAP, CTX_DATA, 2)));
+    f.addr_load(CTX_DATA);
     f.set(d);
     f.get(at);
-    f.op(I::I32Load(mem(HEAP, CTX_VTABLE, 2)));
+    f.addr_load(ctx_vtable(f.target));
     f.set(v);
     [d, v]
 }
@@ -98,7 +98,7 @@ impl Em<'_, '_, '_> {
     fn call_provider(&mut self, i: u32, key: Ty) -> StageResult<[u32; 2]> {
         let providers = self.b.call_providers(i as usize);
         if let Providers::Context(value) = providers {
-            let context = self.f.local(Val::I32);
+            let context = self.f.local(self.f.ptr());
             self.comp(value.0, 0)?;
             self.f.set(context);
             return Ok(ctx_lookup(&mut self.f, context, key_id(self.input, key)));
@@ -117,7 +117,7 @@ impl Em<'_, '_, '_> {
             self.call_provider_pairs.insert(i, pairs);
         }
         if let Some(&value) = self.call_provider_pairs[&i].get(&key) {
-            let locals = [self.f.local(Val::I32), self.f.local(Val::I32)];
+            let locals = self.f.locals([self.f.ptr(); 2]);
             for (component, &local) in locals.iter().enumerate() {
                 self.comp(value, component)?;
                 self.f.set(local);
@@ -236,7 +236,7 @@ impl Em<'_, '_, '_> {
         if keys.is_empty() {
             match base {
                 Some(c) => self.f.get(c),
-                None => self.f.i32(0),
+                None => self.f.addr_const(0),
             }
             return Ok(None);
         }
@@ -252,11 +252,13 @@ impl Em<'_, '_, '_> {
         for k in keys {
             provs.push(self.call_provider(i, *k)?);
         }
-        let c = self.f.local(Val::I32);
+        let c = self.f.local(self.f.ptr());
+        // ruled out: a key count, `rt:ctx_new`'s `i32` parameter.
+        // ast-grep-ignore: wasm-address-class
         self.f.u32(u32::try_from(keys.len()).expect("keys"));
         match base {
             Some(b) => self.f.get(b),
-            None => self.f.i32(0),
+            None => self.f.addr_const(0),
         }
         self.f.helper(Helper::CtxNew);
         self.f.set(c);
@@ -283,16 +285,17 @@ impl Em<'_, '_, '_> {
     /// the provider in locals `d` and `v`. A copied provider takes a
     /// count; a transferred provider arrives with its entry's count.
     fn fill_entry(&mut self, c: u32, j: usize, id: i64, d: u32, v: u32, copy: bool) {
-        let off = u64::from(CTX_ENTRY) * u64::try_from(j).expect("entries");
+        let t = self.f.target;
+        let off = u64::from(ctx_entry(t)) * j as u64;
         self.f.get(c);
         self.f.op(I::I64Const(id));
         self.f.op(I::I64Store(mem(HEAP, CTX_DATA - 8 + off, 3)));
         self.f.get(c);
         self.f.get(d);
-        self.f.op(I::I32Store(mem(HEAP, CTX_DATA + off, 2)));
+        self.f.addr_store(CTX_DATA + off);
         self.f.get(c);
         self.f.get(v);
-        self.f.op(I::I32Store(mem(HEAP, CTX_VTABLE + off, 2)));
+        self.f.addr_store(ctx_vtable(t) + off);
         if copy {
             let r = self.input.runtime;
             self.f.get(d);
@@ -418,7 +421,7 @@ impl Em<'_, '_, '_> {
             let (j, at) = source.as_slice()[0];
             used[j] = true;
             let value = pairs[2 * j + 1];
-            let ls = [self.f.local(Val::I32), self.f.local(Val::I32)];
+            let ls = self.f.locals([self.f.ptr(); 2]);
             let take = match at {
                 None => {
                     for (k, local) in ls.iter().enumerate() {
@@ -434,9 +437,11 @@ impl Em<'_, '_, '_> {
             };
             provs.push((ls, take));
         }
-        let c = self.f.local(Val::I32);
+        let c = self.f.local(self.f.ptr());
+        // ruled out: a key count, `rt:ctx_new`'s `i32` parameter.
+        // ast-grep-ignore: wasm-address-class
         self.f.u32(u32::try_from(keys.len()).expect("keys"));
-        self.f.i32(0);
+        self.f.addr_const(0);
         self.f.helper(Helper::CtxNew);
         self.f.set(c);
         let copy = self.operation_count(i, Tag::Retain, Part::Row);
@@ -474,10 +479,11 @@ impl Em<'_, '_, '_> {
 
     /// Reads entry `at` of `$.Context` value `v` into locals `ls`.
     fn context_entry(&mut self, v: u32, at: usize, ls: [u32; 2]) -> StageResult<()> {
-        let off = u64::from(CTX_ENTRY) * u64::try_from(at).expect("entries");
-        for (l, o) in ls.iter().zip([CTX_DATA, CTX_VTABLE]) {
+        let t = self.f.target;
+        let off = u64::from(ctx_entry(t)) * at as u64;
+        for (l, o) in ls.iter().zip([CTX_DATA, ctx_vtable(t)]) {
             self.comp(v, 0)?;
-            self.f.op(I::I32Load(mem(HEAP, o + off, 2)));
+            self.f.addr_load(o + off);
             self.f.set(*l);
         }
         Ok(())
@@ -489,7 +495,7 @@ impl Em<'_, '_, '_> {
     pub(super) fn push_context(&mut self, v: u32, ct: Ty) -> StageResult<usize> {
         let keys = self.context_keys(ct);
         for (at, k) in keys.iter().enumerate() {
-            let ls = [self.f.local(Val::I32), self.f.local(Val::I32)];
+            let ls = self.f.locals([self.f.ptr(); 2]);
             self.context_entry(v, at, ls)?;
             self.providers.push((*k, ls));
         }

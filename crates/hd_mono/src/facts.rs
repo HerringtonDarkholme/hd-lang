@@ -1118,7 +1118,7 @@ fn indexed(
         return None;
     }
     let bits = if let Some(row) = Ref(index).as_inst() {
-        scalars.get_or_init(|| crate::defaults::known_scalars(body))[row.0 as usize]?
+        scalars.get_or_init(|| crate::defaults::known_scalars(body, pool.target()))[row.0 as usize]?
     } else {
         body.consts.get((index & !Ref::CONST_BIT) as usize)?.1
     };

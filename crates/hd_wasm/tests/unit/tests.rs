@@ -290,7 +290,7 @@ fn every_runtime_helper_validates() {
         method: "wait".into(),
         args: vec![
             hd_wasm::testing::task::HostArg::Scalar(Val::I32),
-            hd_wasm::testing::task::HostArg::Buf(LTy::Str),
+            hd_wasm::testing::task::HostArg::Buf(LTy::Str(hd_wasm::testing::module::Val::I32)),
         ],
         area: Elem {
             size: 12,
@@ -391,7 +391,7 @@ fn a_variant_writes_the_bytes_it_shares_with_another() {
 
 /// A record of every kind of boundary type the codecs build.
 fn every_boundary_type() -> LTy {
-    let string = hd_wasm::testing::layout::Mem::string();
+    let string = hd_wasm::testing::layout::Mem::string(hd_base::WasmTarget::Wasm32);
     let int = hd_wasm::testing::layout::Mem::one(Val::I64, 8, false);
     let opt = LTy::Enum(Box::new(LEnum {
         // ruled out: past the value-size limit; a few scalars fit.
@@ -400,7 +400,7 @@ fn every_boundary_type() -> LTy {
         ),
         variants: vec![
             vec![],
-            vec![LTy::Str],
+            vec![LTy::Str(hd_wasm::testing::module::Val::I32)],
             vec![LTy::Int {
                 bits: 64,
                 signed: true,
@@ -423,7 +423,7 @@ fn every_boundary_type() -> LTy {
         },
         LTy::F32,
         LTy::F64,
-        LTy::Str,
+        LTy::Str(hd_wasm::testing::module::Val::I32),
         opt,
     ])
 }
@@ -1639,6 +1639,7 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
         method: "open".into(),
         args: vec![HostArg::Scalar(Val::I32)],
         result: hd_wasm::testing::boundary::CallRes::Handle(hd_wasm::testing::boundary::LHandle {
+            ptr: hd_wasm::testing::module::Val::I32,
             vtable: 0,
             wrap: Hash128(9),
             release: None,
@@ -1650,7 +1651,7 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
         HostArg::Scalar(Val::I64),
         HostArg::Buf(every_boundary_type()),
     ];
-    let vals: Vec<_> = args.iter().flat_map(HostArg::vals).collect();
+    let vals: Vec<_> = args.iter().flat_map(|a| a.vals(Val::I32)).collect();
     let mut offset: u32 = 0;
     let leaves = vals
         .iter()
@@ -1757,6 +1758,7 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
         let results = match &result {
             hd_wasm::testing::boundary::CallRes::Void => vec![],
             hd_wasm::testing::boundary::CallRes::Scalar(value) => vec![*value],
+            hd_wasm::testing::boundary::CallRes::Usize => vec![Val::I64],
             hd_wasm::testing::boundary::CallRes::Buf(ty) => ty.vals(),
             hd_wasm::testing::boundary::CallRes::Handle(_) => vec![Val::I32, Val::I32],
         };

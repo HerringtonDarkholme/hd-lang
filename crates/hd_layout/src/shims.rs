@@ -237,6 +237,8 @@ impl Counts {
         };
         let vals = crate::vals(pool, env, t)?;
         let mut h = StableHasher::new("count-shape");
+        // ruled out: a hash input, not emitted code.
+        // ast-grep-ignore: wasm-address-class
         h.u32(self.portion as u32);
         // A type with a hook has its own: its hook is its type's. Named by
         // its `canon` digest, not its number in this run's pool, so a

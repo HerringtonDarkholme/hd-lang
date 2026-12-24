@@ -108,7 +108,7 @@ enum Plan {
 ///
 /// # Errors
 /// A malformed body the renumbering refuses.
-pub fn run(b: &mut Body, wraps: bool) -> Result<bool, String> {
+pub fn run(b: &mut Body, wraps: bool, target: hd_base::WasmTarget) -> Result<bool, String> {
     let n = b.len();
     charge(n);
     if !b
@@ -130,7 +130,7 @@ pub fn run(b: &mut Body, wraps: bool) -> Result<bool, String> {
     if plans.is_empty() {
         return Ok(false);
     }
-    rewrite(b, &topo, &plans)?;
+    rewrite(b, &topo, &plans, target)?;
     Ok(true)
 }
 
@@ -412,7 +412,12 @@ fn in_wasm_locals(b: &Body, topo: &Topology, at: u32, local: u32) -> bool {
 /// arm stood; an update gains its `select` before its operation and
 /// loses its `If`; a value `If` becomes its `select`. One record per
 /// touched block, then one renumbering.
-fn rewrite(b: &mut Body, topo: &Topology, plans: &[Plan]) -> Result<(), String> {
+fn rewrite(
+    b: &mut Body,
+    topo: &Topology,
+    plans: &[Plan],
+    target: hd_base::WasmTarget,
+) -> Result<(), String> {
     let n = b.len();
     let mut dead = vec![false; n];
     // Each moved arm: its members, in order, standing in its place.
@@ -434,7 +439,7 @@ fn rewrite(b: &mut Body, topo: &Topology, plans: &[Plan]) -> Result<(), String> 
                 let ty = b.ty[prim as usize];
                 let operands = b.record(b.data[prim as usize][1]).to_vec();
                 let v = operands[slot];
-                let e = identity(b, ty, PrimOp::from_u32(b.data[prim as usize][0]));
+                let e = identity(b, ty, PrimOp::from_u32(b.data[prim as usize][0]), target);
                 let args = if then { [c, v, e] } else { [c, e, v] };
                 let select = push(b, &args, ty, prim);
                 let mut now = operands;
@@ -529,13 +534,14 @@ fn push(b: &mut Body, args: &[u32], ty: Ty, like: u32) -> u32 {
 /// The right identity of `op` on integer type `ty`, as a constant: 1 for
 /// `*`, all ones for `&` (sign-extended for a signed type, as the backend
 /// keeps a narrow value), else 0.
-fn identity(b: &mut Body, ty: Ty, op: Option<PrimOp>) -> u32 {
+fn identity(b: &mut Body, ty: Ty, op: Option<PrimOp>, target: hd_base::WasmTarget) -> u32 {
     let bits = match op {
         Some(PrimOp::Mul) => 1,
         Some(PrimOp::BitAnd) => match prim_of(ty) {
             Some(Prim::U8) => 0xff,
             Some(Prim::U16) => 0xffff,
-            Some(Prim::U32 | Prim::Usize) => 0xffff_ffff,
+            Some(Prim::U32) => 0xffff_ffff,
+            Some(Prim::Usize) => target.usize_max(),
             _ => u64::MAX,
         },
         _ => 0,

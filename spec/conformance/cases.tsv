@@ -8653,6 +8653,13 @@ lang/lexical/comments/a-doc-block-between-two-decorators-of-a-field-has-no-targe
 lang/lexical/comments/a-doc-block-between-two-decorators-of-a-variant-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
 lang/lexical/comments/a-doc-block-between-two-decorators-of-a-parameter-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
 lang/lexical/comments/a-doc-block-before-or-after-the-decorators-attaches.hd	parse	accept	lang/01-lexical-structure.md#r-lex.doc.attach
+lang/types/primitive-types/usize-width-wasm64.hd	runtime	accept	lang/04-type-system.md#r-types.usize.width.wasm64
+lang/types/primitive-types/usize-max-overflow-wasm64.hd	runtime	panic	lang/04-type-system.md#r-types.usize.width.wasm64
+lang/types/primitive-types/usize-u32-maximum-plus-one-wasm64.hd	runtime	accept	lang/04-type-system.md#r-types.usize.width.wasm64
+lang/types/primitive-types/usize-literal-past-u32-wasm64.hd	type	accept	lang/04-type-system.md#r-types.usize.width.wasm64
+lang/types/primitive-types/usize-literal-past-u32-wasm32.hd	type	reject	lang/04-type-system.md#r-types.usize.behavior
+lang/types/numeric-conversions/usize-width-u64.hd	runtime	panic	lang/04-type-system.md#r-types.num.usize-width.wasm64
+std/num/integer-parsing/num-parse-usize-wasm64.hd	runtime	accept	std/num.md#r-std-num.parse.usize-type-range.wasm64
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

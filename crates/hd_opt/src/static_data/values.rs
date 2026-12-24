@@ -54,21 +54,26 @@ fn get(b: &Body, values: &[Fact], word: u32) -> Fact {
     values[word as usize]
 }
 
-fn prim(b: &Body, values: &[Fact], i: usize) -> Option<u64> {
+fn prim(b: &Body, values: &[Fact], i: usize, t: hd_base::WasmTarget) -> Option<u64> {
     let [op, args] = b.data[i];
     let &[a, z] = b.record(args) else { return None };
     let p = scalar::primitive(b.value_ty(a)?)?;
     let x = get(b, values, a).bits()?;
     let y = get(b, values, z).bits()?;
     let op = PrimOp::from_u32(op)?;
-    scalar::comparison(op, p, x, y).or_else(|| scalar::arithmetic(op, p, x, y))
+    scalar::comparison(op, p, x, y, t).or_else(|| scalar::arithmetic(op, p, x, y, t))
 }
 
 type Output = HashMap<(u32, u32), (Ty, u64)>;
 
 #[cfg(test)]
 pub(super) fn index(b: &Body) -> Option<Output> {
-    evaluate(b, &|_| super::Operation::Unknown, &mut Frozen::default())
+    evaluate(
+        b,
+        &|_| super::Operation::Unknown,
+        &mut Frozen::default(),
+        hd_base::WasmTarget::Wasm32,
+    )
 }
 
 /// Only the constructor that wraps a fresh address can name its cells.
@@ -85,6 +90,7 @@ pub(super) fn evaluate(
     b: &Body,
     op: &dyn Fn(hd_base::DefId) -> super::Operation,
     frozen: &mut Frozen,
+    t: hd_base::WasmTarget,
 ) -> Option<Output> {
     use super::Operation;
     let mut sealed = b.kind == hd_tir::ir::BodyKind::Handle && b.cap_local.is_empty();
@@ -188,7 +194,7 @@ pub(super) fn evaluate(
                 continue;
             }
             Tag::NewStruct | Tag::NewTuple => Fact::Record(row),
-            Tag::Prim => prim(b, &values, i).map_or(Fact::Unknown, Fact::Bits),
+            Tag::Prim => prim(b, &values, i, t).map_or(Fact::Unknown, Fact::Bits),
             Tag::Coerce => {
                 if b.same_value_coercion(i) {
                     val(a)

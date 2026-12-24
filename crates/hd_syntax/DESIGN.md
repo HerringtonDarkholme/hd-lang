@@ -290,33 +290,40 @@ for a binary search.
 
 A ported syntax stage (#3389, `hd_driver::selfhost`) runs outside this
 crate, as an hd program under Wasmtime, and hands back the columns this
-crate builds. `src/frame.rs` is the format both sides read and write.
+crate builds. `src/columns.rs` holds the column tags and the code that
+takes them. The stage reads its source and gives each column through its
+`@host` trait, whose lists are lent to the compiler's native provider for
+the call (`module.host.package.native-references`, the provider is
+`hd_command`'s `engine/wasmtime/stage.rs`). The trait is
+`selfhost/src/host.hd`'s `Compiler`, and the stage is the `selfhost`
+package's executable `syntax-stage`:
 
 ```text
-header   magic "hdsf", version u32 (1), section count u32, source length u32
-table    per section: tag u32, payload bytes u32
-payloads in table order, each at an 8-byte aligned offset of the frame
+source_len() -> usize; source(into: &mut List[u8])
+bytes(tag, &List[u8]); halves(tag, &List[u16]); words(tag, &List[u32])
 ```
 
-Every number is little-endian. The tags are `frame::Tag`: `Source` (1)
-for the input; the token columns of `TokenBuf` (`TokKind` u8, `TokStart`,
-`TokEnd`, `LineFirst`, `LineStart`, `LineTok` u32, `LineIndent` u16,
-`LineFlags` u8, `ComStart`, `ComEnd` u32, `ComKind` u8, `Resync` u32)
-and `LexDiagnostics`; then the tree columns of `GreenTree` (`NodeKind`
-u16, `NodeFirst`, `NodeLast`, `NodeLen` u32), `ParseDiagnostics`,
-`Broken` and `Whole`. A diagnostic list is a count, then per record the
+The tags are `columns::Tag`, numbered from 1: the token columns of
+`TokenBuf` (`TokKind` u8, `TokStart`, `TokEnd`, `LineFirst`,
+`LineStart`, `LineTok` u32, `LineIndent` u16, `LineFlags` u8,
+`ComStart`, `ComEnd` u32, `ComKind` u8, `Resync` u32) and
+`LexDiagnostics`; then the tree columns of `GreenTree` (`NodeKind` u16,
+`NodeFirst`, `NodeLast`, `NodeLen` u32), `ParseDiagnostics`, `Broken`
+and `Whole`. A diagnostic list is bytes: a count, then per record the
 code's name (so a stage never depends on `Code`'s numbering), severity,
-span, message and fixes, each string a `u32` length and UTF-8 bytes.
+span, message and fixes, each string a little-endian `u32` length and
+UTF-8 bytes (`columns::encode_diagnostics`).
 
-An output frame holds the token columns, which the Rust parser then
-reads; or those and the tree columns, which make the whole `Parse` with
-no Rust parser (`Parse::items` is rebuilt from the tree); or no section,
-which declines the file to the Rust stage, so a stage can be ported one
-part at a time. `frame::decode` copies each column once into its Rust
-type and checks it in the same pass: every kind in range, every offset
-inside the source, every token and node index inside its table, every
-subtree inside the tree, every column of a table the same length. A
-frame that fails is a stage bug, reported as an internal error. Cost:
-O(frame bytes), one copy per column (`work::count_frame_copies`).
+A stage gives the token columns, which the Rust parser then reads; or
+those and the tree columns, which make the whole `Parse` with no Rust
+parser (`Parse::items` is rebuilt from the tree); or none, which declines
+the file to the Rust stage, so a stage can be ported one part at a time.
+`Columns::put` copies each column once, from the lent slice into its
+Rust type, and checks each element as it copies: every kind in range,
+every offset inside the source. `Columns::finish` then checks what one
+column says of another: every token and node index inside its table,
+every subtree inside the tree, every column of a table the same length.
+Columns that fail are a stage bug, reported as an internal error. Cost:
+O(column bytes), one copy per column (`work::count_column_copies`).
 `TokenBuf::symbols` does not cross: the driver interns them, as for the
 Rust lexer.

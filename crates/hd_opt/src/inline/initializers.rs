@@ -344,7 +344,7 @@ pub fn fold(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     }
     // An inlined return may leave an unreachable implicit exit after
     // a break. Sweep it before counting the incoming constructor values.
-    if let Some(clean) = hd_mono::defaults::fold(body, &|_| None, true) {
+    if let Some(clean) = hd_mono::defaults::fold(body, &|_| None, true, env.pool().target()) {
         *body = clean;
     }
     // One cleanup of the new calls' results. Keep the original operands

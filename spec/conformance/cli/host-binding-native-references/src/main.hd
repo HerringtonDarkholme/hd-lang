@@ -1,0 +1,32 @@
+# A package host method that returns at once may take a local reference
+# to a number or to a list of numbers, the one `AsSpan` sequence a
+# program can name (module.host.package.native-references). A native
+# provider borrows each for the call (module.host.package.native-borrows),
+# and a JavaScript one views it (module.host.package.native-js-views).
+# A `&mut` one is written in place.
+
+@host
+pub trait Lend:
+    fn read(&mut self, n: &i64) -> i64
+    fn bump(&mut self, n: &mut u16) -> void
+    fn sum(&mut self, data: &List[u8]) -> i32
+    fn fill(&mut self, into: &mut List[i32]) -> void
+    fn total(&mut self, words: &List[u32]) -> u32
+    fn double(&mut self, words: &mut List[f64]) -> void
+
+pub fn main() -> void $ Console + Lend:
+    lend := $.use(Lend)
+    let big: i64 = -5000000000
+    let mut small: u16 = 41
+    let data: List[u8] = [1, 2, 3]
+    let mut into: List[i32] = [0, 0, 7]
+    let words: List[u32] = [10, 20, 30]
+    let mut halves: List[f64] = [0.5, 1.5]
+    read := lend.read(&big)
+    lend.bump(&mut small)
+    sum := lend.sum(&data)
+    lend.fill(&mut into)
+    total := lend.total(&words)
+    lend.double(&mut halves)
+    println("read ${read}, bump ${small}, sum ${sum}, total ${total}")
+    println("fill ${into.get(0).unwrap()} ${into.get(1).unwrap()} ${into.get(2).unwrap()}, double ${halves.get(0).unwrap()} ${halves.get(1).unwrap()}")

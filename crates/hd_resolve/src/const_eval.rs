@@ -9,7 +9,7 @@ use hd_types::{ConstValue, ParamRef, Prim};
 
 use crate::Src;
 use crate::literal::{Piece, decode_piece, radix_digits, split_suffix, strip_piece};
-use hd_base::{HashMap, HashSet};
+use hd_base::{HashMap, HashSet, WasmTarget};
 
 /// What a name in a const argument denotes, as the scope it is read in sees
 /// it: the argument's, or a named constant's initializer's, which is the
@@ -129,7 +129,7 @@ fn unary_mismatch(op: &str, found: Prim) -> Fail {
 }
 
 /// The range of an integer type.
-fn range(p: Prim) -> (i128, i128) {
+fn range(p: Prim, t: WasmTarget) -> (i128, i128) {
     match p {
         Prim::I8 => (i128::from(i8::MIN), i128::from(i8::MAX)),
         Prim::I16 => (i128::from(i16::MIN), i128::from(i16::MAX)),
@@ -137,22 +137,24 @@ fn range(p: Prim) -> (i128, i128) {
         Prim::I64 => (i128::from(i64::MIN), i128::from(i64::MAX)),
         Prim::U8 => (0, i128::from(u8::MAX)),
         Prim::U16 => (0, i128::from(u16::MAX)),
-        Prim::U32 | Prim::Usize => (0, i128::from(u32::MAX)),
+        Prim::U32 => (0, i128::from(u32::MAX)),
+        Prim::Usize => (0, i128::from(t.usize_max())),
         _ => (0, i128::from(u64::MAX)),
     }
 }
 
-fn width(p: Prim) -> u32 {
+fn width(p: Prim, t: WasmTarget) -> u32 {
     match p {
         Prim::I8 | Prim::U8 => 8,
         Prim::I16 | Prim::U16 => 16,
-        Prim::I32 | Prim::U32 | Prim::Usize => 32,
+        Prim::I32 | Prim::U32 => 32,
+        Prim::Usize => u32::from(t.ptr_bits()),
         _ => 64,
     }
 }
 
-fn int(v: i128, p: Prim) -> Result<V, Fail> {
-    let (lo, hi) = range(p);
+fn int(v: i128, p: Prim, t: WasmTarget) -> Result<V, Fail> {
+    let (lo, hi) = range(p, t);
     if (lo..=hi).contains(&v) {
         Ok(V::Int(v, p))
     } else {
@@ -165,8 +167,8 @@ fn int(v: i128, p: Prim) -> Result<V, Fail> {
 
 /// `v` wrapped to the bits of `p` (a shift discards its high bits,
 /// `expr.shift.fixed-width`).
-fn wrap(v: i128, p: Prim) -> i128 {
-    let w = width(p);
+fn wrap(v: i128, p: Prim, t: WasmTarget) -> i128 {
+    let w = width(p, t);
     let bits = u128::from_ne_bytes(v.to_ne_bytes()) & ((1u128 << w) - 1);
     // At most 64 bits, so it fits.
     let bits = i128::try_from(bits).unwrap_or_default();
@@ -191,6 +193,7 @@ pub fn const_argument<'a>(
     arg: NodeRef<'a>,
     want: Option<Prim>,
     paths: &hd_intern::PathTable,
+    target: WasmTarget,
     lookup: &mut dyn FnMut(&str, bool) -> ConstName<'a>,
 ) -> Result<ConstArg, ConstError> {
     let arg = match arg.kind() {
@@ -211,6 +214,7 @@ pub fn const_argument<'a>(
         typing: HashSet::default(),
         values: HashMap::default(),
         naturals: HashMap::default(),
+        target,
     };
     let v = match ev.eval(src, arg, want) {
         Ok(v) => v,
@@ -249,6 +253,7 @@ pub fn const_initializer<'a>(
     src: &Src<'a>,
     init: NodeRef<'a>,
     want: Prim,
+    target: WasmTarget,
     lookup: &mut dyn FnMut(&str, bool) -> ConstName<'a>,
 ) -> Result<Option<ConstValue>, ConstError> {
     let mut ev = Eval {
@@ -257,6 +262,7 @@ pub fn const_initializer<'a>(
         typing: HashSet::default(),
         values: HashMap::default(),
         naturals: HashMap::default(),
+        target,
     };
     match ev.eval(src, init, Some(want)) {
         Ok(v) if v.prim() == want => Ok(scalar(&v)),
@@ -322,6 +328,8 @@ struct Eval<'l, 'a> {
     values: HashMap<(BindingKey, Option<Prim>), V>,
     /// The natural type of each binding read so far.
     naturals: HashMap<BindingKey, Option<Prim>>,
+    /// The build's Wasm target, the width of `usize` (`types.usize.behavior`).
+    target: WasmTarget,
 }
 
 impl<'a> Eval<'_, 'a> {
@@ -402,7 +410,7 @@ impl<'a> Eval<'_, 'a> {
     fn eval(&mut self, src: &Src<'a>, n: NodeRef<'a>, want: Option<Prim>) -> Result<V, Fail> {
         let kids: Vec<_> = n.children().collect();
         match n.kind() {
-            SyntaxKind::LiteralExpr => literal(src, n, want, false),
+            SyntaxKind::LiteralExpr => literal(src, n, want, false, self.target),
             SyntaxKind::StringExpr => string(src, n),
             SyntaxKind::ParenExpr | SyntaxKind::ParenType => match kids.as_slice() {
                 [e] => self.eval(src, *e, want),
@@ -508,12 +516,12 @@ impl<'a> Eval<'_, 'a> {
                 if e.kind() == SyntaxKind::LiteralExpr
                     && src.tkind(src.first(*e)) == Some(TokenKind::Number)
                 {
-                    return literal(src, *e, Some(p), true);
+                    return literal(src, *e, Some(p), true, self.target);
                 }
                 match self.eval(src, *e, Some(p))? {
                     // `expr.arith.unary-minus`.
                     V::Int(_, p) if p.is_unsigned() => Err(unary_mismatch("-", p)),
-                    V::Int(v, p) => int(-v, p),
+                    V::Int(v, p) => int(-v, p, self.target),
                     v => Err(unary_mismatch("-", v.prim())),
                 }
             }
@@ -527,7 +535,7 @@ impl<'a> Eval<'_, 'a> {
             Some(TokenKind::Tilde) => {
                 let p = want.or_else(|| self.natural(src, *e)).unwrap_or(Prim::I32);
                 match self.eval(src, *e, Some(p))? {
-                    V::Int(v, p) => Ok(V::Int(wrap(!v, p), p)),
+                    V::Int(v, p) => Ok(V::Int(wrap(!v, p, self.target), p)),
                     v => Err(unary_mismatch("~", v.prim())),
                 }
             }
@@ -631,18 +639,18 @@ impl<'a> Eval<'_, 'a> {
                     _ => {
                         let mut acc: i128 = 1;
                         for _ in 0..c {
-                            acc = int(acc * x, p).map(|_| acc * x)?;
+                            acc = int(acc * x, p, self.target).map(|_| acc * x)?;
                         }
                         acc
                     }
                 };
-                return int(acc, p);
+                return int(acc, p, self.target);
             }
             // `types.arith.shift-count`.
-            if c < 0 || c >= i128::from(width(p)) {
+            if c < 0 || c >= i128::from(width(p, self.target)) {
                 return Err(failed(&format!(
                     "invalid shift: the count {c} is outside 0 to {} for `{}`",
-                    width(p) - 1,
+                    width(p, self.target) - 1,
                     p.name()
                 )));
             }
@@ -651,8 +659,8 @@ impl<'a> Eval<'_, 'a> {
             }
             let c = u32::try_from(c).unwrap_or(0);
             return Ok(match op {
-                Some(TokenKind::Shl) => V::Int(wrap(x << c, p), p),
-                _ => V::Int(wrap(x, p) >> c, p),
+                Some(TokenKind::Shl) => V::Int(wrap(x << c, p, self.target), p),
+                _ => V::Int(wrap(x, p, self.target) >> c, p),
             });
         }
         let fallback = if want == Some(Prim::String) {
@@ -672,15 +680,15 @@ impl<'a> Eval<'_, 'a> {
                     return Err(mismatch(p, q));
                 }
                 match op {
-                    Some(TokenKind::Plus) => int(x + y, p),
-                    Some(TokenKind::Minus) => int(x - y, p),
-                    Some(TokenKind::Star) => int(x * y, p),
+                    Some(TokenKind::Plus) => int(x + y, p, self.target),
+                    Some(TokenKind::Minus) => int(x - y, p, self.target),
+                    Some(TokenKind::Star) => int(x * y, p, self.target),
                     Some(TokenKind::Slash | TokenKind::Percent) if y == 0 => {
                         Err(failed("division by zero"))
                     }
                     // `expr.arith.int.divide`: truncation toward zero.
-                    Some(TokenKind::Slash) => int(x / y, p),
-                    Some(TokenKind::Percent) => int(x % y, p),
+                    Some(TokenKind::Slash) => int(x / y, p, self.target),
+                    Some(TokenKind::Percent) => int(x % y, p, self.target),
                     Some(TokenKind::Amp) => Ok(V::Int(x & y, p)),
                     Some(TokenKind::Pipe) => Ok(V::Int(x | y, p)),
                     Some(TokenKind::Caret) => Ok(V::Int(x ^ y, p)),
@@ -702,7 +710,13 @@ fn op_after(src: &Src<'_>, l: NodeRef<'_>) -> Option<TokenKind> {
 /// A literal typed by `want`: an unsuffixed integer takes it, or `i32`.
 /// With `negated`, the literal is the operand of a unary `-` and is
 /// negated before its range check, so `-128i8` fits.
-fn literal(src: &Src<'_>, n: NodeRef<'_>, want: Option<Prim>, negated: bool) -> Result<V, Fail> {
+fn literal(
+    src: &Src<'_>,
+    n: NodeRef<'_>,
+    want: Option<Prim>,
+    negated: bool,
+    target: WasmTarget,
+) -> Result<V, Fail> {
     let t = src.first(n);
     match src.tkind(t) {
         Some(TokenKind::KwTrue) => Ok(V::Bool(true)),
@@ -750,7 +764,7 @@ fn literal(src: &Src<'_>, n: NodeRef<'_>, want: Option<Prim>, negated: bool) -> 
                     code: Code::TypeMismatch,
                     message: format!("a negated literal does not fit unsigned {}", p.name()),
                 })),
-                Some(v) => int(if negated { -v } else { v }, p),
+                Some(v) => int(if negated { -v } else { v }, p, target),
                 // A float literal, which no const type holds.
                 None if digits.contains(['.', 'e', 'E']) => Err(mismatch(p, Prim::F64)),
                 None => Err(failed("overflow: the literal is too large")),

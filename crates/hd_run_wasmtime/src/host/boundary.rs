@@ -50,6 +50,14 @@ pub(crate) enum Data {
     Exchange(Option<usize>),
     /// The guest heap: a C call's reference arguments, in order.
     Heap(Vec<Region>),
+    /// Both: a native call's lent references in the guest heap
+    /// (`module.host.package.native-references`), and its other
+    /// arguments in the exchange buffer, whose length is parameter `len`
+    /// when it has any.
+    Lent {
+        len: Option<usize>,
+        regions: Vec<Region>,
+    },
 }
 
 /// A C reference argument: its offset is parameter `at`.
@@ -338,15 +346,18 @@ impl Site {
         };
         let mut reply = Vec::new();
         put_scalars(&mut reply, out);
+        // The mutable regions' bytes, whose lengths the call's parameters
+        // give, then the exchange buffer's result, the rest.
         match &self.data {
-            Data::Exchange(_) => {
-                reply.extend_from_slice(delivery.payload.as_deref().unwrap_or_default());
-            }
-            Data::Heap(regions) => {
+            Data::Exchange(_) => {}
+            Data::Heap(regions) | Data::Lent { regions, .. } => {
                 for region in regions.iter().filter(|r| r.mutable) {
                     reply.extend(Self::region(caller, params, *region)?);
                 }
             }
+        }
+        if !matches!(self.data, Data::Heap(_)) {
+            reply.extend_from_slice(delivery.payload.as_deref().unwrap_or_default());
         }
         lock(engine)
             .after(call, ticket, &reply)
@@ -415,6 +426,22 @@ impl Site {
                     request.extend(Self::region(caller, params, *region)?);
                 }
             }
+            Data::Lent { len, regions } => {
+                match len {
+                    Some(i) => {
+                        let (before, after) = params.split_at(*i);
+                        put_scalars(&mut request, before);
+                        put_scalars(&mut request, after.get(1..).unwrap_or_default());
+                    }
+                    None => put_scalars(&mut request, params),
+                }
+                for region in regions {
+                    request.extend(Self::region(caller, params, *region)?);
+                }
+                if let Some(i) = len {
+                    request.extend(bytes(caller, usize_arg(params, *i)?)?);
+                }
+            }
         }
         Ok(request)
     }
@@ -466,7 +493,7 @@ impl Site {
         match &self.data {
             Data::Exchange(_) if rest.is_empty() => Ok(()),
             Data::Exchange(_) => put_bytes(caller, rest).map(drop),
-            Data::Heap(regions) => {
+            Data::Heap(regions) | Data::Lent { regions, .. } => {
                 let mut rest = rest;
                 for region in regions.iter().filter(|r| r.mutable) {
                     let (offset, len) = Self::extent(params, *region)?;
@@ -476,7 +503,11 @@ impl Site {
                     put_heap(caller, offset, bytes)?;
                     rest = tail;
                 }
-                if rest.is_empty() { Ok(()) } else { Err(bad()) }
+                match &self.data {
+                    Data::Lent { .. } if !rest.is_empty() => put_bytes(caller, rest).map(drop),
+                    _ if rest.is_empty() => Ok(()),
+                    _ => Err(bad()),
+                }
             }
         }
     }

@@ -491,12 +491,20 @@ exit retains its meaning even when its code matches a host status.
 - A ported compiler stage (#3389, `stage.rs`) is a release image that
   `hd_driver::selfhost` calls per file. `Stage` links its imports once
   into an `InstancePre`, as the test engine does, and each call
-  instantiates it afresh on a thread with a run's stack: its input frame
-  (`hd_syntax::frame`) is standard input, already in memory and read on
-  the instance's thread (`Reactor::preload`), and its
-  output frame is what it writes to standard output. It may import only
-  `Console`, `ConsoleInput`, `hd:rt` and `hd:prim`; every other trait is
-  refused when it loads.
+  instantiates it afresh on a reused thread with a run's stack, with the
+  native provider of the stage's own `@host` trait that the caller
+  registers for the call. The source and each column cross as local
+  references the call lends that provider
+  (`module.host.package.native-references`): one copy each, between the
+  guest heap and the provider's slice. A stage may import only its
+  package host traits, `Console`, `hd:rt` and `hd:prim`; every other trait
+  is refused when it loads.
+- A lent reference is an import parameter, its address and a list's
+  length, as a C reference is (`package.rs` `c_regions`), and the
+  provider's dispatch takes it from `native::Borrowed` as `&[T]`,
+  `&mut [T]`, `&T` or `&mut T`, whose lifetime ends with the call. The
+  host checks each span lies in the guest heap and that a `&mut` one
+  overlaps no other before it makes the slices.
 
 ### 17.10 The Generated JS Glue
 

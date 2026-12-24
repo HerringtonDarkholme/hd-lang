@@ -132,6 +132,8 @@ pub(crate) fn key(
 impl<'a> Packages<'a> {
     pub(crate) fn split(&self) -> (Inputs<'_, 'a>, Wants, Handles<'_, 'a>) {
         let Packages {
+            // In the toolchain key that every stored result's key holds.
+            wasm_target: _,
             host_packages,
             host_declaration_sources,
             entry_capabilities,
