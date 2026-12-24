@@ -1,27 +1,70 @@
 ## The views of the syntax stage, as the Rust stage prints them for a
 ## whole file: `hd_testkit::stages::whole_view` in
 ## `crates/hd_testkit/src/stages.rs` is the reference.
+##
+## - `tokens`: each token with bytes, its kind's name and its text.
+## - `tree`: the syntax tree; not ported yet.
+## - `lexed`: every column of the lexer's [`TokenBuf`] and every
+##   diagnostic with its fixes, one record per line.
+use pkg.syntax.lexer.{Lexed, NONE, lex}
+use pkg.syntax.token.NAMES
 
 ## The names of the views this stage prints, in the order a batch prints
 ## them for each file.
 pub fn names() -> List[string]:
-    ["tokens", "tree"]
+    ["tokens", "tree", "lexed"]
 
-## The text of view `view` for one file's bytes, or `.None` while the port
-## cannot render this file yet.
-pub fn render(source: &List[u8], view: string) -> string?:
-    if view != "tokens" && view != "tree":
-        return .None
-    if source.is_empty():
-        return .Some("")
-    .None
+## The text of each view of [`names`] for one file's bytes, or `.None` for
+## a view the port cannot render yet. The file is lexed once.
+pub fn render_all(source: List[u8]) -> List[string?]:
+    lexed := lex(source)
+    [.Some(tokens(&lexed)), .None, .Some(columns(&lexed))]
+
+fn tokens(lexed: &Lexed) -> string:
+    t := &lexed.tokens
+    if t.len() == 0:
+        return ""
+    text := string::from_utf8_lossy(lexed.source.clone())
+    let mut out = ""
+    for k in 0..t.len():
+        lo := usize(t.start[k])
+        hi := usize(t.end[k])
+        if lo < hi:
+            out += NAMES[usize(t.kind[k])]
+            out += " "
+            out += text.slice(lo, hi)
+            out += "\n"
+    out
+
+fn columns(lexed: &Lexed) -> string:
+    t := &lexed.tokens
+    let mut out = ""
+    for k in 0..t.len():
+        out += "token ${t.kind[k]} ${t.start[k]} ${t.end[k]}\n"
+    for l in 0..t.line_start.len():
+        out += "line ${t.line_start[l]} ${t.line_tok[l]} ${t.line_indent[l]} ${t.line_flags[l]}\n"
+    for word in &t.line_first:
+        out += "first $word\n"
+    for c in 0..t.com_start.len():
+        out += "comment ${t.com_start[c]} ${t.com_end[c]} ${t.com_kind[c]}\n"
+    for r in &t.resync:
+        out += "resync $r\n"
+    for d in &lexed.diagnostics:
+        out += "diagnostic ${d.code} ${d.lo} ${d.hi} ${d.message}\n"
+        for f in &d.fixes:
+            out += "fix ${(if f.exact: "exact" else: "suggestion")} ${f.message}\n"
+            for e in &f.edits:
+                out += "edit ${e.lo} ${e.hi} ${e.text}\n"
+    out
 
 tests:
     it("renders an empty program as empty text"):
         let empty: List[u8] = []
-        assert_equal(render(&empty, "tokens"), .Some(""))
-        assert_equal(render(&empty, "tree"), .Some(""))
+        views := render_all(empty)
+        assert_equal(views[0], .Some(""))
+        assert_equal(views[1], .None)
+        assert_equal(views[2], .Some("line 0 $NONE 0 0\n"))
 
-    it("does not render a view it does not know"):
-        let empty: List[u8] = []
-        assert_equal(render(&empty, "tir"), .None)
+    it("renders each token with bytes"):
+        views := render_all("x := 1\n".to_utf8())
+        assert_equal(views[0], .Some("Ident x\nColonEq :=\nNumber 1\n"))

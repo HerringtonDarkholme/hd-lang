@@ -7,7 +7,9 @@
 # (`~/.cargo/registry/src/*/unicode-ident-1.0.27`), and TEST is Unicode's
 # `NormalizationTest.txt` of the same Unicode version. It writes
 # `selfhost/src/unicode/tables.hd` and `selfhost/tests/data/normalization.txt`;
-# `--check` only compares them.
+# `--check` only compares them. The alphanumeric property comes from the
+# scalar fixture, `selfhost/tests/data/unicode-scalars.txt`, which
+# `HD_BLESS=1 cargo test -p hd_syntax --test all unicode_fixture` writes.
 use pkg.doc_files.repository_root
 use pkg.selfhost_unicode.{normalization_test, tables}
 use std.cli.{Args, args}
@@ -30,10 +32,11 @@ fn generate!(
     ident := read!(Path(paths[0]).join("src/tables.rs"))?
     normalization := read!(Path(paths[1]).join("src/tables.rs"))?
     test := read!(Path(paths[2]))?
+    scalars := read!(root.join("selfhost/tests/data/unicode-scalars.txt"))?
     outputs := [
         (
             root.join("selfhost/src/unicode/tables.hd"),
-            tables(ident, version(paths[0]), normalization, version(paths[1]))?,
+            tables(ident, version(paths[0]), normalization, version(paths[1]), scalars)?,
         ),
         (root.join("selfhost/tests/data/normalization.txt"), normalization_test(test)?),
     ]
