@@ -1,1 +1,1 @@
-pub use self.{body, carried, lends, moves, view}
+pub use self.{body, carried, decide, lends, moves, view}

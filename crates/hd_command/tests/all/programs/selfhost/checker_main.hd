@@ -1,5 +1,5 @@
 use std.console.Console
-use pkg.numbers.{crossings, gcd, limit, power_of_two, small_power, tallied}
+use pkg.numbers.{crossings, gcd, limit, names, power_of_two, small_power, tallied}
 
 pub fn main() -> void $ Console:
     println(gcd(48u64, 36))
@@ -8,3 +8,4 @@ pub fn main() -> void $ Console:
     println(small_power(3) + small_power(9))
     println(crossings())
     println(tallied())
+    println(names())

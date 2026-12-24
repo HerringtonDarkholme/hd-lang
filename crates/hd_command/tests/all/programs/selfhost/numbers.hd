@@ -104,6 +104,35 @@ fn last_of[T](list: &List[T], other: T) -> T:
     let mut kept = other
     kept
 
+# Literals of an integer, a string and a `bool`, below a tuple and a guard.
+fn named(n: i32, unit: string, short: bool) -> string:
+    match (n % 7, unit, short):
+        (0, _, _) => "none"
+        (1, "m", true) => "metre"
+        (k, "m", false) if k > 4 => "many m"
+        (-1, "s", _) => "back"
+        (_, _, true) => unit
+        _ => "some"
+
+# Takes the list out of the pair its option holds.
+fn held(from: (List[string], i32)?, other: List[string]) -> List[string]:
+    match from:
+        .Some((list, 1)) => list
+        .Some((_, n)) if n < 0 => other
+        _ => ["neither"]
+
+pub fn names() -> string:
+    let mut all = [
+        named(14, "m", true),
+        named(1, "m", true),
+        named(5, "m", false),
+        named(-1, "s", false),
+        named(3, "kg", true),
+    ]
+    all.extend(held(.Some((["one"], 1)), []))
+    all.extend(held(.None, []))
+    all.join(" ")
+
 pub fn tallied() -> string:
     t := Tally.of(4)
     count := t.twice(6)

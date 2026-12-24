@@ -12,7 +12,7 @@
 ## generic ones included; literals, constant strings, locals, typed
 ## top-level bindings, operators, casts, fields, dereferences, struct
 ## literals, variants, tuples, `box`, calls of functions and methods whose
-## generic parameters have no bound, `if`, `while`, assignments to locals,
+## generic parameters have no bound, `if`, `match` (`decide.hd`), `while`, assignments to locals,
 ## fields and dereferences, `return`, `break` and `continue`. A local
 ## reference is a parameter, or a temporary that ends with the call it is
 ## lent to (`lends.hd`); a value that does not copy moves (`moves.hd`).
@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.collections.Set
 use pkg.check.carried.Carried
+use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.lends.{Lent, conflicts, run_loans}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
 use pkg.resolve.locals.Locals
@@ -49,6 +50,17 @@ use pkg.syntax.kind.{
     CLOSURE_EXPR,
     COMPARISON_EXPR,
     CONTINUE_STMT,
+    DATA_PATTERN,
+    DATA_PATTERN_FIELD,
+    LITERAL_PATTERN,
+    MATCH_ARM,
+    MATCH_EXPR,
+    MATCH_GUARD,
+    NAMED_PATTERN,
+    PATTERN_ARGUMENT_LIST,
+    TUPLE_PATTERN,
+    VARIANT_PATTERN,
+    WILDCARD_PATTERN,
     DATA_EXPR,
     DECORATOR,
     DEREF_EXPR,
@@ -89,6 +101,7 @@ use pkg.syntax.token.{
     CARET,
     CARET_EQ,
     CHAR as CHAR_TOKEN,
+    DOT,
     EQ,
     EQ_EQ,
     GT,
@@ -119,6 +132,7 @@ use pkg.syntax.token.{
     SLASH,
     SLASH_EQ,
     STAR,
+    STRING as STRING_TOKEN,
     STAR_EQ,
     TILDE,
 }
@@ -151,6 +165,7 @@ use pkg.tir.body.{
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.marks.verify_marks
+use pkg.tir.topo.view
 use pkg.tir.tag.{
     AND,
     BREAK,
@@ -165,6 +180,7 @@ use pkg.tir.tag.{
     INTRINSIC,
     I_STR_CONCAT,
     I_STR_EQ,
+    MATCH,
     NEW_STRUCT,
     NEW_TUPLE,
     NEW_VARIANT,
@@ -451,6 +467,18 @@ fn plain(gs: &List[Generic]) -> bool:
         if !g.bounds.is_empty() || g.lifetime || g.row || g.const_type.is_some():
             return false
     true
+
+# The patterns of one match, by number.
+struct Patterns:
+    list: List[Pattern] = []
+    # The node of each literal pattern.
+    literals: Map[u32, u32] = {}
+    # Whether a value of each solved type that a pattern meets moves.
+    moving: Map[u32, bool] = {}
+    # The names the arm's pattern binds, and whether one takes a value
+    # that moves.
+    names: Set[u32] = Set::new()
+    moves: bool = false
 
 # What a place starts from (`refs::Root`): a local, a top-level binding and
 # its type, or what a reference value of a type refers to.
@@ -1187,6 +1215,8 @@ impl Ck:
             return self.if_expr(n, want)
         if kind == WHILE_EXPR:
             return self.while_expr(n)
+        if kind == MATCH_EXPR:
+            return self.match_expr(n, want)
         if kind == FIELD_EXPR:
             return self.field_expr(n, want)
         if kind == DEREF_EXPR:
@@ -1904,7 +1934,10 @@ impl Ck:
         .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
 
     fn literal(&mut self, n: usize) -> Result[Value, Declined]:
-        t := self.first(n)
+        self.literal_at(self.first(n))
+
+    # The literal of the token `t`.
+    fn literal_at(&mut self, t: u32) -> Result[Value, Declined]:
         token := self.src.tkind(t).unwrap_or(0)
         if token == KW_TRUE || token == KW_FALSE:
             bits := if token == KW_TRUE: 1u64 else: 0u64
@@ -1955,6 +1988,11 @@ impl Ck:
 
     # A string without interpolation is a constant.
     fn string_expr(&mut self, n: usize) -> Result[Value, Declined]:
+        text := self.string_text(n)?
+        .Ok((self.b.const_str(text), u32(STRING)))
+
+    # The text of the plain string literal at `n`.
+    fn string_text(&self, n: usize) -> Result[string, Declined]:
         t := self.first(n)
         if self.src.span_tokens(n)._1 != t:
             return .Err("interpolation")
@@ -1966,7 +2004,7 @@ impl Ck:
             match piece:
                 .Text(s) => text += s
                 _ => return .Err("string escape")
-        .Ok((self.b.const_str(text), u32(STRING)))
+        .Ok(text)
 
     fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
         op := self.src.tkind(self.first(n)).unwrap_or(0)
@@ -2360,6 +2398,315 @@ impl Ck:
         if closes:
             self.close_join(site)
         .Ok(value)
+
+    # `match e:` (`Ck::match_expr`): its patterns and arms, then the
+    # decision between them (`decide.hd`).
+    fn match_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        kids := self.parts(n)
+        let (sr, st) = self.expr(kids[0], .None)?
+        subject := self.infer.resolve(&mut self.names.pool, st)
+        if sr == NONE || subject == NEVER || subject == VOID:
+            return .Err("match on no value")
+        let (site, closes) = self.join_target(want)
+        let mut seen = Patterns {}
+        let mut arms: List[Arm] = []
+        let mut suites: List[u32] = []
+        let all_never = true
+        let whole = false
+        for arm in kids.slice(1, kids.len()):
+            if self.src.kind(arm) != MATCH_ARM:
+                return .Err("match form")
+            parts := self.parts(arm)
+            guarded := self.src.kind(parts[1]) == MATCH_GUARD
+            body := parts[if guarded: 2usize else: 1usize]
+            self.scopes.push({})
+            seen.names.clear()
+            seen.moves = false
+            pattern := self.pattern(parts[0], st, false, &mut seen)?
+            if self.src.kind(parts[0]) == BINDING_PATTERN && seen.moves:
+                whole = true
+            let guard = NONE
+            if guarded:
+                # The guard borrows a binding that moves
+                # (`flow.match.guard.borrow`).
+                if seen.moves:
+                    return .Err("guard over a binding that moves")
+                block := self.b.open_block()
+                cond := self.parts(parts[1])[0]
+                let (g, gt) = self.expr(cond, .Some(u32(BOOL)))?
+                self.expect_ty(gt, u32(BOOL))?
+                guard = self.b.close_block(block, g, u32(BOOL), self.syn(parts[1]))
+            block := self.b.open_block()
+            let (tail, ty) = self.block_value(body, .Some(site))?
+            all_never = all_never && ty == NEVER
+            suites.push(self.b.close_block(block, tail.unwrap_or(NONE), ty, self.syn(body)))
+            _ := self.scopes.pop()
+            arms.push(Arm { pattern, guard })
+        # A name that takes all of a value that moves takes it from a local's
+        # place; Rust hd stores any other value in a local first.
+        if whole && !self.reads_local(sr):
+            return .Err("name bound to a computed value that moves")
+        count := arms.len()
+        block := self.b.open_block()
+        let mut tree = decision(&self.b, seen.list, arms, seen.moving, (sr, subject, whole))
+        while true:
+            let .Some(ask) = tree.run(&mut self.b, &mut self.names.pool, &mut self.infer) else:
+                break
+            cond := self.literal_test(
+                &ask,
+                usize(seen.literals.get(&ask.pattern).copied().unwrap_or(0)),
+            )?
+            tree.answer(&mut self.b, cond)
+        if tree.uncovered || tree.reached.len() != count:
+            return .Err("arms that miss a value or are never reached")
+        let mut record = [self.b.close_block(block, NONE, NEVER, self.syn(n))]
+        record.extend(suites)
+        at := self.b.record(&record)
+        ty := if all_never && count > 0: NEVER else: site
+        r := self.b.emit(MATCH, sr, at, ty, self.syn(n))
+        if closes:
+            self.close_join(site)
+        .Ok((r, ty))
+
+    # Whether `v` reads a local or a part of one in place
+    # (`Ck::local_place_read`).
+    fn reads_local(&self, v: u32) -> bool:
+        if v & CONST_BIT != 0 || self.b.body.tags[usize(v)] != READ:
+            return false
+        p := view(&self.b.body, self.b.body.a[usize(v)])
+        p.local().is_some() && !p.has_deref(&self.b.body)
+
+    # Whether a value of type `t` moves, as far as `t` is solved here: an
+    # open number copies.
+    fn moves(&mut self, t: u32) -> Result[bool, Declined]:
+        if self.class(t) != GENERAL:
+            return .Ok(false)
+        .Ok(!self.carry_lent(t)?)
+
+    # Declares the pattern at `p` against the type `t0` and binds its names
+    # in the innermost scope (`Ck::declare_pattern`); its number in `seen`.
+    # `lent` is whether it is below a local reference, where a payload that
+    # moves is borrowed.
+    fn pattern(
+        &mut self,
+        p: usize,
+        t0: u32,
+        lent: bool,
+        seen: &mut Patterns,
+    ) -> Result[u32, Declined]:
+        kind := self.src.kind(p)
+        let mut t = self.infer.resolve(&mut self.names.pool, t0)
+        seen.moving[t] = self.moves(t)?
+        let below = lent
+        if kind != WILDCARD_PATTERN && kind != BINDING_PATTERN:
+            while true:
+                let .Ref(inner, _, counted) = self.names.pool.get(t) else:
+                    break
+                below = below || !counted
+                t = self.infer.resolve(&mut self.names.pool, inner)
+            seen.moving[t] = self.moves(t)?
+        let what: What = if kind == WILDCARD_PATTERN:
+            .Wild
+        else if kind == BINDING_PATTERN:
+            let .Some(name) = self.src.direct_token(p, IDENT) else:
+                return .Err("binding pattern")
+            if self.src.direct_token(p, KW_MUT).is_some():
+                return .Err("binding pattern")
+            bare := self.stripped(t)
+            if self.has_variant(bare, name):
+                return .Err("variant without a dot")
+            .Bind(self.bind_part(name, p, t0, below, seen)?)
+        else if kind == LITERAL_PATTERN:
+            let (r, lt, key) = self.literal_pattern(p, t)?
+            self.expect_ty(lt, t)?
+            seen.literals[word(seen.list.len())] = word(p)
+            .Literal(key)
+        else if kind == TUPLE_PATTERN:
+            self.tuple_pattern(p, t, below, seen)?
+        else if kind == VARIANT_PATTERN:
+            self.variant_pattern(p, t, below, seen)?
+        else if kind == DATA_PATTERN:
+            self.data_pattern(p, t, below, seen)?
+        else:
+            return .Err("pattern $kind")
+        seen.list.push(Pattern { at: word(p), what })
+        .Ok(word(seen.list.len() - 1))
+
+    # `t` without its references.
+    fn stripped(&mut self, t0: u32) -> u32:
+        let t = self.infer.resolve(&mut self.names.pool, t0)
+        while true:
+            let .Some(inner) = self.ref_inner(t) else:
+                return t
+            t = inner
+        t
+
+    # Binds the name at token `name` of the pattern node `p` to a new local
+    # of type `t`.
+    fn bind_part(
+        &mut self,
+        name: u32,
+        p: usize,
+        t: u32,
+        below: bool,
+        seen: &mut Patterns,
+    ) -> Result[u32, Declined]:
+        solved := self.infer.resolve(&mut self.names.pool, t)
+        moves := self.moves(solved)?
+        if moves && below:
+            return .Err("payload borrowed by a pattern")
+        seen.moves = seen.moves || moves
+        sym := self.sym(name)
+        if !seen.names.insert(sym):
+            return .Err("name bound twice")
+        match self.scope.row(self.src.text(name)):
+            .Some(row) =>
+                if self.scope.origin[usize(row)] != OWN:
+                    return .Err("prelude shadow")
+            .None => pass
+        l := self.b.local(t, sym, L_ASSIGNED, self.syn(p))
+        self.scopes[self.scopes.len() - 1][sym] = l
+        .Ok(l)
+
+    # The value of the literal pattern at `p` as type `t`, its type, and a
+    # key that equal values share (`Ck::pattern_literal`, `Ck::lit_key`).
+    fn literal_pattern(&mut self, p: usize, t: u32) -> Result[(u32, u32, string), Declined]:
+        if !self.src.children(p).is_empty():
+            return .Err("literal pattern")
+        first := self.first(p)
+        token := self.src.tkind(first).unwrap_or(0)
+        if token == STRING_TOKEN:
+            text := self.string_text(p)?
+            return .Ok((self.b.const_str(text), u32(STRING), "s$text"))
+        negative := token == MINUS
+        let (r, lt) = self.literal_at(if negative: first + 1 else: first)?
+        class := self.class(lt)
+        if class == FLOAT_LIT:
+            return .Err("float pattern")
+        if class != GENERAL:
+            _ := self.infer.unify(&mut self.names.pool, lt, t)
+        let (ct, bits) = self.b.body.consts[usize(r & ~CONST_BIT)]
+        if lt == u32(BOOL):
+            return .Ok((r, lt, if bits == 1: "true" else: "false"))
+        if !negative:
+            return .Ok((r, lt, "$bits"))
+        let .Some(literal) = self.literals.pop() else:
+            return .Err("literal pattern")
+        v := self.b.const_value(ct, 0u64.wrapping_sub(bits))
+        self.literals.push(Literal { value: v, text: literal.text, negated: true })
+        .Ok((v, lt, if bits == 0: "0" else: "-$bits"))
+
+    # Whether the tested value equals the literal of the pattern at `p`
+    # (`Ck::literal_test`).
+    fn literal_test(&mut self, ask: &Ask, p: usize) -> Result[u32, Declined]:
+        let (r, _, _) = self.literal_pattern(p, ask.ty)?
+        if self.infer.resolve(&mut self.names.pool, ask.ty) == u32(STRING):
+            args := self.b.record(&[ask.v, r])
+            return .Ok(self.b.emit(INTRINSIC, I_STR_EQ, args, u32(BOOL), self.syn(p)))
+        .Ok(self.b.prim(P_EQ, &[ask.v, r], u32(BOOL), self.syn(p)))
+
+    fn tuple_pattern(
+        &mut self,
+        p: usize,
+        t: u32,
+        below: bool,
+        seen: &mut Patterns,
+    ) -> Result[What, Declined]:
+        subs := self.src.children(p)
+        if subs.is_empty():
+            return .Err("empty tuple pattern")
+        let .Some((elems, rest)) = self.names.pool.product_parts(t) else:
+            return .Err("tuple pattern of another type")
+        if rest != NONE || elems.len() != subs.len():
+            return .Err("tuple pattern of another type")
+        let mut parts: List[Part] = []
+        for k in 0..subs.len():
+            pattern := self.pattern(subs[k], elems[k], below, seen)?
+            parts.push(Part { k: word(k), ty: elems[k], at: word(subs[k]), pattern })
+        .Ok(.Tuple(parts))
+
+    fn variant_pattern(
+        &mut self,
+        p: usize,
+        t: u32,
+        below: bool,
+        seen: &mut Patterns,
+    ) -> Result[What, Declined]:
+        list := self.src.child(p, PATTERN_ARGUMENT_LIST)
+        # A qualified name's type is not compared here.
+        if self.src.direct_token(p, DOT) != .Some(self.first(p)):
+            return .Err("qualified variant pattern")
+        let .Some((def, targs)) = self.names.pool.adt(t) else:
+            return .Err("variant pattern of no enum")
+        let .Some(item) = self.m.u.item(def) else:
+            return .Err("variant pattern of no enum")
+        let .Enum(_, variants, _) = &item.data else:
+            return .Err("variant pattern of no enum")
+        sym := self.sym(self.first(p) + 1)
+        let k: usize = 0
+        while k < variants.len() && variants[k].name != sym:
+            k += 1
+        if k == variants.len():
+            return .Err("unknown variant")
+        fields := &variants[k].fields
+        subs := list.map(fn(l: usize) -> List[usize]: self.src.children(l)).unwrap_or([])
+        types := self.names.pool.list_items(targs)
+        let mut parts: List[Part] = []
+        let mut filled: List[bool] = [for _ in fields => false]
+        let named = false
+        for i in 0..subs.len():
+            let slot = i
+            let sub = subs[i]
+            if self.src.kind(sub) == NAMED_PATTERN:
+                named = true
+                own := self.sym(self.first(sub))
+                slot = 0
+                while slot < fields.len() && fields[slot].name != own:
+                    slot += 1
+                inner := self.src.children(sub)
+                if inner.is_empty():
+                    return .Err("named pattern")
+                sub = inner[0]
+            if slot >= fields.len() || filled[slot]:
+                return .Err("variant pattern fields")
+            filled[slot] = true
+            parts.push(Part { k: word(slot), ty: fields[slot].ty, at: word(sub), pattern: NONE })
+        if !named && subs.len() != fields.len():
+            return .Err("variant pattern fields")
+        # The names bind in the fields' order.
+        parts.sort_by_key(fn(x: &Part) -> u32: x.k)
+        for i in 0..parts.len():
+            ty := self.names.pool.subst_owner(parts[i].ty, def, &types)
+            parts[i].ty = ty
+            parts[i].pattern = self.pattern(usize(parts[i].at), ty, below, seen)?
+        .Ok(.Variant(word(k), variants.len(), parts))
+
+    fn data_pattern(
+        &mut self,
+        p: usize,
+        t: u32,
+        below: bool,
+        seen: &mut Patterns,
+    ) -> Result[What, Declined]:
+        let mut parts: List[Part] = []
+        for f in self.src.children(p):
+            if self.src.kind(f) != DATA_PATTERN_FIELD:
+                continue
+            let .Some(name) = self.src.direct_token(f, IDENT) else:
+                return .Err("struct pattern")
+            let (k, ty) = self.field_named(t, name)?
+            if parts.iter().any(fn(x): x.k == k):
+                return .Err("struct pattern")
+            subs := self.src.children(f)
+            pattern := if subs.is_empty():
+                seen.moving[self.infer.resolve(&mut self.names.pool, ty)] = self.moves(ty)?
+                l := self.bind_part(name, f, ty, below, seen)?
+                seen.list.push(Pattern { at: word(f), what: .Bind(l) })
+                word(seen.list.len() - 1)
+            else:
+                self.pattern(subs[0], ty, below, seen)?
+            parts.push(Part { k, ty, at: word(f), pattern, short: subs.is_empty() })
+        .Ok(.Data(parts))
 
     # Whether a `break` leaves the loop whose body is `n`.
     fn has_break(&self, n: usize) -> bool:
