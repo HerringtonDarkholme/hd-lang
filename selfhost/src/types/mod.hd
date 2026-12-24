@@ -1,1 +1,1 @@
-pub use self.{context_map, intern, part_sets, pool, replay, unify, view, walk_memo, wire}
+pub use self.{canon, context_map, intern, part_sets, pool, replay, unify, view, walk_memo, wire}
