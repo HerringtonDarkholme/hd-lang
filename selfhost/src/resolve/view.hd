@@ -99,7 +99,7 @@ pub fn iface_view(
         ("hidden", &i.hidden),
         ("transitive", &i.transitive),
         ("anchors", &i.anchors),
-        ("docs", &i.docs),
+        ("documentation", &i.docs),
     ]:
         out.push("section $name ")
         hex(bytes, out)

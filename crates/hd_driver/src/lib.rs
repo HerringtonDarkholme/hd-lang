@@ -6095,7 +6095,7 @@ impl Run<'_> {
                 ("hidden", hsec.clone()),
                 ("transitive", tsec.clone()),
                 ("anchors", asec.clone()),
-                ("docs", docs.clone()),
+                ("documentation", docs.clone()),
             ]
         });
         // The source set's record is published when the run finishes.
