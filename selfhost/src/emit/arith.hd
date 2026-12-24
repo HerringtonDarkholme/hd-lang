@@ -4,8 +4,8 @@
 ## `types.cast.*`).
 ##
 ## A bound is a 64-bit word read as the type's own signedness, and range
-## arithmetic saturates there: every range is cut to the type's afterwards,
-## so nothing past 64 bits is needed, where the Rust emitter uses `i128`.
+## arithmetic saturates there, where the Rust emitter uses `i128`. Both give
+## the same bounds: see `operand_range`.
 ##
 ## Cost: O(1) an operator.
 use pkg.emit.code.{F32, I32, I64}
@@ -453,6 +453,13 @@ fn quotient(a: u64, b: u64, signed: bool, up: bool) -> u64:
 
 ## The values of `x` for which `x p c` (`c p x` when `c_left`) stays in the
 ## type's range (`operand_range`).
+##
+## Saturation changes no bound. `c` is in the type's range (`const_int`), so
+## a least bound is at most 0, or `c` itself for an unsigned `x - c`, and a
+## greatest one is at least -1. So a least bound can leave 64 bits only
+## downward and a greatest only upward, which are the sides the last line
+## cuts to `min` and `max`. A quotient leaves them only as `MIN / -1`, a
+## greatest bound.
 fn operand_range(p: u32, c: u64, c_left: bool, n: &Num) -> (u64, u64):
     s := n.signed
     let (min, max) = range(n)
@@ -773,6 +780,25 @@ tests:
         assert_equal(operand_range(tag.P_SUB, 5, false, &word), (5, ALL))
         assert_equal(operand_range(tag.P_ADD, 5, false, &word), (0, ALL - 5))
 
+    it("gives exact 64-bit ranges, though its arithmetic saturates"):
+        # Each bound that isn't the type's own is the last value that
+        # doesn't overflow, read from checked arithmetic.
+        half := u64(1) << 63
+        for signed in [true, false]:
+            word := Num { bits: 64, signed, float: false }
+            let (min, max) = range(&word)
+            for c in [u64(0), 1, 2, 3, ALL, ALL - 1, ALL - 2, half, half + 1, half - 1, half - 2]:
+                for (p, c_left) in [
+                    (tag.P_ADD, false),
+                    (tag.P_SUB, false),
+                    (tag.P_SUB, true),
+                    (tag.P_MUL, false),
+                ]:
+                    let (lo, hi) = operand_range(p, c, c_left, &word)
+                    assert(fits(p, lo, c, c_left, signed) && fits(p, hi, c, c_left, signed))
+                    assert(lo == min || !fits(p, lo.wrapping_sub(1), c, c_left, signed))
+                    assert(hi == max || !fits(p, hi.wrapping_add(1), c, c_left, signed))
+
     it("divides every 31-bit dividend by a multiply and a shift"):
         for c in [u64(3), 7, 10, 641, 0x7FFF_FFFF]:
             let .Some((m, s)) = magic31(c) else:
@@ -780,3 +806,21 @@ tests:
                 return
             for x in [u64(0), 1, c - 1, c, 0x7FFF_FFFE, 0x7FFF_FFFF]:
                 assert_equal(x * m >> s, x / c)
+
+    ## Whether `x p c` (`c p x` when `c_left`) stays in 64 bits.
+    fn fits(p: u32, x: u64, c: u64, c_left: bool, signed: bool) -> bool:
+        let (a, b) = if c_left: (c, x) else: (x, c)
+        if signed:
+            let (i, j) = (i64(a), i64(b))
+            return if p == tag.P_ADD:
+                i.checked_add(j).is_some()
+            else if p == tag.P_SUB:
+                i.checked_sub(j).is_some()
+            else:
+                i.checked_mul(j).is_some()
+        if p == tag.P_ADD:
+            a.checked_add(b).is_some()
+        else if p == tag.P_SUB:
+            a.checked_sub(b).is_some()
+        else:
+            a.checked_mul(b).is_some()

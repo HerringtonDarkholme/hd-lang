@@ -2987,6 +2987,25 @@ makes two copies and no host call per function.
 - **What stays in Rust**: sharing a dev unit's locals
   (`Emitted::share_locals`), the merge and every pass after it.
 
+The port computes the range test of a checked operation with a constant
+in saturating 64-bit arithmetic, where Rust uses `i128`. No input gives a
+different range. Write the range of `x` as `[lo, hi]` before it is cut to
+the type's `[min, max]`; the constant `c` is masked to the type, so
+`min <= c <= max`.
+
+| Operation | `lo` | `hi` | Beyond 64 bits |
+| --- | --- | --- | --- |
+| `x + c` | `min - c`, at most 0 | `max - c`, at least 0 | `lo` downward (unsigned) |
+| `x - c` | `min + c`, at most -1, or `c` if unsigned | `max + c`, at least -1 | `lo` downward, `hi` upward |
+| `c - x`, `-x` | `c - max`, at most 0 | `c - min`, at least 0 | `lo` downward, `hi` upward |
+| `x * c` | a quotient of `min` or `max` | the other quotient | `hi` upward, `MIN / -1` only |
+
+So `lo` saturates only at or below `min` and `hi` only at or above `max`,
+and the cut that follows gives `min` or `max` either way. A type narrower
+than 64 bits never saturates. A package test in
+`selfhost/src/emit/arith.hd` checks each bound at the ends of `i64` and
+`u64` against checked arithmetic.
+
 It serves plain programs only. A session's units name an earlier module's
 functions, and a mapped build's hold source anchors.
 
