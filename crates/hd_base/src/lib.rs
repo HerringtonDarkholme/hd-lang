@@ -83,7 +83,6 @@ id!(ProgramId);
 id!(InferVar);
 id!(LocalId);
 id!(SubId);
-id!(CaptureId);
 id!(LabelId);
 
 /// A build's profile (`cli.profile.*`): what integer overflow and an

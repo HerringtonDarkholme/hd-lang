@@ -5,14 +5,18 @@
 
 use std::fmt::Write as _;
 
-use hd_resolve::{Names, show_ty_full};
+use hd_resolve::{Names, show_ty_within};
 use hd_tir::Body;
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Callee, Coercion, NONE, Op, Ref, Tag, slots};
 use hd_types::{Ty, TyList};
 
+/// Bytes past which a type prints cut: past any type a reader compares, and
+/// a bound on a doubled type's text, which doubles at each level.
+const TYPE_BYTES: usize = 1000;
+
 fn ty(names: &Names<'_>, t: Ty) -> String {
-    show_ty_full(names, t)
+    show_ty_within(names, t, TYPE_BYTES)
 }
 
 fn list(names: &Names<'_>, l: TyList) -> String {
@@ -24,6 +28,29 @@ fn list(names: &Names<'_>, l: TyList) -> String {
         .map(|t| ty(names, t))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// A string constant in quotes: only what would break the line or the
+/// quotes, and other control characters, are escaped, so the text does
+/// not depend on a Unicode version's printable set.
+fn quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' | '"' => out.extend(['\\', c]),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\0"),
+            c if c.is_control() => {
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn value(names: &Names<'_>, b: &Body, w: u32) -> String {
@@ -42,7 +69,7 @@ fn value(names: &Names<'_>, b: &Body, w: u32) -> String {
             .ok()
             .and_then(|i| b.strings.get(i))
             .map_or("?", |s| s.as_ref());
-        return format!("{s:?}");
+        return quoted(s);
     }
     // A float by its value, not its bits.
     match names.pool.get(t) {

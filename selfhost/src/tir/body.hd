@@ -1,0 +1,590 @@
+## One typed IR per body, in columns: a port of `hd_tir::ir`'s data model
+## (`crates/hd_tir/src/ir.rs`, `crates/hd_tir/DESIGN.md` §4.13.11). An
+## instruction is a tag (`pkg.tir.tag`), two data words, a type and a
+## syntax node; a list of operands is a record in `extra`, a length word
+## and that many words. rustc's MIR holds boxed places and statement
+## vectors per block; Zig's AIR and Carbon's SemIR hold columns with an
+## `extra` array, as here, so a body is a few flat lists that a cache
+## writes as they are.
+##
+## A value word is an instruction's number, or, with [`CONST_BIT`] set, a
+## row of the body's constants. A definition, a type, a type list and a
+## symbol are this run's numbers.
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_VALUE,
+    BREAK,
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    C_CLOSURE_TO_FN,
+    C_IDENTITY,
+    C_PROVIDER_AS_REF,
+    C_ROW_ADAPT,
+    C_ROW_SUBSUME,
+    C_SUSPEND_FN_TO_CTOR,
+    C_VARIANCE,
+    C_WEAKEN,
+    C_WRAP_SOME,
+    DEFAULT_CALL,
+    INTRINSIC,
+    I_CELL_FLAG,
+    SCOPE,
+}
+use pkg.types.intern.NONE
+
+## The bit of a value word that names a constant row.
+pub let CONST_BIT: u32 = 0x80000000
+## The bit of an anchor that names an inlined copy's instruction.
+pub let INLINED: u32 = 0x80000000
+
+## The body kinds (`BodyKind`), by wire number.
+pub let KIND_FN: u8 = 0
+pub let KIND_INIT: u8 = 1
+pub let KIND_TEST_CASE: u8 = 2
+pub let KIND_FACT: u8 = 3
+pub let KIND_DEFAULT: u8 = 4
+pub let KIND_DERIVE_INSTANCE: u8 = 5
+pub let KIND_HANDLE: u8 = 6
+## Each body kind's name.
+pub let KIND_NAMES: List[string] = [
+    "Fn",
+    "Init",
+    "TestCase",
+    "Fact",
+    "Default",
+    "DeriveInstance",
+    "Handle",
+]
+
+## The phases (`Phase`): as the checker built it; built lowered, its
+## counts stated; after its last lowering.
+pub let CHECKED: u8 = 0
+pub let LOWERED: u8 = 1
+pub let ELABORATED: u8 = 2
+
+## The capture modes (`CaptureMode`).
+pub let CAP_COPY: u8 = 0
+pub let CAP_MOVE: u8 = 1
+pub let CAP_SHARED: u8 = 2
+pub let CAP_FRAME: u8 = 3
+## Each capture mode's name.
+pub let CAP_NAMES: List[string] = ["Copy", "Move", "Shared", "Frame"]
+
+## Where a local lives when not in Wasm locals (`Storage`).
+pub let STORAGE_NAMES: List[string] = ["slot", "cell", "static"]
+
+## The read modes (`ReadMode`): a `Read`'s `b` word.
+pub let READ_USE: u32 = 0
+pub let READ_COPY: u32 = 1
+pub let READ_MOVE: u32 = 2
+pub let READ_BORROW: u32 = 3
+## Each read mode's name in the text form.
+pub let READ_NAMES: List[string] = ["use", "copy", "move", "borrow"]
+
+## The bits of a `Ref`'s `b` word (`ref_word`).
+pub let REF_MUT: u32 = 1
+pub let REF_TAKES: u32 = 2
+pub let REF_LOCAL: u32 = 8
+pub let REF_FRAME: u32 = 16
+pub let REF_LENT: u32 = 64
+pub let REF_PROMOTED: u32 = 128
+
+## A `LoanBegin`'s and a `LoanClose`'s `b` word (`loan_word`).
+pub let LOAN_EXCL: u32 = 1
+pub let LOAN_ACTIVATE: u32 = 2
+pub let LOAN_RESULT: u32 = 4
+pub let LOAN_TRANSFER: u32 = 8
+
+## A `Return`'s `b` word (`return_word`).
+pub let RETURN_BORROWED: u32 = 1
+pub let RETURN_CANCELLED: u32 = 2
+
+## The local flags (`local_flags`).
+pub let L_READ: u16 = 1
+pub let L_ASSIGNED: u16 = 2
+pub let L_MUTATED: u16 = 4
+pub let L_CAPTURED: u16 = 8
+pub let L_CAPTURED_ASSIGNED: u16 = 16
+pub let L_PARAM: u16 = 32
+pub let L_SHORT: u16 = 64
+pub let L_NOT_YET: u16 = 128
+pub let L_VIEW: u16 = 256
+pub let L_COPY_CAPTURE: u16 = 512
+pub let L_UNREAD_SLOT: u16 = 1024
+
+## The sub-body flags (`sub_flags`).
+pub let S_GENERIC: u8 = 1
+pub let S_EXCLUSIVE: u8 = 2
+pub let S_BORROWED_RESULT: u8 = 4
+pub let S_ONCE: u8 = 8
+pub let S_FRAME_ENV: u8 = 16
+
+## The place encoding (`ir::place`): with this bit a place word is a bare
+## local, else the offset of a record
+## `[len, root kind, root word, (root word 2), projection word ...]`.
+pub let BARE_LOCAL: u32 = 0x80000000
+pub let ROOT_LOCAL: u32 = 0
+pub let ROOT_GLOBAL: u32 = 1
+pub let ROOT_VALUE: u32 = 2
+pub let ROOT_PTR: u32 = 4
+## A projection word's kind, its top two bits, and its payload.
+pub let PROJ_KIND: u32 = 0xC0000000
+pub let PROJ_INDEX: u32 = 0x3FFFFFFF
+pub let PROJ_FIELD: u32 = 0
+pub let PROJ_DEREF: u32 = 0x40000000
+pub let PROJ_VARIANT: u32 = 0xC0000000
+
+## A callee's choice (`ChoiceKind`).
+pub let CHOICE_IMPL: u32 = 0
+pub let CHOICE_BOUND: u32 = 1
+pub let CHOICE_TRAIT_VALUE: u32 = 2
+pub let CHOICE_BUILTIN: u32 = 3
+## Each choice's name.
+pub let CHOICE_NAMES: List[string] = ["Impl", "Bound", "TraitValue", "Builtin"]
+
+## The bit of a call footer's payload that names a generated piece.
+pub let GENERATED_PIECE: u32 = 0x80000000
+
+## A length or index as the `u32` a column holds.
+pub fn word(n: usize) -> u32:
+    u32(n)
+
+pub fn is_const(value: u32) -> bool:
+    value & CONST_BIT != 0
+
+## A callee record (`Callee`).
+pub enum Callee:
+    Item(def: u32, targs: u32)
+    TraitMethod(trait_: u32, method: u32, self_ty: u32, targs: u32, choice: u32, value: u32)
+
+pub fn callee_of(w: &List[u32]) -> Callee?:
+    if w.len() == 3 && w[0] == 0:
+        return .Some(.Item(w[1], w[2]))
+    if w.len() == 7 && w[0] == 1 && w[5] <= CHOICE_BUILTIN:
+        return .Some(.TraitMethod(w[1], w[2], w[3], w[4], w[5], w[6]))
+    .None
+
+impl Callee:
+    pub fn words(&self) -> List[u32]:
+        match self:
+            .Item(def, targs) => [0, def, targs]
+            .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
+                [1, trait_, method, self_ty, targs, choice, value]
+
+## The providers of a call: none, a range of `(key, provider)` pairs in
+## `extra`, or a context value.
+pub enum Providers:
+    None
+    Pairs(start: u32, len: u32)
+    Context(value: u32)
+
+impl Providers:
+    ## The three footer words.
+    pub fn footer(&self) -> List[u32]:
+        match self:
+            .None => [0, 0, 0]
+            .Pairs(start, len) => [1, start, len]
+            .Context(value) => [2, value, 0]
+
+## Where a place starts.
+pub enum PlaceRoot:
+    ## A parameter, binding or hidden local of the body.
+    Local(local: u32)
+    ## A top-level binding and its type.
+    Global(def: u32, ty: u32)
+    ## An instruction's value or a constant.
+    Value(value: u32)
+    ## The value a pointer value addresses.
+    Ptr(value: u32)
+
+## One step of a place.
+@derive(Eq)
+pub enum Proj:
+    Field(index: u32)
+    Deref
+    Variant(index: u32)
+
+pub struct Place:
+    pub root: PlaceRoot
+    pub proj: List[Proj]
+
+## The bare local `[$l]`.
+pub fn local_place(l: u32) -> Place:
+    Place { root: .Local(l), proj: [] }
+
+fn value_text(v: u32) -> string:
+    if is_const(v): "%c${v & ~CONST_BIT}" else: "%$v"
+
+impl Place:
+    ## The record's words after its length; `.None` for a bare local.
+    pub fn words(&self) -> List[u32]?:
+        let mut w: List[u32] = match &self.root:
+            .Local(l) =>
+                if self.proj.is_empty():
+                    return .None
+                [ROOT_LOCAL, l]
+            .Global(d, t) => [ROOT_GLOBAL, d, t]
+            .Value(v) => [ROOT_VALUE, v]
+            .Ptr(v) => [ROOT_PTR, v]
+        for p in &self.proj:
+            match p:
+                .Field(k) => w.push(PROJ_FIELD | (k & PROJ_INDEX))
+                .Deref => w.push(PROJ_DEREF)
+                .Variant(k) => w.push(PROJ_VARIANT | (k & PROJ_INDEX))
+        .Some(w)
+
+    ## Whether a `Store` or a mutable `Ref` may reach the place: a local or
+    ## global root, a pointer's target, or a dereference on the way.
+    pub fn writable(&self) -> bool:
+        match &self.root:
+            .Value(_) =>
+                for p in &self.proj:
+                    if p == .Deref:
+                        return true
+                false
+            _ => true
+
+    ## How many dereferences follow the root directly.
+    pub fn lead(&self) -> usize:
+        let n: usize = 0
+        while n < self.proj.len() && self.proj[n] == .Deref:
+            n += 1
+        n
+
+    ## The text form `[*$0 .1 as .2]`.
+    pub fn text(&self) -> string:
+        lead := self.lead()
+        let mut out: List[string] = ["[", "*".repeat(lead)]
+        out.push(
+            match &self.root:
+                .Local(l) => "\$$l"
+                .Global(d, t) => "@$d:$t"
+                .Value(v) => value_text(v)
+                .Ptr(v) => "ptr ${value_text(v)}"
+        )
+        for k in lead..self.proj.len():
+            out.push(
+                match &self.proj[k]:
+                    .Field(f) => " .$f"
+                    .Deref => " *"
+                    .Variant(v) => " as .$v"
+            )
+        out.push("]")
+        out.join("")
+
+## One reference-bearing fragment of a call's argument or result
+## (`LoanSlot`): `arg` is the argument's position, or `NONE` for the
+## result, and each path step a field (`false`) or a variant (`true`).
+pub struct LoanSlot:
+    pub call: u32
+    pub arg: u32
+    pub path: List[(bool, u32)]
+    pub origin: u32
+    pub expand: bool
+
+## Where a body's inlined copies came from (`Inlined`).
+pub struct Inlined:
+    ## A copied borrowed parameter's local and the caller's argument.
+    pub borrowed: List[(u32, u32)] = []
+    ## Each copy's first anchor, length, callee and call.
+    pub frames: List[(u32, u32, u32, u32)] = []
+    pub origins: List[(u32, u32)] = []
+    ## A creation sub-body and its capture row.
+    pub shared: List[(u32, u32)] = []
+    ## A creation sub-body, a snapshot local and its creator local.
+    pub captures: List[(u32, u32, u32)] = []
+
+impl Inlined:
+    pub fn is_empty(&self) -> bool:
+        (
+            self.borrowed.is_empty()
+            && self.frames.is_empty()
+            && self.origins.is_empty()
+            && self.shared.is_empty()
+            && self.captures.is_empty()
+        )
+
+## One body. The columns are `hd_tir::ir::Body`'s, which documents each;
+## its data words are the two columns `a` and `b`.
+pub struct Body:
+    pub item: u32
+    pub kind: u8
+    pub phase: u8 = 0
+    ## One instance's body, whose types are concrete.
+    pub instance: bool = false
+    pub tags: List[u8] = []
+    pub a: List[u32] = []
+    pub b: List[u32] = []
+    pub ty: List[u32] = []
+    pub syn: List[u32] = []
+    pub extra: List[u32] = []
+    pub local_ty: List[u32] = []
+    pub local_name: List[u32] = []
+    pub local_syn: List[u32] = []
+    pub local_flags: List[u16] = []
+    pub sub_root: List[u32] = []
+    ## Each sub-body's parameter record and count; an empty range reaches
+    ## no words, whatever its start.
+    pub sub_params: List[(u32, u32)] = []
+    pub sub_flags: List[u8] = []
+    pub label_inst: List[u32] = []
+    pub cap_local: List[u32] = []
+    pub cap_mode: List[u8] = []
+    ## The constants: type and bits. A string's bits index `strings`.
+    pub consts: List[(u32, u64)] = []
+    pub strings: List[string] = []
+    ## What a `Fact` body's facts are attached to.
+    pub label: string = ""
+    pub fallback: List[(u32, u32)] = []
+    pub held_args: List[(u32, u32)] = []
+    pub loan_slots: List[LoanSlot] = []
+    ## A constant-initialized scalar binding: its definition, type and
+    ## bits, low word first.
+    pub const_inits: List[(u32, u32, u32, u32)] = []
+    ## A constant-initialized compound binding: its definition, type and
+    ## range of `const_words`.
+    pub const_values: List[(u32, u32, u32, u32)] = []
+    pub const_words: List[u32] = []
+    ## The ownership passes' columns, empty in a checked body.
+    pub exit_drops: List[(u32, u32)] = []
+    pub storage: List[(u32, u32, u8)] = []
+    pub cancel: List[(u32, u32)] = []
+    pub anchors: List[u32] = []
+    pub inlined: Inlined = Inlined {}
+    pub forwarded_reads: List[(u32, u32)] = []
+    pub tail_calls: List[u32] = []
+    pub exit_tree: List[(u32, u32, u32)] = []
+    pub exits: List[(u32, u32)] = []
+    pub exit_empty: List[(u32, u32)] = []
+
+pub fn is_call(tag: u8) -> bool:
+    tag == CALL || tag == AWAIT
+
+## Whether a call of tag `tag` may carry call-loan rows.
+pub fn takes_call_loans(tag: u8) -> bool:
+    tag == CALL || tag == CALL_VALUE || tag == AWAIT || tag == AWAIT_VALUE
+
+## Whether `tag` has an argument record with a provider footer.
+pub fn has_footer(tag: u8) -> bool:
+    takes_call_loans(tag) || tag == DEFAULT_CALL
+
+impl Body:
+    pub fn len(&self) -> usize:
+        self.tags.len()
+
+    ## A word of `extra`, if it holds one there.
+    pub fn at(&self, i: usize) -> u32?:
+        self.extra.get(i)
+
+    ## The length word of the record at `at`; 0 for `NONE`.
+    pub fn record_len(&self, at: u32) -> usize:
+        if at == NONE: 0 else: usize(self.extra[usize(at)])
+
+    ## A record's words after its length word; `NONE` is the empty record.
+    pub fn record(&self, at: u32) -> List[u32]:
+        if at == NONE:
+            return []
+        from := usize(at) + 1
+        self.extra.slice(from, from + self.record_len(at))
+
+    ## The `extra` position of call `i`'s provider kind word; `.None` for a
+    ## noncall and for a record too short to hold a footer.
+    pub fn call_footer(&self, i: usize) -> usize?:
+        if !has_footer(self.tags.get(i)?):
+            return .None
+        at := usize(self.b[i])
+        len := usize(self.at(at)?)
+        if len < 3 || len > self.extra.len() - at - 1:
+            return .None
+        .Some(at + 1 + len - 3)
+
+    ## Call `i`'s arguments, before its footer.
+    pub fn call_args(&self, i: usize) -> List[u32]:
+        match self.call_footer(i):
+            .Some(footer) => self.extra.slice(usize(self.b[i]) + 1, footer)
+            .None => []
+
+    pub fn call_providers(&self, i: usize) -> Providers:
+        let .Some(at) = self.call_footer(i) else:
+            return .None
+        kind := self.extra[at]
+        if kind == 1:
+            return .Pairs(self.extra[at + 1], self.extra[at + 2])
+        if kind == 2:
+            return .Context(self.extra[at + 1])
+        .None
+
+    ## The callee of `Call` or `Await` `i`.
+    pub fn callee(&self, i: usize) -> Callee?:
+        callee_of(&self.record(self.a[i]))
+
+    ## The kind word of `Coerce` `i`'s record, `NONE` for another tag.
+    pub fn coercion(&self, i: usize) -> u32:
+        if self.tags.get(i) != .Some(COERCE):
+            return NONE
+        self.at(usize(self.b[i]) + 1).unwrap_or(NONE)
+
+    ## Whether `i` is a `Coerce` that keeps its operand's values.
+    pub fn same_value_coercion(&self, i: usize) -> bool:
+        k := self.coercion(i)
+        (
+            k == C_WEAKEN
+            || k == C_VARIANCE
+            || k == C_ROW_SUBSUME
+            || k == C_SUSPEND_FN_TO_CTOR
+            || k == C_IDENTITY
+            || k == C_PROVIDER_AS_REF
+        )
+
+    ## Whether `i` wraps its operand in `.Some`.
+    pub fn wraps_some(&self, i: usize) -> bool:
+        self.coercion(i) == C_WRAP_SOME
+
+    pub fn closure_to_fn(&self, i: usize) -> bool:
+        self.coercion(i) == C_CLOSURE_TO_FN
+
+    ## A row adapter's `(required key, supplier)` type list.
+    pub fn row_adaptation(&self, i: usize) -> u32?:
+        if self.coercion(i) != C_ROW_ADAPT:
+            return .None
+        at := usize(self.b[i])
+        list := self.at(at + 2)?
+        if self.extra[at] == 2 && list != NONE: .Some(list) else: .None
+
+    ## Whether `Closure` `i` instantiates a generic local function.
+    pub fn is_instantiation(&self, i: usize) -> bool:
+        if self.tags[i] != CLOSURE:
+            return false
+        n := self.record_len(self.b[i])
+        n == 4 || n == 5
+
+    ## A `CellFlag` intrinsic's constant row and the place word it holds.
+    pub fn cell_flag_place(&self, i: usize) -> (usize, u32)?:
+        if self.tags[i] != INTRINSIC || self.a[i] & 0x7FFFFFFF != I_CELL_FLAG:
+            return .None
+        arg := self.at(usize(self.b[i]) + 1)?
+        if !is_const(arg):
+            return .None
+        c := usize(arg & ~CONST_BIT)
+        let (_, bits) = self.consts.get(c)?
+        if bits > 0xFFFFFFFF: .None else: .Some((c, u32(bits)))
+
+    ## The parameter locals recorded for sub-body `sub`.
+    pub fn sub_param_locals(&self, sub: usize) -> List[u32]:
+        let (start, len) = self.sub_params[sub]
+        if len == 0:
+            return []
+        from := usize(start) + 1
+        self.extra.slice(from, from + usize(len))
+
+    ## The type of value word `v`; `.None` when it names no row.
+    pub fn value_ty(&self, v: u32) -> u32?:
+        if is_const(v):
+            let (t, _) = self.consts.get(usize(v & ~CONST_BIT))?
+            return .Some(t)
+        self.ty.get(usize(v))
+
+    ## The type and bits of a constant value word.
+    pub fn const_of(&self, v: u32) -> (u32, u64)?:
+        if is_const(v): self.consts.get(usize(v & ~CONST_BIT)) else: .None
+
+    ## Whether wrapper `Scope` `i` runs a cleanup suite's copy.
+    pub fn is_suite(&self, i: usize) -> bool:
+        self.tags.get(i) == .Some(SCOPE) && self.b[i] == NONE
+
+    ## The value wrapper `Scope` `s` takes from its block's last member, a
+    ## `Break` to the block, when neither has anything else to give.
+    pub fn wrapper_value(&self, s: usize) -> u32?:
+        if self.tags.get(s) != .Some(SCOPE) || self.record_len(self.b[s]) != 0:
+            return .None
+        blk := usize(self.a[s])
+        if self.tags.get(blk) != .Some(BLOCK) || self.b[blk] != NONE:
+            return .None
+        n := self.record_len(self.a[blk])
+        if n == 0:
+            return .None
+        x := usize(self.extra[usize(self.a[blk]) + n])
+        if self.tags.get(x) != .Some(BREAK) || self.b[x] == NONE:
+            return .None
+        target := self.label_inst.get(usize(self.a[x]))
+        if target == .Some(word(blk)): .Some(self.b[x]) else: .None
+
+    ## Decodes a place word; `.None` when it is malformed: a record out of
+    ## range, an unknown root, or a projection with stray bits.
+    pub fn decode_place(&self, w: u32) -> Place?:
+        if w & BARE_LOCAL != 0:
+            return .Some(local_place(w & ~BARE_LOCAL))
+        at := usize(w)
+        n := usize(self.at(at)?)
+        if n < 2 || n > self.extra.len() - at - 1:
+            return .None
+        end := at + 1 + n
+        root := self.extra[at + 1]
+        v := self.extra[at + 2]
+        let k = at + 3
+        let from: PlaceRoot = .Local(v)
+        if root == ROOT_GLOBAL:
+            if n < 3:
+                return .None
+            from = .Global(v, self.extra[k])
+            k += 1
+        else if root == ROOT_VALUE:
+            from = .Value(v)
+        else if root == ROOT_PTR:
+            from = .Ptr(v)
+        else if root != ROOT_LOCAL:
+            return .None
+        let mut proj: List[Proj] = List::with_capacity(end - k)
+        while k < end:
+            p := self.extra[k]
+            kind := p & PROJ_KIND
+            index := p & PROJ_INDEX
+            if kind == PROJ_FIELD:
+                proj.push(.Field(index))
+            else if kind == PROJ_VARIANT:
+                proj.push(.Variant(index))
+            else if kind == PROJ_DEREF && index == 0:
+                proj.push(.Deref)
+            else:
+                return .None
+            k += 1
+        .Some(Place { root: from, proj })
+
+## How a use treats the value an operand word names (`Role`), and the
+## other things an operand word may name (`Word`).
+pub enum Slot:
+    ## Reads the value and keeps nothing.
+    Lend
+    ## Takes the value's count.
+    Consume
+    ## Argument `k` of a call.
+    Arg(k: u32)
+    ## A block's tail.
+    Tail
+    ## The place of a `Drop`: the value's end.
+    Dropped
+    ## A provider's value.
+    Provider
+    ## The provider of one of a call's `(key, provider)` pairs.
+    ProviderRef
+    ## A block the instruction runs.
+    Block
+    ## An instruction that is no operand value: a block's statement.
+    Inst
+
+impl Slot:
+    pub fn is_block(&self) -> bool:
+        match self:
+            .Block => true
+            _ => false
+
+    ## Whether the slot uses a value, rather than naming a block or a
+    ## statement.
+    pub fn uses_value(&self) -> bool:
+        match self:
+            .Block => false
+            .Inst => false
+            _ => true

@@ -1,0 +1,536 @@
+## The only writer of TIR: a port of `hd_tir::ir::TirBuilder`
+## (`crates/hd_tir/DESIGN.md` §4.13.11 "The Builder API"). An instruction
+## is appended to the columns, and the open block's list lives on a
+## scratch stack until the block closes, as rustc's MIR builder and LLVM's
+## `IRBuilder` keep one insertion point.
+##
+## Each step costs its operands. A capture is found by its key, not by a
+## scan of the open captures, and lifting captures finds each by its local.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_SHARED,
+    Callee,
+    GENERATED_PIECE,
+    PROJ_FIELD,
+    PROJ_VARIANT,
+    Place,
+    Providers,
+    ROOT_LOCAL,
+    ROOT_VALUE,
+    word,
+}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CLOSURE,
+    COERCE,
+    DEFER,
+    HOLE,
+    LOOP,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    PRIM,
+    READ,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.verify.{VerifyError, verify_checked}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, NEVER, POISON as POISON_TY, STRING, VOID}
+
+## The lengths of every column at a point, to drop what a trial emitted.
+pub struct Checkpoint:
+    insts: usize
+    extra: usize
+    scratch: usize
+    locals: usize
+    captures: usize
+    subs: usize
+    labels: usize
+    consts: usize
+    strings: usize
+    cap_local: usize
+
+## An open sub-body, and where its captures begin.
+pub struct SubMark:
+    pub sub: u32
+    from: usize
+
+pub struct TirBuilder:
+    pub body: Body
+    scratch: List[u32] = []
+    open: List[usize] = []
+    open_caps: List[(u32, u32)] = []
+    # The entries of `open_caps`: a sub-body and the local it captures.
+    captured: Set[(u32, u32)] = Set::new()
+
+pub fn builder(item: u32, kind: u8) -> TirBuilder:
+    TirBuilder { body: Body { item, kind, sub_root: [NONE], sub_params: [(0, 0)], sub_flags: [0] } }
+
+impl TirBuilder:
+    ## A record of words in `extra`.
+    pub fn record(&mut self, words: &List[u32]) -> u32:
+        at := word(self.body.extra.len())
+        self.body.extra.push(word(words.len()))
+        for w in words:
+            self.body.extra.push(*w)
+        at
+
+    ## Appends an instruction to the open block: its value word.
+    pub fn emit(&mut self, tag: u8, a: u32, b: u32, ty: u32, syn: u32) -> u32:
+        i := word(self.body.tags.len())
+        self.body.tags.push(tag)
+        self.body.a.push(a)
+        self.body.b.push(b)
+        self.body.ty.push(ty)
+        self.body.syn.push(syn)
+        if !self.open.is_empty():
+            self.scratch.push(i)
+        i
+
+    ## The common argument and footer record of a call.
+    pub fn call_args_record(&mut self, args: &List[u32], prov: &Providers) -> u32:
+        let mut words = args.clone()
+        words.append(&mut prov.footer())
+        self.record(&words)
+
+    ## The argument record of a local function's default call: bit `k` of
+    ## `lends` is set when the call lends argument `k`, which the default's
+    ## closure views (`fn.default.earlier-borrows`).
+    pub fn lending_call_args_record(&mut self, args: &List[u32], lends: u32) -> u32:
+        let mut words = args.clone()
+        words.push(0)
+        words.push(lends)
+        words.push(0)
+        self.record(&words)
+
+    ## The place word of `p`: a bare local as itself, else a new record.
+    ## Instructions over one place may share the word.
+    pub fn place(&mut self, p: &Place) -> u32:
+        match p.words():
+            .Some(words) => self.record(&words)
+            .None =>
+                match &p.root:
+                    .Local(l) => local_word(l)
+                    _ => panic("a place without a record is a bare local")
+
+    ## `Read mode [@def]`: top-level binding `def`, of type `ty`, whole.
+    pub fn read_global(&mut self, def: u32, mode: u32, ty: u32, syn: u32) -> u32:
+        at := self.place(&Place { root: .Global(def, ty), proj: [] })
+        self.emit(READ, at, mode, ty, syn)
+
+    ## `Read mode [%base .k]`: a field of a struct, newtype or tuple value.
+    pub fn field(&mut self, base: u32, k: u32, mode: u32, ty: u32, syn: u32) -> u32:
+        at := self.record(&[ROOT_VALUE, base, PROJ_FIELD | k])
+        self.emit(READ, at, mode, ty, syn)
+
+    ## `Read mode [%base as .variant .k]`: a payload field of an enum value
+    ## known to hold `variant`.
+    pub fn payload(&mut self, base: u32, variant: u32, k: u32, mode: u32, ty: u32, syn: u32) -> u32:
+        at := self.record(&[ROOT_VALUE, base, PROJ_VARIANT | variant, PROJ_FIELD | k])
+        self.emit(READ, at, mode, ty, syn)
+
+    ## A constant of the body's own column: its value word.
+    pub fn const_value(&mut self, ty: u32, bits: u64) -> u32:
+        i := word(self.body.consts.len())
+        self.body.consts.push((ty, bits))
+        i | 0x80000000
+
+    ## A `string` constant: its text joins the body's string table.
+    pub fn const_str(&mut self, text: string) -> u32:
+        s := u64(self.body.strings.len())
+        self.body.strings.push(text)
+        self.const_value(u32(STRING), s)
+
+    ## The type of a value.
+    pub fn ty_of(&self, v: u32) -> u32:
+        self.body.value_ty(v).unwrap_or(POISON_TY)
+
+    ## Declares a local: its number.
+    pub fn local(&mut self, ty: u32, name: u32, flags: u16, syn: u32) -> u32:
+        l := word(self.body.local_ty.len())
+        self.body.local_ty.push(ty)
+        self.body.local_name.push(name)
+        self.body.local_syn.push(syn)
+        self.body.local_flags.push(flags)
+        l
+
+    ## `Read mode [$l]`.
+    pub fn get(&mut self, l: u32, mode: u32, ty: u32, syn: u32) -> u32:
+        self.emit(READ, local_word(l), mode, ty, syn)
+
+    ## `Store [$l] v`.
+    pub fn set(&mut self, l: u32, v: u32, syn: u32) -> void:
+        _ := self.emit(STORE, local_word(l), v, VOID, syn)
+
+    pub fn prim(&mut self, op: u32, args: &List[u32], ty: u32, syn: u32) -> u32:
+        r := self.record(args)
+        self.emit(PRIM, op, r, ty, syn)
+
+    pub fn call(
+        &mut self,
+        callee: &Callee,
+        args: &List[u32],
+        prov: &Providers,
+        ty: u32,
+        syn: u32,
+    ) -> u32:
+        c := self.record(&callee.words())
+        a := self.call_args_record(args, prov)
+        self.emit(CALL, c, a, ty, syn)
+
+    ## Records the role of a freshly emitted direct call of a generated
+    ## text copy (`Piece`), whose footer names no provider.
+    pub fn mark_piece(&mut self, call: u32, role: u32) -> void:
+        if role == 0 || self.body.tags.get(usize(call)) != .Some(CALL):
+            return
+        match self.body.call_footer(usize(call)):
+            .Some(at) =>
+                e := &mut self.body.extra
+                if e[at] == 0 && e[at + 1] == 0 && e[at + 2] == 0:
+                    e[at + 1] = GENERATED_PIECE | role
+            .None => pass
+
+    pub fn coerce(&mut self, kind: u32, evidence: u32, v: u32, to: u32, syn: u32) -> u32:
+        r := self.record(&[kind, evidence])
+        self.emit(COERCE, v, r, to, syn)
+
+    ## Opens a block: what follows joins it until it closes.
+    pub fn open_block(&mut self) -> usize:
+        self.open.push(self.scratch.len())
+        self.open.len()
+
+    ## Drops the innermost open block; its instructions join the outer one.
+    pub fn cancel_block(&mut self, mark: usize) -> void:
+        assert_equal(mark, self.open.len())
+        _ := self.open.pop()
+
+    pub fn close_block(&mut self, mark: usize, tail: u32, ty: u32, syn: u32) -> u32:
+        assert_equal(mark, self.open.len())
+        start := self.open.pop().unwrap_or(0)
+        list := self.scratch.split_off(start)
+        r := self.record(&list)
+        self.emit(BLOCK, r, tail, ty, syn)
+
+    ## Where a scope begins, for [`TirBuilder.close_scope`].
+    pub fn open_scope(&self) -> usize:
+        self.body.len()
+
+    pub fn defer(&mut self, suite: u32, syn: u32) -> void:
+        _ := self.emit(DEFER, suite, NONE, VOID, syn)
+
+    ## The scope's suites are the `Defer`s emitted since it opened.
+    pub fn close_scope(&mut self, mark: usize, body: u32, ty: u32, syn: u32) -> u32:
+        let mut suites: List[u32] = []
+        for i in mark..self.body.len():
+            if self.body.tags[i] == DEFER:
+                suites.push(self.body.a[i])
+        r := self.record(&suites)
+        self.emit(SCOPE, body, r, ty, syn)
+
+    ## Opens a loop: its label.
+    pub fn open_loop(&mut self) -> u32:
+        l := word(self.body.label_inst.len())
+        self.body.label_inst.push(NONE)
+        l
+
+    pub fn close_loop(&mut self, label: u32, body: u32, ty: u32, syn: u32) -> u32:
+        r := self.emit(LOOP, body, NONE, ty, syn)
+        self.body.label_inst[usize(label)] = r
+        r
+
+    ## Reserves an instruction, which the value it is filled with takes.
+    pub fn reserve(&mut self) -> u32:
+        self.emit(HOLE, NONE, NONE, NEVER, NONE)
+
+    pub fn fill(&mut self, slot: u32, tag: u8, a: u32, b: u32, ty: u32, syn: u32) -> u32:
+        i := usize(slot)
+        assert(self.body.tags[i] == HOLE && self.body.a[i] == NONE && self.body.b[i] == NONE)
+        self.body.tags[i] = tag
+        self.body.a[i] = a
+        self.body.b[i] = b
+        self.body.ty[i] = ty
+        self.body.syn[i] = syn
+        slot
+
+    pub fn open_sub(&mut self, params: &List[u32]) -> SubMark:
+        sub := word(self.body.sub_root.len())
+        at := self.record(params)
+        self.body.sub_root.push(NONE)
+        self.body.sub_params.push((at, word(params.len())))
+        self.body.sub_flags.push(0)
+        SubMark { sub, from: self.open_caps.len() }
+
+    ## The open sub-body `m` captures the outer local `outer`.
+    pub fn capture(&mut self, m: &SubMark, outer: u32) -> void:
+        key := (m.sub, outer)
+        if self.captured.insert(key):
+            self.open_caps.push(key)
+
+    ## The locals the open sub-body `m` captures so far.
+    pub fn open_captures(&self, m: &SubMark) -> List[u32]:
+        let mut out: List[u32] = []
+        for k in m.from..self.open_caps.len():
+            let (sub, local) = self.open_caps[k]
+            if sub == m.sub:
+                out.push(local)
+        out
+
+    # Takes the captures of sub-body `m` off the open list. A read inside
+    # it also captured the local into each enclosing open sub-body; those
+    # stay open.
+    fn take_captures(&mut self, m: &SubMark) -> List[u32]:
+        let mut mine: List[u32] = []
+        for c in self.open_caps.split_off(m.from):
+            if c._0 == m.sub:
+                mine.push(c._1)
+                _ := self.captured.remove(&c)
+            else:
+                self.open_caps.push(c)
+        mine
+
+    pub fn close_sub(&mut self, m: &SubMark, root: u32, fn_ty: u32, syn: u32) -> u32:
+        self.body.sub_root[usize(m.sub)] = root
+        let mut mine = self.take_captures(m)
+        start := word(self.body.cap_local.len())
+        r := self.record(&[start, word(mine.len())])
+        self.body.cap_local.append(&mut mine)
+        self.emit(CLOSURE, m.sub, r, fn_ty, syn)
+
+    ## Lifts the open sub-body `m`'s captures `caps` to the fields of one
+    ## leading tuple parameter `p`, as Swift's closure lifting makes
+    ## captures parameters: each place emitted since instruction `from`
+    ## rooted at `caps[i]` is rooted at `p .i`, a nested closure captures
+    ## `p` in their place, and `m` captures nothing. Cost: the
+    ## instructions since `from`, once.
+    pub fn lift_captures(&mut self, m: &SubMark, from: usize, caps: &List[u32], p: u32) -> void:
+        let mut to: Map[u32, (u32, u32?)] = {}
+        for i in 0..caps.len():
+            if !to.contains_key(&caps[i]):
+                _ := to.insert(caps[i], (p, .Some(word(i))))
+        self.reroot(from, &to)
+        let mut words: List[u32] = [p]
+        words.append(&mut self.body.sub_param_locals(usize(m.sub)))
+        at := self.record(&words)
+        self.body.sub_params[usize(m.sub)] = (at, word(words.len()))
+        _ := self.take_captures(m)
+
+    ## The open sub-body `m` captures `to[i]._1` in place of `to[i]._0`, in
+    ## each place emitted since instruction `from` and in each nested
+    ## closure. Cost: the instructions since `from`, once.
+    pub fn rename_captures(&mut self, m: &SubMark, from: usize, to: &List[(u32, u32)]) -> void:
+        let mut map: Map[u32, (u32, u32?)] = {}
+        for (old, new) in to:
+            if !map.contains_key(&old):
+                _ := map.insert(old, (new, .None))
+        self.reroot(from, &map)
+        for k in m.from..self.open_caps.len():
+            let (sub, local) = self.open_caps[k]
+            if sub != m.sub:
+                continue
+            match map.get(&local):
+                .Some(new) =>
+                    key := (sub, new._0)
+                    _ := self.captured.remove(&(sub, local))
+                    _ := self.captured.insert(key)
+                    self.open_caps[k] = key
+                .None => pass
+
+    # Each place emitted since instruction `from` rooted at a local that
+    # `to` maps to `(p, f)` is rooted at `p`, field `f` first if given, and
+    # a closure among them captures each such `p`, after its other
+    # captures, in place of those locals.
+    fn reroot(&mut self, from: usize, to: &Map[u32, (u32, u32?)]) -> void:
+        for i in from..self.body.len():
+            tag := usize(self.body.tags[i])
+            if OPS_A[tag] == OP_PLACE:
+                self.body.a[i] = self.moved(self.body.a[i], to)
+            if OPS_B[tag] == OP_PLACE:
+                self.body.b[i] = self.moved(self.body.b[i], to)
+            if self.body.tags[i] == CLOSURE:
+                self.recapture(usize(self.body.b[i]), to)
+
+    fn moved(&mut self, w: u32, to: &Map[u32, (u32, u32?)]) -> u32:
+        if w == NONE:
+            return w
+        let l = w & ~BARE_LOCAL
+        let mut rest: List[u32] = []
+        if w & BARE_LOCAL == 0:
+            words := self.body.record(w)
+            if words[0] != ROOT_LOCAL:
+                return w
+            l = words[1]
+            rest = words.slice(2, words.len())
+        let .Some(new) = to.get(&l) else:
+            return w
+        let mut words: List[u32] = [ROOT_LOCAL, new._0]
+        match new._1:
+            .Some(f) => words.push(PROJ_FIELD | f)
+            .None => pass
+        words.append(&mut rest)
+        self.record(&words)
+
+    # The captures of the closure whose record is at `r`. The callers map
+    # each old local to its own new one, or all of them to one tuple, so
+    # equal roots are adjacent.
+    fn recapture(&mut self, r: usize, to: &Map[u32, (u32, u32?)]) -> void:
+        start := usize(self.body.extra[r + 1])
+        n := usize(self.body.extra[r + 2])
+        let mut kept: List[u32] = []
+        let mut roots: List[u32] = []
+        for k in start..start + n:
+            c := self.body.cap_local[k]
+            match to.get(&c):
+                .Some(new) =>
+                    if roots.last() != .Some(new._0):
+                        roots.push(new._0)
+                .None => kept.push(c)
+        if roots.is_empty():
+            return
+        kept.append(&mut roots)
+        self.body.extra[r + 1] = word(self.body.cap_local.len())
+        self.body.extra[r + 2] = word(kept.len())
+        self.body.cap_local.append(&mut kept)
+
+    pub fn checkpoint(&self) -> Checkpoint:
+        b := &self.body
+        Checkpoint {
+            insts: b.len(),
+            extra: b.extra.len(),
+            scratch: self.scratch.len(),
+            locals: b.local_ty.len(),
+            captures: self.open_caps.len(),
+            subs: b.sub_root.len(),
+            labels: b.label_inst.len(),
+            consts: b.consts.len(),
+            strings: b.strings.len(),
+            cap_local: b.cap_local.len(),
+        }
+
+    ## Drops what was emitted since `c`. Cost: what it drops.
+    pub fn rollback(&mut self, c: &Checkpoint) -> void:
+        b := &mut self.body
+        b.tags.truncate(c.insts)
+        b.a.truncate(c.insts)
+        b.b.truncate(c.insts)
+        b.ty.truncate(c.insts)
+        b.syn.truncate(c.insts)
+        b.extra.truncate(c.extra)
+        b.local_ty.truncate(c.locals)
+        b.local_name.truncate(c.locals)
+        b.local_syn.truncate(c.locals)
+        b.local_flags.truncate(c.locals)
+        b.sub_root.truncate(c.subs)
+        b.sub_params.truncate(c.subs)
+        b.sub_flags.truncate(c.subs)
+        b.label_inst.truncate(c.labels)
+        b.consts.truncate(c.consts)
+        b.strings.truncate(c.strings)
+        b.cap_local.truncate(c.cap_local)
+        self.scratch.truncate(c.scratch)
+        while self.open_caps.len() > c.captures:
+            match self.open_caps.pop():
+                .Some(key) => _ := self.captured.remove(&key)
+                .None => pass
+
+    ## Ends the body: its root block, the capture modes (a missing one is
+    ## `Shared`), then the verifier, whose findings of the `tolerated`
+    ## invariants are left out: a body in a module with errors may break
+    ## invariant 4 after a reported mismatch.
+    pub fn finish(
+        self,
+        root: u32,
+        capture_modes: &List[u8],
+        tolerated: &List[u8],
+    ) -> Result[Body, List[VerifyError]]:
+        let mut body = self.body
+        body.sub_root[0] = root
+        body.cap_mode = capture_modes.clone()
+        body.cap_mode.resize(body.cap_local.len(), CAP_SHARED)
+        let mut errs = verify_checked(&body)
+        errs.retain(fn(e: &VerifyError) -> bool: !tolerated.contains(&e.invariant))
+        if errs.is_empty(): .Ok(body) else: .Err(errs)
+
+fn local_word(l: u32) -> u32:
+    assert(l & BARE_LOCAL == 0)
+    l | BARE_LOCAL
+
+# An open body with one local, for the tests.
+fn body_with_local() -> (TirBuilder, usize, u32):
+    let mut t = builder(1, 0)
+    block := t.open_block()
+    l := t.local(u32(I32), 0, 0, 0)
+    (t, block, l)
+
+tests:
+    it("builds a loop in a scope and verifies it"):
+        let (mut t, block, l) = body_with_local()
+        one := t.const_value(u32(I32), 1)
+        t.set(l, one, 0)
+        scope := t.open_scope()
+        suite := t.open_block()
+        t.set(l, one, 0)
+        closed := t.close_block(suite, NONE, VOID, 0)
+        t.defer(closed, 0)
+        label := t.open_loop()
+        inner := t.open_block()
+        _ := t.emit(BREAK, label, NONE, NEVER, 0)
+        body := t.close_block(inner, NONE, NEVER, 0)
+        looped := t.close_loop(label, body, VOID, 0)
+        held := t.close_scope(scope, looped, VOID, 0)
+        root := t.close_block(block, NONE, VOID, 0)
+        assert_equal(t.body.record(t.body.b[usize(held)]), [closed])
+        match t.finish(root, &[], &[]):
+            .Ok(b) => assert_equal(b.sub_root, [root])
+            .Err(errs) => panic(errs[0].what)
+
+    it("rolls a trial back to every column's length"):
+        let (mut t, block, l) = body_with_local()
+        m := t.open_sub(&[])
+        t.capture(&m, l)
+        mark := t.checkpoint()
+        other := t.local(u32(I32), 0, 0, 0)
+        t.capture(&m, other)
+        text := t.const_str("dropped")
+        t.set(other, text, 0)
+        t.rollback(&mark)
+        assert_equal(t.body.len(), 0)
+        assert_equal(t.body.strings.len(), 0)
+        assert_equal(t.open_captures(&m), [l])
+        # The rolled-back capture is open again, not remembered as made.
+        t.capture(&m, other)
+        assert_equal(t.open_captures(&m), [l, other])
+
+    it("captures each local once, in first-read order, at any count"):
+        let mut t = builder(1, 0)
+        _ := t.open_block()
+        outer := t.open_sub(&[])
+        inner := t.open_sub(&[])
+        for _ in 0..3:
+            for l in 0..2000:
+                t.capture(&inner, u32(l))
+                t.capture(&outer, u32(l))
+        assert_equal(t.open_captures(&inner).len(), 2000)
+        _ := t.close_sub(&inner, 0, VOID, 0)
+        # The outer sub-body's own captures stay open.
+        kept := t.open_captures(&outer)
+        assert_equal(kept.len(), 2000)
+        assert_equal(kept[7], 7)
+
+    it("lifts captures to the fields of one parameter"):
+        let (mut t, _, l) = body_with_local()
+        p := t.local(u32(I32), 0, 0, 0)
+        m := t.open_sub(&[])
+        from := t.body.len()
+        t.capture(&m, l)
+        read := t.get(l, 0, u32(I32), 0)
+        t.lift_captures(&m, from, &[l], p)
+        moved := t.body.decode_place(t.body.a[usize(read)]).unwrap()
+        assert_equal(moved.text(), "[\$$p .0]")
+        assert_equal(t.body.sub_param_locals(usize(m.sub)), [p])
+        assert_equal(t.open_captures(&m).len(), 0)

@@ -1,0 +1,321 @@
+## The TIR instruction catalog and its operator codes, numbered as
+## `hd_tir::ir` numbers them (`crates/hd_tir/src/ir.rs`): the wire form
+## holds these numbers. Generated from that file; [`TAG_NAMES`] and the
+## other name tables hold each one's `Debug` name. As in LLVM's
+## `Instruction.def`, a code is explicit and a removed one is not reused.
+
+## The tags.
+pub let ITEM_REF: u8 = 0
+pub let PROVIDER_GET: u8 = 1
+pub let HOLE: u8 = 2
+pub let POISON: u8 = 3
+pub let PRIM: u8 = 4
+pub let AND: u8 = 5
+pub let OR: u8 = 6
+pub let CALL: u8 = 7
+pub let CALL_VALUE: u8 = 8
+pub let IS: u8 = 10
+pub let INTRINSIC: u8 = 12
+pub let DEFAULT_CALL: u8 = 13
+pub let COERCE: u8 = 14
+pub let AWAIT: u8 = 15
+pub let AWAIT_VALUE: u8 = 16
+pub let AWAIT_ALL: u8 = 17
+pub let NEW_STRUCT: u8 = 20
+pub let COPY_STRUCT: u8 = 21
+pub let NEW_VARIANT: u8 = 22
+pub let NEW_TUPLE: u8 = 23
+pub let CLOSURE: u8 = 26
+pub let REF_DYN: u8 = 27
+pub let REF_IDENTITY: u8 = 28
+pub let READ: u8 = 29
+pub let STORE: u8 = 30
+pub let REF: u8 = 31
+pub let DROP: u8 = 32
+pub let FLAG_SET: u8 = 34
+pub let FLAG_CLEAR: u8 = 35
+pub let BOX: u8 = 36
+pub let WITH: u8 = 37
+pub let CONTEXT_NEW: u8 = 38
+pub let BLOCK: u8 = 40
+pub let SCOPE: u8 = 41
+pub let DEFER: u8 = 42
+pub let IF: u8 = 43
+pub let LOOP: u8 = 44
+pub let BREAK: u8 = 45
+pub let CONTINUE: u8 = 46
+pub let RETURN: u8 = 47
+pub let UNREACHABLE: u8 = 48
+pub let MATCH: u8 = 49
+pub let SWITCH_TAG: u8 = 50
+pub let SWITCH_INT: u8 = 51
+pub let GUARD: u8 = 54
+pub let TO_ARM: u8 = 55
+pub let LOAN_END: u8 = 56
+pub let RETAIN: u8 = 57
+pub let RELEASE: u8 = 58
+pub let LOAN_BEGIN: u8 = 60
+pub let LOAN_CLOSE: u8 = 61
+pub let OWN_LOANS: u8 = 62
+pub let VECTOR: u8 = 63
+
+## What a data word means (`Op`). `VALUES`, `BLOCKS` and `RECORD` point at a
+## record in `extra`: a length word, then that many words. `PLACE` is a
+## place word: a bare local, or a place record. `INST` is an instruction
+## identity, not an evaluated value or a block to run.
+pub let OP_NONE: u8 = 0
+pub let OP_VALUE: u8 = 1
+pub let OP_INST: u8 = 2
+pub let OP_BLOCK: u8 = 3
+pub let OP_LABEL: u8 = 4
+pub let OP_META: u8 = 5
+pub let OP_VALUES: u8 = 6
+pub let OP_BLOCKS: u8 = 7
+pub let OP_RECORD: u8 = 8
+pub let OP_PLACE: u8 = 9
+
+## Each tag's name by number, empty for a retired number.
+pub let TAG_NAMES: List[string] = [
+    "ItemRef",
+    "ProviderGet",
+    "Hole",
+    "Poison",
+    "Prim",
+    "And",
+    "Or",
+    "Call",
+    "CallValue",
+    "",
+    "Is",
+    "",
+    "Intrinsic",
+    "DefaultCall",
+    "Coerce",
+    "Await",
+    "AwaitValue",
+    "AwaitAll",
+    "",
+    "",
+    "NewStruct",
+    "CopyStruct",
+    "NewVariant",
+    "NewTuple",
+    "",
+    "",
+    "Closure",
+    "RefDyn",
+    "RefIdentity",
+    "Read",
+    "Store",
+    "Ref",
+    "Drop",
+    "",
+    "FlagSet",
+    "FlagClear",
+    "Box",
+    "With",
+    "ContextNew",
+    "",
+    "Block",
+    "Scope",
+    "Defer",
+    "If",
+    "Loop",
+    "Break",
+    "Continue",
+    "Return",
+    "Unreachable",
+    "Match",
+    "SwitchTag",
+    "SwitchInt",
+    "",
+    "",
+    "Guard",
+    "ToArm",
+    "LoanEnd",
+    "Retain",
+    "Release",
+    "",
+    "LoanBegin",
+    "LoanClose",
+    "OwnLoans",
+    "Vector",
+]
+
+## The operand kind of data word `a`, by tag.
+pub let OPS_A: List[u8] = [
+    5, 5, 5, 0, 5, 1, 1, 8, 1, 0, 1, 0, 5, 8, 1, 8, 1, 0, 0, 0, 0, 1, 5, 1, 0, 0, 5, 3, 1, 9, 9, 9,
+    9, 0, 9, 9, 5, 8, 8, 0, 8, 3, 5, 1, 3, 4, 4, 1, 0, 1, 1, 1, 0, 0, 3, 5, 9, 2, 2, 0, 2, 2, 9, 5,
+]
+
+## The operand kind of data word `b`, by tag.
+pub let OPS_B: List[u8] = [
+    8, 0, 0, 0, 6, 3, 3, 6, 6, 0, 1, 0, 8, 6, 8, 6, 6, 6, 0, 0, 6, 8, 6, 6, 0, 0, 8, 0, 0, 5, 1, 5,
+    0, 0, 5, 5, 5, 3, 0, 0, 1, 7, 0, 7, 3, 1, 0, 5, 0, 7, 8, 8, 0, 0, 7, 0, 0, 8, 8, 0, 5, 5, 0, 6,
+]
+
+## A `Prim`'s operator (`PrimOp`).
+pub let P_ADD: u32 = 0
+pub let P_SUB: u32 = 1
+pub let P_MUL: u32 = 2
+pub let P_DIV: u32 = 3
+pub let P_REM: u32 = 4
+pub let P_EQ: u32 = 5
+pub let P_NE: u32 = 6
+pub let P_LT: u32 = 7
+pub let P_LE: u32 = 8
+pub let P_GT: u32 = 9
+pub let P_GE: u32 = 10
+pub let P_NEG: u32 = 11
+pub let P_AND: u32 = 12
+pub let P_OR: u32 = 13
+pub let P_BIT_AND: u32 = 14
+pub let P_BIT_OR: u32 = 15
+pub let P_BIT_XOR: u32 = 16
+pub let P_SHL: u32 = 17
+pub let P_SHR: u32 = 18
+pub let P_NOT: u32 = 19
+pub let P_CONV: u32 = 20
+pub let P_POW: u32 = 21
+pub let P_MIN: u32 = 22
+pub let P_MAX: u32 = 23
+pub let P_SAT_ADD: u32 = 24
+pub let P_SAT_SUB: u32 = 25
+pub let P_SELECT: u32 = 26
+
+## Each `PrimOp`'s name by number.
+pub let PRIM_OPS: List[string] = [
+    "Add", "Sub", "Mul", "Div", "Rem", "Eq", "Ne", "Lt", "Le", "Gt", "Ge", "Neg", "And", "Or",
+    "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "Not", "Conv", "Pow", "Min", "Max", "SatAdd",
+    "SatSub", "Select",
+]
+
+## An `Intrinsic`'s operation (`IntrinsicOp`).
+pub let I_STR_INDEX: u32 = 0
+pub let I_STR_CONCAT: u32 = 1
+pub let I_STR_EQ: u32 = 2
+pub let I_ITEM: u32 = 3
+pub let I_PARAM_OWNED: u32 = 4
+pub let I_CELL_FLAG: u32 = 5
+pub let I_EMPTY: u32 = 6
+pub let I_TAG_MAP: u32 = 7
+
+## Each `IntrinsicOp`'s name by number.
+pub let INTRINSIC_OPS: List[string] = [
+    "StrIndex",
+    "StrConcat",
+    "StrEq",
+    "Item",
+    "ParamOwned",
+    "CellFlag",
+    "Empty",
+    "TagMap",
+]
+
+## A `Coerce` record's kind; 5 and 6 are retired (`Coercion`).
+pub let C_NEVER: u32 = 0
+pub let C_WEAKEN: u32 = 1
+pub let C_VARIANCE: u32 = 2
+pub let C_WRAP_SOME: u32 = 3
+pub let C_ROW_SUBSUME: u32 = 4
+pub let C_SUPERTRAIT: u32 = 7
+pub let C_SUSPEND_FN_TO_CTOR: u32 = 8
+pub let C_IDENTITY: u32 = 9
+pub let C_REF_TO_TRAIT_VALUE: u32 = 10
+pub let C_REF_AS_PROVIDER: u32 = 11
+pub let C_PROVIDER_AS_REF: u32 = 12
+pub let C_ROW_ADAPT: u32 = 13
+pub let C_CLOSURE_TO_FN: u32 = 14
+
+## Each `Coercion`'s name by number.
+pub let COERCIONS: List[string] = [
+    "Never",
+    "Weaken",
+    "Variance",
+    "WrapSome",
+    "RowSubsume",
+    "",
+    "",
+    "Supertrait",
+    "SuspendFnToCtor",
+    "Identity",
+    "RefToTraitValue",
+    "RefAsProvider",
+    "ProviderAsRef",
+    "RowAdapt",
+    "ClosureToFn",
+]
+
+## A `Vector`'s operation (`VecOp`).
+pub let V_SPLAT: u32 = 0
+pub let V_LANE: u32 = 1
+pub let V_WITH_LANE: u32 = 2
+pub let V_LOAD: u32 = 3
+pub let V_LOAD_STR: u32 = 4
+pub let V_STORE: u32 = 5
+pub let V_CONST: u32 = 6
+pub let V_LOOKUP16: u32 = 7
+pub let V_SWIZZLE_DYN: u32 = 8
+pub let V_REVERSE: u32 = 9
+pub let V_INTERLEAVE: u32 = 10
+pub let V_BITCAST: u32 = 11
+pub let V_REDUCE_SUM: u32 = 12
+pub let V_REDUCE_MIN: u32 = 13
+pub let V_REDUCE_MAX: u32 = 14
+pub let V_ANY: u32 = 15
+pub let V_ALL: u32 = 16
+pub let V_FIRST_SET: u32 = 17
+pub let V_TO_BITMASK: u32 = 18
+pub let V_COUNT: u32 = 19
+pub let V_SET_LANES: u32 = 20
+pub let V_FIRST_N: u32 = 21
+pub let V_MASK_SPLAT: u32 = 22
+pub let V_TEST: u32 = 23
+pub let V_CAST_MASK: u32 = 24
+pub let V_SUM_PAIRS: u32 = 25
+pub let V_WIDEN: u32 = 26
+pub let V_DOT_PAIRS: u32 = 27
+pub let V_PIECE: u32 = 28
+pub let V_JOIN: u32 = 29
+
+## Each vector operation's `@intrinsic` key.
+pub let VEC_KEYS: List[string] = [
+    "simd_splat",
+    "simd_lane",
+    "simd_with_lane",
+    "simd_load",
+    "simd_load_str",
+    "simd_store",
+    "simd_const",
+    "simd_lookup16",
+    "simd_swizzle_dyn",
+    "simd_reverse",
+    "simd_interleave",
+    "simd_bitcast",
+    "simd_reduce_sum",
+    "simd_reduce_min",
+    "simd_reduce_max",
+    "simd_any",
+    "simd_all",
+    "simd_first_set",
+    "simd_to_bitmask",
+    "simd_count",
+    "simd_set_lanes",
+    "simd_first_n",
+    "simd_mask_splat",
+    "simd_test",
+    "simd_cast_mask",
+    "simd_sum_pairs",
+    "simd_widen",
+    "simd_dot_pairs",
+    "legal_piece",
+    "legal_join",
+]
+
+## The arity of an operation with any number of operands.
+pub let ANY_ARITY: u8 = 255
+
+## Each vector operation's operand count.
+pub let VEC_ARITY: List[u8] = [
+    1, 2, 3, 2, 2, 3, 255, 2, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 2, 255,
+]
