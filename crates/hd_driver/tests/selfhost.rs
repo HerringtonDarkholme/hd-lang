@@ -15,6 +15,8 @@
 //! ```
 //!
 //! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
+//! `HD_SELFHOST_KEEP=1` keeps the inputs of the files that passed too, to
+//! run a port on them without this test.
 //!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
@@ -541,6 +543,7 @@ fn run_stage(
         .collect();
     let mut failures = Vec::new();
     let mut tally = Tally::default();
+    let keep = std::env::var_os("HD_SELFHOST_KEEP").is_some();
     let started = Instant::now();
     run(&image, stage, &args, &mut |output| {
         let mut records = Records(output);
@@ -650,7 +653,9 @@ fn run_stage(
             // set about 150 MB). Its records are here, so the stage has read it:
             // it goes, and the disk a run leaves stays flat. One that failed
             // stays, to run the stage on by hand.
-            if matches!(stage.input, Input::Interfaces | Input::Bodies) && failures.len() == failed
+            if matches!(stage.input, Input::Interfaces | Input::Bodies)
+                && failures.len() == failed
+                && !keep
             {
                 std::fs::remove_file(path).expect("remove a check input");
             }

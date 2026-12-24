@@ -9,19 +9,25 @@
 ## checker takes the whole body then, so the two never mix in one body.
 ##
 ## Checked so far: functions with no generic parameter, over primitive
-## types; literals, constant strings, locals, operators, `if`, `while`,
-## assignments to locals, `return`, `break` and `continue`.
+## types; literals, constant strings, locals, operators, casts, calls of
+## such functions, `if`, `while`, assignments to locals, `return`, `break`
+## and `continue`.
 ##
 ## Cost: one visit an expression, and the unifier's work.
-use pkg.resolve.heads.{FN as FN_HEAD, Head}
+use std.collections.Set
+use pkg.resolve.locals.Locals
+use pkg.resolve.lower.ty as lower_ty
+use pkg.resolve.heads.{FN as FN_HEAD, Head, body_nodes}
 use pkg.resolve.item.{FnAttrs, FnSig}
 use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix}
 use pkg.resolve.names.Names
-use pkg.resolve.scope.{ModuleScope, OWN}
+use pkg.resolve.scope.{ITEM, ModuleScope, OWN}
 use pkg.resolve.src.{Src, is_type}
-use pkg.resolve.state.Unit
+use pkg.resolve.state.{Lower, Unit}
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
+    ARGUMENT,
+    ARGUMENT_LIST,
     ASSIGNMENT_STMT,
     BINDING_EXPR,
     BINDING_PATTERN,
@@ -30,6 +36,7 @@ use pkg.syntax.kind.{
     BITWISE_XOR_EXPR,
     BLOCK,
     BREAK_STMT,
+    CALL_EXPR,
     CLOSURE_EXPR,
     COMPARISON_EXPR,
     CONTINUE_STMT,
@@ -50,7 +57,11 @@ use pkg.syntax.kind.{
     PARAMETER,
     PARAMETER_LIST,
     PAREN_EXPR,
+    POWER_EXPR,
+    REQUIREMENT_ROW,
     RETURN_STMT,
+    SHIFT_EXPR,
+    SPREAD_EXPR,
     STRING_EXPR,
     UNARY_EXPR,
     WHILE_EXPR,
@@ -62,6 +73,7 @@ use pkg.syntax.token.{
     BANG,
     CARET,
     CARET_EQ,
+    CHAR as CHAR_TOKEN,
     EQ,
     EQ_EQ,
     GT,
@@ -84,19 +96,26 @@ use pkg.syntax.token.{
     PIPE_EQ,
     PLUS,
     PLUS_EQ,
+    SHL,
+    SHL_EQ,
+    SHR,
+    SHR_EQ,
     SLASH,
     SLASH_EQ,
     STAR,
     STAR_EQ,
+    TILDE,
 }
 use pkg.tir.body.{
     Body,
     CONST_BIT,
+    Callee,
     L_ASSIGNED,
     L_MUTATED,
     L_PARAM,
     L_READ,
     L_SHORT,
+    Providers,
     READ_COPY,
     READ_USE,
     word,
@@ -116,6 +135,7 @@ use pkg.tir.tag.{
     P_BIT_AND,
     P_BIT_OR,
     P_BIT_XOR,
+    P_CONV,
     P_DIV,
     P_EQ,
     P_GE,
@@ -126,14 +146,40 @@ use pkg.tir.tag.{
     P_NE,
     P_NEG,
     P_NOT,
+    P_POW,
     P_REM,
+    P_SHL,
+    P_SHR,
     P_SUB,
     READ,
     RETURN,
 }
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, CHAR, NEVER, STRING, VOID, is_float, is_integer, is_unsigned}
-use pkg.types.unify.{GENERAL, INT_LIT, InferTable, infer_table, literal_default}
+use pkg.types.pool.{
+    BOOL,
+    CHAR,
+    EMPTY_LIST,
+    EMPTY_ROW,
+    F32,
+    F64,
+    NEVER,
+    PRIM_NAMES,
+    STRING,
+    U32,
+    VOID,
+    is_float,
+    is_integer,
+    is_unsigned,
+}
+use pkg.types.unify.{
+    FLOAT_LIT,
+    GENERAL,
+    INT_LIT,
+    InferTable,
+    SIGNED_INT_LIT,
+    infer_table,
+    literal_default,
+}
 
 ## Why the port leaves a body to the Rust checker.
 pub type Declined = string
@@ -141,13 +187,95 @@ pub type Declined = string
 # A checked expression: its value (`NONE` for `void`) and its type.
 type Value = (u32, u32)
 
-# A literal constant to check against its type's range at the end, and
-# whether the source negated it.
+# A literal constant to check against its type's range at the end, its
+# digits, and whether the source negated it.
 struct Literal:
     value: u32
+    text: string
     negated: bool
 
+## What the bodies of one module are checked against.
+pub struct Module:
+    pub u: *mut Unit
+    pub src: *Src
+    pub scope: *ModuleScope
+    pub path: string
+    locals: *Locals
+    # The module's private functions with no written result type, and those
+    # with no written row: their bodies decide them.
+    open_results: Set[u32] = Set::new()
+    open_rows: Set[u32] = Set::new()
+
+## One body the module holds: its declaration, its node, and the finished
+## body or why the port leaves it to the Rust checker.
+pub struct Checked:
+    pub def: u32
+    pub node: usize
+    pub body: Result[Body, Declined]
+    # The own functions whose rows the body takes to be empty.
+    assumed: List[u32] = []
+
+## Checks every function and method body of a module, in source order.
+##
+## A private function without a row takes the keys its body uses
+## (`req.row.omitted.inferred-private`). A body the port accepts uses none,
+## so a call assumes the callee's row is empty, and once every body is
+## checked, the callers of each one that was not accepted are declined
+## too, from a work list. Cost: one check a body and one visit an assumed
+## call, whatever the length of a call chain.
+pub fn check_module(
+    u: *mut Unit,
+    src: *Src,
+    scope: *ModuleScope,
+    path: string,
+    heads: &List[Head],
+) -> List[Checked]:
+    let mut open_results: Set[u32] = Set::new()
+    let mut open_rows: Set[u32] = Set::new()
+    let mut functions: Map[u32, bool] = {}
+    for h in heads:
+        if h.kind == FN_HEAD:
+            functions[h.def] = true
+            if src.type_child(h.node).is_none():
+                _ := open_results.insert(h.def)
+            if !src.is_pub(h.node) && src.child(h.node, REQUIREMENT_ROW).is_none():
+                _ := open_rows.insert(h.def)
+    locals := box(Locals::new(u.names, heads))
+    m := box(Module { u, src, scope, path, locals, open_results, open_rows })
+    let mut out: List[Checked] = []
+    for h in heads:
+        for (def, node) in body_nodes(u.names, src, h):
+            let mut assumed: List[u32] = []
+            body := if h.def == def && functions.contains_key(&def):
+                check_fn(m, def, node, &mut assumed)
+            else:
+                .Err("method")
+            out.push(Checked { def, node, body, assumed })
+    withdraw(&mut out)
+    out
+
+# Declines each body that assumed the row of one that was declined.
+fn withdraw(out: &mut List[Checked]) -> void:
+    let mut callers: Map[u32, List[usize]] = {}
+    let mut failed: List[u32] = []
+    for i in 0..out.len():
+        if out[i].body.is_err():
+            failed.push(out[i].def)
+        for d in &out[i].assumed:
+            match callers.get_mut(d):
+                .Some(list) => list.push(i)
+                .None => callers[*d] = [i]
+    while !failed.is_empty():
+        let .Some(d) = failed.pop() else:
+            break
+        waiting := callers.remove(&d).unwrap_or([])
+        for i in waiting:
+            if out[i].body.is_ok():
+                out[i].body = .Err("callee left to Rust")
+                failed.push(out[i].def)
+
 struct Ck:
+    m: *Module
     names: *mut Names
     src: *Src
     scope: *ModuleScope
@@ -159,6 +287,10 @@ struct Ck:
     # The open loops' labels.
     loops: List[u32] = []
     literals: List[Literal] = []
+    # The result of the last call of a `@must_use` function.
+    must_use: u32 = NONE
+    # The callees whose rows this body takes to be empty.
+    assumed: Set[u32] = Set::new()
     fn_body: usize
 
 # The operator a compound assignment applies, `None` for `=`.
@@ -172,6 +304,8 @@ fn compound_op(token: u8) -> u8?:
         (AMP_EQ, AMP),
         (PIPE_EQ, PIPE),
         (CARET_EQ, CARET),
+        (SHL_EQ, SHL),
+        (SHR_EQ, SHR),
     ]:
         if token == assign:
             return .Some(op)
@@ -194,6 +328,8 @@ fn prim_op(token: u8) -> u32?:
         (AMP, P_BIT_AND),
         (PIPE, P_BIT_OR),
         (CARET, P_BIT_XOR),
+        (SHL, P_SHL),
+        (SHR, P_SHR),
     ]:
         if token == op:
             return .Some(prim)
@@ -209,32 +345,32 @@ fn is_left_binary(kind: u16) -> bool:
         || kind == BITWISE_AND_EXPR
         || kind == ADDITIVE_EXPR
         || kind == MULTIPLICATIVE_EXPR
+        || kind == SHIFT_EXPR
     )
 
-## Checks the function `h` of a module into its finished body, or says why
-## the port leaves it to the Rust checker.
-pub fn check_fn(u: *mut Unit, src: *Src, scope: *ModuleScope, h: &Head) -> Result[Body, Declined]:
-    if h.kind != FN_HEAD:
-        return .Err("method")
-    let .Some(item) = u.item(h.def) else:
+# Checks the function `def`, declared at `node`, into its finished body, or
+# says why the port leaves it to the Rust checker. `assumed` gets the own
+# functions whose rows the body takes to be empty.
+fn check_fn(m: *Module, def: u32, node: usize, assumed: &mut List[u32]) -> Result[Body, Declined]:
+    let .Some(item) = m.u.item(def) else:
         return .Err("no item")
     match &item.data:
         .Fn(sig, attrs) =>
             # The finished body holds no type of the body's own tier.
-            u.names.pool.begin_body()
-            checked := fn_body(u.names, src, scope, (h.def, h.node), sig, &attrs)
-            u.names.pool.end_body()
+            m.u.names.pool.begin_body()
+            checked := fn_body(m, (def, node), sig, &attrs, assumed)
+            m.u.names.pool.end_body()
             checked
         _ => .Err("not a function")
 
 fn fn_body(
-    names: *mut Names,
-    src: *Src,
-    scope: *ModuleScope,
+    m: *Module,
     at: (u32, usize),
     sig: &FnSig,
     attrs: &FnAttrs,
+    assumed: &mut List[u32],
 ) -> Result[Body, Declined]:
+    src := m.src
     let (def, node) = at
     if src.child(node, GENERIC_PARAMETER_LIST).is_some() || !sig.generics.is_empty():
         return .Err("generic")
@@ -252,7 +388,15 @@ fn fn_body(
         return .Err("function attribute")
     if !sig.crossing.is_empty() || sig.variadic:
         return .Err("crossing or variadic parameter")
-    let mut ck = Ck { names, src, scope, b: builder(def, 0), ret: sig.ret, fn_body: body }
+    let mut ck = Ck {
+        m,
+        names: m.u.names,
+        src,
+        scope: m.scope,
+        b: builder(def, 0),
+        ret: sig.ret,
+        fn_body: body,
+    }
     ck.simple(sig.ret)?
     root := ck.b.open_block()
     match src.child(node, PARAMETER_LIST):
@@ -267,6 +411,8 @@ fn fn_body(
         ck.scopes[0][name] = l
     let (tail, _) = ck.block_value(body, .Some(sig.ret))?
     end := ck.b.close_block(root, tail.unwrap_or(NONE), sig.ret, word(body))
+    for d in &ck.assumed:
+        assumed.push(*d)
     ck.finish(end)
 
 impl Ck:
@@ -388,8 +534,10 @@ impl Ck:
         if kind == EXPR_STMT:
             if kids.is_empty():
                 return .Ok(VOID)
-            let (_, t0) = self.expr(kids[0], .Some(VOID))?
+            let (v, t0) = self.expr(kids[0], .Some(VOID))?
             t := self.shallow(t0)
+            if v != NONE && v == self.must_use:
+                return .Err("discarded must-use value")
             if void_tail && t != VOID && t != NEVER:
                 return .Err("value in a void function")
             return .Ok(if t == NEVER: NEVER else: VOID)
@@ -423,21 +571,39 @@ impl Ck:
 
     # `let x = e`: the plain name, which may be assigned later.
     fn let_stmt(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
-        if kids.len() != 2 || is_type(self.src.kind(kids[1])):
-            return .Err("annotated binding")
-        _ := self.bind(kids[0], kids[1], s)?
+        annotated := kids.len() > 1 && is_type(self.src.kind(kids[1]))
+        rest := if annotated: 2usize else: 1usize
+        if kids.len() != rest + 1:
+            return .Err("let else")
+        let ty: u32? = if annotated: .Some(self.written_ty(kids[1])?) else: .None
+        _ := self.bind(kids[0], ty, kids[rest], s)?
         .Ok(VOID)
 
-    # Binds the pattern `pat`, a plain name, to `rhs`; `at` is the binding.
-    fn bind(&mut self, pat: usize, rhs: usize, at: usize) -> Result[u32, Declined]:
-        if self.src.kind(pat) != BINDING_PATTERN || self.src.direct_token(pat, KW_MUT).is_some():
+    # The type written at `n` in the body.
+    fn written_ty(&mut self, n: usize) -> Result[u32, Declined]:
+        m := self.m
+        let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+        l.at = self.src.span(n).lo
+        t := lower_ty(&mut l, n)
+        if l.diags.len() != 0:
+            return .Err("type error")
+        self.simple(t)?
+        .Ok(t)
+
+    # Binds the pattern `pat`, a plain name of type `want` if one is
+    # written, to `rhs`; `at` is the binding.
+    fn bind(&mut self, pat: usize, want: u32?, rhs: usize, at: usize) -> Result[u32, Declined]:
+        if self.src.kind(pat) != BINDING_PATTERN:
             return .Err("binding pattern")
         let .Some(t) = self.src.direct_token(pat, IDENT) else:
             return .Err("binding pattern")
         name := self.sym(t)
-        let (r, ty) = self.expr(rhs, .None)?
-        if self.shallow(ty) == NEVER || self.shallow(ty) == VOID:
+        let (v, found) = self.expr(rhs, want)?
+        if self.shallow(found) == NEVER || self.shallow(found) == VOID:
             return .Err("binding of no value")
+        let (r, ty) = match want:
+            .Some(w) => (self.coerce(v, found, w)?, w)
+            .None => (v, found)
         text := self.src.text(t)
         match self.scope.row(text):
             .Some(row) =>
@@ -467,7 +633,8 @@ impl Ck:
             let .Some(op) = compound_op(token) else:
                 return .Err("shift")
             let (cur, _) = self.read_local(l, lhs)
-            let (r, t) = self.expr(rhs, .Some(lt))?
+            let want: u32? = if op == SHL || op == SHR: .None else: .Some(lt)
+            let (r, t) = self.expr(rhs, want)?
             let (v, vt) = self.operate(op, (cur, lt), (r, t), s)?
             self.coerce(v, vt, lt)?
         self.add_flags(l, L_MUTATED)
@@ -495,6 +662,10 @@ impl Ck:
             return self.unary(n, self.parts(n)[0], want)
         if is_left_binary(kind):
             return self.binary(n)
+        if kind == POWER_EXPR:
+            return self.power(n)
+        if kind == CALL_EXPR:
+            return self.call(n)
         if kind == IF_EXPR:
             return self.if_expr(n, want)
         if kind == WHILE_EXPR:
@@ -504,7 +675,7 @@ impl Ck:
             name := self.sym(self.first(kids[0]))
             if self.scopes[self.scopes.len() - 1].contains_key(&name):
                 return .Err("duplicate binding")
-            l := self.bind(kids[0], kids[1], n)?
+            l := self.bind(kids[0], .None, kids[1], n)?
             self.add_flags(l, L_SHORT)
             if want == .Some(VOID):
                 return .Ok((NONE, VOID))
@@ -520,24 +691,47 @@ impl Ck:
             return .Ok((self.b.const_value(u32(BOOL), bits), u32(BOOL)))
         if token == KW_PASS:
             return .Ok((NONE, VOID))
+        if token == CHAR_TOKEN:
+            raw := self.src.text(t)
+            let .Text(text) = decode_piece(raw.slice(1, raw.len() - 1))[0] else:
+                return .Err("character literal")
+            let .Some(c) = text.chars().next() else:
+                return .Err("character literal")
+            return .Ok((self.b.const_value(u32(CHAR), u64(c.to_u32())), u32(CHAR)))
         if token != NUMBER:
-            return .Err("character literal")
-        written := self.src.text(t)
-        if !split_suffix(written)._1.is_empty():
-            return .Err("literal suffix")
-        text := written.replace("_", "")
-        value := match radix_digits(text):
+            return .Err("literal")
+        let (digits, suffix) = split_suffix(self.src.text(t))
+        text := digits.replace("_", "")
+        radix := radix_digits(text)
+        value := match radix:
             .Some((radix, digits)) => u64::parse_radix(digits, radix)
-            .None =>
-                if !decimal_digits(text):
+            .None => u64::parse_radix(text, 10)
+        let (bits, class) = match value:
+            .Ok(v) => (v, INT_LIT)
+            .Err(_) =>
+                if radix.is_some() || decimal_digits(text):
+                    return .Err("literal range")
+                let .Ok(f) = text.parse::[f64]() else:
                     return .Err("float literal")
-                u64::parse_radix(text, 10)
-        let .Ok(bits) = value else:
-            return .Err("literal range")
-        lt := self.infer.fresh(&mut self.names.pool, INT_LIT)
+                (f.to_bits(), FLOAT_LIT)
+        lt := self.infer.fresh(&mut self.names.pool, class)
         r := self.b.const_value(lt, bits)
-        self.literals.push(Literal { value: r, negated: false })
-        .Ok((r, lt))
+        self.literals.push(Literal { value: r, text, negated: false })
+        if suffix.is_empty():
+            return .Ok((r, lt))
+        let .Some(p) = self.primitive(suffix) else:
+            return .Err("literal suffix")
+        if p >= u32(BOOL):
+            return .Err("literal suffix")
+        self.expect_ty(lt, p)?
+        .Ok((r, p))
+
+    # The primitive type named `name`.
+    fn primitive(&self, name: string) -> u32?:
+        for p in 0..PRIM_NAMES.len():
+            if PRIM_NAMES[p] == name:
+                return .Some(u32(p))
+        .None
 
     # A string without interpolation is a constant.
     fn string_expr(&mut self, n: usize) -> Result[Value, Declined]:
@@ -557,22 +751,24 @@ impl Ck:
     fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
         op := self.src.tkind(self.first(n)).unwrap_or(0)
         let (r, t) = self.expr(e, want)?
-        let core = e
-        while self.src.kind(core) == PAREN_EXPR:
-            core = self.parts(core)[0]
+        let core = self.unwrapped(e)
+        # `-2 ** 2` marks the `2`: the value has its base's type.
+        powered := self.src.kind(core) == POWER_EXPR
+        if powered:
+            core = self.unwrapped(self.parts(core)[0])
         constant := r != NONE && r & CONST_BIT != 0
-        if (
-            (op == MINUS || op == PLUS)
-            && constant
-            && self.src.tkind(self.first(core)) == .Some(NUMBER)
-        ):
+        signs := (op == MINUS || op == PLUS) && (constant || powered)
+        if signs && self.src.tkind(self.first(core)) == .Some(NUMBER):
             self.infer.mark_signed(&mut self.names.pool, t)
         if op == BANG:
             self.expect_ty(t, u32(BOOL))?
             return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
-        if op != MINUS && op != PLUS:
-            return .Err("complement")
         found := self.shallow(t)
+        if op == TILDE:
+            whole := found < u32(CHAR) && is_integer(u8(found))
+            if !whole && self.class(found) != INT_LIT && self.class(found) != SIGNED_INT_LIT:
+                return .Err("complement")
+            return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
         if !self.numeric(t) || found == u32(CHAR) || found == NEVER:
             return .Err("operand type")
         if op == PLUS:
@@ -585,10 +781,142 @@ impl Ck:
                 return .Err("negated open literal")
             return .Ok((self.b.prim(P_NEG, &[r], t, self.syn(n)), t))
         let (ct, bits) = self.b.body.consts[usize(r & ~CONST_BIT)]
-        negated := self.b.const_value(ct, 0u64.wrapping_sub(bits))
+        floats := self.class(found) == FLOAT_LIT || (found < u32(CHAR) && is_float(u8(found)))
+        opposite := if floats: bits ^ (1u64 << 63) else: 0u64.wrapping_sub(bits)
+        negated := self.b.const_value(ct, opposite)
+        let text = ""
+        for x in &self.literals:
+            if x.value == r:
+                text = x.text
         self.literals.retain(fn(x: &Literal) -> bool: x.value != r)
-        self.literals.push(Literal { value: negated, negated: true })
+        self.literals.push(Literal { value: negated, text, negated: true })
         .Ok((negated, t))
+
+    # `n` without its parentheses.
+    fn unwrapped(&self, n: usize) -> usize:
+        let core = n
+        while self.src.kind(core) == PAREN_EXPR:
+            core = self.parts(core)[0]
+        core
+
+    # The literal class of an open type, `GENERAL` for any other.
+    fn class(&self, t: u32) -> u8:
+        self.infer.kind_of(&mut self.names.pool, t).unwrap_or(GENERAL)
+
+    # `a ** b`: an integer base takes an unsigned exponent, and a float
+    # base one of its own type.
+    fn power(&mut self, n: usize) -> Result[Value, Declined]:
+        kids := self.parts(n)
+        let (a, at) = self.expr(kids[0], .None)?
+        base := self.shallow(at)
+        if !self.numeric(at) || base == u32(CHAR) || base == NEVER:
+            return .Err("power base")
+        floats := self.class(base) == FLOAT_LIT || (base < u32(CHAR) && is_float(u8(base)))
+        want := if floats: at else: u32(U32)
+        let (c, ct) = self.expr(kids[1], .Some(want))?
+        if floats:
+            self.expect_ty(ct, at)?
+        else:
+            self.unsigned_count(ct, false)?
+        .Ok((self.b.prim(P_POW, &[a, c], at, self.syn(n)), at))
+
+    # A shift count or an exponent, which is unsigned.
+    fn unsigned_count(&mut self, ct: u32, negated_ok: bool) -> Result[void, Declined]:
+        c := self.shallow(ct)
+        class := self.class(c)
+        if class == INT_LIT || (class == SIGNED_INT_LIT && negated_ok):
+            return self.expect_ty(c, u32(U32))
+        if c < u32(CHAR) && is_unsigned(u8(c)):
+            return .Ok(())
+        .Err("unsigned count")
+
+    # A call of a function by its name, or a cast.
+    fn call(&mut self, n: usize) -> Result[Value, Declined]:
+        kids := self.parts(n)
+        if kids.len() != 2 || self.src.kind(kids[1]) != ARGUMENT_LIST:
+            return .Err("call form")
+        if self.src.kind(kids[0]) != NAME_EXPR:
+            return .Err("call of ${self.src.kind(kids[0])}")
+        let mut args: List[usize] = []
+        for c in self.src.children(kids[1]):
+            if self.src.kind(c) != ARGUMENT:
+                return .Err("named argument")
+            e := self.src.children(c)[0]
+            if self.src.kind(e) == SPREAD_EXPR:
+                return .Err("spread argument")
+            args.push(e)
+        name := self.first(kids[0])
+        text := self.src.text(name)
+        if self.find_local(self.sym(name)).is_some():
+            return .Err("call of a value")
+        match self.scope.lookup(text):
+            .Some(b) =>
+                if b.kind != ITEM:
+                    return .Err("call of a binding")
+                return self.call_item(b.value, &args, n)
+            .None => pass
+        match self.primitive(text):
+            .Some(to) => self.conversion(to, &args, n)
+            .None => .Err("callee")
+
+    # `i64(x)`: a numeric conversion.
+    fn conversion(&mut self, to: u32, args: &List[usize], n: usize) -> Result[Value, Declined]:
+        if args.len() != 1 || to >= u32(BOOL):
+            return .Err("cast")
+        let (r, t) = self.expr(args[0], .None)?
+        found := self.shallow(t)
+        if !self.numeric(t) || found == u32(CHAR) || found == NEVER:
+            return .Err("cast")
+        # A literal takes the target's type directly.
+        class := self.class(found)
+        whole := class == INT_LIT || class == SIGNED_INT_LIT
+        fit := if class == FLOAT_LIT: is_float(u8(to)) else: whole && is_integer(u8(to))
+        if r & CONST_BIT != 0 && fit:
+            self.expect_ty(t, to)?
+            return .Ok((r, to))
+        .Ok((self.b.prim(P_CONV, &[r], to, self.syn(n)), to))
+
+    # A call of a function that has no generic parameter and no row.
+    fn call_item(&mut self, def: u32, args: &List[usize], n: usize) -> Result[Value, Declined]:
+        let .Some(item) = self.m.u.item(def) else:
+            return .Err("callee")
+        match &item.data:
+            .Fn(sig, attrs) =>
+                if !sig.generics.is_empty():
+                    return .Err("call of a generic function")
+                if (
+                    attrs.call.intrinsic.is_some()
+                    || attrs.call.builtin.is_some()
+                    || attrs.call.step
+                ):
+                    return .Err("call of an intrinsic")
+                if attrs.auto_closing || attrs.track_caller || attrs.reads_site || attrs.reads_args:
+                    return .Err("call of an attributed function")
+                if sig.suspends || sig.variadic || !sig.crossing.is_empty():
+                    return .Err("call of a suspending or variadic function")
+                if self.m.open_results.contains(&def):
+                    return .Err("call of a function with an omitted result")
+                if sig.row != EMPTY_ROW:
+                    return .Err("call with a requirement")
+                if args.len() != sig.params.len():
+                    return .Err("default argument")
+                self.simple(sig.ret)?
+                for (_, ty) in &sig.params:
+                    self.simple(ty)?
+                let mut refs: List[u32] = []
+                for k in 0..args.len():
+                    want := sig.params[k]._1
+                    let (r, t) = self.expr(args[k], .Some(want))?
+                    refs.push(self.coerce(r, t, want)?)
+                if self.m.open_rows.contains(&def):
+                    _ := self.assumed.insert(def)
+                let callee: Callee = .Item(def, EMPTY_LIST)
+                let none: Providers = .None
+                v := self.b.call(&callee, &refs, &none, sig.ret, self.syn(n))
+                if attrs.must_use.is_some():
+                    self.must_use = v
+                .Ok((v, sig.ret))
+            _ => .Err("call of a type")
 
     # A left-nested chain of operators, checked in a loop: its length is
     # the source's.
@@ -631,13 +959,16 @@ impl Ck:
             right := self.b.close_block(block, c, u32(BOOL), self.syn(r))
             tag := if op == AND_AND: AND else: OR
             return .Ok((self.b.emit(tag, left._0, right, u32(BOOL), self.syn(n)), u32(BOOL)))
-        right := self.expr(r, .Some(left._1))?
+        # A shift count has its own type.
+        let want: u32? = if op == SHL || op == SHR: .None else: .Some(left._1)
+        right := self.expr(r, want)?
         self.operate(op, left, right, n)
 
     # A built-in operator on two primitive operands.
     fn operate(&mut self, op: u8, left: Value, right: Value, n: usize) -> Result[Value, Declined]:
         let .Some(prim) = prim_op(op) else:
             return .Err("operator token ${op}")
+        shift := prim == P_SHL || prim == P_SHR
         let (a, at) = left
         let (c, ct) = right
         found := self.shallow(at)
@@ -657,8 +988,13 @@ impl Ck:
             return .Ok((self.b.prim(P_NOT, &[v], u32(BOOL), self.syn(n)), u32(BOOL)))
         if !(self.numeric(at) || (found == u32(BOOL) && equality)):
             return .Err("operator trait")
-        self.expect_ty(ct, at)?
-        if prim >= P_BIT_AND && found < u32(CHAR) && is_float(u8(found)):
+        if shift:
+            self.unsigned_count(ct, true)?
+        else:
+            self.expect_ty(ct, at)?
+        settled := self.shallow(at)
+        floats := self.class(settled) == FLOAT_LIT || (settled < u32(CHAR) && is_float(u8(settled)))
+        if prim >= P_BIT_AND && floats:
             return .Err("bitwise operator on a float")
         result := if compares: u32(BOOL) else: at
         .Ok((self.b.prim(prim, &[a, c], result, self.syn(n)), result))
@@ -790,9 +1126,24 @@ impl Ck:
         .Ok(d)
 
     # Every literal fits its type (`types.literal.int-range`).
-    fn check_ranges(&self) -> Result[void, Declined]:
+    fn check_ranges(&mut self) -> Result[void, Declined]:
         for x in &self.literals:
-            let (t, bits) = self.b.body.consts[usize(x.value & ~CONST_BIT)]
+            at := usize(x.value & ~CONST_BIT)
+            let (t, bits) = self.b.body.consts[at]
+            if t == u32(F32):
+                # The decimal text converts to the final width at once, so
+                # the constant is rounded once.
+                let .Ok(narrow) = x.text.parse::[f32]() else:
+                    return .Err("float literal")
+                value := f64(narrow).copysign(f64::from_bits(bits))
+                if !value.is_finite():
+                    return .Err("literal range")
+                self.b.body.consts[at] = (t, value.to_bits())
+                continue
+            if t == u32(F64):
+                if !f64::from_bits(bits).is_finite():
+                    return .Err("literal range")
+                continue
             if !fits(t, bits, x.negated):
                 return .Err("literal range")
         .Ok(())
