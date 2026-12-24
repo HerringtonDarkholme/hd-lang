@@ -9,10 +9,7 @@ use hd_project::MemorySources;
 fn a_link_with_recording_off_records_nothing() {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", "");
-    sources.insert(
-        "shape.hd",
-        "pub enum Shape:\n    Dot\n    Box(i64, i64)\n\npub fn area(s: Shape) -> i64:\n    match s:\n        .Dot => 0\n        .Box(w, h) => w * h\n",
-    );
+    sources.insert("shape.hd", include_str!("programs/layout_replay_off.hd"));
     let store = crate::warm_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let goal = Goal::Fixture {
