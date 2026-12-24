@@ -273,6 +273,22 @@ impl Enc:
             .Niche(untagged, first, _, start, bytes) =>
                 if v == untagged: .None else: .Some(niche_value(v.wrapping_sub(first), start, bytes))
 
+    ## The test that a cell says variant `v` (`Enc::is`).
+    pub fn is_of(&self, v: u32) -> Is:
+        match self:
+            .Direct => .Eq(v)
+            .Niche(untagged, first, last, start, bytes) =>
+                # An 8-byte niche is a Wasm64 address's, whose one free
+                # value is 0.
+                if v == untagged:
+                    if bytes == 8: .NonNull else: .Outside(start, last - first + 1, bytes)
+                else if v < first || v > last:
+                    .Never
+                else if bytes == 8:
+                    .Null
+                else:
+                    .Eq(niche_value(v - first, start, bytes))
+
     ## The variant a cell holding `raw` says.
     pub fn reads(&self, raw: u32) -> u32:
         match self:
@@ -280,6 +296,20 @@ impl Enc:
             .Niche(untagged, first, last, start, bytes) =>
                 rel := niche_value(raw.wrapping_sub(start), 0, bytes)
                 if rel <= last - first: first + rel else: untagged
+
+## A test of a discriminant cell's value (`hd_layout::Is`).
+@derive(Eq, Debug)
+pub enum Is:
+    ## No value is the variant.
+    Never
+    ## The cell holds this value.
+    Eq(raw: u32)
+    ## The cell holds none of the `count` values from `start`, wrapping at
+    ## `bytes`: a niche's untagged variant.
+    Outside(start: u32, count: u32, bytes: u8)
+    ## The cell, an 8-byte address, is null, or is not.
+    Null
+    NonNull
 
 ## The `k`th value from `start` of a niche `bytes` wide. A 4- or 8-byte
 ## cell's values wrap at `u32`: an enum has fewer.

@@ -56,7 +56,7 @@ pub fn flat_of(em: &mut Em, t: u32) -> Result[Flat, string]:
 
 ## Field `f` of struct, tuple or newtype `t`: its type and its part
 ## (`Em::path_step`).
-fn step(em: &mut Em, t: u32, f: u32) -> Result[(u32, Part), string]:
+pub fn step(em: &mut Em, t: u32, f: u32) -> Result[(u32, Part), string]:
     match em.link.cx.newtype(t):
         .Some(base) =>
             n := memory(em, base)?.leaves.len()

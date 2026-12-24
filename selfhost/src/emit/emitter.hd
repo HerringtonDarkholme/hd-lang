@@ -17,16 +17,20 @@
 ## layout per type.
 use std.mem.replace
 use pkg.emit.arith.operate
-use pkg.emit.chain.{Chain, Chains, chain, find_runs, tables}
+use pkg.emit.chain.{Chains, chain, find_runs}
 use pkg.emit.code.{Code, V128, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
 use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.decide
+use pkg.emit.decide.Ladders
 use pkg.emit.layout.{COUNTED, TRACKED}
+use pkg.emit.ordering
 use pkg.emit.own
 use pkg.emit.own.Facts
 use pkg.emit.place
 use pkg.emit.place.Lazy
+use pkg.emit.tagmap
 use pkg.emit.value
 use pkg.emit.op
 use pkg.emit.request.{
@@ -69,7 +73,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.tag
-use pkg.tir.tag.{COERCIONS, INTRINSIC_OPS, I_EMPTY, I_PARAM_OWNED, TAG_NAMES}
+use pkg.tir.tag.{COERCIONS, INTRINSIC_OPS, I_EMPTY, I_PARAM_OWNED, I_TAG_MAP, TAG_NAMES}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, STRING}
 use pkg.types.wire.{table_writer, writer}
@@ -84,6 +88,8 @@ pub enum Ctl:
     ## The function's one exit, and a node of its exit chains.
     Exit
     ExitNode(at: u32)
+    ## Arm `k` of a match.
+    Arm(at: u32, k: u32)
     Plain
 
 ## What is left to do, last first (`control::Task`).
@@ -102,6 +108,10 @@ pub enum Task:
     EndLoop
     ## A branch out `depth` levels.
     Br(depth: u32)
+    ## The end of a match's decision, past which nothing runs.
+    Decided
+    ## Case `k` of a switch no branch answers, and the cases after it.
+    Case(i: u32, k: u32)
 
 ## The emitter of one link, and the state of the function being emitted.
 pub struct Em:
@@ -113,7 +123,7 @@ pub struct Em:
     refused: Map[u32, string]
     pub b: *Body
     pub code: Code
-    calls: Map[u32, Target]
+    pub calls: Map[u32, Target]
     ## Whether integer arithmetic wraps and shift counts are masked: in the
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
@@ -144,6 +154,11 @@ pub struct Em:
     pub lazies: Map[u32, Lazy]
     guards: Guards
     pub chains: Chains
+    pub ladders: Ladders
+    ## The matches being decided, the innermost last.
+    pub deciding: List[u32]
+    ## The comparisons that only decisions read (`ordering.queries`).
+    pub orderings: Map[u32, u32]
     ## The parameters this function borrows (`own::boundary`).
     pub borrowed: Map[u32, bool]
     ## Each inlined anchor's own anchor in the function, and each frame's
@@ -193,7 +208,7 @@ pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link):
         out.push(em.instance(inst))
     (out, em.link)
 
-fn new_em(link: Link) -> Em:
+pub fn new_em(link: Link) -> Em:
     Em {
         link,
         bodies: {},
@@ -220,6 +235,9 @@ fn new_em(link: Link) -> Em:
         lazies: {},
         guards: Guards::none(),
         chains: Chains::none(),
+        ladders: Ladders::none(),
+        deciding: [],
+        orderings: {},
         borrowed: {},
         frame_of: {},
         frame_index: {},
@@ -268,6 +286,10 @@ fn lowers(t: u8) -> bool:
         || t == tag.BLOCK
         || t == tag.SCOPE
         || t == tag.IF
+        || t == tag.MATCH
+        || t == tag.SWITCH_TAG
+        || t == tag.SWITCH_INT
+        || t == tag.TO_ARM
         || t == tag.LOOP
         || t == tag.BREAK
         || t == tag.CONTINUE
@@ -314,6 +336,9 @@ impl Em:
         self.vals = {}
         self.guards = Guards::new(&*(self.b), &self.calls)
         self.chains = Chains::none()
+        self.ladders = Ladders::none()
+        self.deciding = []
+        self.orderings = ordering.queries(self)
         self.counts.start_unit()
         self.borrowed = {}
         self.moved = {}
@@ -693,6 +718,10 @@ impl Em:
                         self.inst(i)?
                 .Br(depth) => self.code.op1(op.BR, depth)
                 .EndInst(at) => self.code.f.at = at
+                .Case(i, k) => decide.case(self, i, k)?
+                .Decided =>
+                    _ := self.deciding.pop()
+                    self.code.op(op.UNREACHABLE)
                 .Else => self.code.op(op.ELSE)
                 .Close => self.close()
                 .Known(to, value) =>
@@ -787,10 +816,10 @@ impl Em:
             arms := self.b.record(w)
             _ := self.slot(i)?
             match self.chains.runs.remove(&i):
-                .Some(run) => return self.switch(&run, NONE)
+                .Some(run) => return decide.chain_switch(self, &run, NONE)
                 .None => pass
             match chain(self, i):
-                .Some(c) => return self.switch(&c, i)
+                .Some(c) => return decide.chain_switch(self, &c, i)
                 .None => pass
             match self.known(a):
                 .Some(on) =>
@@ -808,6 +837,17 @@ impl Em:
             if taken != .Some(false):
                 self.enter(arms[0], i)
             return .Ok(())
+        if t == tag.MATCH:
+            if tagmap.match_value(self, i)?:
+                return .Ok(())
+            return self.decision(i, &self.b.record(w))
+        if t == tag.TO_ARM:
+            let .Some(m) = self.deciding.last() else:
+                return .Err("an arm of no match")
+            self.code.op1(op.BR, self.depth(.Arm(m, a))?)
+            return .Ok(())
+        if t == tag.SWITCH_TAG || t == tag.SWITCH_INT:
+            return decide.switch(self, i, a)
         if t == tag.LOOP:
             _ := self.slot(i)?
             self.code.block(op.BLOCK)
@@ -867,6 +907,8 @@ impl Em:
             return self.call(i)
         if t == tag.INTRINSIC:
             # Whether a parameter is owned is a constant where it is used.
+            if a == I_TAG_MAP:
+                return tagmap.chosen(self, i)
             if a == I_EMPTY:
                 return value.empty(self, self.emptied(i))
             if a != I_PARAM_OWNED:
@@ -900,36 +942,40 @@ impl Em:
                 return self.b.a[usize(list[k])]
         self.b.a[usize(i)]
 
-    ## Branches once on chain `c`: one jump table in a block for each
-    ## target, then the targets' blocks, whose value is `dest`'s.
-    fn switch(&mut self, c: &Chain, dest: u32) -> Result[void, string]:
-        let mut targets = [for t in &c.cases => (t.block, if dest == NONE: t.test else: dest)]
-        if c.default != NONE:
-            targets.push((c.default, dest))
-        n := u32(targets.len())
-        # The last block is where every target's end goes.
-        for _ in 0..n + 1:
-            self.code.block(op.BLOCK)
-            self.open(.Plain)
-        labels := [for k in 0..n => k]
-        tables(self, c, &labels, if c.default != NONE: n - 1 else: n)?
+    ## `Match` `i` whose decision and arms are `blocks`: a block for each arm
+    ## around the decision, which leaves for one of them, and one around all
+    ## that each arm's end leaves for.
+    fn decision(&mut self, i: u32, blocks: &List[u32]) -> Result[void, string]:
+        _ := self.slot(i)?
+        n := u32(blocks.len()) - 1
+        self.begin(op.BLOCK, .Brk(i))
+        for k in 0..n:
+            self.begin(op.BLOCK, .Arm(i, n - 1 - k))
+        self.deciding.push(i)
         self.work.push(.Close)
-        let k = targets.len()
-        while k > 0:
-            k -= 1
-            let (blk, to) = targets[k]
-            if !self.diverges(blk):
-                self.work.push(.Br(n - 1 - u32(k)))
-            self.enter(blk, to)
+        for k in 0..n:
+            # Arm `n - 1 - k` ends `k` blocks inside the match's.
+            self.work.push(.Br(k))
+            self.enter(blocks[usize(n - k)], i)
             self.work.push(.Close)
+        self.work.push(.Decided)
+        self.enter(blocks[0], NONE)
         .Ok(())
 
-    fn open_if(&mut self) -> void:
+    ## Runs instruction `i`, which runs no block, to its end at once.
+    pub fn now(&mut self, i: u32) -> Result[void, string]:
+        at := self.code.f.at
+        self.inst(i)?
+        _ := self.work.pop()
+        self.code.f.at = at
+        .Ok(())
+
+    pub fn open_if(&mut self) -> void:
         self.code.block(op.IF)
         self.open(.Plain)
 
     ## Schedules block `blk`, if there is one, its tail `dest`'s value.
-    fn enter(&mut self, blk: u32, dest: u32) -> void:
+    pub fn enter(&mut self, blk: u32, dest: u32) -> void:
         if blk != NONE:
             self.work.push(.Block(blk, dest))
 

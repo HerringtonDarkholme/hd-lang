@@ -1,0 +1,905 @@
+## A match's decision and a switch (`SwitchTag`, `SwitchInt`): a port of
+## `switch_to_arms`, `switch_two_arms` and `br_tables` of
+## `crates/hd_wasm/src/emit.rs` and of `emit/switch.rs`. Switches on one
+## value that chain through their `else` branch once on its discriminant
+## cell, and so do the switches on enums nested in one niche: a `br_table`
+## where it is dense, else compares, as LLVM lowers a `switch` and rustc
+## its `SwitchInt` on a niche.
+##
+## Cost: a chain is walked once, whichever of its switches asks
+## ([`Ladder`]), and a switch asks its questions of the cases after it in
+## O(1); the Rust emitter walks the rest again from each switch that falls
+## back to a compare. A table is linear in its cases and its span, which is
+## at most twice the cases or, for a niche, no larger than the compares.
+use pkg.emit.chain.{Chain, plain}
+use pkg.emit.code.{I32, I64}
+use pkg.emit.emitter.{Ctl, Em, Task}
+use pkg.emit.layout.{Discr, Enc, Is}
+use pkg.emit.op
+use pkg.emit.ordering
+use pkg.emit.place
+use pkg.tir.body.{Proj, READ_BORROW, READ_MOVE, is_const}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## The most entries one `br_table` holds: V8's limit.
+let MAX_TABLE: usize = 65520
+## The fewest entries of a lone window that a table serves, as LLVM's
+## `TargetLoweringBase` has it.
+let MIN_TABLE: usize = 4
+
+## More values than any lone target has: the count of the target that
+## every other value selects.
+let REST: usize = 0xFFFF_FFFF
+
+## The bytes of one read of the cell.
+let CELL_READ: u64 = 2
+
+## The switches on one value, each the only thing in the last one's `else`
+## (`switch::Chain`), in decision order.
+pub struct Ladder:
+    ## Each case's variant and block.
+    cases: List[(u32, u32)]
+    ## The least and greatest variant of the cases from each one on.
+    least: List[u32]
+    most: List[u32]
+    ## Each variant's last case.
+    at: Map[u32, usize]
+    ## The first case from which no variant comes twice.
+    distinct: usize
+    ## The last `else`, `NONE` where the switches cover every variant.
+    other: u32
+
+impl Ladder:
+    ## The block for variant `v` from case `from` on, `NONE` for none.
+    fn block(&self, v: u32, from: usize) -> u32:
+        match self.at.get(&v):
+            .Some(k) =>
+                if *k >= from: self.cases[*k]._1 else: self.other
+            .None => self.other
+
+## What is known of the decisions of the function being emitted.
+pub struct Ladders:
+    ## Each switch's ladder and its first case there.
+    of: Map[u32, (*Ladder, usize)] = {}
+    ## The switches walked, to count the work.
+    pub walked: usize = 0
+
+impl Ladders:
+    pub fn none() -> Ladders:
+        Ladders {}
+
+## The one instruction block `blk` holds, when it holds only that and no
+## label names it (`Em::sole_item`), `NONE` for none.
+pub fn sole(em: &Em, blk: u32) -> u32:
+    if !plain(em, blk):
+        return NONE
+    items := em.items(em.b.a[usize(blk)])
+    tail := em.b.b[usize(blk)]
+    if items.len() != 1 || tail != NONE && tail != items[0]: NONE else: items[0]
+
+## The arm block `blk` only goes to, in its match's decision.
+fn sole_arm(em: &Em, blk: u32) -> u32?:
+    k := sole(em, blk)
+    if k == NONE || em.b.tags[usize(k)] != tag.TO_ARM:
+        return .None
+    .Some(em.b.a[usize(k)])
+
+## The ladder `SwitchTag` `i` on `a` is on, and its first case there;
+## `.None` where a variant is tested twice from there on.
+fn ladder(em: &mut Em, i: u32, a: u32) -> (*Ladder, usize)?:
+    if !em.ladders.of.contains_key(&i):
+        climb(em, i, a)
+    let (l, from) = em.ladders.of.get(&i).copied()?
+    if from < l.distinct: .None else: .Some((l, from))
+
+fn climb(em: &mut Em, i: u32, a: u32) -> void:
+    let mut l = Ladder { cases: [], least: [], most: [], at: {}, distinct: 0, other: NONE }
+    let mut on: List[(u32, usize)] = []
+    let cur = i
+    while true:
+        em.ladders.walked += 1
+        on.push((cur, l.cases.len()))
+        r := em.b.record(em.b.b[usize(cur)])
+        for k in 0..r.len() / 2:
+            v := r[2 * k]
+            match l.at.get(&v).copied():
+                .Some(was) =>
+                    if was + 1 > l.distinct:
+                        l.distinct = was + 1
+                .None => pass
+            l.at[v] = l.cases.len()
+            l.cases.push((v, r[2 * k + 1]))
+        other := r.last().unwrap_or(NONE)
+        if other == NONE:
+            break
+        next := sole(em, other)
+        if next != NONE:
+            t := em.b.tags[usize(next)]
+            if t == tag.SWITCH_TAG && em.b.a[usize(next)] == a:
+                cur = next
+                continue
+            # No other variant gets to an `unreachable`.
+            if t == tag.UNREACHABLE:
+                break
+        l.other = other
+        break
+    n := l.cases.len()
+    l.least = List::filled(n, 0)
+    l.most = List::filled(n, 0)
+    let (lo, hi) = (NONE, u32(0))
+    let k = n
+    while k > 0:
+        k -= 1
+        v := l.cases[k]._0
+        lo = if v < lo: v else: lo
+        hi = if v > hi: v else: hi
+        l.least[k] = lo
+        l.most[k] = hi
+    let shared: *Ladder = box(l)
+    for (s, from) in &on:
+        em.ladders.of[s] = (shared, from)
+
+# Reads and tests of a discriminant.
+
+## Pushes the cell that says enum value `a`'s variant (`Em::discr_cell`).
+pub fn cell(em: &mut Em, a: u32, d: &Discr) -> Result[void, string]:
+    match em.lazies.get(&a).map(fn(z): z.word):
+        .Some(word) =>
+            em.code.get(word)
+            .Ok(())
+        .None => em.comp(a, usize(d.value))
+
+## Turns the niche cell on the stack into its index among the `count`
+## values from `start` (`Is::rel`): past them for any other value.
+fn relative(em: &mut Em, start: u32, count: u32, bytes: u8) -> void:
+    if bytes == 8:
+        em.code.i64(0)
+        em.code.op(op.I64_NE)
+        return
+    max := 0xFFFF_FFFF >> (32 - 8 * u32(bytes))
+    if start != 0:
+        em.code.i32(start)
+        em.code.op(op.I32_SUB)
+    if bytes < 4 && u64(start) + u64(count) > u64(max) + 1:
+        em.code.i32(max)
+        em.code.op(op.I32_AND)
+
+## Turns the cell on the stack into an `i32` that is nonzero exactly when
+## test `is` holds (`Is::ops`).
+fn holds(em: &mut Em, test: &Is) -> void:
+    match test:
+        .Never =>
+            em.code.op(op.DROP)
+            em.code.i32(0)
+        .Null => em.code.op(op.I64_EQZ)
+        .NonNull =>
+            em.code.i64(0)
+            em.code.op(op.I64_NE)
+        .Eq(raw) => equals(em, raw)
+        .Outside(start, count, bytes) =>
+            if count > 1:
+                relative(em, start, count, bytes)
+                em.code.i32(count - 1)
+                em.code.op(op.I32_GT_U)
+            else if start != 0:
+                em.code.i32(start)
+                em.code.op(op.I32_NE)
+
+## Whether the `i32` on the stack is `raw`.
+fn equals(em: &mut Em, raw: u32) -> void:
+    if raw == 0:
+        em.code.op(op.I32_EQZ)
+    else:
+        em.code.i32(raw)
+        em.code.op(op.I32_EQ)
+
+## Pushes an `i32` that is nonzero exactly when enum value `a` is variant
+## `v` (`Em::is_variant`).
+pub fn is_variant(em: &mut Em, a: u32, v: u32) -> Result[void, string]:
+    if ordering.test(em, a, v)?:
+        return .Ok(())
+    flat := place.flat_of(em, em.ty_of(a))?
+    match &flat.disc:
+        .One(k) =>
+            em.code.i32(if k == v: 1 else: 0)
+        .Cell(d) =>
+            cell(em, a, &d)?
+            # A direct tag of two variants is the bool for variant one.
+            if d.enc != .Direct || v != 1 || flat.positions.len() != 2:
+                holds(em, &d.enc.is_of(v))
+    .Ok(())
+
+## Pushes the variant index of the enum whose cell is `d`, that cell's
+## value in local `raw` (`layout::read_discr`).
+pub fn read_index(em: &mut Em, d: &Discr, raw: u32) -> void:
+    match &d.enc:
+        .Direct => em.code.get(raw)
+        .Niche(untagged, first, last, start, bytes) =>
+            if first == last:
+                em.code.i32(first)
+                em.code.i32(untagged)
+                em.code.get(raw)
+                holds(em, &d.enc.is_of(first))
+                em.code.op(op.SELECT)
+                return
+            rel := em.code.local(I32)
+            em.code.get(raw)
+            relative(em, start, last - first + 1, bytes)
+            em.code.op1(op.LOCAL_TEE, rel)
+            em.code.i32(first)
+            em.code.op(op.I32_ADD)
+            em.code.i32(untagged)
+            em.code.get(rel)
+            em.code.i32(last - first)
+            em.code.op(op.I32_LE_U)
+            em.code.op(op.SELECT)
+
+# Jump tables.
+
+## What a table's index is read from.
+enum Index:
+    ## Integer value `x` less constant `lo`.
+    Int(x: u32, wide: bool, lo: u64)
+    ## The cell of enum value `a` less `lo`.
+    Cell(a: u32, d: Discr, lo: u32)
+    ## The niche cell of enum value `a`, relative to its first value.
+    Niche(a: u32, d: Discr)
+
+## Pushes `from` less entry `start`, for a window of `len` entries. A
+## 64-bit integer is checked against the window first, and leaves for
+## `out` when outside it.
+fn index(em: &mut Em, from: &Index, start: u32, len: u32, out: u32) -> Result[void, string]:
+    low := match from:
+        .Int(x, wide, lo) =>
+            em.push(x)?
+            if wide:
+                em.code.i64(lo.wrapping_add(u64(start)))
+                em.code.op(op.I64_SUB)
+                em.code.i64(u64(len - 1))
+                em.code.op(op.I64_GT_U)
+                em.code.op1(op.BR_IF, out)
+                em.push(x)?
+                em.code.op(op.I32_WRAP_I64)
+            u32(lo & 0xFFFF_FFFF).wrapping_add(start)
+        .Cell(a, d, lo) =>
+            cell(em, a, &d)?
+            lo.wrapping_add(start)
+        .Niche(a, d) =>
+            cell(em, a, &d)?
+            match &d.enc:
+                .Niche(_, first, last, niche, bytes) => relative(em, niche, last - first + 1, bytes)
+                .Direct => pass
+            start
+    if low != 0:
+        em.code.i32(low)
+        em.code.op(op.I32_SUB)
+    .Ok(())
+
+## The `br_table`s of a switch over `span` entries (`Em::br_tables`): entry
+## `at` of each case `(at, label)` goes to `label` and everything else to
+## `other`. One table a window of [`MAX_TABLE`] entries that holds a case,
+## each but the last in a block it leaves for the next; a lone window under
+## [`MIN_TABLE`] entries compares instead.
+fn tables(
+    em: &mut Em,
+    span: usize,
+    cases: &List[(usize, u32)],
+    other: u32,
+    from: &Index,
+) -> Result[void, string]:
+    let mut windows: List[List[(usize, u32)]] = []
+    for _ in 0..(span + MAX_TABLE - 1) / MAX_TABLE:
+        windows.push([])
+    for (at, label) in cases:
+        windows[at / MAX_TABLE].push((at, label))
+    let left = 0
+    for w in &windows:
+        if !w.is_empty():
+            left += 1
+    lone := left == 1
+    for w in &windows:
+        if w.is_empty():
+            continue
+        left -= 1
+        let shift: u32 = if left > 0: 1 else: 0
+        out := if left > 0: 0 else: other
+        let first = span
+        let last: usize = 0
+        for (at, _) in w:
+            if at < first:
+                first = at
+            if at > last:
+                last = at
+        let mut table: List[u32] = List::filled(last - first + 1, other + shift)
+        for (at, l) in w:
+            table[at - first] = l + shift
+        if left > 0:
+            em.code.block(op.BLOCK)
+        index(em, from, u32(first), u32(table.len()), out)?
+        if lone && table.len() < MIN_TABLE:
+            key := em.code.local(I32)
+            em.code.set(key)
+            for k in 0..table.len():
+                if table[k] == out:
+                    continue
+                em.code.get(key)
+                equals(em, u32(k))
+                em.code.op1(op.BR_IF, table[k])
+            em.code.op1(op.BR, out)
+        else:
+            em.code.br_table(table, out)
+        if left > 0:
+            em.code.op(op.END)
+    .Ok(())
+
+## The targets of a switch, each a block and the value its tail becomes.
+## One that only goes to an arm of the match being decided is that arm; any
+## other is laid out after the branch.
+struct Targets:
+    ## Each target's branch depth at the branch.
+    label: List[u32]
+    ## The targets laid out, in order.
+    coded: List[(u32, u32)]
+    ## Whether a block around them ends the switch.
+    end: bool
+
+## Opens the blocks of `blocks`' targets, whose values are `dest`'s; with
+## one around them where any is laid out, or `end` says so.
+fn open_targets(em: &mut Em, blocks: &List[(u32, u32)], end: bool) -> Result[Targets, string]:
+    m := em.deciding.last()
+    let direct: List[u32?] = [for b in blocks => if m.is_some(): sole_arm(em, b._0) else: .None]
+    let mut coded: List[(u32, u32)] = []
+    for k in 0..blocks.len():
+        if direct[k].is_none():
+            coded.push(blocks[k])
+    around := end || !coded.is_empty()
+    if around:
+        em.begin(op.BLOCK, .Plain)
+    for _ in &coded:
+        em.begin(op.BLOCK, .Plain)
+    let mut label: List[u32] = []
+    let next: u32 = 0
+    for arm in &direct:
+        match (arm, m):
+            (.Some(k), .Some(i)) => label.push(em.depth(.Arm(i, k))?)
+            _ =>
+                label.push(next)
+                next += 1
+    .Ok(Targets { label, coded, end: around })
+
+## Schedules the targets laid out after the branch, each past its block's
+## end, and the switch's end.
+fn close_targets(em: &mut Em, t: &Targets) -> void:
+    if t.end:
+        em.work.push(.Close)
+    n := t.coded.len()
+    let k = n
+    while k > 0:
+        k -= 1
+        let (blk, dest) = t.coded[k]
+        if !em.diverges(blk):
+            em.work.push(.Br(u32(n - 1 - k)))
+        em.enter(blk, dest)
+        em.work.push(.Close)
+
+## Branches once on chain `c`, whose value each target gives when `dest`
+## names it (`Em::int_switch`).
+pub fn chain_switch(em: &mut Em, c: &Chain, dest: u32) -> Result[void, string]:
+    let mut blocks = [for t in &c.cases => (t.block, if dest == NONE: t.test else: dest)]
+    if c.default != NONE:
+        blocks.push((c.default, dest))
+    t := open_targets(em, &blocks, c.default == NONE)?
+    other := if c.default == NONE: u32(t.coded.len()) else: t.label[blocks.len() - 1]
+    cases := [for k in 0..c.cases.len() => (c.cases[k].at, t.label[k])]
+    tables(em, c.span, &cases, other, &Index.Int(c.x, c.wide, c.lo))?
+    close_targets(em, &t)
+    .Ok(())
+
+# Switches.
+
+## `SwitchTag` or `SwitchInt` `i` on `a`.
+pub fn switch(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    done := if em.b.tags[usize(i)] == tag.SWITCH_TAG:
+        tag_switch(em, i, a)?
+    else:
+        int_switch(em, i, a)?
+    if !done:
+        em.work.push(.Case(i, 0))
+    .Ok(())
+
+## Case `k` of switch `i` that no branch answers: a compare, its block, and
+## the rest in the `else`; past the last case, the default.
+pub fn case(em: &mut Em, i: u32, k: u32) -> Result[void, string]:
+    r := em.b.record(em.b.b[usize(i)])
+    n := u32(r.len() / 2)
+    if k == n:
+        for _ in 0..n:
+            em.work.push(.Close)
+        other := if r.len() % 2 == 1: r[r.len() - 1] else: NONE
+        if other == NONE:
+            em.code.op(op.UNREACHABLE)
+        else:
+            em.enter(other, i)
+        return .Ok(())
+    a := em.b.a[usize(i)]
+    at := r[usize(2 * k)]
+    if em.b.tags[usize(i)] == tag.SWITCH_TAG:
+        is_variant(em, a, at)?
+    else:
+        # A Wasm64 `usize` switches as an `i64`.
+        wide := em.classes_of(em.ty_of(a))?.first() == .Some(I64)
+        em.comp(a, 0)?
+        em.code.int(wide, u64(at))
+        em.code.op(if wide: op.I64_EQ else: op.I32_EQ)
+    em.open_if()
+    em.work.push(.Case(i, k + 1))
+    em.work.push(.Else)
+    em.enter(r[usize(2 * k + 1)], i)
+    .Ok(())
+
+## A `SwitchInt` whose cases are 0, 1, ... in order, two or more, as one
+## `br_table` on its value (`Em::switch_int_table`); false for any other.
+fn int_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
+    r := em.b.record(em.b.b[usize(i)])
+    n := r.len() / 2
+    if n < 2 || r.len() % 2 == 0:
+        return .Ok(false)
+    for k in 0..n:
+        if r[2 * k] != u32(k):
+            return .Ok(false)
+    # A `br_table`'s index is an `i32`.
+    if em.classes_of(em.ty_of(a))?.first() == .Some(I64):
+        return .Ok(false)
+    let mut blocks = [for k in 0..n => (r[2 * k + 1], i)]
+    if r[2 * n] != NONE:
+        blocks.push((r[2 * n], i))
+    count := u32(blocks.len())
+    em.begin(op.BLOCK, .Plain)
+    for _ in 0..count:
+        em.begin(op.BLOCK, .Plain)
+    cases := [for k in 0..n => (k, u32(k))]
+    tables(em, n, &cases, count - 1, &Index.Int(a, false, 0))?
+    close_targets(em, &Targets { label: [], coded: blocks, end: true })
+    .Ok(true)
+
+## `SwitchTag` `i` on `a` and the ones its `else` chains to, branched on
+## once (`Em::switch_to_arms`). False, emitting nothing, for two targets
+## with other work, or cases too sparse for a table.
+fn tag_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
+    match cell_group(em, i, a)?:
+        .Some(g) =>
+            cell_switch(em, i, a, &g)?
+            return .Ok(true)
+        .None => pass
+    let .Some((l, from)) = ladder(em, i, a) else:
+        return .Ok(false)
+    n := l.cases.len() - from
+    targets := if l.other == NONE: n else: n + 1
+    if targets == 2:
+        return two_arms(em, a, &*l, from)
+    # A comparison's relations are bits, not a tag to index by.
+    if targets < 2 || em.orderings.contains_key(&a):
+        return .Ok(false)
+    flat := place.flat_of(em, em.ty_of(a))?
+    let .Cell(d) = &flat.disc else:
+        return .Ok(false)
+    let (lo, hi) = match &d.enc:
+        .Direct => (l.least[from], l.most[from])
+        .Niche(_, first, last, _, _) => (first, last)
+    if u64(hi - lo) + 1 > 2 * u64(targets):
+        return .Ok(false)
+    let mut blocks = [for k in from..l.cases.len() => (l.cases[k]._1, i)]
+    if l.other != NONE:
+        blocks.push((l.other, i))
+    t := open_targets(em, &blocks, false)?
+    # Where the switches cover every variant, the last case is the rest.
+    rest := t.label[blocks.len() - 1]
+    span := usize(hi - lo) + 1
+    match &d.enc:
+        .Direct =>
+            cases := [for k in 0..n => (usize(l.cases[from + k]._0 - lo), t.label[k])]
+            tables(em, span, &cases, rest, &Index.Cell(a, d, lo))?
+        .Niche(untagged, _, _, _, _) =>
+            cases := [for v in lo..hi + 1 => (usize(v - lo), label_of(&*l, from, &t, v, rest))]
+            tables(em, span, &cases, label_of(&*l, from, &t, untagged, rest), &Index.Niche(a, d))?
+    close_targets(em, &t)
+    .Ok(true)
+
+## The label of variant `v`'s case of ladder `l` from case `from` on, else
+## `rest`.
+fn label_of(l: &Ladder, from: usize, t: &Targets, v: u32, rest: u32) -> u32:
+    match l.at.get(&v):
+        .Some(k) =>
+            if *k >= from: t.label[*k - from] else: rest
+        .None => rest
+
+## Two targets that each only go to an arm of the match being decided: a
+## `br_if` to one and a `br` to the other (`Em::switch_two_arms`).
+fn two_arms(em: &mut Em, a: u32, l: &Ladder, from: usize) -> Result[bool, string]:
+    let .Some(m) = em.deciding.last() else:
+        return .Ok(false)
+    let (case, first) = l.cases[from]
+    let .Some(one) = sole_arm(em, first) else:
+        return .Ok(false)
+    let .Some(two) = sole_arm(em, if l.other == NONE: l.cases[from + 1]._1 else: l.other) else:
+        return .Ok(false)
+    flat := place.flat_of(em, em.ty_of(a))?
+    # A cell of 0 for the case: the cell itself says the other one.
+    let swap = false
+    if !em.orderings.contains_key(&a):
+        match &flat.disc:
+            .Cell(d) =>
+                if d.enc.is_of(case) == .Eq(0):
+                    cell(em, a, &d)?
+                    swap = true
+            .One(_) => pass
+    if !swap:
+        is_variant(em, a, case)?
+    em.code.op1(op.BR_IF, em.depth(.Arm(m, if swap: two else: one))?)
+    em.code.op1(op.BR, em.depth(.Arm(m, if swap: one else: two))?)
+    .Ok(true)
+
+# Nested enums that share a cell.
+
+## The `SwitchTag`s that read one discriminant cell, from the outermost
+## enum's down through each untagged variant's payload enum
+## (`switch::CellGroup`).
+struct Group:
+    cell: Discr
+    ## The payload reads the nested switches decide on, in order.
+    hoisted: List[u32]
+    ## Each raw cell value that says a variant, with its target, and the
+    ## target of every other valid value.
+    values: List[(u32, usize)]
+    rest: usize?
+    ## Each target's block.
+    targets: List[u32]
+
+## What a target's code is: a block's own, or one constant.
+@derive(Eq, Hash)
+enum Same:
+    Block(blk: u32)
+    Const(ty: u32, bits: u64)
+
+## A nested level: the reads before its switch, the switch, the enum it
+## decides on and that enum's offset in the outermost one.
+struct Nested:
+    reads: List[u32]
+    at: u32
+    value: u32
+    off: u32
+
+fn same_of(em: &Em, blk: u32) -> Same:
+    if plain(em, blk):
+        tail := em.b.b[usize(blk)]
+        if tail != NONE && is_const(tail) && em.items(em.b.a[usize(blk)]).is_empty():
+            match em.b.const_of(tail):
+                .Some((t, bits)) => return .Const(t, bits)
+                .None => pass
+    .Block(blk)
+
+## The switches on enum value `a`'s cell from `SwitchTag` `i` down
+## (`Em::cell_group`); `.None` when no payload enum shares it. A loop over
+## levels, each linear in its enum's variants.
+fn cell_group(em: &mut Em, i: u32, a: u32) -> Result[Group?, string]:
+    t := em.ty_of(a)
+    if !em.lazies.contains_key(&a) && !em.link.cx.is_value(t):
+        return .Ok(.None)
+    outer := place.flat_of(em, t)?
+    let .Cell(shared) = &outer.disc else:
+        return .Ok(.None)
+    if shared.leaf.val != I32:
+        return .Ok(.None)
+    let mut g = Group { cell: shared, hoisted: [], values: [], rest: .None, targets: [] }
+    let mut found: Map[Same, usize] = {}
+    let sw = i
+    let val = a
+    let off: u32 = 0
+    let levels = 0
+    while true:
+        levels += 1
+        let .Some((l, from)) = ladder(em, sw, val) else:
+            return .Ok(.None)
+        flat := place.flat_of(em, em.ty_of(val))?
+        let .Cell(d) = &flat.disc else:
+            return .Ok(.None)
+        # Only an untagged variant's payload holds the cell.
+        let next: Nested? = match &d.enc:
+            .Niche(untagged, _, _, _, _) =>
+                nested(em, l.block(untagged, from), val, untagged, off, &g.cell)?
+            .Direct => .None
+        if levels == 1 && next.is_none():
+            return .Ok(.None)
+        for v in 0..u32(flat.positions.len()):
+            blk := l.block(v, from)
+            if blk == NONE:
+                continue
+            match d.enc.is_of(v):
+                .Never => pass
+                .Eq(raw) => g.values.push((raw, target(em, &mut g.targets, &mut found, blk)))
+                .Null => g.values.push((0, target(em, &mut g.targets, &mut found, blk)))
+                _ =>
+                    if next.is_none():
+                        g.rest = .Some(target(em, &mut g.targets, &mut found, blk))
+        match next:
+            .Some(n) =>
+                g.hoisted.extend(n.reads)
+                sw = n.at
+                val = n.value
+                off = n.off
+            .None => break
+    .Ok(.Some(g))
+
+## The place of block `blk` among `targets`, whose code is one with that of
+## any other that does the same.
+fn target(em: &Em, targets: &mut List[u32], found: &mut Map[Same, usize], blk: u32) -> usize:
+    key := same_of(em, blk)
+    match found.get(&key):
+        .Some(j) => *j
+        .None =>
+            targets.push(blk)
+            found[key] = targets.len() - 1
+            targets.len() - 1
+
+## Case block `blk` of untagged variant `k` of `val`, which lies `off`
+## bytes into the outermost enum, when it only reads parts of `val`,
+## counting nothing, and switches on a payload enum whose cell is `shared`
+## (`Em::nested_switch`).
+fn nested(
+    em: &mut Em,
+    blk: u32,
+    val: u32,
+    k: u32,
+    off: u32,
+    shared: &Discr,
+) -> Result[Nested?, string]:
+    if !plain(em, blk):
+        return .Ok(.None)
+    let mut reads = em.items(em.b.a[usize(blk)])
+    tail := em.b.b[usize(blk)]
+    let .Some(s) = reads.pop() else:
+        return .Ok(.None)
+    if em.b.tags[usize(s)] != tag.SWITCH_TAG || tail != NONE && tail != s:
+        return .Ok(.None)
+    lazy := em.lazies.get(&val).copied()
+    if lazy.is_some() && reads.len() != 1:
+        return .Ok(.None)
+    # Each value read so far, with its offset in the outermost enum.
+    let mut known: Map[u32, u32] = {}
+    known[val] = off
+    for r in &reads:
+        if em.b.tags[usize(*r)] != tag.READ:
+            return .Ok(.None)
+        let .Some(p) = em.b.decode_place(em.b.a[usize(*r)]) else:
+            return .Ok(.None)
+        let .Value(base) = p.root else:
+            return .Ok(.None)
+        let .Some(at) = known.get(&base).copied() else:
+            return .Ok(.None)
+        bt := em.ty_of(base)
+        if p.proj.is_empty() || p.proj.len() > 2:
+            return .Ok(.None)
+        inner := match (p.proj[0], p.proj.get(1)):
+            (.Variant(v), .Some(.Field(f))) =>
+                if base == val && v != k:
+                    return .Ok(.None)
+                place.flat_of(em, bt)?.offsets[usize(v)][usize(f)]
+            (.Field(f), .None) =>
+                if lazy.is_some():
+                    return .Ok(.None)
+                place.step(em, bt, f)?._1.offset
+            _ => return .Ok(.None)
+        rt := em.ty_of(*r)
+        mode := em.b.b[usize(*r)]
+        if (
+            !em.link.cx.is_value(rt)
+            || mode == READ_MOVE
+            || mode != READ_BORROW && em.needs_drop(rt)
+        ):
+            return .Ok(.None)
+        match &lazy:
+            .Some(z) =>
+                if !place.in_place(em, *r, rt, z.ref_ty):
+                    return .Ok(.None)
+            .None => pass
+        known[*r] = at + inner
+    value := em.b.a[usize(s)]
+    if value == val:
+        return .Ok(.None)
+    let .Some(at) = known.get(&value).copied() else:
+        return .Ok(.None)
+    flat := place.flat_of(em, em.ty_of(value))?
+    let .Cell(d) = &flat.disc else:
+        return .Ok(.None)
+    if (
+        at + d.leaf.offset != shared.leaf.offset
+        || d.leaf.bytes != shared.leaf.bytes
+        || d.leaf.val != shared.leaf.val
+    ):
+        return .Ok(.None)
+    .Ok(.Some(Nested { reads, at: s, value, off: at }))
+
+## Branches once on the cell of group `g`'s outermost enum `a`
+## (`Em::cell_switch`): the hoisted reads, then a `br_table` where its bytes
+## are no more than the compares', else those, the target that most values
+## select last and taken with no compare.
+fn cell_switch(em: &mut Em, i: u32, a: u32, g: &Group) -> Result[void, string]:
+    for r in &g.hoisted:
+        em.now(*r)?
+    if cell_if(em, i, a, g)?:
+        return .Ok(())
+    t := open_targets(em, &[for b in &g.targets => (*b, i)], false)?
+    label := &t.label
+    let mut count: Map[u32, usize] = {}
+    for (_, j) in &g.values:
+        count[label[j]] = count.get(&label[j]).copied().unwrap_or(0) + 1
+    default := match g.rest:
+        .Some(j) => label[j]
+        .None =>
+            let best: usize = 0
+            let l: u32 = 0
+            for (_, j) in &g.values:
+                if count[&label[j]] >= best:
+                    best = count[&label[j]]
+                    l = label[j]
+            l
+    # Each other label with its values, in decision order.
+    let mut by_label: List[(u32, List[u32])] = []
+    let mut slot: Map[u32, usize] = {}
+    let lo: u32 = if g.values.is_empty(): 0 else: NONE
+    let hi: u32 = 0
+    for (v, j) in &g.values:
+        lo = if v < lo: v else: lo
+        hi = if v > hi: v else: hi
+        if label[j] == default:
+            continue
+        match slot.get(&label[j]).copied():
+            .Some(k) => by_label[k]._1.push(v)
+            .None =>
+                slot[label[j]] = by_label.len()
+                by_label.push((label[j], [v]))
+    span := u64(hi - lo) + 1
+    let entries = (span - u64(g.values.len())) * uleb(u64(default))
+    let compares = 1 + uleb(u64(default))
+    for (v, j) in &g.values:
+        entries += uleb(u64(label[j]))
+        if label[j] != default:
+            let test: u64 = if v == 0: 1 else: 2 + sleb(v)
+            compares += CELL_READ + test + 1 + uleb(u64(label[j]))
+    let shift: u64 = if lo == 0: 0 else: 2 + sleb(lo)
+    if CELL_READ + shift + 1 + uleb(span) + entries + uleb(u64(default)) <= compares:
+        cases := [for (v, j) in &g.values => (usize(v - lo), label[j])]
+        tables(em, usize(hi - lo) + 1, &cases, default, &Index.Cell(a, g.cell.clone(), lo))?
+    else:
+        for (l, vs) in &by_label:
+            for v in vs:
+                cell(em, a, &g.cell)?
+                equals(em, *v)
+                em.code.op1(op.BR_IF, l)
+        em.code.op1(op.BR, default)
+    close_targets(em, &t)
+    .Ok(())
+
+## [`cell_switch`] of one target, its block, or of two, one with code of
+## its own: an `if` on the values of the one that fewer select
+## (`Em::cell_if`). False, emitting nothing, for any other.
+fn cell_if(em: &mut Em, i: u32, a: u32, g: &Group) -> Result[bool, string]:
+    deciding := !em.deciding.is_empty()
+    # Targets that go to one arm are one class: `(0, arm)`, else `(1, j)`.
+    let mut class: List[(u32, u32)] = []
+    let coded = false
+    for j in 0..g.targets.len():
+        arm := if deciding: sole_arm(em, g.targets[j]) else: .None
+        match arm:
+            .Some(k) => class.push((0, k))
+            .None =>
+                class.push((1, u32(j)))
+                coded = true
+    # Each class with its count of values and its first target.
+    let mut classes: List[((u32, u32), usize, usize)] = []
+    let mut at: Map[(u32, u32), usize] = {}
+    for (_, j) in &g.values:
+        match at.get(&class[j]).copied():
+            .Some(k) => classes[k]._1 += 1
+            .None =>
+                at[class[j]] = classes.len()
+                classes.push((class[j], 1, j))
+    match g.rest:
+        .Some(j) =>
+            match at.get(&class[j]).copied():
+                .Some(k) => classes[k]._1 = REST
+                .None => classes.push((class[j], REST, j))
+        .None => pass
+    if classes.is_empty() || classes.len() > 2 || classes.len() == 2 && !coded:
+        return .Ok(false)
+    # The class most values select is the `else`; ties go to the later.
+    let last: usize = 0
+    if classes.len() == 2:
+        let (x, y) = (&classes[0], &classes[1])
+        if x._1 < y._1 || x._1 == y._1 && x._2 < y._2:
+            last = 1
+    other := g.targets[classes[last]._2]
+    if classes.len() == 1:
+        em.enter(other, i)
+        return .Ok(true)
+    then := &classes[1 - last]
+    let written = 0
+    for (v, j) in &g.values:
+        if class[j] != then._0:
+            continue
+        cell(em, a, &g.cell)?
+        equals(em, v)
+        if written > 0:
+            em.code.op(op.I32_OR)
+        written += 1
+    em.open_if()
+    em.work.push(.Close)
+    em.enter(other, i)
+    em.work.push(.Else)
+    em.enter(g.targets[then._2], i)
+    .Ok(true)
+
+## The bytes of `v` as an unsigned LEB128.
+fn uleb(v: u64) -> u64:
+    if v == 0: 1 else: u64((64 - v.leading_zeros() + 6) / 7)
+
+## The bytes of the `i32` of bits `v` as a signed LEB128.
+fn sleb(v: u32) -> u64:
+    same := if v >> 31 == 1: ~v else: v
+    u64((32 - same.leading_zeros() + 7) / 7)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.emitter.new_em
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.emit.request.Link
+    use pkg.tir.body.{Body, ELABORATED}
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{VOID, new_pool}
+
+    ## A body of `n` switches on value 0, each of one case and in the
+    ## `else` of the one before it, whose switches are `2`, `4`, ...
+    fn chained(n: u32) -> Body:
+        let mut b = Body { item: 0, kind: 0, phase: ELABORATED }
+        fn row(b: &mut Body, t: u8, x: u32, y: u32) -> void:
+            b.tags.push(t)
+            b.a.push(x)
+            b.b.push(y)
+        # Block 1 is empty: every case's.
+        b.extra = [0]
+        row(&mut b, tag.UNREACHABLE, NONE, NONE)
+        row(&mut b, tag.BLOCK, 0, NONE)
+        let other = NONE
+        for k in 0..n:
+            cases := u32(b.extra.len())
+            b.extra.extend([3, k, 1, other])
+            switch := u32(b.tags.len())
+            row(&mut b, tag.SWITCH_TAG, 0, cases)
+            list := u32(b.extra.len())
+            b.extra.extend([1, switch])
+            other = u32(b.tags.len())
+            row(&mut b, tag.BLOCK, list, NONE)
+        b.ty = List::filled(b.len(), VOID)
+        b.syn = List::filled(b.len(), NONE)
+        b
+
+    it("walks a chain once, whichever of its switches ask"):
+        for n in [u32(10), 20_000]:
+            let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
+            em.b = box(chained(n))
+            # The outermost switch is the last row but its block.
+            for k in 0..n:
+                i := 2 * (n - k)
+                let .Some((l, from)) = ladder(&mut em, i, 0) else:
+                    panic("a chain of distinct variants")
+                assert_equal((from, l.cases.len()), (usize(k), usize(n)))
+                assert_equal((l.least[from], l.most[from]), (0, n - 1 - k))
+            assert_equal(em.ladders.walked, usize(n))
+
+    it("counts the bytes of a constant"):
+        assert_equal([for v in [u64(0), 127, 128, 16_384] => uleb(v)], [1, 1, 2, 3])
+        assert_equal(
+            [for v in [u32(0), 63, 64, 0xFFFF_FFFF, 0xFFFF_FF80] => sleb(v)],
+            [1, 1, 2, 1, 2],
+        )

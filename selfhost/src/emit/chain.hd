@@ -9,7 +9,6 @@
 use pkg.emit.arith.num
 use pkg.emit.code.{I32, I64}
 use pkg.emit.emitter.Em
-use pkg.emit.op
 use pkg.tir.body.{Body, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
@@ -20,8 +19,6 @@ use pkg.types.pool
 ## table's entries that are cases, in percent.
 let TABLE_MIN: usize = 40
 let DENSITY: usize = 40
-## The most entries one `br_table` holds: V8's limit.
-let MAX_TABLE: usize = 65520
 
 ## A test of `x` against the constant `bits` by comparison `cmp`, and the
 ## words of the place `x` reads, when it reads one.
@@ -148,7 +145,7 @@ fn own_test(em: &mut Em, head: &Test, t: &Test) -> List[u32]?:
     .None
 
 ## Whether block `blk` may be skipped or entered as a target.
-fn plain(em: &Em, blk: u32) -> bool:
+pub fn plain(em: &Em, blk: u32) -> bool:
     blk != NONE && em.b.tags[usize(blk)] == tag.BLOCK && !em.is_label(blk)
 
 ## The chain from `If` `i`: each `else` that holds only the next test.
@@ -272,62 +269,3 @@ fn chain_of(em: &mut Em, head: &Test, cases: &List[(u64, u32, u32)], default: u3
             default,
         },
     )
-
-## Writes the `br_table`s of `c`: its `k`th case goes to `label[k]` and
-## every other value to `other`. One table a window of [`MAX_TABLE`]
-## entries that holds a case, each but the last in a block it leaves for
-## the next.
-pub fn tables(em: &mut Em, c: &Chain, label: &List[u32], other: u32) -> Result[void, string]:
-    let mut windows: List[List[(usize, u32)]] = []
-    for _ in 0..(c.span + MAX_TABLE - 1) / MAX_TABLE:
-        windows.push([])
-    for k in 0..c.cases.len():
-        at := c.cases[k].at
-        windows[at / MAX_TABLE].push((at, label[k]))
-    let left = 0
-    for w in &windows:
-        if !w.is_empty():
-            left += 1
-    for w in &windows:
-        if w.is_empty():
-            continue
-        left -= 1
-        let shift: u32 = if left > 0: 1 else: 0
-        out := if left > 0: 0 else: other
-        let first = c.span
-        let last: usize = 0
-        for (at, _) in w:
-            if at < first:
-                first = at
-            if at > last:
-                last = at
-        let mut table: List[u32] = List::filled(last - first + 1, other + shift)
-        for (at, l) in w:
-            table[at - first] = l + shift
-        if left > 0:
-            em.code.block(op.BLOCK)
-        index(em, c, u32(first), u32(table.len()), out)?
-        # A chain's window has a table's cases, or is one of several, so
-        # the direct tests of a lone small window never apply here.
-        em.code.br_table(table, out)
-        if left > 0:
-            em.code.op(op.END)
-    .Ok(())
-
-## Pushes the chain's value less entry `start`, for a window of `len`
-## entries; a 64-bit value outside it leaves for `out`.
-fn index(em: &mut Em, c: &Chain, start: u32, len: u32, out: u32) -> Result[void, string]:
-    em.push(c.x)?
-    if c.wide:
-        em.code.i64(c.lo.wrapping_add(u64(start)))
-        em.code.op(op.I64_SUB)
-        em.code.i64(u64(len - 1))
-        em.code.op(op.I64_GT_U)
-        em.code.op1(op.BR_IF, out)
-        em.push(c.x)?
-        em.code.op(op.I32_WRAP_I64)
-    low := u32((c.lo & 0xFFFF_FFFF) + u64(start) & 0xFFFF_FFFF)
-    if low != 0:
-        em.code.i32(low)
-        em.code.op(op.I32_SUB)
-    .Ok(())

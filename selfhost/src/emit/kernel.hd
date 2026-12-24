@@ -10,8 +10,12 @@ use pkg.emit.emitter.Em
 use pkg.emit.layout.TRACKED
 use pkg.emit.op
 use pkg.emit.op.{Op, mem}
+use pkg.emit.ordering
+use pkg.emit.ordering.B_CMP
+use pkg.emit.place
 use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
 use pkg.emit.sym.Helper
+use pkg.emit.value.{From, making, push_value}
 use pkg.tir.tag
 use pkg.types.pool
 
@@ -292,6 +296,7 @@ let OPERATORS: List[u32] = [
     tag.P_SHR,
     tag.P_EQ,
 ]
+let B_PARTIAL_CMP: u8 = 14
 let B_ABS: u8 = 15
 let B_COPYSIGN: u8 = 21
 ## The instructions of `abs` to `sqrt`, for `f32` and for `f64`.
@@ -342,4 +347,47 @@ pub fn builtin(
         em.comp(args[1], 0)?
         em.code.op(if single: op.F32_COPYSIGN else: op.F64_COPYSIGN)
         return em.store(i)
-    .Err("a builtin comparison")
+    if b != B_CMP && b != B_PARTIAL_CMP:
+        return .Err("another builtin call")
+    compare(em, i, args, b == B_PARTIAL_CMP, num(em, t).float)
+
+## `cmp` or `partial_cmp` of two numbers (`Em::ordering`): `>` less `<`,
+## plus one, as an `Ordering`, which `partial_cmp` wraps in `.Some`, or
+## `.None` for a NaN operand.
+fn compare(
+    em: &mut Em,
+    i: u32,
+    args: &List[u32],
+    partial: bool,
+    float: bool,
+) -> Result[void, string]:
+    if !partial && ordering.compare(em, i, args)?:
+        return .Ok(())
+    which := em.code.local(I32)
+    em.code.i32(1)
+    operate(em, i, tag.P_GT, args)?
+    em.code.op(op.I32_ADD)
+    operate(em, i, tag.P_LT, args)?
+    em.code.op(op.I32_SUB)
+    em.code.set(which)
+    if !partial:
+        em.code.get(which)
+        return em.store(i)
+    flat := place.flat_of(em, em.b.ty[usize(i)])?
+    some := making(&flat, 1)
+    none := making(&flat, 0)
+    let ordered: u32 = 0
+    if float:
+        ordered = em.code.local(I32)
+        operate(em, i, tag.P_EQ, &[args[0], args[0]])?
+        operate(em, i, tag.P_EQ, &[args[1], args[1]])?
+        em.code.op(op.I32_AND)
+        em.code.set(ordered)
+    from := From.Local(which)
+    for c in 0..flat.mem.leaves.len():
+        push_value(em, &flat, &some, c, &from)?
+        if float:
+            push_value(em, &flat, &none, c, &from)?
+            em.code.get(ordered)
+            em.code.op(op.SELECT)
+    em.store(i)
