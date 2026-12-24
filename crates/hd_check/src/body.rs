@@ -2254,7 +2254,14 @@ impl Ck<'_, '_> {
                 _ => true,
             };
             if !ok {
-                let msg = format!("literal {v} does not fit {}", p.name());
+                // A plain literal is the unsigned value written; only a
+                // negated one has a sign. `0xFFFF_FFFF_FFFF_FFFF` is
+                // 18446744073709551615, not the -1 its bits read as.
+                let msg = if negated {
+                    format!("literal {v} does not fit {}", p.name())
+                } else {
+                    format!("literal {bits} does not fit {}", p.name())
+                };
                 self.err(Code::IntegerLiteralRange, node, &msg);
             }
         }

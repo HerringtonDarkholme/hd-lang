@@ -1,0 +1,9 @@
+# @dump: diagnostics
+# A plain integer literal out of its type's range is shown as the
+# unsigned value written (types.literal.int-range); only a negated one
+# has a sign.
+fn f() -> void:
+    let a: u32 = 0xFFFF_FFFF_FFFF_FFFF
+    let b: i32 = 0x8000_0000
+    let c: i8 = -129
+    let d: u8 = 256
