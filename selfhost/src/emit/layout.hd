@@ -99,7 +99,7 @@ impl Leaf:
 ## scalar at `offset`, `bytes` wide, whose valid values are
 ## `start..=end`, wrapping at its width. `size` is the scalar's whole
 ## width, which a tag widened past four bytes keeps.
-@derive(Eq, Debug)
+@derive(Eq, Hash, Debug)
 pub struct Niche:
     pub offset: u32
     pub bytes: u8
@@ -151,7 +151,7 @@ impl Niche:
 
 ## A type's layout: its size and alignment, its values, its largest
 ## niche, and whether no value has the type.
-@derive(Eq, Debug)
+@derive(Eq, Hash, Debug)
 pub struct Mem:
     pub size: u32
     pub align: u32
@@ -245,7 +245,7 @@ pub struct Failed:
 
 ## How an enum's discriminant cell says its variant (rustc's
 ## `TagEncoding`).
-@derive(Eq, Debug)
+@derive(Eq, Hash, Debug)
 pub enum Enc:
     ## The cell is a tag holding the variant's index.
     Direct
@@ -255,26 +255,28 @@ pub enum Enc:
 
 ## An enum's discriminant cell: its leaf, the leaf's index among the
 ## enum's values, and how it says the variant.
-@derive(Eq, Debug)
+@derive(Eq, Hash, Debug)
 pub struct Discr:
     pub leaf: Leaf
     pub value: u32
     pub enc: Enc
 
 ## What says an enum value's variant (rustc's `Variants`).
-@derive(Eq, Debug)
+@derive(Eq, Hash, Debug)
 pub enum Disc:
     One(k: u32)
     Cell(d: Discr)
 
 ## An enum's layout: its values, what says the variant, and each
-## variant's payload fields' values and offsets.
-@derive(Eq, Debug)
+## variant's payload fields' values and offsets, and their leaves, as wide
+## as the payload's own where a shared value is wider.
+@derive(Eq, Hash, Debug)
 pub struct Flat:
     pub mem: Mem
     pub disc: Disc
     pub positions: List[List[List[u32]]]
     pub offsets: List[List[u32]]
+    pub leaves: List[List[List[Leaf]]]
 
 ## What says the variant of an enum being assembled.
 enum Say:
@@ -379,7 +381,7 @@ impl Env:
 pub struct Cx:
     pub pool: Pool
     env: Env
-    wasm64: bool
+    pub wasm64: bool
     mems: Map[u32, Mem?]
     layouts: Map[u32, Layout?]
     flats: Map[u32, Flat?]
@@ -411,7 +413,7 @@ enum Kind:
     Ref(target: u32, fat: bool, whole: bool)
 
 ## Which facts [`Cx.holds`] answers.
-let TRACKED: u8 = 0
+pub let TRACKED: u8 = 0
 let COUNTED: u8 = 1
 let LOCAL: u8 = 2
 let THIN: u8 = 3
@@ -1336,6 +1338,7 @@ fn assemble(
         _ := index.insert(values[k], u32(k))
     let mut positions: List[List[List[u32]]] = List::with_capacity(payloads.len())
     let mut offsets: List[List[u32]] = List::with_capacity(payloads.len())
+    let mut leaves: List[List[List[Leaf]]] = List::with_capacity(payloads.len())
     for p in payloads:
         let mut fields: List[List[u32]] = []
         for part in &p._1:
@@ -1345,6 +1348,7 @@ fn assemble(
             )
         positions.push(fields)
         offsets.push([for part in &p._1 => part.offset])
+        leaves.push([for part in &p._1 => p._0.leaves.slice(part.first, part.first + part.count)])
     disc := match &say:
         .One(k) => Disc.One(k)
         .Cell(leaf, enc) => Disc.Cell(Discr { leaf, value: *index.get(&leaf).unwrap(), enc })
@@ -1361,6 +1365,7 @@ fn assemble(
         disc,
         positions,
         offsets,
+        leaves,
     }
 
 ## The view text of type `t`'s layout: what `hd_layout::replay` prints for

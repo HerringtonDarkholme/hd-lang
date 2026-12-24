@@ -1,0 +1,129 @@
+## The code writer: one unit being made, its symbol table and the function
+## being written (`Func` and `Symbols` of `crates/hd_wasm/src/module.rs`).
+##
+## Cost: O(1) an instruction, plus one hash of a symbol per call.
+use pkg.emit.op
+use pkg.emit.op.{Op, plain, with}
+use pkg.emit.sym.{Global, Helper, Reason, Sym}
+use pkg.emit.unit.{Func, Ins, LOCAL, Site, Unit}
+
+## The Wasm value classes, as a leaf's `val` numbers them.
+pub let I32: u8 = 0
+pub let I64: u8 = 1
+pub let F32: u8 = 2
+pub let F64: u8 = 3
+pub let V128: u8 = 4
+
+## A block type's kinds (`op.hd`): none, or one result.
+let EMPTY: u64 = 0
+let RESULT: u64 = 1
+
+pub struct Code:
+    pub unit: Unit
+    name_at: Map[Sym, u32]
+    global_at: Map[Global, u32]
+    ## The function being written.
+    pub f: Func
+
+pub fn new_code(name: string, params: List[u8], results: List[u8], memory64: bool) -> Code:
+    Code {
+        unit: Unit {},
+        name_at: {},
+        global_at: {},
+        f: Func { name, params, results, memory64, reason: .Some(Reason.Conservative("entry")) },
+    }
+
+impl Code:
+    ## The unit, once its instance's function is written.
+    pub fn finish(self) -> Unit:
+        let mut unit = self.unit
+        unit.main = self.f
+        unit
+
+    ## The id of `s`, the next one of the unit's own on first use.
+    pub fn symbol(&mut self, s: Sym) -> u32:
+        match self.name_at.get(&s):
+            .Some(id) => *id
+            .None =>
+                id := LOCAL | u32(self.unit.names.len())
+                self.unit.names.push(s.clone())
+                self.name_at[s] = id
+                id
+
+    ## Pushes global `g`, the unit's own by its first use.
+    pub fn global_get(&mut self, g: Global) -> void:
+        id := match self.global_at.get(&g):
+            .Some(id) => *id
+            .None =>
+                id := LOCAL | u32(self.unit.globals.len())
+                self.unit.globals.push(g.clone())
+                self.global_at[g] = id
+                id
+        self.f.body.push(.GlobalGet(id))
+
+    ## A new local of class `v`.
+    pub fn local(&mut self, v: u8) -> u32:
+        self.f.locals.push(v)
+        u32(self.f.params.len() + self.f.locals.len() - 1)
+
+    pub fn op(&mut self, code: u8) -> void:
+        self.f.body.push(.Op(plain(code)))
+
+    pub fn op1(&mut self, code: u8, a: u32) -> void:
+        self.f.body.push(.Op(with(code, u64(a))))
+
+    pub fn get(&mut self, l: u32) -> void:
+        self.op1(op.LOCAL_GET, l)
+
+    pub fn set(&mut self, l: u32) -> void:
+        self.op1(op.LOCAL_SET, l)
+
+    ## An `i32` constant, by its bits.
+    pub fn i32(&mut self, bits: u32) -> void:
+        self.op1(op.I32_CONST, bits)
+
+    ## An `i64` constant, by its bits.
+    pub fn i64(&mut self, bits: u64) -> void:
+        self.f.body.push(.Op(with(op.I64_CONST, bits)))
+
+    ## An integer constant of the word `wide` names, by its low bits.
+    pub fn int(&mut self, wide: bool, bits: u64) -> void:
+        if wide:
+            self.i64(bits)
+        else:
+            self.i32(u32(bits & 0xFFFF_FFFF))
+
+    ## The constant of class `v` with bits `bits`: a float literal's are its
+    ## `f64`'s, whatever type it ends up with (`Em::scalar_ops`).
+    pub fn scalar(&mut self, v: u8, bits: u64) -> void:
+        if v == I32:
+            self.i32(u32(bits & 0xFFFF_FFFF))
+        else if v == I64:
+            self.i64(bits)
+        else if v == F32:
+            self.op1(op.F32_CONST, f32(f64::from_bits(bits)).to_bits())
+        else:
+            self.f.body.push(.Op(with(op.F64_CONST, bits)))
+
+    ## `code`, a block, loop or `if`, of no result.
+    pub fn block(&mut self, code: u8) -> void:
+        self.f.body.push(.Op(with(code, EMPTY)))
+
+    ## An `if` of one result of class `v`.
+    pub fn if_giving(&mut self, v: u8) -> void:
+        self.f.body.push(.Op(Op { code: op.IF, a: RESULT, b: u64(v), simd: 0 }))
+
+    pub fn call(&mut self, s: Sym) -> void:
+        id := self.symbol(s)
+        self.f.body.push(.Call(id, Site { at: self.f.at, tail: false }))
+
+    ## Panics with `message`: the helper never returns.
+    pub fn panic(&mut self, message: string) -> void:
+        self.call(.Helper(Helper.Panic(message)))
+        self.op(op.UNREACHABLE)
+
+    ## Panics with `message` when the condition on the stack holds.
+    pub fn trap_if(&mut self, message: string) -> void:
+        self.block(op.IF)
+        self.panic(message)
+        self.op(op.END)

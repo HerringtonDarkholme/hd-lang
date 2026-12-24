@@ -41,6 +41,7 @@ mod module;
 mod op;
 mod opt;
 mod origins;
+pub mod ported;
 mod rt;
 mod scan;
 mod static_data;
@@ -391,6 +392,9 @@ pub struct Input<'a> {
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
+    /// The ported emitter that makes this link's units, where the build
+    /// selects one ([`ported`], #3384).
+    pub ported: Option<&'a dyn ported::Emitter>,
 }
 
 /// The store of emitted units (#2423): what one instance's emission made,
@@ -1016,6 +1020,8 @@ fn link_hooked(
         ready_slots: input.ready_slots,
         // The store's body hashes are of the bodies before the hook.
         units: None,
+        // Nor does the ported emitter see the hook's bodies.
+        ported: None,
     };
     link_prepared(&test_input, track_origins, session, previous)
 }
@@ -1127,13 +1133,46 @@ fn link_prepared(
         })
         .collect();
     drop(cells);
+    // A ported emitter answers for the whole link at once, for a plain
+    // program only: a session's units name an earlier module's, and a
+    // mapped build's hold source anchors.
+    let ported = input
+        .ported
+        .filter(|_| session.is_none() && previous.is_none() && !track_origins);
+    let request = ported
+        .filter(|p| p.emits() || p.records())
+        .map(|_| ported::Link::new(input, &m, &groups));
+    if let (Some(ported), Some(request)) = (ported.filter(|p| p.emits()), &request) {
+        let answers = ported.emit(request)?;
+        for (unit, answer) in units.iter_mut().zip(answers) {
+            let Some((bytes, tys)) = answer else { continue };
+            let Some(mut made) = module::wire::decode(&bytes, &tys) else {
+                return Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "the ported `emit` stage gave a unit of another form",
+                ));
+            };
+            let init = facts
+                .init_insts
+                .contains(&input.collected.table.key[unit.0.idx()]);
+            if !input.optimized() && !init {
+                made.share_locals();
+            }
+            unit.2 = Some(made);
+        }
+    }
+    let recording = ported.is_some_and(ported::Emitter::records);
     let keys = bases.map(|bases| units::Keys::new(bases, &facts, targets.as_deref()));
     // The link's init constants fold rewrites an init's locals first
     // (`opt::constants`), so an init's unit leaves them to the link.
     let inits: hd_base::HashSet<_> = facts.init_insts.iter().copied().collect();
     hd_sched::par_each_mut(&mut units, |_, (id, cell, out, reused, emission)| {
+        if out.is_some() {
+            return;
+        }
         let mut cell = cell.take().map(|cell| (*id, cell));
-        let share = !inits.contains(&input.collected.table.key[id.idx()]);
+        // A recording holds each unit as its emitter made it.
+        let share = !recording && !inits.contains(&input.collected.table.key[id.idx()]);
         // Each unit emits under the link's closed-world mutation targets,
         // which the link's key holds, on whichever thread runs it: a pool
         // thread has its own, so the bytes do not depend on the thread
@@ -1193,6 +1232,13 @@ fn link_prepared(
         *out = Some(emitted);
     });
     drop(facts);
+    if let (Some(ported), Some(request)) = (ported.filter(|_| recording), &request) {
+        let made: Vec<_> = units
+            .iter()
+            .map(|u| u.2.as_ref().and_then(module::wire::encode))
+            .collect();
+        ported.record(request, &made);
+    }
     if let Some(keys) = &keys {
         let reused = units.iter().filter(|u| u.3).count();
         let emitted = units.len() - reused;

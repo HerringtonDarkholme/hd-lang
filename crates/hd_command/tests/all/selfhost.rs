@@ -160,6 +160,45 @@ fn a_program_checks_through_the_ported_lexer_as_through_the_rust_one() {
     assert_eq!(counter(&report, "stage_copies"), calls * 14, "{report}");
 }
 
+/// The real emit stage: the linker takes the units the port emits, makes
+/// the ones it refuses with the Rust emitter, and the program runs as it
+/// does on the Rust stages, in a dev and a release build.
+#[test]
+fn a_program_runs_on_the_units_the_ported_emitter_makes() {
+    let dir = empty_package("emit");
+    std::fs::write(
+        dir.join("src/main.hd"),
+        include_str!("programs/selfhost/ported_units.hd"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"units\"\n\n[capabilities]\nConsole = true\n",
+    )
+    .unwrap();
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    for profile in [&["run"][..], &["run", "--release"][..]] {
+        let work = dir.join("work.json");
+        let cache = dir.join("cache");
+        crate::own_objects(&cache);
+        let ported = crate::hd_cmd(&dir, &cache)
+            .env("HD_SELFHOST", "emit")
+            .env("HD_SELFHOST_PATH", &package)
+            .env("HD_WORK", &work)
+            .env("HD_JOBS", "1")
+            .args(profile)
+            .output()
+            .unwrap();
+        assert!(ported.status.success(), "{ported:?}");
+        assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
+        let report = std::fs::read_to_string(&work).unwrap();
+        // One call for the whole link: its request in, its answer out.
+        assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
+        assert_eq!(counter(&report, "stage_copies"), 2, "{report}");
+        assert!(counter(&report, "stage_units") > 0, "{report}");
+    }
+}
+
 #[test]
 fn an_unknown_stage_name_is_refused() {
     let dir = empty_package("unknown");
@@ -171,7 +210,7 @@ fn an_unknown_stage_name_is_refused() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `resolve`, which is no ported stage; the stages are: syntax"
+            "HD_SELFHOST names `resolve`, which is no ported stage; the stages are: syntax, emit"
         ),
         "{out:?}"
     );

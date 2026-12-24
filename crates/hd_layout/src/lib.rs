@@ -31,6 +31,7 @@
 pub mod facts;
 pub mod layouts;
 pub mod replay;
+pub mod rows;
 pub mod shims;
 pub mod simd_legalize;
 pub mod work;

@@ -1,0 +1,693 @@
+## The Wasm instructions an emitted function holds, numbered as the
+## `ops!` listing of `crates/hd_wasm/src/op.rs` numbers them: a stored unit
+## holds these numbers. Generated from that listing, in its order.
+use pkg.emit.codec.{Coded, In, Out}
+
+pub let ATOMIC_FENCE: u8 = 0
+pub let BLOCK: u8 = 1
+pub let BR: u8 = 2
+pub let BR_IF: u8 = 3
+pub let BR_TABLE: u8 = 4
+pub let DROP: u8 = 5
+pub let ELSE: u8 = 6
+pub let END: u8 = 7
+pub let F32_ABS: u8 = 8
+pub let F32_ADD: u8 = 9
+pub let F32_CEIL: u8 = 10
+pub let F32_COPYSIGN: u8 = 11
+pub let F32_CONST: u8 = 12
+pub let F32_CONVERT_I32_S: u8 = 13
+pub let F32_CONVERT_I32_U: u8 = 14
+pub let F32_CONVERT_I64_S: u8 = 15
+pub let F32_CONVERT_I64_U: u8 = 16
+pub let F32_DEMOTE_F64: u8 = 17
+pub let F32_DIV: u8 = 18
+pub let F32_EQ: u8 = 19
+pub let F32_FLOOR: u8 = 20
+pub let F32_GE: u8 = 21
+pub let F32_GT: u8 = 22
+pub let F32_LE: u8 = 23
+pub let F32_LOAD: u8 = 24
+pub let F32_LT: u8 = 25
+pub let F32_MUL: u8 = 26
+pub let F32_NE: u8 = 27
+pub let F32_NEAREST: u8 = 28
+pub let F32_NEG: u8 = 29
+pub let F32_REINTERPRET_I32: u8 = 30
+pub let F32_SQRT: u8 = 31
+pub let F32_STORE: u8 = 32
+pub let F32_SUB: u8 = 33
+pub let F32_TRUNC: u8 = 34
+pub let F64_ABS: u8 = 35
+pub let F64_ADD: u8 = 36
+pub let F64_CEIL: u8 = 37
+pub let F64_COPYSIGN: u8 = 38
+pub let F64_CONST: u8 = 39
+pub let F64_CONVERT_I32_S: u8 = 40
+pub let F64_CONVERT_I32_U: u8 = 41
+pub let F64_CONVERT_I64_S: u8 = 42
+pub let F64_CONVERT_I64_U: u8 = 43
+pub let F64_DIV: u8 = 44
+pub let F64_EQ: u8 = 45
+pub let F64_FLOOR: u8 = 46
+pub let F64_GE: u8 = 47
+pub let F64_GT: u8 = 48
+pub let F64_LE: u8 = 49
+pub let F64_LOAD: u8 = 50
+pub let F64_LT: u8 = 51
+pub let F64_MUL: u8 = 52
+pub let F64_NE: u8 = 53
+pub let F64_NEAREST: u8 = 54
+pub let F64_NEG: u8 = 55
+pub let F64_PROMOTE_F32: u8 = 56
+pub let F64_REINTERPRET_I64: u8 = 57
+pub let F64_SQRT: u8 = 58
+pub let F64_STORE: u8 = 59
+pub let F64_SUB: u8 = 60
+pub let F64_TRUNC: u8 = 61
+pub let I32_ADD: u8 = 62
+pub let I32_AND: u8 = 63
+pub let I32_CLZ: u8 = 64
+pub let I32_CONST: u8 = 65
+pub let I32_CTZ: u8 = 66
+pub let I32_DIV_S: u8 = 67
+pub let I32_DIV_U: u8 = 68
+pub let I32_EQ: u8 = 69
+pub let I32_EQZ: u8 = 70
+pub let I32_EXTEND16_S: u8 = 71
+pub let I32_EXTEND8_S: u8 = 72
+pub let I32_GE_S: u8 = 73
+pub let I32_GE_U: u8 = 74
+pub let I32_GT_S: u8 = 75
+pub let I32_GT_U: u8 = 76
+pub let I32_LE_S: u8 = 77
+pub let I32_LE_U: u8 = 78
+pub let I32_ATOMIC_LOAD: u8 = 79
+pub let I32_ATOMIC_RMW_ADD: u8 = 80
+pub let I32_ATOMIC_RMW_CMPXCHG: u8 = 81
+pub let I32_ATOMIC_RMW_SUB: u8 = 82
+pub let I32_ATOMIC_STORE: u8 = 83
+pub let I32_ATOMIC_RMW_AND: u8 = 84
+pub let I32_ATOMIC_RMW_OR: u8 = 85
+pub let I32_ATOMIC_RMW_XCHG: u8 = 86
+pub let I32_ATOMIC_RMW_XOR: u8 = 87
+pub let I64_ATOMIC_LOAD: u8 = 88
+pub let I64_ATOMIC_RMW_ADD: u8 = 89
+pub let I64_ATOMIC_RMW_AND: u8 = 90
+pub let I64_ATOMIC_RMW_CMPXCHG: u8 = 91
+pub let I64_ATOMIC_RMW_OR: u8 = 92
+pub let I64_ATOMIC_RMW_SUB: u8 = 93
+pub let I64_ATOMIC_RMW_XCHG: u8 = 94
+pub let I64_ATOMIC_RMW_XOR: u8 = 95
+pub let I64_ATOMIC_STORE: u8 = 96
+pub let I32_LOAD: u8 = 97
+pub let I32_LOAD16_S: u8 = 98
+pub let I32_LOAD16_U: u8 = 99
+pub let I32_LOAD8_S: u8 = 100
+pub let I32_LOAD8_U: u8 = 101
+pub let I32_LT_S: u8 = 102
+pub let I32_LT_U: u8 = 103
+pub let I32_MUL: u8 = 104
+pub let I32_NE: u8 = 105
+pub let I32_OR: u8 = 106
+pub let I32_POPCNT: u8 = 107
+pub let I32_REINTERPRET_F32: u8 = 108
+pub let I32_REM_S: u8 = 109
+pub let I32_REM_U: u8 = 110
+pub let I32_SHL: u8 = 111
+pub let I32_SHR_S: u8 = 112
+pub let I32_SHR_U: u8 = 113
+pub let I32_STORE: u8 = 114
+pub let I32_STORE16: u8 = 115
+pub let I32_STORE8: u8 = 116
+pub let I32_SUB: u8 = 117
+pub let I32_TRUNC_SAT_F32_S: u8 = 118
+pub let I32_TRUNC_SAT_F32_U: u8 = 119
+pub let I32_TRUNC_SAT_F64_S: u8 = 120
+pub let I32_TRUNC_SAT_F64_U: u8 = 121
+pub let I32_WRAP_I64: u8 = 122
+pub let I32_XOR: u8 = 123
+pub let I64_ADD: u8 = 124
+pub let I64_AND: u8 = 125
+pub let I64_CLZ: u8 = 126
+pub let I64_CONST: u8 = 127
+pub let I64_CTZ: u8 = 128
+pub let I64_DIV_S: u8 = 129
+pub let I64_DIV_U: u8 = 130
+pub let I64_EQ: u8 = 131
+pub let I64_EQZ: u8 = 132
+pub let I64_EXTEND_I32_S: u8 = 133
+pub let I64_EXTEND_I32_U: u8 = 134
+pub let I64_GE_S: u8 = 135
+pub let I64_GE_U: u8 = 136
+pub let I64_GT_S: u8 = 137
+pub let I64_GT_U: u8 = 138
+pub let I64_LE_S: u8 = 139
+pub let I64_LE_U: u8 = 140
+pub let I64_LOAD: u8 = 141
+pub let I64_LT_S: u8 = 142
+pub let I64_LT_U: u8 = 143
+pub let I64_MUL: u8 = 144
+pub let I64_NE: u8 = 145
+pub let I64_OR: u8 = 146
+pub let I64_POPCNT: u8 = 147
+pub let I64_REINTERPRET_F64: u8 = 148
+pub let I64_REM_S: u8 = 149
+pub let I64_REM_U: u8 = 150
+pub let I64_SHL: u8 = 151
+pub let I64_SHR_S: u8 = 152
+pub let I64_SHR_U: u8 = 153
+pub let I64_STORE: u8 = 154
+pub let I64_SUB: u8 = 155
+pub let I64_TRUNC_SAT_F32_S: u8 = 156
+pub let I64_TRUNC_SAT_F32_U: u8 = 157
+pub let I64_TRUNC_SAT_F64_S: u8 = 158
+pub let I64_TRUNC_SAT_F64_U: u8 = 159
+pub let I64_XOR: u8 = 160
+pub let IF: u8 = 161
+pub let LOCAL_GET: u8 = 162
+pub let LOCAL_SET: u8 = 163
+pub let LOCAL_TEE: u8 = 164
+pub let LOOP: u8 = 165
+pub let MEMORY_COPY: u8 = 166
+pub let MEMORY_FILL: u8 = 167
+pub let MEMORY_GROW: u8 = 168
+pub let MEMORY_ATOMIC_NOTIFY: u8 = 169
+pub let MEMORY_ATOMIC_WAIT32: u8 = 170
+pub let MEMORY_SIZE: u8 = 171
+pub let RETURN: u8 = 172
+pub let SELECT: u8 = 173
+pub let UNREACHABLE: u8 = 174
+pub let SIMD: u8 = 175
+pub let SIMD_MEM: u8 = 176
+pub let V128_CONST: u8 = 177
+pub let I8X16_SHUFFLE: u8 = 178
+pub let I32_ROTL: u8 = 179
+pub let I32_ROTR: u8 = 180
+pub let I64_ROTL: u8 = 181
+pub let I64_ROTR: u8 = 182
+pub let I64_MUL_WIDE_U: u8 = 183
+
+## Each instruction's name by number.
+pub let OP_NAMES: List[string] = [
+    "AtomicFence",
+    "Block",
+    "Br",
+    "BrIf",
+    "BrTable",
+    "Drop",
+    "Else",
+    "End",
+    "F32Abs",
+    "F32Add",
+    "F32Ceil",
+    "F32Copysign",
+    "F32Const",
+    "F32ConvertI32S",
+    "F32ConvertI32U",
+    "F32ConvertI64S",
+    "F32ConvertI64U",
+    "F32DemoteF64",
+    "F32Div",
+    "F32Eq",
+    "F32Floor",
+    "F32Ge",
+    "F32Gt",
+    "F32Le",
+    "F32Load",
+    "F32Lt",
+    "F32Mul",
+    "F32Ne",
+    "F32Nearest",
+    "F32Neg",
+    "F32ReinterpretI32",
+    "F32Sqrt",
+    "F32Store",
+    "F32Sub",
+    "F32Trunc",
+    "F64Abs",
+    "F64Add",
+    "F64Ceil",
+    "F64Copysign",
+    "F64Const",
+    "F64ConvertI32S",
+    "F64ConvertI32U",
+    "F64ConvertI64S",
+    "F64ConvertI64U",
+    "F64Div",
+    "F64Eq",
+    "F64Floor",
+    "F64Ge",
+    "F64Gt",
+    "F64Le",
+    "F64Load",
+    "F64Lt",
+    "F64Mul",
+    "F64Ne",
+    "F64Nearest",
+    "F64Neg",
+    "F64PromoteF32",
+    "F64ReinterpretI64",
+    "F64Sqrt",
+    "F64Store",
+    "F64Sub",
+    "F64Trunc",
+    "I32Add",
+    "I32And",
+    "I32Clz",
+    "I32Const",
+    "I32Ctz",
+    "I32DivS",
+    "I32DivU",
+    "I32Eq",
+    "I32Eqz",
+    "I32Extend16S",
+    "I32Extend8S",
+    "I32GeS",
+    "I32GeU",
+    "I32GtS",
+    "I32GtU",
+    "I32LeS",
+    "I32LeU",
+    "I32AtomicLoad",
+    "I32AtomicRmwAdd",
+    "I32AtomicRmwCmpxchg",
+    "I32AtomicRmwSub",
+    "I32AtomicStore",
+    "I32AtomicRmwAnd",
+    "I32AtomicRmwOr",
+    "I32AtomicRmwXchg",
+    "I32AtomicRmwXor",
+    "I64AtomicLoad",
+    "I64AtomicRmwAdd",
+    "I64AtomicRmwAnd",
+    "I64AtomicRmwCmpxchg",
+    "I64AtomicRmwOr",
+    "I64AtomicRmwSub",
+    "I64AtomicRmwXchg",
+    "I64AtomicRmwXor",
+    "I64AtomicStore",
+    "I32Load",
+    "I32Load16S",
+    "I32Load16U",
+    "I32Load8S",
+    "I32Load8U",
+    "I32LtS",
+    "I32LtU",
+    "I32Mul",
+    "I32Ne",
+    "I32Or",
+    "I32Popcnt",
+    "I32ReinterpretF32",
+    "I32RemS",
+    "I32RemU",
+    "I32Shl",
+    "I32ShrS",
+    "I32ShrU",
+    "I32Store",
+    "I32Store16",
+    "I32Store8",
+    "I32Sub",
+    "I32TruncSatF32S",
+    "I32TruncSatF32U",
+    "I32TruncSatF64S",
+    "I32TruncSatF64U",
+    "I32WrapI64",
+    "I32Xor",
+    "I64Add",
+    "I64And",
+    "I64Clz",
+    "I64Const",
+    "I64Ctz",
+    "I64DivS",
+    "I64DivU",
+    "I64Eq",
+    "I64Eqz",
+    "I64ExtendI32S",
+    "I64ExtendI32U",
+    "I64GeS",
+    "I64GeU",
+    "I64GtS",
+    "I64GtU",
+    "I64LeS",
+    "I64LeU",
+    "I64Load",
+    "I64LtS",
+    "I64LtU",
+    "I64Mul",
+    "I64Ne",
+    "I64Or",
+    "I64Popcnt",
+    "I64ReinterpretF64",
+    "I64RemS",
+    "I64RemU",
+    "I64Shl",
+    "I64ShrS",
+    "I64ShrU",
+    "I64Store",
+    "I64Sub",
+    "I64TruncSatF32S",
+    "I64TruncSatF32U",
+    "I64TruncSatF64S",
+    "I64TruncSatF64U",
+    "I64Xor",
+    "If",
+    "LocalGet",
+    "LocalSet",
+    "LocalTee",
+    "Loop",
+    "MemoryCopy",
+    "MemoryFill",
+    "MemoryGrow",
+    "MemoryAtomicNotify",
+    "MemoryAtomicWait32",
+    "MemorySize",
+    "Return",
+    "Select",
+    "Unreachable",
+    "Simd",
+    "SimdMem",
+    "V128Const",
+    "I8x16Shuffle",
+    "I32Rotl",
+    "I32Rotr",
+    "I64Rotl",
+    "I64Rotr",
+    "I64MulWideU",
+]
+
+## What an instruction's operands are: nothing, a block type, one `u32`,
+## one 64-bit word, two `u32`, a memory argument, a SIMD opcode and a memory
+## argument, or two 64-bit words.
+let NO: u8 = 0
+let BT: u8 = 1
+let N32: u8 = 2
+let N64: u8 = 3
+let TWO: u8 = 4
+let MEM: u8 = 5
+let CODE_MEM: u8 = 6
+let WIDE: u8 = 7
+
+let SHAPES: List[u8] = [
+    NO,
+    BT,
+    N32,
+    N32,
+    TWO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    N32,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    N64,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    N32,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    MEM,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    N64,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    MEM,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+    BT,
+    N32,
+    N32,
+    N32,
+    BT,
+    TWO,
+    N32,
+    N32,
+    MEM,
+    MEM,
+    N32,
+    NO,
+    NO,
+    NO,
+    TWO,
+    CODE_MEM,
+    WIDE,
+    WIDE,
+    NO,
+    NO,
+    NO,
+    NO,
+    NO,
+]
+
+## The block types: no result, one value class, or a function type.
+pub let BLOCK_EMPTY: u64 = 0
+pub let BLOCK_RESULT: u64 = 1
+pub let BLOCK_FUNCTION: u64 = 2
+
+## One instruction: its number and its operands, by its shape. `a` holds
+## the first operand and `b` the second; a block type is its kind in `a` and
+## its value class or function type in `b`; a memory argument is its offset
+## in `a`, its alignment's exponent in the low half of `b` and its memory
+## in the high half, and `code` is a SIMD memory instruction's opcode.
+@derive(Eq, Hash)
+pub struct Op:
+    pub code: u8
+    pub a: u64
+    pub b: u64
+    pub simd: u32
+
+## An instruction with no operand.
+pub fn plain(code: u8) -> Op:
+    Op { code, a: 0, b: 0, simd: 0 }
+
+## An instruction with one operand word.
+pub fn with(code: u8, a: u64) -> Op:
+    Op { code, a, b: 0, simd: 0 }
+
+## A load or a store at `offset`, aligned to `1 << align`, of `memory`.
+pub fn mem(code: u8, offset: u64, align: u32, memory: u32) -> Op:
+    Op { code, a: offset, b: u64(memory) << 32 | u64(align), simd: 0 }
+
+impl Coded for Op:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.u8(self.code)
+        shape := SHAPES[usize(self.code)]
+        if shape == BT:
+            o.w.u8(u8(self.a))
+            if self.a == BLOCK_RESULT:
+                o.w.u8(u8(self.b))
+            else if self.a == BLOCK_FUNCTION:
+                o.w.u32(u32(self.b))
+        else if shape == N32:
+            o.w.u32(u32(self.a))
+        else if shape == N64:
+            o.w.u64(self.a)
+        else if shape == TWO:
+            o.w.u32(u32(self.a))
+            o.w.u32(u32(self.b))
+        else if shape == MEM:
+            self.put_mem(o)
+        else if shape == CODE_MEM:
+            o.w.u32(self.simd)
+            self.put_mem(o)
+        else if shape == WIDE:
+            o.w.u64(self.a)
+            o.w.u64(self.b)
+
+    fn get(i: &mut In) -> Op?:
+        code := i.r.u8()
+        shape := SHAPES.get(usize(code))?
+        let mut op = plain(code)
+        if shape == BT:
+            op.a = u64(i.r.u8())
+            if op.a == BLOCK_RESULT:
+                op.b = u64(i.r.u8())
+            else if op.a == BLOCK_FUNCTION:
+                op.b = u64(i.r.u32())
+            else if op.a != BLOCK_EMPTY:
+                return .None
+        else if shape == N32:
+            op.a = u64(i.r.u32())
+        else if shape == N64:
+            op.a = i.r.u64()
+        else if shape == TWO:
+            op.a = u64(i.r.u32())
+            op.b = u64(i.r.u32())
+        else if shape == MEM:
+            op.get_mem(i)
+        else if shape == CODE_MEM:
+            op.simd = i.r.u32()
+            op.get_mem(i)
+        else if shape == WIDE:
+            op.a = i.r.u64()
+            op.b = i.r.u64()
+        .Some(op)
+
+impl Op:
+    fn put_mem(&self, o: &mut Out) -> void:
+        o.w.u64(self.a)
+        o.w.u64(self.b)
+
+    fn get_mem(&mut self, i: &mut In) -> void:
+        self.a = i.r.u64()
+        self.b = i.r.u64()
+
+    ## The instruction as a listing prints it.
+    pub fn text(&self) -> string:
+        name := OP_NAMES[usize(self.code)]
+        shape := SHAPES[usize(self.code)]
+        if shape == NO:
+            name
+        else if shape == BT:
+            if self.a == BLOCK_EMPTY:
+                name
+            else if self.a == BLOCK_RESULT:
+                "$name result ${self.b}"
+            else:
+                "$name type ${self.b}"
+        else if shape == TWO:
+            "$name ${self.a} ${self.b}"
+        else if shape == MEM:
+            "$name ${self.a} ${self.b & 0xFFFFFFFF} ${self.b >> 32}"
+        else if shape == CODE_MEM:
+            "$name ${self.simd} ${self.a} ${self.b & 0xFFFFFFFF} ${self.b >> 32}"
+        else if shape == WIDE:
+            "$name ${self.a} ${self.b}"
+        else:
+            "$name ${self.a}"

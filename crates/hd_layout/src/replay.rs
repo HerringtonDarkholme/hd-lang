@@ -76,39 +76,10 @@ mod recorder {
 
     use hd_types::{InternPool, Ty};
 
+    use crate::rows::Row;
     use crate::{Disc, Enc, Leaf, Mem, Niche, Val};
 
     pub(crate) use on::record;
-
-    /// What the program answered about one type ([`Link`]): the layout's
-    /// inputs.
-    #[derive(Clone, Debug)]
-    pub struct Row {
-        pub ty: Ty,
-        pub strip: Ty,
-        /// [`flags`] bits.
-        pub flags: u8,
-        pub variants: Vec<Vec<Ty>>,
-        pub fields: Vec<Ty>,
-    }
-
-    /// The bits of [`Row::flags`].
-    pub mod flags {
-        /// A declared type whose std kind is `Suspend`.
-        pub const SUSPEND: u8 = 1;
-        /// A `std.simd` `Simd`.
-        pub const SIMD: u8 = 2;
-        /// A `std.simd` `Mask`.
-        pub const MASK: u8 = 4;
-        /// A declared type that implements `std.rt.Drop`.
-        pub const DROP: u8 = 8;
-        /// The A1 class reference (`hd_mono::is_class_ref`).
-        pub const CLASS_REF: u8 = 16;
-        /// An enum or a sum: [`super::Row::variants`] holds its payloads.
-        pub const ENUM: u8 = 32;
-        /// Reached only as a reference's target: its strip is its one answer.
-        pub const SHALLOW: u8 = 64;
-    }
 
     /// One link's recording: its target, the inputs of every type it holds,
     /// and the view text of each type it laid out.
@@ -128,31 +99,10 @@ mod recorder {
         #[must_use]
         pub fn encode(&self, mut tw: hd_types::wire::TableWriter<'_>) -> Option<Vec<u8>> {
             let mut body = hd_base::wire::Writer::default();
-            let ty =
-                |tw: &mut hd_types::wire::TableWriter<'_>, w: &mut hd_base::wire::Writer, t| {
-                    w.u32(tw.ty(t).ok()?);
-                    Some(())
-                };
-            body.len_of(&self.rows);
-            for r in &self.rows {
-                ty(&mut tw, &mut body, r.ty)?;
-                ty(&mut tw, &mut body, r.strip)?;
-                body.u8(r.flags);
-                body.len_of(&r.variants);
-                for v in &r.variants {
-                    body.len_of(v);
-                    for &f in v {
-                        ty(&mut tw, &mut body, f)?;
-                    }
-                }
-                body.len_of(&r.fields);
-                for &f in &r.fields {
-                    ty(&mut tw, &mut body, f)?;
-                }
-            }
+            crate::rows::write(&self.rows, &mut body, &mut |t| tw.ty(t).ok())?;
             body.len_of(&self.laid);
             for (t, shown, text) in &self.laid {
-                ty(&mut tw, &mut body, *t)?;
+                body.u32(tw.ty(*t).ok()?);
                 body.u8(*shown);
                 body.str(text);
             }
@@ -199,7 +149,7 @@ mod recorder {
 
     /// Reads past the type tables of `hd_types::wire` without interning
     /// them: paths, symbols and rows.
-    fn skip_tables(r: &mut hd_base::wire::Reader<'_>) -> Option<()> {
+    pub fn skip_tables(r: &mut hd_base::wire::Reader<'_>) -> Option<()> {
         for _ in 0..r.count() {
             r.u32();
             r.u8();
@@ -389,10 +339,9 @@ mod recorder {
 
         use hd_base::SliceSort as _;
         use hd_mono::ProgramEnv;
-        use hd_mono::layout::StdKind;
-        use hd_types::{AdtId, InternPool, Ty, TyData};
+        use hd_types::{InternPool, Ty};
 
-        use super::{Link, Row, flags};
+        use super::Link;
 
         pub(crate) static ON: AtomicBool = AtomicBool::new(false);
         pub(crate) static PENDING: Mutex<Vec<Link>> = Mutex::new(Vec::new());
@@ -438,88 +387,11 @@ mod recorder {
             })
         }
 
-        /// One type's answers, and the types they name that the layout reads
-        /// next: what it holds by value, and a reference's target, which it
-        /// only strips (`shallow`).
-        fn row(
-            pool: &InternPool,
-            env: &dyn ProgramEnv,
-            t: Ty,
-            shallow: bool,
-        ) -> (Row, Vec<(Ty, bool)>) {
-            let strip = crate::strip_newtype(pool, env, t);
-            let mut next = vec![(strip, shallow)];
-            let mut row = Row {
-                ty: t,
-                strip,
-                flags: if shallow { flags::SHALLOW } else { 0 },
-                variants: Vec::new(),
-                fields: Vec::new(),
-            };
-            if hd_mono::is_class_ref(pool, t) {
-                row.flags |= flags::CLASS_REF;
-            }
-            if shallow {
-                return (row, next);
-            }
-            // A reference's target is only stripped; a primitive, function,
-            // trait value or parameter asks the program nothing more.
-            if let TyData::Ref { inner, .. } = pool.get(t) {
-                next.push((inner, true));
-            }
-            if let TyData::Adt(id, args) = pool.get(t) {
-                if let AdtId::Declared(def) = id {
-                    if env.std_kind(def) == StdKind::Suspend {
-                        row.flags |= flags::SUSPEND;
-                    }
-                    match env.vector(def) {
-                        Some(hd_mono::layout::Vector::Simd) => row.flags |= flags::SIMD,
-                        Some(hd_mono::layout::Vector::Mask) => row.flags |= flags::MASK,
-                        None => {}
-                    }
-                    if env.has_drop(def) {
-                        row.flags |= flags::DROP;
-                    }
-                }
-                // A std kind's or a vector's parts are not laid out.
-                let plain = id
-                    .get()
-                    .is_none_or(|d| env.std_kind(d) == StdKind::Other && env.vector(d).is_none());
-                if plain {
-                    if let Some(vs) = hd_mono::layout::enum_variants(pool, env, id, args) {
-                        row.flags |= flags::ENUM;
-                        row.variants = vs;
-                    } else {
-                        row.fields = hd_mono::layout::product_fields(pool, env, id, args);
-                    }
-                }
-                next.extend(row.variants.iter().flatten().map(|&f| (f, false)));
-                next.extend(row.fields.iter().map(|&f| (f, false)));
-            }
-            (row, next)
-        }
-
         /// Records the link in place on this thread ([`super::link_done`]).
         /// Cost: one row per type the link holds, each type's answers once.
         pub(crate) fn record(pool: &InternPool, env: &dyn ProgramEnv) {
             let laid = laid();
-            let mut rows = Vec::new();
-            // A type is visited deep once; shallow once at most before that.
-            let mut seen: hd_base::HashMap<Ty, bool> = hd_base::HashMap::default();
-            let mut work: Vec<(Ty, bool)> = laid.iter().rev().map(|&(t, _)| (t, false)).collect();
-            while let Some((t, shallow)) = work.pop() {
-                // Seen deep, or seen shallow and asked shallow again.
-                if seen
-                    .get(&t)
-                    .is_some_and(|&was_shallow| !was_shallow || shallow)
-                {
-                    continue;
-                }
-                seen.insert(t, shallow);
-                let (r, next) = row(pool, env, t, shallow);
-                rows.push(r);
-                work.extend(next.into_iter().rev());
-            }
+            let rows = crate::rows::rows(pool, env, laid.iter().map(|&(t, _)| t));
             let laid = laid
                 .into_iter()
                 .map(|(t, shown)| (t, shown, super::text(pool, env, t, shown)))

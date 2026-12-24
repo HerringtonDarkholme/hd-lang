@@ -2966,3 +2966,33 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
   one inline count per bit of each unrolled mask, one `ctz` loop when
   some mask is walked, and the inline free when some mask is unrolled.
   The link adds two passes over the reached bodies.
+
+### 23.44 Ported Units
+
+`HD_SELFHOST=emit` has the hd port of the emitter
+(`selfhost/src/emit`, #3384) make a link's units. `link_prepared` asks it
+once, with one request for the whole link, and gets one answer, each
+through the stage frame of `crates/hd_syntax/DESIGN.md` §4.7, so a link
+makes two copies and no host call per function.
+
+- **The request** (`ported::Link`) holds what emission reads outside its
+  bodies: the options, each type's answers (`hd_layout::rows`), the
+  bodies in their wire form, their ownership boundaries, the callees and
+  each instance's call targets. Types and declarations are named by
+  position in one table each. It is linear in the bodies and the calls.
+- **The answer** is a unit in its stored form (§23.41) per instance, or
+  why the port refuses it. The Rust emitter makes a refused one, so both
+  kinds merge in one module. `HD_WORK` counts them as `stage_units` and
+  `stage_declined`, and `HD_TRACE` names the most common reasons.
+- **What stays in Rust**: sharing a dev unit's locals
+  (`Emitted::share_locals`), the merge and every pass after it.
+
+It serves plain programs only. A session's units name an earlier module's
+functions, and a mapped build's hold source anchors.
+
+The self-host harness records the request and the Rust units of the same
+link, before their locals are shared, and compares stored bytes. This is
+rustc's split between code generation units and its linker, with hd's
+stored unit as the object file. rustc's units go through an object format
+that a linker resolves; hd's name their own tables and the merge renumbers
+them.

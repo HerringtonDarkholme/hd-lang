@@ -20,6 +20,12 @@ module = "bin.resolve"
 name = "syntax-stage"
 module = "bin.syntax_stage"
 
+# The emit stage `hd` runs before its Rust emitter when `HD_SELFHOST=emit`
+# names it (#3384), through the same trait.
+[[executable]]
+name = "emit-stage"
+module = "bin.emit_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

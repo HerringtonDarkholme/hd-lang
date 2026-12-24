@@ -2171,6 +2171,22 @@ pub(crate) struct Emitted<E> {
 }
 
 impl<E> Emitted<E> {
+    /// Shares the locals of each function direct calls reach
+    /// ([`Module::emit_unit`]).
+    pub(crate) fn share_locals(&mut self) {
+        let mut worker = false;
+        for (id, g) in &mut self.unit.defines {
+            if let Sym::Part(_, part) = &*self.symbols.get(*id) {
+                worker |= *part == Part::Indirect;
+                crate::opt::coalesce(g);
+                g.coalesced = true;
+            }
+        }
+        if let Some(g) = self.f.as_mut().ok().filter(|_| !worker) {
+            crate::opt::coalesce(g);
+            g.coalesced = true;
+        }
+    }
     /// Whether the merge emits it again on the module ([`Module::merge`]):
     /// then its body is not its unit's alone.
     pub(crate) const fn serial(&self) -> bool {
@@ -2844,7 +2860,7 @@ impl Module {
         unit.facts = Arc::clone(facts);
         unit.symbols = Symbols::unit();
         unit.body_fact.clone_from(&cell);
-        let mut f = emit(&mut unit);
+        let emit_result = emit(&mut unit);
         // Dev shares each function's locals here, on the task's threads,
         // and the unit store keeps the result (Cranelift's per-function
         // regalloc, cached with rustc's codegen-unit work product): the
@@ -2857,27 +2873,16 @@ impl Module {
         // the link drops the leaf-ABI wrapper that only tables call
         // (`emit/indirect.rs`), and sharing every wrapper cost
         // struct-chain-values quadratic work.
-        if share_locals && !facts.optimized() && !unit.unit.serial {
-            let symbols = &unit.symbols;
-            let mut worker = false;
-            for (id, g) in &mut unit.unit.defines {
-                if let Sym::Part(_, part) = &*symbols.get(*id) {
-                    worker |= *part == Part::Indirect;
-                    crate::opt::coalesce(g);
-                    g.coalesced = true;
-                }
-            }
-            if let Some(g) = f.as_mut().ok().filter(|_| !worker) {
-                crate::opt::coalesce(g);
-                g.coalesced = true;
-            }
-        }
-        Emitted {
+        let mut emitted = Emitted {
             symbols: unit.symbols,
             cell: cell.filter(|_| unit.unit.serial),
             unit: unit.unit,
-            f,
+            f: emit_result,
+        };
+        if share_locals && !facts.optimized() && !emitted.unit.serial {
+            emitted.share_locals();
         }
+        emitted
     }
     /// Merges one instance's emission into the module, in emission order:
     /// interns what its view added in first-use order, places its static

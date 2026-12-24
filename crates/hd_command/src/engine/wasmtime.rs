@@ -295,6 +295,7 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 /// and linked once for the process.
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
+    emit: Option<stage::EmitStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -307,13 +308,23 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         loaded.syntax(source)
     }
+
+    fn emit(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
+        let Some(loaded) = &self.emit else {
+            return Err("the `emit` stage is not loaded".to_owned());
+        };
+        loaded.emit(request)
+    }
 }
 
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
     stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    let mut loaded = Stages { syntax: None };
+    let mut loaded = Stages {
+        syntax: None,
+        emit: None,
+    };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
         let native = hd_run::artifact::Native::open(path)?;
@@ -323,6 +334,9 @@ pub(crate) fn stage_runner(
         match stage {
             hd_driver::selfhost::Ported::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
+            }
+            hd_driver::selfhost::Ported::Emit => {
+                loaded.emit = Some(stage::EmitStage::new(image)?);
             }
         }
     }

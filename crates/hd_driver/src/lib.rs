@@ -13842,6 +13842,12 @@ impl Run<'_> {
                     .insert(key, (count, shape, b.clone()));
                 Ok((count, shape, b))
             };
+            let link_syms = self.paths.symbols();
+            let ported = selfhost::Emit {
+                pool: &self.pool,
+                paths: &self.paths,
+                syms: &link_syms,
+            };
             let input = hd_wasm::Input {
                 pool: &self.pool,
                 env,
@@ -13869,6 +13875,7 @@ impl Run<'_> {
                 ready: &ready.instances,
                 ready_slots: &ready.slots,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
+                ported: Some(&ported),
             };
             // The `own` view shows an item's plain instance's final rows.
             let t = &c.collected.table;
@@ -13941,7 +13948,10 @@ impl Run<'_> {
             for link in hd_layout::replay::take_pending() {
                 let syms = self.paths.symbols();
                 let tw = hd_types::wire::TableWriter::new(&self.pool, &self.paths, &syms);
-                if let Some(bytes) = link.encode(tw) {
+                if let Some(bytes) = link
+                    .encode(tw)
+                    .and_then(|layouts| selfhost::recorded::join(&layouts))
+                {
                     hd_layout::replay::submit(bytes);
                 }
             }

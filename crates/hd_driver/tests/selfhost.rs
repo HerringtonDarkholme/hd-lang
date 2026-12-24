@@ -120,7 +120,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "emit",
         entry: "bin.emit",
-        views: &["layout"],
+        views: &["layout", "codec", "unit"],
         input: Input::Links,
     },
 ];
@@ -487,6 +487,9 @@ struct Counts {
     mismatched: usize,
     known: usize,
     todo: usize,
+    /// The functions of an `unit` view the port refused, and those it
+    /// emitted.
+    declined: (usize, usize),
     rust: Duration,
 }
 
@@ -574,7 +577,7 @@ fn run_stage(
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(view, &bytes)),
                     Input::Programs => program_views.get(at).cloned(),
-                    Input::Links => hd_layout::replay::view(&bytes),
+                    Input::Links => link_view(view, &bytes, &hd_text, &mut count.declined),
                 };
                 // The Rust tables must read back to the bytes they were read
                 // from, or both stages could agree on a lossy round trip.
@@ -674,12 +677,68 @@ fn run_stage(
             c.todo,
             c.rust.as_millis()
         );
+        if c.declined != (0, 0) {
+            let _ = writeln!(
+                report,
+                "    functions emitted {}, todo {}",
+                c.declined.1, c.declined.0
+            );
+        }
     }
     Outcome {
         report,
         failures,
         wasm_size: wasm.len(),
     }
+}
+
+/// The Rust text of view `view` of one link's recording
+/// (`hd_driver::selfhost`: its layouts, its request and its units).
+///
+/// - `layout`: `hd_layout::replay::view`.
+/// - `codec`: per unit the hash of its stored bytes, which the port gives
+///   by reading the unit and writing it again.
+/// - `unit`: the same hash, which the port gives by emitting the unit from
+///   the request. A line `uK todo REASON` is a function it refuses: that
+///   line stands for the Rust one, and `declined` counts it.
+fn link_view(view: &str, bytes: &[u8], hd: &[u8], declined: &mut (usize, usize)) -> Option<String> {
+    let mut r = hd_base::wire::Reader::new(bytes);
+    let layouts = r.blob();
+    let _request = r.blob();
+    let units = r.blob();
+    if !r.ok() {
+        return None;
+    }
+    if view == "layout" {
+        return hd_layout::replay::view(layouts);
+    }
+    let hd = std::str::from_utf8(hd).ok()?;
+    let mut hd = hd.lines();
+    let r = &mut hd_base::wire::Reader::new(units);
+    hd_layout::replay::skip_tables(r)?;
+    let mut out = String::new();
+    for k in 0..r.count() {
+        let line = hd.next().unwrap_or_default();
+        if r.u8() == 0 {
+            let _why = r.str();
+            let _ = writeln!(out, "u{k} unstored");
+            continue;
+        }
+        for _ in 0..r.count() {
+            r.u32();
+        }
+        let unit = r.blob();
+        if view == "unit" {
+            if line.starts_with(&format!("u{k} todo ")) {
+                declined.0 += 1;
+                let _ = writeln!(out, "{line}");
+                continue;
+            }
+            declined.1 += 1;
+        }
+        let _ = writeln!(out, "u{k} {:032x}", hd_base::hash128(unit).0);
+    }
+    r.ok().then_some(out)
 }
 
 /// The batch records of a stage's output: a header line

@@ -1,0 +1,794 @@
+## The emitter: from a link's request to its units, a port of
+## `crates/hd_wasm/src/emit.rs` and `emit/control.rs`. It keeps the Rust
+## emitter's order of locals and symbols, so that a unit's stored bytes
+## are the same.
+##
+## Like Cranelift's Wasm frontend read backwards, it walks the structured
+## body once and writes each value to locals of its own. Nested blocks,
+## loops and conditionals are entries of one work list: the depth of the
+## source costs heap, never stack, where the Rust emitter recurses for
+## all but its conditionals.
+##
+## [`scan`] refuses, before any code is written, a function that needs
+## something this port does not lower yet; the Rust emitter makes that
+## unit.
+##
+## Cost: linear in each body for each instance that has it, plus one
+## layout per type.
+use std.mem.replace
+use pkg.emit.arith.prim
+use pkg.emit.code.{Code, V128, new_code}
+use pkg.emit.layout.TRACKED
+use pkg.emit.op
+use pkg.emit.request.{
+    ADAPTER,
+    CHECKED,
+    COINDUCTIVE,
+    COLD,
+    CallKind,
+    INDIRECT,
+    INIT,
+    Inst,
+    LOANS,
+    Link,
+    RELEASE,
+    ROW_PARAMS,
+    SUSPENDS,
+    Target,
+    WASM64,
+    read_link,
+}
+use pkg.emit.sym.{Global, Sym}
+use pkg.emit.unit.{Site, Unit}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    ELABORATED,
+    INLINED,
+    KIND_FACT,
+    KIND_HANDLE,
+    KIND_INIT,
+    LOWERED,
+    L_PARAM,
+    Proj,
+    READ_BORROW,
+    is_const,
+}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag
+use pkg.tir.tag.{COERCIONS, TAG_NAMES}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, STRING}
+use pkg.types.wire.{table_writer, writer}
+
+## A branch target of the code being written.
+@derive(Eq, Hash)
+enum Ctl:
+    ## The end of the block or loop an instruction opened.
+    Brk(at: u32)
+    ## The start of a loop.
+    Cont(at: u32)
+    Plain
+
+## What is left to do, last first (`control::Task`).
+enum Task:
+    Block(blk: u32, dest: u32)
+    EndBlock(blk: u32, dest: u32, tail: u32, labelled: bool)
+    Inst(i: u32)
+    ## Restores the anchor an instruction's code had around it.
+    EndInst(at: u32?)
+    Else
+    Close
+    ## The arm of `&&` or `||` that runs no block: the result in local `to`
+    ## is `value`.
+    Known(to: u32, value: u32)
+    ## The end of a loop's body.
+    EndLoop
+
+## The emitter of one link, and the state of the function being emitted.
+pub struct Em:
+    pub link: Link
+    ## The bodies read so far, by their place in the request.
+    bodies: Map[u32, *Body]
+    ## Each type's value classes, and why a value of it is refused.
+    classes: Map[u32, List[u8]]
+    refused: Map[u32, string]
+    pub b: *Body
+    pub code: Code
+    calls: Map[u32, Target]
+    ## Whether integer arithmetic wraps and shift counts are masked: in the
+    ## release profile, and in `std.rt`'s runtime modules
+    ## (`types.arith.release`, `module.rt.std-only`).
+    pub wraps: bool
+    ## Each value's Wasm locals, and each TIR local's, once made.
+    vals: Map[u32, List[u32]]
+    locals: Map[u32, List[u32]]
+    ## Whether some use takes a value whole; empty until a borrow asks.
+    whole: List[bool]
+    ## The blocks and loops a label names.
+    labelled: Map[u32, bool]
+    ctl: List[(Ctl, usize?)]
+    ctl_at: Map[Ctl, usize]
+    work: List[Task]
+
+## A link's request in, its answer out: the bytes `read_units` of
+## `crates/hd_wasm/src/ported.rs` reads. `.None` for bytes that are no
+## request, or a type with no stored form.
+pub fn answer(request: List[u8]) -> List[u8]?:
+    let (units, link) = emit_link(read_link(request)?)
+    pool := &link.cx.pool
+    let mut t = table_writer()
+    let mut rows = writer()
+    rows.len(units.len())
+    for unit in &units:
+        match unit:
+            .Err(why) =>
+                rows.u8(0)
+                rows.str(why)
+            .Ok(made) =>
+                let (bytes, tys) = made.encode()
+                rows.u8(1)
+                rows.len(tys.len())
+                for ty in &tys:
+                    rows.u32(t.ty(pool, &link.paths, *ty)?)
+                rows.blob(&bytes)
+    let mut w = writer()
+    t.write(&link.paths, &mut w)
+    w.bytes.append(&mut rows.bytes)
+    .Some(replace(&mut w.bytes, []))
+
+## Each instance's unit, or why this stage refuses it, and the link, whose
+## tables hold the units' types.
+pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link):
+    let mut link = link
+    insts := replace(&mut link.insts, [])
+    let mut em = new_em(link)
+    let mut out: List[Result[Unit, string]] = List::with_capacity(insts.len())
+    for inst in insts:
+        out.push(em.instance(inst))
+    (out, em.link)
+
+fn new_em(link: Link) -> Em:
+    Em {
+        link,
+        bodies: {},
+        classes: {},
+        refused: {},
+        b: box(Body { item: 0, kind: 0 }),
+        code: new_code("", [], [], false),
+        calls: {},
+        wraps: false,
+        vals: {},
+        locals: {},
+        whole: [],
+        labelled: {},
+        ctl: [],
+        ctl_at: {},
+        work: [],
+    }
+
+## Why an instance of `flags` is refused, if its flags say.
+fn refusal(flags: u32) -> string?:
+    for (bit, why) in [
+        (ADAPTER, "an adapter"),
+        (SUSPENDS, "suspends"),
+        (COINDUCTIVE, "a recursive flag"),
+        (ROW_PARAMS, "row parameters"),
+        (INDIRECT, "an address parameter"),
+        (LOANS, "pointer loans"),
+        (INIT, "an initializer"),
+        (COLD, "a cold call"),
+    ]:
+        if flags & bit != 0:
+            return .Some(why)
+    .None
+
+## The tags this port lowers.
+fn lowers(t: u8) -> bool:
+    (
+        t == tag.READ
+        || t == tag.STORE
+        || t == tag.PRIM
+        || t == tag.AND
+        || t == tag.OR
+        || t == tag.CALL
+        || t == tag.COERCE
+        || t == tag.BLOCK
+        || t == tag.SCOPE
+        || t == tag.IF
+        || t == tag.LOOP
+        || t == tag.BREAK
+        || t == tag.CONTINUE
+        || t == tag.RETURN
+        || t == tag.UNREACHABLE
+    )
+
+impl Em:
+    ## The unit of `inst` (`emit::instance`, `body_func`).
+    fn instance(&mut self, inst: Inst) -> Result[Unit, string]:
+        match refusal(inst.flags):
+            .Some(why) => return .Err(why)
+            .None => pass
+        if inst.sub != 0:
+            return .Err("a closure")
+        if !inst.row.is_empty():
+            return .Err("a provider parameter")
+        let .Some(at) = inst.body else:
+            return .Err("no body")
+        self.b = self.body(at)?
+        self.scan(&inst)?
+        let mut params: List[u8] = []
+        self.locals = {}
+        for l in 0..self.b.local_flags.len():
+            if self.b.local_flags[l] & L_PARAM == 0:
+                continue
+            vs := self.classes_of(self.b.local_ty[l])?
+            first := u32(params.len())
+            self.locals[u32(l)] = [for k in 0..vs.len() => first + u32(k)]
+            for v in &vs:
+                params.push(*v)
+        results := self.classes_of(inst.ret)?
+        gives := !results.is_empty()
+        self.code = new_code(inst.name, params, results, self.link.on(WASM64))
+        self.code.f.names_counts = self.link.on(CHECKED)
+        self.wraps = (
+            self.link.on(RELEASE)
+            || inst.name.starts_with("std/rt/")
+            || inst.name.starts_with("std/rt.")
+        )
+        self.calls = inst.calls
+        self.vals = {}
+        self.whole = []
+        self.ctl = []
+        self.ctl_at = {}
+        self.labelled = {}
+        for l in &self.b.label_inst:
+            self.labelled[*l] = true
+        root := self.b.sub_root[0]
+        self.work = [.Block(root, NONE)]
+        self.run()?
+        if gives:
+            tail := self.live_tail(root)
+            if tail == NONE || self.diverges(tail):
+                self.code.op(op.UNREACHABLE)
+            else:
+                self.push(tail)?
+        done := replace(&mut self.code, new_code("", [], [], false))
+        .Ok(done.finish())
+
+    ## Body `at` of the request, read once for the instances that share it.
+    fn body(&mut self, at: u32) -> Result[*Body, string]:
+        match self.bodies.get(&at):
+            .Some(b) => return .Ok(*b)
+            .None => pass
+        let .Some(read) = self.link.body(at) else:
+            return .Err("a malformed body")
+        let b: *Body = box(read)
+        self.bodies[at] = b
+        .Ok(b)
+
+    ## Refuses the function when it holds a tag or a type this port does
+    ## not lower. Cost: one pass over the body, and one layout per type.
+    fn scan(&mut self, inst: &Inst) -> Result[void, string]:
+        b := self.b
+        if b.phase != ELABORATED && b.phase != LOWERED:
+            return .Err("an unelaborated body")
+        if b.kind == KIND_FACT || b.kind == KIND_HANDLE || b.kind == KIND_INIT:
+            return .Err("a once-evaluated body")
+        if b.sub_root.len() != 1:
+            return .Err("a body with closures")
+        if !b.storage.is_empty():
+            return .Err("a cell")
+        match inst.boundary:
+            .Some(at) =>
+                if !self.link.boundaries[usize(at)].subs[0].promoted.is_empty():
+                    return .Err("a promoted argument")
+            .None => pass
+        if !b.inlined.frames.is_empty():
+            return .Err("inlined frames")
+        for t in &b.tags:
+            if !lowers(*t):
+                return .Err(TAG_NAMES[usize(*t)])
+        for t in &b.ty:
+            _ := self.classes_of(*t)?
+        for t in &b.local_ty:
+            _ := self.classes_of(*t)?
+        .Ok(())
+
+    ## The Wasm classes of a value of type `t`; refused for a type whose
+    ## values are counted, held by address or a vector.
+    pub fn classes_of(&mut self, t: u32) -> Result[List[u8], string]:
+        match self.classes.get(&t):
+            .Some(vs) => return .Ok(vs.clone())
+            .None => pass
+        match self.refused.get(&t):
+            .Some(why) => return .Err(why.clone())
+            .None => pass
+        got := self.classify(t)
+        match &got:
+            .Ok(vs) => self.classes[t] = vs.clone()
+            .Err(why) => self.refused[t] = why.clone()
+        got
+
+    fn classify(&mut self, t: u32) -> Result[List[u8], string]:
+        cx := &mut self.link.cx
+        let .Some(m) = cx.mem(t) else:
+            return .Err("a type with no layout")
+        if cx.holds(t, TRACKED) || cx.holds_drop(t):
+            return .Err("a counted value")
+        match cx.layout(t):
+            .Some(l) =>
+                if l.by_address():
+                    return .Err("a value by address")
+            .None => pass
+        let mut vs: List[u8] = List::with_capacity(m.leaves.len())
+        for l in &m.leaves:
+            if l.val == V128:
+                return .Err("a vector")
+            vs.push(l.val)
+        .Ok(vs)
+
+    ## The type of value `r`; `never` for none, which no caller asks.
+    pub fn ty_of(&self, r: u32) -> u32:
+        self.b.value_ty(r).unwrap_or(NEVER)
+
+    ## Whether value `r` never produces a value.
+    fn diverges(&self, r: u32) -> bool:
+        r != NONE && self.ty_of(r) == NEVER
+
+    # Values.
+
+    ## Pushes every value of `r`; `NONE` is the unit value, which has none.
+    pub fn push(&mut self, r: u32) -> Result[void, string]:
+        if r == NONE:
+            return .Ok(())
+        if is_const(r):
+            return self.konst(r)
+        for l in &self.computed(r):
+            self.code.get(*l)
+        .Ok(())
+
+    ## Pushes value `k` of `r`.
+    pub fn comp(&mut self, r: u32, k: usize) -> Result[void, string]:
+        # A constant has at most one value but for a string's two, which
+        # [`Em.konst`] refuses.
+        if is_const(r):
+            return self.konst(r)
+        self.code.get(self.computed(r)[k])
+        .Ok(())
+
+    ## The locals of instruction `r`'s values: none for a `void` one that
+    ## only acts.
+    fn computed(&self, r: u32) -> List[u32]:
+        match self.vals.get(&r):
+            .Some(ls) => ls.clone()
+            .None => []
+
+    fn konst(&mut self, r: u32) -> Result[void, string]:
+        let .Some((t, bits)) = self.b.const_of(r) else:
+            return .Err("a malformed constant")
+        if self.link.cx.strip(t) == u32(STRING):
+            return .Err("a string constant")
+        match self.classes_of(t)?.first():
+            .None => pass
+            .Some(v) => self.code.scalar(v, bits)
+        .Ok(())
+
+    ## Instruction `i`'s locals, made on first use.
+    pub fn slot(&mut self, i: u32) -> Result[List[u32], string]:
+        match self.vals.get(&i):
+            .Some(ls) => return .Ok(ls.clone())
+            .None => pass
+        vs := self.classes_of(self.b.ty[usize(i)])?
+        ls := [for v in vs => self.code.local(v)]
+        self.vals[i] = ls.clone()
+        .Ok(ls)
+
+    ## TIR local `l`'s locals, made on first use.
+    fn local(&mut self, l: u32) -> Result[List[u32], string]:
+        match self.locals.get(&l):
+            .Some(ls) => return .Ok(ls.clone())
+            .None => pass
+        vs := self.classes_of(self.b.local_ty[usize(l)])?
+        ls := [for v in vs => self.code.local(v)]
+        self.locals[l] = ls.clone()
+        .Ok(ls)
+
+    ## Stores the values on the stack as instruction `i`'s.
+    pub fn store(&mut self, i: u32) -> Result[void, string]:
+        ls := self.slot(i)?
+        self.set_all(&ls)
+        .Ok(())
+
+    fn set_all(&mut self, ls: &List[u32]) -> void:
+        for k in 0..ls.len():
+            self.code.set(ls[ls.len() - 1 - k])
+
+    # Control.
+
+    fn open(&mut self, c: Ctl) -> void:
+        at := self.ctl.len()
+        prior := self.ctl_at.get(&c).copied()
+        self.ctl.push((c.clone(), prior))
+        self.ctl_at[c] = at
+
+    fn close(&mut self) -> void:
+        match self.ctl.pop():
+            .Some((c, prior)) =>
+                match prior:
+                    .Some(at) => self.ctl_at[c] = at
+                    .None => _ := self.ctl_at.remove(&c)
+            .None => pass
+        self.code.op(op.END)
+
+    ## The branch depth of open target `c`.
+    fn depth(&self, c: Ctl) -> Result[u32, string]:
+        match self.ctl_at.get(&c):
+            .Some(at) => .Ok(u32(self.ctl.len() - 1 - *at))
+            .None => .Err("a branch out of nothing")
+
+    ## The instructions of block list `list` that run where they stand: a
+    ## nested block runs at its owner.
+    fn items(&self, list: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        for i in &self.b.record(list):
+            if self.b.tags[usize(*i)] != tag.BLOCK:
+                out.push(*i)
+        out
+
+    ## The position of the first of `items` of type `never` that code which
+    ## reads values follows: the block ends there (`Em::dead_from`).
+    fn dead_from(&self, items: &List[u32], tail: u32) -> usize?:
+        for k in 0..items.len():
+            i := items[k]
+            t := self.b.tags[usize(i)]
+            if t == tag.BREAK || t == tag.CONTINUE || t == tag.RETURN || t == tag.UNREACHABLE:
+                continue
+            if !self.diverges(i):
+                continue
+            reads := (tail != NONE && tail != i) || k + 1 < items.len()
+            return if reads: .Some(k) else: .None
+        .None
+
+    ## The value block `blk` ends with.
+    fn live_tail(&self, blk: u32) -> u32:
+        items := self.items(self.b.a[usize(blk)])
+        tail := self.b.b[usize(blk)]
+        match self.dead_from(&items, tail):
+            .Some(k) => items[k]
+            .None => tail
+
+    fn run(&mut self) -> Result[void, string]:
+        while true:
+            let .Some(task) = self.work.pop() else:
+                break
+            match task:
+                .Block(blk, dest) => self.block(blk, dest)
+                .EndBlock(blk, dest, tail, labelled) => self.end_block(blk, dest, tail, labelled)?
+                .Inst(i) => self.inst(i)?
+                .EndInst(at) => self.code.f.at = at
+                .Else => self.code.op(op.ELSE)
+                .Close => self.close()
+                .Known(to, value) =>
+                    self.code.i32(value)
+                    self.code.set(to)
+                .EndLoop =>
+                    self.code.op1(op.BR, 0)
+                    self.close()
+                    self.close()
+        .Ok(())
+
+    fn block(&mut self, blk: u32, dest: u32) -> void:
+        labelled := self.labelled.contains_key(&blk)
+        if labelled:
+            self.code.block(op.BLOCK)
+            self.open(.Brk(blk))
+        let mut items = self.items(self.b.a[usize(blk)])
+        let mut tail = self.b.b[usize(blk)]
+        match self.dead_from(&items, tail):
+            .Some(k) =>
+                tail = items[k]
+                items.truncate(k + 1)
+            .None => pass
+        self.work.push(.EndBlock(blk, dest, tail, labelled))
+        for k in 0..items.len():
+            self.work.push(.Inst(items[items.len() - 1 - k]))
+
+    fn end_block(&mut self, blk: u32, dest: u32, tail: u32, labelled: bool) -> Result[void, string]:
+        if tail != NONE && dest != NONE:
+            self.tail_into(tail, if labelled: blk else: dest)?
+        if labelled:
+            self.close()
+            if dest != NONE && dest != blk && self.vals.contains_key(&blk):
+                for l in &self.slot(blk)?:
+                    self.code.get(*l)
+                self.store(dest)?
+        .Ok(())
+
+    ## Stores value `r` as `dest`'s, or ends the path when `r` diverges.
+    fn tail_into(&mut self, r: u32, dest: u32) -> Result[void, string]:
+        if self.classes_of(self.b.ty[usize(dest)])?.is_empty():
+            _ := self.slot(dest)?
+            return .Ok(())
+        if self.diverges(r):
+            self.code.op(op.UNREACHABLE)
+            return .Ok(())
+        self.push(r)?
+        self.store(dest)
+
+    fn inst(&mut self, i: u32) -> Result[void, string]:
+        at := usize(i)
+        t := self.b.tags[at]
+        a := self.b.a[at]
+        w := self.b.b[at]
+        self.work.push(.EndInst(self.code.f.at))
+        if self.b.syn.get(at).unwrap_or(NONE) != NONE:
+            anchor := if self.b.anchors.is_empty(): i else: self.b.anchors.get(at).unwrap_or(NONE)
+            if anchor != NONE:
+                if anchor & INLINED != 0:
+                    return .Err("inlined frames")
+                self.code.f.at = .Some(anchor)
+        if t == tag.READ:
+            return self.read(i, a, w)
+        if t == tag.STORE:
+            return self.store_place(a, w)
+        if t == tag.PRIM:
+            prim(self, i, a, &self.b.record(w))?
+            return self.store(i)
+        if t == tag.AND || t == tag.OR:
+            to := self.slot(i)?[0]
+            self.push(a)?
+            if t == tag.OR:
+                self.code.op(op.I32_EQZ)
+            self.open_if()
+            self.work.push(.Close)
+            self.work.push(.Known(to, if t == tag.OR: 1 else: 0))
+            self.work.push(.Else)
+            self.enter(w, i)
+            return .Ok(())
+        if t == tag.IF:
+            arms := self.b.record(w)
+            _ := self.slot(i)?
+            self.push(a)?
+            self.open_if()
+            self.work.push(.Close)
+            if arms.len() > 1 && arms[1] != NONE:
+                self.enter(arms[1], i)
+                self.work.push(.Else)
+            self.enter(arms[0], i)
+            return .Ok(())
+        if t == tag.LOOP:
+            _ := self.slot(i)?
+            self.code.block(op.BLOCK)
+            self.open(.Brk(i))
+            self.code.block(op.LOOP)
+            self.open(.Cont(i))
+            self.work.push(.EndLoop)
+            self.enter(a, NONE)
+            return .Ok(())
+        if t == tag.SCOPE:
+            _ := self.slot(i)?
+            self.code.block(op.BLOCK)
+            self.open(.Plain)
+            self.work.push(.Close)
+            self.enter(a, i)
+            return .Ok(())
+        if t == tag.BREAK:
+            target := self.b.label_inst[usize(a)]
+            if w != NONE:
+                self.tail_into(w, target)?
+            self.code.op1(op.BR, self.depth(.Brk(target))?)
+            return .Ok(())
+        if t == tag.CONTINUE:
+            self.code.op1(op.BR, self.depth(.Cont(self.b.label_inst[usize(a)]))?)
+            return .Ok(())
+        if t == tag.RETURN:
+            if self.diverges(a):
+                self.code.op(op.UNREACHABLE)
+                return .Ok(())
+            self.push(a)?
+            self.code.op(op.RETURN)
+            return .Ok(())
+        if t == tag.CALL:
+            return self.call(i)
+        if t == tag.COERCE:
+            kind := self.b.coercion(at)
+            if kind == tag.C_NEVER:
+                self.code.op(op.UNREACHABLE)
+                _ := self.slot(i)?
+                return .Ok(())
+            if self.b.same_value_coercion(at):
+                self.push(a)?
+                return self.store(i)
+            return .Err("Coerce ${COERCIONS[usize(kind)]}")
+        # `Unreachable`, the last tag [`lowers`] takes.
+        self.code.op(op.UNREACHABLE)
+        .Ok(())
+
+    fn open_if(&mut self) -> void:
+        self.code.block(op.IF)
+        self.open(.Plain)
+
+    ## Schedules block `blk`, if there is one, its tail `dest`'s value.
+    fn enter(&mut self, blk: u32, dest: u32) -> void:
+        if blk != NONE:
+            self.work.push(.Block(blk, dest))
+
+    # Places.
+
+    fn read(&mut self, i: u32, place: u32, mode: u32) -> Result[void, string]:
+        if place & BARE_LOCAL != 0:
+            return self.local_read(i, place & ~BARE_LOCAL, mode)
+        let .Some(p) = self.b.decode_place(place) else:
+            return .Err("a malformed place")
+        if !p.proj.is_empty():
+            return .Err("a projection")
+        match p.root:
+            .Local(l) => self.local_read(i, l, mode)
+            .Value(v) =>
+                self.push(v)?
+                self.store(i)
+            .Global(def, _) =>
+                h := self.link.paths.hash(def)
+                if self.link.addressed.contains_key(&h):
+                    return .Err("a binding in memory")
+                vs := self.classes_of(self.b.ty[usize(i)])?
+                for k in 0..vs.len():
+                    self.code.global_get(.Storage(h, u32(k), vs[k]))
+                self.store(i)
+            .Ptr(_) => .Err("a raw pointer")
+
+    ## `Read [$l]`: a borrow only parts are read of is the local's own
+    ## locals (`Em::own_local_read`).
+    fn local_read(&mut self, i: u32, l: u32, mode: u32) -> Result[void, string]:
+        ls := self.local(l)?
+        if mode == READ_BORROW && !self.whole_use(i) && !self.vals.contains_key(&i):
+            self.vals[i] = ls
+            return .Ok(())
+        for x in &ls:
+            self.code.get(*x)
+        self.store(i)
+
+    ## Whether some use takes value `i` whole, not a part of it by a path of
+    ## fields and variants or its tag (`drop_flags::part_read_only`).
+    fn whole_use(&mut self, i: u32) -> bool:
+        if self.whole.is_empty():
+            self.whole = whole_uses(&*(self.b))
+        self.whole[usize(i)]
+
+    fn store_place(&mut self, place: u32, v: u32) -> Result[void, string]:
+        let .Some(p) = self.b.decode_place(place) else:
+            return .Err("a malformed place")
+        if !p.proj.is_empty():
+            return .Err("a store to a part")
+        match p.root:
+            .Local(l) =>
+                ls := self.local(l)?
+                if v == NONE:
+                    return .Ok(())
+                if self.diverges(v):
+                    self.code.op(op.UNREACHABLE)
+                    return .Ok(())
+                self.push(v)?
+                self.set_all(&ls)
+                .Ok(())
+            _ => .Err("a store to a binding")
+
+    # Calls.
+
+    fn call(&mut self, i: u32) -> Result[void, string]:
+        args := self.b.call_args(usize(i))
+        start := self.code.f.body.len()
+        let (callee, ret) = self.target(i)?
+        c := &self.link.callees[usize(callee)]
+        if c.flags & SUSPENDS != 0:
+            return .Err("a call that suspends")
+        if c.flags & INDIRECT != 0:
+            return .Err("a call by address")
+        if c.flags & ROW_PARAMS != 0 || !c.row.is_empty():
+            return .Err("a call with providers")
+        if c.params.len() != args.len():
+            return .Err("a call with a spread")
+        key := c.key
+        for r in &args:
+            self.push(*r)?
+        self.code.call(Sym.Inst(key))
+        if self.b.ty[usize(i)] == NEVER:
+            self.code.op(op.UNREACHABLE)
+        else:
+            if self.classes_of(ret)? != self.classes_of(self.b.ty[usize(i)])?:
+                return .Err("a call of another layout")
+            self.store(i)?
+        if self.b.tail_calls.binary_search(&i).is_ok():
+            self.mark_tail(start)
+        .Ok(())
+
+    ## The callee and result type of call `i`, or why it is refused.
+    fn target(&self, i: u32) -> Result[(u32, u32), string]:
+        match self.calls.get(&i):
+            .Some(.Call(c)) =>
+                match &c.kind:
+                    .Instance(at) => .Ok((at, c.ret))
+                    .Intrinsic(key) => .Err("intrinsic $key")
+                    .Builtin(_, _, _) => .Err("a builtin call")
+            .Some(.Dyn) => .Err("a dynamic call")
+            .Some(_) => .Err("a special call")
+            .None => .Err("a call of no target")
+
+    ## Marks the last call written since `start` a tail call.
+    fn mark_tail(&mut self, start: usize) -> void:
+        let k = self.code.f.body.len()
+        while k > start:
+            k -= 1
+            match self.code.f.body[k].clone():
+                .Call(to, site) =>
+                    self.code.f.body[k] = .Call(to, Site { at: site.at, tail: true })
+                    return
+                _ => pass
+
+## Which values a use takes whole. Cost: the body's operand words.
+fn whole_uses(b: &Body) -> List[bool]:
+    let mut whole = List::filled(b.len(), false)
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        part := part_root(b, i)
+        slots(b, i, &mut words)
+        for w in &words:
+            if w.slot.uses_value() && !is_const(w.value) && w.value != part:
+                whole[usize(w.value)] = true
+    whole
+
+## The value instruction `i` reads only a part of, `NONE` for none.
+fn part_root(b: &Body, i: usize) -> u32:
+    if b.tags[i] == tag.SWITCH_TAG:
+        return b.a[i]
+    if b.tags[i] != tag.READ || b.a[i] & BARE_LOCAL != 0:
+        return NONE
+    let .Some(p) = b.decode_place(b.a[i]) else:
+        return NONE
+    if p.proj.is_empty() || p.proj.contains(&Proj.Deref):
+        return NONE
+    match p.root:
+        .Value(v) => v
+        _ => NONE
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.types.pool.{VOID, new_pool}
+    use pkg.types.intern.Paths
+
+    ## A body of `depth` loops, each the only statement of the last.
+    fn nested(depth: u32) -> Body:
+        let mut b = Body { item: 0, kind: 0, phase: ELABORATED }
+        # The innermost block is empty; each loop runs the block before it.
+        b.extra = [0]
+        for k in 0..depth:
+            b.tags.push(tag.BLOCK)
+            b.a.push(if k == 0: 0 else: u32(b.extra.len()) - 2)
+            b.b.push(NONE)
+            b.tags.push(tag.LOOP)
+            b.a.push(2 * k)
+            b.b.push(NONE)
+            b.extra.push(1)
+            b.extra.push(2 * k + 1)
+        b.tags.push(tag.BLOCK)
+        b.a.push(u32(b.extra.len()) - 2)
+        b.b.push(NONE)
+        b.ty = List::filled(b.len(), VOID)
+        b.syn = List::filled(b.len(), NONE)
+        b.sub_root = [2 * depth]
+        b
+
+    fn emitted(depth: u32) -> usize:
+        let link = Link::empty(new_cx(new_pool(), new_env(), false), Paths::new())
+        let mut em = new_em(link)
+        em.bodies[0] = box(nested(depth))
+        match em.instance(Inst::of_body("deep", 0, VOID)):
+            .Ok(unit) => unit.main.body.len()
+            .Err(why) => 0
+
+    it("emits blocks of any depth from its work list"):
+        # A loop is a block, a loop, a branch back and two ends.
+        assert_equal(emitted(100), 500)
+        assert_equal(emitted(100000), 500000)

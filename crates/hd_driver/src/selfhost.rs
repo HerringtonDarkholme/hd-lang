@@ -33,6 +33,7 @@ use hd_base::{NotImplemented, Stage};
 use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
+use hd_base::SliceSort as _;
 use hd_base::work::Counter;
 use hd_syntax::columns::Syntax;
 
@@ -42,16 +43,20 @@ pub enum Ported {
     /// `hd_syntax`: source bytes in; token columns, and the tree's when it
     /// parses, out.
     Syntax,
+    /// `hd_wasm`'s emission: a link's request in (`hd_wasm::ported`),
+    /// stored units out, one per instance it does not refuse.
+    Emit,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 1] = [Ported::Syntax];
+    pub const ALL: [Ported; 2] = [Ported::Syntax, Ported::Emit];
 
     /// The name `HD_SELFHOST` and the `selfhost/` package use.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Ported::Syntax => "syntax",
+            Ported::Emit => "emit",
         }
     }
 
@@ -67,11 +72,15 @@ pub trait StageRunner: Send + Sync {
     /// declines the file, or why the stage failed or its columns do not
     /// make a syntax.
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String>;
+    /// The emit stage's answer to a link's `request`, both in the forms
+    /// of `hd_wasm::ported`, or why the stage failed.
+    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
 }
 
 struct Installed {
     runner: Arc<dyn StageRunner>,
     syntax: bool,
+    emit: bool,
     identity: String,
 }
 
@@ -90,6 +99,7 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
     let installed = Installed {
         runner,
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
+        emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
         identity,
     };
     INSTALLED
@@ -129,4 +139,114 @@ pub(crate) fn syntax(text: &Arc<str>, path: &str) -> Result<Syntax, NotImplement
         hd_base::work::add(Counter::StageDeclined, 1);
         rust()
     }))
+}
+
+/// The emitter a link of this run asks for its units
+/// ([`hd_wasm::ported`]): the ported emit stage, where it is selected, and
+/// the self-host harness's recorder. It holds the run's tables, which
+/// write a request and read an answer.
+///
+/// A unit the stage refuses is the Rust emitter's to make; `HD_WORK`'s
+/// `stage_units` and `stage_declined` count both, and `HD_TRACE`'s
+/// `phase` line of the call names the first reasons.
+pub(crate) struct Emit<'a> {
+    pub(crate) pool: &'a hd_types::InternPool,
+    pub(crate) paths: &'a hd_intern::PathTable,
+    pub(crate) syms: &'a hd_intern::ShardedInterner,
+}
+
+/// How many of a link's refusal reasons its trace line names.
+const REASONS: usize = 8;
+
+impl hd_wasm::ported::Emitter for Emit<'_> {
+    fn emits(&self) -> bool {
+        INSTALLED.get().is_some_and(|i| i.emit)
+    }
+
+    fn emit(
+        &self,
+        link: &hd_wasm::ported::Link<'_>,
+    ) -> hd_base::StageResult<Vec<Option<hd_wasm::ported::Unit>>> {
+        // ruled out: a call with no stage; `emits` was asked first.
+        let Some(installed) = INSTALLED.get() else {
+            return Ok(vec![None; link.len()]);
+        };
+        let request: Arc<[u8]> = link.encode(self.pool, self.paths, self.syms)?.into();
+        let answer = installed.runner.emit(&request).map_err(|why| {
+            NotImplemented::bug(
+                Stage::Emit,
+                format!("the ported `emit` stage failed: {why}"),
+            )
+        })?;
+        let units =
+            hd_wasm::ported::read_units(&answer, link.len(), self.pool, self.paths, self.syms)?;
+        let mut refused = std::collections::BTreeMap::<String, usize>::new();
+        let units: Vec<_> = units
+            .into_iter()
+            .map(|unit| {
+                unit.map_err(|why| *refused.entry(why).or_default() += 1)
+                    .ok()
+            })
+            .collect();
+        let declined: usize = refused.values().sum();
+        hd_base::work::add(Counter::StageCalls, 1);
+        hd_base::work::add(Counter::StageDeclined, declined as u64);
+        hd_base::work::add(Counter::StageUnits, (units.len() - declined) as u64);
+        drop(hd_base::trace::span("phase", || {
+            let mut most: Vec<_> = refused.iter().collect();
+            most.sort_stable_by_key(|(reason, n)| (std::cmp::Reverse(**n), reason.as_str()));
+            let mut text = format!(
+                "selfhost emit: {} of {} units",
+                units.len() - declined,
+                units.len()
+            );
+            for (reason, n) in most.into_iter().take(REASONS) {
+                let _ = write!(text, "; {n} {reason}");
+            }
+            text
+        }));
+        Ok(units)
+    }
+
+    #[cfg(feature = "testing")]
+    fn records(&self) -> bool {
+        hd_layout::replay::recording()
+    }
+
+    #[cfg(feature = "testing")]
+    fn record(&self, link: &hd_wasm::ported::Link<'_>, units: &[Option<hd_wasm::ported::Unit>]) {
+        let (Ok(request), Some(units)) = (
+            link.encode(self.pool, self.paths, self.syms),
+            hd_wasm::ported::write_units(units, self.pool, self.paths, self.syms),
+        ) else {
+            return;
+        };
+        recorded::PENDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((request, units));
+    }
+}
+
+/// The links the harness recorded, each its request and the Rust
+/// emitter's units, until the driver joins it to the link's layouts.
+#[cfg(feature = "testing")]
+pub(crate) mod recorded {
+    use std::sync::Mutex;
+
+    pub(crate) static PENDING: Mutex<Vec<(Vec<u8>, Vec<u8>)>> = Mutex::new(Vec::new());
+
+    /// One link's recording: its layouts, its request and its units, each
+    /// after its length.
+    pub(crate) fn join(layouts: &[u8]) -> Option<Vec<u8>> {
+        let (request, units) = PENDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop()?;
+        let mut w = hd_base::wire::Writer::default();
+        w.blob(layouts);
+        w.blob(&request);
+        w.blob(&units);
+        Some(w.bytes)
+    }
 }
