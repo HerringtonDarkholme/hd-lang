@@ -493,6 +493,12 @@ fn run_stage(
     };
     for (file, path) in &inputs {
         let bytes = std::fs::read(path).expect("a stage input");
+        // A check input is this run's own (the unifier recordings make
+        // the set about 150 MB): read once, it goes, so the disk a run
+        // leaves stays flat.
+        if stage.input == Input::Interfaces {
+            std::fs::remove_file(path).expect("remove a check input");
+        }
         let text = match stage.input {
             Input::Source => String::from_utf8(bytes.clone()).ok(),
             Input::Interfaces => None,
