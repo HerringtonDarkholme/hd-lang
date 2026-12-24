@@ -1,0 +1,94 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Two elements of a list that a `&` parameter lends are read once each and
+# lent, with no count, to a store through a `&mut` or `*mut` parameter. The
+# release build loads the list's room pointer once, into a local, and the
+# ownership verifier must still see that the elements lie in the list the
+# caller lends, which no such store changes.
+struct Table:
+    rows: List[(string, string)] = []
+    by: Map[string, string] = {}
+    last: string = ""
+
+struct Words:
+    all: List[string] = []
+
+impl Words:
+    fn at(&self, i: usize) -> string:
+        self.all[i]
+
+fn map_both(m: &mut Map[string, string], v: &List[string]) -> void:
+    m[v[1]] = v[0]
+
+fn map_key(m: &mut Map[string, usize], v: &List[string]) -> void:
+    m[v[1]] = v[0].len()
+
+fn map_value(m: &mut Map[usize, string], v: &List[string]) -> void:
+    m[v[1].len()] = v[0]
+
+fn map_insert(m: &mut Map[string, string], v: &List[string]) -> string:
+    match m.insert(v[1], v[0]):
+        .Some(old) => old
+        .None => "none"
+
+fn map_field(t: &mut Table, v: &List[string]) -> void:
+    if v[0] != "" && v.len() == 2:
+        t.by[v[1]] = v[0]
+        t.last = v[1]
+
+fn map_pointer(m: *mut Map[string, string], v: &List[string]) -> void:
+    m[v[1]] = v[0]
+
+fn map_calls(m: &mut Map[string, string], w: &Words) -> void:
+    m[w.at(1)] = w.at(0)
+
+fn map_of_field(m: &mut Map[string, string], w: &Words) -> void:
+    m[w.all[1]] = w.all[0]
+
+fn map_nested(m: &mut Map[string, string], v: &List[List[string]]) -> void:
+    m[v[0][1]] = v[0][0]
+
+fn list_push(t: &mut Table, v: &List[string]) -> void:
+    t.rows.push((v[1], v[0]))
+
+fn list_store(l: &mut List[string], v: &List[string]) -> void:
+    l[v[1].len() % 2] = v[0]
+    l[v[0].len() % 2] = v[1]
+
+fn list_loop(l: &mut List[string], v: &List[string]) -> void:
+    for i in 0..v.len():
+        l[i] = v[v.len() - 1 - i]
+        l.push(v[i])
+
+fn make(tag: string, n: usize) -> string:
+    let s = tag
+    for i in 0..n:
+        s += "$i"
+    s
+
+pub fn main() -> void $ Console:
+    let mut m: Map[string, string] = {}
+    let mut lens: Map[string, usize] = {}
+    let mut by_len: Map[usize, string] = {}
+    let mut t = Table {}
+    let mut l = ["", ""]
+    let olds = 0
+    let p: *mut Map[string, string] = box({})
+    for k in 0usize..30:
+        v := [make("v", k), make("k", k % 9)]
+        map_both(&mut m, &v)
+        map_key(&mut lens, &v)
+        map_value(&mut by_len, &v)
+        olds += map_insert(&mut m, &v).len()
+        map_field(&mut t, &v)
+        map_pointer(p, &v)
+        map_nested(&mut m, &[[v[0], v[1]]])
+        list_push(&mut t, &v)
+        list_store(&mut l, &v)
+        list_loop(&mut l, &v)
+        w := Words { all: v }
+        map_calls(&mut m, &w)
+        map_of_field(&mut m, &w)
+    println("${m.len()} ${lens.len()} ${by_len.len()} $olds ${p.len()}")
+    println("${m[&"k01"]} ${t.by[&"k01"]} ${t.last} ${t.rows.len()}")
+    println("${l.len()} ${l[0]} ${l[1]} ${l[61]}")
