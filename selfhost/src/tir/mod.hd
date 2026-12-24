@@ -13,6 +13,7 @@ pub use self.{
     nest,
     paths,
     rechoose,
+    recording,
     render,
     retype,
     root,

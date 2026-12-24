@@ -16085,6 +16085,9 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        Some(self.tables())
+    }
     fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId> {
         use hd_tir::ir::PrimOp;
         use hd_types::Prim;
