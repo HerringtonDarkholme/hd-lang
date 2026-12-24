@@ -11,14 +11,7 @@
 ## and one walk per chain is the whole fixpoint. Cost: O(heads + use names
 ## + links) per unit, plus one world question per name a use binds.
 use pkg.resolve.diag.Diags
-use pkg.resolve.heads.{
-    Head,
-    IMPL,
-    broken_names,
-    decl_kind,
-    head_name_span,
-    heads,
-}
+use pkg.resolve.heads.{Head, IMPL, broken_names, decl_kind, head_name_span, heads}
 use pkg.resolve.hints.home_of
 use pkg.resolve.item.Export
 use pkg.resolve.known.{TEST_PRELUDE, prelude_rows, seeds}
@@ -84,6 +77,12 @@ pub struct Resolver:
     visiting: Map[(string, string), bool] = {}
     loops_reported: Map[string, bool] = {}
     pub work: Work = Work {}
+    ## For each REPL input being resolved, the modules of its session, the
+    ## input included.
+    pub sessions: Map[string, List[u32]] = {}
+    ## The head kind of each definition a use, the prelude or a session
+    ## binds, known without its interface's record.
+    pub kinds: Map[u32, u8] = {}
 
 ## Each module's scope and its `tests:` scope.
 pub struct ModScopes:
@@ -93,7 +92,11 @@ pub struct ModScopes:
 # The codes a `use` that names nothing reports while scopes are built.
 # `re-export-loop` is none of them: it depends only on the unit's source.
 let USE_CODES: List[string] = [
-    "unknown-import", "private-import", "unknown-module", "ambiguous-import", "test-only-use",
+    "unknown-import",
+    "private-import",
+    "unknown-module",
+    "ambiguous-import",
+    "test-only-use",
     "cyclic-test-dependency",
 ]
 
@@ -118,6 +121,9 @@ pub struct Exports:
     pub private_names: List[(string, string)]
     pub loop_names: List[(string, string)]
     pub broken_names: List[(string, string)]
+    ## For each REPL input: the modules its `use`s bind, as (module path,
+    ## local name, used module path), sorted.
+    pub module_uses: List[(string, string, string)] = []
 
 ## What the scope stage gives for one unit (`ScopeStage`).
 pub struct ScopeStage:
@@ -152,7 +158,7 @@ impl Resolver:
         unit: &mut UnitIn,
         all_heads: &List[List[Head]],
         all_uses: &List[List[UseDecl]],
-        store: &Store,
+        store: *mut Store,
     ) -> Resolver:
         let mut r = Resolver { unit: unit.path, world: Answers {} }
         r.world = unit.answers.clone()
@@ -160,6 +166,15 @@ impl Resolver:
         for k in 0..unit.mods.len():
             m := &unit.mods[k]
             r.module_keys[m.path] = true
+            let session = false
+            match m.session:
+                .Some(s) =>
+                    session = true
+                    let mut nodes = [store.names.module(m.path)]
+                    for other in &s.modules:
+                        nodes.push(store.names.module(*other))
+                    r.sessions[m.path] = nodes
+                .None => pass
             for name in broken_names(m.src):
                 key := (m.path, name)
                 if !r.broken.contains_key(&key):
@@ -171,7 +186,7 @@ impl Resolver:
                 if h.local.is_none() && h.test.is_none():
                     key := (m.path, h.name)
                     if !r.own.contains_key(&key):
-                        r.own[key] = (h.def, h.kind, h.public)
+                        r.own[key] = (h.def, h.kind, h.public || session)
                         r.own_order.push(key)
             for s in seeds(m.path):
                 key := (m.path, s.name)
@@ -194,7 +209,7 @@ impl Resolver:
 
     ## What `module` exports as `name`, following this unit's own `pub use`
     ## chains once each and memoizing every link.
-    pub fn export(&mut self, store: &Store, module0: string, name0: string) -> Res:
+    pub fn export(&mut self, store: *mut Store, module0: string, name0: string) -> Res:
         let module = module0
         let name = name0
         let mut chain: List[(string, string)] = []
@@ -203,11 +218,12 @@ impl Resolver:
             let .Some(f) = self.world.module_unit(module) else:
                 result = .Failed("unknown-module")
                 break
-            if !self.world.usable(module):
+            # No `use` names a REPL input, yet each exports its own names.
+            if !self.world.usable(module) && !self.sessions.contains_key(&module):
                 result = .Failed("unknown-module")
                 break
             if f != self.unit:
-                if self.world.has_iface(f):
+                if store.open(&mut self.world, f):
                     result = frozen(store, f, module, name)
                 else if self.world.test_only(module):
                     result = .Failed("test-only-use")
@@ -270,7 +286,13 @@ impl Resolver:
 
     ## Reports a re-export loop once per cycle. A loop through another
     ## unit was reported when its interface was built.
-    pub fn report_loop(&mut self, diags: &mut Diags, span: Span, module: string, name: string) -> void:
+    pub fn report_loop(
+        &mut self,
+        diags: &mut Diags,
+        span: Span,
+        module: string,
+        name: string,
+    ) -> void:
         if !self.is_own_unit(module):
             return
         let fresh = true
@@ -288,17 +310,24 @@ impl Resolver:
             diags.error("re-export-loop", span, "re-export loop through `$name`")
 
     ## The names `u` exports from its module `importer`: the grouped names
-    ## of a `pub use`, each as (local name, module, declared name).
+    ## of a `pub use`, each as (local name, module, declared name). A REPL
+    ## input exports every name its uses bind to a declaration, so a single
+    ## use's name reaches later inputs as a grouped one's does.
     fn reexports(
         &mut self,
-        store: &Store,
+        store: *mut Store,
         importer: string,
         u: &UseDecl,
     ) -> List[(string, string, string)]:
         let mut out: List[(string, string, string)] = []
+        session := self.sessions.contains_key(&importer)
         let .Some(group) = &u.group else:
+            n := u.path.len()
+            if session && u.root_error == ROOT_OK && n > 1 && !self.module_exists(u.module()):
+                last := u.path[n - 1]
+                out.push((u.alias.unwrap_or(last), u.path.slice(0, n - 1).join("."), last))
             return out
-        if !u.public:
+        if !(u.public || session):
             return out
         module := u.module()
         for g in group:
@@ -313,13 +342,13 @@ impl Resolver:
 
     ## Whether `module` declares `name`: a head of this unit's own module,
     ## or an export of another unit's frozen interface.
-    fn declares(&mut self, store: &Store, module: string, name: string) -> bool:
+    fn declares(&mut self, store: *mut Store, module: string, name: string) -> bool:
         if self.is_own_unit(module):
             return self.module_keys.contains_key(&module) && self.own.contains_key(&(module, name))
         found(&self.export(store, module, name))
 
 # A frozen interface's answer for (`module`, `name`).
-fn frozen(store: &Store, unit: string, module: string, name: string) -> Res:
+fn frozen(store: *mut Store, unit: string, module: string, name: string) -> Res:
     let .Some(i) = store.units.get(&unit) else:
         return .Failed("unknown-import")
     key := (module, name)
@@ -513,7 +542,7 @@ fn report_export(
     if code != "unknown-import" || importer == "std" || importer.starts_with("std."):
         diags.error(code, span, message)
         return
-    hint := r.world.hints.hint(name)
+    hint := r.world.hint(name)
     let .Some(path) = hint.path else:
         diags.error(code, span, message + hint.text)
         return
@@ -574,7 +603,7 @@ pub fn hidden_prefix(r: &mut Resolver, importer: string, path: &List[string]) ->
 # re-exports each declaration the use names.
 fn report_private(
     r: &mut Resolver,
-    store: &Store,
+    store: *mut Store,
     importer: string,
     u: &UseDecl,
     diags: &mut Diags,
@@ -612,7 +641,7 @@ fn report_private(
 
 fn reexported_path(
     r: &mut Resolver,
-    store: &Store,
+    store: *mut Store,
     u: &UseDecl,
     k: usize,
     parent: string,
@@ -679,7 +708,7 @@ fn reexport_child(
 ## nothing, whose names stay quiet (poisoned).
 fn bind_uses(
     r: &mut Resolver,
-    store: &Store,
+    store: *mut Store,
     importer: string,
     scope: &mut ModuleScope,
     uses: &List[UseDecl],
@@ -716,7 +745,8 @@ fn bind_uses(
                         continue
                     local := local_of(g)
                     match result:
-                        .Found(d, _) =>
+                        .Found(d, kind) =>
+                            r.kinds[d] = kind
                             b := item(d)
                             match imported_elsewhere(scope, local, &b, .None):
                                 .Some(first) =>
@@ -770,8 +800,9 @@ fn bind_uses(
                     scope.modules.push(module)
                     scope.bind(local, Binding { kind: MODULE, value: idx }, USE, row)
                 else if as_decl.is_some():
-                    let .Some(.Found(d, _)) = as_decl else:
+                    let .Some(.Found(d, kind)) = as_decl else:
                         continue
+                    r.kinds[d] = kind
                     b := item(d)
                     match imported_elsewhere(scope, local, &b, .None):
                         .Some(first) =>
@@ -801,7 +832,12 @@ fn bind_uses(
 ## Asks the world again what [`bind_uses`] asked it for each use of
 ## `uses` that binds a name of `seen`, so those reads count
 ## (`reread_uses`).
-pub fn reread_uses(r: &mut Resolver, store: &Store, uses: &List[UseDecl], seen: &Map[string, bool]) -> void:
+pub fn reread_uses(
+    r: &mut Resolver,
+    store: *mut Store,
+    uses: &List[UseDecl],
+    seen: &Map[string, bool],
+) -> void:
     for u in uses:
         if u.root_error != ROOT_OK:
             continue
@@ -834,7 +870,7 @@ pub fn reread_uses(r: &mut Resolver, store: &Store, uses: &List[UseDecl], seen: 
 ## declaration that shadows one (`module.prelude.no-shadow`).
 fn prelude(
     r: &mut Resolver,
-    store: &Store,
+    store: *mut Store,
     m: &ModIn,
     hs: &List[Head],
     uses: &List[UseDecl],
@@ -852,8 +888,9 @@ fn prelude(
         if !r.module_exists(module):
             continue
         for name in list:
-            let .Found(d, _) = r.export(store, module, *name) else:
+            let .Found(d, kind) = r.export(store, module, *name) else:
                 continue
+            r.kinds[d] = kind
             match scope.lookup(*name):
                 .None => bind_item(scope, *name, d, FROM_PRELUDE, NO_ROW)
                 .Some(b) =>
@@ -916,7 +953,7 @@ fn shadow_span(
 ## its uses, then the prelude.
 fn scope_of(
     r: &mut Resolver,
-    store: &Store,
+    store: *mut Store,
     m: &ModIn,
     hs: &List[Head],
     uses: &List[UseDecl],
@@ -938,6 +975,14 @@ fn scope_of(
     r.world.held = true
     bind_uses(r, store, m.path, &mut scope, uses, diags)
     r.world.held = false
+    match m.session:
+        .Some(s) =>
+            let mut nested = s.scope.overlay(&scope)
+            nested.looked_up = scope.looked_up
+            for (def, kind) in &s.kinds:
+                r.kinds[*def] = *kind
+            scope = nested
+        .None => pass
     prelude(r, store, m, hs, uses, &mut scope, diags)
     scope
 
@@ -945,7 +990,7 @@ fn scope_of(
 ## the block's items and uses nested in it.
 fn test_scope_of(
     r: &mut Resolver,
-    store: &Store,
+    store: *mut Store,
     m: &ModIn,
     hs: &List[Head],
     scope: &ModuleScope,
@@ -993,7 +1038,7 @@ fn test_scope_of(
 # Each module's public declaration and re-export names, in order.
 fn public_names(
     r: &mut Resolver,
-    store: &Store,
+    store: *mut Store,
     unit: &UnitIn,
     all_uses: &List[List[UseDecl]],
 ) -> List[List[string]]:
@@ -1025,7 +1070,7 @@ fn public_names(
     out
 
 ## Binds the scopes of one unit's modules (`module_scopes`).
-pub fn bind_scopes(unit: &mut UnitIn, store: &Store) -> Scoping:
+pub fn bind_scopes(unit: &mut UnitIn, store: *mut Store, split: bool) -> Scoping:
     let mut all_heads: List[List[Head]] = []
     let mut all_uses: List[List[UseDecl]] = []
     for m in &unit.mods:
@@ -1040,10 +1085,10 @@ pub fn bind_scopes(unit: &mut UnitIn, store: &Store) -> Scoping:
         m := &unit.mods[k]
         let mut scoping = Diags::new()
         scope := scope_of(&mut r, store, m, &all_heads[k], &all_uses[k], &mut scoping)
-        # The interface leaves out what a use that names nothing reports:
+        # An interface leaves out what a use that names nothing reports:
         # it depends on units no header reads (#248).
         for d in scoping.rows:
-            if USE_CODES.contains(&d.code):
+            if split && USE_CODES.contains(&d.code):
                 use_diags.rows.push(d)
             else:
                 diags.rows.push(d)
@@ -1064,7 +1109,7 @@ pub fn unit_exports(
     r: &mut Resolver,
     unit: &UnitIn,
     all_uses: &List[List[UseDecl]],
-    store: &Store,
+    store: *mut Store,
     diags: &mut Diags,
 ) -> Exports:
     let mut exports: List[Export] = []
@@ -1106,9 +1151,33 @@ pub fn unit_exports(
     broken_names.sort()
     Exports { exports, private_names, loop_names, broken_names }
 
+## The modules the uses of a REPL input bind (`Exports.module_uses`),
+## each with the scope of its module in `scopes`. The scope holds the
+## names earlier inputs left too, and only the input's own uses are its
+## record, so a redeclaration names the first input.
+pub fn module_uses(unit: &UnitIn, scopes: &List[ModScopes]) -> List[(string, string, string)]:
+    let mut out: List[(string, string, string)] = []
+    for k in 0..unit.mods.len():
+        let .Some(outer) = unit.mods[k].session else:
+            continue
+        scope := scopes[k].scope
+        for i in 0..scope.name.len():
+            if scope.origin[i] != USE:
+                continue
+            let .Some(target) = scope.module_at(u32(i)) else:
+                continue
+            let inherited = false
+            match outer.scope.row(scope.name[i]):
+                .Some(row) => inherited = outer.scope.module_at(row) == .Some(target)
+                .None => pass
+            if !inherited:
+                out.push((unit.mods[k].path, scope.name[i], target))
+    out.sort()
+    out
+
 ## The scope stage of one unit (`hd_resolve::lower::scope_stage`).
-pub fn scope_stage(unit: &mut UnitIn, store: &Store) -> ScopeStage:
-    s := bind_scopes(unit, store)
+pub fn scope_stage(unit: &mut UnitIn, store: *mut Store) -> ScopeStage:
+    s := bind_scopes(unit, store, false)
     let mut diags = s.diags
     # Every module's `tests:` diagnostics follow every module's own.
     for d in s.test_diags:
@@ -1132,9 +1201,8 @@ impl Exports:
         i
 
 tests:
-    use pkg.resolve.names.new_names
     use pkg.resolve.uses.UseRoots
-    use pkg.resolve.world.{Answers, ModIn, Store, UnitIn}
+    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
 
     # A unit of `n` modules `app.m0` to `app.m{n-1}`, each `pub use`-ing
     # `x` from the next; the last declares it, or with `looping` re-exports
@@ -1171,8 +1239,8 @@ tests:
     it("a chain of n re-exports takes a linear number of link steps"):
         for n in [2usize, 16, 128]:
             let mut unit = chain(n, false)
-            store := Store { names: new_names() }
-            stage := scope_stage(&mut unit, &store)
+            store := new_store()
+            stage := scope_stage(&mut unit, store)
             assert(stage.work.links <= 2 * n, reason="$n modules took ${stage.work.links} links")
             assert_equal(stage.names.exports.len(), n)
             assert_equal(store.names.path(stage.names.exports[0].def), "app/m${n - 1}/x")
@@ -1181,8 +1249,8 @@ tests:
     it("a loop of n re-exports is reported once and takes a linear number of link steps"):
         for n in [2usize, 16, 128]:
             let mut unit = chain(n, true)
-            store := Store { names: new_names() }
-            stage := scope_stage(&mut unit, &store)
+            store := new_store()
+            stage := scope_stage(&mut unit, store)
             assert(stage.work.links <= 2 * n, reason="$n modules took ${stage.work.links} links")
             assert_equal(stage.names.loop_names.len(), n)
             let loops: usize = 0

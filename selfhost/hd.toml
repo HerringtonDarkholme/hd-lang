@@ -20,6 +20,12 @@ module = "bin.resolve"
 name = "syntax-stage"
 module = "bin.syntax_stage"
 
+# The resolve stage `hd` runs in place of `hd_resolve::build_unit` when
+# `HD_SELFHOST=resolve` names it.
+[[executable]]
+name = "resolve-stage"
+module = "bin.resolve_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

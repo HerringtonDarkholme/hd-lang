@@ -19,11 +19,12 @@ use pkg.resolve.resolver.ScopeStage
 use pkg.resolve.scope.{AMBIGUOUS, ITEM, MODULE, ModuleScope, POISON, PRELUDE}
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.UnitIn
+use std.text.StringBuilder
 
 let BINDING_NAMES: List[string] = ["item", "module", "prelude", "ambiguous", "poison"]
 let ORIGIN_NAMES: List[string] = ["own", "use", "pub-use", "prelude"]
 
-fn rows(names: *mut Names, tag: string, scope: &ModuleScope, out: &mut string) -> void:
+fn rows(names: *mut Names, tag: string, scope: &ModuleScope, out: *mut StringBuilder) -> void:
     for r in 0..scope.name.len():
         b := scope.binding[r]
         target := if b.kind == ITEM || b.kind == PRELUDE:
@@ -34,47 +35,59 @@ fn rows(names: *mut Names, tag: string, scope: &ModuleScope, out: &mut string) -
             "${b.value}"
         else:
             "-"
-        *out += "$tag ${scope.name[r]} ${BINDING_NAMES[usize(b.kind)]} $target ${ORIGIN_NAMES[usize(scope.origin[r])]}\n"
+        out.push(
+            "$tag ${scope.name[r]} ${BINDING_NAMES[usize(b.kind)]} $target ${ORIGIN_NAMES[usize(scope.origin[r])]}\n",
+        )
 
 ## The `scope` view of one unit.
-pub fn scope_view(names: *mut Names, unit: &UnitIn, stage: &ScopeStage) -> string:
-    let mut out = "unit ${unit.path}\n"
+pub fn scope_view(
+    names: *mut Names,
+    unit: &UnitIn,
+    stage: &ScopeStage,
+    out: *mut StringBuilder,
+) -> void:
+    out.push("unit ${unit.path}\n")
     for k in 0..unit.mods.len():
-        out += "module ${unit.mods[k].path}\n"
-        rows(names, "scope", stage.scopes[k].scope, &mut out)
+        out.push("module ${unit.mods[k].path}\n")
+        rows(names, "scope", stage.scopes[k].scope, out)
         match &stage.scopes[k].test_scope:
-            .Some(inner) => rows(names, "tests", inner, &mut out)
+            .Some(inner) => rows(names, "tests", inner, out)
             .None => pass
     for e in &stage.names.exports:
-        out += "export ${e.module} ${e.name} ${names.path(e.def)} ${KIND_NAMES[usize(e.kind)]}\n"
+        out.push("export ${e.module} ${e.name} ${names.path(e.def)} ${KIND_NAMES[usize(e.kind)]}\n")
     for (module, name) in &stage.names.private_names:
-        out += "private $module $name\n"
+        out.push("private $module $name\n")
     for (module, name) in &stage.names.loop_names:
-        out += "loop $module $name\n"
+        out.push("loop $module $name\n")
     for (module, name) in &stage.names.broken_names:
-        out += "broken $module $name\n"
+        out.push("broken $module $name\n")
     for d in &stage.diags.rows:
         module := if d.span.file < unit.mods.len(): unit.mods[d.span.file].path else: "?"
-        out += "diag $module ${d.code} ${d.span.lo} ${d.span.hi}\n"
+        out.push("diag $module ${d.code} ${d.span.lo} ${d.span.hi}\n")
     for q in &stage.missing:
-        out += "asked $q\n"
-    out
+        out.push("asked $q\n")
 
 let HEX: List[string] = [
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f",
 ]
 
-fn hex(bytes: &List[u8], out: &mut string) -> void:
+fn hex(bytes: &List[u8], out: *mut StringBuilder) -> void:
     for b in bytes:
-        *out += HEX[usize(*b >> 4)]
-        *out += HEX[usize(*b & 15)]
+        out.push(HEX[usize(*b >> 4)])
+        out.push(HEX[usize(*b & 15)])
 
 ## The `iface` view of one unit: each section of its interface entry in
 ## hexadecimal, then its hashes; `none` when a type has no wire form.
-pub fn iface_view(unit: string, iface: &(IfaceOut?), missing: &List[string]) -> string:
-    let mut out = "unit $unit\n"
+pub fn iface_view(
+    unit: string,
+    iface: &(IfaceOut?),
+    missing: &List[string],
+    out: *mut StringBuilder,
+) -> void:
+    out.push("unit $unit\n")
     let .Some(i) = iface else:
-        return out + "none\n"
+        out.push("none\n")
+        return
     for (name, bytes) in &[
         ("reads", &i.reads),
         ("diags", &i.diags),
@@ -88,27 +101,30 @@ pub fn iface_view(unit: string, iface: &(IfaceOut?), missing: &List[string]) -> 
         ("anchors", &i.anchors),
         ("docs", &i.docs),
     ]:
-        out += "section $name "
-        hex(bytes, &mut out)
-        out += "\n"
-    out += "api ${i.api.hex()}\nheads ${i.heads.hex()}\ndeep ${i.deep.hex()}\n"
-    out += "visible ${i.visible.hex()}\nnames ${i.names.hex()}\n"
+        out.push("section $name ")
+        hex(bytes, out)
+        out.push("\n")
+    out.push("api ${i.api.hex()}\nheads ${i.heads.hex()}\ndeep ${i.deep.hex()}\n")
+    out.push("visible ${i.visible.hex()}\nnames ${i.names.hex()}\n")
     for q in missing:
-        out += "asked $q\n"
-    out
+        out.push("asked $q\n")
 
 ## The `items` view of one unit.
-pub fn items_view(names: *mut Names, unit: &UnitIn, built: &UnitOut) -> string:
-    let mut out = "unit ${unit.path}\n"
+pub fn items_view(
+    names: *mut Names,
+    unit: &UnitIn,
+    built: &UnitOut,
+    out: *mut StringBuilder,
+) -> void:
+    out.push("unit ${unit.path}\n")
     for k in 0..unit.mods.len():
-        out += "module ${unit.mods[k].path}\n"
+        out.push("module ${unit.mods[k].path}\n")
         for it in &built.modules[k]:
-            out += "item ${names.path(it.def)} "
+            out.push("item ${names.path(it.def)} ")
             match encode_items(names, &[*it], &[], &[]):
-                .Some(bytes) =>
-                    hex(&bytes, &mut out)
-                .None => out += "-"
-            out += "\n"
+                .Some(bytes) => hex(&bytes, out)
+                .None => out.push("-")
+            out.push("\n")
     let mut rows: List[(usize, u32, u32, string)] = []
     for d in &built.diags.rows:
         rows.push((d.span.file, d.span.lo, d.span.hi, d.code))
@@ -120,10 +136,9 @@ pub fn items_view(names: *mut Names, unit: &UnitIn, built: &UnitOut) -> string:
     rows.sort()
     for (file, lo, hi, code) in &rows:
         module := if file < unit.mods.len(): unit.mods[file].path else: "?"
-        out += "diag $module $code $lo $hi\n"
+        out.push("diag $module $code $lo $hi\n")
     for q in &built.missing:
-        out += "asked $q\n"
-    out
+        out.push("asked $q\n")
 
 # `text` on one line.
 fn one_line(text: string) -> string:
@@ -133,17 +148,16 @@ fn one_line(text: string) -> string:
 ## it, in report order: the interface's own, those of uses, then each
 ## module's `tests:` block's. Each is its module, code, span and message,
 ## then a line per fix-it and per edit.
-pub fn diags_view(unit: &UnitIn, built: &UnitOut) -> string:
-    let out = "unit ${unit.path}\n"
+pub fn diags_view(unit: &UnitIn, built: &UnitOut, out: *mut StringBuilder) -> void:
+    out.push("unit ${unit.path}\n")
     let mut lists = [&built.diags, &built.use_diags]
     for list in &built.test_diags:
         lists.push(list)
     for list in lists:
         for d in &list.rows:
             module := if d.span.file < unit.mods.len(): unit.mods[d.span.file].path else: "?"
-            out += "diag $module ${d.code} ${d.span.lo} ${d.span.hi} ${one_line(d.message)}\n"
+            out.push("diag $module ${d.code} ${d.span.lo} ${d.span.hi} ${one_line(d.message)}\n")
             for f in &d.fixes:
-                out += "fix ${(if f.exact: "exact" else: "suggestion")} ${one_line(f.message)}\n"
+                out.push("fix ${(if f.exact: "exact" else: "suggestion")} ${one_line(f.message)}\n")
                 for e in &f.edits:
-                    out += "edit ${e.lo} ${e.hi} ${one_line(e.text)}\n"
-    out
+                    out.push("edit ${e.lo} ${e.hi} ${one_line(e.text)}\n")

@@ -1048,7 +1048,7 @@ fn element_rooms(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         t.rooms.clear();
         return;
     }
-    let mut rooms = element_room_reads(b, cx);
+    let mut rooms = element_room_reads(b, cx, &[]);
     rooms.resize(n + b.local_ty.len(), NONE);
     t.rooms = rooms;
     for i in 0..n {
@@ -1116,13 +1116,23 @@ fn element_rooms(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
 /// has one owner, the storage holding the buffer
 /// (`module.rt.buffer.not-copyable`), and holds neither that storage nor
 /// any frame slot. Each value settles once along its one parent: O(n).
-pub(crate) fn element_room_reads(b: &Body, cx: &dyn OwnCx) -> Vec<u32> {
+///
+/// `held` gives per local the value its one whole store put there, else
+/// `NONE`; a whole read of such a local is that value. The verifier gives
+/// it, as the release proofs may have hoisted a room pointer's load into a
+/// local (`hd_opt::prove`). The derivation runs before them and gives none.
+pub(crate) fn element_room_reads(b: &Body, cx: &dyn OwnCx, held: &[u32]) -> Vec<u32> {
     let n = b.len();
     let parent = |i: usize| -> Result<u32, Option<usize>> {
         let [a, _] = b.data[i];
         let inst = |v: u32| Ref(v).as_inst().map(|r| r.0 as usize).filter(|&r| r < n);
         match b.tags[i] {
             Tag::Read if cx.room_pointer(b, a) => Ok(u32_of(i)),
+            Tag::Read => {
+                let p = b.view(a);
+                let l = p.local().filter(|_| p.whole());
+                Err(l.and_then(|l| held.get(l as usize)).copied().and_then(inst))
+            }
             Tag::Scope => Err(b.wrapper_value(i).and_then(inst)),
             Tag::Coerce if b.same_value_coercion(i) => Err(inst(a)),
             Tag::Call => {
@@ -1963,7 +1973,7 @@ fn silent_ends(
     if !(0..n).any(|i| candidate(i).is_some()) {
         return silent;
     }
-    let rooms = element_room_reads(b, cx);
+    let rooms = element_room_reads(b, cx, &[]);
     let computed;
     let origins = if let Some(origins) = origins {
         origins
@@ -2027,7 +2037,7 @@ pub(crate) fn lent_reference_ends(b: &Body, cx: &dyn OwnCx) -> Vec<bool> {
     if !(0..n).any(|i| candidate(i).is_some()) {
         return ends;
     }
-    let origins = reference_origins(b, &element_room_reads(b, cx));
+    let origins = reference_origins(b, &element_room_reads(b, cx, &[]));
     for (i, end) in ends.iter_mut().enumerate() {
         if let Some(l) = candidate(i)
             && let Some(&place) = origins.place.get(n + l)
@@ -3021,7 +3031,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
         }
         frozen_params(b, cx, t);
         element_rooms(b, cx, t);
-        t.origins = reference_origins(b, &element_room_reads(b, cx));
+        t.origins = reference_origins(b, &element_room_reads(b, cx, &[]));
         t.room_reach = rooms::reach(b, cx);
         candidates(b, cx, t);
     }
@@ -4048,7 +4058,8 @@ mod lending_tests {
             }
             b.tags.push(Tag::Block);
             b.data.push([NONE, NONE]);
-            let (rooms, visits) = crate::ir::flow::work::measure(|| element_room_reads(&b, &cx));
+            let (rooms, visits) =
+                crate::ir::flow::work::measure(|| element_room_reads(&b, &cx, &[]));
             assert!(rooms.iter().all(|&room| room == NONE));
             assert!(visits >= b.len() && visits <= 3 * b.len());
             let (origins, visits) = crate::ir::flow::work::measure(|| {

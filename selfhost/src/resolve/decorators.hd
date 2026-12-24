@@ -9,8 +9,19 @@
 ## resolved by one probe per path segment.
 use pkg.resolve.heads.{BINDING, FN as FN_ITEM, IMPL as IMPL_ITEM}
 use pkg.resolve.item.{
-    ALLOC_FREE, ALLOC_FRESH, ALLOC_NONE, COLD, Field, INLINE_ALWAYS, INLINE_AUTO, INLINE_NEVER,
-    Item, Mark, MustUse, TypeAttrs, Variant,
+    ALLOC_FREE,
+    ALLOC_FRESH,
+    ALLOC_NONE,
+    COLD,
+    Field,
+    INLINE_ALWAYS,
+    INLINE_AUTO,
+    INLINE_NEVER,
+    Item,
+    Mark,
+    MustUse,
+    TypeAttrs,
+    Variant,
 }
 use pkg.resolve.literal.literal_text
 use pkg.resolve.lower.{segments, ty}
@@ -20,14 +31,53 @@ use pkg.resolve.sig.{field_nodes, nodes_of}
 use pkg.resolve.src.{Span, Src, is_type}
 use pkg.resolve.state.{Lower, item_kind}
 use pkg.syntax.kind.{
-    ARGUMENT, ARGUMENT_LIST, BLOCK, CALL_EXPR, CLOSURE_EXPR, COMPARISON_EXPR, DATA_EXPR, DECORATOR,
-    DERIVATION, ENUM_DECL, ENUM_VARIANT, FIELD_EXPR, FN_DECL, INFER_TYPE, REQUIREMENT_ROW, GENERIC_PARAMETER_LIST, IMPL_DECL,
-    LET_STMT, LIST_EXPR, LITERAL_EXPR, LOGICAL_AND_EXPR, LOGICAL_OR_EXPR, MAP_EXPR, NAMED_ARGUMENT,
-    NAME_EXPR, PARAMETER, PARAMETER_LIST, PATH_EXPR, STRING_EXPR, STRUCT_DECL, TRAIT_DECL,
-    TUPLE_EXPR, TYPE_ARGS_EXPR, TYPE_ARGUMENT_LIST, TYPE_DECL, VARIANT_EXPR,
+    ARGUMENT,
+    ARGUMENT_LIST,
+    BLOCK,
+    CALL_EXPR,
+    CLOSURE_EXPR,
+    COMPARISON_EXPR,
+    DATA_EXPR,
+    DECORATOR,
+    DERIVATION,
+    ENUM_DECL,
+    ENUM_VARIANT,
+    FIELD_EXPR,
+    FN_DECL,
+    INFER_TYPE,
+    REQUIREMENT_ROW,
+    GENERIC_PARAMETER_LIST,
+    IMPL_DECL,
+    LET_STMT,
+    LIST_EXPR,
+    LITERAL_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MAP_EXPR,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PARAMETER,
+    PARAMETER_LIST,
+    PATH_EXPR,
+    STRING_EXPR,
+    STRUCT_DECL,
+    TRAIT_DECL,
+    TUPLE_EXPR,
+    TYPE_ARGS_EXPR,
+    TYPE_ARGUMENT_LIST,
+    TYPE_DECL,
+    VARIANT_EXPR,
 }
 use pkg.syntax.token.{
-    BANG, EQ, IDENT, KW_ENUM, KW_PASS, KW_SELF_TYPE, KW_STRUCT, PLUS_EQ, RAW_IDENT,
+    BANG,
+    EQ,
+    IDENT,
+    KW_ENUM,
+    KW_PASS,
+    KW_SELF_TYPE,
+    KW_STRUCT,
+    PLUS_EQ,
+    RAW_IDENT,
 }
 use pkg.types.pool.POISON
 
@@ -61,8 +111,19 @@ fn kind_bit(name: string) -> u16:
 
 # The decorators that attach no value: each is read by the compiler.
 let COMPILER_DECORATORS: List[string] = [
-    "derive", "error", "from", "source", "intrinsic", "host", "cfg", "auto_closing", "track_caller",
-    "must_use", "literal_default", "deprecated", "experimental",
+    "derive",
+    "error",
+    "from",
+    "source",
+    "intrinsic",
+    "host",
+    "cfg",
+    "auto_closing",
+    "track_caller",
+    "must_use",
+    "literal_default",
+    "deprecated",
+    "experimental",
 ]
 
 let NO_FORM: List[u16] = [INFER_TYPE, REQUIREMENT_ROW]
@@ -569,11 +630,7 @@ fn error_transparent(src: &Src, args: usize?) -> bool:
 # A line that must be bare: no arguments and no type arguments.
 fn check_bare(l: &mut Lower, span: Span, line: &Deco) -> void:
     if !line.bare || line.typed:
-        target_error(
-            l,
-            span,
-            "write bare `@${line.name}`, without arguments or type arguments",
-        )
+        target_error(l, span, "write bare `@${line.name}`, without arguments or type arguments")
 
 # A line that may take one string literal: no type arguments, and no other
 # argument.
@@ -701,13 +758,7 @@ fn check_error_line(l: &mut Lower, span: Span, line: &Deco, place: &Place) -> vo
 
 # A `@from` or `@source` line in an error type; returns whether it marks
 # the cause.
-fn check_cause_marker(
-    l: &mut Lower,
-    span: Span,
-    line: &Deco,
-    place: &Place,
-    marked: bool,
-) -> bool:
+fn check_cause_marker(l: &mut Lower, span: Span, line: &Deco, place: &Place, marked: bool) -> bool:
     name := line.name
     if place.kind != FIELD || (name == "from" && place.members != 1):
         target_error(l, span, "`@$name` does not mark this member")

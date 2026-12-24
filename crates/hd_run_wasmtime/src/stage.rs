@@ -191,12 +191,20 @@ impl Stage {
     /// status 0, with its standard error. What the stage gave back is
     /// the providers' to keep.
     pub fn call(&self, bind: Bind) -> Result<StageTimes, String> {
+        self.call_while(bind, || ())
+    }
+
+    /// [`Stage::call`], with `meanwhile` run on this thread while the
+    /// stage runs on its own: it serves what a provider asks of the
+    /// caller, and must return once the call drops the providers.
+    pub fn call_while(&self, bind: Bind, meanwhile: impl FnOnce()) -> Result<StageTimes, String> {
         let name = &self.core.name;
         let worker = self.worker()?;
         let (answer, answered) = channel();
         worker
             .send((bind, answer))
             .map_err(|_| format!("the `{name}` stage's thread ended"))?;
+        meanwhile();
         let ran = answered
             .recv()
             .map_err(|_| format!("the `{name}` stage's thread panicked"))?;

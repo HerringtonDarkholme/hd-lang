@@ -13,6 +13,7 @@ use std.console.{eprintln, print}
 use std.fs.{FsRead, read_bytes}
 use std.path.Path
 use std.process.ExitCode
+use std.text.StringBuilder
 use pkg.resolve.resolver.scope_stage
 use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.unit.build_unit
@@ -38,32 +39,32 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
         let .Ok(bytes) = read_bytes!(Path(file)) else:
             record("scope", "error", "cannot read $file")
             continue
-        match read_bundle(bytes):
+        match read_bundle(store.names, bytes):
             .Ok(units) =>
-                let text = ""
-                let shown = ""
-                let sections = ""
-                let found = ""
+                text := StringBuilder::new()
+                shown := StringBuilder::new()
+                sections := StringBuilder::new()
+                found := StringBuilder::new()
                 let mut added: List[string] = []
                 for unit in units:
                     let mut u = unit
                     stage := scope_stage(&mut u, store)
-                    text += scope_view(store.names, &u, &stage)
+                    scope_view(store.names, &u, &stage, text)
                     built := build_unit(&mut u, store)
-                    shown += items_view(store.names, &u, &built)
-                    found += diags_view(&u, &built)
+                    items_view(store.names, &u, &built, shown)
+                    diags_view(&u, &built, found)
                     r := built.unit.r
                     iface := write_iface(&u, &built, &mut r.world, store)
-                    sections += iface_view(u.path, &iface, &r.world.missing)
+                    iface_view(u.path, &iface, &r.world.missing, sections)
                     store.add(u.path, unit_iface(&u, &built, &iface))
                     if !is_std_unit(u.path):
                         added.push(u.path)
                 for path in &added:
                     store.drop(*path)
-                record("scope", "ok", text)
-                record("items", "ok", shown)
-                record("iface", "ok", sections)
-                record("diags", "ok", found)
+                record("scope", "ok", text.build())
+                record("items", "ok", shown.build())
+                record("iface", "ok", sections.build())
+                record("diags", "ok", found.build())
             .Err(message) =>
                 record("scope", "error", message)
                 record("items", "error", message)

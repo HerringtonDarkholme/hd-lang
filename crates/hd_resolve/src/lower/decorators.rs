@@ -7,7 +7,7 @@
 
 use hd_base::HashMap;
 
-use hd_base::{DefId, PathId, Span};
+use hd_base::{DefId, Span};
 use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_types::{Ty, TyData};
@@ -158,11 +158,7 @@ impl Lower<'_, '_, '_> {
         else {
             return false;
         };
-        let session: Vec<PathId> = (self.r.session_modules.get(self.module))
-            .map_or(&[][..], Vec::as_slice)
-            .iter()
-            .map(|m| self.names.module(m))
-            .collect();
+        let session = super::session_paths(&self.names, self.module, &self.r.session_modules);
         let problem = if !bare {
             Some("write bare `@literal_default`, without arguments or type arguments")
         } else if trait_ == DefId::NONE || kind != ImplKind::Written {

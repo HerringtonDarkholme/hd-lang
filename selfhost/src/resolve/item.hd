@@ -9,7 +9,7 @@
 use std.mem.replace
 use pkg.resolve.names.Names
 use pkg.types.intern.NONE
-use pkg.types.wire.{Reader, TableWriter, Tables, Writer, table_writer, writer}
+use pkg.types.wire.{Reader, TableWriter, Tables, Writer, read_tables, reader, table_writer, writer}
 
 ## One generic parameter (`iface::Generic`).
 @derive(Eq, Clone)
@@ -288,16 +288,13 @@ impl Item:
     ## inherent block; 0xFE for a trait; else 0xFF.
     fn index_tag(&self) -> u8:
         match &self.data:
-            .Impl(data) => data.kind | (if data.trait_def == NONE: 0x80 else: 0)
+            .Impl(data) =>
+                data.kind | (if data.trait_def == NONE: 0x80 else: 0)
             .Trait(_) => 0xFE
             _ => 0xFF
 
     fn index_flags(&self) -> u8:
-        (
-            bit(self.is_trait(), 0)
-            | bit(self.configured(), 1)
-            | bit(self.literal_default(), 2)
-        )
+        bit(self.is_trait(), 0) | bit(self.configured(), 1) | bit(self.literal_default(), 2)
 
 fn bit(on: bool, at: u8) -> u8:
     if on: 1 << at else: 0
@@ -392,12 +389,12 @@ impl ItemWriter:
             self.opt_ty(g.default)
             self.out.u8(
                 bit(g.row, 0)
-                    | bit(g.variance == 1, 2)
-                    | bit(g.variance == -1, 3)
-                    | bit(g.lifetime, 4)
-                    | bit(g.const_type.is_some(), 5)
-                    | bit(g.anonymous, 6)
-                    | bit(g.outer, 7),
+                | bit(g.variance == 1, 2)
+                | bit(g.variance == -1, 3)
+                | bit(g.lifetime, 4)
+                | bit(g.const_type.is_some(), 5)
+                | bit(g.anonymous, 6)
+                | bit(g.outer, 7),
             )
             self.out.u32(u32(g.outlives))
             self.lifetime_lists(&g.bound_lifetimes)
@@ -420,10 +417,10 @@ impl ItemWriter:
         self.row(row)
         self.out.u8(
             bit(s.suspends, 0)
-                | bit(s.variadic, 1)
-                | bit(s.mut_self, 2)
-                | bit(!s.spans.is_empty(), 3)
-                | bit(s.receiver, 4),
+            | bit(s.variadic, 1)
+            | bit(s.mut_self, 2)
+            | bit(!s.spans.is_empty(), 3)
+            | bit(s.receiver, 4),
         )
         self.lifetimes(&s.lifetimes)
         self.lifetime_lists(&s.fn_lifetimes)
@@ -468,11 +465,11 @@ impl ItemWriter:
     fn type_attrs(&mut self, a: &TypeAttrs) -> void:
         self.out.u8(
             bit(a.not_copy, 0)
-                | bit(a.targets.is_some(), 1)
-                | bit(a.fact_pattern.is_some(), 2)
-                | bit(a.must_use.is_some(), 3)
-                | bit(a.not_clone, 4)
-                | bit(a.has_drop, 5),
+            | bit(a.targets.is_some(), 1)
+            | bit(a.fact_pattern.is_some(), 2)
+            | bit(a.must_use.is_some(), 3)
+            | bit(a.not_clone, 4)
+            | bit(a.has_drop, 5),
         )
         match a.targets:
             .Some(m) => self.out.u32(u32(m))
@@ -550,9 +547,9 @@ impl ItemWriter:
                 self.opt_sym(d.by)
                 self.out.u8(
                     d.kind
-                        | bit(d.fills_defaults, 7)
-                        | bit(d.literal_default, 6)
-                        | bit(d.self_head_params, 5),
+                    | bit(d.fills_defaults, 7)
+                    | bit(d.literal_default, 6)
+                    | bit(d.self_head_params, 5),
                 )
                 self.tys(&d.skips)
             .Method(owner, sig, has_body, call) =>
@@ -638,9 +635,11 @@ pub fn encode_items(
     for m in module_marks:
         tail.u32(body.tables.def(&names.paths, m.module))
         tail.u8(bit(m.mark.experimental, 0))
-        tail.u32(match m.mark.message:
-            .Some(s) => body.tables.sym(s)
-            .None => NONE)
+        tail.u32(
+            match m.mark.message:
+                .Some(s) => body.tables.sym(s)
+                .None => NONE
+        )
     if body.bad:
         return .None
     let mut out = writer()
@@ -650,6 +649,66 @@ pub fn encode_items(
     out.blob(&body.out.bytes)
     out.bytes.extend(tail.bytes)
     .Some(out.bytes)
+
+## A unit's item records, each decoded when it is asked for
+## (`Items::with_source`), as rustc decodes a crate's metadata by its
+## definition index: a dependent reads few of a unit's items.
+pub struct Records:
+    blob: Reader
+    tables: Tables
+    # Where the record region starts, and each item's offset in it.
+    base: usize
+    offsets: Map[u32, u32]
+    ## The implementations with no trait, in order.
+    pub inherent: List[u32]
+
+impl Records:
+    ## The item `def`, read from its record; `.None` when the unit has no
+    ## such item, or its record is malformed. Cost: the record's bytes.
+    pub fn item(&mut self, def: u32) -> Item?:
+        at := self.offsets.get(&def).copied()?
+        self.blob.seek(self.base + usize(at))
+        get_item(&mut self.blob, &self.tables)
+
+## Reads a blob's tables, item index and exports, and leaves each item
+## record to [`Records.item`] (`decode_lazy`). The items' parameter names
+## are recorded now. `.None` when the blob is malformed. Cost: the tables
+## and one index row per item; no record.
+pub fn decode_items(names: *mut Names, bytes: List[u8]) -> (Records, List[Export])?:
+    let mut r = reader(bytes)
+    tables := read_tables(&mut r, &mut names.pool, &mut names.paths, &[])?
+    let mut offsets: Map[u32, u32] = {}
+    let mut inherent: List[u32] = []
+    for _ in 0..r.count():
+        def := tables.def(r.u32())?
+        at := r.u32()
+        # The high bit of an implementation's tag says it has no trait;
+        # the two tags above `0xF0` mark a trait and any other item.
+        tag := r.u8()
+        if tag & 0x80 != 0 && tag < 0xF0:
+            inherent.push(def)
+        let index: u16 = 0
+        if r.u8() & 1 != 0:
+            names.paths.set_param_name(def, 0, "Self")
+            index = 1
+        for _ in 0..r.count():
+            names.paths.set_param_name(def, index, names.text(tables.sym(r.u32())?))
+            index += 1
+        # A repeated declaration's first record is the unit's.
+        if !offsets.contains_key(&def):
+            offsets[def] = at
+    size := usize(r.u32())
+    base := r.pos()
+    r.skip(size)
+    let mut exports: List[Export] = []
+    for _ in 0..r.count():
+        module := r.str()
+        name := names.text(tables.sym(r.u32())?)
+        def := tables.def(r.u32())?
+        exports.push(Export { module, name, def, kind: r.u8() })
+    if !r.ok():
+        return .None
+    .Some((Records { blob: r, tables, base, offsets, inherent }, exports))
 
 fn count_u16(r: &mut Reader) -> u16?:
     v := r.u32()

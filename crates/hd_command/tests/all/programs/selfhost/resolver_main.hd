@@ -1,0 +1,11 @@
+use pkg.shapes.{Area, Shape, Square, hidden}
+use pkg.shapes.Circle
+
+fn total(shape: &Shape[Square]) -> i32:
+    shape.twice()
+
+fn unknown(value: Missing) -> void:
+    pass
+
+fn main() -> void:
+    println(total(&.One(Square { side: 3 })))

@@ -10,13 +10,16 @@
 ## rustc compares inherent members only within a simplified self type
 ## (`inherent_impls_overlap`); the head index here does the same.
 use pkg.resolve.decorators.has_cfg
-use pkg.resolve.heads.{IMPL, STRUCT, TRAIT}
+use pkg.resolve.diag.Diags
+use pkg.resolve.heads.{ALIAS, ENUM, Head, IMPL, NEWTYPE, STRUCT, TRAIT, head_name_span}
 use pkg.resolve.item.{Field, ImplData, Item, WRITTEN}
 use pkg.resolve.items.Mods
 use pkg.resolve.scc.{components, is_cycle}
+use pkg.resolve.scope.FROM_PRELUDE
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.{Unit, item_kind}
 use pkg.resolve.unify.{HeadKey, head_key, unify}
+use pkg.resolve.world.Session
 use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK, EMBEDDED_FIELD, FN_DECL}
 use pkg.types.intern.NONE
 use pkg.types.pool.{PRIMS, is_float, is_integer, is_unsigned}
@@ -48,34 +51,57 @@ pub fn check_declarations(u: *mut Unit, m: &mut Mods) -> void:
 fn module_names(m: &mut Mods) -> void:
     for k in 0..m.heads.len():
         src := m.srcs[k]
-        # Each name, and whether a declaration of it is configured.
+        let mut count: Map[string, usize] = {}
+        let twice = false
+        for h in &m.heads[k]:
+            if h.kind != IMPL && h.local.is_none() && h.test.is_none():
+                n := count.get(&h.name).copied().unwrap_or(0)
+                count[h.name] = n + 1
+                twice = twice || n > 0
+        # The names with a configured declaration, when one is repeated.
+        let mut configured: Map[string, bool] = {}
+        if twice:
+            for h in &m.heads[k]:
+                if has_cfg(src, h.node):
+                    configured[h.name] = true
+        if !twice && m.sessions[k].is_none():
+            continue
         let mut seen: Map[string, bool] = {}
-        let mut twice: List[usize] = []
-        for i in 0..m.heads[k].len():
-            h := &m.heads[k][i]
+        for h in &m.heads[k]:
             if h.kind == IMPL || h.local.is_some() || h.test.is_some():
                 continue
-            if seen.contains_key(&h.name):
-                twice.push(i)
-            seen[h.name] = false
-        if twice.is_empty():
-            continue
-        for h in &m.heads[k]:
-            if seen.contains_key(&h.name) && has_cfg(src, h.node):
+            if !seen.contains_key(&h.name):
                 seen[h.name] = true
-        for i in &twice:
-            h := &m.heads[k][*i]
-            if seen[&h.name]:
-                continue
-            span := src.span(h.node)
-            message := "`${h.name}` is already declared in this module"
-            m.diags.error("duplicate-module-name", span, message)
+                match m.sessions[k]:
+                    .Some(session) => session_redeclared(session, src, h, &mut m.diags)
+                    .None => pass
+            else if !configured.contains_key(&h.name):
+                message := "`${h.name}` is already declared in this module"
+                m.diags.error("duplicate-module-name", src.span(h.node), message)
+
+# An input of a session declares no name the session holds already
+# (`cli.repl.redeclare.binding`, `cli.repl.redeclare.type`), reported on
+# the declaration's name. Shadowing the prelude is not redeclaring.
+fn session_redeclared(session: *mut Session, src: &Src, h: &Head, diags: &mut Diags) -> void:
+    let .Some(row) = session.scope.row(h.name) else:
+        return
+    if session.scope.origin[usize(row)] == FROM_PRELUDE:
+        return
+    let .Some(by) = session.declared_by.get(&h.name).copied() else:
+        return
+    k := h.kind
+    let code = "duplicate-binding"
+    let hint = "give it another name, or bind a `let` and assign it"
+    if k == STRUCT || k == ENUM || k == NEWTYPE || k == ALIAS || k == TRAIT:
+        code = "duplicate-type"
+        hint = "give the new one another name"
+    diags.error(code, head_name_span(src, h), "`${h.name}` is already declared by $by; $hint")
 
 # The member names of the transitive supertraits `supers` of `owner`, each
 # with whether a sealed trait declares it.
 fn inherited_members(u: *mut Unit, owner: u32, supers: &List[u32]) -> Map[u32, bool]:
     let mut out: Map[u32, bool] = {}
-    let mut visited: Map[u32, bool] = {owner: true}
+    let mut visited: Map[u32, bool] = { owner: true }
     let mut todo = supers.clone()
     while true:
         let .Some(s) = todo.pop() else:
@@ -154,7 +180,8 @@ fn members_of(src: &Src, node: usize) -> List[usize]:
 fn written_impl(u: &Unit, def: u32) -> (*Item)?:
     it := u.own.get(&def).copied()?
     match &it.data:
-        .Impl(d) => if d.kind == WRITTEN: .Some(it) else: .None
+        .Impl(d) =>
+            if d.kind == WRITTEN: .Some(it) else: .None
         _ => .None
 
 fn impl_data(it: &Item) -> &ImplData?:
@@ -289,7 +316,12 @@ fn inherent_members(u: *mut Unit, m: &mut Mods) -> void:
                     by_name[name] = []
                     order.push(name)
                 by_name[&name].push(
-                    Member { def: h.def, targets: at, span: src.span(f), configured: has_cfg(src, f) },
+                    Member {
+                        def: h.def,
+                        targets: at,
+                        span: src.span(f),
+                        configured: has_cfg(src, f),
+                    },
                 )
     for name in &order:
         decls := &by_name[name]
@@ -408,7 +440,8 @@ fn parts(u: *mut Unit, d: u32) -> List[u32?]:
         if !f.embedded:
             continue
         match u.names.pool.adt(f.ty):
-            .Some((def, _)) => out.push(if is_struct(u, def): .Some(def) else: .None)
+            .Some((def, _)) =>
+                out.push(if is_struct(u, def): .Some(def) else: .None)
             .None => out.push(.None)
     out
 

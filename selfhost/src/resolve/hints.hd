@@ -42,6 +42,14 @@ impl ImportIndex:
             .Some(modules) => modules.push(module)
             .None => self.by_leaf[leaf] = [module]
 
+    ## One `ask` row of a name: `home NAME MODULE DECLARED REEXPORT` or
+    ## `leaf NAME MODULE`.
+    pub fn add_row(&mut self, row: List[string]) -> void:
+        if row.len() == 5 && row[0] == "home":
+            self.add(row[1], Home { module: row[2], declared: row[3], reexport: row[4] == "1" })
+        else if row.len() == 3 && row[0] == "leaf":
+            self.add_module(row[2])
+
     ## The hint for `name`: one probe plus work proportional to its
     ## candidates.
     pub fn hint(&self, name: string) -> ImportHint:
@@ -133,7 +141,7 @@ fn use_insertion(src: &Src) -> UseInsertion:
             return UseInsertion {
                 at: end,
                 after_use: true,
-                newline: if end < n: "\n" else: file_newline,
+                newline: if end < n: "\n" else: file_newline
             }
         .None => pass
     mark := toks.module_mark(text)

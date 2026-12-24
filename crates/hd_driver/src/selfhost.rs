@@ -36,22 +36,28 @@ use hd_base::Hash128;
 use hd_base::work::Counter;
 use hd_syntax::columns::Syntax;
 
+pub use crate::unit_stage::{COLUMNS as UNIT_COLUMNS, UnitEntry};
+
 /// A stage that can run ported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ported {
     /// `hd_syntax`: source bytes in; token columns, and the tree's when it
     /// parses, out.
     Syntax,
+    /// `hd_resolve::build_unit`: a unit's modules and its dependencies'
+    /// interfaces in; the unit's interface entry out.
+    Resolve,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 1] = [Ported::Syntax];
+    pub const ALL: [Ported; 2] = [Ported::Syntax, Ported::Resolve];
 
     /// The name `HD_SELFHOST` and the `selfhost/` package use.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Ported::Syntax => "syntax",
+            Ported::Resolve => "resolve",
         }
     }
 
@@ -67,11 +73,17 @@ pub trait StageRunner: Send + Sync {
     /// declines the file, or why the stage failed or its columns do not
     /// make a syntax.
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String>;
+
+    /// The resolve stage's interface entry of one unit, or `None` when it
+    /// declines the unit, or why the stage failed. `serve` answers each
+    /// request the stage makes, on this thread, while the stage runs.
+    fn resolve(&self, serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Result<Option<UnitEntry>, String>;
 }
 
 struct Installed {
     runner: Arc<dyn StageRunner>,
     syntax: bool,
+    resolve: bool,
     identity: String,
 }
 
@@ -90,6 +102,7 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
     let installed = Installed {
         runner,
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
+        resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
         identity,
     };
     INSTALLED
@@ -129,4 +142,36 @@ pub(crate) fn syntax(text: &Arc<str>, path: &str) -> Result<Syntax, NotImplement
         hd_base::work::add(Counter::StageDeclined, 1);
         rust()
     }))
+}
+
+/// The ported resolve stage's interface entry of the unit at `path`, or
+/// `None` when no such stage is selected or it declines the unit, which
+/// the Rust stage then resolves; `HD_WORK` counts both as for [`syntax`].
+///
+/// # Errors
+/// As [`syntax`]'s.
+pub(crate) fn resolve(
+    path: &str,
+    serve: &mut dyn FnMut(&str) -> Vec<u8>,
+) -> Result<Option<UnitEntry>, NotImplemented> {
+    let Some(installed) = INSTALLED.get().filter(|i| i.resolve) else {
+        return Ok(None);
+    };
+    let entry = installed
+        .runner
+        .resolve(serve)
+        .map_err(|why| resolve_bug(path, &why))?;
+    hd_base::work::add(Counter::StageCalls, 1);
+    if entry.is_none() {
+        hd_base::work::add(Counter::StageDeclined, 1);
+    }
+    Ok(entry)
+}
+
+/// The stop of a resolve stage that failed on the unit at `path`.
+pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
+    NotImplemented::bug(
+        Stage::UnitIface,
+        format!("the ported `resolve` stage failed on unit {path}: {why}"),
+    )
 }

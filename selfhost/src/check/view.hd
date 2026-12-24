@@ -37,7 +37,7 @@ fn count(declined: &mut Map[string, usize], why: string) -> void:
 
 pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut r = reader(input)
-    units := read_bundle(r.blob())?
+    units := read_bundle(store.names, r.blob())?
     let mut wanted: Map[string, List[u8]] = {}
     for _ in 0..r.count():
         name := r.str()

@@ -1727,9 +1727,11 @@ impl<'a> Lookup<'a> {
     }
     /// The `@literal_default` implementation of `trait_`
     /// (`annot.literal-default`): one lives in the trait's own module, so
-    /// the own items answer, or the interface of the trait's unit does.
+    /// the own items answer, or the interface of the trait's unit does. A
+    /// trait of a REPL session (`session`) may have it in any later
+    /// input, so every interface is asked, O(units).
     #[must_use]
-    pub fn literal_default_of(&self, trait_: DefId) -> Option<&'a Item> {
+    pub fn literal_default_of(&self, trait_: DefId, session: bool) -> Option<&'a Item> {
         let own = self.literal_defaults.get_or_init(|| {
             let mut out = HashMap::default();
             for it in self.own {
@@ -1747,11 +1749,14 @@ impl<'a> Lookup<'a> {
         if let Some(d) = own.get(&trait_) {
             return self.item(*d);
         }
-        match self.index.location(trait_) {
-            IfaceIndex::AMBIGUOUS | IfaceIndex::MISSING => self
-                .ifaces
+        let everywhere = || {
+            self.ifaces
                 .iter()
-                .find_map(|f| f.items.literal_default_of(trait_)),
+                .find_map(|f| f.items.literal_default_of(trait_))
+        };
+        match self.index.location(trait_) {
+            _ if session => everywhere(),
+            IfaceIndex::AMBIGUOUS | IfaceIndex::MISSING => everywhere(),
             location => {
                 let unit = u32::try_from(location >> 32).ok()?;
                 self.unit(UnitId::from_raw(unit))?

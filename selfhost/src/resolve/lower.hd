@@ -14,8 +14,14 @@
 ## one probe per name; a walk over a lowered type visits each distinct
 ## node once.
 use pkg.resolve.assoc.{
-    TraitUse, TraitView, assoc_decls, bound_clashes, clash_message, incomplete_message,
-    resolve_bindings, with_super_bindings,
+    TraitUse,
+    TraitView,
+    assoc_decls,
+    bound_clashes,
+    clash_message,
+    incomplete_message,
+    resolve_bindings,
+    with_super_bindings,
 }
 use pkg.resolve.const_eval.const_argument
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
@@ -28,25 +34,86 @@ use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.{Span, is_type}
 use pkg.resolve.state.{
-    AliasBody, ConstEntry, FN_PARAMS, GENERIC_PARAMS, Lower, NameEntry, Param, RowEntry,
-    STATIC_LIFETIME, Slot, TyParam, param_named, prim_of,
+    AliasBody,
+    ConstEntry,
+    FN_PARAMS,
+    GENERIC_PARAMS,
+    Lower,
+    NameEntry,
+    Param,
+    RowEntry,
+    STATIC_LIFETIME,
+    Slot,
+    TyParam,
+    param_named,
+    prim_of,
 }
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
 use pkg.syntax.kind.{
-    ASSOCIATED_TYPE_BINDING, BLOCK, BOUND_LIST, CONST_ARGUMENT, CONST_PARAMETER, CONTEXT_TYPE,
-    DYN_TYPE, ENUM_DECL, FN_DECL, FUNCTION_TYPE, GENERIC_PARAMETER, IMPL_DECL, IMPL_TYPE,
-    LIFETIME_PARAMETER, NAMED_TYPE, OPTIONAL_TYPE, PAREN_TYPE, PROJECTION_TYPE, REF_TYPE,
-    REQUIREMENT_ROW, REST_TYPE, ROOT, STRUCT_DECL, TRAIT_DECL, TUPLE_TYPE, TYPE_ARGUMENT_LIST,
-    TYPE_DECL, TYPE_DEFAULT, UNION_TYPE,
+    ASSOCIATED_TYPE_BINDING,
+    BLOCK,
+    BOUND_LIST,
+    CONST_ARGUMENT,
+    CONST_PARAMETER,
+    CONTEXT_TYPE,
+    DYN_TYPE,
+    ENUM_DECL,
+    FN_DECL,
+    FUNCTION_TYPE,
+    GENERIC_PARAMETER,
+    IMPL_DECL,
+    IMPL_TYPE,
+    LIFETIME_PARAMETER,
+    NAMED_TYPE,
+    OPTIONAL_TYPE,
+    PAREN_TYPE,
+    PROJECTION_TYPE,
+    REF_TYPE,
+    REQUIREMENT_ROW,
+    REST_TYPE,
+    ROOT,
+    STRUCT_DECL,
+    TRAIT_DECL,
+    TUPLE_TYPE,
+    TYPE_ARGUMENT_LIST,
+    TYPE_DECL,
+    TYPE_DEFAULT,
+    UNION_TYPE,
 }
 use pkg.syntax.token.{
-    ARROW, BANG, DOLLAR, DOT, EQ, IDENT, KW_MUT, KW_SELF_TYPE, LIFETIME, MINUS, PLUS, RAW_IDENT,
+    ARROW,
+    BANG,
+    DOLLAR,
+    DOT,
+    EQ,
+    IDENT,
+    KW_MUT,
+    KW_SELF_TYPE,
+    LIFETIME,
+    MINUS,
+    PLUS,
+    RAW_IDENT,
     STAR,
 }
 use pkg.types.intern.NONE
 use pkg.types.pool.{
-    AdtId, EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, POISON, PRIMS, PRIM_NAMES, REST, RowData,
-    RowParam, TUPLE, TyData, VOID, is_float, sum,
+    AdtId,
+    EMPTY_LIST,
+    EMPTY_ROW,
+    FIXED,
+    NEVER,
+    NO_DEPS,
+    POISON,
+    PRIMS,
+    PRIM_NAMES,
+    REST,
+    RowData,
+    RowParam,
+    TUPLE,
+    TyData,
+    VOID,
+    is_float,
+    sum,
 }
 use std.mem.replace
 
@@ -145,11 +212,7 @@ pub fn find_path(l: &mut Lower, segs: &Segs, span: Span) -> Found:
     # (`module.path.no-child-import`, `module.path.no-std-child-import`);
     # only a root module's name leads to them.
     if segs.len() > 2 && module.contains("."):
-        l.error(
-            "unknown-import",
-            span,
-            "`$first` does not bring in the child modules of `$module`",
-        )
+        l.error("unknown-import", span, "`$first` does not bring in the child modules of `$module`")
         return .Reported
     let mut path: List[string] = [for s in module.split(".") => s]
     for k in 1..segs.len() - 1:
@@ -293,11 +356,7 @@ fn head(l: &mut Lower, n: usize, segs: &Segs) -> NameOf:
     if hint.text.is_empty():
         best = type_typo(l, first)
         numeric = numeric_type_hint(first)
-    l.error(
-        "unknown-type",
-        span,
-        "no type named `$first`${hint.text}${did_you_mean(best)}$numeric",
-    )
+    l.error("unknown-type", span, "no type named `$first`${hint.text}${did_you_mean(best)}$numeric")
     hint.add_fix(l.src, &mut l.diags)
     match best:
         .Some(b) => l.diags.add_fix("write `$b`", true, l.src.token_span(ft), b)
@@ -731,11 +790,7 @@ pub fn trait_value(l: &mut Lower, n: usize, self_ty: u32?) -> u32?:
 pub fn trait_value_from(l: &mut Lower, n: usize, segs: &Segs, self_ty: u32?, found: Found) -> u32?:
     span := l.src.span(n)
     if segs.len() == 1 && l.gn.consts.contains(l.sym(segs[0]._1)):
-        l.error(
-            "generic-kind-mismatch",
-            span,
-            "`${segs[0]._0}` is a const parameter, not a trait",
-        )
+        l.error("generic-kind-mismatch", span, "`${segs[0]._0}` is a const parameter, not a trait")
         return .None
     let (def, kind) = trait_found(l, segs, span, found, false)?
     args := args_of(l, n, def)
@@ -1459,7 +1514,8 @@ pub fn lifetime_args(l: &mut Lower, n: usize, def: u32, kind: u8) -> List[u16]:
         if ids.len() > 1:
             l.error("argument-count", l.src.span(n), "`Suspend` takes at most 1 lifetime argument")
         match &mut l.held:
-            .Some(held) => held.push(if ids.is_empty(): 0 else: ids[0])
+            .Some(held) =>
+                held.push(if ids.is_empty(): 0 else: ids[0])
             .None => pass
         return ids
     span := l.src.span(n)
@@ -1472,11 +1528,7 @@ pub fn lifetime_args(l: &mut Lower, n: usize, def: u32, kind: u8) -> List[u16]:
     else if !ids.is_empty() && ids.len() != want:
         name := l.names.display_name(def)
         s := if want == 1: "" else: "s"
-        l.error(
-            "argument-count",
-            span,
-            "`$name` takes $want lifetime argument$s, not ${ids.len()}",
-        )
+        l.error("argument-count", span, "`$name` takes $want lifetime argument$s, not ${ids.len()}")
     else if ids.is_empty() && want > 0 && l.in_field:
         name := l.names.display_name(def)
         l.error(
@@ -1762,7 +1814,12 @@ fn projection(l: &mut Lower, n: usize) -> u32:
     let mut decls: List[(u32, u32, u32)] = []
     let mut listed: Map[u32, bool] = {}
     for (tr, a) in &cands:
-        for d in assoc_decls(l.names, l.u, TraitUse { def: tr, args: a, self_ty: .Some(base) }, name):
+        for d in assoc_decls(
+            l.names,
+            l.u,
+            TraitUse { def: tr, args: a, self_ty: .Some(base) },
+            name,
+        ):
             if !listed.contains_key(&d._2):
                 listed[d._2] = true
                 decls.push(d)
@@ -1848,7 +1905,12 @@ pub fn written_type(l: &mut Lower, c: usize) -> (u32, List[u16]):
 
 ## Appends the lifetimes `Suspend` types name (`held`) to the reference
 ## slots' `lifetimes` of `tys`, which it pads first, when one is written.
-pub fn with_held(names: *mut Names, lifetimes: &mut List[u16], tys: &List[u32], held: &List[u16]) -> void:
+pub fn with_held(
+    names: *mut Names,
+    lifetimes: &mut List[u16],
+    tys: &List[u32],
+    held: &List[u16],
+) -> void:
     if all_zero(held):
         return
     let refs: usize = 0
@@ -1959,11 +2021,7 @@ pub fn generics(l: &mut Lower, list: usize?, def: u32, owner: u32, offset: usize
         lt := l.names.pool.reference(VOID, false, false)
         for k in lifetimes_from..l.gn.lifetimes.len():
             done.push(
-                Generic {
-                    name: l.gn.lifetimes.items[k].name,
-                    default: .Some(lt),
-                    lifetime: true,
-                },
+                Generic { name: l.gn.lifetimes.items[k].name, default: .Some(lt), lifetime: true },
             )
     done
 

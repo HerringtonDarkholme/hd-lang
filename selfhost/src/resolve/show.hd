@@ -6,9 +6,7 @@
 ## expanded size, so a type that shares its parts prints in constant time.
 use pkg.resolve.names.Names
 use pkg.types.intern.NONE
-use pkg.types.pool.{
-    ConstValue, EMPTY_LIST, EMPTY_ROW, PRIM_NAMES, REST, TUPLE, VOID, is_unsigned,
-}
+use pkg.types.pool.{ConstValue, EMPTY_LIST, EMPTY_ROW, PRIM_NAMES, REST, TUPLE, VOID, is_unsigned}
 use std.convert.TryFrom
 
 ## Bytes past which a type a message names is cut.
@@ -61,10 +59,7 @@ pub fn const_literal(names: &Names, v: ConstValue) -> string:
     match v:
         .Int(prim, bits) =>
             # `bits` is two's complement: a set top bit is a negative value.
-            if is_unsigned(prim) || bits >> 63 == 0:
-                "$bits"
-            else:
-                "-${0u64.wrapping_sub(bits)}"
+            if is_unsigned(prim) || bits >> 63 == 0: "$bits" else: "-${0u64.wrapping_sub(bits)}"
         .Bool(b) => "$b"
         .Char(scalar) => "'${escaped(char::try_from(scalar).unwrap_or(' '), '\'')}'"
         .Str(path) =>
@@ -244,7 +239,14 @@ impl Shower:
             self.put(",")
         self.close(")")
 
-    fn reference(&mut self, inner: u32, mutable: bool, counted: bool, depth: u32, marks: (*mut Marks)?) -> void:
+    fn reference(
+        &mut self,
+        inner: u32,
+        mutable: bool,
+        counted: bool,
+        depth: u32,
+        marks: (*mut Marks)?,
+    ) -> void:
         let mark = ""
         if !counted:
             match marks:
@@ -405,10 +407,16 @@ tests:
         assert_equal(show_ty(names, option), "bool?")
         call := names.pool.fn_ty(names.pool.list(&[u32(BOOL)]), option, EMPTY_ROW)
         assert_equal(show_ty(names, call), "fn(bool) -> bool?")
-        assert_equal(show_ty(names, names.pool.applied(names.known.option, call)), "(fn(bool) -> bool?)?")
-        one := names.pool.product(names.pool.list(&[option]), 0)
+        assert_equal(
+            show_ty(names, names.pool.applied(names.known.option, call)),
+            "(fn(bool) -> bool?)?",
+        )
+        one := names.pool.product(names.pool.list(&[option]), NONE)
         assert_equal(show_ty(names, one), "(bool?,)")
-        assert_equal(show_ty(names, names.pool.reference(call, true, true)), "*mut (fn(bool) -> bool?)")
+        assert_equal(
+            show_ty(names, names.pool.reference(call, true, true)),
+            "*mut (fn(bool) -> bool?)",
+        )
         assert_equal(const_literal(names, .Char(10)), "'\\n'")
 
     it("a type of 2^n leaves prints in the message's length"):

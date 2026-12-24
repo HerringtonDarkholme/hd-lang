@@ -10,8 +10,17 @@ use pkg.resolve.decorators.{cfg_profile, decorator_line, has_cfg}
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL, body_nodes, traitless_block}
 use pkg.resolve.item.{
-    DELEGATED, DERIVATION, DERIVED, ImplData, Item, ItemData, TEMPLATE, TUPLE_TEMPLATE,
-    UNION_TEMPLATE, WRITTEN, is_impl,
+    DELEGATED,
+    DERIVATION,
+    DERIVED,
+    ImplData,
+    Item,
+    ItemData,
+    TEMPLATE,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+    WRITTEN,
+    is_impl,
 }
 use pkg.resolve.names.{Known, Names}
 use pkg.resolve.scope.{ITEM, ModuleScope}
@@ -197,7 +206,28 @@ fn once(methods: &List[(u32, u32)]) -> List[(u32, u32)]:
 
 # --- Derivation blocks ---
 
-fn is_traitless(names: &Names, d: &ImplData) -> bool:
+## What a module's derivation blocks read of the other modules of its
+## session, which is a REPL input's; empty for any other module.
+pub struct Around:
+    ## The session's modules, the input included.
+    pub session: List[u32] = []
+    ## The declarations of those modules that the input's blocks target.
+    pub targets: Map[u32, *Item] = {}
+    ## The types those modules give a derivation block with no trait.
+    pub blocked: Map[u32, bool] = {}
+
+## Whether two definitions are in one module, a session counting as one.
+pub fn same_module(names: &Names, session: &List[u32], a: u32, b: u32) -> bool:
+    x := names.module_node(a)
+    y := names.module_node(b)
+    x == y || (session.contains(&x) && session.contains(&y))
+
+## Whether an implementation is a derivation block.
+pub fn is_block(names: &Names, d: &ImplData) -> bool:
+    d.kind == DERIVATION || is_traitless(names, d)
+
+## Whether an implementation is a derivation block with no trait.
+pub fn is_traitless(names: &Names, d: &ImplData) -> bool:
     match d.by:
         .Some(by) => d.trait_def == NONE && names.text(by) == "Structure"
         .None => false
@@ -212,20 +242,26 @@ fn misplaced_block(
     names: &Names,
     items: &List[Item],
     index: &ItemIndex,
+    around: &Around,
     it: &Item,
     d: &ImplData,
 ) -> string?:
     traitless := is_traitless(names, d)
-    if !traitless && d.kind != DERIVATION:
+    if !is_block(names, d):
         return .None
     let .Some((def, args)) = names.pool.adt(d.self_ty) else:
         return if traitless:
             .Some("a derivation block with no trait targets a data type or enum")
         else:
             .None
-    if names.module_node(it.def) != names.module_node(def):
+    if !same_module(names, &around.session, it.def, def):
         return .Some("a derivation block belongs in the module that declares its target")
-    target := &items[index.at(def)?]
+    match index.at(def):
+        .Some(at) => misplaced_on(names, it, traitless, &items[at], args)
+        .None => misplaced_on(names, it, traitless, around.targets.get(&def).copied()?, args)
+
+# [`misplaced_block`] for the block `it` on `target`, passed `args`.
+fn misplaced_on(names: &Names, it: &Item, traitless: bool, target: &Item, args: u32) -> string?:
     match &target.data:
         .Newtype(_, _) =>
             return .Some("a derivation block cannot target a newtype; derive it with `@derive`")
@@ -278,6 +314,7 @@ pub fn placement(
     names: &Names,
     items: &List[Item],
     index: &ItemIndex,
+    around: Around,
     hs: &List[Head],
     src: &Src,
     diags: &mut Diags,
@@ -285,7 +322,7 @@ pub fn placement(
     # The traits that already have their one template of each kind, and the
     # types that already have their one derivation block with no trait.
     let mut templated: Map[(u32, u8), bool] = {}
-    let mut blocked: Map[u32, bool] = {}
+    let mut blocked = around.blocked.clone()
     for h in hs:
         if h.kind != IMPL:
             continue
@@ -295,7 +332,7 @@ pub fn placement(
         let .Impl(d) = &it.data else:
             continue
         span := src.span(h.node)
-        why := misplaced_block(names, items, index, it, d)
+        why := misplaced_block(names, items, index, &around, it, d)
         match why:
             .Some(message) => diags.error("misplaced-derivation", span, message)
             .None => pass

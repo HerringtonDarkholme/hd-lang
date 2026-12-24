@@ -15,17 +15,25 @@
 use pkg.resolve.checks.ItemIndex
 use pkg.resolve.diag.Diags
 use pkg.resolve.error_type.{Generated, error_line, error_shape}
-use pkg.resolve.heads.{
-    ALIAS, BINDING, ENUM, FN, Head, IMPL, NEWTYPE, STRUCT, TRAIT,
-}
+use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, Head, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.item.{DERIVED, Item}
 use pkg.resolve.names.{IMPL_PATH, MEMBER}
 use pkg.resolve.sig.{field_nodes, nodes_of}
 use pkg.resolve.src.Src
 use pkg.resolve.state.Lower
 use pkg.syntax.kind.{
-    ASSOCIATED_TYPE_BINDING, ASSOCIATED_TYPE_DECL, BLOCK, DATA_FIELD, DECORATOR, EMBEDDED_FIELD,
-    ENUM_VARIANT, FN_DECL, GENERIC_PARAMETER_LIST, PARAMETER, PARAMETER_LIST, TYPE_ARGUMENT_LIST,
+    ASSOCIATED_TYPE_BINDING,
+    ASSOCIATED_TYPE_DECL,
+    BLOCK,
+    DATA_FIELD,
+    DECORATOR,
+    EMBEDDED_FIELD,
+    ENUM_VARIANT,
+    FN_DECL,
+    GENERIC_PARAMETER_LIST,
+    PARAMETER,
+    PARAMETER_LIST,
+    TYPE_ARGUMENT_LIST,
 }
 use pkg.syntax.token.{KW_ENUM, KW_FN, KW_PUB, KW_STRUCT, KW_TRAIT, KW_TYPE}
 use pkg.types.wire.{Writer, writer}
@@ -218,7 +226,14 @@ impl Walk:
     # A derived implementation sits at the `@derive` line that names it;
     # its slots repeat those of the type it derives for, the rows from
     # `start`.
-    fn derived(&mut self, l: &Lower, h: &Head, items: &List[Item], index: &ItemIndex, start: usize) -> void:
+    fn derived(
+        &mut self,
+        l: &Lower,
+        h: &Head,
+        items: &List[Item],
+        index: &ItemIndex,
+        start: usize,
+    ) -> void:
         for i in index.impls_of(h.def):
             it := &items[i]
             derived := match &it.data:
@@ -273,7 +288,12 @@ impl Walk:
             self.place(def, 0, h.node, 0, node)
 
 ## The anchors of every item one module's heads produce, in head order.
-pub fn collect(l: &Lower, heads: &List[Head], items: &List[Item], index: &ItemIndex) -> List[AnchorRow]:
+pub fn collect(
+    l: &Lower,
+    heads: &List[Head],
+    items: &List[Item],
+    index: &ItemIndex,
+) -> List[AnchorRow]:
     src := l.src
     let mut order: Map[usize, u32] = {}
     for c in src.children(0):
@@ -428,7 +448,6 @@ pub fn encode_diags(srcs: &List[*Src], diags: &Diags) -> List[u8]:
         w.u32(0)
     w.bytes
 
-
 tests:
     it("a span anchors to its declaration or member, or raw outside both"):
         text := "# head\nstruct A:\n    b: i32\n    c: i32\n"
@@ -440,4 +459,7 @@ tests:
         assert_equal(base, at)
         assert_equal(index.of_span(0, 3)._0, Anchor { decl: RAW, member: 0, tok: 0, count: 3 })
         name := u32(text.find("A").unwrap_or(0))
-        assert_equal(index.of_span(name, name + 1)._0, Anchor { decl: 0, member: 0, tok: 1, count: 1 })
+        assert_equal(
+            index.of_span(name, name + 1)._0,
+            Anchor { decl: 0, member: 0, tok: 1, count: 1 },
+        )

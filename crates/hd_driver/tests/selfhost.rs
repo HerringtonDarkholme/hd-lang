@@ -17,6 +17,11 @@
 //! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
 //! `HD_SELFHOST_KEEP=1` keeps the inputs of the files that passed too, to
 //! run a port on them without this test.
+//! `HD_SELFHOST_VIEWS=1` also writes the Rust views of each resolve bundle
+//! beside it, as the stage's own `--batch` output, so a port iterates on
+//! `host/run.ts STAGE.wasm --batch N.bundle` without this test.
+//! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
+//! change on a freed block or a leak fails the run.
 //!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
@@ -1284,6 +1289,7 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
             .0
             .resolve_traces
     };
+    let keep_views = std::env::var_os("HD_SELFHOST_VIEWS").is_some();
     let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
         let mut bundle = Vec::new();
         let [mut scope, mut items, mut iface, mut diags] = [const { String::new() }; 4];
@@ -1296,6 +1302,18 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
         }
         let path = dir.join(file);
         std::fs::write(&path, &bundle).expect("write a resolve input");
+        if keep_views {
+            let mut views = String::new();
+            for (view, text) in [
+                ("scope", &scope),
+                ("items", &items),
+                ("iface", &iface),
+                ("diags", &diags),
+            ] {
+                let _ = write!(views, "{view} ok {}\n{text}", text.len());
+            }
+            std::fs::write(path.with_extension("views"), views).expect("write the Rust views");
+        }
         ((name, path), [scope, items, iface, diags])
     };
     let own: Vec<(usize, &String)> = files
@@ -1910,6 +1928,7 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
         target: ENGINE,
         level: hd_driver::OptLevel::Optimized,
         build_profile: hd_driver::BuildProfile::Release,
+        checked: std::env::var_os("HD_SELFHOST_CHECKED").is_some(),
         ..hd_driver::Packages::default()
     };
     let goal = hd_driver::Goal::Program {

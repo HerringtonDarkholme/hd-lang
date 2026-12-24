@@ -295,6 +295,7 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 /// and linked once for the process.
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
+    resolve: Option<stage::unit::ResolveStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -307,13 +308,26 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         loaded.syntax(source)
     }
+
+    fn resolve(
+        &self,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Option<hd_driver::selfhost::UnitEntry>, String> {
+        let Some(loaded) = &self.resolve else {
+            return Err("the `resolve` stage is not loaded".to_owned());
+        };
+        loaded.resolve(serve)
+    }
 }
 
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
     stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    let mut loaded = Stages { syntax: None };
+    let mut loaded = Stages {
+        syntax: None,
+        resolve: None,
+    };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
         let native = hd_run::artifact::Native::open(path)?;
@@ -323,6 +337,9 @@ pub(crate) fn stage_runner(
         match stage {
             hd_driver::selfhost::Ported::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
+            }
+            hd_driver::selfhost::Ported::Resolve => {
+                loaded.resolve = Some(stage::unit::ResolveStage::new(image)?);
             }
         }
     }
