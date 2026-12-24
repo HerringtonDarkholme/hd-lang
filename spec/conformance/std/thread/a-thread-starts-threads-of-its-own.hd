@@ -1,0 +1,55 @@
+# test: a thread that another thread starts, by spawn or by background!, runs while its parent works, on the main program's threads and a remote worker's
+# Spec std/thread: std-thread.spawn, std-thread.scope, std-thread.background. Spec lang/10: module.rt.thread.spawn.
+# expect-stdout: spawn true
+# expect-stdout: background true
+# expect-stdout: worker true
+use std.remote.Workers
+use std.sync.{Arc, Atomic}
+use std.task.{block_on, join}
+use std.thread.{Scope, background, scope}
+
+# Whether `flag` becomes true within a bounded spin: only another thread
+# can set it while this one spins.
+fn seen(flag: Arc[Atomic[bool]]) -> bool:
+    for _ in 0..100000000:
+        if flag.get().load(.SeqCst):
+            return true
+    false
+
+# The inner thread waits for what its parent does after starting it.
+fn spawned() -> bool:
+    flag := Arc::new(Atomic::new(false))
+    scope(fn(s: &mut Scope) -> bool:
+        theirs := flag.clone()
+        inner := s.spawn(fn() -> bool: seen(theirs))
+        flag.get().store(true, .SeqCst)
+        inner.join()
+    )
+
+fn waiting!(flag: Arc[Atomic[bool]]) -> bool:
+    background!(fn() -> bool: seen(flag))
+
+fn setting!(flag: Arc[Atomic[bool]]) -> void:
+    flag.get().store(true, .SeqCst)
+
+fn both!() -> bool:
+    flag := Arc::new(Atomic::new(false))
+    let (ran, _) = join!(waiting(flag.clone()), setting(flag))
+    ran
+
+fn in_background() -> bool:
+    match block_on(both()):
+        .Completed(ran) => ran
+        _ => false
+
+fn nested_spawn() -> bool:
+    scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: spawned()).join())
+
+fn nested_background() -> bool:
+    scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: in_background()).join())
+
+pub fn main!() -> void $ Console + Workers:
+    println("spawn ${nested_spawn()}")
+    println("background ${nested_background()}")
+    worker := $.use(Workers).run!(fn() -> bool: nested_spawn())
+    println("worker ${worker.unwrap_or(false)}")

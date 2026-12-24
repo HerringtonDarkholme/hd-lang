@@ -7872,6 +7872,7 @@ std/thread/a-thread-may-not-borrow-a-local-of-its-scopes-closure.hd	type	reject	
 std/thread/a-place-a-thread-borrows-is-not-written-before-its-scope-returns.hd	type	reject	std/thread.md#r-std-thread.spawn.borrow
 std/thread/a-handle-is-never-wire.hd	type	reject	std/thread.md#r-std-thread.handle.send
 std/thread/a-background-closure-may-not-borrow.hd	type	reject	std/thread.md#r-std-thread.background
+std/thread/a-thread-starts-threads-of-its-own.hd	runtime	accept	std/thread.md#r-std-thread.spawn
 std/thread/a-thread-whose-block-on-waits-for-the-host-frees-its-tables.hd	runtime	accept	std/thread.md#r-std-thread.background.suspends
 std/thread/a-thread-whose-block-on-never-waits-for-the-host-ends-with-nothing-leaked.hd	runtime	accept	std/thread.md#r-std-thread.join
 std/thread/threads-whose-block-on-waits-for-the-host-many-times-end-with-nothing-leaked.hd	runtime	accept	std/thread.md#r-std-thread.background.suspends

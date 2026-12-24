@@ -1,6 +1,6 @@
 use hd_base::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use hd_cache::MemoryStore;
 use wasmtime::{InstanceAllocationStrategy, InstancePre, Linker, PoolingAllocationConfig};
@@ -37,6 +37,25 @@ pub(crate) struct Inner {
     pub(crate) engine: Arc<wasmtime::Engine>,
     pub(crate) config: EngineConfig,
     cache: crate::cache::ModuleCache,
+    /// The engine of the programs that start threads. The pool has a slot
+    /// per case that runs at once, and such a program has as many instances
+    /// as it has live threads, so its instances are allocated on demand, as
+    /// an ordinary run's are (`module.rt.thread.spawn`).
+    threaded: OnceLock<Result<Arc<Inner>, String>>,
+}
+
+impl Inner {
+    fn new(base: &mut wasmtime::Config, config: EngineConfig) -> Result<Self, String> {
+        let code = crate::code_cache::configure(base);
+        let engine = Arc::new(wasmtime::Engine::new(base).map_err(|error| error.to_string())?);
+        crate::runtime::epochs::register(&engine)?;
+        Ok(Self {
+            cache: crate::cache::ModuleCache::new(&engine, code, config.compilation_jobs),
+            config,
+            engine,
+            threaded: OnceLock::new(),
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -109,14 +128,28 @@ impl TestEngine {
         base.memory_reservation(1 << 32)
             .memory_reservation_for_growth(0)
             .allocation_strategy(InstanceAllocationStrategy::Pooling(allocator));
-        let code = crate::code_cache::configure(&mut base);
-        let engine = Arc::new(wasmtime::Engine::new(&base).map_err(|error| error.to_string())?);
-        crate::runtime::epochs::register(&engine)?;
-        Ok(Self(Arc::new(Inner {
-            cache: crate::cache::ModuleCache::new(&engine, code, config.compilation_jobs),
-            config,
-            engine,
-        })))
+        Ok(Self(Arc::new(Inner::new(&mut base, config)?)))
+    }
+
+    /// The engine that runs `wasm`: the pool, or the one for programs that
+    /// start threads, which import their heap (`module.rt.thread.heap`).
+    /// Cost: one read of the import section, and one more engine for all
+    /// the threaded programs.
+    fn engine_of(&self, wasm: &[u8]) -> Result<&Arc<Inner>, String> {
+        let threads = hd_run::module_imports(wasm)?
+            .iter()
+            .any(|(module, name)| module == "hd:rt" && name == "heap");
+        if !threads {
+            return Ok(&self.0);
+        }
+        self.0
+            .threaded
+            .get_or_init(|| {
+                let config = self.0.config;
+                Inner::new(&mut crate::wasmtime_config(config), config).map(Arc::new)
+            })
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     /// Compiles once per engine; kind-specific imports are checked while
@@ -156,18 +189,21 @@ impl TestEngine {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err("not a Wasm module".into());
         }
-        let module = compile(&self.0).map_err(|error| format!("{error:#}"))?;
+        let engine = self.engine_of(wasm)?;
+        let module = compile(engine).map_err(|error| format!("{error:#}"))?;
         Ok(TestModule(Arc::new(Compiled {
             report: crate::checked_report::Report::read(wasm),
             module,
-            engine: Arc::clone(&self.0),
+            engine: Arc::clone(engine),
             prepared: Mutex::default(),
         })))
     }
 
     /// Resolves one import table per program/kind, shared by every worker.
     pub fn prepare(&self, module: &TestModule, kind: TestHostKind) -> Result<PreparedTest, String> {
-        if !Arc::ptr_eq(&self.0, &module.0.engine) {
+        let engine = &module.0.engine;
+        let threaded = self.0.threaded.get().and_then(|inner| inner.as_ref().ok());
+        if !Arc::ptr_eq(&self.0, engine) && !threaded.is_some_and(|t| Arc::ptr_eq(t, engine)) {
             return Err("the test module belongs to a different engine".into());
         }
         let mut prepared = module
@@ -178,7 +214,7 @@ impl TestEngine {
         let pre = if let Some(pre) = prepared.get(&kind) {
             pre.clone()
         } else {
-            let mut linker = Linker::new(&self.0.engine);
+            let mut linker = Linker::new(&engine.engine);
             define_test(&mut linker, &module.0.module, kind)?;
             let heap = module.0.module.imports().any(|i| i.ty().memory().is_some());
             let pre = if heap {
@@ -195,7 +231,7 @@ impl TestEngine {
         };
         Ok(PreparedTest {
             report: module.0.report.clone(),
-            engine: Arc::clone(&self.0),
+            engine: Arc::clone(engine),
             pre,
         })
     }

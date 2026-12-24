@@ -43,6 +43,9 @@ use std.thread.{Handle, Scope, background, scope}
 # each thread reads the address the first one stored.
 COUNTER := alloc(16)
 
+# What the thread that `inner_runs` starts waits for.
+NESTED := alloc(16)
+
 # How many blocks each side allocates, and the addresses of the main
 # thread's blocks and of a thread's.
 COUNT := 20000
@@ -121,6 +124,18 @@ fn none!() -> u32:
 
 # A `Send` crossing that runs its closure here and gives its value: the
 # captures cross as they would into a thread (fn.crossing.mode.unique).
+# Whether a thread this one starts sees, within a second, what this one
+# does after starting it.
+fn inner_runs() -> bool:
+    scope(fn(s: &mut Scope) -> bool:
+        inner := s.spawn(fn() -> bool:
+            atomic_wait_u32(NESTED, 0, 1000000000) != 2 && atomic_load_u32(NESTED) == 1
+        )
+        _ := atomic_add_u32(NESTED, 1)
+        _ := atomic_notify(NESTED, u32(0xffffffff))
+        inner.join()
+    )
+
 fn crossed[T < Send](code: fn() -> T + Send) -> T:
     code()
 
@@ -338,6 +353,11 @@ tests:
             s.spawn(fn() -> void: add_one()).join()
         )
         assert_equal(atomic_load_u32(COUNTER), 1u32)
+
+    it("a thread that a thread starts runs while its parent does"):
+        store_u32(NESTED, 0)
+        ran := scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: inner_runs()).join())
+        assert(ran)
 
     it("a scope waits for the threads whose handles it dropped"):
         store_u32(COUNTER, 0)

@@ -39,7 +39,9 @@ impl Spawn {
     }
 }
 
-/// What a worker is made of: the parent's engine and module.
+/// What a worker is made of: the parent's engine and module, shared, so a
+/// clone costs three counts.
+#[derive(Clone)]
 pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,
     pub(crate) engine: Arc<wasmtime::Engine>,
@@ -200,19 +202,21 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// caller waits for that. Cost: one thread and one instance per thread.
 pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: usize) -> bool {
     let (tx, rx) = mpsc::channel();
-    let (engine, module, package, test) = (
-        Arc::clone(&spawn.engine),
-        Arc::clone(&spawn.module),
-        spawn.package.clone(),
-        spawn.test,
-    );
-    let profile = spawn.profile;
-    let epochs = spawn.config.epochs;
+    // The thread's own, since it may start threads too.
+    let spawn = spawn.clone();
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
         .stack_size(crate::engine::thread_stack(&spawn.config))
         // cost: one OS thread per program thread_spawn call
         .spawn(move || {
+            let Spawn {
+                config,
+                engine,
+                profile,
+                module,
+                package,
+                test,
+            } = spawn.clone();
             let mut host = Host::new(
                 HostIo::process(),
                 Vec::new(),
@@ -221,7 +225,8 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: u
                 None,
             );
             host.workers.heap = Some(heap);
-            let run = crate::engine::new_store(&engine, host, epochs)
+            host.workers.spawn = Some(spawn);
+            let run = crate::engine::new_store(&engine, host, config.epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
                     let mut linker = wasmtime::Linker::new(&engine);
