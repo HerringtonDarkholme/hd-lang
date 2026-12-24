@@ -1,0 +1,179 @@
+## Where std offers a name a module did not import
+## (`hd_resolve::iface::ImportIndex`, #1876): rustc's import candidates
+## for one crate, by one name probe rather than a walk of the crate.
+use pkg.resolve.diag.Diags
+use pkg.resolve.src.{Span, Src}
+use pkg.syntax.kind.USE_DECL
+use pkg.syntax.lexer.{MODULE_DOC, NONE}
+
+## One std export of a name: its module's path, its item's declaring
+## module, and whether the path is a re-export.
+@derive(Eq, Debug)
+pub struct Home:
+    pub module: string
+    pub declared: string
+    pub reexport: bool
+
+## Public std exports by name, and std modules by last segment.
+pub struct ImportIndex:
+    pub by_name: Map[string, List[Home]] = {}
+    pub by_leaf: Map[string, List[string]] = {}
+
+## The message's hint, and the one path a `use` imports when std has one
+## home for the name.
+@derive(Eq, Debug)
+pub struct ImportHint:
+    pub text: string = ""
+    pub path: string? = .None
+
+impl ImportIndex:
+    ## Std's export of `name` from `module`.
+    pub fn add(&mut self, name: string, home: Home) -> void:
+        match self.by_name.get_mut(&name):
+            .Some(homes) => homes.push(home)
+            .None => self.by_name[name] = [home]
+
+    ## Std's module `module`, by its last segment.
+    pub fn add_module(&mut self, module: string) -> void:
+        leaf := match module.rfind("."):
+            .Some(i) => module.slice(i + 1, module.len())
+            .None => module
+        match self.by_leaf.get_mut(&leaf):
+            .Some(modules) => modules.push(module)
+            .None => self.by_leaf[leaf] = [module]
+
+    ## The hint for `name`: one probe plus work proportional to its
+    ## candidates.
+    pub fn hint(&self, name: string) -> ImportHint:
+        # By declaring module, the best path: a direct one before a
+        # re-export, then the least.
+        let mut items: Map[string, (bool, string)] = {}
+        match self.by_name.get(&name):
+            .Some(homes) =>
+                for h in homes:
+                    path := "${h.module}.$name"
+                    better := match items.get(&h.declared).copied():
+                        .Some((reexport, old)) =>
+                            if h.reexport == reexport: path < old else: !h.reexport
+                        .None => true
+                    if better:
+                        items[h.declared] = (h.reexport, path)
+            .None => pass
+        let mut paths: List[string] = []
+        for (_, best) in &items:
+            paths.push(best._1)
+        match self.by_leaf.get(&name):
+            .Some(modules) => paths.extend(modules.clone())
+            .None => pass
+        paths.sort()
+        paths.dedup()
+        if paths.is_empty():
+            return ImportHint {}
+        if paths.len() == 1:
+            return ImportHint { text: "; add `use ${paths[0]}`", path: .Some(paths[0]) }
+        let mut shown: List[string] = []
+        for p in &paths:
+            shown.push("`${home_of(*p)}`")
+        ImportHint {
+            text: "; `$name` has several public std homes: ${shown.join(", ")}; add a `use` from the intended module",
+        }
+
+## The module part of a dotted path, or the path itself.
+pub fn home_of(path: string) -> string:
+    match path.rfind("."):
+        .Some(i) => path.slice(0, i)
+        .None => path
+
+## A foreign primitive spelling that failed ordinary name resolution.
+pub fn numeric_type_hint(name: string) -> string:
+    if name == "isize" || name == "int" || name == "uint" || name == "float" || name == "double":
+        "; use a fixed-width numeric type such as i32, i64 or f64; indices use usize"
+    else:
+        ""
+
+# Where an added `use` goes: the byte, whether it follows a `use` line,
+# and the file's line ending there.
+struct UseInsertion:
+    at: usize
+    after_use: bool
+    newline: string
+
+# The end of the line `at` is on: its `\n`, or the text's end.
+fn after_line(source: &List[u8], at: usize) -> usize:
+    let i = at
+    while i < source.len() && source[i] != 10:
+        i += 1
+    i
+
+# Whether the line ending at the `\n` at `end` is `\r\n`.
+fn crlf_at(source: &List[u8], end: usize) -> bool:
+    end > 0 && end < source.len() && source[end - 1] == 13
+
+fn at_most(at: usize, limit: usize) -> usize:
+    if at < limit: at else: limit
+
+# After the module's last top-level `use`, else at the top, below the
+# module's lifecycle line and its documentation
+# (`Parse::use_insertion`). One pass over the declarations and comments.
+fn use_insertion(src: &Src) -> UseInsertion:
+    text := &src.parse.source
+    toks := &src.parse.tokens
+    n := text.len()
+    file_newline := if crlf_at(text, after_line(text, 0)): "\r\n" else: "\n"
+    let last: usize? = .None
+    for c in src.children(0):
+        if src.kind(c) == USE_DECL:
+            last = .Some(c)
+    match last:
+        .Some(u) =>
+            end := after_line(text, usize(src.span(u).hi))
+            # A `\r\n` line ends before its `\r`.
+            if crlf_at(text, end):
+                return UseInsertion { at: end - 1, after_use: true, newline: "\r\n" }
+            return UseInsertion {
+                at: end,
+                after_use: true,
+                newline: if end < n: "\n" else: file_newline,
+            }
+        .None => pass
+    mark := toks.module_mark(text)
+    let at: usize = 0
+    if mark > 0:
+        at = at_most(after_line(text, usize(toks.end[mark - 1])) + 1, n)
+    # The module documentation comes before the first token past it: past
+    # the end of its last line, and the blank line after it.
+    first_token := if mark < toks.len(): toks.start[mark] else: NONE
+    for c in 0..toks.com_kind.len():
+        if toks.com_start[c] >= first_token:
+            break
+        if toks.com_kind[c] == MODULE_DOC:
+            blank := after_line(text, usize(toks.com_end[c]))
+            at = at_most(after_line(text, at_most(blank + 1, n)) + 1, n)
+    UseInsertion { at, after_use: false, newline: file_newline }
+
+impl ImportHint:
+    ## Attaches to the last diagnostic the fix-it that adds `use <path>`
+    ## to `src`'s file, when std has one home for the name.
+    pub fn add_fix(&self, src: &Src, diags: &mut Diags) -> void:
+        let .Some(path) = self.path else:
+            return
+        place := use_insertion(src)
+        nl := place.newline
+        text := if place.after_use: "${nl}use $path" else: "use $path$nl$nl"
+        at := Span { file: src.file, lo: u32(place.at), hi: u32(place.at) }
+        diags.add_fix("add `use $path`", true, at, text)
+
+tests:
+    it("one home is imported, several are listed, a declaration beats its re-export"):
+        let mut index = ImportIndex {}
+        index.add("Deque", Home { module: "std.prelude", declared: "std.deque", reexport: true })
+        index.add("Deque", Home { module: "std.deque", declared: "std.deque", reexport: false })
+        assert_equal(index.hint("Deque").path, .Some("std.deque.Deque"))
+        index.add("Deque", Home { module: "std.ring", declared: "std.ring", reexport: false })
+        assert_equal(
+            index.hint("Deque").text,
+            "; `Deque` has several public std homes: `std.deque`, `std.ring`; add a `use` from the intended module",
+        )
+        index.add_module("std.math")
+        assert_equal(index.hint("math").path, .Some("std.math"))
+        assert_equal(index.hint("none"), ImportHint {})

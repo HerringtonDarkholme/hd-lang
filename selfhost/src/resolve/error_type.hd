@@ -1,0 +1,184 @@
+## The shape of an error type (`crates/hd_resolve/src/error_type.rs`):
+## each variant's message form and each member's cause marker, which header
+## lowering reads to declare the generated `Display`, `Error` and `From`
+## implementations with their bounds. Invalid forms are reported by the
+## decorator check; here they mark nothing, so a rejected line generates no
+## second diagnostic. Cost: linear in the declaration's nodes.
+use pkg.resolve.decorators.{Deco, deco, decorators}
+use pkg.resolve.item.Field
+use pkg.resolve.names.{IMPL_PATH, Names}
+use pkg.resolve.sig.{field_nodes, nodes_of}
+use pkg.resolve.src.Src
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.{BLOCK, ENUM_DECL, ENUM_VARIANT, NAME_EXPR, PARAMETER_LIST, STRING_EXPR}
+use pkg.syntax.token.{STRING, STR_HEAD, STR_MID, STR_TAIL}
+
+## What a variant's `@error` line says.
+@derive(Eq)
+pub enum Message:
+    ## None: the variant displays as its name.
+    Absent
+    ## `@error("...")`: the string expression.
+    Text(node: usize)
+    ## `@error(transparent)` over exactly one member.
+    Transparent
+
+## One variant; an error struct is one variant.
+pub struct ErrVariant:
+    pub message: Message
+    ## Each member's node.
+    pub members: List[usize]
+    ## The cause member's index, and whether `@from` marks it.
+    pub cause: (usize, bool)?
+
+## One generated implementation (`annot.error.generates`).
+pub enum Generated:
+    Display
+    Error
+    ## `From[P]` for the `@from` member `member` of variant `variant`.
+    From(variant: usize, member: usize)
+
+impl Generated:
+    ## The implementation's path segment, unique per error type.
+    pub fn segment(&self, name: string) -> string:
+        match self:
+            .Display => "error Display for $name"
+            .Error => "error Error for $name"
+            .From(v, m) => "error From $v.$m for $name"
+
+    ## The trait method the implementation writes.
+    pub fn method(&self) -> string:
+        match self:
+            .Display => "to_string"
+            .Error => "source"
+            .From(_, _) => "from"
+
+# The message form of an `@error(...)` line's arguments.
+fn message(src: &Src, line: &Deco) -> Message?:
+    kids := src.children(line.args?)
+    if kids.len() != 1:
+        return .None
+    inner := src.children(kids[0])
+    if inner.len() != 1:
+        return .None
+    v := inner[0]
+    if src.kind(v) == STRING_EXPR:
+        return .Some(.Text(v))
+    if src.kind(v) == NAME_EXPR && src.text(src.first_ident(v)?) == "transparent":
+        return .Some(.Transparent)
+    .None
+
+# A variant of the members `nodes`, whose `@error` line sits before `n`. A
+# transparent line over anything but one member is no message; a marker
+# with an argument or a second cause marks nothing.
+fn variant(l: &Lower, n: usize, nodes: &List[usize]) -> ErrVariant:
+    let found: Message? = .None
+    for d in decorators(l, n):
+        match deco(l.src, d):
+            .Some(line) =>
+                if line.name == "error" && !line.bare && found.is_none():
+                    found = message(l.src, &line)
+            .None => pass
+    let text = found.unwrap_or(.Absent)
+    if text == .Transparent && nodes.len() != 1:
+        text = .Absent
+    let cause: (usize, bool)? = .None
+    for i in 0..nodes.len():
+        for d in decorators(l, nodes[i]):
+            let .Some(line) = deco(l.src, d) else:
+                continue
+            from := line.name == "from" && nodes.len() == 1
+            if (from || line.name == "source") && line.bare && cause.is_none():
+                cause = .Some((i, from))
+    ErrVariant { message: text, members: nodes.clone(), cause }
+
+## The type's own `@error` line, where `Display` and `Error` sit.
+pub fn error_line(l: &Lower, decl: usize) -> usize?:
+    is_enum := l.src.kind(decl) == ENUM_DECL
+    for d in decorators(l, decl):
+        match deco(l.src, d):
+            .Some(line) =>
+                if line.name == "error" && line.bare == is_enum:
+                    return .Some(d)
+            .None => pass
+    .None
+
+## The variants of the error type declared at `decl`; none when it is not
+## one (`annot.error.type`).
+pub fn error_shape(l: &Lower, decl: usize) -> List[ErrVariant]?:
+    is_enum := l.src.kind(decl) == ENUM_DECL
+    line := deco(l.src, error_line(l, decl)?)?
+    let mut out: List[ErrVariant] = []
+    if is_enum:
+        for v in nodes_of(l, l.src.child(decl, BLOCK), ENUM_VARIANT):
+            out.push(variant(l, v, &field_nodes(l, l.src.child(v, PARAMETER_LIST))))
+        return .Some(out)
+    _ := message(l.src, &line)?
+    v := variant(l, decl, &field_nodes(l, l.src.child(decl, BLOCK)))
+    if v.message == .Absent:
+        return .None
+    out.push(v)
+    .Some(out)
+
+## Whether any variant has a cause. Without one, the generated `Error`
+## keeps the trait's default `.None` (`annot.error.cause.explicit`).
+pub fn has_cause(shape: &List[ErrVariant]) -> bool:
+    for v in shape:
+        if v.message == .Transparent || v.cause.is_some():
+            return true
+    false
+
+## A member's name in a message: its declared name, or `_0`, `_1`... for
+## an unnamed payload member (`annot.error.message.scope`).
+pub fn label(names: &Names, f: &Field) -> string:
+    name := names.text(f.name)
+    for c in name.chars():
+        return if c >= '0' && c <= '9': "_" + name else: name
+    name
+
+## The names a message interpolates: each `$name`, and each name inside a
+## `${...}` expression.
+pub fn interpolated(src: &Src, msg: usize) -> List[string]:
+    let mut out: List[string] = []
+    for t in src.direct_tokens(msg):
+        k := src.tkind(t)
+        if k == .Some(STRING) || k == .Some(STR_HEAD) || k == .Some(STR_MID) || k == .Some(STR_TAIL):
+            dollar_names(src.text(t), &mut out)
+    for e in msg..src.end(msg):
+        if src.kind(e) == NAME_EXPR:
+            match src.first_ident(e):
+                .Some(t) => out.push(src.text(t))
+                .None => pass
+    out
+
+# The `$name`s of one string token, escapes skipped.
+fn dollar_names(text: string, out: &mut List[string]) -> void:
+    let name: string? = .None
+    let skip = false
+    let dollar = false
+    for c in text.chars():
+        match name:
+            .Some(n) =>
+                if c.is_alphanumeric() || c == '_':
+                    name = .Some(n + "$c")
+                    continue
+                out.push(n)
+                name = .None
+            .None => pass
+        if skip:
+            skip = false
+        else if dollar && (c.is_alphabetic() || c == '_'):
+            name = .Some("$c")
+            dollar = false
+        else:
+            dollar = c == '$'
+            skip = c == '\\'
+    match name:
+        .Some(n) => out.push(n)
+        .None => pass
+
+tests:
+    it("a message's names skip escapes"):
+        let mut out: List[string] = []
+        dollar_names("a \\\$b \$c_1: \$d", &mut out)
+        assert_equal(out, ["c_1", "d"])

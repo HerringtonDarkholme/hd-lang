@@ -1,0 +1,1085 @@
+## Implementation headers, as the `impl_item` part of
+## `crates/hd_resolve/src/lower.rs`: the target and the trait, where the
+## implementation may stand (`trait.own.*`), what its head must satisfy
+## (`trait.overlap.*`), and the heads that `@derive` and `@error` generate.
+##
+## rustc splits the same rules between `coherence::orphan`, `impl_wf_check`
+## and the derive expanders; here a rejected implementation is left out
+## where its header is lowered, so nothing else is reported about it. Cost:
+## linear in the header's nodes and the distinct types it names.
+use pkg.resolve.decorators.{
+    decorator_lines, decorators, deco, line_of, skips,
+}
+use pkg.resolve.error_type.{Generated, error_shape, has_cause, interpolated, label}
+use pkg.resolve.headers.{AssocDecl, duplicate_members, members, own_generics}
+use pkg.resolve.heads.{ALIAS, ENUM, Head, IMPL, NEWTYPE, STRUCT, TRAIT, impl_segment}
+use pkg.resolve.hints.ImportHint
+use pkg.resolve.item.{
+    CallAttrs, DELEGATED, DERIVATION, DERIVED, ERROR_IMPL, Field, FnSig, Generic, ImplData, Item,
+    POISON_IMPL, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE, WRITTEN,
+}
+use pkg.resolve.lower.{
+    all_zero, begin_slots, end_slots, find_path, segments, trait_value_from, ty_at,
+}
+use pkg.resolve.names.{IMPL_PATH, MEMBER, Names}
+use pkg.resolve.scope.{ITEM, PUB_USE}
+use pkg.resolve.sig.{broken_variance, variance_error}
+use pkg.resolve.src.is_type
+use pkg.resolve.state.{Gen, Lower}
+use pkg.resolve.variance.{Variances, unseen, walk}
+use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK, FN_DECL, NAMED_TYPE}
+use pkg.syntax.token.{BANG, IDENT}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, EMPTY_LIST, EMPTY_ROW, POISON, PRIM_NAMES, STRING}
+use std.mem.replace
+
+## The type children of an implementation: its trait, if any, and target.
+pub fn header_types(l: &Lower, n: usize) -> List[usize]:
+    [for c in l.src.children(n) if is_type(l.src.kind(c)) => c]
+
+## The distinct types inside `t`, itself first: every part, an opaque
+## type's arguments and bound included, on an explicit stack (`ty_any`). A
+## type doubled through n aliases costs n visits, not its 2^n parts.
+pub fn parts_of(names: &Names, t: u32) -> List[u32]:
+    let mut seen: Map[u32, bool] = {}
+    let mut out: List[u32] = []
+    let mut stack: List[u32] = [t]
+    while true:
+        let .Some(x) = stack.pop() else:
+            break
+        if seen.contains_key(&x):
+            continue
+        seen[x] = true
+        out.push(x)
+        names.pool.children(x, &mut stack)
+    out
+
+# --- Placement ---
+
+# The module that owns a type's outer constructor.
+fn ctor_module(names: &Names, t: u32, numeric_family: bool) -> u32?:
+    core := names.known.core_module
+    match names.pool.get(t):
+        .Adt(.Declared(def), _) => .Some(names.module_node(def))
+        .TraitValue(def, _, _) => .Some(names.module_node(def))
+        .Prim(_) => .Some(core)
+        .Adt(.Product(_), _) => .Some(core)
+        .Fn(_, _, _, _, _, _) => .Some(core)
+        .Ref(_, _, _) => .Some(core)
+        # `trait.target.numeric-family.each`: the family stands for
+        # primitive types, all declared by the core module.
+        .Param(_, _) => if numeric_family: .Some(core) else: .None
+        _ => .None
+
+# `trait.own.fundamental`: a reference is also owned by its referent's
+# outer constructor, through any depth of references, as Rust's
+# `#[fundamental]` `&` is (RFC 1023).
+fn owners_of(names: &Names, t: u32, numeric_family: bool, out: &mut List[u32]) -> void:
+    let at = t
+    while true:
+        match ctor_module(names, at, numeric_family):
+            .Some(m) => out.push(m)
+            .None => pass
+        match names.pool.get(at):
+            .Ref(inner, _, _) => at = inner
+            _ => break
+
+# The std module that holds a built-in type's inherent implementations.
+fn inherent_home(names: &Names, t: u32, numeric_family: bool) -> string:
+    match names.pool.get(t):
+        .Param(_, _) => if numeric_family: "std.num" else: ""
+        .Prim(p) =>
+            if p == BOOL:
+                "std.core"
+            else if p == CHAR || p == STRING:
+                "std.text"
+            else:
+                "std.num"
+        .Adt(.Declared(def), _) =>
+            if def == names.known.option:
+                "std.option"
+            else if def == names.known.result:
+                "std.result"
+            else:
+                ""
+        _ => ""
+
+## The placement error of an implementation head in `module`, if it is
+## outside its owners (`trait.own.*`): `orphan-impl` when no owner is in
+## the module's package, `nonlocal-impl` when one is but not in the module.
+## `.None` for what is no implementation of its own: a template or a
+## derivation block. A session's modules (a REPL's) come with M6.
+pub fn impl_placement(
+    names: *mut Names,
+    module_path: string,
+    trait_def: u32,
+    trait_args: u32,
+    self_ty: u32,
+    kind: u8,
+    numeric_family: bool,
+) -> string?:
+    std_package := module_path == "std" || module_path.starts_with("std.")
+    family := std_package && numeric_family
+    module := names.module(module_path)
+    let mut owners: List[u32] = []
+    if trait_def == NONE:
+        # `trait.own.inherent`: only a written inherent block, and only the
+        # target's own module, or its fixed built-in std home.
+        if kind != WRITTEN:
+            return .None
+        home := if std_package: inherent_home(names, self_ty, family) else: ""
+        if !home.is_empty():
+            owners.push(names.module(home))
+        else:
+            match ctor_module(names, self_ty, family):
+                .Some(m) => owners.push(m)
+                .None => pass
+    else:
+        if kind == TEMPLATE || kind == POISON_IMPL:
+            return .None
+        owners.push(names.module_node(trait_def))
+        owners_of(names, self_ty, family, &mut owners)
+        for a in names.pool.list_items(trait_args):
+            owners_of(names, a, family, &mut owners)
+    if owners.contains(&module):
+        return .None
+    package := names.package_node(module)
+    for o in &owners:
+        if names.package_node(*o) == package:
+            return .Some("nonlocal-impl")
+    .Some("orphan-impl")
+
+# --- Head rules ---
+
+# The parameters of an implementation, each once: those a head constrains.
+struct Constrained:
+    def: u32
+    has: Map[usize, bool] = {}
+    # Those whose bounds are not read yet.
+    work: List[usize] = []
+
+impl Constrained:
+    # Records the parameters of the implementation that `t` names.
+    fn note(&mut self, names: &Names, t: u32) -> void:
+        if !names.pool.has_param(t):
+            return
+        for x in parts_of(names, t):
+            match names.pool.get(x):
+                .Param(owner, index) =>
+                    if owner == self.def && !self.has.contains_key(&usize(index)):
+                        self.has[usize(index)] = true
+                        self.work.push(usize(index))
+                _ => pass
+
+    # Constrains what the bounds of each constrained parameter name, until
+    # nothing is left to read. Returns how many bounds it read: each
+    # parameter enters the worklist once, so each bound is read once.
+    fn close(&mut self, names: &Names, gs: &List[Generic]) -> usize:
+        let read: usize = 0
+        while true:
+            let .Some(i) = self.work.pop() else:
+                break
+            if i >= gs.len() || gs[i].row:
+                continue
+            for b in &gs[i].bounds:
+                read += 1
+                match names.pool.get(*b):
+                    .TraitValue(def, bound_args, bindings) =>
+                        for (_, t) in &bindings:
+                            self.note(names, t)
+                        if names.known.fn_trait_name(def).is_some():
+                            for t in names.pool.list_items(bound_args):
+                                self.note(names, t)
+                    _ => pass
+        read
+
+# What an implementation head must satisfy: no trait value type or row
+# extension as a target (`trait.target.trait-value.error`,
+# `trait.target.row-argument.extension`), and every type parameter
+# constrained by the head (`trait.overlap.constrained-head`,
+# `trait.overlap.head-projection`). Returns whether the target alone names
+# every parameter.
+#
+# A binding or a callable's parts in a constrained parameter's bound
+# constrain the parameters they name
+# (`trait.overlap.constrained-binding`): a worklist reads each parameter's
+# bounds once, where the Rust loop rescans every parameter per round.
+fn head_rules(
+    l: &mut Lower,
+    h: &Head,
+    gs: &List[Generic],
+    target: usize,
+    trait_args: u32,
+    self_ty: u32,
+    has_trait: bool,
+) -> bool:
+    names := l.names
+    span := l.src.span(h.node)
+    let mut roots = names.pool.list_items(trait_args)
+    args := roots.clone()
+    roots.push(self_ty)
+    let referent = self_ty
+    while true:
+        match names.pool.get(referent):
+            .Ref(inner, _, _) => referent = inner
+            _ => break
+    dyn_target := has_trait && names.pool.trait_value(referent).is_some()
+    if dyn_target:
+        l.error(
+            "trait-value-impl-target",
+            l.src.span(target),
+            "a trait value type is never an implementation target",
+        )
+    let extends = false
+    let projects = false
+    for root in &roots:
+        for x in parts_of(names, *root):
+            match names.pool.get(x):
+                .Fn(_, _, row, _, _, _) =>
+                    if extends_row(names, row):
+                        extends = true
+                .Row(row) =>
+                    if extends_row(names, row):
+                        extends = true
+                .Assoc(_, _, base, _) =>
+                    if names_own(names, base, h.def):
+                        projects = true
+                _ => pass
+    if extends:
+        l.error(
+            "invalid-impl-target",
+            span,
+            "a row argument in an implementation head cannot extend a row parameter",
+        )
+    if projects:
+        l.error(
+            "unconstrained-impl-parameter",
+            span,
+            "an implementation head cannot project one of its type parameters",
+        )
+        return false
+    let mut found = Constrained { def: h.def }
+    found.note(names, self_ty)
+    let by_self = true
+    for i in 0..gs.len():
+        if !found.has.contains_key(&i):
+            by_self = false
+    for t in &args:
+        found.note(names, *t)
+    found.close(names, gs)
+    for i in 0..gs.len():
+        if !gs[i].row && !found.has.contains_key(&i):
+            name := names.text(gs[i].name)
+            l.error(
+                "unconstrained-impl-parameter",
+                span,
+                "the type parameter `$name` appears in neither the trait arguments nor the target",
+            )
+    by_self && !dyn_target && !extends
+
+fn extends_row(names: &Names, row: u32) -> bool:
+    d := names.pool.row_data(row)
+    !d.params.is_empty() && !d.keys.is_empty()
+
+# Whether `t` names a parameter of `def`.
+fn names_own(names: &Names, t: u32, def: u32) -> bool:
+    if !names.pool.has_param(t):
+        return false
+    for x in parts_of(names, t):
+        match names.pool.get(x):
+            .Param(owner, _) =>
+                if owner == def:
+                    return true
+            _ => pass
+    false
+
+# The instance methods of an inherent impl, checked by the variance each
+# impl parameter has in the target (`types.variance.surface`,
+# `types.variance.target.check`), over the signatures just lowered:
+# `methods` are the items of `block`'s named functions, in order.
+fn impl_variance(
+    l: &mut Lower,
+    def: u32,
+    gs: &List[Generic],
+    self_ty: u32,
+    block: usize,
+    methods: &List[Item],
+    from: usize,
+) -> void:
+    let .Some((target, args)) = l.names.pool.adt(self_ty) else:
+        return
+    if l.names.known.language_variance(target).is_some():
+        return
+    declared := l.u.variances(target)
+    let any = false
+    for v in &declared:
+        if *v != 0:
+            any = true
+    if !any:
+        return
+    # Each impl parameter's derived variance in the target.
+    let mut seen = unseen(gs.len())
+    items := l.names.pool.list_items(args)
+    for k in 0..items.len():
+        if k < declared.len():
+            _ := walk(l.names, l.u, items[k], declared[k], def, &mut seen)
+    let mut derived = gs.clone()
+    for k in 0..derived.len():
+        derived[k].variance = seen[k].derived()
+    let at = from
+    for f in l.src.children_of(block, FN_DECL):
+        if l.src.name(f).is_none():
+            continue
+        while at < methods.len() && !is_method(&methods[at]):
+            at += 1
+        if at >= methods.len():
+            return
+        match &methods[at].data:
+            .Method(_, s, _, _) =>
+                if s.receiver:
+                    let mut used = unseen(gs.len())
+                    for k in 1..s.params.len():
+                        _ := walk(l.names, l.u, s.params[k]._1, -1, def, &mut used)
+                    _ := walk(l.names, l.u, s.ret, 1, def, &mut used)
+                    for key in l.names.pool.row_data(s.row).keys:
+                        _ := walk(l.names, l.u, key, 0, def, &mut used)
+                    match broken_variance(&derived, &used):
+                        .Some((name, marker)) => variance_error(l, f, name, marker)
+                        .None => pass
+            _ => pass
+        at += 1
+
+fn is_method(it: &Item) -> bool:
+    match &it.data:
+        .Method(_, _, _, _) => true
+        _ => false
+
+# --- Implementations ---
+
+# A poisoned implementation of `self_ty`: a member or a bound of that
+# target reports nothing more.
+fn poisoned_impl(h: &Head, name: u32, self_ty: u32, gs: List[Generic], out: &mut List[Item]) -> void:
+    out.push(impl_head_item(h.def, name, gs, NONE, EMPTY_LIST, self_ty, POISON_IMPL, []))
+
+fn impl_head_item(
+    def: u32,
+    name: u32,
+    gs: List[Generic],
+    trait_def: u32,
+    trait_args: u32,
+    self_ty: u32,
+    kind: u8,
+    methods: List[(u32, u32)],
+) -> Item:
+    Item {
+        def,
+        name,
+        public: true,
+        generics: gs,
+        data: .Impl(ImplData { trait_def, trait_args, self_ty, methods, kind }),
+    }
+
+## A top-level implementation whose source holds a parse diagnostic
+## (`grammar.recovery.item`): a poisoned impl of its target, lowered
+## quietly. Its members are not read.
+pub fn broken_impl(l: &mut Lower, n: usize, at: usize, out: &mut List[Item]) -> void:
+    seg := "${impl_segment(l.src, n)} #broken$at"
+    module := l.names.module(l.module)
+    def := l.names.child(module, IMPL_PATH, seg)
+    mark := l.diags.len()
+    l.gn = Gen::new()
+    gs := own_generics(l, n, def, def)
+    tys := header_types(l, n)
+    if !tys.is_empty():
+        self_ty := ty_at(l, tys[tys.len() - 1], true)
+        name := l.names.sym(seg)
+        h := Head { name: seg, def, kind: IMPL, node: n, public: true, local: .None, test: .None }
+        poisoned_impl(&h, name, self_ty, gs, out)
+    l.diags.truncate(mark)
+
+# The identifier after `by` in an implementation header, and its token.
+fn by_name(l: &Lower, n: usize) -> (string, u32)?:
+    let after = false
+    for t in l.src.direct_tokens(n):
+        if after:
+            return .Some((l.src.text(t), t))
+        if l.src.tkind(t) == .Some(IDENT) && l.src.text(t) == "by":
+            after = true
+    .None
+
+# Negative implementations mark the local declaration without adding an
+# implementation head (`ref.negative.invalid`).
+fn negative_impl(l: &mut Lower, h: &Head, trait_def: u32, self_ty: u32) -> void:
+    known := l.names.known.copy
+    copies := trait_def == known
+    let target: u32? = .None
+    match l.names.pool.adt(self_ty):
+        .Some((def, _)) =>
+            match l.u.kind_of(def):
+                .Some(k) =>
+                    if k == STRUCT || k == ENUM || k == NEWTYPE:
+                        target = .Some(def)
+                .None => pass
+        .None => pass
+    placed := impl_placement(l.names, l.module, NONE, EMPTY_LIST, self_ty, WRITTEN, false).is_none()
+    why := if !copies && trait_def != l.names.known.clone:
+        "only `Copy` and `Clone` have negative implementations, as `impl !Copy for T`"
+    else if target.is_none():
+        "a negative implementation targets a struct, an enum or a newtype"
+    else if !placed:
+        "a negative implementation belongs in the module that declares its target"
+    else if l.src.child(h.node, BLOCK).is_some():
+        "a negative implementation declares no members"
+    else:
+        ""
+    span := l.src.span(h.node)
+    if !why.is_empty():
+        if trait_def != NONE:
+            l.error("invalid-negative-impl", span, why)
+        return
+    match target:
+        .Some(def) =>
+            if copies:
+                l.u.not_copy[def] = true
+            else:
+                l.u.not_clone[def] = (h.def, span)
+        .None => pass
+
+# Whether the target of an inherent implementation is a tuple or a
+# transparent alias. A primitive name is no alias, whatever the prelude
+# binds it to.
+fn tuple_or_alias(l: &mut Lower, target: usize, self_ty: u32, imp: usize) -> bool:
+    match l.names.pool.get(self_ty):
+        .Adt(.Product(_), _) => return true
+        _ => pass
+    segs := segments(l, target)
+    if l.src.kind(target) != NAMED_TYPE || segs.len() != 1 || PRIM_NAMES.contains(&segs[0]._0):
+        return false
+    match find_path(l, &segs, l.src.span(imp)):
+        .Item(_, kind) => kind == ALIAS
+        _ => false
+
+# Whether the template `def` of `trait_def` may sit in this module
+# (`annot.template.module`): the trait's own module, or a module of its
+# package whose scope re-exports it with `pub use`.
+fn template_placed(l: &Lower, def: u32, trait_def: u32) -> bool:
+    if l.names.module_node(def) == l.names.module_node(trait_def):
+        return true
+    if l.names.package_node(def) != l.names.package_node(trait_def):
+        return false
+    for k in 0..l.scope.binding.len():
+        b := l.scope.binding[k]
+        if l.scope.origin[k] == PUB_USE && b.kind == ITEM && b.value == trait_def:
+            return true
+    false
+
+# Whether every type parameter has exactly one sealed number bound
+# (`trait.target.numeric-family`).
+fn all_numeric(l: &Lower, gs: &List[Generic]) -> bool:
+    for g in gs:
+        if g.row:
+            continue
+        let families: usize = 0
+        for b in &g.bounds:
+            match l.names.pool.trait_value(*b):
+                .Some((def, _)) =>
+                    if l.names.known.is_numeric(def):
+                        families += 1
+                .None => pass
+        if families != 1:
+            return false
+    true
+
+# Whether a bound of `g` lets a blanket implementation range over it
+# (`trait.target.sealed-blanket`).
+fn sealed_bound(l: &Lower, g: &Generic) -> bool:
+    for b in &g.bounds:
+        match l.names.pool.trait_value(*b):
+            .Some((def, _)) =>
+                if l.names.known.is_blanket(def):
+                    return true
+            .None => pass
+    false
+
+# The trait an implementation names, as lowered.
+struct TraitHead:
+    def: u32 = NONE
+    args: u32 = EMPTY_LIST
+    lifetimes: List[u16] = []
+    slots: List[u16] = []
+    bindings: List[(u32, u32)] = []
+
+# Lowers the trait at `tn` for the target `self_ty`; `.None` when the
+# implementation is left out, `poisoned` telling whether it stays as a
+# poisoned one.
+fn trait_head(l: &mut Lower, tn: usize, self_ty: u32, poisoned: &mut bool) -> TraitHead?:
+    segs := segments(l, tn)
+    if !segs.is_empty() && l.is_poisoned(l.sym(segs[0]._1)):
+        *poisoned = true
+        return .None
+    span := l.src.span(tn)
+    found := find_path(l, &segs, span)
+    # `Suspend[T]` is the compiler's suspension type, not a trait
+    # (`req.protocol.builtin`).
+    match found:
+        .Item(def, kind) =>
+            if kind != TRAIT && l.names.known.is_sealed(def) && !l.in_std():
+                name := l.names.display_name(def)
+                l.error(
+                    "unknown-trait",
+                    span,
+                    "no trait named `$name`: it is a built-in type, not a trait",
+                )
+                return .None
+        _ => pass
+    around := begin_slots(l)
+    value := trait_value_from(l, tn, &segs, .Some(self_ty), found)
+    slots := end_slots(l, around)
+    let .Some(tv) = value else:
+        *poisoned = true
+        return .None
+    match l.names.pool.get(tv):
+        .TraitValue(def, args, bindings) =>
+            k := l.u.lifetime_count(def)
+            from := if slots.len() > k: slots.len() - k else: 0
+            lifetimes := slots.slice(from, slots.len())
+            # Each slot of the trait arguments, where they write a lifetime
+            # (`ref.lifetime.trait.impl-argument`).
+            written := !all_zero(&slots) && slots.len() == l.names.pool.ref_slots(tv)
+            .Some(TraitHead { def, args, lifetimes, slots: if written: slots else: [], bindings })
+        _ => .None
+
+pub fn impl_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> void:
+    n := h.node
+    gs := own_generics(l, n, h.def, h.def)
+    tys := header_types(l, n)
+    if tys.is_empty():
+        return
+    let trait_node: usize? = if tys.len() > 1: .Some(tys[0]) else: .None
+    target := if tys.len() > 1: tys[1] else: tys[0]
+    # `ref.lifetime.impl-target`: the target's lifetimes are those of its
+    # methods' `self` and `Self`.
+    around := begin_slots(l)
+    self_ty := ty_at(l, target, true)
+    self_slots := end_slots(l, around)
+    elided_target(l, target, self_ty, &self_slots)
+    l.gn.self_slots = self_slots.clone()
+    l.gn.self_ty = .Some(self_ty)
+    let by = ""
+    match by_name(l, n):
+        .Some((text, t)) =>
+            by = text
+            # `annot.block.structure-use`: `by Structure` must name
+            # `std.meta.Structure`, imported like any other name.
+            if by == "Structure" && l.scope_def(by) != .Some(l.names.known.structure):
+                l.error(
+                    "unknown-trait",
+                    l.src.token_span(t),
+                    "`Structure` is unknown without `use std.meta.Structure`",
+                )
+        .None => pass
+    structured := by == "Structure"
+    span := l.src.span(n)
+    # `trait.own.inherent.tuple-alias`.
+    if trait_node.is_none() && by.is_empty() && tuple_or_alias(l, target, self_ty, n):
+        l.error(
+            "invalid-impl-target",
+            span,
+            "an inherent implementation cannot target a tuple or a transparent alias",
+        )
+        return
+    let mut tr = TraitHead {}
+    match trait_node:
+        .Some(tn) =>
+            let mut poisoned = false
+            match trait_head(l, tn, self_ty, &mut poisoned):
+                .Some(found) => tr = found
+                .None =>
+                    if poisoned:
+                        poisoned_impl(h, name, self_ty, gs, out)
+                    return
+            l.gn.self_trait = .Some((tr.def, tr.args))
+            # An impl head names `Structure` outside a template, an error of
+            # its own beside the sealed one below, in both the positive and
+            # the negative form (`annot.structure.named-positions.error`).
+            if tr.def == l.names.known.structure:
+                l.error(
+                    "structure-outside-template",
+                    l.src.span(tn),
+                    "`Structure` may be named only inside a template",
+                )
+        .None => pass
+    has_trait := tr.def != NONE
+    if l.src.direct_token(n, BANG).is_some():
+        negative_impl(l, h, tr.def, self_ty)
+        return
+    # Only the compiler and the standard library implement a sealed trait
+    # (`trait.sealed.user-impl`).
+    if has_trait && !l.in_std() && l.names.known.is_sealed_trait(tr.def):
+        shown := l.names.display_name(tr.def)
+        l.error(
+            "sealed-trait-implementation",
+            span,
+            "`$shown` is sealed: only the compiler and the standard library implement it",
+        )
+        return
+    # A target is a type constructor, never a bare type parameter
+    # (`trait.target.bare-parameter`). A derivation template is no
+    # implementation; the exceptions are a standard-library numeric family
+    # and a trait implementation whose target parameter has a sealed bound.
+    let param: usize? = match l.names.pool.get(self_ty):
+        .Param(owner, index) => if owner == h.def: .Some(usize(index)) else: .None
+        _ => .None
+    bare := param.is_some()
+    numeric := bare && !structured && l.in_std() && all_numeric(l, &gs)
+    let blanket = false
+    match param:
+        .Some(i) =>
+            blanket = by.is_empty() && has_trait && i < gs.len() && sealed_bound(l, &gs[i])
+        .None => pass
+    if bare && !structured && !numeric && !blanket:
+        l.error(
+            "bare-parameter-impl-target",
+            l.src.span(target),
+            "an implementation target must start with a type constructor, not a bare type parameter",
+        )
+        return
+    let first_bound: u32? = if bare && !gs.is_empty(): gs[0].bound else: .None
+    kind := if structured:
+        if first_bound == .Some(l.names.known.tuple):
+            TUPLE_TEMPLATE
+        else if first_bound == .Some(l.names.known.union_type):
+            UNION_TEMPLATE
+        else if bare:
+            TEMPLATE
+        else:
+            DERIVATION
+    else if by.is_empty():
+        WRITTEN
+    else:
+        DELEGATED
+    templated := kind == TEMPLATE || kind == TUPLE_TEMPLATE || kind == UNION_TEMPLATE
+    if templated && !(has_trait && template_placed(l, h.def, tr.def)):
+        l.error(
+            "misplaced-derivation",
+            span,
+            "a template belongs in the module of its trait or a module of the same package that re-exports it",
+        )
+        return
+    match impl_placement(l.names, l.module, tr.def, tr.args, self_ty, kind, numeric):
+        .Some(code) =>
+            shown := l.names.display_name(h.def)
+            why := if code == "nonlocal-impl":
+                "belongs in the module of its trait or target"
+            else:
+                "is in a package that owns neither its trait nor its target"
+            l.error(code, span, "`$shown` $why")
+            return
+        .None => pass
+    self_head_params := head_rules(l, h, &gs, target, tr.args, self_ty, trait_node.is_some())
+    let mut block = l.src.child(n, BLOCK)
+    if kind == DELEGATED:
+        check_delegation(l, n, block, has_trait)
+    # A block with no trait writes metadata only and declares no members
+    # (`annot.no-trait.not-inherent`).
+    if !has_trait && structured:
+        block = .None
+    if has_trait:
+        duplicate_members(l, block)
+    from := out.len()
+    let (methods, assoc_decls) = members(l, block, h.def, has_trait, has_trait, out)
+    match block:
+        .Some(b) =>
+            if !has_trait:
+                impl_variance(l, h.def, &gs, self_ty, b, out, from)
+        .None => pass
+    let (assoc, assoc_lifetimes) = assigned_types(l, tr.def, replace(&mut tr.bindings, []), assoc_decls)
+    out.push(
+        Item {
+            def: h.def,
+            name,
+            public: true,
+            generics: gs,
+            data: .Impl(
+                ImplData {
+                    trait_def: tr.def,
+                    trait_args: tr.args,
+                    trait_lifetimes: tr.lifetimes,
+                    self_lifetimes: self_slots,
+                    trait_slots: tr.slots,
+                    self_ty,
+                    methods,
+                    assoc,
+                    assoc_lifetimes,
+                    by: if by.is_empty(): .None else: .Some(l.names.sym(by)),
+                    kind,
+                    fills_defaults: line_of(l, n, l.names.known.fills_defaults).is_some(),
+                    literal_default: literal_default(l, h, tr.def, kind),
+                    self_head_params,
+                    skips: skips(l, n),
+                },
+            ),
+        },
+    )
+
+# `ref.lifetime.struct.impl.elided`: a lifetime struct's lifetimes are its
+# last slots, and an implementation's target writes them.
+fn elided_target(l: &mut Lower, target: usize, self_ty: u32, slots: &List[u16]) -> void:
+    let .Some((def, _)) = l.names.pool.adt(self_ty) else:
+        return
+    k := l.u.lifetime_count(def)
+    if k == 0:
+        return
+    from := if slots.len() > k: slots.len() - k else: 0
+    for i in from..slots.len():
+        if slots[i] != 0:
+            return
+    name := l.names.display_name(def)
+    l.error(
+        "references-not-yet-checked",
+        l.src.span(target),
+        "write the lifetime arguments of `$name`, as in `$name[T, 'a]`; an elided one is not checked yet in an implementation's target",
+    )
+
+# A header without a trait never delegates (`trait.by.no-trait.error`),
+# and a delegating implementation takes its associated types from the part
+# (`trait.by.assoc-binding`).
+fn check_delegation(l: &mut Lower, n: usize, block: usize?, has_trait: bool) -> void:
+    if !has_trait:
+        l.error(
+            "invalid-delegation",
+            l.src.span(n),
+            "an implementation without a trait has nothing to delegate; only `by Structure` may follow it",
+        )
+        return
+    let .Some(b) = block else:
+        return
+    for c in l.src.children_of(b, ASSOCIATED_TYPE_DECL):
+        l.error(
+            "invalid-delegation",
+            l.src.span(c),
+            "a delegating implementation takes its associated types from the part, so it binds none",
+        )
+
+# The associated types a trait implementation assigns, its header's
+# bindings first, and the lifetimes each writes.
+fn assigned_types(
+    l: &mut Lower,
+    trait_def: u32,
+    bindings: List[(u32, u32)],
+    decls: List[AssocDecl],
+) -> (List[(u32, u32)], List[List[u16]]):
+    let mut lifetimes: List[List[u16]] = [for _ in &bindings => []]
+    let mut out = bindings
+    if trait_def == NONE:
+        return (out, lifetimes)
+    for d in decls:
+        text := l.names.text(d.name)
+        out.push((l.names.child(trait_def, MEMBER, text), d.ty.unwrap_or(POISON)))
+        lifetimes.push(if all_zero(&d.slots): [] else: d.slots)
+    (out, lifetimes)
+
+# Whether the implementation carries a valid `@literal_default` line
+# (`annot.literal-default`): bare, on a written implementation in the
+# trait's own module, and the trait's only one. A line that breaks a rule
+# marks nothing.
+fn literal_default(l: &mut Lower, h: &Head, trait_def: u32, kind: u8) -> bool:
+    for d in decorators(l, h.node):
+        let .Some(line) = deco(l.src, d) else:
+            continue
+        if line.name != "literal_default":
+            continue
+        why := if !line.bare || line.typed:
+            "write bare `@literal_default`, without arguments or type arguments"
+        else if trait_def == NONE || kind != WRITTEN:
+            "`@literal_default` marks a written trait implementation"
+        else if l.names.module_node(h.def) != l.names.module_node(trait_def):
+            "a `@literal_default` implementation belongs in the module of its trait"
+        else if l.literal_defaults.contains_key(&trait_def):
+            "this trait already has a `@literal_default` implementation"
+        else:
+            ""
+        if why.is_empty():
+            l.literal_defaults[trait_def] = true
+            return true
+        l.error("invalid-literal-default", l.src.span(d), why)
+        return false
+    false
+
+# --- Generated implementations ---
+
+# The parameters `gs` as an implementation `def` declares them, as types.
+fn moved_params(names: *mut Names, def: u32, gs: &List[Generic]) -> List[u32]:
+    let mut out: List[u32] = []
+    for i in 0..gs.len():
+        out.push(names.pool.generic_param(def, u16(i), gs[i].row))
+    out
+
+## `@derive(X, ...)`: the head `impl[T < X, ...] X for D[T, ...]`
+## (`annot.derive.means`). `members` are the types of the declaration's
+## fields and payloads: only a type parameter one of them uses gets
+## `T < X` (`annot.bound.params`).
+pub fn derived(
+    l: &mut Lower,
+    h: &Head,
+    gs: &List[Generic],
+    members: &List[u32],
+    out: &mut List[Item],
+) -> void:
+    names := l.names
+    # Read once, by the first derived trait.
+    let mut used: Map[u16, bool] = {}
+    let read = false
+    for (d, args) in decorator_lines(l, h.node):
+        if d != "derive":
+            continue
+        for a in &args:
+            a := *a
+            if l.is_poisoned(names.sym(a)):
+                continue
+            let .Some(tr) = l.scope_def(a) else:
+                let mut hint = ImportHint {}
+                if l.scope.lookup(a).is_none():
+                    hint = l.import_hint(a)
+                l.error("unknown-trait", l.src.span(h.node), "no trait named `$a`${hint.text}")
+                hint.add_fix(l.src, &mut l.diags)
+                continue
+            # The legacy spelling is linted and has no coherence slot.
+            if tr == names.known.clone:
+                continue
+            if !read:
+                read = true
+                used = member_params(names, h.def, members)
+            seg := "derive $a for ${h.name}"
+            def := names.child(names.module(l.module), IMPL_PATH, seg)
+            params := moved_params(names, def, gs)
+            let mut own: List[Generic] = []
+            for i in 0..gs.len():
+                g := &gs[i]
+                let mut g2 = Generic::plain(g.name)
+                g2.row = g.row
+                g2.const_type = g.const_type
+                if !g.row && g.const_type.is_none():
+                    # The bounds the type declares on the parameter stay
+                    # (`annot.bound.declared`), moved to the
+                    # implementation's.
+                    for b in &g.bounds:
+                        g2.bounds.push(names.pool.subst_owner(*b, h.def, &params))
+                    g2.bound = g.bound
+                    if used.contains_key(&u16(i)):
+                        bound := trait_at(l, tr, params[i])
+                        if !g2.bounds.contains(&bound):
+                            g2.bounds.push(bound)
+                        if g2.bound.is_none():
+                            g2.bound = .Some(tr)
+                own.push(g2)
+            self_ty := declared_at(names, h.def, &params)
+            trait_args := l.u.fill_trait_args(tr, EMPTY_LIST, .Some(self_ty))
+            name := names.sym(seg)
+            out.push(impl_head_item(def, name, own, tr, trait_args, self_ty, DERIVED, []))
+
+# The parameters of `def` that a type of `members` names.
+fn member_params(names: &Names, def: u32, members: &List[u32]) -> Map[u16, bool]:
+    let mut out: Map[u16, bool] = {}
+    for t in members:
+        if !names.pool.has_param(*t):
+            continue
+        for x in parts_of(names, *t):
+            match names.pool.get(x):
+                .Param(owner, index) =>
+                    if owner == def:
+                        out[index] = true
+                _ => pass
+    out
+
+fn declared_at(names: *mut Names, def: u32, args: &List[u32]) -> u32:
+    list := names.pool.list(args)
+    names.pool.intern_ty(&.Adt(.Declared(def), list))
+
+# The trait `tr` as a bound of `param`, its defaults filled.
+fn trait_at(l: &mut Lower, tr: u32, param: u32) -> u32:
+    args := l.u.fill_trait_args(tr, EMPTY_LIST, .Some(param))
+    l.names.pool.intern_ty(&.TraitValue(tr, args, []))
+
+# The bounds an error type's parameter gets, by the roles its members give
+# it (`annot.error.bound.*`).
+struct Roles:
+    shown: List[bool]
+    transparent: List[bool]
+    cause: List[bool]
+
+## `@error` on a struct or an enum: the heads of the generated
+## `impl Display`, `impl Error` and one `impl From[P]` per `@from` member
+## (`annot.error.generates`), each an ordinary implementation with one
+## method, whose body the checker writes. `fields` are each variant's
+## members, over the declaration's parameters.
+pub fn error_impls(
+    l: &mut Lower,
+    h: &Head,
+    gs: &List[Generic],
+    fields: &List[&List[Field]],
+    out: &mut List[Item],
+) -> void:
+    let .Some(shape) = error_shape(l, h.node) else:
+        return
+    names := l.names
+    n := gs.len()
+    let mut roles = Roles {
+        shown: [for _ in 0..n => false],
+        transparent: [for _ in 0..n => false],
+        cause: [for _ in 0..n => false],
+    }
+    let mut made: List[(Generated, u32?)] = [(.Display, .None), (.Error, .None)]
+    for i in 0..shape.len():
+        v := &shape[i]
+        if i >= fields.len():
+            break
+        fs := fields[i]
+        if v.members.len() != fs.len():
+            continue
+        match &v.message:
+            .Text(node) =>
+                let mut used: Map[string, bool] = {}
+                for name in interpolated(l.src, node):
+                    used[name] = true
+                for f in fs:
+                    if used.contains_key(&label(names, f)):
+                        mark_role(names, h.def, f.ty, &mut roles.shown)
+            .Transparent =>
+                if !fs.is_empty():
+                    mark_role(names, h.def, fs[0].ty, &mut roles.transparent)
+            .Absent => pass
+        match v.cause:
+            .Some((c, from)) =>
+                t := fs[c].ty
+                inner := names.pool.sole_arg(t, names.known.option).unwrap_or(t)
+                mark_role(names, h.def, inner, &mut roles.cause)
+                # A `@from` of a bare type parameter generates no `From`
+                # (`annot.error.from.type-parameter`, already reported).
+                if from && !names.pool.has_poison(t) && own_param(names, h.def, t).is_none():
+                    made.push((.From(i, c), .Some(t)))
+            .None => pass
+    caused := has_cause(&shape)
+    for (g, arg) in made:
+        error_impl(l, h, gs, &roles, &g, arg, caused, out)
+
+# The index of `t` among the parameters of `def`.
+fn own_param(names: &Names, def: u32, t: u32) -> usize?:
+    match names.pool.get(t):
+        .Param(owner, index) => if owner == def: .Some(usize(index)) else: .None
+        _ => .None
+
+fn mark_role(names: &Names, def: u32, t: u32, role: &mut List[bool]) -> void:
+    match own_param(names, def, t):
+        .Some(i) =>
+            if i < role.len():
+                role[i] = true
+        .None => pass
+
+# One generated implementation's head and its method's.
+fn error_impl(
+    l: &mut Lower,
+    h: &Head,
+    gs: &List[Generic],
+    roles: &Roles,
+    g: &Generated,
+    arg: u32?,
+    caused: bool,
+    out: &mut List[Item],
+) -> void:
+    names := l.names
+    shown := names.display_name(h.def)
+    seg := g.segment(shown)
+    def := names.child(names.module_node(h.def), IMPL_PATH, seg)
+    params := moved_params(names, def, gs)
+    copy := names.known.copy
+    copy_bound := names.pool.bare_trait(copy)
+    let mut own: List[Generic] = []
+    for i in 0..gs.len():
+        decl := &gs[i]
+        let mut g2 = Generic::plain(decl.name)
+        g2.row = decl.row
+        g2.const_type = decl.const_type
+        if !decl.row && decl.const_type.is_none():
+            bounds := role_bounds(names, roles, g, i)
+            if !bounds.is_empty():
+                g2.bound = .Some(bounds[0])
+            for b in &bounds:
+                g2.bounds.push(trait_at(l, *b, params[i]))
+            # `Copy` as on the type's own parameter.
+            if decl.bounds.contains(&copy_bound):
+                g2.bounds.push(copy_bound)
+        own.push(g2)
+    self_ty := declared_at(names, h.def, &params)
+    method := g.method()
+    mdef := names.child(def, MEMBER, method)
+    mname := names.sym(method)
+    self_ref := names.pool.reference(self_ty, false, false)
+    let tr = names.known.from
+    let args = EMPTY_LIST
+    let mut s = FnSig { ret: self_ty, row: EMPTY_ROW, defaults: [false] }
+    match g:
+        .Display =>
+            tr = names.known.display
+            s.ret = u32(STRING)
+        .Error =>
+            tr = names.known.error
+            # `Error.source` lends its cause from `&self`: `(&dyn Error)?`.
+            let t = names.pool.bare_trait(tr)
+            t = names.pool.reference(t, false, false)
+            s.ret = names.pool.applied(names.known.option, t)
+        .From(_, _) => pass
+    match arg:
+        .Some(a) =>
+            t := names.pool.subst_owner(a, h.def, &params)
+            args = names.pool.list(&[t])
+            s.params = [(names.sym("value"), t)]
+        .None =>
+            s.params = [(names.sym("self"), self_ref)]
+            s.receiver = true
+    trait_args := l.u.fill_trait_args(tr, args, .Some(self_ty))
+    let mut methods: List[(u32, u32)] = []
+    # Without a cause, `Error` keeps the trait's default `source`.
+    if tr != names.known.error || caused:
+        out.push(
+            Item { def: mdef, name: mname, public: true, data: .Method(def, s, true, CallAttrs {}) },
+        )
+        methods.push((mname, mdef))
+    name := names.sym(seg)
+    out.push(impl_head_item(def, name, own, tr, trait_args, self_ty, ERROR_IMPL, methods))
+
+# The traits that bound parameter `i` of the generated implementation `g`.
+fn role_bounds(names: &Names, roles: &Roles, g: &Generated, i: usize) -> List[u32]:
+    display := names.known.display
+    match g:
+        .Display => if roles.shown[i] || roles.transparent[i]: [display] else: []
+        .Error =>
+            if roles.cause[i] || roles.transparent[i]:
+                [names.known.error]
+            else if roles.shown[i]:
+                [display, names.known.inspectable]
+            else:
+                [names.known.inspectable]
+        .From(_, _) => []
+
+tests:
+    use pkg.resolve.names.new_names
+
+    it("each bound of a chain of constrained parameters is read once"):
+        for n in [4usize, 64, 1024]:
+            names := new_names()
+            def := names.item("app", "f")
+            tr := names.item("app", "Next")
+            # Parameter i's bound binds an associated type to parameter
+            # i - 1, so only the last one is constrained by the head.
+            let mut gs: List[Generic] = [Generic { name: 0 }]
+            for i in 1..n:
+                before := names.pool.intern_ty(&.Param(def, u16(i - 1)))
+                bound := names.pool.intern_ty(&.TraitValue(tr, EMPTY_LIST, [(tr, before)]))
+                gs.push(Generic { name: 0, bounds: [bound] })
+            let mut found = Constrained { def }
+            last := names.pool.intern_ty(&.Param(def, u16(n - 1)))
+            found.note(names, last)
+            read := found.close(names, &gs)
+            assert_equal(read, n - 1)
+            assert_equal(found.has.len(), n)

@@ -1,0 +1,9 @@
+# @dump: diagnostics
+# expected: a product of two u64 values past 128 bits and a hexadecimal literal past them, digit E included, are failed evaluations, not a compiler panic or a float mismatch
+struct Wide[N < const u64]: pass
+
+fn product(value: &Wide[18446744073709551615 * 18446744073709551615]) -> void: pass
+
+fn power(value: &Wide[18446744073709551615 ** 2]) -> void: pass
+
+fn literal(value: &Wide[0xEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF]) -> void: pass

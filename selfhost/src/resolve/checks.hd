@@ -1,0 +1,481 @@
+## The rules one module's lowered items follow together, as
+## `crates/hd_resolve/src/lower.rs`'s `configured_pairs`, `placement` and
+## `related_derives`: `@cfg` pairs become one item, derivation blocks stand
+## where they may, and a derived trait comes with the traits it needs.
+##
+## Each reads the items through one index by definition and by target, as
+## rustc's coherence checks read `trait_impls_of`, so a check costs one
+## pass over the module's items and heads.
+use pkg.resolve.decorators.{cfg_profile, decorator_line, has_cfg}
+use pkg.resolve.diag.Diags
+use pkg.resolve.heads.{Head, IMPL, body_nodes, traitless_block}
+use pkg.resolve.item.{
+    DELEGATED, DERIVATION, DERIVED, ImplData, Item, ItemData, TEMPLATE, TUPLE_TEMPLATE,
+    UNION_TEMPLATE, WRITTEN, is_impl,
+}
+use pkg.resolve.names.{Known, Names}
+use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.src.{Span, Src}
+use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK, DECORATOR, DERIVATION as DERIVATION_LINE, FN_DECL}
+use pkg.types.intern.NONE
+
+## One module's items by definition, the first of each, and its
+## implementations by the declared type they target, in item order.
+pub struct ItemIndex:
+    by_def: Map[u32, usize] = {}
+    by_target: Map[u32, List[usize]] = {}
+
+impl ItemIndex:
+    pub fn new(names: &Names, items: &List[Item]) -> ItemIndex:
+        let mut out = ItemIndex {}
+        for i in 0..items.len():
+            it := &items[i]
+            if !out.by_def.contains_key(&it.def):
+                out.by_def[it.def] = i
+            match &it.data:
+                .Impl(d) =>
+                    match names.pool.adt(d.self_ty):
+                        .Some((target, _)) =>
+                            if !out.by_target.contains_key(&target):
+                                out.by_target[target] = []
+                            out.by_target[&target].push(i)
+                        .None => pass
+                _ => pass
+        out
+
+    pub fn at(&self, d: u32) -> usize?:
+        self.by_def.get(&d).copied()
+
+    pub fn impls_of(&self, d: u32) -> List[usize]:
+        match self.by_target.get(&d):
+            .Some(l) => l.clone()
+            .None => []
+
+# --- Configured pairs ---
+
+# Whether two declarations of a configured callable have one signature
+# (`annot.cfg.signature`). Their own attributes, such as `@inline`, may
+# differ.
+fn same_signature(a: &Item, b: &Item) -> bool:
+    if a.public != b.public || a.generics != b.generics:
+        return false
+    match &a.data:
+        .Fn(x, _) =>
+            match &b.data:
+                .Fn(y, _) => x == y
+                _ => false
+        .Method(o1, s1, b1, _) =>
+            match &b.data:
+                .Method(o2, s2, b2, _) => o1 == o2 && s1 == s2 && b1 == b2
+                _ => false
+        _ => a.data == b.data
+
+# The second of `nodes` whose profile is `want`.
+fn second_of(nodes: &List[usize], profiles: &List[string], want: string) -> usize?:
+    let seen = false
+    for k in 0..nodes.len():
+        if profiles[k] == want:
+            if seen:
+                return .Some(nodes[k])
+            seen = true
+    .None
+
+fn count_of(profiles: &List[string], want: string) -> usize:
+    let n: usize = 0
+    for p in profiles:
+        if *p == want:
+            n += 1
+    n
+
+## Validates configured callable pairs after both signatures have been
+## lowered, then keeps their one shared interface item.
+pub fn configured_pairs(
+    names: *mut Names,
+    src: &Src,
+    hs: &List[Head],
+    items: List[Item],
+    diags: &mut Diags,
+) -> List[Item]:
+    # Each callable's declarations, in source order.
+    let mut order: List[u32] = []
+    let mut grouped: Map[u32, List[usize]] = {}
+    for h in hs:
+        for (def, node) in body_nodes(names, src, h):
+            if !grouped.contains_key(&def):
+                grouped[def] = []
+                order.push(def)
+            grouped[&def].push(node)
+    let mut configured: Map[u32, bool] = {}
+    let mut pairs: List[(u32, usize)] = []
+    for def in &order:
+        nodes := &grouped[def]
+        let plain: usize? = .None
+        let any = false
+        for n in nodes:
+            if has_cfg(src, *n):
+                any = true
+            else if plain.is_none():
+                plain = .Some(*n)
+        if !any:
+            continue
+        configured[*def] = true
+        match plain:
+            .Some(at) =>
+                diags.error(
+                    "invalid-cfg-declaration",
+                    src.span(at),
+                    "every declaration of a configured name needs `@cfg(.Debug)` or `@cfg(.Release)`",
+                )
+                continue
+            .None => pass
+        let mut profiles: List[string] = []
+        for n in nodes:
+            match cfg_profile(src, *n):
+                .Some(p) => profiles.push(p)
+                .None => pass
+        if profiles.len() != nodes.len():
+            continue
+        if count_of(&profiles, ".Debug") != 1 || count_of(&profiles, ".Release") != 1:
+            let at = nodes[0]
+            match second_of(nodes, &profiles, ".Debug"):
+                .Some(n) => at = n
+                .None => at = second_of(nodes, &profiles, ".Release").unwrap_or(at)
+            diags.error(
+                "invalid-cfg-declaration",
+                src.span(at),
+                "a configured name has exactly one `@cfg(.Debug)` and one `@cfg(.Release)` declaration",
+            )
+            continue
+        pairs.push((*def, nodes[1]))
+    if configured.is_empty():
+        return items
+    let mut own: Map[u32, List[usize]] = {}
+    for i in 0..items.len():
+        if configured.contains_key(&items[i].def):
+            if !own.contains_key(&items[i].def):
+                own[items[i].def] = []
+            own[&items[i].def].push(i)
+    for (def, second) in &pairs:
+        at := match own.get(&def):
+            .Some(l) => l.clone()
+            .None => []
+        if at.len() != 2 || !same_signature(&items[at[0]], &items[at[1]]):
+            diags.error(
+                "invalid-cfg-declaration",
+                src.span(second),
+                "the `.Debug` and `.Release` declarations must have identical signatures",
+            )
+    let mut seen: Map[u32, bool] = {}
+    let mut out: List[Item] = []
+    for item in items:
+        let mut it = item
+        if configured.contains_key(&it.def):
+            if seen.contains_key(&it.def):
+                continue
+            seen[it.def] = true
+        mark_configured(&mut it, &configured)
+        out.push(it)
+    out
+
+# Marks a configured callable, and keeps each method of a block once.
+fn mark_configured(it: &mut Item, configured: &Map[u32, bool]) -> void:
+    if configured.contains_key(&it.def):
+        it.set_configured()
+    match &mut it.data:
+        .Trait(t) => t.methods = once(&t.methods)
+        .Impl(d) => d.methods = once(&d.methods)
+        _ => pass
+
+fn once(methods: &List[(u32, u32)]) -> List[(u32, u32)]:
+    let mut seen: Map[u32, bool] = {}
+    let mut out: List[(u32, u32)] = []
+    for (name, def) in methods:
+        if !seen.contains_key(&def):
+            seen[def] = true
+            out.push((name, def))
+    out
+
+# --- Derivation blocks ---
+
+fn is_traitless(names: &Names, d: &ImplData) -> bool:
+    match d.by:
+        .Some(by) => d.trait_def == NONE && names.text(by) == "Structure"
+        .None => false
+
+# Why the derivation block `it` is rejected, if it is: it is declared
+# outside the module of its target (`annot.block.module`,
+# `annot.no-trait.module`), targets a newtype
+# (`annot.block.newtype.error`) or, with no trait, any target but a struct
+# or enum with an unbounded header (`annot.no-trait.target`,
+# `annot.no-trait.generic.error`).
+fn misplaced_block(
+    names: &Names,
+    items: &List[Item],
+    index: &ItemIndex,
+    it: &Item,
+    d: &ImplData,
+) -> string?:
+    traitless := is_traitless(names, d)
+    if !traitless && d.kind != DERIVATION:
+        return .None
+    let .Some((def, args)) = names.pool.adt(d.self_ty) else:
+        return if traitless:
+            .Some("a derivation block with no trait targets a data type or enum")
+        else:
+            .None
+    if names.module_node(it.def) != names.module_node(def):
+        return .Some("a derivation block belongs in the module that declares its target")
+    target := &items[index.at(def)?]
+    match &target.data:
+        .Newtype(_, _) =>
+            return .Some("a derivation block cannot target a newtype; derive it with `@derive`")
+        .Struct(_, _) => pass
+        .Enum(_, _, _) => pass
+        _ =>
+            if traitless:
+                return .Some("a derivation block with no trait targets a data type or enum")
+    if traitless && !plain_header(names, it, target, args):
+        return .Some(
+            "a derivation block with no trait declares the target's own parameters, without bounds",
+        )
+    .None
+
+# Whether the block `it` declares its target's own parameters, unbounded
+# but for `Copy`, and passes them in order as `args`.
+fn plain_header(names: &Names, it: &Item, target: &Item, args: u32) -> bool:
+    own := names.pool.list_items(args)
+    n := it.generics.len()
+    if n != target.generics.len() || own.len() != n:
+        return false
+    for i in 0..n:
+        g := &it.generics[i]
+        if g.bound.is_some() || g.default.is_some():
+            return false
+        for b in &g.bounds:
+            match names.pool.trait_value(*b):
+                .Some((d, _)) =>
+                    if d != names.known.copy:
+                        return false
+                .None => return false
+        match names.pool.get(own[i]):
+            .Row(r) =>
+                row := names.pool.row_data(r)
+                if !g.row || !row.keys.is_empty() || row.params.len() != 1:
+                    return false
+                if row.params[0].owner != it.def || usize(row.params[0].index) != i:
+                    return false
+            .Param(owner, k) =>
+                if g.row || owner != it.def || usize(k) != i:
+                    return false
+            _ => return false
+    true
+
+## The placement rules of derivation syntax (`annot.template.unique`,
+## `annot.block.module`, `annot.block.newtype.error`,
+## `annot.line.placement-blocks`, `annot.no-trait.*`), each reported once
+## on the block or member.
+pub fn placement(
+    names: &Names,
+    items: &List[Item],
+    index: &ItemIndex,
+    hs: &List[Head],
+    src: &Src,
+    diags: &mut Diags,
+) -> void:
+    # The traits that already have their one template of each kind, and the
+    # types that already have their one derivation block with no trait.
+    let mut templated: Map[(u32, u8), bool] = {}
+    let mut blocked: Map[u32, bool] = {}
+    for h in hs:
+        if h.kind != IMPL:
+            continue
+        let .Some(at) = index.at(h.def) else:
+            continue
+        it := &items[at]
+        let .Impl(d) = &it.data else:
+            continue
+        span := src.span(h.node)
+        why := misplaced_block(names, items, index, it, d)
+        match why:
+            .Some(message) => diags.error("misplaced-derivation", span, message)
+            .None => pass
+        # A trait has at most one template of each kind.
+        k := d.kind
+        if why.is_none() && (k == TEMPLATE || k == TUPLE_TEMPLATE || k == UNION_TEMPLATE):
+            if templated.contains_key(&(d.trait_def, k)):
+                message := if k == TUPLE_TEMPLATE:
+                    "a trait has at most one tuple template"
+                else if k == UNION_TEMPLATE:
+                    "a trait has at most one union template"
+                else:
+                    "a trait has at most one template"
+                diags.error("overlapping-impl", span, message)
+            templated[(d.trait_def, k)] = true
+        # A type has at most one derivation block with no trait
+        # (`annot.no-trait.unique`). A misplaced block is already one error
+        # and counts for nothing.
+        traitless := is_traitless(names, d)
+        if traitless && why.is_none():
+            match names.pool.adt(d.self_ty):
+                .Some((def, _)) =>
+                    if blocked.contains_key(&def):
+                        diags.error(
+                            "overlapping-impl",
+                            span,
+                            "a type has at most one derivation block with no trait",
+                        )
+                    blocked[def] = true
+                .None => pass
+        let .Some(block) = src.child(h.node, BLOCK) else:
+            continue
+        derivation := traitless || k == DERIVATION
+        for m in src.children(block):
+            mk := src.kind(m)
+            if mk == DERIVATION_LINE && !derivation:
+                diags.error(
+                    "misplaced-derivation",
+                    src.span(m),
+                    "a member line belongs in a derivation block",
+                )
+            else if traitless && (mk == FN_DECL || mk == ASSOCIATED_TYPE_DECL):
+                diags.error(
+                    "misplaced-derivation",
+                    src.span(m),
+                    "a derivation block with no trait holds only member lines",
+                )
+    # A derivation block with no trait in a local scope
+    # (`annot.no-trait.local`): any such impl not at the module's top level.
+    let mut top: Map[usize, bool] = {}
+    for n in src.children(0):
+        top[n] = true
+    for n in 1..src.end(0):
+        if traitless_block(src, n) && !top.contains_key(&n):
+            diags.error(
+                "misplaced-derivation",
+                src.span(n),
+                "a derivation block with no trait cannot be local",
+            )
+
+# --- Related traits ---
+
+# The traits that a derived trait needs in the same `@derive` list
+# (`trait.derive.related.same-list`).
+fn needed_traits(known: &Known, tr: u32) -> List[u32]:
+    if tr == known.hash || tr == known.partial_ord:
+        [known.eq]
+    else if tr == known.ord:
+        [known.eq, known.partial_ord]
+    else:
+        []
+
+# Whether two traits are related (`trait.derive.related`): `Hash`,
+# `PartialOrd` and `Ord` each relate to `Eq`, and `Ord` also to
+# `PartialOrd`: one needs the other.
+fn related_traits(known: &Known, a: u32, b: u32) -> bool:
+    needed_traits(known, a).contains(&b) || needed_traits(known, b).contains(&a)
+
+## The related-trait rules of derivation (`trait.derive.related.same-list`,
+## `trait.derive.related.no-mix`), each `@derive` line reported once. A
+## line breaks a rule when it lacks a needed trait, or when one of its
+## traits is related to a trait the module hand-writes for the same type. A
+## line with an unresolved name is skipped: its name already has an error.
+## A line that breaks a rule derives nothing: its error replaces every
+## later error for its implementations (`trait.derive.related.replaces`).
+## Returns the derived implementations it drops, as (type, trait).
+pub fn related_derives(
+    names: *mut Names,
+    items: &List[Item],
+    index: &ItemIndex,
+    hs: &List[Head],
+    scope: &ModuleScope,
+    src: &Src,
+    diags: &mut Diags,
+) -> Map[(u32, u32), bool]:
+    known := &names.known
+    let mut broken: Map[(u32, u32), bool] = {}
+    for h in hs:
+        lines := src.children_of(h.node, DECORATOR)
+        if lines.is_empty():
+            continue
+        let mut written: List[u32] = []
+        for i in index.impls_of(h.def):
+            match &items[i].data:
+                .Impl(d) =>
+                    if d.trait_def != NONE && (d.kind == WRITTEN || d.kind == DELEGATED):
+                        written.push(d.trait_def)
+                _ => pass
+        for d in lines:
+            let .Some((name, args)) = decorator_line(src, d) else:
+                continue
+            if name != "derive":
+                continue
+            let mut traits: List[u32] = []
+            for a in &args:
+                match scope.lookup(*a):
+                    .Some(b) =>
+                        if b.kind == ITEM:
+                            traits.push(b.value)
+                    .None => pass
+            if traits.len() != args.len():
+                continue
+            let mut missing: List[string] = []
+            let mixed = false
+            for t in &traits:
+                for n in needed_traits(known, *t):
+                    shown := names.display_name(n)
+                    if !traits.contains(&n) && !missing.contains(&shown):
+                        missing.push(shown)
+                for w in &written:
+                    if related_traits(known, *t, *w):
+                        mixed = true
+            if missing.is_empty() && !mixed:
+                continue
+            missing.sort()
+            detail := if missing.is_empty(): "" else: "; missing `${missing.join("`, `")}`"
+            diags.error(
+                "mixed-derived-law",
+                src.span(d),
+                "`@derive` must list the traits a derived trait needs, and cannot mix with hand-written related traits$detail",
+            )
+            for t in &traits:
+                broken[(h.def, *t)] = true
+    broken
+
+## Whether `it` is a derived implementation that [`related_derives`]
+## drops.
+pub fn is_dropped(names: &Names, broken: &Map[(u32, u32), bool], it: &Item) -> bool:
+    match &it.data:
+        .Impl(d) =>
+            if d.kind != DERIVED:
+                return false
+            match names.pool.adt(d.self_ty):
+                .Some((def, _)) => broken.contains_key(&(def, d.trait_def))
+                .None => false
+        _ => false
+
+## Reports each type of `items` with both `impl !Clone` and an
+## implementation of `Clone`; `excluded` gives each opted-out type's
+## negative implementation.
+pub fn clone_conflicts(
+    names: &Names,
+    items: &List[Item],
+    index: &ItemIndex,
+    excluded: &Map[u32, (u32, Span)],
+    diags: &mut Diags,
+) -> void:
+    if excluded.is_empty():
+        return
+    for it in items:
+        let .Some((_, span)) = excluded.get(&it.def).copied() else:
+            continue
+        for i in index.impls_of(it.def):
+            match &items[i].data:
+                .Impl(d) =>
+                    if d.trait_def == names.known.clone && is_impl(d.kind) && d.kind != DERIVED:
+                        diags.error(
+                            "invalid-negative-impl",
+                            span,
+                            "a type with an implementation of `Clone` cannot declare `impl !Clone`",
+                        )
+                        break
+                _ => pass

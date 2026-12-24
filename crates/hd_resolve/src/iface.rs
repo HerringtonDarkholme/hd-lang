@@ -1369,6 +1369,15 @@ pub trait ImportIndexSource: Sync {
 }
 
 impl ImportHints<'_> {
+    /// The index itself, built if it is lazy.
+    #[must_use]
+    pub fn index(&self) -> &ImportIndex {
+        match self {
+            Self::Index(index) => index,
+            Self::Lazy(index) => index.import_index(),
+        }
+    }
+
     pub(crate) fn hint(self, name: &str, declared: Option<&str>) -> ImportHint {
         match self {
             Self::Index(index) => index.hint_of(name, declared),
@@ -1413,6 +1422,17 @@ impl ImportIndex {
                 .push((e.module.clone(), declared, reexport));
         }
         out
+    }
+
+    /// The rows a hint for `name` reads: each std export of it (its
+    /// module, its item's declaring module, and whether that path is a
+    /// re-export), and the std modules of that name.
+    #[must_use]
+    pub fn candidates(&self, name: &str) -> (&[(String, String, bool)], &[String]) {
+        (
+            self.by_name.get(name).map_or(&[], Vec::as_slice),
+            self.by_leaf.get(name).map_or(&[], Vec::as_slice),
+        )
     }
 
     /// One name probe, plus work proportional to its matching candidates.

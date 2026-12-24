@@ -1,0 +1,336 @@
+## Resolving and lowering one unit, as `crates/hd_resolve/src/lower.rs`'s
+## `build_unit` (§4.10 steps 1 to 4): bind the module scopes, lower the
+## aliases and every header they rest on, then every item, then the rules
+## that need them all.
+##
+## rustc runs these as separate queries over the whole crate, and
+## rust-analyzer as one `DefMap` query and one per item; a unit is small
+## enough here to lower at once, and its interface is the unit of reuse.
+## Cost: linear in the unit's source.
+use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, collect}
+use pkg.resolve.checks.{
+    ItemIndex, clone_conflicts, configured_pairs, is_dropped, placement, related_derives,
+}
+use pkg.resolve.decls.check_declarations
+use pkg.resolve.decorators.{check_module_decorators, lifecycle_marks}
+use pkg.resolve.delegate.{caller_chains, delegations, drop_extra_methods, unit_items}
+use pkg.resolve.diag.Diags
+use pkg.resolve.heads.{ALIAS, BINDING, Head, IMPL, STRUCT, TRAIT}
+use pkg.resolve.impls.broken_impl
+use pkg.resolve.item.{AliasUse, Item, Mark, ModuleMark, is_impl}
+use pkg.resolve.items.{
+    Mods, cut_supertrait_cycles, lower_aliases, lower_item, supertrait_cycles,
+}
+use pkg.resolve.locals.Locals
+use pkg.resolve.lower.parameter_nodes
+use pkg.resolve.names.Names
+use pkg.resolve.resolver.{Exports, ModScopes, bind_scopes, reread_uses, unit_exports}
+use pkg.resolve.seed.seed_items
+use pkg.resolve.src.Src
+use pkg.resolve.state.{AliasBody, Slot, Unit, item_kind}
+use pkg.resolve.uses.test_use_decls
+use pkg.resolve.world.{Store, UnitIn}
+use pkg.syntax.kind.{
+    ASSOCIATED_TYPE_DECL, BLOCK, CONST_PARAMETER, GENERIC_PARAMETER, GENERIC_PARAMETER_LIST,
+    IMPL_DECL,
+}
+use pkg.syntax.token.{DOLLAR, MINUS, PLUS}
+use pkg.types.intern.NONE
+use pkg.types.pool.{PRIMS, PRIM_NAMES, is_float}
+
+## One resolved unit (`UnitOut`).
+pub struct UnitOut:
+    ## Each module's items, in lowering order.
+    pub modules: List[List[*Item]]
+    pub scopes: List[ModScopes]
+    pub names: Exports
+    ## Each module's anchors.
+    pub anchors: List[List[AnchorRow]]
+    pub module_marks: List[ModuleMark]
+    pub diags: Diags
+    ## What a use that names nothing reports, which the interface leaves
+    ## to the checks (`UnitOut::use_diags`).
+    pub use_diags: Diags
+    ## Each module's diagnostics of its `tests:` block.
+    pub test_diags: List[Diags]
+    ## The declared parameters of the unit's traits, aliases and types.
+    pub unit: *mut Unit
+    ## The world questions the bundle did not answer.
+    pub missing: List[string]
+
+# Records what the head `h` declares that a written type may read before
+# the declaration is lowered: its kind, and its parameters' variances and
+# slots.
+fn note_head(u: *mut Unit, src: &Src, h: &Head) -> void:
+    u.kinds[h.def] = h.kind
+    match src.child(h.node, GENERIC_PARAMETER_LIST):
+        .Some(gl) =>
+            let mut variances: List[i8] = []
+            let mut slots: List[Slot] = []
+            for g in src.children(gl):
+                k := src.kind(g)
+                if k != GENERIC_PARAMETER && k != CONST_PARAMETER:
+                    continue
+                variances.push(
+                    if src.direct_token(g, PLUS).is_some(): 1
+                    else if src.direct_token(g, MINUS).is_some(): -1
+                    else: 0
+                )
+                slots.push(slot_at(src, g, k))
+            u.variances[h.def] = variances
+            u.slots[h.def] = slots
+        .None => pass
+    if h.kind == TRAIT:
+        let mut names: List[u32] = []
+        match src.child(h.node, BLOCK):
+            .Some(b) =>
+                for c in src.children_of(b, ASSOCIATED_TYPE_DECL):
+                    match src.name(c):
+                        .Some(t) => names.push(u.names.sym(src.text(t)))
+                        .None => pass
+            .None => pass
+        u.trait_assoc[h.def] = names
+
+fn slot_at(src: &Src, g: usize, k: u16) -> Slot:
+    if k == GENERIC_PARAMETER:
+        return if src.direct_token(g, DOLLAR).is_some(): .Row else: .Type
+    let prim: u8? = .None
+    match src.type_child(g):
+        .Some(t) =>
+            let (first, _) = src.span_tokens(t)
+            name := src.text(first)
+            for p in 0..PRIMS:
+                if !is_float(p) && PRIM_NAMES[usize(p)] == name:
+                    prim = .Some(p)
+        .None => pass
+    .Const(prim)
+
+# Records a seed the unit's lookups reach before its module is lowered.
+fn note_seed(u: *mut Unit, s: &Item) -> void:
+    let .Some(k) = item_kind(s) else:
+        return
+    if !u.kinds.contains_key(&s.def):
+        u.kinds[s.def] = k
+    u.seeds[s.def] = box(s.clone())
+    match &s.data:
+        .Alias(body, lifetimes) =>
+            rows := [for g in &s.generics => g.row]
+            u.aliases[s.def] = box(AliasBody { rows, body, lifetimes: lifetimes.clone() })
+        .Trait(t) => u.trait_assoc[s.def] = [for (n, _) in &t.assoc => n]
+        _ => pass
+
+# Moves the bounded alias uses recorded for `items` into them, each
+# distinct set of goals once, at its first recorded slot.
+fn take_alias_uses(u: *mut Unit, items: &mut List[Item]) -> void:
+    if u.alias_uses.is_empty():
+        return
+    for i in 0..items.len():
+        let .Some(uses) = u.alias_uses.remove(&items[i].def) else:
+            continue
+        let mut seen: Map[List[(u16, u32, u32)], bool] = {}
+        let mut kept: List[AliasUse] = []
+        for a in uses:
+            if !seen.contains_key(&a.goals):
+                seen[a.goals.clone()] = true
+                kept.push(a)
+        items[i].alias_uses = kept
+
+# Records on each declared type what the module's implementations say.
+fn mark_types(u: &Unit, items: &mut List[Item]) -> void:
+    let mut drops: Map[u32, bool] = {}
+    for it in items.iter():
+        match &it.data:
+            .Impl(d) =>
+                if d.trait_def == u.names.known.drop_trait && is_impl(d.kind):
+                    match u.names.pool.adt(d.self_ty):
+                        .Some((target, _)) => drops[target] = true
+                        .None => pass
+            _ => pass
+    for i in 0..items.len():
+        d := items[i].def
+        items[i].set_type_marks(
+            u.not_copy.contains_key(&d),
+            u.not_clone.contains_key(&d),
+            drops.contains_key(&d),
+        )
+
+# Appends the seeds the module's source does not declare. A
+# compiler-supplied member of a trait the source declares
+# (`Inspectable.downcast`) joins that trait's methods.
+fn add_seeds(seeds: List[Item], items: &mut List[Item]) -> void:
+    if seeds.is_empty():
+        return
+    let mut have: Map[u32, usize] = {}
+    for i in 0..items.len():
+        if !have.contains_key(&items[i].def):
+            have[items[i].def] = i
+    let mut joins: List[(u32, u32, u32)] = []
+    for s in seeds:
+        match &s.data:
+            .Method(owner, _, _, _) => joins.push((owner, s.name, s.def))
+            _ => pass
+        if !have.contains_key(&s.def):
+            have[s.def] = items.len()
+            items.push(s)
+    for (owner, name, def) in joins:
+        let .Some(i) = have.get(&owner).copied() else:
+            continue
+        match &mut items[i].data:
+            .Trait(t) =>
+                let known = false
+                for (_, d) in &t.methods:
+                    if d == def:
+                        known = true
+                if !known:
+                    t.methods.push((name, def))
+            _ => pass
+
+# Lowers the items of module `k` after its aliases, `first`.
+fn lower_module(
+    u: *mut Unit,
+    m: &mut Mods,
+    k: usize,
+    first: List[Item],
+    chains: &mut List[(u32, u32)],
+    anchors: &mut List[List[AnchorRow]],
+) -> List[Item]:
+    src := m.srcs[k]
+    let mut items = first
+    # A test item's header resolves in its block's scope, and its
+    # diagnostics are test code's.
+    for test in [false, true]:
+        scope := if test: m.scopes[k].test_scope else: .Some(m.scopes[k].scope)
+        let .Some(s) = scope else:
+            continue
+        let mut low = m.context(u, k, s)
+        for h in &m.heads[k]:
+            if h.test.is_some() == test && h.kind != ALIAS:
+                lower_item(&mut low, h, &mut items)
+                u.enter_item(NONE)
+        if !test:
+            let at: usize = 0
+            for n in src.children(0):
+                if src.is_broken(n):
+                    if src.kind(n) == IMPL_DECL:
+                        broken_impl(&mut low, n, at, &mut items)
+                    at += 1
+        chains.extend(low.chains)
+        m.report(k, test, low.diags)
+    items = configured_pairs(u.names, src, &m.heads[k], items, &mut m.diags)
+    take_alias_uses(u, &mut items)
+    mark_types(u, &mut items)
+    seeds := seed_items(u.names, m.paths[k])
+    add_seeds(seeds, &mut items)
+    let mut index = ItemIndex::new(u.names, &items)
+    placement(u.names, &items, &index, &m.heads[k], src, &mut m.diags)
+    scope := m.scopes[k].scope
+    broken := related_derives(u.names, &items, &index, &m.heads[k], scope, src, &mut m.diags)
+    if !broken.is_empty():
+        # Broken `@derive` lines drop their derived implementations, moving
+        # every later item.
+        items = [for it in items if !is_dropped(u.names, &broken, &it) => it]
+        index = ItemIndex::new(u.names, &items)
+    clone_conflicts(u.names, &items, &index, &u.not_clone, &mut m.diags)
+    let mut rows = collect(&m.context(u, k, scope), &m.heads[k], &items, &index)
+    if !u.not_clone.is_empty():
+        # A negative `Clone` has no item: its place goes to its type.
+        let mut targets: Map[u32, u32] = {}
+        for it in &items:
+            match u.not_clone.get(&it.def):
+                .Some((negative, _)) => targets[negative] = it.def
+                .None => pass
+        for r in 0..rows.len():
+            if rows[r].slot != 0:
+                continue
+            match targets.get(&rows[r].def).copied():
+                .Some(def) => rows.push(AnchorRow { def, slot: NEGATIVE_CLONE_SLOT, at: rows[r].at.clone() })
+                .None => pass
+    anchors.push(rows)
+    items
+
+## Resolves and lowers the modules of one unit, every module of it.
+pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
+    s := bind_scopes(unit, store)
+    let mut u = box(Unit::new(store, s.r))
+    let mut locals: List[*Locals] = []
+    for k in 0..unit.mods.len():
+        src := unit.mods[k].src
+        for h in &s.heads[k]:
+            note_head(u, src, h)
+        for seed in &seed_items(store.names, unit.mods[k].path):
+            note_seed(u, seed)
+        locals.push(box(Locals::new(store.names, &s.heads[k])))
+    let mut m = Mods {
+        paths: [for x in &unit.mods => x.path],
+        srcs: [for x in &unit.mods => x.src],
+        heads: s.heads,
+        scopes: s.scopes,
+        locals,
+        diags: s.diags,
+        test_diags: s.test_diags,
+    }
+    aliases := lower_aliases(u, &mut m)
+    cut_supertrait_cycles(u, &m)
+    let mut chains: List[(u32, u32)] = []
+    let mut modules: List[List[Item]] = []
+    let mut anchors: List[List[AnchorRow]] = []
+    let k: usize = 0
+    for first in aliases:
+        modules.push(lower_module(u, &mut m, k, first, &mut chains, &mut anchors))
+        k += 1
+    at := unit_items(&modules)
+    drop_extra_methods(u, &mut modules, &at)
+    delegations(u, &mut modules, &at)
+    _ := caller_chains(&mut modules, &chains)
+    supertrait_cycles(u, &mut m)
+    let mut items: List[List[*Item]] = []
+    for list in modules:
+        items.push([for it in list => box(it)])
+    # Decorator checking reads a repeated declaration's last item, and the
+    # declaration rules its first.
+    for list in &items:
+        for it in list:
+            u.own[it.def] = *it
+    module_marks := module_decorators(u, &mut m)
+    u.own = {}
+    for list in &items:
+        for it in list:
+            if !u.own.contains_key(&it.def):
+                u.own[it.def] = *it
+    check_declarations(u, &mut m)
+    names := unit_exports(u.r, unit, &s.uses, store, &mut m.diags)
+    # What the lowering made of a name a use binds depends on that use's
+    # reads, held while it bound, so they count for each consulted name.
+    for k in 0..unit.mods.len():
+        let .Some(seen) = m.scopes[k].scope.looked_up else:
+            continue
+        reread_uses(u.r, store, &s.uses[k], seen)
+        if unit.mods[k].with_tests:
+            reread_uses(u.r, store, &test_use_decls(unit.mods[k].src, &unit.mods[k].roots), seen)
+    UnitOut {
+        modules: items,
+        scopes: m.scopes,
+        names,
+        anchors,
+        module_marks,
+        diags: m.diags,
+        use_diags: s.use_diags,
+        test_diags: m.test_diags,
+        unit: u,
+        missing: u.r.world.missing.clone(),
+    }
+
+fn module_decorators(u: *mut Unit, m: &mut Mods) -> List[ModuleMark]:
+    let mut out: List[ModuleMark] = []
+    for k in 0..m.paths.len():
+        let mut low = m.context(u, k, m.scopes[k].scope)
+        # The module's own lines sit outside every local declaration.
+        low.locals = box(Locals::new(u.names, &[]))
+        check_module_decorators(&mut low)
+        let mut marks: List[Mark] = []
+        lifecycle_marks(&low, 0, &[], &mut marks)
+        module := u.names.module(m.paths[k])
+        for mark in marks:
+            out.push(ModuleMark { module, mark })
+        m.report(k, false, low.diags)
+    out

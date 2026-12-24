@@ -1,0 +1,655 @@
+## Lowering of each kind of declaration to its interface item, and of the
+## declarations every other header reads first, as the `item`,
+## `alias_item` and `lower_aliases` parts of
+## `crates/hd_resolve/src/lower.rs`.
+##
+## Aliases, defaults and trait headers go in dependency order, one
+## strongly connected component at a time, as rustc orders type aliases
+## through its query stack (and reports a query cycle); an explicit order
+## needs no recursion and finds each cycle once. Cost: linear in the
+## headers' nodes and the names they mention.
+use pkg.resolve.decorators.{
+    auto_closing, has_facts, lifecycle_marks, literal_fn, must_use, track_caller, type_attrs,
+}
+use pkg.resolve.diag.Diags
+use pkg.resolve.headers.{
+    call_attrs, duplicate_members, enter, marker_members, members, own_generics, supers,
+    trait_generics, without_edges,
+}
+use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, Head, IMPL, NEWTYPE, STRUCT, TRAIT}
+use pkg.resolve.impls.{derived, error_impls, impl_item}
+use pkg.resolve.item.{Field, FnAttrs, FnSig, Generic, Item, ItemData, Mark, TraitData, TypeAttrs, Variant}
+use pkg.resolve.locals.Locals
+use pkg.resolve.lower.{
+    Found, begin_slots, end_slots, find_path, parameter_nodes, row_of, segments, slot_lists,
+    ty_in_slot,
+}
+use pkg.resolve.names.{Names, VARIANT}
+use pkg.resolve.resolver.{ModScopes, Res}
+use pkg.resolve.scc.{components, is_cycle}
+use pkg.resolve.scope.{ITEM, MODULE, ModuleScope, PRELUDE}
+use pkg.resolve.sig.{
+    data_fields, default_order, enum_names, field_variance, fields, member_label, nodes_of,
+    result_required, shared_type_parameters, sig,
+}
+use pkg.resolve.src.{Src, is_type}
+use pkg.resolve.state.{AliasBody, Lower, Unit}
+use pkg.syntax.docs.doc_text
+use pkg.syntax.kind.{
+    BLOCK, BOUND_LIST, DATA_FIELD, EMBEDDED_FIELD, ENUM_VARIANT, GENERIC_PARAMETER_LIST,
+    NAMED_TYPE, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW,
+}
+use pkg.syntax.token.{DOLLAR, DOT, IDENT, RAW_IDENT}
+use pkg.types.intern.NONE
+use pkg.types.pool.POISON
+
+## What a `@track_caller` function's body reads of its call site's record:
+## the record (`fn.caller.reads`), and the argument texts too
+## (`fn.caller.record.args`).
+struct SiteReads:
+    site: bool = false
+    args: bool = false
+
+# What the body `block` of the `@track_caller` function `def` reads of its
+# call site's record. A name counts when the module scope binds it to an
+# item, or when it heads a module path whose segment names an exported
+# function; a name something local shadows still counts, as a record nobody
+# reads costs one argument while a missed read loses the call site. A
+# function of this unit it may call becomes a chain edge, which
+# `caller_chains` follows once every module is lowered.
+#
+# Cost: one pass over the body's tokens and one probe per name.
+fn caller_reads(l: &mut Lower, def: u32, block: usize) -> SiteReads:
+    src := l.src
+    toks := src.tokens(block)
+    let mut seen: Map[u32, bool] = {}
+    let mut reads = SiteReads {}
+    let i: usize = 0
+    while i < toks.len():
+        t := toks[i]
+        i += 1
+        if !is_name(src, t):
+            continue
+        text := src.text(t)
+        if text == "caller_args":
+            return SiteReads { site: true, args: true }
+        if text == "caller":
+            reads.site = true
+        # A name after `.` is a field or a method, or a module path's
+        # segment, which its head reads below.
+        if i >= 2 && src.tkind(toks[i - 2]) == .Some(DOT):
+            continue
+        let .Some(b) = l.scope.lookup(text) else:
+            continue
+        let target: u32? = .None
+        if b.kind == ITEM || b.kind == PRELUDE:
+            target = .Some(b.value)
+        else if b.kind == MODULE:
+            # `m.f(...)` or `m.child.f(...)`: the first segment that names
+            # an exported function.
+            let module = l.scope.modules[usize(b.value)]
+            while i + 1 < toks.len() && src.tkind(toks[i]) == .Some(DOT) && is_name(src, toks[i + 1]):
+                seg := src.text(toks[i + 1])
+                i += 2
+                match l.u.export(module, seg):
+                    .Found(d, kind) =>
+                        if kind == FN:
+                            target = .Some(d)
+                            break
+                    .Failed(_) => pass
+                module = "$module.$seg"
+        let .Some(d) = target else:
+            continue
+        if d == def || seen.contains_key(&d):
+            continue
+        seen[d] = true
+        if l.u.is_own(d):
+            l.chains.push((def, d))
+            continue
+        match l.u.item(d):
+            .Some(it) =>
+                match &it.data:
+                    .Fn(_, a) =>
+                        if a.track_caller && a.reads_args:
+                            return SiteReads { site: true, args: true }
+                        if a.track_caller && a.reads_site:
+                            reads.site = true
+                    _ => pass
+            .None => pass
+    reads
+
+fn is_name(src: &Src, t: u32) -> bool:
+    match src.tkind(t):
+        .Some(k) => k == IDENT || k == RAW_IDENT
+        .None => false
+
+fn fn_item(l: &mut Lower, h: &Head, name: u32) -> Item:
+    n := h.node
+    result_required(l, n, h.public)
+    s := sig(l, n, h.def)
+    call := call_attrs(l, n, h.def, &s)
+    tracked := track_caller(l, n)
+    # `fn.caller.site-argument`: a body the compiler writes may read the
+    # record, as `debug_texts`'s does.
+    let mut reads = SiteReads {}
+    match l.src.child(n, BLOCK):
+        .Some(b) =>
+            if tracked:
+                reads = caller_reads(l, h.def, b)
+        .None => pass
+    attrs := FnAttrs {
+        literal_fn: literal_fn(l, n),
+        auto_closing: auto_closing(l, n),
+        has_facts: has_facts(l, n),
+        track_caller: tracked,
+        reads_site: tracked && (reads.site || call.intrinsic.is_some()),
+        reads_args: reads.args,
+        must_use: must_use(l, n),
+        call,
+    }
+    Item { def: h.def, name, public: h.public, data: .Fn(s, attrs) }
+
+fn holds_lifetime(gs: &List[Generic]) -> bool:
+    for g in gs:
+        if g.lifetime:
+            return true
+    false
+
+fn types_of(fs: &List[Field], out: &mut List[u32]) -> void:
+    for f in fs:
+        out.push(f.ty)
+
+fn struct_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> void:
+    block := l.src.child(h.node, BLOCK)
+    gs := own_generics(l, h.node, h.def, h.def)
+    fs := fields(l, block, holds_lifetime(&gs))
+    field_variance(l, h.def, &gs, block, &fs)
+    data_fields(l, block, &fs)
+    let mut tys: List[u32] = []
+    types_of(&fs, &mut tys)
+    derived(l, h, &gs, &tys, out)
+    error_impls(l, h, &gs, &[&fs], out)
+    attrs := type_attrs(l, h.node)
+    out.push(Item { def: h.def, name, public: h.public, generics: gs, data: .Struct(fs, attrs) })
+
+fn enum_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> void:
+    n := h.node
+    gs := own_generics(l, n, h.def, h.def)
+    # `ref.lifetime.enum.payload`: a payload records its slots' lifetimes
+    # as a lifetime struct's field does.
+    lifetimes := holds_lifetime(&gs)
+    holder := l.src.child(n, PARAMETER_LIST)
+    default_order(l, &nodes_of(l, holder, PARAMETER), false, false)
+    let mut shared = fields(l, holder, false)
+    shared_type_parameters(l, &mut shared, holder)
+    field_variance(l, h.def, &gs, holder, &shared)
+    nodes := nodes_of(l, l.src.child(n, BLOCK), ENUM_VARIANT)
+    enum_names(l, holder, &nodes)
+    let mut variants: List[Variant] = []
+    for v in &nodes:
+        let .Some(t) = l.src.name(*v) else:
+            continue
+        text := l.src.text(t)
+        payload := l.src.child(*v, PARAMETER_LIST)
+        fs := fields(l, payload, lifetimes)
+        field_variance(l, h.def, &gs, payload, &fs)
+        def := l.names.child(h.def, VARIANT, text)
+        variants.push(Variant { name: l.names.sym(text), def, fields: fs })
+    let mut tys: List[u32] = []
+    types_of(&shared, &mut tys)
+    for v in &variants:
+        types_of(&v.fields, &mut tys)
+    derived(l, h, &gs, &tys, out)
+    payloads := [for v in &variants => &v.fields]
+    error_impls(l, h, &gs, &payloads, out)
+    attrs := type_attrs(l, n)
+    let data: ItemData = .Enum(shared, variants, attrs)
+    out.push(Item { def: h.def, name, public: h.public, generics: gs, data })
+
+fn trait_item(l: &mut Lower, h: &Head, name: u32, out: &mut List[Item]) -> void:
+    n := h.node
+    block := l.src.child(n, BLOCK)
+    let (self_ty, gs) = trait_generics(l, h)
+    # A trait's parameters are invariant (types.variance.trait-params).
+    match l.src.child(n, GENERIC_PARAMETER_LIST):
+        .Some(gl) =>
+            nodes := parameter_nodes(l, gl)
+            # The parameters a local trait takes from around it lead its
+            # own and have no node in its list.
+            let from: usize = 0
+            while from < gs.len() && gs[from].outer:
+                from += 1
+            for k in 0..nodes.len():
+                if from + k < gs.len() && gs[from + k].variance != 0:
+                    shown := l.names.text(gs[from + k].name)
+                    l.error(
+                        "invalid-variance",
+                        l.src.span(nodes[k]),
+                        "trait parameter `$shown` is invariant and takes no marker",
+                    )
+        .None => pass
+    let (bounds, super_lifetimes) = supers(l, h, self_ty)
+    marker_members(l, &bounds, block)
+    duplicate_members(l, block)
+    let (methods, decls) = members(l, block, h.def, h.public, true, out)
+    let mut assoc: List[(u32, u32)] = []
+    # A trait's associated type takes no value
+    # (`grammar.trait.associated-type.bound`); the parser rejects one, so
+    # its type is not lowered.
+    for d in decls:
+        bound_lifetimes := slot_lists(l.names, &d.bounds, d.written)
+        out.push(
+            Item {
+                def: d.def,
+                name: d.name,
+                public: h.public,
+                data: .AssocType(h.def, d.bounds, bound_lifetimes),
+            },
+        )
+        assoc.push((d.name, d.def))
+    let data: ItemData = .Trait(TraitData { methods, assoc, supers: bounds, super_lifetimes })
+    out.push(Item { def: h.def, name, public: h.public, generics: gs, data })
+
+## Lowers the declaration `h`, whose items go to `out`. An alias's item is
+## [`lower_aliases`]'.
+pub fn lower_item(l: &mut Lower, h: &Head, out: &mut List[Item]) -> void:
+    enter(l, h)
+    name := l.names.sym(h.name)
+    from := out.len()
+    if h.kind == FN:
+        out.push(fn_item(l, h, name))
+    else if h.kind == STRUCT:
+        struct_item(l, h, name, out)
+    else if h.kind == ENUM:
+        enum_item(l, h, name, out)
+    else if h.kind == TRAIT:
+        trait_item(l, h, name, out)
+    else if h.kind == IMPL:
+        impl_item(l, h, name, out)
+    else if h.kind == NEWTYPE:
+        gs := own_generics(l, h.node, h.def, h.def)
+        t := ty_in_slot(l, 1, written_body(l, h.node))
+        # `@derive` on a newtype names implementations from the base
+        # type's (`trait.derive.newtype`).
+        derived(l, h, &gs, &[t], out)
+        let data: ItemData = .Newtype(t, TypeAttrs {})
+        out.push(Item { def: h.def, name, public: h.public, generics: gs, data })
+    else if h.kind == BINDING:
+        # The written type alone, which the parser requires
+        # (`module.vis.pub.binding.type`): an importer reads it from the
+        # header, as Rust's metadata carries a `pub const`'s type.
+        t := ty_in_slot(l, 1, l.src.type_child(h.node))
+        out.push(Item { def: h.def, name, public: h.public, data: .Binding(t) })
+    # The item a declaration pushes last is its own.
+    k := out.len()
+    if k > from && out[k - 1].def == h.def:
+        let mut marks: List[Mark] = []
+        let mut docs: List[(List[string], string)] = []
+        member_lines(l, h.node, &mut [], &mut marks, &mut docs)
+        out[k - 1].marks = marks
+        out[k - 1].docs = docs
+
+# The documentation of the declaration or member `node`, above its first
+# token and, below its decorators, above its first own one
+# (`declaration_docs`).
+fn docs_of(l: &Lower, node: usize) -> string:
+    let (first, _) = l.src.span_tokens(node)
+    let text = doc_text(&l.src.parse, l.src.text, first)
+    head := l.src.direct_tokens(node).first().unwrap_or(first)
+    if head != first:
+        below := doc_text(&l.src.parse, l.src.text, head)
+        if text.is_empty():
+            return below
+        if !below.is_empty():
+            text += "\n$below"
+    text
+
+# The documentation and the `@deprecated` and `@experimental` lines of a declaration, then of
+# each of its fields, payload fields and variants, under its names below
+# the declaration. A payload nests no further, so the recursion is three
+# levels deep.
+fn member_lines(
+    l: &Lower,
+    node: usize,
+    path: &mut List[string],
+    marks: &mut List[Mark],
+    docs: &mut List[(List[string], string)],
+) -> void:
+    lifecycle_marks(l, node, path, marks)
+    text := docs_of(l, node)
+    if !text.is_empty():
+        docs.push((path.clone(), text))
+    for holder in l.src.children(node):
+        hk := l.src.kind(holder)
+        if hk != BLOCK && hk != PARAMETER_LIST:
+            continue
+        kids := l.src.children(holder)
+        for i in 0..kids.len():
+            k := l.src.kind(kids[i])
+            if k == DATA_FIELD || k == PARAMETER || k == EMBEDDED_FIELD || k == ENUM_VARIANT:
+                path.push(member_label(l, kids[i], i))
+                member_lines(l, kids[i], path, marks, docs)
+                _ := path.pop()
+
+# The type a `type` declaration writes, a row included.
+fn written_body(l: &Lower, n: usize) -> usize?:
+    for c in l.src.children(n):
+        if is_type(l.src.kind(c)):
+            return .Some(c)
+    .None
+
+# A transparent alias (`types.alias.same`), or a row alias, whose right
+# side is a row after `$` (`req.row.alias.dollar`), stored expanded
+# (`req.row.alias.expand.first`). A member of an alias cycle keeps a
+# poisoned body (`types.alias.cycle`).
+#
+# The body names the alias's parameters by position
+# (`KnownItems::alias_params`), so a use of another alias at them, as
+# `A[S]` in `type B[S] = (A[S], A[S])`, is `A`'s body itself.
+fn alias_item(l: &mut Lower, h: &Head, cyclic: bool, out: &mut List[Item]) -> void:
+    n := h.node
+    enter(l, h)
+    # Its messages name those parameters as the alias writes them.
+    l.names.shown_alias = h.def
+    gs := own_generics(l, n, h.def, l.names.known.alias_params)
+    around := begin_slots(l)
+    t := if cyclic: POISON else: alias_body(l, h, written_body(l, n))
+    lifetimes := end_slots(l, around)
+    l.names.shown_alias = NONE
+    let mut rows: List[bool] = []
+    for g in &gs:
+        rows.push(g.row)
+    l.u.aliases[h.def] = box(AliasBody { rows, body: t, lifetimes: lifetimes.clone() })
+    l.u.generics[h.def] = box(gs.clone())
+    let mut marks: List[Mark] = []
+    lifecycle_marks(l, n, &[], &mut marks)
+    name := l.names.sym(h.name)
+    out.push(
+        Item { def: h.def, name, public: h.public, generics: gs, data: .Alias(t, lifetimes), marks },
+    )
+
+fn alias_body(l: &mut Lower, h: &Head, body: usize?) -> u32:
+    match body:
+        .Some(b) =>
+            if l.src.kind(b) == REQUIREMENT_ROW:
+                if l.src.direct_token(b, DOLLAR).is_some():
+                    row := row_of(l, body)
+                    return l.names.pool.intern_ty(&.Row(row))
+                # `req.row.alias.dollar.missing`
+                l.error(
+                    "generic-kind-mismatch",
+                    l.src.span(b),
+                    "a row alias's right side is a row written after `\$`: write `type ${h.name} = \$ ...`",
+                )
+                return POISON
+        .None => pass
+    ty_in_slot(l, 1, body)
+
+# The unit declarations (by index in `index`) that the part `scan` of the
+# declaration `n` names, other than through its own generic parameters.
+fn named_in_order(
+    l: &mut Lower,
+    n: usize,
+    scan: usize,
+    index: &Map[u32, usize],
+    out: &mut Map[usize, bool],
+) -> void:
+    let mut params: Map[string, bool] = {}
+    match l.src.child(n, GENERIC_PARAMETER_LIST):
+        .Some(gl) =>
+            for g in parameter_nodes(l, gl):
+                match l.src.name(g):
+                    .Some(t) => params[l.src.text(t)] = true
+                    .None => pass
+        .None => pass
+    for c in scan + 1..l.src.end(scan):
+        if l.src.kind(c) != NAMED_TYPE:
+            continue
+        segs := segments(l, c)
+        if segs.is_empty() || (segs.len() == 1 && params.contains_key(&segs[0]._0)):
+            continue
+        if l.is_poisoned(l.sym(segs[0]._1)):
+            continue
+        match find_path(l, &segs, l.src.span(c)):
+            .Item(d, _) =>
+                match index.get(&d).copied():
+                    .Some(i) => out[i] = true
+                    .None => pass
+            _ => pass
+
+# The scope a head's header resolves in: its `tests:` block's, for an item
+# of one.
+fn scope_for(s: &ModScopes, h: &Head) -> *ModuleScope:
+    if h.test.is_some():
+        match s.test_scope:
+            .Some(inner) => return inner
+            .None => pass
+    s.scope
+
+## The modules of one unit as its passes read them.
+pub struct Mods:
+    pub paths: List[string]
+    pub srcs: List[*Src]
+    pub heads: List[List[Head]]
+    pub scopes: List[ModScopes]
+    pub locals: List[*Locals]
+    pub diags: Diags
+    ## Each module's diagnostics of its `tests:` block.
+    pub test_diags: List[Diags]
+
+impl Mods:
+    ## A lowering context for the header of `h`, of module `k`.
+    pub fn context(&self, u: *mut Unit, k: usize, scope: *ModuleScope) -> Lower:
+        Lower::new(u, self.srcs[k], self.paths[k], scope, self.locals[k])
+
+    ## Files what `h`, of module `k`, reported.
+    pub fn report(&mut self, k: usize, test: bool, d: Diags) -> void:
+        if test:
+            self.test_diags[k].append(d)
+        else:
+            self.diags.append(d)
+
+# Whether `h` takes part in the alias order: an alias; a struct, enum or
+# newtype for its parameters, which a written type counts its arguments
+# against (`types.generic.too-long`) and fills the omitted ones from
+# (`types.generic.default.written`); a trait for its header, which a
+# written trait reference fills its arguments from and a binding reaches
+# through.
+fn in_alias_order(h: &Head) -> bool:
+    k := h.kind
+    k == ALIAS || k == TRAIT || k == STRUCT || k == ENUM || k == NEWTYPE
+
+## Lowers every alias of the unit before any other header, and records
+## each type's parameters and each trait's header, each after the aliases
+## its declaration names, whatever the declaration order. An alias that
+## expands to itself is `alias-cycle`, reported once per cycle, on its
+## declaration that comes first in the source
+## (`types.alias.cycle.reported`). Returns each module's alias items.
+pub fn lower_aliases(u: *mut Unit, m: &mut Mods) -> List[List[Item]]:
+    let mut sites: List[(usize, usize)] = []
+    let mut index: Map[u32, usize] = {}
+    for k in 0..m.heads.len():
+        for i in 0..m.heads[k].len():
+            if in_alias_order(&m.heads[k][i]):
+                index[m.heads[k][i].def] = sites.len()
+                sites.push((k, i))
+    let mut edges: List[List[usize]] = []
+    for (k, i) in &sites:
+        h := &m.heads[k][i]
+        let mut low = m.context(u, k, scope_for(&m.scopes[k], h))
+        low.at = low.src.span(h.node).lo
+        let mut named: Map[usize, bool] = {}
+        if h.kind == ALIAS:
+            named_in_order(&mut low, h.node, h.node, &index, &mut named)
+        else:
+            gl := low.src.child(h.node, GENERIC_PARAMETER_LIST)
+            match gl:
+                .Some(scan) => named_in_order(&mut low, h.node, scan, &index, &mut named)
+                .None => pass
+            bounds := if h.kind == TRAIT: low.src.child(h.node, BOUND_LIST) else: .None
+            match bounds:
+                .Some(scan) => named_in_order(&mut low, h.node, scan, &index, &mut named)
+                .None => pass
+        let mut out = [for j in named.keys() => *j]
+        out.sort()
+        edges.push(out)
+    let mut out: List[List[Item]] = [for _ in 0..m.heads.len() => []]
+    for comp in components(&edges):
+        let first: usize? = .None
+        for j in &comp:
+            if first.is_none() && is_alias(m, &sites, *j):
+                first = .Some(*j)
+        cyclic := first.is_some() && is_cycle(&edges, &comp)
+        for j in &comp:
+            let (k, i) = sites[*j]
+            if cyclic && first == .Some(*j):
+                report_cycle(m, &sites, &comp, *j)
+            h := &m.heads[k][i]
+            test := h.test.is_some()
+            let mut low = m.context(u, k, scope_for(&m.scopes[k], h))
+            if h.kind == ALIAS:
+                alias_item(&mut low, h, cyclic, &mut out[k])
+                m.report(k, test, low.diags)
+            else if h.kind == TRAIT:
+                record_trait_header(&mut low, h)
+            else:
+                # The item's own lowering reports its diagnostics.
+                enter(&mut low, h)
+                gs := own_generics(&mut low, h.node, h.def, h.def)
+                u.generics[h.def] = box(gs)
+            u.enter_item(NONE)
+    out
+
+fn is_alias(m: &Mods, sites: &List[(usize, usize)], j: usize) -> bool:
+    let (k, i) = sites[j]
+    m.heads[k][i].kind == ALIAS
+
+fn report_cycle(m: &mut Mods, sites: &List[(usize, usize)], comp: &List[usize], j: usize) -> void:
+    let mut others: List[string] = []
+    for o in comp:
+        if *o != j:
+            let (k, i) = sites[*o]
+            others.push("`${m.heads[k][i].name}`")
+    let (k, i) = sites[j]
+    h := &m.heads[k][i]
+    through := if others.is_empty(): "" else: " through ${others.join(", ")}"
+    let mut d = Diags::new()
+    d.error("alias-cycle", m.srcs[k].span(h.node), "`${h.name}` expands to itself$through")
+    test := h.test.is_some()
+    m.report(k, test, d)
+
+# A trait's declared parameters and supertraits, for the references
+# lowered after it. The main lowering reports their diagnostics and
+# records their alias uses.
+fn record_trait_header(l: &mut Lower, h: &Head) -> void:
+    enter(l, h)
+    l.u.enter_item(NONE)
+    let (self_ty, gs) = trait_generics(l, h)
+    if !l.u.generics.contains_key(&h.def):
+        l.u.generics[h.def] = box(gs)
+    let (bounds, _) = supers(l, h, self_ty)
+    if !l.u.supers.contains_key(&h.def):
+        l.u.supers[h.def] = bounds
+
+# --- Supertrait cycles ---
+
+# The unit's traits, as (module, head) in source order, and the supertrait
+# edges among them by index.
+fn supertrait_graph(u: &Unit, m: &Mods, cut: bool) -> (List[(usize, usize)], List[List[usize]]):
+    let mut sites: List[(usize, usize)] = []
+    let mut index: Map[u32, usize] = {}
+    for k in 0..m.heads.len():
+        for i in 0..m.heads[k].len():
+            if m.heads[k][i].kind == TRAIT:
+                index[m.heads[k][i].def] = sites.len()
+                sites.push((k, i))
+    let mut edges: List[List[usize]] = []
+    for (k, i) in &sites:
+        def := m.heads[k][i].def
+        let mut to: List[usize] = []
+        match u.supers.get(&def):
+            .Some(bounds) =>
+                for t in bounds:
+                    match u.names.pool.trait_value(*t):
+                        .Some((d, _)) => add_edge(&index, d, &mut to)
+                        .None => pass
+            .None => pass
+        if cut:
+            match u.cut_supers.get(&def):
+                .Some(ds) =>
+                    for d in ds:
+                        add_edge(&index, *d, &mut to)
+                .None => pass
+        edges.push(to)
+    (sites, edges)
+
+fn add_edge(index: &Map[u32, usize], d: u32, to: &mut List[usize]) -> void:
+    match index.get(&d).copied():
+        .Some(i) => to.push(i)
+        .None => pass
+
+## Breaks every cycle of the unit's supertrait graph: a depth-first walk
+## from each trait in declaration order, supertraits in declared order,
+## records each edge to a trait still on its path as cut and drops it from
+## the trait's supertraits. What is left is acyclic and keeps every other
+## edge, so a bound on the first trait of a cycle still reaches the rest of
+## it. Linear in the unit's traits and supertrait edges.
+pub fn cut_supertrait_cycles(u: *mut Unit, m: &Mods) -> void:
+    let (sites, edges) = supertrait_graph(u, m, false)
+    # 0: not reached; 1: on the current path; 2: done.
+    let mut state: List[u8] = [for _ in &sites => 0u8]
+    let mut path: List[(usize, usize)] = []
+    let mut cuts: List[u32] = []
+    for root in 0..sites.len():
+        if state[root] != 0:
+            continue
+        state[root] = 1
+        path.push((root, 0))
+        while !path.is_empty():
+            top := path.len() - 1
+            let (v, next) = path[top]
+            if next >= edges[v].len():
+                state[v] = 2
+                _ := path.pop()
+                continue
+            path[top] = (v, next + 1)
+            w := edges[v][next]
+            if state[w] == 0:
+                state[w] = 1
+                path.push((w, 0))
+            else if state[w] == 1:
+                # An edge back into the path closes a cycle.
+                from := def_at(m, &sites, v)
+                to := def_at(m, &sites, w)
+                if !u.cut_supers.contains_key(&from):
+                    u.cut_supers[from] = []
+                    cuts.push(from)
+                if !u.cut_supers[&from].contains(&to):
+                    u.cut_supers[&from].push(to)
+    for from in &cuts:
+        bounds := u.supers[from].clone()
+        left := without_edges(u.names, &bounds, &u.cut_supers[from])
+        u.supers[*from] = left
+
+fn def_at(m: &Mods, sites: &List[(usize, usize)], j: usize) -> u32:
+    let (k, i) = sites[j]
+    m.heads[k][i].def
+
+## `trait.super.acyclic`, `trait.super.cycle-report`: a cycle of the
+## supertrait graph as written is one error, on its trait that comes first
+## by module and then by source position.
+pub fn supertrait_cycles(u: *mut Unit, m: &mut Mods) -> void:
+    let (sites, edges) = supertrait_graph(u, m, true)
+    for comp in components(&edges):
+        if !is_cycle(&edges, &comp):
+            continue
+        let mut others: List[string] = []
+        for j in 1..comp.len():
+            let (k, i) = sites[comp[j]]
+            others.push("`${m.heads[k][i].name}`")
+        let (k, i) = sites[comp[0]]
+        h := &m.heads[k][i]
+        through := if others.is_empty(): "" else: " through ${others.join(", ")}"
+        span := m.srcs[k].span(h.node)
+        message := "`${h.name}` is its own supertrait$through"
+        m.diags.error("supertrait-cycle", span, message)

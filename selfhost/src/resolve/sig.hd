@@ -1,0 +1,689 @@
+## Function signatures, fields and the shape rules of parameter and field
+## lists, as the `sig`, `fields` and `enum_names` parts of
+## `crates/hd_resolve/src/lower.rs`.
+##
+## As rustc's `lower_fn_decl` and Go types2's `funcType` do, a signature is
+## one pass: its generics, then its parameters in order, then its result,
+## with the slots each writes recorded beside. Cost: linear in the
+## declaration's nodes; a parameter list is bounded by the limit of
+## `fn.limit.parameters`, and names are compared by symbol.
+use pkg.resolve.assoc.TraitView
+use pkg.resolve.item.{Crossing, Field, FnSig, Generic}
+use pkg.resolve.lower.{
+    all_zero, begin_slots, bind_bounds, borrowing_opaques, check_clashes, end_slots, generics,
+    in_trait_block, is_inputs_tuple, is_list, lifetime, lifetime_of, no_structure_bound,
+    prelude_shadow, resize, resolved, row_of, segments, slot_lists, take_fn_written, trait_of,
+    trait_value, trait_with_slots, ty_in_slot, with_held,
+}
+use pkg.resolve.names.Names
+use pkg.resolve.state.{FN_PARAMS, Lower, NameEntry, ResultPaths, STATIC_LIFETIME, TyParam, Unit}
+use pkg.resolve.variance.{Seen, Variances, unseen, walk}
+use pkg.syntax.kind.{
+    BLOCK, BOUND_LIST, DATA_FIELD, DEFAULT_VALUE, EMBEDDED_FIELD, ENUM_VARIANT, FUNCTION_TYPE,
+    GENERIC_PARAMETER_LIST, IMPL_TYPE, MARKER_BOUND, NAMED_TYPE, PARAMETER, PARAMETER_LIST,
+    REQUIREMENT_ROW, WHERE_BOUND, WHERE_CLAUSE,
+}
+use pkg.syntax.token.{AMP, BANG, ELLIPSIS, IDENT, KW_MUT, KW_SELF_VALUE, LIFETIME, STAR}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, POISON, VOID}
+use std.mem.replace
+
+# --- Parameter list rules ---
+
+## The children of `list` of `kind`.
+pub fn nodes_of(l: &Lower, list: usize?, kind: u16) -> List[usize]:
+    match list:
+        .Some(n) => l.src.children_of(n, kind)
+        .None => []
+
+# The name of a parameter in a message.
+fn shown_name(l: &Lower, p: usize) -> string:
+    match l.src.name(p):
+        .Some(t) => l.src.text(t)
+        .None => "a parameter"
+
+## `fn.default.order-final-function`, `data.shared.default.order`: after
+## the first parameter with a default, every following one has one. A
+## variadic parameter never needs one; a final parameter of function type
+## does not either, when `final_fn`, nor a final bare type parameter with
+## a zero-argument `Fn` bound, when `bare_fn`.
+pub fn default_order(l: &mut Lower, params: &List[usize], final_fn: bool, bare_fn: bool) -> void:
+    let defaulted = false
+    for i in 0..params.len():
+        p := params[i]
+        if l.src.child(p, DEFAULT_VALUE).is_some():
+            defaulted = true
+            continue
+        if !defaulted || l.src.direct_token(p, ELLIPSIS).is_some():
+            continue
+        if final_fn && i + 1 == params.len():
+            if bare_fn:
+                continue
+            match l.src.type_child(p):
+                .Some(t) =>
+                    if l.src.kind(t) == FUNCTION_TYPE:
+                        continue
+                .None => pass
+        name := shown_name(l, p)
+        l.error(
+            "default-order",
+            l.src.span(p),
+            "`$name` follows a parameter with a default, so it needs one too",
+        )
+
+# Whether the final parameter's type is a bare type parameter of `gs`
+# bounded by a zero-argument `Fn` or `FnMut`, which a trailing block fills
+# as it fills a function type (`fn.default.final-function`).
+fn final_bare_fn(l: &Lower, params: &List[usize], gs: &List[Generic]) -> bool:
+    if params.is_empty():
+        return false
+    let .Some(t) = l.src.type_child(params[params.len() - 1]) else:
+        return false
+    if l.src.first_child(t).is_some():
+        return false
+    let mut idents: List[u32] = []
+    for k in l.src.direct_tokens(t):
+        if l.src.tkind(k) == .Some(IDENT):
+            idents.push(k)
+    if idents.len() != 1:
+        return false
+    name := l.sym(idents[0])
+    for g in gs:
+        if g.name != name:
+            continue
+        for b in &g.bounds:
+            let .Some((def, args)) = l.names.pool.trait_value(*b) else:
+                continue
+            if l.names.known.fn_trait_name(def).is_none() || l.names.pool.list_len(args) == 0:
+                continue
+            match l.names.pool.get(l.names.pool.list_at(args, 0)):
+                .Adt(.Product(false), elems) =>
+                    if l.names.pool.list_len(elems) == 0:
+                        return true
+                _ => pass
+    false
+
+## `fn.decl.result-required-pub`: a public function, a public inherent
+## method, and a trait method or the method of a trait implementation
+## declare their result type. A `pub` one with a body is reported where the
+## checker infers that body's result.
+pub fn result_required(l: &mut Lower, f: usize, required: bool) -> void:
+    checked := l.src.is_pub(f) && l.src.child(f, BLOCK).is_some()
+    if required && !checked && l.src.type_child(f).is_none():
+        l.error(
+            "missing-result-type",
+            l.src.span(f),
+            "this declaration must state its result type: write `-> T`",
+        )
+
+# --- Signatures ---
+
+## A function header: generics, parameters, result, row, `!`. A method's
+## types are its own item's slots, not its block's.
+pub fn sig(l: &mut Lower, f: usize, owner: u32) -> FnSig:
+    around := (l.u.use_item, l.u.use_slot, l.u.use_next)
+    l.u.use_item = owner
+    l.u.use_slot = 0
+    l.u.use_next = 1
+    mark := l.gn.mark()
+    out := sig_in_scope(l, f, owner)
+    l.gn.restore(mark)
+    l.u.use_item = around._0
+    l.u.use_slot = around._1
+    l.u.use_next = around._2
+    out
+
+# Lowers one argument-position `impl Trait` as a fresh anonymous type
+# parameter appended to the function's written generic parameters. The
+# bound is no part of the parameter's type: its references record no slot
+# of the signature, but the bound's own.
+fn anonymous_parameter(l: &mut Lower, n: usize, owner: u32, index: u16) -> (u32, Generic):
+    name := l.names.sym("<impl:$index>")
+    l.names.paths.set_param_name(owner, index, "impl Trait")
+    t := l.names.pool.intern_ty(&.Param(owner, index))
+    slot := l.gn.tys.push(TyParam { name, ty: t })
+    span := l.src.span(n)
+    _ := l.gn.decls.push(NameEntry { name, span })
+    l.gn.opaque_params.push((owner, index, false))
+    let mut bounds: List[u32] = []
+    let mut written: List[List[u16]] = []
+    match l.src.child(n, NAMED_TYPE):
+        .Some(node) =>
+            held := replace(&mut l.held, .None)
+            let (bound, slots) = trait_with_slots(l, node, .Some(t))
+            l.held = held
+            b := bound.unwrap_or(POISON)
+            no_structure_bound(l, b, node)
+            bounds.push(b)
+            written.push(slots)
+        .None => pass
+    let mut g = Generic::plain(name)
+    g.anonymous = true
+    match l.src.direct_token(n, LIFETIME):
+        .Some(token) =>
+            if l.src.text(token) == "'static":
+                bounds.push(l.names.pool.bare_trait(l.names.known.static_bound))
+            else:
+                g.outlives = lifetime_of(l, token)
+        .None => pass
+    check_clashes(l, t, &resolved(&bounds), span)
+    bind_bounds(l, &mut g, .Some(slot), bounds, written)
+    # Its first bound past a poison one names it, unlike a written
+    # parameter's.
+    g.bound = .None
+    for b in resolved(&g.bounds):
+        match trait_of(l, b):
+            .Some(def) =>
+                if def != l.names.known.static_bound:
+                    g.bound = .Some(def)
+            .None => pass
+        break
+    (t, g)
+
+# What a parameter list lowers to so far.
+struct Params:
+    generics: List[Generic]
+    list: List[(u32, u32)] = []
+    defaults: List[bool] = []
+    fn_lifetimes: List[List[u16]] = []
+    crossing: List[Crossing] = []
+    variadic: bool = false
+    receiver: bool = false
+    mut_self: bool = false
+
+# The receiver `p` (`fn.method.ref-self`): `&self` is `&Self`, `mut self`
+# the method's own changeable copy. Its slots are its own lifetime, then
+# the target's (`ref.lifetime.receiver`, `ref.lifetime.impl-target`).
+fn receiver(l: &mut Lower, p: usize, i: usize, token: u32, out: &mut Params) -> void:
+    if i == 0:
+        out.receiver = true
+    let t = l.gn.self_ty.unwrap_or(POISON)
+    mutable := l.src.direct_token(p, KW_MUT).is_some()
+    counted := l.src.direct_token(p, STAR).is_some()
+    by_ref := l.src.direct_token(p, AMP).is_some()
+    if by_ref || counted:
+        t = l.names.pool.reference(t, mutable, counted)
+    else:
+        out.mut_self = mutable
+    written := lifetime(l, p)
+    want := l.names.pool.ref_slots(t)
+    let mut own: List[u16] = []
+    if by_ref:
+        own.push(written)
+    own.extend(l.gn.self_slots.clone())
+    if own.len() != want:
+        own = [written]
+    resize(&mut own, want)
+    match &mut l.slots:
+        .Some(slots) => slots.extend(own)
+        .None => pass
+    out.list.push((l.sym(token), t))
+    out.defaults.push(false)
+    out.fn_lifetimes.push([])
+
+fn parameter(l: &mut Lower, p: usize, i: usize, owner: u32, out: &mut Params) -> void:
+    match l.src.direct_token(p, KW_SELF_VALUE):
+        .Some(token) =>
+            receiver(l, p, i, token, out)
+            return
+        .None => pass
+    vararg := l.src.direct_token(p, ELLIPSIS).is_some()
+    if vararg:
+        out.variadic = true
+    token := l.src.name(p)
+    name := match token:
+        .Some(t) => l.src.text(t)
+        .None => "$i"
+    sym := l.names.sym(name)
+    span := l.src.span(p)
+    prelude_shadow(l, p, name)
+    # `names.type-param.no-redeclare`: no parameter reuses the name of a
+    # type parameter in scope, the function's own or an enclosing one's.
+    if l.gn.tys.contains(sym) || l.gn.rows.contains(sym):
+        l.error("duplicate-binding", span, "`$name` is a type parameter in scope")
+    # `names.fn.params.scope`: value parameters have distinct names; at
+    # most the limit's 32 are compared.
+    for (other, _) in &out.list:
+        if other == sym:
+            l.error("duplicate-binding", span, "`$name` names an earlier parameter")
+            break
+    type_node := l.src.type_child(p)
+    type_kind := match type_node:
+        .Some(t) => l.src.kind(t)
+        .None => 0
+    l.fn_written = []
+    let t = VOID
+    if type_kind == IMPL_TYPE:
+        let (param, g) = anonymous_parameter(
+            l,
+            type_node.unwrap_or(p),
+            owner,
+            u16(out.generics.len()),
+        )
+        t = param
+        out.generics.push(g)
+    else:
+        t = ty_in_slot(l, u32(out.list.len()) + 1, type_node)
+    if type_kind == FUNCTION_TYPE:
+        match l.src.child(type_node.unwrap_or(p), MARKER_BOUND):
+            .Some(b) => out.crossing.push(marker_bound(l, b, u16(out.list.len())))
+            .None => pass
+    # `fn.type.lifetime.call.written`: the lifetimes the inputs and results
+    # of its function types write, which no type keeps.
+    out.fn_lifetimes.push(take_fn_written(l, t))
+    # `fn.vararg.type.kinds`.
+    if vararg && t != POISON && !is_list(l, t) && !is_inputs_tuple(l, t):
+        l.error(
+            "type-mismatch",
+            span,
+            "a vararg's type must be a `List`, a tuple type, or a type parameter bounded by `Tuple`",
+        )
+    out.list.push((sym, t))
+    out.defaults.push(l.src.child(p, DEFAULT_VALUE).is_some())
+
+fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
+    gs := generics(l, l.src.child(f, GENERIC_PARAMETER_LIST), owner, owner, 0)
+    let mut out = Params { generics: gs }
+    slots_around := begin_slots(l)
+    held_around := replace(&mut l.held, .Some([]))
+    nodes := nodes_of(l, l.src.child(f, PARAMETER_LIST), PARAMETER)
+    bare := final_bare_fn(l, &nodes, &out.generics)
+    default_order(l, &nodes, true, bare)
+    # `fn.vararg.final`: a vararg is the last positional parameter.
+    for k in 1..nodes.len():
+        p := nodes[nodes.len() - 1 - k]
+        if l.src.direct_token(p, ELLIPSIS).is_some():
+            name := shown_name(l, p)
+            l.error(
+                "nonfinal-vararg",
+                l.src.span(p),
+                "`$name` is a vararg, so it must be the last parameter",
+            )
+    # `fn.limit.parameters.error`: the first past the limit is reported,
+    # and the signature leaves out every one past it.
+    if nodes.len() > FN_PARAMS:
+        l.error(
+            "too-many-parameters",
+            l.src.span(nodes[FN_PARAMS]),
+            "this is parameter ${FN_PARAMS + 1}, past the limit of $FN_PARAMS value parameters",
+        )
+    for i in 0..nodes.len():
+        if i >= FN_PARAMS:
+            break
+        parameter(l, nodes[i], i, owner, &mut out)
+    let mut tys: List[u32] = [for (_, t) in &out.list => t]
+    let ins: usize = 0
+    for t in &tys:
+        ins += l.names.pool.ref_slots(*t)
+    before := l.opaque_result
+    l.opaque_result = .Some((owner, 0, ins > 0))
+    recorded := l.slot_count().unwrap_or(0)
+    l.result_paths = .Some(ResultPaths { params: out.list.clone(), ins: recorded })
+    l.fn_written = []
+    result_node := l.src.type_child(f)
+    ret := ty_in_slot(l, u32(out.list.len()) + 1, result_node)
+    out.fn_lifetimes.push(take_fn_written(l, ret))
+    let mut paths = match replace(&mut l.result_paths, .None):
+        .Some(p) => p.paths
+        .None => []
+    written_paths := paths.len()
+    paths.retain(fn(p): p.param != 0xFFFF)
+    l.opaque_result = before
+    # `ref.result.path.trait`: a trait's method names the whole `self`, and
+    # an implementation's is no more precise.
+    if !paths.is_empty() && in_trait_block(l, f):
+        whole := l.names.text(out.list[usize(paths[0].param)]._0)
+        l.error(
+            "trait-method-signature",
+            l.src.span(result_node.unwrap_or(f)),
+            "a trait's method names the whole `$whole`, so neither it nor an implementation names a field path",
+        )
+        paths = []
+    let mut lifetimes = end_slots(l, slots_around)
+    held := replace(&mut l.held, held_around).unwrap_or([])
+    match result_node:
+        .Some(rn) => elided_source(l, rn, &out, ret, &lifetimes, ins, written_paths)
+        .None => pass
+    tys.push(ret)
+    with_held(l.names, &mut lifetimes, &tys, &held)
+    if all_zero(&lifetimes):
+        lifetimes = []
+    let no_fn = true
+    for v in &out.fn_lifetimes:
+        if !all_zero(v):
+            no_fn = false
+    if no_fn:
+        out.fn_lifetimes = []
+    row := row_of(l, l.src.child(f, REQUIREMENT_ROW))
+    wheres := where_bounds(l, f)
+    FnSig {
+        generics: out.generics,
+        params: out.list,
+        defaults: out.defaults,
+        ret,
+        row,
+        suspends: l.src.direct_token(f, BANG).is_some(),
+        variadic: out.variadic,
+        receiver: out.receiver,
+        mut_self: out.mut_self,
+        lifetimes,
+        fn_lifetimes: out.fn_lifetimes,
+        paths,
+        wheres,
+        crossing: out.crossing,
+    }
+
+# A crossing parameter's `+ M & 's` (`fn.crossing.parameter`): its marker,
+# and the lifetime its captured references are lent for.
+fn marker_bound(l: &mut Lower, n: usize, param: u16) -> Crossing:
+    let marker = NONE
+    match l.src.child(n, NAMED_TYPE):
+        .Some(t) =>
+            match trait_value(l, t, .None):
+                .Some(v) => marker = trait_of(l, v).unwrap_or(NONE)
+                .None => pass
+        .None => pass
+    let at: u16 = 0
+    match l.src.direct_token(n, LIFETIME):
+        .Some(t) => at = lifetime_of(l, t)
+        .None => pass
+    Crossing { param, marker, lifetime: at }
+
+# A method's `where` bounds (`trait.where.clause`): each subject is an
+# enclosing parameter in scope, which the parser checked.
+fn where_bounds(l: &mut Lower, f: usize) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for wb in nodes_of(l, l.src.child(f, WHERE_CLAUSE), WHERE_BOUND):
+        let .Some(t) = l.src.name(wb) else:
+            continue
+        let .Some(subject) = l.gn.ty_named(l.sym(t)) else:
+            continue
+        for b in nodes_of(l, l.src.child(wb, BOUND_LIST), NAMED_TYPE):
+            match trait_with_slots(l, b, .Some(subject))._0:
+                .Some(bound) => out.push((subject, bound))
+                .None => pass
+    out
+
+# `ref.dep.elide`, `ref.lifetime.elide`: a result slot that writes no
+# lifetime takes a `&self` receiver's, or else the one lifetime of the
+# parameters' slots, each slot that writes none having its own. None is
+# `reference-result-without-source`, two or more are
+# `ambiguous-reference-source`. An opaque type borrows from every parameter
+# instead (`types.opaque.borrows.source`), and a field path's slot names
+# its source (`ref.result.path.lifetime`).
+fn elided_source(
+    l: &mut Lower,
+    rn: usize,
+    params: &Params,
+    ret: u32,
+    slots: &List[u16],
+    ins: usize,
+    paths: usize,
+) -> void:
+    let elided: usize = 0
+    for k in ins..slots.len():
+        if slots[k] == 0:
+            elided += 1
+    if elided == 0 || elided <= borrowing_opaques(l.names, ret).saturating_add(paths):
+        return
+    let first: (u32, u32)? = .None
+    let other: u32? = .None
+    let own: u32 = 0x10000
+    let at: usize = 0
+    for i in 0..params.list.len():
+        let (name, t) = params.list[i]
+        n := l.names.pool.ref_slots(t)
+        from := at
+        at += n
+        if params.receiver && i == 0:
+            match l.names.pool.get(t):
+                .Ref(_, _, false) => return
+                _ => continue
+        for k in from..at:
+            if k >= slots.len():
+                break
+            own += 1
+            lt := if slots[k] == 0: own else: u32(slots[k])
+            match first:
+                .Some((_, one)) =>
+                    if one != lt && other.is_none():
+                        other = .Some(name)
+                .None => first = .Some((name, lt))
+    span := l.src.span(rn)
+    let .Some((one, _)) = first else:
+        l.error(
+            "reference-result-without-source",
+            span,
+            "a reference result needs a reference parameter to borrow from",
+        )
+        return
+    let .Some(two) = other else:
+        return
+    a := l.names.text(one)
+    b := l.names.text(two)
+    source := if one == two: "either reference in `$a`" else: "`$a` or `$b`"
+    l.error(
+        "ambiguous-reference-source",
+        span,
+        "the result may borrow from $source; write a lifetime to name its source",
+    )
+
+# --- Fields ---
+
+## The field nodes under `holder`, in the order [`fields`] lowers them.
+pub fn field_nodes(l: &Lower, holder: usize?) -> List[usize]:
+    let mut out: List[usize] = []
+    match holder:
+        .Some(h) =>
+            for c in l.src.children(h):
+                k := l.src.kind(c)
+                if k == DATA_FIELD || k == PARAMETER || k == EMBEDDED_FIELD:
+                    out.push(c)
+        .None => pass
+    out
+
+## A field's or payload member's name: an embedded one's is its type's
+## last segment, an unnamed one's its place `i` in the list.
+pub fn member_label(l: &Lower, n: usize, i: usize) -> string:
+    if l.src.kind(n) == EMBEDDED_FIELD:
+        match l.src.type_child(n):
+            .Some(t) =>
+                segs := segments(l, t)
+                return if segs.is_empty(): "" else: segs[segs.len() - 1]._0
+            .None => return ""
+    match l.src.name(n):
+        .Some(t) => l.src.text(t)
+        .None => "$i"
+
+## The fields in `holder`. A lifetime struct's (`lifetimes`) record the
+## lifetime of each local reference slot (`ref.lifetime.struct.read`); one
+## without lifetimes keeps them only for `&'static T`
+## (`ref.static.not-local`).
+pub fn fields(l: &mut Lower, holder: usize?, lifetimes: bool) -> List[Field]:
+    let mut out: List[Field] = []
+    let .Some(h) = holder else:
+        return out
+    kids := l.src.children(h)
+    for i in 0..kids.len():
+        f := kids[i]
+        k := l.src.kind(f)
+        if k != DATA_FIELD && k != PARAMETER && k != EMBEDDED_FIELD:
+            continue
+        embedded := k == EMBEDDED_FIELD
+        label := member_label(l, f, i)
+        name := l.names.sym(label)
+        in_field := l.in_field
+        l.in_field = true
+        slots_around := begin_slots(l)
+        let holds: List[u16]? = if lifetimes: .Some([]) else: .None
+        held_around := replace(&mut l.held, holds)
+        l.fn_written = []
+        slot := l.u.use_next
+        l.u.use_next = slot + 1
+        t := ty_in_slot(l, slot, l.src.type_child(f))
+        fn_lifetimes := take_fn_written(l, t)
+        let mut slots = end_slots(l, slots_around)
+        held := replace(&mut l.held, held_around).unwrap_or([])
+        with_held(l.names, &mut slots, &[t], &held)
+        if !lifetimes && !slots.contains(&STATIC_LIFETIME):
+            slots = []
+        l.in_field = in_field
+        out.push(
+            Field {
+                name,
+                ty: t,
+                public: l.src.is_pub(f),
+                has_default: !embedded && l.src.child(f, DEFAULT_VALUE).is_some(),
+                embedded,
+                lifetimes: slots,
+                fn_lifetimes,
+            },
+        )
+    out
+
+## The shape rules of a struct's fields: names are unique
+## (`data.field.unique`, `data.embed.unique`), and a type embeds at most
+## three fields (`data.embed.width`).
+pub fn data_fields(l: &mut Lower, holder: usize?, fs: &List[Field]) -> void:
+    let mut first: Map[u32, usize] = {}
+    let embedded: usize = 0
+    nodes := field_nodes(l, holder)
+    for i in 0..fs.len():
+        f := &fs[i]
+        span := l.src.span(nodes[i])
+        name := l.names.text(f.name)
+        match first.get(&f.name).copied():
+            .Some(j) =>
+                code := if f.embedded || fs[j].embedded:
+                    "duplicate-embedded-field"
+                else:
+                    "duplicate-field"
+                l.error(code, span, "the field `$name` is declared twice")
+            .None => first[f.name] = i
+        if f.embedded:
+            embedded += 1
+            if embedded == 4:
+                l.error(
+                    "too-many-embedded-fields",
+                    span,
+                    "`$name` is a fourth embedded field; a type embeds at most three",
+                )
+
+# A named parameter under `holder` that repeats an earlier one of the same
+# list (`data.field.unique`); `what` names the list in the error.
+fn repeated_names(l: &mut Lower, holder: usize?, what: string) -> void:
+    let mut seen: Map[string, bool] = {}
+    for p in field_nodes(l, holder):
+        let .Some(t) = l.src.name(p) else:
+            continue
+        name := l.src.text(t)
+        if seen.contains_key(&name):
+            l.error("duplicate-field", l.src.span(p), "$what `$name` is declared twice")
+        seen[name] = true
+
+# Whether a type written at `n` names one of the lifetimes in scope.
+fn names_lifetime(l: &Lower, n: usize) -> bool:
+    for c in n..l.src.end(n):
+        for t in l.src.direct_tokens(c):
+            if l.src.tkind(t) == .Some(LIFETIME) && l.gn.lifetimes.contains(l.sym(t)):
+                return true
+    false
+
+## A shared parameter whose type names a type parameter
+## (`data.shared.type-parameter`) or a lifetime of the enum
+## (`data.shared.lifetime`) is an error, and its type becomes poison, so
+## later stages stay silent.
+pub fn shared_type_parameters(l: &mut Lower, shared: &mut List[Field], holder: usize?) -> void:
+    nodes := field_nodes(l, holder)
+    for i in 0..shared.len():
+        lifetime := match l.src.type_child(nodes[i]):
+            .Some(t) => names_lifetime(l, t)
+            .None => false
+        if !lifetime && !l.names.pool.has_param(shared[i].ty):
+            continue
+        shared[i].ty = POISON
+        name := l.names.text(shared[i].name)
+        why := if lifetime:
+            "a lifetime of the enum, but shared data is made at module start and holds no local reference"
+        else:
+            "a type parameter, but shared data has one copy per variant"
+        l.error(
+            "shared-enum-parameter",
+            l.src.span(nodes[i]),
+            "the shared field `$name` names $why",
+        )
+
+## An enum's variants are unique (`data.enum.unique`), and a variant's
+## named payload parameter does not repeat a named shared parameter
+## (`data.shared.payload-names`).
+pub fn enum_names(l: &mut Lower, shared: usize?, variants: &List[usize]) -> void:
+    let mut shared_named: Map[string, bool] = {}
+    for p in field_nodes(l, shared):
+        match l.src.name(p):
+            .Some(t) => shared_named[l.src.text(t)] = true
+            .None => pass
+    repeated_names(l, shared, "the shared parameter")
+    let mut seen: Map[string, bool] = {}
+    for v in variants:
+        let .Some(t) = l.src.name(*v) else:
+            continue
+        text := l.src.text(t)
+        if seen.contains_key(&text):
+            l.error("duplicate-variant", l.src.span(*v), "the variant `$text` is declared twice")
+        seen[text] = true
+        holder := l.src.child(*v, PARAMETER_LIST)
+        repeated_names(l, holder, "the payload parameter")
+        for p in field_nodes(l, holder):
+            let .Some(pt) = l.src.name(p) else:
+                continue
+            name := l.src.text(pt)
+            if shared_named.contains_key(&name):
+                l.error(
+                    "duplicate-field",
+                    l.src.span(p),
+                    "the payload parameter `$name` repeats a shared parameter of the enum",
+                )
+
+# --- Variance ---
+
+## The first parameter whose occurrences break its marker.
+pub fn broken_variance(gs: &List[Generic], seen: &List[Seen]) -> (u32, i8)?:
+    for i in 0..seen.len():
+        if seen[i].breaks(gs[i].variance):
+            return .Some((gs[i].name, gs[i].variance))
+    .None
+
+pub fn variance_error(l: &mut Lower, node: usize, name: u32, marker: i8) -> void:
+    declared := if marker > 0: "covariant (`+`)" else: "contravariant (`-`)"
+    at := if marker > 0: "negative or invariant" else: "positive or invariant"
+    text := l.names.text(name)
+    l.error(
+        "invalid-variance",
+        l.src.span(node),
+        "`$text` is declared $declared, but it occurs in a $at position here",
+    )
+
+## Checks the fields under `holder` against the declared markers of
+## `owner`'s parameters (`types.variance.verified`): each field is a
+## positive position, an embedded one an invariant position.
+pub fn field_variance(
+    l: &mut Lower,
+    owner: u32,
+    gs: &List[Generic],
+    holder: usize?,
+    fs: &List[Field],
+) -> void:
+    let marked = false
+    for g in gs:
+        if g.variance != 0:
+            marked = true
+    if !marked:
+        return
+    nodes := field_nodes(l, holder)
+    for i in 0..fs.len():
+        let mut seen = unseen(gs.len())
+        let polarity: i8 = if fs[i].embedded: 0 else: 1
+        _ := walk(l.names, l.u, fs[i].ty, polarity, owner, &mut seen)
+        match broken_variance(gs, &seen):
+            .Some((name, marker)) => variance_error(l, nodes[i], name, marker)
+            .None => pass

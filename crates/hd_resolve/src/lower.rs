@@ -7522,7 +7522,10 @@ impl Lower<'_, '_, '_> {
                 if self.r.frozen.is_none()
                     && let Some(gl) = gl
                 {
-                    for (g, node) in generics.iter().zip(gl.children().filter(|c| {
+                    // The parameters a local trait takes from around it lead
+                    // its own and have no node in its list.
+                    let own = generics.iter().filter(|g| !g.outer);
+                    for (g, node) in own.zip(gl.children().filter(|c| {
                         matches!(
                             c.kind(),
                             SyntaxKind::GenericParameter | SyntaxKind::ConstParameter
@@ -9368,10 +9371,23 @@ fn resolver<'a, 'b>(
 /// A named constant reads its initializer here (`types.generic.const.argument`).
 /// Built once per module, so a read is one hash lookup (#1673).
 /// Cost: one pass over the module's root statements.
+///
+/// It also keeps what const evaluation read of each named constant, so
+/// the module's arguments and initializers together read each once.
 #[derive(Debug, Default)]
-pub struct TopBindings(HashMap<Box<str>, hd_base::NodeIdx>);
+pub struct TopBindings(
+    HashMap<Box<str>, hd_base::NodeIdx>,
+    std::sync::Mutex<crate::const_eval::ConstRead>,
+);
 
 impl TopBindings {
+    /// What was read of the module's named constants.
+    pub(crate) fn read(&self) -> std::sync::MutexGuard<'_, crate::const_eval::ConstRead> {
+        self.1
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// The index of `src`'s root statements.
     #[must_use]
     pub fn of(src: &Src<'_>) -> Self {
@@ -9405,7 +9421,7 @@ impl TopBindings {
                 node = Some(rhs);
             }
         }
-        Self(by_name)
+        Self(by_name, std::sync::Mutex::default())
     }
 
     /// The binding `name` reaches in `src`, the module this index is of.

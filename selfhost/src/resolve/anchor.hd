@@ -1,0 +1,443 @@
+## Declaration-relative source positions for interface items, as
+## `crates/hd_resolve/src/anchor.rs`: an anchor names the top-level
+## declaration by its place among the file's declarations, an optional
+## member of its block, and a token range inside that node. An edit that
+## leaves the API text alone leaves every anchor valid. Anchors sit
+## outside every hash; they only place diagnostics.
+##
+## Slots: 0 is the item's header; slot `1 + i` is the `i`-th written type
+## position, in the order stage B checks them.
+##
+## rust-analyzer's `AstIdMap` does the same for whole items; hd also
+## anchors the written types, so a header finding replays at its type
+## without lowering the item again. Cost: linear in the headers' nodes,
+## plus a derived implementation's copy of its type's rows.
+use pkg.resolve.checks.ItemIndex
+use pkg.resolve.diag.Diags
+use pkg.resolve.error_type.{Generated, error_line, error_shape}
+use pkg.resolve.heads.{
+    ALIAS, BINDING, ENUM, FN, Head, IMPL, NEWTYPE, STRUCT, TRAIT,
+}
+use pkg.resolve.item.{DERIVED, Item}
+use pkg.resolve.names.{IMPL_PATH, MEMBER}
+use pkg.resolve.sig.{field_nodes, nodes_of}
+use pkg.resolve.src.Src
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.{
+    ASSOCIATED_TYPE_BINDING, ASSOCIATED_TYPE_DECL, BLOCK, DATA_FIELD, DECORATOR, EMBEDDED_FIELD,
+    ENUM_VARIANT, FN_DECL, GENERIC_PARAMETER_LIST, PARAMETER, PARAMETER_LIST, TYPE_ARGUMENT_LIST,
+}
+use pkg.syntax.token.{KW_ENUM, KW_FN, KW_PUB, KW_STRUCT, KW_TRAIT, KW_TYPE}
+use pkg.types.wire.{Writer, writer}
+
+## A named slot for the declaration's visibility or keyword token.
+pub let VISIBILITY_SLOT: u32 = 0xFFFFFFFF
+## The declaration keyword after an optional `pub`.
+pub let VISIBILITY_END_SLOT: u32 = 0xFFFFFFFE
+## The negative `Clone` declaration of a type.
+pub let NEGATIVE_CLONE_SLOT: u32 = 0xFFFFFFFD
+
+## A token range inside a declaration or one of its block members.
+@derive(Eq, Clone, Debug)
+pub struct Anchor:
+    ## Index among the root's children.
+    pub decl: u32
+    ## 0 for the declaration itself, else 1 + the index among its block's
+    ## children.
+    pub member: u32
+    ## First token, counted from the first token of the declaration or
+    ## member.
+    pub tok: u32
+    pub count: u32
+
+impl Anchor:
+    pub fn encode(&self, w: &mut Writer) -> void:
+        w.u32(self.decl)
+        w.u32(self.member)
+        w.u32(self.tok)
+        w.u32(self.count)
+
+## One item's position: the item, the slot, where it is.
+@derive(Clone)
+pub struct AnchorRow:
+    pub def: u32
+    pub slot: u32
+    pub at: Anchor
+
+fn is_keyword(k: u8) -> bool:
+    k == KW_FN || k == KW_STRUCT || k == KW_ENUM || k == KW_TRAIT || k == KW_TYPE
+
+struct Walk:
+    src: *Src
+    out: List[AnchorRow] = []
+    decl: u32 = 0
+    # For a block-local head or an item of a `tests:` block: the top-level
+    # node that holds it, which every anchor of the head counts from.
+    top: usize? = .None
+
+impl Walk:
+    # An anchor for `node`, counted from `base`; `header` stops before the
+    # block.
+    fn at(&self, base0: usize, member0: u32, node: usize, header: bool) -> Anchor?:
+        let base = base0
+        let member = member0
+        match self.top:
+            .Some(t) =>
+                base = t
+                member = 0
+            .None => pass
+        let (lo, last) = self.src.span_tokens(node)
+        if self.src.tkind(lo).is_none() || self.src.tkind(last).is_none():
+            return .None
+        hi := if header: self.src.head_last(node) else: last
+        let (from, _) = self.src.span_tokens(base)
+        if lo < from || hi < lo:
+            return .None
+        .Some(Anchor { decl: self.decl, member, tok: lo - from, count: hi - lo + 1 })
+
+    fn push(&mut self, def: u32, slot: u32, a: Anchor?) -> void:
+        match a:
+            .Some(at) => self.out.push(AnchorRow { def, slot, at })
+            .None => pass
+
+    fn place(&mut self, def: u32, slot: u32, base: usize, member: u32, node: usize) -> void:
+        self.push(def, slot, self.at(base, member, node, false))
+
+    fn visibility(&mut self, def: u32, base: usize, member: u32, node: usize) -> void:
+        let first: u32? = .None
+        let keyword: u32? = .None
+        for t in self.src.direct_tokens(node):
+            k := self.src.tkind(t).unwrap_or(0)
+            if first.is_none() && (k == KW_PUB || is_keyword(k)):
+                first = .Some(t)
+            if keyword.is_none() && is_keyword(k):
+                keyword = .Some(t)
+        let .Some(token) = first else:
+            return
+        let .Some(header) = self.at(base, member, node, true) else:
+            return
+        let (lo, _) = self.src.span_tokens(node)
+        let mut a = header
+        a.tok += token - lo
+        a.count = 1
+        self.push(def, VISIBILITY_SLOT, .Some(a.clone()))
+        match keyword:
+            .Some(k) =>
+                a.tok += k - token
+                self.push(def, VISIBILITY_END_SLOT, .Some(a))
+            .None => pass
+
+    # Parameters, then the result, of a function node.
+    fn sig(&mut self, def: u32, f: usize, member: u32) -> void:
+        let slot: u32 = 1
+        match self.src.child(f, PARAMETER_LIST):
+            .Some(list) =>
+                for p in self.src.children_of(list, PARAMETER):
+                    self.place(def, slot, f, member, self.src.type_child(p).unwrap_or(p))
+                    slot += 1
+            .None => pass
+        match self.src.type_child(f):
+            .Some(r) => self.place(def, slot, f, member, r)
+            .None => pass
+
+    # An implementation's bound types, at slots 1.. in the order of its
+    # `assoc`: the bindings written in the trait reference, then the
+    # block's `type` lines.
+    fn bindings(&mut self, def: u32, imp: usize, block: usize?) -> void:
+        tys := self.src.type_children(imp)
+        if tys.len() < 2:
+            return
+        let mut written: List[usize] = []
+        match self.src.child(tys[0], TYPE_ARGUMENT_LIST):
+            .Some(args) => written.extend(self.src.children_of(args, ASSOCIATED_TYPE_BINDING))
+            .None => pass
+        match block:
+            .Some(b) => written.extend(self.src.children_of(b, ASSOCIATED_TYPE_DECL))
+            .None => pass
+        let slot: u32 = 1
+        for b in written:
+            self.place(def, slot, imp, 0, self.src.type_child(b).unwrap_or(b))
+            slot += 1
+
+    # The fields a block or parameter list holds, from slot `slot`.
+    # Returns the next slot.
+    fn fields(&mut self, def: u32, holder: usize?, slot0: u32, base: usize) -> u32:
+        let slot = slot0
+        let .Some(h) = holder else:
+            return slot
+        for f in self.src.children(h):
+            k := self.src.kind(f)
+            if k == DATA_FIELD || k == PARAMETER || k == EMBEDDED_FIELD:
+                self.place(def, slot, base, 0, self.src.type_child(f).unwrap_or(f))
+                slot += 1
+        slot
+
+    fn head(&mut self, l: &Lower, h: &Head) -> void:
+        n := h.node
+        block := self.src.child(n, BLOCK)
+        self.push(h.def, 0, self.at(n, 0, n, true))
+        if h.kind == FN:
+            self.sig(h.def, n, 0)
+        else if h.kind == STRUCT:
+            _ := self.fields(h.def, block, 1, n)
+        else if h.kind == NEWTYPE || h.kind == ALIAS || h.kind == BINDING:
+            match self.src.type_children(n).first():
+                .Some(base) => self.place(h.def, 1, n, 0, base)
+                .None => pass
+        else if h.kind == ENUM:
+            let slot = self.fields(h.def, self.src.child(n, PARAMETER_LIST), 1, n)
+            match block:
+                .Some(b) =>
+                    for v in self.src.children_of(b, ENUM_VARIANT):
+                        slot = self.fields(h.def, self.src.child(v, PARAMETER_LIST), slot, n)
+                .None => pass
+        else:
+            if h.kind == IMPL:
+                self.bindings(h.def, n, block)
+            else:
+                # A trait's type parameter list, at slot 1
+                # (`module.host.package.not-generic`).
+                match self.src.child(n, GENERIC_PARAMETER_LIST):
+                    .Some(params) => self.place(h.def, 1, n, 0, params)
+                    .None => pass
+            let .Some(b) = block else:
+                return
+            let member: u32 = 0
+            for f in self.src.children(b):
+                member += 1
+                if self.src.kind(f) != FN_DECL:
+                    continue
+                name := match self.src.name(f):
+                    .Some(t) => self.src.text(t)
+                    .None => ""
+                def := l.names.child(h.def, MEMBER, name)
+                self.push(def, 0, self.at(f, member, f, true))
+                self.sig(def, f, member)
+                self.visibility(def, f, member, f)
+
+    # A derived implementation sits at the `@derive` line that names it;
+    # its slots repeat those of the type it derives for, the rows from
+    # `start`.
+    fn derived(&mut self, l: &Lower, h: &Head, items: &List[Item], index: &ItemIndex, start: usize) -> void:
+        for i in index.impls_of(h.def):
+            it := &items[i]
+            derived := match &it.data:
+                .Impl(d) => d.kind == DERIVED
+                _ => false
+            if !derived:
+                continue
+            # Lowering names it `derive Trait for Type`.
+            let tr = ""
+            name := l.names.text(it.name)
+            if name.starts_with("derive "):
+                rest := name.slice(7, name.len())
+                tr = match rest.find(" for "):
+                    .Some(at) => rest.slice(0, at)
+                    .None => rest
+            for d in self.src.children_of(h.node, DECORATOR):
+                let line = false
+                let named = false
+                for t in self.src.tokens(d):
+                    text := self.src.text(t)
+                    if text == "derive":
+                        line = true
+                    if text == tr:
+                        named = true
+                if !line || !named:
+                    continue
+                self.place(it.def, 0, h.node, 0, d)
+                # It also carries the positions of the type's fields, where
+                # a missing field implementation is reported even when the
+                # private type itself has no interface item.
+                for r in start..self.out.len():
+                    row := self.out[r].clone()
+                    if row.def == h.def && row.slot > 0:
+                        self.push(it.def, row.slot, .Some(row.at))
+                break
+
+    # The implementations `@error` generates sit at the type's `@error`
+    # line, or at the `@from` member.
+    fn error_impls(&mut self, l: &Lower, h: &Head) -> void:
+        let .Some(shape) = error_shape(l, h.node) else:
+            return
+        let .Some(line) = error_line(l, h.node) else:
+            return
+        let mut made: List[(Generated, usize)] = [(.Display, line), (.Error, line)]
+        for v in 0..shape.len():
+            match shape[v].cause:
+                .Some((m, true)) => made.push((.From(v, m), shape[v].members[m]))
+                _ => pass
+        module := l.names.module(l.module)
+        for (g, node) in made:
+            def := l.names.child(module, IMPL_PATH, g.segment(h.name))
+            self.place(def, 0, h.node, 0, node)
+
+## The anchors of every item one module's heads produce, in head order.
+pub fn collect(l: &Lower, heads: &List[Head], items: &List[Item], index: &ItemIndex) -> List[AnchorRow]:
+    src := l.src
+    let mut order: Map[usize, u32] = {}
+    for c in src.children(0):
+        order[c] = u32(order.len())
+    let mut w = Walk { src }
+    for h in heads:
+        # A local head counts from the top-level declaration whose body
+        # holds it, whose text is in the API hash then; an item of a
+        # `tests:` block counts from the block.
+        w.top = match &h.local:
+            .Some(site) => .Some(site.top)
+            .None => h.test
+        w.decl = order.get(&w.top.unwrap_or(h.node)).copied().unwrap_or(0)
+        start := w.out.len()
+        w.head(l, h)
+        if h.kind == STRUCT || h.kind == ENUM || h.kind == NEWTYPE:
+            w.derived(l, h, items, index, start)
+        if h.kind == STRUCT || h.kind == ENUM:
+            w.error_impls(l, h)
+        w.visibility(h.def, h.node, 0, h.node)
+    w.out
+## `Anchor.decl` of a raw byte range: `tok` is its start and `count` its
+## end, for a span outside every declaration.
+pub let RAW: u32 = 0xFFFFFFFF
+
+# Some sibling nodes, and by source order the end byte of each that holds
+# a token, with its place among them.
+struct SpanChildren:
+    nodes: List[usize]
+    ends: List[(u32, usize)] = []
+
+fn span_children(src: &Src, nodes: List[usize]) -> SpanChildren:
+    let mut out = SpanChildren { nodes }
+    for k in 0..out.nodes.len():
+        let (first, last) = src.span_tokens(out.nodes[k])
+        if src.tkind(first).is_some() && src.tkind(last).is_some():
+            out.ends.push((src.token_span(last).hi, k))
+    out
+
+impl SpanChildren:
+    # The place of the node that covers `lo..hi`: a binary search.
+    fn cover(&self, src: &Src, lo: u32, hi: u32) -> usize?:
+        if lo >= hi:
+            return .None
+        i := self.ends.partition_point(fn(e): e._0 < hi)
+        if i == self.ends.len():
+            return .None
+        k := self.ends[i]._1
+        if src.span(self.nodes[k]).lo <= lo: .Some(k) else: .None
+
+## Source positions of many diagnostics in one parsed file (`SpanIndex`),
+## as rustc's `SourceMap`: ordered endpoints and binary search. The
+## declarations are indexed once, and one's members on their first use, so
+## a span anchors in O(log declarations + log members + log tokens).
+pub struct SpanIndex:
+    src: *Src
+    decls: SpanChildren
+    members: Map[usize, *SpanChildren] = {}
+
+pub fn span_index(src: *Src) -> SpanIndex:
+    SpanIndex { src, decls: span_children(src, src.children(0)) }
+
+impl SpanIndex:
+    fn members_of(&mut self, decl: usize) -> *SpanChildren:
+        match self.members.get(&decl).copied():
+            .Some(m) => m
+            .None =>
+                let mut nodes: List[usize] = []
+                match self.src.child(self.decls.nodes[decl], BLOCK):
+                    .Some(b) => nodes = self.src.children(b)
+                    .None => pass
+                m := box(span_children(self.src, nodes))
+                self.members[decl] = m
+                m
+
+    ## Where `lo..hi` is, and the first byte the anchor resolves to
+    ## (`SpanIndex::of_span`, `SpanIndex::resolve`).
+    pub fn of_span(&mut self, lo: u32, hi: u32) -> (Anchor, u32):
+        raw := Anchor { decl: RAW, member: 0, tok: lo, count: hi }
+        let .Some(decl) = self.decls.cover(self.src, lo, hi) else:
+            return (raw, lo)
+        inner := self.members_of(decl)
+        let member: usize = 0
+        let node = self.decls.nodes[decl]
+        match inner.cover(self.src, lo, hi):
+            .Some(k) =>
+                member = k + 1
+                node = inner.nodes[k]
+            .None => pass
+        let (first, last) = self.src.span_tokens(node)
+        toks := &self.src.parse.tokens
+        t_lo := first_token(&toks.end, usize(first), usize(last) + 1, lo + 1)
+        if t_lo > usize(last):
+            return (raw, lo)
+        n := first_token(&toks.start, t_lo, usize(last) + 1, hi) - t_lo
+        if n == 0:
+            return (raw, lo)
+        (
+            Anchor {
+                decl: u32(decl),
+                member: u32(member),
+                tok: u32(t_lo - usize(first)),
+                count: u32(n),
+            },
+            toks.start[t_lo],
+        )
+
+# The first place in `lo..hi` of the sorted `at` that holds `x` or more.
+fn first_token(at: &List[u32], lo0: usize, hi0: usize, x: u32) -> usize:
+    let lo = lo0
+    let hi = hi0
+    while lo < hi:
+        middle := lo + (hi - lo) / 2
+        if at[middle] < x:
+            lo = middle + 1
+        else:
+            hi = middle
+    lo
+
+## The interface's diagnostics section: each diagnostic at an anchor in
+## its module, and each edit of a fix-it at the anchor of the token its
+## start is in, with its byte distances from that token
+## (`encode_iface_diags`). Header diagnostics are errors with no labels.
+pub fn encode_diags(srcs: &List[*Src], diags: &Diags) -> List[u8]:
+    let mut indexes: Map[usize, *mut SpanIndex] = {}
+    let mut w = writer()
+    w.u32(u32(diags.len()))
+    for d in &diags.rows:
+        file := d.span.file
+        if !indexes.contains_key(&file):
+            indexes[file] = box(span_index(srcs[file]))
+        index := indexes[&file]
+        w.u32(u32(file))
+        w.str(d.code)
+        w.u8(0)
+        let (at, _) = index.of_span(d.span.lo, d.span.hi)
+        at.encode(&mut w)
+        w.str(d.message)
+        w.u32(u32(d.fixes.len()))
+        for f in &d.fixes:
+            w.str(f.message)
+            w.u8(if f.exact: 1 else: 0)
+            w.u32(u32(f.edits.len()))
+            for e in &f.edits:
+                # An empty edit is anchored by the byte after it.
+                let (place, base) = index.of_span(e.lo, if e.hi > e.lo: e.hi else: e.lo + 1)
+                w.u32(u32(file))
+                place.encode(&mut w)
+                w.u32(e.lo.wrapping_sub(base))
+                w.u32(e.hi.wrapping_sub(base))
+                w.str(e.text)
+        w.u32(0)
+    w.bytes
+
+
+tests:
+    it("a span anchors to its declaration or member, or raw outside both"):
+        text := "# head\nstruct A:\n    b: i32\n    c: i32\n"
+        src := box(Src::new(0, [for b in text.bytes() => b]))
+        let mut index = span_index(src)
+        at := u32(text.find("c: i32").unwrap_or(0))
+        let (member, base) = index.of_span(at, at + 1)
+        assert_equal(member, Anchor { decl: 0, member: 2, tok: 0, count: 1 })
+        assert_equal(base, at)
+        assert_equal(index.of_span(0, 3)._0, Anchor { decl: RAW, member: 0, tok: 0, count: 3 })
+        name := u32(text.find("A").unwrap_or(0))
+        assert_equal(index.of_span(name, name + 1)._0, Anchor { decl: 0, member: 0, tok: 1, count: 1 })

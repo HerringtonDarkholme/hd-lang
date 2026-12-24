@@ -1,0 +1,659 @@
+## Declaration rules that compare several declarations, as
+## `crates/hd_resolve/src/lower/decls.rs`: module names
+## (`names.module.unique`), supertrait member names
+## (`trait.super.no-redeclare`, `trait.sealed.member-names`), inherent
+## member names (`trait.inherent.unique-unifying`) and embedded types
+## (`data.struct.embed.struct-only`, `data.embed.depth`). They run once the
+## unit's items are lowered, over every module of the unit; a type or trait
+## from another unit is read from its interface.
+##
+## rustc compares inherent members only within a simplified self type
+## (`inherent_impls_overlap`); the head index here does the same.
+use pkg.resolve.decorators.has_cfg
+use pkg.resolve.heads.{IMPL, STRUCT, TRAIT}
+use pkg.resolve.item.{Field, ImplData, Item, WRITTEN}
+use pkg.resolve.items.Mods
+use pkg.resolve.scc.{components, is_cycle}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.state.{Unit, item_kind}
+use pkg.resolve.unify.{HeadKey, head_key, unify}
+use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK, EMBEDDED_FIELD, FN_DECL}
+use pkg.types.intern.NONE
+use pkg.types.pool.{PRIMS, is_float, is_integer, is_unsigned}
+
+## The embedding chain limit of `data.embed.depth`.
+let MAX_EMBED_DEPTH: usize = 3
+
+## The longest chain length the depth walk counts: the first past the
+## limit.
+let EMBED_CAP: usize = 4
+
+## The embedded fields per struct the search through a cycle reads: the
+## three of `data.embed.width`, and the first past it.
+let EMBED_FAN: usize = 4
+
+## Reports the cross-declaration rules of one unit, whose items `u` holds.
+pub fn check_declarations(u: *mut Unit, m: &mut Mods) -> void:
+    module_names(m)
+    supertrait_members(u, m)
+    impl_sealed_members(u, m)
+    inherent_members(u, m)
+    embedded_data_only(u, m)
+    embedding(u, m)
+
+# A module declares each name once, whatever the kind
+# (`names.module.unique`, `fn.name.no-overloading`), reported on the later
+# declaration. The items of a `tests:` block are the scope builder's
+# (`test_scope_of`).
+fn module_names(m: &mut Mods) -> void:
+    for k in 0..m.heads.len():
+        src := m.srcs[k]
+        # Each name, and whether a declaration of it is configured.
+        let mut seen: Map[string, bool] = {}
+        let mut twice: List[usize] = []
+        for i in 0..m.heads[k].len():
+            h := &m.heads[k][i]
+            if h.kind == IMPL || h.local.is_some() || h.test.is_some():
+                continue
+            if seen.contains_key(&h.name):
+                twice.push(i)
+            seen[h.name] = false
+        if twice.is_empty():
+            continue
+        for h in &m.heads[k]:
+            if seen.contains_key(&h.name) && has_cfg(src, h.node):
+                seen[h.name] = true
+        for i in &twice:
+            h := &m.heads[k][*i]
+            if seen[&h.name]:
+                continue
+            span := src.span(h.node)
+            message := "`${h.name}` is already declared in this module"
+            m.diags.error("duplicate-module-name", span, message)
+
+# The member names of the transitive supertraits `supers` of `owner`, each
+# with whether a sealed trait declares it.
+fn inherited_members(u: *mut Unit, owner: u32, supers: &List[u32]) -> Map[u32, bool]:
+    let mut out: Map[u32, bool] = {}
+    let mut visited: Map[u32, bool] = {owner: true}
+    let mut todo = supers.clone()
+    while true:
+        let .Some(s) = todo.pop() else:
+            break
+        let .Some((def, _)) = u.names.pool.trait_value(s) else:
+            continue
+        if visited.contains_key(&def):
+            continue
+        visited[def] = true
+        let .Some(it) = u.item(def) else:
+            continue
+        match &it.data:
+            .Trait(t) =>
+                sealed := u.names.known.is_sealed(def)
+                for (n, _) in &t.methods:
+                    note_member(&mut out, n, sealed)
+                for (n, _) in &t.assoc:
+                    note_member(&mut out, n, sealed)
+                todo.extend(t.supers.clone())
+            _ => pass
+    out
+
+fn note_member(out: &mut Map[u32, bool], name: u32, sealed: bool) -> void:
+    if sealed || !out.contains_key(&name):
+        out[name] = sealed
+
+# A child trait declares no member named like a member of any of its
+# transitive supertraits, reported on the child's member.
+fn supertrait_members(u: *mut Unit, m: &mut Mods) -> void:
+    for k in 0..m.heads.len():
+        src := m.srcs[k]
+        for h in &m.heads[k]:
+            if h.kind != TRAIT:
+                continue
+            let .Some(it) = u.own.get(&h.def).copied() else:
+                continue
+            let .Trait(t) = &it.data else:
+                continue
+            inherited := inherited_members(u, h.def, &t.supers)
+            if inherited.is_empty():
+                continue
+            for f in members_of(src, h.node):
+                let .Some(token) = src.name(f) else:
+                    continue
+                name := src.text(token)
+                match inherited.get(&u.names.sym(name)).copied():
+                    # `trait.sealed.member-names.error`: a sealed trait's
+                    # member has its own error code.
+                    .Some(true) =>
+                        m.diags.error(
+                            "sealed-trait-implementation",
+                            src.span(f),
+                            "`$name` is a member of a sealed supertrait of `${h.name}`, which the compiler supplies",
+                        )
+                    .Some(false) =>
+                        m.diags.error(
+                            "duplicate-trait-member",
+                            src.span(f),
+                            "`$name` is already a member of a supertrait of `${h.name}`",
+                        )
+                    .None => pass
+
+# The method and associated type nodes of a declaration's block.
+fn members_of(src: &Src, node: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    match src.child(node, BLOCK):
+        .Some(b) =>
+            for c in src.children(b):
+                k := src.kind(c)
+                if k == FN_DECL || k == ASSOCIATED_TYPE_DECL:
+                    out.push(c)
+        .None => pass
+    out
+
+# The written implementation the unit lowered for the head `def`.
+fn written_impl(u: &Unit, def: u32) -> (*Item)?:
+    it := u.own.get(&def).copied()?
+    match &it.data:
+        .Impl(d) => if d.kind == WRITTEN: .Some(it) else: .None
+        _ => .None
+
+fn impl_data(it: &Item) -> &ImplData?:
+    match &it.data:
+        .Impl(d) => .Some(d)
+        _ => .None
+
+# An implementation of a trait with a sealed supertrait writes no member of
+# that sealed trait (`trait.sealed.member-names.impl`), reported on the
+# member. Each trait's inherited names are read once, however many
+# implementations it has.
+fn impl_sealed_members(u: *mut Unit, m: &mut Mods) -> void:
+    let mut read: Map[u32, Map[u32, bool]] = {}
+    for k in 0..m.heads.len():
+        src := m.srcs[k]
+        for h in &m.heads[k]:
+            if h.kind != IMPL:
+                continue
+            let .Some(imp) = written_impl(u, h.def) else:
+                continue
+            let .Some(d) = impl_data(imp) else:
+                continue
+            tr := d.trait_def
+            if tr == NONE:
+                continue
+            if !read.contains_key(&tr):
+                supers := match u.item(tr):
+                    .Some(it) =>
+                        match &it.data:
+                            .Trait(t) => t.supers.clone()
+                            _ => []
+                    .None => []
+                read[tr] = inherited_members(u, tr, &supers)
+            inherited := &read[&tr]
+            if inherited.is_empty():
+                continue
+            for f in members_of(src, h.node):
+                if src.kind(f) != FN_DECL:
+                    continue
+                let .Some(token) = src.name(f) else:
+                    continue
+                name := src.text(token)
+                if inherited.get(&u.names.sym(name)).copied() == .Some(true):
+                    m.diags.error(
+                        "sealed-trait-implementation",
+                        src.span(f),
+                        "`$name` is a member of a sealed supertrait, which the compiler supplies",
+                    )
+
+# --- Inherent members ---
+
+# One inherent member: its implementation, that one's targets, its place
+# and whether it is one of a `@cfg` pair.
+struct Member:
+    def: u32
+    targets: usize
+    span: Span
+    configured: bool
+
+# The targets an inherent implementation stands for. A bare parameter
+# bounded by a trait, as in `impl[N < Integer] N`, is a numeric family and
+# stands for one implementation per type that implements the bound
+# (`trait.target.numeric-family.each`). Any other target stands for
+# itself.
+fn targets_of(u: &Unit, imp: &Item, self_ty: u32) -> List[u32]:
+    let .Param(owner, index) = u.names.pool.get(self_ty) else:
+        return [self_ty]
+    if owner != imp.def || usize(index) >= imp.generics.len():
+        return [self_ty]
+    known := &u.names.known
+    let family: u32? = .None
+    let families: usize = 0
+    for b in &imp.generics[usize(index)].bounds:
+        match u.names.pool.trait_value(*b):
+            .Some((d, _)) =>
+                if known.is_numeric(d):
+                    families += 1
+                    family = .Some(d)
+            .None => pass
+    let .Some(f) = family else:
+        return [self_ty]
+    if families != 1:
+        return [self_ty]
+    let mut out: List[u32] = []
+    for p in 0..PRIMS:
+        inside := if f == known.integer:
+            is_integer(p)
+        else if f == known.float:
+            is_float(p)
+        else if f == known.signed:
+            is_integer(p) && !is_unsigned(p)
+        else if f == known.unsigned:
+            is_unsigned(p)
+        else:
+            is_integer(p) || is_float(p)
+        if inside:
+            out.push(u32(p))
+    out
+
+# Two inherent members with one name are an error when their
+# implementations' targets unify, two members of one implementation
+# included. The later member is reported.
+#
+# Per name, the earlier members by the head of each target: only members
+# whose targets share a head, or have none, can unify, so each member is
+# compared with those alone, not with every earlier member of its name
+# (#1929).
+fn inherent_members(u: *mut Unit, m: &mut Mods) -> void:
+    let mut targets: List[List[u32]] = []
+    let mut order: List[string] = []
+    let mut by_name: Map[string, List[Member]] = {}
+    for k in 0..m.heads.len():
+        src := m.srcs[k]
+        for h in &m.heads[k]:
+            if h.kind != IMPL:
+                continue
+            let .Some(imp) = written_impl(u, h.def) else:
+                continue
+            let .Some(d) = impl_data(imp) else:
+                continue
+            if d.trait_def != NONE:
+                continue
+            at := targets.len()
+            targets.push(targets_of(u, imp, d.self_ty))
+            for f in members_of(src, h.node):
+                if src.kind(f) != FN_DECL:
+                    continue
+                let .Some(token) = src.name(f) else:
+                    continue
+                name := src.text(token)
+                if !by_name.contains_key(&name):
+                    by_name[name] = []
+                    order.push(name)
+                by_name[&name].push(
+                    Member { def: h.def, targets: at, span: src.span(f), configured: has_cfg(src, f) },
+                )
+    for name in &order:
+        decls := &by_name[name]
+        if decls.len() < 2:
+            continue
+        let mut by_head: Map[HeadKey, List[usize]] = {}
+        # The members with a target that has no head.
+        let mut wild: List[usize] = []
+        for j in 0..decls.len():
+            own := &targets[decls[j].targets]
+            let mut keys: List[HeadKey] = []
+            for t in own:
+                match head_key(u.names, *t):
+                    .Some(key) => keys.push(key)
+                    .None => pass
+            headed := keys.len() == own.len()
+            let mut cands: Map[usize, bool] = {}
+            if headed:
+                for key in &keys:
+                    match by_head.get(key):
+                        .Some(l) =>
+                            for i in l:
+                                cands[*i] = true
+                        .None => pass
+                for i in &wild:
+                    cands[*i] = true
+            else:
+                for i in 0..j:
+                    cands[i] = true
+            let clash = false
+            for i in cands.keys():
+                if !clash && members_clash(u, &targets, &decls[*i], &decls[j]):
+                    clash = true
+            if clash:
+                m.diags.error(
+                    "duplicate-inherent-member",
+                    decls[j].span,
+                    "`$name` is already an inherent member of a type this one unifies with",
+                )
+            if !headed:
+                wild.push(j)
+                continue
+            for key in &keys:
+                if !by_head.contains_key(key):
+                    by_head[*key] = []
+                by_head[key].push(j)
+
+fn members_clash(u: *mut Unit, targets: &List[List[u32]], a: &Member, b: &Member) -> bool:
+    if a.def == b.def && (a.configured || b.configured):
+        return false
+    for x in &targets[a.targets]:
+        for y in &targets[b.targets]:
+            if unify(u.names, *x, *y, a.def, b.def):
+                return true
+    false
+
+# --- Embedded structs ---
+
+fn struct_fields(it: &Item) -> List[Field]:
+    match &it.data:
+        .Struct(fields, _) => fields.clone()
+        _ => []
+
+fn is_struct(u: *mut Unit, d: u32) -> bool:
+    match u.item(d):
+        .Some(it) => item_kind(it) == .Some(STRUCT)
+        .None => false
+
+# An embedded field names a struct type, generic or not: not an enum, a
+# newtype, a trait value, a built-in or collection type, a function type,
+# or a type parameter (`data.struct.embed.struct-only`).
+fn embedded_data_only(u: *mut Unit, m: &mut Mods) -> void:
+    list := u.names.known.list
+    map := u.names.known.map
+    for k in 0..m.heads.len():
+        src := m.srcs[k]
+        for h in &m.heads[k]:
+            if h.kind != STRUCT:
+                continue
+            nodes := embedded_nodes(src, h.node)
+            if nodes.is_empty():
+                continue
+            let .Some(it) = u.own.get(&h.def).copied() else:
+                continue
+            let i: usize = 0
+            for f in struct_fields(it):
+                if !f.embedded || i >= nodes.len():
+                    continue
+                node := nodes[i]
+                i += 1
+                if u.names.pool.has_poison(f.ty):
+                    continue
+                part := match u.names.pool.adt(f.ty):
+                    .Some((def, _)) =>
+                        def != list && def != map && (u.item(def).is_none() || is_struct(u, def))
+                    .None => false
+                if !part:
+                    name := u.names.text(f.name)
+                    m.diags.error(
+                        "embedded-non-struct",
+                        src.span(node),
+                        "`$name` is not a struct, so it cannot be embedded",
+                    )
+
+fn embedded_nodes(src: &Src, node: usize) -> List[usize]:
+    match src.child(node, BLOCK):
+        .Some(b) => src.children_of(b, EMBEDDED_FIELD)
+        .None => []
+
+# The structs `d` embeds, by embedded field, in order.
+fn parts(u: *mut Unit, d: u32) -> List[u32?]:
+    let mut out: List[u32?] = []
+    let .Some(it) = u.item(d) else:
+        return out
+    for f in struct_fields(it):
+        if !f.embedded:
+            continue
+        match u.names.pool.adt(f.ty):
+            .Some((def, _)) => out.push(if is_struct(u, def): .Some(def) else: .None)
+            .None => out.push(.None)
+    out
+
+# How the longest embedding chain from a struct continues.
+enum Via:
+    # The struct embeds no struct.
+    End
+    # It continues with the next struct's own longest chain.
+    Next(at: usize)
+    # The struct is on a cycle: the members of its component the chain
+    # passes, then the struct outside the component it continues from.
+    Path(members: List[usize], exit: usize?)
+
+# The structs the unit's structs reach by embedding: the unit's own first,
+# in declaration order, then the dependency structs they reach.
+struct Embeds:
+    structs: List[u32] = []
+    index: Map[u32, usize] = {}
+    succ: List[List[usize]] = []
+    # Each struct's component, and whether the component is a cycle.
+    comp: List[usize] = []
+    cyclic: List[bool] = []
+    # The length of each struct's longest chain, and how it continues.
+    depth: List[usize] = []
+    via: List[Via] = []
+
+impl Embeds:
+    fn new(u: *mut Unit, own: List[u32]) -> Embeds:
+        let mut e = Embeds {}
+        for d in own:
+            _ := e.number(d)
+        let at: usize = 0
+        while at < e.structs.len():
+            let mut to: List[usize] = []
+            for p in parts(u, e.structs[at]):
+                match p:
+                    .Some(d) => to.push(e.number(d))
+                    .None => pass
+            e.succ.push(to)
+            at += 1
+        for _ in 0..at:
+            e.comp.push(0)
+            e.depth.push(1)
+            e.via.push(.End)
+        for comp in components(&e.succ):
+            cyclic := is_cycle(&e.succ, &comp)
+            for v in &comp:
+                e.comp[*v] = e.cyclic.len()
+            e.cyclic.push(cyclic)
+            for v in &comp:
+                if cyclic:
+                    e.search(*v)
+                else:
+                    e.extend(*v)
+        e
+
+    fn number(&mut self, d: u32) -> usize:
+        match self.index.get(&d).copied():
+            .Some(i) => i
+            .None =>
+                i := self.structs.len()
+                self.structs.push(d)
+                self.index[d] = i
+                i
+
+    # Off a cycle a struct's chain is one more than its longest embedded
+    # struct's, which came first: once per struct and field.
+    fn extend(&mut self, v: usize) -> void:
+        for w in &self.succ[v]:
+            len := capped(self.depth[*w] + 1)
+            if len > self.depth[v]:
+                self.depth[v] = len
+                self.via[v] = .Next(*w)
+
+    # On a cycle, the longest simple path inside the component and out of
+    # it, stopping at the first past the limit and reading at most
+    # `EMBED_FAN` fields per struct: at most 84 fields, whatever the
+    # component's size.
+    fn search(&mut self, v: usize) -> void:
+        let best: usize = 1
+        let mut passed: List[usize] = []
+        let exit: usize? = .None
+        let mut path: List[(usize, usize)] = [(v, 0)]
+        while best < EMBED_CAP && !path.is_empty():
+            top := path.len() - 1
+            let (at, k) = path[top]
+            if k >= self.succ[at].len() || k >= EMBED_FAN:
+                _ := path.pop()
+                continue
+            path[top] = (at, k + 1)
+            w := self.succ[at][k]
+            if self.comp[w] != self.comp[v]:
+                len := capped(path.len() + self.depth[w])
+                if len > best:
+                    best = len
+                    passed = after_first(&path)
+                    exit = .Some(w)
+                continue
+            let on_path = false
+            for (p, _) in &path:
+                if p == w:
+                    on_path = true
+            if on_path:
+                continue
+            path.push((w, 0))
+            if path.len() > best:
+                best = path.len()
+                passed = after_first(&path)
+                exit = .None
+        self.depth[v] = best
+        self.via[v] = .Path(passed, exit)
+
+    # The longest chain from `from`, cut at the first length past the
+    # limit.
+    fn deepest(&self, from: u32) -> List[u32]:
+        let .Some(start) = self.index.get(&from).copied() else:
+            return [from]
+        let mut chain: List[usize] = [start]
+        let at = start
+        while chain.len() < EMBED_CAP:
+            match &self.via[at]:
+                .End => break
+                .Next(next) =>
+                    chain.push(next)
+                    at = next
+                .Path(members, exit) =>
+                    chain.extend(members.clone())
+                    match exit:
+                        .Some(next) =>
+                            chain.push(next)
+                            at = next
+                        .None => break
+        chain.truncate(EMBED_CAP)
+        [for i in chain => self.structs[i]]
+
+    # The first path of embedded structs from `from` to `to`, inside the
+    # component of `to`, in declared field order.
+    fn path_to(&self, from: usize, to: usize) -> List[usize]?:
+        let mut seen: Map[usize, bool] = {}
+        # Each struct reached, and the entry it was reached from.
+        let mut arena: List[(usize, usize)] = [(from, 0)]
+        let mut stack: List[usize] = [0]
+        while true:
+            let .Some(at) = stack.pop() else:
+                break
+            let (last, _) = arena[at]
+            if last == to:
+                let mut path: List[usize] = [last]
+                let cur = at
+                while cur != 0:
+                    cur = arena[cur]._1
+                    path.push(arena[cur]._0)
+                path.reverse()
+                return .Some(path)
+            if seen.contains_key(&last):
+                continue
+            seen[last] = true
+            let k = self.succ[last].len()
+            while k > 0:
+                k -= 1
+                p := self.succ[last][k]
+                if self.comp[p] == self.comp[to]:
+                    stack.push(arena.len())
+                    arena.push((p, at))
+        .None
+
+fn capped(n: usize) -> usize:
+    if n > EMBED_CAP: EMBED_CAP else: n
+
+fn after_first(path: &List[(usize, usize)]) -> List[usize]:
+    [for i in 1..path.len() => path[i]._0]
+
+# A struct embeds no chain deeper than three levels, and never itself: a
+# cycle is reported on its first declared type, in place of the depth
+# error.
+fn embedding(u: *mut Unit, m: &mut Mods) -> void:
+    let mut own: List[u32] = []
+    for hs in &m.heads:
+        for h in hs:
+            if h.kind == STRUCT:
+                own.push(h.def)
+    e := Embeds::new(u, own)
+    for k in 0..m.heads.len():
+        src := m.srcs[k]
+        for h in &m.heads[k]:
+            if h.kind != STRUCT:
+                continue
+            embedded := parts(u, h.def)
+            if embedded.is_empty():
+                continue
+            nodes := embedded_nodes(src, h.node)
+            let .Some(me) = e.index.get(&h.def).copied() else:
+                continue
+            if e.cyclic[e.comp[me]]:
+                match loop_through(&e, me, &embedded):
+                    .Some((i, chain)) =>
+                        if i < nodes.len():
+                            shown := show_chain(u, &chain)
+                            m.diags.error(
+                                "embedding-cycle",
+                                src.span(nodes[i]),
+                                "`${h.name}` embeds itself: $shown",
+                            )
+                    .None => pass
+                continue
+            # The longest chain below `h` that repeats no type.
+            for i in 0..embedded.len():
+                let .Some(p) = embedded[i] else:
+                    continue
+                let mut chain: List[u32] = [h.def]
+                chain.extend(e.deepest(p))
+                if chain.len() <= MAX_EMBED_DEPTH + 1:
+                    continue
+                if i < nodes.len():
+                    shown := show_chain(u, &chain)
+                    m.diags.error(
+                        "embedding-too-deep",
+                        src.span(nodes[i]),
+                        "`${h.name}` reaches an embedded part at depth ${chain.len() - 1}, past the limit of $MAX_EMBED_DEPTH: $shown",
+                    )
+                break
+
+fn show_chain(u: &Unit, chain: &List[u32]) -> string:
+    let mut names: List[string] = []
+    for d in chain:
+        names.push(u.names.display_name(*d))
+    names.join(" > ")
+
+# The cycle through the struct `me`, as its first field on one and the
+# chain, when `me` is the first declared type of its members. The unit's
+# own structs are numbered in declaration order, before any other.
+fn loop_through(e: &Embeds, me: usize, embedded: &List[u32?]) -> (usize, List[u32])?:
+    for i in 0..embedded.len():
+        let .Some(d) = embedded[i] else:
+            continue
+        let .Some(p) = e.index.get(&d).copied() else:
+            continue
+        if e.comp[p] != e.comp[me]:
+            continue
+        let .Some(rest) = e.path_to(p, me) else:
+            continue
+        let mut chain: List[u32] = [e.structs[me]]
+        for x in &rest:
+            if *x < me:
+                return .None
+            chain.push(e.structs[*x])
+        return .Some((i, chain))
+    .None
