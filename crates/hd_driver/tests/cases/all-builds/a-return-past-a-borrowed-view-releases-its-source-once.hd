@@ -1,0 +1,33 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# `second` borrows `text`'s bytes and takes no count of its own, so an
+# early `return` while it is live releases `text` alone. It released both,
+# and freed the caller's string.
+fn radix(text: string) -> (u32, string)?:
+    second := text.slice(1, 2)
+    let base: u32 = if second == "x": 16 else if second == "b": 2 else: return .None
+    .Some((base, text.slice(2, text.len())))
+
+# The source is a local of the function, not a parameter.
+fn joined(parts: &List[string]) -> string?:
+    whole := parts.join("")
+    first := whole.slice(0, 1)
+    if first == "a":
+        return .Some(whole)
+    if first == "b":
+        return .None
+    for c in first.chars():
+        if c == 'c':
+            return .Some(first)
+    .Some(whole.slice(1, whole.len()))
+
+pub fn main() -> void $ Console:
+    for tail in ["0.5", "0x1f", "0b1"]:
+        w := ["", tail].join("")
+        for _ in 0..3:
+            println(radix(w).map(fn(r): "${r._0} ${r._1}").unwrap_or("none"))
+        println(w)
+    for head in ["a", "b", "c", "d"]:
+        parts := [head, "123"]
+        for _ in 0..3:
+            println(joined(&parts).unwrap_or("none"))
