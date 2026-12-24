@@ -162,10 +162,21 @@ fn a_program_with_a_c_provider_runs_background_work_on_another_thread() {
     // provider's imports the same way (`std-remote.workers.host`).
     assert_eq!(
         text(&run.stdout),
-        "narrow -7\non another thread: true\n42\n"
+        "narrow -7\non another thread: true\ntext 506\nsum 256\nsizes 0 1\n42\n"
     );
     // No thread instance failed to start, and the provider was destroyed once.
     assert_eq!(text(&run.stderr), "probe destroyed\n");
+    // The heap such a program shares with its threads is a Wasm64 one too,
+    // so the provider reads the string and the list, and writes the
+    // `usize`s, through 64-bit addresses and lengths.
+    let wide = hd(dir, &["run", "--target", "wasm64"]);
+    assert_eq!(
+        text(&wide.stdout),
+        text(&run.stdout).replace("sizes 0 1", "sizes 5000000003 2"),
+        "{}",
+        text(&wide.stderr)
+    );
+    assert_eq!(text(&wide.stderr), "probe destroyed\n");
 }
 
 /// `hd install` copies the C library into the installation and records

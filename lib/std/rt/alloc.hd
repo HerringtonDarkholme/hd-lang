@@ -555,6 +555,9 @@ fn lower_hint(page_number: usize) -> void:
 # every page the shared heap may have, and never moves: 5 pages on Wasm32
 # and 33 on Wasm64, a page of which costs memory once an entry on it is
 # written.
+# cost: O(p) for the p pages the shared heap has already, whose entries
+# `claim` marks static: one word each, so up to 2 MiB of writes on Wasm64.
+# A later growth does the same for the pages that other threads grew since.
 fn start() -> void:
     count := if threaded(): table_pages(shared_pages()) else: 1
     at := grown(count)

@@ -171,8 +171,6 @@ fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> wasmtime::Resul
     Ok(())
 }
 
-/// A parameter as a heap offset or a count: a wasm32 `usize`, past 2 GiB
-/// too ([`usize_arg`]).
 fn past_heap() -> wasmtime::Error {
     Stop::Contract("a pointer argument leaves the guest heap".into()).into()
 }
