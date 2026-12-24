@@ -1,0 +1,17 @@
+# @dump: diagnostics
+# The failed import is in a dependency, not in the root's own
+# package. Its report still explains the unknown type the root reads.
+use dep.maker.made
+
+pub fn main() -> void:
+    value := made()
+    println(value.parts.len())
+# @dependency: maker
+# @file: src/lib.hd
+use pkg.shapes.Missing
+
+pub fn made() -> Missing:
+    panic("none")
+# @file: src/shapes.hd
+pub struct Shape:
+    pub side: i32
