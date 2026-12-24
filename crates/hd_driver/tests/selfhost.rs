@@ -41,10 +41,10 @@
 //! Cost: one release build and one precompile per stage, then one run of
 //! each stage over the corpus, O(corpus bytes); the Rust reference views
 //! are O(corpus bytes) too. The check stage's inputs cost one
-//! `Goal::Analyze` build per corpus file over one store, so std is
-//! analyzed once (about 230 s for the 14,945 inputs on a laptop, one
-//! thread). Records are compared as they are parsed, with no per-file
-//! process.
+//! `Goal::Analyze` build per batch of 64 corpus files over one store, so
+//! std is analyzed once (about 22 s for the 14,945 inputs on a laptop,
+//! one thread). Records are compared as they are parsed, with no
+//! per-file process.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -958,21 +958,29 @@ fn rust_view(view: &str, text: &str) -> Option<String> {
 }
 
 /// The check stage's inputs, one bundle file each under the scratch
-/// directory: for each corpus file outside `lib/std/`, the interface blobs
-/// of its own units (`hd_resolve::encode_items`) from a `Goal::Analyze`
-/// build of the file as the `main.hd` of an `app` package; and when the
-/// corpus holds `lib/std/` files, one bundle per std unit, from an analyze
-/// build of std itself as the root package. A bundle is a unit count, then
-/// each unit's path and blob (`hd_base::wire`). The self-hosted resolve
-/// stage will write the same blobs, and replace these builds (#3384).
+/// directory: for each corpus file outside `lib/std/`, the interface blob
+/// of its module (`hd_resolve::encode_items`) from a `Goal::Analyze` build
+/// of an `app` package that holds [`BATCH`] corpus files, each as its own
+/// module `f<k>.hd`; and when the corpus holds `lib/std/` files, one
+/// bundle per std unit, from an analyze build of std itself as the root
+/// package. A bundle is a unit count, then each unit's path and blob
+/// (`hd_base::wire`). The self-hosted resolve stage will write the same
+/// blobs, and replace these builds (#3384).
 ///
-/// Cost: one analyze build per file, over one store, so std is prepared
-/// once; then one write of each bundle.
+/// Cost: one analyze build per batch over one store and one [`Reuse`],
+/// so std is read and decoded once; each build's fixed work over std (its
+/// skim, method index and context metadata, about 10 ms) is paid per
+/// batch, not per file. Then one write of each bundle.
+///
+/// [`Reuse`]: hd_driver::Reuse
 fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     let dir = scratch(root).join("selfhost-check");
     std::fs::create_dir_all(&dir).expect("the check input directory");
     let store = hd_cache::MemoryStore::default();
-    let write = |name: &str, units: &[&(String, std::sync::Arc<[u8]>)]| {
+    // The first build's interners and unit interfaces, which every later
+    // build adopts: std is read and decoded once, not once per file.
+    let reuse = hd_driver::Reuse::default();
+    let write = |name: &str, units: &[&Unit]| {
         let mut w = hd_base::wire::Writer::default();
         w.len_of(units);
         for (path, blob) in units {
@@ -983,25 +991,41 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
         std::fs::write(&path, &w.bytes).expect("write a check input");
         path
     };
+    let own: Vec<(usize, &String)> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !f.starts_with("lib/std/"))
+        .collect();
     let mut inputs = Vec::new();
-    for (k, file) in files.iter().enumerate() {
-        if file.starts_with("lib/std/") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(root.join(file)) else {
-            continue;
-        };
+    for chunk in own.chunks(BATCH) {
+        // Each file is one module of the batch's package, `app.f<k>`.
         let mut sources = hd_project::MemorySources::default();
-        sources.insert("main.hd", &text);
+        sources.insert("main.hd", "");
+        let mut module = BTreeMap::new();
+        for &(k, file) in chunk {
+            let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+                continue;
+            };
+            sources.insert(&format!("f{k}.hd"), &text);
+            module.insert(format!("app.f{k}"), (k, file));
+        }
         let host = hd_testkit::serial_host(&sources, &store);
-        let packages = hd_driver::Packages::default();
+        let packages = hd_driver::Packages {
+            reuse: Some(&reuse),
+            ..hd_driver::Packages::default()
+        };
         let goal = hd_driver::Goal::Analyze;
         let units = hd_driver::build_packages(&host, "app", &packages, &goal).ifaces;
-        let own: Vec<_> = units
-            .iter()
-            .filter(|(path, _)| !is_std_unit(path))
-            .collect();
-        inputs.push((file.clone(), write(&k.to_string(), &own)));
+        let mut by_file: BTreeMap<usize, Vec<&Unit>> = BTreeMap::new();
+        for unit in &units {
+            if let Some(&(k, _)) = module.get(&unit.0) {
+                by_file.entry(k).or_default().push(unit);
+            }
+        }
+        for (k, file) in module.into_values() {
+            let units = by_file.remove(&k).unwrap_or_default();
+            inputs.push((file.clone(), write(&k.to_string(), &units)));
+        }
     }
     if files.iter().any(|f| f.starts_with("lib/std/")) {
         let sources = hd_testkit::std_sources();
@@ -1017,10 +1041,14 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     inputs
 }
 
-/// Whether a unit path names a unit of std.
-fn is_std_unit(path: &str) -> bool {
-    path == "std" || path.starts_with("std/") || path.starts_with("std.")
-}
+/// A unit interface a build leaves: its path and blob.
+type Unit = (String, std::sync::Arc<[u8]>);
+
+/// How many corpus files one analyze build of the check inputs takes,
+/// each as its own module: past about 64 the fixed work per build is
+/// under a fifth of the total, and a batch stays small enough that one
+/// file's impls rarely meet another's.
+const BATCH: usize = 64;
 
 /// The Rust rendering of a check-stage view of one bundle
 /// ([`interface_inputs`]).
