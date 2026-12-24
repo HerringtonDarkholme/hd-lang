@@ -22,6 +22,7 @@ use hd_mono::ProgramEnv;
 use hd_tir::inline::RowCost;
 use hd_tir::inline::Site;
 use hd_tir::ir::{Body, Callee, LocalStores, Proj, Ref, Tag, local_flags, place, ref_word};
+use hd_tir::replay::pass;
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 // The thresholds are LLVM's InlineCost model in the backend's units, a
@@ -2293,7 +2294,17 @@ impl dyn OptEnv + '_ {
         }
         self.promote_inputs(&mut copy).ok()?;
         if self.const_fold() {
-            crate::tag_map::run(&mut copy, &|ty| self.logical_variants(ty)).ok()?;
+            pass(
+                || self.names(),
+                "tag_map",
+                &mut copy,
+                |copy, rec| {
+                    crate::tag_map::run(copy, &|ty| {
+                        rec.ask("variants", ty, || self.logical_variants(ty))
+                    })
+                },
+            )
+            .ok()?;
         }
         if key.local()
             && !(copy_metadata_fits(&copy) && self.priced(&copy, hd_tir::inline::inlinable))
@@ -2805,7 +2816,16 @@ impl dyn OptEnv + '_ {
             substituted |= hd_tir::inline::substitute_fields(copy, fields, &slots, &scalar) != 0;
         }
         let decided = !given.is_empty()
-            && crate::known_variant::run_given(copy, &writes, given, self.pool().target());
+            && pass(
+                || self.names(),
+                "known_variant_given",
+                copy,
+                |copy, rec| {
+                    rec.given("given", given);
+                    let writes = |c: &Callee| rec.ask("writes", c, || writes(c));
+                    crate::known_variant::run_given(copy, &writes, given, self.pool().target())
+                },
+            );
         if (substituted || decided)
             && let Some(folded) =
                 hd_mono::defaults::fold(copy, &|_| None, true, self.pool().target())
