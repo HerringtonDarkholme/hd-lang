@@ -10,6 +10,7 @@ pub use self.{
     marks,
     nest,
     paths,
+    rechoose,
     render,
     root,
     slots,

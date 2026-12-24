@@ -193,38 +193,6 @@ pub fn call_through(b: &mut Body, c: usize, through: &List[(u32, u32)], target: 
     b.anchors[c] = call
     b.a[c] = push_record(b, &target.words())
 
-## What a trait call chosen through a bound runs once its receiver is
-## concrete: an impl item, or a compiler-supplied implementation by the
-## checker's word for it.
-@derive(Eq)
-pub enum Chosen:
-    Impl(def: u32)
-    Builtin(word: u32)
-
-## Chooses each `Bound` trait call again as what `pick` names for its
-## trait, receiver type and type arguments; one `pick` has no answer for
-## stays. The calls whose choice changed.
-pub fn rechoose(b: &mut Body, pick: impl Fn(u32, u32, u32) -> Chosen?) -> List[u32]:
-    let mut changed: List[u32] = []
-    for i in 0..b.len():
-        if !is_call(b.tags[i]):
-            continue
-        # `[len, 1, trait, method, self_ty, targs, choice, value]`.
-        at := usize(b.a[i])
-        if b.record_len(b.a[i]) != 7 || b.extra[at + 1] != 1 || b.extra[at + 6] != CHOICE_BOUND:
-            continue
-        match pick(b.extra[at + 2], b.extra[at + 4], b.extra[at + 5]):
-            .Some(chosen) =>
-                let (kind, value) = match chosen:
-                    .Impl(def) => (CHOICE_IMPL, def)
-                    .Builtin(w) => (CHOICE_BUILTIN, w)
-                # The choice was `Bound`, so it changes.
-                changed.push(word(i))
-                b.extra[at + 6] = kind
-                b.extra[at + 7] = value
-            .None => pass
-    changed
-
 fn never_copied(tag: u8) -> bool:
     (
         tag == AWAIT_VALUE
@@ -1192,9 +1160,6 @@ fn last_of(n: usize) -> Body:
     tail := t.get(last, READ_COPY, TEXT, N)
     closed(&mut t, block, tail, TEXT)
 
-fn pick_of(_trait: u32, ty: u32, _targs: u32) -> Chosen?:
-    if ty == TEXT: .Some(.Impl(7)) else if ty == INT: .Some(.Builtin(3)) else: .None
-
 fn calls_three(b: &Body, i: usize) -> bool:
     match known_call(b, i):
         .Some(.Item(def, _)) => def == 3
@@ -1255,20 +1220,6 @@ tests:
             .Err(e) => panic(e)
         assert_equal(live(&one), live(&each))
         assert_valid(&one)
-
-    it("chooses a bound call again once its receiver is concrete"):
-        let mut t = builder(4, KIND_FN)
-        block := t.open_block()
-        s := t.const_str("s")
-        for ty in [TEXT, REFERENCE, INT]:
-            at := t.record(&[1, 5, 6, ty, 0, CHOICE_BOUND, 0])
-            args := t.call_args_record(&[s], &.None)
-            _ := t.emit(CALL, at, args, VOID, N)
-        let mut b = closed(&mut t, block, NONE, VOID)
-        changed := rechoose(&mut b, pick_of)
-        assert_equal(changed, [0, 2])
-        choices := [for i in 0..3 => (b.record(b.a[i])[5], b.record(b.a[i])[6])]
-        assert_equal(choices, [(CHOICE_IMPL, 7), (CHOICE_BOUND, 0), (CHOICE_BUILTIN, 3)])
 
     it("binds only the parameters a default reads"):
         for n in [4usize, 65, 1000]:

@@ -1,1 +1,13 @@
-pub use self.{allocations, calls, closures, dead, extract, flow, price, unused}
+pub use self.{
+    allocations,
+    args,
+    calls,
+    closures,
+    dead,
+    extract,
+    flow,
+    price,
+    stack,
+    substitute,
+    unused,
+}

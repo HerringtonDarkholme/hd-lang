@@ -1,0 +1,419 @@
+## What a call site tells its copy: a port of `substitute_constants` and
+## `substitute_fields` in `hd_tir::inline`, and of the site facts in
+## `hd_opt::inline`. As LLVM's inliner prices a callee under the call's
+## constant arguments, a constant the site passes, or that a slot it lends
+## holds, replaces the copy's reads of it.
+use std.ops.Fn
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    L_CAPTURED_ASSIGNED,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    is_const,
+    word,
+    L_PARAM,
+    Place,
+    READ_COPY,
+    KIND_FN,
+}
+use pkg.tir.builder.{builder}
+use pkg.tir.facts.{is_value, params, starts_deref}
+use pkg.tir.nest.nest
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.stores.FieldStores
+use pkg.tir.tag.{
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    OWN_LOANS,
+    READ,
+    REF,
+    STORE,
+    CALL,
+}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, VOID}
+use std.cmp.{min}
+
+## A constant an argument gives its parameter.
+pub struct ArgConstant:
+    pub param: u32
+    pub ty: u32
+    pub bits: u64
+
+## A constant field of the slot a reference parameter lends: its referent
+## holds it when the call is made.
+pub struct SlotField:
+    pub param: u32
+    pub field: u32
+    pub ty: u32
+    pub bits: u64
+
+## The constants call `c` of `b` passes.
+pub fn site_constants(b: &Body, c: usize) -> List[ArgConstant]:
+    let mut out: List[ArgConstant] = []
+    args := b.call_args(c)
+    for k in 0..args.len():
+        if args[k] == NONE:
+            continue
+        match b.const_of(args[k]):
+            .Some((ty, bits)) => out.push(ArgConstant { param: word(k), ty, bits })
+            .None => pass
+    out
+
+## The arguments of call `c` that lend a caller's local slot, a mask by
+## argument: a `Ref` of a local or of a part of one, with no dereference,
+## which the copy's splice names in place.
+pub fn slot_arguments(b: &Body, c: usize) -> u64:
+    args := b.call_args(c)
+    let mask: u64 = 0
+    for k in 0..min(args.len(), 64):
+        if is_const(args[k]) || b.tags[usize(args[k])] != REF:
+            continue
+        v := view(b, b.a[usize(args[k])])
+        if v.local().is_some() && !v.has_deref(b):
+            mask |= 1u64 << u64(k)
+    mask
+
+## The calls that store the initial value of a slot call `c` lends: an
+## over-budget borrower is judged again when one of them inlines.
+pub fn lent_producers(b: &Body, c: usize, lends: &FieldStores) -> List[u32]:
+    args := b.call_args(c)
+    let mut out: List[u32] = []
+    for k in 0..min(args.len(), 64):
+        if is_const(args[k]) || b.tags[usize(args[k])] != REF:
+            continue
+        match lends.lent_initializer(b, usize(args[k])):
+            .Some(row) => out.push(row)
+            .None => pass
+    out
+
+## The constant fields of the slots call `c` lends whole.
+pub fn slot_fields(b: &Body, c: usize, lends: &FieldStores) -> List[SlotField]:
+    args := b.call_args(c)
+    let mut out: List[SlotField] = []
+    for k in 0..args.len():
+        if is_const(args[k]) || b.tags[usize(args[k])] != REF:
+            continue
+        for (field, value) in lends.lent_fields(b, usize(args[k])):
+            if value == NONE:
+                continue
+            match b.const_of(value):
+                .Some((ty, bits)) => out.push(SlotField { param: word(k), field, ty, bits })
+                .None => pass
+    out
+
+## Argument substitution on one site's copy, as LLVM's inliner maps a
+## callee's argument to the call's operand: each use of a whole read of a
+## parameter the site gives a constant takes the constant, so a later fold
+## sees it. A parameter qualifies when its type is the constant's, a plain
+## scalar (`scalar`), so it needs no drop, and every place that names it is
+## such a read. The splice still binds it, and the unread binding goes with
+## the dead stores. How many parameters it replaced.
+##
+## Cost: the copy's rows and operand slots.
+pub fn substitute_constants(
+    copy: &mut Body,
+    constants: &List[ArgConstant],
+    scalar: impl Fn(u32) -> bool,
+) -> usize:
+    own := params(copy)
+    let mut open: List[bool] = List::filled(copy.local_ty.len(), false)
+    let any = false
+    for c in constants:
+        if usize(c.param) >= own.len():
+            continue
+        l := usize(own[usize(c.param)])
+        if (
+            copy.local_ty[l] == c.ty
+            && copy.local_flags[l] & L_CAPTURED_ASSIGNED == 0
+            && scalar(c.ty)
+        ):
+            open[l] = true
+            any = true
+    if !any:
+        return 0
+    # Every place naming a candidate must be a whole `Read` of it.
+    let mut read_of: List[u32] = List::filled(copy.len(), NONE)
+    for i in 0..copy.len():
+        tag := usize(copy.tags[i])
+        for (w, op, first) in [(copy.a[i], OPS_A[tag], true), (copy.b[i], OPS_B[tag], false)]:
+            if op != OP_PLACE:
+                continue
+            v := view(copy, w)
+            match v.local():
+                .Some(l) =>
+                    if open[usize(l)]:
+                        if copy.tags[i] == READ && first && v.whole():
+                            read_of[i] = l
+                        else:
+                            open[usize(l)] = false
+                .None => pass
+    let mut value: List[u32] = List::filled(copy.local_ty.len(), NONE)
+    let replaced: usize = 0
+    for c in constants:
+        if usize(c.param) >= own.len():
+            continue
+        l := usize(own[usize(c.param)])
+        if open[l] && value[l] == NONE:
+            value[l] = CONST_BIT | word(copy.consts.len())
+            copy.consts.push((copy.local_ty[l], c.bits))
+            replaced += 1
+    if replaced != 0:
+        for i in 0..read_of.len():
+            if read_of[i] != NONE:
+                read_of[i] = value[usize(read_of[i])]
+        replace_uses(copy, &read_of)
+    replaced
+
+# Gives each value use of row `i` the operand `with[i]`, where it has one.
+fn replace_uses(b: &mut Body, with: &List[u32]) -> void:
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut ops)
+        for s in &ops:
+            if !is_value(&s.slot) || is_const(s.value) || with[usize(s.value)] == NONE:
+                continue
+            match s.at:
+                .Data(k) =>
+                    if k == 0: b.a[i] = with[usize(s.value)] else: b.b[i] = with[usize(s.value)]
+                .Extra(at) => b.extra[at] = with[usize(s.value)]
+
+# The place `[$p, *, .f]` a word names through a lent parameter: `field`
+# is `NONE` for the whole referent, and `exact` is false for a deeper
+# place.
+struct Through:
+    local: u32
+    field: u32
+    exact: bool
+
+fn through(b: &Body, w: u32, lent: &List[bool]) -> Through?:
+    v := view(b, w)
+    l := v.local()?
+    if lent.get(usize(l)) != .Some(true) || !starts_deref(b, &v):
+        return .None
+    if v.to - v.from == 1:
+        return .Some(Through { local: l, field: NONE, exact: true })
+    step := b.extra[v.from + 1]
+    if step & PROJ_KIND != PROJ_FIELD:
+        return .Some(Through { local: l, field: NONE, exact: false })
+    .Some(Through { local: l, field: step & PROJ_INDEX, exact: v.to - v.from == 2 })
+
+# When stores through the lent parameters may first write each field.
+struct Written:
+    # The earliest store of each `(parameter, field)`, `NONE` the whole.
+    first: Map[(u32, u32), u32] = {}
+    entry: List[u32]
+    loop_of: List[u32]
+
+impl Written:
+    # Whether a store may write field `f` of the referent of `l` before row
+    # `i` runs: one before it in the preorder, or any when `i` is in a loop.
+    fn before(&self, l: u32, f: u32, i: usize) -> bool:
+        for g in [f, NONE]:
+            match self.first.get(&(l, g)).copied():
+                .Some(s) =>
+                    if self.loop_of[i] != NONE || s <= self.entry[i]:
+                        return true
+                .None => pass
+        false
+
+## Argument promotion on one site's copy, as LLVM's `ArgumentPromotion`
+## passes a local struct's fields as scalars and IPSCCP folds the constant
+## ones: each `Read` of field `f` through a parameter in `lent`, a flag a
+## local (`slot_params`, so every use of it is a read or a store through
+## it), that a fact gives a constant becomes that constant, where no store
+## through the parameter to the whole referent or to that field can run
+## first. So do the field reads of a local that one whole read of the
+## referent binds. How many reads it replaced.
+##
+## Cost: the copy's rows and operand slots, and one topology.
+pub fn substitute_fields(
+    copy: &mut Body,
+    facts: &List[SlotField],
+    lent: &List[bool],
+    scalar: impl Fn(u32) -> bool,
+) -> usize:
+    own := params(copy)
+    # The first fact of each `(parameter, field)`.
+    let mut fact_of: Map[(u32, u32), (u32, u64)] = {}
+    let any = false
+    for x in facts:
+        if usize(x.param) >= own.len():
+            continue
+        l := own[usize(x.param)]
+        any = any || lent.get(usize(l)) == .Some(true)
+        if scalar(x.ty) && !fact_of.contains_key(&(l, x.field)):
+            fact_of[(l, x.field)] = (x.ty, x.bits)
+    if !any:
+        return 0
+    n := copy.len()
+    topo := topology(copy)
+    tree := nest(copy, &topo)
+    let mut written = Written { entry: tree.entry, loop_of: topo.loop_of }
+    for i in 0..n:
+        if copy.tags[i] != STORE:
+            continue
+        match through(copy, copy.a[i], lent):
+            .Some(t) =>
+                key := (t.local, t.field)
+                at := written.entry[i]
+                match written.first.get(&key).copied():
+                    .Some(s) if s <= at => pass
+                    _ => written.first[key] = at
+            .None => pass
+    let mut value: List[u32] = List::filled(n, NONE)
+    let replaced: usize = 0
+    for i in 0..n:
+        if copy.tags[i] != READ:
+            continue
+        match through(copy, copy.a[i], lent):
+            .Some(t) =>
+                if !t.exact || t.field == NONE || written.before(t.local, t.field, i):
+                    continue
+                match fact_of.get(&(t.local, t.field)).copied():
+                    .Some((ty, bits)) if ty == copy.ty[i] =>
+                        value[i] = CONST_BIT | word(copy.consts.len())
+                        copy.consts.push((ty, bits))
+                        replaced += 1
+                    _ => pass
+            .None => pass
+    bound := whole_bindings(copy, lent)
+    for i in 0..n:
+        if copy.tags[i] != READ || value[i] != NONE:
+            continue
+        v := view(copy, copy.a[i])
+        let .Some(s) = v.local() else:
+            continue
+        bind := bound[usize(s)]
+        if bind == NONE || v.to - v.from != 1 || copy.extra[v.from] & PROJ_KIND != PROJ_FIELD:
+            continue
+        field := copy.extra[v.from] & PROJ_INDEX
+        whole := usize(copy.b[usize(bind)])
+        let .Some(t) = through(copy, copy.a[whole], lent) else:
+            continue
+        if written.entry[i] <= written.entry[usize(bind)] || written.before(t.local, field, whole):
+            continue
+        match fact_of.get(&(t.local, field)).copied():
+            .Some((ty, bits)) if ty == copy.ty[i] =>
+                value[i] = CONST_BIT | word(copy.consts.len())
+                copy.consts.push((ty, bits))
+                replaced += 1
+            _ => pass
+    if replaced != 0:
+        replace_uses(copy, &value)
+    replaced
+
+# The one `Store` of each local bound to a whole read of a lent referent
+# (`let s = *p`), which the copy stores nowhere else, lends nowhere and
+# captures nowhere: its field reads after the binding read the referent's
+# fields as of the whole read. `NONE` for any other local.
+fn whole_bindings(copy: &Body, lent: &List[bool]) -> List[u32]:
+    let mut bound: List[u32] = List::filled(copy.local_ty.len(), NONE)
+    let mut uses: List[u32] = List::filled(copy.local_ty.len(), 0)
+    for i in 0..copy.len():
+        tag := copy.tags[i]
+        for (w, op) in [(copy.a[i], OPS_A[usize(tag)]), (copy.b[i], OPS_B[usize(tag)])]:
+            if op != OP_PLACE:
+                continue
+            match view(copy, w).local():
+                .Some(l) =>
+                    if tag == STORE:
+                        uses[usize(l)] += 1
+                    else if (
+                        tag != READ
+                        && tag != LOAN_BEGIN
+                        && tag != LOAN_END
+                        && tag != LOAN_CLOSE
+                        && tag != OWN_LOANS
+                    ):
+                        uses[usize(l)] += 2
+                .None => pass
+        if tag != STORE || copy.a[i] & BARE_LOCAL == 0 || is_const(copy.b[i]):
+            continue
+        r := usize(copy.b[i])
+        if copy.tags[r] != READ:
+            continue
+        match through(copy, copy.a[r], lent):
+            .Some(t) =>
+                if t.exact && t.field == NONE:
+                    bound[usize(copy.a[i] & ~BARE_LOCAL)] = word(i)
+            .None => pass
+    for l in &copy.cap_local:
+        uses[usize(*l)] = 2
+    for l in 0..bound.len():
+        if uses[l] != 1:
+            bound[l] = NONE
+    bound
+
+let N: u32 = 1
+let INT: u32 = u32(I32)
+let REFERENCE: u32 = 1_000_000
+
+# `fn f(p: &mut S, k: i32)`: `[store [*p .1] = 9;] f7([*p .1], k); let s =
+# *p; f7([s .1], k)`.
+fn reader(stores: bool) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    p := t.local(REFERENCE, 0, L_PARAM, N)
+    k := t.local(INT, 1, L_PARAM, N)
+    s := t.local(REFERENCE + 1, 2, 0, N)
+    field := t.place(&Place { root: .Local(p), proj: [.Deref, .Field(1)] })
+    whole := t.place(&Place { root: .Local(p), proj: [.Deref] })
+    if stores:
+        nine := t.const_value(INT, 9)
+        _ := t.emit(STORE, field, nine, VOID, N)
+    first := t.emit(READ, field, READ_COPY, INT, N)
+    again := t.get(k, READ_COPY, INT, N)
+    _ := t.call(&.Item(7, 0), &[first, again], &.None, VOID, N)
+    all := t.emit(READ, whole, READ_COPY, REFERENCE + 1, N)
+    t.set(s, all, N)
+    of_copy := t.emit(READ, t.place(&Place { root: .Local(s), proj: [.Field(1)] }), 1, INT, N)
+    _ := t.call(&.Item(7, 0), &[of_copy, again], &.None, VOID, N)
+    root := t.close_block(block, NONE, VOID, N)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
+# The constants argument `k` of each call takes.
+fn passed(b: &Body, k: usize) -> List[u64?]:
+    let mut out: List[u64?] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL:
+            out.push(
+                match b.const_of(b.call_args(i)[k]):
+                    .Some((_, bits)) => .Some(bits)
+                    .None => .None
+            )
+    out
+
+fn plain(t: u32) -> bool:
+    t == INT
+
+tests:
+    it("gives each read of a constant parameter the constant"):
+        let mut b = reader(false)
+        facts := [ArgConstant { param: 1, ty: INT, bits: 5 }]
+        assert_equal(substitute_constants(&mut b, &facts, plain), 1)
+        assert_equal(passed(&b, 1), [.Some(5), .Some(5)])
+        # A parameter the copy stores into keeps its reads.
+        let mut t = reader(false)
+        t.tags[1] = REF
+        assert_equal(substitute_constants(&mut t, &facts, plain), 0)
+
+    it("gives a lent slot's constant field to the reads before a store"):
+        facts := [SlotField { param: 0, field: 1, ty: INT, bits: 4 }]
+        let mut b = reader(false)
+        assert_equal(substitute_fields(&mut b, &facts, &[true, false, false], plain), 2)
+        assert_equal(passed(&b, 0), [.Some(4), .Some(4)])
+        let mut w = reader(true)
+        assert_equal(substitute_fields(&mut w, &facts, &[true, false, false], plain), 0)
+        let mut kept = reader(false)
+        assert_equal(substitute_fields(&mut kept, &facts, &[false, false, false], plain), 0)
