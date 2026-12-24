@@ -996,6 +996,12 @@ impl Drop for NodeSession {
 pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     wasmtime::native_key(epochs)
 }
+/// The runner of the ported stages `stages`, each its release image's path.
+pub(crate) fn stage_runner(
+    stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
+) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
+    wasmtime::stage_runner(stages)
+}
 /// A plain run's release image: no epoch checks.
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
     wasmtime::precompile(wasm)

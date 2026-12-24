@@ -47,7 +47,7 @@ use hd_project::{
 use hd_resolve::iface::IfaceIndex;
 use hd_resolve::{Item, ItemData, Items, Lookup, ModOut, Names, Src, UnitIface};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
-use hd_syntax::{Parse, parse_lexed};
+use hd_syntax::Parse;
 use hd_tir::Body;
 use hd_types::solver::{
     Declarations, GlobalMemo, ImplRef, ImplUniverseId, ImplView, Impls, MemberStep, OWN_TABLE,
@@ -80,6 +80,7 @@ mod reach;
 mod remote;
 mod report;
 mod rows;
+pub mod selfhost;
 mod skims;
 mod stamps;
 mod stdlib;
@@ -212,7 +213,10 @@ fn toolchain(options: &str) -> Hash128 {
     if let Some(compiler) = testing::compiler() {
         return toolchain_key(&compiler, TARGET, options);
     }
-    toolchain_key(COMPILER, TARGET, options)
+    match selfhost::identity() {
+        Some(stages) => toolchain_key(&format!("{COMPILER} {stages}"), TARGET, options),
+        None => toolchain_key(COMPILER, TARGET, options),
+    }
 }
 const ROLE: &str = "lib";
 const LAYOUT: u16 = hd_cache::LAYOUT_VERSION;
@@ -5070,11 +5074,29 @@ impl Run<'_> {
             // The skim's tokens when it lexed this text (#2625): held from
             // the skim to here, then owned by the parse.
             let text = &self.texts[m];
-            let lexed = self
+            let syntax = self
                 .files
                 .take_lexed(m, text)
-                .unwrap_or_else(|| hd_syntax::lex(text.as_bytes()));
-            let mut p = parse_lexed(text.as_bytes(), lexed);
+                .unwrap_or_else(|| selfhost::syntax(text, &self.table.sources[m].1));
+            let syntax = match syntax {
+                Ok(syntax) => syntax,
+                Err(stop) => {
+                    // A ported stage's bug: reported once, here, at the
+                    // file; the file reads as holding nothing.
+                    let stop = stop.at(Span {
+                        file: FileId::from_raw(u32_of(m)),
+                        lo: 0,
+                        hi: 0,
+                    });
+                    self.report_lock().not_implemented(Stage::Parse, &stop.what);
+                    self.stop(Stage::Parse, &stop);
+                    lock(&self.counters)
+                        .parsed
+                        .push(self.table.modules[m].path.clone());
+                    return Parse::stopped();
+                }
+            };
+            let mut p = syntax.into_parse(text.as_bytes());
             p.tokens.intern_symbols(&self.texts[m], &self.syms);
             // A query reads the queried module as written, a line half
             // typed included: an item whose parse errors left its tree
