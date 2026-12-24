@@ -1570,6 +1570,36 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
     Ok(())
 }
 
+/// A thread's block (`std.rt.thread`, which writes the same offsets), in
+/// address words of `w` bytes, the target's (`types.usize.targets`), as a
+/// C struct of pointers is laid out under LLVM's `DataLayout`: the top and
+/// the limit of its frame region, `run`'s closure object and `exit`'s, the
+/// 32-bit state word, the work's closure object and a free word, the
+/// 32-bit hand-off word, the collector's candidates, then, 16-aligned, the
+/// work's value. On Wasm32 these are the offsets 0 to 48 of a 4-byte word.
+pub(crate) struct ThreadBlock {
+    pub limit: u64,
+    pub run: u64,
+    pub exit: u64,
+    pub state: u64,
+    pub work: u64,
+}
+
+impl ThreadBlock {
+    pub const TOP: u64 = 0;
+
+    pub fn of(m: &Module) -> Self {
+        let w = u64::from(m.ptr().bytes());
+        ThreadBlock {
+            limit: w,
+            run: 2 * w,
+            exit: 3 * w,
+            state: 4 * w,
+            work: 5 * w,
+        }
+    }
+}
+
 /// [`Helper::ThreadStart`]: `hd.thread(block, stopped)`, which the host
 /// calls in a new thread's instance with `stopped` 0. The thread's frames
 /// take the region whose top and limit are the block's first two words;
@@ -1585,15 +1615,20 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
 /// When the instance stopped instead (a panic or a trap), the host calls
 /// it again with `stopped` 2, which only sets the state's ended and
 /// stopped bits and wakes its waiters; the stopped thread keeps its owner
-/// (`module.rt.thread.wait`). Cost: O(1) besides `run`.
+/// (`module.rt.thread.wait`). The block is laid out in address words
+/// ([`ThreadBlock`]). Cost: O(1) besides `run`.
 fn thread_start(m: &Module) -> Func {
-    let mut f = m.func("rt:thread_start", vec![Val::I32, Val::I32], vec![]);
+    let b = ThreadBlock::of(m);
+    let mut f = m.func("rt:thread_start", vec![m.ptr(), Val::I32], vec![]);
     f.get(1);
     f.op(Instruction::I32Eqz);
     f.op(Instruction::If(BlockType::Empty));
-    for (offset, g) in [(0, Global::Stack), (4, Global::StackLimit)] {
+    for (offset, g) in [
+        (ThreadBlock::TOP, Global::Stack),
+        (b.limit, Global::StackLimit),
+    ] {
         f.get(0);
-        f.op(Instruction::I32Load(mem(HEAP, offset, 2)));
+        f.addr_load(offset);
         f.global_set(g);
     }
     // The runtime's inits, each a forbidden context as in `hd.init`.
@@ -1612,33 +1647,35 @@ fn thread_start(m: &Module) -> Func {
     // A function value's call: its closure object, the block, the context
     // of its empty row, then the code at the object's offset 0
     // (`emit/closure.rs`): `run`'s, then `exit`'s.
+    // The closure object and the block are addresses, and so is the
+    // empty context; the code is a 32-bit table index on every target.
     let call = |f: &mut Func, at: u64| {
         f.get(0);
-        f.op(Instruction::I32Load(mem(HEAP, at, 2)));
+        f.addr_load(at);
         f.get(0);
-        f.i32(0);
+        f.addr_const(0);
         f.get(0);
-        f.op(Instruction::I32Load(mem(HEAP, at, 2)));
+        f.addr_load(at);
         f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-        f.call_indirect(vec![Val::I32, Val::I32, Val::I32], vec![]);
+        f.call_indirect(vec![m.ptr(); 3], vec![]);
     };
-    call(&mut f, 8);
+    call(&mut f, b.run);
     free_tables(&mut f, m);
     // A checked thread's quarantine goes back to its heap while the thread
     // still owns it; its end frees through the plain allocator (§23.24).
     if let Some(c) = m.runtime.checked {
         f.call(Sym::Inst(c.drain_quarantine));
     }
-    call(&mut f, 12);
+    call(&mut f, b.exit);
     f.op(Instruction::Else);
     // A thread that stopped never ended, so its two low bits are clear.
     f.get(0);
     f.i32(3);
-    f.op(Instruction::I32AtomicRmwAdd(mem(HEAP, 16, 2)));
+    f.op(Instruction::I32AtomicRmwAdd(mem(HEAP, b.state, 2)));
     f.op(Instruction::Drop);
     f.get(0);
     f.i32(-1);
-    f.op(Instruction::MemoryAtomicNotify(mem(HEAP, 16, 2)));
+    f.op(Instruction::MemoryAtomicNotify(mem(HEAP, b.state, 2)));
     f.op(Instruction::Drop);
     f.op(Instruction::End);
     f
@@ -2329,9 +2366,10 @@ pub fn release_providers(f: &mut Func, owned: &[u32]) {
 /// in a program that runs steps, so that [`step_foreign`] tells them from
 /// a `$.with` provider by identity, data and vtable, as Koka's handler
 /// markers tell the handler that serves an operation. Its address is
-/// [`Global::StepRoots`]. Static: a count, then one 16-byte row per
-/// provider, its key id, data and vtable. The rows keep no count: the
-/// root holds its providers while any step it starts runs.
+/// [`Global::StepRoots`]. Static: a 32-bit count, then from [`ROOT_ROWS`]
+/// one row per provider ([`root_row`]), its key id, data and vtable. The
+/// rows keep no count: the root holds its providers while any step it
+/// starts runs.
 pub struct Roots {
     table: DataAddr,
     row: u32,
@@ -2339,8 +2377,12 @@ pub struct Roots {
     vtable: u32,
 }
 
-/// A row of [`Roots`]: the key id, then the provider's data and vtable.
-const ROOT_ROW: u32 = 16;
+/// A row of [`Roots`]: the key id, then the provider's data and vtable,
+/// two address words of `target` (a context entry's layout,
+/// [`ctx_entry`]): 16 bytes on Wasm32, 24 on Wasm64.
+const fn root_row(target: hd_base::WasmTarget) -> u32 {
+    ctx_entry(target)
+}
 /// The rows' start in [`Roots`], after the count.
 const ROOT_ROWS: u64 = 8;
 
@@ -2350,7 +2392,7 @@ impl Roots {
     pub fn begin(f: &mut Func, m: &mut Module, n: usize) -> Option<Roots> {
         m.step_keys.as_ref()?;
         let n = hd_tir::ir::u32_of(n);
-        let table = m.static_slot(8 + ROOT_ROW * n, 8);
+        let table = m.static_slot(8 + root_row(m.target()) * n, 8);
         f.static_addr(table);
         f.global_set(Global::StepRoots);
         f.static_addr(table);
@@ -2381,18 +2423,19 @@ impl Roots {
     }
 
     fn row(&mut self, f: &mut Func, key: i64, path: &[u32]) {
-        let at = ROOT_ROWS + u64::from(ROOT_ROW * self.row);
+        let word = u64::from(f.ptr().bytes());
+        let at = ROOT_ROWS + u64::from(root_row(f.target) * self.row);
         self.row += 1;
         f.static_addr(self.table);
         f.op(Instruction::I64Const(key));
         f.op(Instruction::I64Store(mem(HEAP, at, 3)));
         f.static_addr(self.table);
         f.get(self.data);
-        f.op(Instruction::I32Store(mem(HEAP, at + 8, 2)));
+        f.addr_store(at + 8);
         f.static_addr(self.table);
         f.get(self.vtable);
         widen(f, path);
-        f.op(Instruction::I32Store(mem(HEAP, at + 12, 2)));
+        f.addr_store(at + 8 + word);
     }
 }
 
@@ -2400,58 +2443,67 @@ impl Roots {
 /// whose key the running root's table ([`Roots`]) holds with the same
 /// data and vtable is the root's own provider. Any other entry that
 /// `ctx_find` reaches, the first of its key, ends the walk with its key's
-/// name ([`Module::step_keys`]). Cost: one pass over the context, each
-/// entry compared with the root's rows; a shadowed foreign entry costs a
-/// `ctx_find` more. Only a step that is about to start runs it.
+/// name ([`Module::step_keys`]). Every address, the context's and the
+/// table's, is the address class; the result is a string, two address
+/// words. Cost: one pass over the context, each entry compared with the
+/// root's rows; a shadowed foreign entry costs a `ctx_find` more. Only a
+/// step that is about to start runs it.
 fn step_foreign(m: &mut Module) -> Func {
-    let mut f = m.func("rt:step_foreign", vec![Val::I32], vec![Val::I32, Val::I32]);
-    let [at, end, root, rend, d, v] = f.locals([Val::I32; 6]);
+    let p = m.ptr();
+    let target = m.target();
+    let (entry, row) = (ctx_entry(target), root_row(target));
+    let word = u64::from(p.bytes());
+    let mut f = m.func("rt:step_foreign", vec![p], vec![p, p]);
+    let [at, end, root, rend, d, v] = f.locals([p; 6]);
     let id = f.local(Val::I64);
     let names = m.step_keys.clone().unwrap_or_default();
     f.op(Instruction::Block(BlockType::Empty));
     f.get(0);
-    f.op(Instruction::I32Eqz);
+    f.addr(Instruction::I32Eqz);
     f.op(Instruction::BrIf(0));
     f.get(0);
     f.set(at);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, u64::from(LIST_LEN), 2)));
-    f.u32(ctx_entry(m.target()));
-    f.op(Instruction::I32Mul);
+    f.widen_addr();
+    f.addr_const(u64::from(entry));
+    f.addr(Instruction::I32Mul);
     f.get(0);
-    f.op(Instruction::I32Add);
+    f.addr(Instruction::I32Add);
     f.set(end);
     f.op(Instruction::Loop(BlockType::Empty));
     f.get(at);
     f.get(end);
-    f.op(Instruction::I32GeU);
+    f.addr(Instruction::I32GeU);
     f.op(Instruction::BrIf(1));
     f.get(at);
     f.op(Instruction::I64Load(mem(HEAP, u64::from(LIST_ELEMS), 3)));
     f.set(id);
     f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, CTX_DATA, 2)));
+    f.addr_load(CTX_DATA);
     f.set(d);
     f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, ctx_vtable(m.target()), 2)));
+    f.addr_load(ctx_vtable(target));
     f.set(v);
     // The root's row of this key: `rend` stops at it, or past the last.
     f.global_get(Global::StepRoots);
     f.set(root);
     f.get(root);
+    f.addr_nonzero();
     f.op(Instruction::If(BlockType::Empty));
     f.get(root);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.u32(ROOT_ROW);
-    f.op(Instruction::I32Mul);
+    f.widen_addr();
+    f.addr_const(u64::from(row));
+    f.addr(Instruction::I32Mul);
     f.get(root);
-    f.op(Instruction::I32Add);
+    f.addr(Instruction::I32Add);
     f.set(rend);
     f.op(Instruction::Block(BlockType::Empty));
     f.op(Instruction::Loop(BlockType::Empty));
     f.get(root);
     f.get(rend);
-    f.op(Instruction::I32GeU);
+    f.addr(Instruction::I32GeU);
     f.op(Instruction::BrIf(1));
     f.get(root);
     f.op(Instruction::I64Load(mem(HEAP, ROOT_ROWS, 3)));
@@ -2459,8 +2511,7 @@ fn step_foreign(m: &mut Module) -> Func {
     f.op(Instruction::I64Eq);
     f.op(Instruction::BrIf(1));
     f.get(root);
-    f.u32(ROOT_ROW);
-    f.op(Instruction::I32Add);
+    f.addr_add(row);
     f.set(root);
     f.op(Instruction::Br(0));
     f.op(Instruction::End);
@@ -2470,21 +2521,20 @@ fn step_foreign(m: &mut Module) -> Func {
     // stays 0.
     f.get(root);
     f.get(rend);
-    f.op(Instruction::I32LtU);
+    f.addr(Instruction::I32LtU);
     f.op(Instruction::If(BlockType::Empty));
     f.get(root);
-    f.op(Instruction::I32Load(mem(HEAP, ROOT_ROWS + 8, 2)));
+    f.addr_load(ROOT_ROWS + 8);
     f.get(d);
-    f.op(Instruction::I32Eq);
+    f.addr(Instruction::I32Eq);
     f.get(root);
-    f.op(Instruction::I32Load(mem(HEAP, ROOT_ROWS + 12, 2)));
+    f.addr_load(ROOT_ROWS + 8 + word);
     f.get(v);
-    f.op(Instruction::I32Eq);
+    f.addr(Instruction::I32Eq);
     f.op(Instruction::I32And);
     f.op(Instruction::If(BlockType::Empty));
     f.get(at);
-    f.u32(ctx_entry(m.target()));
-    f.op(Instruction::I32Add);
+    f.addr_add(entry);
     f.set(at);
     f.op(Instruction::Br(2));
     f.op(Instruction::End);
@@ -2494,7 +2544,7 @@ fn step_foreign(m: &mut Module) -> Func {
     f.get(id);
     f.helper(Helper::CtxFind);
     f.get(at);
-    f.op(Instruction::I32Eq);
+    f.addr(Instruction::I32Eq);
     f.op(Instruction::If(BlockType::Empty));
     for (key, name) in &names {
         f.get(id);
@@ -2509,22 +2559,22 @@ fn step_foreign(m: &mut Module) -> Func {
     f.op(Instruction::Return);
     f.op(Instruction::End);
     f.get(at);
-    f.u32(ctx_entry(m.target()));
-    f.op(Instruction::I32Add);
+    f.addr_add(entry);
     f.set(at);
     f.op(Instruction::Br(0));
     f.op(Instruction::End);
     f.op(Instruction::End);
     f.static_addr(DataAddr::absolute(crate::module::EMPTY));
-    f.i32(0);
+    f.addr_const(0);
     f
 }
 
-/// Pushes the string `text`, a view of static data.
+/// Pushes the string `text`, a view of static data: its address and its
+/// length, two address words.
 fn push_text(f: &mut Func, m: &mut Module, text: &str) {
     let at = m.static_bytes(text.as_bytes(), 1);
     f.static_addr(at);
-    f.u32(hd_tir::ir::u32_of(text.len()));
+    f.addr_len(text.len());
 }
 
 /// Every requirement key a context of this program can hold, with its
@@ -3593,7 +3643,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f
         }
         Helper::RetainAny => {
-            let mut f = m.func("rt:retain_any", vec![Val::I32], vec![]);
+            let mut f = m.func("rt:retain_any", vec![m.ptr()], vec![]);
             {
                 let r = m.runtime;
                 f.get(0);

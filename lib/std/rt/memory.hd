@@ -8,7 +8,7 @@ use std.core.{Clone, Copy}
 use std.rt.Drop
 use std.rt.alloc.{alloc, free_sized}
 use std.rt.cycle.hold_room
-use std.rt.hint.allocator
+use std.rt.hint.{allocator, inline}
 
 # The address is used only while the original place remains alive. Std uses
 # it for static member IDs and borrowed, stack-resident scalar scratch.
@@ -65,6 +65,42 @@ pub fn store_u32(address: usize, value: u32) -> void:
 ## Writes the 8 bytes of `value` from `address`, least significant first.
 pub fn store_u64(address: usize, value: u64) -> void:
     panic("intrinsic")
+
+## The bytes of an address word, a `usize`'s: 4 on Wasm32, 8 on Wasm64 (types.usize.targets). The runtime's records lay out their addresses in these words, as a C struct of pointers follows its target's data layout.
+@inline(.Always)
+pub fn word() -> usize:
+    size_of::[usize]()
+
+## The address word from `address`, a `usize`.
+@inline(.Always)
+pub fn load_usize(address: usize) -> usize:
+    Ptr::[usize] { address: address }.read()
+
+## Writes the address word `value` from `address`.
+@inline(.Always)
+pub fn store_usize(address: usize, value: usize) -> void:
+    Ptr::[usize] { address: address }.write(value)
+
+## The address word from `address`, read as one atomic step; `address` is a multiple of `word()`.
+@inline(.Always)
+pub fn atomic_load_usize(address: usize) -> usize:
+    if word() == 8: usize(atomic_load_u64(address)) else: usize(atomic_load_u32(address))
+
+## Writes the address word `value` from `address` as one atomic step, and returns what it held before.
+@inline(.Always)
+pub fn atomic_swap_usize(address: usize, value: usize) -> usize:
+    if word() == 8:
+        usize(atomic_swap_u64(address, u64(value)))
+    else:
+        usize(atomic_swap_u32(address, u32(value)))
+
+## Writes `new` to the address word from `address` when it holds `expected`, as one atomic step, and returns what it held before.
+@inline(.Always)
+pub fn atomic_compare_exchange_usize(address: usize, expected: usize, new: usize) -> usize:
+    if word() == 8:
+        usize(atomic_compare_exchange_u64(address, u64(expected), u64(new)))
+    else:
+        usize(atomic_compare_exchange_u32(address, u32(expected), u32(new)))
 
 @intrinsic("mem_copy")
 ## Copies the `count` bytes from `from` to `to`, as though through a separate buffer, so the two ranges may overlap.

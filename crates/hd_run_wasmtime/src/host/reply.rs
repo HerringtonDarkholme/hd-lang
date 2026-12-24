@@ -224,6 +224,9 @@ pub(crate) fn usize_arg(params: &[Val], i: usize) -> wasmtime::Result<usize> {
     match params.get(i) {
         Some(Val::I32(v)) => usize::try_from(v.cast_unsigned())
             .map_err(|_| Stop::Contract(format!("argument {i} does not fit a usize")).into()),
+        // A Wasm64 address (`types.usize.targets`).
+        Some(Val::I64(v)) => usize::try_from(v.cast_unsigned())
+            .map_err(|_| Stop::Contract(format!("argument {i} does not fit a usize")).into()),
         _ => Err(Stop::Contract(format!("argument {i} is not a usize")).into()),
     }
 }

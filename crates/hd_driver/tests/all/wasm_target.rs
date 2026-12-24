@@ -203,6 +203,13 @@ fn the_wasm64_fixtures_test_programs_validate() {
         "std/simd/masks/simd-mask-first-n-counts-from-lane-0.hd",
         "std/simd/lanes/simd-with-lane-past-the-count-panics.hd",
         "std/encoding/base64/encoding-base64-vectors.hd",
+        // A thread's shared memory64 heap, its block's address words, its
+        // start, its spawn and the watch of its end; a step's root table
+        // and its foreign-provider walk; an async mutex's waiter nodes.
+        "std/thread/coverage/spawn-runs-a-send-closure-and-returns-a-typed-handle.hd",
+        "std/thread/coverage/cancelling-background-does-not-wait-for-a-blocked-thread.hd",
+        "std/durable/steps/a-step-returns-its-bodys-value.hd",
+        "std/sync/async-mutex/a-cancelled-waiter-leaves-the-line.hd",
     ];
     paths.extend(extra.split(',').filter(|p| !p.is_empty()));
     for path in paths {
