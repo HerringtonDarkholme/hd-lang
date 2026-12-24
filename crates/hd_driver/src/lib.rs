@@ -5152,7 +5152,7 @@ impl Run<'_> {
             let syntax = self
                 .files
                 .take_lexed(m, text)
-                .unwrap_or_else(|| selfhost::syntax(text, &self.table.sources[m].1));
+                .unwrap_or_else(|| self.files.stages.syntax(text, &self.table.sources[m].1));
             let syntax = match syntax {
                 Ok(syntax) => syntax,
                 Err(stop) => {
@@ -5967,14 +5967,21 @@ impl Run<'_> {
             }
             return;
         }
-        let names = self.names();
-        let mods: Vec<hd_resolve::ModIn<'_>> =
-            unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
         let mut unbuilt = false;
-        let entry = selfhost::resolve(&unit.path, &mut |request| {
-            let answer = self.unit_answer(fi, &mods, request);
-            unbuilt |= request.starts_with("deep ") && answer == b"-";
-            answer
+        let entry = self.files.stages.resolve(
+            &unit.path,
+            || self.unit_job(fi, unit_stage::UnitGoal::Entry),
+            &mut |request| {
+                let answer = self.unit_answer(request);
+                unbuilt |= request.starts_with("deep ") && answer == b"-";
+                answer
+            },
+        );
+        let entry = entry.and_then(|columns| {
+            let bug = |why: String| selfhost::resolve_bug(&unit.path, &why);
+            columns
+                .map(|c| selfhost::UnitEntry::of(c).map_err(bug))
+                .transpose()
         });
         match entry {
             Ok(None) => {}
@@ -6000,6 +6007,9 @@ impl Run<'_> {
                 return;
             }
         }
+        let names = self.names();
+        let mods: Vec<hd_resolve::ModIn<'_>> =
+            unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
         let world = hd_resolve::Recorded::new(self);
         let cx = hd_resolve::Cx {
             names,
@@ -6196,11 +6206,47 @@ impl Run<'_> {
         }
     }
 
-    /// The answer to the resolve stage's `request` about unit `fi`, whose
-    /// modules are `mods`: a line of words, as `crates/hd_resolve/DESIGN.md`
-    /// §4.13 lists them. A question names a module or a unit by its path,
-    /// and `-` answers for none.
-    fn unit_answer(&self, fi: usize, mods: &[hd_resolve::ModIn<'_>], request: &str) -> Vec<u8> {
+    /// The front stage's job for unit `fi`, for `goal`
+    /// (`crates/hd_resolve/DESIGN.md` §4.13): its modules, each by the
+    /// key of its text. No module is parsed for it.
+    fn unit_job(&self, fi: usize, goal: unit_stage::UnitGoal) -> Vec<u8> {
+        let unit = &self.table.units[fi];
+        let mods: Vec<_> = unit
+            .modules
+            .iter()
+            .map(|&m| {
+                let roots = self.table.use_roots(m);
+                let session = self.session_scope(m.idx());
+                (
+                    m,
+                    roots,
+                    session,
+                    unit_stage::file_key(&self.texts[m.idx()]),
+                )
+            })
+            .collect();
+        let lines = mods
+            .iter()
+            .map(|(m, roots, session, key)| unit_stage::ModLines {
+                path: &self.table.modules[m.idx()].path,
+                tests: false,
+                roots,
+                session: session.as_deref(),
+                source: unit_stage::Source::Key {
+                    key,
+                    asked: self.queried(m.idx()),
+                },
+            });
+        let mut job = format!("goal {}\n", goal.word()).into_bytes();
+        job.extend(unit_stage::bundle(&self.names(), &unit.path, lines));
+        job.extend_from_slice(b"end\n");
+        job
+    }
+
+    /// The answer to a request the front stage makes while it resolves
+    /// a unit (`crates/hd_resolve/DESIGN.md` §4.13): what the Rust stage
+    /// reads through [`hd_resolve::World`].
+    fn unit_answer(&self, request: &str) -> Vec<u8> {
         use hd_resolve::World as _;
         let (question, key) = request.split_once(' ').unwrap_or((request, ""));
         let path = |u: u32| self.table.units[u as usize].path.clone();
@@ -6208,11 +6254,13 @@ impl Run<'_> {
         let none = || "-".to_owned();
         let unit = || self.table.unit_at(key);
         let answer = match question {
-            "bundle" => {
-                let mut bundle =
-                    unit_stage::bundle(&self.names(), &self.table.units[fi].path, mods);
-                bundle.extend_from_slice(b"end\n");
-                return bundle;
+            // The bundle named the module's file by its key, so the text
+            // is not hashed again to find it.
+            "source" => {
+                return self
+                    .table
+                    .module(key)
+                    .map_or_default(|m| selfhost::source(&self.texts[m.idx()]));
             }
             "interface" => {
                 return unit()
@@ -6240,6 +6288,37 @@ impl Run<'_> {
             _ => String::new(),
         };
         answer.into_bytes()
+    }
+
+    /// What the uses of unit `fi` report when they name nothing
+    /// (`hd_resolve::use_diags`), for an interface this run reused: from
+    /// the ported resolve stage, when it runs.
+    fn unit_use_diags(&self, fi: usize) -> Result<DiagBuf, NotImplemented> {
+        let unit = &self.table.units[fi];
+        let mut found = DiagBuf::default();
+        let ported = self.files.stages.resolve(
+            &unit.path,
+            || self.unit_job(fi, unit_stage::UnitGoal::Uses),
+            &mut |request| self.unit_answer(request),
+        )?;
+        if let Some([.., uses]) = ported {
+            let uses = uses
+                .and_then(|bytes| decode_iface_diags(&bytes))
+                .ok_or_else(|| {
+                    selfhost::resolve_bug(&unit.path, "its use diagnostics do not read")
+                })?;
+            self.place_iface_diags(fi, &uses, &mut found);
+            return Ok(found);
+        }
+        let mods: Vec<hd_resolve::ModIn<'_>> =
+            unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
+        let cx = hd_resolve::Cx {
+            names: self.names(),
+            unit: unit.id.raw(),
+            world: self,
+        };
+        hd_resolve::use_diags(&cx, &mods, &mut found);
+        Ok(found)
     }
 
     /// Sets unit `fi`'s interface from the entry a ported resolve stage
@@ -7398,18 +7477,13 @@ impl Run<'_> {
         // The uses' diagnostics (#248), reported whatever stage B finds:
         // the interface build's when it ran this run, else built here.
         let found = lock(&self.use_found[fi]).take();
-        let found_uses = found.unwrap_or_else(|| {
-            let mods: Vec<hd_resolve::ModIn<'_>> =
-                unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
-            let cx = hd_resolve::Cx {
-                names,
-                unit: fid.raw(),
-                world: self,
-            };
-            let mut found_uses = DiagBuf::default();
-            hd_resolve::use_diags(&cx, &mods, &mut found_uses);
-            found_uses
-        });
+        let found_uses = match found.map_or_else(|| self.unit_use_diags(fi), Ok) {
+            Ok(found) => found,
+            Err(e) => {
+                self.stage::<()>(Stage::HeaderCheck, Err(e));
+                return;
+            }
+        };
         let uses = encode_iface_diags(&self.anchored_diags(fi, &found_uses));
         lock(&self.diags).append(&found_uses);
         let lookup = Lookup::new(
@@ -8836,11 +8910,12 @@ impl Run<'_> {
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
-            let mods: Vec<hd_resolve::ModIn<'_>> =
-                unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
-            selfhost::check(&unit.path, mods.len(), &mut |request| {
-                self.unit_answer(fi, &mods, request)
-            })
+            selfhost::check(
+                &unit.path,
+                unit.modules.len(),
+                || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
+                &mut |request| self.unit_answer(request),
+            )
         });
         match given {
             Ok(None) => Ok(None),

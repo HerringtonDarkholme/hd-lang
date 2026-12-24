@@ -295,8 +295,8 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 /// and linked once for the process.
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
-    resolve: Option<stage::unit::UnitStage>,
-    check: Option<stage::unit::UnitStage>,
+    front: Option<stage::front::FrontStage>,
+    check: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -310,31 +310,28 @@ impl hd_driver::selfhost::StageRunner for Stages {
         loaded.syntax(source)
     }
 
-    fn resolve(
-        &self,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
-    ) -> Result<Option<hd_driver::selfhost::UnitEntry>, String> {
-        let Some(loaded) = &self.resolve else {
-            return Err("the `resolve` stage is not loaded".to_owned());
+    fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.front else {
+            return Err("the front stage is not loaded".to_owned());
         };
-        loaded.resolve(serve)
+        Ok(Box::new(loaded.start()?))
     }
 
-    fn check(&self, serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Result<Vec<u8>, String> {
+    fn check(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
         let Some(loaded) = &self.check else {
-            return Err("the `check` stage is not loaded".to_owned());
+            return Err("the check stage is not loaded".to_owned());
         };
-        loaded.check(serve)
+        Ok(Box::new(loaded.start()?))
     }
 }
 
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
-    stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
+    stages: &[(crate::selfhost::Program, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let mut loaded = Stages {
         syntax: None,
-        resolve: None,
+        front: None,
         check: None,
     };
     for (stage, path) in stages {
@@ -344,14 +341,14 @@ pub(crate) fn stage_runner(
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
         match stage {
-            hd_driver::selfhost::Ported::Syntax => {
+            crate::selfhost::Program::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
             }
-            hd_driver::selfhost::Ported::Resolve => {
-                loaded.resolve = Some(stage::unit::UnitStage::new("resolve", image)?);
+            crate::selfhost::Program::Front => {
+                loaded.front = Some(stage::front::FrontStage::new("front", image)?);
             }
-            hd_driver::selfhost::Ported::Check => {
-                loaded.check = Some(stage::unit::UnitStage::new("check", image)?);
+            crate::selfhost::Program::Check => {
+                loaded.check = Some(stage::front::FrontStage::new("check", image)?);
             }
         }
     }

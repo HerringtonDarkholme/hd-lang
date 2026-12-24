@@ -1,0 +1,89 @@
+# The front stage: the parser and the resolver in one program, which `hd`
+# runs in place of `hd_resolve::build_unit`, and of the lexer and parser
+# too, when `HD_SELFHOST` names `resolve`, and `syntax` with it (#3389).
+#
+# One instance lives for a run of the driver. It asks for its next job and
+# does it, until there is none:
+#
+# - `syntax KEY`: the file KEY's columns, which the Rust stages read.
+# - a unit, as `pkg.resolve.world` reads one: its interface entry, one
+#   column per section as the driver's store keeps one, or what its uses
+#   report.
+#
+# What a job makes stays for the jobs after it, on this heap and in these
+# types: a file's parse, which its unit's resolution reads, and a unit's
+# interface, which its dependents' do. So nothing hd made comes back to
+# it. A file whose parse a job needs first, as one whose syntax the
+# compiler had cached, is parsed then. All of it is freed with the
+# instance, when the run ends. Its requests and columns are in
+# `crates/hd_resolve/DESIGN.md` §4.13.
+#
+# Cost: one parse per file, one resolution per unit, one question per
+# module or unit a unit asks about, and one read of the tables of each
+# cached interface it opens; an item of one is decoded when it is asked
+# for. Memory: the trees and texts of the run's files and the items of its
+# units.
+use pkg.driver.{Driver, new_driver}
+use pkg.host.Compiler
+use pkg.resolve.anchor.encode_diags
+use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
+use pkg.resolve.resolver.bind_scopes
+use pkg.resolve.src.Src
+use pkg.resolve.unit.build_unit
+use pkg.resolve.world.{Goal, Questions, Store, new_store, read_job}
+use pkg.syntax.columns.give
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    driver := new_driver(compiler)
+    store := new_store()
+    while true:
+        job := driver.next()
+        if job.is_empty():
+            return
+        match file_key(&job):
+            .Some(key) =>
+                file := driver.file(key, "-")
+                give(compiler, file.parse, &file.diagnostics)
+            .None => resolve(compiler, driver, store, job)
+
+# The key of a file's job, `.None` for a unit's.
+fn file_key(job: &List[u8]) -> string?:
+    if job.len() < 7 || job[0] != 115:
+        return .None
+    .Some(string::from_utf8_lossy(job.slice(7, job.len())))
+
+# Gives the entry or the diagnostics of the unit in `job`, and keeps the
+# interface it builds.
+fn resolve(
+    compiler: *mut dyn Compiler,
+    driver: *mut Driver,
+    store: *mut Store,
+    job: List[u8],
+) -> void:
+    let (goal, taken) = read_job(store.names, driver, job)
+    let mut unit = taken
+    let sources: List[*Src] = [for m in &unit.mods => m.src]
+    if goal == .Uses:
+        compiler.bytes(13, &encode_diags(&sources, &bind_scopes(&mut unit, store, true).use_diags))
+        return
+    built := build_unit(&mut unit, store)
+    r := built.unit.r
+    written := write_iface(&unit, &built, &mut r.world, store)
+    # A type with no wire form: the Rust stage reports it.
+    let .Some(entry) = &written else:
+        return
+    compiler.bytes(1, &entry.reads)
+    compiler.bytes(2, &entry.blob)
+    compiler.bytes(3, &entry.diags)
+    compiler.bytes(4, &entry.anchors)
+    compiler.bytes(5, &entry.private_names)
+    compiler.bytes(6, &entry.loop_names)
+    compiler.bytes(7, &entry.module_uses)
+    compiler.bytes(8, &entry.hidden)
+    compiler.bytes(9, &entry.mentions)
+    compiler.bytes(10, &entry.docs)
+    compiler.bytes(11, &entry.transitive)
+    compiler.bytes(12, &encode_names(&built.names.broken_names))
+    compiler.bytes(13, &encode_diags(&sources, &built.use_diags))
+    store.add(unit.path, unit_iface(&unit, &built, &written))

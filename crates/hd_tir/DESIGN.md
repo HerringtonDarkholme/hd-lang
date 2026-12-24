@@ -130,7 +130,8 @@ It is the `selfhost` package's executable `check-stage`. The first module
 of a unit that reaches its body stage calls it once for the whole unit,
 through the frame of
 [crates/hd_resolve/DESIGN.md §4.13](../hd_resolve/DESIGN.md#413-the-stage-frame),
-and gives it no other input.
+as the job `goal bodies`, and gives it no other input. The program is its
+own, with an instance for each unit.
 
 - **Output.** Column 1 of `Compiler.bytes`: for each body the stage
   checked, its module's index in the unit, its declaration's node, and the

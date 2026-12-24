@@ -7041,6 +7041,9 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let n = self.b.body_mut().ty.len();
         self.fulfill(0, deferred::BODY)?;
+        if self.module_init.is_some() {
+            self.settle_globals();
+        }
         let open = self.b.body_mut().ty.clone();
         // Inferred instances are concrete only after the obligations settle.
         // This memo belongs to this finalization, never a speculative trial.

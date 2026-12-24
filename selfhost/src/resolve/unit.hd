@@ -34,7 +34,7 @@ use pkg.resolve.resolver.{Exports, ModScopes, bind_scopes, module_uses, reread_u
 use pkg.resolve.seed.seed_items
 use pkg.resolve.src.Src
 use pkg.resolve.state.{AliasBody, Slot, Unit, item_kind}
-use pkg.resolve.uses.test_use_decls
+use pkg.resolve.uses.{test_use_decls, tests_items}
 use pkg.resolve.world.{Store, UnitIn}
 use pkg.syntax.kind.{
     ASSOCIATED_TYPE_DECL,
@@ -384,13 +384,20 @@ fn module_decorators(u: *mut Unit, m: &mut Mods) -> List[ModuleMark]:
         let mut low = m.context(u, k, m.scopes[k].scope)
         # The module's own lines sit outside every local declaration.
         low.locals = box(Locals::new(u.names, &[]))
-        check_module_decorators(&mut low)
+        check_module_decorators(&mut low, &m.srcs[k].items)
         let mut marks: List[Mark] = []
         lifecycle_marks(&low, 0, &[], &mut marks)
         module := u.names.module(m.paths[k])
         for mark in marks:
             out.push(ModuleMark { module, mark })
         m.report(k, false, low.diags)
+        match m.scopes[k].test_scope:
+            .Some(scope) =>
+                let mut inside = m.context(u, k, scope)
+                inside.locals = box(Locals::new(u.names, &[]))
+                check_module_decorators(&mut inside, &tests_items(m.srcs[k]))
+                m.report(k, false, inside.diags)
+            .None => pass
     out
 
 tests:

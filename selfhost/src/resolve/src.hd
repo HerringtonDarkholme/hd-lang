@@ -16,25 +16,36 @@ pub struct Span:
     pub lo: u32
     pub hi: u32
 
-## A parsed module: its index in its unit, its parse and its text.
+## A parsed module: its index in its unit, its parse and its text. The
+## parse is shared with whoever holds the file, so a module costs its
+## list of items.
 pub struct Src:
     pub file: usize
-    pub parse: Parse
+    pub parse: *Parse
     pub text: string
     ## The root's children that hold no parse error, in order
     ## (`Src::items`).
     pub items: List[usize]
+    ## The root's children that hold one, in order.
+    pub broken: List[usize]
 
 impl Src:
     ## Parses `source`, the file of module `file` of its unit.
     pub fn new(file: usize, source: List[u8]) -> Src:
         text := string::from_utf8_lossy(source.clone())
-        parsed := parse(source)
-        let mut items: List[usize] = []
-        for c in parsed.tree.children(0):
-            if !is_broken(&parsed, c):
-                items.push(c)
-        Src { file, parse: parsed, text, items }
+        Src::of(file, box(parse(source)), text, false)
+
+    ## Module `file` of its unit, whose parse is `parsed` and text `text`.
+    ## When a query asks about it (`asked`), an item whose parse errors
+    ## left its tree whole counts as one that has none
+    ## (`cli.lsp.documents`).
+    pub fn of(file: usize, parsed: *Parse, text: string, asked: bool) -> Src:
+        broken := if asked:
+            [for n in &parsed.broken if !holds(&parsed.whole, *n) => *n]
+        else:
+            parsed.broken.clone()
+        items := [for c in parsed.tree.children(0) if !holds(&broken, c) => c]
+        Src { file, parse: parsed, text, items, broken }
 
     ## The node's kind.
     pub fn kind(&self, node: usize) -> u16:
@@ -69,7 +80,7 @@ impl Src:
 
     ## Whether `node` is a top-level child that holds a parse error.
     pub fn is_broken(&self, node: usize) -> bool:
-        is_broken(&self.parse, node)
+        holds(&self.broken, node)
 
     ## The token's kind, or `.None` past the tokens.
     pub fn tkind(&self, t: u32) -> u8?:
@@ -211,16 +222,14 @@ impl Src:
 pub fn is_type(k: u16) -> bool:
     k >= NAMED_TYPE && k <= REQUIREMENT_ROW
 
-## Whether `node` is one of `parsed`'s broken top-level children: a binary
-## search of the sorted list.
-fn is_broken(parsed: &Parse, node: usize) -> bool:
-    broken := &parsed.broken
+## Whether the sorted list `nodes` holds `node`: a binary search.
+fn holds(nodes: &List[usize], node: usize) -> bool:
     let low: usize = 0
-    let high = broken.len()
+    let high = nodes.len()
     while low < high:
         middle := low + (high - low) / 2
-        if broken[middle] < node:
+        if nodes[middle] < node:
             low = middle + 1
         else:
             high = middle
-    low < broken.len() && broken[low] == node
+    low < nodes.len() && nodes[low] == node

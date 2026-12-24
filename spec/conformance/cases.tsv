@@ -8497,6 +8497,7 @@ std/collections/uniqlist/loops-over-a-uniq-list-reference-borrow-it.hd	runtime	a
 std/collections/uniqmap/loops-over-a-uniq-map-reference-borrow-it.hd	runtime	accept	std/collections.md#r-std-collections.map.iterable-key-refs
 lang/annotations/literal-defaults/a-type-only-bounds-know-takes-its-literal-default.hd	runtime	accept	lang/14-annotations.md#r-annot.literal-default.fallback
 lang/annotations/literal-defaults/a-member-selection-takes-the-literal-default.hd	runtime	accept	lang/14-annotations.md#r-annot.literal-default.fallback
+lang/annotations/literal-defaults/a-top-level-binding-takes-the-literal-default.hd	runtime	accept	lang/14-annotations.md#r-annot.literal-default.fallback
 lang/annotations/literal-defaults/traits-with-different-literal-defaults-decide-nothing.hd	type	reject	lang/14-annotations.md#r-annot.literal-default.fallback
 lang/annotations/literal-defaults/a-literal-default-on-a-function.hd	type	reject	lang/14-annotations.md#r-annot.literal-default.target
 lang/annotations/literal-defaults/a-literal-default-with-an-argument.hd	type	reject	lang/14-annotations.md#r-annot.literal-default.form

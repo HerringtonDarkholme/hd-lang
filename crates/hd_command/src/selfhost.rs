@@ -1,16 +1,18 @@
 //! `HD_SELFHOST` (#3389): the ported compiler stages this `hd` runs in
 //! place of its Rust ones (`hd_driver::selfhost`).
 //!
-//! `HD_SELFHOST=syntax` (a comma list, later with more stage names)
-//! selects the hd stage built from the executable `<stage>-stage` of the
-//! one `selfhost` package, whose other executables (`syntax`) print the
-//! views the equivalence harness compares. The package ships beside `hd`
-//! as std does: `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped
-//! executable, else the checkout's. A stage's release image is built once, by this `hd`'s Rust stages, and kept in
-//! `<cache>/selfhost/` under the key of the build's inputs (the stage's
-//! sources, std and this compiler, `hd_driver::result_key`), the key
-//! `hd build --release` keeps its `.cwasm` under. A warm run reads the
-//! sources' stamps and maps the image; it compiles nothing.
+//! `HD_SELFHOST` is a comma list of stage names. `syntax` runs the
+//! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
+//! `front-stage`, which holds the parser too, so `syntax,resolve` runs
+//! that one program. `check` runs `check-stage`. The package's other executables print the views the
+//! equivalence harness compares. The package ships beside `hd` as std
+//! does: `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped
+//! executable, else the checkout's. A program's release image is built
+//! once, by this `hd`'s Rust stages, and kept in `<cache>/selfhost/` under
+//! the key of the build's inputs (its sources, std and this compiler,
+//! `hd_driver::result_key`), the key `hd build --release` keeps its
+//! `.cwasm` under. A warm run reads the sources' stamps and maps the
+//! image; it compiles nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -35,22 +37,62 @@ pub(crate) fn install() -> Result<(), String> {
                 known.join(", ")
             ));
         };
-        if !stages.iter().any(|(s, _, _)| *s == stage) {
-            let (key, image) = image(stage)?;
-            stages.push((stage, key, image));
+        if !stages.contains(&stage) {
+            stages.push(stage);
         }
     }
     if stages.is_empty() {
         return Ok(());
     }
-    let runner = crate::engine::stage_runner(
-        &stages
-            .iter()
-            .map(|(stage, _, image)| (*stage, image.as_path()))
-            .collect::<Vec<_>>(),
-    )?;
-    let keys: Vec<_> = stages.iter().map(|(s, k, _)| (*s, *k)).collect();
+    // Each program is built once, whichever of its stages are selected.
+    let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
+    let mut keys = Vec::new();
+    for stage in &stages {
+        let program = Program::of(*stage, &stages);
+        let known = images.iter().find(|(p, ..)| *p == program);
+        let key = if let Some((_, key, _)) = known {
+            *key
+        } else {
+            let (key, path) = image(program)?;
+            images.push((program, key, path));
+            key
+        };
+        keys.push((*stage, key));
+    }
+    let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
+    let runner = crate::engine::stage_runner(&paths)?;
     hd_driver::selfhost::install(runner, &keys)
+}
+
+/// A program of the package that runs selected stages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Program {
+    /// The syntax stage alone, an instance per file.
+    Syntax,
+    /// The parser and the resolver, an instance per run.
+    Front,
+    /// The check stage, an instance per unit.
+    Check,
+}
+
+impl Program {
+    /// The program that runs `stage` when `selected` are selected.
+    fn of(stage: Ported, selected: &[Ported]) -> Program {
+        match stage {
+            Ported::Check => Program::Check,
+            Ported::Resolve => Program::Front,
+            Ported::Syntax if selected.contains(&Ported::Resolve) => Program::Front,
+            Ported::Syntax => Program::Syntax,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Program::Syntax => "syntax",
+            Program::Front => "front",
+            Program::Check => "check",
+        }
+    }
 }
 
 /// Where the `selfhost` package is.
@@ -66,14 +108,14 @@ fn package_dir() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost"))
 }
 
-/// The key and path of stage `stage`'s release image, built now when the
+/// The key and path of `program`'s release image, built now when the
 /// cache has none of that key.
 ///
 /// cost: a warm call loads the stage package's manifest and stamps and
 /// hashes its key, O(its files); a cold one builds it, once per key.
-fn image(stage: Ported) -> Result<(hd_base::Hash128, PathBuf), String> {
+fn image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
     let dir = package_dir();
-    let name = stage.name();
+    let name = program.name();
     let span = hd_base::trace::span("phase", || format!("selfhost {name} image key"));
     let what = || format!("the ported `{name}` stage ({})", dir.display());
     if !dir.join("hd.toml").is_file() {

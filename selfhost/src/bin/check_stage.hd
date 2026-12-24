@@ -1,7 +1,7 @@
 # The check stage that `hd` runs in place of `hd_check::check_fn` when
-# `HD_SELFHOST=check` names it (#3384). The driver gives one unit as a
-# bundle holds it and answers what its resolution asks, as it does for the
-# resolve stage. The stage gives column 1: for each body it checked, the
+# `HD_SELFHOST=check` names it (#3384). The driver gives a unit as a job
+# and answers what its resolution asks, as it does for the front stage; it
+# runs an instance per unit. The stage gives column 1: for each body it checked, the
 # index of its module in the unit, its node, and the length and bytes of
 # its TIR's wire form (`pkg.tir.wire`). The Rust checker takes every body that
 # is not there.
@@ -9,18 +9,28 @@
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
 use pkg.check.body.check_module
-use pkg.driver.driver_unit
+use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.unit.build_unit
-use pkg.resolve.world.new_store
+use pkg.resolve.world.{new_store, read_job}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
 use pkg.types.wire.writer
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
+    driver := new_driver(compiler)
+    while true:
+        job := driver.next()
+        if job.is_empty():
+            return
+        check(compiler, driver, job)
+
+# Gives the bodies of the unit in `job`.
+fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> void:
     store := new_store()
-    let mut unit = driver_unit(compiler, store)
+    let (_, taken) = read_job(store.names, driver, job)
+    let mut unit = taken
     built := build_unit(&mut unit, store)
     names := store.names
     let mut out = writer()

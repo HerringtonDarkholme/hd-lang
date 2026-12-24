@@ -43,3 +43,5 @@ impl Unit for Meter:
 
 fn default_value() -> i32: Unit.unit().value
 default_value()
+let meter = Unit.unit()
+meter.value
