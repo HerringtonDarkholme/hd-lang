@@ -5,6 +5,7 @@
 use std.collections.Set
 use std.ops.FnMut
 use pkg.tir.body.Body
+use pkg.tir.facts.{Rows, buckets}
 use pkg.tir.guard.guards
 use pkg.tir.tag.{
     AWAIT,
@@ -17,6 +18,7 @@ use pkg.tir.tag.{
     ITEM_REF,
     PRIM,
 }
+use pkg.tir.topo.topology
 use pkg.types.wire.{Writer, reader}
 
 @derive(Eq, Debug)
@@ -66,15 +68,22 @@ fn action(b: &Body, i: usize, first: bool) -> Action?:
         return .Some(.VTable)
     if first: .Some(.Type) else: .None
 
-## The requests of a body: with `scope`, of the sub-body `scope` names
-## first, by each instruction's sub-body. `threads` is whether a thread can
-## start. Cost: one guard analysis and one linear scan.
-pub fn scan[F < FnMut(u32) -> bool](
-    b: &Body,
-    scope: (u32, &List[u32])?,
-    threads: bool,
-    mut is_guard: F,
-) -> Effects:
+## One body's requests, ready to be read for each of its sub-bodies: the
+## code a guard rules out and each sub-body's instructions. A body that
+## holds n closures is scanned once per closure; each scan then visits its
+## own instructions only.
+pub struct Scanner:
+    ## The direct calls the guard analysis asked about, with the answers.
+    pub asked: List[(u32, bool)]
+    ## Whether the body holds code under a guard that does not run.
+    pub guarded: bool
+    dead: List[bool]
+    subs: List[u32]
+    rows: Rows
+
+## `threads` is whether a thread can start. Cost: one guard analysis, one
+## topology and one counting sort.
+pub fn scanner[F < FnMut(u32) -> bool](b: &Body, threads: bool, mut is_guard: F) -> Scanner:
     let mut asked: List[(u32, bool)] = []
     found := guards(b, fn(i, d):
         answer := is_guard(d)
@@ -82,23 +91,48 @@ pub fn scan[F < FnMut(u32) -> bool](
         answer
     )
     dead := found.dead(b, threads)
-    let mut seen: Set[u32] = Set::new()
-    let mut rows: List[Effect] = []
-    for i in 0..b.len():
-        match scope:
-            .Some((own, subs)) =>
-                if subs[i] != own:
-                    continue
-            .None => pass
+    subs := topology(b).sub
+    Scanner {
+        asked,
+        guarded: !threads && dead.contains(&true),
+        dead,
+        rows: buckets(b.sub_root.len(), &subs),
+        subs,
+    }
+
+impl Scanner:
+    ## The requests of sub-body `own`, or with `.None` of every
+    ## instruction, in instruction order. Cost: one step per instruction
+    ## read.
+    pub fn scan(&self, b: &Body, own: u32?) -> List[Effect]:
+        let mut seen: Set[u32] = Set::new()
+        let mut out: List[Effect] = []
+        match own:
+            .Some(sub) =>
+                for k in self.rows.from(usize(sub))..self.rows.to(usize(sub)):
+                    self.row(b, usize(self.rows.items[k]), &mut seen, &mut out)
+            .None =>
+                for i in 0..b.len():
+                    self.row(b, i, &mut seen, &mut out)
+        out
+
+    ## The sub-body instruction `i` stands in.
+    pub fn sub(&self, i: usize) -> u32:
+        self.subs[i]
+
+    fn row(&self, b: &Body, i: usize, seen: &mut Set[u32], out: &mut List[Effect]) -> void:
         at := u32(i)
-        if dead.get(i) == .Some(true):
-            rows.push(Effect { at, first: false, action: .Dead })
-            continue
+        if self.dead.get(i) == .Some(true):
+            out.push(Effect { at, first: false, action: .Dead })
+            return
         first := seen.insert(b.ty[i])
         match action(b, i, first):
-            .Some(a) => rows.push(Effect { at, first, action: a })
+            .Some(a) => out.push(Effect { at, first, action: a })
             .None => pass
-    Effects { asked, rows, guarded: !threads && dead.contains(&true) }
+
+    ## [`Scanner.scan`] with what a store needs to check it again.
+    pub fn effects(&self, b: &Body, own: u32?) -> Effects:
+        Effects { asked: self.asked.clone(), rows: self.scan(b, own), guarded: self.guarded }
 
 impl Effects:
     ## Only body-relative rows and flags cross builds, no interned id.
@@ -163,26 +197,27 @@ tests:
     use pkg.types.pool.{EMPTY_LIST, VOID}
     use pkg.types.wire.writer
 
-    it("first types and every call are kept in sub-body order"):
+    it("first types and every call are kept, each sub-body's alone"):
         for width in [8usize, 128]:
             let mut tb = builder(1, KIND_FN)
-            let mut subs: List[u32] = []
-            for i in 0..width:
+            root := tb.open_block()
+            for _ in 0..width:
                 blk := tb.open_block()
                 _ := tb.close_block(blk, NONE, VOID, 0)
                 _ := tb.call(&.Item(1, EMPTY_LIST), &[], &.None, VOID, 0)
-                subs.push(u32(i % 2))
-                subs.push(u32(i % 2))
-            b := &tb.body
-            e := scan(b, .Some((1, &subs)), false, fn(_d): false)
+            at := tb.close_block(root, NONE, VOID, 0)
+            b := tb.finish(at, &[], &[]).ok().unwrap()
+            found := scanner(&b, false, fn(_d): false)
+            assert_equal(found.scan(&b, .Some(0)), found.scan(&b, .None))
+            e := found.effects(&b, .None)
             let mut w = writer()
             e.write(&mut w)
-            assert_equal(read_effects(w.bytes.clone(), b, fn(_d, old): !old).unwrap(), e.clone())
-            assert(read_effects(w.bytes.clone(), b, fn(_d, old): old).is_none())
+            assert_equal(read_effects(w.bytes.clone(), &b, fn(_d, old): !old).unwrap(), e.clone())
+            assert(read_effects(w.bytes.clone(), &b, fn(_d, old): old).is_none())
             _ := w.bytes.pop()
-            assert(read_effects(w.bytes.clone(), b, fn(_d, old): !old).is_none())
+            assert(read_effects(w.bytes.clone(), &b, fn(_d, old): !old).is_none())
             assert(!e.guarded)
-            assert_equal(e.rows.len(), width / 2 + 1)
-            assert_equal(e.rows[0], Effect { at: 2, first: true, action: .Type })
+            assert_equal(e.rows.len(), width + 1)
+            assert_equal(e.rows[0], Effect { at: 0, first: true, action: .Type })
             for k in 1..e.rows.len():
-                assert_equal(e.rows[k], Effect { at: u32(4 * k - 1), first: false, action: .Call })
+                assert_equal(e.rows[k], Effect { at: u32(2 * k - 1), first: false, action: .Call })
