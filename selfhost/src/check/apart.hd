@@ -205,7 +205,9 @@ fn references(
             if ck.names.pool.has_infer(source) || ck.names.pool.has_infer(target):
                 return false
             return match judge(ck, TraitRef { trait_: e, self_ty: source, args }):
-                .Ok(.Fails(_)) => true
+                # A derived one that lacks a bound is an error of its own
+                # (`trait.derive.bound-unmet`).
+                .Ok(.Fails(derived)) => !derived
                 _ => false
         _ => pass
     way := if writes: SAME else: p.way

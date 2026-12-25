@@ -22,6 +22,9 @@ use pkg.check.report.{
     shown,
     shown_pair,
     stand_in,
+    error_value,
+    erring,
+    wrong_value,
 }
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
@@ -57,6 +60,7 @@ use pkg.tir.tag.{
     WITH as WITH_TAG,
 }
 use pkg.types.canon.TraitRef
+use pkg.types.unify.GENERAL
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, Pool, RowData, RowParam, VOID}
 
@@ -137,14 +141,31 @@ fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
     if k > 0:
         report(ck, "missing-requirement", n, lacks(what, ""))
         return .Ok(())
-    # A script's top level takes its keys from its runner.
     if ck.top.is_some():
-        return .Err("missing-requirement: top level")
+        # A script's takes its keys from its runner.
+        if !has_main(&mut *ck.m.u, ck.m.path):
+            return .Err("missing-requirement: top level")
+        report(ck, "missing-requirement", n, beside_main("this needs $what"))
+        return .Ok(())
     if unresolved_entry(ck.names, ck.src, ck.node, ck.rows[0].row):
         return .Err("missing-requirement: row with an unresolved name")
     note := row_note(ck.names, ck.src, ck.node, ck.rows[0].row)
     report(ck, "missing-requirement", n, lacks(what, note))
     .Ok(())
+
+# Whether the module has a public `main`, so that its top level is no script's
+# (`module.init.script`), whether or not a program starts from it. A module
+# without one may be a script: only what starts it knows.
+fn has_main(u: &mut Unit, path: string) -> bool:
+    let .Some(item) = u.item(u.names.item(path, "main")) else:
+        return false
+    match &item.data:
+        .Fn(_, _) => item.public
+        _ => false
+
+# Why the top level of a module with a `main` may not do `what`.
+fn beside_main(what: string) -> string:
+    "$what, and the top level of a module with a `main` is requirement-free; do it in a function"
 
 # Whether the row written at the function `node` may name what the resolver
 # reported: it has more entries than `row` has parts.
@@ -221,6 +242,7 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
     if row == EMPTY_ROW:
         return .Ok(())
     d := ck.names.pool.row_data(row)
+    let narrower = false
     for key in &d.keys:
         if ck.names.pool.trait_value(*key).is_none():
             return .Err("key that names no trait")
@@ -228,13 +250,12 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
         # The call would take a projection of the provider
         # (`providers::finalize`).
         solved := ck.zonk(*key)?
-        if selected(ck, solved) != solved:
-            return .Err("provider of a narrower key")
+        narrower = narrower || selected(ck, solved) != solved
     for p in &d.params:
         if !owns(ck, p.owner):
             return .Err("row of an uninstantiated callee")
         require_param(ck, p, n)?
-    .Ok(())
+    if narrower: .Err("provider of a narrower key") else: .Ok(())
 
 # Whether the key `have` supplies `want`, which may solve a variable in
 # either (`Ck::key_fits`). Two keys that may both take it are left to Rust hd.
@@ -509,6 +530,7 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         withdraw(out)
         return
     let failed = false
+    beside := has_main(u, m.path)
     for c in &mut *out:
         if c.body.is_err():
             continue
@@ -526,10 +548,10 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             if keys.entails(u, row, need):
                 if !exact(u, keys, &e, callee) || !lists(u, row, need):
                     why = .Some("provider of a narrower key")
-            else if c.uses.node == NONE:
+            else if c.uses.node == NONE && !beside:
                 # A script's top level takes its keys from its runner.
                 why = .Some("missing-requirement: top level")
-            else if unresolved_entry(u.names, src, usize(c.uses.node), row):
+            else if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
                 why = .Some("missing-requirement: row with an unresolved name")
             else:
                 lacking(u, keys, src, &mut said, (c.uses.node, usize(n)), row, need)
@@ -569,9 +591,11 @@ fn lacking(
     for p in &d.params:
         if !have.contains(p):
             lacked.push("the row `\$ ${u.names.param_name(p.owner, p.index)}`")
-    note := row_note(u.names, src, usize(node), row)
+    top := node == NONE
+    note := if top: "" else: row_note(u.names, src, usize(node), row)
     for what in lacked:
-        said.error("missing-requirement", src.span(n), lacks(what, note))
+        why := if top: beside_main("this needs $what") else: lacks(what, note)
+        said.error("missing-requirement", src.span(n), why)
 
 # Whether the blocks around the call `e` list each key they supply of its
 # callee's row, `row`: the call takes no projection of a provider.
@@ -689,6 +713,19 @@ pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined
     form := ck.src.text(ck.first(n) + 2)
     if form == "with":
         return with_expr(ck, n, want)
+    if form == "context":
+        # The providers are checked as those of `$.with` are
+        # (`req.with.type-or-ref`), and its type lists their keys
+        # (`req.context.row`); the value itself is Rust hd's.
+        let (_, keys) = provider_entries(ck, ck.parts(n)[0], false)?
+        t := ck.names.pool.intern_ty(
+            &.Context(ck.names.pool.row(&RowData { keys, params: [] })),
+        )
+        match want:
+            .Some(w) if !ck.joins.contains_key(&w) && apart(ck, t, w) => mismatch(ck, t, w, n)?
+            _ => pass
+        if erring(ck):
+            return .Ok(error_value(ck, n))
     if form != "use":
         return .Err("context value")
     keys := ck.src.type_children(n)
@@ -748,6 +785,9 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
 
 ## `$.with(K = p, ...): block` (`req.with`, `Ck::with_expr`).
 fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    # `module.init.requirement-free.operations`
+    if ck.top.is_some() && ck.subs.is_empty() && has_main(&mut *ck.m.u, ck.m.path):
+        report(ck, "missing-requirement", n, beside_main("this enters a provider scope"))
     parts := ck.parts(n)
     if parts.len() != 2:
         return .Err("form of a provider block")
@@ -775,7 +815,17 @@ fn provider_entries(
         if ck.src.kind(entry) != CONTEXT_ENTRY:
             continue
         kids := ck.parts(entry)
-        if kids.len() != 2 || ck.src.kind(kids[0]) == SPREAD_EXPR:
+        if ck.src.kind(kids[0]) == SPREAD_EXPR:
+            operand := ck.parts(kids[0])[0]
+            let (_, t) = ck.expr(operand, .None)?
+            found := ck.infer.resolve(&mut ck.names.pool, t)
+            match ck.names.pool.get(found):
+                .Context(_) => return .Err("spread of a context")
+                .Infer(_) if ck.class(t) == GENERAL => return .Err("spread of a context")
+                _ => pass
+            _ := wrong_value(ck, t, "a spread among providers needs a context", operand)?
+            continue
+        if kids.len() != 2:
             return .Err("spread of a context")
         let (key, def) = key_node(ck, kids[0])?
         value := kids[1]
@@ -934,9 +984,13 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
         && !stands_behind(ck, behind, tv, n)?
     ):
         return stand_in(ck, r0, to, n)
+    literal := ck.is_open(behind) && ck.class(behind) != GENERAL
     inner := ck.zonk(inner0)?
     if inner == NEVER || inner == VOID:
         return .Err("value where a trait value reference goes")
+    # `types.literal.local.erased.reference-values`
+    if literal && !stands_behind(ck, inner, tv, n)?:
+        return stand_in(ck, r0, to, n)
     let r = r0
     let got = ck.names.pool.reference(inner, from_mut, from_counted)
     if from_counted != counted:

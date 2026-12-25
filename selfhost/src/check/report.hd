@@ -62,11 +62,13 @@ use pkg.syntax.kind.{
     NAMED_ARGUMENT,
     PAREN_EXPR,
     RANGE_EXPR,
+    REF_EXPR,
     RETURN_STMT,
     TUPLE_EXPR,
     WHILE_EXPR,
 }
 use pkg.syntax.lexer.{Edit, Fix}
+use pkg.syntax.token.NOT_EQ
 use pkg.tir.body.is_const
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG}
 use pkg.tir.body.word
@@ -777,6 +779,55 @@ fn convert_fix(ck: &mut Ck, want: u32, n: usize, exact: bool) -> void:
                 ],
             },
         )
+
+# What `*` binds to as it stands, without parentheses.
+let UNWRAPPED: List[u16] = [
+    NAME_EXPR,
+    FIELD_EXPR,
+    CALL_EXPR,
+    PAREN_EXPR,
+    INDEX_EXPR,
+    REF_EXPR,
+    DEREF_EXPR,
+]
+
+## `op` at `n`, an equality, compares the two counted references `sides`
+## (`ref.identity.no-equality`): whether it means their places or their
+## values is not known, so it suggests both.
+pub fn reference_equality(ck: &mut Ck, op: u8, sides: (usize, usize), n: usize) -> void:
+    negated := op == NOT_EQ
+    sign := if negated: "!=" else: "=="
+    places := if negated: "`!(a is b)`" else: "`a is b`"
+    report(
+        ck,
+        "reference-equality",
+        n,
+        "`$sign` between two references may mean two things: write $places to compare the places they refer to, or `*a $sign *b` to compare the values",
+    )
+    let mut identity: List[Edit] = []
+    let mut values: List[Edit] = []
+    let (l, r) = (ck.src.span(sides._0), ck.src.span(sides._1))
+    match ck.src.direct_token(n, op):
+        .Some(t) =>
+            at := ck.src.token_span(t)
+            identity.push(Edit { lo: at.lo, hi: at.hi, text: "is" })
+        .None => return
+    if negated:
+        identity.insert(0, Edit { lo: l.lo, hi: l.lo, text: "!(" })
+        identity.push(Edit { lo: r.hi, hi: r.hi, text: ")" })
+    for (side, at) in [(sides._0, l), (sides._1, r)]:
+        if UNWRAPPED.contains(&ck.src.kind(side)):
+            values.push(Edit { lo: at.lo, hi: at.lo, text: "*" })
+        else:
+            values.push(Edit { lo: at.lo, hi: at.lo, text: "*(" })
+            values.push(Edit { lo: at.hi, hi: at.hi, text: ")" })
+    fixes := &mut ck.m.reports.rows.last_mut().unwrap().fixes
+    fixes.push(
+        Fix { message: "compare the places with `is`", exact: false, edits: identity },
+    )
+    fixes.push(
+        Fix { message: "compare the values with `*`", exact: false, edits: values },
+    )
 
 ## Whether `t` is a function type or a closure's.
 pub fn callable(t: &TyData) -> bool:

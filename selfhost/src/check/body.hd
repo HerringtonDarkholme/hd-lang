@@ -135,7 +135,7 @@ use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
 use pkg.check.promote.{Step, promoted_field}
-use pkg.check.store.element_store
+use pkg.check.store.{element_store, tuple_places}
 use pkg.check.suspend.{
     await_value,
     awaited,
@@ -2147,6 +2147,8 @@ impl Ck:
         kind := self.src.kind(lhs)
         if kind == CALL_EXPR:
             return call_place(self, s, lhs, rhs)
+        if kind == TUPLE_EXPR && self.assign_op(lhs) == EQ:
+            return tuple_places(self, s, lhs, rhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
             return .Err("assignment to a value")
         if self.writes_global(lhs)?:

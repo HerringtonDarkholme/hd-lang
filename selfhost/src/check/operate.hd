@@ -8,7 +8,7 @@
 ## implementations and one solve, which the solver remembers.
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.apart.apart
-use pkg.check.report.{defaulted, error_value, report, settled_type, shown, shown_pair, spoiled}
+use pkg.check.report.{defaulted, error_value, reference_equality, report, settled_type, shown, shown_pair, spoiled}
 use pkg.check.goals.{keys, prove, trait_call, unmet}
 use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.{
@@ -203,6 +203,9 @@ pub fn operation(
         return arithmetic(ck, op, &left, &right, n)
     if by_trait(ck, op, left.t)?:
         if ck.ref_inner(left.t).is_some():
+            if is_equality(op) && counted(ck, left.t) && counted(ck, right.t):
+                reference_equality(ck, op, (left.n, right.n), n)
+                return .Ok(error_value(ck, n))
             return .Err("comparison of references")
         trait_ := if is_equality(op): ck.names.known.eq else: ck.names.known.partial_ord
         if unmet(ck, trait_, left.t, []):
@@ -331,12 +334,55 @@ pub fn untaken(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
         return true
     fits.len() > 1 && unmet(ck, trait_, t, [defaulted(ck, key)])
 
+# Whether `t` is a counted reference.
+fn counted(ck: &Ck, t: u32) -> bool:
+    match ck.names.pool.get(ck.shallow(t)):
+        .Ref(_, _, counted) => counted
+        _ => false
+
+# `left is right` where one is no reference: an error unless both are of one
+# parameter that `AnyRef` bounds (`expr.is.value-operand`,
+# `types.generic.identity`).
+fn no_identity(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value, Declined]:
+    if spoiled(ck, right.t):
+        return .Ok(error_value(ck, n))
+    for side in [left, right]:
+        if ck.shallow(side.t) == NEVER:
+            return .Err("operand that never completes")
+        t := defaulted(ck, side.t)
+        if ck.ref_inner(t).is_none() && unmet(ck, ck.names.known.any_ref, t, []):
+            of := shown(ck, side.t)
+            report(
+                ck,
+                "identity-requires-references",
+                n,
+                "`is` compares the places of two references, and a value of the type $of has none",
+            )
+            return .Ok(error_value(ck, n))
+    a := settled_type(ck, left.t)?
+    c := settled_type(ck, right.t)?
+    if !apart(ck, a, c):
+        return .Err("identity of a value")
+    incompatible(ck, a, c, n)
+    .Ok(error_value(ck, n))
+
+# `is` at `n` on operands of the types `a` and `c`, of which none converts to
+# the other (`expr.is.incompatible.data`).
+fn incompatible(ck: &mut Ck, a: u32, c: u32, n: usize) -> void:
+    let (first, second) = shown_pair(ck, a, c)
+    report(
+        ck,
+        "incompatible-identity-operands",
+        n,
+        "`is` compares two references to one type, and $first and $second refer to two",
+    )
+
 # `left is right`: whether two references refer to one place (`Ck::ref_is`).
 # A reference converts to a trait value's of a trait that its referent
 # implements, and keeps its place (`expr.is.compatible.trait-value`).
 fn same_place(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value, Declined]:
     let (.Some(a), .Some(c)) = (ck.ref_inner(left.t), ck.ref_inner(right.t)) else:
-        return .Err("identity of a value")
+        return no_identity(ck, left, right, n)
     let (l, r) = (left.v, right.v)
     mark := ck.infer.snapshot()
     if ck.infer.unify(&mut ck.names.pool, a, c).is_some():
@@ -344,22 +390,15 @@ fn same_place(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value,
         to := ck.infer.resolve(&mut ck.names.pool, c)
         from := ck.infer.resolve(&mut ck.names.pool, a)
         # A trait value may be of the other's type, if that has the trait.
-        incompatible := match (ck.names.pool.trait_value(from), ck.names.pool.trait_value(to)):
+        differ := match (ck.names.pool.trait_value(from), ck.names.pool.trait_value(to)):
             (.Some(_), .Some(_)) => false
             (.Some((trait_, args)), .None) =>
                 unmet(ck, trait_, to, ck.names.pool.list_items(args))
             (.None, .Some((trait_, args))) =>
                 unmet(ck, trait_, from, ck.names.pool.list_items(args))
             (.None, .None) => apart(ck, a, c)
-        if incompatible:
-            # `expr.is.incompatible.data`
-            let (first, second) = shown_pair(ck, left.t, right.t)
-            report(
-                ck,
-                "incompatible-identity-operands",
-                n,
-                "`is` compares two references to one type, and $first and $second refer to two",
-            )
+        if differ:
+            incompatible(ck, left.t, right.t, n)
             return .Ok(error_value(ck, n))
         if ck.names.pool.trait_value(to).is_some():
             l = ck.coerce(left.v, left.t, right.t, left.n)?
