@@ -107,7 +107,7 @@ pub fn with_checker_items(
         known: &known,
     };
     let item = names.item("app.main", "test");
-    let parsed = hd_syntax::parse(b"");
+    let parsed = hd_syntax::Parse::stopped();
     let index = hd_resolve::iface::IfaceIndex::default();
     let items = items(names);
     let interfaces = [];

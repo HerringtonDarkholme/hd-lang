@@ -3,12 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use crate::{Given, StageRunner as _};
 use hd_base::SliceSort as _;
-use hd_driver::selfhost::{Given, StageRunner as _};
-use hd_syntax::columns::{self, Owned, Tag};
 
 use super::{NodeStages, host_key, lock, write_host};
-use crate::selfhost::Program;
+use crate::Program;
 
 /// A folder of this test process, for the stage's module and the host.
 fn folder(name: &str) -> PathBuf {
@@ -17,38 +16,23 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// Builds the executable `name` of the package at `dir`, below the
-/// workspace, as `HD_SELFHOST` does, but in this process's memory store.
-fn built(dir: &str, name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(dir);
-    let package = crate::disk::package_name(&dir).expect("a stage package");
-    let entry = crate::disk::executables(&dir, &package)
-        .into_iter()
-        .find(|e| e.name == name)
-        .expect("the stage's executable")
-        .file;
-    let mut program = crate::disk::load_package(&dir, &entry).expect("the package loads");
-    program.only_program(&entry);
-    let mut rep = crate::report::Reporter::stderr(false);
-    let store = hd_cache::MemoryStore::default();
-    let settings = crate::stage_settings(crate::engine::EngineKind::Node);
-    let (wasm, _) = crate::compile_standalone_in(&program, settings, &mut rep, &store)
-        .unwrap_or_else(|_| panic!("`{name}` builds"));
-    let path = folder("module").join(format!("{name}.wasm"));
-    std::fs::write(&path, wasm).unwrap();
-    path
-}
-
-/// The checkout's syntax stage, built once for the binary.
+/// The syntax stage, written once for the binary.
 fn module() -> &'static Path {
     static MODULE: OnceLock<PathBuf> = OnceLock::new();
-    MODULE.get_or_init(|| built("selfhost", "syntax-stage"))
+    MODULE.get_or_init(|| {
+        let path = folder("module").join("syntax.wasm");
+        std::fs::write(&path, crate::SYNTAX.unwrap()).unwrap();
+        path
+    })
 }
 
 fn runner(module: &Path, dir: &Path) -> NodeStages {
-    NodeStages::new(&[(Program::Syntax, module)], dir, |_| ())
+    NodeStages::new(
+        &[(Program::Syntax, module)],
+        dir,
+        hd_node::binary().as_os_str(),
+        |_| (),
+    )
 }
 
 /// A runner whose process runs `script` in place of the host.
@@ -68,27 +52,20 @@ fn error(stages: &NodeStages, text: &str) -> String {
     }
 }
 
-/// The Rust stage's columns for `text`.
-fn rust_columns(text: &str) -> Vec<(Tag, Owned)> {
-    let lexed = hd_syntax::lex(text.as_bytes());
-    let diagnostics = lexed.diagnostics.clone();
-    let parse = hd_syntax::parse_lexed(text.as_bytes(), lexed);
-    columns::export(&diagnostics, &parse)
-}
-
-/// Whether the stage's columns for `text` are the Rust stage's, and
-/// whether it has a syntax error; an error when the stage has none.
-fn same(stages: &NodeStages, text: &str) -> Result<(bool, bool), String> {
-    let rust = rust_columns(text);
+/// Whether `text` has a syntax error, once the stage's tree holds every byte
+/// of it; an error when the stage gives no such tree.
+fn parses(stages: &NodeStages, text: &str) -> Result<bool, String> {
     let text: Arc<str> = Arc::from(text);
     let syntax = stages.syntax(&text)?.ok_or("declined")?;
     if !syntax.has_tree() {
         return Err("declined the tree".to_owned());
     }
-    let lexed = syntax.lexed.diagnostics.clone();
+    let lexed = !syntax.lexed.diagnostics.is_empty();
     let parse = syntax.into_parse(text.as_bytes());
-    let errors = !lexed.is_empty() || !parse.diagnostics.is_empty();
-    Ok((columns::export(&lexed, &parse) == rust, errors))
+    if parse.tree.reconstruct(&parse.tokens, &text) != *text {
+        return Err("the tree is not the text's".to_owned());
+    }
+    Ok(lexed || !parse.diagnostics.is_empty())
 }
 
 #[test]
@@ -98,46 +75,26 @@ fn one_process_serves_every_file() {
     let source = include_str!("../../../../selfhost/src/syntax/token.hd");
     let long = source.repeat(500_000 / source.len() + 1);
     let cut = source.rfind('(').expect("a call") + 1;
-    let texts = ["", &source[..cut], "x := 'é\n", &long];
-    for text in texts {
-        assert!(same(&stages, text).unwrap().0, "{} bytes", text.len());
+    let texts = [
+        ("", false),
+        (&source[..cut], true),
+        ("x := 'é\n", true),
+        (source, false),
+        (&long, true),
+    ];
+    for (text, errors) in texts {
+        assert_eq!(parses(&stages, text), Ok(errors), "{} bytes", text.len());
     }
     // A file on another thread waits for the process, and outlives the
     // thread that started it.
     std::thread::scope(|s| {
         for _ in 0..4 {
             // cost: four threads.
-            s.spawn(|| assert!(same(&stages, "let a = 1\n").unwrap().0));
+            s.spawn(|| assert_eq!(parses(&stages, "let a = 1\n"), Ok(false)));
         }
     });
     let idle = lock(&stages.idle);
     assert_eq!(idle.len(), 1);
-}
-
-/// The stub takes each job and gives nothing.
-#[test]
-fn an_instance_takes_jobs_and_leaves_its_process_to_the_next() {
-    let dir = "crates/hd_driver/tests/programs/selfhost_front_declines";
-    let module = built(dir, "front-stage");
-    let folder = folder("jobs");
-    let stages = NodeStages::new(&[(Program::Front, &module)], &folder, |_| ());
-    let mut first = None;
-    for _ in 0..2 {
-        let mut front = stages.front().unwrap();
-        for job in ["a", "another"] {
-            let none = Given::Unit(Box::default());
-            match front.run(job.into(), none, &mut |_| Vec::new()).unwrap() {
-                Given::Unit(columns) => assert!(columns.iter().all(Option::is_none)),
-                Given::Syntax(_) => panic!("a unit's job"),
-            }
-        }
-        // Another instance beside it has a process of its own.
-        assert!(lock(&stages.idle).is_empty());
-        drop(front);
-        let id = lock(&stages.idle)[0].child.id();
-        assert_eq!(*first.get_or_insert(id), id);
-    }
-    assert_eq!(lock(&stages.idle).len(), 1);
 }
 
 /// The frames of a script that stands in for the host.
@@ -198,6 +155,35 @@ while (read());";
         panic!("the job's columns");
     };
     assert_eq!(columns[0].as_deref(), Some(&b"job+<source>"[..]));
+}
+
+/// Each instance takes jobs until it is dropped, and its process then takes
+/// the next one. The script does what `host/stage-node.ts` does.
+#[test]
+fn an_instance_takes_jobs_and_leaves_its_process_to_the_next() {
+    let script = "while (read()) {
+  do send(2, Buffer.from('next')); while (read());
+  send(3, Buffer.alloc(0));
+}";
+    let mut stages = running("jobs", &format!("{FRAMES}{script}"));
+    stages.modules = vec![(Program::Front, PathBuf::from("none.wasm"))];
+    let mut first = None;
+    for _ in 0..2 {
+        let mut front = stages.front().unwrap();
+        for job in ["a", "another"] {
+            let none = Given::Unit(Box::default());
+            match front.run(job.into(), none, &mut |_| Vec::new()).unwrap() {
+                Given::Unit(columns) => assert!(columns.iter().all(Option::is_none)),
+                Given::Syntax(_) => panic!("a unit's job"),
+            }
+        }
+        // Another instance beside it has a process of its own.
+        assert!(lock(&stages.idle).is_empty());
+        drop(front);
+        let id = lock(&stages.idle)[0].child.id();
+        assert_eq!(*first.get_or_insert(id), id);
+    }
+    assert_eq!(lock(&stages.idle).len(), 1);
 }
 
 #[test]
@@ -261,7 +247,7 @@ fn bytes_that_are_no_frame_are_an_error() {
 #[test]
 fn a_dropped_runner_leaves_no_process() {
     let stages = runner(module(), &folder("dropped"));
-    same(&stages, "let a = 1\n").unwrap();
+    parses(&stages, "let a = 1\n").unwrap();
     let id = lock(&stages.idle)[0].child.id();
     let pid = rustix::process::Pid::from_raw(i32::try_from(id).unwrap()).unwrap();
     assert!(rustix::process::test_kill_process(pid).is_ok());
@@ -303,48 +289,30 @@ fn the_host_is_written_whole_once() {
 }
 
 /// Every `.hd` file of the repository, those with syntax errors included:
-/// the ported stage gives columns, and they are the Rust stage's.
+/// the stage gives each a tree that holds every byte of it.
 #[test]
-#[ignore = "reads every hd file of the repository; run it before the Rust parser goes"]
+#[ignore = "reads every hd file of the repository"]
 fn no_file_of_the_repository_is_declined() {
     let stages = runner(module(), &folder("repository"));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut pending: Vec<PathBuf> = [
-        "spec",
-        "crates",
-        "lib",
-        "selfhost/src",
-        "selfhost/tests",
-        "tools",
-        "examples",
-        "bench",
-        "website",
-        "docs",
-    ]
-    .iter()
-    .map(|d| root.join(d))
-    .filter(|d| d.exists())
-    .collect();
+    // cost: the whole repository; an ignored test, run by hand.
+    let listed = std::process::Command::new("git")
+        .args(["ls-files", "-z", "*.hd"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+    let listed = String::from_utf8(listed.stdout).unwrap();
     let (mut files, mut errors, mut bad) = (0, 0, Vec::new());
-    while let Some(path) = pending.pop() {
-        if path.is_dir() {
-            if !path.ends_with("node_modules") && !path.ends_with("build") {
-                // cost: the whole repository; an ignored test, run by hand.
-                pending.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
-            }
-            continue;
-        }
-        if path.extension().is_none_or(|e| e != "hd") {
-            continue;
-        }
+    for path in listed.split_terminator('\0') {
+        let path = root.join(path);
         let Ok(text) = std::fs::read_to_string(&path) else {
             println!("not UTF-8: {}", path.display());
             continue;
         };
         files += 1;
-        match same(&stages, &text) {
-            Ok((true, error)) => errors += usize::from(error),
-            Ok((false, _)) => bad.push((path, "other columns".to_owned())),
+        match parses(&stages, &text) {
+            Ok(error) => errors += usize::from(error),
             Err(why) => bad.push((path, why)),
         }
     }

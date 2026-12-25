@@ -19,9 +19,7 @@ pub use green::*;
 pub use layout::{Layout, LayoutCursor, SuiteKind, TokenOrLayout};
 pub use lexer::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword, lex};
 pub use names::{function_names, top_level_names, top_level_names_from_tokens};
-pub use parse::{Parse, UseInsertion, parse};
-#[cfg(not(feature = "rust-syntax"))]
-pub use parse::{Parser, install_parser};
+pub use parse::{Parse, Parser, UseInsertion, install_parser, parse};
 #[cfg(feature = "rust-syntax")]
 pub use parser::parse_lexed;
 pub use skim::{BodyRange, HeaderKind, HeaderSkeleton, skim, skim_lexed};

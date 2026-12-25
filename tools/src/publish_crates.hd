@@ -321,7 +321,7 @@ pub fn run!(
         name := line.split(":").next().unwrap_or("")
         copy!(root.join("target/stages/$name.wasm"), stages.join("$name.wasm"))
             .map_err(fn(error): ToolError.Host("$error"))?
-    host := stage.join("crates/hd_command/host")
+    host := stage.join("crates/hd_stages/host")
     listing := command!(
         root,
         [

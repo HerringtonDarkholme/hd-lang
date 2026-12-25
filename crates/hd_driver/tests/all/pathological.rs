@@ -2020,7 +2020,7 @@ fn interpolation_width_checks() {
         let source = interpolation(width);
         let out = compile(&source, &Goal::Analyze);
         assert!(!out.diags.has_errors(), "size {width}: {}", out.render());
-        let parse = hd_syntax::parse(source.as_bytes());
+        let parse = hd_testkit::parse(source.as_bytes());
         assert!(parse.is_ok(), "{:?}", parse.diagnostic_codes());
         let parts = parse
             .tokens
@@ -2041,7 +2041,7 @@ fn interpolation_width_checks() {
 #[test]
 fn flat_addition_parses_with_linear_token_count() {
     let work = |n| {
-        let parsed = hd_syntax::parse(sum(n).as_bytes());
+        let parsed = hd_testkit::parse(sum(n).as_bytes());
         assert!(parsed.is_ok(), "{:?}", parsed.diagnostic_codes());
         parsed.tokens.len()
     };

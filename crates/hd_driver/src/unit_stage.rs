@@ -21,12 +21,7 @@ use hd_resolve::iface::{ImportIndex, Names};
 use hd_resolve::{BindingKind, SessionScope, UnitIface};
 use hd_types::wire::Tables;
 
-/// How many columns the stage gives: those of a unit's entry, and std's
-/// import index ([`UnitGoal::Hints`]).
-pub const COLUMNS: usize = 14;
-
-/// What one call of the stage gave, by column tag less one.
-pub type Columns = [Option<Vec<u8>>; COLUMNS];
+use hd_stages::{COLUMNS, UnitColumns as Columns};
 
 /// What the driver asks the stage for, the first line of its bundle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

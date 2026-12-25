@@ -29,7 +29,7 @@ fn sections(items: &[Item]) -> impl Iterator<Item = &Section> {
 
 /// The module's items, as `hd doc` documents them.
 fn read(m: &Module<'_>) -> Vec<Item> {
-    items::items(m.text, &hd_syntax::parse(m.text.as_bytes()), false, true)
+    items::items(m.text, &crate::parse(m.text.as_bytes()), false, true)
 }
 
 /// Where `item` (`name` or `Type.name`) of module `m` is documented: the

@@ -1080,8 +1080,7 @@ const TIMED_ROUNDS: usize = 20;
 
 /// `--report`'s lexer and parser times: the self-hosted stage on the
 /// release `.cwasm` (`syntax --time`), built by this checkout and by the
-/// stage0 compiler ([`stage0`]), against `hd_syntax::lex` and
-/// `hd_syntax::parse_lexed`, each the fastest of [`TIMED_ROUNDS`] runs
+/// stage0 compiler ([`stage0`]), each the fastest of [`TIMED_ROUNDS`] runs
 /// over each of the [`TIMED_FILES`] largest corpus files; and the
 /// stage's Wasm size from both compilers. Run after [`run_stage`] wrote
 /// the native image; `main_wasm` is the size of the module it built.
@@ -1137,34 +1136,14 @@ fn lexer_times(root: &Path, files: &[String], main_wasm: usize) -> String {
     };
     let _ = writeln!(
         out,
-        "lexer and parser, fastest of {TIMED_ROUNDS} (hd: release .cwasm on Wasmtime, built by this checkout{}; Rust: this test binary's profile):",
+        "lexer and parser, fastest of {TIMED_ROUNDS} (hd: release .cwasm on Wasmtime, built by this checkout{}):",
         if old.is_some() { " and by stage0" } else { "" }
     );
     for (k, file) in largest.iter().enumerate() {
         let (hd_tokens, hd_lex, hd_nodes, hd_parse) = main[k];
-        let bytes = std::fs::read(root.join(file)).expect("a timed file");
-        let mut best = Duration::MAX;
-        let mut best_parse = Duration::MAX;
-        let mut tokens = 0;
-        let mut nodes = 0;
-        for _ in 0..TIMED_ROUNDS {
-            let started = Instant::now();
-            let lexed = hd_syntax::lex(&bytes);
-            best = best.min(started.elapsed());
-            tokens = lexed.tokens.len();
-            let started = Instant::now();
-            let parsed = hd_syntax::parse_lexed(&bytes, lexed);
-            best_parse = best_parse.min(started.elapsed());
-            nodes = parsed.tree.len();
-        }
-        let line = |hd: f64, rust: Duration, stage0: Option<f64>| {
-            let rust = rust.as_secs_f64() * 1e9;
-            let mut text = format!(
-                "hd {:.0} us, Rust {:.0} us, {:.1}x",
-                hd / 1e3,
-                rust / 1e3,
-                hd / rust
-            );
+        let bytes = sized[k].0;
+        let line = |hd: f64, stage0: Option<f64>| {
+            let mut text = format!("{:.0} us", hd / 1e3);
             if let Some(old) = stage0 {
                 let _ = write!(
                     text,
@@ -1178,10 +1157,9 @@ fn lexer_times(root: &Path, files: &[String], main_wasm: usize) -> String {
         let row = old.as_ref().map(|t| t[k]);
         let _ = writeln!(
             out,
-            "  {file}: {} bytes, {tokens} tokens (hd {hd_tokens}), {nodes} nodes (hd {hd_nodes})\n    lex: {}\n    parse: {}",
-            bytes.len(),
-            line(hd_lex, best, row.map(|r| r.1)),
-            line(hd_parse, best_parse, row.map(|r| r.3)),
+            "  {file}: {bytes} bytes, {hd_tokens} tokens, {hd_nodes} nodes\n    lex: {}\n    parse: {}",
+            line(hd_lex, row.map(|r| r.1)),
+            line(hd_parse, row.map(|r| r.3)),
         );
     }
     out
