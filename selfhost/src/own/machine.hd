@@ -11,13 +11,20 @@
 ## of a value it does not know goes a way the path's seed picks; an enum
 ## keeps the variant it was once found to be.
 ##
+## A call of a closure that the body made runs the closure's body with
+## what its environment holds, as the emitter does: a copy is a local of
+## the body's own, a shared capture is the cell, a frame cell is the
+## frame's, and each parameter takes the argument when the passes say the
+## call gives it away (`pass_value`, as `moves_value` asks) and its body
+## does not copy it on entry.
+##
 ## It misses what it does not model: a write a callee makes other than
 ## through a parameter its summary names, two results that are one object,
-## and the insides of a closure. A form it cannot run ends the path as not
-## run ([`Stop.Skip`]), never as a fault.
+## and a closure it was not given the making of. A form it cannot run ends
+## the path as not run ([`Stop.Skip`]), never as a fault.
 ##
-## Cost: the statements of the path, each times the parts it moves; no path
-## runs more than [`LONGEST`]. Blocks nest on the native stack, so this
+## Cost: the statements of the path, closure bodies included, each times the
+## parts it moves; no path runs more than [`LONGEST`]. Blocks nest on the native stack, so this
 ## serves tests, not a build.
 use std.mem.replace
 use pkg.own.shape.provider_ref
@@ -29,6 +36,7 @@ use pkg.tir.body.{
     Callee,
     CAP_FRAME,
     CAP_MOVE,
+    CAP_SHARED,
     CONST_BIT,
     PROJ_DEREF,
     PROJ_INDEX,
@@ -186,6 +194,11 @@ struct Object:
     parts: List[u32] = []
     # The room its pointer names, or the captures of a closure.
     room: u32 = NONE
+    # The `Closure` row that made it, which a call of it runs.
+    body: u32 = NONE
+    # For a closure, the place each capture is written through, or `NONE`
+    # for a copy: the cell, or the local's room that the closure shares.
+    homes: List[u32] = []
 
 # A place's storage: a local, a value, a cell or what a pointer names.
 struct Room:
@@ -223,6 +236,13 @@ struct Machine['a]:
     at: u32 = NONE
     steps: usize = 0
     ran: Map[u32, bool] = {}
+    # The closures whose bodies run, the innermost last.
+    frames: List[u32] = []
+    # The parameters each root block copies on entry, by root.
+    entries: Map[u32, List[u32]] = {}
+    # The frame cells that running closure bodies share with their frames:
+    # the frame owns each, so a body neither counts nor drops it.
+    kept: List[u32] = []
 
 ## What a path did: why it stopped, if it did, the rows it ran, with
 ## whether each counted or released an object, and its length.
@@ -335,7 +355,7 @@ impl['a] Machine['a]:
 
     # The parameters copied on entry and released on exit; a statement of a
     # suspension's frame or of a cache is none this runs.
-    fn stated(&self) -> Result[(List[u32], List[u32]), Stop]:
+    fn stated(&mut self) -> Result[(List[u32], List[u32]), Stop]:
         let mut entry: List[u32] = []
         let mut exit: List[u32] = []
         for i in 0..self.b.len():
@@ -346,11 +366,13 @@ impl['a] Machine['a]:
                 continue
             if info.at > AT_COLD:
                 return .Err(.Skip("a cached body"))
-            if self.b.a[i] != self.b.sub_root[0] || info.part != PART_LOCAL:
+            if info.part != PART_LOCAL:
                 continue
             if info.at == AT_ENTRY:
-                entry.push(info.index)
-            if info.at == AT_EXIT:
+                self.entries.get_or_insert(self.b.a[i], []).push(info.index)
+                if self.b.a[i] == self.b.sub_root[0]:
+                    entry.push(info.index)
+            if info.at == AT_EXIT && self.b.a[i] == self.b.sub_root[0]:
                 exit.push(info.index)
         .Ok((entry, exit))
 
@@ -1115,6 +1137,8 @@ impl['a] Machine['a]:
         p := view(self.b, w)
         match (p.local(), p.whole()):
             (.Some(l), true) =>
+                if self.kept.contains(&l):
+                    return .Ok(())
                 match self.cells.get(&l).copied():
                     .Some(c) =>
                         self.release(&.Object(c))?
@@ -1194,6 +1218,18 @@ impl['a] Machine['a]:
                 return .Ok(())
             held := self.rooms[usize(self.locals[usize(info.index)])].held
             return self.retain(&held)
+        if info.part == PART_CAPTURES && info.at == AT_ENTRY:
+            # A body that owns its captures copies each one it holds.
+            let .Some(o) = self.frames.last() else:
+                return self.fault("counts the captures of no closure")
+            for (l, _) in self.captured(self.objects[usize(o)].body):
+                if self.kept.contains(&l):
+                    continue
+                held := match self.cells.get(&l).copied():
+                    .Some(c) => Held.Object(c)
+                    .None => self.rooms[usize(self.locals[usize(l)])].held
+                self.retain(&held)?
+            return .Ok(())
         if info.part != PART_RESULT || info.at != AT_VALUE:
             return .Err(.Skip("a count of part ${info.part} at ${info.at}"))
         held := self.value(self.b.a[i])
@@ -1230,18 +1266,23 @@ impl['a] Machine['a]:
         # count: a moved capture brings its local's.
         let mut parts: List[Held] = []
         let mut lent: List[Held] = []
+        let mut homes: List[u32] = []
         for c in usize(b.extra[at + 1])..usize(b.extra[at + 1] + b.extra[at + 2]):
             l := b.cap_local[c]
             if itself == .Some(l) || b.cap_mode[c] == CAP_FRAME:
                 continue
-            match self.cells.get(&l).copied():
+            # Only a shared capture is the cell: another holds what is in it.
+            cell := if b.cap_mode[c] == CAP_SHARED: self.cells.get(&l).copied() else: .None
+            match cell:
                 .Some(o) =>
                     parts.push(.Object(o))
                     lent.push(.Object(o))
+                    homes.push(self.locals[usize(l)])
                 .None =>
                     room := usize(self.locals[usize(l)])
                     held := self.rooms[room].held
                     parts.push(held)
+                    homes.push(if b.cap_mode[c] == CAP_SHARED: word(room) else: NONE)
                     if b.cap_mode[c] == CAP_MOVE && !framed:
                         self.rooms[room].held = if self.cx.counted(b.local_ty[usize(l)]):
                             .Empty
@@ -1250,6 +1291,8 @@ impl['a] Machine['a]:
                     else:
                         lent.push(held)
         o := self.object(b.ty[i], 1)
+        self.objects[usize(o)].body = x
+        self.objects[usize(o)].homes = homes
         for (row, info) in bundle:
             if info.part == PART_CAPTURES:
                 self.at = row
@@ -1301,6 +1344,19 @@ impl['a] Machine['a]:
                     inner := self.get(&Spot { room, path, ty: VOID })?
                     self.live(&inner)?
                 _ => pass
+        # The closure that this call runs, and its parameters.
+        let mut run: u32 = NONE
+        if b.tags[i] == CALL_VALUE:
+            match self.value(b.a[i]):
+                .Object(o) => run = o
+                _ => pass
+        let mut params: List[u32] = []
+        if run != NONE && self.objects[usize(run)].body != NONE:
+            params = b.sub_param_locals(usize(b.a[usize(self.objects[usize(run)].body)]))
+            if params.len() != args.len():
+                return .Err(.Skip("a closure whose parameters are not its arguments"))
+        else:
+            run = NONE
         # A copy that the call's ABI may own: the callee releases what it
         # takes, and the caller keeps its own.
         let mut copied: List[u32] = []
@@ -1314,12 +1370,29 @@ impl['a] Machine['a]:
                     .Some(k) => self.lent_by(args[usize(k)])
                     .None => []
             .None => []
+        # The arguments the callee takes. A closure that runs takes them
+        # into its parameters, which its body releases; for any other callee
+        # they are released here.
+        let mut after: List[Held] = []
         for k in 0..args.len():
             v := args[k]
             op := Use { value: v, role: .Arg(word(k)), at: .Data(0) }
-            if !copied.contains(&word(k)) && !is_const(v) && moves_value(b, self.cx, i, &op, NONE):
+            if is_const(v):
+                continue
+            owned := run != NONE && self.takes(i, k, args.len()) && !self.copies(run, params[k])
+            if copied.contains(&word(k)):
+                # The caller keeps its own copy, and a closure that takes
+                # the argument has one more.
+                if owned:
+                    held := self.value(v)
+                    self.retain(&held)?
+            else if moves_value(b, self.cx, i, &op, NONE) && !owned:
                 held := self.value(v)
-                self.release(&held)?
+                if run != NONE:
+                    # The body copies it on entry, and the call ends first.
+                    after.push(held)
+                else:
+                    self.release(&held)?
         match &callee:
             .Some(c) =>
                 written := self.cx.call_writes(&c).parameters
@@ -1328,6 +1401,15 @@ impl['a] Machine['a]:
                         self.written(args[k], self.cx.param_fields(&c, k))?
             .None => pass
         ty := b.ty[i]
+        if run != NONE:
+            result := self.run_closure(run, &params, args)?
+            for held in &after:
+                self.release(held)?
+            if ty == NEVER:
+                return .Err(.Ends)
+            if ty == TRUTH && self.known(&result).is_none():
+                return .Ok(self.unknown(ty))
+            return .Ok(result)
         if ty == NEVER:
             return .Err(.Ends)
         if jumps:
@@ -1352,6 +1434,105 @@ impl['a] Machine['a]:
                     self.objects[k].lenders = lenders
             _ => pass
         .Ok(out)
+
+    # The locals that closure row `made` captures but itself, with whether
+    # its environment holds them: a frame cell's capture is left in the
+    # frame.
+    fn captured(&self, made: u32) -> List[(u32, bool)]:
+        b := self.b
+        at := usize(b.b[usize(made)])
+        itself := recursive_bindings(b).self_local(usize(made))
+        let mut out: List[(u32, bool)] = []
+        for c in usize(b.extra[at + 1])..usize(b.extra[at + 1] + b.extra[at + 2]):
+            l := b.cap_local[c]
+            if itself != .Some(l):
+                out.push((l, b.cap_mode[c] != CAP_FRAME))
+        out
+
+    # Whether the body of closure object `o` copies parameter `l` on entry,
+    # and so owns no count of what it is given.
+    fn copies(&self, o: u32, l: u32) -> bool:
+        root := self.b.sub_root[usize(self.b.a[usize(self.objects[usize(o)].body)])]
+        match self.entries.get(&root):
+            .Some(some) => some.contains(&l)
+            .None => false
+
+    # Whether call `i` of `n` arguments takes argument `k`, as the passes
+    # answer it.
+    fn takes(&self, i: usize, k: usize, n: usize) -> bool:
+        b := self.b
+        if b.tags[i] == CALL_VALUE:
+            ty := b.value_ty(b.a[i]).unwrap_or(VOID)
+            return self.cx.pass_value(ty, k, n) == .Owned
+        match b.callee(i):
+            .Some(c) => self.cx.passes(&c, k, n) == .Owned
+            .None => false
+
+    # Runs the body of closure object `o` for a call: its parameters hold
+    # the arguments, and each capture is the place its local names there,
+    # as the environment holds it. A closure whose frame lends its captures
+    # finds them where they are. Cost: the statements it runs, each times
+    # the parts it moves, counted with the caller's.
+    fn run_closure(&mut self, o: u32, params: &List[u32], args: List[u32]) -> Result[Held, Stop]:
+        b := self.b
+        made := self.objects[usize(o)].body
+        sub := usize(b.a[usize(made)])
+        kept := self.kept.len()
+        let mut was: List[(u32, u32)] = []
+        let mut was_cells: List[(u32, u32?)] = []
+        let env: Held = if self.objects[usize(o)].room == NONE:
+            .Plain
+        else:
+            self.rooms[usize(self.objects[usize(o)].room)].held
+        homes := self.objects[usize(o)].homes.clone()
+        let mut k: usize = 0
+        for (l, held) in self.captured(made):
+            was.push((l, self.locals[usize(l)]))
+            was_cells.push((l, self.cells.get(&l).copied()))
+            if !held:
+                if !self.cells.contains_key(&l):
+                    self.kept.push(l)
+                continue
+            let .Parts(_, parts) = env else:
+                return .Err(.Skip("a closure that holds no environment"))
+            self.locals[usize(l)] = if homes[k] != NONE:
+                homes[k]
+            else:
+                # A copy is a local of the body's own, in no cell.
+                _ := self.cells.remove(&l)
+                self.room(parts[k], b.local_ty[usize(l)], false)
+            # A cell the environment holds is the local's cell here, whatever
+            # the frame that made it did since.
+            match parts[k]:
+                .Object(c) =>
+                    if homes[k] != NONE && self.rooms[usize(homes[k])].of == c:
+                        self.cells[l] = c
+                _ => pass
+            k += 1
+        for j in 0..params.len():
+            l := params[j]
+            was.push((l, self.locals[usize(l)]))
+            self.locals[usize(l)] = self.room(self.value(args[j]), b.local_ty[usize(l)], false)
+        let saved = (self.at, self.counted, self.moved, self.jumped)
+        self.moved = .None
+        self.jumped = NONE
+        self.frames.push(o)
+        let (end, value) = self.block(b.sub_root[sub])?
+        _ := self.frames.pop()
+        self.kept.truncate(kept)
+        let result: Held = match end:
+            .Falls => value
+            .Returns(v) => v
+            _ => return .Err(.Fault("a closure body leaves by no way out"))
+        (self.at, self.counted, self.moved, self.jumped) = saved
+        for (l, room) in &was:
+            self.locals[usize(l)] = room
+        # A drop in the body ends the frame's cell, not the closure's.
+        for (l, cell) in &was_cells:
+            match cell:
+                .Some(c) => self.cells[l] = c
+                .None => _ := self.cells.remove(&l)
+        .Ok(result)
 
     # The objects that argument `v` is, or refers to.
     fn lent_by(&self, v: u32) -> List[u32]:

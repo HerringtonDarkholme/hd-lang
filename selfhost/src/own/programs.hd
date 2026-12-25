@@ -71,6 +71,7 @@ pub struct World:
     pair_ptr: u32
     choice: u32
     action: u32
+    taker: u32
     once: u32
     once_ref: u32
     crate: u32
@@ -87,14 +88,28 @@ pub fn world() -> World:
     choice := pool.intern_ty(&.Adt(.Declared(4), 0))
     empty := pool.list(&[])
     action := pool.intern_ty(&.Fn(empty, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
+    taking := pool.list(&[TEXT])
+    taker := pool.intern_ty(&.Fn(taking, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
     once := pool.intern_ty(&.Adt(.Declared(5), 0))
     crate := pool.intern_ty(&.Adt(.Declared(6), 0))
     once_ref := pool.intern_ty(&.Ref(once, false, false))
     cx := TestCx {
         unique: [once, crate],
         enums: [choice],
-        functions: [action],
-        counted: [TEXT, pair, hooked, holder, choice, action, once, crate, text_ptr, pair_ptr],
+        functions: [action, taker],
+        counted: [
+            TEXT,
+            pair,
+            hooked,
+            holder,
+            choice,
+            action,
+            taker,
+            once,
+            crate,
+            text_ptr,
+            pair_ptr,
+        ],
         pointers: [text_ptr, pair_ptr],
         mutable: [text_ptr, pair_ptr],
         hooked: [hooked, holder],
@@ -130,6 +145,7 @@ pub fn world() -> World:
         pair_ptr,
         choice,
         action,
+        taker,
         once,
         once_ref,
         crate,
@@ -148,6 +164,7 @@ struct Program:
     pair_ptrs: List[u32] = []
     choices: List[u32] = []
     actions: List[u32] = []
+    takers: List[u32] = []
     loops: List[u32] = []
 
 impl Program:
@@ -276,15 +293,57 @@ impl Program:
             self.d.modes.push(if ty == NONE: CAP_COPY else: CAP_SHARED)
         self.d.b.close_sub(&m, root, self.world.action, 1)
 
+    # A closure that takes a string, which is its own: it reads what it
+    # captured, then gives the argument away or only looks at it, and the
+    # body releases what it was given in the second case.
+    fn taker_closure(&mut self) -> u32:
+        texts := self.texts.clone()
+        let mut caught: List[u32] = []
+        if self.pick(2) == 0:
+            caught.push(self.one(&texts))
+        p := self.d.binding(TEXT)
+        m := self.d.b.open_sub(&[p])
+        for l in &caught:
+            self.d.b.capture(&m, *l)
+        inner := self.d.b.open_block()
+        for l in &caught:
+            self.d.look(self.d.b.get(*l, READ_COPY, TEXT, 1))
+        v := self.d.b.get(p, READ_COPY, TEXT, 1)
+        if self.pick(2) == 0:
+            self.d.eat(v)
+        else:
+            self.d.look(v)
+        root := self.d.b.close_block(inner, NONE, NOTHING, 1)
+        for _ in &caught:
+            self.d.modes.push(CAP_COPY)
+        self.d.b.close_sub(&m, root, self.world.taker, 1)
+
+    # Calls closure `l` with a copy of a string.
+    fn call_taker(&mut self, l: u32) -> void:
+        texts := self.texts.clone()
+        v := self.d.b.get(l, READ_COPY, self.world.taker, 1)
+        arg := self.d.b.get(self.one(&texts), READ_COPY, TEXT, 1)
+        args := self.d.b.call_args_record(&[arg], &.None)
+        _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
+
     # A statement about closures: makes, copies, calls or gives one away.
     fn acts(&mut self) -> void:
         ty := self.world.action
         actions := self.actions.clone()
         l := self.one(&actions)
-        match self.pick(5):
+        match self.pick(7):
+            5 =>
+                t := self.one(&self.takers.clone())
+                v := self.taker_closure()
+                self.d.b.set(t, v, 1)
+                self.call_taker(t)
+            6 => self.call_taker(self.one(&self.takers.clone()))
             0 =>
                 v := self.closure()
                 self.d.b.set(l, v, 1)
+                # Most are called, so that the body is run.
+                if self.pick(3) != 0:
+                    self.call_action(l)
             1 =>
                 v := self.closure()
                 self.d.eat(v)
@@ -295,10 +354,13 @@ impl Program:
             3 =>
                 v := self.d.b.get(l, READ_COPY, ty, 1)
                 self.d.eat(v)
-            _ =>
-                v := self.d.b.get(l, READ_COPY, ty, 1)
-                args := self.d.b.call_args_record(&[], &.None)
-                _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
+            _ => self.call_action(l)
+
+    # Calls closure `l`, which runs its body with the captures it holds.
+    fn call_action(&mut self, l: u32) -> void:
+        v := self.d.b.get(l, READ_COPY, self.world.action, 1)
+        args := self.d.b.call_args_record(&[], &.None)
+        _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
 
     # Gives a value that is not copied away: a local, or its part 0.
     fn give(&mut self, l: u32, part: bool) -> void:
@@ -566,6 +628,11 @@ pub fn program(world: *World, seed: u32, size: usize) -> Body:
         v := p.closure()
         p.d.b.set(l, v, 1)
         p.actions.push(l)
+        p.call_action(l)
+    l := p.d.binding(world.taker)
+    v := p.taker_closure()
+    p.d.b.set(l, v, 1)
+    p.takers.push(l)
     for text in [true, false]:
         l := p.d.binding(if text: world.text_ptr else: world.pair_ptr)
         v := p.pointer(text)
@@ -575,6 +642,11 @@ pub fn program(world: *World, seed: u32, size: usize) -> Body:
         else:
             p.pair_ptrs.push(l)
     p.block(size, 3)
+    # What the statements left in each closure's captures is what it sees.
+    for l in p.actions.clone():
+        p.call_action(l)
+    for l in p.takers.clone():
+        p.call_taker(l)
     p.d.body()
 
 ## What the passes and the verifier say of a program.
@@ -853,3 +925,12 @@ tests:
             # The exit set drops the place of an early drop again.
             assert(caught || !ran || dropped_again(&b, x), "$seed: without %$x")
         assert(tried > 150, "only $tried statements ran")
+
+    it("a count taken out of a closure body is found, as its calls run it"):
+        got := damage_sweep(0, 400, 14, 8)
+        caught := got.refused[0] + got.accepted[0]
+        # Before closure bodies ran, 120 of 400 were never run and 213 caught.
+        unrun := got.refused[4] + got.accepted[4]
+        assert(got.missed.is_empty(), "missed ${debug(got.missed.clone())}")
+        assert(caught > 250, "$caught of 400 caught")
+        assert(unrun < 60, "$unrun of 400 statements no path runs")
