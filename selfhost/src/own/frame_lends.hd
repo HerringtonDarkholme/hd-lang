@@ -41,6 +41,9 @@ fn one_deref_first(b: &Body, w: u32) -> bool:
 pub struct ReadThrough:
     places: Map[u32, bool] = {}
 
+pub fn reads_through() -> ReadThrough:
+    ReadThrough {}
+
 impl ReadThrough:
     pub fn permits(&mut self, b: &Body, at: usize, value: u32) -> bool:
         tag := b.tags[at]

@@ -76,7 +76,7 @@ impl[S < Sources] Stage[S]:
     ## is the inliner's.
     pub fn after_inline(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         b: &mut Body,
         before: &Before,
         hash: Hash128,

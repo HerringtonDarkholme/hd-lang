@@ -297,6 +297,7 @@ struct Stages {
     syntax: Option<stage::SyntaxStage>,
     front: Option<stage::front::FrontStage>,
     check: Option<stage::front::FrontStage>,
+    opt: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -323,6 +324,13 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         Ok(Box::new(loaded.start()?))
     }
+
+    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.opt else {
+            return Err("the optimizer's stage is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start_with(settings)?))
+    }
 }
 
 #[allow(unsafe_code)]
@@ -333,6 +341,7 @@ pub(crate) fn stage_runner(
         syntax: None,
         front: None,
         check: None,
+        opt: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -349,6 +358,9 @@ pub(crate) fn stage_runner(
             }
             crate::selfhost::Program::Check => {
                 loaded.check = Some(stage::front::FrontStage::new("check", image)?);
+            }
+            crate::selfhost::Program::Opt => {
+                loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
             }
         }
     }

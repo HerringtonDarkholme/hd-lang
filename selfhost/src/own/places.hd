@@ -37,11 +37,22 @@ pub fn root_local(b: &Body, roots: &List[Root], w: u32) -> u32?:
 ## which both are fields or both variants, and differ, separates them.
 ## Cost: the shorter path.
 pub fn may_alias_storage(b: &Body, x: &PlaceView, y: &PlaceView) -> bool:
-    let i = x.from
-    let j = y.from
-    while i < x.to && j < y.to:
-        s := b.extra[i]
-        t := b.extra[j]
+    steps_meet(&b.extra, x.from, x.to, &b.extra, y.from, y.to)
+
+## The same of the steps `xs[from..to]` and `ys[at..end]`.
+pub fn steps_meet(
+    xs: &List[u32],
+    from: usize,
+    to: usize,
+    ys: &List[u32],
+    at: usize,
+    end: usize,
+) -> bool:
+    let i = from
+    let j = at
+    while i < to && j < end:
+        s := xs[i]
+        t := ys[j]
         if s != t && s & PROJ_KIND == t & PROJ_KIND && s & PROJ_KIND != PROJ_DEREF:
             return false
         i += 1
