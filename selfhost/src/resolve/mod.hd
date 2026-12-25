@@ -9,6 +9,7 @@ pub use self.{
     diag,
     enclosing,
     error_type,
+    fn_written,
     fresh,
     generic_scope,
     headers,

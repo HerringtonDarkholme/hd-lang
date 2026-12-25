@@ -184,7 +184,7 @@ fn is_newtype(h: &mut Heads, t: u32) -> bool:
     match h.u.item(def).map(fn(i: *Item): i):
         .Some(item) =>
             match &item.data:
-                .Newtype(_, _) => true
+                .Newtype(_, _, _) => true
                 _ => false
         .None => false
 
@@ -424,7 +424,7 @@ fn newtype_base(h: &mut Heads, data: &ImplData, bound: u32) -> void:
         return
     let .Some(item) = h.u.item(def) else:
         return
-    let .Newtype(inner, _) = &item.data else:
+    let .Newtype(inner, _, _) = &item.data else:
         return
     base := h.names.pool.subst_owner(inner, def, &h.names.pool.list_items(args))
     if !fails(h, base, bound, 1):

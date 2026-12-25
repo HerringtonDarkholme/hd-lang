@@ -54,21 +54,23 @@ pub struct ResolveTrace {
 /// What the stage asked about a unit, and the answers.
 pub(crate) type Asked = BTreeMap<String, Vec<u8>>;
 
-/// The questions whose answers a bundle holds.
-const QUESTIONS: [&str; 7] = [
-    "unit",
-    "usable",
-    "test",
-    "published",
-    "outside",
-    "iface",
-    "rank",
-];
+/// What a bundle calls the words of a `place` answer.
+const PLACE: [&str; 5] = ["unit", "usable", "test", "published", "outside"];
 
-/// Writes down `request` and its `answer`, when a bundle holds it.
+/// Writes down `request` and its `answer`, when a bundle holds it. A job
+/// of a traced run asks for what an earlier one did again (`forget`).
 pub(crate) fn note(asked: &mut Asked, request: &str, answer: &[u8]) {
-    if QUESTIONS.contains(&request.split(' ').next().unwrap_or(request)) {
-        asked.insert(request.to_owned(), answer.to_vec());
+    match request.split_once(' ') {
+        Some(("place", module)) => {
+            let words = answer.splitn(PLACE.len(), |b| *b == b' ');
+            for (question, word) in PLACE.into_iter().zip(words) {
+                asked.insert(format!("{question} {module}"), word.to_vec());
+            }
+        }
+        Some(("iface" | "rank", _)) => {
+            asked.insert(request.to_owned(), answer.to_vec());
+        }
+        _ => {}
     }
 }
 

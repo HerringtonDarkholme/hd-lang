@@ -399,7 +399,7 @@ fn field_of(ls: &mut Layouts, t: u32, variant: u32, j: usize) -> (u32, List[u32]
         .Enum(_, variants, _) if variant != NONE =>
             variants.get_ref(usize(variant))?.fields.get_ref(j)?.clone()
         # What a newtype wraps.
-        .Newtype(inner, _) if variant == NONE && j == 0 => Field { name: NONE, ty: inner }
+        .Newtype(inner, _, _) if variant == NONE && j == 0 => Field { name: NONE, ty: inner }
         _ => return .None
     .Some((def, ls.u.names.pool.list_items(args), field))
 

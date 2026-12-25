@@ -27,11 +27,10 @@ fn hd(dir: &Path) -> Command {
     let name = dir
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wasmtime-cache-{name}"));
+    crate::shared_images(&cache);
     c.current_dir(dir)
-        .env(
-            "HD_CACHE",
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("wasmtime-cache-{name}")),
-        )
+        .env("HD_CACHE", cache)
         .env_remove("HD_ENGINE");
     c
 }

@@ -210,7 +210,7 @@ fn member_ty(ck: &mut Ck, t: u32, variant: u32, j: usize) -> u32?:
                         shared.get(j).map(fn(f): f.ty)
                     else:
                         variants.get(usize(variant))?.fields.get(j).map(fn(f): f.ty)
-                .Newtype(inner, _) => .Some(inner)
+                .Newtype(inner, _, _) => .Some(inner)
                 _ => .None
             types := ck.names.pool.list_items(args)
             of := ck.names.pool.subst_owner(declared?, def, &types)
