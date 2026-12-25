@@ -58,13 +58,13 @@ pub(super) struct PlacePart {
 pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
 
 impl Env<'_> {
-    /// O(1) indexed declaration access; substitute just the selected field.
-    /// Cache each type edge, never copy/scan every field for each reference.
     /// The type of field `field` of a `ty`, at `variant` of an enum.
     pub(super) fn field_part(&self, ty: Ty, variant: Option<u32>, field: u32) -> Option<Ty> {
         self.own_place_part(PlacePart { ty, variant, field })
     }
 
+    /// O(1) indexed declaration access; substitute just the selected field.
+    /// Cache each type edge, never copy/scan every field for each reference.
     fn own_place_part(&self, key: PlacePart) -> Option<Ty> {
         if let Some(hit) = lock(&self.run.own_place_parts).get(&key) {
             return *hit;
