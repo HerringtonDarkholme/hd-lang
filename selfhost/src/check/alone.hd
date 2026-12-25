@@ -123,7 +123,7 @@ pub fn all_alone(source: string) -> (List[Checked], usize):
 
 # Every body of the module `source` in a unit with the modules `others`,
 # each a path and a source, and what the lookups looked at.
-fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
+pub fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
     store := new_store()
     k := others.len()
     let mut mods: List[ModIn] = []

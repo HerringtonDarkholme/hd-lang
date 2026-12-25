@@ -96,6 +96,7 @@ use pkg.check.suspend.{
     join_tasks,
     unread_suspension,
 }
+use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
@@ -185,6 +186,7 @@ use pkg.syntax.kind.{
     SUSPEND_EXPR,
     TRAILING_CALL_EXPR,
     TUPLE_EXPR,
+    USING_STMT,
     LIST_EXPR,
     MAP_EXPR,
     COMPREHENSION_EXPR,
@@ -828,6 +830,16 @@ pub struct Ck:
     pub node: usize
     # The result of the last call of a `@must_use` function.
     pub must_use: u32 = NONE
+    # The call that a statement may make of an `@auto_closing` function, and
+    # the result of the last such call, which that statement registers.
+    pub direct: usize? = .None
+    pub closing: u32 = NONE
+    # Whether each open block around the code being checked registers cleanup.
+    pub cleanups: List[bool] = []
+    # The registered results of auto-closing calls and the locals of them:
+    # the only values of an auto-closing type (`flow.auto-closing.binding`).
+    pub closers: Set[u32] = Set::new()
+    pub closer_locals: Set[u32] = Set::new()
     # The literal classes that took `usize` by default.
     pub fell_back: Set[u32] = Set::new()
     # The available keys, outermost first (`Ck::rows`), the declarations
@@ -1427,11 +1439,25 @@ impl Ck:
             .Infer(_) => self.infer.kind_of(&mut self.names.pool, t).unwrap_or(GENERAL) != GENERAL
             _ => t == NEVER
 
+    # A block whose `using` statements or auto-closing calls register cleanup
+    # is a scope over its lines (`flow.cleanup.scopes`). Which calls do is
+    # known once they are checked, so its lines go to a block of their own,
+    # which is dropped where nothing was registered.
     pub fn block_value(&mut self, block: usize, want: u32?) -> Result[(u32?, u32), Declined]:
         self.scopes.push({})
-        out := self.lines(block, want)?
+        mark := self.b.open_scope()
+        inner := self.b.open_block()
+        self.cleanups.push(self.src.child(block, USING_STMT).is_some())
+        let (tail, ty) = self.lines(block, want)?
+        cleans := self.cleanups.pop().unwrap_or(false)
         _ := self.scopes.pop()
-        .Ok(out)
+        if !cleans:
+            self.b.cancel_block(inner)
+            return .Ok((tail, ty))
+        syn := self.syn(block)
+        body := self.b.close_block(inner, tail.unwrap_or(NONE), ty, syn)
+        scope := self.b.close_scope(mark, body, ty, syn)
+        .Ok((tail.map(fn(_t): scope), ty))
 
     pub fn lines(&mut self, block: usize, want: u32?) -> Result[(u32?, u32), Declined]:
         stmts := self.src.children(block)
@@ -1485,8 +1511,14 @@ impl Ck:
             if kids.is_empty():
                 return .Ok(VOID)
             self.stmt_binding = kids[0]
+            direct := direct_call(self, kids[0])
+            around := replace(&mut self.direct, direct)
             let (v, t0) = self.expr(kids[0], .Some(VOID))?
+            self.direct = around
             t := self.shallow(t0)
+            if v != NONE && v == self.closing:
+                register(self, v, t, kids[0])?
+                return .Ok(VOID)
             if v != NONE && v == self.must_use:
                 return .Err("discarded must-use value")
             if self.discards(t):
@@ -1496,6 +1528,9 @@ impl Ck:
             return .Ok(if t == NEVER: NEVER else: VOID)
         if kind == LET_STMT:
             return self.let_stmt(s, &kids)
+        if kind == USING_STMT:
+            using_stmt(self, s)?
+            return .Ok(VOID)
         if kind == DISCARD_STMT:
             if !kids.is_empty():
                 _ := self.expr(kids[kids.len() - 1], .None)?
@@ -1542,13 +1577,17 @@ impl Ck:
 
     # `let x = e`: the plain name, which may be assigned later.
     pub fn let_stmt(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
+        _ := self.let_parts(s, kids)?
+        .Ok(VOID)
+
+    # The local that the parts `kids` of the binding statement `s` bind.
+    pub fn let_parts(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
         annotated := kids.len() > 1 && is_type(self.src.kind(kids[1]))
         rest := if annotated: 2usize else: 1usize
         if kids.len() != rest + 1:
             return .Err("let else")
         let ty: u32? = if annotated: .Some(self.written_ty(kids[1])?) else: .None
-        _ := self.bind(kids[0], ty, kids[rest], s)?
-        .Ok(VOID)
+        self.bind(kids[0], ty, kids[rest], s)
 
     # The type written at `n` in the body.
     pub fn written_ty(&mut self, n: usize) -> Result[u32, Declined]:
@@ -3463,9 +3502,11 @@ impl Ck:
             return .Err("callee")
         let must_use = false
         let tracked = false
+        let closes = false
         let (sig, call) = match &item.data:
             .Fn(sig, attrs) =>
-                if attrs.auto_closing:
+                closes = attrs.auto_closing
+                if closes && self.direct != .Some(n):
                     return .Err("call of an auto-closing function")
                 tracked = takes_site(&attrs)
                 must_use = attrs.must_use.is_some()
@@ -3661,6 +3702,8 @@ impl Ck:
         self.lend(sig, &refs.slice(0, written), v)
         if must_use:
             self.must_use = v
+        if closes:
+            self.closing = v
         .Ok((v, ret))
 
     # Whether `t`, solved as far as it is known, holds an open type.
@@ -4433,7 +4476,10 @@ impl Ck:
             z := ck.zonk(t)?
             ck.b.body.ty[i] = z
             tag := ck.b.body.tags[i]
-            copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
+            if ck.closers.contains(&word(i)):
+                copied.push(false)
+            else:
+                copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
             if tag == DEFAULT_CALL || tag == CALL || tag == AWAIT:
                 # The callee's record (`Callee.words`), then its arguments.
                 from := usize(ck.b.body.a[i]) + (if tag == DEFAULT_CALL: 0usize else: 1usize)
@@ -4454,7 +4500,8 @@ impl Ck:
         for l in 0..ck.b.body.local_ty.len():
             t := ck.b.body.local_ty[l]
             z := ck.zonk(t)?
-            _ := ck.carry(z)?
+            if !ck.closer_locals.contains(&word(l)):
+                _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
         *taken = ck.prove_owed()?
         settle_writes(&mut ck)?
