@@ -165,12 +165,18 @@ as JSON lines, is worded by an hd program, `selfhost/src/diag`
 bytes of `hd_driver::diagnostics::encode`, prints what comes back, and
 picks the stream. One instance serves a command, and the first thing to
 report starts it, so a run with nothing to report does not pay for it.
-An error of the cache is itself something to report: with no place to keep
-the program's image, `hd` compiles it in memory. When it cannot run at all,
-as in a build that needs Node and finds none, the messages go to standard
-error without their places, and then why. rustc and Go link their printers
+When it cannot run at all, as in a build that needs Node and finds none, the
+messages go to standard error without their places, and then why. rustc and Go link their printers
 into the compiler; here the printer is a program beside it until the
 compiler that calls it is one too.
+
+**Where the programs' images are** (`selfhost.rs`). `hd` keeps the image of
+each hd program it runs in `selfhost/` of the cache directory, one file per
+program and version. A cache changes no command's result
+(`cli.cache.obj.derived`), so when it takes no file, the command warns once,
+keeps its images in a new folder of the system's temporary directory that
+only its user can open, and removes that folder when it ends. A folder
+serves both engines: Node reads a module only from a file.
 
 **Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). The same
 program picks the fix-its and runs the rounds (`selfhost/src/diag/fix.hd`).

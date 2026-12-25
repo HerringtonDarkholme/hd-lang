@@ -1034,15 +1034,13 @@ pub(crate) fn stage_runner(
     wasmtime::stage_runner(stages)
 }
 
-/// An instance of a tool's `program` that needs no file, which Node does.
-pub(crate) fn tool_in_memory(
-    program: hd_stages::Program,
-    module: &[u8],
-) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+/// Writes under `dir` the files, besides images, that running a stage reads:
+/// Node's host.
+pub(crate) fn keep_stage_host(dir: &Path) -> Result<(), String> {
     if STAGES_ON_NODE {
-        return Err("Node reads a module from a file".to_owned());
+        return hd_stages::node::keep_host(dir);
     }
-    wasmtime::tool_in_memory(program, module)
+    Ok(())
 }
 
 /// The key of what makes a stage's image from its Wasm.

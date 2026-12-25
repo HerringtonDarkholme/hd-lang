@@ -86,11 +86,11 @@ fn counter(report: &str, name: &str) -> u64 {
 }
 
 /// The calls of `report` that parsed no file, and the copies they made: a
-/// parse takes the source in and gives 20 columns.
+/// parse takes the source in and gives 21 columns.
 fn past_the_parser(report: &str) -> (u64, u64) {
     let of = |name| counter(report, name);
     let parses = of("stage_parses");
-    (of("stage_calls") - parses, of("stage_copies") - 21 * parses)
+    (of("stage_calls") - parses, of("stage_copies") - 22 * parses)
 }
 
 /// Every file, std's included, is parsed by the embedded stage, with one
@@ -709,7 +709,7 @@ fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
         writeln!(main, "    println(link{k}(&items))").unwrap();
     }
     let (one, report) = optimized("opt-one", &main, "1");
-    assert!(counter(&report, "stage_calls") > 40, "{report}");
+    assert!(past_the_parser(&report).0 > 40, "{report}");
     let (eight, _) = optimized("opt-eight", &main, "8");
     assert!(one == eight, "the module depends on the threads");
 }
@@ -736,7 +736,7 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
         )
         .unwrap();
         let (_, report) = optimized(&format!("opt-chain-{depth}"), &main, "1");
-        counter(&report, "stage_calls")
+        past_the_parser(&report).0
     };
     let (short, long) = (calls(1000), calls(4000));
     // The caller's job cleans the links it copies: fewer jobs than links.

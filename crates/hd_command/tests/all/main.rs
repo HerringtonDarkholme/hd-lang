@@ -7,28 +7,46 @@
 mod std_lines;
 use std_lines::normalize_std_lines;
 
-/// Gives a test's cache the object store all these tests share, and returns it.
-/// Only compiled, content-addressed objects are shared, as in `cli_conformance`,
-/// so std is prepared once instead of once per test. A test that reads the store
-/// calls `own_objects` first. A cache that cannot hold the link keeps its own store.
+/// Gives a test's cache the object store and the images of the compiler's own
+/// programs that all these tests share, and returns it. Only compiled,
+/// content-addressed files are shared, as in `cli_conformance`, so std is
+/// prepared once instead of once per test. A test that reads the store calls
+/// `own_objects` first. A cache that cannot hold a link keeps its own.
 fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
     static OBJECTS: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    let objects = OBJECTS.get_or_init(|| {
-        let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("hd-shared-objects");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("shared object store");
-        dir
-    });
-    let obj = cache.as_ref().join("obj");
-    if std::fs::symlink_metadata(&obj).is_err() {
-        let _ = std::fs::create_dir_all(cache.as_ref());
-        #[cfg(unix)]
-        let _ = std::os::unix::fs::symlink(objects, obj);
-        // A Windows account without the right to make links keeps its own store.
-        #[cfg(windows)]
-        let _ = std::os::windows::fs::symlink_dir(objects, obj);
-    }
+    let objects = OBJECTS.get_or_init(|| shared_folder("hd-shared-objects"));
+    link(cache.as_ref(), "obj", objects);
+    shared_images(cache.as_ref());
     cache
+}
+
+/// Gives a test's cache the images of the compiler's own programs that all
+/// these tests share. With Wasmtime each is a native compile.
+fn shared_images(cache: &std::path::Path) {
+    static IMAGES: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let images = IMAGES.get_or_init(|| shared_folder("hd-shared-images"));
+    link(cache, "selfhost", images);
+}
+
+/// An empty folder `name` for this run of the tests.
+fn shared_folder(name: &str) -> std::path::PathBuf {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("shared folder");
+    dir
+}
+
+/// Links `name` in `cache` to `shared`, unless it is there.
+fn link(cache: &std::path::Path, name: &str, shared: &std::path::Path) {
+    let link = cache.join(name);
+    if std::fs::symlink_metadata(&link).is_err() {
+        let _ = std::fs::create_dir_all(cache);
+        #[cfg(unix)]
+        let _ = std::os::unix::fs::symlink(shared, link);
+        // A Windows account without the right to make links keeps its own.
+        #[cfg(windows)]
+        let _ = std::os::windows::fs::symlink_dir(shared, link);
+    }
 }
 
 /// Gives a test's cache an object store of its own, for a test that counts what
