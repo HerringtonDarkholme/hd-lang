@@ -14,7 +14,7 @@
 use std.cmp.min
 use std.collections.Set
 use pkg.own.cx.OwnCx
-use pkg.own.frame.part_uses
+use pkg.own.frame.part_loans
 use pkg.own.reach.Reached
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -175,7 +175,7 @@ impl['t] Walk['t]:
         while from < targets.len():
             to := min(from + 64, targets.len())
             let mut found: List[Reached] = []
-            escaped := part_uses(b, cx, targets.slice(from, to), &mut found)
+            escaped := part_loans(b, cx, targets.slice(from, to), &mut found)
             for r in &found:
                 if !r.drop_only:
                     let (sub, bit) = names[from + r.bit]
