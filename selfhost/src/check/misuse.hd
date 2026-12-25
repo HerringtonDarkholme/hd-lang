@@ -262,7 +262,6 @@ pub fn refutable(ck: &Ck, t: u32) -> bool:
         _ =>
             !(
                 pool.has_poison(t)
-                || pool.has_infer(t)
                 || (pool.has_assoc(t) && !rigid(pool, t))
                 || pool.has_opaque(t)
                 || ck.m.bounds.breaks()
@@ -509,6 +508,19 @@ tests:
             library(),
             world(),
             "fn f[T < Shape](u: User, k: Kind, n: i32, x: T, s: &dyn Shape, t: (i32, i32), g: fn(i32) -> i32) -> void:\n    $body\n",
+        )
+
+    it("calls a type's own method where a part of the type is open still"):
+        # No type `V` gives the receiver the trait's method, so its own is meant,
+        # whose bound fails (`names.method-lookup.inherent.bounds`).
+        head := "trait Show:\n    fn show(&self) -> i32\n\ntrait Sized:\n    fn len(&self) -> i32\n\nstruct Kept[K, V]:\n    k: K\n    v: V?\n\nimpl[K < Show, V] Kept[K, V]:\n    fn len(&self) -> i32: 1\n\nimpl Sized for i32:\n    fn len(&self) -> i32: 1\n\nenum Option[T]:\n    Some(T)\n    None\n\nfn keep[K, V](k: K) -> Kept[K, V]: keep(k)\n\n"
+        assert_equal(
+            placed_errors(
+                [],
+                head,
+                "fn f() -> i32:\n    let mut q = keep(true)\n    n := q.len()\n    q.v = .Some(1)\n    n\n",
+            ),
+            "3:10 unsatisfied-trait-bound: bool does not implement Show",
         )
 
     it("reports a member that a type lacks or that is none of a value"):
