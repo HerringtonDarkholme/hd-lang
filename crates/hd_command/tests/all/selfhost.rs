@@ -327,7 +327,8 @@ fn a_front_stage_that_stops_ends_the_run_with_an_internal_error() {
 
 /// The real check stage: the bodies hd checked are taken in place of the
 /// Rust checker's. The program builds to the bytes it builds to without
-/// the stage, a module's initialization order sees the calls of a ported
+/// the stage, a binding that a ported function assigns is read again and not
+/// taken for a constant, a module's initialization order sees the calls of a ported
 /// body, and a body with an error is the Rust checker's to report.
 #[test]
 fn a_program_is_checked_and_built_through_the_ported_bodies() {
@@ -359,8 +360,9 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     }
     assert!(images[0] == images[1], "the two builds differ");
     let report = std::fs::read_to_string(&work).unwrap();
-    // `numbers.hd`'s eighteen, and what std's modules give.
-    assert!(counter(&report, "stage_bodies") >= 18, "{report}");
+    // `numbers.hd`'s twenty functions and its initialization, and what
+    // std's modules give.
+    assert!(counter(&report, "stage_bodies") >= 21, "{report}");
 
     std::fs::write(
         dir.join("src/early.hd"),

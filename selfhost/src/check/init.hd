@@ -134,20 +134,6 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     store_global(ck, def, ty, v, s)
     .Ok(VOID)
 
-## Whether `body` assigns a top-level binding as a whole (`X = v`), which
-## keeps the binding from being a constant of its module
-## (`InitFacts::writes`). Cost: one pass over the body.
-pub fn writes_binding(body: &Body) -> bool:
-    for i in 0..body.len():
-        w := body.a[i]
-        if body.tags[i] != STORE || w & BARE_LOCAL != 0:
-            continue
-        # A place of the binding and no projection: its root's three words.
-        at := usize(w)
-        if body.extra[at] == 3 && body.extra[at + 1] == ROOT_GLOBAL:
-            return true
-    false
-
 ## Checks the statements `stmts` of the module as its `Init` body, and
 ## records the type of each binding they make. With the body come its
 ## statements' first instructions.
@@ -522,16 +508,30 @@ pub fn before_init(m: &Module, first: &List[(u32, usize)]) -> Set[u32]:
 struct Facts:
     # The latest statement that initializes a binding it reads, plus one.
     reads: usize = 0
+    # The same of the bindings that write no type.
+    open: usize = 0
+    # Whether it calls a default of this module's, which may read any.
+    default: bool = false
     calls: List[usize] = []
+
+impl Facts:
+    fn read(&mut self, binding: (usize, bool)?) -> void:
+        match binding:
+            .Some((stmt, open)) =>
+                self.reads = max(self.reads, stmt)
+                if open:
+                    self.open = max(self.open, stmt)
+            .None => pass
 
 # Where the module's bindings and bodies are.
 struct Index:
     module: u32
     # The number of statements.
     stmts: usize
-    # Each binding's statement, plus one, by definition and by name.
-    at: Map[u32, usize] = {}
-    named: Map[string, usize] = {}
+    # Each binding's statement, plus one, and whether it writes no type, by
+    # definition and by name.
+    at: Map[u32, (usize, bool)] = {}
+    named: Map[string, (usize, bool)] = {}
     # Each body's number by its definition, and those of a name.
     number: Map[u32, usize] = {}
     by_name: Map[string, List[usize]] = {}
@@ -540,8 +540,9 @@ struct Index:
     through: usize
 
 ## The bodies that keep the rule of `module.init.definite` from holding: a
-## body that reads a binding and that a statement reaches before the
-## binding's own has run, and the `Init` body itself, number `init`, when it
+## body that a statement reaches before the statement of a binding it reads
+## has run, when the binding writes no type and so has none yet, and the
+## `Init` body itself, number `init`, when it
 ## has such a statement (`definite_init`). `first` is each statement's first
 ## instruction, empty when the port left the `Init` body to Rust hd.
 ##
@@ -565,8 +566,9 @@ pub fn late_reads(
     let mut x = Index { module: names.module(m.path), stmts: stmts.len(), through: bodies.len() }
     for (name, node) in &m.tops:
         k := order.get(node).copied().unwrap_or(stmts.len())
-        x.at[names.item(m.path, *name)] = k
-        x.named[*name] = k
+        open := !m.src.children(*node).iter().any(fn(n): is_type(m.src.kind(*(*n))))
+        x.at[names.item(m.path, *name)] = (k, open)
+        x.named[*name] = (k, open)
     for k in 0..bodies.len():
         if k == init:
             continue
@@ -600,10 +602,12 @@ pub fn late_reads(
                 end := if i + 1 < first.len(): first[i + 1] else: body.len()
                 facts_of(m, &x, body, first[i], end)
             .Err(_) => named_in(m, &x, stmts[i])
-        late = late || (f.reads > i && bodies[init].body.is_ok())
+        # The one binding of its own that a statement reads directly is a
+        # chain's inner one, already stored.
+        late = late || (bodies[init].body.is_ok() && (f.default || f.reads > i + 1))
         for k in reach(&facts, f.calls, &mut met):
-            if facts[k].reads > i:
-                late = true
+            late = late || facts[k].reads > i
+            if facts[k].open > i:
                 out.push(k)
     if late:
         out.push(init)
@@ -630,7 +634,7 @@ fn named_in(m: &Module, x: &Index, n: usize) -> Facts:
         if m.src.tkind(t) != .Some(IDENT):
             continue
         text := m.src.text(t)
-        f.reads = max(f.reads, x.named.get(&text).copied().unwrap_or(0))
+        f.read(x.named.get(&text).copied())
         match x.by_name.get(&text):
             .Some(ks) => f.calls.extend(ks.clone())
             .None => pass
@@ -641,10 +645,15 @@ fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
     let mut f = Facts {}
     for i in from..to:
         tag := b.tags[i]
-        if tag == READ || tag == REF:
+        if tag == READ || tag == REF || tag == STORE:
+            # A bare local has no place record.
+            if b.a[i] & BARE_LOCAL != 0:
+                continue
             w := usize(b.a[i])
-            if b.a[i] & BARE_LOCAL == 0 && b.extra[w + 1] == ROOT_GLOBAL:
-                f.reads = max(f.reads, x.at.get(&b.extra[w + 2]).copied().unwrap_or(0))
+            # A store of the whole binding reads nothing of it.
+            whole := tag == STORE && b.extra[w] == 3
+            if b.extra[w + 1] == ROOT_GLOBAL && !whole:
+                f.read(x.at.get(&b.extra[w + 2]).copied())
         else if tag == CALL || tag == DEFAULT_CALL:
             let .Some(callee) = b.callee(i) else:
                 continue
@@ -655,7 +664,9 @@ fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
                 .Some(k) => f.calls.push(*k)
                 # A default of this module's, which no body here stands for,
                 # may read any binding.
-                .None if m.u.names.module_node(def) == x.module => f.reads = x.stmts
+                .None if m.u.names.module_node(def) == x.module =>
+                    f.default = true
+                    f.read(.Some((x.stmts, true)))
                 .None => pass
             f.calls.push(x.through)
     f
@@ -695,6 +706,11 @@ tests:
         # The call, its store and the block.
         assert_equal(v[&"init"], "c2 s3")
 
+    it("stores a chain from its last name to its first"):
+        v := verdicts("a := b := f()\n\nfn f() -> i32:\n    1\n")
+        # The call and its store, the read of `b` and its store, the block.
+        assert_equal(v[&"init"], "c0 s5")
+
     it("types a binding from its initializer for the bodies after it"):
         v := verdicts("a := g()\n\nfn g() -> u8:\n    1\n\nfn f() -> u8:\n    a\n")
         assert_equal(v[&"f"], "")
@@ -707,19 +723,13 @@ tests:
         assert_equal(v[&"init"], late)
         assert_equal(v[&"h"], late)
         assert_equal(v[&"f"], "callee left to Rust")
+        # A binding that writes its type has it from the start.
+        typed := verdicts("let a: i32 = f()\nlet b: i32 = 2\n\nfn f() -> i32:\n    b\n")
+        assert_equal(typed[&"init"], late)
+        assert_equal(typed[&"f"], "")
 
     it("visits each body once, however many statements reach it"):
         let facts: List[Facts] = [Facts { reads: 9, calls: [1] }, Facts { calls: [0] }]
         let mut met = [false, false]
         assert_equal(reach(&facts, [0, 1], &mut met), [1, 0])
         assert_equal(reach(&facts, [1, 0], &mut met), [])
-
-    it("finds the functions that assign a binding, and not those that read one"):
-        source := "let a = g()\n\nfn g() -> i32:\n    1\n\nfn set() -> void:\n    a = 2\n\nfn get() -> i32:\n    a\n"
-        let mut writers: List[string] = []
-        for (name, c) in bodies_of(source):
-            match &c.body:
-                .Ok(b) if c.kind != INIT && writes_binding(b) => writers.push(name)
-                .Ok(_) => pass
-                .Err(why) => assert(false, reason=why)
-        assert_equal(writers, ["set"])

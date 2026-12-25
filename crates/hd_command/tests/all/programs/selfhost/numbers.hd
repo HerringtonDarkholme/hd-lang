@@ -138,3 +138,16 @@ pub fn tallied() -> string:
     count := t.twice(6)
     let (names, to) = paired(["a", "b"], Point { x: 3 })
     "$count ${t.marks.join(" ")} ${to.x} ${to.y} ${last_of(&names, "c")}"
+
+# A binding a function assigns, which is no constant of the module, and a
+# chain, whose first name is bound last.
+let runs = power_of_two(2)
+first := second := gcd(12u64, 18)
+step := 3u32
+
+pub fn again() -> u32:
+    runs += step
+    runs
+
+pub fn bound() -> u64:
+    first * 10 + second

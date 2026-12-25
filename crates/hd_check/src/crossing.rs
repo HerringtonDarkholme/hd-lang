@@ -60,45 +60,70 @@ pub(crate) fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
         }
         found
     };
-    facts_where(b, |x| within(topo.sub[x]))
-}
-
-/// The top-level bindings `b` reads and the functions it calls, its
-/// closures' included, as its check records them. Cost: one pass over the
-/// body.
-pub(crate) fn body_facts(b: &Body) -> InitFacts {
-    facts_where(b, |_| true)
-}
-
-/// The reads and calls of the instructions of `b` that `counts` holds for.
-fn facts_where(b: &Body, mut counts: impl FnMut(usize) -> bool) -> InitFacts {
     let mut facts = InitFacts::default();
     for x in 0..b.len() {
-        if !counts(x) {
-            continue;
-        }
-        let tag = b.tags[x];
-        if matches!(tag, Tag::Read | Tag::Ref | Tag::Store)
-            && let Some(p) = b.decode_place(b.data[x][0])
-            && let PlaceRoot::Global(def, _) = p.root
-        {
-            facts.reads.insert(def);
-        }
-        if tag.is_call()
-            && let Some(callee) = b.callee(x)
-        {
-            match callee {
-                Callee::Item { def, .. } => {
-                    facts.calls.insert(def);
-                }
-                Callee::TraitMethod { method, .. } => {
-                    facts.calls.insert(method);
-                    facts.dispatch.insert(method);
-                }
-            }
+        if within(topo.sub[x]) {
+            add_facts(b, x, &mut facts);
         }
     }
     facts
+}
+
+/// The top-level bindings `b` reads and the functions it calls, its
+/// closures' included, as its check records them: a binding assigned as a
+/// whole is a write and no read. Cost: one pass over the body.
+pub(crate) fn body_facts(b: &Body) -> InitFacts {
+    segment_facts(b, 0..b.len())
+}
+
+/// [`body_facts`] of the instructions `insts` of `b`.
+pub(crate) fn segment_facts(b: &Body, insts: std::ops::Range<usize>) -> InitFacts {
+    let mut facts = InitFacts::default();
+    for x in insts {
+        match assigned_binding(b, x) {
+            Some(def) => {
+                facts.writes.insert(def);
+            }
+            None => add_facts(b, x, &mut facts),
+        }
+    }
+    facts
+}
+
+/// The top-level binding that instruction `x` of `b` stores as a whole.
+fn assigned_binding(b: &Body, x: usize) -> Option<DefId> {
+    let place = (b.tags[x] == Tag::Store)
+        .then(|| b.decode_place(b.data[x][0]))
+        .flatten()?;
+    match place.root {
+        PlaceRoot::Global(def, _) if place.proj.is_empty() => Some(def),
+        _ => None,
+    }
+}
+
+/// Adds the binding that instruction `x` of `b` reads or stores, or the
+/// function it calls, to `facts`.
+fn add_facts(b: &Body, x: usize, facts: &mut InitFacts) {
+    let tag = b.tags[x];
+    if matches!(tag, Tag::Read | Tag::Ref | Tag::Store)
+        && let Some(p) = b.decode_place(b.data[x][0])
+        && let PlaceRoot::Global(def, _) = p.root
+    {
+        facts.reads.insert(def);
+    }
+    if tag.is_call()
+        && let Some(callee) = b.callee(x)
+    {
+        match callee {
+            Callee::Item { def, .. } => {
+                facts.calls.insert(def);
+            }
+            Callee::TraitMethod { method, .. } => {
+                facts.calls.insert(method);
+                facts.dispatch.insert(method);
+            }
+        }
+    }
 }
 
 /// One module's part of the package's reach graph (`fn.crossing.global`):
