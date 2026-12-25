@@ -9,7 +9,8 @@ include.workspace = true
 description = "Host import and ABI descriptions (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dev-dependencies]
-# Reads std's declarations for the ABI model (`tests/abi_model.rs`).
+# Read std's declarations for the ABI model (`tests/abi_model.rs`).
+hd_stages = { path = "../hd_stages", features = ["testing"] }
 hd_syntax = { path = "../hd_syntax" }
 # The pinned Node for the JavaScript adapter test, without the compiler
 # that hd_testkit brings (#2575).

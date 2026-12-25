@@ -25,8 +25,8 @@ import { emitHostJavaScript } from "./host-emission.ts";
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const host = join(repository, "host");
 
-/** The modules `hd` starts: `hd run`, `hd test`, and the REPL's session. */
-const entries = ["run.ts", "test.ts", "node.ts"];
+/** The modules `hd` starts: `hd run`, `hd test`, the REPL's session, and a ported stage. */
+const entries = ["run.ts", "test.ts", "node.ts", "stage-node.ts"];
 
 /**
  * Modules a run can name but `hd` never loads, with the reason. A reference

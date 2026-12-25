@@ -30,6 +30,7 @@ case "$tools_compiler" in
 esac
 export HD_CACHE="${HD_CACHE:-$tools_root/target/tools-cache}"
 export HD_JOBS=2
+export HD_TOOLS_HD="$tools_compiler"
 # Preserve the invocation directory for driver tasks before entering the package.
 # Git Bash supplies the native Windows path to the native Wasmtime runner.
 export HD_TOOLS_ROOT="$tools_root"

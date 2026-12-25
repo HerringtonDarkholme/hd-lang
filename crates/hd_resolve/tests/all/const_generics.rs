@@ -9,7 +9,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_project::UseRoots;
 use hd_resolve::{Cx, KnownItems, ModIn, Names, Src, UnitIface, World, build_unit, show_ty};
-use hd_syntax::parse;
+use hd_testkit::parse;
 use hd_types::{ConstValue, InternPool, ParamRef, Prim, TyData};
 
 struct OneUnit;

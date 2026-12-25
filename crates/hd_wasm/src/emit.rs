@@ -1116,6 +1116,7 @@ impl CallBody {
         let at = (0u32..=u32::MAX)
             .zip(&b.tags)
             .find_map(|(i, &t)| (t == Tag::Call).then_some(i))
+            // ruled out: collection built this body with one `Call`.
             .expect("one call");
         let mut k = hd_base::StableHasher::new("linear-adapter-call");
         k.hash(t.key[id.idx()]);

@@ -318,13 +318,15 @@ pub(crate) fn trace(
     let items = items_view(&names, path, mods, &out, &diags);
     let diags = diags_view(path, mods, &out, &diags);
     let mut bundle = crate::unit_stage::bundle(
-        &names,
         path,
         mods.iter().map(|m| ModLines {
             path: &m.path,
             tests: m.tests,
             roots: &m.roots,
-            session: m.session.as_deref(),
+            session: m
+                .session
+                .as_deref()
+                .map(|s| crate::unit_stage::Session::Bound(&names, s)),
             source: Source::Text(m.src.text),
         }),
     );

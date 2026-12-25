@@ -52,6 +52,7 @@ pub struct Server {
     /// The last completion list: its number, which its items' keys carry,
     /// and its run's texts, where those keys find their declarations.
     completed: (u32, Option<hd_driver::Texts<'static>>),
+    formatter: Option<formatting::Formatter>,
 }
 
 impl Server {
@@ -66,7 +67,15 @@ impl Server {
             docs: BTreeMap::new(),
             sessions: BTreeMap::new(),
             completed: (0, None),
+            formatter: None,
         }
+    }
+
+    /// Gives the server a formatter. One without says it cannot format.
+    #[must_use]
+    pub fn with_formatter(mut self, formatter: formatting::Formatter) -> Self {
+        self.formatter = Some(formatter);
+        self
     }
 
     /// `initialize`: takes the position encoding and answers the
@@ -85,6 +94,7 @@ impl Server {
         self.encoding = capabilities::encoding(params);
         Ok(capabilities::initialize_result(
             self.encoding,
+            self.formatter.is_some(),
             &self.version,
         ))
     }
@@ -152,13 +162,16 @@ impl Server {
     /// `textDocument/formatting` (`cli.lsp.formatting`). The formatter
     /// reads the current document directly and never applies the edit.
     pub fn formatting(
-        &self,
+        &mut self,
         params: &DocumentFormattingParams,
     ) -> Result<Option<Vec<TextEdit>>, ResponseError> {
-        let Some(document) = self.docs.get(&params.text_document.uri) else {
+        let (Some(document), Some(formatter)) = (
+            self.docs.get(&params.text_document.uri),
+            &mut self.formatter,
+        ) else {
             return Ok(None);
         };
-        formatting::format(&document.text, self.encoding)
+        formatting::format(formatter, &document.text, self.encoding)
             .map(Some)
             .map_err(|message| ResponseError {
                 code: ls_types::error_codes::REQUEST_FAILED,

@@ -8,7 +8,8 @@ use hd_resolve::{
     Binding, BindingKind, ImplKind, Item, ItemData, Items, KnownItems, Lookup, ModuleScope, Names,
     Origin, Src, TypeAttrs,
 };
-use hd_syntax::{NodeRef, SyntaxKind, TokenKind, parse};
+use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
+use hd_testkit::parse;
 use hd_types::AdtId;
 use hd_types::{InternPool, TyData};
 use std::sync::Arc;

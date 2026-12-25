@@ -1,4 +1,4 @@
-# Tasks that wait, race, join and pass values, for `tests/std.test.mjs`: each
+# Tasks that wait, race, join and pass values, for `tests/std.test.ts`: each
 # round cancels two slow tasks and drops a cycle. The first argument is the
 # number of rounds.
 use std.cli.{Args, args}

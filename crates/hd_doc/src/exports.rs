@@ -235,7 +235,7 @@ impl<'a> Exports<'a> {
         let text = *self.texts.get(module)?;
         let mut cache = self.inline.borrow_mut();
         let items = cache.entry(module.to_owned()).or_insert_with(|| {
-            let parse = hd_syntax::parse(text.as_bytes());
+            let parse = crate::parse(text.as_bytes());
             let collect = if linked {
                 items::linked_items
             } else {
@@ -259,7 +259,7 @@ impl<'a> Exports<'a> {
         }
         let text = *self.texts.get(module)?;
         let std = module.split('.').next() == Some("std");
-        let parse = hd_syntax::parse(text.as_bytes());
+        let parse = crate::parse(text.as_bytes());
         let items = items::items(text, &parse, false, std);
         let expand = if std { self.std_expand } else { self.expand };
         let summary = |doc: String| match expand {
@@ -399,7 +399,7 @@ impl<'a> Exports<'a> {
             return Some(Rc::clone(f));
         }
         let text = *self.texts.get(module)?;
-        let parse = hd_syntax::parse(text.as_bytes());
+        let parse = crate::parse(text.as_bytes());
         let src = Src {
             parse: &parse,
             text,

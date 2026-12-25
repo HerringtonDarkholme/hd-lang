@@ -288,7 +288,7 @@ for a binary search.
 
 ### 4.7 The Stage Frame
 
-A ported syntax stage (#3389, `hd_driver::selfhost`) runs outside this
+A ported syntax stage (#3384, `hd_driver::selfhost`) runs outside this
 crate, as an hd program under Wasmtime, a fresh instance per file, and
 hands back the columns this crate builds. `src/columns.rs` holds the
 column tags and the code that takes them. The stage reads its source and gives each column through its

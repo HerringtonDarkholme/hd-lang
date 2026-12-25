@@ -118,6 +118,13 @@ pub struct DocFile {
     pub text: String,
 }
 
+/// The parse of a text the documentation holds.
+fn parse(source: &[u8]) -> hd_syntax::Parse {
+    #[cfg(test)]
+    hd_testkit::install_parser();
+    hd_syntax::parse(source)
+}
+
 /// The file name of a module's pages without the extension
 /// (`cli.doc.files`): `pkg` for the root module (`cli.doc.root-page`),
 /// `index/index` for a top-level `index` (`cli.doc.index-module`), else
@@ -540,7 +547,7 @@ fn module_page(
     foreign: bool,
     facts: Option<&std::cell::RefCell<data::Shown>>,
 ) -> (Page, String) {
-    let parse = hd_syntax::parse(m.text.as_bytes());
+    let parse = crate::parse(m.text.as_bytes());
     let mut module_doc = hd_syntax::module_doc_text(m.text, &parse.tokens);
     let module_marks = items::lifecycle_marks(m.text, &parse, parse.tree.root());
     let collect = if links.is_some() {
@@ -1001,7 +1008,7 @@ pub fn render(p: &Package<'_>, bar: &Bar<'_>) -> Rendered {
     }
     let _ = writeln!(index.md, "# {}\n", p.name);
     if let Some(root) = modules.iter().find(|m| m.path.is_empty()) {
-        let parse = hd_syntax::parse(root.text.as_bytes());
+        let parse = crate::parse(root.text.as_bytes());
         let mut doc = hd_syntax::module_doc_text(root.text, &parse.tokens);
         if let Some(expand) = if p.root == "std" {
             p.std_documentation

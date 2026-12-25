@@ -7,7 +7,7 @@ mod tests {
     use hd_base::{DefId, FileId, HashMap, NodeIdx, PathId};
     use hd_intern::{PathKind, PathTable};
     use hd_resolve::Src;
-    use hd_syntax::parse;
+    use hd_testkit::parse;
 
     use super::*;
 
