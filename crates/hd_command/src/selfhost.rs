@@ -18,13 +18,14 @@
 //! a Node process (`hd_stages::node`), and its image is the Wasm.
 //!
 //! A build that leaves the Rust implementation of a stage out
-//! (`Ported::alone`) always runs the ported one, and can build no program
-//! before that one runs, the program of a stage it has in Rust included:
-//! each program's module comes from another `hd`, and only the native image
-//! is made here and cached. The syntax stage's module is in the binary
-//! (`hd_stages`, built by the last release); the others' are at
-//! [`built_module`]. Wasm, not a native image, so the `hd` that built it
-//! need not have this one's Wasmtime.
+//! (`Ported::alone`) always runs the ported one. The syntax stage's module is
+//! in the binary (`hd_stages`, built by the last release), and it parses the
+//! programs of the other stages, which this `hd` builds as above
+//! (`hd_driver::selfhost::install_first`). A build without the Rust resolver
+//! can build none of them: each module comes from another `hd`, at
+//! [`built_module`], and only the native image is made here and cached. Wasm,
+//! not a native image, so the `hd` that built it need not have this one's
+//! Wasmtime.
 
 use std::path::{Path, PathBuf};
 
@@ -33,11 +34,6 @@ use hd_stages::Program;
 
 use crate::disk;
 use crate::report::Reporter;
-
-/// Whether this build leaves out a stage's Rust implementation.
-pub(crate) fn alone() -> bool {
-    Ported::ALL.into_iter().any(Ported::alone)
-}
 
 /// Selects the stages `HD_SELFHOST` names, and those this build has no
 /// Rust implementation of, building any whose image is missing. Nothing
@@ -61,6 +57,17 @@ pub(crate) fn install() -> Result<(), String> {
     if stages.is_empty() {
         return Ok(());
     }
+    // The programs this build compiles need its parser, which is one of them.
+    if Ported::Syntax.alone()
+        && !Ported::Resolve.alone()
+        && stages
+            .iter()
+            .any(|s| program_of(*s, &stages) != Program::Syntax)
+    {
+        let (key, path) = module_image(Program::Syntax, hd_stages::SYNTAX?)?;
+        let runner = crate::engine::stage_runner(&[(Program::Syntax, &path)], &images_dir())?;
+        hd_driver::selfhost::install_first(runner, key)?;
+    }
     // Each program is built once, whichever of its stages are selected.
     let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
     let mut keys = Vec::new();
@@ -70,7 +77,9 @@ pub(crate) fn install() -> Result<(), String> {
         let key = if let Some((_, key, _)) = known {
             *key
         } else {
-            let (key, path) = if alone() {
+            let (key, path) = if program == Program::Syntax && Ported::Syntax.alone() {
+                module_image(program, hd_stages::SYNTAX?)?
+            } else if Ported::Resolve.alone() {
                 given_image(program)?
             } else {
                 image(program)?
@@ -132,9 +141,6 @@ fn built_module(dir: &Path, program: Program) -> PathBuf {
 /// cost: one stat of each file and folder of the package's `src`, and one
 /// read and hash of the module; the native compile runs once per module.
 fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
-    if program == Program::Syntax {
-        return module_image(program, hd_stages::SYNTAX?);
-    }
     let dir = package_dir();
     let dir = hd_base::path::canonicalize(&dir).unwrap_or(dir);
     let name = program.name();

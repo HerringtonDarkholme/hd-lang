@@ -124,6 +124,9 @@ struct Installed {
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
 
+/// What runs until [`INSTALLED`] is set ([`install_first`]).
+static FIRST: OnceLock<Installed> = OnceLock::new();
+
 /// Selects `stages` for the rest of the process, each with the key of its
 /// build (its image's input hash), run by `runner`. Refused when stages
 /// are already installed.
@@ -131,6 +134,22 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
     INSTALLED
         .set(installs(runner, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
+    #[cfg(not(feature = "rust-syntax"))]
+    hd_syntax::install_parser(parse);
+    Ok(())
+}
+
+/// Runs the syntax stage of key `syntax` until [`install`]: a build without
+/// the Rust parser parses the programs of its other stages with it, and each
+/// one's key holds this one's ([`identity`]).
+///
+/// # Errors
+/// Stages are already selected.
+pub fn install_first(runner: Arc<dyn StageRunner>, syntax: Hash128) -> Result<(), String> {
+    let first = installs(runner, &[(Ported::Syntax, syntax)]);
+    if INSTALLED.get().is_some() || FIRST.set(first).is_err() {
+        return Err("ported stages are already selected for this process".to_owned());
+    }
     #[cfg(not(feature = "rust-syntax"))]
     hd_syntax::install_parser(parse);
     Ok(())
@@ -158,13 +177,16 @@ fn installs(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Insta
 /// tests call the driver with nothing selected, takes the embedded syntax
 /// stage on one Node process: `node` on PATH, started by the first file.
 fn installed() -> Option<&'static Installed> {
+    if let Some(installed) = INSTALLED.get() {
+        return Some(installed);
+    }
     #[cfg(all(feature = "testing", not(feature = "rust-syntax")))]
-    INSTALLED.get_or_init(|| {
+    FIRST.get_or_init(|| {
         hd_stages::testing::install_parser();
         let (runner, key) = hd_stages::testing::embedded();
         installs(Arc::clone(runner) as _, &[(Ported::Syntax, *key)])
     });
-    INSTALLED.get()
+    FIRST.get()
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
