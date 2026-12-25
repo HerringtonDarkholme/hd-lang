@@ -142,8 +142,6 @@ impl Carried:
         args: u32,
         work: &mut List[u32],
     ) -> Result[bool, Refused]:
-        if def == u.names.known.suspend:
-            return .Err("suspension type")
         let .Some(item) = u.item(def) else:
             return .Err("type without a declaration")
         # No binding, field or argument takes a value of an auto-closing type

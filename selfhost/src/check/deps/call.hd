@@ -25,20 +25,23 @@ use pkg.check.deps.layout.{
     referent,
 }
 use pkg.check.deps.loan_shapes.Shapes
-use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, trait_lifetimes}
+use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, dep_of_fn, trait_lifetimes}
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.tir.body.{
+    BARE_LOCAL,
     Body,
     CHOICE_BOUND,
     CHOICE_IMPL,
     CHOICE_TRAIT_VALUE,
     Callee,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
     LoanSlot,
     is_const,
     word,
 }
-use pkg.tir.tag.{CALL_VALUE, REF}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, ITEM_REF, READ, REF}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -65,6 +68,16 @@ pub struct CallSig:
     pub links: List[Link]
 
 impl CallSig:
+    # Whether an argument has a lifetime that another place may name.
+    fn shared(&self) -> bool:
+        self.params.any(fn(p):
+            p._1.any(fn(v):
+                match v:
+                    .Life(l) => l < ANON
+                    _ => true
+            )
+        )
+
     ## Whether the call checks an argument at one of the body's own
     ## lifetimes.
     pub fn passes_own(&self) -> bool:
@@ -242,6 +255,28 @@ fn intrinsic(item: &Item) -> bool:
         .Method(_, _, _, call) => call.intrinsic.is_some()
         _ => false
 
+# Whether the function value `v` is known to come from a type that writes no
+# lifetime: a parameter that nothing assigns, or a function made here.
+fn writes_none(ls: &Layouts, b: &Body, v: u32) -> bool:
+    if is_const(v):
+        return false
+    i := usize(v)
+    if b.tags[i] == CLOSURE || b.tags[i] == ITEM_REF:
+        return true
+    if b.tags[i] != READ || b.a[i] & BARE_LOCAL == 0:
+        return false
+    l := usize(b.a[i] & ~BARE_LOCAL)
+    if b.local_flags[l] & (L_MUTATED | L_CAPTURED_ASSIGNED) != 0:
+        return false
+    let .Some(item) = ls.u.item(b.item) else:
+        return false
+    let .Some(sig) = sig_of(item) else:
+        return false
+    # The parameters are the first locals.
+    if l >= sig.params.len():
+        return false
+    l >= sig.fn_lifetimes.len() || sig.fn_lifetimes[l].all(fn(x): *x == 0)
+
 fn extend_new(out: &mut List[Var], seen: &mut Set[Var], more: List[Var]) -> void:
     for v in more:
         if seen.insert(v):
@@ -271,9 +306,8 @@ impl Calls:
                 held = true
         if !holds:
             return .Ok(.None)
-        # gap: a function value's map is not read yet.
         if b.tags[i] == CALL_VALUE:
-            return .Err("function value's call that passes a reference")
+            return self.of_value(ls, b, i)
         let .Some(callee) = b.callee(i) else:
             return .Err("callee")
         let mut links: List[Link] = []
@@ -305,6 +339,69 @@ impl Calls:
                     _ => pass
         let mut dep = dep_of(ls, &sig)
         self.lives.with_wholes(ls, &mut dep)
+        let mut out = self.mapped(ls, b, i, &dep, &by, (def, &sig.generics), links)?
+        self.bound_links(ls, &callee, item, &sig, targs, &mut out.links)
+        # A call through a bound passes at the trait's lifetimes the ones the
+        # bound writes, the caller's own. A trait's method numbers its trait's
+        # lifetimes first.
+        if !by.own.is_empty():
+            match ls.u.item(by.trait_def):
+                .Some(tr) =>
+                    lts := trait_lifetimes(&tr.generics, &by.own)
+                    for k in 0..lts.len():
+                        if lts[k] != 0:
+                            out.links.push((.Life(u32(k + 1)), .Own(lts[k])))
+                .None => pass
+        out.guard = out.result && !intrinsic(item)
+        out.store = held && out.shared() && writes(ls, &sig)
+        self.finish(ls, b, i, &mut out)
+        .Ok(.Some(out))
+
+    # The map of the call `i` of a function value, that of its type
+    # (`DepSig::of_fn`). A type that writes a lifetime is left to Rust.
+    fn of_value(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> Result[CallSig?, string]:
+        function := ls.u.names.pool.fn_view(b.ty[usize(b.a[i])])
+        let .Some(dep) = dep_of_fn(ls, function) else:
+            return .Err("call of a value that is no function")
+        if ls.u.names.pool.fn_ty_deps(function).is_some():
+            return .Err("call with a lifetime in a function type")
+        # gap: the lifetimes that the function type writes where the value
+        # comes from are not traced (`written_inputs`).
+        if !writes_none(ls, b, b.a[i]):
+            return .Err("function value's call that passes a reference")
+        by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
+        let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, &[]), [])?
+        out.result = ls.holds(b.ty[i])
+        out.guard = out.result
+        self.finish(ls, b, i, &mut out)
+        .Ok(.Some(out))
+
+    # What the result holds of the arguments, once the map is known.
+    fn finish(&mut self, ls: &mut Layouts, b: &Body, i: usize, out: &mut CallSig) -> void:
+        if ls.holds(b.ty[i]):
+            self.held(ls, b, i, &b.call_args(i), out)
+        else if open_result(&ls.u.names.pool, b.ty[i]):
+            # A result whose type parameter holds no reference here may hold
+            # one in an instance, but no argument's own.
+            row := LoanSlot { call: word(i), arg: NONE, path: [], origin: NONE, expand: true }
+            out.loan_slots.push(row)
+
+    # The variables that the arguments and the result of call `i` take by
+    # the callee's map `dep`, whose declaration is `callee`.
+    fn mapped(
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        i: usize,
+        dep: &DepSig,
+        by: &Through,
+        callee: (u32, &List[Generic]),
+        given: List[Link],
+    ) -> Result[CallSig, string]:
+        let (def, generics) = callee
+        args := b.call_args(i)
+        result_ty := b.ty[i]
+        let mut links = given
         let mut took = Took {}
         let mut params: List[(u32, List[Var])] = []
         # The first lifetime of each projection.
@@ -325,7 +422,7 @@ impl Calls:
                             keys = lined
                         .None => pass
                 .None => pass
-            outlives := outlives_field(&ls.u.names.pool, def, &sig.generics, decl)
+            outlives := outlives_field(&ls.u.names.pool, def, generics, decl)
             lay := ls.of(ty)
             let mut slots: List[Var] = []
             for k in 0..keys.len():
@@ -357,9 +454,9 @@ impl Calls:
                             .None => .Life(self.first_life(ls, proj, &mut firsts, &mut links))
                 slots.push(v)
             if slots.is_empty() && ls.holds(ty):
-                slots = self.whole_arg(ls, decl, ty, &by, &mut took, &mut links)
+                slots = self.whole_arg(ls, decl, ty, by, &mut took, &mut links)
             params.push((ty, slots))
-        outs := self.outs(ls, &dep, result_ty, &by, &took)
+        outs := self.outs(ls, dep, result_ty, by, &took)
         let mut bare: List[Var] = []
         let mut seen: Set[Var] = Set::new()
         # No lifetime elides to a result of a type parameter that its instance
@@ -379,55 +476,25 @@ impl Calls:
         for proj in &projs:
             extend_new(&mut bare, &mut seen, took.of_proj(&ls.u.names.pool, *proj))
         for (owner, index) in &ret_params:
-            extend_new(
-                &mut bare,
-                &mut seen,
-                self.out(ls, &dep, &.Param(owner, index, 0), &by, &took),
-            )
+            extend_new(&mut bare, &mut seen, self.out(ls, dep, &.Param(owner, index, 0), by, &took))
         depends := outs.any(fn(o): !o.is_empty()) || elided.is_some() || !bare.is_empty()
         if elides:
             match elided:
                 .Some(l) => bare.insert(0, .Life(l))
                 .None => pass
-        self.bound_links(ls, &callee, item, &sig, targs, &mut links)
-        # A call through a bound passes at the trait's lifetimes the ones the
-        # bound writes, the caller's own. A trait's method numbers its trait's
-        # lifetimes first.
-        if !by.own.is_empty():
-            match ls.u.item(by.trait_def):
-                .Some(tr) =>
-                    lts := trait_lifetimes(&tr.generics, &by.own)
-                    for k in 0..lts.len():
-                        if lts[k] != 0:
-                            links.push((.Life(u32(k + 1)), .Own(lts[k])))
-                .None => pass
-        result := ls.holds(result_ty) && depends
-        shared := params.any(fn(p):
-            p._1.any(fn(v):
-                match v:
-                    .Life(l) => l < ANON
-                    _ => true
-            )
+        .Ok(
+            CallSig {
+                params,
+                outs,
+                bare,
+                result: ls.holds(result_ty) && depends,
+                guard: false,
+                store: false,
+                held: [],
+                loan_slots: [],
+                links,
+            },
         )
-        let mut out = CallSig {
-            params,
-            outs,
-            bare,
-            result,
-            guard: result && !intrinsic(item),
-            store: held && shared && writes(ls, &sig),
-            held: [],
-            loan_slots: [],
-            links,
-        }
-        if ls.holds(result_ty):
-            self.held(ls, b, i, &args, &mut out)
-        else if open_result(&ls.u.names.pool, result_ty):
-            # A result whose type parameter holds no reference here may hold
-            # one in an instance, but no argument's own.
-            row := LoanSlot { call: word(i), arg: NONE, path: [], origin: NONE, expand: true }
-            out.loan_slots.push(row)
-        .Ok(.Some(out))
 
     # How the call reaches its method's trait.
     fn through(
@@ -560,7 +627,21 @@ impl Calls:
                 for k in &keys:
                     out.push(self.out(ls, dep, k, by, took))
                 out
-            .None => [for _ in 0..ls.count(t) => [.Held]]
+            .None =>
+                # A suspension, the result of a bang call made without `!`,
+                # holds what its arguments hold in a slot of its own, and its
+                # result's slots depend as the call's with `!` would
+                # (`ref.dep.suspension`).
+                output := ls.u.names.pool.sole_arg(t, ls.u.names.known.suspend)
+                lined := match output:
+                    .Some(o) => ls.line_up(dep.ret, o, true)
+                    .None => .None
+                match lined:
+                    .Some(keys) =>
+                        let mut out = [for k in &keys => self.out(ls, dep, k, by, took)]
+                        out.push([.Held])
+                        out
+                    .None => [for _ in 0..ls.count(t) => [.Held]]
 
     # The links of the bounds of the callee and of the implementation that
     # declares it.
