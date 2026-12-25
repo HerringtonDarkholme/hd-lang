@@ -14,6 +14,7 @@
 ## their interpolations nest without recursion: the lexer keeps a stack
 ## of open strings and interpolations ([`Frame`]), so no input drives the
 ## native stack. The stack is bounded by the limit of 64 open strings.
+use std.simd.Simd
 use pkg.syntax.token.{
     AMP,
     AMP_EQ,
@@ -306,36 +307,57 @@ fn valid_utf8(bytes: &List[u8]) -> bool:
     string::from_utf8(bytes.clone()).is_ok()
 
 # The line table, as `build_lines` makes it: a line ends at `\n`, `\r\n`
-# or a bare `\r`.
+# or a bare `\r`. Most bytes are of no line's ending or flags, and a vector
+# passes them.
 fn build_lines(source: &List[u8], tokens: &mut TokenBuf) -> void:
     size := source.len()
-    let start: usize = 0
-    while true:
-        let end = start
-        let indent: usize = 0
-        let flags: u8 = 0
-        let leading = true
-        while end < size && source[end] != 0x0A && source[end] != 0x0D:
-            byte := source[end]
-            if leading && byte == 0x20:
-                indent += 1
-            else:
-                leading = false
-            if byte >= 0x80:
-                flags = flags | NON_ASCII
-            else if byte == 0x09:
-                flags = flags | HAS_TAB
-            end += 1
-        tokens.line_start.push(u32(start))
+    let mut line = LineScan {}
+    let at: usize = 0
+    while at + 16 <= size:
+        # Signed, the bytes from 0x80 up are below 0.
+        signed := Simd::[u8, 16].load(source, at).bitcast::[i8, 16]()
+        let marks = signed.simd_lt(Simd::splat(0x0E)).to_bitmask()
+        while marks != 0:
+            line.mark(source, at + usize(marks.trailing_zeros()), tokens)
+            marks &= marks - 1
+        at += 16
+    while at < size:
+        line.mark(source, at, tokens)
+        at += 1
+    line.end(source, size, tokens)
+
+# The line that `build_lines` is in.
+struct LineScan:
+    start: usize = 0
+    flags: u8 = 0
+
+impl LineScan:
+    # Reads the byte at `at`: a line's end, a flag of its line, or neither.
+    fn mark(&mut self, source: &List[u8], at: usize, tokens: &mut TokenBuf) -> void:
+        byte := source[at]
+        if byte == 0x0A || byte == 0x0D:
+            # The `\n` of a `\r\n` that ended the line.
+            if at < self.start:
+                return
+            self.end(source, at, tokens)
+            crlf := byte == 0x0D && at + 1 < source.len() && source[at + 1] == 0x0A
+            self.start = at + (if crlf: 2 else: 1)
+            self.flags = 0
+        else if byte >= 0x80:
+            self.flags = self.flags | NON_ASCII
+        else if byte == 0x09:
+            self.flags = self.flags | HAS_TAB
+
+    # Writes the line, which ends at `end`.
+    fn end(&self, source: &List[u8], end: usize, tokens: &mut TokenBuf) -> void:
+        let text = self.start
+        while text < end && source[text] == 0x20:
+            text += 1
+        indent := text - self.start
+        tokens.line_start.push(u32(self.start))
         tokens.line_tok.push(NONE)
         tokens.line_indent.push(if indent > 65535: 65535 else: u16(indent))
-        tokens.line_flags.push(flags)
-        if end == size:
-            break
-        crlf := source[end] == 0x0D && end + 1 < size && source[end + 1] == 0x0A
-        start = end + (if crlf: 2 else: 1)
-        if start > size:
-            break
+        tokens.line_flags.push(self.flags)
 
 fn is_ascii_alpha(byte: u8) -> bool:
     (byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x7A
