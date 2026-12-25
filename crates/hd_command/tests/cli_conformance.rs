@@ -1020,18 +1020,19 @@ fn run_case(
             .iter()
             .any(|step| step.words.first().is_some_and(|word| word == "cache"))
     {
-        for name in ["obj", "selfhost"] {
+        for name in ["obj", "native/stages"] {
             let shared = root.join("shared-objects").join(name);
-            let setup =
-                std::fs::create_dir_all(&shared).and_then(|()| std::fs::create_dir_all(&cache));
+            let link = cache.join(name);
+            let setup = std::fs::create_dir_all(&shared)
+                .and_then(|()| std::fs::create_dir_all(link.parent().expect("a cache's entry")));
             if let Err(error) = setup {
                 return Verdict::Fail(format!("shared object store: {error}"));
             }
             #[cfg(unix)]
-            let linked = std::os::unix::fs::symlink(&shared, cache.join(name));
+            let linked = std::os::unix::fs::symlink(&shared, &link);
             // A Windows account without the right to make links keeps a store per case.
             #[cfg(windows)]
-            let _ = std::os::windows::fs::symlink_dir(&shared, cache.join(name));
+            let _ = std::os::windows::fs::symlink_dir(&shared, &link);
             #[cfg(unix)]
             if let Err(error) = linked {
                 return Verdict::Fail(format!("shared object store: {error}"));

@@ -18,15 +18,15 @@ fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
     let shared = SHARED.get_or_init(|| {
         let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("hd-shared-objects");
         let _ = std::fs::remove_dir_all(&dir);
-        for name in ["obj", "selfhost"] {
+        for name in ["obj", "native/stages"] {
             std::fs::create_dir_all(dir.join(name)).expect("shared object store");
         }
         dir
     });
-    for name in ["obj", "selfhost"] {
+    for name in ["obj", "native/stages"] {
         let link = cache.as_ref().join(name);
         if std::fs::symlink_metadata(&link).is_err() {
-            let _ = std::fs::create_dir_all(cache.as_ref());
+            let _ = std::fs::create_dir_all(link.parent().expect("a cache's entry"));
             #[cfg(unix)]
             let _ = std::os::unix::fs::symlink(shared.join(name), link);
             // A Windows account without the right to make links keeps its own store.

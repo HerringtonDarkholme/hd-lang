@@ -11,7 +11,7 @@
 //! recorded inputs. The package ships beside `hd` as std does:
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
 //! the checkout's. A program's release image is built
-//! once, by this `hd`'s own stages, and kept in `<cache>/selfhost/` under
+//! once, by this `hd`'s own stages, and kept in `<cache>/native/stages/` under
 //! the key of the build's inputs (its sources, std and this compiler,
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
@@ -285,7 +285,7 @@ fn image_at(program: Program, wasm: &[u8]) -> Result<Image, String> {
 }
 
 fn images_dir() -> PathBuf {
-    crate::cache_root().join("selfhost")
+    crate::cache_root().join("native").join("stages")
 }
 
 fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
