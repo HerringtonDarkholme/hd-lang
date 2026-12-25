@@ -5,6 +5,7 @@
 # One instance lives for a run of the driver. It asks for its next job and
 # does it (`pkg.front`), until there is none.
 use pkg.check.give.checked_bodies
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.members.{Asks, no_asks}
 use pkg.front.new_front
 use pkg.host.Compiler
@@ -13,9 +14,10 @@ pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
     # What the templates of the run's units ask, of every job.
     let asks: *mut Asks = box(no_asks())
+    let told: *mut Told = box(nothing_told())
     let mut front = new_front(
         compiler,
-        fn(unit, built, parts, store): checked_bodies(unit, built, parts, store, asks)
+        fn(unit, built, parts, store): checked_bodies(unit, built, parts, store, asks, told)
     )
     while true:
         job := front.driver.next()

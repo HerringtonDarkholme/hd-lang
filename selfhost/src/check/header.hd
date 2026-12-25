@@ -29,6 +29,7 @@ use pkg.check.coherence.overlaps
 use pkg.check.conflicts.promotions
 use pkg.check.conform.check_method
 use pkg.check.deps.layout.SlotCounts
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.entry.{Entries, entry_point}
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
@@ -176,9 +177,10 @@ pub fn unit_errors(
     built: &UnitOut,
     mods: &List[ModIn],
     entries: *Entries = box(Entries {}),
+    told: *mut Told = box(nothing_told()),
 ) -> List[Declared]:
     u := built.unit
-    solver := box(bounds(u))
+    solver := box(bounds(u, told.contained))
     let mut clashes: List[List[Fault]] = [for _ in mods => []]
     for (k, f) in overlaps(u, &built.modules, &built.anchors):
         clashes[k].push(f)

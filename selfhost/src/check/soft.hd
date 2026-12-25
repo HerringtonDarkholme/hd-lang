@@ -30,20 +30,20 @@ use pkg.types.unify.GENERAL
 # has a result that its arguments decide. Any other reads the hint as the
 # type it needs.
 fn passes_on(kind: u16) -> bool:
-    [
-        BINDING_EXPR,
-        BLOCK,
-        CALL_EXPR,
-        CONTEXT_EXPR,
-        FOR_EXPR,
-        IF_EXPR,
-        MATCH_EXPR,
-        PAREN_EXPR,
-        PIPE_EXPR,
-        TRAILING_CALL_EXPR,
-        TRY_EXPR,
-        WHILE_EXPR,
-    ].contains(&kind)
+    (
+        kind == BINDING_EXPR
+        || kind == BLOCK
+        || kind == CALL_EXPR
+        || kind == CONTEXT_EXPR
+        || kind == FOR_EXPR
+        || kind == IF_EXPR
+        || kind == MATCH_EXPR
+        || kind == PAREN_EXPR
+        || kind == PIPE_EXPR
+        || kind == TRAILING_CALL_EXPR
+        || kind == TRY_EXPR
+        || kind == WHILE_EXPR
+    )
 
 ## The type that `want` hints, when it only does.
 pub fn hint_of(ck: &Ck, want: u32?) -> u32?:
@@ -55,7 +55,7 @@ pub fn hinted(ck: &Ck, want: u32?) -> u32?:
 
 ## [`hinted`] for an expression of the kind `kind`, unless it passes `want` on.
 pub fn needed(ck: &Ck, want: u32?, kind: u16) -> u32?:
-    if passes_on(kind): want else: hinted(ck, want)
+    if ck.hints.is_empty() || passes_on(kind): want else: hinted(ck, want)
 
 ## The variable of a place that `hint` gives a type until [`close_soft`].
 pub fn open_soft(ck: &mut Ck, hint: u32) -> u32:

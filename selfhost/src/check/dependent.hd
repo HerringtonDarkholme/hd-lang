@@ -143,11 +143,12 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
                 .None => pass
             # A call that takes a reference beside another argument
             # (`ref.excl.args`), or that may hand its loan to its result.
-            args := taken(b, i)
-            refs := args.any(fn(v): is_ref(&ls.u.names.pool, b.ty[usize(*v)]))
-            out.keeps = out.keeps || (refs && args.len() > 1)
-            if refs && first_held == NONE && ls.count(b.ty[i]) != 0:
-                first_held = at
+            if !out.keeps:
+                args := taken(b, i)
+                refs := args.any(fn(v): is_ref(&ls.u.names.pool, b.ty[usize(*v)]))
+                out.keeps = refs && args.len() > 1
+                if refs && first_held == NONE && ls.count(b.ty[i]) != 0:
+                    first_held = at
         if tag == CLOSURE && !b.is_instantiation(i):
             for l in b.captures(i):
                 # `ref.generic.outlives.argument-origins`.

@@ -407,7 +407,9 @@ pub struct Bounds:
     ## (`trait.assoc.projection.cycle`, `trait.assoc.projection.depth`).
     pub unsettled: (u32, bool)? = .None
 
-pub fn bounds(u: *mut Unit) -> Bounds:
+## The proofs of a module of `u`. `holding` keeps which declarations hold
+## themselves.
+pub fn bounds(u: *mut Unit, holding: *mut Contained = box(contained())) -> Bounds:
     known := &u.names.known
     traits := SealedTraits {
         any: known.any,
@@ -459,7 +461,7 @@ pub fn bounds(u: *mut Unit) -> Bounds:
                     .None
     }
     let shared: *mut ImplView = box(view)
-    decls := box(Decls { u, traits, missing: box(Set::new()), contained: box(contained()) })
+    decls := box(Decls { u, traits, missing: box(Set::new()), contained: holding })
     let (global, kept) = (box(global_memo()), box(proofs()))
     Bounds {
         slots: layouts(u, known.suspend),

@@ -57,6 +57,7 @@ use pkg.check.instance.{Derived, derived_bodies}
 use pkg.check.members.Asks
 use pkg.check.noted.header_facts
 use pkg.check.plans.{plans_of, templates_of}
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.report.{encode_rows, in_order}
 use pkg.resolve.item.encode_items
 use pkg.resolve.module.Parts
@@ -79,7 +80,8 @@ let DECLINED: u8 = 2
 ## the unit's: then no other holds a public function that is always copied
 ## while one of these does (`check.always`).
 ##
-## `asks` keeps what the templates of the run's units ask, across its units.
+## `asks` keeps what the templates of the run's units ask, across its units,
+## and `told` what the run's declarations say.
 ##
 ## Cost: one check of each body and one write of what it gave.
 pub fn checked_bodies(
@@ -88,6 +90,7 @@ pub fn checked_bodies(
     parts: &Parts,
     store: *mut Store,
     asks: *mut Asks,
+    told: *mut Told = box(nothing_told()),
 ) -> List[u8]:
     names := store.names
     let mut facts = header_facts(unit, built, parts)
@@ -105,10 +108,10 @@ pub fn checked_bodies(
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
         heads := if files[&m.path] > 1: [] else: built.heads[k].clone()
-        let (module, checked) = checked_module(built.unit, m, &built.scopes[k], &heads)
+        let (module, checked) = checked_module(built.unit, m, &built.scopes[k], &heads, told)
         asks.read(module, &checked)
         modules.push((module, checked))
-    let (errors, derived) = unit_rows(unit, built, parts, store, asks, &modules)
+    let (errors, derived) = unit_rows(unit, built, parts, store, (asks, told), &modules)
     # It holds the unit.
     built.unit.plans = .None
     for k in 0..unit.mods.len():
@@ -168,28 +171,29 @@ fn unit_rows(
     built: &UnitOut,
     parts: &Parts,
     store: *mut Store,
-    asks: *mut Asks,
+    held: (*mut Asks, *mut Told),
     modules: &List[(*Module, List[Checked])],
 ) -> (List[Declared], List[Derived]):
+    let (asks, told) = held
     let mut derived: List[Derived] = []
-    let mut out = unit_errors(built, &unit.mods, entries_of(store.names, unit))
+    let mut out = unit_errors(built, &unit.mods, entries_of(store.names, unit), told)
     let mut sites: List[(u32, Span)] = []
     let mut place: Map[usize, usize] = {}
     for k in 0..unit.mods.len():
         file := unit.mods[k].src.file
         place[file] = k
         sites.extend(parts.always_in(file))
-    let (always, kept) = always_errors(built.unit, sites, &[for (_, bodies) in modules => bodies])
+    let (always, copied) = always_errors(built.unit, sites, &[for (_, bodies) in modules => bodies])
     for d in always.rows:
         out[place[&d.span.file]].rows.push(d)
     for k in 0..out.len():
         let (m, _) = &modules[k]
         read_templates(m, unit, store, asks)
-        held := fact_errors(m, built, k, asks)
-        out[k].rows.extend(held.rows)
-        out[k].left.extend(held.left)
+        found := fact_errors(m, built, k, asks)
+        out[k].rows.extend(found.rows)
+        out[k].left.extend(found.left)
         # Which of the marked functions one names is not kept.
-        out[k].left.extend(kept.clone())
+        out[k].left.extend(copied.clone())
         in_order(&mut out[k].rows)
         # The Rust check of a derivation makes its bodies too.
         derived.push(
