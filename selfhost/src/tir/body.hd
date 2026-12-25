@@ -379,6 +379,12 @@ pub fn is_call(tag: u8) -> bool:
 pub fn takes_call_loans(tag: u8) -> bool:
     tag == CALL || tag == CALL_VALUE || tag == AWAIT || tag == AWAIT_VALUE
 
+## Whether `tag` calls a declared function or a function value, whose
+## signature says what the result holds of the arguments. The callee of an
+## `AWAIT_VALUE` is a value whose suspension already holds them.
+pub fn calls_signature(tag: u8) -> bool:
+    is_call(tag) || tag == CALL_VALUE
+
 ## Whether `tag` has an argument record with a provider footer.
 pub fn has_footer(tag: u8) -> bool:
     takes_call_loans(tag) || tag == DEFAULT_CALL
