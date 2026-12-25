@@ -321,32 +321,31 @@ impl Making<'_, '_> {
         let pool = self.input.pool;
         for (i, target) in &inst.calls {
             let receiver = || b.value_ty(*b.call_args(*i as usize).first()?);
-            match target {
-                Target::Dyn => inst.dyns.push(self.dyn_call(b, *i)),
-                Target::Call(ct) => {
-                    let of = match &ct.kind {
-                        TargetKind::Builtin {
-                            self_ty,
-                            op: Some(hd_base::BuiltinOp::RuntimeType),
-                        } => Some(*self_ty),
-                        TargetKind::Intrinsic(key) if downcasts(key) => {
-                            receiver().map(|t| match pool.get(t) {
-                                TyData::Ref { inner, .. } => inner,
-                                _ => t,
-                            })
-                        }
-                        TargetKind::Intrinsic(key) if key == "task_step_frame" => {
-                            let leaf = self.step_leaf(b, *i);
-                            inst.leaves.push((*i, leaf));
-                            None
-                        }
-                        _ => None,
-                    };
-                    if let Some(walk) = of.and_then(|t| self.inspectable(t)) {
-                        inst.paths.push((*i, vec![walk]));
-                    }
+            if matches!(target, Target::Dyn) {
+                inst.dyns.push(self.dyn_call(b, *i));
+            }
+            // The other targets name all they reach themselves.
+            let Target::Call(ct) = target else { continue };
+            let of = match &ct.kind {
+                TargetKind::Builtin {
+                    self_ty,
+                    op: Some(hd_base::BuiltinOp::RuntimeType),
+                } => Some(*self_ty),
+                TargetKind::Intrinsic(key) if downcasts(key) => {
+                    receiver().map(|t| match pool.get(t) {
+                        TyData::Ref { inner, .. } => inner,
+                        _ => t,
+                    })
                 }
-                _ => {}
+                TargetKind::Intrinsic(key) if key == "task_step_frame" => {
+                    let leaf = self.step_leaf(b, *i);
+                    inst.leaves.push((*i, leaf));
+                    None
+                }
+                _ => None,
+            };
+            if let Some(walk) = of.and_then(|t| self.inspectable(t)) {
+                inst.paths.push((*i, vec![walk]));
             }
         }
     }
