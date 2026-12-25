@@ -648,3 +648,8 @@ rustc's read the resolver's tables.
   (`nest_session`): the library's scope, private names included, bound
   once a run over its finished interface, then the exports and module uses
   of each input's interface. Each input is a run, so an instance.
+  So each input nests the whole session again. To nest only the new
+  input's names, once the port is done: the REPL session owns the instance
+  and lends it to each run; the stage holds an interface by its unit and
+  its content's hash; and it keeps the scope after input n under that
+  input's hash, which the next job names instead of the session.
