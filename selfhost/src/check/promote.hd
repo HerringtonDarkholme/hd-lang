@@ -7,9 +7,12 @@
 ##
 ## Cost: one lookup for each part of the struct, whose depth the language
 ## limits (`data.embed.depth`).
-use pkg.check.body.{Ck, Declined}
+use pkg.check.body.{Ck, Declined, Member, Operand, Spot, Value}
 use pkg.check.goals.judge
-use pkg.check.report.{REPORTED, report, shown}
+use pkg.check.report.{REPORTED, error_value, report, shown}
+use pkg.check.escapes.counted_self
+use pkg.check.writable.place_writable
+use pkg.types.intern.NONE
 use pkg.types.canon.TraitRef
 use pkg.types.impls.head_key
 use pkg.types.unify.GENERAL
@@ -17,8 +20,8 @@ use pkg.types.unify.GENERAL
 # The deepest chain of embedded parts (`data.embed.depth`).
 let MAX_DEPTH: usize = 3
 
-# Why a call that only such a chain answers is left to Rust.
-let PROMOTED: string = "method an embedded field promotes"
+## The answer for a method that only such a chain gives.
+pub let PROMOTED: string = "method an embedded field promotes"
 
 ## One step of a field path: the field's index and its type.
 pub type Step = (u32, u32)
@@ -45,21 +48,75 @@ pub fn promoted_field(ck: &mut Ck, t: u32, sym: u32) -> List[Step]?:
         level = next
     .None
 
-## The names of the embedded fields that lead from the struct type `t` to a
-## part with an own public method `sym`, the nearest first
+## The method `name` that a part of the struct type `t` promotes, the receiver
+## that the operand `at` gives it, and the part's type: the call is one of the
+## part at its explicit path (`names.promoted.path`). `at` is the operand's
+## node, and its value when it has been checked.
+pub fn part_receiver(
+    ck: &mut Ck,
+    at: (usize, Value?),
+    t: u32,
+    name: u32,
+    written: List[u32],
+    n: usize,
+) -> Result[(Member, u32, u32), Declined]:
+    let (base, checked) = at
+    let .Some((steps, _)) = promoted_part(ck, t, ck.sym(name)) else:
+        return .Err(PROMOTED)
+    let of = t
+    for step in &steps:
+        of = step._1
+    c := Member { ...ck.method(of, name, n)?, written }
+    takes := ck.receiver_kind(c.def)?
+    excl := takes.is_some_and(fn(k): k._0)
+    given := match checked:
+        .Some((v, vt)) => Operand.Value(v, vt)
+        .None =>
+            ck.place_for(base, .None, if excl: .Mut else: .Read)?
+    syn := ck.syn(n)
+    part := match ck.opened(given, n):
+        .Place(p) =>
+            whole := p.path
+            Operand.Place(Spot { root: p.root, path: [whole..., steps...], ty: of })
+        .Value(v, _) =>
+            let r = v
+            for (k, ft) in &steps:
+                r = ck.field_read(r, k, ft, syn)
+            Operand.Value(r, of)
+    let .Some((mutable, counted)) = takes else:
+        v := match part:
+            .Place(p) => ck.read_spot(&p, syn)._0
+            .Value(v, _) => v
+        return .Ok((c, v, of))
+    text := ck.src.text(name)
+    if counted:
+        counted_self(ck, base, text, checked.is_some())
+        return .Ok((c, error_value(ck, base)._0, of))
+    spot := match part:
+        .Place(p) =>
+            if mutable && !place_writable(ck, &p, .Receiver(text), base):
+                let (v, vt) = error_value(ck, base)
+                return .Ok((Member { def: NONE, written: [] }, v, vt))
+            p
+        .Value(v, vt) => ck.hold(v, vt, syn)
+    .Ok((c, ck.make_ref(&spot, mutable, false, syn), of))
+
+## The embedded fields that lead from the struct type `t` to a part with an own
+## public method `sym`, the nearest first, and their names
 ## (`Ck::promoted_method_path`).
-pub fn promoted_method(ck: &mut Ck, t: u32, sym: u32) -> List[string]?:
-    let mut level: List[(u32, List[string])] = [(t, [])]
+pub fn promoted_part(ck: &mut Ck, t: u32, sym: u32) -> (List[Step], List[string])?:
+    let mut level: List[(u32, List[Step], List[string])] = [(t, [], [])]
     for _ in 0..MAX_DEPTH:
-        let mut next: List[(u32, List[string])] = []
-        for (ty, path) in &level:
+        let mut next: List[(u32, List[Step], List[string])] = []
+        for (ty, path, names) in &level:
             for (k, part) in parts(ck, ty):
-                let mut longer = path.clone()
-                longer.push(field_name(ck, ty, k))
-                next.push((part, longer))
+                let (mut longer, mut called) = (path.clone(), names.clone())
+                longer.push((k, part))
+                called.push(field_name(ck, ty, k))
+                next.push((part, longer, called))
         if next.is_empty():
             return .None
-        for (ty, path) in &next:
+        for (ty, path, names) in &next:
             found := ck.m.u.inherent_named(head_key(&ck.names.pool, ty), sym)
             if (
                 found.iter()
@@ -67,7 +124,7 @@ pub fn promoted_method(ck: &mut Ck, t: u32, sym: u32) -> List[string]?:
                         ck.m.u.item(f._1).is_some_and(fn(it): it.public)
                     )
             ):
-                return .Some(path.clone())
+                return .Some((path.clone(), names.clone()))
         level = next
     .None
 
@@ -80,9 +137,9 @@ fn field_name(ck: &Ck, t: u32, k: u32) -> string:
         .Struct(fields, _) => ck.names.text(fields[usize(k)].name)
         _ => ""
 
-## A method `name` of the struct type `t` that the part at `path` promotes
-## is left to Rust, unless a trait gives `t` one too: then neither is the one
-## meant (`names.method-lookup.ambiguous`).
+## The answer for the method `name` that the part at `path` of the struct type
+## `t` promotes: [`PROMOTED`], unless a trait gives `t` one too. Then neither
+## is the one meant (`names.method-lookup.ambiguous`).
 pub fn beside_promoted(
     ck: &mut Ck,
     t: u32,
@@ -200,3 +257,19 @@ tests:
             ("    _ := w.grow()\n", ""),
         ]:
             assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("calls a method of a part at the part"):
+        head := "struct Low:\n    n: i32\n\nimpl Low:\n    pub fn get(self) -> i32: self.n\n    pub fn read(&self) -> i32: self.n\n    pub fn put(&mut self, n: i32) -> void:\n        self.n = n\n\nstruct Mid:\n    Low\n\nstruct Top:\n    Mid\n\nfn made() -> Top: Top { Mid: Mid { Low: Low { n: 1 } } }\n\n"
+        judge(
+            [
+                ("names.promoted.path", "${head}fn f(t: Top) -> i32: t.get()\n", "taken"),
+                ("names.promoted.path", "${head}fn f(t: &Top) -> i32: t.read()\n", "taken"),
+                ("names.promoted.path", "${head}fn f(t: &mut Top) -> void: t.put(2)\n", "taken"),
+                ("names.promoted.path", "${head}fn f() -> i32: made().read()\n", "taken"),
+                (
+                    "names.promoted.readonly",
+                    "${head}fn f(t: &Top) -> void: t.put(2)\n",
+                    "not-writable",
+                ),
+            ],
+        )

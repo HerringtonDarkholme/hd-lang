@@ -260,7 +260,14 @@ use pkg.check.rows.pending.Pending
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
-use pkg.check.promote.{Step, promoted_field, beside_promoted, promoted_method}
+use pkg.check.promote.{
+    PROMOTED,
+    Step,
+    beside_promoted,
+    part_receiver,
+    promoted_field,
+    promoted_part,
+}
 use pkg.check.store.{element_store, tuple_store}
 use pkg.check.step.step_body
 use pkg.check.suspend.{
@@ -1382,6 +1389,16 @@ pub struct Through:
     pub choice: u32
     pub value: u32
 
+# How many of each are open: names, loops, cleanup scopes, rows, functions
+# and blocks.
+struct Nesting:
+    scopes: usize
+    loops: usize
+    cleanups: usize
+    rows: usize
+    subs: usize
+    blocks: usize
+
 pub struct Ck:
     pub m: *Module
     pub names: *mut Names
@@ -2467,7 +2484,12 @@ impl Ck:
                         tail = .Some(r)
                         ty = t
                 continue
-            t := self.stmt(s, last && !valued && self.fn_body == block)?
+            opened := self.nesting()
+            out := self.stmt(s, last && !valued && self.fn_body == block)
+            kind := self.src.kind(s)
+            # The names that a declaration would have made are unknown.
+            declares := kind == LET_STMT || kind == USING_STMT || kind == FN_DECL
+            t := if out == .Err(REPORTED) && !declares && self.leave(&opened): VOID else: out?
             if t == NEVER:
                 diverged = true
             if last && diverged:
@@ -3252,12 +3274,37 @@ impl Ck:
     # made of the value has the solved type.
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
-        names := self.scopes.len()
+        opened := self.nesting()
         v := self.expr_node(n, want)
         self.at = around
-        # What an expression that stopped at an error declared ends with it.
-        self.scopes.truncate(names)
+        self.scopes.truncate(opened.scopes)
+        if v == .Err(REPORTED) && !self.leave(&opened):
+            return v
         self.settled(n, v)
+
+    # What is open around the node to check next.
+    fn nesting(&self) -> Nesting:
+        Nesting {
+            scopes: self.scopes.len(),
+            loops: self.loops.len(),
+            cleanups: self.cleanups.len(),
+            rows: self.rows.len(),
+            subs: self.subs.len(),
+            blocks: self.b.depth(),
+        }
+
+    # Ends what a node that stopped at an error left open since `opened`, so
+    # that what follows it is checked too. A function that it left open is not
+    # ended here: that error ends what is around it as well.
+    fn leave(&mut self, opened: &Nesting) -> bool:
+        if self.subs.len() != opened.subs:
+            return false
+        self.scopes.truncate(opened.scopes)
+        self.loops.truncate(opened.loops)
+        self.cleanups.truncate(opened.cleanups)
+        self.rows.truncate(opened.rows)
+        self.b.leave(opened.blocks)
+        true
 
     # The value `v` that the check of the expression `n` gave.
     pub fn settled(&mut self, n: usize, v: Result[Value, Declined]) -> Result[Value, Declined]:
@@ -3892,25 +3939,14 @@ impl Ck:
         n: usize,
         use_: PlaceUse,
     ) -> Result[Operand, Declined]:
-        let mut spot = match base:
-            .Place(p) if self.ref_inner(p.ty).is_none() => p
-            .Place(p) =>
-                let (v, t) = self.read_spot(&p, self.syn(n))
-                ty := self.ref_inner(t).unwrap_or(t)
-                Spot { root: .Deref(v, t), path: [], ty }
+        let mut spot = match self.opened(base, n):
+            .Place(p) => p
             .Value(v, t) =>
-                let .Some(ty) = self.ref_inner(t) else:
-                    whole := self.infer.resolve(&mut self.names.pool, t)
-                    for f in shared_param(self, whole, name):
-                        return self.shared_step((v, t), &f, name, n, use_)
-                    let (r, ft) = self.field_of(v, t, name, (at, n))?
-                    return .Ok(.Value(r, ft))
-                Spot { root: .Deref(v, t), path: [], ty }
-        while true:
-            let .Some(ty) = self.ref_inner(spot.ty) else:
-                break
-            let (v, t) = self.read_spot(&spot, self.syn(n))
-            spot = Spot { root: .Deref(v, t), path: [], ty }
+                whole := self.infer.resolve(&mut self.names.pool, t)
+                for f in shared_param(self, whole, name):
+                    return self.shared_step((v, t), &f, name, n, use_)
+                let (r, ft) = self.field_of(v, t, name, (at, n))?
+                return .Ok(.Value(r, ft))
         for f in shared_param(self, spot.ty, name):
             v := self.read_spot(&spot, self.syn(n))
             return self.shared_step(v, &f, name, n, use_)
@@ -3918,6 +3954,22 @@ impl Ck:
             spot.path.push((k, ft))
             spot.ty = ft
         .Ok(.Place(spot))
+
+    # The operand `base` with each reference around it read: a place of no
+    # reference, or a value that is none.
+    pub fn opened(&mut self, base: Operand, n: usize) -> Operand:
+        let mut spot = match base:
+            .Place(p) => p
+            .Value(v, t) =>
+                let .Some(ty) = self.ref_inner(t) else:
+                    return .Value(v, t)
+                Spot { root: .Deref(v, t), path: [], ty }
+        while true:
+            let .Some(ty) = self.ref_inner(spot.ty) else:
+                break
+            let (v, t) = self.read_spot(&spot, self.syn(n))
+            spot = Spot { root: .Deref(v, t), path: [], ty }
+        .Place(spot)
 
     # The shared field `f`, written `name`, of the enum value `v`: the place
     # that holds its variant's, or for a write its value.
@@ -4268,6 +4320,8 @@ impl Ck:
                 if vt != outer && own_method(self, outer, self.sym(name), false)?.is_some():
                     return .Err("reference's own method that its referent lacks")
                 return .Err(no_method(self, vt, name, n, true))
+            .Err(why) if why == PROMOTED =>
+                return part_receiver(self, (base, op), vt, name, written, n)
             other => other?
         c := Member { ...looked, written }
         takes := match self.receiver_kind(c.def):
@@ -4455,8 +4509,8 @@ impl Ck:
         t := self.infer.resolve(&mut self.names.pool, t0)
         if self.is_open(t):
             return .Err("method of an open type")
-        match promoted_method(self, t, name):
-            .Some(path) => return .Err(beside_promoted(self, t, &path, name, n)?)
+        match promoted_part(self, t, name):
+            .Some((_, path)) => return .Err(beside_promoted(self, t, &path, name, n)?)
             .None => pass
         if !self.m.knows_traits:
             return .Err("trait in scope that cannot be read")
