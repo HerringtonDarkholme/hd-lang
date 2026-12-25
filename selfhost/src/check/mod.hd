@@ -1,1 +1,16 @@
-pub use self.{body, bounds, carried, decide, lends, moves, view}
+pub use self.{
+    body,
+    bounds,
+    caller,
+    carried,
+    decide,
+    default,
+    delegate,
+    dependent,
+    error,
+    facts,
+    init,
+    lends,
+    moves,
+    view,
+}

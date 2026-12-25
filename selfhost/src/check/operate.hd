@@ -1,0 +1,329 @@
+## The operators whose operand is no primitive (`Ck::binary_step`,
+## `Ck::operator_trait_call`): a call of the trait's method. `Eq.eq` and
+## `PartialOrd.partial_cmp` take both operands by reference, so an operand
+## that is a place passes its address, as in rustc's lowering of an
+## overloaded comparison.
+##
+## Cost: one check of each operand, one lookup of the left type's
+## implementations and one solve, which the solver remembers.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.goals.{judge, keys, prove, trait_call}
+use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
+use pkg.syntax.token.{
+    AMP,
+    NOT_EQ,
+    CARET,
+    EQ_EQ,
+    GT,
+    GT_EQ,
+    LT,
+    LT_EQ,
+    MINUS,
+    PERCENT,
+    PIPE,
+    PLUS,
+    SHL,
+    SHR,
+    SLASH,
+    STAR,
+}
+use pkg.tir.body.{PROJ_DEREF, READ_USE, ROOT_VALUE}
+use pkg.tir.tag.{MATCH, NEW_VARIANT, P_NOT, READ, SWITCH_TAG, TO_ARM}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.{ITEM, NONE}
+use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, STRING}
+
+## An operand: its value or, when `held`, the address of the place that has
+## it, its type, and its node.
+pub struct Side:
+    pub v: u32
+    pub t: u32
+    pub held: bool
+    pub n: usize
+
+fn is_equality(op: u8) -> bool:
+    op == EQ_EQ || op == NOT_EQ
+
+# Whether the trait method of `op` takes its operands by reference.
+fn by_ref(op: u8) -> bool:
+    is_equality(op) || op == LT || op == LT_EQ || op == GT || op == GT_EQ
+
+# Whether the comparison `op` of a value of type `t0` calls a trait: no
+# built-in operator covers it, and its type is known (`Ck::op_by_trait`).
+fn by_trait(ck: &mut Ck, op: u8, t0: u32) -> Result[bool, Declined]:
+    if !by_ref(op):
+        return .Ok(false)
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
+    let built_in = (
+        t == NEVER
+        || ck.numeric(t)
+        || t == u32(BOOL)
+        || (is_equality(op) && t == u32(STRING))
+    )
+    match ck.names.pool.get(t):
+        .Infer(_) => built_in = true
+        # A parameter that a number family bounds compares as a number.
+        .Param(_, _) =>
+            for family in [ck.names.known.num, ck.names.known.integer, ck.names.known.float]:
+                match judge(ck, TraitRef { trait_: family, self_ty: t, args: EMPTY_LIST })?:
+                    .Fails => pass
+                    _ => return .Err("operator on a number parameter")
+        _ => pass
+    .Ok(!built_in)
+
+# The operand `s` of `op`, with a local reference read as what it refers to
+# (`expr.op.ref-read`); a comparison's trait takes the reference itself.
+fn read_ref(ck: &mut Ck, op: u8, s: Side) -> Result[Side, Declined]:
+    let .Ref(inner, mutable, false) = ck.shape(s.t) else:
+        return .Ok(s)
+    syn := ck.syn(s.n)
+    if by_trait(ck, op, inner)?:
+        t := ck.infer.resolve(&mut ck.names.pool, inner)
+        let v = s.v
+        if mutable:
+            want := ck.names.pool.reference(t, false, false)
+            v = ck.retype(v, want, syn)
+        return .Ok(Side { v, t, held: true, n: s.n })
+    let (v, t) = ck.deref(s.v, s.t, syn)
+    .Ok(Side { v, t, held: false, n: s.n })
+
+# The operand written at `n`, checked against `want`: its address when `op`
+# calls a trait that takes one and `n` is a place, whose type is that of the
+# left operand, `left` (`Ck::operand_place`).
+fn operand(ck: &mut Ck, op: u8, n: usize, left: u32?, want: u32?) -> Result[Side, Declined]:
+    if by_ref(op):
+        match ck.peek(n)?:
+            .Some(found) =>
+                t := ck.infer.resolve(&mut ck.names.pool, found)
+                if ck.ref_inner(t).is_none() && by_trait(ck, op, t)?:
+                    same := match left:
+                        .Some(l) =>
+                            to := ck.infer.resolve(&mut ck.names.pool, l)
+                            if to != t && (ck.open_within(to) || ck.open_within(t)):
+                                return .Err("operand whose type is open")
+                            to == t
+                        .None => true
+                    if same:
+                        let .Place(p) = ck.place_of(n, .None)? else:
+                            return .Err("operand place")
+                        v := ck.make_ref(&p, false, false, ck.syn(n))
+                        return .Ok(Side { v, t, held: true, n })
+            .None => pass
+    let (v, t) = ck.expr(n, want)?
+    read_ref(ck, op, Side { v, t, held: false, n })
+
+# Whether `n` is a variant that takes its type from the other operand.
+fn contextual(ck: &Ck, n: usize) -> bool:
+    kind := ck.src.kind(n)
+    kind == VARIANT_EXPR || (kind == CALL_EXPR && ck.src.kind(ck.parts(n)[0]) == VARIANT_EXPR)
+
+## `l op r` at the node `n`, with no logical operator; `checked` is the left
+## operand's value when the walk has it.
+pub fn operation(
+    ck: &mut Ck,
+    op: u8,
+    l: usize,
+    r: usize,
+    checked: Value?,
+    n: usize,
+) -> Result[Value, Declined]:
+    left := match checked:
+        .Some((v, t)) => read_ref(ck, op, Side { v, t, held: false, n: l })?
+        .None =>
+            if is_equality(op) && contextual(ck, l):
+                return .Err("contextual left operand")
+            operand(ck, op, l, .None, .None)?
+    shift := op == SHL || op == SHR
+    declared := ck.nominal(left.t).is_some()
+    # A comparison's trait takes the left type. A right operand of any other
+    # is checked against what the one implementation takes.
+    let want: u32? = .Some(left.t)
+    if declared && !by_ref(op):
+        takes := keys(ck, operator_of(ck, op)?._0, left.t)?
+        if takes.len() != 1:
+            return .Err("operator that several implementations may give")
+        want = .Some(takes[0])
+    else if shift:
+        # A shift count has its own type.
+        want = .None
+    right := operand(ck, op, r, .Some(left.t), want)?
+    if declared && !by_ref(op):
+        match want:
+            .Some(w) => ck.meet(right.t, w)
+            .None => pass
+        return arithmetic(ck, op, &left, &right, n)
+    if by_trait(ck, op, left.t)?:
+        if ck.ref_inner(left.t).is_some():
+            return .Err("comparison of references")
+        if right.held:
+            ck.expect_ty(right.t, left.t)?
+        return if is_equality(op):
+            equal(ck, op, &left, &right, n)
+        else:
+            ordered(ck, op, &left, &right, n)
+    if left.held || right.held:
+        return .Err("operands of two kinds")
+    ck.operate(op, (left.v, left.t), (right.v, right.t), n)
+
+# The trait and method of an arithmetic operator.
+fn operator_of(ck: &mut Ck, op: u8) -> Result[(u32, string), Declined]:
+    let (name, method) = if op == PLUS:
+        ("Add", "add")
+    else if op == MINUS:
+        ("Sub", "sub")
+    else if op == STAR:
+        ("Mul", "mul")
+    else if op == SLASH:
+        ("Div", "div")
+    else if op == PERCENT:
+        ("Rem", "rem")
+    else if op == AMP:
+        ("BitAnd", "bit_and")
+    else if op == PIPE:
+        ("BitOr", "bit_or")
+    else if op == CARET:
+        ("BitXor", "bit_xor")
+    else if op == SHL:
+        ("Shl", "shl")
+    else if op == SHR:
+        ("Shr", "shr")
+    else:
+        return .Err("operator token ${op}")
+    .Ok((ck.names.child(ck.names.known.ops_module, ITEM, name), method))
+
+# `left op right` of a declared left type.
+fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Result[Value, Declined]:
+    # Two vectors have a lane-wise instruction.
+    match ck.nominal(left.t):
+        .Some((def, _)) if def == ck.names.known.simd || def == ck.names.known.mask =>
+            return .Err("operator on a vector")
+        _ => pass
+    if ck.open_within(right.t):
+        return .Err("operand whose type is open")
+    let (trait_, method) = operator_of(ck, op)?
+    made := trait_call(ck, trait_, method, (left.v, left.t), &[(right.v, right.t, right.n)], n)?
+    .Ok((made.value, made.ty))
+
+# The operand `s` as the reference a comparison takes: a value is held in a
+# local (`Ck::eq_operand_ref`).
+fn address(ck: &mut Ck, s: &Side, n: usize) -> u32:
+    if s.held:
+        return s.v
+    syn := ck.syn(n)
+    spot := ck.hold(s.v, s.t, syn)
+    ck.make_ref(&spot, false, false, syn)
+
+# Calls the comparison `method` of `trait_` on the two operands.
+fn compared(
+    ck: &mut Ck,
+    trait_: u32,
+    method: string,
+    left: &Side,
+    right: &Side,
+    n: usize,
+) -> Result[u32, Declined]:
+    a := address(ck, left, n)
+    c := address(ck, right, right.n)
+    ct := ck.b.body.ty[usize(c)]
+    .Ok(trait_call(ck, trait_, method, (a, left.t), &[(c, ct, right.n)], n)?.value)
+
+# The right operand with the left one's type.
+fn alike(ck: &mut Ck, left: &Side, right: &Side) -> Result[Side, Declined]:
+    if right.held:
+        return .Ok(Side { v: right.v, t: right.t, held: true, n: right.n })
+    v := ck.coerce(right.v, right.t, left.t, right.n)?
+    .Ok(Side { v, t: left.t, held: false, n: right.n })
+
+# `==` and `!=` through `Eq.eq`.
+fn equal(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[Value, Declined]:
+    right := alike(ck, left, right0)?
+    trait_ := ck.names.known.eq
+    # `Option`'s `Eq` only tests the tag when an operand is `None`.
+    match ck.nominal(left.t):
+        .Some((def, args)) if def == ck.names.known.option =>
+            let tested: &Side? = if is_none(ck, &right):
+                .Some(left)
+            else if is_none(ck, left):
+                .Some(&right)
+            else:
+                .None
+            match tested:
+                .Some(s) =>
+                    item := ck.names.pool.list_at(args, 0)
+                    held := ck.infer.resolve(&mut ck.names.pool, item)
+                    match ck.names.pool.get(held):
+                        .Prim(_) => pass
+                        # What its `Eq` initializes is not in the body.
+                        _ => return .Err("test for no value of a declared type")
+                    t := ck.infer.resolve(&mut ck.names.pool, left.t)
+                    _ := prove(ck, TraitRef { trait_, self_ty: t, args: EMPTY_LIST })?
+                    return .Ok((none_test(ck, s, op == EQ_EQ, n), u32(BOOL)))
+                .None => pass
+        _ => pass
+    v := compared(ck, trait_, "eq", left, &right, n)?
+    if op == EQ_EQ:
+        return .Ok((v, u32(BOOL)))
+    .Ok((ck.b.prim(P_NOT, &[v], u32(BOOL), ck.syn(n)), u32(BOOL)))
+
+# Whether `s` is a `None` made here.
+fn is_none(ck: &Ck, s: &Side) -> bool:
+    if s.held || s.v == NONE || s.v >= 0x8000_0000:
+        return false
+    at := usize(s.v)
+    ck.b.body.tags[at] == NEW_VARIANT && ck.b.body.a[at] == 0
+
+# Whether the `Option` `s` has no value, or has one when `equal` is not set,
+# as a match on its place (`Ck::option_none_test`).
+fn none_test(ck: &mut Ck, s: &Side, equal: bool, n: usize) -> u32:
+    syn := ck.syn(n)
+    decision := ck.b.open_block()
+    read := if s.held:
+        at := ck.b.record(&[ROOT_VALUE, s.v, PROJ_DEREF])
+        ck.b.emit(READ, at, READ_USE, s.t, syn)
+    else:
+        s.v
+    let mut cases: List[u32] = [0]
+    for arm in 0u32..2:
+        block := ck.b.open_block()
+        _ := ck.b.emit(TO_ARM, arm, NONE, NEVER, syn)
+        cases.push(ck.b.close_block(block, NONE, NEVER, syn))
+    record := ck.b.record(&cases)
+    _ := ck.b.emit(SWITCH_TAG, read, record, NEVER, syn)
+    tree := ck.b.close_block(decision, NONE, NEVER, syn)
+    yes := bool_block(ck, equal, syn)
+    no := bool_block(ck, !equal, syn)
+    arms := ck.b.record(&[tree, yes, no])
+    ck.b.emit(MATCH, s.v, arms, u32(BOOL), syn)
+
+fn bool_block(ck: &mut Ck, value: bool, syn: u32) -> u32:
+    block := ck.b.open_block()
+    v := ck.b.const_value(u32(BOOL), if value: 1 else: 0)
+    ck.b.close_block(block, v, u32(BOOL), syn)
+
+# `<`, `<=`, `>` and `>=` through `PartialOrd.partial_cmp` and a test of its
+# answer: with no order all four are false (`Ck::ordering`).
+fn ordered(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[Value, Declined]:
+    # The left operand is held before the right one is converted.
+    a := Side { v: address(ck, left, n), t: left.t, held: true, n: left.n }
+    right := alike(ck, left, right0)?
+    v := compared(ck, ck.names.known.partial_ord, "partial_cmp", &a, &right, n)?
+    syn := ck.syn(n)
+    order := ck.applied(ck.names.known.ordering, EMPTY_LIST)
+    some := ck.b.open_block()
+    found := ck.b.payload(v, 1, 0, READ_USE, order, syn)
+    let (variant, equal) = if op == LT:
+        (0u32, true)
+    else if op == LT_EQ:
+        (2u32, false)
+    else if op == GT:
+        (2u32, true)
+    else:
+        (0u32, false)
+    yes := bool_block(ck, equal, syn)
+    no := bool_block(ck, !equal, syn)
+    inner := ck.b.record(&[variant, yes, no])
+    test := ck.b.emit(SWITCH_TAG, found, inner, u32(BOOL), syn)
+    with := ck.b.close_block(some, test, u32(BOOL), syn)
+    without := bool_block(ck, false, syn)
+    cases := ck.b.record(&[1, with, without])
+    .Ok((ck.b.emit(SWITCH_TAG, v, cases, u32(BOOL), syn), u32(BOOL)))

@@ -11,9 +11,24 @@
 ## new object that a reference lends, into which its value moves.
 ##
 ## Cost: the instructions and their operands, once.
-use pkg.tir.body.{Body, READ_BORROW, READ_COPY, READ_MOVE, is_call, is_const, word}
+use std.collections.Set
+use pkg.check.default.DEFAULT
+use pkg.resolve.names.Names
+use pkg.resolve.src.Src
+use pkg.resolve.state.Unit
+use pkg.syntax.kind.{ASSIGNMENT_STMT, LET_STMT}
+use pkg.tir.body.{
+    Body,
+    L_PARAM,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    is_const,
+    takes_call_loans,
+    word,
+}
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, IF, MATCH, READ, SWITCH_TAG}
+use pkg.tir.tag.{COERCE, DEFAULT_CALL, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
@@ -27,32 +42,73 @@ fn is_mut_ref(pool: &Pool, t: u32) -> bool:
 # Whether argument `k` of call `i` is for a `&mut` parameter, which
 # reborrows it; `lends` holds those, by call and argument value.
 fn reborrows(b: &Body, pool: &Pool, i: usize, v: u32, lends: &Map[(u32, u32), bool]) -> bool:
-    is_call(b.tags[i]) && is_mut_ref(pool, b.ty[usize(v)]) && lends.contains_key(&(word(i), v))
+    (
+        (takes_call_loans(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
+        && is_mut_ref(pool, b.ty[usize(v)])
+        && lends.contains_key(&(word(i), v))
+    )
+
+## What the marks say of the body's bindings (`MoveFacts`): the reads that
+## move a binding or a field of one, and the reads of a `&mut` that a typed
+## binding, an assignment or a field reborrows for as long as it holds it
+## (`ref.move.reborrow.typed`).
+pub struct Moved:
+    pub moves: List[u32] = []
+    pub reborrows: Set[u32] = Set::new()
+
+# What the uses of each value do with it.
+struct Uses['a]:
+    b: &'a Body
+    u: *mut Unit
+    src: *Src
+    moved: List[bool]
+    kept: List[bool]
 
 ## Marks each read `copy`, `move` or `borrow`. `copied` says for each read
 ## and conversion whether a value of its type copies, and `lends` holds the
 ## calls' `&mut` arguments.
 pub fn mark_reads(
     b: &mut Body,
-    pool: &Pool,
+    u: *mut Unit,
+    src: *Src,
     copied: &List[bool],
     lends: &Map[(u32, u32), bool],
-) -> void:
+) -> Moved:
     topo := topology(b)
-    moved := moved_values(b, pool, copied, lends, &topo)
+    let mut out = Moved {}
+    let (moved, kept) = used_values(b, u, src, copied, lends, &topo)
     for i in 0..b.len():
         if b.tags[i] == READ:
             b.b[i] = if copied[i]: READ_COPY else if moved[i]: READ_MOVE else: READ_BORROW
+            if b.b[i] == READ_MOVE && !hidden_read(b, &*u.names, i):
+                out.moves.push(word(i))
+            if kept[i]:
+                _ := out.reborrows.insert(word(i))
+    out
 
-# Whether each value moves where it is used (`Ck::moves`).
-fn moved_values(
+# Whether read `i` starts from a local that the checker made.
+fn hidden_read(b: &Body, names: &Names, i: usize) -> bool:
+    match view(b, b.a[i]).local():
+        .Some(l) => names.text(b.local_name[usize(l)]).starts_with("\$")
+        .None => false
+
+# For each value whether it moves where it is used (`Ck::moves`), and
+# whether a use reborrows it for a binding or a field (`Ck::reborrows`).
+fn used_values(
     b: &Body,
-    pool: &Pool,
+    u: *mut Unit,
+    src: *Src,
     copied: &List[bool],
     lends: &Map[(u32, u32), bool],
     topo: &Topology,
-) -> List[bool]:
-    let mut moved: List[bool] = List::filled(b.len(), false)
+) -> (List[bool], List[bool]):
+    let mut x = Uses {
+        b,
+        u,
+        src,
+        moved: List::filled(b.len(), false),
+        kept: List::filled(b.len(), false),
+    }
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
     let i = b.len()
@@ -61,30 +117,105 @@ fn moved_values(
         operands(b, i, &mut scratch, &mut ops)
         for op in &ops:
             v := usize(op.value)
-            if moved[v]:
-                continue
-            moved[v] = if b.tags[i] == COERCE:
+            mutable := is_mut_ref(&u.names.pool, b.ty[v])
+            if b.tags[i] == COERCE:
                 # A conversion to a type that copies reborrows; another
                 # passes the value on.
-                !copied[i] && moved[i]
-            else:
-                match op.role:
-                    .Consume => true
-                    .Arg(_) => !reborrows(b, pool, i, op.value, lends)
-                    .Tail =>
-                        owner := topo.owner[i]
-                        # The body's result goes to its caller, and an
-                        # arm's into the value its branch selects.
-                        if owner == NONE:
-                            true
-                        else:
-                            tag := b.tags[usize(owner)]
-                            tag == IF || tag == SWITCH_TAG || tag == MATCH || moved[usize(owner)]
-                    _ => false
-    moved
+                x.moved[v] = x.moved[v] || (!copied[i] && x.moved[i])
+                x.kept[v] = x.kept[v] || (is_mut_ref(&u.names.pool, b.ty[i]) && x.kept[i])
+                continue
+            if op.role == .Consume && mutable && x.stays(i, op.value):
+                x.kept[v] = true
+                continue
+            if x.moved[v]:
+                continue
+            x.moved[v] = match op.role:
+                .Consume => true
+                .Arg(_) => !reborrows(b, &u.names.pool, i, op.value, lends)
+                .Tail =>
+                    owner := topo.owner[i]
+                    # The body's result goes to its caller, and an arm's
+                    # into the value its branch selects.
+                    if owner == NONE:
+                        true
+                    else:
+                        tag := b.tags[usize(owner)]
+                        tag == IF || tag == SWITCH_TAG || tag == MATCH || x.moved[usize(owner)]
+                _ => false
+    (x.moved, x.kept)
 
-## Whether a read marked `move` takes its value from behind a reference or
-## out of a top-level binding (`ref.move.out-of-place`).
+impl['a] Uses['a]:
+    # Whether instruction `i`, which consumes the `&mut` value `v`, reborrows
+    # it, as the place it goes to is written `&mut` (`Ck::consume_moves`).
+    fn stays(&self, i: usize, v: u32) -> bool:
+        b := self.b
+        tag := b.tags[i]
+        if tag == STORE:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) if p.whole() => return self.typed(i, l)
+                _ => pass
+            return self.place_is_mut(b.a[i])
+        if tag != NEW_STRUCT && tag != NEW_VARIANT:
+            return false
+        parts := b.record(b.b[i])
+        for j in 0..parts.len():
+            if parts[j] == v:
+                return self.field_is_mut(b.ty[i], if tag == NEW_VARIANT: b.a[i] else: NONE, j)
+        false
+
+    # Whether store `i` to local `l` is an assignment, or a `let` that writes
+    # the type.
+    fn typed(&self, i: usize, l: u32) -> bool:
+        if !is_mut_ref(&self.u.names.pool, self.b.local_ty[usize(l)]) || self.b.syn[i] == NONE:
+            return false
+        n := usize(self.b.syn[i])
+        kind := self.src.kind(n)
+        kind == ASSIGNMENT_STMT || (kind == LET_STMT && self.src.type_child(n).is_some())
+
+    # Whether field `j` of a value of type `t` is declared `&mut`.
+    fn field_is_mut(&self, t: u32, variant: u32, j: usize) -> bool:
+        let .Some((def, _)) = self.u.names.pool.adt(t) else:
+            return false
+        let .Some(item) = self.u.item(def) else:
+            return false
+        declared := match &item.data:
+            .Struct(fields, _) if variant == NONE =>
+                fields.get(j).map(fn(f): f.ty)
+            .Enum(_, variants, _) if variant != NONE =>
+                match variants.get(usize(variant)):
+                    .Some(v) =>
+                        v.fields.get(j).map(fn(f): f.ty)
+                    .None => .None
+            _ => .None
+        match declared:
+            .Some(d) => is_mut_ref(&self.u.names.pool, d)
+            .None => false
+
+    # Whether the type the place `w` is written with is `&mut`
+    # (`Ck::place_is_mut`). A field of a field reborrows.
+    fn place_is_mut(&self, w: u32) -> bool:
+        b := self.b
+        let .Some(p) = b.decode_place(w) else:
+            return false
+        let t = match &p.root:
+            .Local(l) => b.local_ty[usize(l)]
+            .Value(v) if !is_const(v) => b.ty[usize(v)]
+            _ => return true
+        let variant = NONE
+        for k in 0..p.proj.len():
+            match &p.proj[k]:
+                .Variant(x) => variant = x
+                .Deref =>
+                    match self.u.names.pool.get(t):
+                        .Ref(inner, _, _) => t = inner
+                        _ => return true
+                .Field(j) => return k + 1 < p.proj.len() || self.field_is_mut(t, variant, usize(j))
+        is_mut_ref(&self.u.names.pool, t)
+
+## Whether a read marked `move` takes its value from behind a reference, out
+## of a top-level binding, or out of a default's parameter
+## (`ref.move.out-of-place`).
 pub fn moves_out_of_place(b: &Body) -> bool:
     # Whether the place of each read keeps its value: the reads it starts
     # from go back to a local or to a computed value. A value is made before
@@ -97,10 +228,81 @@ pub fn moves_out_of_place(b: &Body) -> bool:
         kept[i] = (
             p.has_deref(b)
             || (match p.root:
-                .Local(_) => false
+                # A default borrows its function's earlier arguments
+                # (`fn.default.earlier-borrows`).
+                .Local(l) => b.kind == DEFAULT && b.local_flags[usize(l)] & L_PARAM != 0
                 .Value(v) => !is_const(v) && kept[usize(v)]
                 _ => true)
         )
         if kept[i] && b.b[i] == READ_MOVE:
             return true
     false
+
+tests:
+    use pkg.check.alone.judge
+
+    it("finds a use after a move on each path"):
+        judge(
+            [
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    take(x)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    else:\n        take(x)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n        return\n    take(x)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n        break\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reassign",
+                    "fn f[T](x: T, y: T) -> void:\n    let z = x\n    take(z)\n    z = y\n    take(z)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use.partial",
+                    "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.b)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use.partial",
+                    "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.a)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.use.partial",
+                    "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.pattern",
+                    "fn f[T](m: Maybe[T]) -> void:\n    match m:\n        .Some(x) => take(x)\n        .None => pass\n    take(m)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.out-of-place",
+                    "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.a)\n",
+                    "move out of a place",
+                ),
+                (
+                    "ref.move.out-of-place",
+                    "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.b)\n",
+                    "taken",
+                ),
+            ],
+        )

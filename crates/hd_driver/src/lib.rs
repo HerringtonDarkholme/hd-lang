@@ -6390,6 +6390,15 @@ impl Run<'_> {
                 .and_then(|u| self.iface_of(u))
                 .map_or_else(none, |i| format!("{:032x}", i.deep_hash.0)),
             "hints" => unit_stage::hint_rows(self, key),
+            // The units whose implementations neither their trait nor their
+            // type leads to, in the closure of a unit under check. A unit
+            // whose closure does not read is not checked.
+            "universe" => unit()
+                .and_then(|u| self.check_view([u]))
+                .map_or_default(|c| {
+                    let units: Vec<String> = c.metadata.universe.iter().map(path).collect();
+                    units.join(",")
+                }),
             _ => String::new(),
         };
         answer.into_bytes()
