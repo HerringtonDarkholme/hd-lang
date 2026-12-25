@@ -5,12 +5,7 @@
 mod boundary;
 mod collection;
 mod cycle_graph;
-mod emit;
 mod module;
-mod opt;
-mod rt;
-mod task;
-mod tests;
 mod type_names;
 
 mod layout_error_location_tests {

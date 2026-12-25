@@ -11,13 +11,11 @@
 //! Rust stage reads them unchanged.
 //!
 //! The selection is process-wide, as swapping the compiler binary would
-//! be: [`install`] runs before any run of the program at hand, and its
-//! stages' keys join the compiler's identity in every toolchain key
-//! ([`identity`]), so results a Rust stage produced are never read back as
-//! a ported one's, and the other way round. The stages `hd` holds as Wasm
-//! are installed first; another that `HD_SELFHOST` names is then built by
-//! them and the Rust stages, as a bootstrap's stage 0 builds its stage 1,
-//! and a second install adds it.
+//! be: [`install`] runs once, before any run, and its stages' keys join
+//! the compiler's identity in every toolchain key ([`identity`]), so
+//! results a Rust stage produced are never read back as a ported one's,
+//! and the other way round. The stage itself is built by the Rust stages,
+//! before the install, as a bootstrap's stage 0 builds its stage 1.
 //!
 //! `syntax` alone is a program called once per file. `resolve` is the
 //! front stage, one instance that lives for a run of the driver
@@ -39,11 +37,10 @@
 use std::fmt::Write as _;
 
 use hd_base::{NotImplemented, Stage};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::Hash128;
-use hd_base::SliceSort as _;
 use hd_base::work::Counter;
 use hd_resolve::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
@@ -68,11 +65,12 @@ pub enum Ported {
     /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
     /// body its passes make out.
     Opt,
-    /// `hd_wasm`'s emission: a link's request in (`hd_wasm::ported`),
-    /// stored units out, one per instance it does not refuse.
+    /// `hd_wasm`'s emission, which has no Rust implementation: a link's
+    /// request in (`hd_wasm::ported`), its stored units out.
     Emit,
-    /// `hd_wasm`'s link: every unit and what the link knows of the program
-    /// in (`hd_wasm::module::request`), the module out.
+    /// `hd_wasm`'s link, which has no Rust implementation: every unit and
+    /// what the link knows of the program in (`hd_wasm::module::request`),
+    /// the module out.
     Link,
 }
 
@@ -95,10 +93,7 @@ impl Ported {
             Ported::Resolve => !cfg!(feature = "rust-resolve"),
             // The Rust checker takes the bodies the stage leaves out.
             Ported::Check | Ported::Opt => false,
-            // The Rust emitter takes the instances the stage refuses.
-            Ported::Emit => false,
-            // There is no other.
-            Ported::Link => true,
+            Ported::Emit | Ported::Link => true,
         }
     }
 
@@ -127,21 +122,42 @@ struct Installed {
     resolve: bool,
     check: bool,
     opt: bool,
-    emit: bool,
     identity: String,
 }
 
-/// The selection now. A process installs at most twice (the module's
-/// description), so what a selection leaks is bounded.
-static INSTALLED: RwLock<Option<&'static Installed>> = RwLock::new(None);
+static INSTALLED: OnceLock<Installed> = OnceLock::new();
 
-/// Selects `stages` from here on, each with the key of its build (its
-/// image's input hash), run by `runner`. No run may be under way.
-pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) {
-    let installed = Box::leak(Box::new(installs(runner, stages)));
-    *(INSTALLED.write()).unwrap_or_else(PoisonError::into_inner) = Some(installed);
+/// The stages that build the programs of the others ([`install_first`]).
+static FIRST: OnceLock<Installed> = OnceLock::new();
+
+/// Selects `stages`, those this build has no Rust implementation of, until
+/// [`install`] selects others, whose programs they may build. The arguments
+/// are [`install`]'s.
+///
+/// # Errors
+/// They are selected already.
+pub fn install_first(
+    runner: Arc<dyn StageRunner>,
+    stages: &[(Ported, Hash128)],
+) -> Result<(), String> {
+    FIRST
+        .set(installs(runner, stages))
+        .map_err(|_| "ported stages are already selected for this process".to_owned())?;
     #[cfg(not(feature = "rust-syntax"))]
     hd_syntax::install_parser(parse);
+    Ok(())
+}
+
+/// Selects `stages` for the rest of the process, each with the key of its
+/// build (its image's input hash), run by `runner`. Refused when stages
+/// are already installed.
+pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Result<(), String> {
+    INSTALLED
+        .set(installs(runner, stages))
+        .map_err(|_| "ported stages are already selected for this process".to_owned())?;
+    #[cfg(not(feature = "rust-syntax"))]
+    hd_syntax::install_parser(parse);
+    Ok(())
 }
 
 fn installs(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Installed {
@@ -157,39 +173,29 @@ fn installs(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Insta
         resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
         check: stages.iter().any(|(s, _)| *s == Ported::Check),
         opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
-        emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
         identity,
     }
 }
 
 /// The stages this process runs. A test build, whose tests call the driver
-/// with nothing selected, takes the embedded stages that have no Rust
-/// implementation on one Node process: `node` on PATH, started by the first
-/// link or parse.
+/// with nothing selected, takes the embedded stages it has no Rust
+/// implementation of on Node processes: `node` on PATH, started by the first
+/// job.
 fn installed() -> Option<&'static Installed> {
-    let now = || *INSTALLED.read().unwrap_or_else(PoisonError::into_inner);
     #[cfg(feature = "testing")]
-    if now().is_none() {
-        install_embedded();
-    }
-    now()
-}
-
-/// Installs the embedded stages, when no other thread has installed any.
-#[cfg(feature = "testing")]
-fn install_embedded() {
-    let mut installed = INSTALLED.write().unwrap_or_else(PoisonError::into_inner);
-    if installed.is_some() {
-        return;
-    }
-    hd_stages::testing::install_parser();
-    let stages = hd_stages::testing::embedded();
-    let keys: Vec<_> = (Ported::ALL.into_iter())
-        .filter(|stage| stage.alone())
-        .filter_map(|stage| Some((stage, stages.key(stage.name())?)))
-        .collect();
-    let runner = Arc::clone(&stages.runner) as _;
-    *installed = Some(Box::leak(Box::new(installs(runner, &keys))));
+    FIRST.get_or_init(|| {
+        #[cfg(not(feature = "rust-syntax"))]
+        hd_stages::testing::install_parser();
+        let embedded = hd_stages::testing::embedded();
+        let stages = [
+            (Ported::Syntax, embedded.syntax),
+            (Ported::Emit, embedded.emit),
+            (Ported::Link, embedded.link),
+        ];
+        let alone: Vec<_> = stages.into_iter().filter(|(s, _)| s.alone()).collect();
+        installs(Arc::clone(&embedded.runner) as _, &alone)
+    });
+    INSTALLED.get().or_else(|| FIRST.get())
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
@@ -435,87 +441,43 @@ pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
 }
 
 /// What a link of this run asks for its units and its module
-/// ([`hd_wasm::ported`]): the ported emit stage, where it is selected, the
-/// link stage, and the self-host harness's recorder. It holds the run's
-/// tables, which write a request and read an answer.
-///
-/// A unit the stage refuses is the Rust emitter's to make; `HD_WORK`'s
-/// `stage_units` and `stage_declined` count both, and `HD_TRACE`'s
-/// `phase` line of the call names the first reasons.
+/// ([`hd_wasm::ported`]): the emit stage and the link stage. It holds the
+/// run's tables, which write a request and read an answer.
 pub(crate) struct Emit<'a> {
     pub(crate) pool: &'a hd_types::InternPool,
     pub(crate) paths: &'a hd_intern::PathTable,
     pub(crate) syms: &'a hd_intern::ShardedInterner,
 }
 
-/// How many of a link's refusal reasons its trace line names.
-const REASONS: usize = 8;
-
-/// The units a link takes from the stage; `None` for one the Rust emitter
-/// makes. Counts them, and names the most common reasons in the trace.
-fn settled(
-    units: Vec<Result<hd_wasm::ported::Unit, String>>,
-) -> Vec<Option<hd_wasm::ported::Unit>> {
-    let mut refused = std::collections::BTreeMap::<String, usize>::new();
-    let units: Vec<_> = units
-        .into_iter()
-        .map(|unit| {
-            unit.map_err(|why| *refused.entry(why).or_default() += 1)
-                .ok()
-        })
-        .collect();
-    let declined: usize = refused.values().sum();
-    hd_base::work::add(Counter::StageDeclined, declined as u64);
-    hd_base::work::add(Counter::StageUnits, (units.len() - declined) as u64);
-    drop(hd_base::trace::span("phase", || {
-        let mut most: Vec<_> = refused.iter().collect();
-        most.sort_stable_by_key(|(reason, n)| (std::cmp::Reverse(**n), reason.as_str()));
-        let mut text = format!(
-            "selfhost emit: {} of {} units",
-            units.len() - declined,
-            units.len()
-        );
-        for (reason, n) in most.into_iter().take(REASONS) {
-            let _ = write!(text, "; {n} {reason}");
-        }
-        text
-    }));
-    units
-}
-
 impl hd_wasm::ported::Emitter for Emit<'_> {
-    fn emits(&self) -> bool {
-        installed().is_some_and(|i| i.emit)
-    }
-
+    /// cost: one encoding of the request and one read of the answer;
+    /// `HD_WORK`'s `stage_units` counts the units.
     fn emit(
         &self,
         link: &hd_wasm::ported::Link<'_>,
-    ) -> hd_base::StageResult<Vec<Option<hd_wasm::ported::Unit>>> {
-        // ruled out: a call with no stage; `emits` was asked first.
-        let Some(installed) = installed() else {
-            return Ok(vec![None; link.len()]);
-        };
-        let mut request = match link.encode(self.pool, self.paths, self.syms) {
-            Ok(request) => request,
-            // Its tables name a type with no wire form, which every unit
-            // reads: the Rust emitter makes this link's units.
-            Err(why) => return Ok(settled(vec![Err(why.what); link.len()])),
-        };
-        let bytes: Arc<[u8]> = std::mem::take(&mut request.bytes).into();
-        let answer = installed.runner.emit(&bytes).map_err(|why| {
+    ) -> hd_base::StageResult<Vec<Result<hd_wasm::ported::Unit, String>>> {
+        let bug = |why: String| {
             NotImplemented::bug(
                 Stage::Emit,
                 format!("the ported `emit` stage failed: {why}"),
             )
-        })?;
+        };
+        let Some(installed) = installed() else {
+            return Err(bug(NOT_INSTALLED.to_owned()));
+        };
+        let mut request = link.encode(self.pool, self.paths, self.syms)?;
+        let bytes: Arc<[u8]> = std::mem::take(&mut request.bytes).into();
+        hd_layout::replay::requested(&bytes);
+        let answer = installed.runner.emit(&bytes).map_err(bug)?;
         let mut units =
             hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
         request.settle(&mut units);
         hd_base::work::add(Counter::StageCalls, 1);
-        Ok(settled(units))
+        hd_base::work::add(Counter::StageUnits, units.len() as u64);
+        Ok(units)
     }
 
+    /// cost: one copy of the request and one move of the answer.
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {
         let bug = |why: &str| {
             NotImplemented::bug(
@@ -537,60 +499,5 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             Some(_) => Err(bug(&String::from_utf8_lossy(&answer[1..]))),
             None => Err(bug("its answer is empty")),
         }
-    }
-
-    #[cfg(feature = "testing")]
-    fn records(&self) -> bool {
-        hd_layout::replay::recording()
-    }
-
-    #[cfg(feature = "testing")]
-    fn record(&self, link: &hd_wasm::ported::Link<'_>, units: &[Option<hd_wasm::ported::Unit>]) {
-        let (Ok(request), Some(units)) = (
-            link.encode(self.pool, self.paths, self.syms),
-            hd_wasm::ported::write_units(units, self.pool, self.paths, self.syms),
-        ) else {
-            return;
-        };
-        recorded::PENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(recorded::Emitted {
-                request: request.bytes,
-                units,
-                names: link.names().collect::<Vec<_>>().join("\n"),
-            });
-    }
-}
-
-/// The links the harness recorded, each its request and the Rust
-/// emitter's units, until the driver joins it to the link's layouts.
-#[cfg(feature = "testing")]
-pub(crate) mod recorded {
-    use std::sync::Mutex;
-
-    pub(crate) static PENDING: Mutex<Vec<Emitted>> = Mutex::new(Vec::new());
-
-    /// What one link asked the port for, and Rust's answer.
-    pub(crate) struct Emitted {
-        pub(crate) request: Vec<u8>,
-        pub(crate) units: Vec<u8>,
-        /// The units' names, a line each, for the harness's reports.
-        pub(crate) names: String,
-    }
-
-    /// One link's recording: its layouts, its request, its units and their
-    /// names, each after its length.
-    pub(crate) fn join(layouts: &[u8]) -> Option<Vec<u8>> {
-        let made = PENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pop()?;
-        let mut w = hd_base::wire::Writer::default();
-        w.blob(layouts);
-        w.blob(&made.request);
-        w.blob(&made.units);
-        w.str(&made.names);
-        Some(w.bytes)
     }
 }

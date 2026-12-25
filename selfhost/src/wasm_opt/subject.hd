@@ -1,8 +1,8 @@
 ## The functions of a recorded link as Wasm modules, before and after some
 ## passes, for the runner that compares what the two do
-## (`tests/wasm_opt/run.mjs`): a test tool. Its input is a recording the emit
-## stage reads (`pkg.emit.view`), whose units the hd emitter makes. As the
-## linker does, it gives the units one numbering of their symbols, globals,
+## (`tests/wasm_opt/run.ts`): a test tool. Its input is a link's recording
+## (`pkg.emit.view`), whose units the hd emitter makes from the request in it.
+## As the linker does, it gives the units one numbering of their symbols, globals,
 ## signatures and data.
 use std.collections.Set
 use std.encoding.hex.hex_encode
@@ -70,7 +70,7 @@ pub fn link(bytes: List[u8]) -> Link?:
     request := read_link(r.blob())?
     let mut l = Link { solver: solver() }
     keys := [for inst in &request.insts => inst.key]
-    let (made, _) = emit_link(request)
+    let (made, _, _) = emit_link(request)
     for k in 0..made.len():
         match &made[k]:
             .Ok(unit) =>

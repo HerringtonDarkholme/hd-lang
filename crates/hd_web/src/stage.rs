@@ -1,32 +1,43 @@
-//! The stages of the page's compiler, the parser and the linker: the modules
-//! that `hd_stages` holds, which the page runs beside this one
-//! (`compiler-host.ts`), since a Wasm module cannot run another.
+//! The stages of the page's compiler: the modules that `hd_stages` holds,
+//! which the page runs beside this one (`compiler-host.ts`), since a Wasm
+//! module cannot run another.
 
 use std::sync::Arc;
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
+use hd_stages::Program;
 use hd_syntax::columns::{Column, Columns, Syntax, Tag};
 
-/// Runs the stage `module` on a text or a request: the page's answer,
-/// `stageAnswer`'s.
-pub type Run = fn(module: &[u8], source: &[u8]) -> Vec<u8>;
+/// Runs the stage `module` on an input: the page's answer, `stageAnswer`'s.
+pub type Run = fn(module: &'static [u8], input: &[u8]) -> Vec<u8>;
 
 struct Page {
     syntax: &'static [u8],
+    emit: &'static [u8],
     link: &'static [u8],
     run: Run,
 }
 
-/// Selects the stages.
+/// Selects the stages for the rest of the process.
 ///
 /// # Errors
-/// This build lacks one.
+/// This build lacks one, or some are selected already.
 pub fn install(run: Run) -> Result<(), String> {
-    let (syntax, link) = (hd_stages::PAGE_SYNTAX?, hd_stages::LINK?);
-    let keys = [(Ported::Syntax, syntax), (Ported::Link, link)]
-        .map(|(stage, module)| (stage, hd_base::hash128(module)));
-    selfhost::install(Arc::new(Page { syntax, link, run }), &keys);
-    Ok(())
+    let (syntax, emit, link) = (hd_stages::PAGE_SYNTAX?, hd_stages::EMIT?, hd_stages::LINK?);
+    let page = Arc::new(Page {
+        syntax,
+        emit,
+        link,
+        run,
+    });
+    selfhost::install(
+        page,
+        &[
+            (Ported::Syntax, hd_base::hash128(syntax)),
+            (Ported::Emit, hd_base::hash128(emit)),
+            (Ported::Link, hd_base::hash128(link)),
+        ],
+    )
 }
 
 impl StageRunner for Page {
@@ -37,16 +48,12 @@ impl StageRunner for Page {
             .map_err(|e| e.0)
     }
 
-    fn emit(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        Err(absent("emit"))
+    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        answered("emit", &(self.run)(self.emit, request))
     }
 
     fn link(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        // Its one column is its answer.
-        match given(&(self.run)(self.link, request))?.as_slice() {
-            [(1, 1, answer)] => Ok(answer.to_vec()),
-            other => Err(format!("the linker gave {} columns, not 1", other.len())),
-        }
+        answered("link", &(self.run)(self.link, request))
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
@@ -61,8 +68,8 @@ impl StageRunner for Page {
         Err(absent("opt"))
     }
 
-    fn format(&self) -> Result<Box<dyn Front>, String> {
-        Err(absent("fmt"))
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        Err(absent(program.name()))
     }
 }
 
@@ -70,33 +77,42 @@ fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
 }
 
-/// A column a stage gave: its tag, its element width and its bytes.
-type Given<'a> = (u32, u32, &'a [u8]);
+/// A column of an answer: its tag, its element width and its bytes.
+type Part<'a> = (u32, u32, &'a [u8]);
 
-/// What an answer (`stageAnswer`'s form) holds, or why the stage failed.
-fn given(answer: &[u8]) -> Result<Vec<Given<'_>>, String> {
+/// The columns of an answer (`stageAnswer`'s form), or why the stage failed.
+/// cost: O(the answer's columns).
+fn parts(answer: &[u8]) -> Result<Vec<Part<'_>>, String> {
     let cut = || "the page cut a stage's answer short".to_owned();
     let (&status, mut rest) = answer.split_first().ok_or_else(cut)?;
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
-    let mut columns = Vec::new();
+    let mut parts = Vec::new();
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
         let (words, _) = head.as_chunks::<4>();
         let [tag, width, len] = [0, 1, 2].map(|k| u32::from_le_bytes(words[k]));
         let (bytes, after) = after.split_at_checked(len as usize).ok_or_else(cut)?;
         rest = after;
-        columns.push((tag, width, bytes));
+        parts.push((tag, width, bytes));
     }
-    Ok(columns)
+    Ok(parts)
 }
 
-/// The syntax columns of an answer, or why the stage failed.
+/// The one column of the answer of `stage`, which gives no other.
+fn answered(stage: &str, answer: &[u8]) -> Result<Vec<u8>, String> {
+    match parts(answer)?[..] {
+        [(1, 1, given)] => Ok(given.to_vec()),
+        _ => Err(format!("the {stage} stage gave no answer")),
+    }
+}
+
+/// The columns of a syntax stage's answer for `source`.
 /// cost: one pass over the answer and one copy of each column.
 fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
     let mut columns = Columns::new(source);
-    for (tag, width, bytes) in given(answer)? {
+    for (tag, width, bytes) in parts(answer)? {
         let tag = Tag::of(tag)
             .ok_or_else(|| format!("the stage gave column tag {tag}, which is no column"))?;
         let put = match width {
@@ -120,7 +136,7 @@ fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::columns;
+    use super::{answered, columns};
 
     #[test]
     fn an_answer_the_page_cut_or_a_stage_that_failed_is_an_error() {
@@ -137,5 +153,8 @@ mod tests {
         assert!(why(&head([99, 1, 0])).contains("tag 99"));
         assert!(why(&head([1, 3, 0])).contains("width 3"));
         assert!(columns(b"", &[0]).is_ok());
+        let answer = [head([1, 1, 2]), vec![7, 8]].concat();
+        assert_eq!(answered("emit", &answer), Ok(vec![7, 8]));
+        assert!(answered("link", &[0]).is_err());
     }
 }

@@ -178,14 +178,17 @@ fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
     assert!(calls > 1, "{report}");
     assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
     // The source in, and the 13 token and 7 tree columns out, for each file.
-    assert_eq!(counter(&report, "stage_copies"), calls * 21, "{report}");
+    // Then the program that words the report asks for its job, takes it,
+    // gives the text, and asks for the next.
+    let report_copies = 4;
+    let copies = calls * 21 + report_copies;
+    assert_eq!(counter(&report, "stage_copies"), copies, "{report}");
 }
 
-/// The real emit stage: the linker takes the units the port emits, makes
-/// the ones it refuses with the Rust emitter, and the program runs as it
-/// does on the Rust stages, in a dev and a release build.
+/// The emit stage makes a link's units in one call, in a dev and a release
+/// build, and makes them alike when `HD_SELFHOST` builds it from its package.
 #[test]
-fn a_program_runs_on_the_units_the_ported_emitter_makes() {
+fn a_program_runs_on_the_units_the_emit_stage_makes() {
     let dir = empty_package("emit");
     std::fs::write(
         dir.join("src/main.hd"),
@@ -198,13 +201,21 @@ fn a_program_runs_on_the_units_the_ported_emitter_makes() {
     )
     .unwrap();
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    for profile in [&["run"][..], &["run", "--release"][..]] {
+    for (profile, built) in [
+        (&["run"][..], false),
+        (&["run"][..], true),
+        (&["run", "--release"][..], false),
+    ] {
         let work = dir.join("work.json");
-        let cache = dir.join("cache");
+        let cache = dir.join(if built { "cache-built" } else { "cache" });
         crate::own_objects(&cache);
-        let ported = crate::hd_cmd(&dir, &cache)
-            .env("HD_SELFHOST", "emit")
-            .env("HD_SELFHOST_PATH", &package)
+        let mut command = crate::hd_cmd(&dir, &cache);
+        if built {
+            command
+                .env("HD_SELFHOST", "emit")
+                .env("HD_SELFHOST_PATH", &package);
+        }
+        let ported = command
             .env("HD_WORK", &work)
             .env("HD_JOBS", "1")
             .args(profile)
@@ -220,15 +231,13 @@ fn a_program_runs_on_the_units_the_ported_emitter_makes() {
     }
 }
 
-/// A rebuild asks the ported emitter for the units an edit reaches, not
-/// for the program's: the store keeps the ones it made, with what they
-/// read. A rebuild with no change makes no stage call, and neither does
-/// one that adds a function no unit reaches. Each module is the one a
-/// clean build of the same source makes on the Rust stages. This `hd`
-/// checks its cache hits, so each reused unit is also the Rust emitter's.
+/// A rebuild asks the emit stage for the units an edit reaches, not for the
+/// program's: the store keeps the ones it made, with what they read. A
+/// rebuild with no change makes no stage call, and neither does one that
+/// adds a function no unit reaches. Each module is the one a clean build of
+/// the same source makes.
 #[test]
-fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+fn a_rebuild_asks_the_emit_stage_for_what_an_edit_reaches() {
     let dir = empty_package("rebuild");
     std::fs::write(
         dir.join("hd.toml"),
@@ -257,21 +266,16 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
     for (output, profile) in [("debug", &portable[..]), ("release", &release[..])] {
         let mut builds = 0;
         // The module a build makes, and its counters.
-        let mut build = |ported: bool| {
+        let mut build = |warm: bool| {
             let work = dir.join("work.json");
             let fresh = dir.join(format!("clean-{output}-{builds}"));
-            let mut command = if ported {
+            let mut command = if warm {
                 crate::hd_cmd(&dir, &cache)
             } else {
                 builds += 1;
                 crate::own_objects(&fresh);
                 crate::hd_cmd(&dir, &fresh)
             };
-            if ported {
-                command
-                    .env("HD_SELFHOST", "emit")
-                    .env("HD_SELFHOST_PATH", &package);
-            }
             let out = command
                 .env("HD_WORK", &work)
                 .env("HD_JOBS", "1")
@@ -289,8 +293,6 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
         let (cold, report) = build(true);
         assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
         assert!(counter(&report, "stage_units") > steps, "{report}");
-        // The first ported build also builds the stage, so the clean one
-        // counts the program's units.
         let (clean, report) = build(false);
         let all = counter(&report, "units_emitted");
         assert!(cold == clean, "{profile:?}: the first build");

@@ -1,10 +1,9 @@
-## Requirement rows and provider contexts: a port of
-## `crates/hd_wasm/src/emit/ctx.rs`. A provider is a trait value, its data
-## and its vtable. A function takes one for each key its row lists itself,
-## then one context of its row parameters' keys; a function value's code
-## takes one context, whatever its row. A context is a counted buffer of
-## entries, each a key's id and a provider, searched by id from the front,
-## as GHC passes a dictionary for each class constraint.
+## Requirement rows and provider contexts. A provider is a trait value, its
+## data and its vtable. A function takes one for each key its row lists
+## itself, then one context of its row parameters' keys; a function value's
+## code takes one context, whatever its row. A context is a counted buffer
+## of entries, each a key's id and a provider, searched by id from the
+## front, as GHC passes a dictionary for each class constraint.
 ##
 ## Cost: each key of a call's row once, and the providers in scope for each.
 use pkg.emit.code.HEAP

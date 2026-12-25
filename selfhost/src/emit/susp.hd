@@ -1,12 +1,11 @@
-## Suspending bodies: a port of the state machine of
-## `crates/hd_wasm/src/emit/susp.rs` (`crates/hd_wasm/DESIGN.md` §23.21). A
-## suspending body runs over a frame in linear memory: the task prefix
-## (`rt/frame.hd`), then a slot for each value a resume needs. Its points
-## are numbered from 1 in structural order, as in Kotlin's and rustc's
-## coroutines, so a subtree's states are one range. A block that holds some
-## is entered by one `br_table` on the state, and a branch that holds the
-## resumed state is taken whatever its condition was. `susp_end.hd` makes
-## the frame's other functions once the body is written.
+## Suspending bodies (`crates/hd_wasm/DESIGN.md` §23.21). A suspending body
+## runs over a frame in linear memory: the task prefix (`rt/frame.hd`), then
+## a slot for each value a resume needs. Its points are numbered from 1 in
+## structural order, as in Kotlin's and rustc's coroutines, so a subtree's
+## states are one range. A block that holds some is entered by one
+## `br_table` on the state, and a branch that holds the resumed state is
+## taken whatever its condition was. `susp_end.hd` makes the frame's other
+## functions once the body is written.
 ##
 ## Cost: the plan is one walk of the body on an explicit stack; a point
 ## writes O(its operands) code, and a block's selector O(its segments).
@@ -871,7 +870,7 @@ fn step(em: &mut Em, i: u32, k: u32, a: u32, w: u32) -> Result[void, string]:
 ## New locals for the result of point `i`, and its classes.
 fn results_of(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
     vs := em.classes_of(em.ty_of(i))?
-    .Ok(([for v in &vs => em.code.local(*v)], vs))
+    .Ok(([for v in &*vs => em.code.local(*v)], (*vs).clone()))
 
 ## Stores the await's result in locals `tmp` as `i`'s
 ## (`Em::store_awaited`). It arrives with its count, which a `&dyn` owns.
@@ -1111,7 +1110,7 @@ fn await_all(em: &mut Em, i: u32, k: u32, w: u32) -> Result[void, string]:
     let mut parts: List[(u32, List[u32], u32)] = []
     for j in 0..children.len():
         vs := em.classes_of(tys[j])?
-        parts.push((children[j], [for v in &vs => em.code.local(*v)], tys[j]))
+        parts.push((children[j], [for v in &*vs => em.code.local(*v)], tys[j]))
     node := em.code.local(em.code.ptr())
     let all: u32 = 0x7FFF_FFFF >> (31 - u32(children.len()))
     em.susp.alls[i] = AllPoint { done, node, parts: parts.clone() }
@@ -1164,7 +1163,7 @@ fn await_all(em: &mut Em, i: u32, k: u32, w: u32) -> Result[void, string]:
         em.comp(child, 0)?
         em.code.set(s)
         vs := em.classes_of(t)?
-        poll(em, s, &ls, &vs, ready)
+        poll(em, s, &ls, vs, ready)
         em.code.get(parent)
         em.code.global_set(.Waker)
         em.code.get(parent_bit)
@@ -1333,7 +1332,7 @@ pub fn settle_value(em: &mut Em, r: u32) -> void:
     zero(em, r)
 
 fn zero(em: &mut Em, r: u32) -> void:
-    for l in &em.computed(r):
+    for l in &*em.computed(r):
         em.code.zero(*l)
 
 ## Releases the parameters' objects that the frame counts, and the wakers of

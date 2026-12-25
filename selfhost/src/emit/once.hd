@@ -1,8 +1,7 @@
-## Bodies evaluated once: a `@fact`'s and a handle constant's (`OnceCell`
-## in `crates/hd_wasm/src/emit.rs`). The first call stores its result in
-## globals and every later one reads them, as rustc's queries memoize a
-## result behind their key. A fact's flag is 2 while its body runs, so a
-## fact that reads itself panics.
+## Bodies evaluated once: a `@fact`'s and a handle constant's. The first
+## call stores its result in globals and every later one reads them, as
+## rustc's queries memoize a result behind their key. A fact's flag is 2
+## while its body runs, so a fact that reads itself panics.
 use pkg.emit.code.I32
 use pkg.emit.emitter.Em
 use pkg.emit.op

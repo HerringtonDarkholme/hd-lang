@@ -1,0 +1,216 @@
+## The jobs of the diagnostics' stage (`src/bin/diag_stage.hd`): what the
+## compiler sends, little-endian (`pkg.types.wire`), and the text it gets
+## back. The compiler's half is `crates/hd_command/src/report.rs`. A job
+## starts with its number, and nothing stays between two.
+##
+## | job | holds | text |
+## | --- | --- | --- |
+## | [`LINES`] | whether as JSON, reports | the lines of each report |
+## | [`SUMMARY`] | the counts of a command | the summary's JSON line |
+## | [`CHECK`] | whether by file, the most errors, reports | what `hd check` prints |
+## | [`FIX`] | whether for lint, the package's files | what `hd check --fix` prints |
+##
+## A [`FIX`] job asks while it runs. `check` is followed by the files whose
+## texts are not those of the job, each its index, its length in bytes, a
+## line feed and its text; its answer is the reports of the package with
+## them. `write INDEX` is followed by a line feed and the text to write; its
+## answer is empty, or says why the file was left as it was.
+use pkg.diag.fix.{Fixed, Names, Package, run as fix_package}
+use pkg.diag.record.{
+    Edit,
+    Fix,
+    Label,
+    Place,
+    Report,
+    read_number,
+    read_reports,
+    write_number,
+    write_reports,
+}
+use pkg.diag.render.{Summary, Tests, check_report, lines, summary_line}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.text.StringBuilder
+
+pub let LINES: u8 = 0
+pub let SUMMARY: u8 = 1
+pub let CHECK: u8 = 2
+pub let FIX: u8 = 3
+
+## Runs `job`, whose text comes with whether an error is left, which only a
+## [`FIX`] job says. `ask` asks the compiler. A job it never sends stops the
+## stage.
+pub fn run(job: List[u8], ask: fn(string) -> List[u8]) -> Fixed:
+    let mut r = reader(job)
+    kind := r.u8()
+    if kind == FIX:
+        return fix(&mut r, ask)
+    text := if kind == LINES:
+        json := flag(&mut r)
+        lines(&whole_reports(&mut r), json)
+    else if kind == SUMMARY:
+        summary_line(&read_summary(&mut r))
+    else if kind == CHECK:
+        by_file := flag(&mut r)
+        max_errors := read_number(&mut r)
+        check_report(&whole_reports(&mut r), by_file, max_errors)
+    else:
+        panic("no diagnostics job $kind")
+    Fixed { text, failed: false }
+
+fn flag(r: &mut Reader) -> bool:
+    r.u8() != 0
+
+# Stops the stage at a job, or an answer, read past its end or not to it.
+fn whole(r: &Reader) -> void:
+    if !r.ok() || !r.at_end():
+        panic("a malformed diagnostics job")
+
+# The reports that end a job or are an answer.
+fn whole_reports(r: &mut Reader) -> List[Report]:
+    reports := read_reports(r)
+    whole(r)
+    reports
+
+fn read_summary(r: &mut Reader) -> Summary:
+    errors := r.u64()
+    warnings := r.u64()
+    let mut counts: Tests? = .None
+    if flag(r):
+        passed := r.u64()
+        failed := r.u64()
+        counts = .Some(Tests { passed, failed, ignored: r.u64() })
+    status := r.u8()
+    summary := Summary { errors, warnings, counts, status, modules_checked: read_number(r) }
+    whole(r)
+    summary
+
+# The package, as the compiler answers for it.
+struct Asked:
+    ask: fn(string) -> List[u8]
+    # The texts of the job, which the compiler has.
+    original: List[string]
+
+impl Package for Asked:
+    # Cost: the texts that changed, once each way, and the compiler's check.
+    fn check(&mut self, texts: &List[string]) -> List[Report]:
+        request := StringBuilder::new()
+        request.push("check\n")
+        for i in 0..texts.len():
+            if texts[i] != self.original[i]:
+                request.push("$i ${texts[i].len()}\n")
+                request.push(texts[i])
+        whole_reports(&mut reader((self.ask)(request.build())))
+
+    fn write(&mut self, file: usize, text: string) -> Result[void, string]:
+        refused := string::from_utf8_lossy((self.ask)("write $file\n$text"))
+        if refused == "": .Ok(()) else: .Err(refused)
+
+fn fix(r: &mut Reader, ask: fn(string) -> List[u8]) -> Fixed:
+    lint := flag(r)
+    let mut names: List[string] = []
+    let mut texts: List[string] = []
+    for _ in 0..r.count():
+        names.push(r.str())
+        texts.push(r.str())
+    whole(r)
+    let mut package = Asked { ask, original: texts.clone() }
+    fix_package(&mut package, if lint: "lint" else: "check", &Names::new(names), texts, lint)
+
+fn job(kind: u8) -> Writer:
+    let mut w = writer()
+    w.u8(kind)
+    w
+
+# The answers of a compiler whose file 1 lacks an `a`.
+fn answer(asked: *mut List[string], request: string) -> List[u8]:
+    asked.push(request)
+    if request.starts_with("write"):
+        return "read-only".to_utf8()
+    let mut w = writer()
+    if request == "check\n":
+        edit := Edit { file: "b.hd", start: 1, end: 1, text: "a" }
+        fix := Fix { message: "insert a", exact: true, edits: [edit] }
+        write_reports(&mut w, &[Report { message: "m", fixes: [fix] }])
+    else:
+        write_reports(&mut w, &[])
+    w.bytes
+
+tests:
+    it("reads what it wrote"):
+        let mut w = writer()
+        place := Place { file: .Some("a.hd"), line: .Some(1), end_column: .Some(4294967296) }
+        reports := [
+            Report {
+                code: .Some("unknown-name"),
+                message: "é",
+                severity: .Warning,
+                place,
+                fixes: [
+                    Fix {
+                        message: "f",
+                        exact: true,
+                        edits: [Edit { file: "b.hd", start: 1, end: 2, text: "t" }],
+                    },
+                ],
+                labels: [Label { message: "l", place: Place {} }],
+            },
+            Report { message: "" },
+        ]
+        write_reports(&mut w, &reports)
+        assert_equal(whole_reports(&mut reader(w.bytes)), reports)
+
+    it("stops at a job that ends early", expect_panic="explicit-panic"):
+        let mut w = job(LINES)
+        w.u8(1)
+        w.u8(1)
+        run(w.bytes, fn(_request): [])
+
+    it("words a summary's counts"):
+        let mut w = job(SUMMARY)
+        w.u64(1)
+        w.u64(2)
+        w.u8(1)
+        for n in [3u64, 4, 5]:
+            w.u64(n)
+        w.u8(101)
+        write_number(&mut w, .None)
+        done := run(w.bytes, fn(_request): [])
+        assert(
+            done.text.ends_with("\"passed\":3,\"failed\":4,\"ignored\":5,\"status\":101}\n"),
+            done.text,
+        )
+
+    it("asks for a check with the texts that changed, and for each write"):
+        let mut w = job(FIX)
+        w.u8(0)
+        w.len(2)
+        for (name, text) in [("a.hd", "x\n"), ("b.hd", "é\n")]:
+            w.str(name)
+            w.str(text)
+        asked := box(["start"])
+        done := run(w.bytes, fn(request): answer(asked, request))
+        # Byte 1 of `é` splits it, so nothing is tried.
+        assert_equal(asked.clone(), ["start", "check\n"])
+        assert(done.failed)
+        let mut again = job(FIX)
+        again.u8(1)
+        again.len(0)
+        assert_equal(
+            run(again.bytes, fn(_request): [0, 0, 0, 0]).text,
+            "lint result: ok. fixed: 0; errors: 0; warnings: 0\n",
+        )
+
+    it("sends a changed text by its file's index and length"):
+        let mut w = job(FIX)
+        w.u8(0)
+        w.len(2)
+        for (name, text) in [("a.hd", "x\n"), ("b.hd", "yé\n")]:
+            w.str(name)
+            w.str(text)
+        asked := box(["start"])
+        done := run(w.bytes, fn(request): answer(asked, request))
+        assert_equal(asked.clone(), ["start", "check\n", "check\n1 5\nyaé\n", "write 1\nyaé\n"])
+        assert_equal(
+            done.text,
+            "error: b.hd: read-only\ncheck result: FAILED. fixed: 0; errors: 1; warnings: 0\n",
+        )

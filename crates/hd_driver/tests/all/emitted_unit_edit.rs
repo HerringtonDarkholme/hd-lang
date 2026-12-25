@@ -253,9 +253,8 @@ fn a_row_polymorphic_instance_and_its_callers_are_reused() {
 /// `projects` builds function values whose row `Prep` lists two traits,
 /// in an order by type number, which a warm build that decodes `video`
 /// from the store numbers differently. Its slot facts are a set of the
-/// traits' layouts, so its unit is reused: an edit of `note` emits `note`,
-/// `main`, and `command_line`, which makes vtables and is emitted again in
-/// order (`Module::in_order`).
+/// traits' layouts, so its unit is reused, and so is that of `command_line`,
+/// which makes vtables: an edit of `note` emits `note` and `main`.
 #[test]
 fn a_units_slot_facts_do_not_depend_on_its_row_keys_order() {
     let file = |name: &str, text: &str| (name.to_owned(), text.to_owned());
@@ -290,7 +289,7 @@ fn a_units_slot_facts_do_not_depend_on_its_row_keys_order() {
         let warm = build_at(&store, &files("\"b\""), level);
         assert_eq!(
             own_emitted(&warm),
-            ["own/cli/command_line", "own/main/main", "own/notes/note"],
+            ["own/main/main", "own/notes/note"],
             "{level:?}"
         );
         let fresh = build_at(&MemoryStore::default(), &files("\"b\""), level);

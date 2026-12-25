@@ -9,9 +9,11 @@
 ## is given as `gK`. An address the link would place stands as a number that
 ## [`static_address`] gives. A call of the function itself runs it, and a call
 ## that the passes left marked as a jump is a `return_call` when the caller
-## says that the tail-call pass ran. A load's or a store's constant offset is added
-## to its address with wrapping, as the additions a pass folds into it did, so
-## an address that no program has reads the same bytes either way.
+## says that the tail-call pass ran. A load's or a store's constant offset of
+## at most [`STATIC_BASE`] is added to its address with wrapping: a pass may
+## fold an addition that wraps into such an offset, since the sum is then
+## below every address a program has ([`moved_offset`]), and a drawn input that
+## has one reads the same bytes either way. A larger offset stands as it is.
 ##
 ## A stored unit has no signature for its callees, so [`signatures`] finds
 ## each symbol's types by unification (Robinson, 1965) over the bodies that
@@ -24,6 +26,7 @@ use pkg.emit.unit.{Func, Ins, LOCAL, Unit}
 use pkg.wasm_opt.ins.{
     ABSOLUTE,
     NONE,
+    STATIC_BASE,
     arg,
     block_results,
     callee,
@@ -780,7 +783,8 @@ fn operation(o: &mut Out, f: &Func, p: &Op, first_block: usize, blocks: &List[u3
     c := p.code
     let (prefix, number, typing) = CODES[c]
     # Atomic and vector accesses keep their offsets, which no pass changes.
-    shifted := prefix == 0 && p.a != 0 && typing.starts_with("a") && c != op.MEMORY_GROW
+    moved := prefix == 0 && typing.starts_with("a") && c != op.MEMORY_GROW
+    shifted := moved && p.a != 0 && p.a <= STATIC_BASE
     if shifted:
         offset(o, f, p)
     if prefix != 0:

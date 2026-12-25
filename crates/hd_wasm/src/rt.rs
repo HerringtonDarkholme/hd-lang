@@ -3,21 +3,17 @@
 //! fallback, integer text and host provider stubs. Each is a [`Helper`],
 //! built once on its first request.
 
-use crate::op::Op as Instruction;
 use hd_base::{Hash128, StageResult};
 use hd_types::AdtId;
 use hd_types::{Ty, TyList};
-use wasm_encoder::BlockType;
 
 use crate::Input;
-use crate::layout::{Addr, Leaf, LeafOps as _};
-use crate::module::{CYCLIC, DataAddr, Func, HEADER, Module, Sym, Val};
-#[cfg(feature = "checked-report")]
-use crate::module::{DescriptorKey, Ins};
+use crate::layout::Leaf;
+use crate::module::{DataAddr, Module, Val};
 
 pub(crate) mod asked;
 pub(crate) mod row;
-pub use row::{RowAdapter, RowEntry};
+pub use row::RowAdapter;
 /// A 256-bit byte set: byte `b` is bit `b % 64` of word `b / 64`.
 pub type ByteSet = [u64; 4];
 
@@ -719,61 +715,6 @@ pub struct Skip {
 }
 
 impl Skip {
-    /// `call`, under `skip`'s test when there is one; `at` pushes the
-    /// cell, the value's `k`th value at leaf `leaf`.
-    fn guard(
-        skip: Option<&Skip>,
-        f: &mut Func,
-        at: &dyn Fn(&mut Func, &Leaf, u32),
-        call: &dyn Fn(&mut Func),
-    ) {
-        let Some(k) = skip else {
-            return call(f);
-        };
-        k.emit(f, at);
-        f.op(Instruction::If(BlockType::Empty));
-        call(f);
-        f.op(Instruction::End);
-    }
-
-    /// Pushes whether the value calls: one load of the cell and one
-    /// compare (calling values in a row from `lo`) or mask test, then the
-    /// delegated variant's own when the cell says it.
-    fn emit(&self, f: &mut Func, at: &dyn Fn(&mut Func, &Leaf, u32)) {
-        let c = f.local(Val::I32);
-        at(f, &self.leaf, self.cell);
-        f.set(c);
-        let run = self.mask.wrapping_add(1) & self.mask == 0;
-        if !run {
-            f.op(Instruction::I64Const(self.mask.cast_signed()));
-        }
-        f.get(c);
-        if self.lo != 0 {
-            f.u32(self.lo);
-            f.op(Instruction::I32Sub);
-        }
-        if run {
-            f.u32(self.mask.count_ones());
-            f.op(Instruction::I32LtU);
-        } else {
-            f.op(Instruction::I64ExtendI32U);
-            f.op(Instruction::I64ShrU);
-            f.op(Instruction::I32WrapI64);
-            f.and(1);
-        }
-        let Some(then) = &self.then else { return };
-        let go = f.local(Val::I32);
-        f.set(go);
-        f.get(c);
-        f.u32(then.0);
-        f.op(Instruction::I32Eq);
-        f.op(Instruction::If(BlockType::Empty));
-        then.1.emit(f, at);
-        f.set(go);
-        f.op(Instruction::End);
-        f.get(go);
-    }
-
     /// The part's test at byte `off` of a parent whose `index(k)`th
     /// value is the part's `k`th.
     fn within(mut self, off: u32, index: &dyn Fn(u32) -> u32) -> Self {
@@ -797,16 +738,13 @@ fn skip_of(
     t: Ty,
     portion: hd_layout::shims::Portion,
 ) -> StageResult<Option<Skip>> {
-    use hd_layout::shims::{Count, Shim};
+    use hd_layout::shims::Count;
     let (pool, env) = (input.pool, input.env);
     if crate::layout::holds_drop(pool, env, t) {
         return Ok(None);
     }
-    let counts = |p: Ty| {
-        Ok::<_, hd_base::NotImplemented>(
-            (input.shim)(p, Shim::Release, portion, false)?.0 != Count::None,
-        )
-    };
+    let counts =
+        |p: Ty| Ok::<_, hd_base::NotImplemented>((input.shim)(p, portion)?.0 != Count::None);
     let Some(flat) = crate::layout::flat(pool, env, t)? else {
         let ms = crate::layout::members(pool, env, t)?;
         let mut counted = Vec::new();
@@ -918,111 +856,6 @@ impl Counted {
     pub fn unique(&self) -> bool {
         matches!(self, Counted::Shims(s) if s.hooked)
     }
-
-    /// One count more (`retain`) or less on the value whose `k`th value
-    /// `get` pushes: the address's count call, or a call of the shim.
-    pub(crate) fn emit(
-        &self,
-        f: &mut Func,
-        m: &Module,
-        get: &dyn Fn(&mut Func, u32),
-        retain: bool,
-    ) {
-        match *self {
-            Counted::None => {}
-            Counted::Address { index, known } => {
-                get(f, index);
-                let addr = if known { Addr::Known } else { Addr::Ref };
-                if retain {
-                    retain_call(m)(f, addr);
-                } else {
-                    release_call(f, addr);
-                }
-            }
-            Counted::Optional { index, known } => {
-                get(f, index);
-                f.addr_nonzero();
-                f.op(Instruction::If(BlockType::Empty));
-                Counted::Address { index, known }.emit(f, m, get, retain);
-                f.op(Instruction::End);
-            }
-            Counted::Shims(ref s) => {
-                let ShimSyms {
-                    retain_value,
-                    release,
-                    release_value,
-                    width,
-                    hooked,
-                    release_at,
-                    ref in_place,
-                    ..
-                } = **s;
-                Skip::guard(s.skip.as_ref(), f, &|f, _, cell| get(f, cell), &|f| {
-                    for k in 0..width {
-                        get(f, k);
-                    }
-                    match in_place {
-                        // Only a release that runs a hook spills: the hook
-                        // runs on the value where it lives.
-                        Some(layout) if !retain && release_at && hooked => {
-                            f.helper(Helper::ReleaseSpilled {
-                                size: layout.0,
-                                leaves: layout.1.clone(),
-                                shim: release,
-                            });
-                        }
-                        _ if retain => f.call(Sym::Shim(retain_value, true, width, false)),
-                        _ => f.call(Sym::Shim(release_value, false, width, hooked)),
-                    }
-                });
-            }
-        }
-    }
-
-    /// [`Counted::emit`] of a value kept in memory: a release that runs
-    /// in place gets the address `addr` pushes, the payload address of
-    /// the value's first leaf at `first` bytes; any other count, its
-    /// values, as `emit` does.
-    pub(crate) fn emit_at(
-        &self,
-        f: &mut Func,
-        m: &Module,
-        addr: &dyn Fn(&mut Func),
-        get: &dyn Fn(&mut Func, u32),
-        retain: bool,
-    ) {
-        match self {
-            Counted::Shims(s) if if retain { s.retain_at } else { s.release_at } => {
-                // The cell loads where the value lies.
-                let cell = |f: &mut Func, leaf: &Leaf, _| {
-                    addr(f);
-                    f.op(leaf.load(0));
-                };
-                Skip::guard(s.skip.as_ref(), f, &cell, &|f| {
-                    addr(f);
-                    if retain {
-                        f.call(Sym::Shim(s.retain, true, 1, false));
-                    } else {
-                        f.call(Sym::Shim(s.release, false, 1, s.hooked));
-                    }
-                });
-            }
-            _ => self.emit(f, m, get, retain),
-        }
-    }
-
-    /// The byte offset of the value's first leaf in its own layout, for
-    /// an address found from where that leaf is stored.
-    pub(crate) fn first_offset(&self) -> u32 {
-        match self {
-            Counted::Shims(s) => s
-                .in_place
-                .as_ref()
-                .and_then(|l| l.1.first())
-                .map_or(0, |l| l.offset),
-            _ => 0,
-        }
-    }
 }
 
 /// How a value of `t` counts, its shims queued for the drain when it has
@@ -1032,38 +865,6 @@ pub(crate) fn counted_of(input: &Input<'_>, m: &mut Module, t: Ty) -> StageResul
     counted_of_portion(input, m, t, hd_layout::shims::Portion::All)
 }
 
-/// Whether a `t` value counts one address whose block holds nothing to
-/// release ([`Elem::leaf`]): a string's bytes, a counted thin reference
-/// to a value that counts nothing and has no `Drop` hook, or an optional
-/// of one. O(the optional's fields), each count memoized.
-pub(crate) fn leaf_object(input: &Input<'_>, t: Ty) -> StageResult<bool> {
-    use hd_layout::shims::{Count, Portion, Shim};
-    let (pool, env) = (input.pool, input.env);
-    let count = |t| (input.shim)(t, Shim::Release, Portion::All, false).map(|c| c.0);
-    let Count::Address { known, .. } = count(t)? else {
-        return Ok(false);
-    };
-    if let Some(vs) = crate::layout::variants(pool, env, t) {
-        let mut counting = Vec::new();
-        for &p in vs.iter().flatten() {
-            if count(p)? != Count::None {
-                counting.push(p);
-            }
-        }
-        return match counting[..] {
-            [p] => leaf_object(input, p),
-            _ => Ok(false),
-        };
-    }
-    Ok(match pool.get(crate::layout::strip_newtype(pool, env, t)) {
-        hd_types::TyData::Prim(hd_types::Prim::String) => true,
-        hd_types::TyData::Ref { inner, .. } => {
-            known && count(inner)? == Count::None && !crate::layout::holds_drop(pool, env, inner)
-        }
-        _ => false,
-    })
-}
-
 /// [`counted_of`] of `portion` of the value's counted parts.
 pub(crate) fn counted_of_portion(
     input: &Input<'_>,
@@ -1071,8 +872,8 @@ pub(crate) fn counted_of_portion(
     t: Ty,
     portion: hd_layout::shims::Portion,
 ) -> StageResult<Counted> {
-    use hd_layout::shims::{Count, Shim};
-    let (count, shape, _) = (input.shim)(t, Shim::Release, portion, false)?;
+    use hd_layout::shims::Count;
+    let (count, shape) = (input.shim)(t, portion)?;
     Ok(match count {
         Count::None => Counted::None,
         // An optional whose empty variant is its address null
@@ -1133,40 +934,6 @@ pub(crate) fn counted_of_portion(
     })
 }
 
-/// The symbol of `t`'s in-place retain (`retain`) or release shim, when a
-/// count of a `t` where it lives calls it: queued alone. A shim counting
-/// a part in place (`hd_layout::shims`, `IN_PLACE`) calls only this, so
-/// asking [`counted_of_portion`] there would queue the part type's other
-/// forms too, each O(its values) for a nest of by-address tuples (#2402),
-/// as rustc's `drop_in_place::<(String, (String, ..))>` glue calls the
-/// inner type's glue and nothing else.
-pub(crate) fn in_place_shim(
-    input: &Input<'_>,
-    m: &mut Module,
-    t: Ty,
-    portion: hd_layout::shims::Portion,
-    retain: bool,
-) -> StageResult<Sym> {
-    use hd_layout::shims::{Count, Shim, hooked, in_place};
-    let kind = if retain { Shim::Retain } else { Shim::Release };
-    let (count, shape, _) = (input.shim)(t, Shim::Release, portion, false)?;
-    // ruled out: a shim states an in-place count only of a part whose
-    // count is `Parts` or `Call` and that `in_place` holds of, for the
-    // same kind and portion (`hd_layout::shims`, `IN_PLACE`); a cell
-    // drop's release asks `Release`, which holds of more.
-    if !in_place(input.pool, input.env, t, kind, portion)
-        || !matches!(count, Count::Parts | Count::Call)
-    {
-        return Err(hd_base::NotImplemented::bug(
-            hd_base::Stage::Emit,
-            "an in-place count of a part with no in-place shim",
-        ));
-    }
-    let hooked = !retain && hooked(input.pool, input.env, t, Shim::Release, portion);
-    let key = m.shim_key(t, shape, kind, portion, false);
-    Ok(Sym::Shim(key, retain, 1, hooked))
-}
-
 /// The most counted addresses of a struct or tuple whose counts runtime
 /// glue states inline ([`ShimSyms::small`]), measured on the release
 /// bench: past 5, no module changes.
@@ -1183,10 +950,10 @@ fn addresses(
     first: u32,
     out: &mut Vec<Counted>,
 ) -> StageResult<bool> {
-    use hd_layout::shims::{Count, Shim};
+    use hd_layout::shims::Count;
     let (pool, env) = (input.pool, input.env);
     let sum = crate::layout::variants(pool, env, t).is_some();
-    match (input.shim)(t, Shim::Release, portion, false)?.0 {
+    match (input.shim)(t, portion)?.0 {
         Count::None => return Ok(true),
         Count::Address { index, known } => {
             let index = first + index;
@@ -1223,54 +990,6 @@ impl Elem {
     #[must_use]
     pub fn counts(&self) -> bool {
         self.counted.counts()
-    }
-}
-
-/// A context entry's size: the key id, then its provider's data and
-/// vtable, two address words.
-#[must_use]
-pub const fn ctx_entry(target: hd_base::WasmTarget) -> u32 {
-    8 + 2 * target.ptr_bytes() as u32
-}
-/// The provider's data and vtable offsets from the address `LIST_ELEMS`
-/// before the entry: past the key id.
-pub const CTX_DATA: u64 = 24;
-#[must_use]
-pub const fn ctx_vtable(target: hd_base::WasmTarget) -> u64 {
-    CTX_DATA + target.ptr_bytes() as u64
-}
-
-/// The address of the one static empty buffer, shared by every empty list
-/// and map literal: its payload's 24 zero bytes are an empty list buffer
-/// and an empty map table. Its count word is 0, a static object's: no
-/// count changes it, and as no count is 1, a change always copies it
-/// first. An empty list's value is this buffer itself.
-pub fn empty_buffer(m: &mut Module) -> DataAddr {
-    let bytes = [0u8; 32];
-    let at = m.static_bytes(&bytes, 8) + HEADER;
-    m.label_static(at, "empty-buffer");
-    at
-}
-
-/// A thread's block (`std.rt.thread`, which writes the same offsets), in
-/// address words of `w` bytes, the target's (`types.usize.targets`), as a
-/// C struct of pointers is laid out under LLVM's `DataLayout`: the top and
-/// the limit of its frame region, `run`'s closure object and `exit`'s, the
-/// 32-bit state word, the work's closure object and a free word, the
-/// 32-bit hand-off word, the collector's candidates, then, 16-aligned, the
-/// work's value. On Wasm32 these are the offsets 0 to 48 of a 4-byte word.
-pub(crate) struct ThreadBlock {
-    pub run: u64,
-    pub work: u64,
-}
-
-impl ThreadBlock {
-    pub fn of(m: &Module) -> Self {
-        let w = u64::from(m.ptr().bytes());
-        ThreadBlock {
-            run: 2 * w,
-            work: 5 * w,
-        }
     }
 }
 
@@ -1590,166 +1309,4 @@ fn profile_tree(
         }
     }
     crate::drive::vtable(input, m, def, slots, parents)
-}
-
-/// Dynamic slots preserve their owned-result ABI even when the concrete
-/// function forwards a guaranteed argument. Take the count before ending
-/// any argument or receiver owner.
-pub(crate) fn retain_slot_result(f: &mut Func, m: &Module, results: &[Val], counted: &Counted) {
-    if !counted.counts() {
-        return;
-    }
-    let locals: Vec<_> = results.iter().map(|&v| f.local(v)).collect();
-    for &local in locals.iter().rev() {
-        f.set(local);
-    }
-    counted.emit(f, m, &|f, k| f.get(locals[k as usize]), true);
-    for &local in &locals {
-        f.get(local);
-    }
-}
-
-/// What retains the address on the stack, given whether it is a known
-/// payload start: std's `retain`, `retain_known` for a known start, or
-/// using the required std runtime.
-pub(crate) fn retain_call(m: &Module) -> impl Fn(&mut Func, Addr) {
-    let retain = m.runtime.retain;
-    move |f: &mut Func, addr: Addr| match addr {
-        Addr::Known => f.helper(Helper::RetainKnown),
-        Addr::Ref => f.retain(Sym::Inst(retain)),
-    }
-}
-
-/// The release of one counted address on the stack, of leaf `addr`:
-/// without finding its block when it is a known payload start.
-pub(crate) fn release_call(f: &mut Func, addr: Addr) {
-    f.helper(match addr {
-        Addr::Ref => Helper::ReleaseRef,
-        Addr::Known => Helper::ReleaseKnown,
-    });
-}
-
-/// [`push_desc`], with a code-only marker for a release glue that can call
-/// itself recursively even when the object is not cycle-capable.
-pub(crate) fn push_desc_recursive(f: &mut Func, glue: Option<Sym>, cyclic: bool, recursive: bool) {
-    match glue {
-        Some(g) => {
-            f.glue(g.clone());
-            f.u32(if cyclic { CYCLIC + 1 } else { 1 });
-            f.op(Instruction::I32Add);
-            if cyclic || recursive {
-                f.drain_glue(g);
-            }
-        }
-        None => f.i32(0),
-    }
-}
-
-/// Selects the candidate-slot allocation protocol from existing link facts.
-pub(crate) fn new_helper(m: &Module, fixed: Option<u32>, cyclic: bool) -> Helper {
-    // Wasm64 allocates every object through std's `alloc`: the inline
-    // class path ([`alloc_class`]) reads std's class tables as 4-byte
-    // address words, which are 8 bytes there (#3385).
-    let fixed = fixed.filter(|_| m.target() == hd_base::WasmTarget::Wasm32);
-    match (fixed, m.threads && cyclic) {
-        (Some(size), true) => Helper::NewFixedCycle { size },
-        (Some(size), false) => Helper::NewFixed { size },
-        (None, true) => Helper::NewCycle,
-        (None, false) => Helper::New,
-    }
-}
-
-fn ref_count(f: &mut Func, m: &Module, ls: &[u32], value: &RefLayout, retain: bool) {
-    value
-        .counted
-        .emit(f, m, &|f, k| f.get(ls[k as usize]), retain);
-}
-
-/// The value that the reference in local `at` names, in new locals with
-/// counts of their own: the leaves at the address. Emitted inline, so a
-/// value of any width stays in locals and never crosses a function's
-/// parameters or results.
-pub(crate) fn ref_load(f: &mut Func, m: &Module, at: u32, value: &RefLayout) -> Vec<u32> {
-    let ls = ref_lend(f, at, &value.leaves);
-    ref_count(f, m, &ls, value, true);
-    ls
-}
-
-/// The leaves of the concrete value that the reference in local `at`
-/// names, lent with no count of their own: the place's own. Never a copy,
-/// so it reads a value that may not copy.
-pub(crate) fn ref_lend(f: &mut Func, at: u32, leaves: &[Leaf]) -> Vec<u32> {
-    f.load_locals(at, leaves)
-}
-
-/// Moves the value that the reference in local `at` names out of its
-/// place into new locals, which take its counts, and leaves zeros there.
-/// [`ref_store`] puts a value back, releasing the zeros.
-pub(crate) fn ref_take(f: &mut Func, at: u32, value: &RefLayout) -> Vec<u32> {
-    let ls: Vec<u32> = value.leaves.iter().map(|l| f.local(l.val)).collect();
-    for (leaf, l) in value.leaves.iter().zip(&ls) {
-        f.get(at);
-        f.op(leaf.load(0));
-        f.set(*l);
-        f.get(at);
-        f.op(Instruction::zero(leaf.val));
-        f.op(leaf.store(0));
-    }
-    ls
-}
-
-/// Stores the value in locals `ls` through the reference in local `at`,
-/// releasing the value it held. An `owned` value's counts move into the
-/// place, so its locals keep none; any other keeps its own, and the place
-/// takes a count of its own. Emitted inline, as [`ref_load`] is.
-pub(crate) fn ref_store(
-    f: &mut Func,
-    m: &Module,
-    at: u32,
-    ls: &[u32],
-    value: &RefLayout,
-    owned: bool,
-    release: bool,
-) {
-    if ls.is_empty() {
-        return;
-    }
-    if !owned {
-        ref_count(f, m, ls, value, true);
-    }
-    let old = f.load_locals(at, &value.leaves);
-    f.store_locals(at, &value.leaves, ls.iter().copied());
-    if release {
-        let was = f.reason.replace(hd_tir::own::Reason::Overwritten);
-        ref_count(f, m, &old, value, false);
-        f.reason = was;
-    }
-}
-
-/// Gives this allocation its checked descriptor kind. No instruction is
-/// added in unchecked builds; the linker aliases the same release glue.
-#[cfg(feature = "checked-report")]
-pub fn checked_kind(f: &mut Func, m: &Module, kind: u8) {
-    if m.runtime.report().is_none() || !m.allocation_kind_reporting {
-        return;
-    }
-    // cost: one reverse scan, constant work per three-instruction window;
-    // carry the classified descriptor so its consumer needs no recheck.
-    let descriptor = f.body.windows(3).enumerate().rev().find_map(|(i, window)| {
-        if !matches!(window, [_, Ins::Op(Instruction::I32Const(c)), Ins::Op(Instruction::I32Add)] if c.cast_unsigned() == 1 || c.cast_unsigned() == CYCLIC + 1) {
-            return None;
-        }
-        let (symbol, key) = match window[0] {
-            Ins::Glue(symbol) => (symbol, DescriptorKey::checked(kind)),
-            Ins::Descriptor(symbol, mut key) => {
-                key.kind = kind;
-                (symbol, key)
-            }
-            _ => return None,
-        };
-        Some((i, symbol, key))
-    });
-    if let Some((i, symbol, key)) = descriptor {
-        f.body[i] = Ins::Descriptor(symbol, key);
-    }
 }

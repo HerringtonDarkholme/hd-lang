@@ -1,16 +1,13 @@
-## A match's decision and a switch (`SwitchTag`, `SwitchInt`): a port of
-## `switch_to_arms`, `switch_two_arms` and `br_tables` of
-## `crates/hd_wasm/src/emit.rs` and of `emit/switch.rs`. Switches on one
-## value that chain through their `else` branch once on its discriminant
+## A match's decision and a switch (`SwitchTag`, `SwitchInt`). Switches on
+## one value that chain through their `else` branch once on its discriminant
 ## cell, and so do the switches on enums nested in one niche: a `br_table`
-## where it is dense, else compares, as LLVM lowers a `switch` and rustc
-## its `SwitchInt` on a niche.
+## where it is dense, else compares, as LLVM lowers a `switch` and rustc its
+## `SwitchInt` on a niche.
 ##
 ## Cost: a chain is walked once, whichever of its switches asks
 ## ([`Ladder`]), and a switch asks its questions of the cases after it in
-## O(1); the Rust emitter walks the rest again from each switch that falls
-## back to a compare. A table is linear in its cases and its span, which is
-## at most twice the cases or, for a niche, no larger than the compares.
+## O(1). A table is linear in its cases and its span, which is at most twice
+## the cases or, for a niche, no larger than the compares.
 use pkg.emit.chain.{Chain, plain}
 use pkg.emit.code.{I32, I64}
 use pkg.emit.discr
@@ -24,7 +21,10 @@ use pkg.tir.body.{Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
-## The most entries one `br_table` holds: V8's limit.
+## The most entries one `br_table` holds: V8's
+## `kV8MaxWasmFunctionBrTableSize`. V8 rejects a module with a longer table;
+## Wasmtime's validator allows 7,654,321. A wider span is cut into windows of
+## that many entries, tried in turn.
 let MAX_TABLE: usize = 65520
 ## The fewest entries of a lone window that a table serves, as LLVM's
 ## `TargetLoweringBase` has it.
@@ -105,6 +105,7 @@ fn climb(em: &mut Em, i: u32, a: u32) -> void:
         em.ladders.walked += 1
         on.push((cur, l.cases.len()))
         r := em.b.record(em.b.b[usize(cur)])
+        em.steps += u64(r.len() / 2 + 1)
         for k in 0..r.len() / 2:
             v := r[2 * k]
             match l.at.get(&v).copied():
@@ -233,6 +234,7 @@ fn tables(
     other: u32,
     from: &Index,
 ) -> Result[void, string]:
+    em.steps += u64(span + cases.len())
     let mut windows: List[List[(usize, u32)]] = []
     for _ in 0..(span + MAX_TABLE - 1) / MAX_TABLE:
         windows.push([])
@@ -557,6 +559,7 @@ fn cell_group(em: &mut Em, i: u32, a: u32) -> Result[Group?, string]:
             .Direct => .None
         if levels == 1 && next.is_none():
             return .Ok(.None)
+        em.steps += u64(flat.positions.len())
         for v in 0..u32(flat.positions.len()):
             blk := l.block(v, from)
             if blk == NONE:

@@ -3,9 +3,7 @@
 //! `Input` of `selfhost/src/link/input.hd` is the other half and says what
 //! each part is.
 //!
-//! A unit crosses in its stored form ([`super::wire`]). One that names what
-//! the module numbers (a handle's vtable, a recursive boundary codec) is
-//! emitted again here, in order, against the module that numbers it.
+//! A unit crosses in its stored form ([`super::wire`]).
 //!
 //! cost: O(the units' bytes and the vtables' slots).
 
@@ -14,11 +12,12 @@ use hd_base::{Hash128, InstId, NotImplemented, SliceSort as _, Stage, StageResul
 use super::wire::{self, Out, Wire};
 use super::{
     DataAddr, DescriptorKey, Edit, Emitted, Global, Module, Object, Session, SessionFunction,
-    SessionGlobal, Sym, Symbols, Val,
+    SessionGlobal, Sym, Val,
 };
+use crate::emission::Made;
 use crate::views::CountOperation;
 use crate::{
-    FunctionOrigins, Input, InstructionOrigin, MappedModule, Reads as _, StaticData, emit,
+    FunctionOrigins, Input, InstructionOrigin, MappedModule, Reads as _, StaticData, emission, emit,
 };
 use hd_types::Ty;
 use std::collections::BTreeMap;
@@ -48,14 +47,13 @@ pub(crate) struct Request {
 }
 
 /// The request for `input`'s link, whose instances' `units` were made against
-/// `m`'s facts. `tools` asks what each function holds. `failed` says where instance's unit that did not emit is.
+/// `m`'s facts. `tools` asks what each function holds. `failed` says where the
+/// instance is whose unit the link refuses.
 pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
-    ported: Option<&dyn crate::ported::Emitter>,
-    recorded: Option<emit::Recorded<'_>>,
-    units: Vec<(InstId, Emitted<NotImplemented>)>,
+    units: Vec<Made>,
     tools: bool,
     epoch: Option<Epoch<'_>>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
@@ -78,9 +76,8 @@ pub(crate) fn encode(
     let slots = m.slots.len();
 
     o.w.len_of(&units);
-    for (id, unit) in units {
+    for Made { id, unit, .. } in units {
         let key = input.collected.table.key[id.idx()];
-        let unit = in_order(m, unit, |m| emit::instance(input, m, id));
         let tables = tables(input, m, id, &unit).map_err(|e| failed(id, e))?;
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         key.put(&mut o);
@@ -100,14 +97,12 @@ pub(crate) fn encode(
     let at = o.w.bytes.len();
     crate::rt::asked::put(input, m, &mut o)?;
     let asked = o.w.bytes.split_off(at);
-    let mut shims = emit::shim_units(input, m, keys, ported, recorded)?;
+    let mut shims = emission::shim_units(input, m, keys)?;
     let mut made = 0u32;
     while let Some(request) = m.shim_queue.pop() {
         // ruled out: `shim_units` follows every request of every unit.
         let unit = emit::required(shims.remove(&request.4), "a requested count shim");
-        let unit = in_order(m, unit, |m| emit::shim(input, m, &request));
-        let width = unit.f.as_ref().map_or(0, |f| f.params.len());
-        emit::shim_sym(input, &request, width).put(&mut o);
+        emission::shim_sym(input, &request, unit.f.params.len()).put(&mut o);
         put_unit(m, unit, &mut o)?;
         made += 1;
     }
@@ -390,36 +385,13 @@ fn bug(what: &str) -> NotImplemented {
     NotImplemented::bug(Stage::Link, format!("the link's request: {what}"))
 }
 
-/// `unit`, or, when its emission reads what the module numbers in order, what
-/// `emit` makes of it now.
-fn in_order(
-    m: &mut Module,
-    unit: Emitted<NotImplemented>,
-    emit: impl FnOnce(&mut Module) -> StageResult<super::Func>,
-) -> Emitted<NotImplemented> {
-    if !unit.unit.serial {
-        return unit;
-    }
-    m.body_fact = unit.cell;
-    let module = std::mem::replace(&mut m.symbols, Symbols::unit());
-    let f = emit(m);
-    let mut unit = std::mem::take(&mut m.unit);
-    unit.serial = false;
-    Emitted {
-        symbols: std::mem::replace(&mut m.symbols, module),
-        unit,
-        f,
-        cell: None,
-    }
-}
-
 /// The numbers of the vtables that instance `id`'s `unit` asks for, made in
 /// `m`.
 fn tables(
     input: &Input<'_>,
     m: &mut Module,
     id: InstId,
-    unit: &Emitted<NotImplemented>,
+    unit: &Emitted,
 ) -> StageResult<Vec<usize>> {
     let mut tables = Vec::new();
     for object in &unit.unit.objects {
@@ -432,8 +404,7 @@ fn tables(
 
 /// Writes `unit`, and gives `m` what the module holds once: its shims, and
 /// the package interfaces it names.
-fn put_unit(m: &mut Module, mut unit: Emitted<NotImplemented>, o: &mut Out) -> StageResult<()> {
-    unit.f = Ok(unit.f?);
+fn put_unit(m: &mut Module, mut unit: Emitted, o: &mut Out) -> StageResult<()> {
     let edits = std::mem::take(&mut unit.unit.edits);
     for edit in edits {
         match edit {

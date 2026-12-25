@@ -10,8 +10,8 @@
 //! harness's runtime, which `Module::default` links.
 //!
 //! Cost: nothing in a normal build; with the feature, the work counters
-//! the cost tests read (`cycle_graph`, `emit::borrow`, `module`,
-//! `opt::live_set`), one add per unit of work they count.
+//! the cost tests read (`cycle_graph`, `module`), one add per unit of
+//! work they count.
 
 /// Symbolic runtime identities for tests that build a unit by hand. Program
 /// behaviour is exercised through driver builds with the actual std runtime.
@@ -34,14 +34,10 @@ pub mod boundary {
         CallRes, LCodec, LEnum, LHandle, LNamed, LTy, package_module, record_package_interface,
     };
 }
-pub mod bulk {
-    pub use crate::bulk::{copy, fill};
-}
 pub mod cycle_graph {
     pub use crate::cycle_graph::{Graph, Growth, Ranks, Shape};
 }
 pub mod emit {
-    pub use crate::emit::payload::specialize;
     use hd_tir::ir::Body;
 
     type BodyTransform = fn(&crate::Input<'_>, &str, &Body) -> Option<Body>;
@@ -79,78 +75,11 @@ pub mod emit {
                 .collect(),
         )
     }
-    pub use crate::emit::{
-        Ctl, FrameRefs, OnceCell, emit_tag_table, int_range, integer_const, low_u32, magic31,
-        operand_range, tag_test_relation_for_testing,
-    };
-    pub mod borrow {
-        pub use crate::emit::borrow::{ANY_FRAME, Borrows, CaptureOrigins};
-    }
-    pub mod control {
-        pub use crate::emit::control::Stack;
-    }
-    pub mod value {
-        pub use crate::emit::value::constant_origin;
-    }
-    pub mod refs {
-        pub use crate::emit::refs::{bare_local, part_use, project_reference};
-    }
-    pub mod shape {
-        pub use crate::emit::shape::{local_store, ref_local};
-    }
-    pub mod susp {
-        pub use crate::emit::susp::{FRAME, save_area};
-    }
-    pub mod susp_spill {
-        pub use crate::emit::susp_spill::{Plan, resident};
-    }
-}
-pub mod frame_referents {
-    pub use crate::frame_referents::{Guard, Plan, Referent};
-}
-pub mod layout {
-    pub use crate::layout::{read_discr, variant_steps};
 }
 pub mod module {
-    pub use crate::module::{
-        Address, CYCLIC, Count, DataAddr, DataId, DescriptorKey, Func, Global, HEADER, HEAP,
-        Import, Ins, Module, Of, STATIC_BASE, Site, Sym, SymId, Symbols, Val, WasmVal, Word, mem,
-    };
+    pub use crate::module::{Module, Val};
 }
-pub mod op {
-    pub use crate::op::{LabelListId, Op};
-}
-pub mod opt {
 
-    pub use crate::opt::{
-        Live, ZeroEdges, basic_blocks, coalesce, copy_sources, drops, live_after, zero_edges,
-    };
-    pub mod constant {
-        pub use crate::opt::constant::{compact_tees, evaluate, run, run_with};
-    }
-    pub mod facts {
-        pub use crate::opt::facts::{ACCESSES_IN_BOUNDS, facts, op_facts};
-    }
-    pub mod live_set {
-        pub use crate::opt::live_set::{Set, Sets, hash_probes};
-    }
-}
-pub mod rt {
-    #[cfg(feature = "checked-report")]
-    pub use crate::rt::checked_kind;
-    pub use crate::rt::{
-        Counted, Elem, Helper, HostCounts, RefLayout, RefRead, RootProvider, ShimSyms,
-    };
-    pub mod row {
-        pub use crate::rt::row::{RowAdapter, RowEntry};
-    }
-}
-pub mod task {
-    pub use crate::task::{
-        BORROWED_DROP, CANCELLED, DONE, F_CANCEL, F_POLL, F_SAVED, HostArg, HostRes, LEAF_ARGS,
-        W_READY, W_SLOT, flags_or, guard_frame,
-    };
-}
 /// [`crate::locate_layout_error`].
 pub fn locate_layout_error(
     error: hd_base::NotImplemented,

@@ -256,15 +256,17 @@ The six hand-written exports carry `#[unsafe(no_mangle)]` in one
 `exports` module of `hd_web`, the only module with
 `#[allow(unsafe_code)]`; it has no unsafe blocks. No wasm-bindgen.
 
-## Web Syntax Stage
+## Web Stages
 
-The parser is an hd program (`selfhost/`), whose module `hd_stages` embeds
-in this one's data, so the page downloads and versions one file. A Wasm
+The parser and the emitter are hd programs (`selfhost/`), whose modules
+`hd_stages` embeds in this one's data, so the page downloads and versions
+one file. A Wasm
 module cannot run another, so the page does, through two imports:
 
-- `hd_web.syntax(module, module_len, source, len)` runs a fresh instance of
-  the stage on the text and returns the length of its answer. The first call
-  compiles the module, in the worker, and keeps it.
+- `hd_web.stage(module, module_len, input, len)` runs a fresh instance of
+  the stage on its input, a text or a link's request, and returns the length
+  of its answer. A module's first call compiles it, in the worker, and keeps
+  it.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.

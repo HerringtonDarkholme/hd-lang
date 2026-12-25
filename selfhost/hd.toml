@@ -25,8 +25,8 @@ module = "bin.syntax_stage"
 name = "page-syntax-stage"
 module = "bin.page_syntax_stage"
 
-# The emit stage `hd` runs before its Rust emitter when `HD_SELFHOST=emit`
-# names it (#3384), through the same trait.
+# The emit stage, which makes the functions of every link (#3384), through
+# the same trait.
 [[executable]]
 name = "emit-stage"
 module = "bin.emit_stage"
@@ -53,6 +53,12 @@ module = "bin.front_stage"
 name = "fmt-stage"
 module = "bin.fmt_stage"
 
+# The words of what a command reports, and the fixes of `hd check --fix`,
+# which `hd` runs.
+[[executable]]
+name = "diag-stage"
+module = "bin.diag_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"
@@ -68,8 +74,8 @@ name = "check-stage"
 module = "bin.check_stage"
 
 [[executable]]
-name = "emit"
-module = "bin.emit"
+name = "layout"
+module = "bin.layout"
 
 # Not a stage: replays recorded passes through their ports.
 [[executable]]

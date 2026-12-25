@@ -40,14 +40,14 @@ export function stageAnswer(
 // buffer. A zero-capacity call queries the required UTF-8 length; a later
 // call fills that buffer.
 //
-// A stage written in hd (the parser, the linker): Rust lends the stage's
-// module, which its own data holds, and a text or a request. A module's first
-// call compiles it. The answer waits here until Rust takes it into a buffer
-// of its length.
+// The stages, which are written in hd: Rust lends a stage's module, which its
+// own data holds, and the stage's input. The first call with a module
+// compiles it. The answer waits here until Rust takes it into a buffer of its
+// length.
 export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembly.Imports {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
-  // By the address of its bytes, which are constants of the compiler.
+  // By address: a module never moves in the compiler's data.
   const stages = new Map<number, WebAssembly.Module>();
   let answer = new Uint8Array(0);
   return {
@@ -60,7 +60,7 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
         }
         return bytes.length;
       },
-      stage(module: number, moduleLength: number, source: number, length: number): number {
+      stage(module: number, moduleLength: number, input: number, length: number): number {
         // A copy each: the stage runs while the compiler's memory waits.
         const lent = (at: number, bytes: number) =>
           new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
@@ -69,7 +69,7 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
           compiled = new WebAssembly.Module(lent(module, moduleLength));
           stages.set(module, compiled);
         }
-        answer = stageAnswer(compiled, lent(source, length));
+        answer = stageAnswer(compiled, lent(input, length));
         return answer.length;
       },
       take_answer(output: number): void {

@@ -228,7 +228,7 @@ what the spec names as intrinsic or what only it can build.
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `layout/mod.rs` | the Wasm loads, stores and discriminant tests of a type's linear layout; the layout itself (its values, size, alignment and field offsets, §23.3) is the crate `hd_layout`'s |
-| `emit.rs` | one instance's TIR body to one Wasm function |
+| `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44); `emission.rs` asks for the units, `ported.rs` writes the request |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
 | `lib.rs` | `build`: the whole program's module from collection's output |
@@ -238,8 +238,8 @@ what the spec names as intrinsic or what only it can build.
 | the allocator | hd in `std.rt.alloc`, over `std.rt.memory` |
 | counts | `retain` and `release` in `std.rt.alloc`, called by emitted code, with release glue that `emit/rt/glue.hd` generates per layout |
 | lists and maps | hd in `std.collections` over `std.rt.memory`'s `Buffer`; the emitter has no list or map code, and `emit/rt` only the per-run map seed (§23.17) |
-| closures and `dyn` | `emit/closure.rs` for environments, cells and calls of function values, `emit/dyn_value.rs` for trait values and their vtables (§23.19) |
-| references, cleanup scopes, releases at last use | `emit/refs.rs` for references as addresses, the ownership passes' `Drop`s for each value's and local's last use (§23.20) |
+| closures and `dyn` | `selfhost/src/emit/closure.hd` and `cell.hd` for environments, cells and calls of function values, `dyn_value.hd` there for trait values, `emit/dyn_value.rs` for their vtables (§23.19) |
+| references, cleanup scopes, releases at last use | `selfhost/src/emit/place.hd` for references as addresses, the ownership passes' `Drop`s for each value's and local's last use (§23.20) |
 | host codecs | `emit/rt/boundary.hd`: each boundary type's encoder and decoder over the exchange buffer, and the host method slots that call them (§23.23) |
 | checked mode | `std.rt.checked`, the counts and the allocator with their checks, and the entry wrapper's audit at its end, with checked allocation/count auditing enabled (§23.24) |
 | iterative release | `release_ref` of `emit/rt/object.hd`: nested releases enqueue through `ReleaseHead`; the outer release hands its block to `rt:release_drain`, which runs it and then the queue. The drain calls the glue of up to eight recursive types (those allocated with `CYCLIC`; `choices.hd`) directly when a block's descriptor names it, so V8 can inline it, and any other glue through the table |
@@ -642,7 +642,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 
 ### 23.14 Inline Aggregate Layouts
 
-Aggregate layouts come from `hd_layout` (§23.3); `emit/value.rs`
+Aggregate layouts come from `hd_layout` (§23.3); `selfhost/src/emit/value.hd`
 lowers their instructions.
 
 - **One walk, two forms.** `layout::mem` gives a type's values as leaves,
@@ -685,7 +685,7 @@ lowers their instructions.
   values every use only decides on or reaches a part of is a per-body
   fact (`Em::part_only`), one pass over the operands, so each read asks
   in O(1).
-- **Matches that only pick a constant** (`emit/match_value.rs`).
+- **Matches that only pick a constant** (`selfhost/src/emit/tagmap.hd`).
   A value match whose arms are each a constant integer, decided by one
   such chain, computes its value from the tag with no branch, as LLVM's
   `SimplifyCFG` folds a switch feeding a phi of constants: one value is
@@ -698,7 +698,7 @@ lowers their instructions.
   niche cell, so the decision's `SwitchTag`s on them are grouped: each
   target gets the raw cell values that select it, targets whose code is
   the same (a value switch's constant `else`s) are one, and the cell is
-  branched on once (`emit/switch.rs`). A `br_table` on `cell - min`, as
+  branched on once (`selfhost/src/emit/decide.hd`). A `br_table` on `cell - min`, as
   LLVM lowers a dense switch to a jump table, where it is no larger than
   a compare chain; else the chain, the target most values select last.
   The three entries for `i32??` on value 0, `[Some(None), Some(Some x),
@@ -709,7 +709,7 @@ lowers their instructions.
 
 ### 23.15 String Emission And Host Primitives
 
-String operations are emitted by `emit/text.rs` and runtime helpers
+String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
 (§23.7).
 
 - **Three kinds of view.** A literal's bytes are static data. A built
@@ -721,7 +721,7 @@ String operations are emitted by `emit/text.rs` and runtime helpers
   concatenation with no bytes, an empty slice and an empty host result all
   give it, so no empty buffer is ever allocated.
 - **Kernels.** A concatenation (`+` and an interpolation, the emitter's
-  `concat` in `emit/text.rs`) sums its parts' lengths, allocates once and copies each part with `memory.copy`; one
+  `concat` in `selfhost/src/emit/text.hd`) sums its parts' lengths, allocates once and copies each part with `memory.copy`; one
   part is itself. `s[i]` and `bytes_at` check the index and load a byte.
   `bytes_slice` checks `start <= end <= len` and makes a view of the same
   bytes, with no copy (`module.string.slice.shared`). `cmp`, `partial_cmp`
@@ -764,7 +764,7 @@ String operations are emitted by `emit/text.rs` and runtime helpers
 ### 23.16 Counted Values And Cleanup
 
 The ownership passes (`hd_tir::own`, docs/compiler/tir-v2.md, "The
-ownership passes") decide every count of a body; `emit/count.rs` lowers
+ownership passes") decide every count of a body; `selfhost/src/emit/own.hd` lowers
 their decisions and decides none itself. A count of one address is a
 count call; any other count calls its type's retain or release shim, a
 lowered TIR body per type (`hd_layout::shims`, as rustc's
@@ -885,8 +885,8 @@ shims of the parts that have their own. A heap object's release glue
   not each base read into a value first. A place rooted at a local with
   an element or a variant
   among its steps, or a dereference after its first step
-  (`Em::rooted_at`), goes through one walk (`Em::walk_place`,
-  `emit/refs.rs`) from the local's value. A place rooted at a top-level
+  (`Em::rooted_at`), goes through one walk
+  (`selfhost/src/emit/place.hd`) from the local's value. A place rooted at a top-level
   binding takes it too when it has a step other than a field, or is read
   through fields, starting at the binding's static slot or at its Wasm
   globals read into locals; a store into or a reference to a binding's
@@ -948,8 +948,9 @@ runtime code knows them; their operations are hd in
 
 ### 23.19 Closure And Trait Values
 
-Closure environments and function-value calls are in `emit/closure.rs`.
-Trait values and vtables use `emit/dyn_value.rs` (§23.8).
+Closure environments and function-value calls are in
+`selfhost/src/emit/closure.hd`. Trait values use `dyn_value.hd` there, and the
+link builds their vtables in `emit/dyn_value.rs` (§23.8).
 
 - **Function values.** The address of a closure object whose offset 0
   holds the code instance's function-table slot; a capture-free value is
@@ -1038,7 +1039,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   a place through it, `RefIdentity`), with no closure form.
   Local `&T` and `&mut T` and counted `*T` and `*mut T` use
   `TyData::Ref`. Their thin layout is one address (`layout::Kind::Ref`,
-  `emit/refs.rs`), as in §23.5:
+  `selfhost/src/emit/place.hd`), as in §23.5:
   - a local some reference refers to lives in a cell, made by the
     `Box` where its scope starts (`own::storage::boxes`), and
     the reference is the cell's payload address plus the field path's
@@ -1125,7 +1126,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   its declaration overwrites it. When a return, break, continue or await
   may run between the `Box` and the declaration (a match binding's other
   arms, `box_word::ZERO`), a payload a release reads starts clear, so
-  that exit releases nothing (ledger `cell/made-at-entry-unused`).
+  that exit releases nothing.
   After known-null removes empty drops, `own::drop_flags` marks a slot
   with no remaining drop, exit, overwrite or capture as `UNREAD_SLOT`.
   If it stays a slot through storage settlement, only the value follows
@@ -1170,7 +1171,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   and unchanged (`ref.elem.access.*`).
 - **Short loans.** A reference from a `ptr_ref` intrinsic whose every
   holder ends before anything could write or drop what it points into
-  lives on that object's own count (`emit/loan.rs`): it takes no count.
+  lives on that object's own count (`emit/loan_facts.rs`): it takes no count.
   Its holders are the values and locals it flows into: a variant
   around it, a block tail its owner takes, a `break` value, a local
   stored once from it, a read of a part that is the reference again.
@@ -1186,7 +1187,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   (`Map.insert`'s probe). Other references keep their normal
   ownership and lifetime handling.
 - **Pointer loans and borrow-state checks** (model A of
-  [docs/compiler/ownership.md](../../docs/compiler/ownership.md#pointer-loans-model-a), `emit/borrow.rs`). A
+  [docs/compiler/ownership.md](../../docs/compiler/ownership.md#pointer-loans-model-a), `selfhost/src/emit/loan.hd`,
+  and `emit/borrow.rs` for what the link pass decides). A
   reference a binding, struct, tuple or option holds takes a shared loan
   on each `*T` object its place crosses and, on the last, a shared one for
   `&` or an exclusive one for `&mut`: the store into the holder adds them
@@ -1304,7 +1306,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
 
 Suspending code uses §14's state machine, waker, entry driver
 and cancellation (spec/lang/11-requirements-and-suspension.md, Cancellation) over
-counted frames in memory 0 (`emit/susp.rs`, `task.rs`).
+counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `task.rs`).
 
 - **The frame.** A frame is a counted object. Its payload starts with
   the task prefix: the poll slot (`F_POLL`, a table slot), the cancel
@@ -1835,7 +1837,7 @@ reads, and the counts of the code it generates.
 
 The backend lowers requirement rows with row parameters, function values
 whose row changes and `$.Context` values on the linear backend
-(`emit/ctx.rs`), after crates/hd_mono/DESIGN.md §12.4.
+(`selfhost/src/emit/provider.hd`), after crates/hd_mono/DESIGN.md §12.4.
 
 - **A context** is a counted runtime buffer whose elements are
   16-byte entries: a key id (`i64`, the first 64 bits of the key's
@@ -2344,7 +2346,7 @@ store.
   old value after the new one is counted. Reads already load only the
   projected field (§23.31). A field of a local, a top-level binding
   or a referenced value is stored in place the same way
-  (`emit/refs.rs`).
+  (`selfhost/src/emit/place.hd`).
 - **Constant branches** (`opt::fold_local_constants`, after `opt::constants`).
   An `if` whose condition is an `i32` constant becomes a `block` of the
   arm that runs, which keeps every branch depth inside it, in the same
@@ -2964,58 +2966,72 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
   some mask is walked, and the inline free when some mask is unrolled.
   The link adds two passes over the reached bodies.
 
-### 23.44 Ported Units
+### 23.44 The Emit Stage
 
-`HD_SELFHOST=emit` has the hd port of the emitter
-(`selfhost/src/emit`, #3384) make a link's units. `link_prepared` first
-takes each unit the store holds, with the checks of §23.41, then asks the
-port once for the others, in one request with one answer, each through the
-stage frame of `crates/hd_syntax/DESIGN.md` §4.7. So a link makes at most
-two copies and no host call per function, a rebuild sends what the edit
-reaches, and one whose units are all stored makes no call.
+The emitter is written in hd (`selfhost/src/emit`, #3384). There is no
+other: every unit of every link, a program's, a REPL session's, a test
+build's, a mapped build's or a checked one's, is made by the `emit` stage,
+whose module `hd_stages` embeds in `hd` and in the web compiler.
+`emission.rs` first takes each unit the store holds, with the checks of
+§23.41, then asks the stage once for the others, in one request with one
+answer, each through the stage frame of `crates/hd_syntax/DESIGN.md` §4.7.
+Once the units ask for count shims, it asks for those the same way. So a
+link makes at most two calls and no host call per function, a rebuild sends
+what the edit reaches, and one whose units are all stored makes no call.
 
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
   bodies: the options, each type's answers (`hd_layout::rows`), the
   bodies in their wire form, their ownership boundaries, the callees, and
-  each instance's call targets, kept pointer loans, captures and
-  provider rows. Types and declarations are named by
+  each instance's call targets, kept pointer loans, captures, provider
+  rows and source anchors. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.
-- **The answer** is a unit in its stored form (§23.41) per instance, or
-  why the port refuses it. The Rust emitter makes a refused one, so the link
-  merges both kinds. `HD_WORK` counts the port's units as
-  `stage_units`, its refusals as `stage_declined`, the Rust emitter's units
-  as `units_emitted` and the store's as `units_reused`; `HD_TRACE` names
-  the most common reasons.
-- **What a unit read.** A unit the port made is stored as a Rust one is
-  (§23.41), so it needs the instances and summaries its emission read. Rust
-  derives them; the port reports nothing. The port sees only the request
+- **The answer** is the number of steps the emitter took, then a unit in
+  its stored form (§23.41) per instance, or why it refused one. A step is
+  one row, place, part, case or exit that a loop of the emitter visits, so
+  the driver's work tests bound its cost by a count (`work::emission`) and
+  not by time. `HD_WORK` counts the stage's units as `stage_units` and the
+  store's as `units_reused`.
+- **A refusal ends the build.** Nothing stands in for the stage. Either a
+  type of the instance, or a closure's captures together, break a limit of
+  the language (`types.limit.value-size`), and the error names it at the
+  code that asked for the instance, or the refusal is a compiler bug and
+  says so. Rust looks for the limit only after a refusal.
+- **What a unit read.** A stored unit
+  (§23.41) needs the instances and summaries its emission read, and
+  the stage reports nothing. It sees only the request
   and answers for each instance from that instance's part, so what making
   the part read is all the unit can depend on. `Link::new` makes each part
   under a recording of its own (`UnitStore::record`), and lists each callee
   whose facts it holds. A callee's row, shared by its callers, keeps its
-  own recording, which each caller's part takes in, as `BodyFacts` does. A
-  read set reported by the port would be as sound only while the port
+  own recording, which each caller's part takes in. A
+  read set reported by the stage would be as sound only while the stage
   forgets none, and a missing read leaves a stale unit. rustc derives a
   query's dependencies the same way, from what the query asked of its
   context, not from what the query says it used. This may record a fact
   the unit did not use, such as a callee whose call is dead; the unit is
   then made again, never kept stale. A compiler that verifies its cache
-  hits emits each reused unit again in Rust and compares it.
+  hits asks for each reused unit again and compares it.
 - **Callees.** The request lists a callee once per instance it calls it
   at, by its key and its type arguments, and says of the instance itself
   whether its parameters transfer their count (`Inst.transfers`).
 - **Suspending bodies** (`susp.hd`, `susp_end.hd`, `resident.hd`,
-  `drive.hd`) are §23.21's state machine, frame and `block_on`, with the
-  same frame layout, vtable slots and symbols, so an hd frame is polled,
-  cancelled and dropped by Rust's code and the other way round.
-- **What stays in Rust**: sharing a dev unit's locals
-  (`Emitted::share_locals`) and the choice of which vtables the link's
-  request holds.
+  `drive.hd`) are §23.21's state machine, frame and `block_on`. The
+  frame's layout, its vtable slots and its symbols are what the kernels of
+  `emit/rt/task.hd` read.
+- **Count shims** (`shim.hd`) are units as well: the stage builds a shim's
+  body from its type (`layout/shims.hd`), and answers with the shims that
+  the asked ones ask for in turn, so a chain of types costs one question.
+- **Shared locals.** A dev unit's functions share their locals here
+  (`share.hd`), so the store keeps the shared form and a warm link does not
+  pay for it again. An optimized build shares them after the link's passes.
+- **What stays in Rust**: the facts the link pass decides before emission
+  (`emit/loan_facts.rs`, `emit/promote.rs`, `emit/excl.rs`), and the choice
+  of which vtables the link's request holds (`emit/dyn_value.rs`).
 
-The port computes the range test of a checked operation with a constant
-in saturating 64-bit arithmetic, where Rust uses `i128`. No input gives a
-different range. Write the range of `x` as `[lo, hi]` before it is cut to
+The stage computes the range test of a checked operation with a constant
+in saturating 64-bit arithmetic. That loses nothing against exact
+arithmetic. Write the range of `x` as `[lo, hi]` before it is cut to
 the type's `[min, max]`; the constant `c` is masked to the type, so
 `min <= c <= max`.
 
@@ -3032,15 +3048,10 @@ than 64 bits never saturates. A package test in
 `selfhost/src/emit/arith.hd` checks each bound at the ends of `i64` and
 `u64` against checked arithmetic.
 
-It serves plain programs only. A session's units name an earlier module's
-functions, and a mapped build's hold source anchors.
-
-The self-host harness records the request and the Rust units of the same
-link, before their locals are shared, and compares stored bytes. This is
-rustc's split between code generation units and its linker, with hd's
-stored unit as the object file. rustc's units go through an object format
-that a linker resolves; hd's name their own tables and the merge renumbers
-them.
+This is rustc's split between code generation units and its linker, with
+hd's stored unit as the object file. rustc's units go through an object
+format that a linker resolves; hd's name their own tables and the merge
+renumbers them.
 
 ### 23.45 The Linker
 

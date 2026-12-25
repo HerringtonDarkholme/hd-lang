@@ -1,9 +1,8 @@
-# The emit stage that `hd` runs before its Rust emitter when
-# `HD_SELFHOST=emit` names it (#3384 step 5). It reads one link's request
-# through the compiler's host trait, as a stage reads its source, and gives
-# back one answer, column 1: each instance's unit in the linker's stored
-# form, or why the port refuses it (`hd_wasm::ported::read_units`), and the
-# Rust emitter makes that one.
+# The emit stage, which makes the functions of every link (#3384). It reads
+# one link's request through the compiler's host trait, as a stage reads its
+# source, and gives back one answer, column 1: each instance's unit in the
+# linker's stored form, or why it makes none, which stops the build
+# (`hd_wasm::ported::read_units`).
 #
 # Cost: the emission, O(the request's bytes), and one copy each way.
 use pkg.emit.emitter.answer

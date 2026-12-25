@@ -54,13 +54,13 @@ pub fn run(f: &mut Func, env: &Env) -> void:
                 3 => shapes.run(f, env)
                 4 => forward.exits(f)
                 5 =>
-                    folds := fold.fold(f)
+                    folds := fold.fold(f, env)
                     fold.narrow(f) || folds
                 6 => forward.drops(f)
                 7 => schedule.run(f, env)
                 8 => zeros.run(f, &mut blocks)
                 _ => live_rules.run(f, env, blocks.take())
-            settled.ran(k, changed, k == 3 || k == 9)
+            settled.ran(k, changed, k == 3)
         if settled.edits == before:
             break
     renumber(f)

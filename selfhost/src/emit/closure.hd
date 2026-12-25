@@ -1,10 +1,9 @@
-## Closures and function values: a port of
-## `crates/hd_wasm/src/emit/closure.rs`. A function value is the payload
-## address of an object that holds its code's table slot, then its captures;
-## a capture-free one is static. A closure's own type is laid out as a
-## tuple instead, whose image a call passes as the environment, as rustc
-## calls a closure through its own type with no allocation. A local that a
-## closure shares lives in a cell, and the environment holds its address.
+## Closures and function values. A function value is the payload address of
+## an object that holds its code's table slot, then its captures; a
+## capture-free one is static. A closure's own type is laid out as a tuple
+## instead, whose image a call passes as the environment, as rustc calls a
+## closure through its own type with no allocation. A local that a closure
+## shares lives in a cell, and the environment holds its address.
 ##
 ## Cost: each capture once, where its closure is made and where its code
 ## starts.
@@ -110,10 +109,12 @@ fn fields_of(em: &Em, caps: &List[Capture]) -> List[u32?]:
 
 ## The locals that hold what each capture copies: a shared one's cell, or
 ## the local's value.
-fn sources(em: &mut Em, caps: &List[Capture]) -> Result[List[List[u32]], string]:
-    let mut out: List[List[u32]] = []
+fn sources(em: &mut Em, caps: &List[Capture]) -> Result[List[*List[u32]], string]:
+    let mut out: List[*List[u32]] = []
     for c in caps:
-        out.push(if c.shared: [cell.cell_of(em, c.local)?] else: cell.local_value(em, c.local)?)
+        out.push(
+            if c.shared: box([cell.cell_of(em, c.local)?]) else: cell.local_value(em, c.local)?
+        )
     .Ok(out)
 
 ## The parts of a payload of `fields`, laid out as `parts`, that count
@@ -166,7 +167,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
         at := frame_area(em, m.size)?
         store_slot(em, at, .Inst(key))
         for k in 0..caps.len():
-            store_part(em, at, &m, &parts[k], &srcs[k])?
+            store_part(em, at, &m, &parts[k], srcs[k])?
         em.code.get(at)
         return em.store(i)
     fields := fields_of(em, &caps)
@@ -179,7 +180,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
     store_slot(em, at, .Inst(key))
     for k in 0..caps.len():
-        store_part(em, at, &m, &parts[k], &srcs[k])?
+        store_part(em, at, &m, &parts[k], srcs[k])?
     match operation_reason(em, i, tag.RETAIN, PART_CAPTURES, 0):
         .Some(why) =>
             # The move put a moved capture's count there.
@@ -205,7 +206,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
 
 ## Empties a local whose count moved into an environment.
 fn clear(em: &mut Em, l: u32) -> Result[void, string]:
-    for x in &em.local(l)?:
+    for x in &*em.local(l)?:
         em.code.zero(*x)
     .Ok(())
 
@@ -227,12 +228,12 @@ fn value(
             was := because(em, why)
             for k in 0..caps.len():
                 if !caps[k].moved:
-                    count_locals(em, &srcs[k], tys[k + 1], true)?
+                    count_locals(em, srcs[k], tys[k + 1], true)?
             again(em, was)
         .None => pass
     em.code.table_slot(.Inst(key))
     for ls in &srcs:
-        for l in ls:
+        for l in &*(*ls):
             em.code.get(*l)
     for c in caps:
         if c.moved:
@@ -284,9 +285,9 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     ptr := em.code.ptr()
     let mut params = [ptr]
     for p in &em.link.cx.pool.list_items(list):
-        params.extend(em.classes_of(*p)?)
+        params.extend((*em.classes_of(*p)?).clone())
     params.push(ptr)
-    results := if suspends: [ptr] else: em.classes_of(result)?
+    results := if suspends: [ptr] else: (*em.classes_of(result)?).clone()
     row := provider.row_of(em, from)?
     # Two keys can be one at these type arguments: the first pair counts.
     let mut seen: Map[u32, bool] = {}
@@ -393,8 +394,8 @@ pub fn load_captures(em: &mut Em, ci: u32, env: u32) -> Result[void, string]:
             # The environment outlives the call: a reference to the copy
             # points there.
             em.captured[l] = parts[k].offset
-        ls := if boxed:
-            [for v in em.classes_of(em.b.local_ty[usize(l)])? => em.code.local(v)]
+        let ls: *List[u32] = if boxed:
+            box([for v in &*em.classes_of(em.b.local_ty[usize(l)])? => em.code.local(*v)])
         else:
             em.local(l)?
         let leaves: List[Leaf] = m.leaves.slice(parts[k].first, parts[k].first + parts[k].count)
@@ -434,7 +435,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     tys := em.link.cx.pool.list_items(list)
     let mut params = [em.code.ptr()]
     for p in &tys:
-        params.extend(em.classes_of(*p)?)
+        params.extend((*em.classes_of(*p)?).clone())
     let passed: (u32, u32)? = .None
     match image(em, t):
         .Some(repr) if em.susp.on || em.susp.slots != 0 =>
@@ -490,7 +491,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
             results := em.classes_of(em.ty_of(i))?
             em.comp(callee, 0)?
             em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
-            em.code.call_indirect(params, results)
+            em.code.call_indirect(params, (*results).clone())
     match passed:
         .Some((base, size)) => give(&mut em.code, base, size)
         .None => pass
@@ -521,11 +522,11 @@ pub fn retain_captures(
         let .Some(why) = &copies else:
             continue
         was := because(em, why.clone())
-        ls := em.locals[l].clone()
+        ls := em.locals[l]
         if em.is_cell(*l):
             em.code.get(ls[0])
             count_address(&mut em.code, em.link.retain, true, true)
         else:
-            count_locals(em, &ls, em.b.local_ty[usize(*l)], true)?
+            count_locals(em, ls, em.b.local_ty[usize(*l)], true)?
         again(em, was)
     .Ok(())

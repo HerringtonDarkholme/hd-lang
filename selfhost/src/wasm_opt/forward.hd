@@ -260,7 +260,8 @@ pub fn exits(f: &mut Func) -> bool:
     let mut distinct = rets.clone()
     distinct.sort()
     distinct.dedup()
-    if distinct.len() != rets.len():
+    # A result from before the exit block is not on the stack inside it.
+    if distinct.len() != rets.len() || rets.len() != f.results.len():
         return false
     let depth: u32 = 0
     let open = end
@@ -328,6 +329,19 @@ tests:
             ran(1, 1, "get 0; I32Eqz; set 1; get 1; get 1; I32Add"),
             "get 0; I32Eqz; tee 1; get 1; I32Add",
         )
+
+    it("a branch to the exit after its sets returns the values"):
+        returned := fn(results: List[u8], body: string) -> string:
+            let mut f = case(1, 1, body)
+            f.results = results
+            if exits(&mut f): text(&f) else: "stays"
+        early := "Block; get 0; If; i32 7; set 1; Br 1; End; i32 8; set 1; End; get 1"
+        assert_equal(
+            returned([0], early),
+            "Block; get 0; If; i32 7; Return; End; i32 8; set 1; End; get 1",
+        )
+        # The first result was pushed before the exit block.
+        assert_equal(returned([0, 0], "get 0; $early"), "stays")
 
     it("a drop takes back a pure push but not a call or a trap"):
         assert_equal(ran(2, 0, "get 0; get 1; I32Add; Drop"), "")

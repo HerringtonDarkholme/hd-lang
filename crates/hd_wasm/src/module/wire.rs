@@ -106,8 +106,7 @@ macro_rules! wire_struct {
 
 /// The codec of an enum: each variant by its tag, then its fields.
 macro_rules! wire_enum {
-    ($t:ty { $( $tag:literal => $v:ident $( ( $($a:ident),+ ) )? $( { $($f:ident),+ } )? ),+ $(,)? }
-        $( unstored { $($u:ident),+ } )?) => {
+    ($t:ty { $( $tag:literal => $v:ident $( ( $($a:ident),+ ) )? $( { $($f:ident),+ } )? ),+ $(,)? }) => {
         impl Wire for $t {
             fn put(&self, o: &mut Out) {
                 match self {
@@ -116,12 +115,6 @@ macro_rules! wire_enum {
                         $( $( $a.put(o); )+ )?
                         $( $( $f.put(o); )+ )?
                     } )+
-                    // A form no stored entry holds: unstorable, under the
-                    // tag no reader takes, so an entry with one is a miss.
-                    $( $( Self::$u )|+ => {
-                        o.unstorable = true;
-                        o.w.u8(u8::MAX);
-                    } )?
                 }
             }
             fn get(i: &mut In<'_>) -> Option<Self> {
@@ -679,10 +672,7 @@ wire_enum!(Ins {
     10 => VTable(a),
     13 => Static64(a),
     14 => Count(a, b),
-}
-// Emission expands them before `Module::define`, which the verifier
-// checks (`crate::verify`): no stored function or unit holds one.
-unstored { LoadAll, SpillBase });
+});
 
 use crate::boundary::{
     CallRes, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LNamed, LObject, LSeq, LTable, LTy,
@@ -844,8 +834,7 @@ wire_struct!(LObject {
     ty
 });
 /// A handle's vtable and a recursive type's codec are numbered by the
-/// module ([`super::Module::in_order`]): a unit that names one is emitted
-/// again each link, never stored. The link's own linker has the numbers.
+/// module: no unit names one, and the link's own linker has the numbers.
 macro_rules! numbered {
     ($t:ident { $($f:ident),* }) => {
         impl Wire for $t {
@@ -1030,9 +1019,8 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         .iter()
         .any(|ins| matches!(ins, Ins::VTable(k) if *k & super::LOCAL as usize == 0))
     {
-        // Another vtable's number is the module's
-        // ([`super::Module::in_order`]); a static object's of the unit's
-        // own ([`super::Object`]) is the unit's.
+        // Another vtable's number is the module's; a static object's of the
+        // unit's own ([`super::Object`]) is the unit's.
         o.unstorable |= !o.linked;
     }
     target.memory64().put(o);
@@ -1119,24 +1107,16 @@ wire_struct!(super::TraitTable {
 const VERSION: u32 = 31;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
-/// that is not stored: one the merge emits again in order, one whose
-/// emission failed, or one that names something the module numbers (a
-/// handle's vtable, a recursive boundary codec, a package host interface).
-pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
-    if e.unit.serial {
-        return None;
-    }
+/// that names something the module numbers (a handle's vtable, a recursive
+/// boundary codec, a package host interface).
+pub(crate) fn encode(e: &Emitted) -> Option<(Vec<u8>, Vec<Ty>)> {
     let mut o = Out::default();
     put(e, &mut o);
     (!o.unstorable).then_some((o.w.bytes, o.tys))
 }
 
-/// Writes unit `e`, whose emission did not fail.
-pub(super) fn put<E>(e: &Emitted<E>, o: &mut Out) {
-    let Ok(f) = &e.f else {
-        o.unstorable = true;
-        return;
-    };
+/// Writes unit `e`.
+pub(super) fn put(e: &Emitted, o: &mut Out) {
     o.w.u32(VERSION);
     {
         let data = e.symbols.live();
@@ -1151,17 +1131,14 @@ pub(super) fn put<E>(e: &Emitted<E>, o: &mut Out) {
         edits,
         statics,
         labels,
-        serial: _,
         objects,
-        fn_object_at: _,
-        reads: _,
     } = &e.unit;
     o.w.len_of(defines);
     for (id, g) in defines {
         id.put(o);
         put_func(g, o);
     }
-    put_func(f, o);
+    put_func(&e.f, o);
     shim_queue.put(o);
     edits.put(o);
     statics.put(o);
@@ -1171,7 +1148,7 @@ pub(super) fn put<E>(e: &Emitted<E>, o: &mut Out) {
 
 /// The unit stored as `bytes`, whose types are `tys`, ready to merge;
 /// `None` when the bytes are not a unit of this version.
-pub(crate) fn decode<E>(bytes: &[u8], tys: &[Ty]) -> Option<Emitted<E>> {
+pub(crate) fn decode(bytes: &[u8], tys: &[Ty]) -> Option<Emitted> {
     let i = &mut In {
         r: Reader::new(bytes),
         tys,
@@ -1221,17 +1198,9 @@ pub(crate) fn decode<E>(bytes: &[u8], tys: &[Ty]) -> Option<Emitted<E>> {
         edits: Wire::get(i)?,
         statics: Wire::get(i)?,
         labels: Wire::get(i)?,
-        serial: false,
         objects: Wire::get(i)?,
-        fn_object_at: hd_base::HashMap::default(),
-        reads: std::cell::RefCell::default(),
     };
-    (i.r.ok() && i.r.at_end()).then_some(Emitted {
-        symbols,
-        unit,
-        f: Ok(f),
-        cell: None,
-    })
+    (i.r.ok() && i.r.at_end()).then_some(Emitted { symbols, unit, f })
 }
 
 #[cfg(feature = "testing")]

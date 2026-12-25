@@ -1,40 +1,33 @@
 //! The embedded stages in a test process, for `hd_syntax::parse` and for the
-//! driver (`hd_driver::selfhost`): one Node process, `node` on PATH, which
+//! driver (`hd_driver::selfhost`): Node processes, `node` on PATH, which
 //! the first text or link starts.
 //!
-//! cost: one start of Node in a test process that parses or links; per text
-//! one instance of the syntax stage, about 0.5 ms, whose memory goes with
-//! it, and per link one of the linker.
+//! cost: one start of Node in a test process that parses or links, and one
+//! compile of each stage in it; per text one instance of the syntax stage,
+//! about 0.5 ms, whose memory goes with it, and per link one of the emitter
+//! and one of the linker.
 
 use std::ffi::OsStr;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
 use hd_syntax::Parse;
 
 use crate::node::{NodeStages, publish};
-use crate::{Program, StageRunner as _};
+use crate::{Program, Stage, StageRunner as _};
 
-/// The embedded stages a test process runs.
+/// The runner of the embedded stages, and each stage's key.
 pub struct Embedded {
     pub runner: Arc<NodeStages>,
-    /// Each stage's name and the key of its module.
-    keys: Vec<(&'static str, Hash128)>,
+    pub syntax: Hash128,
+    pub emit: Hash128,
+    pub link: Hash128,
 }
 
-impl Embedded {
-    /// The key of the module of the stage `name`, when it is one of them.
-    #[must_use]
-    pub fn key(&self, name: &str) -> Option<Hash128> {
-        self.keys.iter().find(|(n, _)| *n == name).map(|(_, k)| *k)
-    }
-}
-
-/// The embedded stages of a build, on one runner.
-///
 /// # Panics
-/// The build does not hold them (`scripts/build-stages.sh`), or their files
-/// cannot be written.
+/// The build holds no stage (`scripts/build-stages.sh`), or its file cannot
+/// be written.
 #[must_use]
 pub fn embedded() -> &'static Embedded {
     static STAGES: OnceLock<Embedded> = OnceLock::new();
@@ -45,26 +38,29 @@ fn start() -> Result<Embedded, String> {
     // Every test process shares the files, which their bytes name.
     let dir = std::env::temp_dir().join("hd-test-stages");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut modules = Vec::new();
-    let mut keys = Vec::new();
-    for (program, wasm) in [
-        (Program::Syntax, crate::SYNTAX?),
-        (Program::Link, crate::LINK?),
-    ] {
-        let name = program.name();
+    let file = |program: Program, stage: Stage| -> Result<(Hash128, PathBuf), String> {
+        let wasm = stage?;
         let key = hd_base::hash128(wasm);
-        let module = dir.join(format!("{name}-{:032x}.wasm", key.0));
+        let module = dir.join(format!("{}-{:032x}.wasm", program.name(), key.0));
         if !module.is_file() {
             publish(&module, wasm)?;
         }
-        modules.push((program, module));
-        keys.push((name, key));
-    }
-    let modules: Vec<_> = modules.iter().map(|(p, m)| (*p, m.as_path())).collect();
-    let runner = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
+        Ok((key, module))
+    };
+    let (syntax, parser) = file(Program::Syntax, crate::SYNTAX)?;
+    let (emit, emitter) = file(Program::Emit, crate::EMIT)?;
+    let (link, linker) = file(Program::Link, crate::LINK)?;
+    let modules = [
+        (Program::Syntax, parser.as_path()),
+        (Program::Emit, emitter.as_path()),
+        (Program::Link, linker.as_path()),
+    ];
+    let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
     Ok(Embedded {
-        runner: Arc::new(runner),
-        keys,
+        runner,
+        syntax,
+        emit,
+        link,
     })
 }
 

@@ -9,46 +9,26 @@
 //! and encodes them. An optional `UnitStore` reuses emitted instance units;
 //! [`build`] still links one whole program at a time.
 
-/// Counts one emitter decision under a key (`tools/tasks/ledger.hd`): `"key"`
-/// or a `format!` key, `if cond => key`, or `"key" += n`. Without the
-/// `ledger` feature it expands to nothing.
-macro_rules! ledger {
-    (flush) => {{ #[cfg(feature = "ledger")] crate::ledger::flush() }};
-    (if $on:expr => $a:literal else $($rest:tt)+) => {{
-        #[cfg(feature = "ledger")]
-        if $on { ledger!($a) } else { ledger!($($rest)+) }
-    }};
-    (if $on:expr => $($key:tt)+) => {{ #[cfg(feature = "ledger")] if $on { ledger!($($key)+) } }};
-    ($key:literal += $n:expr) => {{ #[cfg(feature = "ledger")] crate::ledger::add($key, $n) }};
-    ($($key:tt)+) => {{ #[cfg(feature = "ledger")] crate::ledger::add(&format!($($key)+), 1) }};
-}
-
 mod boundary;
-mod bulk;
 pub mod cost;
 #[cfg(feature = "checked-report")]
 mod count_audit;
 mod cycle;
 mod cycle_graph;
 mod drive;
+mod emission;
 mod emit;
-mod frame_referents;
 mod layout;
-#[cfg(feature = "ledger")]
-mod ledger;
 mod module;
 mod op;
-mod opt;
 mod origins;
 pub mod ported;
 mod rt;
-pub mod suspension_work;
 mod task;
 #[cfg(feature = "testing")]
 pub mod testing;
 use module::units;
 pub mod views;
-mod wide;
 pub mod work;
 
 use hd_base::{DefId, Hash128, InstId, StageResult};
@@ -265,19 +245,9 @@ impl WasmFeatures {
     }
 }
 
-/// What [`build`] reads: the program's instances in content order, with
-/// each one's TIR body and collection's call targets.
 /// [`Input::shim`].
-pub type ShimFn<'a> = dyn Fn(
-        Ty,
-        hd_layout::shims::Shim,
-        hd_layout::shims::Portion,
-        bool,
-    ) -> StageResult<(
-        hd_layout::shims::Count,
-        Hash128,
-        Option<std::sync::Arc<Body>>,
-    )> + Sync
+pub type ShimFn<'a> = dyn Fn(Ty, hd_layout::shims::Portion) -> StageResult<(hd_layout::shims::Count, Hash128)>
+    + Sync
     + 'a;
 
 /// What emission and the link read of the build's gates, each by the
@@ -344,13 +314,14 @@ impl Reads for Input<'_> {
     }
 }
 
+/// What [`build`] reads: the program's instances in content order, with
+/// each one's TIR body and collection's call targets.
 #[derive(Clone)]
 pub struct Input<'a> {
     pub pool: &'a InternPool,
     pub env: &'a (dyn ProgramEnv + Sync),
-    /// What counting a type takes, and its retain or release shim
-    /// (`hd_layout::shims`), made once per run: `None` when it counts
-    /// nothing or one address.
+    /// How a type counts, and the key of its count shims' shape
+    /// (`hd_layout::shims`), made once per run.
     pub shim: &'a ShimFn<'a>,
     /// The lang items whose instances count shims are: the retain of a
     /// value and the release of one.
@@ -418,8 +389,8 @@ pub struct Input<'a> {
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
-    /// The stages written in hd ([`ported`], #3384): the linker, and the
-    /// emitter of this link's units, where the build selects one.
+    /// The stages written in hd ([`ported`], #3384): the emitter, which makes
+    /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
 }
 
@@ -1020,75 +991,30 @@ fn link_hooked(
         ready_slots: input.ready_slots,
         // The store's body hashes are of the bodies before the hook.
         units: None,
-        // Nor does the ported emitter see the hook's bodies.
-        ported: &ported::LinkOnly(input.ported),
+        ported: input.ported,
     };
     link_prepared(&test_input, track_origins, session, previous)
 }
 
-/// Who made a unit.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Maker {
-    /// The Rust emitter, or no one yet.
-    Rust,
-    Store,
-    /// The ported emitter, as this instance of its request.
-    Ported(usize),
-}
-
-/// One instance's unit on its way to the merge.
-struct Made {
-    id: InstId,
-    cell: Option<emit::BodyFactCell>,
-    /// Its key in the store, when it can be stored.
-    key: Option<Hash128>,
-    unit: Option<module::Emitted<hd_base::NotImplemented>>,
-    by: Maker,
-}
-
-/// Says who made each of a link's `units`: `HD_WORK`, the trace and the
+/// Says which of a link's units its store held: `HD_WORK`, the trace and the
 /// store's report.
-fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[Made]) {
+fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[emission::Made]) {
     use hd_base::work::{Counter, add};
-    let count = |by: fn(Maker) -> bool| units.iter().filter(|u| by(u.by)).count();
-    let reused = count(|by| by == Maker::Store);
-    let rust = count(|by| by == Maker::Rust);
-    let ported = units.len() - reused - rust;
+    let reused = units.iter().filter(|u| u.reused).count();
+    let emitted = units.len() - reused;
     add(Counter::UnitsReused, reused as u64);
-    add(Counter::UnitsEmitted, rust as u64);
+    add(Counter::UnitsEmitted, emitted as u64);
     let Some(keys) = keys else { return };
     drop(hd_base::trace::span("phase", || {
-        let by = if ported == 0 {
-            String::new()
-        } else {
-            format!(" ({ported} by the ported stage)")
-        };
-        format!("link: units emitted {}{by}, reused {reused}", rust + ported)
+        format!("link: units emitted {emitted}, reused {reused}")
     }));
     let t = &input.collected.table;
     (keys.store).report(
-        (units.iter().filter(|u| u.by != Maker::Store))
+        (units.iter().filter(|u| !u.reused))
             .map(|u| (input.path)(t.item[u.id.idx()]))
             .collect(),
         reused,
     );
-}
-
-/// `error`, which instance `id`'s unit met, at its source.
-fn locate_unit_error(
-    input: &Input<'_>,
-    id: InstId,
-    error: hd_base::NotImplemented,
-) -> hd_base::NotImplemented {
-    let table = &input.collected.table;
-    locate_instance_layout_error(
-        error,
-        || input.env.source_span(table.origin[id.idx()]),
-        || {
-            let item = table.item[id.idx()];
-            (input.env).source_span(hd_tir::ir::SourceAt::decl(item))
-        },
-    )
 }
 
 /// The runtime's functions, which a session keeps even when input 1 does not
@@ -1188,161 +1114,10 @@ fn link_prepared(
     emit::prepare_indirect(input, &mut m);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
-    // Each instance emits on a module of its own, on the task's threads;
-    // the merge, in order, numbers what they added as one serial
-    // emission would have (`Module::merge`), so the bytes do not depend
-    // on the thread count.
-    let facts = m.shared_facts();
-    let cells = (0..groups.distinct.len())
-        .map(|_| emit::BodyFactCell::default())
-        .collect::<Vec<_>>();
-    let mut units: Vec<_> = (input.order.iter())
-        .map(|&id| Made {
-            id,
-            cell: groups.index(id).map(|k| cells[k].clone()),
-            key: None,
-            unit: None,
-            by: Maker::Rust,
-        })
-        .collect();
-    drop(cells);
-    // A recording holds each unit as the Rust emitter makes it.
-    let recording = input.ported.records();
-    let ported = Some(input.ported).filter(|p| p.emits() || recording);
-    let keys = bases
-        .filter(|_| !recording)
-        .map(|bases| units::Keys::new(bases, &facts, targets.as_deref()));
-    // The link's init constants fold rewrites an init's locals first
-    // (`opt::constants`), so an init's unit leaves them to the link.
-    let inits: hd_base::HashSet<_> = facts.init_insts.iter().copied().collect();
-    let shares = |id: InstId| !recording && !inits.contains(&input.collected.table.key[id.idx()]);
-    // Each unit emits under the link's closed-world mutation targets,
-    // which the link's key holds, on whichever thread runs it: a pool
-    // thread has its own, so the bytes do not depend on the thread count.
-    let emit = |id: InstId, cell: Option<emit::BodyFactCell>| {
-        let _acyclic = cycle::mutation_targets(targets.clone());
-        hd_layout::cached_for_run(layouts, || {
-            module::Module::emit_unit(&facts, cell.map(|c| (id, c)), shares(id), |m| {
-                emit::instance(input, m, id)
-            })
-        })
-    };
-    // The instance's key holds its type arguments, which a stored entry
-    // names by position.
-    let known = |id: InstId| input.pool.list_items(input.collected.table.args[id.idx()]);
-    // Takes a unit from the store while its key and its reads are unchanged.
-    let reuse = |made: &mut Made| {
-        let Some(keys) = &keys else { return };
-        made.key = keys.key(made.id);
-        let Some(key) = made.key else { return };
-        let Some(stored) = keys.store.get(key, known(made.id)) else {
-            return;
-        };
-        if !keys.fresh(&facts, &stored.reads) || !keys.store.unchanged(&stored.summaries) {
-            return;
-        }
-        let Some(unit) = module::wire::decode(&stored.bytes, &stored.tys) else {
-            return;
-        };
-        if keys.store.verify() {
-            let again = module::wire::encode(&emit(made.id, made.cell.take()));
-            assert!(
-                again.is_some_and(|(bytes, tys)| bytes == stored.bytes && tys == stored.tys),
-                "a stored unit of {} differs from its emission again",
-                (input.path)(input.collected.table.item[made.id.idx()])
-            );
-        }
-        made.by = Maker::Store;
-        made.unit = Some(unit);
-    };
-    // The ported emitter answers once for the units the store does not
-    // hold, so what crosses to it is what an edit reaches, not the program.
-    let request = match ported {
-        None => None,
-        Some(ported) => {
-            hd_sched::par_each_mut(&mut units, |_, made| reuse(made));
-            let asked: Vec<usize> = (units.iter().enumerate())
-                .filter(|(_, u)| u.unit.is_none())
-                .map(|(k, _)| k)
-                .collect();
-            let ids: Vec<InstId> = asked.iter().map(|&k| units[k].id).collect();
-            let request = (!ids.is_empty()).then(|| ported::Link::new(input, &m, &groups, &ids));
-            if let Some(request) = request.as_ref().filter(|_| !recording) {
-                for (part, (at, answer)) in asked.into_iter().zip(ported.emit(request)?).enumerate()
-                {
-                    let Some((bytes, tys)) = answer else { continue };
-                    let Some(unit) = module::wire::decode(&bytes, &tys) else {
-                        return Err(hd_base::NotImplemented::bug(
-                            hd_base::Stage::Emit,
-                            "the ported `emit` stage gave a unit of another form",
-                        ));
-                    };
-                    units[at].unit = Some(unit);
-                    units[at].by = Maker::Ported(part);
-                }
-            }
-            request
-        }
-    };
-    hd_sched::par_each_mut(&mut units, |_, made| {
-        if ported.is_none() {
-            reuse(made);
-        }
-        // What the unit read of other bodies and of other instances.
-        let (summaries, reads) = match made.by {
-            Maker::Store => return,
-            Maker::Ported(part) => {
-                // ruled out: `by` is set with the unit, from the request.
-                let unit = emit::required(made.unit.as_mut(), "a ported unit");
-                let read = emit::required(request.as_ref(), "its request").reads_of(part);
-                if shares(made.id) && !input.optimized() {
-                    unit.share_locals();
-                }
-                (read.summaries.clone(), read.insts.clone())
-            }
-            Maker::Rust => {
-                let cell = made.cell.take();
-                let (Some(keys), Some(_)) = (&keys, made.key) else {
-                    made.unit = Some(emit(made.id, cell));
-                    return;
-                };
-                let mut cell = Some(cell);
-                let summaries = (keys.store)
-                    .record(&mut || made.unit = Some(emit(made.id, cell.take().flatten())));
-                // ruled out: `record` runs its argument once.
-                let unit = emit::required(made.unit.as_ref(), "a recorded unit");
-                (summaries, unit.take_reads())
-            }
-        };
-        let own = input.collected.table.key[made.id.idx()];
-        if let (Some(keys), Some(key), Some(unit)) = (&keys, made.key, &made.unit)
-            && let Some(summaries) = summaries
-            && let Some((bytes, tys)) = module::wire::encode(unit)
-            && let Some(reads) = keys.reads(&facts, own, reads)
-        {
-            let unit = StoredUnit {
-                reads,
-                tys,
-                bytes,
-                summaries: summaries.to_vec(),
-            };
-            keys.store.put(key, &unit, known(made.id));
-        }
-    });
-    let recorded = request.filter(|_| recording).map(|request| {
-        let made = units
-            .iter()
-            .map(|u| u.unit.as_ref().and_then(module::wire::encode))
-            .collect();
-        (request, made)
-    });
+    let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), targets.as_deref()));
+    let units = emission::instances(input, &m, &groups, keys.as_ref())?;
     report_units(input, keys.as_ref(), &units);
-    drop(facts);
     drop(span);
-    let units = (units.into_iter())
-        // ruled out: `par_each_mut` ran every unit.
-        .map(|made| (made.id, emit::required(made.unit, "an emitted unit")))
-        .collect();
     let span = hd_base::trace::span("phase", || "link: request".to_owned());
     let failed = |id, error| locate_unit_error(input, id, error);
     let epoch = (session.is_some()).then(|| module::request::Epoch {
@@ -1353,8 +1128,6 @@ fn link_prepared(
         input,
         &mut m,
         keys.as_ref(),
-        ported,
-        recorded,
         units,
         track_origins,
         epoch,
@@ -1386,6 +1159,24 @@ fn locate_layout_error(
         return error.at(span);
     }
     error
+}
+
+/// `error`, which instance `id`'s unit met, at the code that asked for the
+/// instance.
+pub(crate) fn locate_unit_error(
+    input: &Input<'_>,
+    id: InstId,
+    error: hd_base::NotImplemented,
+) -> hd_base::NotImplemented {
+    let table = &input.collected.table;
+    locate_instance_layout_error(
+        error,
+        || input.env.source_span(table.origin[id.idx()]),
+        || {
+            let item = table.item[id.idx()];
+            (input.env).source_span(hd_tir::ir::SourceAt::decl(item))
+        },
+    )
 }
 
 /// Keep layout and instantiation attribution separate. Resolve positions

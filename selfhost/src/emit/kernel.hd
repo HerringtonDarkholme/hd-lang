@@ -1,7 +1,5 @@
 ## Calls that are no function's: std's named intrinsics on scalars and on
-## the heap, and a primitive type's own methods (`Em::intrinsic`,
-## `Em::memory`, `Em::ptr` and `Em::builtin` of
-## `crates/hd_wasm/src/emit.rs`).
+## the heap, and a primitive type's own methods.
 ##
 ## Cost: O(1) a call.
 use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
@@ -291,7 +289,7 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         if args[0] == NONE || is_const(args[0]):
             return .Ok(())
         ls := em.computed(args[0])
-        return count_locals(em, &ls, em.ty_of(args[0]), key == "count_retain")
+        return count_locals(em, ls, em.ty_of(args[0]), key == "count_retain")
     if drive.task(em, i, &key, args)?:
         return .Ok(())
     .Err("intrinsic $key")
@@ -310,7 +308,7 @@ fn word_of(em: &mut Em, r: u32) -> u64?:
     let (t, bits) = em.b.const_of(r)?
     match em.classes_of(t):
         .Ok(vs) =>
-            if vs == [I64]: .Some(bits) else: .None
+            if *vs == [I64]: .Some(bits) else: .None
         .Err(_) => .None
 
 ## `Ptr[T]`'s sizes and offsets: a `T` there has the layout of a list's
@@ -529,7 +527,7 @@ pub fn builtin(
         return dyn_value.runtime_type(em, i, self_ty, args[0])
     # An operand read through its reference is its referent's value while
     # the operation runs.
-    let mut saved: List[(u32, List[u32], u32)] = []
+    let mut saved: List[(u32, *List[u32], u32)] = []
     for k in 0..args.len():
         r := args[k]
         if reads >> k & 1 == 0 || is_const(r) || saved.iter().any(fn(s): s._0 == r):
@@ -543,7 +541,7 @@ pub fn builtin(
         m := place.memory(em, target)?
         held := em.code.load_locals(at, &m.leaves)
         saved.push((r, em.computed(r), t))
-        em.vals[r] = held
+        em.vals[r] = box(held)
         em.retyped[r] = target
     operator(em, i, self_ty, b, args)?
     for (r, ls, t) in saved:
@@ -563,7 +561,8 @@ fn operator(em: &mut Em, i: u32, self_ty: u32, b: u8, args: &List[u32]) -> Resul
     if usize(b) < OPERATORS.len():
         operate(em, i, OPERATORS[usize(b)], args)?
         return em.store(i)
-    single := em.classes_of(t)? == [F32]
+    classes := em.classes_of(t)?
+    single := *classes == [F32]
     if b >= B_ABS && usize(b - B_ABS) < FLOAT_UNARY.len():
         em.comp(args[0], 0)?
         let (s, d) = FLOAT_UNARY[usize(b - B_ABS)]
@@ -601,8 +600,8 @@ fn compare(
         em.code.get(which)
         return em.store(i)
     flat := place.flat_of(em, em.ty_of(i))?
-    some := making(&flat, 1)
-    none := making(&flat, 0)
+    some := making(flat, 1)
+    none := making(flat, 0)
     let ordered: u32 = 0
     if float:
         ordered = em.code.local(I32)
@@ -612,9 +611,9 @@ fn compare(
         em.code.set(ordered)
     from := From.Locals([which])
     for c in 0..flat.mem.leaves.len():
-        push_value(em, &flat, &some, c, &from)?
+        push_value(em, flat, &some, c, &from)?
         if float:
-            push_value(em, &flat, &none, c, &from)?
+            push_value(em, flat, &none, c, &from)?
             em.code.get(ordered)
             em.code.op(op.SELECT)
     em.store(i)

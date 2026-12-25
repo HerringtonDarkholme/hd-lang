@@ -11,15 +11,18 @@
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.frame.frame_of
 use pkg.wasm_opt.ins.{
     GLOBAL_GET,
     GLOBAL_SET,
+    NONE,
     NOWHERE,
     arg,
     code,
     code_at,
     counts,
     is_call,
+    moved_offset,
     remap,
     static_const,
     with_offset,
@@ -178,17 +181,28 @@ fn schedule_locals(f: &mut Func, env: &Env) -> bool:
 fn precedes(at: usize, start: usize) -> bool:
     at == NOWHERE || at < start
 
-# A constant added to an address: where it stands, and the
-# offset the address below it already had.
+# A constant added to an address: where it stands, the offset the address
+# below it already had, and whether the sum cannot wrap.
 struct Offset:
     at: usize
     addend: u32
     parent: usize?
+    fits: bool
+
+# The sum of an addition on the operand stack: its depth, its offset's number,
+# and how far it stands above the frame's base, when it does.
+struct Sum:
+    depth: usize
+    id: usize
+    above: u32?
 
 fn schedule_stores(f: &mut Func, env: &Env) -> bool:
     let depth: usize = 0
+    let (base, size) = match frame_of(f, env):
+        .Some(frame) => (frame.base, frame.size)
+        .None => (NONE, 0)
     # The live sums, by stack depth, and their offsets.
-    let mut active: List[(usize, usize)] = []
+    let mut active: List[Sum] = []
     let mut offsets: List[Offset] = []
     let mut order = Order {}
     n := f.body.len()
@@ -202,23 +216,23 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
         # that consumer eligible when it is a store. Markers have distinct
         # increasing depths, and only the top value's marker can stand above
         # the address's, so the last two are enough.
-        let address: usize? = .None
+        let address: Sum? = .None
         if pops == 2:
             for back in 1..3:
                 if back <= active.len():
-                    let (d, id) = active[active.len() - back]
-                    if d + 1 == depth:
-                        address = .Some(id)
+                    sum := active[active.len() - back]
+                    if sum.depth + 1 == depth:
+                        address = .Some(sum)
         # The top value's candidate: a load's address, or an addition's right
         # operand.
-        let top: usize? = match active.last():
-            .Some((d, id)) if pops > 0 && d == depth => .Some(id)
+        let top: Sum? = match active.last():
+            .Some(sum) if pops > 0 && sum.depth == depth => .Some(sum)
             _ => .None
         below := depth.saturating_sub(pops)
         while true:
-            let .Some((d, _)) = active.last() else:
+            let .Some(sum) = active.last() else:
                 break
-            if d <= below:
+            if sum.depth <= below:
                 break
             _ := active.pop()
         depth = below + pushes
@@ -230,21 +244,44 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
             && code(&f.body[i - 1]) == sized(op.I32_CONST, wide)
             && word(&f.body[i - 1]) < 0x8000_0000
         ):
-            active.push((depth, offsets.len()))
-            offsets.push(Offset { at: i - 1, addend: arg(&f.body[i - 1]), parent: address })
+            addend := arg(&f.body[i - 1])
+            let under: u32? = match address:
+                .Some(sum) => sum.above
+                .None =>
+                    from_base := i > 1 && code(&f.body[i - 2]) == op.LOCAL_GET
+                    if from_base && arg(&f.body[i - 2]) == base: .Some(0) else: .None
+            let above: u32? = match under:
+                .Some(under) if addend <= size - under => .Some(under + addend)
+                _ => .None
+            active.push(Sum { depth, id: offsets.len(), above })
+            offsets.push(
+                Offset {
+                    at: i - 1,
+                    addend,
+                    parent: address.map(fn(sum): sum.id),
+                    fits: above.is_some(),
+                }
+            )
         else if c == op.I32_ADD:
             # `x + c + y` is `x + y + c`: the constant goes on to the load or
-            # store of the sum.
+            # store of the sum. The other operand may be anything, so the
+            # sum is no longer known to fit.
             match address.or(top):
-                .Some(id) => active.push((depth, id))
+                .Some(sum) =>
+                    offsets.push(Offset { ...offsets[sum.id], fits: false })
+                    active.push(Sum { depth, id: offsets.len() - 1, above: .None })
                 .None => pass
         else if with_offset(&f.body[i], 0).is_some():
-            let from = if facts(&f.body[i]).loads(): top else: address
+            used := if facts(&f.body[i]).loads(): top else: address
+            let from: usize? = used.map(fn(sum): sum.id)
+            # A sum under one that may wrap is part of an address that may.
+            let fits = true
             while true:
                 let .Some(id) = from else:
                     break
                 sum := offsets[id]
-                let .Some(moved) = with_offset(&f.body[i], sum.addend) else:
+                fits = fits && sum.fits
+                let .Some(moved) = moved_offset(&f.body[i], sum.addend, fits) else:
                     break
                 f.body[i] = moved
                 order.start(n)
@@ -262,7 +299,7 @@ tests:
 
     fn ran(params: usize, locals: usize, body: string) -> string:
         let mut f = case(params, locals, body)
-        _ := run(&mut f, &Env { arity: [.Some((0, 1))] })
+        _ := run(&mut f, &Env { arity: [.Some((0, 1))], stack: 9 })
         text(&f)
 
     it("an address's added constant moves into the access"):
@@ -277,6 +314,31 @@ tests:
             ran(1, 0, "get 0; get 0; i64 8; I64Add; I64Store 4 3 0"),
             "get 0; get 0; i64 8; I64Add; I64Store 4 3 0",
         )
+
+    it("a constant that may wrap stays in the address"):
+        for body in [
+            "get 0; i32 13; I32Add; I32Load 4 2 0",
+            "get 0; i64 13; I64Add; i64 1; I64Store 4 3 0",
+            "get 0; i32 13; I32Add; get 1; I32Add; I32Load 4 2 0",
+        ]:
+            assert_equal(ran(2, 0, body), body)
+        assert_equal(
+            ran(2, 0, "get 0; i32 8; I32Add; get 1; I32Add; i32 4; I32Add; I32Load 4 2 0"),
+            "get 0; get 1; I32Add; I32Load 16 2 0",
+        )
+
+    it("a constant within the frame moves, and one past it stays"):
+        enter := "global.get 9; i32 64; I32Sub; tee 0; global.set 9"
+        assert_equal(
+            ran(0, 1, "$enter; get 0; i32 32; I32Add; i32 32; I32Add; i32 1; I32Store 4 2 0"),
+            "$enter; get 0; i32 1; I32Store 68 2 0",
+        )
+        for body in [
+            "$enter; get 0; i32 65; I32Add; i32 1; I32Store 4 2 0",
+            # The other operand may wrap what the frame does not.
+            "$enter; get 0; i32 32; I32Add; get 1; I32Add; i32 1; I32Store 4 2 0",
+        ]:
+            assert_equal(ran(0, 2, body), body)
 
     it("a negative constant does not"):
         assert_equal(

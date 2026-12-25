@@ -2214,7 +2214,7 @@ fn emitted_literal_decisions(generate: fn(usize) -> String, strings: bool) {
                 &[1000, 10_000, 100_000]
             };
             for &n in sizes {
-                let (out, work) = hd_wasm::work::count_control(|| compile(&program(n)));
+                let (out, work) = hd_wasm::work::count_emission(|| compile(&program(n)));
                 assert!(!out.diags.has_errors(), "size {n}: {}", out.render());
                 let wasm = out.wasm.as_deref().expect("the program links");
                 let ran = crate::release_profile_run::run_wasm(
@@ -2276,7 +2276,7 @@ fn string_decisions_share_loads_across_short_keys() -> Result<(), Box<dyn std::e
             .replace("@EARLY@\n", &early)
             .replace("@CASES@\n", &cases)
             .replace("@LAST@", &format!("key{:02}", n - 1));
-        let (out, work) = hd_wasm::work::count_switches(|| {
+        let (out, work) = hd_wasm::work::count_emission(|| {
             compile_with(
                 &source,
                 &Goal::Program {
@@ -2430,7 +2430,7 @@ fn an_enum_match_wider_than_a_br_table_splits_into_tables() {
     const MAX: u32 = 65_520;
     for n in [MAX + 1, MAX + 2] {
         let source = wide_enum(n);
-        let (out, work) = hd_wasm::work::count_switches(|| {
+        let (out, work) = hd_wasm::work::count_emission(|| {
             compile(
                 &source,
                 &Goal::Program {
@@ -2445,7 +2445,7 @@ fn an_enum_match_wider_than_a_br_table_splits_into_tables() {
         let full = sizes.iter().filter(|&&s| s == MAX).count();
         assert_eq!(full, 2, "{n} variants: one full table per match, {sizes:?}");
         assert!(
-            (u64::from(n)..=8 * u64::from(n)).contains(&work),
+            (u64::from(n)..=64 * u64::from(n)).contains(&work),
             "switch work for {n} variants: {work}"
         );
         let ran = crate::release_profile_run::run_wasm("wide-enum-match", wasm);
@@ -3752,7 +3752,7 @@ fn liveness_and_coalescing_work_is_linear_in_live_values() {
             entry: "main".into(),
         };
         let build = |source: String| {
-            let (out, work) = hd_wasm::work::count_liveness(|| compile(&source, &goal));
+            let (out, work) = hd_wasm::work::count_emission(|| compile(&source, &goal));
             assert!(!out.diags.has_errors(), "{}", out.render());
             work
         };
@@ -3810,7 +3810,7 @@ fn string_temporary_coalescing_work_is_near_linear() {
         };
         let build = |n| {
             let (out, work) =
-                hd_wasm::work::count_liveness(|| compile(&live_string_temporaries(n), &goal));
+                hd_wasm::work::count_emission(|| compile(&live_string_temporaries(n), &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             eprintln!("string temporary liveness/coalescing at {n}: {work}");
             work
@@ -4740,7 +4740,7 @@ fn value_ifs_rewrite_in_one_pass_over_the_body() {
             entry: "main".into(),
         };
         let work = |name: &str, source: String, printed: Option<String>| {
-            let (out, work) = hd_wasm::work::count_control(|| compile(&source, &goal));
+            let (out, work) = hd_wasm::work::count_emission(|| compile(&source, &goal));
             assert!(!out.diags.has_errors(), "{name}: {}", out.render());
             if let Some(printed) = printed {
                 runs_and_prints(name, &out, &printed);
@@ -5036,7 +5036,7 @@ fn nested_tuple_pattern_columns_copy_no_suffix() {
             entry: "main".into(),
         };
         let work = |k: usize| {
-            let (out, work) = hd_wasm::work::count_liveness(|| compile(&tuple_nest(k), &goal));
+            let (out, work) = hd_wasm::work::count_emission(|| compile(&tuple_nest(k), &goal));
             assert!(!out.diags.has_errors(), "{k}: {}", out.render());
             work
         };
@@ -5075,7 +5075,7 @@ fn a_nested_tuple_release_emits_no_unused_count_shims() {
         };
         let work = |k: usize| {
             let (out, work) =
-                hd_wasm::work::count_use_facts(|| compile(&string_tuple_nest(k), &goal));
+                hd_wasm::work::count_emission(|| compile(&string_tuple_nest(k), &goal));
             assert!(!out.diags.has_errors(), "{k}: {}", out.render());
             work
         };
@@ -5117,7 +5117,7 @@ fn nested_local_functions_compute_their_body_facts_once() {
             entry: "main".into(),
         };
         let work = |k: usize| {
-            let (out, work) = hd_wasm::work::count_use_facts(|| compile(&fn_nest(k), &goal));
+            let (out, work) = hd_wasm::work::count_emission(|| compile(&fn_nest(k), &goal));
             assert!(!out.diags.has_errors(), "{k}: {}", out.render());
             work
         };
@@ -5216,7 +5216,7 @@ fn a_nested_string_tuple_literal_copies_each_leaf_once() {
         };
         let work = |k: usize| {
             let (out, work) =
-                hd_wasm::work::count_liveness(|| compile(&string_tuple_nest(k), &goal));
+                hd_wasm::work::count_emission(|| compile(&string_tuple_nest(k), &goal));
             assert!(!out.diags.has_errors(), "{k}: {}", out.render());
             work
         };
@@ -5600,7 +5600,7 @@ fn branch_feeding_logic_values_rewrite_in_one_pass_over_the_body() {
             entry: "main".into(),
         };
         let work = |name: &str, source: String, printed: Option<String>| {
-            let (out, work) = hd_wasm::work::count_control(|| compile(&source, &goal));
+            let (out, work) = hd_wasm::work::count_emission(|| compile(&source, &goal));
             assert!(!out.diags.has_errors(), "{name}: {}", out.render());
             if let Some(printed) = printed {
                 runs_and_prints(name, &out, &printed);
@@ -7169,7 +7169,7 @@ fn drop_after_partial_move_emission_is_linear_in_drops() {
         let work = |n: usize| {
             let s = include_str!("drop_partial_scale.hd")
                 .replace("  # drops\n", &"  t += take(mk(s).a)\n".repeat(n));
-            let (out, work) = hd_wasm::work::count_drop_parts(|| compile(&s, &goal));
+            let (out, work) = hd_wasm::work::count_emission(|| compile(&s, &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             work
         };

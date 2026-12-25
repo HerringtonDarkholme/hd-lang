@@ -36,6 +36,9 @@ pub enum Program {
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// The words of a command's report, and its fixes, an instance per
+    /// command, as the formatter.
+    Diag,
 }
 
 impl Program {
@@ -50,6 +53,21 @@ impl Program {
             Program::Emit => "emit",
             Program::Link => "link",
             Program::Format => "fmt",
+            Program::Diag => "diag",
+        }
+    }
+
+    /// The program's module where every build of `hd` holds it
+    /// (`selfhost/STAGES`).
+    #[must_use]
+    pub fn embedded(self) -> Option<Stage> {
+        match self {
+            Program::Syntax => Some(SYNTAX),
+            Program::Emit => Some(EMIT),
+            Program::Link => Some(LINK),
+            Program::Format => Some(FMT),
+            Program::Diag => Some(DIAG),
+            Program::Front | Program::Check | Program::Opt => None,
         }
     }
 }

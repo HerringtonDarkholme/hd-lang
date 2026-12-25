@@ -239,7 +239,7 @@ pub struct CountOrigin {
     pub subject: String,
     pub reason: hd_tir::own::Reason,
     /// The instruction is the count, inlined: the store of its fast path
-    /// (`opt::inline_counts`).
+    /// (`selfhost/src/wasm_opt/counts.hd`).
     pub inlined: bool,
 }
 

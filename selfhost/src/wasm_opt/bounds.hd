@@ -219,7 +219,7 @@ fn times(l: Affine, r: Affine) -> Affine?:
 # A value written at nesting `depth` holds while the construct `id` that
 # wrote it is open: a join after an `if`, an `else` or a block forgets it.
 struct Known:
-    value: Affine
+    value: Affine?
     depth: usize
     id: u32
 
@@ -233,16 +233,13 @@ impl Walk:
     fn get(&self, local: u32) -> Affine?:
         known := self.values.get(&local)?
         if known.depth < self.open.len() && self.open[known.depth] == known.id:
-            .Some(known.value)
+            known.value
         else:
             .None
 
     fn set(&mut self, local: u32, value: Affine?) -> void:
-        match value:
-            .Some(value) =>
-                depth := self.open.len() - 1
-                self.values[local] = Known { value, depth, id: self.open[depth] }
-            .None => _ := self.values.remove(&local)
+        depth := self.open.len() - 1
+        self.values[local] = Known { value, depth, id: self.open[depth] }
 
     fn pop(&mut self) -> Affine?:
         self.stack.pop().unwrap_or(.None)
@@ -344,7 +341,8 @@ fn loaded_limit(
     while at > 0:
         at -= 1
         c := code(&b[at])
-        if c >= STATIC || facts(&b[at]).ends_run() || facts(&b[at]).writes_memory():
+        what := facts(&b[at])
+        if c >= STATIC || what.ends_run() || what.writes_memory() || what.syncs():
             return .None
         if writes_local(c):
             if arg(&b[at]) == limit:
@@ -412,11 +410,13 @@ fn plan(f: &Func, s: &Structure, head: usize, census: &mut Census) -> Plan?:
         return .None
     h := header(b, s, head)?
     gap := h.unrolled.unwrap_or(1)
-    # No store, and no call that returns: a load from a local the loop never
-    # writes reads the same word on every trip.
+    # No store, no call that returns, and nothing that orders memory between
+    # threads: a load from a local the loop never writes reads the same word on
+    # every trip.
     let quiet = true
     for at in head + 1..end:
-        if facts(&b[at]).writes_memory() && code(&b[at + 1]) != op.UNREACHABLE:
+        what := facts(&b[at])
+        if what.syncs() || what.writes_memory() && code(&b[at + 1]) != op.UNREACHABLE:
             quiet = false
         if writes_local(code(&b[at])):
             l := arg(&b[at])
@@ -441,7 +441,7 @@ fn plan(f: &Func, s: &Structure, head: usize, census: &mut Census) -> Plan?:
     let mut flags: List[u32] = []
     let mut flagged: Map[u32, bool] = {}
     let mut walk = Walk {
-        values: { h.current: Known { value: Affine { a: 1, b: 0 }, depth: 0, id: 0 } },
+        values: { h.current: Known { value: .Some(Affine { a: 1, b: 0 }), depth: 0, id: 0 } },
     }
     let at = h.first
     let straight = true
@@ -795,6 +795,12 @@ tests:
             "get 3; I32Eqz; If; Unreachable; End",
         ]:
             assert_equal(ran(body), "stays")
+
+    it("a length in memory loaded on each trip, unless a trip orders memory"):
+        body := "get 2; get 1; I32Load 0 2 0; I32GeU; If; Unreachable; End; get 2; set 3"
+        assert(ran(body) != "stays")
+        for order in ["AtomicFence 0", "get 1; I32AtomicLoad 0 2 0; Drop"]:
+            assert_equal(ran("$body; $order"), "stays")
 
     it("an i64 counter's guard leaves the product room"):
         wide := fn(text: string) -> string: text.replace("I32", "I64").replace("i32", "i64")

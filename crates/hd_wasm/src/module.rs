@@ -1,41 +1,27 @@
-//! The module under construction: functions with symbolic call targets,
-//! the imports they name, globals, the function table, static vtables
-//! and static data (`crates/hd_wasm/DESIGN.md` §23.2, §23.8, §23.9).
-//! [`Module::finish`] builds every helper a body names, numbers imports
-//! first, then instances in content order, then helpers in their order,
-//! and encodes the module.
+//! What a link settles before the linker makes its module: the facts its
+//! instances' emission reads ([`Facts`]), the program's static vtables, the
+//! slots of its bindings, and a unit's own tables ([`Emitted`]). The linker
+//! is `selfhost/src/link` (`crates/hd_wasm/DESIGN.md` §23.45), and
+//! [`request`] writes what it is asked.
 
 // Keep Facts' instance index private while its child audits every field.
 #[path = "units.rs"]
 pub(super) mod units;
 
-use crate::op::{LabelListId, Op as Instruction};
+use crate::op::Op as Instruction;
 use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, RwLock};
 
-use crate::Reads as _;
 use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use hd_opt::steps::Gates;
 use hd_types::Ty;
-use wasm_encoder::ValType;
 
 use crate::rt::Helper;
 
 pub(crate) mod wire;
 
 pub(crate) mod request;
-
-/// The heap memory (`crates/hd_wasm/DESIGN.md` §23.2).
-pub const HEAP: u32 = 0;
-
-/// The first address of static data: addresses below it are never used,
-/// so 0 stays null.
-pub const STATIC_BASE: u32 = 16;
-
-/// The address of the one empty string (§23.7): every string of no bytes
-/// is this view, whose bytes are never read.
-pub const EMPTY: u32 = STATIC_BASE;
 
 /// The most pages a shared heap declares ([`shared_heap`]). The owner table
 /// of std's allocator has an entry for each (`shared_pages` in
@@ -99,14 +85,6 @@ const _: () = assert!(
 pub struct DescriptorKey {
     pub kind: u8,
 }
-impl DescriptorKey {
-    #[cfg(feature = "checked-report")]
-    #[must_use]
-    pub fn checked(kind: u8) -> Self {
-        Self { kind }
-    }
-}
-
 /// A function: an instance by key, a runtime helper, or a host import.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Sym {
@@ -129,13 +107,6 @@ pub enum Sym {
 /// A function's dense index in its module's symbol table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SymId(pub u32);
-impl SymId {
-    #[must_use]
-    pub const fn idx(self) -> usize {
-        self.0 as usize
-    }
-}
-
 /// An indirect call's signature, interned independently of Wasm numbering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SigId(pub u32);
@@ -156,7 +127,7 @@ struct Shared {
 }
 
 /// The bit of a unit's own ids ([`Symbols::unit`]): one instance's emission
-/// numbers what it adds apart from the module, and the link renumbers it.
+/// numbers what it names apart from the module, and the link renumbers it.
 const LOCAL: u32 = 1 << 31;
 
 /// The bit of a top-level binding literal's address until the link places
@@ -259,7 +230,7 @@ impl std::ops::Add<u32> for DataAddr {
     }
 }
 
-/// Entry `len` of a table: its id bits, `LOCAL` added in a local view.
+/// Entry `len` of a table: its id bits, `LOCAL` added in a unit's.
 fn next_index(len: usize, local: u32) -> u32 {
     let index = u32::try_from(len)
         .ok()
@@ -336,17 +307,6 @@ impl Symbols {
     #[must_use]
     pub(crate) fn is_local(&self) -> bool {
         self.0.unit
-    }
-    #[must_use]
-    pub fn intern_global(&self, global: Global) -> GlobalId {
-        let mut data = self.live_mut();
-        if let Some(&id) = data.global_ids.get(&global) {
-            return id;
-        }
-        let id = GlobalId(next_index(data.globals.len(), self.local_bit()));
-        data.globals.push(global);
-        data.global_ids.insert(global, id);
-        id
     }
     #[must_use]
     pub fn intern(&self, symbol: Sym) -> SymId {
@@ -434,23 +394,6 @@ impl Import {
 }
 
 pub use hd_layout::Val;
-
-/// A scalar class's Wasm value type.
-pub trait WasmVal {
-    fn wasm(self) -> ValType;
-}
-
-impl WasmVal for Val {
-    fn wasm(self) -> ValType {
-        match self {
-            Val::I32 => ValType::I32,
-            Val::I64 => ValType::I64,
-            Val::F32 => ValType::F32,
-            Val::F64 => ValType::F64,
-            Val::V128 => ValType::V128,
-        }
-    }
-}
 
 /// A runtime global (`crates/hd_wasm/DESIGN.md` §23.9), or one Wasm
 /// value of a module storage binding.
@@ -543,7 +486,7 @@ pub enum Address {
 }
 
 /// One instruction of a body: a plain one, or one whose immediate
-/// [`Module::finish`] resolves.
+/// the linker resolves.
 #[derive(Clone, Copy, Debug)]
 pub enum Ins {
     Op(Instruction),
@@ -552,8 +495,8 @@ pub enum Ins {
     /// this operand without interpreting unrelated integer constants.
     Static(DataAddr),
     /// `i64.const` of two words, low then high, either a static address:
-    /// a copy of static data that holds one (`bulk::lower`), or a value
-    /// packed from one (`crate::opt::constant::evaluate_static`).
+    /// a copy of static data that holds one or a value packed
+    /// from one.
     Static64([DataAddr; 2]),
     /// Target and site; optimization ignores the site.
     Call(SymId, Site),
@@ -566,74 +509,25 @@ pub enum Ins {
     TableSlot(SymId),
     /// `i32.const` of a release glue's slot, a new object's descriptor
     /// word's glue field minus one. Glues take the table's first slots, so
-    /// only their count bounds the field ([`Module::finish`]).
+    /// only their count bounds the field.
     Glue(SymId),
     /// A descriptor's release glue can recursively reach itself. This is a
-    /// code-only marker: [`Module::finish`] emits no Wasm instruction for it.
+    /// code-only marker: the linker emits no Wasm instruction for it.
     DrainGlue(SymId),
     /// A descriptor alias: a distinct slot with the same release glue, keyed
     /// by checked-report allocation kind.
     Descriptor(SymId, DescriptorKey),
     /// `call_indirect` through the function table, with its site.
     CallIndirect(SigId, Site),
-    /// `i32.const` of a static vtable's address ([`Module::vtable`]).
+    /// `i32.const` of a static vtable's address ([`Module::vtable_full`]).
     VTable(usize),
-    /// The frame loads for the current suspension state (or initial
-    /// constructor slots at state zero), expanded once locals are known.
-    /// Emission expands it before [`Module::define`], which a verifying
-    /// build checks (`crate::verify`): no defined body holds one.
-    LoadAll,
-    /// Add the final scalar spill-region offset to a frame address; a
-    /// marker emission expands before [`Module::define`], as `LoadAll`.
-    SpillBase,
-}
-
-impl Ins {
-    /// Panic-frame source metadata travels with its call, like LLVM `DebugLoc`.
-    /// No marker separates adjacent executable instructions during optimization.
-    #[must_use]
-    pub fn call_anchor(self) -> Option<u32> {
-        match self {
-            Self::Call(_, site) | Self::Count(_, site) | Self::CallIndirect(_, site) => site.at,
-            _ => None,
-        }
-    }
-
-    /// The function a direct call or a count calls.
-    #[must_use]
-    pub fn callee(self) -> Option<SymId> {
-        match self {
-            Self::Call(id, _) | Self::Count(Count { to: id, .. }, _) => Some(id),
-            _ => None,
-        }
-    }
-
-    /// The call of its runtime function a count makes; any other
-    /// instruction, itself.
-    #[must_use]
-    pub const fn lowered(self) -> Self {
-        match self {
-            Self::Count(c, site) => Self::Call(c.to, site),
-            ins => ins,
-        }
-    }
-
-    /// Whether this calls a function, directly, as a count or through
-    /// the table.
-    #[must_use]
-    pub const fn is_call(self) -> bool {
-        matches!(
-            self,
-            Self::Call(..) | Self::Count(..) | Self::CallIndirect(..)
-        )
-    }
 }
 
 /// Where a call stands: its panic-frame source location, and whether the
 /// IR marked it a tail call (`hd_tir::ir::Body::tail_calls`). Every pass
 /// before the link's last step treats a marked call as any other; that
 /// step makes one a `return_call` where nothing follows it and clears
-/// every other mark ([`crate::tail`]), as LLVM's instruction selection
+/// every other mark, as LLVM's instruction selection
 /// does with a `tail` call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Site {
@@ -735,24 +629,10 @@ pub struct Func {
     /// callee's stable path, its instruction and the call's anchor
     /// (`hd_tir::ir::Body::inlined`).
     pub inlined: Vec<(String, u32, u32)>,
-    /// Its locals are shared already ([`crate::opt::coalesce`]): a dev
-    /// unit shares its functions' locals as it emits them, so a stored
+    /// Its locals are shared already (`selfhost/src/emit/share.hd`): a dev
+    /// unit shares its functions' locals as it is made, so a stored
     /// unit brings them shared and the link does not share them again.
     pub coalesced: bool,
-}
-
-/// `Func` methods that apply an `i32` binary operator to the stack's top
-/// and a constant.
-macro_rules! const_operand {
-    ($($name:ident => $op:ident),* $(,)?) => {
-        $(
-            #[doc = concat!("`", stringify!($op), "` of the stack's top and `k`.")]
-            pub fn $name(&mut self, k: i32) {
-                self.i32(k);
-                self.op(Instruction::$op);
-            }
-        )*
-    };
 }
 
 /// Looks up an opaque count token without borrowing the rest of a function.
@@ -790,38 +670,9 @@ impl Func {
     pub fn intern(&self, s: Sym) -> SymId {
         self.symbols.intern(s)
     }
-    #[must_use]
-    pub fn intern_global(&self, global: Global) -> GlobalId {
-        self.symbols.intern_global(global)
-    }
-    #[must_use]
-    pub fn symbol(&self, id: SymId) -> Entry<'_, Sym> {
-        self.symbols.get(id)
-    }
     pub fn table_slot(&mut self, s: Sym) {
         let id = self.intern(s);
         self.push(Ins::TableSlot(id));
-    }
-    pub fn glue(&mut self, s: Sym) {
-        let id = self.intern(s);
-        self.push(Ins::Glue(id));
-    }
-    pub fn drain_glue(&mut self, s: Sym) {
-        let id = self.intern(s);
-        self.push(Ins::DrainGlue(id));
-    }
-    pub fn intern_labels(&mut self, labels: Vec<u32>) -> LabelListId {
-        let id = LabelListId(u32::try_from(self.labels.len()).expect("branch tables"));
-        self.labels.push(labels);
-        id
-    }
-    #[must_use]
-    pub fn label_list(&self, id: LabelListId) -> &[u32] {
-        &self.labels[id.0 as usize]
-    }
-    pub fn br_table(&mut self, labels: Vec<u32>, default: u32) {
-        let id = self.intern_labels(labels);
-        self.op(Instruction::BrTable(id, default));
     }
     fn edge(ins: Ins) -> Option<Edge> {
         match ins {
@@ -838,52 +689,6 @@ impl Func {
         self.callees.clear();
         self.callees
             .extend(self.body.iter().copied().filter_map(Self::edge));
-    }
-
-    /// Rebuilds the body as `head`, which takes the root origin, then what
-    /// `each` writes to `out` for each instruction `at`, which takes `at`'s.
-    pub(crate) fn rewrite(
-        &mut self,
-        head: Vec<Ins>,
-        mut each: impl FnMut(&mut Self, usize, Ins, &mut Vec<Ins>),
-    ) {
-        let mut origins = crate::origins::Remap::new(self.origins.as_deref());
-        origins.repeat(self.origin_root, head.len());
-        let body = std::mem::take(&mut self.body);
-        let mut out = head;
-        out.reserve(body.len());
-        for (at, ins) in body.into_iter().enumerate() {
-            let before = out.len();
-            each(self, at, ins, &mut out);
-            origins.merged(at..at + 1, out.len() - before);
-        }
-        self.body = out;
-        origins.finish(self);
-    }
-
-    /// Appends `tail` with the root origin.
-    pub(crate) fn append_root(&mut self, tail: Vec<Ins>) {
-        if let Some(origins) = &mut self.origins {
-            origins.resize(self.body.len() + tail.len(), self.origin_root);
-        }
-        self.body.extend(tail);
-    }
-
-    /// Emits the body again through `each`, which pushes what instruction
-    /// `at` becomes under `at`'s origin; `origin_at` is restored after.
-    pub(crate) fn replay(&mut self, mut each: impl FnMut(&mut Self, usize, Ins)) {
-        let body = std::mem::take(&mut self.body);
-        let origins = self.origins.as_mut().map(std::mem::take);
-        let outer = self.origin_at;
-        for (at, ins) in body.into_iter().enumerate() {
-            self.origin_at = origins.as_ref().and_then(|o| o[at]);
-            each(self, at, ins);
-        }
-        self.origin_at = outer;
-    }
-
-    pub fn set_origin_source_len(&mut self, len: usize) {
-        self.count_origin_base = Some(u32::try_from(len).expect("TIR instructions"));
     }
 
     #[must_use]
@@ -958,75 +763,6 @@ impl Func {
         }
     }
 
-    /// Pushes the zero of `v`.
-    pub fn push_zero(&mut self, v: Val) {
-        self.op(crate::op::Op::zero(v));
-    }
-
-    /// Sets local `l`, a parameter or a local, to its type's zero.
-    pub fn zero(&mut self, l: u32) {
-        let at = l as usize;
-        let v = match self.params.get(at) {
-            Some(v) => *v,
-            None => self.locals[at - self.params.len()],
-        };
-        self.op(Instruction::zero(v));
-        self.set(l);
-    }
-
-    /// Names local `l` for development tools, when they are tracked.
-    pub fn name_local(&mut self, l: u32, name: impl Into<String>) {
-        if let Some(names) = &mut self.local_names {
-            names.insert(l, name.into());
-        }
-    }
-
-    /// Records a static allocation dependency and its optional source label.
-    pub fn mark_static(&mut self, at: DataAddr) {
-        self.data_refs.push(at);
-        if let Some(statics) = &mut self.statics {
-            statics.insert(at);
-        }
-    }
-
-    /// Pushes static data address `at`: an absolute one is a number.
-    pub fn static_addr(&mut self, at: DataAddr) {
-        self.mark_static(at);
-        if at.data == DataId::ABS {
-            self.addr_const(u64::from(at.offset));
-        } else {
-            self.push(Ins::Static(at));
-        }
-    }
-
-    /// Pushes binding literal address `at` ([`Module::binding_literal`]),
-    /// which the link places only if a function still pushes it.
-    pub fn binding_static(&mut self, at: DataAddr) {
-        if let Some(statics) = &mut self.statics {
-            statics.insert(at);
-        }
-        self.push(Ins::Static(at));
-    }
-
-    pub fn address(&mut self, address: Address) {
-        match address {
-            Address::Static(at) => self.static_addr(at),
-            Address::Binding(key) => self.global_get(Global::Binding(key)),
-        }
-    }
-
-    /// Declares one local per `vals`, in order: the same locals as that many
-    /// [`Self::local`] calls.
-    pub fn locals<const N: usize>(&mut self, vals: [Val; N]) -> [u32; N] {
-        vals.map(|v| self.local(v))
-    }
-
-    /// A fresh local of type `v`: its index.
-    pub fn local(&mut self, v: Val) -> u32 {
-        self.locals.push(v);
-        u32::try_from(self.params.len() + self.locals.len() - 1).expect("locals")
-    }
-
     pub fn push(&mut self, ins: Ins) {
         if let Some(origins) = &mut self.origins {
             assert_eq!(origins.len(), self.body.len());
@@ -1058,13 +794,6 @@ impl Func {
         {
             self.note_count(start, base, action, "counted reference", self.reason);
         }
-    }
-
-    pub fn remove(&mut self, index: usize) {
-        if let Some(origins) = &mut self.origins {
-            origins.remove(index);
-        }
-        self.body.remove(index);
     }
 
     pub fn op(&mut self, i: Instruction) {
@@ -1099,29 +828,6 @@ impl Func {
             of,
         };
         self.push(Ins::Count(count, Site::at(self.at)));
-    }
-
-    /// A retain of the address on the stack by std's `retain`.
-    pub fn retain(&mut self, retain: Sym) {
-        self.count(true, (Of::Address, 1), retain);
-    }
-
-    /// A call of runtime count function `s`, labeled as [`Func::push`]
-    /// labels a count helper's.
-    pub fn count_call(&mut self, s: Sym, action: crate::views::CountAction) {
-        if cfg!(not(target_arch = "wasm32")) && self.names_counts {
-            self.assert_named();
-        }
-        let start = self.body.len();
-        match (action, s) {
-            (crate::views::CountAction::Retain, s @ Sym::Inst(_)) => self.retain(s),
-            (_, s) => self.call(s),
-        }
-        if let (Some(base), Some(origin)) = (self.count_origin_base, self.origin_at)
-            && self.count_origin(origin).is_none()
-        {
-            self.note_count(start, base, action, "counted reference", self.reason);
-        }
     }
 
     fn assert_named(&self) {
@@ -1167,225 +873,11 @@ impl Func {
         self.call_indirect(params, results);
     }
 
-    pub fn i32(&mut self, v: i32) {
-        self.op(Instruction::I32Const(v));
-    }
-
     /// The class of an address on this function's target
     /// ([`Val::pointer`]): the type of an address local or parameter.
     #[must_use]
     pub fn ptr(&self) -> Val {
         Val::pointer(self.target)
-    }
-
-    /// An address instruction: `ins`, written as its `i32` form, on the
-    /// target's address class ([`addr_op`]). On Wasm32 it is `ins`.
-    pub fn addr(&mut self, ins: Instruction) {
-        self.op(addr_op(self.target, ins));
-    }
-
-    /// An address or a size in bytes: `v` as an immediate of the
-    /// address class, at the target's width. On Wasm32 it is the low 32
-    /// bits: an address or a size there fits them, as memory32 indexes
-    /// with an `i32`.
-    pub fn addr_const(&mut self, v: u64) {
-        match self.target {
-            hd_base::WasmTarget::Wasm32 => {
-                self.op(Instruction::I32Const(crate::emit::low_u32(v).cast_signed()));
-            }
-            hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(v.cast_signed())),
-        }
-    }
-
-    /// The length of a static literal, `len` bytes, as an address-class
-    /// immediate ([`Func::addr_const`]).
-    pub fn addr_len(&mut self, len: usize) {
-        self.addr_const(len as u64);
-    }
-
-    /// The address class's all-ones value: `memory.grow`'s failure.
-    pub fn addr_all_ones(&mut self) {
-        self.addr_signed(-1);
-    }
-
-    /// `v` sign-extended to the address class: a mask such as `-8`
-    /// clears the low bits of a 64-bit address as of a 32-bit one.
-    pub fn addr_signed(&mut self, v: i32) {
-        match self.target {
-            hd_base::WasmTarget::Wasm32 => self.op(Instruction::I32Const(v)),
-            hd_base::WasmTarget::Wasm64 => self.op(Instruction::I64Const(i64::from(v))),
-        }
-    }
-
-    /// The value class of local `l`, a parameter or a local.
-    #[must_use]
-    pub fn local_val(&self, l: u32) -> Val {
-        let l = l as usize;
-        self.params
-            .get(l)
-            .copied()
-            .unwrap_or_else(|| self.locals[l - self.params.len()])
-    }
-
-    /// `bits` as a constant of class `v`, an integer class: an `i32`'s
-    /// low 32 bits.
-    pub fn int_const(&mut self, v: Val, bits: u64) {
-        if v == Val::I64 {
-            self.op(Instruction::I64Const(bits.cast_signed()));
-        } else {
-            self.op(Instruction::I32Const(
-                crate::emit::low_u32(bits).cast_signed(),
-            ));
-        }
-    }
-
-    /// The address on the stack as an `i64`, zero-extended on Wasm32.
-    pub fn addr_to_i64(&mut self) {
-        if self.target == hd_base::WasmTarget::Wasm32 {
-            self.op(Instruction::I64ExtendI32U);
-        }
-    }
-
-    /// The address or size on the stack as an `i32` condition, nonzero
-    /// when it is: nothing on Wasm32, where it is one already.
-    pub fn addr_nonzero(&mut self) {
-        if self.target == hd_base::WasmTarget::Wasm64 {
-            self.op(Instruction::I64Const(0));
-            self.op(Instruction::I64Ne);
-        }
-    }
-
-    /// `addr += k` on the stack's address.
-    pub fn addr_add(&mut self, k: u32) {
-        self.addr_const(u64::from(k));
-        self.addr(Instruction::I32Add);
-    }
-
-    /// Widens the `i32` on the stack, a byte count or an index, to the
-    /// address class, zero-extended: nothing on Wasm32.
-    pub fn widen_addr(&mut self) {
-        if self.target == hd_base::WasmTarget::Wasm64 {
-            self.op(Instruction::I64ExtendI32U);
-        }
-    }
-
-    /// Loads the address-class word at `offset` from the address on the
-    /// stack.
-    pub fn addr_load(&mut self, offset: u64) {
-        self.op(match self.target {
-            hd_base::WasmTarget::Wasm32 => Instruction::I32Load(mem(HEAP, offset, 2)),
-            hd_base::WasmTarget::Wasm64 => Instruction::I64Load(mem(HEAP, offset, 3)),
-        });
-    }
-
-    /// Stores the address-class value on the stack at `offset` from the
-    /// address under it.
-    pub fn addr_store(&mut self, offset: u64) {
-        self.op(match self.target {
-            hd_base::WasmTarget::Wasm32 => Instruction::I32Store(mem(HEAP, offset, 2)),
-            hd_base::WasmTarget::Wasm64 => Instruction::I64Store(mem(HEAP, offset, 3)),
-        });
-    }
-
-    /// One step of a vtable widening: the parent table's address, a
-    /// 4-byte static word at `offset` of the table on the stack.
-    pub fn vtable_step(&mut self, offset: u32) {
-        self.op(Instruction::I32Load(mem(HEAP, u64::from(offset), 2)));
-        self.widen_addr();
-    }
-
-    /// Narrows the address-class value on the stack, a count the caller
-    /// bounded below 4 GiB, to an `i32`: nothing on Wasm32.
-    pub fn narrow_addr(&mut self) {
-        if self.target == hd_base::WasmTarget::Wasm64 {
-            self.op(Instruction::I32WrapI64);
-        }
-    }
-
-    /// An `i64` byte count on the stack as the address class: wrapped on
-    /// Wasm32, where the caller checked it fits, kept on Wasm64.
-    pub fn addr_from_i64(&mut self) {
-        if self.target == hd_base::WasmTarget::Wasm32 {
-            self.op(Instruction::I32WrapI64);
-        }
-    }
-
-    /// An address or a length: the bits of `v` as an `i32` immediate.
-    pub fn u32(&mut self, v: u32) {
-        self.op(Instruction::I32Const(v.cast_signed()));
-    }
-
-    const_operand! {
-        add => I32Add, and => I32And, or => I32Or,
-    }
-
-    pub fn get(&mut self, l: u32) {
-        self.op(Instruction::LocalGet(l));
-    }
-
-    pub fn set(&mut self, l: u32) {
-        self.op(Instruction::LocalSet(l));
-    }
-
-    pub fn global_get(&mut self, g: Global) {
-        let id = self.intern_global(g);
-        self.push(Ins::GlobalGet(id));
-    }
-
-    pub fn global_set(&mut self, g: Global) {
-        let id = self.intern_global(g);
-        self.push(Ins::GlobalSet(id));
-    }
-}
-
-/// Instruction `ins`, written in its `i32` form, on `target`'s address
-/// class: on Wasm64 the `i64` instruction of the same operation, as
-/// Cranelift's legalizer gives an `iadd` the ISA's pointer type. A load or
-/// a store keeps its width and takes an `i64` address from the memory64
-/// heap's index type; only one whose value is an address widens to `i64`.
-/// Cost: one match.
-#[must_use]
-pub fn addr_op(target: hd_base::WasmTarget, ins: Instruction) -> Instruction {
-    use Instruction as I;
-    if target == hd_base::WasmTarget::Wasm32 {
-        return ins;
-    }
-    match ins {
-        I::I32Const(v) => I::I64Const(i64::from(v.cast_unsigned())),
-        I::I32Add => I::I64Add,
-        I::I32Sub => I::I64Sub,
-        I::I32Mul => I::I64Mul,
-        I::I32And => I::I64And,
-        I::I32Or => I::I64Or,
-        I::I32Xor => I::I64Xor,
-        I::I32Shl => I::I64Shl,
-        I::I32ShrU => I::I64ShrU,
-        I::I32DivU => I::I64DivU,
-        I::I32RemU => I::I64RemU,
-        I::I32Eqz => I::I64Eqz,
-        I::I32Eq => I::I64Eq,
-        I::I32Ne => I::I64Ne,
-        I::I32LtU => I::I64LtU,
-        I::I32LeU => I::I64LeU,
-        I::I32GtU => I::I64GtU,
-        I::I32GeU => I::I64GeU,
-        I::I32Load(m) => I::I64Load(m),
-        I::I32Store(m) => I::I64Store(m),
-        // ruled out: every other instruction is no address operation; a
-        // caller that names one keeps it, and validation of a Wasm64
-        // module rejects a mixed operand.
-        other => other,
-    }
-}
-
-/// A memory argument of `memory` with no offset, aligned to `align`
-/// bytes' log.
-#[must_use]
-pub const fn mem(memory: u32, offset: u64, align: u32) -> wasm_encoder::MemArg {
-    wasm_encoder::MemArg {
-        offset,
-        align,
-        memory_index: memory,
     }
 }
 
@@ -1536,7 +1028,7 @@ pub type ShimRequest = (
 
 /// What one instance's emission adds to the module's shared tables, kept
 /// apart from them, as rustc's codegen unit, until the link merges it in
-/// emission order ([`Module::merge`]).
+/// emission order.
 #[derive(Default)]
 struct Unit {
     /// The functions it defined, by local symbol id.
@@ -1553,17 +1045,10 @@ struct Unit {
     /// With origins: the names it gave static addresses
     /// ([`Module::label_static`]), in order.
     labels: Vec<(DataAddr, String)>,
-    /// Whether the merge emits it again in order ([`Module::in_order`]).
-    serial: bool,
     /// The static objects it named, by local number, which its
     /// `Ins::VTable` holds with [`LOCAL`] set: the merge makes each the
     /// module's.
     objects: Vec<Object>,
-    /// Each static closure object's local number in `objects`, by its code.
-    fn_object_at: hd_base::HashMap<SymId, usize>,
-    /// The instances its emission looked up by key ([`Module::inst`]),
-    /// whose content a stored unit's reuse checks again.
-    reads: std::cell::RefCell<Vec<Hash128>>,
 }
 
 /// A static object a unit names and the module numbers. A unit holds no
@@ -1572,9 +1057,9 @@ struct Unit {
 /// which it needs, and the merge builds each once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Object {
-    /// The closure object of a capture-free code ([`Module::fn_object`]).
+    /// The closure object of a capture-free code.
     Code(SymId),
-    /// The vtable of a coercion to a trait value ([`Module::trait_table`]).
+    /// The vtable of a coercion to a trait value.
     Table(TraitTable),
 }
 
@@ -1592,43 +1077,18 @@ pub(crate) struct TraitTable {
     pub shims: u32,
 }
 
-/// One instance's emission on a module of its own ([`Module::emit_unit`]):
-/// its local symbol view, its unit and its function.
-pub(crate) struct Emitted<E> {
+/// One instance's emission, apart from any module, as the emitter gives it
+/// ([`wire`]): its local symbol view, its unit and its function.
+pub(crate) struct Emitted {
     symbols: Symbols,
     unit: Unit,
-    f: Result<Func, E>,
-    /// A serial unit's body facts cell, which its siblings share, for its
-    /// emission again in the merge: the body's facts are computed once,
-    /// not once per sub-body.
-    cell: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
+    f: Func,
 }
 
-impl<E> Emitted<E> {
+impl Emitted {
     /// The count shims it asks for, in order.
     pub(crate) fn shims(&self) -> impl Iterator<Item = ShimRequest> {
         self.unit.shim_queue.iter().map(|&(_, ask)| ask)
-    }
-    /// Shares the locals of each function direct calls reach
-    /// ([`Module::emit_unit`]).
-    pub(crate) fn share_locals(&mut self) {
-        let mut worker = false;
-        for (id, g) in &mut self.unit.defines {
-            if let Sym::Part(_, part) = &*self.symbols.get(*id) {
-                worker |= *part == Part::Indirect;
-                crate::opt::coalesce(g);
-                g.coalesced = true;
-            }
-        }
-        if let Some(g) = self.f.as_mut().ok().filter(|_| !worker) {
-            crate::opt::coalesce(g);
-            g.coalesced = true;
-        }
-    }
-
-    /// The instances its emission looked up by key, in order.
-    pub(crate) fn take_reads(&self) -> Vec<Hash128> {
-        self.unit.reads.take()
     }
 }
 
@@ -1759,12 +1219,12 @@ pub struct Facts {
     /// The instances of the runtime modules, whose inits a thread's
     /// instance runs too (`module.rt.thread.spawn`).
     pub rt_insts: BTreeSet<Hash128>,
-    /// The instances of `@cold` functions: [`Module::finish`] lowers each
-    /// direct call of one as [`Func::cold_helper`] lowers a helper's
+    /// The instances of `@cold` functions: the linker makes each direct
+    /// call of one a call through the function table
     /// (`annot.inline.cold`).
     pub cold_insts: BTreeSet<Hash128>,
     /// The instances of `@inline(.Never)` and `@cold` functions, whose
-    /// calls [`Module::inline_leaves`] keeps (`annot.inline.never`).
+    /// calls the linker keeps (`annot.inline.never`).
     pub never_insts: BTreeSet<Hash128>,
     /// A reachable `thread_spawn`, which exports `hd.thread`: the heap is
     /// then a shared memory the host gives (`module.rt.thread.heap`).
@@ -1809,8 +1269,7 @@ pub struct Module {
     pub package_interface_probes: usize,
     /// The names of what the module holds.
     pub symbols: Symbols,
-    /// What the instance being emitted adds to the shared tables
-    /// ([`Module::merge`]).
+    /// What the unit being made holds ([`Module::emit_unit`]).
     unit: Unit,
     /// The static slots of the top-level bindings, the module's first data
     /// symbols by [`DataId`]: each one's size and alignment.
@@ -1837,13 +1296,8 @@ pub struct Module {
     /// Concrete collected DAG nodes, once per payload adapter representation.
     /// `bool` distinguishes boxed leaves from a payload already an address.
     pub(crate) dyn_vtables: hd_base::HashMap<(hd_mono::VTableId, Ty, bool), usize>,
-    /// First DFS paths per supplier, shared by dispatch and row adapters.
-    pub(crate) dyn_paths: hd_base::HashMap<Ty, hd_mono::dyn_graph::DynPaths>,
     /// The recursive boundary types' codecs (`boundary::Named`, #1550).
     pub named_codecs: crate::boundary::Named,
-    /// All count boundaries of an immutable body, shared by its instances
-    /// and sub-bodies rather than rescanned for each parameter or closure.
-    pub(crate) body_fact: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
     /// Lazy body loan facts shared by collected sub-bodies through stable IDs.
     /// Each suspending instance's frame payload size.
     pub frames: hd_base::HashMap<Hash128, u32>,
@@ -1930,9 +1384,7 @@ impl Module {
             reserved_vtables: hd_base::HashSet::default(),
             handle_vtables: hd_base::HashMap::default(),
             dyn_vtables: hd_base::HashMap::default(),
-            dyn_paths: hd_base::HashMap::default(),
             named_codecs: crate::boundary::Named::default(),
-            body_fact: None,
             frames: hd_base::HashMap::default(),
             frame_spills: hd_base::HashMap::default(),
             stored: BTreeMap::default(),
@@ -2013,11 +1465,6 @@ impl Module {
         Val::pointer(self.facts.target)
     }
 
-    /// The module's Wasm target.
-    #[must_use]
-    pub fn target(&self) -> hd_base::WasmTarget {
-        self.facts.target
-    }
     /// Defines a symbol without moving its semantic ordering into the id.
     /// The function key of `t`'s `kind` shim, queued for the drain the
     /// first time it is asked for: in an instance's unit while it is
@@ -2058,56 +1505,23 @@ impl Module {
         key
     }
 
-    /// Defines `s`, a part of the unit being emitted.
-    pub fn define(&mut self, s: Sym, f: Func) {
-        let id = self.symbols.intern(s);
-        assert!(
-            self.symbols.is_local() && Arc::ptr_eq(&self.symbols.0, &f.symbols.0),
-            "a function of the unit"
-        );
-        self.unit.defines.push((id, f));
-    }
-    /// Runs `emit`, instance `id`'s emission, on a module of its own: it
-    /// reads `facts`, numbers what it names in tables of its own
-    /// ([`Symbols::unit`]) and keeps what it adds in its [`Unit`] for
-    /// [`Module::merge`]. Units emit at once on the task's threads.
-    /// With `share_locals`, a dev unit's functions' locals are shared here
-    /// ([`Func::coalesced`]).
-    /// Cost: one empty module, and the cell of the instance's body facts,
-    /// kept until the merge for a serial unit.
-    pub(crate) fn emit_unit<E>(
+    /// Runs `emit` on a module of its own: it reads `facts`, numbers what it
+    /// names in tables of its own ([`Symbols::unit`]) and keeps what it adds
+    /// in its [`Unit`].
+    /// Cost: one empty module.
+    pub(crate) fn emit_unit(
         facts: &Arc<Facts>,
-        cell: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
-        share_locals: bool,
-        emit: impl FnOnce(&mut Self) -> Result<Func, E>,
-    ) -> Emitted<E> {
+        emit: impl FnOnce(&mut Self) -> StageResult<Func>,
+    ) -> StageResult<Emitted> {
         let mut unit = Self::new(&facts.runtime);
         unit.facts = Arc::clone(facts);
         unit.symbols = Symbols::unit();
-        unit.body_fact.clone_from(&cell);
-        let emit_result = emit(&mut unit);
-        // Dev shares each function's locals here, on the task's threads,
-        // and the unit store keeps the result (Cranelift's per-function
-        // regalloc, cached with rustc's codegen-unit work product): the
-        // link's later rewrites (statics, cold calls, constant reads)
-        // replace instructions, never a local's reads or writes. A serial
-        // unit is emitted again at the merge, and the link shares that.
-        // Only the functions direct calls reach are shared here: a
-        // suspending instance's parts (its body, poll, cancel, drop and
-        // lent constructor), and the instance's worker when it has one, as
-        // the link drops the leaf-ABI wrapper that only tables call
-        // (`emit/indirect.rs`), and sharing every wrapper cost
-        // struct-chain-values quadratic work.
-        let mut emitted = Emitted {
+        let f = emit(&mut unit)?;
+        Ok(Emitted {
             symbols: unit.symbols,
-            cell: cell.filter(|_| unit.unit.serial),
             unit: unit.unit,
-            f: emit_result,
-        };
-        if share_locals && !facts.optimized() && !emitted.unit.serial {
-            emitted.share_locals();
-        }
-        emitted
+            f,
+        })
     }
     /// Queues the count shim a merged unit asked for, unless another unit
     /// asked for it first.
@@ -2117,26 +1531,15 @@ impl Module {
             self.shim_queue.push(request);
         }
     }
-    /// Instance `key`, whose body or facts emission is about to read: a
-    /// unit records the read ([`Unit::reads`]), so a stored unit is reused
-    /// only while that instance's content is unchanged.
+    /// Instance `key`.
     #[must_use]
     pub(crate) fn inst(&self, key: Hash128) -> Option<hd_base::InstId> {
-        if self.symbols.is_local() {
-            self.unit.reads.borrow_mut().push(key);
-        }
         self.facts.inst_of.get(&key).copied()
     }
     /// The facts the units read, shared ([`Module::emit_unit`]).
     #[must_use]
     pub(crate) fn shared_facts(&self) -> Arc<Facts> {
         Arc::clone(&self.facts)
-    }
-    /// Marks the unit being emitted as one the merge emits again in order
-    /// ([`Module::merge`]): it made an entry of a table the module numbers
-    /// and caches by content, as the named boundary types.
-    pub(crate) fn in_order(&mut self) {
-        self.unit.serial |= self.symbols.is_local();
     }
     /// Applies `edit`: in the instance's unit while one is emitted, which
     /// the merge applies in the order the emission made them.
@@ -2178,39 +1581,6 @@ impl Module {
         }
     }
 
-    /// The address of `bytes` in static data, one symbol per distinct
-    /// content, aligned to `align`.
-    pub fn static_bytes(&mut self, bytes: &[u8], align: u32) -> DataAddr {
-        self.unit_static(Static::Bytes(bytes.to_vec(), align))
-    }
-
-    /// The address a top-level binding's literal of constants pushes
-    /// (`emit/list.rs`): `bytes` from its header, the pointer `offset`
-    /// bytes in. The link gives it static data only when code still
-    /// pushes it after the init constants fold, so a binding no code
-    /// reads costs no bytes.
-    pub fn binding_literal(&mut self, bytes: &[u8], offset: u32) -> DataAddr {
-        self.unit_static(Static::Literal(bytes.to_vec(), offset)) + offset
-    }
-
-    /// The static address of an immutable record `bytes` whose words at
-    /// `pointers` (byte offsets, each 4-aligned) are static addresses, one
-    /// copy per distinct content, as rustc's promoted constants: a
-    /// constant literal's place (`ref.static.literal`). Each address word
-    /// is a relocation the layout resolves, and a session extension
-    /// relocates once.
-    pub fn static_record(
-        &mut self,
-        bytes: &[u8],
-        align: u32,
-        pointers: &[(u32, DataAddr)],
-    ) -> DataAddr {
-        if pointers.is_empty() {
-            return self.static_bytes(bytes, align);
-        }
-        self.unit_static(Static::Record(bytes.to_vec(), align, pointers.to_vec()))
-    }
-
     /// Names static data address `at` for development tools.
     pub fn label_static(&mut self, at: DataAddr, label: &str) {
         if self.track_origins && at.data.0 & LOCAL != 0 && self.symbols.is_local() {
@@ -2219,13 +1589,6 @@ impl Module {
             self.static_labels
                 .insert(at, crate::StaticData::Named(label.to_owned()));
         }
-    }
-
-    /// The address of a new copy of `bytes` in static data, aligned to
-    /// `align`, which no other use shares: values the program writes in
-    /// place, as Rust's `.data` holds a `static mut` array.
-    pub fn static_room(&mut self, bytes: &[u8], align: u32) -> DataAddr {
-        self.unit_static(Static::Room(bytes.to_vec(), align))
     }
 
     /// The address of `size` new zero bytes of static data, aligned to
@@ -2264,7 +1627,6 @@ impl Module {
     /// so n requests do O(n) work, as an interner does; a scan of every
     /// earlier table made it O(n²) (#1553).
     pub fn vtable_full(&mut self, slots: Vec<Sym>, parents: Vec<usize>, drives: Vec<Sym>) -> usize {
-        self.in_order();
         let v = (
             slots.into_iter().map(|s| self.symbols.intern(s)).collect(),
             parents,
@@ -2292,46 +1654,9 @@ impl Module {
         self.vtables.len() - 1
     }
 
-    /// The vtable index of the static closure object of the capture-free
-    /// code `code`: `[count 0][descriptor 0][code's table slot]`, whose
-    /// payload address [`Ins::VTable`] names. One object per code, so a
-    /// function's value is one address; retain and release skip its count
-    /// 0. A unit numbers the objects it names itself, and the merge makes
-    /// each the module's: no table entry the module numbers is read, so the
-    /// unit is not emitted again in order ([`Module::merge`]). Cost: one
-    /// hash lookup in the unit, one vtable lookup ([`Module::vtable_full`])
-    /// in the module.
-    pub fn fn_object(&mut self, code: Sym) -> usize {
-        let code = self.symbols.intern(code);
-        let unit = &mut self.unit;
-        let at = *unit.fn_object_at.entry(code).or_insert_with(|| {
-            unit.objects.push(Object::Code(code));
-            unit.objects.len() - 1
-        });
-        LOCAL as usize | at
-    }
-
-    /// The vtable index of the table that instruction `at` of the unit's
-    /// instance, a coercion of a value of type `from`, takes, as
-    /// [`Module::fn_object`] numbers a closure object: the unit's own, which
-    /// the merge makes the module's. Cost: O(1).
-    pub(crate) fn trait_table(&mut self, at: u32, from: Ty) -> usize {
-        // ruled out: a unit's symbol table numbers fewer than 2^31 names.
-        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        let ask = TraitTable {
-            at,
-            from,
-            names: count(self.symbols.live().names.len()),
-            shims: count(self.unit.shim_queue.len()),
-        };
-        self.unit.objects.push(Object::Table(ask));
-        LOCAL as usize | (self.unit.objects.len() - 1)
-    }
-
     /// A vtable index whose table [`ReservedVtable::fill`] supplies later,
     /// for a table whose own slots refer to it.
     pub fn vtable_reserve(&mut self) -> ReservedVtable {
-        self.in_order();
         self.vtables.push(Default::default());
         let k = self.vtables.len() - 1;
         self.reserved_vtables.insert(k);

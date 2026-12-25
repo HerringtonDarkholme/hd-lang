@@ -3,9 +3,8 @@
 //! coherence, with no collection or emission.
 
 use hd_base::SliceSort as _;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -756,19 +755,14 @@ fn command_with(args: &[OsString], lint: Option<hd_lint::Policy>) -> ExitCode {
     let failed = diags.iter().any(Diag::is_error);
     let status = if failed { HD_FAILURE } else { 0 };
     if o.json {
-        let mut text = String::new();
-        for d in &diags {
-            let _ = writeln!(text, "{}", d.json());
-        }
         let summary = Summary {
             status,
             modules_checked: Some(modules_checked),
             ..Summary::of(&diags)
         };
-        let _ = writeln!(text, "{}", summary.json());
-        print!("{text}");
+        print!("{}{}", report::lines(&diags, true), summary.line());
     } else {
-        eprint!("{}", text_report(&diags, &o));
+        eprint!("{}", report::check(&diags, o.summary, o.max_errors));
     }
     ExitCode::from(status)
 }
@@ -852,47 +846,6 @@ fn reached_files(out: &Output, t: &Target, docs: &[crate::test_cmd::Doc]) -> Opt
         }
     }
     Some(reached)
-}
-
-/// The text report of `cli.check.*`: each diagnostic, or with `--summary` one
-/// line per severity, file, and code. Explicit output limits retain totals.
-fn text_report(diags: &[Diag], o: &Options) -> String {
-    let mut text = String::new();
-    let (mut errors, mut warnings) = (0, 0);
-    let mut stopped = false;
-    let mut counts: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
-    for d in diags {
-        if d.is_error() {
-            errors += 1;
-        } else {
-            warnings += 1;
-        }
-        if o.summary {
-            let file = d.file.as_deref().unwrap_or("");
-            let code = d.code.map_or("", Code::as_str);
-            *counts.entry((file, code, d.severity_word())).or_insert(0) += 1;
-            continue;
-        }
-        if stopped {
-            continue;
-        }
-        let _ = writeln!(text, "{}", d.text());
-        // Printing stops after the Nth error; the counts keep going.
-        stopped = d.is_error() && o.max_errors.is_some_and(|n| errors >= n);
-    }
-    for ((file, code, severity), n) in &counts {
-        let _ = writeln!(text, "{severity}: {file}: {code}: {n}");
-    }
-    if diags.is_empty() {
-        text.push_str("check result: ok.\n");
-    } else if o.summary || o.max_errors.is_some() {
-        let result = if errors > 0 { "FAILED" } else { "ok" };
-        let _ = writeln!(
-            text,
-            "check result: {result}. errors: {errors}; warnings: {warnings}"
-        );
-    }
-    text
 }
 
 #[cfg(all(test, unix))]
@@ -995,8 +948,7 @@ mod stored_report_tests {
                         only: None,
                     })
                     .collect();
-                let (ds, n) = check_targets(targets, &options, &store, jobs);
-                (text_report(&ds, &options), n)
+                check_targets(targets, &options, &store, jobs)
             };
             // Leave a hit between the seed and the three scheduled checks.
             let _ = check(&["zebra"]);
@@ -1004,12 +956,10 @@ mod stored_report_tests {
             let warm = check(&members);
             assert_eq!(cold.0, warm.0);
             assert_eq!(warm.1, 0);
-            let mut rest = cold.0.as_str();
+            let mut files = cold.0.iter().filter_map(|d| d.file.as_deref());
             for name in members {
-                rest = rest
-                    .split_once(&format!("{name}/src/f0/mod.hd"))
-                    .expect("ordered diagnostic")
-                    .1;
+                let file = format!("{name}/src/f0/mod.hd");
+                assert!(files.any(|f| f == file), "{file} in its member's place");
             }
             let entries = store
                 .drain_new()

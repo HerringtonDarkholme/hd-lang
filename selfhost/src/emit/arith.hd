@@ -1,11 +1,9 @@
-## Scalar operators: the port of `Em::prim` and what it lowers to
-## (`crates/hd_wasm/src/emit.rs`): checked, wrapping and proven integer
-## arithmetic, comparisons, shifts and casts (`types.arith.*`,
-## `types.cast.*`).
+## Scalar operators: checked, wrapping and proven integer arithmetic,
+## comparisons, shifts and casts (`types.arith.*`, `types.cast.*`).
 ##
 ## A bound is a 64-bit word read as the type's own signedness, and range
-## arithmetic saturates there, where the Rust emitter uses `i128`. Both give
-## the same bounds: see `operand_range`.
+## arithmetic saturates there. That gives the bounds that exact arithmetic
+## does: see `operand_range`.
 ##
 ## Cost: O(1) an operator.
 use pkg.emit.code.{F32, I32, I64}
@@ -166,7 +164,8 @@ fn select(em: &mut Em, i: u32, ops: &List[u32]) -> Result[void, string]:
     if ops.len() != 3:
         return .Err("a select without three operands")
     let (c, x, y) = (ops[0], ops[1], ops[2])
-    wide := em.classes_of(em.ty_of(x))? == [I64]
+    classes := em.classes_of(em.ty_of(x))?
+    wide := *classes == [I64]
     a := const_word(em, x, wide)?
     b := const_word(em, y, wide)?
     plain := a == .Some(1) && b == .Some(0)
@@ -188,7 +187,8 @@ fn select(em: &mut Em, i: u32, ops: &List[u32]) -> Result[void, string]:
 fn const_word(em: &mut Em, r: u32, wide: bool) -> Result[u64?, string]:
     let .Some((t, bits)) = em.b.const_of(r) else:
         return .Ok(.None)
-    if em.classes_of(t)? != [if wide: I64 else: I32]:
+    classes := em.classes_of(t)?
+    if *classes != [if wide: I64 else: I32]:
         return .Ok(.None)
     .Ok(.Some(if wide: bits else: bits & 0xFFFF_FFFF))
 
@@ -417,8 +417,7 @@ fn unsigned_divide(
     .Ok(())
 
 ## The multiplier `m` and shift `s` with `x / c == (x * m) >> s` for every
-## `x` below 2^31 (`magic31` of the Rust emitter, which cites Granlund and
-## Montgomery). `m * c` stays below `2^s + c`, so 64 bits hold it.
+## `x` below 2^31 (Granlund and Montgomery). `m * c` stays below `2^s + c`, so 64 bits hold it.
 fn magic31(c: u64) -> (u64, u64)?:
     for s in u64(32)..64:
         power := u64(1) << s
@@ -620,7 +619,8 @@ fn power(em: &mut Em, ops: &List[u32], n: &Num) -> Result[void, string]:
         extend(em, n.signed)
     em.code.set(base)
     em.comp(ops[1], 0)?
-    if em.classes_of(em.ty_of(ops[1]))? == [I32]:
+    classes := em.classes_of(em.ty_of(ops[1]))?
+    if *classes == [I32]:
         em.code.op(op.I64_EXTEND_I32_U)
     em.code.set(exponent)
     em.code.int(exact == I64, 1)

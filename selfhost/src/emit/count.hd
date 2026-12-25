@@ -144,7 +144,14 @@ impl Counts:
         skip := self.skip(cx, t, portion, &parts, &firsts, &flat)
         Facts { count, shape, small, skip }
 
-    fn count(&self, cx: &mut Cx, s: u32, portion: u8, parts: &List[u32], flat: &(Flat?)) -> Count:
+    fn count(
+        &self,
+        cx: &mut Cx,
+        s: u32,
+        portion: u8,
+        parts: &List[u32],
+        flat: &((*Flat)?),
+    ) -> Count:
         match cx.single_address(s):
             .Some((known, thin)) =>
                 kept := portion == ALL || (portion == THIN) == thin
@@ -182,7 +189,7 @@ impl Counts:
         count: &Count,
         parts: &List[u32],
         firsts: &List[(u32, u32)],
-        flat: &(Flat?),
+        flat: &((*Flat)?),
     ) -> Result[Hash128, string]:
         let mut h = hasher("count-shape")
         h.u32(u32(portion))
@@ -263,7 +270,7 @@ impl Counts:
         portion: u8,
         parts: &List[u32],
         firsts: &List[(u32, u32)],
-        flat: &(Flat?),
+        flat: &((*Flat)?),
     ) -> List[Test]:
         if cx.holds_drop(t):
             return []
@@ -465,7 +472,7 @@ impl Counts:
         let in_place: (*(u32, List[Leaf]))? = if at || hooked:
             let .Some(m) = cx.mem(t) else:
                 return .Err("a type with no layout")
-            .Some(box((m.size, m.leaves)))
+            .Some(box((m.size, m.leaves.clone())))
         else:
             .None
         .Ok(

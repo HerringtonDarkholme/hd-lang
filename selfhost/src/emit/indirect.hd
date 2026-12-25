@@ -1,13 +1,19 @@
-## Values passed and kept by address: a port of
-## `crates/hd_wasm/src/emit/indirect.rs`. A struct, tuple or enum of more
-## than `INDIRECT` values goes to an instance's *worker*,
-## `Sym.Part(key, .Indirect)`, as the address of its bits on the shadow
-## stack, and a result of such a type is written into a block its caller
-## provides: rustc's `PassMode::Indirect` and its `sret` pointer. A local of
-## such a type that is stored once lives in a slot of one frame block, as
-## rustc's `LocalRef::Place`, and a literal or a worker's result that heads
-## there is written in place. The instance's own symbol stays the leaf ABI,
-## a wrapper that spills its parameters, as GHC's worker/wrapper split.
+## Values passed and kept by address. A struct, tuple or enum of more than
+## `INDIRECT` values goes to an instance's *worker*, `Sym.Part(key,
+## .Indirect)`, as the address of its bits on the shadow stack, and a result
+## of such a type is written into a block its caller provides: rustc's
+## `PassMode::Indirect` and its `sret` pointer. A local of such a type that
+## is stored once lives in a slot of one frame block, as rustc's
+## `LocalRef::Place`, and a literal or a worker's result that heads there is
+## written in place. The instance's own symbol stays the leaf ABI, a wrapper
+## that spills its parameters, as GHC's worker/wrapper split.
+##
+## A parameter keeps this form when every use of it is a read. A read loads
+## only the leaves it names, and a field that is itself passed so goes on as
+## the address plus its offset, so forwarding a value costs one address
+## whatever its size. One that holds counts moves them with its bits. Its
+## `Drop` counts from the address, over its fields, and skips one that a move
+## took out under that field's flag, as rustc's drop elaboration does.
 ##
 ## Cost: each plan visits its sub-body's instructions once, and each value
 ## it places once, from a work list. The use counts are one pass over the
@@ -119,6 +125,7 @@ fn uses(em: &mut Em, v: u32) -> u32:
     counts := value_uses(&*(em.b))
     n := counts[at]
     em.operands_of[em.body_at] = counts
+    em.steps += u64(em.b.len())
     n
 
 ## Where [`value_uses`] counts value `v`: the constants follow the
@@ -928,7 +935,7 @@ pub fn wrap(
     outer := Func {
         name: "${em.code.f.name}#leaves",
         params: own_params,
-        results,
+        results: (*results).clone(),
         memory64: em.code.f.memory64,
     }
     inner := replace(&mut em.code.f, outer)

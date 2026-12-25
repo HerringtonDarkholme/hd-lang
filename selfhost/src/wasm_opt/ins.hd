@@ -32,6 +32,10 @@ pub let ABSENT: u8 = 255
 pub let NOWHERE: usize = usize::max_value()
 pub let NONE: u32 = 0xFFFF_FFFF
 
+## Where static data starts: no valid access is below it
+## (`STATIC_BASE` of `crates/hd_wasm/src/module.rs`).
+pub let STATIC_BASE: u64 = 16
+
 ## The bit of a top-level binding literal's address until the link places
 ## it, and the data symbol of absolute addresses (`module::PENDING`,
 ## `DataId::ABS`).
@@ -432,6 +436,9 @@ fn moved_address(at: &DataAddr, by: u64, negate: bool, wide: bool) -> Ins?:
 
 ## Load or store `i` with `by` more on its offset; `.None` for any other
 ## instruction, or an offset past 32 bits.
+##
+## The caller answers for the sum: an access's address is `x + offset` with no
+## wrap, but `x + by` in the code wraps.
 pub fn with_offset(i: &Ins, by: u32) -> Ins?:
     match i:
         .Op(o) =>
@@ -442,6 +449,18 @@ pub fn with_offset(i: &Ins, by: u32) -> Ins?:
                 return .None
             .Some(.Op(Op { code: o.code, a: offset, b: o.b, simd: o.simd }))
         _ => .None
+
+## `i` with the constant `by`, added to its address `x`, in its offset
+## instead. `x + by` may wrap (`xs[i + 5]` for `i` of -3 adds a constant to an
+## address below the list), where `x` and the offset would leave the memory.
+## So it moves only when `fits`, that `x + by` does not wrap, or when the new
+## offset is at most [`STATIC_BASE`]: a sum that wraps is below `by`, and the
+## access is then below the first valid address. LLVM likewise folds only an
+## addition known not to wrap (`WebAssemblyDAGToDAGISel::SelectAddrOperands`).
+pub fn moved_offset(i: &Ins, by: u32, fits: bool) -> Ins?:
+    let .Some(.Op(moved)) = with_offset(i, by) else:
+        return .None
+    if fits || moved.a <= STATIC_BASE: .Some(.Op(moved)) else: .None
 
 # Whether code `c` is a load or store of one number.
 fn moves_word(c: u8) -> bool:

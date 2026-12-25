@@ -20,7 +20,6 @@ use pkg.wasm_opt.facts.{Env, facts}
 use pkg.wasm_opt.ins.{NOWHERE, arg, code, edit, get, ins, is_void, new_local, tee, writes_local}
 use pkg.wasm_opt.operands.{Lazy, lazy}
 use pkg.wasm_opt.structure.{Structure, structure}
-use pkg.wasm_opt.threads.OPERAND_REACH
 
 struct Load:
     start: usize
@@ -172,8 +171,16 @@ fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
     if !reaches[1usize] || !reaches[test - start]:
         return .None
     let bypass: usize = 0
+    # The last instruction met that is no part of an address which every trip
+    # computes alike. A local that turns stable does so at its write, which is
+    # one, so a run that reaches back past it is out either way.
+    let moves = start
     let mut loads: List[Load] = []
     for i in start + 1..end - 1:
+        before := moves
+        read := code(&b[i])
+        if !(if read == op.LOCAL_GET: w.fixed(arg(&b[i]), start) else: address(read)):
+            moves = i
         if !reaches[i - start]:
             continue
         skipped := i < bypass
@@ -190,22 +197,15 @@ fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
         class := loaded(&b[i])
         if !writes && class.is_none():
             continue
-        let .Some(first) = w.ops.start(b, env, i, OPERAND_REACH) else:
+        let .Some(first) = w.ops.start(b, env, i) else:
             continue
-        if first <= start || !fixed_run(b, w, start, first, i):
+        # The whole run `first..i` is one fixed address.
+        if first <= before:
             continue
         match class:
             .Some(class) => loads.push(Load { start: first, at: i, class })
             .None => w.writes[arg(&b[i])].stable = true
     if loads.is_empty(): .None else: .Some(Peel { start, end, loads })
-
-# Whether `from..to` computes one address on every trip of the loop at `start`.
-fn fixed_run(b: &List[Ins], w: &Scan, start: usize, from: usize, to: usize) -> bool:
-    for k in from..to:
-        c := code(&b[k])
-        if !(if c == op.LOCAL_GET: w.fixed(arg(&b[k]), start) else: address(c)):
-            return false
-    true
 
 ## Peels each loop of `f` that gains from it but those whose `loop` is in
 ## `cold`, in order: the checked copies of loops already versioned.

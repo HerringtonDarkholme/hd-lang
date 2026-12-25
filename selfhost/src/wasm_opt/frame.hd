@@ -21,6 +21,7 @@ use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{
+    GLOBAL_GET,
     GLOBAL_SET,
     NONE,
     arg,
@@ -66,6 +67,52 @@ fn frame_base(f: &Func, writes: &List[u32], env: &Env) -> (u32, usize)?:
             ):
                 return .Some((b, k))
     .None
+
+## The frame of a function: the local that holds its base, and its size.
+pub struct Frame:
+    pub base: u32
+    pub size: u32
+
+## The frame that the entry reserves: `global.get $stack; const size; sub;
+## local.tee base; global.set $stack`, where nothing else writes `base`. The
+## entry stops the program when fewer bytes are left, so `base + c` for `c` in
+## `0..=size` lies on the local stack and cannot wrap. `.None` when there is
+## no such entry.
+pub fn frame_of(f: &Func, env: &Env) -> Frame?:
+    if env.stack == NONE:
+        return .None
+    b := &f.body
+    let found: Frame? = .None
+    for k in 0..b.len():
+        if !writes_local(code(&b[k])):
+            continue
+        match found:
+            .Some(frame) =>
+                if arg(&b[k]) == frame.base:
+                    return .None
+            .None =>
+                if reserves(b, k, f.memory64, env) && usize(arg(&b[k])) >= f.params.len():
+                    found = .Some(Frame { base: arg(&b[k]), size: arg(&b[k - 2]) })
+    let frame = found?
+    # A write before the entry's would be a second one too.
+    for k in 0..b.len():
+        if writes_local(code(&b[k])) && arg(&b[k]) == frame.base:
+            return if reserves(b, k, f.memory64, env): .Some(frame) else: .None
+    .None
+
+# Whether the write at `k` is the entry's.
+fn reserves(b: &List[Ins], k: usize, wide: bool, env: &Env) -> bool:
+    (
+        k >= 3
+        && code(&b[k]) == op.LOCAL_TEE
+        && code_at(b, k + 1) == GLOBAL_SET
+        && arg(&b[k + 1]) == env.stack
+        && code(&b[k - 1]) == sized(op.I32_SUB, wide)
+        && code(&b[k - 2]) == sized(op.I32_CONST, wide)
+        && word(&b[k - 2]) < 0x8000_0000
+        && code(&b[k - 3]) == GLOBAL_GET
+        && arg(&b[k - 3]) == env.stack
+    )
 
 pub fn run(f: &mut Func, env: &Env) -> bool:
     if env.stack == NONE:

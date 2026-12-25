@@ -1,8 +1,8 @@
-## Requirement contexts (`crates/hd_mono/DESIGN.md` 12.4, `emit/ctx.rs`): a
-## list buffer of entries, each a key's id and its provider, the trait
-## value's counted data and its vtable. An entry function builds one of the
-## host's providers, a function value's adapter one from another, and a
-## body finds a key by a scan.
+## Requirement contexts (`crates/hd_mono/DESIGN.md` 12.4): a list buffer of
+## entries, each a key's id and its provider, the trait value's counted data
+## and its vtable. An entry function builds one of the host's providers, a
+## function value's adapter one from another, and a body finds a key by a
+## scan.
 ##
 ## Cost: a scan is linear in the context's entries, which are the keys of a
 ## row; an adapter is one pass over them, each looked up in a balanced tree
