@@ -5803,9 +5803,8 @@ impl Ck:
     # `[items]` or `{entries}` that builds a `List` or a `Map`
     # (`Ck::build_literal`): `literal_with_capacity` of the count, then a
     # call that adds each item, once every item is checked, as each joins
-    # the type of those before it (`types.lct.sites`). A spread, and a
-    # literal of another collection, are left to Rust hd. Cost: one check
-    # and one call an item.
+    # the type of those before it (`types.lct.sites`). Cost: one check and
+    # one call an item.
     pub fn builder_expr(&mut self, n: usize, map: bool, want: u32?) -> Result[Value, Declined]:
         arity := if map: 2usize else: 1usize
         built := prepared(self, n, map, want)?
@@ -5824,8 +5823,6 @@ impl Ck:
         let mut lists: Map[usize, Spread] = {}
         for i in 0..kids.len():
             k := &kids[i]
-            if self.src.kind(*k) == COMPREHENSION_EXPR || (map && spread[i]):
-                return .Err("spread in a literal")
             if spread[i]:
                 e := self.parts(*k)[0]
                 lists[i] = spread_operand(self, e, sites[0]._0, built.ty)?
