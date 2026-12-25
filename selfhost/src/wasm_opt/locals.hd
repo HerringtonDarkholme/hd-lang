@@ -78,5 +78,8 @@ pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> v
                 uses = .None
             settled.ran(k, changed, k == 3)
         if settled.edits == before:
-            break
+            # A body that the first sweep leaves as it is has `between` too.
+            if sweep > 0 || !between(f):
+                break
+            settled.edits += 1
     renumber(f)
