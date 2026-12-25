@@ -1,19 +1,8 @@
 //! A constant top-level binding's source, which the driver finds for the hd
 //! optimizer (`selfhost/src/opt/static_data`).
 
-use std::sync::Arc;
-
-use hd_base::{DefId, Hash128, HashMap};
+use hd_base::{DefId, HashMap};
 use hd_tir::ir::{Body, PlaceRoot, Tag};
-
-/// A constant binding's source: its module's init body at its instance,
-/// with its hash, and the value the binding's one store gives.
-#[derive(Clone)]
-pub struct Constant {
-    pub body: Arc<Body>,
-    pub hash: Hash128,
-    pub value: u32,
-}
 
 /// The top-level bindings init body `body` stores once, whole, and
 /// writes no other way: per binding, the value its store gives. One pass

@@ -23,8 +23,6 @@ pub trait Cx {
     fn release_effect(&self, t: Ty) -> bool {
         self.tracked(t)
     }
-    /// The name of a hidden local holding a load hoisted out of a loop.
-    fn load_name(&self) -> hd_base::Symbol;
     /// Whether `t` is a tuple.
     fn tuple(&self, t: Ty) -> bool;
     /// The type reference type `t` refers to, and whether it is fat.
@@ -36,11 +34,6 @@ pub trait Cx {
     }
     /// The intrinsic `callee` names, if it names one.
     fn intrinsic(&self, callee: &Callee) -> Option<String>;
-    /// Whether `t` is a shared local reference, `&T`. This describes
-    /// the borrow kind, not immutability against aliases outside parameters.
-    fn shared_ref(&self, _t: Ty) -> bool {
-        false
-    }
     /// Whether `t` is a mutable local reference, `&mut T`, rather than
     /// a counted pointer. Distinct borrowed parameters are disjoint.
     fn mutable_ref(&self, _t: Ty) -> bool {
@@ -49,11 +42,6 @@ pub trait Cx {
     /// Whether a call of `callee` may write memory its caller reaches
     /// (`hd_tir::own::Summary::writes`).
     fn call_writes(&self, callee: &Callee) -> bool;
-    /// The lane count of `std.simd` vector or mask type `t`; `None`
-    /// proves nothing of its accesses.
-    fn vector_lanes(&self, _t: Ty) -> Option<u32> {
-        None
-    }
     /// Whether the place `word` of `b` names a `Buffer`'s room pointer, its
     /// `ptr` or that pointer's `address` (`hd_tir::own::OwnCx::room_pointer`).
     fn room_pointer(&self, _b: &Body, _word: u32) -> bool {

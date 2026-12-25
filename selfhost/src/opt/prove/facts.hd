@@ -127,8 +127,8 @@ fn stores(b: &Body) -> Stores:
         at: rows.at.clone(),
     }
 
-## The local that loan site `site` goes through, when it is a pointer
-## local (`hd_tir::own::loans::site_pointer`, with a whole read counted).
+## The local that loan site `site` goes through, when it is a pointer local
+## (with a whole read counted).
 fn site_pointer(b: &Body, site: u32) -> u32?:
     tag := b.tags.get(usize(site))?
     if tag != REF && tag != READ && tag != STORE:

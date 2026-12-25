@@ -475,18 +475,6 @@ pub fn promotable_args_in(b: &Body, call: usize, facts: &Promotion) -> u64 {
     })
 }
 
-/// Whether `Ref` `i` of `b` is a read-only reference to a part of a local
-/// no closure captures, used once by instruction `user` and otherwise only
-/// dropped: the reference a promoted argument replaces with its value.
-/// One that takes its local's count (`ref_word::TAKES`, a temporary's
-/// `Ref` at its last access) then moves the value out of the local, and
-/// its `Drop` releases it; it is the local's only `Ref`, so the local
-/// lives in no cell.
-#[must_use]
-pub fn promotable_ref(b: &Body, i: usize, user: usize) -> bool {
-    lent_ref(b, i, user).is_some_and(|steps| steps == Steps::InPlace)
-}
-
 /// How far the place of a lent `Ref` ([`lent_ref`]) goes from its local.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Steps {
@@ -551,14 +539,6 @@ impl Census {
         }
         out
     }
-}
-
-/// [`promotable_ref`]'s test, with how far the place goes; `None` when the
-/// `Ref` is no such reference. A place with an element or a dereference
-/// in it is one only an inlined copy may read by value
-/// ([`inline_args`]).
-fn lent_ref(b: &Body, i: usize, user: usize) -> Option<Steps> {
-    lent_ref_with(b, i, user, None, false)
 }
 
 /// The `Ref` `Call` `call`'s first argument is ([`reference_source`], each

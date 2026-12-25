@@ -64,7 +64,6 @@ pub trait Context {
     fn receiver(&self, id: InstId, instruction: u32) -> Option<Option<bool>>;
     fn params(&self, id: InstId, instruction: u32) -> Vec<Ty>;
     fn dyn_receiver(&self, id: InstId, value: usize) -> Option<DefId>;
-    fn param_locals(&self, id: InstId) -> Vec<usize>;
     fn conversions(&self) -> Vec<Conversion>;
     /// Instance `id`'s facts: `derive`'s, or those a store kept from an
     /// earlier link while their key and every program-wide answer

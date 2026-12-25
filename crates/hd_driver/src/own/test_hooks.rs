@@ -216,17 +216,15 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
     lock(&armed.calls).extend(calls);
 }
 
-/// One instance's lowered price, as the inliner prices a copy of it
-/// (`hd_tir::inline::lowered_size` over the backend's `RowCost`), by the
-/// name of the Wasm function its body becomes.
+/// One instance's price, as hd's inliner prices the rows of a copy of it
+/// (`selfhost/src/program/cost.hd`), by the name of the Wasm function its
+/// body becomes.
 #[derive(Debug)]
 pub struct Price {
     /// `path#sub`, as the function's entry in the module's names.
     pub name: String,
-    /// Its rows' cost, a cold arm's at its call alone.
+    /// Its rows' cost, cold arms whole: what the function emits.
     pub price: usize,
-    /// Every row's cost, cold arms whole: what the function emits.
-    pub full: usize,
 }
 
 /// Record the price of each instance body the next builds on this thread
@@ -247,6 +245,12 @@ pub fn take_prices() -> Vec<Price> {
     })
 }
 
+/// What hd prices `body`, whose job no stage refuses.
+fn price(env: &super::Env<'_>, body: &Body) -> usize {
+    let price = (env.price(body).ok().flatten()).expect("hd prices a body it made");
+    usize::try_from(price).expect("a price is a count of instructions")
+}
+
 /// Records each of `bodies`, a function's name and its final body, when
 /// [`arm_prices`] armed the run.
 pub(crate) fn observe_prices<'b>(
@@ -256,18 +260,11 @@ pub(crate) fn observe_prices<'b>(
     if !env.run.armed.prices.load(Ordering::Relaxed) {
         return;
     }
-    let rows: &dyn hd_tir::inline::RowCost = env;
     let prices: Vec<_> = bodies()
         .into_iter()
         .map(|(name, body)| Price {
             name,
-            price: hd_tir::inline::lowered_size(body, usize::MAX, rows).unwrap_or(usize::MAX),
-            full: {
-                let topo = hd_tir::ir::Topology::new(body);
-                (0..body.len())
-                    .map(|i| rows.row(body, i, topo.label_of[i] != hd_tir::ir::NONE))
-                    .sum()
-            },
+            price: price(env, body),
         })
         .collect();
     lock(&env.run.armed.priced).extend(prices);
@@ -327,7 +324,7 @@ pub(crate) fn observe_wire_reasons<'b>(
 }
 
 /// Check, for each instance body the next builds on this thread link,
-/// that pricing it (`hd_tir::inline::lowered_size`) and asking whether
+/// that pricing it and asking whether
 /// each of its values lives in memory (`Env::memory_value`) leave a
 /// link's layout cache alone: the inliner asks both on threads that also
 /// emit a link's units, whose emission would read what it left there.
@@ -358,13 +355,12 @@ pub(crate) fn observe_link_layouts<'b>(
     if !env.run.armed.link_layouts.load(Ordering::Relaxed) {
         return;
     }
-    let rows: &dyn hd_tir::inline::RowCost = env;
     let changed: Vec<String> = hd_layout::cached(|| {
         bodies()
             .into_iter()
             .filter(|(_, body)| {
                 let before = hd_layout::cached_answers();
-                let _ = hd_tir::inline::lowered_size(body, usize::MAX, rows);
+                let _ = price(env, body);
                 for &t in &body.ty {
                     let _ = env.memory_value(t);
                 }

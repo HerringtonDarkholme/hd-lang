@@ -1,8 +1,8 @@
-## Deletes calls and constructors with no effect whose result nothing
-## uses, with the locals, coercions and scopes that only carry it: a port
-## of `hd_opt::unused`. A local is a carrier when the body only reads and
-## stores all of it, by name, and every store forwards a quiet result.
-## Demand then flows back from every other use through the carriers.
+## Deletes calls and constructors with no effect whose result nothing uses,
+## with the locals, coercions and scopes that only carry it. A local is a
+## carrier when the body only reads and stores all of it, by name, and every
+## store forwards a quiet result. Demand then flows back from every other use
+## through the carriers.
 ##
 ## Cost: the instructions, operand words and locals; each carrier and each
 ## value enters a worklist once.

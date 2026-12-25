@@ -35,7 +35,7 @@ pub mod rows;
 pub mod shims;
 pub mod work;
 
-pub use layouts::{Fields, Layout, LayoutId, Layouts, Repr, layout, layouts};
+pub use layouts::{Fields, Layout, Layouts, Repr, layout, layouts};
 
 use hd_base::limits::VALUE_SIZE;
 use hd_base::{NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
@@ -76,16 +76,6 @@ impl Val {
             Self::F32 => 2,
             Self::F64 => 3,
             Self::V128 => 4,
-        }
-    }
-
-    /// Its size in memory.
-    #[must_use]
-    pub const fn bytes(self) -> u32 {
-        match self {
-            Self::I32 | Self::F32 => 4,
-            Self::I64 | Self::F64 => 8,
-            Self::V128 => 16,
         }
     }
 }
@@ -404,13 +394,6 @@ impl VectorShape {
             niche: None,
             uninhabited: false,
         }
-    }
-
-    /// The pieces of the register form, and the lanes each holds.
-    #[must_use]
-    pub fn pieces(self) -> (u32, u32) {
-        let per = 16 / self.lane_bytes();
-        (self.lanes.div_ceil(per), per)
     }
 }
 
@@ -897,15 +880,6 @@ fn enum_flat_by(
     }
     remember(|s| &mut s.flats, t, got.clone());
     Ok(got?.mem.clone())
-}
-
-/// How one counted address is counted: the leaf that holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Addr {
-    /// Counting finds the block through the page table.
-    Ref,
-    /// A known payload start.
-    Known,
 }
 
 /// One reference among a value's values ([`ref_leaves`]): its index,
@@ -1560,15 +1534,6 @@ pub enum Disc {
     Cell(Discr),
 }
 
-/// How to test that an enum value is a variant ([`Flat::test`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Test {
-    /// Known with no read: an enum of one variant.
-    Const(bool),
-    /// A test of the discriminant cell's value.
-    Read(Discr, Is),
-}
-
 /// An enum's layout (`crates/hd_wasm/DESIGN.md` §23.14): in memory, each
 /// variant's payload as one struct at one offset, behind a tag or around
 /// a niche ([`Disc`]); in locals, one scalar value per distinct leaf of
@@ -1591,21 +1556,6 @@ pub struct Flat {
 }
 
 impl Flat {
-    /// The values of field `f` of variant `v`.
-    #[must_use]
-    pub fn selection(&self, v: usize, f: usize) -> Vec<usize> {
-        self.positions[v][f].iter().map(|&k| k as usize).collect()
-    }
-
-    /// The test that a value is variant `v`.
-    #[must_use]
-    pub fn test(&self, v: u32) -> Test {
-        match self.disc {
-            Disc::One(k) => Test::Const(v == k),
-            Disc::Cell(d) => Test::Read(d, d.enc.is(v)),
-        }
-    }
-
     /// The discriminant cell; `None` for one variant.
     #[must_use]
     pub fn cell(&self) -> Option<Discr> {
@@ -1614,23 +1564,6 @@ impl Flat {
             Disc::Cell(d) => Some(d),
         }
     }
-}
-
-/// The values among `values`, in offset order, whose bytes overlap any of
-/// `leaves`'s: what holds a part's bytes, its own values and other
-/// variants'.
-#[must_use]
-pub fn overlapping(values: &[Leaf], leaves: &[Leaf]) -> Vec<usize> {
-    values
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| {
-            leaves.iter().any(|l| {
-                l.offset < s.offset + u32::from(s.bytes) && l.offset + u32::from(l.bytes) > s.offset
-            })
-        })
-        .map(|(k, _)| k)
-        .collect()
 }
 
 /// An enum's layout from its variants' payload types ([`Flat`]). Not
@@ -2096,145 +2029,11 @@ fn cached_variants(t: Ty, build: impl FnOnce() -> Option<Vec<Vec<Ty>>>) -> Optio
     got
 }
 
-/// A scalar width supported by the target's arithmetic representation.
-/// Like `rustc_abi::Integer`, the variants make invalid widths unrepresentable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum NumWidth {
-    W8 = 8,
-    W16 = 16,
-    W32 = 32,
-    W64 = 64,
-}
-
-impl NumWidth {
-    /// The representation is the bit count: projecting it adds no conversion.
-    #[must_use]
-    pub const fn bits(self) -> u8 {
-        self as u8
-    }
-
-    /// The integer limit's bits in the emitter's sign-extended representation.
-    /// All variants have native limits; no raw-width validation is needed.
-    #[must_use]
-    pub fn integer_bound(self, signed: bool, minimum: bool) -> u64 {
-        let (low, high) = match self {
-            Self::W8 => (i64::from(i8::MIN), u64::from(u8::MAX)),
-            Self::W16 => (i64::from(i16::MIN), u64::from(u16::MAX)),
-            Self::W32 => (i64::from(i32::MIN), u64::from(u32::MAX)),
-            Self::W64 => (i64::MIN, u64::MAX),
-        };
-        match (signed, minimum) {
-            (true, true) => low.cast_unsigned(),
-            (true, false) => high >> 1,
-            (false, true) => 0,
-            (false, false) => high,
-        }
-    }
-}
-
-/// The width, signedness and float kind of a primitive type, as
-/// arithmetic sees it: `bool` is an unsigned byte, `char` an unsigned
-/// 32-bit word, and `usize` an unsigned word of the target's address width.
-#[inline]
-pub fn num_width(pool: &InternPool, t: Ty) -> (NumWidth, bool, bool) {
-    use NumWidth::{W8, W16, W32, W64};
-    match pool.get(t) {
-        TyData::Prim(p) => match p {
-            Prim::I8 => (W8, true, false),
-            Prim::U8 | Prim::Bool => (W8, false, false),
-            Prim::I16 => (W16, true, false),
-            Prim::U16 => (W16, false, false),
-            Prim::I32 | Prim::String => (W32, true, false),
-            Prim::U32 | Prim::Char => (W32, false, false),
-            Prim::Usize => match pool.target() {
-                WasmTarget::Wasm32 => (W32, false, false),
-                WasmTarget::Wasm64 => (W64, false, false),
-            },
-            Prim::I64 => (W64, true, false),
-            Prim::U64 => (W64, false, false),
-            Prim::F32 => (W32, true, true),
-            Prim::F64 => (W64, true, true),
-        },
-        _ => (W32, false, false),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     use super::*;
-
-    #[test]
-    fn typed_numeric_widths_preserve_primitive_and_fallback_views() {
-        let pool = InternPool::new();
-        for primitive in Prim::ALL {
-            let ty = Ty::prim(primitive);
-            let (width, signed, float) = num_width(&pool, ty);
-            if primitive.is_integer() {
-                assert!(!float);
-                for minimum in [false, true] {
-                    assert_eq!(
-                        Some(width.integer_bound(signed, minimum)),
-                        hd_mono::scalar::integer_bound(ty, minimum, pool.target()),
-                        "{primitive:?}, minimum={minimum}"
-                    );
-                }
-            }
-        }
-        for (primitive, expected) in [
-            (Prim::Bool, (NumWidth::W8, false, false)),
-            (Prim::Char, (NumWidth::W32, false, false)),
-            (Prim::String, (NumWidth::W32, true, false)),
-            (Prim::F32, (NumWidth::W32, true, true)),
-            (Prim::F64, (NumWidth::W64, true, true)),
-        ] {
-            assert_eq!(num_width(&pool, Ty::prim(primitive)), expected);
-        }
-        for ty in [Ty::NEVER, Ty::POISON, Ty::VOID] {
-            assert_eq!(num_width(&pool, ty), (NumWidth::W32, false, false));
-        }
-    }
-
-    #[test]
-    fn typed_integer_bounds_match_native_limits_and_raw_width_folding() {
-        for (width, low, high, unsigned_high) in [
-            (
-                NumWidth::W8,
-                i64::from(i8::MIN),
-                i64::from(i8::MAX),
-                u64::from(u8::MAX),
-            ),
-            (
-                NumWidth::W16,
-                i64::from(i16::MIN),
-                i64::from(i16::MAX),
-                u64::from(u16::MAX),
-            ),
-            (
-                NumWidth::W32,
-                i64::from(i32::MIN),
-                i64::from(i32::MAX),
-                u64::from(u32::MAX),
-            ),
-            (NumWidth::W64, i64::MIN, i64::MAX, u64::MAX),
-        ] {
-            for (signed, minimum, expected) in [
-                (true, true, low.cast_unsigned()),
-                (true, false, high.cast_unsigned()),
-                (false, true, 0),
-                (false, false, unsigned_high),
-            ] {
-                let actual = width.integer_bound(signed, minimum);
-                assert_eq!(actual, expected, "{width:?}, {signed}, {minimum}");
-                assert_eq!(
-                    hd_mono::scalar::integer_bound_bits(u32::from(width.bits()), signed, minimum),
-                    Some(actual)
-                );
-            }
-        }
-    }
 
     #[test]
     fn a_vector_is_its_bytes_as_v128_pieces_aligned_at_most_16() {
@@ -2500,11 +2299,6 @@ mod tests {
         assert_eq!(shape.positions[0], [vec![3]]);
         assert_eq!(shape.positions[1], [vec![3], vec![5]]);
         assert_eq!(shape.positions[2], [vec![1], vec![2], vec![4]]);
-        // `Rect`'s first `f64` overlaps `Tri`'s `i32`s at 8 and 12.
-        assert_eq!(
-            overlapping(&shape.mem.leaves, &shape.leaves[1][0]),
-            [2, 3, 4]
-        );
     }
 
     #[test]
@@ -2576,10 +2370,7 @@ mod tests {
         );
         assert_eq!(a.offsets, [vec![0], vec![4]]);
         assert_eq!(a.positions, [vec![vec![0, 1]], vec![vec![1]]]);
-        let is = |v| match a.test(v) {
-            Test::Read(_, is) => Some(is),
-            Test::Const(_) => None,
-        };
+        let is = |v| a.cell().map(|d| d.enc.is(v));
         assert_eq!(is(1), Some(Is::Eq(2)));
         assert_eq!(
             is(0),
@@ -2618,8 +2409,6 @@ mod tests {
         // `A`'s struct, with no tag (rustc's `Variants::Single`).
         let one = flat_of(&[vec![i32m()], vec![Mem::NEVER]]).expect("fits");
         assert_eq!((one.mem.size, one.disc), (4, Disc::One(0)));
-        assert_eq!(one.test(0), Test::Const(true));
-        assert_eq!(one.test(1), Test::Const(false));
         // `WithNever2: A(i32); B(i64, never); C`: `B` is uninhabited but
         // not absent, so it keeps its space behind the tag.
         let i64m = Mem::one(Val::I64, 8, false);
@@ -2650,7 +2439,7 @@ mod tests {
             let last = u32::try_from(variants - 1).expect("variant");
             assert_eq!(cell.enc.raw(last), Some(last));
             assert_eq!(cell.enc.reads(last), last);
-            assert_eq!(flat.test(last), Test::Read(cell, Is::Eq(last)));
+            assert_eq!(cell.enc.is(last), Is::Eq(last));
         }
     }
 

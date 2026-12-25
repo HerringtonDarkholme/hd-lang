@@ -14,7 +14,7 @@ use hd_base::{DefId, HashMap, HashSet, LocalId, NodeIdx, SubId};
 use hd_types::{Ty, TyList};
 
 use crate::ir::{
-    Body, BodyKind, Callee, ChoiceKind, INLINED, NONE, Op, Ref, Remap, SideRows, Tag, Through,
+    Body, BodyKind, Callee, ChoiceKind, INLINED, NONE, Op, Remap, SideRows, Tag, Through,
     copy_rows, grow, local_flags, place, push_frame, renumber, u32_of,
 };
 use crate::own::splice::permute_columns;
@@ -24,7 +24,7 @@ mod closures;
 pub(crate) use captures::exposure_routes;
 pub(crate) use captures::settle_captures;
 pub(crate) use closures::extract_subs;
-pub use closures::{function_body, inline_local_closures};
+pub use closures::function_body;
 
 /// The statically known callee of call `i` when its requirement context
 /// needs no copying: a `Call` or driven `Await` with no providers. Its
@@ -61,77 +61,6 @@ pub fn arguments(b: &Body, i: usize) -> &[u32] {
 pub fn plain_call(b: &Body, i: usize) -> Option<Callee> {
     let callee = known_call(b, i)?;
     plain_args(b, i).then_some(callee)
-}
-
-/// The one call a forwarder runs: its row, its tag (`Call`, or `Await`
-/// in a suspending forwarder), its callee item and type arguments. A
-/// forwarder's root gives that call's result, through blocks only, and
-/// the call passes the parameters in order, each read whole once, with
-/// no provider and at most an identity guard transfer. A forwarder can
-/// call its callee directly, as LLVM resolves a call of an alias to its
-/// aliasee (`GlobalAlias::getAliaseeObject`). `None` for any other body.
-#[must_use]
-pub fn forwarder(b: &Body) -> Option<(usize, Tag, DefId, TyList)> {
-    let [root] = b.sub_root[..] else {
-        return None;
-    };
-    let params = crate::own::params(b);
-    if params.len() != b.local_ty.len() || params.iter().zip(0u32..).any(|(&p, k)| p != k) {
-        return None;
-    }
-    let (mut v, mut wrappers) = (root, 0);
-    let call = loop {
-        let i = Ref(v).as_inst()?.0 as usize;
-        match b.tags.get(i)? {
-            Tag::Block if b.data[i][1] != NONE => v = b.data[i][1],
-            Tag::Call | Tag::Await => break i,
-            _ => return None,
-        }
-        wrappers += 1;
-    };
-    let Some(Callee::Item { def, targs }) = plain_call(b, call) else {
-        return None;
-    };
-    let args = b.call_args(call);
-    let passed = args.len() == params.len()
-        && args.iter().zip(0usize..).all(|(&a, k)| {
-            Ref(a)
-                .as_inst()
-                .and_then(|a| b.local_read(a.0 as usize))
-                .is_some_and(|l| l.idx() == k)
-        });
-    // Taking and immediately returning the very same guard is an
-    // identity, too. Calling the target directly leaves its guard in
-    // the return channel for the original caller. No other loan is inert.
-    let guard = b.tags.get(call + 1) == Some(&Tag::LoanBegin)
-        && b.data[call + 1] == [u32_of(call), crate::ir::loan_word::RESULT]
-        && b.tags.get(call + 2) == Some(&Tag::LoanClose)
-        && b.data[call + 2] == [u32_of(call + 1), crate::ir::loan_word::TRANSFER];
-    (passed && b.len() == wrappers + 1 + args.len() + 2 * usize::from(guard)).then_some((
-        call,
-        b.tags[call],
-        def,
-        targs,
-    ))
-}
-
-/// Makes call `c` of `b` call `target` in place of the forwarders
-/// `through` ([`forwarder`]), each the one before's callee, the first
-/// the call's: each gets an inlined frame of its one call row, called
-/// at the one before's, so a panic in `target`, as a call or a copy,
-/// reports every forwarder's frame, as their copies would.
-pub fn call_through(b: &mut Body, c: usize, through: &[(DefId, u32)], target: &Callee) {
-    if b.anchors.is_empty() {
-        b.anchors = (0..u32_of(b.len())).collect();
-    }
-    let mut call = b.anchors[c];
-    for &(def, row) in through {
-        push_frame(b, std::iter::once(row), def.raw(), call);
-        call = INLINED | b.inlined.frames.last().map_or(0, |f| f[0]);
-    }
-    b.anchors[c] = call;
-    let callee = b.push_record(&target.words());
-    b.data[c][0] = callee;
 }
 
 /// Whether call `i` passes every argument, none an omitted one's
@@ -194,223 +123,6 @@ pub fn rechoose(k: &mut Body, pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>
         }
     }
     changed
-}
-
-/// Whether `c` may be copied structurally: a function, a value default or
-/// a derived instance, of one live sub-body, its root block last, with no
-/// `defer`, closure, escaping context or ownership statement, and no call
-/// with explicit providers. A generic
-/// local function's instantiation, which names its item's sub-body, is
-/// not a closure here: only that item's bodies copy one. A copied `With`
-/// retains its lexical scope. Direct awaits are allowed while preparing
-/// nested copies; the optimizer must eliminate every suspension point before
-/// publishing an inline copy. Copied `ProviderGet`s resolve there, exactly
-/// as they resolved at the call. Context construction keeps its call boundary.
-#[must_use]
-pub fn copyable(c: &Body) -> bool {
-    let n = c.len();
-    let held: usize = (0..n)
-        .filter(|&i| c.is_instantiation(i))
-        .map(|i| c.record(c.data[i][1])[1] as usize)
-        .sum();
-    let refused = |i: usize| match c.tags[i] {
-        Tag::Call | Tag::Await => c.record(c.data[i][1]).iter().rev().nth(2) != Some(&0),
-        Tag::Closure => !c.is_instantiation(i),
-        t => matches!(
-            t,
-            Tag::AwaitValue
-                | Tag::AwaitAll
-                | Tag::Defer
-                | Tag::Closure
-                | Tag::ContextNew
-                | Tag::Hole
-                | Tag::Poison
-                | Tag::Drop
-                | Tag::LoanEnd
-                | Tag::Retain
-                | Tag::Release
-                | Tag::FlagSet
-                | Tag::FlagClear
-                | Tag::Box
-        ),
-    };
-    matches!(
-        c.kind,
-        BodyKind::Fn | BodyKind::Default | BodyKind::DeriveInstance
-    ) && n >= 1
-        && c.sub_root.first() == Some(&u32_of(n - 1))
-        // Any other sub-body is a deleted closure's (`hd_opt::dead`): an
-        // empty block with no parameters, not a generic local function's,
-        // which no row names once no `Closure` is left.
-        && (1..c.sub_root.len()).all(|s| {
-            let r = c.sub_root[s] as usize;
-            c.sub_params[s].len == 0
-                && !c.sub_is_generic(s)
-                && c.tags.get(r) == Some(&Tag::Block)
-                && c.record(c.data[r][0]).is_empty()
-        })
-        // Only eliminated shared-cell facts and instantiations' captures
-        // remain, not a callee environment.
-        && c.cap_local.len() == c.inlined.shared.len() + held
-
-        && c.label.is_empty()
-        && !(0..n).any(refused)
-}
-
-/// What one row of a body costs once lowered, in the backend's units,
-/// as LLVM's `InlineCost` asks `TargetTransformInfo` what each instruction
-/// costs on the target (`getInstructionCost`), a free one costing 0. The
-/// backend owns the table (`hd_wasm::cost`); the pricing here keeps no
-/// list of tags or names of its own.
-pub trait RowCost {
-    /// The cost of row `i` of `body`: what its lowering emits, its
-    /// operands' rows aside. `labelled` marks a target in `body.label_inst`.
-    fn row(&self, body: &Body, i: usize, labelled: bool) -> usize;
-    /// The cost of `Read` or `Store` row `i` when the reference its
-    /// place starts at lends a caller's local slot, which the copy's
-    /// splice names in its place and scalar replacement then splits: the
-    /// access to that slot's own part.
-    fn slot_access(&self, body: &Body, i: usize) -> usize {
-        self.row(body, i, false)
-    }
-    /// Whether row `i` of `body` stays a call once lowered: a call of a
-    /// body, a closure's, or an intrinsic the backend lowers to one. The
-    /// inliner charges such a call what LLVM's `CallPenalty` charges for
-    /// "merely making the call".
-    fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
-        let _ = (body, i);
-        false
-    }
-}
-
-/// One unit per row: the raw-row measure, for tests of the passes that
-/// take a [`RowCost`] and check only that the rule holds at some size.
-#[cfg(any(test, feature = "test-utils"))]
-pub struct EachRow;
-
-#[cfg(any(test, feature = "test-utils"))]
-impl RowCost for EachRow {
-    fn row(&self, _: &Body, _: usize, _: bool) -> usize {
-        1
-    }
-}
-
-/// Whether `c` is [`copyable`] and its lowering, priced by `cost`, fits
-/// the caller's size budget ([`lowered_size`]).
-#[must_use]
-pub fn inlinable(c: &Body, limit: usize, cost: &dyn RowCost) -> bool {
-    sized(c, limit, cost) && copyable(c)
-}
-
-/// Whether `c` fits the caller's size budget as [`inlinable`] prices it,
-/// [`copyable`] or not: a callee whose own simplification may still make
-/// it copyable (a closure that nothing reads once its calls are copied).
-#[must_use]
-pub fn sized(c: &Body, limit: usize, cost: &dyn RowCost) -> bool {
-    lowered_size(c, limit, cost).is_some()
-}
-
-/// The price of `c`'s lowering, if it is at most `limit`: the sum of its
-/// rows' [`RowCost`], in one pass stopped once it passes `limit`. An arm
-/// that ends in a call that never returns (a failed check's `panic`)
-/// costs that call alone ([`cold_arms`]), as LLVM's `InlineCost` does not
-/// charge the cold path that leads to `unreachable`: what it runs, it
-/// runs once.
-///
-/// cost: one pass over `c` for its cold arms and one for the sum, each
-/// row priced once. Index labels once in the existing row column after
-/// finding cold arms, so a cold target stays free. O(rows + labels).
-#[must_use]
-pub fn lowered_size(c: &Body, limit: usize, cost: &dyn RowCost) -> Option<usize> {
-    let mut cold = cold_arms(c);
-    for &target in &c.label_inst {
-        if let Some(state @ Cold::Warm) = cold.get_mut(target as usize) {
-            *state = Cold::Labelled;
-        }
-    }
-    let mut size = 0usize;
-    for i in 0..c.len() {
-        if cold[i] == Cold::Run {
-            continue;
-        }
-        size = size.saturating_add(cost.row(c, i, cold[i] == Cold::Labelled));
-        if size > limit {
-            return None;
-        }
-    }
-    Some(size)
-}
-
-/// A row's part in a cold arm ([`cold_arms`]).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Cold {
-    /// Outside every cold arm.
-    Warm,
-    /// A warm target marked only during pricing, after cold discovery.
-    Labelled,
-    /// Inside one: the arm and what it runs before its last call.
-    Run,
-    /// The never-returning call that ends one.
-    Call,
-}
-
-/// Each row's part in the cold arms of `c`: an `if` or `match` arm whose
-/// last row is a call of type `never`. One pass over the branches, and
-/// each row of an arm is marked once: a block lists every row it runs,
-/// its nested blocks among them.
-fn cold_arms(c: &Body) -> Vec<Cold> {
-    let n = c.len();
-    let mut cold = vec![Cold::Warm; n];
-    let mut stack = Vec::new();
-    for i in 0..n {
-        let arms = match c.tags[i] {
-            Tag::If => c.record(c.data[i][1]),
-            Tag::Match => c.record(c.data[i][1]).get(1..).unwrap_or(&[]),
-            _ => continue,
-        };
-        for &arm in arms {
-            let a = arm as usize;
-            if a >= n || c.tags[a] != Tag::Block || cold[a] != Cold::Warm {
-                continue;
-            }
-            let Some(&last) = c.record(c.data[a][0]).last() else {
-                continue;
-            };
-            let last = last as usize;
-            if !(matches!(c.tags[last], Tag::Call | Tag::CallValue) && c.ty[last] == Ty::NEVER) {
-                continue;
-            }
-            stack.push(a);
-            while let Some(x) = stack.pop() {
-                if cold[x] != Cold::Warm {
-                    continue;
-                }
-                cold[x] = Cold::Run;
-                if c.tags[x] == Tag::Block {
-                    stack.extend(c.record(c.data[x][0]).iter().map(|&m| m as usize));
-                }
-            }
-            cold[last] = Cold::Call;
-        }
-    }
-    cold
-}
-
-/// Whether `c` calls nothing, not even a function value, so that its copy
-/// adds no call to its caller.
-#[must_use]
-pub fn leaf(c: &Body) -> bool {
-    !c.tags.iter().any(|t| {
-        matches!(
-            t,
-            Tag::Call
-                | Tag::CallValue
-                | Tag::DefaultCall
-                | Tag::Await
-                | Tag::AwaitValue
-                | Tag::AwaitAll
-        )
-    })
 }
 
 /// A call to copy ([`inline_calls`]): the caller's `Call` `call` and the
@@ -1215,10 +927,7 @@ mod tests {
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
-    use super::{
-        Chosen, Site, copyable, inlinable, inline_calls, known_call, leaf, plain_call, rechoose,
-        u32_of,
-    };
+    use super::{Chosen, Site, inline_calls, known_call, plain_call, rechoose, u32_of};
     use crate::ir::{
         Body, BodyKind, Callee, ChoiceKind, Op, Place, PlaceRoot, Proj, Providers, ReadMode, Ref,
         Tag, TirBuilder, local_flags, map_body_types, verify,
@@ -1314,7 +1023,6 @@ mod tests {
         let value = b.emit(Tag::ProviderGet, record, crate::ir::NONE, Ty::I32, N);
         let root = b.close_block(block, Some(value), Ty::I32, N);
         let copy = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-        assert!(copyable(&copy));
         let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
         let block = b.open_block();
         // The caller already owns extra records with unrelated numeric words.
@@ -1387,9 +1095,6 @@ mod tests {
     fn a_call_becomes_its_callee_bound_and_breaking_to_its_block() {
         let mut b = caller();
         let c = callee();
-        let rows = c.len();
-        assert!(inlinable(&c, rows, &super::EachRow) && !inlinable(&c, rows - 1, &super::EachRow));
-        assert!(leaf(&c) && !leaf(&b));
         let item = Callee::Item {
             def: DefId::from_raw(3),
             targs: TyList::EMPTY,
@@ -1458,7 +1163,6 @@ mod tests {
         let mut m = middle();
         let call = (0..m.len()).find(|&i| m.tags[i] == Tag::Call);
         inline_call(&mut m, call.expect("the call of 3"), callee()).expect("inlines 3");
-        assert!(leaf(&m));
         let mut b = caller();
         inline_call(&mut b, 1, m).expect("inlines 5");
         let [outer, inner] = b.inlined.frames[..] else {
@@ -1643,22 +1347,6 @@ mod tests {
     }
 
     #[test]
-    fn switches_are_copyable() {
-        let make = |tag, data, extra| {
-            let mut body = Body::new(DefId::from_raw(1), BodyKind::Fn);
-            body.tags = vec![tag, Tag::Block];
-            body.data = vec![data, [crate::ir::NONE, crate::ir::NONE]];
-            body.ty = vec![Ty::VOID, Ty::VOID];
-            body.syn = vec![N, N];
-            body.extra = extra;
-            body.sub_root = vec![1];
-            body
-        };
-        let switch = make(Tag::SwitchInt, [0, 0], vec![1, 1]);
-        assert!(copyable(&switch));
-    }
-
-    #[test]
     fn copies_switch_callees() {
         let copies = |copy: Body, tag| {
             let mut body = caller();
@@ -1708,7 +1396,6 @@ mod tests {
             );
             let root = default.close_block(block, Some(tail), Ty::STRING, N);
             let copy = default.finish(root, &[]).expect("default verifies");
-            assert!(copyable(&copy));
 
             let mut caller = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
             let block = caller.open_block();

@@ -17131,7 +17131,7 @@ impl ProgramEnv for Env<'_> {
         family
             .bodies
             .iter()
-            .map(|body| self.owned_generated(body.clone()))
+            .map(|body| self.owned_generated(body.clone(), own::Marking::Template))
             .collect::<StageResult<Vec<_>>>()
             .map(Some)
     }
@@ -17190,23 +17190,18 @@ impl ProgramEnv for Env<'_> {
         }?;
         // Written at the exact argument, it is its instance's body;
         // `build_id` has none.
-        let mut body = body;
-        if key == "step_sent" {
-            let open = hd_mono::open_row(&self.run.pool);
-            self.mark_instance(&mut body, self.run.pool.list(&[ty, open]));
-        } else if key != "build_id" {
-            self.mark_instance(&mut body, self.run.pool.list(&[ty]));
-        }
-        self.owned_generated(body)
+        let marking = if key == "build_id" {
+            own::Marking::Template
+        } else {
+            own::Marking::Instance
+        };
+        self.owned_generated(body, marking)
     }
     fn own_generated(&self, body: Body) -> StageResult<Body> {
-        self.owned_generated(body)
+        self.owned_generated(body, own::Marking::Template)
     }
     fn lends(&self, item: DefId, args: TyList) -> u64 {
         self.lent_mask(self.node(item, args))
-    }
-    fn pass_through_parameter(&self, item: DefId) -> Option<u8> {
-        self.return_loan_shape(item)
     }
     fn return_loan_parameter(&self, item: DefId, args: TyList) -> Option<u8> {
         self.return_loan_layout(item, args)
@@ -17235,7 +17230,8 @@ impl ProgramEnv for Env<'_> {
             items: self.p,
             stage: Stage::Collect,
         };
-        self.owned_generated(hd_structure::remote::crossing_run_body(&cx, item, arms)?)
+        let body = hd_structure::remote::crossing_run_body(&cx, item, arms)?;
+        self.owned_generated(body, own::Marking::Template)
     }
     fn step_items(&self) -> Option<(DefId, DefId)> {
         let names = self.run.names();
@@ -17250,7 +17246,8 @@ impl ProgramEnv for Env<'_> {
             items: self.p,
             stage: Stage::Collect,
         };
-        self.owned_generated(hd_structure::remote::step_pick_body(&cx, item, arms)?)
+        let body = hd_structure::remote::step_pick_body(&cx, item, arms)?;
+        self.owned_generated(body, own::Marking::Template)
     }
     fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId) {
         let rows = self.p.private_templates.get_or_init(|| {

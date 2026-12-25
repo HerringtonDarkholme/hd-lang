@@ -1,6 +1,5 @@
-## The known-variant walk (`hd_opt::known_variant::Walk`): the block tree in
-## preorder, with each statement's blocks in the order it runs them, so a
-## `match` decides before its arms.
+## The known-variant walk: the block tree in preorder, with each statement's
+## blocks in the order it runs them, so a `match` decides before its arms.
 ##
 ## Generations follow `EarlyCSE`'s scoping: each alternative (an `if`
 ## branch, a switch case, a `match` arm) starts from the generation its

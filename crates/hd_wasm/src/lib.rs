@@ -10,7 +10,6 @@
 //! [`build`] still links one whole program at a time.
 
 mod boundary;
-pub mod cost;
 #[cfg(feature = "checked-report")]
 mod count_audit;
 mod cycle;

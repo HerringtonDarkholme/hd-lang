@@ -80,12 +80,6 @@ pub mod fact {
     pub const THREADED: u16 = 4096;
     /// The cleanup folds (its [`super::Step::Fold`] runs).
     pub const FOLDING: u16 = 8192;
-
-    /// The facts whose condition holds.
-    #[must_use]
-    pub fn of(pairs: &[(bool, u16)]) -> u16 {
-        pairs.iter().filter(|p| p.0).fold(0, |m, p| m | p.1)
-    }
 }
 
 /// When a step whose gate is on is worth running, by the body's facts
@@ -100,15 +94,7 @@ pub enum Dirty {
     Any(u16),
 }
 
-impl Dirty {
-    const fn holds(self, facts: u16) -> bool {
-        match self {
-            Self::Always => true,
-            Self::All(m) => facts & m == m,
-            Self::Any(m) => facts & m != 0,
-        }
-    }
-}
+impl Dirty {}
 
 /// One row of [`STEPS`].
 #[derive(Debug)]
@@ -318,12 +304,6 @@ impl Gates {
         step.info().gate.iter().all(|&i| self.input(i))
     }
 
-    /// Whether `step` runs on a body with `facts` ([`fact`]).
-    #[must_use]
-    pub fn runs_on(&self, step: Step, facts: u16) -> bool {
-        self.runs(step) && step.info().dirty.holds(facts)
-    }
-
     /// Input `i`, which `step` declares among its gate or its reads.
     #[must_use]
     pub fn reads(&self, step: Step, i: Input) -> bool {
@@ -334,17 +314,6 @@ impl Gates {
             info.name
         );
         self.input(i)
-    }
-
-    /// The knobs, which `step` reads.
-    #[must_use]
-    pub fn knobs(&self, step: Step) -> Knobs {
-        debug_assert!(
-            matches!(step, Step::Sroa | Step::Plan),
-            "step {} reads the knobs",
-            step.info().name
-        );
-        self.knobs
     }
 
     /// The key of every output a step makes: each gate input, and the

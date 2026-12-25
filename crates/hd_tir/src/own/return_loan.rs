@@ -137,21 +137,6 @@ pub(crate) fn lent_drop(
         && owned_guard(b, topo, i, source, starts)
 }
 
-/// Apply a proven root result convention before ownership insertion. The
-/// driver first checks the declaration fact, concrete layout and call ABI.
-/// Nested closures retain their independent result convention.
-pub fn prepare(b: &mut Body) {
-    if let Some(flags) = b.sub_flags.first_mut() {
-        *flags |= crate::ir::sub_flags::BORROWED_RESULT;
-    }
-    let topo = Topology::new(b);
-    for i in 0..b.len() {
-        if b.tags[i] == Tag::Return && topo.sub[i] == 0 {
-            b.data[i][1] = crate::ir::return_word::BORROWED;
-        }
-    }
-}
-
 /// Each flag local a parameter's ownership starts, as (place word,
 /// parameter): a `Store` of its `ParamOwned`. One pass over the body.
 fn param_flag_starts(b: &Body) -> Vec<(u32, u32)> {

@@ -1,11 +1,10 @@
-## Sinks a closed region of private stores to the original full copy: a port
-## of `hd_tir::own::full_copy::motion`. The destination's calculation
-## (growth included), all loans, branches and later commits keep their
-## places. No pointer is speculated across growth: only scalars already
-## evaluated and disjoint immutable bytes may enter the producer, whose
-## private scratch nothing outside sees. The source API requires full
-## initialization before another use, so the full copy supplies room for
-## every producer write.
+## Sinks a closed region of private stores to the original full copy. The
+## destination's calculation (growth included), all loans, branches and later
+## commits keep their places. No pointer is speculated across growth: only
+## scalars already evaluated and disjoint immutable bytes may enter the
+## producer, whose private scratch nothing outside sees. The source API
+## requires full initialization before another use, so the full copy supplies
+## room for every producer write.
 ##
 ## Cost: candidate intervals are disjoint, so all region walks together are
 ## bounded by the body, and the body is renumbered once.

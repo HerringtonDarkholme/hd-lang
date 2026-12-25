@@ -1,8 +1,7 @@
-## Closed constant-return trees become value trees, without speculation: a
-## port of `hd_opt::control::values`. As LLVM `SimplifyCFG`'s return
-## merging and `FoldTwoEntryPHINode`; unlike a speculative select, the
-## same `If` and `Match` arms and their effects still run. Each region is
-## committed only at the scope owning its common exit.
+## Closed constant-return trees become value trees, without speculation. As
+## LLVM `SimplifyCFG`'s return merging and `FoldTwoEntryPHINode`; unlike a
+## speculative select, the same `If` and `Match` arms and their effects still
+## run. Each region is committed only at the scope owning its common exit.
 use pkg.opt.control.contexts.{Contexts, compute, declaration}
 use pkg.mono.value.Value
 use pkg.tir.body.{Body, CHECKED, is_const, word}

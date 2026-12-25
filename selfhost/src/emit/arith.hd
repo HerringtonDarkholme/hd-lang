@@ -31,8 +31,7 @@ pub let OPERATOR: u32 = 0x3FFF_FFFF
 let BOOL_TY: u32 = 11
 let ALL: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
-## An operand type's arithmetic: its bits, sign and whether it is a float
-## (`hd_layout::num_width`).
+## An operand type's arithmetic: its bits, sign and whether it is a float.
 pub struct Num:
     pub bits: u32
     pub signed: bool

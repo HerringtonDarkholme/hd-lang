@@ -1,6 +1,6 @@
 //! One count statement shape, independent of the boundary that runs it.
 
-use super::{Body, NONE, Tag, Topology};
+use super::{Body, Tag};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u32)]
@@ -113,49 +113,4 @@ impl Info {
 #[must_use]
 pub fn boundary(b: &Body, i: usize) -> bool {
     Info::read(b, i).is_some_and(|c| c.at != At::Value)
-}
-
-/// Reads one action from the adjacent count bundle, without scanning a body.
-#[must_use]
-pub fn following(b: &Body, topo: &Topology, target: u32, tag: Tag) -> Option<Info> {
-    let block = *topo.blk.get(target as usize)?;
-    if block == NONE {
-        return None;
-    }
-    for &next in &b.record(b.data[block as usize][0])[topo.pos[target as usize] as usize + 1..] {
-        let i = next as usize;
-        let info = Info::read(b, i)?;
-        if b.data[i][0] != target {
-            return None;
-        }
-        if b.tags[i] == tag {
-            return Some(info);
-        }
-        if info.at != At::Operation {
-            return None;
-        }
-    }
-    None
-}
-
-/// Read one part of the adjacent operation bundle. Multiple parts may
-/// have the same action: an await can copy its row and keep its child.
-/// A value count or another target ends this bundle.
-#[must_use]
-pub fn operation(b: &Body, topo: &Topology, target: u32, tag: Tag, part: Part) -> Option<Info> {
-    let block = *topo.blk.get(target as usize)?;
-    if block == NONE {
-        return None;
-    }
-    for &next in &b.record(b.data[block as usize][0])[topo.pos[target as usize] as usize + 1..] {
-        let i = next as usize;
-        let info = Info::read(b, i)?;
-        if b.data[i][0] != target || info.at != At::Operation {
-            return None;
-        }
-        if b.tags[i] == tag && info.part == part {
-            return Some(info);
-        }
-    }
-    None
 }

@@ -14,6 +14,5 @@ pub mod prove;
 pub mod simd_reference;
 pub mod static_data;
 pub mod steps;
-pub mod tag_map;
 pub mod value_flow;
 pub mod whole;

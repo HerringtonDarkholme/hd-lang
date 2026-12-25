@@ -219,6 +219,25 @@ pub(super) struct ColdSignature {
 /// ([`Env::promoted_copy`]).
 type PromotedKey = (DefId, TyList, bool, u64, u64);
 
+/// Whether the ownership passes make their input an instance body first
+/// (`selfhost/src/program/job.hd` reads the number).
+#[derive(Clone, Copy)]
+pub(super) enum Marking {
+    /// No: a generic item's own body, or one no instance runs.
+    Template = 0,
+    Instance = 1,
+    /// If its types name no type parameter.
+    ClosedFact = 2,
+}
+
+/// What the ownership passes do to their input first: they mark it, and
+/// `lent`, they make its result borrowed (`pkg.own.return_loan`).
+#[derive(Clone, Copy)]
+pub(super) struct Settling {
+    pub(super) marking: Marking,
+    pub(super) lent: bool,
+}
+
 /// What [`Env::own_passes`] gives: the body after the passes, its
 /// summary and parameter fields when asked, and the parameters it relies
 /// on staying exclusive.
@@ -522,9 +541,6 @@ impl hd_opt::prove::Cx for Env<'_> {
     fn release_effect(&self, t: Ty) -> bool {
         hd_layout::counted(&self.run.pool, self, t)
     }
-    fn load_name(&self) -> hd_base::Symbol {
-        self.run.syms.intern("$load")
-    }
     fn tuple(&self, t: Ty) -> bool {
         let t = hd_mono::layout::strip_newtype(&self.run.pool, self, t);
         matches!(self.run.pool.get(t), TyData::Adt(AdtId::Product { .. }, _))
@@ -544,16 +560,6 @@ impl hd_opt::prove::Cx for Env<'_> {
             Callee::TraitMethod { .. } => None,
         }
     }
-    fn shared_ref(&self, t: Ty) -> bool {
-        matches!(
-            self.run.pool.get(t),
-            TyData::Ref {
-                mutable: false,
-                counted: false,
-                ..
-            }
-        )
-    }
     fn mutable_ref(&self, t: Ty) -> bool {
         matches!(
             self.run.pool.get(t),
@@ -569,9 +575,6 @@ impl hd_opt::prove::Cx for Env<'_> {
     }
     fn room_pointer(&self, b: &Body, word: u32) -> bool {
         OwnCx::room_pointer(self, b, word)
-    }
-    fn vector_lanes(&self, t: Ty) -> Option<u32> {
-        Some(self.lane_shape(t)?.lanes)
     }
     fn checked_arithmetic(&self, b: &Body) -> bool {
         !self.run.gates.reads(Step::Prove, Release)
@@ -930,54 +933,6 @@ impl OwnCx for Env<'_> {
             }
         }
         since > 0
-    }
-
-    fn shared_place(&self, b: &Body, word: u32) -> bool {
-        use hd_tir::ir::{Proj, Root};
-        let p = b.view(word);
-        let mut remaining = p.steps(b).filter(|s| matches!(s, Proj::Deref)).count();
-        if remaining == 0 {
-            return false;
-        }
-        let mut ty = match p.root {
-            Root::Local(l) => b.local_ty[l as usize],
-            Root::Value(v) => b.ty[v as usize],
-            Root::Global(_, ty) => ty,
-            _ => return false,
-        };
-        let mut variant = None;
-        for step in p.steps(b) {
-            match step {
-                Proj::Deref => {
-                    let TyData::Ref {
-                        inner,
-                        mutable,
-                        counted,
-                    } = self.run.pool.get(ty)
-                    else {
-                        return false;
-                    };
-                    if !mutable && !counted {
-                        return true;
-                    }
-                    remaining -= 1;
-                    if remaining == 0 {
-                        return false;
-                    }
-                    ty = inner;
-                    variant = None;
-                }
-                Proj::Variant(v) => variant = Some(v),
-                Proj::Field(field) => {
-                    let Some(next) = self.own_place_part(PlacePart { ty, variant, field }) else {
-                        return false;
-                    };
-                    ty = next;
-                    variant = None;
-                }
-            }
-        }
-        false
     }
 
     fn reference_target(&self, ty: Ty) -> Option<Ty> {
@@ -2329,12 +2284,13 @@ impl Env<'_> {
     /// Runs the ownership passes over `body`, which verify their output in
     /// checked and debug builds, and lower it; with `summarize`, also
     /// returns the body's summary and its parameter fields.
-    pub(super) fn own_passes(&self, mut body: Body, summarize: bool) -> StageResult<Passed> {
-        self.prepare_owning(&mut body);
-        let returns = summarize
-            .then(|| hd_tir::own::returned_param(&body))
-            .flatten();
-        let decided = self.own_in_stage(&mut body, summarize, returns)?;
+    pub(super) fn own_passes(
+        &self,
+        mut body: Body,
+        settling: Settling,
+        summarize: bool,
+    ) -> StageResult<Passed> {
+        let decided = self.own_in_stage(&mut body, settling, summarize)?;
         if !decided.uncopied.is_empty() {
             self.uncopied(&body, &decided.uncopied)?;
         }
@@ -2347,17 +2303,6 @@ impl Env<'_> {
             relies: decided.relies,
             fields: summarize.then_some(decided.fields),
         })
-    }
-
-    /// What the ownership passes' input needs of the driver first.
-    pub(super) fn prepare_owning(&self, body: &mut Body) {
-        // Each instruction names itself until the passes renumber the
-        // body, the inliner's copies their call: the line table's anchors
-        // stay the `check` entry's.
-        if body.anchors.is_empty() {
-            body.anchors = (0..hd_tir::ir::u32_of(body.len())).collect();
-        }
-        self.root_across_pure_calls(body);
     }
 
     /// The copy verifier's findings in `body` (#1295): the build fails on
@@ -2399,25 +2344,9 @@ impl Env<'_> {
         ))
     }
 
-    /// Roots `body`'s places again, across the calls that write nothing the
-    /// body can reach (`hd_tir::ir::root_places`): the checker roots them
-    /// across no call, so `self.items[self.pick()]` reads `self.items`
-    /// before `pick` and the list's read must copy it (#1153). Only a body
-    /// with such a call can fold more.
-    fn root_across_pure_calls(&self, body: &mut Body) {
-        let pure = |c: &Callee| !self.may_write(c);
-        let any = (0..body.len())
-            .any(|i| body.tags[i] == Tag::Call && body.callee(i).is_some_and(|c| pure(&c)));
-        if any {
-            Self::root(body, Some(&pure));
-        }
-    }
-
     /// Roots `body`'s places at their locals (`hd_tir::ir::root_places`).
-    fn root(body: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>) {
-        ROOTS.with(|r| {
-            hd_tir::ir::root_places(body, pure, &mut r.borrow_mut());
-        });
+    fn root(body: &mut Body) {
+        ROOTS.with(|r| hd_tir::ir::root_places(body, &mut r.borrow_mut()));
     }
 
     /// Generate a traversal and its handle family once per concrete target.
@@ -2515,14 +2444,18 @@ impl Env<'_> {
     /// A body collection generates (a supplied method's, a `dbg` body),
     /// after the ownership passes. Its places are rooted at their locals
     /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
-    pub(super) fn owned_generated(&self, mut body: Body) -> StageResult<Body> {
+    pub(super) fn owned_generated(&self, mut body: Body, marking: Marking) -> StageResult<Body> {
         // A generated body is built at its concrete type and gets no
         // `hd_mono::instantiate`, so a trait call it chose through a bound,
         // as a list literal's builder calls, is chosen at its closed
         // receiver here, as `fold_and_inline` chooses a plain body's.
         hd_tir::inline::rechoose(&mut body, &|t, s, a| Env::select_choice(self, t, s, a));
-        Self::root(&mut body, None);
-        let body = self.own_passes(body, false)?.body;
+        Self::root(&mut body);
+        let settling = Settling {
+            marking,
+            lent: false,
+        };
+        let body = self.own_passes(body, settling, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         Ok(body)
     }
@@ -2550,67 +2483,39 @@ impl hd_opt::whole::MutationEnv for Env<'_> {
     }
 }
 
-/// The inliner's view of the program (`hd_opt::inline`): the driver's
-/// tables and decoded bodies, and the backend's layout facts.
-/// The Wasm backend's lowering cost of each row (`hd_wasm::cost`), over
-/// this run's intrinsic keys and layouts: what the inliner prices a copy by.
 impl Env<'_> {
-    /// This backend's cost table for the program's layouts
-    /// ([`hd_wasm::cost::Lowered`]), handed to `f`. The layouts are the
-    /// run's, never a link's ([`hd_layout::cached_apart_for_run`]): a
-    /// body owned on a thread that emits a link's units would otherwise
-    /// put its answers in that link's cache, which the link's emission
-    /// then reads, and a closure's type lays out apart in each (#2641).
-    pub(super) fn with_lowered<R>(&self, f: impl FnOnce(&hd_wasm::cost::Lowered<'_>) -> R) -> R {
-        let key = |def| ProgramEnv::intrinsic(self, def);
-        let shape = |t: Ty| {
-            if self.is_open(t) {
-                return hd_wasm::cost::Shape::ONE;
-            }
-            hd_layout::cached_apart_for_run(self.run.layout_key, || {
-                hd_layout::layout(&self.run.pool, self, t).map_or(hd_wasm::cost::Shape::ONE, |l| {
-                    hd_wasm::cost::Shape {
-                        scalars: l.scalars as usize,
-                        in_memory: l.by_address(),
-                    }
-                })
-            })
-        };
-        let closure_image = |t: Ty| {
-            let pool = &self.run.pool;
-            if self.is_open(t) || !matches!(pool.get(t), TyData::Closure { .. }) {
-                return 0;
-            }
-            let repr = hd_mono::layout::strip_newtype(pool, self, t);
-            if matches!(pool.get(repr), TyData::Adt(..)) {
-                shape(repr).scalars.saturating_sub(1)
-            } else {
-                0
-            }
-        };
-        f(&hd_wasm::cost::Lowered {
-            intrinsic: &key,
-            shape: &shape,
-            closure_image: &closure_image,
+    /// How many Wasm values a value of `t` takes to move, and whether its
+    /// layout keeps it in memory: one value in a local for an open type and
+    /// for one without a layout. The layouts are the run's, never a link's
+    /// ([`hd_layout::cached_apart_for_run`]): a body owned on a thread that
+    /// emits a link's units would otherwise put its answers in that link's
+    /// cache, which the link's emission then reads, and a closure's type
+    /// lays out apart in each (#2641).
+    pub(super) fn moved_shape(&self, t: Ty) -> (usize, bool) {
+        if self.is_open(t) {
+            return (1, false);
+        }
+        hd_layout::cached_apart_for_run(self.run.layout_key, || {
+            hd_layout::layout(&self.run.pool, self, t)
+                .map_or((1, false), |l| (l.scalars as usize, l.by_address()))
         })
     }
-}
 
-impl hd_tir::inline::RowCost for Env<'_> {
-    fn row(&self, body: &Body, i: usize, labelled: bool) -> usize {
-        self.with_lowered(|l| hd_tir::inline::RowCost::row(l, body, i, labelled))
+    /// How many values the image of closure type `t` copies into its
+    /// environment, past the first.
+    pub(super) fn closure_image(&self, t: Ty) -> usize {
+        let pool = &self.run.pool;
+        if self.is_open(t) || !matches!(pool.get(t), TyData::Closure { .. }) {
+            return 0;
+        }
+        let repr = hd_mono::layout::strip_newtype(pool, self, t);
+        if matches!(pool.get(repr), TyData::Adt(..)) {
+            self.moved_shape(repr).0.saturating_sub(1)
+        } else {
+            0
+        }
     }
 
-    fn slot_access(&self, body: &Body, i: usize) -> usize {
-        self.with_lowered(|l| hd_tir::inline::RowCost::slot_access(l, body, i))
-    }
-
-    fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
-        self.with_lowered(|l| hd_tir::inline::RowCost::lowers_to_call(l, body, i))
-    }
-}
-
-impl Env<'_> {
     pub(super) fn logical_variants(&self, ty: Ty) -> Option<usize> {
         match self.run.pool.get(ty) {
             TyData::Adt(AdtId::Sum, args) => Some(self.run.pool.list_items(args).len()),
@@ -2652,7 +2557,7 @@ impl Env<'_> {
         let sub = (self.lifted_subs(def, at).into_iter()).find(|&k| generic.sub_is_generic(k))?;
         let choose = |t, s, a| Env::select_choice(self, t, s, a);
         // One build per lifted instance: the inliner asks once per callee
-        // key (`hd_opt::inline::Memo`), as collection builds an instance.
+        // key (`selfhost/src/inline/memo.hd`), as collection builds an instance.
         lock(&self.run.counters).instances_built += 1;
         let body = hd_mono::instantiate(
             &self.run.pool,
@@ -3644,11 +3549,14 @@ impl Env<'_> {
         slot: Option<usize>,
         by_value: bool,
     ) -> StageResult<Option<hd_mono::facts::Folded>> {
-        let Some(mut body) = self.fact_instance(def, args, slot, by_value)? else {
+        let Some(body) = self.fact_instance(def, args, slot, by_value)? else {
             return Ok(None);
         };
-        self.mark_instance(&mut body, args);
-        let body = self.own_passes(body, false)?.body;
+        let settling = Settling {
+            marking: self.marking(&body, args),
+            lent: false,
+        };
+        let body = self.own_passes(body, settling, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         Ok(Some(self.folded_lookup_body(body, None)))
     }
@@ -3769,13 +3677,10 @@ impl Env<'_> {
         if context.defaults.contains(&hd_mono::defaults::EXCLUSIVE) {
             body.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
         }
-        self.mark_instance(&mut body, args);
-        if self.return_loan_layout(def, args).is_some() {
-            hd_tir::own::return_loan::prepare(&mut body);
-        }
         // Keep the base summary/lend mask; re-own before replaying its existing
         // argument promotion, so counted promoted inputs still arrive lent.
-        let body = self.own_passes(body, false)?.body;
+        let settling = self.settling(&body, args);
+        let body = self.own_passes(body, settling, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         let body = if promoted != 0 {
             hd_tir::own::promote::promote(&body, promoted, |ty| match self.run.pool.get(ty) {
@@ -4132,7 +4037,7 @@ impl Env<'_> {
         if supplied.is_some() && !walk {
             // A generated body's places are rooted at their locals, as the
             // checker roots its own (`Env::owned_generated`).
-            Self::root(&mut body, None);
+            Self::root(&mut body);
         }
         let builds = || {
             let names = self.run.names();
@@ -4223,66 +4128,43 @@ impl Env<'_> {
         out
     }
 
-    /// Marks `body`, about to be owned as instance `(body.item, args)`, an
-    /// instance body (`hd_tir::ir::Body::instance`), which holds no
-    /// generic form (invariant 24, checked with the passes' output by
-    /// `pkg.tir.owned.verify`): a generic item's at its type arguments, a non-generic item's own
-    /// body with no copy. A generic item's own body keeps its template mark.
-    /// A facts body that names none of its owner's type parameters is
-    /// not one: a generic function's facts body builds its decorators'
-    /// values, and collection reaches it with no type arguments
-    /// (`facts_of(first)`) as its one instance, so it is marked and
-    /// verified like a non-generic body. A generic data type's structure
+    /// How `body`, about to be owned as instance `(body.item, args)`,
+    /// becomes an instance body (`hd_tir::ir::Body::instance`), which holds
+    /// no generic form (invariant 24, checked with the passes' output by
+    /// `pkg.tir.owned.verify`): a generic item's at its type arguments, a
+    /// non-generic item's own body with no copy. A generic item's own body
+    /// keeps its template mark. A facts body that names none of its owner's
+    /// type parameters is not one: a generic function's facts body builds
+    /// its decorators' values, and collection reaches it with no type
+    /// arguments (`facts_of(first)`) as its one instance, so it is marked
+    /// and verified like a non-generic body. A generic data type's structure
     /// member facts name its parameters and are reached at its arguments.
-    /// Cost: one pass over the body; the item's generics once.
-    pub(super) fn mark_instance(&self, body: &mut Body, args: TyList) {
+    /// Cost: the item's generics.
+    fn marking(&self, body: &Body, args: TyList) -> Marking {
         let owner = ProgramEnv::generics_owner(self, body.item);
-        let pool = &self.run.pool;
-        let closed_fact = || {
-            body.kind == hd_tir::BodyKind::Fact
-                && !body
-                    .ty
-                    .iter()
-                    .chain(&body.local_ty)
-                    .chain(body.consts.iter().map(|(t, _)| t))
-                    .any(|&t| pool.has_param(t))
-        };
-        if args == TyList::EMPTY
-            && !ProgramEnv::generic_rows(self, owner).is_empty()
-            && !closed_fact()
-        {
-            return;
+        if args != TyList::EMPTY || ProgramEnv::generic_rows(self, owner).is_empty() {
+            Marking::Instance
+        } else if body.kind == hd_tir::BodyKind::Fact {
+            Marking::ClosedFact
+        } else {
+            Marking::Template
         }
-        // A generic instance's types were closed as they were substituted;
-        // a non-generic body may still name an opaque result, and the
-        // inliner may have copied one in: each is opened here, once, so
-        // no pass after this one substitutes.
-        // A trait call chosen through an opaque result's bound is chosen
-        // again at its opened receiver, as an instance's calls are
-        // (`hd_mono::instantiate`).
-        if hd_mono::close_body(&self.run.pool, self, body) {
-            hd_tir::inline::rechoose(body, &|t, s, a| Env::select_choice(self, t, s, a));
+    }
+
+    /// What the ownership passes do first to instance `(item, args)`'s
+    /// inlined body `body`.
+    fn settling(&self, body: &Body, args: TyList) -> Settling {
+        Settling {
+            marking: self.marking(body, args),
+            lent: self.return_loan_layout(body.item, args).is_some(),
         }
-        // A body with generic local functions keeps its own part, each
-        // function being an instance of its own (`hd_tir::ir::lift`,
-        // #2180). A malformed body is left as it is, and the instance
-        // verifier rejects it.
-        if let Ok(Some(own)) = hd_tir::ir::item_template(body) {
-            *body = own;
-        }
-        body.instance = true;
     }
 
     /// Inlined body `body` of instance `(body.item, args)`, with hash
-    /// `hash` (`hd_opt::inline::inline_calls`), after the ownership
+    /// `hash` (`selfhost/src/inline/driver.hd`), after the ownership
     /// passes, and its hash, which changes with them; in release, its
     /// summary is recorded.
-    fn own_inlined(
-        &self,
-        mut body: Body,
-        hash: Hash128,
-        args: TyList,
-    ) -> StageResult<(Body, Hash128)> {
+    fn own_inlined(&self, body: Body, hash: Hash128, args: TyList) -> StageResult<(Body, Hash128)> {
         let _span = super::phase("collect: own passes");
         let node = (body.item, args);
         self.run.register(node);
@@ -4296,12 +4178,9 @@ impl Env<'_> {
             };
             owned.push(path);
         }
-        self.mark_instance(&mut body, args);
+        let settling = self.settling(&body, args);
         #[cfg(feature = "testing")]
         test_hooks::observe_call_effects(self, &body);
-        if self.return_loan_layout(body.item, args).is_some() {
-            hd_tir::own::return_loan::prepare(&mut body);
-        }
         // Release: a body with a `&T` or `&mut T` parameter is kept as it
         // is before the passes, for an exclusive copy (#1118).
         let n = hd_tir::own::params(&body).len();
@@ -4313,7 +4192,7 @@ impl Env<'_> {
             summary,
             relies,
             fields,
-        } = self.own_passes(body, self.run.summarizes())?;
+        } = self.own_passes(body, settling, self.run.summarizes())?;
         if let (Some(all), Some(fields)) = (&self.run.summaries, fields)
             && !lock(&all.cycle).contains_key(&node)
         {
@@ -4326,7 +4205,7 @@ impl Env<'_> {
             plain.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
             let Passed {
                 body: excl, relies, ..
-            } = self.own_passes(plain, false)?;
+            } = self.own_passes(plain, settling, false)?;
             if !self.task.rechecks() {
                 lock(&self.run.counters).uncached_owned += 1;
             }
@@ -4499,7 +4378,7 @@ impl Env<'_> {
                 }
                 let kept = bodies
                     .get(&m)
-                    .and_then(|(b, ..)| self.trial_kept(b.clone()))
+                    .and_then(|(b, ..)| self.trial_kept(b, self.settling(b, m.1)))
                     .unwrap_or(u64::MAX);
                 if a & kept != 0 {
                     assume.insert(m, a & !kept);

@@ -19,6 +19,7 @@ use hd_types::wire::{Tables, Told};
 use super::Env;
 use super::opt_answers::{flags, opt, read_callee};
 use super::opt_stage::{self, Made, Message};
+use super::own::{Marking, Settling};
 
 /// The body the stage's passes made, and what they tell of it.
 pub(super) struct Decided {
@@ -69,21 +70,20 @@ fn arg(k: u32) -> usize {
 impl Env<'_> {
     /// The ownership passes over `body`: the proofs, the conditional moves,
     /// the exits as statements, the vectors' legal forms and the tail calls
-    /// are part of them. `returns` is the
-    /// parameter every result is, for the summary.
+    /// are part of them.
     ///
     /// # Errors
     /// [`Env::clean`]'s, and a result that does not read.
     pub(super) fn own_in_stage(
         &self,
         body: &mut Body,
+        settling: Settling,
         summarize: bool,
-        returns: Option<u8>,
     ) -> StageResult<Decided> {
-        let job = self.own_job(opt_stage::OWN, body);
+        let job = self.own_job(opt_stage::OWN, body, settling);
         let (_, (decided, lowered)) = self.stage(body, job, |r, told| {
             Some((
-                self.read_decided(r, told, summarize, returns)?,
+                self.read_decided(r, told, summarize)?,
                 self.read_unlowered(r, told)?,
             ))
         })?;
@@ -96,10 +96,29 @@ impl Env<'_> {
     /// Holds `body`, in the form the store keeps, to the owned verifier:
     /// its first finding.
     pub(super) fn verify_elaborated(&self, body: &Body) -> StageResult<Option<String>> {
-        let job = self.own_job(opt_stage::VERIFY, body);
+        let settled = Settling {
+            marking: Marking::Template,
+            lent: false,
+        };
+        let job = self.own_job(opt_stage::VERIFY, body, settled);
         Ok(match self.staged(body, job, |_, _| Some(()))? {
             Made::Done(()) => None,
             Made::Refused(why) => Some(why),
+        })
+    }
+
+    /// What every row of `body` costs, as the inliner prices a copy's
+    /// (`selfhost/src/program/cost.hd`).
+    #[cfg(feature = "testing")]
+    pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
+        let settled = Settling {
+            marking: Marking::Template,
+            lent: false,
+        };
+        let job = self.own_job(opt_stage::PRICE, body, settled);
+        Ok(match self.staged(body, job, |r, _| Some(r.u64()))? {
+            Made::Done(price) => Some(price),
+            Made::Refused(_) => None,
         })
     }
 
@@ -140,10 +159,9 @@ impl Env<'_> {
     /// The kept bits of `body` by the ownership passes alone, whose output
     /// is dropped; `None` when they refuse it or it has no summary. A stage
     /// that fails here fails again, and is reported, when the body is owned.
-    pub(super) fn trial_kept(&self, mut body: Body) -> Option<u64> {
-        self.prepare_owning(&mut body);
-        let job = self.own_job(opt_stage::KEPT, &body);
-        let made = self.staged(&body, job, |r, told| self.read_decided(r, told, true, None));
+    pub(super) fn trial_kept(&self, body: &Body, settling: Settling) -> Option<u64> {
+        let job = self.own_job(opt_stage::KEPT, body, settling);
+        let made = self.staged(body, job, |r, told| self.read_decided(r, told, true));
         match made.ok()? {
             Made::Done(decided) => decided.summary.map(|s| s.kept),
             Made::Refused(_) => None,
@@ -154,6 +172,7 @@ impl Env<'_> {
         &self,
         kind: u8,
         body: &Body,
+        settling: Settling,
     ) -> impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String> + use<'_> {
         let summarizes = OwnCx::summarizes(self);
         let checked = Proof::checked_arithmetic(self, body);
@@ -165,6 +184,8 @@ impl Env<'_> {
             w.u8(u8::from(checked));
             w.u8(u8::from(entry));
             w.u8(u8::from(rechecks));
+            w.u8(settling.marking as u8);
+            w.u8(u8::from(settling.lent));
             self.tell_body(body, w)
         }
     }
@@ -174,7 +195,6 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         summarize: bool,
-        returns: Option<u8>,
     ) -> Option<Decided> {
         let relies = r.u64();
         let fields = (0..r.count())
@@ -184,7 +204,7 @@ impl Env<'_> {
                 (at, known.then(|| (0..r.count()).map(|_| r.u32()).collect()))
             })
             .collect();
-        let kept = (r.u8() != 0).then(|| (r.u64(), r.u64()));
+        let kept = (r.u8() != 0).then(|| (r.u64(), r.u64(), u8::try_from(r.u32()).ok()));
         let tables = self.read_told(r, told)?;
         let uncopied = (0..r.count())
             .map(|_| {
@@ -198,12 +218,14 @@ impl Env<'_> {
             })
             .collect::<Option<_>>()?;
         Some(Decided {
-            summary: kept.filter(|_| summarize).map(|(kept, borrows)| Summary {
-                kept,
-                borrows,
-                returns,
-                writes: true,
-            }),
+            summary: kept
+                .filter(|_| summarize)
+                .map(|(kept, borrows, returns)| Summary {
+                    kept,
+                    borrows,
+                    returns,
+                    writes: true,
+                }),
             relies,
             fields,
             uncopied,

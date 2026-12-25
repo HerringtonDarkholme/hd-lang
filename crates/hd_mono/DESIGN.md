@@ -423,7 +423,7 @@ pipeline runs the passes (§12.6).
    10x) guards how slow dev code may get.
 
 **Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
-lowers to (`hd_wasm::cost`) against LLVM's thresholds scaled to Wasm
+lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
 rounds; a wasmtime build's derived methods take `.Auto`, the hinted

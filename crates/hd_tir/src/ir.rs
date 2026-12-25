@@ -53,7 +53,7 @@ pub use root::{RootTables, root_places};
 pub(crate) use slots::slot_words;
 pub use slots::{Loc, Operand, Role, Word, operands, slots, use_counts};
 pub use stores::{FieldStores, LocalStores};
-pub use tag_map::{TagMap, TagTest};
+pub use tag_map::TagMap;
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
 pub(crate) use view::PlaceView;
@@ -458,12 +458,6 @@ pub mod loan_word {
     /// loans through the site's pointer, where a closure shares that
     /// pointer (`own::loans::share_counters`); 0 for none.
     pub const COUNTER_SHIFT: u32 = 8;
-
-    /// The own-loan counter local `word` names.
-    #[must_use]
-    pub fn counter(word: u32) -> Option<u32> {
-        (word >> COUNTER_SHIFT).checked_sub(1)
-    }
 }
 
 pub mod count;
@@ -651,7 +645,7 @@ impl IntrinsicOp {
     ];
 
     /// The bit of a `StrIndex` operation word that says a proof showed
-    /// the index below the string's length (`hd_opt::known_variant`): a
+    /// the index below the string's length (`selfhost/src/opt/known_variant`): a
     /// backend writes no bounds check. [`IntrinsicOp::from_u32`] reads the
     /// operation past it.
     pub const IN_RANGE: u32 = 1 << 31;
@@ -659,12 +653,6 @@ impl IntrinsicOp {
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
         Self::ALL.get((v & !Self::IN_RANGE) as usize).copied()
-    }
-
-    /// Whether operation word `v` is a string index a proof kept in range.
-    #[must_use]
-    pub fn in_range(v: u32) -> bool {
-        v & Self::IN_RANGE != 0 && Self::from_u32(v) == Some(Self::StrIndex)
     }
 }
 
@@ -854,14 +842,6 @@ pub enum Storage {
 }
 
 impl Storage {
-    /// The kind a [`box_word`] names, `None` for no cell.
-    #[must_use]
-    pub fn from_word(w: u32) -> Option<Self> {
-        [Self::Slot, Self::Cell, Self::Static]
-            .get((w & box_word::KIND) as usize)
-            .copied()
-    }
-
     /// Its name in the text form.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -1210,10 +1190,8 @@ pub mod local_flags {
     /// A captured local the checker shares only because its type may not
     /// copy: nothing assigns or changes it after the capture, so an
     /// instance whose type copies captures it by copy
-    /// ([`crate::own::copy_captures`]).
+    /// (`selfhost/src/own/copy_modes.hd`).
     pub const COPY_CAPTURE: u16 = 512;
-    /// Ownership found no cleanup or capture that reads this slot's state.
-    pub const UNREAD_SLOT: u16 = 1024;
 }
 
 /// Sub-body flags (u8).
@@ -1239,13 +1217,6 @@ pub mod sub_flags {
     /// its closure, and the environment it leaves owns none of them. A
     /// copy of it inlined at its call keeps no environment alive after it.
     pub const ONCE: u8 = 8;
-    /// The one `Closure` that makes this sub-body's function value never
-    /// lets it outlive the maker's frame (`pkg.own.frame`, rule 8): its
-    /// environment lives in a slot of that frame, with a zero count word
-    /// as a static object's, and holds its captures with no count of its
-    /// own. The ownership passes keep each captured local alive over every
-    /// use of the value, as a frame cell's (`CaptureMode::Frame`).
-    pub const FRAME_ENV: u8 = 16;
 }
 
 /// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
@@ -1598,33 +1569,6 @@ impl Body {
             Some(&[2, value, _]) => Providers::Context(Ref(value)),
             _ => Providers::None,
         }
-    }
-
-    /// Lowering provenance of a provider-free direct call. The call
-    /// still executes normally. If a transform rebuilds its argument
-    /// record without the provenance, later passes infer nothing.
-    #[must_use]
-    pub fn piece(&self, i: usize) -> crate::own::full_copy::Piece {
-        use crate::own::full_copy::Piece;
-        if self.tags.get(i) == Some(&Tag::Call)
-            && let Some(at) = self.call_footer(i)
-            && let [0, role, 0] = self.extra[at..at + 3]
-        {
-            return generated_piece(role);
-        }
-        Piece::Other
-    }
-
-    /// Whether a proof showed that call `i`'s arguments pass the check
-    /// its intrinsic callee makes of them (`bytes_at`'s index below the
-    /// length, `bytes_slice`'s range; `hd_opt::known_variant`), so a
-    /// backend writes no check: the last footer word of a call with no
-    /// providers is 1 ([`Body::clear_call_check`]). A record rebuilt
-    /// without it keeps the check, which costs time, never soundness.
-    #[must_use]
-    pub fn call_check_cleared(&self, i: usize) -> bool {
-        self.call_footer(i)
-            .is_some_and(|at| self.extra[at..at + 3] == [0, 0, 1])
     }
 
     /// The arguments `CallValue` `i` lends, bit `k` for argument `k`: a
@@ -3954,11 +3898,11 @@ mod tests {
         let i = call.as_inst().unwrap().0 as usize;
         let root = b.close_block(block, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("valid generated call");
-        assert_eq!(body.piece(i), Piece::Scalar);
+        let at = body.call_footer(i).expect("a footer");
+        assert_eq!(body.extra[at + 1], Piece::Scalar as u32);
         assert!(matches!(body.call_providers(i), Providers::None));
         assert_eq!(body.call_args(i), &[arg.0]);
         assert!(body.set_call_providers(i, Providers::Context(arg)));
-        assert_eq!(body.piece(i), Piece::Other);
         assert!(matches!(body.call_providers(i), Providers::Context(value) if value == arg));
     }
 

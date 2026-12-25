@@ -56,16 +56,23 @@ pub fn instantiate_asking(
         .Ok(.Some(own)) => *b = own
         _ => pass
     substitute_body(pool, b, fn(p: &mut Pool, t: u32): substitute_in(p, scope, args, t))
-    let mut closed: Map[u32, u32] = {}
-    for t in open_types(pool, b, true):
-        closed[t] = close(t)
-    if !closed.is_empty():
-        substitute_body(pool, b, fn(_p, t): closed.get(&t).copied().unwrap_or(t))
+    _ := close_asking(pool, b, close)
     if args != EMPTY_LIST:
         up := (scope.up, scope.count)
         let parent: (u32, usize)? = if scope.up == NONE: .None else: .Some(up)
         _ := bind_local_arguments(pool, scope.own, parent, args, b)
     _ := rechoose(b, fn(trait_, self_ty, targs): pick(trait_, self_ty, targs))
+
+## [`close_body`] where `close` reads tables into the same pool: it closes
+## each distinct open type once.
+pub fn close_asking(pool: *mut Pool, b: &mut Body, close: impl Fn(u32) -> u32) -> bool:
+    let mut closed: Map[u32, u32] = {}
+    for t in open_types(pool, b, true):
+        closed[t] = close(t)
+    if closed.is_empty():
+        return false
+    substitute_body(pool, b, fn(_p, t): closed.get(&t).copied().unwrap_or(t))
+    true
 
 ## The sorted sparse substitutions a local function value carries: pairs of
 ## an index constant and a type, so the type mapper sees every bound type

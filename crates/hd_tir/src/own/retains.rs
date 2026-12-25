@@ -2,7 +2,6 @@
 //! ownership stage states them (`selfhost/src/own/retains.hd`).
 
 use crate::ir::{Body, NONE, Root, Tag, Topology, u32_of};
-use hd_types::Ty;
 
 /// Whether coercion `i` took its source's count: the next statement ends the
 /// source's loan where a stated retain would stand.
@@ -47,13 +46,4 @@ fn member_list<'a>(b: &'a Body, topo: &Topology, i: usize) -> Option<&'a [u32]> 
 fn whole_value(b: &Body, x: u32, v: u32) -> bool {
     let p = b.view(b.data[x as usize][0]);
     p.whole() && p.root == Root::Value(v)
-}
-
-/// The `ProviderAsRef` coercion that makes `ProviderGet` `i` a `&dyn`, a
-/// local reference: the checker emits it right after the lookup
-/// (`hd_check`'s `provider_get`), and a few statements at most come between.
-/// `plain` says whether a type is a local reference.
-pub fn provider_view(b: &Body, i: usize, plain: impl Fn(Ty) -> bool) -> Option<usize> {
-    (i + 1..b.len().min(i + 5))
-        .find(|&c| b.provider_ref(c) && b.data[c][0] == u32_of(i) && plain(b.ty[c]))
 }

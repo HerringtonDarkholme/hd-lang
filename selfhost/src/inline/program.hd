@@ -1,8 +1,7 @@
-## What the inliner reads of the program beyond a body: a port of
-## `hd_opt::inline::OptEnv`. The first trait is the driver's tables, its
-## checked bodies and the backend's layout facts, each a pure query. The
-## second is the passes other modules own, which the inliner runs on its
-## copies.
+## What the inliner reads of the program beyond a body. The first trait is the
+## driver's tables, its checked bodies and the backend's layout facts, each a
+## pure query. The second is the passes other modules own, which the inliner
+## runs on its copies.
 use pkg.hash.xxh3.Hash128
 use pkg.opt.static_data.env.Constant
 use pkg.own.writes.Writes

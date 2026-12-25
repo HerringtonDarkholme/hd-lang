@@ -850,13 +850,6 @@ impl Counted {
     pub fn counts(&self) -> bool {
         *self != Counted::None
     }
-
-    /// Whether the value holds a `Drop` value by value, so it is unique:
-    /// its release runs the hook, and no retain makes a second owner.
-    #[must_use]
-    pub fn unique(&self) -> bool {
-        matches!(self, Counted::Shims(s) if s.hooked)
-    }
 }
 
 /// How a value of `t` counts, its shims queued for the drain when it has
@@ -983,15 +976,6 @@ fn addresses(
         }
     }
     Ok(true)
-}
-
-impl Elem {
-    /// Whether an element copied out of a shared buffer needs more than
-    /// its bytes: counts.
-    #[must_use]
-    pub fn counts(&self) -> bool {
-        self.counted.counts()
-    }
 }
 
 /// The host's provider of key `k` for an entry's root: its vtable, and

@@ -12,18 +12,12 @@ use hd_base::SliceSort as _;
 /// The block tree in preorder, with each loop's own instructions: a
 /// non-block's parent is `Topology::blk`, a block's `Topology::owner`.
 pub struct Nest {
-    /// Each instruction's parent, `NONE` for a root.
-    parent: Vec<u32>,
     /// Each instruction's preorder number, or `NONE` under no root.
     entry: Vec<u32>,
     /// The last preorder number in each instruction's subtree.
     exit: Vec<u32>,
     /// The instructions in preorder.
     order: Vec<u32>,
-    /// Each instruction's children, `kids[at[i]..at[i + 1]]`: a block's
-    /// in the order of its statements, a non-block's in index order.
-    at: Vec<u32>,
-    kids: Vec<u32>,
     /// Each loop's own instructions, those whose innermost loop it is,
     /// in index order: `own[own_at[l]..own_at[l + 1]]`.
     own_at: Vec<u32>,
@@ -41,6 +35,8 @@ impl Nest {
                 _ => topo.blk[i],
             })
             .collect();
+        // Each instruction's children: a block's in the order of its
+        // statements, a non-block's in index order.
         let (at, mut kids) = buckets(n, |i| parent[i]);
         for x in 0..n {
             let mine = &mut kids[at[x] as usize..at[x + 1] as usize];
@@ -75,21 +71,12 @@ impl Nest {
             .collect();
         let (own_at, own) = buckets(n, |i| topo.loop_of[i]);
         Self {
-            parent,
             entry,
             exit,
             order,
-            at,
-            kids,
             own_at,
             own,
         }
-    }
-
-    /// The children of instruction `i`: the blocks a non-block runs, the
-    /// instructions a block lists, in statement order.
-    fn children(&self, i: u32) -> &[u32] {
-        &self.kids[self.at[i as usize] as usize..self.at[i as usize + 1] as usize]
     }
 
     /// Instruction `i`'s preorder number, `NONE` under no root.
@@ -109,68 +96,6 @@ impl Nest {
     #[must_use]
     pub fn preorder(&self) -> &[u32] {
         &self.order
-    }
-
-    /// Each instruction's parent: a non-block's block, a block's
-    /// instruction that runs it, `NONE` for a root.
-    #[must_use]
-    pub fn parents(&self) -> &[u32] {
-        &self.parent
-    }
-
-    /// Each instruction's preorder number ([`Nest::entry`]).
-    #[must_use]
-    pub fn entries(&self) -> &[u32] {
-        &self.entry
-    }
-
-    /// Each instruction's last subtree number ([`Nest::exit`]).
-    #[must_use]
-    pub fn exits(&self) -> &[u32] {
-        &self.exit
-    }
-
-    /// Whether instruction `j` is in `i`'s subtree, `i` included.
-    #[must_use]
-    pub fn holds(&self, i: u32, j: u32) -> bool {
-        let (e, p) = (self.entry[i as usize], self.entry[j as usize]);
-        e != NONE && p != NONE && e <= p && p <= self.exit[i as usize]
-    }
-
-    /// The child of block `blk` whose subtree holds `j`, when `j` is
-    /// strictly below `blk`: an interval test, then a binary search of
-    /// the children, which are in preorder. O(log children).
-    #[must_use]
-    pub fn child_above(&self, blk: u32, j: u32) -> Option<u32> {
-        let (e, p) = (self.entry[blk as usize], self.entry[j as usize]);
-        if e == NONE || p == NONE || p <= e || p > self.exit[blk as usize] {
-            return None;
-        }
-        let kids = self.children(blk);
-        // The first child is numbered `e + 1`, at most `p`.
-        Some(kids[kids.partition_point(|&k| self.entry[k as usize] <= p) - 1])
-    }
-
-    /// Whether `d` runs before `j` on every path of their sub-body that
-    /// reaches `j`: `d` is a statement of a block around `j`, before the
-    /// statement that holds `j`. O(log children).
-    #[must_use]
-    pub fn dominates(&self, topo: &Topology, d: u32, j: u32) -> bool {
-        let blk = topo.blk[d as usize];
-        blk != NONE
-            && self
-                .child_above(blk, j)
-                .is_some_and(|k| topo.pos[k as usize] > topo.pos[d as usize])
-    }
-
-    /// Whether `i` is in loop `l`'s body, nested blocks included, closure
-    /// bodies not: strictly below a block the loop runs. O(its blocks).
-    #[must_use]
-    pub fn in_loop(&self, i: u32, l: u32) -> bool {
-        let p = self.entry[i as usize];
-        self.children(l)
-            .iter()
-            .any(|&blk| self.entry[blk as usize] < p && p <= self.exit[blk as usize])
     }
 
     /// The instructions whose innermost loop is `l`, in index order.
@@ -232,12 +157,10 @@ mod tests {
     use hd_base::{DefId, NodeIdx};
     use hd_types::Ty;
 
-    /// `s0; loop { s1; if s1 { break }; s2 }; s3`: dominance runs down a
-    /// block's later statements and into the blocks they run, never up
-    /// or across; the loop holds its body's instructions, not those
-    /// around it.
+    /// `s0; loop { s1; if s1 { break }; s2 }; s3`: the loop holds its
+    /// body's instructions, not those around it.
     #[test]
-    fn dominance_and_loops_follow_the_block_tree() {
+    fn a_loop_owns_its_body() {
         let n = NodeIdx::from_raw(1);
         let us = Ty::prim(hd_types::Prim::Usize);
         let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
@@ -253,7 +176,7 @@ mod tests {
         let eb = b.open_block();
         let els = b.close_block(eb, None, Ty::VOID, n);
         let arms = b.refs_record(&[then, els]);
-        let test = b.emit(Tag::If, s1.0, arms, Ty::VOID, n);
+        b.emit(Tag::If, s1.0, arms, Ty::VOID, n);
         let s2 = b.prim(PrimOp::Add as u32, &[s0, one], us, n);
         let body = b.close_block(body, None, Ty::VOID, n);
         let l = b.close_loop(lp, body, Ty::VOID, n);
@@ -262,17 +185,8 @@ mod tests {
         let b = b.finish(root, &[]).expect("verifies");
         let topo = Topology::new(&b);
         let nest = Nest::new(&b, &topo);
-        let [s0, s1, s2, s3, l, test, body, root] =
-            [s0, s1, s2, s3, l, test, body, root].map(|r| r.0);
-        assert!(nest.dominates(&topo, s0, s1) && nest.dominates(&topo, s0, s3));
-        assert!(nest.dominates(&topo, s1, s2) && nest.dominates(&topo, test, s2));
-        assert!(!nest.dominates(&topo, s1, s0) && !nest.dominates(&topo, s2, s3));
-        assert!(!nest.dominates(&topo, s1, s1) && !nest.dominates(&topo, root, s0));
-        assert!(nest.in_loop(s1, l) && nest.in_loop(s2, l) && !nest.in_loop(s3, l));
-        assert!(!nest.in_loop(s0, l) && !nest.in_loop(l, l));
-        assert_eq!(nest.child_above(root, s1), Some(l));
-        assert_eq!(nest.child_above(body, s0), None);
-        assert_eq!(nest.child_above(body, body), None);
-        assert!(nest.own(l).contains(&s1) && !nest.own(l).contains(&s0));
+        let [s0, s1, s2, s3, l] = [s0, s1, s2, s3, l].map(|r| r.0);
+        assert!(nest.own(l).contains(&s1) && nest.own(l).contains(&s2));
+        assert!(!nest.own(l).contains(&s0) && !nest.own(l).contains(&s3));
     }
 }

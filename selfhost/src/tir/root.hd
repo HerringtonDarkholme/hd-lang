@@ -15,16 +15,21 @@
 ## its last use. Those spans nest as the source's expressions do, so the
 ## total is the body times `grammar.limit.nesting` at most.
 ##
-## The driver's second rooting, across calls that write nothing, is not
-## ported: it runs before the ownership passes, which know those calls.
+## The checker roots a body across no call, so `self.items[self.pick()]`
+## reads `self.items` before `pick`, and the list's read must copy it.
+## [`root_across`] roots it again, once a caller knows which calls write
+## nothing the body can reach.
+use std.ops.Fn
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
+    Callee,
     L_CAPTURED,
     L_CAPTURED_ASSIGNED,
     READ_COPY,
     READ_MOVE,
+    REF_MUT,
     ROOT_LOCAL,
     ROOT_PTR,
     word,
@@ -52,7 +57,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
-use pkg.types.pool.{I32, VOID}
+use pkg.types.pool.{EMPTY_LIST, I32, VOID}
 
 # Whether statement `i` leaves every place as it was and calls nothing.
 fn inert(b: &Body, i: usize) -> bool:
@@ -124,6 +129,30 @@ fn unreached(b: &Body, l: u32, v: usize, last: usize, mark: &List[u32]) -> bool:
 ## Folds every base read of a local's place into the places rooted at its
 ## value, and deletes the reads it folds. An error is a compiler bug.
 pub fn root_places(b: &mut Body) -> Result[void, string]:
+    fold_reads(b, &[])
+
+## [`root_places`] of a rooted body, for the reads that a call of a callee
+## that is `pure`, one that writes nothing the body can reach, and the shared
+## references it takes kept from folding. Only a body with such a call can
+## fold more. `pure` is asked once per call.
+pub fn root_across(b: &mut Body, pure: impl Fn(&Callee) -> bool) -> Result[void, string]:
+    let any = false
+    let mut quiet: List[bool] = List::filled(b.len(), false)
+    for s in 0..b.len():
+        if b.tags[s] == REF:
+            quiet[s] = b.b[s] & REF_MUT == 0
+        else if b.tags[s] == CALL:
+            match b.callee(s):
+                .Some(c) if pure(&c) =>
+                    quiet[s] = true
+                    any = true
+                _ => pass
+    if any: fold_reads(b, &quiet) else: .Ok(())
+
+# The folds of both rootings. `quiet` marks the statements that leave every
+# place as it was beside the inert ones, and then only a read one of them
+# stands after folds; it is empty for the first rooting.
+fn fold_reads(b: &mut Body, quiet: &List[bool]) -> Result[void, string]:
     n := b.len()
     topo := topology(b)
     all := uses(b)
@@ -170,14 +199,19 @@ pub fn root_places(b: &mut Body) -> Result[void, string]:
             mark[u] = word(v)
         if !ok:
             continue
-        quiet := !valued && still(b, &topo, v, usize(last), deref, &gone, &mark)
+        let held: bool? = if valued:
+            .None
+        else:
+            still(b, &topo, v, usize(last), deref, &gone, &mark, quiet)
+        if !quiet.is_empty() && held != .Some(true):
+            continue
         # Each use's place is `P` followed by the use's own steps. Where a
         # statement between may write, only a `Store`'s or a `Ref`'s: they
         # use the place as it is when they run.
         let kept = false
         for k in lo..hi:
             u := usize(all.inst[k])
-            if !quiet && b.tags[u] == READ:
+            if held.is_none() && b.tags[u] == READ:
                 kept = true
                 continue
             q := view(b, b.a[u])
@@ -195,8 +229,8 @@ pub fn root_places(b: &mut Body) -> Result[void, string]:
         _ := folded.apply(b, &topo)?
     .Ok(())
 
-# Whether no statement between read `v` and position `last` of its block
-# may change the place it reads.
+# When no statement between read `v` and position `last` of its block may
+# change the place it reads, whether one that `quiet` marks stands there.
 fn still(
     b: &Body,
     topo: &Topology,
@@ -205,18 +239,23 @@ fn still(
     deref: bool,
     gone: &List[bool],
     mark: &List[u32],
-) -> bool:
+    quiet: &List[bool],
+) -> bool?:
     members := usize(b.a[usize(topo.blk[v])]) + 1
     calm := match view(b, b.a[v]).local():
         .Some(l) => !deref && unreached(b, l, v, usize(b.extra[members + last]), mark)
         .None => false
     if calm:
-        return true
+        return .Some(false)
+    let crossed = false
     for k in usize(topo.pos[v]) + 1..last:
         s := usize(b.extra[members + k])
-        if !gone[s] && mark[s] != word(v) && !inert(b, s):
-            return false
-    true
+        if gone[s] || mark[s] == word(v) || inert(b, s):
+            continue
+        if s >= quiet.len() || !quiet[s]:
+            return .None
+        crossed = true
+    .Some(crossed)
 
 tests:
     it("folds a chain of reads into one place"):
@@ -244,6 +283,34 @@ tests:
         let mut b = t.finish(root, &[], &[]).unwrap()
         root_places(&mut b).unwrap()
         assert_equal(b.len(), 4)
+
+    it("folds a read across a call only where the call writes nothing"):
+        # `self.items[self.pick()]`: `pick` stands between the list's read
+        # and the element's.
+        made := fn() -> Body:
+            let mut t = builder(1, 0)
+            block := t.open_block()
+            l := t.local(u32(I32), 0, 0, 0)
+            r := t.get(l, READ_COPY, u32(I32), 0)
+            _ := t.call(&.Item(7, EMPTY_LIST), &[], &.None, u32(I32), 0)
+            x := t.field(r, 1, READ_COPY, u32(I32), 0)
+            root := t.close_block(block, x, u32(I32), 0)
+            t.finish(root, &[], &[]).unwrap()
+        for pure in [false, true]:
+            let mut b = made()
+            b.local_flags[0] |= L_CAPTURED
+            before := b.len()
+            root_places(&mut b).unwrap()
+            assert_equal(b.len(), before)
+            asked := box(0usize)
+            root_across(&mut b, fn(_c: &Callee) -> bool:
+                let mut n = asked
+                *n += 1
+                pure
+            )
+                .unwrap()
+            assert_equal(*asked, 1)
+            assert_equal(b.len(), if pure: before - 1 else: before)
 
     it("keeps the read of a pointer whose memory is read"):
         let mut t = builder(1, 0)

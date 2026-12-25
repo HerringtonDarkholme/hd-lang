@@ -1,6 +1,5 @@
-## Constant-only lexical continuations: a port of
-## `hd_opt::control::contexts`. No value analysis lives here: the constant
-## lattice comes from the caller; this proves that crossing the suffix
+## Constant-only lexical continuations. No value analysis lives here: the
+## constant lattice comes from the caller; this proves that crossing the suffix
 ## after an instruction skips no effect.
 use pkg.mono.value.Value
 use pkg.tir.body.{Body, CONST_BIT, is_const, word}

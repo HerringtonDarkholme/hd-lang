@@ -44,7 +44,7 @@
 //! checked bodies and summaries. The inliner's memo answers a copy, a
 //! cycle or a flag once per run, for whichever body asks first, so each
 //! answer keeps what making it read and every body that takes it reads
-//! that too (`hd_opt::inline::Memo`), as a link unit takes in a shared
+//! that too (`selfhost/src/inline/memo.hd`), as a link unit takes in a shared
 //! fact's reads. A memo answer is a function of what it read, as the
 //! concurrent walks of a cold build already need, so a hit, which leaves
 //! the memo without its copies, changes no later body's inlining.
@@ -957,7 +957,7 @@ impl Run<'_> {
     /// Node `n`'s inlined body and hash in a release build: the stored
     /// one under `key` while everything its inlining read is unchanged
     /// (the checked bodies and summaries it and the memo's copies it took
-    /// read, `hd_opt::inline::Memo`), else `inline`'s, stored with those
+    /// read, `selfhost/src/inline/memo.hd`), else `inline`'s, stored with those
     /// reads. A hit runs no inliner, so the memo holds none of `n`'s
     /// copies: a later caller makes its own, as a concurrent walk's would.
     pub(super) fn inline_recorded(

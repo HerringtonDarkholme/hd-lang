@@ -1,8 +1,8 @@
-## Constant propagation through local records on a flag method's private
-## copy: a port of `hd_opt::inline::flag_fields`. Like rustc MIR's
-## `dataflow_const_prop`, it bounds the number of tracked places. The
-## structured forward walk handles jumps and joins, and runs no callee.
-## Only `folds.local_only` can authorize dropping the original evaluation.
+## Constant propagation through local records on a flag method's private copy.
+## Like rustc MIR's `dataflow_const_prop`, it bounds the number of tracked
+## places. The structured forward walk handles jumps and joins, and runs no
+## callee. Only `folds.local_only` can authorize dropping the original
+## evaluation.
 use std.cmp.max
 use std.collections.Set
 use pkg.mono.keys.Canons

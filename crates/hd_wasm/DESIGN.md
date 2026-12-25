@@ -329,7 +329,7 @@ explicit references; no enum value is boxed implicitly (`data.enum.recursive`,
   enum's payload whose zeros would read as another variant writes its
   niche cell back to a value of the variant it left: the static empty
   buffer's address for a counted cell, which no count changes, else the
-  last value of the valid range (`hd_layout::PlacePart::empty_pattern`).
+  last value of the valid range (`selfhost/src/emit/value.hd`).
 - **Type-only.** Every rule reads the type's definition and the
   definitions its fields name, never a use, so a laid-out instance is
   valid in every program that reaches it.
@@ -2736,7 +2736,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   once, at the `Ref`, where the callee would read through the reference at each use, so a
   place behind a reference needs the copy, and the caller from the `Ref`
   to the call, to write nothing the body does not own
-  (`hd_tir::own::writes_in`, an intrinsic's declaration for a call: the
+  (`selfhost/src/own/writes.hd`, an intrinsic's declaration for a call: the
   inliner may run before the callees' summaries). A temporary such a
   copy binds (`Text(*self).size()`) forwards the borrow of the place it
   was read from to the copy's `self` (`hd_tir::own::borrow`'s forwarding

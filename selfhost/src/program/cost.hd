@@ -1,8 +1,7 @@
 ## What a TIR row costs once the Wasm backend lowers it, in Wasm
-## instructions: a port of `hd_wasm::cost`, the prices the inliner counts a
-## copy by ([`RowCost`]), as LLVM's `InlineCost` asks
-## `TargetTransformInfo::getInstructionCost` and charges a free instruction
-## nothing.
+## instructions: the prices the inliner counts a copy by ([`RowCost`]), as
+## LLVM's `InlineCost` asks `TargetTransformInfo::getInstructionCost` and
+## charges a free instruction nothing.
 ##
 ## An entry is what the emitter writes for the row itself, past the value
 ## plumbing the local optimizer removes: an operand another row computed is
@@ -108,9 +107,10 @@ let FREE: u32 = 0
 # host import whose codecs the import's own function holds.
 let CALLS: u32 = 1000
 
-# Each intrinsic key the emitter lowers, sorted, with the instructions it
-# writes in place, or [`CALLS`].
-let LOWERINGS: List[(string, u32)] = [
+## Each intrinsic key the emitter lowers, sorted, with the instructions it
+## writes in place, or `CALLS`: every key a declaration may name
+## (`tests/prices.hd`).
+pub let LOWERINGS: List[(string, u32)] = [
     ("block_on", 12),
     ("box", CALLS),
     ("build_id", 1),
@@ -292,9 +292,9 @@ let TAG_READ: usize = 15
 let PROVED: u32 = 0x8000_0000
 let EXACT: u32 = 0x4000_0000
 
-# The lowering of intrinsic `key`; `.None` for one the emitter does not
-# lower.
-fn lowering(key: &string) -> u32?:
+## The lowering of intrinsic `key`; `.None` for one the emitter does not
+## lower.
+pub fn lowering(key: &string) -> u32?:
     let from: usize = 0
     let to = LOWERINGS.len()
     while from < to:

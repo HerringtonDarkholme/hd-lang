@@ -46,6 +46,8 @@ const INSTANCE: u8 = 0;
 pub(super) const OWN: u8 = 1;
 pub(super) const KEPT: u8 = 2;
 pub(super) const VERIFY: u8 = 3;
+#[cfg(feature = "testing")]
+pub(super) const PRICE: u8 = 4;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.

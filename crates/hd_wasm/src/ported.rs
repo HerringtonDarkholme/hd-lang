@@ -1047,11 +1047,6 @@ impl<'a> Link<'a> {
         &self.reads_of[k]
     }
 
-    /// The function name of each instance it asks for, in order.
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.insts.iter().map(|i| i.name.as_str())
-    }
-
     /// How many instances it asks for.
     #[must_use]
     pub fn len(&self) -> usize {

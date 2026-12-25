@@ -95,7 +95,7 @@ lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 ```ir
 check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
            substitute types, rechoose impls (instance_body)
-           builtin clone of a Copy type → read  hd_opt::clone_copy
+           builtin clone of a Copy type → read  opt/clone_copy.hd
            inline                               hd_opt::inline
            ── the optimizer stage (selfhost/src/program/job.hd) ──
            ownership passes                     pkg.own.run

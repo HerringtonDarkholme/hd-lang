@@ -1,6 +1,6 @@
-## The variants a tested place may hold (`hd_opt::known_variant::Set`): a
-## mask of the first 64, or the complement of one. A variant past 64 is in
-## no mask, which loses folds, never soundness.
+## The variants a tested place may hold: a mask of the first 64, or the
+## complement of one. A variant past 64 is in no mask, which loses folds, never
+## soundness.
 use std.testing.assert_equal
 use pkg.tir.body.Body
 use pkg.types.intern.NONE

@@ -279,13 +279,10 @@ impl Env<'_> {
             open || self.counted_referent(ty),
             self.fact_handle_type(ty),
         ]));
-        let (scalars, in_memory, closure_image) = self.with_lowered(|l| {
-            let shape = (l.shape)(ty);
-            (shape.scalars, shape.in_memory, (l.closure_image)(ty))
-        });
+        let (scalars, in_memory) = self.moved_shape(ty);
         w.u32(u32::try_from(scalars).ok()?);
         w.u8(u8::from(in_memory));
-        w.u32(u32::try_from(closure_image).ok()?);
+        w.u32(u32::try_from(self.closure_image(ty)).ok()?);
         let referents = [Self::lent_referent, Self::rooted_referent]
             .map(|of| if open { None } else { of(self, ty) });
         if let Some(referents) = opt(

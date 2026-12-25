@@ -2,7 +2,7 @@
 # @build: dev | checked | release | release checked
 # A generic call's open result gets one call-loan row. At a `Copy` type,
 # the builtin `clone` it reaches becomes a read of its receiver
-# (`hd_opt::clone_copy`), and the call's rows go with it (invariant 16).
+# (`selfhost/src/opt/clone_copy.hd`), and the call's rows go with it (invariant 16).
 fn dup[T < Clone](value: &T) -> T:
     value.clone()
 

@@ -602,7 +602,7 @@ rewrite read modes in this order (`pkg.own.run`):
 6. `own/moves.hd`: a `copy` whose place no path reads again becomes
    `move`.
 
-Before the passes, `hd_opt::clone_copy` turns the builtin `clone` of a
+Before the passes, `selfhost/src/opt/clone_copy.hd` turns the builtin `clone` of a
 `Copy` type into a read of its place.
 
 The checker reports a read after a move of a non-`Copy` place as a
@@ -877,7 +877,7 @@ One selection rule covers std, `std.rt` included (no
 runtime exception, and no inline hints in `lib/std/rt/`), and user callees:
 a non-recursive callee whose copy fits its site's threshold, as LLVM's
 `InlineCost` decides. The price is the Wasm the backend emits for the
-copy's rows (`hd_wasm::cost`, LLVM's `getInstructionCost`), with
+copy's rows (`selfhost/src/program/cost.hd`, LLVM's `getInstructionCost`), with
 LLVM's call penalty on each call the copy keeps; a cold arm costs its
 call alone. The thresholds are LLVM's 225, 325 for a hinted or derived
 callee, 525 at a locally hot site (two loops deep, by the static

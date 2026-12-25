@@ -321,10 +321,9 @@ fn loan_range(topo: &Topology, site: u32, first: u32, last: u32, n: u32) -> (u32
 #[cfg(test)]
 pub(crate) mod tests {
     use super::settle_captures;
-    use crate::inline::inline_local_closures;
     use crate::ir::{
-        Body, BodyKind, CaptureMode, NONE, Place, Ref, Tag, TirBuilder, loan_word, local_flags,
-        ref_word, u32_of, verify_structure,
+        Body, BodyKind, CaptureMode, NONE, Place, Tag, TirBuilder, loan_word, local_flags,
+        ref_word, verify_structure,
     };
     use crate::measurements;
     use hd_base::{DefId, LocalId, NodeIdx, Symbol};
@@ -335,15 +334,13 @@ pub(crate) mod tests {
     const FN: Ty = Ty(1_000_000);
 
     /// The parts of [`body`]: what precedes the literal's call, and
-    /// whether the loan taken there closes after the call (else before).
+    /// whether a loan is taken and closed there.
     #[derive(Clone, Copy, PartialEq)]
     pub(crate) enum Before {
         Nothing,
         /// A `&x` a local keeps: a `Ref` no copy removes.
         Reference,
-        /// A `&mut x` with its run-time loan, closed after the call.
-        LoanOverCall,
-        /// The same loan, closed before the call.
+        /// A `&mut x` with its run-time loan, closed before the call.
         LoanBeforeCall,
     }
 
@@ -367,7 +364,6 @@ pub(crate) mod tests {
             xs.push(x);
             let one = b.const_value(Ty::I32, 1);
             b.set(x, one, N);
-            let mut close = None;
             if before != Before::Nothing {
                 let place = b.place(&Place::local(x));
                 let mutable = u32::from(before != Before::Reference);
@@ -376,11 +372,7 @@ pub(crate) mod tests {
                 b.set(holder, r, N);
                 if before != Before::Reference {
                     let begin = b.emit(Tag::LoanBegin, r.0, loan_word::EXCL, Ty::VOID, N);
-                    close = Some(begin);
-                }
-                if before == Before::LoanBeforeCall {
-                    b.emit(Tag::LoanClose, begin_of(close), NONE, Ty::VOID, N);
-                    close = None;
+                    b.emit(Tag::LoanClose, begin.0, NONE, Ty::VOID, N);
                 }
             }
             let sub = b.open_sub(&[]);
@@ -398,9 +390,6 @@ pub(crate) mod tests {
             let value = b.close_sub(sub, root, FN, N);
             let args = b.call_args_record(&[], crate::ir::Providers::None);
             b.emit(Tag::CallValue, value.0, args, ty, N);
-            if let Some(begin) = close {
-                b.emit(Tag::LoanClose, begin.0, NONE, Ty::VOID, N);
-            }
         }
         let root = b.close_block(block, None, Ty::VOID, N);
         let body = b.finish(root, &vec![mode; width]).expect("TIR");
@@ -408,78 +397,24 @@ pub(crate) mod tests {
         (body, xs)
     }
 
-    fn begin_of(r: Option<Ref>) -> u32 {
-        r.expect("a loan").0
-    }
-
-    fn inline(body: &mut Body) {
-        assert_eq!(
-            inline_local_closures(body, 16, &crate::inline::EachRow, &|_, _, _| true),
-            Ok(true)
-        );
-        assert!(!body.tags.contains(&Tag::Closure));
-        let errors = verify_structure(body);
-        assert!(errors.is_empty(), "{errors:?}");
-    }
-
-    #[test]
-    fn a_shared_capture_inlined_away_keeps_no_cell_or_flags() {
-        let (mut body, xs) = body(1, CaptureMode::Shared, Before::Nothing);
-        inline(&mut body);
-        assert!(body.inlined.shared.is_empty());
-        assert!(body.cap_local.is_empty() && body.cap_mode.is_empty());
-        let flags = body.local_flags[xs[0].idx()];
-        assert_eq!(flags & CAPTURED, 0);
-        // The closure's write is now the body's own.
-        assert_ne!(flags & local_flags::MUTATED, 0);
-    }
-
-    #[test]
-    fn a_loan_closed_before_the_copied_write_keeps_no_cell() {
-        let (mut body, xs) = body(1, CaptureMode::Shared, Before::LoanBeforeCall);
-        inline(&mut body);
-        assert!(body.inlined.shared.is_empty());
-        // The `Ref` remains: it keeps the flags the checker gave it.
-        assert_eq!(body.local_flags[xs[0].idx()] & CAPTURED, CAPTURED);
-    }
-
-    #[test]
-    fn a_loan_over_the_copied_write_keeps_the_cell() {
-        // `ref.excl.alias.shared-variable`: the write the closure made
-        // panics `borrow-conflict` against the loan, so the cell stays.
-        let (mut body, xs) = body(1, CaptureMode::Shared, Before::LoanOverCall);
-        inline(&mut body);
-        assert_eq!(body.inlined.shared.len(), 1);
-        let (_, c) = body.inlined.shared[0];
-        assert_eq!(body.cap_local[c as usize], xs[0]);
-        assert_eq!(body.local_flags[xs[0].idx()] & CAPTURED, CAPTURED);
-    }
-
-    #[test]
-    fn a_remaining_ref_keeps_captured() {
-        let (mut body, xs) = body(1, CaptureMode::Copy, Before::Reference);
-        inline(&mut body);
-        assert!(body.cap_local.is_empty());
-        let flags = body.local_flags[xs[0].idx()];
-        assert_ne!(flags & local_flags::CAPTURED, 0);
-    }
-
-    #[test]
-    fn a_live_closure_keeps_its_flags_and_a_dead_ones_go() {
-        // Two literals; dead code elimination removed the first's
-        // `Closure` (here: its tag), leaving its capture row behind.
-        let (mut body, xs) = body(2, CaptureMode::Shared, Before::Nothing);
-        let dead = (0..body.len())
-            .find(|&i| body.tags[i] == Tag::Closure)
-            .expect("a literal");
-        let call = (dead..body.len())
-            .find(|&i| body.tags[i] == Tag::CallValue)
-            .expect("its call");
-        for i in [dead, call] {
+    /// Takes the literal `k` of [`body`] and its call away, as dead code
+    /// elimination does: its capture row stays behind.
+    fn dead_literal(body: &mut Body, k: usize) {
+        for tag in [Tag::Closure, Tag::CallValue] {
+            let i = (0..body.len())
+                .filter(|&i| body.tags[i] == tag)
+                .nth(k)
+                .expect("a literal and its call");
             body.tags[i] = Tag::Unreachable;
             body.data[i] = [NONE, NONE];
             body.ty[i] = Ty::NEVER;
         }
+    }
+
+    #[test]
+    fn a_live_closure_keeps_its_flags_and_a_dead_ones_go() {
+        let (mut body, xs) = body(2, CaptureMode::Shared, Before::Nothing);
+        dead_literal(&mut body, 0);
         settle_captures(&mut body);
         assert_eq!(body.cap_local, [xs[1]]);
         assert_eq!(body.local_flags[xs[0].idx()] & CAPTURED, 0);
@@ -493,34 +428,34 @@ pub(crate) mod tests {
         let mut costs = Vec::new();
         for width in [1000, 10000] {
             let (mut body, _) = body(width, CaptureMode::Shared, Before::LoanBeforeCall);
-            inline(&mut body);
-            // Rebuild the rows inlining settled, then settle once more.
-            let rows = (0..width).map(|k| (hd_base::SubId::from_raw(0), u32_of(k)));
-            body.cap_local = (0..width)
-                .map(|k| LocalId::from_raw(2 * u32_of(k)))
-                .collect();
-            body.cap_mode = vec![CaptureMode::Shared; width];
-            body.inlined.shared = rows.collect();
+            for i in 0..body.len() {
+                if matches!(body.tags[i], Tag::Closure | Tag::CallValue) {
+                    body.tags[i] = Tag::Unreachable;
+                    body.data[i] = [NONE, NONE];
+                    body.ty[i] = Ty::NEVER;
+                }
+            }
             measurements::reset();
             settle_captures(&mut body);
             costs.push((measurements::total(), body.len() + body.local_ty.len()));
-            assert!(body.inlined.shared.is_empty());
+            assert!(body.cap_local.is_empty());
         }
         let ((small, n_small), (large, n_large)) = (costs[0], costs[1]);
         assert!(small <= 8 * n_small, "{costs:?}");
         assert!(large <= 8 * n_large, "{costs:?}");
         assert!(large <= 11 * small, "{costs:?}");
     }
+
     #[test]
     fn capture_exposure_uses_current_routes_rather_than_stale_flags() {
         let (mut b, xs) = body(1, CaptureMode::Copy, Before::Nothing);
         assert!(super::capture_exposure(&b)[xs[0].idx()]);
-        inline(&mut b);
+        dead_literal(&mut b, 0);
         assert!(!super::capture_exposure(&b)[xs[0].idx()]);
         b.local_flags[xs[0].idx()] |= local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED;
         assert!(!super::capture_exposure(&b)[xs[0].idx()]);
         let (mut b, xs) = body(1, CaptureMode::Copy, Before::Reference);
-        inline(&mut b);
+        dead_literal(&mut b, 0);
         assert!(super::capture_exposure(&b)[xs[0].idx()]);
     }
 }
