@@ -1,0 +1,552 @@
+## The body pipeline as one ordered table: every step that takes a body from
+## checked TIR to the form a backend emits, and every link step, each with
+## where it runs, the build inputs that gate it and that it reads, and the
+## facts of the body that make it worth running. A port of `hd_opt::steps`.
+##
+## A build reads its gate inputs only through `Gates`, by step, and a cached
+## body's key is `Gates.key`: every input, and the table itself. rustc's query
+## system and Zig's cache key a result by the inputs it reads; here the reads
+## are declared per step, and the key holds every input.
+use std.testing.assert
+
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.{Stable, stable}
+use pkg.opt.phases.{Input, Order, PHASES, order}
+use pkg.opt.pipeline.{
+    F_ARG_PROMOTE,
+    F_CONST_FOLD,
+    F_EMIT_OPTIMIZED,
+    F_FACT_PROOFS,
+    F_KNOWN_CTOR,
+    F_LOCAL_READERS,
+    F_MUL_DIVIDE,
+    F_PLAN,
+    F_RELEASE_PROOFS,
+    F_SELECT,
+    F_SROA,
+    F_SUMMARIES,
+    F_TAIL_CALLS,
+    Knobs,
+    Pipeline,
+    pipeline,
+}
+
+# Where a step runs: an instance's body made from its template; calls folded
+# and inlined; a body cleaned after the inliner; a callee's copy cleaned at
+# its call site; the ownership passes and what follows; collection; the link
+# and emission.
+pub let O_INSTANCE: u8 = 0
+pub let O_INLINE: u8 = 1
+pub let O_CLEANUP: u8 = 2
+pub let O_SITE: u8 = 3
+pub let O_OWN: u8 = 4
+pub let O_COLLECT: u8 = 5
+pub let O_LINK: u8 = 6
+
+# The facts of a body that a step's dirty predicate reads: what the steps
+# before it did to the body.
+## The body is an instance's own body, not a callee's copy.
+pub let H_INSTANCE: u16 = 1
+## The body is a generic instance's.
+pub let H_GENERIC: u16 = 2
+## The inliner copied a call into the body.
+pub let H_INLINED: u16 = 4
+## Generated structure or facts calls folded.
+pub let H_DECIDED: u16 = 8
+## A builtin `clone` became its copy.
+pub let H_CLONE_READ: u16 = 16
+## A dominating test decided a later one.
+pub let H_KNOWN: u16 = 32
+## A loop was unrolled.
+pub let H_EXPANDED: u16 = 64
+## A fold changed the body.
+pub let H_CHANGED: u16 = 128
+## A structure walk was copied in.
+pub let H_WALK_COPIED: u16 = 256
+## The inliner's fold ran over copied calls.
+pub let H_FOLDED_INLINE: u16 = 512
+## The body builds an enum value.
+pub let H_VARIANTS: u16 = 1024
+## The body holds a vector value.
+pub let H_VECTORS: u16 = 2048
+## A copy's constructors were threaded to their arms.
+pub let H_THREADED: u16 = 4096
+## The cleanup folds (`FOLD` runs).
+pub let H_FOLDING: u16 = 8192
+
+## When a step whose gate is on is worth running, by the body's facts.
+pub enum Dirty:
+    Always
+    ## When the body has every one of these facts.
+    All(facts: u16)
+    ## When it has any of them.
+    Any(facts: u16)
+
+impl Dirty:
+    fn holds(&self, facts: u16) -> bool:
+        match self:
+            .Always => true
+            .All(m) => facts & m == m
+            .Any(m) => facts & m != 0
+
+pub struct StepInfo:
+    pub name: string
+    pub origin: u8
+    ## The inputs that must all hold for the step to run.
+    pub gate: List[Input]
+    ## The inputs the step's output reads besides its gate.
+    pub reads: List[Input]
+    pub dirty: Dirty
+
+## The template at the instance's arguments.
+pub let INSTANTIATE: usize = 0
+## A generated structure walk or build at its shape.
+pub let SHARED_STRUCTURE: usize = 1
+## The instance's own capture modes.
+pub let COPY_CAPTURES: usize = 2
+## Closed calls rechosen at the instance's types.
+pub let RECHOOSE_CLOSED: usize = 3
+pub let PROMOTE_INPUTS: usize = 4
+## A `Copy` type's builtin `clone` as its copy.
+pub let CLONE_COPY: usize = 5
+## Concatenation pieces streamed into their consumer.
+pub let STREAM_PIECES: usize = 6
+## Generated structure calls specialized.
+pub let STRUCTURE_CALLS: usize = 7
+## Declaration facts specialized.
+pub let FACT_CALLS: usize = 8
+## Builtin copies a copied walk exposed.
+pub let CLONE_COPY_WALK: usize = 9
+## The inliner.
+pub let INLINE: usize = 10
+## Result guards no callee transfers through.
+pub let PRUNE_GUARDS: usize = 11
+## Scalar replacement of an instance's inlined references.
+pub let SROA: usize = 12
+## Inlined constructors sent to the arms that match them.
+pub let KNOWN_CTOR: usize = 13
+## Loops unrolled.
+pub let UNROLL: usize = 14
+## Tests a dominating test decides.
+pub let KNOWN_VARIANT: usize = 15
+## The constant fold.
+pub let FOLD: usize = 16
+## The decisions generated calls made, without the full fold.
+pub let SPECIALIZE: usize = 17
+## What decided tests and folds left unread.
+pub let DISCARD_DEAD: usize = 18
+## Initializers an unrolled loop exposed.
+pub let FOLD_INITIALIZERS: usize = 19
+## Whole copies forwarded, and the dead allocations they leave.
+pub let FORWARD_COPIES: usize = 20
+## The capture facts of what is left.
+pub let SETTLE_CAPTURES: usize = 21
+## A copied walk's unread handle records.
+pub let DROP_UNREAD_RECORDS: usize = 22
+## Constant tag assignments.
+pub let TAG_MAP: usize = 23
+## The void continuation graph.
+pub let CONTROL: usize = 24
+## Scalar replacement of a derived copy at its site.
+pub let SITE_SROA: usize = 25
+## A copy's constructors threaded at its site.
+pub let SITE_KNOWN_CTOR: usize = 26
+## The fold of what threading exposed.
+pub let SITE_FOLD: usize = 27
+## Places rooted across pure calls.
+pub let ROOT_PURE_CALLS: usize = 28
+## The ownership passes.
+pub let OWN: usize = 29
+## The census the later passes may only shrink.
+pub let CENSUS: usize = 30
+## What the body's code says of its parameters.
+pub let SUMMARIZE: usize = 31
+## Bounds checks proved in range.
+pub let PROVE: usize = 32
+## Conditional updates and two-way values as selects.
+pub let SELECT: usize = 33
+## The owned verifier on the passes' output.
+pub let VERIFY_OWNED: usize = 34
+## The exit set as statements.
+pub let ELABORATE: usize = 35
+## Vector values legalized for the target.
+pub let SIMD_LEGALIZE: usize = 36
+## Calls lowered as tail calls.
+pub let TAIL_CALLS: usize = 37
+## The owned verifier on the elaborated form.
+pub let VERIFY_ELABORATED: usize = 38
+## The body passes' plans (`pipeline.plan`).
+pub let PLAN: usize = 39
+## Fact lookups proved and folded.
+pub let FACT_PROOFS: usize = 40
+## Small read-only reference arguments passed by value.
+pub let ARG_PROMOTE: usize = 41
+## Emission, with its optimized forms and its arithmetic.
+pub let EMIT: usize = 42
+
+## Every step, in the order a body meets them.
+pub let STEPS: List[StepInfo] = [
+    StepInfo { name: "Instantiate", origin: O_INSTANCE, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "SharedStructure", origin: O_INSTANCE, gate: [], reads: [], dirty: .Always },
+    StepInfo {
+        name: "CopyCaptures",
+        origin: O_INSTANCE,
+        gate: [],
+        reads: [],
+        dirty: .All(H_GENERIC),
+    },
+    StepInfo { name: "RechooseClosed", origin: O_INLINE, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "PromoteInputs", origin: O_INLINE, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "CloneCopy", origin: O_INLINE, gate: [], reads: [], dirty: .Always },
+    StepInfo {
+        name: "StreamPieces",
+        origin: O_INLINE,
+        gate: [.Flag(F_CONST_FOLD)],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo { name: "StructureCalls", origin: O_INLINE, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "FactCalls", origin: O_INLINE, gate: [], reads: [], dirty: .Always },
+    StepInfo {
+        name: "CloneCopyWalk",
+        origin: O_INLINE,
+        gate: [],
+        reads: [],
+        dirty: .All(H_WALK_COPIED),
+    },
+    StepInfo {
+        name: "Inline",
+        origin: O_INLINE,
+        gate: [],
+        reads: [.Flag(F_CONST_FOLD), .Flag(F_LOCAL_READERS), .Flag(F_SUMMARIES)],
+        dirty: .Always,
+    },
+    StepInfo { name: "PruneGuards", origin: O_CLEANUP, gate: [], reads: [], dirty: .Always },
+    StepInfo {
+        name: "Sroa",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_SROA)],
+        reads: [],
+        dirty: .All(H_INSTANCE | H_INLINED),
+    },
+    StepInfo {
+        name: "KnownCtor",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_KNOWN_CTOR)],
+        reads: [],
+        dirty: .All(H_INLINED),
+    },
+    StepInfo {
+        name: "Unroll",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_CONST_FOLD)],
+        reads: [],
+        dirty: .All(H_INSTANCE),
+    },
+    StepInfo {
+        name: "KnownVariant",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_CONST_FOLD)],
+        reads: [],
+        dirty: .All(H_INSTANCE),
+    },
+    StepInfo {
+        name: "Fold",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_CONST_FOLD)],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo { name: "Specialize", origin: O_CLEANUP, gate: [], reads: [], dirty: .All(H_DECIDED) },
+    StepInfo {
+        name: "DiscardDead",
+        origin: O_CLEANUP,
+        gate: [],
+        reads: [],
+        dirty: .Any(H_KNOWN | H_CLONE_READ | H_FOLDED_INLINE),
+    },
+    StepInfo {
+        name: "FoldInitializers",
+        origin: O_CLEANUP,
+        gate: [],
+        reads: [],
+        dirty: .All(H_EXPANDED),
+    },
+    StepInfo {
+        name: "ForwardCopies",
+        origin: O_CLEANUP,
+        gate: [.Flag(F_CONST_FOLD), .Release],
+        reads: [],
+        dirty: .All(H_INSTANCE | H_INLINED),
+    },
+    StepInfo {
+        name: "SettleCaptures",
+        origin: O_CLEANUP,
+        gate: [],
+        reads: [],
+        dirty: .Any(H_INLINED | H_KNOWN | H_CHANGED | H_CLONE_READ),
+    },
+    StepInfo {
+        name: "DropUnreadRecords",
+        origin: O_CLEANUP,
+        gate: [],
+        reads: [],
+        dirty: .Any(H_INLINED | H_VARIANTS),
+    },
+    StepInfo {
+        name: "TagMap",
+        origin: O_CLEANUP,
+        gate: [],
+        reads: [],
+        dirty: .Any(H_INSTANCE | H_FOLDING),
+    },
+    StepInfo { name: "Control", origin: O_CLEANUP, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "SiteSroa", origin: O_SITE, gate: [.Flag(F_SROA)], reads: [], dirty: .Always },
+    StepInfo {
+        name: "SiteKnownCtor",
+        origin: O_SITE,
+        gate: [.Flag(F_KNOWN_CTOR)],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo {
+        name: "SiteFold",
+        origin: O_SITE,
+        gate: [.Flag(F_KNOWN_CTOR), .Flag(F_CONST_FOLD)],
+        reads: [],
+        dirty: .All(H_THREADED),
+    },
+    StepInfo { name: "RootPureCalls", origin: O_OWN, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "Own", origin: O_OWN, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "Census", origin: O_OWN, gate: [.Verify], reads: [], dirty: .Always },
+    StepInfo {
+        name: "Summarize",
+        origin: O_OWN,
+        gate: [.Flag(F_SUMMARIES)],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo {
+        name: "Prove",
+        origin: O_OWN,
+        gate: [],
+        reads: [.Flag(F_RELEASE_PROOFS), .Release],
+        dirty: .Always,
+    },
+    StepInfo {
+        name: "Select",
+        origin: O_OWN,
+        gate: [.Flag(F_SELECT)],
+        reads: [.Release],
+        dirty: .Always,
+    },
+    StepInfo { name: "VerifyOwned", origin: O_OWN, gate: [.Verify], reads: [], dirty: .Always },
+    StepInfo { name: "Elaborate", origin: O_OWN, gate: [], reads: [], dirty: .Always },
+    StepInfo { name: "SimdLegalize", origin: O_OWN, gate: [], reads: [], dirty: .All(H_VECTORS) },
+    StepInfo {
+        name: "TailCalls",
+        origin: O_OWN,
+        gate: [.Flag(F_TAIL_CALLS)],
+        reads: [.Release],
+        dirty: .Always,
+    },
+    StepInfo {
+        name: "VerifyElaborated",
+        origin: O_OWN,
+        gate: [.Verify],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo { name: "Plan", origin: O_COLLECT, gate: [.Flag(F_PLAN)], reads: [], dirty: .Always },
+    StepInfo {
+        name: "FactProofs",
+        origin: O_COLLECT,
+        gate: [.Flag(F_FACT_PROOFS)],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo {
+        name: "ArgPromote",
+        origin: O_COLLECT,
+        gate: [.Flag(F_ARG_PROMOTE)],
+        reads: [],
+        dirty: .Always,
+    },
+    StepInfo {
+        name: "Emit",
+        origin: O_LINK,
+        gate: [],
+        reads: [.Flag(F_EMIT_OPTIMIZED), .Flag(F_MUL_DIVIDE), .Release, .Checked],
+        dirty: .Always,
+    },
+]
+
+## Every gate input of a build: the only way a step reads one.
+pub struct Gates:
+    flags: u32
+    knobs: Knobs
+    release: bool
+    checked: bool
+    verify: bool
+    # The key, made once.
+    key: Hash128
+
+# The version of what the steps do.
+let VERSION: u32 = 1
+
+pub fn gates(p: &Pipeline, release: bool, checked: bool, verify: bool) -> Gates:
+    let mut g = Gates {
+        flags: p.flags,
+        knobs: p.knobs.clone(),
+        release,
+        checked,
+        verify,
+        key: Hash128 { lo: 0, hi: 0 },
+    }
+    g.key = g.compute_key()
+    g
+
+impl Gates:
+    fn input(&self, i: &Input) -> bool:
+        match i:
+            .Flag(f) => self.flags & f != 0
+            .Release => self.release
+            .Checked => self.checked
+            .Verify => self.verify
+
+    fn all(&self, gate: &List[Input]) -> bool:
+        for i in gate:
+            if !self.input(i):
+                return false
+        true
+
+    ## Whether the build is checked: an input to emission, read outside the
+    ## body steps too.
+    pub fn checked(&self) -> bool:
+        self.checked
+
+    ## Whether the owned verifier runs.
+    pub fn verifies(&self) -> bool:
+        self.verify
+
+    ## Whether link phase `phase` runs in this build.
+    pub fn runs_phase(&self, phase: u8) -> bool:
+        self.all(&PHASES[usize(phase)].gate)
+
+    ## Input `i`, which link phase `phase` declares among its gate or reads.
+    pub fn phase_reads(&self, phase: u8, i: Input) -> bool:
+        row := &PHASES[usize(phase)]
+        if !row.gate.contains(&i) && !row.reads.contains(&i):
+            panic("phase ${row.name} reads an input its row does not declare")
+        self.input(&i)
+
+    ## The properties of a function along the phases of this build.
+    pub fn phase_order(&self) -> Result[Order, string]:
+        order(&[for p in &PHASES => self.all(&p.gate)])
+
+    ## Whether step `step` runs in this build.
+    pub fn runs(&self, step: usize) -> bool:
+        self.all(&STEPS[step].gate)
+
+    ## Whether it runs on a body with `facts`.
+    pub fn runs_on(&self, step: usize, facts: u16) -> bool:
+        self.runs(step) && STEPS[step].dirty.holds(facts)
+
+    ## Input `i`, which `step` declares among its gate or its reads.
+    pub fn reads(&self, step: usize, i: Input) -> bool:
+        row := &STEPS[step]
+        if !row.gate.contains(&i) && !row.reads.contains(&i):
+            panic("step ${row.name} reads an input its row does not declare")
+        self.input(&i)
+
+    ## The knobs, which steps `SROA` and `PLAN` read.
+    pub fn knobs(&self) -> Knobs:
+        self.knobs.clone()
+
+    ## The key of every output a step makes: each gate input and the table of
+    ## steps itself, so a new input or a new, moved or regated step makes a
+    ## new key.
+    pub fn key(&self) -> Hash128:
+        self.key
+
+    fn compute_key(&self) -> Hash128:
+        let mut h = stable("body-steps")
+        h.u32(VERSION)
+        for s in &STEPS:
+            h.str(s.name)
+            h.u8(s.origin)
+            hash_inputs(&mut h, &s.gate)
+            hash_inputs(&mut h, &s.reads)
+            let (tag, mask) = match s.dirty:
+                .Always => (0u8, 0u16)
+                .All(m) => (1, m)
+                .Any(m) => (2, m)
+            h.u8(tag)
+            h.u16(mask)
+        for p in &PHASES:
+            h.str(p.name)
+            h.u8(p.segment)
+            hash_inputs(&mut h, &p.gate)
+            hash_inputs(&mut h, &p.reads)
+            h.len(p.then.len())
+            for t in &p.then:
+                h.u8(*t)
+            for w in [p.rounds, p.requires, p.forbids, p.establishes, p.clears]:
+                h.u8(w)
+        h.u32(self.flags)
+        for w in &self.knobs.words():
+            h.u32(*w)
+        for on in [self.release, self.checked, self.verify]:
+            h.u8(if on: 1 else: 0)
+        h.finish()
+
+fn hash_inputs(h: &mut Stable, inputs: &List[Input]) -> void:
+    h.len(inputs.len())
+    for i in inputs:
+        let (tag, w) = match i:
+            .Flag(f) => (0u8, f)
+            .Release => (1, 0)
+            .Checked => (2, 0)
+            .Verify => (3, 0)
+        h.u8(tag)
+        h.u32(w)
+
+tests:
+    it("changes the key with each gate input"):
+        dev := pipeline(false, false)
+        full := pipeline(true, true)
+        let mut seen: List[Hash128] = [gates(&dev, false, false, false).key()]
+        let mut flips: List[Gates] = [
+            gates(&dev, true, false, false),
+            gates(&dev, false, true, false),
+            gates(&dev, false, false, true),
+            gates(
+                &Pipeline { name: "dev", flags: 0, knobs: full.knobs.clone() },
+                false,
+                false,
+                false,
+            ),
+        ]
+        for bit in 0..32u32:
+            f := 1u32 << bit
+            if full.has(f):
+                flips.push(gates(&Pipeline { name: "dev", flags: f }, false, false, false))
+        for g in &flips:
+            assert(!seen.contains(&g.key()))
+            seen.push(g.key())
+
+    it("names every pipeline flag in some row"):
+        full := pipeline(true, true)
+        for bit in 0..32u32:
+            i := Input.Flag(1u32 << bit)
+            if full.has(1u32 << bit):
+                assert(
+                    STEPS.iter().any(fn(s): s.gate.contains(&i) || s.reads.contains(&i))
+                    || PHASES.iter().any(fn(p): p.gate.contains(&i) || p.reads.contains(&i))
+                )
+
+    it("meets every phase requirement in each pipeline"):
+        for (wasmtime, optimized) in [(false, false), (true, false), (false, true), (true, true)]:
+            for release in [false, true]:
+                g := gates(&pipeline(wasmtime, optimized), release, false, true)
+                assert(g.phase_order().is_ok())

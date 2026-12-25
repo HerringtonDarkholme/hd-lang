@@ -1,1 +1,1 @@
-pub use self.{folds, lanes, scalar, sccp, stable, value}
+pub use self.{folds, lanes, plan, scalar, sccp, stable, value}
