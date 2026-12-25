@@ -23,7 +23,7 @@ use std.mem.replace
 use std.collections.Set
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
-use pkg.check.facts.check_facts
+use pkg.check.facts.{check_facts, facts_of_call}
 use pkg.check.binding.let_pattern
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Proof, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
@@ -3495,12 +3495,14 @@ impl Ck:
                 (sig, attrs.call.clone())
             .Method(_, sig, _, call) => (sig, call.clone())
             _ => return .Err("call of another item")
-        # A handle's calls relate its member's type to what they write
-        # (`annot.handle.*`).
         accessor := call.intrinsic.map(fn(k): self.names.text(k))
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
-        if self.names.module_of(c.def) == "std.meta" && accessor.is_none():
-            return .Err("call of a structure's handle")
+        if self.names.module_of(c.def) == "std.meta":
+            # A handle's `fact` relates its member's type to the fact's
+            # (`annot.handle.fact.typed`), and what a template walks,
+            # describes or builds is read again where a type opts in.
+            if self.names.text(item.name) == "fact" || c.owner == self.names.known.structure:
+                return .Err("call of a structure's handle")
         if args.is_empty() && c.def == self.names.item("std.task", "race"):
             return .Err("race of no tasks")
         # A default may hold a call of `block_on` only inside a closure
@@ -3526,6 +3528,10 @@ impl Ck:
                     if !c.written.is_empty():
                         return .Err("type arguments of a join")
                     return join_tasks(self, args, n)
+                if key == "facts_of":
+                    if !c.written.is_empty():
+                        return .Err("form of `facts_of`")
+                    return facts_of_call(self, args, n)
                 if key != "box" && accessor.is_none() && !self.plain_intrinsic(c.def, key):
                     return .Err("call of an intrinsic")
                 key == "box"
