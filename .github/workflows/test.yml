@@ -675,7 +675,8 @@ jobs:
           timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
           # Their own compiler runs may take 120 s.
           timeout 150 node --test tests/std.test.ts
-          # The linker's steps at two sizes: one release build of it and 3 s.
+          # The emitter's and the linker's steps at two sizes: a release build of
+          # each and 3 s.
           timeout 150 node --test tests/link/steps.test.ts
 
       # The last release builds the compiler's stages (selfhost/STAGE0): a

@@ -1,8 +1,9 @@
-// The linker's work grows with the program, not faster. Each function entry,
-// each turn of a loop and each 16 bytes of a bulk copy or fill in the linker,
+// The emitter's and the linker's work grows with the program, not faster. Each function entry,
+// each turn of a loop and each 16 bytes of a bulk copy or fill in the program,
 // std and the runtime included, adds one to a counter, so no loop is left out;
-// the counts are the same in every run. Programs of one shape at sizes N and 4N are linked, in dev and release
-// builds, and what making the program costs is taken off.
+// the counts are the same in every run. Programs of one shape at sizes N and 4N
+// are linked, in dev and release builds, and bodies of one shape are emitted;
+// what making the program or the body costs is taken off.
 //
 //     HD=PATH_TO_HD node --test tests/link/steps.test.ts
 import assert from "node:assert/strict";
@@ -13,18 +14,29 @@ import { test } from "node:test";
 import { decode, leb, parse, write } from "../link.ts";
 
 const PACKAGE = resolve(import.meta.dirname, "../..");
-/** Four times the program may take this many times the steps: a sort of names
- * takes slightly more than four, and the counts have no noise. */
-const MOST = 4.2;
-/** Each shape of `src/bin/link_steps.hd`, and its smaller size. */
-const SHAPES = {
-  functions: 1000,
-  statements: 2000,
-  locals: 1000,
-  nested: 1000,
-  records: 1000,
-  table: 1000,
-  bindings: 1000,
+/** The programs that are counted: their levels, and each shape of
+ * `src/bin/NAME.hd` with its smaller size. Four times the size may take `most`
+ * times the steps: a sort takes slightly more than four, and the counts have no
+ * noise. A body of one block is little more than the sort of its rows. */
+const PROGRAMS = {
+  link_steps: {
+    most: 4.2,
+    levels: ["debug", "release", "verified"],
+    shapes: {
+      functions: 1000,
+      statements: 2000,
+      locals: 1000,
+      nested: 1000,
+      records: 1000,
+      table: 1000,
+      bindings: 1000,
+    },
+  },
+  emit_steps: {
+    most: 4.5,
+    levels: ["debug"],
+    shapes: { moves: 1000, drives: 1000, texts: 1000, cases: 1000, breaks: 1000 },
+  },
 };
 
 const LOOP = 0x03;
@@ -62,20 +74,18 @@ function counted(bytes: Uint8Array): WebAssembly.Module {
   return new WebAssembly.Module(write(module));
 }
 
-function build(): WebAssembly.Module {
-  const flags = ["--release", "--engine", "node", "src/bin/link_steps.hd"];
+function build(name: string): WebAssembly.Module {
+  const flags = ["--release", "--engine", "node", `src/bin/${name}.hd`];
   execFileSync(process.env.HD ?? "hd", ["build", ...flags], {
     cwd: PACKAGE,
     stdio: ["ignore", "ignore", "inherit"],
     timeout: 120_000,
   });
-  return counted(readFileSync(join(PACKAGE, "build/release/files/link_steps.wasm")));
+  return counted(readFileSync(join(PACKAGE, `build/release/files/${name}.wasm`)));
 }
 
-const program = build();
-
-/** The steps of one run with `args`, and what it prints. */
-function run(...args: string[]): { steps: number; out: string } {
+/** The steps of one run of `program` with `args`, and what it prints. */
+function run(program: WebAssembly.Module, ...args: string[]): { steps: number; out: string } {
   let out = "";
   const buffer = () => Buffer.from((exports["hd.x"] as WebAssembly.Memory).buffer);
   const said = (length: number) => {
@@ -101,17 +111,20 @@ function run(...args: string[]): { steps: number; out: string } {
   return { steps: Number((exports["steps"] as WebAssembly.Global<"i64">).value), out };
 }
 
-for (const [shape, size] of Object.entries(SHAPES)) {
-  for (const level of ["debug", "release", "verified"]) {
-    test(`${shape}, ${level}: four times the program, about four times the steps`, (context) => {
-      const [small, large] = [size, 4 * size].map((count) => {
-        const linked = run(shape, String(count), level);
-        assert(Number(linked.out) > 0, linked.out);
-        return linked.steps - run(shape, String(count), "none").steps;
+for (const [name, { most, levels, shapes }] of Object.entries(PROGRAMS)) {
+  const program = build(name);
+  for (const [shape, size] of Object.entries(shapes)) {
+    for (const level of levels) {
+      test(`${name} ${shape}, ${level}: four times the size, about four times the steps`, (context) => {
+        const [small, large] = [size, 4 * size].map((count) => {
+          const made = run(program, shape, String(count), level);
+          assert(Number(made.out) > 0, made.out);
+          return made.steps - run(program, shape, String(count), "none").steps;
+        });
+        const grown = large / small;
+        context.diagnostic(`${small} and ${large} steps, ${grown.toFixed(2)} times`);
+        assert(grown <= most, `${grown.toFixed(2)} times the steps`);
       });
-      const grown = large / small;
-      context.diagnostic(`${small} and ${large} steps, ${grown.toFixed(2)} times`);
-      assert(grown <= MOST, `${grown.toFixed(2)} times the steps`);
-    });
+    }
   }
 }

@@ -62,9 +62,9 @@ pub fn block_on_of(em: &Em, c: u32) -> u32?:
     let blk = em.facts.blk[usize(c)]
     let pos = usize(em.facts.pos[usize(c)]) + 1
     while blk != NONE && b.tags[usize(blk)] == tag.BLOCK:
-        items := b.record(b.a[usize(blk)])
-        for k in pos..items.len():
-            x := items[k]
+        items := b.a[usize(blk)]
+        for k in pos..b.record_len(items):
+            x := b.record_at(items, k)
             i := usize(x)
             t := b.tags[i]
             # A block runs where the instruction that owns it runs, and a
@@ -127,22 +127,29 @@ pub fn call_dyn(em: &mut Em, i: u32, to: *DynCall, slot: u32, on: u32) -> Result
     em.susp.driven[on] = Driven { values, buffer: .Some(buffer), complete: false }
     em.store(i)
 
+## The loans that close after `i` in its block, before `on`.
+pub fn closed_before(em: &Em, i: u32, on: u32) -> List[u32]:
+    b := em.b
+    let mut out: List[u32] = []
+    blk := em.facts.blk[usize(i)]
+    if blk != NONE:
+        members := b.a[usize(blk)]
+        for k in usize(em.facts.pos[usize(i)]) + 1..b.record_len(members):
+            x := b.record_at(members, k)
+            if x == on:
+                break
+            if b.tags[usize(x)] == tag.LOAN_CLOSE:
+                out.push(x)
+    out
+
 ## Cold call `i` of known callee `at`, which `block_on` `on` drives.
 pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]:
     let (values, _) = result_locals(em, i)?
     frame := em.code.local(em.code.ptr())
     # A cold call's argument loans end before `block_on` polls: what it
     # drives may take loans of its own.
-    b := em.b
-    blk := em.facts.blk[usize(i)]
-    if blk != NONE:
-        members := b.record(b.a[usize(blk)])
-        for k in usize(em.facts.pos[usize(i)]) + 1..members.len():
-            x := members[k]
-            if x == on:
-                break
-            if b.tags[usize(x)] == tag.LOAN_CLOSE:
-                loan.close(em, b.a[usize(x)], b.b[usize(x)])?
+    for x in closed_before(em, i, on):
+        loan.close(em, em.b.a[usize(x)], em.b.b[usize(x)])?
     # The check is `block_on`'s, by its place in the source.
     place := em.here()
     em.anchor_at(on)

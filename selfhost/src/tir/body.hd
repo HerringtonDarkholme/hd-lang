@@ -10,6 +10,7 @@
 ## A value word is an instruction's number, or, with [`CONST_BIT`] set, a
 ## row of the body's constants. A definition, a type, a type list and a
 ## symbol are this run's numbers.
+use std.testing.assert
 use pkg.tir.tag.{
     AWAIT,
     AWAIT_VALUE,
@@ -401,7 +402,18 @@ impl Body:
     pub fn record_len(&self, at: u32) -> usize:
         if at == NONE: 0 else: usize(self.extra[usize(at)])
 
-    ## A record's words after its length word; `NONE` is the empty record.
+    ## Word `k` of the record at `at`, which has one there. O(1): a loop over
+    ## a block's instructions asks for each one it reads, and copies none.
+    pub fn record_at(&self, at: u32, k: usize) -> u32:
+        assert(k < self.record_len(at), "a word past its record")
+        self.extra[usize(at) + 1 + k]
+
+    ## The first word of the record at `at`.
+    pub fn record_first(&self, at: u32) -> u32?:
+        if self.record_len(at) == 0: .None else: .Some(self.record_at(at, 0))
+
+    ## A record's words after its length word, copied; `NONE` is the empty
+    ## record.
     pub fn record(&self, at: u32) -> List[u32]:
         if at == NONE:
             return []

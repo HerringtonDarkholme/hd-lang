@@ -3097,6 +3097,9 @@ REPL input also get each function's map and the session's new tables.
   records that a mark follows, at growing sizes. `selfhost/tests/link/steps.test.ts`
   counts every call, loop turn and 16 bytes of a bulk copy of a whole link,
   std's included, for seven shapes of program at N and 4N in both builds.
+  It counts the emitter the same way, for five shapes of one block or record
+  of N entries (`selfhost/src/emit/probe.hd`): a question about one entry
+  reads that entry (`Body.record_at`) and copies no list.
 - **Bodies are checked between steps** (`selfhost/src/wasm_opt/verify.hd`,
   #3299) in a build that verifies: a checked build, a test of the compiler, or
   any build by a debug `hd`. After each step of the link and each pass of the

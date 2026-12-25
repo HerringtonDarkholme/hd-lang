@@ -717,7 +717,7 @@ fn constant(em: &mut Em, root: u32) -> Result[DataAddr?, string]:
         else if g == tag.BLOCK && b.b[at] != NONE:
             work.push((b.b[at], off, whole))
         else if g == tag.NEW_STRUCT && em.link.cx.newtype(t).is_some():
-            work.push((b.record(b.b[at])[0], off, whole))
+            work.push((b.record_at(b.b[at], 0), off, whole))
         else if g == tag.NEW_STRUCT || g == tag.NEW_TUPLE && b.a[at] == NONE:
             ms := em.link.cx.members(t)
             values := b.record(b.b[at])

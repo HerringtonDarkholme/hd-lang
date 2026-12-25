@@ -821,7 +821,7 @@ fn release_children(em: &mut Em, i: u32, c: u32) -> Result[void, string]:
 ## meanwhile, it takes its cancel block, the rest of the suites.
 fn shielded(em: &mut Em, i: u32, k: u32, a: u32, w: u32) -> Result[void, string]:
     blk := cancel_block(&*(em.b), i).unwrap_or(NONE)
-    if blk == NONE || em.b.record(em.b.a[usize(blk)]).is_empty():
+    if blk == NONE || em.b.record_len(em.b.a[usize(blk)]) == 0:
         return step(em, i, k, a, w)
     em.begin(op.BLOCK, .Plain)
     em.begin(op.BLOCK, .Plain)

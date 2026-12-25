@@ -25,7 +25,7 @@ use pkg.emit.count.{Counts, new_counts}
 use pkg.emit.decide
 use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
-use pkg.emit.layout.{COUNTED, LOCAL, TRACKED}
+use pkg.emit.layout.{COUNTED, LOCAL, TRACKED, new_cx, new_env}
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
@@ -114,8 +114,8 @@ use pkg.tir.tag.{
     I_TAG_MAP,
     TAG_NAMES,
 }
-use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, STRING}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{NEVER, STRING, new_pool}
 use pkg.types.wire.{table_writer, writer}
 
 ## The bit of a `Ref`'s word that says its object outlives the frame it is
@@ -346,6 +346,16 @@ pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link, u64):
     shims := replace(&mut em.link.shims, [])
     out.extend(shim.units(&mut em, shims))
     (out, em.link, em.steps)
+
+## The emitter of a link that holds body `b` alone, as body 0, and has read
+## it: what tests and the step counts of `bin/emit_steps.hd` start from.
+pub fn em_of_body(b: Body) -> Em:
+    let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
+    em.facts = box(facts(&b))
+    em.b = box(b)
+    em.bodies[0] = em.b
+    em.facts_of[0] = em.facts
+    em
 
 pub fn new_em(link: Link) -> Em:
     paths := link.paths.clone()
@@ -991,7 +1001,7 @@ impl Em:
         if r == NONE || is_const(r):
             return .None
         if self.b.tags[usize(r)] == tag.INTRINSIC && self.b.a[usize(r)] == I_PARAM_OWNED:
-            at := self.b.record(self.b.b[usize(r)]).first()?
+            at := self.b.record_first(self.b.b[usize(r)])?
             let (_, l) = self.b.const_of(at)?
             return .Some(!self.borrowed.contains_key(&u32(l)))
         self.no_thread_value(r)
@@ -1092,29 +1102,31 @@ impl Em:
         let .Some((t, bits)) = self.b.const_of(r) else:
             return .Err("a malformed constant")
         if self.link.cx.strip(t) == u32(STRING):
-            self.konst_part(r, 0)?
-            return self.string_len(bits)
+            return self.literal(bits, true, true)
         match self.classes_of(t)?.first():
             .None => pass
             .Some(v) => self.code.scalar(v, bits)
         .Ok(())
 
     ## Pushes value `k` of constant `r`. A string's static data is asked
-    ## for each time one of its two values is.
+    ## for whichever of its two values is.
     fn konst_part(&mut self, r: u32, k: usize) -> Result[void, string]:
         let .Some((t, bits)) = self.b.const_of(r) else:
             return .Err("a malformed constant")
         if self.link.cx.strip(t) != u32(STRING):
             return self.konst(r)
-        let .Some(text) = self.b.strings.get(usize(bits)) else:
-            return .Err("a malformed constant")
-        self.code.string_address(text.to_utf8(), k == 0)
-        if k == 0: .Ok(()) else: self.string_len(bits)
+        self.literal(bits, k == 0, k != 0)
 
-    fn string_len(&mut self, at: u64) -> Result[void, string]:
-        let .Some(text) = self.b.strings.get(usize(at)) else:
+    ## Asks for the body's string `index` in the static data, and pushes its
+    ## address and its length when asked to.
+    fn literal(&mut self, index: u64, address: bool, length: bool) -> Result[void, string]:
+        let .Some(text) = self.b.strings.get_ref(usize(index)) else:
             return .Err("a malformed constant")
-        self.code.addr(u32(text.to_utf8().len()))
+        at := self.code.literal(index, text)
+        if address:
+            self.code.push_literal(at)
+        if length:
+            self.code.addr(u32(text.len()))
         .Ok(())
 
     ## Instruction `i`'s locals, made on first use.
@@ -1615,13 +1627,14 @@ impl Em:
     ## counts.
     fn emptied(&self, i: u32) -> u32:
         blk := self.facts.blk[usize(i)]
-        list := self.b.record(self.b.a[usize(blk)])
+        list := self.b.a[usize(blk)]
         let k = usize(self.facts.pos[usize(i)])
         while k > 0:
             k -= 1
-            t := self.b.tags[usize(list[k])]
+            x := usize(self.b.record_at(list, k))
+            t := self.b.tags[x]
             if t != tag.RETAIN && t != tag.RELEASE:
-                return self.b.a[usize(list[k])]
+                return self.b.a[x]
         self.b.a[usize(i)]
 
     ## `Match` `i` whose decision and arms are `blocks`: a block for each arm
@@ -1921,9 +1934,7 @@ fn untail(code: &mut Code) -> void:
 
 tests:
     use std.testing.assert_equal
-    use pkg.emit.layout.{new_cx, new_env}
-    use pkg.types.pool.{VOID, new_pool}
-    use pkg.types.intern.Paths
+    use pkg.types.pool.VOID
 
     ## A body of `depth` loops, each the only statement of the last.
     fn nested(depth: u32) -> Body:
@@ -1948,10 +1959,7 @@ tests:
         b
 
     fn emitted(depth: u32) -> usize:
-        let link = Link::empty(new_cx(new_pool(), new_env(), false), Paths::new())
-        let mut em = new_em(link)
-        em.bodies[0] = box(nested(depth))
-        em.facts_of[0] = box(facts(&nested(depth)))
+        let mut em = em_of_body(nested(depth))
         match em.instance(Inst::of_body("deep", 0, VOID), .None):
             .Ok(unit) => unit.main.body.len()
             .Err(why) => 0
@@ -1986,10 +1994,7 @@ tests:
 
     it("closes an exit chain in one pass over its nodes and ways in"):
         for n in [100u32, 100000]:
-            let link = Link::empty(new_cx(new_pool(), new_env(), false), Paths::new())
-            let mut em = new_em(link)
-            em.bodies[0] = box(exits(n))
-            em.facts_of[0] = box(facts(&exits(n)))
+            let mut em = em_of_body(exits(n))
             made := match em.instance(Inst::of_body("exits", 0, VOID), .None):
                 .Ok(unit) => unit.main.body.len()
                 .Err(why) => panic(why)

@@ -384,7 +384,7 @@ fn constant(em: &mut Em, r: u32) -> u32?:
         if t == tag.COERCE && b.coercion(k) == tag.C_IDENTITY:
             at = b.a[k]
         else if t == tag.NEW_STRUCT && em.link.cx.newtype(b.ty[k]).is_some():
-            at = b.record(b.b[k]).first().unwrap_or(NONE)
+            at = b.record_first(b.b[k]).unwrap_or(NONE)
         else if t == tag.READ:
             at = newtype_read(em, k)
         else:
@@ -410,8 +410,8 @@ fn short(em: &mut Em, r: u32) -> List[u8]?:
     let (t, bits) = em.b.const_of(c)?
     if t != u32(STRING):
         return .None
-    bytes := em.b.strings.get(usize(bits))?.to_utf8()
-    if bytes.len() > INLINE_BYTES: .None else: .Some(bytes)
+    text := em.b.strings.get(usize(bits))?
+    if text.len() > INLINE_BYTES: .None else: .Some(text.to_utf8())
 
 fn drop_both(em: &mut Em) -> void:
     for _ in 0..4:
@@ -536,7 +536,7 @@ fn text_test(em: &mut Em, i: u32) -> Test?:
     let (t, slot) = b.const_of(k)?
     if t != u32(STRING):
         return .None
-    size := b.strings.get(usize(slot))?.to_utf8().len()
+    size := b.strings.get(usize(slot))?.len()
     if size == 0 || size > INLINE_BYTES:
         return .None
     .Some(Test { place: read_words(&*b, x), x, cmp, bits: u64(size) })

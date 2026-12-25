@@ -40,6 +40,11 @@ module = "bin.link"
 name = "link-steps"
 module = "bin.link_steps"
 
+# Emits a body of a shape and size, for the same test.
+[[executable]]
+name = "emit-steps"
+module = "bin.emit_steps"
+
 # The parser and the resolver in one program, which `hd` runs in place of
 # `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
 # lexer and parser when it names `syntax` too.

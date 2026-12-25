@@ -88,6 +88,8 @@ pub struct Code:
     signature_at: Map[(List[u8], List[u8]), u32]
     ## Each code's static closure object.
     object_at: Map[u32, u64]
+    ## The static data of each string of the instance's body, by its index.
+    literal_at: Map[u64, DataAddr]
     ## The function being written.
     pub f: Func
 
@@ -98,6 +100,7 @@ pub fn new_code(name: string, params: List[u8], results: List[u8], memory64: boo
         global_at: {},
         signature_at: {},
         object_at: {},
+        literal_at: {},
         f: Func { name, params, results, memory64, reason: .Some(Reason.Conservative("entry")) },
     }
 
@@ -508,10 +511,27 @@ impl Code:
     ## address when `pushed`. Every empty string is the one empty value.
     pub fn string_address(&mut self, text: List[u8], pushed: bool) -> void:
         at := self.string_data(text)
-        if pushed && at.data == ABSOLUTE:
+        if pushed:
+            self.push_literal(at)
+
+    ## Pushes the address of string literal `at`.
+    pub fn push_literal(&mut self, at: DataAddr) -> void:
+        if at.data == ABSOLUTE:
             self.addr(at.offset)
-        else if pushed:
+        else:
             self.push(.Static(at))
+
+    ## Asks for `text`, string `index` of the instance's body, in the static
+    ## data: its address. O(1) past the first time, whatever its length.
+    pub fn literal(&mut self, index: u64, text: &string) -> DataAddr:
+        match self.literal_at.get(&index).copied():
+            .Some(at) =>
+                self.f.mark_static(at)
+                at
+            .None =>
+                at := self.string_data(text.clone().to_utf8())
+                self.literal_at[index] = at
+                at
 
     ## Asks for string literal `text` in the static data: its address,
     ## whose symbol is [`ABSOLUTE`] for the empty one.

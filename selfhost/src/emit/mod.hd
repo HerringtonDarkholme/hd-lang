@@ -18,6 +18,7 @@ pub use self.{
     op,
     own,
     place,
+    probe,
     provider,
     request,
     rt,

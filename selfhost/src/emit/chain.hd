@@ -120,8 +120,8 @@ fn ordered(wide: bool, signed: bool, bits: u64) -> u64:
 
 ## The arms of `If` `i`: its `then` block and its `else`, `NONE` for none.
 pub fn arms(b: &Body, i: u32) -> (u32, u32):
-    r := b.record(b.b[usize(i)])
-    (r[0], r.get(1).unwrap_or(NONE))
+    r := b.b[usize(i)]
+    (b.record_at(r, 0), if b.record_len(r) > 1: b.record_at(r, 1) else: NONE)
 
 ## `If` `i` as a test, when its condition is `x == K` of an integer `x`
 ## held in one Wasm value.

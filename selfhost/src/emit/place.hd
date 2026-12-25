@@ -772,11 +772,10 @@ pub fn write_constant(
         return .Ok(())
     let mut words = [bits]
     if em.link.cx.strip(t) == u32(STRING):
-        let .Some(text) = em.b.strings.get(usize(bits)) else:
+        let .Some(text) = em.b.strings.get_ref(usize(bits)) else:
             return .Err("a malformed constant")
-        utf8 := text.to_utf8()
-        words = [0, u64(utf8.len())]
-        at := em.code.string_data(utf8)
+        words = [0, u64(text.len())]
+        at := em.code.literal(bits, text)
         if at.data == ABSOLUTE:
             words[0] = u64(at.offset)
         else:

@@ -357,20 +357,23 @@ pub fn switch(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
 ## Case `k` of switch `i` that no branch answers: a compare, its block, and
 ## the rest in the `else`; past the last case, the default.
 pub fn case(em: &mut Em, i: u32, k: u32) -> Result[void, string]:
-    r := em.b.record(em.b.b[usize(i)])
-    n := u32(r.len() / 2)
+    b := em.b
+    r := b.b[usize(i)]
+    len := b.record_len(r)
+    n := u32(len / 2)
     if k == n:
         for _ in 0..n:
             em.work.push(.Close)
-        other := if r.len() % 2 == 1: r[r.len() - 1] else: NONE
+        other := if len % 2 == 1: b.record_at(r, len - 1) else: NONE
         if other == NONE:
             em.code.op(op.UNREACHABLE)
         else:
             em.enter(other, i)
         return .Ok(())
-    a := em.b.a[usize(i)]
-    at := r[usize(2 * k)]
-    if em.b.tags[usize(i)] == tag.SWITCH_TAG:
+    a := b.a[usize(i)]
+    at := b.record_at(r, usize(2 * k))
+    then := b.record_at(r, usize(2 * k + 1))
+    if b.tags[usize(i)] == tag.SWITCH_TAG:
         is_variant(em, a, at)?
     else:
         # A Wasm64 `usize` switches as an `i64`.
@@ -378,11 +381,11 @@ pub fn case(em: &mut Em, i: u32, k: u32) -> Result[void, string]:
         em.comp(a, 0)?
         em.code.int(wide, u64(at))
         em.code.op(if wide: op.I64_EQ else: op.I32_EQ)
-    susp.resume_branch(em, i, r[usize(2 * k + 1)])
+    susp.resume_branch(em, i, then)
     em.open_if()
     em.work.push(.Case(i, k + 1))
     em.work.push(.Else)
-    em.enter(r[usize(2 * k + 1)], i)
+    em.enter(then, i)
     .Ok(())
 
 ## A `SwitchInt` whose cases are 0, 1, ... in order, two or more, as one
