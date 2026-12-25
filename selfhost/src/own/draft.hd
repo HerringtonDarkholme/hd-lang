@@ -56,6 +56,8 @@ pub struct Draft:
     root: usize
     owned: List[u32] = []
     closed: u32 = NONE
+    ## The modes of the captures so far; the rest copy.
+    pub modes: List[u8] = []
 
 pub fn draft() -> Draft:
     let mut b = builder(4, 0)
@@ -221,7 +223,8 @@ impl Draft:
     pub fn body(self) -> Body:
         let mut b = self.b
         root := b.close_block(self.root, NONE, NOTHING, 1)
-        modes := List::filled(b.body.cap_local.len(), CAP_COPY)
+        let mut modes = self.modes
+        modes.resize(b.body.cap_local.len(), CAP_COPY)
         match b.finish(root, &modes, &[22]):
             .Ok(body) =>
                 let mut out = body

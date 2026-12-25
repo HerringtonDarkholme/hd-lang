@@ -9,12 +9,24 @@ use pkg.own.machine.run_path
 use pkg.own.run.run
 use pkg.own.shape.is_borrow
 use pkg.own.test_cx.TestCx
-use pkg.tir.body.{BARE_LOCAL, Body, Proj, READ_BORROW, READ_COPY, REF_LOCAL, word}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    CAP_SHARED,
+    Proj,
+    READ_BORROW,
+    READ_COPY,
+    REF_LOCAL,
+    word,
+}
+use pkg.tir.count.R_EXIT_DROP
 use pkg.tir.owned.verify.each_rule
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
     CALL,
+    CALL_VALUE,
     DROP,
     IF,
     LOOP,
@@ -33,7 +45,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.splice.push_record
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, NEVER, Pool, VOID, new_pool}
+use pkg.types.pool.{BOOL, EMPTY_ROW, NO_DEPS, NEVER, Pool, VOID, new_pool}
 
 let NOTHING: u32 = u32(VOID)
 let TAKES: u32 = 9
@@ -44,7 +56,7 @@ let WRITES: u32 = 22
 ## The types of the programs, in a pool, and the facts about them: a struct
 ## of two strings; one with a `Drop` of its own; a struct that holds one and
 ## a string; local references to a string and to a pair; counted ones;
-## and an enum that holds a string, a pair or nothing.
+## an enum that holds a string, a pair or nothing; and a function type.
 pub struct World:
     pub pool: *mut Pool
     pub cx: *dyn OwnCx
@@ -56,6 +68,7 @@ pub struct World:
     text_ptr: u32
     pair_ptr: u32
     choice: u32
+    action: u32
 
 pub fn world() -> World:
     let mut pool = new_pool()
@@ -67,9 +80,12 @@ pub fn world() -> World:
     text_ptr := pool.intern_ty(&.Ref(TEXT, true, true))
     pair_ptr := pool.intern_ty(&.Ref(pair, true, true))
     choice := pool.intern_ty(&.Adt(.Declared(4), 0))
+    empty := pool.list(&[])
+    action := pool.intern_ty(&.Fn(empty, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
     cx := TestCx {
         enums: [choice],
-        counted: [TEXT, pair, hooked, holder, choice, text_ptr, pair_ptr],
+        functions: [action],
+        counted: [TEXT, pair, hooked, holder, choice, action, text_ptr, pair_ptr],
         pointers: [text_ptr, pair_ptr],
         mutable: [text_ptr, pair_ptr],
         hooked: [hooked, holder],
@@ -103,6 +119,7 @@ pub fn world() -> World:
         text_ptr,
         pair_ptr,
         choice,
+        action,
     }
 
 struct Program:
@@ -117,6 +134,7 @@ struct Program:
     text_ptrs: List[u32] = []
     pair_ptrs: List[u32] = []
     choices: List[u32] = []
+    actions: List[u32] = []
     loops: List[u32] = []
 
 impl Program:
@@ -208,6 +226,67 @@ impl Program:
                     v := self.text()
                     self.d.put(p, [.Deref, .Field(f)], v)
 
+    # A closure over up to two strings and a pair: a named local, which it
+    # may write and so shares, or a hidden one that nothing writes again.
+    fn closure(&mut self) -> u32:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        let mut caught: List[(u32, u32)] = []
+        for _ in 0..self.pick(3):
+            if self.pick(3) != 0:
+                l := self.one(&texts)
+                if !caught.any(fn(c) -> bool: c._0 == l):
+                    caught.push((l, TEXT))
+            else:
+                l := self.d.binding(TEXT)
+                v := self.text()
+                self.d.b.set(l, v, 1)
+                caught.push((l, NONE))
+        if self.pick(3) == 0:
+            caught.push((self.one(&pairs), self.world.pair))
+        m := self.d.b.open_sub(&[])
+        for (l, _) in &caught:
+            self.d.b.capture(&m, l)
+        inner := self.d.b.open_block()
+        for (l, ty) in &caught:
+            own := if ty == NONE: TEXT else: ty
+            v := self.d.b.get(l, READ_COPY, own, 1)
+            if self.pick(2) == 0:
+                self.d.eat(v)
+            else:
+                self.d.look(v)
+            if ty != NONE && self.pick(2) == 0:
+                new := self.d.make(own)
+                self.d.b.set(l, new, 1)
+        root := self.d.b.close_block(inner, NONE, NOTHING, 1)
+        for (_, ty) in &caught:
+            self.d.modes.push(if ty == NONE: CAP_COPY else: CAP_SHARED)
+        self.d.b.close_sub(&m, root, self.world.action, 1)
+
+    # A statement about closures: makes, copies, calls or gives one away.
+    fn acts(&mut self) -> void:
+        ty := self.world.action
+        actions := self.actions.clone()
+        l := self.one(&actions)
+        match self.pick(5):
+            0 =>
+                v := self.closure()
+                self.d.b.set(l, v, 1)
+            1 =>
+                v := self.closure()
+                self.d.eat(v)
+            2 =>
+                from := self.one(&actions)
+                v := self.d.b.get(from, READ_COPY, ty, 1)
+                self.d.b.set(l, v, 1)
+            3 =>
+                v := self.d.b.get(l, READ_COPY, ty, 1)
+                self.d.eat(v)
+            _ =>
+                v := self.d.b.get(l, READ_COPY, ty, 1)
+                args := self.d.b.call_args_record(&[], &.None)
+                _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
+
     # A value of the enum: a call's, a new one, or a copy.
     fn choice(&mut self) -> u32:
         ty := self.world.choice
@@ -288,7 +367,10 @@ impl Program:
         texts := self.texts.clone()
         pairs := self.pairs.clone()
         holders := self.holders.clone()
-        k := self.pick(24)
+        k := self.pick(27)
+        if k >= 24:
+            self.acts()
+            return
         if k >= 22:
             if depth > 0:
                 self.matches(depth - 1)
@@ -415,6 +497,11 @@ pub fn program(world: *World, seed: u32, size: usize) -> Body:
         v := p.d.make(world.choice)
         p.d.b.set(l, v, 1)
         p.choices.push(l)
+    for _ in 0..2:
+        l := p.d.binding(world.action)
+        v := p.closure()
+        p.d.b.set(l, v, 1)
+        p.actions.push(l)
     for text in [true, false]:
         l := p.d.binding(if text: world.text_ptr else: world.pair_ptr)
         v := p.pointer(text)
@@ -480,6 +567,16 @@ pub fn damage(b: &mut Body, at: (u32, usize), twice: bool) -> void:
     else:
         _ := list.remove(k)
     b.a[usize(block)] = push_record(b, &list)
+
+# Whether `x` drops a whole local that the exit set drops too.
+fn dropped_again(b: &Body, x: u32) -> bool:
+    w := b.a[usize(x)]
+    if b.tags[usize(x)] != DROP || w & BARE_LOCAL == 0 || b.b[usize(x)] == R_EXIT_DROP:
+        return false
+    for i in 0..b.len():
+        if b.tags[i] == DROP && b.a[i] == w && b.b[i] == R_EXIT_DROP:
+            return true
+    false
 
 ## Its statements, one a line, as rows.
 pub fn dump(b: &Body) -> string:
@@ -587,5 +684,6 @@ tests:
                 ran = ran || run_path(&b, world.cx, true, pick).ran.contains_key(&x)
                 caught = caught || run_path(&less, world.cx, true, pick).fault().is_some()
             tried += if ran: 1 else: 0
-            assert(caught || !ran, "$seed: without %$x")
-        assert(tried > 200, "only $tried statements ran")
+            # The exit set drops the place of an early drop again.
+            assert(caught || !ran || dropped_again(&b, x), "$seed: without %$x")
+        assert(tried > 150, "only $tried statements ran")

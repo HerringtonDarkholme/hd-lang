@@ -42,6 +42,8 @@ pub struct TestCx:
     pub pokes: List[u32] = []
     ## The locals whose place ending in field 0 is a buffer's room pointer.
     pub rooms: List[u32] = []
+    ## Function types.
+    pub functions: List[u32] = []
     ## Whether a call may keep an argument past its return.
     pub keeps_args: bool = true
     ## Callees that add two integers and wrap.
@@ -228,7 +230,7 @@ impl OwnCx for TestCx:
         self.local_refs.contains(&ty)
 
     fn function_value(&self, ty: u32) -> bool:
-        false
+        self.functions.contains(&ty)
 
     fn closure_object(&self, ty: u32) -> bool:
         false
