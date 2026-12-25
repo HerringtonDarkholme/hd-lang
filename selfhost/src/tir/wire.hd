@@ -52,7 +52,18 @@ use pkg.tir.tag.{
 }
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
-use pkg.types.wire.{Reader, TableWriter, Tables, Writer, read_tables, reader, table_writer, writer}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Writer,
+    read_tables,
+    reader,
+    Told,
+    table_telling,
+    table_writer,
+    writer,
+}
 
 ## What an id word of `extra` holds: a definition, a type or a type list.
 @derive(Eq)
@@ -615,20 +626,36 @@ pub fn write_body(b: &Body, pool: &Pool, paths: &Paths) -> List[u8]?:
 ## [`write_body`] with the types the entry's key pins, `known`: the body
 ## refers to one by its position there, without writing its table again.
 pub fn write_body_knowing(b: &Body, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
+    let mut t = table_writer()
+    t.knowing(known)
+    write_body_with(b, pool, paths, &mut t)
+
+## Writes a body of a talk ([`Told`]) as [`read_told_body`] reads it: how many
+## types the talk had told, then the body as a blob. `false`, and nothing
+## written, for a body with no wire form.
+pub fn tell_body(b: &Body, pool: &Pool, paths: &Paths, told: *mut Told, out: &mut Writer) -> bool:
+    let mut t = table_telling(told)
+    let .Some(bytes) = write_body_with(b, pool, paths, &mut t) else:
+        return false
+    out.u32(u32(told.len()))
+    out.blob(&bytes)
+    let mut told = told
+    told.learn(t.told())
+    true
+
+fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
     let mut refs = references(b)?
     match compact(b, &mut refs):
-        .Some(moved) => encode(&moved, &refs, pool, paths, known)
-        .None => encode(b, &refs, pool, paths, known)
+        .Some(moved) => encode(&moved, &refs, pool, paths, t)
+        .None => encode(b, &refs, pool, paths, t)
 
 # The columns are written first, which assigns table rows in column order;
 # the bytes are the hashed length, the tables, the item and kind, then the
 # columns.
-fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
+fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
     for i in 0..b.len():
         if !evidence_writes(b, i):
             return .None
-    let mut t = table_writer()
-    t.knowing(known)
     let mut extra = b.extra.clone()
     for (kind, at) in &refs.ids:
         extra[at] = match kind:
@@ -637,7 +664,7 @@ fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, known: &List[u32]) 
             .List => t.list(pool, paths, extra[at])?
     item := t.def(paths, b.item)
     let mut columns = writer()
-    let mut e = Enc { t: &mut t, pool, paths }
+    let mut e = Enc { t: &mut *t, pool, paths }
     hashed := write_columns(b, &extra, &mut e, &mut columns)?
     let mut w = writer()
     w.u32(0)
@@ -667,12 +694,28 @@ pub fn read_body_knowing(
     let mut r = reader(bytes)
     _ := r.u32()
     t := read_tables(&mut r, pool, paths, known)?
+    read_rest(&mut r, &t)
+
+## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
+## `.None` when it does not read, or `told` is not what its writer had.
+pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Body?:
+    if usize(r.u32()) != told.len():
+        return .None
+    let mut body = reader(r.blob())
+    _ := body.u32()
+    t := read_tables(&mut body, pool, paths, told.types())?
+    made := read_rest(&mut body, &t)?
+    told.learn(&t.made())
+    .Some(made)
+
+# The body after its tables.
+fn read_rest(r: &mut Reader, t: &Tables) -> Body?:
     item := t.def(r.u32())?
     kind := r.u8()
     if usize(kind) >= KIND_NAMES.len():
         return .None
     let mut b = Body { item, kind }
-    if !read_columns(&mut b, &mut r, &t)? || !r.ok():
+    if !read_columns(&mut b, r, t)? || !r.ok():
         return .None
     if b.a.len() != b.len() || b.ty.len() != b.len():
         return .None

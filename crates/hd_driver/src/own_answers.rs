@@ -14,11 +14,11 @@ use hd_opt::prove::Cx as Proof;
 use hd_tir::ir::{Body, NONE};
 use hd_tir::own::{OwnCx, ParamFields, ParameterMode, Pass, Summary, Tri, Uncopied};
 use hd_types::Ty;
-use hd_types::wire::Tables;
+use hd_types::wire::{Tables, Told};
 
 use super::Env;
 use super::opt_answers::{flags, opt, read_callee};
-use super::opt_stage::{self, Made};
+use super::opt_stage::{self, Made, Message};
 
 /// The body the stage's passes made, and what they tell of it.
 pub(super) struct Decided {
@@ -81,10 +81,10 @@ impl Env<'_> {
         returns: Option<u8>,
     ) -> StageResult<Decided> {
         let job = self.own_job(opt_stage::OWN, body);
-        let (_, (decided, unlowered)) = self.stage(body, job, |r| {
+        let (_, (decided, unlowered)) = self.stage(body, job, |r, told| {
             Some((
-                self.read_decided(r, summarize, returns)?,
-                self.read_unlowered(r)?,
+                self.read_decided(r, told, summarize, returns)?,
+                self.read_unlowered(r, told)?,
             ))
         })?;
         match unlowered {
@@ -97,18 +97,17 @@ impl Env<'_> {
     /// its first finding.
     pub(super) fn verify_elaborated(&self, body: &Body) -> StageResult<Option<String>> {
         let job = self.own_job(opt_stage::VERIFY, body);
-        Ok(match self.staged(body, job, |_| Some(()))? {
+        Ok(match self.staged(body, job, |_, _| Some(()))? {
             Made::Done(()) => None,
             Made::Refused(why) => Some(why),
         })
     }
 
     /// `None` for a body that lowered.
-    fn read_unlowered(&self, r: &mut Reader<'_>) -> Option<Option<Unlowered>> {
+    fn read_unlowered(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Option<Unlowered>> {
         let what = r.str().to_owned();
         let at = Some(r.u32()).filter(|&at| at != NONE);
-        let (pool, paths, syms) = self.tables();
-        let tables = Tables::read(r, pool, paths, syms)?;
+        let tables = self.read_told(r, told)?;
         let ty = match r.u32() {
             NONE => None,
             row => Some(tables.ty(row)?),
@@ -140,7 +139,7 @@ impl Env<'_> {
     pub(super) fn trial_kept(&self, mut body: Body) -> Option<u64> {
         self.prepare_owning(&mut body);
         let job = self.own_job(opt_stage::KEPT, &body);
-        let made = self.staged(&body, job, |r| self.read_decided(r, true, None));
+        let made = self.staged(&body, job, |r, told| self.read_decided(r, told, true, None));
         match made.ok()? {
             Made::Done(decided) => decided.summary.map(|s| s.kept),
             Made::Refused(_) => None,
@@ -151,23 +150,23 @@ impl Env<'_> {
         &self,
         kind: u8,
         body: &Body,
-    ) -> impl FnOnce(&mut Writer, &[u8]) -> Option<()> + use<> {
+    ) -> impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String> + use<'_> {
         let summarizes = OwnCx::summarizes(self);
         let checked = Proof::checked_arithmetic(self, body);
         let entry = self.entry_root(body.item);
-        move |w, input| {
+        move |body, w| {
             w.u8(kind);
             w.u8(u8::from(summarizes));
             w.u8(u8::from(checked));
             w.u8(u8::from(entry));
-            w.blob(input);
-            Some(())
+            self.tell_body(body, w)
         }
     }
 
     fn read_decided(
         &self,
         r: &mut Reader<'_>,
+        told: &mut Told,
         summarize: bool,
         returns: Option<u8>,
     ) -> Option<Decided> {
@@ -180,8 +179,7 @@ impl Env<'_> {
             })
             .collect();
         let kept = (r.u8() != 0).then(|| (r.u64(), r.u64()));
-        let (pool, paths, syms) = self.tables();
-        let tables = Tables::read(r, pool, paths, syms)?;
+        let tables = self.read_told(r, told)?;
         let uncopied = (0..r.count())
             .map(|_| {
                 Some(Uncopied {
@@ -212,14 +210,14 @@ impl Env<'_> {
         kind: &str,
         r: &mut Reader<'_>,
         t: &Tables,
-        w: &mut Writer,
+        w: &mut Message<'_>,
     ) -> Option<()> {
         let ty = t.ty(r.u32())?;
         match kind {
             "own_type" => self.own_type(ty, w)?,
             "own_parts" => {
                 let variant = Some(r.u32()).filter(|&v| v != NONE);
-                let mut tables = self.blank();
+                let mut tables = self.blank(w);
                 let mut found = [None, None];
                 let ways = [OwnCx::parts, OwnCx::drop_parts];
                 for (found, parts) in found.iter_mut().zip(ways) {
@@ -228,7 +226,7 @@ impl Env<'_> {
                         *found = Some(ty_rows(&mut tables, &out)?);
                     }
                 }
-                tables.write(w);
+                w.tell(tables.finish());
                 for found in &found {
                     rows(found.as_deref(), w);
                 }
@@ -261,7 +259,7 @@ impl Env<'_> {
         Some(())
     }
 
-    fn own_type(&self, ty: Ty, w: &mut Writer) -> Option<()> {
+    fn own_type(&self, ty: Ty, w: &mut Message<'_>) -> Option<()> {
         let referent = Proof::ref_target(self, ty);
         w.u32(flags(&[
             self.function_suspends(ty),
@@ -295,7 +293,7 @@ impl Env<'_> {
         for function in [false, true] {
             w.u8(mode(OwnCx::parameter_mode(self, ty, function)));
         }
-        let mut tables = self.blank();
+        let mut tables = self.blank(w);
         let mut targets = [NONE; 2];
         for (row, target) in targets
             .iter_mut()
@@ -311,7 +309,7 @@ impl Env<'_> {
         } else {
             None
         };
-        tables.write(w);
+        w.tell(tables.finish());
         for row in targets {
             w.u32(row);
         }
@@ -333,7 +331,7 @@ impl Env<'_> {
         kind: &str,
         r: &mut Reader<'_>,
         t: &Tables,
-        w: &mut Writer,
+        w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
             "own_item" => {

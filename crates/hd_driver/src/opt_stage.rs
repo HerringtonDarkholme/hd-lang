@@ -19,6 +19,11 @@
 //! the notes a job used: their reads are recorded again for that job's body,
 //! as rustc's queries replay a cached answer's edges.
 //!
+//! An instance and its driver name each type they told each other by its
+//! place from then on (`hd_types::wire::Told`): a type nested `n` deep is
+//! told once, where writing it in every message that names a part of it would
+//! be quadratic in a nest.
+//!
 //! Every body the stage makes is verified before a Rust pass reads it.
 
 use std::cell::Cell;
@@ -30,6 +35,7 @@ use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmT
 use hd_opt::cleanup::Cleanup;
 use hd_opt::inline::{CopyReads, OptEnv};
 use hd_tir::ir::Body;
+use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
@@ -54,6 +60,49 @@ struct Instance {
     stage: Box<dyn Front>,
     /// What each noted answer read, by its number.
     notes: Vec<Note>,
+    /// The types it was told or told of, as `Build.told` keeps them.
+    told: Told,
+}
+
+/// One message to an instance: its words, and the types it names, which the
+/// instance has once it read them.
+pub(super) struct Message<'t> {
+    words: Writer,
+    told: &'t mut Told,
+}
+
+impl<'t> Message<'t> {
+    pub(super) fn new(told: &'t mut Told) -> Self {
+        Message {
+            words: Writer::default(),
+            told,
+        }
+    }
+
+    /// Writes the tables [`Env::blank`] began for this message.
+    pub(super) fn tell(&mut self, (tables, made): (Vec<u8>, Vec<Ty>)) {
+        self.words.bytes.extend(tables);
+        self.told.learn(&made);
+    }
+
+    /// Its bytes.
+    pub(super) fn finish(self) -> Vec<u8> {
+        self.words.bytes
+    }
+}
+
+impl std::ops::Deref for Message<'_> {
+    type Target = Writer;
+
+    fn deref(&self) -> &Writer {
+        &self.words
+    }
+}
+
+impl std::ops::DerefMut for Message<'_> {
+    fn deref_mut(&mut self) -> &mut Writer {
+        &mut self.words
+    }
 }
 
 /// What an answer read of the program. A job that uses a kept answer reads
@@ -112,16 +161,15 @@ impl Env<'_> {
             } => (true, inlined, decided, clone_read),
             Cleanup::Copy { inlined } => (false, inlined, false, false),
         };
-        let job = |w: &mut Writer, input: &[u8]| {
+        let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(CLEAN);
             for on in [instance, inlined, decided, clone_read] {
                 w.u8(u8::from(on));
             }
             w.hash(hash);
-            w.blob(input);
-            Some(())
+            self.tell_body(body, w)
         };
-        Ok(self.stage(body, job, |_| Some(()))?.0)
+        Ok(self.stage(body, job, |_, _| Some(()))?.0)
     }
 
     /// Copies each call of a small function in `body`, `args`' instance,
@@ -135,13 +183,13 @@ impl Env<'_> {
         args: TyList,
         hash: Hash128,
     ) -> StageResult<Hash128> {
-        let job = |w: &mut Writer, input: &[u8]| {
+        let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(INLINE_CALLS);
             w.hash(hash);
-            w.blob(input);
-            self.write_list(args, w)
+            self.tell_body(body, w)?;
+            (self.write_list(args, w)).ok_or_else(|| "its arguments have no wire form".to_owned())
         };
-        let told = |r: &mut Reader<'_>| {
+        let work = |r: &mut Reader<'_>, _: &mut Told| {
             let mut n = || usize::try_from(r.u64()).ok();
             Some(super::InlineWork {
                 preparations: n()?,
@@ -150,7 +198,7 @@ impl Env<'_> {
                 depth: n()?,
             })
         };
-        let (hash, work) = self.stage(body, job, told)?;
+        let (hash, work) = self.stage(body, job, work)?;
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
@@ -160,26 +208,46 @@ impl Env<'_> {
         Ok(hash)
     }
 
-    /// Runs the job `write` makes of `body`'s wire form, and leaves its
-    /// result in `body`: gives the result's hash and what `read` makes of
-    /// the words after it.
+    /// Runs the job `write` makes of `body`, and leaves its result in `body`:
+    /// gives the result's hash and what `read` makes of the words after it.
     pub(super) fn stage<T>(
         &self,
         body: &mut Body,
-        write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+        write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<(Hash128, T)> {
-        let (hash, made, told) = match self.staged(body, write, |r| {
-            let (hash, bytes) = (r.hash(), r.blob());
-            Some((hash, bytes.to_vec(), read(r)?))
+        let (pool, paths, syms) = self.tables();
+        let (hash, made, after) = match self.staged(body, write, |r, told| {
+            let hash = r.hash();
+            let made = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            Some((hash, made, read(r, told)?))
         })? {
             Made::Done(done) => done,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
         *body = self
-            .read_made(body, &made)
+            .checked_made(body, made)
             .map_err(|e| self.failed(body, &e))?;
-        Ok((hash, told))
+        Ok((hash, after))
+    }
+
+    /// Writes `body` into a message.
+    pub(super) fn tell_body(&self, body: &Body, w: &mut Message<'_>) -> Result<(), String> {
+        let (pool, paths, syms) = self.tables();
+        hd_tir::wire::tell_body(body, pool, paths, syms, w.told, &mut w.words)
+            .map_err(|why| format!("its body has no wire form: {why}"))
+    }
+
+    /// Reads the tables of a message from the stage.
+    pub(super) fn read_told(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Tables> {
+        let (pool, paths, syms) = self.tables();
+        Tables::read_told(r, pool, paths, syms, told)
+    }
+
+    /// Tables for `w`, which [`Message::tell`] writes into it.
+    pub(super) fn blank<'a>(&'a self, w: &'a Message<'_>) -> TableWriter<'a> {
+        let (pool, paths, syms) = self.tables();
+        TableWriter::new(pool, paths, syms).telling(w.told)
     }
 
     /// The build's internal error for a stage that failed on `body`.
@@ -191,12 +259,13 @@ impl Env<'_> {
         )
     }
 
-    /// The settings an instance starts with; `None` when a type the stage
+    /// The settings an instance starts with, and the types they tell; `None` when a type the stage
     /// must know has no wire form.
-    fn opt_settings(&self) -> Option<Vec<u8>> {
+    fn opt_settings(&self) -> Option<(Vec<u8>, Told)> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
-        let mut w = Writer::default();
+        let mut told = Told::default();
+        let mut w = Message::new(&mut told);
         w.u8(u8::from(self.run.pool.target() == WasmTarget::Wasm64));
         w.u8(u8::from(
             self.run.build_profile == hd_base::BuildProfile::Release,
@@ -208,55 +277,54 @@ impl Env<'_> {
         w.u32(knobs.max_depth);
         w.u32(knobs.cold_spill as u32);
         self.known_names(&mut w)?;
-        Some(w.bytes)
+        let words = w.finish();
+        Some((words, told))
     }
 
-    /// Runs the job `write` makes of `body`'s wire form, and gives what
-    /// `read` makes of its result. Cost: the wire form written and read once
-    /// each way, the stage's passes, and the answers it has not had yet.
+    /// Runs the job `write` makes of `body`, and gives what `read` makes of
+    /// its result. Cost: the wire form written and read once each way, the
+    /// stage's passes, and the answers it has not had yet.
     pub(super) fn staged<T>(
         &self,
         body: &Body,
-        write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+        write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<Made<T>> {
         self.run_job(body, write, read)
             .map_err(|why| self.failed(body, &why))
     }
 
+    /// An instance that does not finish a job is not used again: it may have
+    /// stopped before it read all it was told.
     fn run_job<T>(
         &self,
         body: &Body,
-        write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+        write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> Result<Made<T>, String> {
         let runner = selfhost::opt()?;
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
         }
-        let (pool, paths, syms) = self.tables();
-        let mut job = Writer::default();
-        let input = hd_tir::wire::write_body(body, pool, paths, syms)
-            .map_err(|why| format!("its body has no wire form: {why}"))?;
-        write(&mut job, &input).ok_or("its job has no wire form")?;
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
-        let Instance {
-            mut stage,
-            mut notes,
-        } = match taken {
-            Some(instance) => instance,
-            None => Instance {
-                stage: runner.opt(
-                    self.opt_settings()
-                        .ok_or("its settings have no wire form")?,
-                )?,
+        let mut instance = if let Some(instance) = taken {
+            instance
+        } else {
+            let (settings, told) = (self.opt_settings()).ok_or("its settings have no wire form")?;
+            Instance {
+                stage: runner.opt(settings)?,
                 notes: Vec::new(),
-            },
+                told,
+            }
         };
+        let Instance { stage, notes, told } = &mut instance;
+        let mut job = Message::new(told);
+        write(body, &mut job)?;
+        let words = job.finish();
         RUNNING.set(true);
-        let given = stage.run(job.bytes, Given::Unit(Box::default()), &mut |request| {
-            self.noted_answer(request, &mut notes)
+        let given = stage.run(words, Given::Unit(Box::default()), &mut |request| {
+            self.noted_answer(request, notes, told)
         });
         RUNNING.set(false);
         let Given::Unit(columns) = given? else {
@@ -273,25 +341,22 @@ impl Env<'_> {
             self.reads_note(&note.asks);
             self.reads_bodies(&note.bodies);
         }
-        idle().push(Instance { stage, notes });
         match r.u8() {
             // What an answer did not say, which no pass can go on without.
             0 => return Err(format!("it has no answer for {}", r.str())),
             1 => {}
             _ => return Ok(Made::Refused(r.str().to_owned())),
         }
-        let done = read(&mut r).ok_or("its result does not read")?;
+        let done = read(&mut r, told).ok_or("its result does not read")?;
         if !r.ok() || !r.at_end() {
             return Err("its result does not read".to_owned());
         }
+        idle().push(instance);
         Ok(Made::Done(done))
     }
 
-    /// The body `bytes` hold, which a job made of `body`.
-    fn read_made(&self, body: &Body, bytes: &[u8]) -> Result<Body, String> {
-        let (pool, paths, syms) = self.tables();
-        let mut made =
-            hd_tir::wire::read_body(bytes, pool, paths, syms).ok_or("its body does not read")?;
+    /// `made`, which a job made of `body`, once it holds as a body.
+    fn checked_made(&self, body: &Body, mut made: Body) -> Result<Body, String> {
         // The ownership passes' output is held to its own rules after them.
         let checked = made.phase == hd_tir::ir::Phase::Checked;
         if checked && let Some((invariant, what)) = broken(&mut made) {
@@ -307,7 +372,7 @@ impl Env<'_> {
             && let Some(ty) = self.open_type(&made)
             && self.open_type(body).is_none()
         {
-            let ty = hd_mono::shown_type(pool, self, ty);
+            let ty = hd_mono::shown_type(&self.run.pool, self, ty);
             return Err(format!("it left the open type {ty} in a closed body"));
         }
         Ok(made)
@@ -336,11 +401,11 @@ impl Env<'_> {
     /// The questions are of the program or of declarations, never of a
     /// summary that depends on the component being built, so what one body's
     /// answer read is what the next body's would.
-    fn noted_answer(&self, request: &str, notes: &mut Vec<Note>) -> Vec<u8> {
+    fn noted_answer(&self, request: &str, notes: &mut Vec<Note>, told: &mut Told) -> Vec<u8> {
         crate::work::stage_ask();
         self.reads_open();
         // A kept answer is the ownership view's, never a link's.
-        let answer = self.owning(|| self.opt_answer(request));
+        let answer = self.owning(|| self.opt_answer(request, told));
         let mut bodies = super::own::peek_reads();
         bodies.retain(|&def| !self.run.is_std_def(def));
         bodies.sort_stable_by_key(|def| def.raw());

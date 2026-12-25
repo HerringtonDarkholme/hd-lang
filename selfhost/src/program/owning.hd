@@ -23,7 +23,7 @@ use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, P
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, POISON, TyData, U32}
-use pkg.types.wire.{Reader, read_tables, table_writer, writer}
+use pkg.types.wire.{Reader, writer}
 
 let SUSPENDS: u32 = 1
 let HAS_ROW: u32 = 2
@@ -189,7 +189,7 @@ impl Owning:
         match build.kept(self.kept.types, &t):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
             build.decline("a type with no wire form")
             return OwnType {}
@@ -201,9 +201,7 @@ impl Owning:
         out.own_drop = tri(r.u8())
         out.value = mode(r.u8())
         out.input = mode(r.u8())
-        let mut pool = build.pool
-        let mut paths = build.paths
-        match read_tables(&mut r, &mut *pool, &mut *paths, &[]):
+        match build.read(&mut r):
             .Some(found) =>
                 out.target = found.ty(r.u32())
                 out.referent = found.ty(r.u32())
@@ -228,15 +226,13 @@ impl Owning:
         match build.kept(self.kept.parts, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
             build.decline("a type with no wire form")
             return (.None, .None)
         let (mut r, note) = build.ask("own_parts", &tables, &[row, key._1])
-        let mut pool = build.pool
-        let mut paths = build.paths
         let mut out: (List[u32]?, List[u32]?) = (.None, .None)
-        match read_tables(&mut r, &mut *pool, &mut *paths, &[]):
+        match build.read(&mut r):
             .Some(found) =>
                 match words(&mut r):
                     .Some(rows) =>
@@ -258,7 +254,7 @@ impl Owning:
         match build.kept(self.kept.pairs, &(a, b)):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         first := tables.ty(&*build.pool, &*build.paths, a)
         second := tables.ty(&*build.pool, &*build.paths, b)
         let (.Some(first), .Some(second)) = (first, second) else:
@@ -278,7 +274,7 @@ impl Owning:
         match build.kept(self.kept.values, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
             build.decline("a type with no wire form")
             return 0
@@ -295,7 +291,7 @@ impl Owning:
         match build.kept(self.kept.fields, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
             build.decline("a type with no wire form")
             return (.None, .None)
@@ -314,7 +310,7 @@ impl Owning:
         match build.kept(self.callees.calls, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         let .Some(words) = build.callee_words(&mut tables, c) else:
             build.decline("a callee with no wire form")
             return OwnCall {}
@@ -337,7 +333,7 @@ impl Owning:
         match build.kept(self.callees.args, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         let .Some(callee) = build.callee_words(&mut tables, c) else:
             build.decline("a callee with no wire form")
             return 0
@@ -352,7 +348,7 @@ impl Owning:
         match build.kept(self.kept.items, &def):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         row := tables.def(&*build.paths, def)
         let (mut r, note) = build.ask("own_item", &tables, &[row])
         let mut out = OwnItem { flags: r.u32() }
@@ -368,7 +364,7 @@ impl Owning:
         match build.kept(self.kept.params, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         row := tables.def(&*build.paths, def)
         let (mut r, note) = build.ask("own_param", &tables, &[row, key._1, key._2])
         found := r.u32()
@@ -389,7 +385,7 @@ impl OwnCx for Owning:
         match build.kept(self.kept.colds, &(item, ty)):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         def := tables.def(&*build.paths, item)
         let .Some(row) = tables.ty(&*build.pool, &*build.paths, ty) else:
             build.decline("a type with no wire form")
@@ -404,7 +400,7 @@ impl OwnCx for Owning:
         match build.kept(self.kept.bindings, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         first := tables.def(&*build.paths, init)
         second := tables.def(&*build.paths, global)
         let (mut r, note) = build.ask("own_binding", &tables, &[first, second])
@@ -446,7 +442,7 @@ impl OwnCx for Owning:
         match build.kept(self.kept.receivers, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         row := tables.ty(&*build.pool, &*build.paths, receiver)
         callee := build.callee_words(&mut tables, callee)
         let (.Some(row), .Some(callee)) = (row, callee) else:
@@ -620,7 +616,7 @@ impl OwnCx for Owning:
         match build.kept(self.callees.reached, &key):
             .Some(known) => return known
             .None => pass
-        let mut tables = table_writer()
+        let mut tables = build.tables()
         let .Some(found) = build.callee_words(&mut tables, callee) else:
             build.decline("a callee with no wire form")
             return .None
