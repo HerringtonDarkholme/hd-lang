@@ -43,10 +43,9 @@ pub fn omitted_map(ls: &mut Layouts, own: DepSig, k: usize) -> DepSig:
     for l in &own.whole:
         _ := seen.insert(*l)
     match &own.elided:
-        .Lifetime(l) =>
-            let (params, other) = bare_parts(&ls.u.names.pool, own.ret)
-            if other || !params.is_empty():
-                _ := seen.insert(l)
+        # No lifetime elides to a type parameter's value
+        # (`ref.generic.call`).
+        .Lifetime(l) if bare_parts(&ls.u.names.pool, own.ret)._1 => _ := seen.insert(l)
         _ => pass
     # A lifetime behind a `&mut` is one of a place that the caller owns.
     for (t, ids) in &own.params:

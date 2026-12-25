@@ -7,6 +7,7 @@
 ##
 ## Cost: nothing for a closure that captures no reference but one look at
 ## each capture's type. An error costs one descent to its node.
+use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.capture_fixes.offer
 use pkg.check.deps.escape.{
@@ -35,6 +36,8 @@ use pkg.syntax.kind.{
 }
 use pkg.syntax.token.{AMP, KW_SELF_VALUE}
 use pkg.tir.builder.SubMark
+use pkg.tir.tag.READ
+use pkg.tir.topo.view
 use pkg.types.canon.TraitRef
 use pkg.types.pool.EMPTY_LIST
 
@@ -103,6 +106,10 @@ pub fn note_origin(ck: &mut Ck, l: u32, at: usize, rhs: usize) -> void:
 ## Reports that the local reference `value` escapes to `at`
 ## (`local_ref_escapes`).
 pub fn escaping(ck: &mut Ck, value: usize, at: u8) -> void:
+    report(ck, ESCAPES, value, escape_words(ck, value, at))
+
+# What the error of the local reference `value` that escapes to `at` says.
+fn escape_words(ck: &Ck, value: usize, at: u8) -> string:
     let core = ck.unwrapped(value)
     kind := ck.src.kind(core)
     if kind == DATA_FIELD_INIT || kind == ARGUMENT || kind == NAMED_ARGUMENT:
@@ -112,7 +119,7 @@ pub fn escaping(ck: &mut Ck, value: usize, at: u8) -> void:
     boxed := match named_local(ck, value):
         .Some(l) => !declared(ck, l)
         .None => ck.src.kind(core) == REF_EXPR
-    report(ck, ESCAPES, value, if boxed: box_message(at) else: message(at))
+    if boxed: box_message(at) else: message(at)
 
 ## Reports that the local reference at `n` is converted to a counted one,
 ## and where the value stands (`Escape::of_value`).
@@ -136,9 +143,21 @@ pub fn counted_self(ck: &mut Ck, n: usize, name: string, temporary: bool) -> voi
         "$takes a variable, a field or an element; box the value at its declaration, as `x := box(value)`"
     report(ck, ESCAPES, n, words)
 
-## Reports the local references that the closure `n`, no scoped argument,
-## captures, and each value of a type parameter that may hold one: a capture
-## each, and a local once in a body (`Ck::local_ref_captures`).
+## A local that a closure or a method reference keeps, and whose type holds a
+## reference. It may keep a static one (`ref.static.not-local`), which the
+## region check decides unless the type says that it is none.
+@derive(Clone)
+pub struct Kept:
+    pub node: usize
+    pub local: u32
+    pub known: bool
+    ## What the error says of a receiver that a method reference keeps.
+    pub receiver: string? = .None
+
+## Reports what the closure `n`, no scoped argument, captures that is not
+## static: each value of a type parameter that may hold a local reference, a
+## capture each, and a local once in a body (`Ck::local_ref_captures`). A
+## local whose type holds a reference is left to the region check.
 pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Declined]:
     let mut memo: Escapes = {}
     for l in ck.b.open_captures(mark):
@@ -149,11 +168,8 @@ pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Dec
             if ck.names.pool.has_poison(t):
                 continue
             _ := ck.kept_captures.insert(l)
-            report(ck, ESCAPES, n, message(IN_CAPTURE))
-            soften(ck)
-            match ck.names.pool.get(t):
-                .Ref(_, writes, false) => offer(ck, n, l, writes)
-                _ => pass
+            known := !static_param(ck, t)?
+            ck.keeps.push(Kept { node: n, local: l, known })
         else if ck.names.pool.has_param(t):
             if meets_static(ck, t)?:
                 continue
@@ -166,6 +182,32 @@ pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Dec
             )
             soften(ck)
     .Ok(())
+
+## Reports that what each of `found` keeps is not static.
+pub fn not_kept(ck: &mut Ck, found: &List[Kept]) -> void:
+    if found.is_empty():
+        return
+    # The names that a call or a value reads a local by.
+    let mut locals: Set[u32] = Set::new()
+    b := &ck.b.body
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        match view(b, b.a[i]).root:
+            .Local(_) => _ := locals.insert(b.syn[i])
+            _ => pass
+    for x in found:
+        n := x.node
+        match &x.receiver:
+            .Some(says) =>
+                _ := ck.kept_receivers.insert(ck.src.span(n).lo)
+                report(ck, ESCAPES, n, says.clone())
+            .None =>
+                report(ck, ESCAPES, n, message(IN_CAPTURE))
+                match ck.shape(ck.b.body.local_ty[usize(x.local)]):
+                    .Ref(_, writes, false) => offer(ck, n, x.local, writes, &locals)
+                    _ => pass
+        soften(ck)
 
 ## Reports that the reference in the result of the closure or local function
 ## `n` borrows from no parameter, or from one of several
@@ -198,10 +240,11 @@ pub fn receiver_kept(ck: &mut Ck, base: usize, l: u32, n: usize) -> Result[void,
     lent := match ck.names.pool.get(t):
         .Ref(_, _, counted) => !counted
         _ => false
+    known := !static_param(ck, t)?
     if lent:
-        _ := ck.kept_receivers.insert(ck.src.span(base).lo)
-        escaping(ck, base, IN_CAPTURE)
-        soften(ck)
+        says := escape_words(ck, base, IN_CAPTURE)
+        _ := ck.kept_captures.insert(l)
+        ck.keeps.push(Kept { node: base, local: l, known, receiver: .Some(says) })
     else if ck.names.pool.has_param(t) && !meets_static(ck, t)?:
         return .Err("local-reference-escapes: receiver of a type parameter's value")
     .Ok(())

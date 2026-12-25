@@ -146,6 +146,8 @@ pub struct Parts:
     ## The type parameters of a generic local function, and the number of
     ## the first.
     pub generic: (List[Generic], usize)? = .None
+    ## What the calls of a local function know, those in its body too.
+    pub form: Form? = .None
 
 ## What an error says of a requirement key that a recursive call grows.
 let KEY_TOO_DEEP: string = "this recursive call grows an inferred requirement key past the instantiation depth limit; write the function's `\$` clause"
@@ -402,6 +404,9 @@ pub fn closure_value(
     )
     if own != NONE:
         ck.owns[own] = depth
+    match &p.form:
+        .Some(form) => ck.forms[own] = form.clone()
+        .None => pass
     match &p.generic:
         .Some((gs, first)) =>
             # What a call in its own body instantiates.

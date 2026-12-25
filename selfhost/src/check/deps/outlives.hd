@@ -17,9 +17,10 @@ use pkg.check.deps.layout.{Key, Layouts}
 use pkg.resolve.item.{Generic, ImplData, Item}
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.types.answer.{NO_PROOF, Proof, Proofs}
-use pkg.types.impls.{ImplTable, ImplView}
+use pkg.types.impls.{ImplTable, ImplView, MEMBER_PARAM}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID}
+use pkg.types.projection.{Positional, member_goal, positional_members}
 
 ## What each slot of a goal may hold, by the caller's own numbers: a header's
 ## lifetimes, a call's variables or a value's slots.
@@ -127,6 +128,13 @@ struct Bindings:
     types: Map[u16, u32] = {}
     lives: Map[u16, List[u32]] = {}
     declared: Origins = []
+
+# What a template's plan asks about the members of the shape `target`, and
+# where the slots of each start among the shape's.
+struct Members:
+    target: u32
+    asked: List[Positional]
+    starts: List[usize]
 
 struct Walk['a]:
     ls: &'a mut Layouts
@@ -247,11 +255,16 @@ impl['a] Walk['a]:
                 if written[k] == STATIC_LIFETIME:
                     reach(&bound.declared, k, out)
         args := self.ls.u.names.pool.list_items(node.args)
+        let members: Members? = .None
         for (step, below) in &node.steps:
-            # A template's step for a member comes with its plan, which no
-            # unit read has.
+            # A template's steps for the members come after its bounds'.
             if usize(step) >= table.plan[r].len():
-                return .None
+                if members.is_none():
+                    members = .Some(self.members(def, args.get(0)?)?)
+                k := usize(step) - table.plan[r].len()
+                let (goal, given) = self.member_goal(def, members.as_ref()?, k, bound)?
+                work.push((below, goal, given))
+                continue
             let (goal, given) = self.bound_goal(item, (table, r), &args, usize(step), bound)?
             work.push((below, goal, given))
         .Some(())
@@ -337,6 +350,47 @@ impl['a] Walk['a]:
         match self.ls.line_up(head, marked, false)?.first():
             .Some(.Param(_, index, 0)) => .Some(index)
             _ => .None
+
+    # What the plan of the template `def` asks about the members of the shape
+    # `target`. Cost: the members of the shape and the plan's goals, once.
+    fn members(&mut self, def: u32, target: u32) -> Members?:
+        steps := self.view.tuple_plan(def)?
+        pool := &self.ls.u.names.pool
+        asked := positional_members(pool, &steps, target)
+        let mut elems: List[u32] = []
+        match pool.get(target):
+            .Adt(.Sum, args) => elems = pool.list_items(args)
+            _ =>
+                let (es, rest) = pool.product_parts(target)?
+                elems = es
+                if rest != NONE:
+                    elems.push(rest)
+        let mut starts: List[usize] = []
+        let at: usize = 0
+        for t in elems:
+            starts.push(at)
+            at += self.ls.count(t)
+        .Some(Members { target, asked, starts })
+
+    # The goal of step `k` of those that `of` lists, and its origins.
+    fn member_goal(&mut self, def: u32, of: &Members, k: usize, bound: *Bindings) -> (u32, u32)?:
+        x := of.asked.get(k)?
+        start := of.starts.get(x.at)?
+        pool := &mut self.ls.u.names.pool
+        goal := member_goal(pool, def, x.step, of.target, x.member)
+        actual := goal_tuple(pool, goal.self_ty, goal.args)
+        declared := goal_tuple(pool, pool.intern_ty(&.Param(def, MEMBER_PARAM)), x.step.args)
+        let mut origins: Origins = []
+        for key in line_up_goal(self.ls, declared, actual):
+            origins.push(
+                match key:
+                    .Param(_, index, s) if index == MEMBER_PARAM => self.held(bound, 0, start + s)
+                    .Param(_, _, s) => self.held(bound, 0, s)
+                    # The plan does not say what lifetime a step writes.
+                    .Decl(_) => return .None
+                    _ => []
+            )
+        .Some((actual, self.set(origins)))
 
     # The goal of the bound at `step` of the plan of the row `at`, at the
     # arguments `args`, and its origins.
