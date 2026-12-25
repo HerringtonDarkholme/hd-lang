@@ -19,6 +19,7 @@ use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, reads_own}
 use pkg.check.report.report
 use pkg.check.naming.{check_bindable, check_unbound}
+use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.generics
 use pkg.resolve.sig.anonymous_parameter
@@ -34,7 +35,7 @@ use pkg.syntax.kind.{
     PARAMETER_LIST,
     REQUIREMENT_ROW,
 }
-use pkg.syntax.token.BANG
+use pkg.syntax.token.{BANG, LIFETIME}
 use pkg.tir.body.{KIND_FN, L_READ, L_VIEW, S_GENERIC}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE}
 use pkg.types.intern.NONE
@@ -250,10 +251,19 @@ fn type_params(
     let made: *mut List[Generic] = box([])
     match list:
         .Some(written) =>
-            _ := ck.lowering(written, true, fn(l: &mut Lower, n: usize) -> u32:
+            # The list names no lifetime of the function around it
+            # (`types.lifetime.unknown`).
+            _ := ck.lowered_with(written, fn(l: &mut Lower, n: usize) -> u32:
                 *made = generics(l, .Some(n), owner, owner, first)
                 VOID
-            )?
+            , .Some(Scoped::new()))?
+            for c in ck.src.children_of(written, GENERIC_PARAMETER):
+                match ck.src.direct_token(c, LIFETIME):
+                    .Some(t) =>
+                        # `ref.lifetime.not-yet.body`
+                        says := "lifetime `${ck.src.text(t)}` is not checked yet"
+                        report(ck, "references-not-yet-checked", c, says)
+                    .None => pass
         .None => pass
     for p in hidden:
         let .Some(node) = ck.src.child(*p, IMPL_TYPE) else:
@@ -269,8 +279,10 @@ fn type_params(
     copy := ck.names.known.copy
     ck.assume()
     for k in 0..gs.len():
-        if gs[k].row || gs[k].lifetime || gs[k].const_type.is_some():
+        if gs[k].row || gs[k].const_type.is_some():
             return .Err("row or constant parameter")
+        if gs[k].lifetime:
+            continue
         t := ck.names.pool.intern_ty(&.Param(owner, u16(first + k)))
         let copies = false
         for b in &gs[k].bounds:

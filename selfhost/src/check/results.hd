@@ -223,7 +223,8 @@ fn settle_group(m: *Module, group: &mut List[Checked]) -> void:
             first_of[group[*k].def] = group[first].def
         cyclic(m.src, &mut group[first])
     for c in &*group:
-        if !c.refusal.rows.is_empty():
+        # One refused for a declaration's error has that one to show.
+        if !c.refusal.rows.is_empty() || c.refusal.cause == .Some(c.def):
             _ := m.reads.erring.insert(c.def)
     for c in &mut *group:
         let .Some(met) = c.refusal.cause else:

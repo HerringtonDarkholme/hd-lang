@@ -350,6 +350,9 @@ pub struct Bounds:
     # The heads (`head_of`) of the types that may have any trait, as an
     # implementation of theirs names none.
     poisoned: Set[u32] = Set::new()
+    ## Whether a proof of the body rests on an implementation that has an
+    ## error, which its declaration reports.
+    pub excused: bool = false
     # The types whose opaque parts have their bounds as clauses.
     opaques: Set[u32] = Set::new()
     # The steps for each member of the tuple and union templates met so far,
@@ -796,7 +799,10 @@ impl Bounds:
         match answer:
             .Holds(obligations, evidence, learned) if obligations == NO_PROOF =>
                 self.proved(evidence, learned)
-            .Fails(_) if self.breaks() || self.may_have_any(goal) => .Unsure
+            .Fails(_) if self.breaks() => .Unsure
+            .Fails(_) if self.may_have_any(goal) =>
+                self.excused = true
+                .Unsure
             .Fails(info) =>
                 at := &info.leaf
                 derived := match info.chain.first():
@@ -811,22 +817,24 @@ impl Bounds:
             _ => .Unsure
 
     # Whether a type that `goal` names has the head of one that may have any
-    # trait. Cost: a visit of each part, only when there is such a head.
-    fn may_have_any(&self, goal: TraitRef) -> bool:
-        if self.poisoned.is_empty():
-            return false
+    # trait. Cost: a visit of each part, when a proof fails.
+    fn may_have_any(&mut self, goal: TraitRef) -> bool:
         if self.poisoned.contains(&NONE):
             return true
-        pool := &self.u.names.pool
-        let mut work = [goal.self_ty, pool.list_items(goal.args)...]
+        let mut work = [goal.self_ty, self.u.names.pool.list_items(goal.args)...]
         let mut seen: Set[u32] = Set::new()
         while true:
             let .Some(t) = work.pop() else:
                 break
+            if !seen.insert(t):
+                continue
+            pool := &self.u.names.pool
             if self.poisoned.contains(&head_of(pool, t)):
                 return true
-            if seen.insert(t):
-                pool.children(t, &mut work)
+            match head_key(pool, t):
+                .Ctor(d) if self.u.poisons(.Ctor(d)) => return true
+                _ => pass
+            self.u.names.pool.children(t, &mut work)
         false
 
     ## Each implementation of `trait_` that a declared type `self_ty` may

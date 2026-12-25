@@ -189,7 +189,7 @@ fn too_deep(shown: string) -> string:
 pub fn normal(h: &mut Heads, t: u32) -> u32?:
     let mut learned: List[(u32, u32)] = []
     of := normal_in(&mut *h.bounds, t, &mut learned)
-    if rigid(&h.names.pool, of): .Some(of) else: .None
+    if h.bounds.unsettled.is_none() && rigid(&h.names.pool, of): .Some(of) else: .None
 
 ## Whether the type `t` is past the limits of a written type
 ## (`types.limit.type-size.error`, `types.limit.references.error`), reported

@@ -114,7 +114,7 @@ pub struct Refusal {
     /// Why the rest of the body was not checked, when it was not.
     pub partial: Option<String>,
     /// The definition whose error the body is refused for, when it has none
-    /// of its own.
+    /// of its own: the body's own when it met a declaration that has one.
     pub cause: Option<DefId>,
 }
 
@@ -219,7 +219,9 @@ impl Ported {
     }
 
     /// Whether every body refused without an error of its own names one of
-    /// the module that has an error, so that none is refused in silence.
+    /// the module that has an error, or itself for a declaration's, so that
+    /// none is refused in silence. A run whose bodies were refused and that
+    /// has no error is a compiler bug (`Run::settle_poison`).
     /// Cost: one pass over the refused bodies.
     #[must_use]
     pub fn refusals_shown(&self) -> bool {
@@ -230,7 +232,7 @@ impl Ported {
             })
         };
         let erring: HashSet<DefId> = refused()
-            .filter(|(_, refusal)| !refusal.rows.is_empty())
+            .filter(|(def, refusal)| !refusal.rows.is_empty() || refusal.cause == Some(*def))
             .map(|(def, _)| def)
             .collect();
         refused().all(|(_, refusal)| {

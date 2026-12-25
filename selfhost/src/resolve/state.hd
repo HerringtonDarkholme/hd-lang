@@ -253,7 +253,8 @@ impl Unit:
 
     ## The targets of this unit's implementations that name no trait: such a
     ## type may have any trait, so that the unknown name stays the one error
-    ## (`grammar.recovery.item`). No other unit of a closure has one.
+    ## (`grammar.recovery.item`). [`Unit.poisons`] finds those of the unit that
+    ## declares a type.
     pub fn poisoned_targets(&self) -> List[u32]:
         let mut out: List[u32] = []
         for (_, it) in &self.own:
@@ -859,6 +860,9 @@ pub struct Lower:
     ## out (`types.generic.short-list`). The type of each is [`Lower.hole`]'s.
     pub holes: usize? = .None
     pub infers: bool = false
+    ## In a body, the values in scope by name, the innermost block last. None
+    ## is a const argument (`types.generic.const.nonconstant`).
+    pub values: List[Map[u32, u32]] = []
     ## The declared type of the const parameter a const argument named.
     pub const_declared: u8? = .None
     ## While a field's type is lowered.
@@ -1008,6 +1012,8 @@ impl ConstScope for Lower:
                     self.const_declared = prim
                     return .Param(owner, index)
                 _ => pass
+            if self.values.iter().any(fn(names): names.contains_key(&sym)):
+                return .Runtime
         for p in &PRIM_NAMES:
             if *p == name:
                 return .Type

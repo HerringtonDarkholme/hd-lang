@@ -6,7 +6,8 @@
 ## trait value or the implementation of its trait gives it, and that binding
 ## is normalized again, at most [`PROJECTION_DEPTH`] times. One of a type
 ## parameter that no bound binds stays, as rustc's placeholder projections
-## do, and so does one whose bindings need it again. One whose own type is
+## do. One whose bindings need it again, or are too many, is an error and has
+## no type ([`Bounds.unsettled`]). One whose own type is
 ## still open stays too: writeback asks again, and what is left then is left
 ## to the Rust checker (`Carried`).
 ##
@@ -16,7 +17,7 @@
 use std.collections.Set
 use pkg.check.body.Ck
 use pkg.check.bounds.Bounds
-use pkg.types.pool.Pool
+use pkg.types.pool.{POISON, Pool}
 use pkg.types.projection.{Back, PROJECTION_DEPTH, Parts}
 
 enum Step:
@@ -116,8 +117,10 @@ pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32
                             steps.push(.Keep(t, depth))
                             steps.push(.Enter(at, depth + 1))
                         else:
-                            known[(t, depth)] = at
-                            done.push(at)
+                            # What does not end is an error, which has no type.
+                            to := if follow: u32(POISON) else: at
+                            known[(t, depth)] = to
+                            done.push(to)
                     _ =>
                         r := pool.map_children(t, &mut Back { items, at: 0 })
                         known[(t, depth)] = r

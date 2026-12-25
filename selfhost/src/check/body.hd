@@ -115,6 +115,7 @@ use pkg.check.report.{
     shown,
     REFUSED,
     REPORTED,
+    meet_declared,
     is_unknown,
     Refusal,
     erring,
@@ -1783,6 +1784,9 @@ impl Ck:
     pub fn carry(&mut self, t: u32) -> Result[bool, Declined]:
         if t == VOID || t == NEVER || spoiled(self, t):
             return .Ok(true)
+        if self.names.pool.has_poison(t):
+            meet_declared(self)
+            return .Ok(true)
         self.assume()
         self.m.projected.check(&mut *self.m.bounds, t)?
         self.m.carried.check(&mut *self.m.bounds, t)
@@ -2474,7 +2478,7 @@ impl Ck:
     # The type that `form` lowers `n` to. With the `lifetimes` in scope it may
     # write one, and gives what each reference slot writes too, or 0, and the
     # lifetimes back.
-    fn lowered_with(
+    pub fn lowered_with(
         &mut self,
         n: usize,
         form: fn(&mut Lower, usize) -> u32,
@@ -2494,6 +2498,7 @@ impl Ck:
         # parameters require of their arguments is proved with the body's
         # other bounds (`trait.bound.unsatisfied`).
         l.gn = replace(&mut self.gn, Gen::new())
+        l.values = replace(&mut self.scopes, [])
         l.bounded = .Some([])
         l.opaque_result = self.opaque_result
         l.holes = .Some(0)
@@ -2511,6 +2516,7 @@ impl Ck:
             .Some(names) => lent = .Some(replace(&mut l.gn.lifetimes, names))
             .None => pass
         self.gn = replace(&mut l.gn, Gen::new())
+        self.scopes = replace(&mut l.values, [])
         holes := [for _ in 0..l.holes.unwrap_or(0) => self.infer.fresh(
             &mut self.names.pool,
             GENERAL,
@@ -3023,8 +3029,11 @@ impl Ck:
     # made of the value has the solved type.
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
+        names := self.scopes.len()
         v := self.expr_node(n, want)
         self.at = around
+        # What an expression that stopped at an error declared ends with it.
+        self.scopes.truncate(names)
         self.settled(n, v)
 
     # The value `v` that the check of the expression `n` gave.
@@ -6927,6 +6936,5 @@ fn f[T](n: i32, t: T) -> i32:
 21 unknown-type: no type named `Nope`
 21 unknown-type: no type named `U`
 21 unknown-type: no type named `Pq`; did you mean `P`?
-  fix: fn l(x: Nope, y: U) -> P: x
-  then: type in error""",
+  fix: fn l(x: Nope, y: U) -> P: x""",
         )

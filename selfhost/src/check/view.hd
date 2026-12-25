@@ -96,17 +96,22 @@ fn place(src: &Src, lo: u32) -> string:
     "${before.split("\n").count()}:$column"
 
 # The errors of the body `path`, each with its code, its module, its place and
-# its message; `refuses` first when the Rust checker accepts the body.
+# its message; `refuses` first when the Rust checker accepts the body, but
+# `spoiled` for one that only a declaration's error refuses.
 fn refusal(
     names: *mut Names,
     module: string,
     src: *Src,
-    path: string,
+    def: u32,
     found: Refusal,
     agreed: bool,
     out: &mut List[string],
 ) -> void:
     if found.is_none():
+        return
+    path := names.path(def)
+    if found.cause == .Some(def):
+        out.push("spoiled $path\n")
         return
     if !agreed:
         out.push("refuses $path\n")
@@ -226,7 +231,8 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                 want := match wanted.get_mut(&name):
                     .Some(left) if !left.is_empty() => left.remove(0)
                     _ => continue
-                refusal(names, u.mods[k].path, src, path, c.refusal, want.is_empty(), &mut out)
+                spoiled := c.refusal.cause == .Some(c.def)
+                refusal(names, u.mods[k].path, src, c.def, c.refusal, want.is_empty(), &mut out)
                 match c.body:
                     .Ok(_) if want.is_empty() => out.push("accepts $path\n")
                     .Ok(body) =>
@@ -255,6 +261,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                         refused += 1
                         if why != REFUSED:
                             count(&mut open, why)
+                    .Err(_) if spoiled => refused += 1
                     .Err(why) => count(&mut declined, why)
     for path in &added:
         store.drop(*path)

@@ -340,11 +340,14 @@ pub fn closure_value(
     let ret = declared
     if p.ret.is_some():
         ret = open_result(ck, declared)?
-    let written = EMPTY_ROW
+    # A written row with an error is not known, as one left out is not.
+    let row: u32? = .None
     match p.row:
         .Some(at) =>
-            written = ck.lowered(at, fn(l: &mut Lower, i: usize): row_of(l, .Some(i)))?
+            row = ck.lowering(at, false, fn(l: &mut Lower, i: usize): row_of(l, .Some(i)))?
+        .None if p.upto.is_some() => row = .Some(EMPTY_ROW)
         .None => pass
+    written := row.unwrap_or(EMPTY_ROW)
     let own = NONE
     if p.name != NONE:
         # The name's type before the body is that of its written parts.
@@ -383,7 +386,7 @@ pub fn closure_value(
     outer := replace(&mut ck.ret, ret)
     around := replace(&mut ck.loops, [])
     let mut decides = Frame { kind: INFERRED }
-    if p.row.is_some() || p.upto.is_some():
+    if row.is_some():
         # A default uses no provider (`fn.default.requirement-free`).
         decides = Frame { kind: DECLARED, row: written, default: p.upto.is_some() }
     ck.rows.push(decides)
@@ -413,13 +416,13 @@ pub fn closure_value(
         return .Err("closure form")
     if own != NONE:
         _ := ck.owns.remove(&own)
-    row := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
+    given := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
     captured := own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0
     recurs := captured || ck.templates.get(&own).is_some_and(fn(made): made.used)
     circular := !wrote && calls_itself(ck, &sub, recurs, n)?
     # Its callers have nothing to say of a type that an error left out.
     result := if circular: POISON else: declared
-    sig := signature(ck, &types, result, row, suspends, &wanted, n)?
+    sig := signature(ck, &types, result, given, suspends, &wanted, n)?
     if recurs && !circular && ck.b.body.local_ty[usize(own)] != sig:
         return .Err("recursive closure whose row is inferred")
     if captured:

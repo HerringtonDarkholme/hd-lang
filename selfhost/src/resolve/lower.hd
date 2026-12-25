@@ -2167,9 +2167,10 @@ pub fn generics(l: &mut Lower, list: usize?, def: u32, owner: u32, offset: usize
     let defaulted = false
     let position: usize = 0
     for d in declared:
+        said := l.diags.len()
         defaulted = default_rules(l, &params, position, d.row, defaulted, &later)
         position += 1
-        done.push(finish(l, d))
+        done.push(finish(l, d, l.diags.len() == said))
     # `ref.lifetime.struct`, `ref.lifetime.enum`, `ref.lifetime.trait`,
     # `ref.lifetime.alias`: a type's lifetimes follow its type parameters,
     # in the order written, each taking the one lifetime argument by
@@ -2245,8 +2246,8 @@ fn declare(l: &mut Lower, g: usize, def: u32, owner: u32, at: usize) -> Declared
         generic.variance = -1
     .Some(Declared { g: generic, node: g, row, constant, slot })
 
-# Lowers a declared parameter's bounds and default.
-fn finish(l: &mut Lower, d: Declared) -> Generic:
+# Lowers a declared parameter's bounds, and its default unless that has an error.
+fn finish(l: &mut Lower, d: Declared, takes_default: bool) -> Generic:
     let mut g = d.g
     if d.constant:
         return g
@@ -2287,6 +2288,7 @@ fn finish(l: &mut Lower, d: Declared) -> Generic:
         .None => pass
     bind_bounds(l, &mut g, d.slot, bounds, written)
     match l.src.child(d.node, TYPE_DEFAULT):
+        .Some(_) if !takes_default => g.default = .Some(POISON)
         .Some(default) =>
             if d.row:
                 match l.src.child(default, REQUIREMENT_ROW):

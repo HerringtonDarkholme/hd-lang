@@ -8,12 +8,13 @@
 ## Cost: an error costs its message; a missing field also one comparison
 ## with each field of the struct (`suggest.near`).
 use pkg.check.body.{Ck, Declined}
-use pkg.check.report.{REPORTED, report, shown}
+use pkg.check.report.{REPORTED, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
 use pkg.syntax.kind.PATH_EXPR
 use pkg.types.impls.head_key
+use pkg.types.intern.NONE
 use pkg.types.pool.{CHAR, EMPTY_LIST, NEVER, POISON, Pool, VOID}
 use std.mem.replace
 
@@ -148,8 +149,11 @@ pub fn hidden_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
 ## be its receiver. Gives why `n` has no value.
 pub fn no_method(ck: &mut Ck, t: u32, name: u32, n: usize, valued: bool) -> Declined:
     called := ck.src.text(name)
-    if ck.m.u.poisons(head_key(&ck.names.pool, t)):
-        return "method that a broken implementation may hold"
+    # A type may have any method that a bound or an implementation with an
+    # error would give it.
+    if ck.m.bounds.bounded(t, NONE) || ck.m.u.poisons(head_key(&ck.names.pool, t)):
+        meet_declared(ck)
+        return REPORTED
     match ck.own_method(t, ck.sym(name)):
         .Ok(.Some(c)) if !ck.may_call(c.def) =>
             says := "the method `$called` of ${shown(ck, t)} is private to its module"

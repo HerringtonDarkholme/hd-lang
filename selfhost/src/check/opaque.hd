@@ -42,7 +42,6 @@ struct Opening:
     to: Map[u32, u32]
     read: List[u32]
     met: List[(u32, u32)]
-    borrows: bool
 
 impl TyMap for Opening:
     fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
@@ -52,9 +51,8 @@ impl TyMap for Opening:
             .Some(hidden) => return hidden
             .None => pass
         out := match pool.get(t):
-            .Opaque(_, _, borrows, _, bound) =>
+            .Opaque(_, _, _, _, bound) =>
                 self.met.push((t, bound))
-                self.borrows = self.borrows || borrows
                 t
             _ => pool.map_children(t, self)
         self.to[t] = out
@@ -70,10 +68,8 @@ impl TyMap for Opening:
 pub fn open_result(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     if !ck.names.pool.has_opaque(t):
         return .Ok(t)
-    let mut found = Opening { to: {}, read: [], met: [], borrows: false }
+    let mut found = Opening { to: {}, read: [], met: [] }
     _ := found.ty(&mut ck.names.pool, t)
-    if found.borrows:
-        return .Err("opaque type that borrows")
     for (opaque, bound) in &found.met:
         # A local function's result may name one of the function around it.
         if ck.opened.to.contains_key(&opaque):
@@ -149,7 +145,6 @@ fn own_call(ck: &mut Ck, t: u32) -> u32:
         to: replace(&mut ck.opened.to, {}),
         read: replace(&mut ck.opened.read, []),
         met: [],
-        borrows: false,
     }
     out := opening.ty(&mut ck.names.pool, t)
     ck.m.u.work += opening.met.len() + 1

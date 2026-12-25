@@ -121,7 +121,8 @@ pub struct Refusal:
     ## after that form show once these are mended.
     pub partial: Declined? = .None
     ## The function whose refusal the body met, when it has no error of its
-    ## own: that function has one.
+    ## own: that function has one. The body's own when it met a declaration
+    ## that has one.
     pub cause: u32? = .None
 
 impl Refusal:
@@ -151,6 +152,12 @@ pub fn stops(ck: &Ck) -> bool:
 pub fn meet_refused(ck: &mut Ck, of: u32) -> void:
     if ck.m.met.is_none():
         *ck.m.met = .Some(ck.m.roots.get(&of).copied().unwrap_or(of))
+
+## Notes that the body reads a type of a declaration that has an error, which
+## its own check reports: the body is refused for that one.
+pub fn meet_declared(ck: &mut Ck) -> void:
+    if ck.m.met.is_none():
+        *ck.m.met = .Some(NONE)
 
 ## The type `t` as it is solved, in a message.
 pub fn shown(ck: &mut Ck, t: u32) -> string:
@@ -205,7 +212,15 @@ pub fn outcome[T](
     body: Result[T, Declined],
 ) -> (Result[T, Declined], Refusal):
     let mut rows = replace(&mut m.reports.rows, [])
-    cause := replace(&mut *m.met, .None)
+    let cause: u32? = match replace(&mut *m.met, .None):
+        .Some(root) =>
+            .Some(if root == NONE: def else: root)
+        .None => .None
+    # A body that is not checked to its end for a broken implementation is
+    # refused for that one (`grammar.recovery.item`).
+    excused := replace(&mut m.bounds.excused, false)
+    if excused && cause.is_none() && body.is_err():
+        cause = .Some(def)
     if rows.is_empty() && cause.is_none():
         return (body, Refusal {})
     in_order(&mut rows)

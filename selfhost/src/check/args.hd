@@ -372,8 +372,12 @@ fn argument(
         of := f.sig.params[k]._1
         if joins && !joined(ck, t, formal, met.get(&of).copied(), e)?:
             return .Ok((stand_in(ck, r, formal, e)?, true))
-        if !met.contains_key(&of):
+        said := ck.m.reports.len()
+        v := ck.coerce(r, t, formal, e)?
+        # One that does not fit is no argument that another joins.
+        if ck.m.reports.len() == said && !met.contains_key(&of):
             met[of] = t
+        return .Ok((v, false))
     .Ok((ck.coerce(r, t, formal, e)?, false))
 
 # The call of the default of the parameter after `earlier`.

@@ -203,9 +203,7 @@ impl Carried:
                 work.extend(pool.list_items(captures))
                 .Ok(true)
             # The hidden type's copies do not leak (`ref.copy.opaque`).
-            .Opaque(_, _, borrows, _, bound) =>
-                if borrows:
-                    return .Err("opaque type that borrows")
+            .Opaque(_, _, _, _, bound) =>
                 match pool.trait_value(bound):
                     .Some((trait_, _)) => .Ok(u.trait_implies(trait_, names.known.copy))
                     .None => .Err("opaque type of no trait")
