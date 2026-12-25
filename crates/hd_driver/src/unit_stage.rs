@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, NodeIdx};
 use hd_check::comparison::SourceFacts;
-use hd_check::ported::{Derivations, Given, Heading, Key, Part, Ported, Refusal, read_rows};
+use hd_check::ported::{Cases, Derivations, Given, Heading, Key, Part, Ported, Refusal, read_rows};
 use hd_project::UseRoots;
 #[cfg(feature = "rust-resolve")]
 use hd_resolve::BindingKind;
@@ -121,8 +121,8 @@ pub(crate) struct ModLines<'a> {
     pub session: Option<Session<'a>>,
     pub source: Source<'a>,
     pub entering: &'a Entering,
-    /// Whether the check stage gives the linter's facts of the module.
-    pub noted: bool,
+    /// What a job for bodies asks of the module.
+    pub check: Option<&'a Checking>,
 }
 
 /// What of a module depends on the program that a run starts, which only
@@ -215,8 +215,19 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
         if !file.is_empty() {
             let _ = writeln!(head, "at {file}");
         }
-        if m.noted {
-            head.push_str("facts 0\n");
+        match m.check {
+            Some(check) => {
+                if check.noted {
+                    head.push_str("facts 0\n");
+                }
+                if check.left_out {
+                    head.push_str("skip\n");
+                }
+                for (module, name) in &check.binds {
+                    let _ = writeln!(head, "binds {module} {name}");
+                }
+            }
+            None => {}
         }
         roots(m.roots, &mut head);
         match m.session {
@@ -359,11 +370,17 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
 }
 
 /// A module of a [`UnitGoal::Bodies`] job.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Checking {
     pub file: FileId,
     /// Whether the job asks for the linter's facts of it.
     pub noted: bool,
+    /// The capabilities that the test runner binds for its test cases, each
+    /// a module and a name; none when the job does not ask for them.
+    pub binds: Vec<(String, String)>,
+    /// Whether the job leaves out its bodies: another gives them, with
+    /// those of its `tests:` block.
+    pub left_out: bool,
 }
 
 /// What a check stage gave of a unit of `modules`
@@ -376,7 +393,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
     let mut r = Reader::new(bytes);
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     let mut out = Vec::with_capacity(modules.len());
-    for m in modules {
+    for m in modules.iter().filter(|m| !m.left_out) {
         let errors = read_rows(r.blob())?;
         let left = Some(r.str().to_owned()).filter(|why| !why.is_empty());
         let derived = match r.str() {
@@ -385,6 +402,11 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
                 bodies: (0..r.count()).map(|_| r.blob().to_vec()).collect(),
             },
             why => Derivations::Left(why.to_owned()),
+        };
+        let cases = if m.binds.is_empty() {
+            None
+        } else {
+            Some(Cases::read(&mut r)?)
         };
         let noted = if m.noted {
             Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
@@ -395,6 +417,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
             errors,
             left,
             derived,
+            cases,
             noted,
         }));
     }
@@ -433,7 +456,21 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
             return None;
         }
     }
-    out.iter().all(Ported::refusals_shown).then_some(out)
+    if !out.iter().all(Ported::refusals_shown) {
+        return None;
+    }
+    // One for each module of the unit: a module left out has nothing.
+    let mut given = out.into_iter();
+    modules
+        .iter()
+        .map(|m| {
+            if m.left_out {
+                Some(Ported::default())
+            } else {
+                given.next()
+            }
+        })
+        .collect()
 }
 
 /// The columns a job gave, or `None` when it gave none: the stage
@@ -507,6 +544,8 @@ mod tests {
         let module = |raw| Checking {
             file: FileId::from_raw(raw),
             noted: false,
+            binds: Vec::new(),
+            left_out: false,
         };
         let both = [module(0), module(1)];
         let one = frame(&[0]);
@@ -517,7 +556,7 @@ mod tests {
         assert!(bodies(&names, &frame(&[0, 7]), &both).is_some());
         assert!(bodies(&names, &frame(&[0, 0]), &both).is_none());
         assert!(bodies(&names, &frame(&[9]), &both).is_some());
-        assert!(bodies(&names, &frame(&[10]), &both).is_none());
+        assert!(bodies(&names, &frame(&[11]), &both).is_none());
 
         let declined: End = |w, _| {
             w.u8(2);

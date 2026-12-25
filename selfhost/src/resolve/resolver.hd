@@ -75,6 +75,8 @@ pub struct Resolver:
     ## empty, no unit's path, so every name of the unit is read through
     ## that interface, as another unit's is.
     pub unit: string
+    ## The unit's path, over its interface too.
+    pub home: string
     pub over: bool = false
     ## What the `use` lines import (`ModOut::imports`).
     pub imports: List[Written] = []
@@ -178,6 +180,7 @@ impl Resolver:
     ) -> Resolver:
         let mut r = Resolver {
             unit: if unit.over: "" else: unit.path,
+            home: unit.path,
             over: unit.over,
             world: Answers {},
         }

@@ -23,6 +23,7 @@ use crate::comparison::SourceFacts;
 use crate::init::{Global, InitFacts, StmtSummary};
 use crate::opt_ins::Derived;
 use crate::results::RowFacts;
+use crate::tests::{TestReg, TestsOut};
 
 /// The node of a module's `Init` body: the file's root.
 const ROOT: NodeIdx = NodeIdx::from_raw(0);
@@ -53,10 +54,12 @@ pub enum Part {
     DeclarationFacts,
     /// The `annotate` lines of a declaration, at its node, checked likewise.
     AnnotateCheck,
+    /// A test case's, at its registration's call.
+    TestCase,
 }
 
 impl Part {
-    const ALL: [Part; 10] = [
+    const ALL: [Part; 11] = [
         Part::Function,
         Part::Default,
         Part::ErrorMessage,
@@ -67,6 +70,7 @@ impl Part {
         Part::Facts,
         Part::DeclarationFacts,
         Part::AnnotateCheck,
+        Part::TestCase,
     ];
 
     #[must_use]
@@ -104,6 +108,8 @@ pub struct Heading {
     /// Why some declaration of the module is not judged, when one is not.
     pub left: Option<String>,
     pub derived: Derivations,
+    /// The test cases of its registrations, when the job asked for them.
+    pub cases: Option<Cases>,
     /// What the linter reads of its headers and of the bodies that the stage
     /// checked, when the job asked for it.
     pub noted: Option<SourceFacts>,
@@ -127,6 +133,48 @@ pub enum Derivations {
 impl Default for Derivations {
     fn default() -> Derivations {
         Derivations::Left("no stage gave them".to_owned())
+    }
+}
+
+/// The test cases of a module (`selfhost/src/check/give.hd`, `write_cases`).
+/// The body of each is the module's of [`Part::TestCase`].
+#[derive(Debug, Default)]
+pub struct Cases {
+    /// The errors of its registrations, which belong to no body.
+    errors: Vec<Row>,
+    /// Each case, with the node of its registration.
+    found: Vec<(TestReg, NodeIdx)>,
+    /// The function of each case, in the bytes of
+    /// `hd_resolve::encode_items`.
+    items: Vec<u8>,
+}
+
+impl Cases {
+    /// Reads what `write_cases` wrote. `None` when it does not read.
+    #[must_use]
+    pub fn read(r: &mut Reader<'_>) -> Option<Cases> {
+        let errors = read_rows(r.blob())?;
+        let mut found = Vec::new();
+        for _ in 0..r.count() {
+            let mut case = TestReg {
+                name: r.str().to_owned(),
+                kind: r.str().to_owned(),
+                body: Some(r.str().to_owned()),
+                ..TestReg::default()
+            };
+            let node = NodeIdx::from_raw(r.u32());
+            case.at = r.u32();
+            for option in [&mut case.ignore, &mut case.expect_panic] {
+                *option = (r.u8() == 1).then(|| r.str().to_owned());
+            }
+            found.push((case, node));
+        }
+        let items = r.blob().to_vec();
+        r.ok().then_some(Cases {
+            errors,
+            found,
+            items,
+        })
     }
 }
 
@@ -603,6 +651,52 @@ pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
     Ok(Some(out))
 }
 
+/// The test cases of `module`, as [`crate::tests::check_tests`] gives them,
+/// or `None` when the stage left one of them to this checker, which then
+/// takes them all. Cost: one decode of each body.
+pub fn cases(
+    cx: &BodyCx<'_>,
+    module: &str,
+    diags: &mut DiagBuf,
+) -> StageResult<Option<TestsOut>> {
+    let Some((ported, cases)) = cx.ported.and_then(|p| Some((p, p.head.cases.as_ref()?))) else {
+        return Ok(None);
+    };
+    let names = &cx.names;
+    let keys: Vec<Key> = (cases.found.iter())
+        .map(|(case, node)| Key {
+            def: names.item(module, case.body.as_deref().unwrap_or_default()),
+            part: Part::TestCase,
+            node: *node,
+        })
+        .collect();
+    let left = keys.iter().find_map(|key| match ported.declined(*key) {
+        None if ported.bodies.contains_key(key) => None,
+        why => Some((key.def, why.unwrap_or("the frame has no body"))),
+    });
+    if let Some((def, why)) = left {
+        hd_base::stage_log::left("check", || format!("{} TestCase", names.path(def)), why);
+        return Ok(None);
+    }
+    report(cx, &cases.errors, diags);
+    let mut out = TestsOut::default();
+    for (key, (case, _)) in keys.into_iter().zip(&cases.found) {
+        let Some((b, ..)) = body(cx, key, diags)? else {
+            return Ok(None);
+        };
+        out.bodies.push(b);
+        out.regs.push(case.clone());
+    }
+    (out.items, _) = hd_resolve::decode_items(names, &cases.items).ok_or_else(|| {
+        let what = format!(
+            "the ported `check` stage failed on the test cases of {}: their functions do not read",
+            cx.file_name
+        );
+        NotImplemented::bug(Stage::Body, what)
+    })?;
+    Ok(Some(out))
+}
+
 /// What the stage answers for a body.
 enum Answer {
     Checked(Body, Beside),
@@ -639,6 +733,7 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
                 | Part::DeclarationFacts
                 | Part::AnnotateCheck => BodyKind::Default,
                 Part::Init => BodyKind::Init,
+                Part::TestCase => BodyKind::TestCase,
                 Part::Function | Part::ErrorMessage | Part::ErrorCause | Part::ErrorFrom => {
                     BodyKind::Fn
                 }
@@ -700,7 +795,8 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
 /// (`crate::init::check_init`).
 ///
 /// `None` when the stage declined the module, or when `stmts` leaves out a
-/// statement the stage saw, such as a test's registration. Nothing of the
+/// statement the stage saw, as a test's registration is unless the job asked
+/// for the test cases. Nothing of the
 /// module's state has changed then. Cost: one pass over the body and one
 /// over the statements' patterns.
 pub(crate) fn init(
@@ -716,7 +812,8 @@ pub(crate) fn init(
         node: ROOT,
     };
     let given = cx.ported.and_then(|p| p.bodies.get(&key));
-    if given.is_none() || crate::init::init_statements(&cx.src).len() != stmts.len() {
+    let cases = cx.ported.is_some_and(|p| p.head.cases.is_some());
+    if given.is_none() || !cases && crate::init::init_statements(&cx.src).len() != stmts.len() {
         return Ok(None);
     }
     let (body, beside) = match read(cx, key, diags)? {

@@ -23,7 +23,8 @@
 #
 # A module comes from the build of its unit. When the run reused the
 # unit's interface, or wants the module's tests, the one module is lowered
-# over that interface, never the unit again.
+# over that interface, never the unit again. The bodies of a module with its
+# `tests:` block are checked over it too.
 #
 # Cost: one parse per file, one resolution per unit, one lowering per
 # module asked for of a reused interface, one question per module or unit
@@ -63,6 +64,14 @@ impl Held:
         let .Some(parts) = &self.parts else:
             return .None
         module_out(&self.unit, &self.built, parts, self.at.get(&path).copied()?)
+
+    # What the job `asked` for the unit's bodies asks of its modules.
+    fn ask(&mut self, asked: &UnitIn) -> void:
+        for k in 0..self.unit.mods.len():
+            m := &mut self.unit.mods[k]
+            m.asked = asked.mods[k].asked
+            m.facts = asked.mods[k].facts
+            m.binds = asked.mods[k].binds.clone()
 
 type Built = Map[string, *mut Held]
 
@@ -113,8 +122,16 @@ fn resolve(
         give_module(compiler, store, units, unit)
         return
     if goal == .Bodies:
+        if unit.mods.iter().any(fn(m): m.with_tests):
+            # Its interface is the one of the build without the blocks.
+            unit.over = true
+            built := build_unit(&mut unit, store)
+            compiler.bytes(1, &checked_bodies(&unit, &built, store, asks))
+            return
         match units.get(&unit.path):
-            .Some(held) => compiler.bytes(1, &checked_bodies(&held.unit, &held.built, store, asks))
+            .Some(held) =>
+                held.ask(&unit)
+                compiler.bytes(1, &checked_bodies(&held.unit, &held.built, store, asks))
             # The run reused its interface, so no job built it.
             .None =>
                 built := build_unit(&mut unit, store)

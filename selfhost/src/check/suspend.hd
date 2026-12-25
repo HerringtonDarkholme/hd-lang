@@ -36,6 +36,8 @@ let JOIN_CHILDREN: usize = 31
 ## `f!::[T](..)`, whose bang is before the type arguments
 ## (`grammar.expr.bang-suffix`).
 pub fn awaits(ck: &Ck, n: usize) -> bool:
+    if ck.calls_case == .Some(n):
+        return true
     # A step function's body is `step_do!` at its line (`annot.step.body`).
     if ck.src.kind(n) == DECORATOR:
         return ck.step_block.is_some()

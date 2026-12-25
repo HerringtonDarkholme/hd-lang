@@ -254,25 +254,29 @@ impl Unit:
     ## The units of the closure with an implementation that neither its
     ## trait nor its type leads to (`Metadata::universe`).
     pub fn universe(&mut self) -> List[string]:
-        self.r.world.universe(self.r.unit)
+        self.r.world.universe(self.r.home)
 
     ## Every unit of the closure.
     pub fn closure(&mut self) -> List[string]:
-        self.r.world.closure(self.r.unit)
+        self.r.world.closure(self.r.home)
 
     ## [`Unit.trait_impls`] of the unit `unit`.
     pub fn impls_in(&mut self, unit: string) -> (string, List[u32], List[*Item])?:
-        if unit == self.r.unit:
-            let mut modules: Set[u32] = Set::new()
+        let mut modules: Set[u32] = Set::new()
+        let mut impls: List[*Item] = []
+        if unit == self.r.home:
             for (def, _) in &self.own:
                 _ := modules.insert(self.names.module_node(*def))
-            impls := [for (_, it) in &self.own if it.of_trait() => *it]
-            return .Some((unit, [for m in &modules => *m], impls))
-        if !self.store.open(&mut self.r.world, unit):
-            return .None
-        i := self.store.units.get_mut(&unit)?
-        modules := [for m in &i.modules => self.names.module(*m)]
-        .Some((unit, modules, i.trait_impls()))
+            impls = [for (_, it) in &self.own if it.of_trait() => *it]
+        # A finished interface holds the module lowered over it too.
+        if unit != self.r.unit:
+            if !self.store.open(&mut self.r.world, unit):
+                return .None
+            i := self.store.units.get_mut(&unit)?
+            for m in &i.modules:
+                _ := modules.insert(self.names.module(*m))
+            impls.extend([for it in i.trait_impls() if !self.own.contains_key(&it.def) => it])
+        .Some((unit, [for m in &modules => *m], impls))
 
     ## The targets of this unit's implementations that name no trait: such a
     ## type may have any trait, so that the unknown name stays the one error
@@ -344,7 +348,9 @@ impl Unit:
     ## without arguments has to be. Cost: one pass over that unit's
     ## implementations, once a trait.
     pub fn implements(&mut self, d: u32, trait_def: u32) -> bool:
-        let .Some(unit) = self.iface_unit(d) else:
+        found := self.iface_unit(d)
+        # Over a finished interface, the module lowered may declare it.
+        if found.is_none() || self.kinds.contains_key(&d):
             if self.own_heads.get(&trait_def).is_none():
                 let mut heads: Set[u32] = Set::new()
                 for (_, it) in &self.own:
@@ -353,6 +359,8 @@ impl Unit:
                         .None => pass
                 self.own_heads[trait_def] = box(heads)
             return self.own_heads.get(&trait_def).is_some_and(fn(h: &*Set[u32]): h.contains(&d))
+        let .Some(unit) = found else:
+            return false
         match self.store.units.get_mut(&unit):
             .Some(i) => i.implementers(trait_def, &self.names.pool).contains(&d)
             .None => false

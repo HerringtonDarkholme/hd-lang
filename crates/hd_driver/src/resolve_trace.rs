@@ -330,7 +330,7 @@ pub(crate) fn trace(
                 .map(|s| crate::unit_stage::Session::Bound(&names, s)),
             source: Source::Text(m.src.text),
             entering,
-            noted: false,
+            check: None,
         }),
     );
     let mut head = if entering.iter().any(|e| e.module) {

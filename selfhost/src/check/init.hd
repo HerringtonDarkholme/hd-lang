@@ -314,8 +314,8 @@ fn init_steps(
         m.globals[name] = .Some((def, ck.zonk(ty)?))
     .Ok((ck.close(end, uses, taken)?, first))
 
-# Whether `n` holds a `?` outside a closure and a function of its own.
-fn has_try(src: &Src, n: usize) -> bool:
+## Whether `n` holds a `?` outside a closure and a function of its own.
+pub fn has_try(src: &Src, n: usize) -> bool:
     let k = n
     while k < src.end(n):
         kind := src.kind(k)
@@ -324,8 +324,8 @@ fn has_try(src: &Src, n: usize) -> bool:
         k = if kind == CLOSURE_EXPR || kind == FN_DECL: src.end(k) else: k + 1
     false
 
-# `Result[void, *dyn Error]`.
-fn script_result(m: *Module) -> u32:
+## `Result[void, *dyn Error]`.
+pub fn script_result(m: *Module) -> u32:
     names := m.u.names
     error := names.pool.bare_trait(names.known.error)
     held := names.pool.reference(error, false, true)
@@ -345,9 +345,9 @@ fn settle(ck: &mut Ck, i: usize) -> void:
         t := ck.infer.resolve(&mut ck.names.pool, ty)
         ck.m.globals[name] = if ck.names.pool.has_infer(t): .None else: .Some((def, t))
 
-# Gives each literal class opened since variable `start` its default type
-# (`types.literal.local.class.open`).
-fn close_literals(ck: &mut Ck, start: usize) -> void:
+## Gives each literal class opened since variable `start` its default type
+## (`types.literal.local.class.open`).
+pub fn close_literals(ck: &mut Ck, start: usize) -> void:
     for (t, kind) in ck.infer.open_literals_since(&mut ck.names.pool, start):
         match literal_default(kind):
             .Some(d) =>

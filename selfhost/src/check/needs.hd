@@ -10,6 +10,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.binds.fills_from
 use pkg.check.closures.adapt_body
+use pkg.check.part.TEST_CASE
 use pkg.check.body.{
     ABSENT,
     Checked,
@@ -113,6 +114,9 @@ pub struct Frame:
     pub default: bool = false
     ## That default's node.
     pub of: u32 = NONE
+    ## Whether the body is a test case's: an `INFERRED` frame whose keys the
+    ## runner binds, which `row` lists.
+    pub runner: bool = false
 
 # Whether the row parameters of `owner` are the body's own.
 fn owns(ck: &Ck, owner: u32) -> bool:
@@ -244,21 +248,32 @@ pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
         kind := ck.rows[k].kind
         if kind == ANY:
             return .Ok(())
-        if kind == INFERRED:
+        if kind == INFERRED && !ck.rows[k].runner:
             ck.rows[k].used.keys.push(key)
             return .Ok(())
         if open:
             # A later use solves it, and what supplies it.
             return .Err("requirement of a type not known yet")
         if supplies(ck, ck.rows[k].row, key):
+            if kind == INFERRED:
+                ck.rows[k].used.keys.push(key)
             return .Ok(())
         if kind == DECLARED:
             break
     if ck.names.pool.has_poison(key):
         meet_declared(ck)
         return .Ok(())
+    if ck.rows[0].runner:
+        report(ck, "missing-requirement", n, unbound(shown(ck, key)))
+        return .Ok(())
     what := "`\$ ${shown(ck, key)}`"
     missing(ck, what, n)
+
+# What is wrong with the use of the key `key` in a test case, which its runner
+# does not bind (`module.testing.unit-row.test-runner`,
+# `module.testing.integration-row.unbound.error`).
+fn unbound(key: string) -> string:
+    "this needs `\$ $key`, which the runner does not bind for this test case: bind it with \$.with($key=...)"
 
 fn require_param(ck: &mut Ck, p: &RowParam, n: usize) -> Result[void, Declined]:
     let k = ck.rows.len()
@@ -267,7 +282,7 @@ fn require_param(ck: &mut Ck, p: &RowParam, n: usize) -> Result[void, Declined]:
         kind := ck.rows[k].kind
         if kind == ANY:
             return .Ok(())
-        if kind == INFERRED:
+        if kind == INFERRED && !ck.rows[k].runner:
             ck.rows[k].used.params.push(p.clone())
             return .Ok(())
         if ck.names.pool.row_data(ck.rows[k].row).params.contains(p):
@@ -568,6 +583,8 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
                 row := ck.m.pending.stand(&mut ck.names.pool, e)
                 ck.rows[k].used.params.extend(ck.names.pool.row_data(row).params)
                 return .Ok(())
+        if ck.rows[k].runner:
+            ck.uses.waits.push((e.clone(), ck.rows[k].row, ck.syn(n), false))
         if ck.rows[k].kind != DECLARED:
             ck.uses.edges.push(e)
         else:
@@ -768,7 +785,8 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     let mut others: List[usize] = []
     for i in 0..out.len():
         # One with an error has the row of what it used before that.
-        if !out[i].is_left() && m.open_rows.contains(&out[i].def):
+        infers := out[i].part == TEST_CASE || m.open_rows.contains(&out[i].def)
+        if !out[i].is_left() && infers:
             if !seen.insert(out[i].def):
                 others.push(i)
                 continue
@@ -866,7 +884,10 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             need := keys.less(u, whole, e.minus)
             if keys.entails(u, row, need):
                 continue
-            if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
+            if c.part == TEST_CASE:
+                for what in unsupplied(u, keys, row, need):
+                    said.error("missing-requirement", src.span(usize(n)), unbound(what))
+            else if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
                 why = .Some("missing-requirement: row with an unresolved name")
             else:
                 lacking(u, keys, src, &mut said, (c.uses.node, usize(n), closure), row, need)
@@ -1050,7 +1071,7 @@ fn selected(ck: &mut Ck, key: u32) -> u32:
     while k > 0:
         k -= 1
         kind := ck.rows[k].kind
-        if kind == ANY || kind == INFERRED:
+        if kind == ANY || (kind == INFERRED && !ck.rows[k].runner):
             break
         index := ck.m.keys.index(&mut *ck.m.u, ck.rows[k].row)
         match index.direct_supplier(&ck.names.pool, key):

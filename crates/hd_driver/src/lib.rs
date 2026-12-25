@@ -1995,6 +1995,9 @@ struct Run<'a> {
     /// Per unit: what the ported check stage gave of each of its modules
     /// ([`Run::ported_bodies`]).
     ported: Vec<OnceLock<Result<Option<Vec<Ported>>, NotImplemented>>>,
+    /// Per module: the same of one that is checked with its `tests:` block,
+    /// alone ([`Run::checked_with_tests`]).
+    ported_tests: Vec<OnceLock<Result<Option<Vec<Ported>>, NotImplemented>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
@@ -3740,6 +3743,7 @@ fn run_setup<'r>(
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
         ported: (0..nf).map(|_| OnceLock::new()).collect(),
+        ported_tests: (0..n).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Mutex::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
@@ -6319,17 +6323,19 @@ impl Run<'_> {
     /// (`crates/hd_resolve/DESIGN.md` §4.13): its modules, each by the
     /// key of its text. No module is parsed for it.
     fn unit_job(&self, fi: usize, goal: unit_stage::UnitGoal) -> Vec<u8> {
-        self.modules_job(fi, &self.table.units[fi].modules, goal, false)
+        self.modules_job(fi, &self.table.units[fi].modules, goal, false, &[])
     }
 
     /// [`Self::unit_job`] of only the modules `mods` of unit `fi`, their
-    /// `tests:` blocks too with `tests`.
+    /// `tests:` blocks too with `tests`. A job for bodies has what it asks of
+    /// each module.
     fn modules_job(
         &self,
         fi: usize,
         mods: &[ModuleId],
         goal: unit_stage::UnitGoal,
         tests: bool,
+        checks: &[unit_stage::Checking],
     ) -> Vec<u8> {
         // The jobs that build a unit, and those that take one module.
         match goal {
@@ -6356,7 +6362,8 @@ impl Run<'_> {
             .collect();
         let lines = mods
             .iter()
-            .map(|(m, roots, session, key, entering)| unit_stage::ModLines {
+            .enumerate()
+            .map(|(k, (m, roots, session, key, entering))| unit_stage::ModLines {
                 path: &self.table.modules[m.idx()].path,
                 tests,
                 roots,
@@ -6366,7 +6373,7 @@ impl Run<'_> {
                     asked: self.queried(m.idx()),
                 },
                 entering,
-                noted: goal == unit_stage::UnitGoal::Bodies && self.stage_notes(m.idx()),
+                check: checks.get(k),
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         job.extend(unit_stage::bundle(&unit.path, lines));
@@ -6435,26 +6442,18 @@ impl Run<'_> {
             "module" => {
                 return self.table.module(key).map_or_default(|m| {
                     let unit = self.table.modules[m.idx()].unit;
-                    self.modules_job(unit.idx(), &[m], unit_stage::UnitGoal::Uses, false)
+                    self.modules_job(unit.idx(), &[m], unit_stage::UnitGoal::Uses, false, &[])
                 });
             }
             // The units whose implementations neither their trait nor their
             // type leads to, in the closure of a unit under check. A unit
             // whose closure does not read is not checked.
-            "universe" => unit()
-                .and_then(|u| self.check_view([u]))
-                .map_or_default(|c| {
-                    let units: Vec<String> = c.metadata.universe.iter().map(path).collect();
-                    units.join(",")
-                }),
-            // Every unit of the closure, for a rule over all the traits a
+            //
+            // Or every unit of the closure, for a rule over all the traits a
             // type implements.
-            "closure" => unit()
-                .and_then(|u| self.check_view([u]))
-                .map_or_default(|c| {
-                    let units: Vec<String> = c.metadata.reach.iter().map(path).collect();
-                    units.join(",")
-                }),
+            "universe" | "closure" => {
+                unit().map_or_default(|u| self.closure_answer(question, [u]))
+            }
             _ => String::new(),
         };
         answer.into_bytes()
@@ -6498,7 +6497,7 @@ impl Run<'_> {
                 session: None,
                 source: unit_stage::Source::Key { key, asked: false },
                 entering: &entering,
-                noted: false,
+                check: None,
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
         job.extend(unit_stage::bundle("std", lines));
@@ -7727,7 +7726,7 @@ impl Run<'_> {
         let tests = self.role(m) == "test";
         let columns = self.front(
             &module.path,
-            || self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests),
+            || self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests, &[]),
             &mut |request| self.unit_answer(fi, request),
         )?;
         let Some([items, docs, facts, uses, tested, ..]) = columns else {
@@ -9357,29 +9356,90 @@ impl Run<'_> {
         }
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
-        let given = self.ported[fi].get_or_init(|| {
-            let modules: Vec<_> = (unit.modules.iter())
-                .map(|m| unit_stage::Checking {
-                    file: FileId::from_raw(m.raw()),
-                    noted: self.stage_notes(m.idx()),
-                })
+        // The modules of a unit do not see each other's `tests:` blocks, so
+        // one with a block is checked alone.
+        let alone = [ModuleId::from_raw(u32_of(m))];
+        let with_tests = self.checked_with_tests(m);
+        let (held, modules) = if with_tests {
+            (&self.ported_tests[m], &alone[..])
+        } else {
+            (&self.ported[fi], unit.modules.as_slice())
+        };
+        let given = held.get_or_init(|| {
+            let asks: Vec<_> = modules
+                .iter()
+                .map(|m| self.stage_asks(m.idx(), with_tests))
                 .collect();
+            let goal = unit_stage::UnitGoal::Bodies;
             self.files.stages.check(
                 &self.names(),
                 &unit.path,
-                &modules,
-                || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
-                &mut |request| self.unit_answer(fi, request),
+                &asks,
+                || self.modules_job(fi, modules, goal, with_tests, &asks),
+                &mut |request| match request.split_once(' ') {
+                    Some((question @ ("universe" | "closure"), key)) if key == unit.path => {
+                        self.closure_answer(question, self.module_units(m)).into_bytes()
+                    }
+                    _ => self.unit_answer(fi, request),
+                },
             )
         });
         match given {
             Ok(None) => Ok(None),
             Ok(Some(given)) => {
-                let at = unit.modules.iter().position(|x| x.idx() == m);
+                let at = modules.iter().position(|x| x.idx() == m);
                 Ok(at.and_then(|k| given.get(k)))
             }
             Err(e) => Err(e.clone()),
         }
+    }
+
+    /// Whether the check stage checks module `m` alone, with its `tests:`
+    /// block (`names.tests.module-items`).
+    fn checked_with_tests(&self, m: usize) -> bool {
+        self.role(m) == "test" && self.skim_of(m).file.has_tests_block
+    }
+
+    /// What the job for the bodies of module `m` asks of it: with its
+    /// `tests:` block, or among those of its unit.
+    fn stage_asks(&self, m: usize, with_tests: bool) -> unit_stage::Checking {
+        // A test module registers its cases at its top level, in every role.
+        let registers = with_tests || self.table.modules[m].role == Role::Test;
+        let names = self.names();
+        let binds = if registers {
+            self.runner_keys(m)
+                .into_iter()
+                .map(|def| (names.module_of(def), names.display_name(def).to_owned()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        unit_stage::Checking {
+            file: FileId::from_raw(u32_of(m)),
+            noted: self.stage_notes(m),
+            binds,
+            left_out: !with_tests && self.checked_with_tests(m),
+        }
+    }
+
+    /// The units of a question about a closure of `units`, `universe` or
+    /// `closure` ([`Self::unit_answer`]).
+    fn closure_answer(
+        &self,
+        question: &str,
+        units: impl IntoIterator<Item = UnitId>,
+    ) -> String {
+        self.check_view(units).map_or_default(|c| {
+            let found = if question == "universe" {
+                &c.metadata.universe
+            } else {
+                &c.metadata.reach
+            };
+            let paths: Vec<_> = (found.iter())
+                .map(|u| self.table.units[u as usize].path.as_str())
+                .collect();
+            paths.join(",")
+        })
     }
 
     /// Whether a check stage notes the linter's facts of module `m`: it gives
@@ -9945,8 +10005,14 @@ impl Run<'_> {
         }
         if !test_stmts.is_empty() && failed.is_none() {
             let profile = self.test_profile(m);
-            match hd_check::tests::check_tests(&cx, &module.path, &test_stmts, profile, &mut diags)
-            {
+            let given = match hd_check::ported::cases(&cx, &module.path, &mut diags) {
+                Ok(None) => {
+                    let stmts = &test_stmts;
+                    hd_check::tests::check_tests(&cx, &module.path, stmts, profile, &mut diags)
+                }
+                given => given.map(Option::unwrap_or_default),
+            };
+            match given {
                 Ok(t) => {
                     self.report_lock().body_ok += t.bodies.len();
                     bodies.extend(t.bodies);
@@ -10117,13 +10183,7 @@ impl Run<'_> {
             return;
         }
         if failed.is_none() {
-            // The stage reads no `tests:` block, whose types may derive too.
-            let stage = if tests && !blocks.is_empty() {
-                Ok(None)
-            } else {
-                hd_check::ported::derived(&cx)
-            };
-            match stage {
+            match hd_check::ported::derived(&cx) {
                 Ok(Some(made)) => derived = made,
                 Ok(None) => {
                     derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
@@ -10131,12 +10191,10 @@ impl Run<'_> {
                 Err(e) => failed = Some(e),
             }
         }
-        // What the check stage judges is not said twice. It reads no
-        // `tests:` block.
-        let judged = ported.is_some_and(hd_check::ported::Ported::judged);
-        diags.append_at(&declared, &|at| {
-            !judged || blocks.iter().any(|b| b.lo <= at.lo && at.hi <= b.hi)
-        });
+        // What the check stage judges is not said twice.
+        if !ported.is_some_and(Ported::judged) {
+            diags.append(&declared);
+        }
         if self.probing(m)
             && let Some(facts) = &cx.source_facts
         {
@@ -13147,7 +13205,7 @@ impl Run<'_> {
     /// case also gets the host capability traits of the default profile
     /// (`module.testing.integration-row`, `module.profile.default`), as the
     /// host ABI table lists them. The kind decides (`module.testing.kind-decides`).
-    fn test_profile(&self, m: usize) -> hd_types::RowId {
+    fn runner_keys(&self, m: usize) -> Vec<DefId> {
         let module = &self.table.modules[m];
         let integration = module.role == Role::Test
             && self
@@ -13164,8 +13222,12 @@ impl Run<'_> {
                 Some(names.item(owner, name))
             }));
         }
-        let keys = defs
-            .into_iter()
+        defs
+    }
+
+    /// The row of [`Self::runner_keys`].
+    fn test_profile(&self, m: usize) -> hd_types::RowId {
+        let keys = (self.runner_keys(m).into_iter())
             .map(|def| self.pool.bare_trait(def))
             .collect();
         self.pool.row(&hd_types::RowData {

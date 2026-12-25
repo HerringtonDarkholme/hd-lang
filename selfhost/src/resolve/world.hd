@@ -45,6 +45,13 @@ pub struct ModIn:
     ## Whether the check records what the linter reads (`check.noted`), and
     ## then whether it keeps that of a body with an error too.
     pub facts: bool? = .None
+    ## The capabilities that the test runner binds for its test cases, each a
+    ## module and a name (`module.testing.runner-provider`): none when the
+    ## check leaves the cases out.
+    pub binds: List[(string, string)] = []
+    ## Whether the check gives its bodies. A job for the bodies of a unit
+    ## leaves out a module whose `tests:` block another job checks with it.
+    pub asked: bool = true
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -702,6 +709,11 @@ fn read_units(
             else if v[0] == "facts" && v.len() == 2 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].facts = .Some(v[1] == "1")
+            else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].binds.push((v[1], v[2]))
+            else if v[0] == "skip" && !mods.is_empty():
+                mods[mods.len() - 1].asked = false
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
             else if v[0] == "dep" && v.len() == 3 && !mods.is_empty():

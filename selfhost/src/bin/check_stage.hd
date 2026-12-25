@@ -27,5 +27,7 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8], asks: 
     store := new_store()
     let (_, taken) = read_job(store.names, driver, job)
     let mut unit = taken
+    # A module with its `tests:` block is checked over its unit's interface.
+    unit.over = unit.mods.iter().any(fn(m): m.with_tests)
     built := build_unit(&mut unit, store)
     compiler.bytes(1, &checked_bodies(&unit, &built, store, asks))
