@@ -34,12 +34,10 @@ fn list_copy(a: List[usize]) -> usize:
 @inline(.Never)
 fn early_copy(a: string) -> usize:
     let t = a
-> app/main/early_copy
->   retain string (stored)
     n := a.len()
->   release string (last use)
     t += "x"
     n + t.len()
+> app/main/early_copy
 >   release string (last use)
 
 @inline(.Never)

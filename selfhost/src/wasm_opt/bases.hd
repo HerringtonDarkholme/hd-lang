@@ -76,8 +76,8 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     let mut change: List[u32] = List::filled(f.body.len(), NONE)
     let mut ops = lazy()
     b := &f.body
-    for at in s.innermost(b):
-        end := s.end[at]
+    for at in s.innermost():
+        end := s.end(at)
         for k in at + 1..end:
             c := code(&b[k])
             if c == op.LOCAL_GET || writes_local(c):

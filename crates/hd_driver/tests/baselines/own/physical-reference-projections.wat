@@ -53,8 +53,6 @@
     ;; 54 |             borrowed := &value
     local.get $env
     i32.load $heap offset=8
-    ;; 55 |             borrowed.len()
-    local.set $env
     ;; 53 |         fn() -> usize:
     local.get $ctx
     global.get $heap_floor
@@ -63,7 +61,6 @@
       local.get $ctx
       call $rt:release_ref
     end
-    local.get $env
   )
   (func $"impl Probes.reborrow" (param $value i32) (result i32)
     ;; 29 |         borrowed := &*value
@@ -107,6 +104,7 @@
     i32.add
     i32.const 33
     i32.store8 $heap
+    local.get $t0
     local.get $t1
     ;; 49 |         borrowed.len() + copy.len()
     global.get $heap_floor
@@ -115,7 +113,6 @@
       local.get $t1
       call $rt:release_known
     end
-    local.get $t0
     local.get $t0
     i32.add
   )

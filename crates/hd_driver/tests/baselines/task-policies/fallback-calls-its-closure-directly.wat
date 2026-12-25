@@ -1268,8 +1268,6 @@
             i32.const 0
             local.set $provider0
           end
-          local.get $provider0
-          local.set $provider0.vtable
           local.get $result.0
           global.get $heap_floor
           i32.ge_u
@@ -1277,7 +1275,7 @@
             local.get $result.0
             call $rt:release_ref
           end
-          local.get $provider0.vtable
+          local.get $provider0
           i64.extend_i32_s
           local.tee $value'1
           i64.const 0

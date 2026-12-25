@@ -186,7 +186,7 @@
     i32.add
     global.set $stack
   )
-  (func $unbounded (param $start i32) (param $step i32) (result i32 i32) (local $cursor.source.at i32)
+  (func $unbounded (param $start i32) (param $step i32) (result i32 i32)
     ;; 13 |     let mut cursor = (start..).step_by(step)
     local.get $step
     i32.eqz
@@ -197,33 +197,19 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $start
-    i32.const 0
-    local.set $start
-    local.set $cursor.source.at
-    ;; 14 |     _ := cursor.next()
-    local.get $start
-    if
-      local.get $cursor.source.at
-      i32.const 1
-      i32.add
-      i32.const 255
-      i32.and
-      local.set $cursor.source.at
-    end
     ;; 15 |     cursor.next()
     i32.const 1
-    local.get $cursor.source.at
+    ;; 13 |     let mut cursor = (start..).step_by(step)
+    local.get $start
+    ;; 15 |     cursor.next()
     i64.extend_i32_u
+    ;; 13 |     let mut cursor = (start..).step_by(step)
     local.get $step
+    ;; 15 |     cursor.next()
     i64.extend_i32_u
     i64.add
     i32.wrap_i64
     i32.const 255
     i32.and
-    local.set $start
-    local.set $step
-    local.get $step
-    local.get $start
   )
 )

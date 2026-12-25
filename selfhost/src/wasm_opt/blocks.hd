@@ -189,10 +189,10 @@ fn clean(f: &mut Func, env: &Env, last: bool) -> bool:
     b := &f.body
     let mut idle: List[bool] = List::filled(b.len(), false)
     for at in 0..b.len():
-        idle[at] = void_block(b, at) && !s.targeted[at]
+        idle[at] = void_block(b, at) && !s.targeted(at)
     for at in 0..b.len():
-        if leaves(code(&b[at])) && s.arm[at] != FUNC:
-            idle[s.arm[at]] = false
+        if leaves(code(&b[at])) && s.arm(at) != FUNC:
+            idle[s.arm(at)] = false
     if !idle.contains(&true):
         return changed
     # How many labels are open around each kept label, the function first.
@@ -209,9 +209,9 @@ fn clean(f: &mut Func, env: &Env, last: bool) -> bool:
             kept.push(count)
         else if c == op.END:
             _ := kept.pop()
-            if !idle[s.opener[at]]:
+            if !idle[s.opener(at)]:
                 count -= 1
-        if (opens(c) || c == op.END) && idle[s.opener[at]]:
+        if (opens(c) || c == op.END) && idle[s.opener(at)]:
             continue
         made.push(
             if branches(c):
@@ -256,12 +256,12 @@ fn thread_jumps(f: &mut Func) -> bool:
                 (c == op.BR_IF && leaves(code_at(b, i + 1)))
                 || (c == op.BR && i > 0 && code(&b[i - 1]) == op.BR_IF)
             )
-            && usize(names.of[i]) < n
+            && usize(names.of(i)) < n
         ):
-            route[names.of[i]] = FUNC
-        if c != op.END || names.opener[i] == FUNC:
+            route[names.of(i)] = FUNC
+        if c != op.END || names.opener(i) == FUNC:
             continue
-        open := usize(names.opener[i])
+        open := usize(names.opener(i))
         if route[open] == FUNC:
             route[open] = NONE
             continue
@@ -272,12 +272,12 @@ fn thread_jumps(f: &mut Func) -> bool:
             j += 1
         if code_at(b, j) != op.BR:
             continue
-        target := names.of[j]
+        target := names.of(j)
         if (target != FUNC && usize(target) >= open) || takes_values(f, target):
             continue
-        if names.arm[open] == FUNC:
+        if names.arm(open) == FUNC:
             continue
-        parent := usize(names.opener[names.arm[open]])
+        parent := usize(names.opener(usize(names.arm(open))))
         if (
             !void_block(b, parent)
             || code(&b[i - 1]) != op.BR
@@ -303,7 +303,7 @@ fn thread_jumps(f: &mut Func) -> bool:
     for i in 0..n:
         c := code(&b[i])
         if c == op.BR || c == op.BR_IF:
-            names.of[i] = follow(&route, names.of[i])
+            names.redirect(i, follow(&route, names.of(i)))
     for t in 0..names.tables.len():
         names.tables[t]._1 = follow(&route, names.tables[t]._1)
         for k in 0..names.tables[t]._0.len():

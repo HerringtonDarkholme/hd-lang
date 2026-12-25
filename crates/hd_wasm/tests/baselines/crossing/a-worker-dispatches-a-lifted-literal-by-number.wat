@@ -1301,13 +1301,6 @@
               i32.add
               i32.const 32
               i32.store8 $heap
-              i32.const 4677 ;; &" "
-              global.get $heap_floor
-              i32.ge_u
-              if
-                i32.const 4677 ;; &" "
-                call $rt:release_ref
-              end
               local.get $t5
               local.get $text.0
               local.set $self.0
@@ -2454,18 +2447,10 @@
     i32.const 0
     i32.const 0
     i32.const 0
-    local.set $t0
-    local.set $t4
     local.get $t1
     local.get $t2
     local.get $t3
     call $rt:release_spilled'1
-    local.set $t1
-    local.set $t2
-    local.get $t2
-    local.get $t1
-    local.get $t4
-    local.get $t0
   )
   (func $main#1 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)

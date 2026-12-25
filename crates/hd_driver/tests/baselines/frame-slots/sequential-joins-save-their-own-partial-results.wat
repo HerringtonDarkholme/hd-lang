@@ -1531,16 +1531,16 @@
             end
             local.get $t1
             i32.load $heap offset=20
-            local.tee $left.1
+            local.tee $left.0
             if
-              local.get $left.1
+              local.get $left.0
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $left.1
+                local.get $left.0
                 call $rt:release_known
               end
             end
@@ -1549,16 +1549,16 @@
             i32.store $heap offset=20
             local.get $t1
             i32.load $heap offset=16
-            local.tee $left.1
+            local.tee $left.0
             if
-              local.get $left.1
+              local.get $left.0
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $left.1
+                local.get $left.0
                 call $rt:release_known
               end
             end
@@ -1572,9 +1572,6 @@
             local.get $t4
             i32.store $heap offset=52
             local.get $d.0
-            local.get $right.1
-            local.set $left.1
-            local.set $right.1
     ;; 13 |     let (c, d) = join!(ready(a), ready(b))
             local.get $t1
             i32.load $heap offset=52
@@ -1595,8 +1592,9 @@
             local.get $t1
             local.get $right.0
             i32.store $heap offset=60
+    ;; 12 |     let (a, b) = join!(ready(left), ready(right))
             local.get $right.1
-            local.get $left.1
+    ;; 13 |     let (c, d) = join!(ready(a), ready(b))
             call $ready'2
             local.set $right.0
             local.get $t1

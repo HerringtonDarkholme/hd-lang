@@ -150,6 +150,9 @@
     local.get $t0
     local.get $n
     i64.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 24
     i32.load $heap
     if
@@ -164,25 +167,25 @@
     i32.const 24
     i32.const 1
     i32.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
     i32.const 16 ;; &TOTAL
     i32.const 0
     call $add#1
     i32.const 24
     i32.const 0
     i32.store $heap
-    local.set $n
     local.get $t0
-    i32.load $heap
+    i32.const 8
+    i32.add
     if
       local.get $t0
-      i32.const 8
-      i32.add
-      call $rt:release_known
+      i32.load $heap
+      if
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $rt:release_known
+      end
     end
-    local.get $n
     local.get $t0
     i32.const 24
     i32.add

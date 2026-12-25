@@ -49,7 +49,6 @@
     i32.const 12
     i32.mul
     i32.add
-    local.set $out
     local.get $value.batches
     if
       local.get $value.batches
@@ -61,7 +60,7 @@
         call $retain_known
       end
     end
-    local.get $out
+    local.tee $out
     local.get $value.sku
     i32.store $heap offset=4
     local.get $out

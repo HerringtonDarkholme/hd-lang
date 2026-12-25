@@ -40,7 +40,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     text := read_config(path)?
     block
       block
@@ -93,7 +93,6 @@
       call $rt:release_ref
     end
     i32.const 0
-    ;; 25 |     .Ok(text)
     local.get $t1
     local.get $t0
   )

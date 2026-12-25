@@ -106,7 +106,9 @@
     ;; 12 |         total += width(x)
         local.get $total
         local.get $prefix.1
+    ;; (no span)
         local.get $xs.buffer.ptr
+    ;; 12 |         total += width(x)
         i32.add
     ;; 11 |     for x in xs:
         i32.add

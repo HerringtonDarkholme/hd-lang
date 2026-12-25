@@ -179,8 +179,10 @@
         local.get $t0
         i32.const 8
         i32.add
+    ;; 31 |     for s in xs:
         local.get $xs.buffer.capacity
         local.get $xs.buffer.ptr
+    ;; 32 |         note(&mut c, s)
         call $note
     ;; 33 |         c.misses += 1
         local.get $t0

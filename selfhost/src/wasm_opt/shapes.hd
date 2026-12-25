@@ -49,16 +49,17 @@ pub struct Ifs:
 pub fn ifs(f: &Func) -> Ifs:
     names := structure(f)
     let mut items: List[Site] = []
-    for i in 0..f.body.len():
-        if code(&f.body[i]) == op.END && names.opener[i] != FUNC:
-            open := usize(names.opener[i])
-            if code(&f.body[open]) == op.IF:
+    for row in &names.rows:
+        if row.code == op.END:
+            end := usize(row.at)
+            open := names.opener(end)
+            if open != FUNC && code(&f.body[open]) == op.IF:
                 items.push(
                     Site {
-                        open,
-                        other: names.otherwise(open),
-                        end: i,
-                        targeted: names.targeted[open],
+                        open: usize(open),
+                        other: names.otherwise(usize(open)),
+                        end,
+                        targeted: names.targeted(usize(open)),
                     },
                 )
     Ifs { names, items }
@@ -256,17 +257,17 @@ fn fates(b: &List[Ins], s: &Structure) -> List[u8]:
     while at > 0:
         at -= 1
         c := code(&b[at])
-        inner := s.inner[at]
-        t := s.of[at]
+        inner := s.inner(at)
+        t := s.of(at)
         if c == op.LOOP || c == op.BR_TABLE:
             fate[at] = UNKNOWN
         else if c == op.RETURN || c == op.UNREACHABLE:
             fate[at] = LEAVES
-        else if c == op.END && s.opener[at] == inner:
+        else if c == op.END && s.opener(at) == inner:
             fate[at] = LEAVES
         # The `then` arm falls past its `else` to the `if`'s `end`.
         else if c == op.ELSE:
-            fate[at] = fate[s.end[at] + 1]
+            fate[at] = fate[s.end(at) + 1]
         else if c == op.BR:
             # A branch to a label around the innermost loop leaves it;
             # openers are positions, so an outer one is smaller.
@@ -275,7 +276,7 @@ fn fates(b: &List[Ins], s: &Structure) -> List[u8]:
             else if t == inner:
                 fate[at] = BACK
             else:
-                fate[at] = fate[s.end[t] + 1]
+                fate[at] = fate[s.end(usize(t)) + 1]
         else:
             fate[at] = fate[at + 1]
     fate
@@ -297,9 +298,15 @@ fn fates(b: &List[Ins], s: &Structure) -> List[u8]:
 # LLVM's `MachineBlockPlacement` chooses such a layout from branch
 # probabilities, which hd's Wasm does not carry.
 fn stays_in_loop(b: &List[Ins], s: &Structure, fate: &List[u8], at: usize, exit: usize) -> bool:
-    t := s.of[exit]
-    inner := s.inner[at]
-    t != FUNC && inner != FUNC && t > inner && code(&b[t]) != op.LOOP && fate[s.end[t] + 1] == BACK
+    t := s.of(exit)
+    inner := s.inner(at)
+    (
+        t != FUNC
+        && inner != FUNC
+        && t > inner
+        && code(&b[t]) != op.LOOP
+        && fate[s.end(usize(t)) + 1] == BACK
+    )
 
 tests:
     use pkg.wasm_opt.case.{case, text}

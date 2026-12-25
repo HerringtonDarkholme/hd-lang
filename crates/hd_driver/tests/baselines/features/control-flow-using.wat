@@ -211,6 +211,7 @@
     i32.const -1
     i32.add
     global.set $forbid
+    ;; 30 |     held.name.len()
     local.get $self.1
   )
   (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32)

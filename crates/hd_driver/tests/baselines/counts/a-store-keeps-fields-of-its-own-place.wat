@@ -91,7 +91,7 @@
     ;; 38 |     previous := items[i]
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $shared.buffer.capacity i32) (local $shared.buffer.ptr i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $o.item.r i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $shared.buffer.capacity i32) (local $shared.buffer.ptr i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     global.get $stack
     global.get $stack_limit
@@ -543,11 +543,6 @@
     local.get $t8
     i32.const 1
     i32.store $heap offset=60
-    ;; 55 |     field(&mut o)
-    local.get $o.item.r
-    i32.const 1
-    i32.add
-    local.set $o.item.r
     ;; 56 |     replaced(&mut items[0])
     i32.const 0
     local.get $t0
@@ -585,11 +580,11 @@
     local.get $t5
     local.get $t8
     ;; 58 |     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
-    local.get $o.item.r
+    i32.const 1
     i32.const 669 ;; &"t"
     i32.const 1
     call $"release_value[Outer]"
-    local.get $o.item.r
+    i32.const 1
     i32.add
     i32.const 0
     local.get $block
@@ -1024,9 +1019,7 @@
     local.get $t7
     ;; 32 |     o.item.r + o.item.batches.len()
     i32.const 1
-    ;; 30 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     i32.const 669 ;; &"t"
-    ;; 32 |     o.item.r + o.item.batches.len()
     i32.const 1
     call $"release_value[Outer]"
     i32.const 1

@@ -122,16 +122,22 @@
     local.get $right
     return_call $"impl[T < Eq & Hash] Set[T].is_disjoint[i32]"
   )
-  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)
+  (func $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]" (param $t0 i32) (param $t1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
     local.get $t1
     call $"impl[T < Eq & Hash] Set[T].difference[i32]"
+    local.set $t2
     local.get $t1
     local.get $t0
     call $"impl[T < Eq & Hash] Set[T].difference[i32]"
     local.set $t0
     local.set $t1
+    local.set $t3
+    local.set $t4
+    local.get $t2
+    local.get $t4
+    local.get $t3
     local.get $t1
     local.get $t0
     i32.const 1
@@ -187,7 +193,7 @@
     end
     i32.const 0
   )
-  (func $symmetric_count (param $left i32) (param $right i32) (result i32) (local $self.first.source.entries.items i32) (local $self.first.source.entries.at i32) (local $self.first.source.entries.left i32) (local $self.first.other i32) (local $self.rest.source.entries.items i32) (local $self.rest.source.entries.at i32) (local $self.rest.source.entries.left i32) (local $t0 i32) (local $found i32)
+  (func $symmetric_count (param $left i32) (param $right i32) (result i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
     ;; 22 |     left.symmetric_difference(right).count()
     global.get $stack
     global.get $stack_limit
@@ -208,36 +214,36 @@
     call $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]"
     local.set $left
     local.set $right
-    local.set $self.rest.source.entries.left
-    local.set $self.rest.source.entries.at
-    local.set $self.rest.source.entries.items
-    local.set $self.first.other
-    local.set $self.first.source.entries.left
-    local.set $self.first.source.entries.at
-    local.set $self.first.source.entries.items
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.set $t6
+    local.set $t7
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $self.first.source.entries.items
+    local.get $t7
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.first.source.entries.at
+    local.get $t6
     i32.store $heap offset=12
     local.get $t0
-    local.get $self.first.source.entries.left
+    local.get $t5
     i32.store $heap offset=16
     local.get $t0
-    local.get $self.first.other
+    local.get $t4
     i32.store $heap offset=20
     local.get $t0
-    local.get $self.rest.source.entries.items
+    local.get $t3
     i32.store $heap offset=24
     local.get $t0
-    local.get $self.rest.source.entries.at
+    local.get $t2
     i32.store $heap offset=28
     local.get $t0
-    local.get $self.rest.source.entries.left
+    local.get $t1
     i32.store $heap offset=32
     local.get $t0
     local.get $right
@@ -276,7 +282,7 @@
     i32.add
     global.set $stack
   )
-  (func $union_count (param $left i32) (param $right i32) (result i32) (local $self.first.entries.items i32) (local $self.first.entries.at i32) (local $self.first.entries.left i32) (local $self.rest.entries.items i32) (local $self.rest.entries.at i32) (local $self.rest.entries.left i32) (local $t0 i32) (local $found i32)
+  (func $union_count (param $left i32) (param $right i32) (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
     ;; 13 |     left.union(right).count()
     global.get $stack
     global.get $stack_limit
@@ -297,32 +303,32 @@
     call $"impl[T < Eq & Hash] Set[T].union[i32]"
     local.set $left
     local.set $right
-    local.set $self.rest.entries.left
-    local.set $self.rest.entries.at
-    local.set $self.rest.entries.items
-    local.set $self.first.entries.left
-    local.set $self.first.entries.at
-    local.set $self.first.entries.items
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $self.first.entries.items
+    local.get $t6
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.first.entries.at
+    local.get $t5
     i32.store $heap offset=12
     local.get $t0
-    local.get $self.first.entries.left
+    local.get $t4
     i32.store $heap offset=16
     local.get $t0
-    local.get $self.rest.entries.items
+    local.get $t3
     i32.store $heap offset=20
     local.get $t0
-    local.get $self.rest.entries.at
+    local.get $t2
     i32.store $heap offset=24
     local.get $t0
-    local.get $self.rest.entries.left
+    local.get $t1
     i32.store $heap offset=28
     local.get $t0
     local.get $right

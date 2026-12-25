@@ -139,7 +139,7 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $t0 i32) (local $sum i64) (local $x i64)
+  (func $total (param $items.source.0 i32) (param $items.source.1 i32) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i64)
     ;; 35 |     let mut cursor = items
     global.get $stack
     global.get $stack_limit
@@ -172,14 +172,14 @@
         i32.const 8
         i32.add
         call $"impl Step for Erased.step'2"
-        local.set $x
+        local.set $t1
         local.set $items.source.0
     ;; 39 |             .Some(x) => sum = sum + x
         local.get $items.source.0
         i32.eqz
         br_if 1
         local.get $sum
-        local.get $x
+        local.get $t1
         i64.add
         local.set $sum
     ;; 37 |     while true:

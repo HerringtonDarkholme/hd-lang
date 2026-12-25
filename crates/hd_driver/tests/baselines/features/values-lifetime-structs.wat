@@ -57,6 +57,7 @@
     ;; 19 |     match t:
       return
     end
+    ;; 21 |         Token.End => fallback
     local.get $fallback
   )
   (func $parser (param $src i32) (result i32 i32)

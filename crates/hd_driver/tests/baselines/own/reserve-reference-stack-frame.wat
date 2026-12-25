@@ -155,7 +155,7 @@
     i32.add
     global.set $stack
   )
-  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $alignment i32) (local $output.buffer.capacity i32) (local $output.len i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $output i32)
+  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.capacity i32) (local $alignment i32) (local $output.len i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $output i32)
     ;; 12 |     let mut output: List[usize] = []
     global.get $stack
     global.get $stack_limit

@@ -322,7 +322,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $index i32)
+  (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 18 |     (names[i], names[j]) = (names[j], names[i])
     local.get $j
     local.get $names
@@ -343,16 +343,16 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $value.1'1
+    local.tee $t0
     i32.load $heap
-    local.get $value.1'1
+    local.get $t0
     i32.load $heap offset=4
-    local.set $value.1'1
-    local.tee $value.0'1
+    local.set $t0
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.0'1
+      local.get $t1
       call $retain
     end
     local.get $i
@@ -374,32 +374,30 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $value.1'2
+    local.tee $t2
     i32.load $heap
-    local.get $value.1'2
+    local.get $t2
     i32.load $heap offset=4
-    local.set $value.1'2
-    local.tee $value.0'2
+    local.set $t2
+    local.tee $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.0'2
+      local.get $t3
       call $retain
     end
-    local.get $i
-    local.set $index
     local.get $names
     i32.load $heap
-    local.get $index
+    local.get $i
     i32.const 8
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $index
+    local.tee $t4
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $index
+      local.get $t4
       call $rt:release_ref
     end
     local.get $names
@@ -409,10 +407,10 @@
     i32.mul
     i32.add
     local.tee $i
-    local.get $value.0'1
+    local.get $t1
     i32.store $heap
     local.get $i
-    local.get $value.1'1
+    local.get $t0
     i32.store $heap offset=4
     local.get $j
     local.get $names
@@ -448,10 +446,10 @@
     i32.mul
     i32.add
     local.tee $names
-    local.get $value.0'2
+    local.get $t3
     i32.store $heap
     local.get $names
-    local.get $value.1'2
+    local.get $t2
     i32.store $heap offset=4
   )
   (func $swap_fields (param $pair i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)

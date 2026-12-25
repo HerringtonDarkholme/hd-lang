@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $lookup (param $values i32) (param $key i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $index i32) (local $gmask i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $self.bits i32) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $t2 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $value i32) (local $t3 i32)
+  (func $lookup (param $values i32) (param $key i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $gmask i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $self.bits i32) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $t2 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t6 i32) (local $t3 i32)
     ;; 11 |     values.get(key)
     global.get $stack
     global.get $stack_limit
@@ -225,8 +225,8 @@
                 if
                   i32.const 1
                   local.get $entry
-                  local.set $index
                   local.set $t4
+                  local.set $t5
                   br 6
                 end
               end
@@ -258,26 +258,26 @@
     end
     block
       block
-        local.get $t4
+        local.get $t5
         i32.eqz
         br_if 0
         local.get $values
         i32.load $heap
-        local.get $index
+        local.get $t4
         i32.const 32
         i32.mul
         i32.add
-        local.set $value
+        local.set $t6
         block
           block
-            local.get $value
+            local.get $t6
             i32.load $heap
             i32.eqz
             br_if 0
-            local.get $value
+            local.get $t6
             i32.const 20
             i32.add
-            local.set $value
+            local.set $t6
             br 1
           end
           i32.const 251 ;; &"map found a deleted entry"
@@ -289,7 +289,7 @@
         br 1
       end
     end
-    local.get $value
+    local.get $t6
     local.get $t0
     i32.const 40
     i32.add

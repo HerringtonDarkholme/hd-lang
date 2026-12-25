@@ -832,7 +832,7 @@ wire_struct!(super::TraitTable {
 
 /// The version of the stored form of a unit (`VERSION` of
 /// `selfhost/src/emit/unit.hd`). A stored unit of another version is a miss.
-const VERSION: u32 = 33;
+const VERSION: u32 = 34;
 
 /// Bytes, and the types they name by index.
 pub(crate) type Stored = (Vec<u8>, Vec<Ty>);

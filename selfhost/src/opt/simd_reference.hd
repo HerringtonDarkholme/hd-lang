@@ -4,8 +4,7 @@
 ## build. Every other `std.simd` operation stays its `Vector` instruction.
 ##
 ## Cost: one tag scan, and for a body with a `from_list` call one constant
-## walk; a `from_fn` closure is evaluated once per lane, at most 64. A body
-## with a fold is walked once more for its call-loan rows.
+## walk; a `from_fn` closure is evaluated once per lane, at most 64.
 use std.testing.{assert, assert_equal}
 
 use pkg.inline.extract.function_body
@@ -16,10 +15,10 @@ use pkg.tir.body.{
     CHOICE_BOUND,
     CONST_BIT,
     KIND_FN,
+    LoanSlot,
     L_ASSIGNED,
     L_PARAM,
     L_READ,
-    LoanSlot,
     READ_MOVE,
     READ_COPY,
     REF_MUT,
@@ -89,12 +88,11 @@ pub fn fold(pool: &Pool, b: &mut Body, known: &Constructors, wasm64: bool) -> bo
                 changed = true
             .None => pass
     if changed && !b.loan_slots.is_empty():
-        # A constant holds no loan, so the rows of a folded call go.
-        b.loan_slots = [for r in &b.loan_slots if names_call(b, r) => r.clone()]
+        # What replaced a call takes no loans.
+        b.loan_slots = [for r in &b.loan_slots if takes_call_loans(
+            b.tags[usize(r.call)],
+        ) => r.clone()]
     changed
-
-fn names_call(b: &Body, r: &LoanSlot) -> bool:
-    takes_call_loans(b.tags[usize(r.call)])
 
 # The lane type and count of the vector call `i` makes, and its argument.
 fn vector_call(pool: &Pool, b: &Body, i: usize) -> (u32, u64, u32)?:
@@ -313,23 +311,25 @@ tests:
         assert_equal(b.tags[usize(call)], VECTOR)
         assert_equal(lanes_of(&b, call), [5, 6, 7, 8])
 
-    it("drops the call-loan rows of a folded call only"):
-        let (pool, t) = vectors()
-        let (mut b, call) = computed(t)
-        b.loan_slots.push(LoanSlot { call, arg: 0, path: [], origin: 0, expand: false })
-        assert(fold(&pool, &mut b, &KNOWN, false))
-        assert_equal(b.loan_slots.len(), 0)
-        let (mut kept, other) = computed(t)
-        kept.loan_slots.push(LoanSlot { call: other, arg: 0, path: [], origin: 0, expand: false })
-        assert(!fold(&pool, &mut kept, &Constructors { ...KNOWN, from_fn: 70 }, false))
-        assert_equal(kept.loan_slots.len(), 1)
-
     it("takes a list literal of constants as lanes"):
         let (pool, t) = vectors()
         let (mut b, call) = listed(t, 4, false)
         assert(fold(&pool, &mut b, &KNOWN, false))
         assert_equal(lanes_of(&b, call), [1, 2, 3, 4])
         assert(!b.tags.contains(&CALL))
+
+    it("drops the loans of the call it replaces, and no other call's"):
+        let (pool, t) = vectors()
+        let (mut b, call) = listed(t, 4, false)
+        row := fn(call: u32) -> LoanSlot:
+            LoanSlot { call, arg: 0, path: [], origin: 0, expand: false }
+        b.loan_slots = [row(call)]
+        assert(fold(&pool, &mut b, &KNOWN, false))
+        assert(b.loan_slots.is_empty())
+        let (mut kept, other) = listed(t, 3, false)
+        kept.loan_slots = [row(other)]
+        assert(!fold(&pool, &mut kept, &KNOWN, false))
+        assert_equal(kept.loan_slots.len(), 1)
 
     it("keeps a list of another length or with another reader"):
         let (pool, t) = vectors()

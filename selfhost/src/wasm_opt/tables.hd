@@ -226,14 +226,14 @@ fn choice(f: &Func, s: &Structure, start: usize) -> Choice?:
     let mut rows: List[List[Entry]] = []
     let mut rest = Line {}
     let current = first
-    size := s.end[first] - start
+    size := s.end(first) - start
     large := fn(rows: &List[List[Entry]]):
         !rows.is_empty() && rows.len() * rows[0usize].len() > size
     while true:
         if large(&rows):
             return .None
         other := s.otherwise(current)?
-        close := s.end[current]
+        close := s.end(current)
         rows.push(row(line(b, current + 1, other, f.memory64)?, &rest, result, &rows)?)
         next := other + 1
         let inner = NOWHERE
@@ -243,12 +243,12 @@ fn choice(f: &Func, s: &Structure, start: usize) -> Choice?:
         if inner == NOWHERE || s.otherwise(inner).is_none():
             rows.push(row(line(b, next, close, f.memory64)?, &rest, result, &rows)?)
             break
-        prepend(line(b, s.end[inner] + 1, close, f.memory64)?, &mut rest)
+        prepend(line(b, s.end(inner) + 1, close, f.memory64)?, &mut rest)
         current = inner
     # One binary choice is a cheap `select` already.
     if rows.len() < 3 || rows[0usize].is_empty() || large(&rows):
         return .None
-    let end = s.end[first] + 1
+    let end = s.end(first) + 1
     # A result the next instruction drops needs no column.
     if result != NONE && code_at(b, end) == op.DROP && rows[0usize].len() > 1:
         for r in &mut rows:

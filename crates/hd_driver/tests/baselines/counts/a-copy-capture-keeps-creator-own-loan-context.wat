@@ -18,7 +18,7 @@
     i32.load $heap
     return_call_indirect $table0 (param i32 i32)
   )
-  (func $probe (result i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $r i32) (local $t2 i32) (local $t3 i32)
+  (func $probe (result i32 i32 i32 i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
     ;; 13 |     p := box(Cell { value: "a", other: "o" })
     i32.const 16
     i32.const 1
@@ -42,24 +42,25 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.set $r
-    local.tee $t1
-    i32.load $heap
+    local.set $t1
     local.tee $t2
+    i32.load $heap
+    local.tee $t3
     i32.const 2031616
     i32.and
     i32.const 2031616
     i32.eq
     if
-      local.get $t1
+      local.get $t2
       call $loan_share
     else
-      local.get $t1
       local.get $t2
+      local.get $t3
       i32.const 65536
       i32.add
       i32.store $heap
     end
+    local.get $t1
     ;; 15 |     run_plain(fn() -> void: p.value = "b")
     local.get $t0
     i32.const 4
@@ -81,41 +82,42 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=4
-    local.tee $t2
+    local.tee $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t3
       call $rt:release_ref
     end
     ;; 16 |     (*r, p.value)
-    local.get $r
     i32.load $heap
-    local.get $r
+    ;; 14 |     r := &p.other
+    local.get $t1
+    ;; 16 |     (*r, p.value)
     i32.load $heap offset=4
-    local.set $r
-    local.tee $t2
+    local.set $t1
+    local.tee $t3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t3
       call $retain
     end
-    local.get $t1
+    local.get $t2
     if
-      local.get $t1
+      local.get $t2
       i32.load $heap
-      local.tee $t3
+      local.tee $t4
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t1
+        local.get $t2
         call $loan_unshare
       else
-        local.get $t1
-        local.get $t3
+        local.get $t2
+        local.get $t4
         i32.const 65536
         i32.sub
         i32.store $heap
@@ -125,12 +127,12 @@
     i32.load $heap
     local.get $t0
     i32.load $heap offset=4
-    local.set $t1
-    local.tee $t3
+    local.set $t2
+    local.tee $t4
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t3
+      local.get $t4
       call $retain
     end
     ;; 13 |     p := box(Cell { value: "a", other: "o" })
@@ -145,9 +147,9 @@
         call $rt:release_known
       end
     end
-    local.get $t2
-    local.get $r
     local.get $t3
     local.get $t1
+    local.get $t4
+    local.get $t2
   )
 )

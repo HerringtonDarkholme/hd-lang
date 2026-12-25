@@ -395,10 +395,11 @@
       local.get $t2
       i32.eqz
       br_if 0
-      i32.const 0
       local.get $t2
       i32.load $heap
-      local.tee $t0
+      local.set $t0
+      i32.const 0
+      local.get $t0
       i32.load $heap offset=260
       i32.ge_u
       if
