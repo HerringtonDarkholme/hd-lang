@@ -30,9 +30,12 @@ use pkg.tir.body.{
     L_CAPTURED,
     Place,
     KIND_FN,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
+    REF_LOCAL,
 }
 use pkg.tir.builder.{builder}
-use pkg.tir.captures.settle_captures
+use pkg.tir.captures.{settle_captures, storage_exposure}
 use pkg.tir.facts.{
     RecursiveBindings,
     call_lends,
@@ -60,11 +63,14 @@ use pkg.tir.tag.{
     UNREACHABLE,
     CALL_VALUE,
     NEW_STRUCT,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
 }
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.verify.{verify_checked}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, VOID, I32}
+use std.testing.{assert_equal}
 
 # A copy's projected words and source metadata may take this many times the
 # instruction limit: without the bound, many tiny literals could each scan
@@ -634,6 +640,76 @@ fn holding(width: usize, through: bool, whole: bool) -> Body:
     b.sub_root[0] = root
     b
 
+# What comes before the literal's call in [`captured`].
+@derive(Eq)
+enum Before:
+    Nothing
+    # A `Ref` of the local another local keeps.
+    Reference
+    # A `&mut` of it with its run-time loan, closed after the call or before.
+    LoanOver
+    LoanBefore
+
+# `let mut x = 1`, then `before`, then a literal that captures `x` (shared:
+# it writes `x = 2`; copied: it reads `x`), called once.
+fn captured(mode: u8, before: Before) -> Body:
+    shares := mode == CAP_SHARED
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    written := if shares: L_CAPTURED_ASSIGNED else: 0
+    x := t.local(INT, 0, L_READ | L_ASSIGNED | L_CAPTURED | written, N)
+    one := t.const_value(INT, 1)
+    t.set(x, one, N)
+    let mut open: u32? = .None
+    if before != .Nothing:
+        place := t.place(&Place { root: .Local(x), proj: [] })
+        mutable := if before == .Reference: 0u32 else: REF_MUT
+        r := t.emit(REF, place, REF_LOCAL | mutable, INT, N)
+        holder := t.local(INT, 0, L_ASSIGNED, N)
+        t.set(holder, r, N)
+        if before != .Reference:
+            begin := t.emit(LOAN_BEGIN, r, 1, VOID, N)
+            if before == .LoanOver:
+                open = .Some(begin)
+            else:
+                _ := t.emit(LOAN_CLOSE, begin, NONE, VOID, N)
+    sub := t.open_sub(&[])
+    inner := t.open_block()
+    t.capture(&sub, x)
+    let tail: u32 = NONE
+    if shares:
+        two := t.const_value(INT, 2)
+        t.set(x, two, N)
+    else:
+        tail = t.get(x, READ_COPY, INT, N)
+    ty := if shares: u32(VOID) else: INT
+    inner_root := t.close_block(inner, tail, ty, N)
+    value := t.close_sub(&sub, inner_root, FN_TY, N)
+    args := t.call_args_record(&[], &.None)
+    _ := t.emit(CALL_VALUE, value, args, ty, N)
+    match open:
+        .Some(begin) => _ := t.emit(LOAN_CLOSE, begin, NONE, VOID, N)
+        .None => pass
+    root := t.close_block(block, NONE, VOID, N)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b.cap_mode = [mode]
+    b
+
+# `copy` in a caller whose one local moves every local of the copy.
+fn in_caller(copy: Body) -> Body:
+    let mut t = builder(2, KIND_FN)
+    block := t.open_block()
+    _ := t.local(INT, 0, 0, N)
+    call := t.call(&.Item(copy.item, 0), &[], &.None, VOID, N)
+    root := t.close_block(block, call, VOID, N)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    match inline_sites(&mut b, .None, [Site { call: usize(call), copy }]):
+        .Ok(done) => assert_equal(done.sites, [true])
+        .Err(e) => panic(e)
+    b
+
 fn inlines(b: &mut Body) -> bool:
     done := match inline_local_closures(b, 16, &EachRow, fn(_b, _c, _k) -> bool: true):
         .Ok(changed) => changed
@@ -676,3 +752,48 @@ tests:
         let mut b = generated(3000, 2, 1, CAP_COPY)
         assert(inlines(&mut b))
         assert(!b.tags.contains(&CALL_VALUE))
+
+    it("keeps a shared variable's cell only for a loan over the copied write"):
+        both := L_CAPTURED | L_CAPTURED_ASSIGNED
+        let mut b = captured(CAP_SHARED, .Nothing)
+        assert(inlines(&mut b))
+        assert(b.inlined.shared.is_empty() && b.cap_local.is_empty() && b.cap_mode.is_empty())
+        # The closure's write is now the body's own.
+        assert(b.local_flags[0] & both == 0 && b.local_flags[0] & L_MUTATED != 0)
+        let mut b = captured(CAP_SHARED, .LoanBefore)
+        assert(inlines(&mut b))
+        assert(b.inlined.shared.is_empty())
+        # The `Ref` remains, and with it the flags the checker gave.
+        assert_equal(b.local_flags[0] & both, both)
+        let mut b = captured(CAP_SHARED, .LoanOver)
+        assert(inlines(&mut b))
+        assert_equal(b.inlined.shared.len(), 1)
+        assert_equal(b.cap_local, [0])
+        assert_equal(b.local_flags[0] & both, both)
+
+    it("exposes a local by its routes, not by stale flags"):
+        let mut b = captured(CAP_COPY, .Nothing)
+        assert(storage_exposure(&b)[0])
+        assert(inlines(&mut b))
+        assert(!storage_exposure(&b)[0])
+        b.local_flags[0] |= L_CAPTURED | L_CAPTURED_ASSIGNED
+        assert(!storage_exposure(&b)[0])
+        let mut b = captured(CAP_COPY, .Reference)
+        assert(inlines(&mut b))
+        assert(b.cap_local.is_empty() && b.local_flags[0] & L_CAPTURED != 0)
+        assert(storage_exposure(&b)[0])
+
+    it("moves a copy's capture rows into its caller"):
+        let mut copy = captured(CAP_SHARED, .LoanOver)
+        assert(inlines(&mut copy))
+        assert(copyable(&copy))
+        original := copy.cap_local[0]
+        b := in_caller(copy)
+        let (sub, row) = b.inlined.shared[0]
+        assert_equal((sub, b.cap_local[usize(row)]), (0, original + 1))
+        assert_equal(b.cap_mode[usize(row)], CAP_SHARED)
+        let mut copy = generated(1, 1, 20, CAP_COPY)
+        assert(inlines(&mut copy))
+        let (scope, snapshot, creator) = copy.inlined.captures[0]
+        assert(scope == 0 && creator < snapshot)
+        assert_equal(in_caller(copy).inlined.captures[0], (0, snapshot + 1, creator + 1))

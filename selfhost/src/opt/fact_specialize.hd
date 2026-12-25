@@ -106,7 +106,7 @@ fn open_constructors(cx: &Cx, source: &mut Body, known: &mut Map[u32, (u32, usiz
 ## proved; `hash`, extended by the proofs used.
 pub fn specialize_calls[S < Sources](
     cx: &Cx,
-    pool: &mut Pool,
+    pool: *mut Pool,
     facts: &mut Facts[S],
     b: &mut Body,
     hash: Hash128,
@@ -341,7 +341,7 @@ fn present_copy(b: &Body, call: usize, want: u32) -> Body?:
 ## anything changed.
 pub fn after_inline[S < Sources](
     cx: &Cx,
-    pool: &mut Pool,
+    pool: *mut Pool,
     facts: &mut Facts[S],
     b: &mut Body,
 ) -> bool:

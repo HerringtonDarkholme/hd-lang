@@ -72,10 +72,11 @@ use pkg.mono.value.Value
 use pkg.tir.body.{Body, KIND_FN, word}
 use pkg.tir.facts.{call_lends, local_in_place, params}
 use pkg.tir.rechoose.rechoose
-use pkg.tir.retype.substitute_body
+use pkg.tir.retype.{substitute_body, opaque_types}
 use pkg.tir.splice.push_record
 use pkg.tir.stores.local_stores
 use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE, CLOSURE, DEFAULT_CALL, ITEM_REF, LOOP, REF}
+use pkg.tir.wire.{compacted}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, NEVER, Pool}
 
@@ -148,7 +149,8 @@ enum Proposal:
 # What a call of a flag method copies.
 enum FlagSite:
     Folded(copy: *Hashed)
-    # Nothing: the call is a node of the solve in progress.
+    # Nothing: the call is a node of the solve in progress, or its answer
+    # depends on the flags running.
     Kept
     # Whatever the ordinary rules copy.
     Plain
@@ -167,7 +169,7 @@ fn every_row(b: &Body) -> List[u32]:
 # Whether a copy of a small literal takes call `c` of `caller`'s arguments.
 fn literal_fits[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     caller: &Body,
     c: usize,
     copy: &mut Body,
@@ -189,7 +191,7 @@ fn literal_fits[C < RowCost](
 # A copy too costly at any site as it stands, kept for a caller whose
 # constants may shrink it: a small loop-free reader that writes nothing and
 # whose shared references nothing in it stores to, borrows or captures.
-fn defer[C < RowCost](p: &Policy[C], pool: &mut Pool, made: Hashed) -> Candidate?:
+fn defer[C < RowCost](p: &Policy[C], pool: *mut Pool, made: Hashed) -> Candidate?:
     b := &made.body
     if (
         !metadata_fits(b)
@@ -231,7 +233,7 @@ impl[C < RowCost] Inliner[C]:
     ## allowed for; the body's hash with each copied callee's.
     pub fn inline_calls(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         b: &mut Body,
         args: u32,
         hash: Hash128,
@@ -242,7 +244,7 @@ impl[C < RowCost] Inliner[C]:
     ## [`Inliner.inline_calls`] with module initializers left alone.
     pub fn copy_calls(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         b: &mut Body,
         args: u32,
         hash: Hash128,
@@ -253,7 +255,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Runs the tasks until `b`'s own rounds end. Only the deepest task
     # moves; the one below it takes the copy it made.
-    fn run(&mut self, pool: &mut Pool, b: &mut Body, hash: Hash128, active: &mut Stack) -> Hash128:
+    fn run(&mut self, pool: *mut Pool, b: &mut Body, hash: Hash128, active: &mut Stack) -> Hash128:
         release := self.policy.env.release()
         item := b.item
         let mut root = Into { body: replace(b, Body { item, kind: KIND_FN }), hash }
@@ -301,7 +303,7 @@ impl[C < RowCost] Inliner[C]:
     # key then, or its rounds end. `reply` answers the call it waits on.
     fn advance(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         active: &mut Stack,
         t: &mut Into,
         reply: (*Hashed)?,
@@ -337,7 +339,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Folds what the body reads of built-once data and copies its literals'
     # calls, then lists the rows to judge.
-    fn open_round(&mut self, pool: &mut Pool, t: &mut Into) -> Round:
+    fn open_round(&mut self, pool: *mut Pool, t: &mut Into) -> Round:
         p := &self.policy
         release := p.env.release()
         t.rounds += 1
@@ -365,7 +367,7 @@ impl[C < RowCost] Inliner[C]:
         left := rows.len()
         Round { rows, left, facts: facts(), pending: Set::new(), sets, sites: [], hashes: [] }
 
-    fn inline_literals(&self, pool: &mut Pool, b: &mut Body) -> bool:
+    fn inline_literals(&self, pool: *mut Pool, b: &mut Body) -> bool:
         p := &self.policy
         done := inline_local_closures(
             b,
@@ -380,7 +382,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Splices the round's copies in one rebuild and decides what the next
     # round judges.
-    fn close_round(&mut self, pool: &mut Pool, t: &mut Into, round: Round) -> void:
+    fn close_round(&mut self, pool: *mut Pool, t: &mut Into, round: Round) -> void:
         release := self.policy.env.release()
         let subs: List[u32]? = if round.facts.sub.is_empty(): .None else: .Some(round.facts.sub)
         done := match inline_sites(&mut t.body, subs, round.sites):
@@ -410,11 +412,18 @@ impl[C < RowCost] Inliner[C]:
             # has one type on both sides. A bound's call at a receiver that
             # opened is chosen again.
             p := &self.policy
-            substitute_body(
-                pool,
-                &mut t.body,
-                fn(pool: &mut Pool, ty: u32) -> u32: p.passes.reveal(pool, ty).unwrap_or(ty)
-            )
+            # The answers come first: the substitution holds the pool.
+            let mut opened: Map[u32, u32] = {}
+            for ty in opaque_types(pool, &t.body):
+                match p.passes.reveal(pool, ty):
+                    .Some(u) => opened[ty] = u
+                    .None => pass
+            if !opened.is_empty():
+                substitute_body(
+                    pool,
+                    &mut t.body,
+                    fn(_pool, ty): opened.get(&ty).copied().unwrap_or(ty)
+                )
             chosen := rechoose(
                 &mut t.body,
                 fn(trait_, self_ty, targs): p.env.select_choice(trait_, self_ty, targs)
@@ -442,7 +451,7 @@ impl[C < RowCost] Inliner[C]:
     # it.
     fn propose(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         active: &mut Stack,
         b: &Body,
         round: &mut Round,
@@ -557,7 +566,7 @@ impl[C < RowCost] Inliner[C]:
     # Chooses whether call `asking` takes `made`, its callee's copy.
     fn place(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         active: &mut Stack,
         t: &Into,
         round: &mut Round,
@@ -630,7 +639,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Starts the copy a call of `key` inlines. An instance is made once a
     # release run; a dev build makes one per explicit call site.
-    fn prepare(&mut self, pool: &mut Pool, active: &mut Stack, key: Key) -> Progress:
+    fn prepare(&mut self, pool: *mut Pool, active: &mut Stack, key: Key) -> Progress:
         hint := self.policy.hint(pool, &key)
         if self.policy.env.release():
             match self.memo.known((key.def, key.args)):
@@ -659,7 +668,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Takes the callee's instance, whose own calls are copied first unless
     # it is a leaf.
-    fn expand(&mut self, pool: &mut Pool, active: &mut Stack, key: Key, hint: Hint) -> Progress:
+    fn expand(&mut self, pool: *mut Pool, active: &mut Stack, key: Key, hint: Hint) -> Progress:
         let .Some(made) = instance(&self.policy, pool, &key) else:
             self.keep(&key, .Kept)
             return .Made(.None)
@@ -674,7 +683,7 @@ impl[C < RowCost] Inliner[C]:
             self.memo.inlined[(key.def, key.args)] = candidate
 
     # Goes on with a task whose own calls are copied.
-    fn resume(&mut self, pool: &mut Pool, active: &mut Stack, task: Task) -> Progress:
+    fn resume(&mut self, pool: *mut Pool, active: &mut Stack, task: Task) -> Progress:
         active.pop()
         key := task.key
         hint := task.hint
@@ -718,7 +727,7 @@ impl[C < RowCost] Inliner[C]:
     # calls copied, where that fits, else the instance as written.
     fn settle(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         key: &Key,
         hint: &Hint,
         made: Instantiated,
@@ -737,7 +746,10 @@ impl[C < RowCost] Inliner[C]:
                 !awaits(&copy.body)
                 && (*hint != .Default || metadata_fits(&copy.body))
             ) =>
-                copy := box(copy)
+                let mut copy = box(copy)
+                match compacted(&copy.body):
+                    .Some(b) => copy.body = b
+                    .None => pass
                 self.keep(key, .Ready(copy))
                 .Some(copy)
             _ =>
@@ -746,7 +758,7 @@ impl[C < RowCost] Inliner[C]:
 
     fn select(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         key: &Key,
         hint: &Hint,
         made: Instantiated,
@@ -798,7 +810,7 @@ impl[C < RowCost] Inliner[C]:
 
     # Whether a tiny one-call body forwards to a scalar writer: charged with
     # the writer, so the known target is not lost at each layer.
-    fn forwards_writer(&self, pool: &mut Pool, made: &Instantiated, nested: &Hashed) -> bool:
+    fn forwards_writer(&self, pool: *mut Pool, made: &Instantiated, nested: &Hashed) -> bool:
         p := &self.policy
         b := &made.copy.body
         if !metadata_fits(&nested.body) || !sized(b, INLINE_THRESHOLD, &p.rows) || !copyable(b):
@@ -814,7 +826,7 @@ impl[C < RowCost] Inliner[C]:
     # What a call of flag method `key` copies in a release build that folds
     # constants, solved with every flag it reaches on first ask. Dev keeps
     # every call, and its run-time flag answers a re-entry.
-    fn flag_site(&mut self, pool: &mut Pool, key: &Key, solving: bool) -> FlagSite:
+    fn flag_site(&mut self, pool: *mut Pool, key: &Key, solving: bool) -> FlagSite:
         env := self.policy.env
         if !env.release() || key.local() || !env.const_fold():
             return .Plain
@@ -833,20 +845,30 @@ impl[C < RowCost] Inliner[C]:
             self.memo.record_reads(*node, reads)
         self.solved(at)
 
+    # A flag with no one value stays a call. While its function runs, a call
+    # of it reads `true` (`annot.bound.recursive.flag`); a copy of its body
+    # would not mark it as running, so a flag it asks that asks it back
+    # would get another answer.
+    #
+    # gap: Rust copies such a flag's body as any function's
+    # (`OptEnv::flag_site`), and so can change the answer.
     fn solved(&self, at: Instance) -> FlagSite:
         match self.memo.flags.get(&at):
             .Some(s) =>
                 match s.copy:
                     .Some(copy) => .Folded(copy)
-                    .None => .Plain
-            .None => .Plain
+                    # One answer in every context, by a body as small as
+                    # the constant: any copy of it gives that answer.
+                    .None if s.value.is_some() => .Plain
+                    .None => .Kept
+            .None => .Kept
 
     # Solves the flags `root` reaches and records each one's copy. A flag's
     # body is its prepared body with its calls copied and every flag call
     # kept; those calls name the graph's nodes, found breadth-first. A flag
     # solved before is no node. Cost: one copy and one scan per flag, then
     # `solve_flags`' bound.
-    fn solve_from(&mut self, pool: &mut Pool, root: Instance) -> List[Instance]:
+    fn solve_from(&mut self, pool: *mut Pool, root: Instance) -> List[Instance]:
         env := self.policy.env
         passes := self.policy.passes
         let mut index: Map[Instance, u32] = { root: 0 }
@@ -920,7 +942,7 @@ impl[C < RowCost] Inliner[C]:
         nodes
 
     # A flag's body with its calls copied and folded.
-    fn flag_body(&mut self, pool: &mut Pool, def: u32, args: u32) -> (*Body)?:
+    fn flag_body(&mut self, pool: *mut Pool, def: u32, args: u32) -> (*Body)?:
         let (_, ready) = prepared(&self.policy, pool, def, args)?
         let mut b = ready.body
         always := self.policy.env.inline_hint(def) == .Always
@@ -931,7 +953,7 @@ impl[C < RowCost] Inliner[C]:
     # Folds a flag's private copy: one expansion of its loops, priced on
     # the copy, else the constants of its fields. `.None` where a pass
     # refuses it.
-    fn fold_flag(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> void?:
+    fn fold_flag(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> void?:
         passes := self.policy.passes
         wasm64 := self.policy.env.wasm64()
         passes.fold_lookups(pool, b)
@@ -977,7 +999,7 @@ impl[C < RowCost] Inliner[C]:
     # inliner finds a forwarder already collapsed to its callee; here its
     # copy keeps its bindings and blocks, and a chain would be copied and
     # scanned once for each link. The rows changed.
-    fn call_forwarded(&mut self, pool: &mut Pool, t: &mut Into, among: List[u32]?) -> List[u32]:
+    fn call_forwarded(&mut self, pool: *mut Pool, t: &mut Into, among: List[u32]?) -> List[u32]:
         let mut rows: List[u32] = []
         if !self.policy.env.release():
             return rows
@@ -1007,7 +1029,7 @@ impl[C < RowCost] Inliner[C]:
     # first item that is none; `.None` when it is none, or its chain comes
     # back to an item already on it, at any type arguments. Each item's
     # link is found once.
-    fn forward(&mut self, pool: &mut Pool, first: Instance, awaited: bool) -> Forward?:
+    fn forward(&mut self, pool: *mut Pool, first: Instance, awaited: bool) -> Forward?:
         let mut path: List[Instance] = []
         let mut seen: Set[u32] = Set::new()
         let mut read: List[u32] = []
@@ -1040,7 +1062,7 @@ impl[C < RowCost] Inliner[C]:
     # `at`'s one call, when `at` is a forwarder whose call a caller may make
     # itself: not `.Never`, with no requirement row, its call's result its
     # declared one, and awaiting its call exactly when its own is awaited.
-    fn forward_step(&self, pool: &mut Pool, at: Instance, awaited: bool) -> Step:
+    fn forward_step(&self, pool: *mut Pool, at: Instance, awaited: bool) -> Step:
         let (def, targs) = at
         env := self.policy.env
         if env.inline_hint(def) == .Never || env.suspends(def) != awaited:
@@ -1074,7 +1096,7 @@ impl[C < RowCost] Inliner[C]:
     # that suspends, or a call whose inputs tuple the item's adapter
     # spreads. The call keeps its argument record, and so its checked
     # providers. The rows rewritten.
-    fn direct_item_calls(&self, pool: &mut Pool, b: &mut Body) -> List[u32]:
+    fn direct_item_calls(&self, pool: *mut Pool, b: &mut Body) -> List[u32]:
         let mut changed: List[u32] = []
         if !b.tags.contains(&ITEM_REF):
             return changed
@@ -1123,7 +1145,7 @@ fn evaluate(body: (*Body)?, sites: *Map[usize, u32], seeds: &List[bool?], wasm64
 # (`expr.call.spread.inputs`): its one argument has the type of the inputs
 # tuple of the callee's function type, which is not the type of a one
 # parameter that takes it whole.
-fn spreads_inputs(pool: &mut Pool, b: &Body, i: usize) -> bool:
+fn spreads_inputs(pool: *mut Pool, b: &Body, i: usize) -> bool:
     args := b.call_args(i)
     if args.len() != 1:
         return false

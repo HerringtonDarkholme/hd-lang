@@ -11,7 +11,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{CALL, P_ADD}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
+use pkg.types.pool.{EMPTY_LIST, I32, new_pool, Pool}
 
 let INT: u32 = u32(I32)
 
@@ -43,9 +43,9 @@ fn inliner_of(world: Fake) -> Inliner[EachRow]:
 
 # The body of function `def` with its calls copied.
 fn inlined(work: &mut Inliner[EachRow], def: u32) -> Body:
-    let mut pool = new_pool()
+    let pool: *mut Pool = box(new_pool())
     let mut b = work.policy.env.checked_body(def).expect("a function").body.clone()
-    _ := work.inline_calls(&mut pool, &mut b, EMPTY_LIST, NO_HASH)
+    _ := work.inline_calls(pool, &mut b, EMPTY_LIST, NO_HASH)
     # A copy's rows keep their callee's anchors, which the verifier takes
     # only after the ownership passes.
     let mut plain = b.clone()
@@ -155,3 +155,16 @@ tests:
         let mut work = inliner_of(world)
         assert_equal(called(&inlined(&mut work, 1)), [])
         assert_equal(work.work.preparations, 500)
+
+    it("bounds what a chain of doubling calls grows to"):
+        # Copied without a limit, the first body would hold 2^60 calls.
+        for levels in [20u32, 60]:
+            let mut world = Fake {}
+            for k in 1..levels:
+                define(&mut world, k, chain(k, 1, &[k + 1, k + 1]))
+            define(&mut world, levels, chain(levels, 1, &[]))
+            let mut work = inliner_of(world)
+            b := inlined(&mut work, 1)
+            assert(b.len() < 2000 && !called(&b).is_empty(), reason="${b.len()} rows")
+            assert(work.work.preparations <= usize(levels))
+            assert(work.work.rows <= 5000 * usize(levels), reason="${work.work.rows} rows read")
