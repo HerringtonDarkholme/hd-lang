@@ -111,6 +111,12 @@ enum At:
     # Behind the local reference that the local holds.
     Past(l: u32)
 
+# What the place of an instruction starts from: where the storage lies, or
+# what the value of a read refers to.
+enum Start:
+    Ends(at: At)
+    Read(v: u32)
+
 ## What a body gives the generator besides its instructions.
 pub struct Facts['a]:
     pub b: &'a Body
@@ -221,6 +227,8 @@ pub struct Gen['a]:
     pub lifetimes: Map[u32, List[(u32, u32)]] = {}
     # The same regions, by call and lifetime.
     lifetime_at: Map[(u32, u32), u32] = {}
+    # Where what each read of a counted reference refers to lies.
+    lying: *mut Map[u32, At]
     ## The slots of closure parameters that are at a call's lifetime, and
     ## the nodes of the closure (`fn.closure.lifetime.call`).
     pub bound: Map[(u32, usize), (u32, u32)] = {}
@@ -263,7 +271,7 @@ impl['a] Gen['a]:
     ## The generator with a variable per slot of each local and value.
     pub fn new(f: Facts['a], ls: *mut Layouts) -> Gen['a]:
         locals := word(f.b.local_ty.len())
-        let mut g = Gen { f, ls, locals }
+        let mut g = Gen { f, ls, locals, lying: box({}) }
         for l in 0..g.f.b.local_ty.len():
             g.t.push(g.width(g.f.b.local_ty[l]))
         for i in 0..g.f.b.len():
@@ -536,38 +544,57 @@ impl['a] Gen['a]:
     # binding is static data only for a shared reference
     # (`ref.static.no-mut`), so an `exclusive` one asks nothing of it.
     fn lies(&self, i: u32, place: u32, exclusive: bool) -> At:
-        b := self.f.b
+        let mut read: List[u32] = []
         let at = i
         let w = place
+        let found: At = .Unknown
         while true:
-            let .Some(p) = b.decode_place(w) else:
-                return .Unknown
-            match &p.root:
-                .Local(l) if (
-                    starts_deref(&p)
-                    && is_uncounted(&self.ls.u.names.pool, b.local_ty[usize(l)])
-                ) =>
-                    return .Past(l)
-                .Local(l) => return .On(.Local(l))
-                .Global(d, _) =>
-                    fixed := at == i && !exclusive && !self.f.changing.contains(&d)
-                    direct := !p.proj.contains(&.Deref)
-                    return .On(if fixed && direct: .Static(d) else: .Global(d))
-                .Ptr(_) => return .Unknown
-                .Value(v) =>
-                    if !starts_deref(&p):
-                        if is_const(v) && p.proj.is_empty():
-                            return .On(.Literal)
-                        return .On(.Hidden(at))
-                    let .Some(t) = self.f.ty(v) else:
-                        return .On(.Hidden(v))
-                    if is_uncounted(&self.ls.u.names.pool, t):
-                        return .Behind(v)
-                    if b.tags[usize(v)] != READ:
-                        return .On(.Hidden(v))
+            match self.starts(at, w, at == i && !exclusive):
+                .Ends(end) =>
+                    found = end
+                    break
+                .Read(v) =>
+                    # Each read of a chain of counted references asks for the
+                    # rest of the chain.
+                    match self.lying.get(&v):
+                        .Some(known) =>
+                            found = *known
+                            break
+                        .None => pass
+                    read.push(v)
+                    self.ls.u.work += 1
                     at = v
-                    w = b.a[usize(v)]
-        .Unknown
+                    w = self.f.b.a[usize(v)]
+        for v in read:
+            self.lying[v] = found
+        found
+
+    # What the place `w` of instruction `i` starts from. A binding is static
+    # data only where it is `shared`.
+    fn starts(&self, i: u32, w: u32, shared: bool) -> Start:
+        b := self.f.b
+        let .Some(p) = b.decode_place(w) else:
+            return .Ends(.Unknown)
+        match &p.root:
+            .Local(l) if (
+                starts_deref(&p)
+                && is_uncounted(&self.ls.u.names.pool, b.local_ty[usize(l)])
+            ) =>
+                .Ends(.Past(l))
+            .Local(l) => .Ends(.On(.Local(l)))
+            .Global(d, _) =>
+                fixed := shared && !self.f.changing.contains(&d) && !p.proj.contains(&.Deref)
+                .Ends(.On(if fixed: .Static(d) else: .Global(d)))
+            .Ptr(_) => .Ends(.Unknown)
+            .Value(v) =>
+                if !starts_deref(&p):
+                    literal := is_const(v) && p.proj.is_empty()
+                    return .Ends(.On(if literal: .Literal else: .Hidden(i)))
+                let .Some(t) = self.f.ty(v) else:
+                    return .Ends(.On(.Hidden(v)))
+                if is_uncounted(&self.ls.u.names.pool, t):
+                    return .Ends(.Behind(v))
+                if b.tags[usize(v)] != READ: .Ends(.On(.Hidden(v))) else: .Read(v)
 
     ## The locals and temporaries that the place of instruction `i` lies in,
     ## or that the reference it starts from may point into, by the solution.

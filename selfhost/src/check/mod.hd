@@ -3,6 +3,7 @@ pub use self.{
     bounds,
     caller,
     carried,
+    chain,
     decide,
     guards,
     declared,

@@ -148,4 +148,6 @@ tests:
         linear(fn(n: usize) -> string:
             steps := [for _ in 0..n => " |> twice"].join("")
             "fn twice(x: i32) -> i32: x\n\nfn f(n: i32) -> i32:\n    n$steps\n"
-        , 1)
+        ,
+        # One for the call's row and one for the link (`receivers`).
+        2)

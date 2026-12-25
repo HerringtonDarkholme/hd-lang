@@ -1724,10 +1724,29 @@ pub fn ty_at(l: &mut Lower, n: usize, referent: bool) -> u32:
     if k < NAMED_TYPE || k > REST_TYPE:
         return VOID
     from := l.slot_count()
-    t := form(l, n, k, referent)
-    match from:
-        .Some(at) => place_slots(l, n, at, t, false)
-        .None => pass
+    # `T??` is one node in another, for as many marks as
+    # `grammar.limit.chain` allows, so they are kept in a list.
+    let mut marks: List[usize] = []
+    let at = n
+    while l.src.kind(at) == OPTIONAL_TYPE:
+        marks.push(at)
+        let .Some(inner) = l.src.type_child(at) else:
+            break
+        at = inner
+    if marks.is_empty():
+        t := form(l, n, k, referent)
+        match from:
+            .Some(slot) => place_slots(l, n, slot, t, false)
+            .None => pass
+        return t
+    let t = if l.src.kind(at) == OPTIONAL_TYPE: VOID else: ty_at(l, at, false)
+    while true:
+        let .Some(mark) = marks.pop() else:
+            break
+        t = l.names.pool.applied(l.names.known.option, t)
+        match from:
+            .Some(slot) => place_slots(l, mark, slot, t, false)
+            .None => pass
     t
 
 # A child of a type form, where `role` says what it names.
@@ -1750,9 +1769,6 @@ fn form(l: &mut Lower, n: usize, k: u16, referent: bool) -> u32:
         return ref_form(l, n)
     if k == FUNCTION_TYPE:
         return function_form(l, n)
-    if k == OPTIONAL_TYPE:
-        t := first_ty(l, n, AS_TYPE)
-        return l.names.pool.applied(l.names.known.option, t)
     if k == PAREN_TYPE:
         return first_ty(l, n, if referent: AS_REFERENT else: AS_TYPE)
     if k == UNION_TYPE:

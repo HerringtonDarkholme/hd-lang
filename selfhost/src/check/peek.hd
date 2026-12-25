@@ -78,7 +78,9 @@ pub fn peek(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
 # waits there.
 fn root_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
     if ck.src.kind(n) != NAME_EXPR:
-        return .Ok(waiting(ck, n))
+        # A value that waits is a place only behind a reference.
+        held := waiting(ck, n)
+        return .Ok(if held.is_some_and(fn(t): ck.ref_inner(t).is_some()): held else: .None)
     match ck.find_local(ck.sym(ck.first(n))):
         .Some(l) => .Ok(.Some(ck.b.body.local_ty[usize(l)]))
         # The check of the name reports it.
@@ -100,7 +102,9 @@ fn step(ck: &mut Ck, n: usize, of: u32) -> Result[u32?, Declined]:
                 break
             t = inner
         path := ck.field_path(t, ck.src.span_tokens(n)._1, n)?
-        return .Ok(.Some(path[path.len() - 1]._1))
+        found := path[path.len() - 1]._1
+        # A projection whose base is known is read as what it is.
+        return .Ok(.Some(if ck.names.pool.has_assoc(found): ck.normal(found) else: found))
     # An element of a list or a value of a map.
     whole := ck.ref_inner(of).unwrap_or(of)
     held := ck.infer.resolve(&mut ck.names.pool, whole)
@@ -116,6 +120,8 @@ fn step(ck: &mut Ck, n: usize, of: u32) -> Result[u32?, Declined]:
 ## what it reaches through a computed reference, which is checked here and
 ## parked.
 pub fn receiver_place_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
+    if before(ck, n).is_none() && ck.src.kind(n) != NAME_EXPR:
+        return .Ok(.None)
     found := peek(ck, n)?
     if found.is_some():
         return .Ok(found)

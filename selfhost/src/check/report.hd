@@ -498,7 +498,7 @@ pub fn out_of_range(ck: &mut Ck, x: &Literal, t: u32) -> void:
         "integer literal out of range for $of"
     else:
         let (_, bits) = ck.b.body.consts[usize(x.value & ~CONST_BIT)]
-        written := if x.negated: "-${0u64.wrapping_sub(bits)}" else: "$bits"
+        written := if x.below: "-${0u64.wrapping_sub(bits)}" else: "$bits"
         "literal $written does not fit $of"
     report(ck, code, x.node, says)
 

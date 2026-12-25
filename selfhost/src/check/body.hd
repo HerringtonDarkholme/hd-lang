@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.chain.{is_link, operators, receivers, release}
 use pkg.check.peek.{Link, peek, receiver_place_ty}
 use pkg.check.through.{by_value, last_reference, own_method}
 use pkg.check.args.{Formals, arguments, payload, wrapped}
@@ -114,7 +115,6 @@ use pkg.check.report.{
     no_common_type,
     not_unsigned,
     error_value,
-    power_base,
     no_result,
     no_unary,
     out_of_range,
@@ -587,11 +587,13 @@ pub type Declined = string
 pub type Value = (u32, u32)
 
 # A literal constant to check against its type's range at the end, its
-# digits, and whether the source negated it.
+# digits, whether the source negated it, and whether that leaves it below
+# zero, as an odd number of `-` does.
 pub struct Literal:
     pub value: u32
     pub text: string
     pub negated: bool
+    pub below: bool
     ## The expression or pattern it is, with its sign.
     pub node: usize
     ## Whether its digits name more than a `u64` holds.
@@ -2903,6 +2905,10 @@ impl Ck:
         around := replace(&mut self.at, n)
         v := self.expr_node(n, want)
         self.at = around
+        self.settled(n, v)
+
+    # The value `v` that the check of the expression `n` gave.
+    pub fn settled(&mut self, n: usize, v: Result[Value, Declined]) -> Result[Value, Declined]:
         let (r, t) = match v:
             .Err(why) if why == REPORTED => error_value(self, n)
             other => other?
@@ -2931,28 +2937,23 @@ impl Ck:
                 .Some(l) if self.templates.contains_key(&l) => return instance_value(self, l, n)
                 .Some(l) => return .Ok(self.read_local(l, n))
                 .None => return self.item_name(n, want)
-        if kind == PATH_EXPR:
-            return path_value(self, n, [], want)
         if kind == TYPE_ARGS_EXPR:
             return explicit(self, n, want)
-        if kind == UNARY_EXPR:
-            inner := self.parts(n)[0]
-            v := self.unary(n, inner, want)?
-            if self.src.tkind(self.first(n)) == .Some(BANG):
-                self.paths.wrap(inner, n, true)
-            return .Ok(v)
+        if is_link(kind):
+            return operators(self, n, want)
         if is_left_binary(kind):
             return self.binary(n)
-        if kind == POWER_EXPR:
-            return self.power(n)
-        if kind == CALL_EXPR:
-            return self.call(n, .None, want)
-        if kind == TRAILING_CALL_EXPR:
-            # `f(a): block` is the call `f(a)` with one more argument, and
-            # `f: block` is itself the call (`fn.trailing.form`).
-            pair := self.parts(n)
-            head := if self.src.kind(pair[0]) == CALL_EXPR: pair[0] else: n
-            return self.call(head, .Some(pair[1]), want)
+        if (
+            kind == PATH_EXPR
+            || kind == CALL_EXPR
+            || kind == TRAILING_CALL_EXPR
+            || kind == PIPE_EXPR
+        ):
+            # Its receiver is checked already, so a chain nests no calls.
+            held := receivers(self, n)?
+            v := self.applied_expr(n, want)?
+            release(self, held)
+            return .Ok(v)
         if kind == IF_EXPR:
             return self.if_expr(n, want)
         if kind == WHILE_EXPR:
@@ -2965,19 +2966,8 @@ impl Ck:
             return index_expr(self, n)
         if kind == RANGE_EXPR:
             return range_expr(self, n, want)
-        if kind == TRY_EXPR:
-            return self.try_expr(n, want)
-        if kind == REF_EXPR:
-            return self.ref_expr(n, want)
         if kind == FIELD_EXPR:
             return self.field_expr(n, want)
-        if kind == DEREF_EXPR:
-            let (r, t) = self.expr(self.parts(n)[0], .None)?
-            let .Some(inner) = self.ref_inner(t) else:
-                return no_deref(self, t, n)
-            if self.names.pool.trait_value(inner).is_some():
-                return .Err("trait value read whole")
-            return .Ok(self.deref(r, t, self.syn(n)))
         if kind == DATA_EXPR:
             return self.data_expr(n, want)
         if kind == VARIANT_EXPR:
@@ -3004,13 +2994,44 @@ impl Ck:
                 return .Ok((NONE, VOID))
             t := self.b.body.local_ty[usize(l)]
             return .Ok((self.b.get(l, READ_USE, t, self.syn(n)), t))
-        if kind == PIPE_EXPR:
-            return pipe(self, n, want)
         if kind == PLACEHOLDER_EXPR:
             says := "`_` stands for a pipe's value only in its step"
             report(self, "placeholder-outside-pipe", n, says)
             return .Ok(error_value(self, n))
         .Err("expression ${kind}")
+
+    # The expression `n` that takes the value of its first operand, whose own
+    # operands are checked: a path, a call or a pipe.
+    fn applied_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        kind := self.src.kind(n)
+        if kind == PATH_EXPR:
+            return path_value(self, n, [], want)
+        if kind == PIPE_EXPR:
+            return pipe(self, n, want)
+        if kind == CALL_EXPR:
+            return self.call(n, .None, want)
+        # `f(a): block` is the call `f(a)` with one more argument, and
+        # `f: block` is itself the call (`fn.trailing.form`).
+        pair := self.parts(n)
+        head := if self.src.kind(pair[0]) == CALL_EXPR: pair[0] else: n
+        self.call(head, .Some(pair[1]), want)
+
+    # `*e` at `n` for the value `v` of `e`.
+    pub fn dereferenced(&mut self, n: usize, v: Value) -> Result[Value, Declined]:
+        let (r, t) = v
+        let .Some(inner) = self.ref_inner(t) else:
+            return no_deref(self, t, n)
+        if self.names.pool.trait_value(inner).is_some():
+            return .Err("trait value read whole")
+        .Ok(self.deref(r, t, self.syn(n)))
+
+    # The place `*e` at `n` for the value `v` of `e`.
+    pub fn referent(&mut self, n: usize, v: Value) -> Result[Operand, Declined]:
+        let (r, t) = v
+        let .Some(ty) = self.ref_inner(t) else:
+            let (v, t) = no_deref(self, t, n)?
+            return .Ok(.Value(v, t))
+        .Ok(.Place(Spot { root: .Deref(r, t), path: [], ty }))
 
     # The type `t` refers to, if it is a reference.
     pub fn ref_inner(&mut self, t: u32) -> u32?:
@@ -3118,23 +3139,52 @@ impl Ck:
     # `base.name`: a variant of an enum the base names, or a field of the
     # base's value.
     pub fn field_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
-        base := self.parts(n)[0]
+        # The fields before the last, which nest in the tree.
+        let mut links: List[usize] = []
+        let at = n
+        let v: Value = (0, 0)
+        while true:
+            self.at = at
+            base := self.parts(at)[0]
+            match self.named_member(at, base, if at == n: want else: .None):
+                .Ok(.None) => pass
+                .Ok(.Some(named)) =>
+                    v = self.settled(at, .Ok(named))?
+                    break
+                .Err(why) =>
+                    v = self.settled(at, .Err(why))?
+                    break
+            links.push(at)
+            at = base
+            if self.src.kind(base) != FIELD_EXPR || self.parked.contains_key(&base):
+                v = self.expr(base, .None)?
+                break
+        while true:
+            let .Some(link) = links.pop() else:
+                break
+            self.at = link
+            name := self.src.span_tokens(link)._1
+            found := self.field_of(v._0, v._1, name, (at, link))
+            v = self.settled(link, found)?
+            at = link
+        .Ok(v)
+
+    # What the field expression `n` names where its `base` is no value: an
+    # item of a module, or a variant of a type.
+    fn named_member(&mut self, n: usize, base: usize, want: u32?) -> Result[Value?, Declined]:
         name := self.src.span_tokens(n)._1
         match self.module_named(base):
             .Some(module) =>
                 let .Some(def) = self.exported(module, name, n)? else:
-                    return .Ok(error_value(self, n))
-                return declaration(self, def, [], want, n)
+                    return .Ok(.Some(error_value(self, n)))
+                return .Ok(.Some(declaration(self, def, [], want, n)?))
             .None => pass
-        match self.named_type(base)?:
-            .Some(t) =>
-                if payload_of(self, t, self.sym(name)).is_none() && !is_enum(self, t):
-                    # A member of a type is read by no name but a variant's.
-                    return .Ok(type_as_value(self, base))
-                return self.variant(t, name, &[], n)
-            .None => pass
-        let (r, t) = self.expr(base, .None)?
-        self.field_of(r, t, name, (base, n))
+        let .Some(t) = self.named_type(base)? else:
+            return .Ok(.None)
+        if payload_of(self, t, self.sym(name)).is_none() && !is_enum(self, t):
+            # A member of a type is read by no name but a variant's.
+            return .Ok(.Some(type_as_value(self, base)))
+        .Ok(.Some(self.variant(t, name, &[], n)?))
 
     # The item that `base` leads to, a name or one of a module's, with the
     # type arguments written after it.
@@ -3413,18 +3463,24 @@ impl Ck:
                     return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
                 .None => pass
         if kind == DEREF_EXPR:
-            let (r, t) = self.expr(self.parts(n)[0], .None)?
-            let .Some(ty) = self.ref_inner(t) else:
-                let (v, t) = no_deref(self, t, n)?
-                return .Ok(.Value(v, t))
-            return .Ok(.Place(Spot { root: .Deref(r, t), path: [], ty }))
+            v := self.expr(self.parts(n)[0], .None)?
+            return self.referent(n, v)
         if kind == INDEX_EXPR:
             return .Ok(.Place(index_place(self, n, use_)?))
-        if kind == FIELD_EXPR:
-            base := self.parts(n)[0]
-            if self.named_type(base)?.is_none():
-                b := self.place_for(base, .None, use_)?
-                return self.field_step(b, self.src.span_tokens(n)._1, base, n)
+        if kind == FIELD_EXPR && self.named_type(self.parts(n)[0])?.is_none():
+            # The fields before the last, which nest in the tree.
+            let mut links = [n]
+            let at = self.parts(n)[0]
+            while self.src.kind(at) == FIELD_EXPR && self.named_type(self.parts(at)[0])?.is_none():
+                links.push(at)
+                at = self.parts(at)[0]
+            let b = self.place_for(at, .None, use_)?
+            while true:
+                let .Some(link) = links.pop() else:
+                    break
+                b = self.field_step(b, self.src.span_tokens(link)._1, at, link)?
+                at = link
+            return .Ok(b)
         let (v, t) = self.expr(n, want)?
         .Ok(.Value(v, t))
 
@@ -3495,19 +3551,20 @@ impl Ck:
         kind := (if mutable: REF_MUT else: 0) | (if counted: 0 else: REF_LOCAL)
         self.b.emit(REF, at, kind, t, syn)
 
-    # `&e` and `&mut e` (`Ck::ref_expr`): a local reference, which the types
-    # that `finish` carries keep to the call that takes it.
-    pub fn ref_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
-        mutable := self.src.direct_token(n, KW_MUT).is_some()
+    # The type that the operand of a `&` is expected to have where the
+    # reference is expected to be a `want`.
+    pub fn referred(&mut self, want: u32?) -> u32?:
+        # A trait value reference converts the whole reference
+        # (`trait.dyn.ref.convert`), so it is no expected type here.
+        self.ref_inner(self.shallow(want?))
+            .filter(fn(t: &u32): self.names.pool.trait_value(*t).is_none())
+
+    # `&e` and `&mut e` at `n` for what `e` names (`Ck::ref_expr`): a local
+    # reference, which the types that `finish` carries keep to the call that
+    # takes it.
+    pub fn reference_to(&mut self, n: usize, of: Operand, mutable: bool) -> Result[Value, Declined]:
         e := self.parts(n)[0]
-        let inner: u32? = match want:
-            # A trait value reference converts the whole reference
-            # (`trait.dyn.ref.convert`), so it is no expected type here.
-            .Some(w) =>
-                self.ref_inner(self.shallow(w))
-                    .filter(fn(t: &u32): self.names.pool.trait_value(*t).is_none())
-            .None => .None
-        let spot = match self.place_for(e, inner, if mutable: .Mut else: .Read)?:
+        let spot = match of:
             .Place(p) =>
                 if mutable && !self.writable(&p):
                     return .Err("reference to a place not writable")
@@ -3526,23 +3583,24 @@ impl Ck:
         r := self.make_ref(&spot, mutable, false, self.syn(n))
         .Ok((r, self.b.body.ty[usize(r)]))
 
-    # `e?` (`Ck::try_expr`): the payload, or a return of the failure. An
+    # `e?` at `n` for the value `v` of `e` (`Ck::try_expr`): the payload, or a return of the failure. An
     # error that `From` converts is left to Rust hd.
-    pub fn try_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+    pub fn propagate(
+        &mut self,
+        n: usize,
+        hint: u32?,
+        success: u32,
+        v: Value,
+    ) -> Result[Value, Declined]:
         target := self.ret
-        inferred := self.joins.contains_key(&target)
-        ret := self.infer.resolve(&mut self.names.pool, target)
-        success := match want:
-            .Some(w) => self.shallow(w)
-            .None => self.infer.fresh(&mut self.names.pool, GENERAL)
-        hint := self.propagated(ret, success)
-        e := self.parts(n)[0]
-        let (r, found) = self.expr(e, hint)?
+        let (r, found) = v
         let t = self.infer.resolve(&mut self.names.pool, found)
         if self.names.pool.has_infer(t):
             match hint:
                 .Some(h) => t = self.meet_hint(t, h)
                 .None => pass
+        ret := self.infer.resolve(&mut self.names.pool, target)
+        inferred := self.joins.contains_key(&target)
         if inferred && self.is_open(ret) && self.is_open(t) && self.class(t) == GENERAL:
             # A later return gives the operand its kind
             # (`expr.try.expected.inferred-kind`).
@@ -3551,6 +3609,15 @@ impl Ck:
             self.tries.push(OpenTry { target, operand: (r, t), success, slot, node: n })
             return .Ok((slot, success))
         self.lower_try((r, t), target, n)
+
+    # What a `?` for a value of type `want` expects of its operand, and the
+    # type of its payload.
+    pub fn tried(&mut self, want: u32?) -> (u32?, u32):
+        ret := self.infer.resolve(&mut self.names.pool, self.ret)
+        success := match want:
+            .Some(w) => self.shallow(w)
+            .None => self.infer.fresh(&mut self.names.pool, GENERAL)
+        (self.propagated(ret, success), success)
 
     # The type `t`, solved by `hint` where that fits.
     fn meet_hint(&mut self, t: u32, hint: u32) -> u32:
@@ -3677,13 +3744,7 @@ impl Ck:
                 c := Member { ...member_of_type(self, t, name, n)?, written }
                 return self.call_member(&c, .None, args, n, want)
             .None => pass
-        if self.src.kind(callee) == PATH_EXPR:
-            # Its receiver is lent for the call (`fn.ref.call`).
-            around := self.lending
-            self.lending = .Some((callee, true))
-            f := path_value(self, callee, written, .None)?
-            self.lending = around
-            return call_value(self, f, args, n)
+        # `v::name(..)` is the call `v.name(..)` (`fn.ref.call`).
         let (c, recv, of) = self.receiver(base, name, written, n, false)?
         if c.def == NONE:
             return call_value(self, (recv, of), args, n)
@@ -4575,7 +4636,7 @@ impl Ck:
                     (f.to_bits(), FLOAT_LIT, false)
         lt := self.infer.fresh(&mut self.names.pool, class)
         r := self.b.const_value(lt, bits)
-        self.literals.push(Literal { value: r, text, negated: false, node: n, over })
+        self.literals.push(Literal { value: r, text, negated: false, below: false, node: n, over })
         .Ok(((r, lt), suffix))
 
     # The primitive type named `name`.
@@ -4597,9 +4658,10 @@ impl Ck:
                 _ => return .Err("interpolation")
         .Ok(text)
 
-    pub fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
+    # The prefix operator at `n` on the value `v` of its operand `e`.
+    pub fn unary(&mut self, n: usize, e: usize, v: Value) -> Result[Value, Declined]:
         op := self.src.tkind(self.first(n)).unwrap_or(0)
-        let (r, t) = self.expr(e, want)?
+        let (r, t) = v
         if spoiled(self, t):
             return .Ok(error_value(self, n))
         # `+x`, `-x` and `~x` read what a reference refers to
@@ -4651,13 +4713,15 @@ impl Ck:
         self.m.u.work += 1
         let text = ""
         let over = false
+        let below = true
         match self.literals.last():
             .Some(x) if x.value == r =>
                 text = x.text
+                below = !x.below
                 over = x.over
                 _ := self.literals.pop()
             _ => pass
-        self.literals.push(Literal { value: negated, text, negated: true, node: n, over })
+        self.literals.push(Literal { value: negated, text, negated: true, below, node: n, over })
 
     # `n` without its parentheses.
     pub fn unwrapped(&self, n: usize) -> usize:
@@ -4670,25 +4734,27 @@ impl Ck:
     pub fn class(&self, t: u32) -> u8:
         self.infer.kind_of(&mut self.names.pool, t).unwrap_or(GENERAL)
 
-    # `a ** b`: an integer base takes an unsigned exponent, and a float
-    # base one of its own type.
-    pub fn power(&mut self, n: usize) -> Result[Value, Declined]:
-        kids := self.parts(n)
-        let (a, at) = self.expr(kids[0], .None)?
-        if spoiled(self, at):
-            _ := self.expr(kids[1], .None)?
-            return .Ok(error_value(self, n))
-        base := self.shallow(at)
-        if !self.numeric(at) || base == u32(CHAR) || base == NEVER:
-            return power_base(self, at, n)
-        floats := self.class(base) == FLOAT_LIT || (base < u32(CHAR) && is_float(u8(base)))
-        want := if floats: at else: u32(U32)
-        let (c, ct) = self.expr(kids[1], .Some(want))?
+    # `a ** b` at `n` for the values of both: an integer base takes an
+    # unsigned exponent, and a float base one of its own type.
+    pub fn power(
+        &mut self,
+        n: usize,
+        base: Value,
+        floats: bool,
+        exponent: Value,
+    ) -> Result[Value, Declined]:
+        e := self.parts(n)[1]
+        let (a, t) = base
+        let (c, ct) = exponent
         if floats:
-            self.expect_at(ct, at, kids[1])?
-        else if !self.unsigned_count(ct, kids[1], "an exponent", false)?:
+            self.expect_at(ct, t, e)?
+        else if !self.unsigned_count(ct, e, "an exponent", false)?:
             return .Ok(error_value(self, n))
-        .Ok((self.b.prim(P_POW, &[a, c], at, self.syn(n)), at))
+        .Ok((self.b.prim(P_POW, &[a, c], t, self.syn(n)), t))
+
+    # Whether the number type `t` is a float's, or a float literal's.
+    pub fn is_floating(&self, t: u32) -> bool:
+        self.class(t) == FLOAT_LIT || (t < u32(CHAR) && is_float(u8(t)))
 
     # Whether the value at `n` of the type `ct`, a shift count or an
     # exponent, is unsigned. One that is not is reported.
@@ -6148,7 +6214,7 @@ impl Ck:
                     self.b.body.consts[at] = (open, value.to_bits())
                 if !value.is_finite():
                     out_of_range(self, &x, t)
-            else if x.over || !fits(t, bits, x.negated):
+            else if x.over || (x.negated && is_unsigned(u8(t))) || !fits(t, bits, x.below):
                 out_of_range(self, &x, t)
         .Ok(())
 
@@ -6266,19 +6332,19 @@ fn narrowed(text: string, bits: u64) -> Result[f32, Declined]:
         return .Err("float literal halfway between two")
     .Ok(narrow)
 
-# Whether the literal `bits` fits primitive `t`.
-pub fn fits(t: u32, bits: u64, negated: bool) -> bool:
+# Whether the literal `bits`, one `below` zero or not, fits primitive `t`.
+pub fn fits(t: u32, bits: u64, below: bool) -> bool:
     if t >= u32(CHAR) || is_float(u8(t)):
         return false
     prim := u8(t)
     if is_unsigned(prim):
-        if negated:
+        if below:
             return false
         width := UNSIGNED_BITS[usize(prim) - 4]
         return width == 64 || bits >> width == 0
     # The largest magnitude: one more below zero than above.
     limit := 1u64 << SIGNED_BITS[usize(prim)]
-    if negated: 0u64.wrapping_sub(bits) <= limit else: bits < limit
+    if below: 0u64.wrapping_sub(bits) <= limit else: bits < limit
 
 tests:
     use pkg.check.report.errors
@@ -6672,6 +6738,22 @@ tests:
 16 type-mismatch: in pattern: expected u8, found string
 19 type-mismatch: in pattern: expected char, found string""",
         )
+
+    it("checks a literal under several signs by the value they leave"):
+        for (t, e, says) in [
+            ("i8", "- -127", ""),
+            ("i8", "- - -128", ""),
+            ("i8", "- -128", "2 integer-literal-range: literal 128 does not fit i8"),
+            ("i8", "- - -129", "2 integer-literal-range: literal -129 does not fit i8"),
+            ("i64", "- -9223372036854775807", ""),
+            (
+                "i64",
+                "- -9223372036854775808",
+                "2 integer-literal-range: literal 9223372036854775808 does not fit i64",
+            ),
+            ("u8", "- -1", "2 type-mismatch: a negated literal does not fit unsigned u8"),
+        ]:
+            assert_equal(errors("fn f() -> void:\n    let _x: $t = $e\n"), says, reason="$t $e")
 
     it("reports the types that a body writes wrongly"):
         source := """trait Show:
