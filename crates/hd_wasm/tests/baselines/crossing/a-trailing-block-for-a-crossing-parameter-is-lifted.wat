@@ -10,7 +10,7 @@
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "crossing_frame[(i32, List[string])]" (func $"crossing_frame[(i32, List[string])]" (param i64 i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
@@ -334,7 +334,7 @@
         local.set $t8
       end
       local.get $ctx
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $ctx
     end
@@ -600,7 +600,7 @@
       i32.const 0
       local.set $t1
       local.get $env
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $env
       local.get $t0
@@ -659,7 +659,7 @@
       i32.const 0
       local.set $t0
       local.get $code
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t4
   )
@@ -723,7 +723,7 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t0
       local.get $code
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -823,7 +823,7 @@
         call $rt:release_spilled'3
       end
       local.get $words.buffer.capacity
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $words.len
   )
@@ -842,7 +842,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
@@ -1190,8 +1190,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'3
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1234,8 +1233,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1250,7 +1248,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 112
@@ -1309,7 +1307,7 @@
       i32.load $heap
       if
         local.get $env
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t0
@@ -1323,7 +1321,6 @@
     call $"crossing_number[fn((i32, List[string])) -> i32]"
     drop
     ;; 22 |     run_wire():
-    i32.const 0
     i32.const 512 ;; &vtable[wire#1]
     ;; 23 |         base + i32(words.len())
     local.get $base
@@ -1333,10 +1330,8 @@
     ;; 22 |     run_wire():
     i32.const 0
     call $wire#1
-    local.set $base
-    local.set $words.buffer.ptr
-    local.get $base
-    local.get $words.buffer.ptr
+    local.tee $base
+    i32.const 0
     local.get $base
     i32.const 0
     i32.const 0

@@ -7,7 +7,7 @@
   (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "check_equal[string]" (func $"check_equal[string]" (param i32 i32 i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl DebugWriter.debug_struct" (func $"impl DebugWriter.debug_struct" (param i32 i32 i32) (result i32 i32 i32)))
@@ -92,10 +92,8 @@
   )
   (func $direct_hash'1 (param $value'1 i32) (result i64) (local $value'2 i64)
     ;; 38 |     value.first.hash(&mut state)
-    i64.const 0
     local.get $value'1
     i64.load $heap
-    i64.add
     ;; 39 |     value.second.hash(&mut state)
     local.get $value'1
     i64.load $heap offset=8
@@ -359,7 +357,7 @@
       i32.load $heap
       if
         local.get $t5
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t2
@@ -382,9 +380,7 @@
   )
   (func $direct_hash'2 (param $value.first i64) (param $value.second i64) (result i64)
     ;; 38 |     value.first.hash(&mut state)
-    i64.const 0
     local.get $value.first
-    i64.add
     ;; 39 |     value.second.hash(&mut state)
     i64.const 31
     i64.mul
@@ -550,7 +546,7 @@
           i32.load $heap
           if
             local.get $self
-            call $rt:release_ref
+            call $rt:release_known
           end
         end
         br 1
@@ -634,7 +630,7 @@
       i32.load $heap
       if
         local.get $self
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t0

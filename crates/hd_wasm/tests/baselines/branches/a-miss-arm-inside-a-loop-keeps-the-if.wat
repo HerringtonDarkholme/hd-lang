@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $until_missing (param $values i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $gmask i32) (local $entry i32) (local $base i32) (local $value i64) (local $self.accumulator i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t4 i32) (local $found_hash i32) (local $found i32) (local $t5 i32)
+  (func $until_missing (param $values i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $gmask i32) (local $entry i32) (local $base i32) (local $x i64) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t4 i32) (local $found_hash i32) (local $found i32) (local $t5 i32)
     ;; 19 |     while true:
     local.get $values
     i32.load $heap offset=20
@@ -41,63 +41,57 @@
           i32.mul
           i32.add
           local.set $base
+          i64.const -4563226453097033507
+          i64.const 0
           local.get $i
           i64.extend_i32_u
-          local.set $value
-          local.get $t3
-          i64.const 0
-          local.get $value
           i64.or
-          local.set $value
-          local.set $self.accumulator
-          i64.const -4563226453097033507
-          local.get $value
-          local.get $self.accumulator
+          local.get $t3
           i64.xor
-          local.set $value
-          local.set $self.accumulator
-          local.get $value
+          local.set $x
+          local.set $y
+          local.get $x
           i64.const 4294967295
           i64.and
           local.tee $lx
-          local.get $self.accumulator
+          local.get $y
           i64.const 4294967295
           i64.and
           local.tee $ly
-          local.get $value
+          local.get $x
           i64.const 32
           i64.shr_u
-          local.set $value
-          local.get $self.accumulator
+          local.set $x
+          local.get $y
           i64.const 32
           i64.shr_u
-          local.set $self.accumulator
+          local.set $y
           i64.mul
           local.set $ll
           local.get $lx
-          local.get $self.accumulator
+          local.get $y
           i64.mul
           local.set $lx
-          local.get $value
+          local.get $x
           local.get $ly
           i64.mul
-          local.get $value
-          local.get $self.accumulator
+          local.get $x
+          local.get $y
           i64.mul
-          local.set $value
+          local.set $x
           local.get $lx
           i64.xor
-          local.tee $self.accumulator
-          local.get $value
+          local.tee $y
+          local.get $x
           local.get $ll
           i64.xor
-          local.set $value
+          local.set $x
           i64.const 32
           i64.shr_u
           local.set $lx
-          local.get $value
+          local.get $x
           local.get $lx
-          local.get $self.accumulator
+          local.get $y
           i64.const 32
           i64.shl
           i64.or
@@ -109,7 +103,7 @@
           i64.extend_i32_u
           i64.const 72340172838076673
           i64.mul
-          local.set $value
+          local.set $x
           local.get $hash
           i32.const 7
           i32.shr_u
@@ -124,8 +118,8 @@
             i32.add
             local.tee $at
             i64.load $heap
-            local.tee $self.accumulator
-            local.get $value
+            local.tee $y
+            local.get $x
             i64.xor
             local.tee $lx
             i64.const 72340172838076673
@@ -203,7 +197,7 @@
                 br 0
               end
             end
-            local.get $self.accumulator
+            local.get $y
             i64.const -9187201950435737472
             i64.and
             i64.const 0
@@ -304,7 +298,7 @@
     ;; 24 |     total
     local.get $total
   )
-  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $value'1 i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $value'2 i64) (local $self.accumulator i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t5 i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
+  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $value i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t5 i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
     ;; 12 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -327,7 +321,7 @@
         i32.ge_s
         br_if 1
         local.get $t0
-        local.tee $value'1
+        local.tee $value
         i32.const 1
         i32.add
         local.set $t0
@@ -339,7 +333,7 @@
             i32.const 0
             i32.const 0
             local.set $entry
-            local.set $value'1
+            local.set $value
             br 1
           end
           local.get $t2
@@ -354,63 +348,57 @@
           i32.mul
           i32.add
           local.set $base
-          local.get $value'1
-          i64.extend_i32_u
-          local.set $value'2
-          local.get $t4
-          i64.const 0
-          local.get $value'2
-          i64.or
-          local.set $value'2
-          local.set $self.accumulator
           i64.const -4563226453097033507
-          local.get $value'2
-          local.get $self.accumulator
+          i64.const 0
+          local.get $value
+          i64.extend_i32_u
+          i64.or
+          local.get $t4
           i64.xor
-          local.set $value'2
-          local.set $self.accumulator
-          local.get $value'2
+          local.set $x
+          local.set $y
+          local.get $x
           i64.const 4294967295
           i64.and
           local.tee $lx
-          local.get $self.accumulator
+          local.get $y
           i64.const 4294967295
           i64.and
           local.tee $ly
-          local.get $value'2
+          local.get $x
           i64.const 32
           i64.shr_u
-          local.set $value'2
-          local.get $self.accumulator
+          local.set $x
+          local.get $y
           i64.const 32
           i64.shr_u
-          local.set $self.accumulator
+          local.set $y
           i64.mul
           local.set $ll
           local.get $lx
-          local.get $self.accumulator
+          local.get $y
           i64.mul
           local.set $lx
-          local.get $value'2
+          local.get $x
           local.get $ly
           i64.mul
-          local.get $value'2
-          local.get $self.accumulator
+          local.get $x
+          local.get $y
           i64.mul
-          local.set $value'2
+          local.set $x
           local.get $lx
           i64.xor
-          local.tee $self.accumulator
-          local.get $value'2
+          local.tee $y
+          local.get $x
           local.get $ll
           i64.xor
-          local.set $value'2
+          local.set $x
           i64.const 32
           i64.shr_u
           local.set $lx
-          local.get $value'2
+          local.get $x
           local.get $lx
-          local.get $self.accumulator
+          local.get $y
           i64.const 32
           i64.shl
           i64.or
@@ -422,7 +410,7 @@
           i64.extend_i32_u
           i64.const 72340172838076673
           i64.mul
-          local.set $value'2
+          local.set $x
           local.get $hash
           i32.const 7
           i32.shr_u
@@ -437,8 +425,8 @@
             i32.add
             local.tee $at
             i64.load $heap
-            local.tee $self.accumulator
-            local.get $value'2
+            local.tee $y
+            local.get $x
             i64.xor
             local.tee $lx
             i64.const 72340172838076673
@@ -498,11 +486,11 @@
                   if
                     local.get $found
                     i32.load $heap
-                    local.get $value'1
+                    local.get $value
                     i32.eq
                     if
                       i32.const 1
-                      local.set $value'1
+                      local.set $value
                       br 6
                     end
                   end
@@ -516,7 +504,7 @@
                 br 0
               end
             end
-            local.get $self.accumulator
+            local.get $y
             i64.const -9187201950435737472
             i64.and
             i64.const 0
@@ -525,7 +513,7 @@
               i32.const 0
               i32.const 0
               local.set $entry
-              local.set $value'1
+              local.set $value
               br 2
             end
             local.get $g
@@ -539,7 +527,7 @@
         end
         block
           block
-            local.get $value'1
+            local.get $value
             i32.eqz
             br_if 0
             local.get $t3
@@ -547,17 +535,17 @@
             i32.const 16
             i32.mul
             i32.add
-            local.set $value'1
+            local.set $value
             block
               block
-                local.get $value'1
+                local.get $value
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $value'1
+                local.get $value
                 i32.const 12
                 i32.add
-                local.set $value'1
+                local.set $value
                 br 1
               end
               i32.const 175 ;; &"map found a deleted entry"
@@ -569,23 +557,23 @@
             br 1
           end
           i32.const 0
-          local.set $value'1
+          local.set $value
         end
         block
           block
-            local.get $value'1
+            local.get $value
             i32.eqz
             br_if 0
             i32.const 1
-            local.get $value'1
+            local.get $value
             i32.load $heap
-            local.set $value'1
+            local.set $value
             local.set $entry
             br 1
           end
           i32.const 0
           i32.const 0
-          local.set $value'1
+          local.set $value
           local.set $entry
         end
         block
@@ -596,10 +584,10 @@
             br 1
           end
           i32.const 0
-          local.set $value'1
+          local.set $value
         end
         local.get $total
-        local.get $value'1
+        local.get $value
         i32.add
         local.set $total
     ;; 12 |     for i in 0..n:

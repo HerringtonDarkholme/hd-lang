@@ -520,8 +520,7 @@
                       local.get $t18
                       i64.const 4294967295
                       i64.and
-                      i64.const 0
-                      i64.eq
+                      i64.eqz
                       if
                         i32.const 4
                         local.set $t14
@@ -533,8 +532,7 @@
                       local.get $t18
                       i64.const 65535
                       i64.and
-                      i64.const 0
-                      i64.eq
+                      i64.eqz
                       if
                         local.get $t14
                         i32.const 2
@@ -550,8 +548,7 @@
                       local.get $t18
                       i64.const 255
                       i64.and
-                      i64.const 0
-                      i64.eq
+                      i64.eqz
                       i32.add
                       i32.add
                       local.set $t17

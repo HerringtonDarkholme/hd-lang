@@ -15,9 +15,9 @@ pub type UnitColumns = [Option<Vec<u8>>; COLUMNS];
 
 /// Runs a ported stage.
 pub trait StageRunner: Send + Sync {
-    /// The emit stage's answer to a link's `request`, both in the forms
-    /// of `hd_wasm::ported`, or why the stage failed.
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
+    /// The code stage's answer to a link's `request`, both in the forms of
+    /// `selfhost/src/bin/code_stage.hd`, or why the stage failed.
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
 
     /// Starts the front stage for one run of the driver.
     fn front(&self) -> Result<Box<dyn Front>, String>;

@@ -111,7 +111,6 @@ pub fn install_stages() -> Result<(), String> {
 pub fn main() -> ExitCode {
     let work = work::start();
     let trace = work::start_trace();
-    let _images = selfhost::OwnImages;
     let status = match std::thread::Builder::new()
         .name("main".to_owned())
         .stack_size(hd_sched::pool::WORKER_STACK)
@@ -124,6 +123,7 @@ pub fn main() -> ExitCode {
         Err(_) => command_main(),
     };
     join_publishing();
+    selfhost::finish();
     work::finish(work);
     work::finish_trace(trace);
     status

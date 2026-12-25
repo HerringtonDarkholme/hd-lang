@@ -27,7 +27,7 @@ says.
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | references (`hd_lsp`) |
-| `finish` | one function's finish in a release link: its segments' summaries and answers, and the finished function | `Link` (`hd_wasm::module::memo`) | `Link` |
+| `loans` | the loan facts of one program's instances, as its last link derived them, each with the answers it read, checked on load | `Link` (`hd_wasm::emit::loan_facts::store`) | `Link` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
@@ -334,10 +334,11 @@ obj/
     group                     when runs met, removed by the last run to leave
   clpack/<2 hex>/<32 hex>      private native code, with the existing owner checks
   gc                          the collection lock and the last collection's time and cap
-  stages/                     the images of the stages `hd` runs, by content, and
-                              the Node host that starts them; outside the cap,
-                              removed by `hd clean --cache`
 ```
+
+The images of the stages `hd` runs, by content, and the Node host that starts
+them are native code, so they are in `native/stages/`, beside `obj`: outside
+the cap, and removed by `hd clean --cache`.
 
 - **Logical framing is unchanged.** Each range in a data pack is one complete
   HDCE frame: the same 64-byte header, 16-byte section rows, length-prefixed

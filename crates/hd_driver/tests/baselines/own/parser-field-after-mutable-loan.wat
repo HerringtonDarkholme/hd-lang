@@ -7,7 +7,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[char]" (func $"impl[T] List[T].reserve_for[char]" (param i32 i32)))
   (import "fixture" "release_value[Parser]" (func $"release_value[Parser]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -47,7 +47,7 @@
       i32.store $heap
       i32.const 0
       local.get $self
-    ;; 21 |         self.whitespace()
+    ;; (no span)
       return
     end
     unreachable
@@ -434,7 +434,7 @@
           i32.load $heap
           if
             local.get $root
-            call $rt:release_ref
+            call $rt:release_known
           end
         end
         br 1

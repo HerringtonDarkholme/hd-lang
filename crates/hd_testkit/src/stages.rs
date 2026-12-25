@@ -37,7 +37,7 @@ pub fn unit_columns(text: &str) -> hd_stages::UnitColumns {
         "goal entry\nunit app\nmodule app 0 {}\n{text}\nroots app app app none 0\nend\n",
         text.len()
     );
-    let (runner, _) = hd_stages::testing::front();
+    let runner = &hd_stages::testing::embedded().runner;
     let mut front = runner.front().unwrap_or_else(|why| panic!("{why}"));
     let none = Given::Unit(Box::default());
     let mut serve = |request: &[u8]| match request {

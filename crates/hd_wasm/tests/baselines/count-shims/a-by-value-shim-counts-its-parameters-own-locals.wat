@@ -317,6 +317,19 @@
     local.get $t3
     call $rt:release_ref
   )
+  (func $"release_value[Inner]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    i32.load $heap
+    call $rt:release_ref
+    local.get $t0
+    i32.load $heap offset=8
+    call $rt:release_ref
+    local.get $t0
+    i32.const 16
+    i32.add
+    call $"release_value[std.rt.memory.Buffer[i32]]"
+  )
   (func $"release_value[Outer]" (param $t0 i32)
     ;; (no span)
     local.get $t0
@@ -354,18 +367,5 @@
       local.get $t0
       call $rt:release_ref
     end
-  )
-  (func $"release_value[Inner]" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap
-    call $rt:release_ref
-    local.get $t0
-    i32.load $heap offset=8
-    call $rt:release_ref
-    local.get $t0
-    i32.const 16
-    i32.add
-    call $"release_value[std.rt.memory.Buffer[i32]]"
   )
 )

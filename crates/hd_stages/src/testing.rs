@@ -1,11 +1,13 @@
 //! The embedded stages in a test process, each in a Node process, `node` on
 //! PATH, which its first job starts: the syntax stage, for
-//! `hd_syntax::parse`, the front stage, for the driver
+//! `hd_syntax::parse`, the front and code stages, for the driver
 //! (`hd_driver::selfhost`), the host
 //! bindings' generators, and the ABI model's program.
 //!
-//! cost: one start of Node in a test process that parses; per text one
-//! instance of the stage, about 0.5 ms, whose memory goes with it.
+//! cost: one start of Node in a test process that parses or links, and one
+//! compile of each stage in it; per text one instance of the syntax stage,
+//! about 0.5 ms, whose memory goes with it, and per link two of the code
+//! stage.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -19,19 +21,35 @@ use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
 use crate::{Front, Given, Program, StageRunner as _, Texts};
 
-/// The runner of the embedded front stage, and the stage's key.
+/// The runner of the driver's embedded stages, and each one's key.
+pub struct Embedded {
+    pub runner: Arc<NodeStages>,
+    pub front: Hash128,
+    pub code: Hash128,
+}
+
+/// The stages that every link of the driver runs.
 ///
 /// # Panics
 /// The stage's file cannot be written.
 #[must_use]
-pub fn front() -> &'static (Arc<NodeStages>, Hash128) {
-    static STAGE: OnceLock<(Arc<NodeStages>, Hash128)> = OnceLock::new();
-    STAGE.get_or_init(|| {
-        let front = runner(Program::Front, crate::FRONT);
-        front.map_or_else(
-            |why| panic!("{why}"),
-            |(stages, key)| (Arc::new(stages), key),
-        )
+pub fn embedded() -> &'static Embedded {
+    static STAGES: OnceLock<Embedded> = OnceLock::new();
+    STAGES.get_or_init(|| start().unwrap_or_else(|why| panic!("{why}")))
+}
+
+fn start() -> Result<Embedded, String> {
+    let (front, resolver, _) = written(Program::Front, crate::FRONT)?;
+    let (code, coder, dir) = written(Program::Code, crate::CODE)?;
+    let modules = [
+        (Program::Front, resolver.as_path()),
+        (Program::Code, coder.as_path()),
+    ];
+    let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
+    Ok(Embedded {
+        runner,
+        front,
+        code,
     })
 }
 
@@ -42,23 +60,20 @@ fn texts() -> &'static NodeStages {
 }
 
 fn start_texts() -> Result<NodeStages, String> {
-    let (module, dir) = written("syntax", crate::SYNTAX)?;
-    let (lexer, _) = written("lex", crate::LEX)?;
+    let (_, parser, _) = written(Program::Syntax, crate::SYNTAX)?;
+    let (_, lexer, dir) = written(Program::Lex, crate::LEX)?;
     let modules = [
-        (Program::Syntax, module.as_path()),
+        (Program::Syntax, parser.as_path()),
         (Program::Lex, lexer.as_path()),
     ];
-    let node = OsStr::new("node");
-    Ok(NodeStages::new(&modules, &dir, node, |_| ()))
+    Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
 }
 
-/// A runner of the embedded `module` of `program`, and the module's key.
-fn runner(program: Program, module: &[u8]) -> Result<(NodeStages, Hash128), String> {
-    let key = hd_base::hash128(module);
-    let (module, dir) = written(program.name(), module)?;
+/// A runner of the embedded `module` of `program`.
+fn runner(program: Program, module: &[u8]) -> Result<NodeStages, String> {
+    let (_, module, dir) = written(program, module)?;
     let modules = [(program, module.as_path())];
-    let stages = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
-    Ok((stages, key))
+    Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
 }
 
 /// Starts the embedded package stage.
@@ -67,7 +82,7 @@ fn runner(program: Program, module: &[u8]) -> Result<(NodeStages, Hash128), Stri
 /// As [`embedded`] panics, and as the stage's start.
 pub fn packages() -> Result<Box<dyn Front>, String> {
     static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
-    let stage = STAGE.get_or_init(|| Ok(runner(Program::Packages, crate::PACKAGES)?.0));
+    let stage = STAGE.get_or_init(|| runner(Program::Packages, crate::PACKAGES));
     stage
         .as_ref()
         .map_err(Clone::clone)?
@@ -78,7 +93,7 @@ pub fn packages() -> Result<Box<dyn Front>, String> {
 /// their own.
 ///
 /// # Panics
-/// As [`front`].
+/// As [`embedded`].
 #[must_use]
 pub fn host_abi() -> HostAbi {
     static STAGE: OnceLock<NodeStages> = OnceLock::new();
@@ -91,7 +106,7 @@ pub fn host_abi() -> HostAbi {
 }
 
 fn start_on(program: Program, module: &[u8]) -> NodeStages {
-    runner(program, module).map_or_else(|why| panic!("{why}"), |(stages, _)| stages)
+    runner(program, module).unwrap_or_else(|why| panic!("{why}"))
 }
 
 /// The files that the ABI model's program writes for `sources`, each a path
@@ -101,7 +116,7 @@ fn start_on(program: Program, module: &[u8]) -> NodeStages {
 /// The host call table does not fit the sources.
 ///
 /// # Panics
-/// As [`front`], or the program gives something else.
+/// As [`embedded`], or the program gives something else.
 pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
     let mut job = Vec::new();
     number(&mut job, sources.len());
@@ -143,7 +158,7 @@ fn length(rest: &mut &[u8]) -> usize {
 pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
     static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
     let stages = STAGE
-        .get_or_init(|| Ok(runner(Program::Doc, crate::DOC)?.0))
+        .get_or_init(|| runner(Program::Doc, crate::DOC))
         .as_ref()
         .map_err(Clone::clone)?;
     let none = Given::Unit(Box::default());
@@ -158,17 +173,18 @@ pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Writes the module of `name` where every test process finds it, and
-/// gives its folder too.
-fn written(name: &str, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> {
+/// Writes the module of `program` where every test process finds it, and
+/// gives its key, its file and its folder.
+fn written(program: Program, wasm: &[u8]) -> Result<(Hash128, PathBuf, PathBuf), String> {
+    let key = hd_base::hash128(wasm);
     // Every test process shares the files, which their bytes name.
     let dir = std::env::temp_dir().join("hd-test-stages");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let module = dir.join(format!("{name}-{:032x}.wasm", hd_base::hash128(wasm).0));
+    let module = dir.join(format!("{}-{:032x}.wasm", program.name(), key.0));
     if !module.is_file() {
         publish(&module, wasm)?;
     }
-    Ok((module, dir))
+    Ok((key, module, dir))
 }
 
 static TEXTS: Texts = Texts::new(|| texts().tool(Program::Lex));

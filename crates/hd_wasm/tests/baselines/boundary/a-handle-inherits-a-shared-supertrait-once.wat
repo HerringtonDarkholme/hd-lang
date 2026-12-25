@@ -2,11 +2,11 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "hd:Handle/close" (func $hd:Handle/close (param i32) (result i32)))
-  (import "fixture" "rt:dec'1" (func $rt:dec'1 (param i32) (result i32 i32)))
-  (import "fixture" "hd:Handle/read" (func $hd:Handle/read (param i32) (result i32)))
   (import "fixture" "hd:Vault/open" (func $hd:Vault/open (result i32)))
-  (import "fixture" "rt:dec'2" (func $rt:dec'2 (param i32) (result i32 i32 i32)))
+  (import "fixture" "rt:dec'1" (func $rt:dec'1 (param i32) (result i32 i32 i32)))
+  (import "fixture" "hd:Handle/close" (func $hd:Handle/close (param i32) (result i32)))
+  (import "fixture" "rt:dec'2" (func $rt:dec'2 (param i32) (result i32 i32)))
+  (import "fixture" "hd:Handle/read" (func $hd:Handle/read (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $h.0 i32) (local $t1 i32)
@@ -67,27 +67,27 @@
       local.set $provider0
     end
   )
+  (func $rt:hd:Vault/open (param $t0 i32) (result i32 i32)
+    ;; (no span)
+    call $hd:Vault/open
+    drop
+    i32.const 0
+    call $rt:dec'1
+    drop
+  )
   (func $rt:hd:Handle/close (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)
     local.get $t0
     call $hd:Handle/close
     drop
     i32.const 0
-    call $rt:dec'1
+    call $rt:dec'2
     drop
   )
   (func $rt:hd:Handle/read (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)
     local.get $t0
     call $hd:Handle/read
-    drop
-    i32.const 0
-    call $rt:dec'1
-    drop
-  )
-  (func $rt:hd:Vault/open (param $t0 i32) (result i32 i32)
-    ;; (no span)
-    call $hd:Vault/open
     drop
     i32.const 0
     call $rt:dec'2

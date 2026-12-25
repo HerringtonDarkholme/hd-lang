@@ -336,17 +336,19 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
 
 ## What Runs In hd
 
-The lexer, the parser, the skims and the resolver are written in hd alone
-(`selfhost/src/syntax/`, `selfhost/src/resolve/`), and every `hd` runs them
-in its embedded front stage
-([crates/hd_iface/DESIGN.md §4.13](hd_iface/DESIGN.md#413-the-stage-frame)).
-The checker, the optimizer and the emitter have an hd version beside the Rust
-one, which `HD_SELFHOST=check,opt,emit` puts in its place, for a test or a
-measurement: `hd` then builds that stage from `selfhost/` (or
+The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
+Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
+runs their embedded stages: the front stage
+([crates/hd_iface/DESIGN.md §4.13](hd_iface/DESIGN.md#413-the-stage-frame))
+and the code stage. The checker and the optimizer of TIR have an hd version
+beside the Rust one, which `HD_SELFHOST=check,opt` puts in its place, for a
+test or a measurement: `hd` then builds the optimizer from `selfhost/` (or
 `HD_SELFHOST_PATH`), and what the stage declines the Rust one takes.
+`HD_SELFHOST=code` builds the code stage from there too, in place of the
+embedded one.
 
-- **Nothing stands in for the front stage.** What it fails on is an internal
-  error that names the file or the unit.
+- **Nothing stands in for the front stage or the code stage.** What the front
+  stage fails on is an internal error that names the file or the unit.
 - **Without `--features wasmtime`** the stages run in one Node process, which
   starts with the first file to parse (`hd_stages/src/node/stages.rs`,
   `host/stage-node.ts`).

@@ -1,12 +1,13 @@
-//! The stage of the page's compiler, for the syntax, the resolution and the
-//! editor's documentation: a module that `hd_stages` holds, which the page
-//! runs beside this one (`compiler-host.ts`), since a Wasm module cannot run
+//! The stages of the page's compiler, for a build and for the editor's
+//! documentation: modules that `hd_stages` holds packed, which the page runs
+//! beside this one (`compiler-host.ts`), since a Wasm module cannot run
 //! another.
 
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
-use hd_driver::selfhost::{self, Front, StageRunner};
-use hd_stages::{Given, Program};
+use hd_driver::selfhost::{self, Front, Ported, StageRunner};
+use hd_stages::{Given, Program, packed};
 
 /// What answers a stage's requests while its job runs.
 pub type Serve<'a> = dyn FnMut(&[u8]) -> Vec<u8> + 'a;
@@ -14,15 +15,18 @@ pub type Serve<'a> = dyn FnMut(&[u8]) -> Vec<u8> + 'a;
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
 pub struct Page {
-    /// Names an instance of `module` that lives until `end`.
-    pub start: fn(module: &[u8]) -> u32,
+    /// Names an instance of `module`, its place in the unpacked
+    /// `packed::FRAME`, that lives until `end`.
+    pub start: fn(module: Range<usize>) -> u32,
     /// Has the instance do `job`: the page's answer, in the form of
     /// `compiler-host.ts`'s `Answers`.
     pub job: fn(instance: u32, job: &[u8], serve: &mut Serve<'_>) -> Vec<u8>,
     pub end: fn(instance: u32),
+    /// The answer of a fresh instance of `module` to one input.
+    pub once: fn(module: Range<usize>, input: &[u8]) -> Vec<u8>,
 }
 
-/// Selects the front stage, on `page`, for the rest of the process.
+/// Selects the stages, on `page`, for the rest of the process.
 ///
 /// # Errors
 /// A stage is selected already.
@@ -30,19 +34,12 @@ pub fn install(page: Page) -> Result<(), String> {
     document_with(move |job| {
         let none = Given::Unit(Box::default());
         // An answer asks for nothing: its job holds the texts it reads.
-        match page
-            .front()?
-            .run([b"doc ", &*job].concat(), none, &mut |_| Vec::new())?
-        {
-            Given::Unit(columns) => {
-                let [answer, ..] = *columns;
-                answer.ok_or_else(|| "the documentation's stage gave no answer".to_owned())
-            }
-            Given::Syntax(_) => unreachable!("ruled out: the job began with a unit's columns"),
-        }
+        let job = [b"doc ", &*job].concat();
+        answered("doc", page.front()?.run(job, none, &mut |_| Vec::new())?)
     });
-    let key = hd_base::hash128(hd_stages::PAGE_FRONT);
-    selfhost::install(Arc::new(page), key, &[])
+    // One key for both: the frame holds them.
+    let key = hd_base::hash128(packed::FRAME);
+    selfhost::install(Arc::new(page), key, &[(Ported::Code, key)])
 }
 
 type Documentation = dyn Fn(Vec<u8>) -> Result<Vec<u8>, String> + Send + Sync;
@@ -70,13 +67,14 @@ impl StageRunner for Page {
     fn front(&self) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Resident {
             page: *self,
-            instance: (self.start)(hd_stages::PAGE_FRONT),
+            instance: (self.start)(packed::PAGE_FRONT),
             failed: None,
         }))
     }
 
-    fn emit(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        Err(absent("emit"))
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        let none = Given::Unit(Box::default());
+        answered("code", taken(none, &(self.once)(packed::CODE, request))?)
     }
 
     fn opt(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {
@@ -119,6 +117,17 @@ impl Drop for Resident {
 
 fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
+}
+
+/// The one column of the answer of `stage`, which gives no other.
+fn answered(stage: &str, given: Given) -> Result<Vec<u8>, String> {
+    match given {
+        Given::Unit(columns) if columns[1..].iter().all(Option::is_none) => {
+            let [answer, ..] = *columns;
+            answer.ok_or_else(|| format!("the {stage} stage gave no answer"))
+        }
+        _ => Err(format!("the {stage} stage gave another column")),
+    }
 }
 
 /// `given` with the columns of an answer (the form of `Answers` in

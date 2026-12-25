@@ -1,0 +1,255 @@
+## The body verifier (#3299): after each step of a link, in builds that verify,
+## every body keeps a stack height that each instruction, block, branch and the
+## function's results agree with, and names only its own locals. Once wide
+## signatures are lowered, none is wider than the link passes; once tail calls
+## are made, a marked call is a `return_call` whose results are the function's.
+##
+## The heights follow the operand stack of the Wasm validation algorithm, with
+## each control frame's height and the polymorphic stack of an unreachable one,
+## as an engine's validator does without the types: the engine reads those in
+## the finished module, and this says which step broke a body. After a call
+## whose callee's arity is not known yet the frame is polymorphic, as after
+## `unreachable`, so a valid body is never refused.
+##
+## Cost: one walk of each body a step, in a build that verifies; one test of a
+## flag a step in any other.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.ins.{arg, block_results, code, names_local, opens, word2}
+
+## The check of one link, and the first body that failed it.
+pub struct Check:
+    ## Whether the build verifies.
+    pub on: bool = false
+    ## The most parameters and results that a signature has, once they are
+    ## final: a lowered one adds the address of its frame.
+    pub width: usize? = .None
+    ## Whether a call marked as a jump is one.
+    pub jumps: bool = false
+    pub failed: string? = .None
+
+impl Check:
+    ## Checks function `f` as `step` left it.
+    pub fn after(&mut self, step: &string, f: &Func, env: &Env) -> void:
+        if !self.on || self.failed.is_some() || f.raw.is_some():
+            return
+        match check(f, env, self.width, self.jumps):
+            .Ok(_) => pass
+            .Err(why) => self.failed = .Some("after $step, function ${f.name}: $why")
+
+    ## Checks every function of `funcs` as `step` left them.
+    pub fn all(&mut self, step: &string, funcs: &List[Func?], env: &Env) -> void:
+        if !self.on:
+            return
+        for f in funcs:
+            match f:
+                .Some(f) => self.after(step, f, env)
+                .None => pass
+
+# A control frame: what opened it, the height below its operands, its results,
+# and whether nothing reaches the code that comes next in it.
+struct Frame:
+    opener: u8
+    base: usize
+    results: usize
+    polymorphic: bool = false
+
+struct Stack:
+    frames: List[Frame]
+    height: usize = 0
+
+impl Stack:
+    fn pop(&mut self, n: usize) -> Result[void, string]:
+        top := self.frames.len() - 1
+        base := self.frames[top].base
+        if self.height >= base + n:
+            self.height -= n
+        else if self.frames[top].polymorphic:
+            self.height = base
+        else:
+            return .Err("it pops $n of ${self.height - base} operands")
+        .Ok(())
+
+    # Nothing after here runs.
+    fn leaves(&mut self) -> void:
+        top := self.frames.len() - 1
+        self.height = self.frames[top].base
+        self.frames[top].polymorphic = true
+
+    # How many values a branch `depth` frames out takes.
+    fn label(&self, depth: u32) -> Result[usize, string]:
+        n := self.frames.len()
+        if usize(depth) >= n:
+            return .Err("a branch $depth frames out of $n")
+        to := &self.frames[n - 1 - usize(depth)]
+        .Ok(if to.opener == op.LOOP: 0 else: to.results)
+
+    # The innermost frame ends with its results on the stack.
+    fn ends(&self) -> Result[void, string]:
+        top := &self.frames[self.frames.len() - 1]
+        want := top.base + top.results
+        if self.height > want || self.height < want && !top.polymorphic:
+            return .Err("it ends with ${self.height - top.base} values, not ${top.results}")
+        .Ok(())
+
+# The first instruction of `f` that breaks a rule, by its position.
+fn check(f: &Func, env: &Env, width: usize?, jumps: bool) -> Result[void, string]:
+    match width:
+        .Some(most) if f.results.len() > most || f.params.len() > most + 1 =>
+            return .Err(
+                "a signature of ${f.params.len()} parameters and ${f.results.len()} results",
+            )
+        _ => pass
+    let mut s = Stack { frames: [Frame { opener: op.BLOCK, base: 0, results: f.results.len() }] }
+    for k in 0..f.body.len():
+        match step(f, &mut s, &f.body[k], env, jumps):
+            .Ok(_) => pass
+            .Err(why) => return .Err("at $k: $why")
+    if s.frames.len() != 1:
+        return .Err("${s.frames.len() - 1} blocks left open")
+    s.ends()
+
+fn step(f: &Func, s: &mut Stack, i: &Ins, env: &Env, jumps: bool) -> Result[void, string]:
+    c := code(i)
+    if names_local(c):
+        locals := f.params.len() + f.locals.len()
+        if usize(arg(i)) >= locals:
+            return .Err("local ${arg(i)} of $locals")
+    if opens(c):
+        if c == op.IF:
+            s.pop(1)?
+        let .Some(results) = block_results(i) else:
+            return .Err("a block of a function type, which the link never writes")
+        s.frames.push(Frame { opener: c, base: s.height, results })
+    else if c == op.ELSE:
+        s.ends()?
+        top := s.frames.len() - 1
+        if s.frames[top].opener != op.IF:
+            return .Err("an else outside an if")
+        s.frames[top].opener = op.ELSE
+        s.frames[top].polymorphic = false
+        s.height = s.frames[top].base
+    else if c == op.END:
+        s.ends()?
+        if s.frames.len() == 1:
+            return .Err("an end of no block")
+        let .Some(top) = s.frames.pop() else:
+            return .Ok(())
+        if top.opener == op.IF && top.results != 0:
+            return .Err("an if without an else that has results")
+        s.height = top.base + top.results
+    else if c == op.BR:
+        s.pop(s.label(arg(i))?)?
+        s.leaves()
+    else if c == op.BR_IF:
+        s.pop(1)?
+        n := s.label(arg(i))?
+        s.pop(n)?
+        s.height += n
+    else if c == op.BR_TABLE:
+        s.pop(1)?
+        n := s.label(u32(word2(i)))?
+        for depth in &f.labels[arg(i)]:
+            if s.label(*depth)? != n:
+                return .Err("a table's label $depth of another arity")
+        s.pop(n)?
+        s.leaves()
+    else if c == op.RETURN:
+        s.pop(f.results.len())?
+        s.leaves()
+    else if c == op.UNREACHABLE:
+        s.leaves()
+    else:
+        let .Some((pops, pushes)) = effect(i, env) else:
+            # An instance that is defined later: its frame's heights are not
+            # known from here.
+            s.leaves()
+            return .Ok(())
+        s.pop(pops)?
+        if jumps && is_jump(i):
+            if pushes != f.results.len():
+                return .Err("a tail call of $pushes results from a function of ${f.results.len()}")
+            s.leaves()
+        else:
+            s.height += pushes
+    .Ok(())
+
+# `stack`, and a vector instruction's effect too, which the passes do not read.
+fn effect(i: &Ins, env: &Env) -> (usize, usize)?:
+    f := facts(i)
+    if f.opaque(): f.pops_pushes() else: stack(i, env)
+
+fn is_jump(i: &Ins) -> bool:
+    match i:
+        .Call(_, site) => site.tail
+        .CallIndirect(_, site) => site.tail
+        _ => false
+
+tests:
+    use pkg.wasm_opt.case.case
+    use std.testing.{assert, assert_equal}
+
+    # What is wrong with body `text` of a function of one parameter and
+    # `results`: callee 0 takes one value and gives one, any other is unknown.
+    fn wrong(results: usize, text: string, jumps: bool = false) -> string:
+        let mut f = case(1, 0, text)
+        f.results = List::filled(results, 0)
+        env := Env { arity: [.Some((1, 1)), .None] }
+        let mut c = Check { on: true, jumps }
+        c.after(&"step", &f, &env)
+        c.failed.unwrap_or("").replace("after step, function : ", "")
+
+    it("a body that keeps its stack passes"):
+        assert_equal(wrong(1, "Block result 0; get 0; get 0; BrIf 0; call 0; End"), "")
+        assert_equal(wrong(1, "get 0; If result 0; i32 1; Else; i32 2; End"), "")
+        assert_equal(wrong(0, "Loop; get 0; BrIf 0; End; Block; get 0; table 0 0 1; End"), "")
+
+    it("code that nothing reaches takes any operands, up to its frame's end"):
+        assert_equal(wrong(1, "get 0; Return; I32Add"), "")
+        assert_equal(wrong(1, "Block; Unreachable; I32Add; Drop; End; get 0"), "")
+        assert_equal(wrong(1, "call 1"), "")
+        assert_equal(wrong(0, "Block; Unreachable; End; Drop"), "at 3: it pops 1 of 0 operands")
+
+    it("a stack that is not kept is refused where it breaks"):
+        assert_equal(wrong(0, "get 0"), "it ends with 1 values, not 0")
+        assert_equal(wrong(0, "Drop"), "at 0: it pops 1 of 0 operands")
+        assert_equal(wrong(0, "get 0; Block; Drop; End"), "at 2: it pops 1 of 0 operands")
+        assert_equal(wrong(1, "Block result 0; End"), "at 1: it ends with 0 values, not 1")
+        assert_equal(wrong(0, "get 0; If; get 0; Else; End"), "at 3: it ends with 1 values, not 0")
+        assert_equal(
+            wrong(1, "get 0; If result 0; get 0; End"),
+            "at 3: an if without an else that has results",
+        )
+
+    it("frames that do not nest, and labels and locals that are not there, are refused"):
+        assert_equal(wrong(0, "Block"), "1 blocks left open")
+        assert_equal(wrong(0, "End"), "at 0: an end of no block")
+        assert_equal(wrong(0, "Block; Else; End"), "at 1: an else outside an if")
+        assert_equal(wrong(0, "Block; Br 2; End"), "at 1: a branch 2 frames out of 2")
+        assert_equal(wrong(0, "get 1; Drop"), "at 0: local 1 of 1")
+        assert_equal(
+            wrong(1, "Block; get 0; table 1 0; End; get 0"),
+            "at 2: a table's label 1 of another arity",
+        )
+
+    it("a marked call returns its results once jumps are made"):
+        assert_equal(wrong(1, "get 0; jump 0", true), "")
+        assert_equal(wrong(0, "get 0; jump 0; Drop"), "")
+        assert_equal(
+            wrong(0, "get 0; jump 0; Drop", true),
+            "at 1: a tail call of 1 results from a function of 0",
+        )
+
+    it("a signature is refused only once it should be lowered"):
+        let mut f = case(70, 0, "")
+        let mut c = Check { on: true }
+        c.after(&"one", &f, &Env {})
+        assert(c.failed.is_none())
+        c.width = .Some(64)
+        c.after(&"two", &f, &Env {})
+        c.after(&"three", &f, &Env {})
+        assert_equal(
+            c.failed,
+            .Some("after two, function : a signature of 70 parameters and 0 results"),
+        )

@@ -67,13 +67,13 @@ struct BuggyFront(Box<dyn Front>, usize, bool);
 
 impl StageRunner for Buggy {
     fn front(&self) -> Result<Box<dyn Front>, String> {
-        let (stage, _) = hd_stages::testing::front();
+        let stage = &hd_stages::testing::embedded().runner;
         let at = INSTANCES.fetch_add(1, Ordering::Relaxed);
         Ok(Box::new(BuggyFront(stage.front()?, at, false)))
     }
 
-    fn emit(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        unreachable!("no test selects `emit`")
+    fn code(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        unreachable!("no test links")
     }
 
     fn opt(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {

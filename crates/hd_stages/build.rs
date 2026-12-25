@@ -62,13 +62,7 @@ fn main() {
         // A copy, so a later build of the stage cannot change what this
         // crate's unchanged source embeds.
         let kept = out.join(&made);
-        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let bytes = if name.starts_with("page_") {
-            without_places(&bytes)
-        } else {
-            bytes
-        };
-        std::fs::write(&kept, bytes).unwrap_or_else(|e| panic!("{}: {e}", kept.display()));
+        std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         if !texts.is_empty() {
             println!("cargo::metadata={name}_columns={}", kept.display());
             continue;
@@ -85,35 +79,58 @@ fn main() {
         code,
         "/// Every stage by its name.\npub const ALL: &[(&str, &[u8])] = &[{all}];"
     );
+    if std::env::var_os("CARGO_FEATURE_PAGE").is_some() {
+        code.push_str(&pack(&root, &out));
+    }
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
 }
 
-/// `module` without the custom sections that place a panic in its source,
-/// a seventh of its compressed bytes: the page's host reads neither, since
-/// `hd`'s own Node host is what prints a stage's backtrace.
-fn without_places(module: &[u8]) -> Vec<u8> {
-    let (mut kept, mut rest) = (module[..8].to_vec(), &module[8..]);
-    // The `u32` at the start of `bytes`, and what follows it.
-    let leb = |bytes: &[u8]| {
-        let len = 1 + bytes.iter().take_while(|b| **b >= 0x80).count();
-        let digits = bytes[..len].iter().rev();
-        let n = digits.fold(0, |n, b| n << 7 | usize::from(b & 0x7f));
-        (n, len)
-    };
-    while let Some((&id, after)) = rest.split_first() {
-        let (size, digits) = leb(after);
-        let (section, next) = rest.split_at(1 + digits + size);
-        let body = &section[1 + digits..];
-        let named = |name: &str| {
-            let (len, digits) = leb(body);
-            id == 0 && body[digits..][..len] == *name.as_bytes()
-        };
-        if !named("hd.lines") && !named("hd.positions") {
-            kept.extend_from_slice(section);
-        }
-        rest = next;
+/// The stages that the page's compiler holds.
+const PAGE: [&str; 2] = ["code", "page_front"];
+
+/// Writes the page's modules, the copies in `out`, as one packed file there,
+/// with Node, and gives the source that names it and where each one is in it.
+///
+/// cost: about 4 s for the 7 MB of the modules, once per set of them.
+fn pack(root: &Path, out: &Path) -> String {
+    let script = root.join("scripts/pack-stage.ts");
+    watch(&script);
+    let packed = out.join("page.zst");
+    let output = Command::new("node")
+        .arg("--no-warnings")
+        .args([&script, &packed])
+        .args(PAGE.map(|name| out.join(format!("{name}.wasm"))))
+        .output()
+        .unwrap_or_else(|e| panic!("packing the page's stages runs `node` on PATH: {e}"));
+    assert!(
+        output.status.success(),
+        "{} failed: {}",
+        script.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut code = format!(
+        "/// The page's stages as `scripts/pack-stage.ts` stores them.\n\
+         #[allow(clippy::unreadable_literal)]\n\
+         pub mod packed {{\n\
+         /// Their modules, one after another, as one Zstandard frame.\n\
+         pub const FRAME: &[u8] = include_bytes!({:?});\n",
+        packed.display().to_string()
+    );
+    let lengths = String::from_utf8(output.stdout).expect("pack-stage.ts prints UTF-8");
+    let mut at = 0;
+    for (name, len) in PAGE.iter().zip(lengths.lines()) {
+        let len: usize = len.parse().expect("pack-stage.ts prints lengths");
+        let _ = writeln!(
+            code,
+            "/// The `{name}` stage's bytes in the unpacked frame.\n\
+             pub const {}: core::ops::Range<usize> = {at}..{};",
+            name.to_uppercase(),
+            at + len
+        );
+        at += len;
     }
-    kept
+    code.push_str("}\n");
+    code
 }
 
 fn watch(path: &Path) {

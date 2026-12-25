@@ -9,7 +9,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
@@ -125,15 +125,11 @@
             i32.add
             local.set $value.1
             local.get $change
-            i32.const 8
-            i32.add
-            local.set $change
-            local.get $change
-            i32.load $heap
+            i32.load $heap offset=8
             local.set $value.0
             local.get $change
             local.get $value.1
-            i32.store $heap
+            i32.store $heap offset=8
             br 0
           end
         end
@@ -142,7 +138,7 @@
         local.set $change
       end
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value.0 i32) (local $value.1 i32) (local $p i32) (local $t1 i32) (local $self i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
@@ -346,15 +342,11 @@
           i32.add
           local.set $value.1
           local.get $self
-          i32.const 8
-          i32.add
-          local.set $self
-          local.get $self
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $value.0
           local.get $self
           local.get $value.1
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -369,7 +361,7 @@
       i32.const 0
       local.set $self
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $p
       local.get $value.1
@@ -531,7 +523,7 @@
       i32.const 0
       local.set $held
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $alias
     local.get $t2
@@ -547,8 +539,8 @@
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -733,7 +725,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 37 |     p.items.push("after")
     local.get $t3
@@ -815,7 +807,7 @@
       i32.load $heap
       if
         local.get $t3
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $block

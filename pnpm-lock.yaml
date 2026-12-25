@@ -38,6 +38,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      fzstd:
+        specifier: 0.1.1
+        version: 0.1.1
       markdown-it:
         specifier: 15.0.2
         version: 15.0.2
@@ -621,6 +624,9 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  fzstd@0.1.1:
+    resolution: {integrity: sha512-dkuVSOKKwh3eas5VkJy1AW1vFpet8TA/fGmVA5krThl8YcOVE/8ZIoEA1+U1vEn5ckxxhLirSdY837azmbaNHA==}
+
   linkify-it@6.1.0:
     resolution: {integrity: sha512-wJ/TwpSDTLepCrQoYWYIExIKg5Zchex2Nn5yk2mFnB+6PtdkHtyLx742md9csRjjOnGkKIS/RrbY7l8D6gT9Vw==}
 
@@ -1052,6 +1058,8 @@ snapshots:
       '@esbuild/win32-arm64': 0.28.2
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
+
+  fzstd@0.1.1: {}
 
   linkify-it@6.1.0:
     dependencies:

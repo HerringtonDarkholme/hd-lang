@@ -5,21 +5,10 @@
 //! themselves as `LoanBegin`/`LoanClose` statements (`hd_tir::own::loans`).
 
 use hd_mono::Target;
-use hd_tir::ir::{Body, Callee, Proj, Tag, Word, slots};
+use hd_tir::ir::{Body, Callee, Tag, Word, slots};
 
 use crate::Input;
 use crate::module::Module;
-
-/// The struct field indices `steps` name, when they are all fields.
-pub(super) fn fields(steps: &[Proj]) -> Option<Vec<u32>> {
-    steps
-        .iter()
-        .map(|s| match s {
-            Proj::Field(f) => Some(*f),
-            _ => None,
-        })
-        .collect()
-}
 
 /// The values passed as arguments by call instruction `i`.
 pub(super) fn call_args(b: &Body, i: u32) -> Vec<u32> {

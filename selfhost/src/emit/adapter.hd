@@ -1,15 +1,13 @@
-## The code of a function reference: a port of `adapter`, `call_func` and
-## `forward` in `crates/hd_wasm/src/emit.rs`. It is a closure's code whose
+## The code of a function reference. It is a closure's code whose
 ## environment it never reads: `(environment, parameters, context) ->
 ## results`, one call of its target. A target that the emitter lowers at
 ## each call, as an intrinsic or a trait method of a trait value, is called
-## from a function of one `Call` whose operands are the parameters, as
-## rustc builds a shim's MIR and compiles it as any other body.
+## from a function of one `Call` whose operands are the parameters, as rustc
+## builds a shim's MIR and compiles it as any other body.
 ##
 ## Cost: each parameter and each key of the target's row once.
 use std.mem.replace
-use pkg.emit.count
-use pkg.emit.count.{ALL, REST, THIN}
+use pkg.emit.count.{ALL, Lies, REST, THIN}
 use pkg.emit.emitter.Em
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
 use pkg.emit.provider
@@ -57,27 +55,27 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
     cx := &mut em.link.cx
     address := if cx.wasm64: 1u8 else: 0u8
     let mut params = [address]
-    let mut lent: List[(u32, u32, Counted)] = []
-    let mut copied: List[(u32, u32, Counted)] = []
+    let mut lent: List[Param] = []
+    let mut copied: List[Param] = []
     for k in 0..gives.params.len():
         t := gives.params[k]
         vs := em.classes_of(t)?
         if em.link.cx.holds(t, COUNTED):
-            # What the value's caller lends the adapter, and what it gives
-            # (`shims::input_portions`).
+            # What the value's caller lends the adapter, and what it gives.
             transfers := em.link.cx.flag(t, INPUT_TRANSFER)
             thin := em.link.cx.flag(t, INPUT_THIN)
             at := u32(params.len())
             if k >= 64 || (to.lends >> u64(k)) & 1 == 0:
                 if !transfers || thin:
-                    way := portion(em, t, if transfers: THIN else: ALL)?
-                    copied.push((at, u32(vs.len()), way))
+                    of := if transfers: THIN else: ALL
+                    copied.push(Param { at, count: u32(vs.len()), ty: t, portion: of })
             else if transfers:
-                lent.push((at, u32(vs.len()), portion(em, t, if thin: REST else: ALL)?))
-        params.extend(vs)
+                of := if thin: REST else: ALL
+                lent.push(Param { at, count: u32(vs.len()), ty: t, portion: of })
+        params.extend((*vs).clone())
     c := u32(params.len())
     params.push(address)
-    results := if to.flags & SUSPENDS != 0: [address] else: em.classes_of(to.ret)?
+    results := if to.flags & SUSPENDS != 0: [address] else: (*em.classes_of(to.ret)?).clone()
     em.code.f = Func {
         name: inst.name,
         params,
@@ -89,8 +87,8 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
         providers.push(provider.look_up(em, c, *key))
     # The common ABI of a function value lends copies and references: the
     # adapter makes the owner its target consumes.
-    for (at, n, way) in &copied:
-        count_params(em, at, n, &way, true)
+    for p in &copied:
+        count_param(em, p, true)?
     for k in 1..c:
         em.code.get(k)
     for (d, v) in &providers:
@@ -103,23 +101,38 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
     if gives.borrowed_result:
         # A local reference carries no count: only the counts the common
         # ABI gives are made.
-        way := portion(em, to.ret, ALL)?
-        if way != Counted.None:
+        if em.counts.way(&mut em.link.cx, to.ret, ALL)? != Counted.None:
             held := results_held(em, &results)
-            count.emit(&mut em.code, em.link.retain, &way, &held, true)
+            count_locals(em, &held, to.ret, ALL, true)?
             give(em, &held)
     if !lent.is_empty():
         held := results_held(em, &results)
-        for (at, n, way) in &lent:
-            count_params(em, at, n, &way, false)
+        for p in &lent:
+            count_param(em, p, false)?
         give(em, &held)
     .Ok(())
 
-fn portion(em: &mut Em, t: u32, of: u8) -> Result[Counted, string]:
-    em.counts.way(&mut em.link.cx, &mut em.code, t, of)
+## A parameter whose count the adapter changes: its first local, how many it
+## has, its type, and the portion of its counts.
+struct Param:
+    at: u32
+    count: u32
+    ty: u32
+    portion: u8
 
-fn count_params(em: &mut Em, at: u32, n: u32, way: &Counted, retain: bool) -> void:
-    count.emit(&mut em.code, em.link.retain, way, &[for k in 0..n => at + k], retain)
+fn count_param(em: &mut Em, p: &Param, retain: bool) -> Result[void, string]:
+    held := [for k in 0..p.count => p.at + k]
+    count_locals(em, &held, p.ty, p.portion, retain)
+
+fn count_locals(
+    em: &mut Em,
+    ls: &List[u32],
+    t: u32,
+    portion: u8,
+    retain: bool,
+) -> Result[void, string]:
+    lies := Lies.Locals(ls.clone())
+    em.counts.emit_count(&mut em.link.cx, &mut em.code, em.link.retain, t, portion, &lies, retain)
 
 ## New locals holding the results on the stack.
 fn results_held(em: &mut Em, results: &List[u8]) -> List[u32]:

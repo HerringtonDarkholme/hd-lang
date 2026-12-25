@@ -253,7 +253,7 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
         match self.cx.variants(u):
             .Some(vs) =>
                 r := self.val(&v, u)
-                self.switch(r, &vs)
+                self.switch(r, vs)
             .None =>
                 let mut stack: List[Part] = []
                 self.open(u, v, WHOLE, &mut stack)

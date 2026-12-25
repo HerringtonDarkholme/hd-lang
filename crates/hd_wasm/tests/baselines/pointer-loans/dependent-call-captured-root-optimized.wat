@@ -7,7 +7,7 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "release_value[List[*mut P]]" (func $"release_value[List[*mut P]]" (param i32)))
@@ -195,7 +195,7 @@
       i32.load $heap
       if
         local.get $t2
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t0

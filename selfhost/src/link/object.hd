@@ -1,0 +1,167 @@
+## A function's code encoded once, with what only the link knows left out: an
+## object file's code with its relocations (WebAssembly's tool conventions,
+## `Linking.md`), which wasm-ld copies and patches (`module/object.rs` of
+## `crates/hd_wasm/src`).
+##
+## Folding compares objects, as lld's compares sections, and the module's code
+## is each object's bytes with its relocations written in. A relocation is a
+## whole instruction, since its number's length is not known.
+##
+## Cost: one walk of the body, and one copy of the bytes.
+use std.ops.FnMut
+
+use pkg.emit.encode.{instruction, locals}
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{TABLE_SLOT, arg, call_anchor, code, code_at}
+
+## The instruction `ins`, which names what the link numbers, before byte `at`.
+## A constant that the code adds to a table slot is in `plus`.
+pub struct Reloc:
+    pub at: u32
+    pub ins: Ins
+    pub plus: u32
+
+## What `of` says of the instruction before byte `at` and relocation `reloc`.
+pub struct Row:
+    at: u32
+    reloc: u32
+    of: u32
+
+pub struct Object:
+    pub bytes: List[u8] = []
+    pub relocs: List[Reloc] = []
+    ## The rows of the line table: each begins at a call of a new anchor.
+    pub lines: List[Row] = []
+    ## For a tool that asks, each instruction's index in the body.
+    pub places: List[Row] = []
+
+## Rows by their bytes from the code's start.
+pub struct Placed:
+    pub lines: List[(u32, u32)] = []
+    pub places: List[(u32, u32)] = []
+
+## The code of `f`, without the `end` that closes it, and where each
+## instruction is when `places` says so.
+pub fn encode(f: &Func, places: bool) -> Object:
+    let mut o = Object {}
+    if f.raw.is_some():
+        return o
+    locals(&mut o.bytes, f)
+    let mut last: u32? = .None
+    let at: usize = 0
+    while at < f.body.len():
+        i := &f.body[at]
+        here := u32(o.bytes.len())
+        anchor := call_anchor(i)
+        if anchor.is_some() && anchor != last:
+            last = anchor
+            o.lines.push(Row { at: here, reloc: u32(o.relocs.len()), of: anchor.unwrap() })
+        # The mark of a drain is a note to the link's own passes.
+        note := match i:
+            .DrainGlue(_) => true
+            _ => false
+        if places && !note:
+            o.places.push(Row { at: here, reloc: u32(o.relocs.len()), of: u32(at) })
+        match i:
+            .Op(x) =>
+                instruction(&mut o.bytes, f, &x)
+                at += 1
+                continue
+            _ => pass
+        if note:
+            at += 1
+            continue
+        slot := match i:
+            .Glue(_) => true
+            .TableSlot(_) => true
+            .Descriptor(_, _) => true
+            _ => false
+        let plus: u32 = 0
+        ins := *i
+        at += 1
+        if slot && code_at(&f.body, at) == op.I32_CONST && code_at(&f.body, at + 1) == op.I32_ADD:
+            plus = arg(&f.body[at])
+            at += 2
+        o.relocs.push(Reloc { at: here, ins, plus })
+    o
+
+impl Object:
+    ## Appends the code to `out`, with each relocation as `write` writes it, and
+    ## gives the rows their places in it.
+    pub fn link(
+        &self,
+        out: &mut List[u8],
+        mut write: impl FnMut(&Reloc, &mut List[u8]) -> void,
+    ) -> Placed:
+        start := out.len()
+        let mut placed = Placed {}
+        let mut line: usize = 0
+        let mut place: usize = 0
+        let from: usize = 0
+        for k in 0..self.relocs.len() + 1:
+            upto := if k < self.relocs.len(): usize(self.relocs[k].at) else: self.bytes.len()
+            # What comes before this relocation, moved past the ones written.
+            base := u32(out.len() - start) - u32(from)
+            line = move_rows(&self.lines, line, k, base, &mut placed.lines)
+            place = move_rows(&self.places, place, k, base, &mut placed.places)
+            for at in from..upto:
+                out.push(self.bytes[at])
+            from = upto
+            if k < self.relocs.len():
+                write(&self.relocs[k], out)
+        out.push(0x0B)
+        placed
+
+# Gives `out` the rows from `next` on that come before relocation `k`, each
+# `base` bytes on, and says which row is next.
+fn move_rows(
+    rows: &List[Row],
+    next: usize,
+    k: usize,
+    base: u32,
+    out: &mut List[(u32, u32)],
+) -> usize:
+    let next = next
+    while next < rows.len() && usize(rows[next].reloc) == k:
+        out.push((base + rows[next].at, rows[next].of))
+        next += 1
+    next
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.code.{I32, I64}
+    use pkg.emit.unit.Site
+    use pkg.wasm_opt.case
+
+    fn number(r: &Reloc, out: &mut List[u8]) -> void:
+        # As long as its number says, to move what follows.
+        for _ in 0..arg(&r.ins):
+            out.push(0xEE)
+        out.push(u8(r.plus))
+
+    it("writes locals as runs, and relocations where they stood"):
+        let mut f = case.case(
+            1,
+            0,
+            "get 0; call 2; get 0; slot 1; i32 5; I32Add; Drop; global.get 0",
+        )
+        f.locals = [I32, I32, I64]
+        o := encode(&f, false)
+        assert_equal(o.relocs.len(), 3)
+        let mut out: List[u8] = [9]
+        _ := o.link(&mut out, number)
+        assert_equal(
+            out,
+            [9, 2, 2, 0x7F, 1, 0x7E, 0x20, 0, 0xEE, 0xEE, 0, 0x20, 0, 0xEE, 5, 0x1A, 0, 0x0B],
+        )
+
+    it("a row begins at each new anchor, at its call's final place"):
+        let mut f = case.case(0, 0, "Unreachable")
+        site := fn(at: u32) -> Site: Site { at: .Some(at), tail: false }
+        f.body = [.Call(3, site(7)), .Call(1, site(7)), .Call(1, site(8)), .Call(1, site(7))]
+        o := encode(&f, true)
+        let mut out: List[u8] = []
+        placed := o.link(&mut out, number)
+        assert_equal(placed.lines, [(1, 7), (7, 8), (9, 7)])
+        assert_equal(placed.places, [(1, 0), (5, 1), (7, 2), (9, 3)])

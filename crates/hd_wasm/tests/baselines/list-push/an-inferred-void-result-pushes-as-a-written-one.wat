@@ -67,15 +67,11 @@
             i32.add
             local.set $value
             local.get $out
-            i32.const 8
-            i32.add
-            local.set $out
-            local.get $out
-            i32.load $heap
+            i32.load $heap offset=8
             local.set $size
             local.get $out
             local.get $value
-            i32.store $heap
+            i32.store $heap offset=8
             br 0
           end
         end
@@ -138,15 +134,11 @@
           i32.add
           local.set $value
           local.get $out
-          i32.const 8
-          i32.add
-          local.set $out
-          local.get $out
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $size
           local.get $out
           local.get $value
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -204,15 +196,11 @@
           i32.add
           local.set $value
           local.get $out
-          i32.const 8
-          i32.add
-          local.set $out
-          local.get $out
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $size
           local.get $out
           local.get $value
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end

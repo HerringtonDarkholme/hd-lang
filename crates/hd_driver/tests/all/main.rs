@@ -63,7 +63,6 @@ mod match_decision_tree_run;
 mod match_work;
 mod method_chain_depth;
 mod module_row_work;
-mod object_cache;
 mod opaque_bounds_work;
 mod owned_instance_edit;
 mod owned_package_edit;
@@ -194,9 +193,9 @@ pub fn add_facades(src: &mut hd_project::MemorySources) {
 
 /// One content-addressed store shared by every test that only checks what
 /// a build produces: std compiles once for the process.
-/// Keep neither emitted units (#2423) nor finished objects (#3342).
+/// Keep neither emitted units (#2423) nor loan facts (#3342).
 /// Otherwise a concurrent build with the same exports can replace the
-/// object pack between measurements and change the work a test counts.
+/// loan facts between measurements and change the work a test counts.
 /// Cache reuse tests use their own stores.
 pub struct Shared(&'static hd_cache::MemoryStore);
 
@@ -214,8 +213,8 @@ impl std::ops::Deref for Shared {
 
 impl Shared {
     fn keeps(kind: hd_cache::EntryKind) -> bool {
-        use hd_cache::EntryKind::{Finish, Unit};
-        !matches!(kind, Unit | Finish)
+        use hd_cache::EntryKind::{Loans, Unit};
+        !matches!(kind, Unit | Loans)
     }
 }
 

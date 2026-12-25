@@ -87,7 +87,6 @@
         i32.add
         return_call $"error Display for FsError.to_string"
     ;; 33 |     @error("bad config")
-        local.set $t0
       end
     ;; 27 |     @error("cannot read $path")
     end
@@ -187,8 +186,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end

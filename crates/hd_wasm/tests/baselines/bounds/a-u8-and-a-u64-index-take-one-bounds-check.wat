@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -295,8 +295,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -356,8 +355,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -381,7 +379,7 @@
     i32.ge_u
     if
       local.get $xs.buffer.capacity
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 24

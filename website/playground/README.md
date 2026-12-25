@@ -135,7 +135,7 @@ The results are `RunResult` and `WatResult`
 ([`src/runner.ts`](src/runner.ts)), which the output panel, the WAT view,
 and the tour show. The worker bundle holds only this glue and the REPL's
 session and journal code, about 50 KB raw and 19 KB gzip; the compiler is
-the separate `hd_web.wasm`, about 4.6 MB raw and 1.4 MB gzip.
+the separate `hd_web.wasm`, about 7.6 MB raw and 3.9 MB gzip.
 
 ## The REPL
 

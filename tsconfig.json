@@ -16,6 +16,7 @@
     "host/**/*.ts",
     "bench/**/*.ts",
     "scripts/**/*.ts",
+    "selfhost/tests/**/*.ts",
     "spec/**/*.ts",
     "website/**/*.ts"
   ],

@@ -63,15 +63,11 @@
         unreachable
       end
       local.get $t
-      i32.const 12
-      i32.add
+      i32.load $heap offset=12
       local.set $t1
-      local.get $t1
-      i32.load $heap
-      local.set $t2
-      local.get $t1
+      local.get $t
       local.get $t0
-      i32.store $heap
+      i32.store $heap offset=12
       ;; ...
     end
     ;; ...

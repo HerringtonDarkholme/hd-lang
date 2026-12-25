@@ -260,20 +260,25 @@ The nine hand-written exports carry `#[unsafe(no_mangle)]` in one
 `front_job` and `hd_ask`: JS calls the second inside the first, which lends
 it the closure that answers a stage, and no safe type spans that call.
 
-## Web Front Stage
+## Web Stages
 
-The parser and the resolver are an hd program (`selfhost/`), whose module
-`page_front_stage.hd` `hd_stages` embeds in this one's data, so the page
-downloads and versions one file. A Wasm module cannot run another, so the
-page does, through four imports:
+The parser and the resolver are one hd program (`selfhost/`), whose module is
+`page_front_stage.hd`, and the emitter and the linker another. This module's
+data holds both, so the page downloads and versions one file. A Wasm module
+cannot run another, so the page does, through five imports:
 
-- `hd_web.start_stage(module, module_len) -> instance` starts an instance.
-  The first call compiles the module, in the worker, and keeps it. A compile
-  starts one instance and keeps it to its end, so the parse of a file and
-  what its unit's resolution reads stay in the stage.
+- `hd_web.start_stage(frame, frame_len, at, len) -> instance` starts an
+  instance of the module at `at` in the unpacked frame. The first call unpacks
+  the frame and a module's first call compiles it, in the worker, which keeps
+  both.
+  A compile starts one instance of the front stage and keeps it to its end, so
+  the parse of a file and what its unit's resolution reads stay in the stage.
 - `hd_web.run_job(instance, job, len) -> len` gives the instance its next
   job and returns the length of the answer. The stage waits for a job in
   `Page.next!()` (`selfhost/src/host.hd`).
+- `hd_web.stage(frame, frame_len, at, len, input, input_len) -> len` runs a fresh instance
+  of a stage that takes one input, a link's request, and returns the length of
+  its answer.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
@@ -286,6 +291,17 @@ interface while it runs. The page writes the question into the buffer that
 
 **Hover.** A job that begins `doc ` gives the documentation's entries of a
 file, as the `doc` stage gives `hd lsp`.
+
+The modules are held packed: `scripts/pack-stage.ts` drops the sections that
+say where their code came from, which no page reads, and stores them one after
+another in a Zstandard frame whose window is the whole of it. gzip, which
+servers send the page with, looks back only 32 KB, while a module repeats
+itself over its whole length, and the stages share code, such as the parser's
+and std's. The two are 7.3 MB: 1.44 MB in a frame each, 1.38 MB in one.
+A browser has no synchronous decoder of any wide-window format, and the
+compiler asks for a stage in the middle of a call, so the page brings one of
+4 KB, `fzstd`. It unpacks the frame in about 0.15 s, once, and keeps it, since
+which stages a compile needs is not known before.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
 runs in Node (`startStage`). `src/stage.rs` reads the answer.

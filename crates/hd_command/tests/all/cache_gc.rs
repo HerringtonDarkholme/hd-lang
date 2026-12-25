@@ -727,8 +727,7 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
         std::fs::write(pkg.join("src/tax.hd"), tax(edit)).expect("write");
         let r = hd(&pkg, &cache, cap, &["check"]);
         assert_eq!(r.code, Some(0), "{}", r.err);
-        // The images of hd's own stages are no entries: the cap leaves them out.
-        tree(&obj) - tree(&obj.join("stages"))
+        tree(&obj)
     };
     let first = check(0, None);
     let grown = check(1, None) - first;
@@ -758,7 +757,7 @@ fn clean_takes_a_cache_that_commands_filled() {
     let cache = pkg.cache();
     let checked = hd(&pkg, &cache, None, &["check"]);
     assert_eq!(checked.code, Some(0), "{}", checked.err);
-    assert!(cache.join("selfhost").is_dir());
+    assert!(cache.join("native/stages").is_dir());
     std::fs::create_dir(cache.join("doc")).expect("pages");
     let cleaned = hd(&pkg, &cache, None, &["clean", "--cache"]);
     assert_eq!(cleaned.code, Some(0), "{}", cleaned.err);

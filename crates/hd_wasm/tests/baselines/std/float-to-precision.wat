@@ -14,13 +14,13 @@
   (func $big_shr (param $t5 i32) (param $t4 i32) (param $t0 i64) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; (no span)
     local.get $t0
-    i64.const 32
-    i64.div_u
+    i64.const 5
+    i64.shr_u
     i32.wrap_i64
     local.set $t1
     local.get $t0
-    i64.const 32
-    i64.rem_u
+    i64.const 31
+    i64.and
     i32.wrap_i64
     local.set $t2
     block
@@ -160,8 +160,7 @@
       return_call $display
     end
     local.get $t2
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i64)
       local.get $t3
     else
@@ -192,8 +191,7 @@
     local.get $t7
     i32.sub
     local.set $t8
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
       local.get $t8
       i32.const 48
@@ -201,8 +199,7 @@
       call $rt:memory_fill/0/0
     else
       local.get $t2
-      i64.const 0
-      i64.eq
+      i64.eqz
       if (result i64)
         i64.const 1
       else
@@ -634,8 +631,7 @@
               i64.const 10
               i64.div_u
               local.tee $t9
-              i64.const 0
-              i64.eq
+              i64.eqz
               br_if 1
               br 0
             end
@@ -976,8 +972,7 @@
           i64.const 10
           i64.div_u
           local.tee $t15
-          i64.const 0
-          i64.eq
+          i64.eqz
           br_if 1
           br 0
         end

@@ -3,8 +3,8 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $shared#1 (param $env i32) (param $ctx i32) (result i32 i32)
     ;; 10 |     read := fn() -> Choice: value
@@ -64,9 +64,9 @@
       local.get $t0
       i32.store $heap offset=4
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $value
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $value
     ;; 12 |     read
@@ -90,7 +90,7 @@
       i32.store $heap offset=4
     ;; 9 |     let value: Choice = ._0(seed)
       local.get $value
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $seed
   )

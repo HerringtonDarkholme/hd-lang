@@ -27,6 +27,8 @@ use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 
 use crate::Session;
+use hd_stages::packed::FRAME;
+
 use crate::stage::{Page, Serve};
 use crate::wire;
 
@@ -44,9 +46,17 @@ struct State {
 unsafe extern "C" {
     safe fn nfc_utf8(input: *const u8, input_len: usize, output: *mut u8, capacity: usize)
     -> usize;
-    safe fn start_stage(module: *const u8, module_len: usize) -> u32;
+    safe fn start_stage(frame: *const u8, frame_len: usize, at: usize, len: usize) -> u32;
     safe fn run_job(instance: u32, job: *const u8, len: usize) -> usize;
     safe fn end_stage(instance: u32);
+    safe fn stage(
+        frame: *const u8,
+        frame_len: usize,
+        at: usize,
+        len: usize,
+        input: *const u8,
+        input_len: usize,
+    ) -> usize;
     safe fn take_answer(output: *mut u8);
 }
 
@@ -143,9 +153,19 @@ impl Default for State {
         hd_syntax::set_nfc_normalizer(normalize_nfc);
         // The state is made once, so no stage is installed before.
         let page = Page {
-            start: |module| start_stage(module.as_ptr(), module.len()),
+            start: |module| start_stage(FRAME.as_ptr(), FRAME.len(), module.start, module.len()),
             job: front_job,
             end: |instance| end_stage(instance),
+            once: |module, input| {
+                taken(stage(
+                    FRAME.as_ptr(),
+                    FRAME.len(),
+                    module.start,
+                    module.len(),
+                    input.as_ptr(),
+                    input.len(),
+                ))
+            },
         };
         crate::stage::install(page).unwrap_or_else(|why| panic!("{why}"));
         Self {

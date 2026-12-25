@@ -187,8 +187,9 @@
           i32.const 5
           i32.mul
           local.set $b
-    ;; 51 |     if a > 0 || b > 0:
+    ;; (no span)
           br 2
+    ;; 51 |     if a > 0 || b > 0:
         end
       end
     ;; 52 |         r = a * 3

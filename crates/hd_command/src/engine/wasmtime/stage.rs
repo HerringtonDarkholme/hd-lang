@@ -169,19 +169,19 @@ fn give_source(source: &[u8], borrowed: &mut Borrowed<'_>) -> Result<usize, Fail
 
 pub(crate) mod front;
 
-/// One call of the emit stage: the link's request, which it reads as its
-/// source, and its answer, column [`ANSWER`].
-struct EmitCall {
+/// One call of a stage that answers a link's request, which it reads as its
+/// source, in one column, [`ANSWER`].
+struct AnswerCall {
+    name: &'static str,
     ops: Arc<Ops>,
     request: Arc<[u8]>,
     answer: Arc<Mutex<Option<Vec<u8>>>>,
 }
 
-/// The one column the emit stage gives: its units
-/// (`hd_wasm::ported::read_units`).
+/// The one column such a stage gives.
 const ANSWER: u32 = 1;
 
-impl EmitCall {
+impl AnswerCall {
     /// Serves method `method` of the stage trait. cost: O(1), but for one
     /// copy of the request or of the answer.
     fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
@@ -194,7 +194,8 @@ impl EmitCall {
                 let tag: u32 = d.unsigned().map_err(threw)?;
                 if tag != ANSWER {
                     return Err(threw(HostError(format!(
-                        "the `emit` stage gave column tag {tag}; it gives only {ANSWER}"
+                        "the `{}` stage gave column tag {tag}; it gives only {ANSWER}",
+                        self.name
                     ))));
                 }
                 let answer = borrowed.slice::<u8>(0).map_err(threw)?.to_vec();
@@ -208,45 +209,50 @@ impl EmitCall {
     }
 }
 
-/// The dispatch of the emit stage's trait: [`EmitCall::serve`].
-fn dispatch_emit(
+/// The dispatch of such a stage's trait: [`AnswerCall::serve`].
+fn dispatch_answer(
     provider: &mut dyn std::any::Any,
     method: usize,
     args: &[u8],
     borrowed: &mut Borrowed<'_>,
     _: &mut Handles,
 ) -> Dispatched {
-    wire::provider::<EmitCall>(provider)?.serve(method, args, borrowed)
+    wire::provider::<AnswerCall>(provider)?.serve(method, args, borrowed)
 }
 
-/// A loaded emit stage and the ops of its trait.
-pub(crate) struct EmitStage {
+/// A loaded stage that answers requests, and the ops of its trait.
+pub(crate) struct AnswerStage {
+    name: &'static str,
     stage: hd_run_wasmtime::Stage,
     ops: Arc<Ops>,
 }
 
-impl EmitStage {
-    pub(crate) fn new(stage: hd_run_wasmtime::Stage) -> Result<EmitStage, String> {
-        let ops = Arc::new(Ops::of("emit", stage.contract())?);
-        Ok(EmitStage { stage, ops })
+impl AnswerStage {
+    pub(crate) fn new(
+        name: &'static str,
+        stage: hd_run_wasmtime::Stage,
+    ) -> Result<AnswerStage, String> {
+        let ops = Arc::new(Ops::of(name, stage.contract())?);
+        Ok(AnswerStage { name, stage, ops })
     }
 
     /// The stage's answer to one link's `request`. cost: the stage's run,
     /// and one copy each way.
-    pub(crate) fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+    pub(crate) fn answer(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
         let answer = Arc::new(Mutex::new(None));
-        let call = EmitCall {
+        let call = AnswerCall {
+            name: self.name,
             ops: Arc::clone(&self.ops),
             request: Arc::clone(request),
             answer: Arc::clone(&answer),
         };
         let ops = Arc::clone(&self.ops);
         self.stage.call(Box::new(move || {
-            ops.bindings(Box::new(call), dispatch_emit)
+            ops.bindings(Box::new(call), dispatch_answer)
         }))?;
         let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
         answer
             .take()
-            .ok_or_else(|| "the `emit` stage gave no answer".to_owned())
+            .ok_or_else(|| format!("the `{}` stage gave no answer", self.name))
     }
 }

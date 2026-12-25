@@ -1146,7 +1146,6 @@ dependencies = [
 name = "hd_wasm"
 version = "0.0.14"
 dependencies = [
- "hashbrown 0.17.2",
  "hd_base",
  "hd_host_abi",
  "hd_intern",

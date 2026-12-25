@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 11 funcref))
@@ -98,7 +98,7 @@
       local.set $work.1
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $work.1
   )
@@ -112,7 +112,7 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t0
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -126,7 +126,7 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t0
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -192,7 +192,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
@@ -286,7 +286,7 @@
       local.set $work.1
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $work.1
   )
@@ -300,7 +300,7 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t0
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -314,7 +314,7 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t0
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -380,7 +380,7 @@
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -480,7 +480,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $callback
@@ -491,7 +491,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t0
@@ -571,7 +571,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $callback
@@ -582,7 +582,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t0
@@ -610,7 +610,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -714,7 +714,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -729,7 +729,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -817,7 +817,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -832,7 +832,7 @@
       i32.load $heap
       if
         local.get $callback
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end

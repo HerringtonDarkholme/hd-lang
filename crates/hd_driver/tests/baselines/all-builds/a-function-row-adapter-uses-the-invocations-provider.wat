@@ -282,9 +282,9 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -341,7 +341,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $provider0
     local.get $provider0.vtable
@@ -352,7 +352,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     i32.const 4
@@ -394,7 +394,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $provider0
     local.get $provider0.vtable
@@ -405,7 +405,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $callback
     if
@@ -417,7 +417,7 @@
       i32.or
       if
         local.get $callback
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
   )
@@ -428,9 +428,9 @@
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -489,7 +489,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -502,7 +502,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -548,7 +548,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -561,7 +561,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -575,7 +575,7 @@
       i32.or
       if
         local.get $callback
-        call $rt:release_ref'2
+        call $rt:release_known
       else
         call $skipped_test
       end

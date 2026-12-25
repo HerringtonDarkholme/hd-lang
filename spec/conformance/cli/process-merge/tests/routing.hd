@@ -57,6 +57,28 @@ it("an open read-write file keeps its cursor for child output"):
             assert_equal(error, ProcessError.Other("stdio source is closed or already moved"))
         .Ok(_) => panic("moved source spawned twice")
 
+it("a spawned child reads an open file whole, past any one chunk"):
+    using! directory = temp_dir!("route-long-").expect("directory")
+    path := directory.path.join("input")
+    write_text!(path, "prefix" + "x".repeat(1000000)).expect("write")
+    using! file = open!(path).expect("open")
+    assert_equal(file.read!(6).expect("prefix"), "prefix".to_utf8())
+    source := Stdio::from(&*file).expect("source")
+    child := started!(Command::new("echo").input(source).stdout(.Piped))
+    output := child.wait!().expect("wait")
+    assert_equal((output.stdout.len(), output.status), (1000000, 0))
+
+it("a spawned child writes at an open file's cursor"):
+    using! directory = temp_dir!("route-spawned-").expect("directory")
+    path := directory.path.join("output")
+    write_text!(path, "prefix").expect("write")
+    using! file = OpenOptions::new().read(true).write(true).open!(path).expect("open")
+    assert_equal(file.read!(6).expect("prefix"), "prefix".to_utf8())
+    source := Stdio::from(&*file).expect("source")
+    child := started!(Command::new("text").stdout(source).stderr(.Stdout))
+    assert_equal(child.wait!().expect("wait").status, 0)
+    assert_equal(read_text!(path).expect("read"), "prefixout-1err-1out-2err-2")
+
 it("a closed source is rejected before spawning"):
     using! directory = temp_dir!("route-closed-").expect("directory")
     path := directory.path.join("input")

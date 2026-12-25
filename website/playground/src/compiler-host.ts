@@ -1,4 +1,5 @@
-import { startStage } from "../../../host/stage.ts";
+import { decompress } from "fzstd";
+import { runStage, startStage } from "../../../host/stage.ts";
 import type { ResidentStage, StageCaller } from "../../../host/stage.ts";
 import type { CompilerExports } from "./compiler-wire.ts";
 
@@ -51,10 +52,13 @@ class Answers {
 // buffer. A zero-capacity call queries the required UTF-8 length; a later
 // call fills that buffer.
 //
-// The stages, which are written in hd: Rust lends a stage's module, which its
-// own data holds. The module's first call compiles it. `start_stage` names an
-// instance that lives until `end_stage` and does a job in each `run_job`,
-// which starts it if none did, so a stage that cannot start fails its job. What a job asks is answered
+// The stages, which are written in hd: Rust lends their modules, which its own
+// data holds packed in one frame (`scripts/pack-stage.ts`), and names one by
+// its place in the unpacked frame. The first call unpacks the frame, about
+// 0.15 s, and the first call with a module compiles it. `stage` runs a
+// fresh instance on one input. `start_stage` names an instance that lives
+// until `end_stage` and does a job in each `run_job`, which starts it if none
+// did, so a stage that cannot start fails its job. What a job asks is answered
 // by the compiler, whose call the job is in: `hd_ask` is called inside it.
 // An answer waits here until Rust takes it into a buffer of its length.
 export function compilerImports(
@@ -62,7 +66,9 @@ export function compilerImports(
 ): WebAssembly.Imports {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
-  // By address, since a module in Rust's data never moves.
+  // The unpacked frame, and its modules by where they start in it. The page
+  // keeps it: which stages a compile needs is not known before.
+  let frame: Uint8Array<ArrayBuffer> | undefined;
   const modules = new Map<number, WebAssembly.Module>();
   const residents = new Map<number, (job: Uint8Array) => Uint8Array>();
   let started = 0;
@@ -72,10 +78,12 @@ export function compilerImports(
     new Uint8Array(getExports().memory.buffer, at >>> 0, bytes >>> 0);
   // A copy: a stage runs, and asks, while the compiler's memory changes.
   const lent = (at: number, bytes: number) => view(at, bytes).slice();
-  const compiled = (at: number, length: number): WebAssembly.Module => {
+  const compiled = (packed: number, packedLength: number, at: number, length: number) => {
     let module = modules.get(at);
     if (module === undefined) {
-      module = new WebAssembly.Module(lent(at, length));
+      // It allocates what it returns, which its type does not say.
+      frame ??= decompress(lent(packed, packedLength)) as Uint8Array<ArrayBuffer>;
+      module = new WebAssembly.Module(frame.subarray(at, at + length));
       modules.set(at, module);
     }
     return module;
@@ -95,8 +103,26 @@ export function compilerImports(
         }
         return bytes.length;
       },
-      start_stage(module: number, moduleLength: number): number {
-        const code = compiled(module, moduleLength);
+      stage(
+        packed: number,
+        packedLength: number,
+        at: number,
+        length: number,
+        input: number,
+        inputLength: number,
+      ): number {
+        const code = compiled(packed, packedLength, at, length);
+        const source = lent(input, inputLength);
+        const answers = new Answers();
+        // Its input is all it reads.
+        const ask: Ask = () => {
+          throw new Error("the stage asked for something");
+        };
+        answer = answers.of(() => runStage(code, { ...answers.caller(ask), source }));
+        return answer.length;
+      },
+      start_stage(packed: number, packedLength: number, at: number, length: number): number {
+        const code = compiled(packed, packedLength, at, length);
         const answers = new Answers();
         let stage: ResidentStage | undefined;
         started += 1;

@@ -3,6 +3,8 @@
 //! without it; `engine.rs` picks one and holds the rest of engine
 //! selection.
 
+use std::sync::OnceLock;
+
 use hd_run::{HostSetup, RunEnd};
 
 use super::{CaseRun, HostCase, ProgramLimits, TestEnv, TestPrograms};
@@ -299,35 +301,77 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
     hd_run_wasmtime::thread_stack(&hd_run_wasmtime::EngineConfig::pipeline(level))
 }
 
-/// The stages written in hd (`crate::selfhost`), each loaded
-/// and linked once for the process.
+/// The ported stages' programs (`crate::selfhost`), each loaded and linked
+/// once for the process, by its first call: a command that links nothing
+/// takes no time for the code stage.
 struct Stages {
-    emit: Option<stage::EmitStage>,
-    front: Option<stage::front::FrontStage>,
-    opt: Option<stage::front::FrontStage>,
+    images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
+    unusable: fn(&str),
+    /// Held while a program loads, so two threads do not both make its image.
+    loading: std::sync::Mutex<()>,
+    code: OnceLock<stage::AnswerStage>,
+    front: OnceLock<stage::front::FrontStage>,
+    opt: OnceLock<stage::front::FrontStage>,
     /// The one program of a tool, when it runs one.
-    tool: Option<(hd_stages::Program, stage::front::FrontStage)>,
+    tool: OnceLock<stage::front::FrontStage>,
+}
+
+impl Stages {
+    /// What `held` holds, made of `program`'s image by the first call.
+    /// cost: one mapping of the image, and its native compile where the cache
+    /// has none, once per process.
+    fn loaded<'a, T>(
+        &self,
+        held: &'a OnceLock<T>,
+        program: hd_stages::Program,
+        make: impl FnOnce(&'static str, hd_run_wasmtime::Stage) -> Result<T, String>,
+    ) -> Result<&'a T, String> {
+        if let Some(loaded) = held.get() {
+            return Ok(loaded);
+        }
+        let _one = (self.loading.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(loaded) = held.get() {
+            return Ok(loaded);
+        }
+        let name = program.name();
+        let Some((_, image)) = self.images.iter().find(|(held, _)| *held == program) else {
+            return Err(format!("the `{name}` program is not loaded"));
+        };
+        let program = image
+            .file()
+            .and_then(|path| load(name, &path))
+            .and_then(|image| make(name, image))
+            // A cache that takes no file is no bug of the compiler.
+            .inspect_err(|why| (self.unusable)(why))?;
+        Ok(held.get_or_init(|| program))
+    }
+}
+
+#[allow(unsafe_code)]
+fn load(name: &str, path: &std::path::Path) -> Result<hd_run_wasmtime::Stage, String> {
+    let _span = hd_base::trace::span("phase", || format!("selfhost {name} load"));
+    let native = hd_run::artifact::Native::open(path)?;
+    // SAFETY: hd built this image into its own cache directory, or into a
+    // folder this process made that only its user can open, and publishes a new file for every build, never rewriting a mapped one.
+    unsafe { hd_run_wasmtime::Stage::load(name, &native) }
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
-    fn emit(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
-        let Some(loaded) = &self.emit else {
-            return Err("the `emit` stage is not loaded".to_owned());
-        };
-        loaded.emit(request)
+    fn code(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
+        let make = stage::AnswerStage::new;
+        self.loaded(&self.code, hd_stages::Program::Code, make)?
+            .answer(request)
     }
 
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let Some(loaded) = &self.front else {
-            return Err("the front stage is not loaded".to_owned());
-        };
+        let make = stage::front::FrontStage::new;
+        let loaded = self.loaded(&self.front, hd_stages::Program::Front, make)?;
         Ok(Box::new(loaded.start()?))
     }
 
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let Some(loaded) = &self.opt else {
-            return Err("the optimizer's stage is not loaded".to_owned());
-        };
+        let make = stage::front::FrontStage::new;
+        let loaded = self.loaded(&self.opt, hd_stages::Program::Opt, make)?;
         Ok(Box::new(loaded.start_with(settings)?))
     }
 
@@ -335,54 +379,23 @@ impl hd_driver::selfhost::StageRunner for Stages {
         &self,
         program: hd_stages::Program,
     ) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let Some((_, loaded)) = self.tool.as_ref().filter(|(held, _)| *held == program) else {
-            return Err(format!("the `{}` program is not loaded", program.name()));
-        };
+        let loaded = self.loaded(&self.tool, program, stage::front::FrontStage::new)?;
         Ok(Box::new(loaded.start()?))
     }
 }
 
-#[allow(unsafe_code)]
+/// The runner of `images`; `unusable` hears why one cannot be made or loaded.
 pub(crate) fn stage_runner(
-    stages: &[(hd_stages::Program, &std::path::Path)],
-) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    let mut loaded = Stages {
-        emit: None,
-        front: None,
-        opt: None,
-        tool: None,
-    };
-    for (stage, path) in stages {
-        let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
-        let native = hd_run::artifact::Native::open(path)?;
-        // SAFETY: hd built this image into its own cache directory, or into
-        // a folder this process made that only its user can open, and
-        // publishes a new file for every build, never rewriting a mapped one.
-        let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
-        match stage {
-            hd_stages::Program::Emit => {
-                loaded.emit = Some(stage::EmitStage::new(image)?);
-            }
-            hd_stages::Program::Front => {
-                loaded.front = Some(stage::front::FrontStage::new("front", image)?);
-            }
-            hd_stages::Program::Opt => {
-                loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
-            }
-            hd_stages::Program::Format
-            | hd_stages::Program::Lint
-            | hd_stages::Program::Lex
-            | hd_stages::Program::Diag
-            | hd_stages::Program::Doc
-            | hd_stages::Program::HostAbi
-            | hd_stages::Program::Packages => {
-                let tool = stage::front::FrontStage::new(stage.name(), image)?;
-                loaded.tool = Some((*stage, tool));
-            }
-            hd_stages::Program::Syntax | hd_stages::Program::AbiModel => {
-                return Err(format!("only a test runs the `{}` program", stage.name()));
-            }
-        }
-    }
-    Ok(std::sync::Arc::new(loaded))
+    images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
+    unusable: fn(&str),
+) -> std::sync::Arc<dyn hd_driver::selfhost::StageRunner> {
+    std::sync::Arc::new(Stages {
+        images,
+        unusable,
+        loading: std::sync::Mutex::new(()),
+        code: OnceLock::new(),
+        front: OnceLock::new(),
+        opt: OnceLock::new(),
+        tool: OnceLock::new(),
+    })
 }

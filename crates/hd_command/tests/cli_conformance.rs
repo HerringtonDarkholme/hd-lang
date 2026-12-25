@@ -1022,11 +1022,14 @@ fn run_case(
             .any(|step| step.words.first().is_some_and(|word| word == "cache"))
     {
         // The images are of the programs that `hd` itself runs.
-        for (folder, name) in [("shared-objects", "obj"), ("shared-images", "selfhost")] {
+        for (folder, name) in [
+            ("shared-objects", "obj"),
+            ("shared-images", "native/stages"),
+        ] {
             let shared = root.join(folder);
             let link = cache.join(name);
-            let setup =
-                std::fs::create_dir_all(&shared).and_then(|()| std::fs::create_dir_all(&cache));
+            let setup = std::fs::create_dir_all(&shared)
+                .and_then(|()| std::fs::create_dir_all(link.parent().expect("a cache's entry")));
             if let Err(error) = setup {
                 return Verdict::Fail(format!("{folder}: {error}"));
             }
