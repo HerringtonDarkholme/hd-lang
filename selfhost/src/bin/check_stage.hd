@@ -10,7 +10,6 @@
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
 use pkg.check.body.check_module
-use pkg.check.default.DEFAULT
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.unit.build_unit
@@ -41,9 +40,6 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
         m := &unit.mods[k]
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
             let .Ok(body) = c.body else:
-                continue
-            # gap: the Rust checker takes no default value's body yet.
-            if c.kind == DEFAULT:
                 continue
             # gap: the driver takes the least row of a body in the frame to
             # be empty, so the Rust checker takes one that uses keys.

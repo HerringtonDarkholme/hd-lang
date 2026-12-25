@@ -1903,11 +1903,13 @@ pub fn check_default(
     expr: NodeRef<'_>,
     diags: &mut DiagBuf,
 ) -> StageResult<Body> {
+    let def = default_body_def(&cx.names, owner, cx.names.text(input.slot.0));
+    // A stage gives a default by its expression's node.
+    if let Some((body, ..)) = crate::ported::body(cx, def, expr.index())? {
+        return Ok(body);
+    }
     match default_steps(cx, owner, input, expr, diags) {
-        Err(e) if is_out_of_fuel(&e) => {
-            let def = default_body_def(&cx.names, owner, cx.names.text(input.slot.0));
-            too_complex(cx, (def, BodyKind::Default), expr, diags)
-        }
+        Err(e) if is_out_of_fuel(&e) => too_complex(cx, (def, BodyKind::Default), expr, diags),
         r => r,
     }
 }
