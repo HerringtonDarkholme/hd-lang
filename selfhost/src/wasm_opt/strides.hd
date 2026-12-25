@@ -112,9 +112,9 @@ pub fn run(f: &mut Func) -> bool:
     let mut uses: List[Use] = [for _ in 0..f.params.len() + f.locals.len() => Use {}]
     let mut plans: List[(usize, usize, Pair)] = []
     s := structure(f)
-    for at in s.innermost(&f.body):
-        match pair(f, at, s.end[at], &mut uses):
-            .Some(p) => plans.push((at, s.end[at], p))
+    for at in s.innermost():
+        match pair(f, at, s.end(at), &mut uses):
+            .Some(p) => plans.push((at, s.end(at), p))
             .None => pass
     if plans.is_empty():
         return false

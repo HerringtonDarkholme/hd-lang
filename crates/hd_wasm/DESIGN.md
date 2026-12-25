@@ -3116,6 +3116,13 @@ REPL input also get each function's map and the session's new tables.
   reads, such as the names of inlined calls. Threads on one heap would share
   the functions, but hd 0.0.14 lets no thread's closure reach a top-level
   `let`, which every constant of the optimizer is.
+- **A step leaves nothing for the next to find.** A run of the local rules
+  walks a body about twenty times, so a later pass that changes a body costs
+  another twenty. The first step therefore folds the literals and drops the
+  blocks that no branch names before the local rules run, and again between
+  their two sweeps, where the first sweep has brought more literals to their
+  reads. A pass reports a change only when the body differs: a literal that it
+  showed to a fold and put back is none.
 - **Addresses** are an address-class value of the target throughout, and
   `memory64` is a field of the request, so nothing here holds an address in
   32 bits.

@@ -171,10 +171,10 @@ fn frame(f: &Func, env: &Env) -> Frame?:
     .Some(Frame { base, size, wide, top, enter, restores, uses: uses? })
 
 fn parent(s: &Structure, arm: u32) -> u32:
-    s.arm[s.opener[arm]]
+    s.arm(usize(s.opener(usize(arm))))
 
 fn arm_depth(s: &Structure, arm: u32) -> u32:
-    if arm == FUNC: 0 else: s.depth[s.opener[arm]] + 1
+    if arm == FUNC: 0 else: s.depth(usize(s.opener(usize(arm)))) + 1
 
 # The innermost arm holding both arms.
 fn common(s: &Structure, one: u32, other: u32) -> u32:
@@ -190,30 +190,30 @@ fn common(s: &Structure, one: u32, other: u32) -> u32:
 # The instruction of arm `arm` that holds position `from`.
 fn item(s: &Structure, from: usize, arm: u32) -> usize:
     let at = from
-    while s.arm[at] != arm:
-        at = usize(s.opener[s.arm[at]])
+    while s.arm(at) != arm:
+        at = usize(s.opener(usize(s.arm(at))))
     at
 
 # The position after the item that starts at `at`.
 fn after(s: &Structure, b: &List[Ins], at: usize) -> usize:
-    if opens(code(&b[at])): s.end[at] + 1 else: at + 1
+    if opens(code(&b[at])): s.end(at) + 1 else: at + 1
 
 # The region `s..e`: whole instructions of one arm, outside every loop,
 # holding every use of the base, with an empty operand stack at both ends.
 fn region(b: &List[Ins], env: &Env, frame: &Frame, s: &Structure) -> (usize, usize)?:
     let (first, last) = frame.uses
-    let arm = common(s, s.arm[first], s.arm[last])
+    let arm = common(s, s.arm(first), s.arm(last))
     let from = item(s, first, arm)
     let to = after(s, b, item(s, last, arm))
     # Out of the outermost loop around the arm.
     let up = arm
     while up != FUNC:
-        o := usize(s.opener[up])
+        o := usize(s.opener(usize(up)))
         if code(&b[o]) == op.LOOP:
-            arm = s.arm[o]
+            arm = s.arm(o)
             from = o
-            to = s.end[o] + 1
-        up = s.arm[o]
+            to = s.end(o) + 1
+        up = s.arm(o)
     while true:
         lo := if arm == FUNC: 0 else: usize(arm) + 1
         hi := if arm == FUNC: b.len() else: s.close(usize(arm))
@@ -239,10 +239,10 @@ fn region(b: &List[Ins], env: &Env, frame: &Frame, s: &Structure) -> (usize, usi
             at = after(s, b, at)
         if arm == FUNC:
             break
-        o := usize(s.opener[arm])
+        o := usize(s.opener(usize(arm)))
         from = o
-        to = s.end[o] + 1
-        arm = s.arm[o]
+        to = s.end(o) + 1
+        arm = s.arm(o)
     .None
 
 # What the item that `i` starts takes and gives, on a stack of `height`.
@@ -259,25 +259,25 @@ fn effect(i: &Ins, env: &Env, height: usize) -> (usize, usize)?:
 
 # Whether a branch to `name` lands at `to` or later.
 fn past(b: &List[Ins], s: &Structure, name: u32, to: usize) -> bool:
-    name == FUNC || (code(&b[name]) != op.LOOP && s.end[name] >= to)
+    name == FUNC || (code(&b[name]) != op.LOOP && s.end(usize(name)) >= to)
 
 # Whether some path from the entry skips `from..to`: it stands in an arm of
 # an `if`, or a branch before it leaves to past its end.
 fn skipped(b: &List[Ins], frame: &Frame, s: &Structure, from: usize, to: usize) -> bool:
-    let up = s.arm[from]
+    let up = s.arm(from)
     while up != FUNC:
-        o := usize(s.opener[up])
+        o := usize(s.opener(usize(up)))
         if code(&b[o]) == op.IF:
             return true
-        up = s.arm[o]
+        up = s.arm(o)
     for at in frame.enter + ENTER..from:
         c := code(&b[at])
         if c == op.RETURN:
             return true
-        if (c == op.BR || c == op.BR_IF) && past(b, s, s.of[at], to):
+        if (c == op.BR || c == op.BR_IF) && past(b, s, s.of(at), to):
             return true
         if c == op.BR_TABLE:
-            let (list, default) = &s.tables[s.of[at]]
+            let (list, default) = &s.tables[s.of(at)]
             if past(b, s, default, to):
                 return true
             for name in list:
@@ -378,10 +378,10 @@ fn flows(f: &Func, env: &Env, frame: &Frame, s: &Structure, from: usize, to: usi
         open: [Open { height: 0, value: .None, loops: false }],
     }
     let mut around: List[usize] = []
-    let up = s.arm[from]
+    let up = s.arm(from)
     while up != FUNC:
-        around.push(usize(s.opener[up]))
-        up = s.arm[s.opener[up]]
+        around.push(usize(s.opener(usize(up))))
+        up = s.arm(usize(s.opener(usize(up))))
     let mut exits: List[usize] = []
     let dead = false
     for at in from..to:

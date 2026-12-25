@@ -172,7 +172,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     s := structure(f)
     let mut slots: List[Slot?] = List::filled(reads.len(), .None)
     for (at, a) in &found:
-        arm := s.arm[at]
+        arm := s.arm(at)
         end := if arm == FUNC: n else: s.close(usize(arm))
         slots[a] = .Some(Slot { offset: word(&f.body[at - 2]), at, end })
     # Every read must lie in its write's dominated range.

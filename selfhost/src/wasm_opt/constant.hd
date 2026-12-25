@@ -83,6 +83,8 @@ struct Written:
     out: List[Ins]
     origins: Remap
     exposed: List[(usize, u32)] = []
+    # The literals that repeat what a tee wrote, by position.
+    repeated: List[usize] = []
 
 impl Written:
     # Takes the last instruction back, and gives its origin.
@@ -91,6 +93,8 @@ impl Written:
         match self.exposed.last():
             .Some((at, _)) if at == self.out.len() => _ := self.exposed.pop()
             _ => pass
+        if self.repeated.last() == .Some(self.out.len()):
+            _ := self.repeated.pop()
         self.origins.pop()
 
     # Replaces the last `n` instructions and source row `at` with `made`.
@@ -159,10 +163,10 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
             frames.push(
                 Frame {
                     start: at,
-                    end: s.end[at],
+                    end: s.end(at),
                     is_loop: c == op.LOOP,
                     plain: c == op.BLOCK,
-                    targeted: s.targeted[at],
+                    targeted: s.targeted(at),
                     other: s.otherwise(at),
                 },
             )
@@ -191,7 +195,8 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
     let mut arm: List[u32] = List::filled(frames.len(), 0)
     let mut w = Written { out: List::with_capacity(n), origins: remap(f) }
     let changed = false
-    let expanded = false
+    # The reads and the writes that show a literal so far.
+    let moved: usize = 0
     # After an unconditional branch, what follows up to its frame's `else` or
     # `end` never runs, as LLVM's `SimplifyCFG` drops a block no edge
     # reaches: a selected arm that ends in a branch leaves the rest of the
@@ -201,7 +206,7 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
     while at < n:
         let i = f.body[at]
         c := code(&i)
-        id := ids[at]
+        id := s.control(at).map_or(0, fn(r): ids[r])
         if dead:
             if opens(c):
                 at = frames[id].end + 1
@@ -246,7 +251,7 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                 ) =>
                     w.exposed.push((w.out.len(), l))
                     w.out.push(fact.value)
-                    changed = true
+                    moved += 1
                 _ => w.out.push(i)
         else if writes_local(c):
             l := arg(&i)
@@ -268,16 +273,20 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                     match w.exposed.last():
                         .Some((k, of)) if k == w.out.len() - 1 => local = .Some(of)
                         _ => pass
+                    again := w.repeated.last() == .Some(w.out.len() - 1)
                     source := w.pop().or(w.origins.first(at, at + 1))
                     match local:
                         .Some(of) => w.exposed.push((w.out.len(), of))
                         .None => pass
+                    if again:
+                        w.repeated.push(w.out.len())
                     w.out.push(value)
                     w.out.push(set(l))
+                    w.repeated.push(w.out.len())
                     w.out.push(value)
                     w.origins.repeat(source, 3)
                     at += 1
-                    expanded = true
+                    moved += 1
                     continue
                 _ => w.out.push(i)
         else if c == op.IF:
@@ -320,8 +329,8 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
         at += 1
     f.body = w.out
     w.origins.finish(f)
-    if changed || expanded:
-        compact_tees(f, &w.exposed)
+    if changed || moved != 0:
+        changed = compact_tees(f, &w.exposed, &w.repeated, moved) || changed
     changed
 
 # Whether a test of the value `last` pushes always holds, or never does.
@@ -422,7 +431,17 @@ fn holds(
 ## Restores exposed tee results and surviving local-to-local copies: a copy's
 ## source keeps its local, while arithmetic users still receive the literal,
 ## so a dead constant local disappears.
-fn compact_tees(f: &mut Func, exposed: &List[(usize, u32)]) -> void:
+##
+## Gives whether it left one of the `moved` that [`run`] exposed, or joined two
+## literals of its own: else the body is as it was.
+fn compact_tees(
+    f: &mut Func,
+    exposed: &List[(usize, u32)],
+    repeated: &List[usize],
+    moved: usize,
+) -> bool:
+    let left = moved
+    let joined = false
     let mut origins = remap(f)
     b := &mut f.body
     # The body is written over itself: it only gets shorter.
@@ -430,6 +449,7 @@ fn compact_tees(f: &mut Func, exposed: &List[(usize, u32)]) -> void:
     let top: Ins? = .None
     let stored: Ins? = .None
     let x: usize = 0
+    let y: usize = 0
     for at in 0..b.len():
         i := b[at]
         c := code(&i)
@@ -437,10 +457,18 @@ fn compact_tees(f: &mut Func, exposed: &List[(usize, u32)]) -> void:
         if x < exposed.len() && exposed[x]._0 == at:
             if writes_local(code_at(b, at + 1)):
                 made = get(exposed[x]._1)
+                left -= 1
             x += 1
+        repeats := y < repeated.len() && repeated[y] == at
+        if repeats:
+            y += 1
         if literal(&i):
             if stored == .Some(i) && code(&b[n - 1]) == op.LOCAL_SET:
                 b[n - 1] = tee(arg(&b[n - 1]))
+                if repeats:
+                    left -= 1
+                else:
+                    joined = true
                 top = .Some(i)
                 stored = .None
                 continue
@@ -459,6 +487,7 @@ fn compact_tees(f: &mut Func, exposed: &List[(usize, u32)]) -> void:
         origins.copy(at, at + 1)
     b.truncate(n)
     origins.finish(f)
+    joined || left != 0
 
 let NUMBER_ZERO: DataAddr = DataAddr { data: NONE, offset: 0 }
 
@@ -723,6 +752,18 @@ tests:
             ran(1, 1, "i32 3; set 1; Loop; get 1; call 0; get 0; set 1; get 0; BrIf 0; End"),
             "i32 3; set 1; Loop; get 1; call 0; get 0; set 1; get 0; BrIf 0; End",
         )
+
+    # A caller runs the other rules again on a changed body only.
+    it("a tee and a copy of a literal are no change"):
+        for body in ["i32 3; tee 0; call 0", "i32 3; set 0; get 0; set 1; get 1; call 0"]:
+            let mut f = case(0, 2, body)
+            _ := run(&mut f, &[], false)
+            settled := text(&f)
+            assert(!run(&mut f, &[], false))
+            assert_equal(text(&f), settled)
+        let mut f = case(0, 1, "i32 3; tee 0; call 0; get 0; call 0")
+        assert(run(&mut f, &[], false))
+        assert_equal(text(&f), "i32 3; tee 0; call 0; i32 3; call 0")
 
     it("a division by a literal zero still traps"):
         assert_equal(ran(0, 1, "i32 3; i32 0; I32DivU; call 0"), "i32 3; i32 0; I32DivU; call 0")

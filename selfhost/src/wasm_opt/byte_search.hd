@@ -229,7 +229,7 @@ pub fn run(f: &mut Func) -> bool:
         return false
     let (reads, _) = counts(f)
     let mut plans: List[Plan] = []
-    for at in s.innermost(&f.body):
+    for at in s.innermost():
         if is_void(&f.body[at]):
             match plan(f, &s, at, &reads):
                 .Some(p) => plans.push(p)
@@ -246,7 +246,7 @@ pub fn run(f: &mut Func) -> bool:
 
 fn plan(f: &Func, s: &Structure, start: usize, reads: &List[u32]) -> Plan?:
     b := &f.body
-    end := s.end[start]
+    end := s.end(start)
     if end < start + 2 || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
         return .None
     back := end - 1
@@ -256,7 +256,7 @@ fn plan(f: &Func, s: &Structure, start: usize, reads: &List[u32]) -> Plan?:
     while at < back:
         c := code(&b[at])
         if c == op.IF:
-            at = s.end[at]
+            at = s.end(at)
         else if writes_local(c):
             w.written[arg(&b[at])] = NOWHERE
         at += 1
@@ -357,7 +357,7 @@ impl Walk:
             # A block on the path: its `br`s jump forward to an `end`, and
             # what follows one up to its target is off the path.
             else if c == op.BLOCK && is_void(i):
-                blocks.push(s.end[at])
+                blocks.push(s.end(at))
             else if c == op.END && blocks.last() == .Some(at):
                 _ := blocks.pop()
             else if c == op.BR && usize(arg(i)) < blocks.len():
@@ -372,9 +372,9 @@ impl Walk:
                 self.exit(v, if stack.is_empty(): .Label(label) else: .Mixed, at)?
             else if c == op.IF && is_void(i) && s.otherwise(at).is_none():
                 v := stack.pop()?
-                self.arm(f, at + 1, s.end[at], u32(blocks.len()))?
+                self.arm(f, at + 1, s.end(at), u32(blocks.len()))?
                 self.exit(v, .Mixed, at)?
-                at = s.end[at]
+                at = s.end(at)
             else:
                 return .None
             at += 1
