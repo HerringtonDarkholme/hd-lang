@@ -18,7 +18,7 @@ use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 6
+pub let VERSION: u32 = 7
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -200,8 +200,9 @@ pub struct Inst:
     pub ret: u32
     pub args: List[u32]
     pub row: List[u32]
-    ## As [`Callee.by_address`].
+    ## As [`Callee.by_address`] and [`Callee.transfers`].
     pub by_address: List[bool]
+    pub transfers: List[bool]
     pub calls: Map[u32, Target]
     pub paths: Walks
     ## The pointer loans elision keeps: the instruction that takes one, and
@@ -273,6 +274,7 @@ impl Inst:
             args: [],
             row: [],
             by_address: [],
+            transfers: [],
             calls: {},
             paths: {},
             kept: [],
@@ -476,6 +478,7 @@ impl Asked:
         args := self.tys()?
         row := self.tys()?
         by_address := self.flags()
+        transfers := self.flags()
         let mut calls: Map[u32, Target] = {}
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
@@ -517,6 +520,7 @@ impl Asked:
                 args,
                 row,
                 by_address,
+                transfers,
                 calls,
                 paths,
                 kept,

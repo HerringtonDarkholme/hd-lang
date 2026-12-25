@@ -54,7 +54,7 @@ use crate::module::{Address, InitValue, Module};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -153,6 +153,9 @@ struct Inst {
     args: Vec<Ty>,
     row: Vec<Ty>,
     by_address: ByAddress,
+    /// For a suspending function, whether its cold frame takes each
+    /// declared parameter with its count, as [`Callee::transfers`].
+    transfers: Vec<bool>,
     /// Its calls by instruction, in order.
     calls: Vec<(u32, Target)>,
     /// What each of them that no instance answers reaches: a vtable slot,
@@ -631,6 +634,10 @@ impl<'a> Link<'a> {
             args: input.pool.list_items(args).to_vec(),
             row: hd_mono::declared_row_keys(input.pool, input.env, item, args),
             by_address: ByAddress::of(m, Some(id)),
+            transfers: match sub {
+                Some(0) => cold_transfers(input, item, args),
+                _ => Vec::new(),
+            },
             calls: Vec::new(),
             dyns: Vec::new(),
             paths: Vec::new(),
@@ -706,6 +713,7 @@ impl<'a> Link<'a> {
             args: of.args.clone(),
             row: of.row.clone(),
             by_address: ByAddress::default(),
+            transfers: Vec::new(),
             calls: vec![(call.at, target.clone())],
             dyns: Vec::new(),
             paths: Vec::new(),
@@ -1047,6 +1055,7 @@ impl<'a> Link<'a> {
         i.args.put(o);
         i.row.put(o);
         i.by_address.0.put(o);
+        i.transfers.put(o);
         o.w.len_of(&i.calls);
         let mut dyns = i.dyns.iter();
         for (at, target) in &i.calls {
