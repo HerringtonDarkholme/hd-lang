@@ -16,6 +16,7 @@ use pkg.emit.layout.{COUNTED, Disc, Enc, Flat, Leaf}
 use pkg.emit.op
 use pkg.emit.own
 use pkg.emit.place
+use pkg.emit.susp
 use pkg.emit.own.{consume, count_locals, take}
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
@@ -112,7 +113,7 @@ fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, List[u32])?, string]:
 ## locals (`Em::names_part`): a borrow outlives no part of its value, and
 ## one that counts nothing is never released.
 fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
-    if em.ended.contains_key(&i):
+    if em.susp.on || em.ended.contains_key(&i):
         return false
     em.b.b[usize(i)] == READ_BORROW || !em.needs_drop(em.ty_of(whole))
 
@@ -215,10 +216,12 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
 pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
-    # A moved value's locals are read again by no one.
+    # A moved value's locals are read again by a cancel alone.
     match p.root:
-        .Value(_) =>
+        .Value(v) =>
             if p.proj.is_empty():
+                if em.needs_drop(em.ty_of(v)):
+                    susp.settle_value(em, v)
                 return .Ok(())
         .Local(l) =>
             if p.proj.is_empty() && em.is_cell(l):
@@ -306,7 +309,7 @@ pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, strin
 ## written, so a nest of literals copies each value once.
 pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     borrowed := borrowed_alias(&*(em.b), i).is_some()
-    fresh := !borrowed && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
+    fresh := !borrowed && !em.susp.on && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
     m := em.link.cx.members(em.ty_of(i))
     let mut kept: List[bool] = []
     let any = false

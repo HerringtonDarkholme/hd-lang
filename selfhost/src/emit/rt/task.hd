@@ -210,7 +210,7 @@ pub fn host_poll(p: &Program, blocking: bool, leaf: &HostLeaf) -> Unit:
     mark(&mut f.Code, 0, DONE, true)
     f.i32(1)
     push_result(&mut f, leaf.res, length)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 fn buffer_byte(f: &mut Asm, at: u64) -> void:
@@ -396,7 +396,7 @@ pub fn host_cancel(p: &Program) -> Unit:
     f.end()
     f.assign(.Rewake, 1)
     f.end()
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## What `hd.poll` answers for a root that waits, and for one that ended
@@ -591,7 +591,7 @@ pub fn cleanup_poll(p: &Program) -> Unit:
     f.set(task)
     has(&mut f.Code, task, ABANDONED)
     f.with_i32(op.I32_NE, 0)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## `rt:cleanup_cancel(frame)`: continues the cleanup too, and unwinds while
@@ -602,7 +602,7 @@ pub fn cleanup_cancel(p: &Program) -> Unit:
     leave_ended(&mut f, false)
     wait := continue_cleanup(&mut f)
     mark_cancelled(&mut f, wait)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## `rt:pending_cold() -> frame`: a task that never completes, for std's
@@ -625,7 +625,7 @@ pub fn pending_poll(p: &Program, results: &List[u8]) -> Unit:
     f.i32(0)
     for v in results:
         f.push_zero(*v)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 pub fn pending_cancel(p: &Program) -> Unit:
@@ -634,7 +634,7 @@ pub fn pending_cancel(p: &Program) -> Unit:
     f.get(0)
     f.run(.CancelCheck)
     f.op(op.DROP)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## `rt:wait_cold(cell) -> frame`: a wait for the cell's next signal after
@@ -669,7 +669,7 @@ pub fn wait_poll(p: &Program) -> Unit:
     f.get(cell)
     link_current(&mut f)
     f.i32(0)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## `rt:idle_hook(hook)`: installs std's idle hook, a top-level function's

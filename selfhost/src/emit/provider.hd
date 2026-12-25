@@ -46,6 +46,10 @@ impl Providers:
     pub fn enter(&mut self, key: u32, at: (u32, u32)) -> void:
         self.known.push((key, at))
 
+    ## The locals of the providers' data, in order.
+    pub fn data(&self) -> List[u32]:
+        [for (_, at) in &self.known => at._0]
+
     ## Ends the scopes of the last `n` providers.
     pub fn leave(&mut self, n: usize) -> void:
         self.known.truncate(self.known.len() - n)

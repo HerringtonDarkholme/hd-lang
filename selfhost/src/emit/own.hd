@@ -23,6 +23,7 @@ use pkg.emit.op.with
 use pkg.emit.place.flat_of
 use pkg.emit.provider
 use pkg.emit.request.Entry
+use pkg.emit.susp
 use pkg.emit.sym.{Counted, Reason}
 use pkg.emit.unit.Ins
 use pkg.emit.value.{PlacePart, borrowed_alias, overlapped, place_part}
@@ -40,9 +41,18 @@ let EXIT_DROP: u32 = 9
 let AT_VALUE: u32 = 0
 let AT_OPERATION: u32 = 1
 pub let AT_ENTRY: u32 = 2
+pub let AT_EXIT: u32 = 3
+pub let AT_COLD: u32 = 4
+pub let AT_MATERIALIZE: u32 = 7
+pub let AT_FRAME_DROP: u32 = 8
 let PART_RESULT: u32 = 0
-let PART_ARGUMENTS: u32 = 8
+pub let PART_LOCAL: u32 = 1
+pub let PART_ROW: u32 = 2
 pub let PART_OPERAND: u32 = 3
+pub let PART_CHILD: u32 = 4
+pub let PART_REFERENT: u32 = 6
+pub let PART_CAPTURES: u32 = 7
+let PART_ARGUMENTS: u32 = 8
 
 # Counts of values in locals.
 
@@ -62,7 +72,7 @@ pub fn count_value(em: &mut Em, lies: &Lies, t: u32, retain: bool) -> Result[voi
         _ => count_portion(em, lies, t, ALL, retain)?
     .Ok(())
 
-fn count_portion(
+pub fn count_portion(
     em: &mut Em,
     lies: &Lies,
     t: u32,
@@ -101,6 +111,7 @@ pub fn take(em: &mut Em, r: u32, user: u32) -> bool:
     if !em.needs_drop(em.ty_of(r)):
         return false
     em.moved[r] = true
+    susp.note_moved(em, r, user)
     true
 
 ## Operand `r` of `user`, which consumes it: moved in at its only use, else
@@ -196,17 +207,51 @@ pub fn is_boundary(b: &Body, i: usize) -> bool:
     b.at(usize(b.b[i]) + 1) != .Some(AT_VALUE)
 
 ## Whether the function's boundary states a count more on `part` at `where`
-## (`Em::stated_count`). Cost: its instructions.
+## (`Em::stated_count`).
 pub fn states(em: &Em, where: u32, part: u32) -> bool:
+    em.stated.contains_key(&(tag.RETAIN, where, part, 0))
+
+## Whether it states `t` of part `part` numbered `index` at `where`.
+pub fn states_part(em: &Em, t: u8, where: u32, part: u32, index: u32) -> bool:
+    em.stated.contains_key(&(t, where, part, index))
+
+## Why it states that count.
+pub fn stated_reason(em: &Em, t: u8, where: u32, part: u32, index: u32) -> Reason?:
+    word := em.stated.get(&(t, where, part, index)).copied()?
+    .Some(
+        match word:
+            0 => .Stored
+            1 => .SecondOwner
+            2 => .LastUse
+            3 => .Overwritten
+            4 => .Cancelled
+            6 => .PointerLoan
+            8 => .ByDesign
+            9 => .LastUse
+            _ => .Conservative("drop")
+    )
+
+## The counts that the function's boundary states, the first of each kind,
+## by its tag, where, part and index, with its reason's word. Cost: one pass
+## over the function's instructions.
+pub fn boundary_counts(em: &Em) -> Map[(u8, u32, u32, u32), u32]:
     b := em.b
     root := b.sub_root[usize(em.sub)]
+    let mut out: Map[(u8, u32, u32, u32), u32] = {}
     for i in &em.facts.rows[usize(em.sub)]:
         k := usize(*i)
-        if b.tags[k] == tag.RETAIN && b.a[k] == root:
-            at := usize(b.b[k])
-            if b.extra[at + 1] == where && b.extra[at + 2] == part:
-                return true
-    false
+        t := b.tags[k]
+        if t != tag.RETAIN && t != tag.RELEASE || b.a[k] != root:
+            continue
+        at := usize(b.b[k])
+        key := (t, b.extra[at + 1], b.extra[at + 2], b.extra[at + 3])
+        if !out.contains_key(&key):
+            out[key] = b.extra[at + 4]
+    out
+
+## Whether a function value takes its input of type `t` with its count.
+pub fn input_transfers(em: &Em, t: u32) -> bool:
+    em.link.cx.flag(t, INPUT_TRANSFER)
 
 ## How a `t` value counts, whole.
 pub fn counted(em: &mut Em, t: u32) -> Result[Counted, string]:
@@ -324,7 +369,7 @@ fn end_arguments(em: &mut Em, callee: u32, args: &List[u32]) -> Result[void, str
 
 ## The portion of a function value's input of type `t` that its caller
 ## keeps counting (`shims::input_portions`).
-fn lent_portion(em: &Em, t: u32) -> u8?:
+pub fn lent_portion(em: &Em, t: u32) -> u8?:
     if !em.link.cx.flag(t, INPUT_TRANSFER):
         .Some(ALL)
     else if em.link.cx.flag(t, INPUT_THIN):
@@ -416,9 +461,15 @@ fn nodes_of(em: &Em) -> (usize, usize):
 ## chain (`Em::ret_value`).
 pub fn leave(em: &mut Em, i: u32, r: u32, borrowed: bool) -> Result[void, string]:
     if r != NONE && !em.ret.is_empty():
-        if !borrowed:
-            _ := take(em, r, i)
+        moved := !borrowed && take(em, r, i)
         give(em, r)?
+        if moved:
+            susp.settle_value(em, r)
+    exit_branch(em, i)
+
+## Branches from way out `i` to the first node of its exit chain, or to the
+## one exit (`Em::exit_branch`).
+pub fn exit_branch(em: &mut Em, i: u32) -> Result[void, string]:
     b := em.b
     match b.exits.binary_search_by_key(&i, fn(x): x._0):
         .Ok(k) =>
@@ -488,6 +539,8 @@ pub fn close_exit(em: &mut Em) -> Result[void, string]:
             em.code.f.body.truncate(from)
             em.code.f.body.extend(kept)
     em.close()
+    if em.susp.on:
+        susp.release_all(em)?
     for l in &em.ret.clone():
         em.code.get(*l)
     .Ok(())
@@ -873,7 +926,7 @@ pub fn same_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         )
     )
     moved := take(em, a, i)
-    if moved && !em.vals.contains_key(&i):
+    if moved && !em.susp.on && !em.vals.contains_key(&i):
         match em.vals.remove(&a):
             .Some(ls) =>
                 em.vals[i] = ls

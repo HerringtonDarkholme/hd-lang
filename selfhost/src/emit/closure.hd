@@ -12,11 +12,12 @@ use pkg.emit.cell
 use pkg.emit.code.HEAP
 use pkg.emit.count.count_address
 use pkg.emit.emitter.Em
+use pkg.emit.frame.{give, take}
 use pkg.emit.layout.{INPUT_OWNED, Leaf, Mem, Part}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
-use pkg.emit.own.{count_locals, operation, retain_copy}
+use pkg.emit.own.{PART_CAPTURES, count_locals, operation, retain_copy}
 use pkg.emit.place.{Src, store_src}
 use pkg.emit.provider
 use pkg.emit.sym.{Counted, Helper, RowAdapter, RowEntry, Sym}
@@ -25,9 +26,6 @@ use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
 use pkg.tir.tag
 use pkg.hash.xxh3.Hash128
 use pkg.types.intern.NONE
-
-## The parts of a count statement (`ir::count::Part`).
-let PART_CAPTURES: u32 = 7
 
 ## A `CaptureMode` that moves the local in, and the first that shares it.
 let MOVES: u8 = 1
@@ -320,6 +318,8 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
 ## (`Em::frame_area`), which no count reaches: the local of its payload's
 ## address.
 fn frame_area(em: &mut Em, size: u32) -> Result[u32, string]:
+    if em.susp.on || em.susp.slots != 0:
+        return .Err("a frame object in a body that runs over a task's frame")
     end := em.frame.map(fn(f): f._1).unwrap_or(0)
     off := eights(end)
     base := widen_frame(em, eights(off + HEADER + size))
@@ -343,15 +343,35 @@ fn widen_frame(em: &mut Em, size: u32) -> u32:
     em.frame = .Some((base, if was > size: was else: size))
     base
 
+## The captures of closure `ci`, each with where its values lie in the
+## environment.
+pub fn captured_leaves(em: &mut Em, ci: u32) -> Result[List[(u32, List[Leaf])], string]:
+    caps := captures(em, ci)
+    let mut out: List[(u32, List[Leaf])] = []
+    if caps.is_empty():
+        return .Ok(out)
+    let (m, parts) = own_environment(em, ci, &caps)?
+    for k in 0..caps.len():
+        p := &parts[k]
+        out.push((caps[k].local, m.leaves.slice(p.first, p.first + p.count)))
+    .Ok(out)
+
+## Whether the function takes its captures out of their environment, as a
+## body that runs once does.
+pub fn runs_once(em: &Em) -> bool:
+    em.b.sub_flags[usize(em.sub)] & S_ONCE != 0
+
 ## The prologue of closure `ci`'s code (`Em::load_captures`): each capture
-## from the environment, which parameter 0 holds, into its local.
-pub fn load_captures(em: &mut Em, ci: u32) -> Result[void, string]:
+## from the environment, which parameter `env` holds, into its local. A
+## suspending body's frame holds a count of each, past its environment.
+pub fn load_captures(em: &mut Em, ci: u32, env: u32) -> Result[void, string]:
     match em.facts.self_local.get(&ci).copied():
         .Some(l) =>
             ls := em.local(l)?
-            em.code.get(0)
+            em.code.get(env)
             em.code.set(ls[0])
-            em.borrowed[l] = true
+            if env == 0:
+                em.borrowed[l] = true
         .None => pass
     caps := captures(em, ci)
     if caps.is_empty():
@@ -361,7 +381,7 @@ pub fn load_captures(em: &mut Em, ci: u32) -> Result[void, string]:
         l := caps[k].local
         shared := caps[k].shared
         boxed := !shared && em.is_cell(l)
-        if !shared && !boxed:
+        if !shared && !boxed && env == 0:
             # The environment outlives the call: a reference to the copy
             # points there.
             em.captured[l] = parts[k].offset
@@ -371,22 +391,22 @@ pub fn load_captures(em: &mut Em, ci: u32) -> Result[void, string]:
             em.local(l)?
         let leaves: List[Leaf] = m.leaves.slice(parts[k].first, parts[k].first + parts[k].count)
         for n in 0..ls.len():
-            em.code.get(0)
+            em.code.get(env)
             em.code.load(&leaves[n], 0)
             em.code.set(ls[n])
         if boxed:
             cell.param_cell(em, l, ls)?
-        if shared:
+        if shared && env == 0:
             em.borrowed[l] = true
-    if em.b.sub_flags[usize(em.sub)] & S_ONCE != 0:
-        give_up(em)
+    if env == 0 && runs_once(em):
+        give_up(em, env)
     .Ok(())
 
 ## Takes the release glue off the environment's descriptor once a body that
 ## runs once took its captures (`Em::give_up_captures`).
-fn give_up(em: &mut Em) -> void:
+pub fn give_up(em: &mut Em, env: u32) -> void:
     desc := em.code.local(em.code.ptr())
-    em.code.get(0)
+    em.code.get(env)
     em.code.addr(4)
     em.code.addr_op(op.I32_SUB, op.I64_SUB)
     em.code.op1(op.LOCAL_TEE, desc)
@@ -407,7 +427,25 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     let mut params = [em.code.ptr()]
     for p in &tys:
         params.extend(em.classes_of(*p)?)
+    let passed: (u32, u32)? = .None
     match image(em, t):
+        .Some(repr) if em.susp.on || em.susp.slots != 0 =>
+            # The task's frame may move under a slot of the local stack, so
+            # the image's area lasts for the call alone.
+            let (m, _) = image_environment(em, repr)?
+            size := eights(HEADER + m.size)
+            base := em.code.local(em.code.ptr())
+            take(&mut em.code, base, size)
+            em.code.get(base)
+            em.code.i64(0)
+            em.code.put(mem(op.I64_STORE, 0, 3, HEAP))
+            env := em.code.local(em.code.ptr())
+            em.code.get(base)
+            em.code.addr_add(HEADER)
+            em.code.set(env)
+            store_src(em, env, 0, &m.leaves, &.Ref(callee))?
+            em.code.get(env)
+            passed = .Some((base, size))
         .Some(repr) =>
             # The frame keeps one area for the images calls pass.
             let (m, _) = image_environment(em, repr)?
@@ -445,6 +483,9 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
             em.comp(callee, 0)?
             em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
             em.code.call_indirect(params, results)
+    match passed:
+        .Some((base, size)) => give(&mut em.code, base, size)
+        .None => pass
     em.results(i, if suspends: em.ty_of(i) else: result)?
     own.arguments_ended(em, i, &args)
     provider.release(em, made)

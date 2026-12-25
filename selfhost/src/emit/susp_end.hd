@@ -1,0 +1,800 @@
+## The functions of a suspending instance beside its body: a port of
+## `susp::finish` of `crates/hd_wasm/src/emit/susp.rs`. Its own symbol is
+## the cold constructor, which makes a frame that holds the arguments and
+## runs nothing. The frame's table slots name its poll and its cancel, which
+## call the body over it, and its descriptor names the glue that releases
+## it. An instance that always completes at once has no state machine: its
+## body is a plain function, and its poll calls that with the arguments the
+## frame holds.
+##
+## Cost: one liveness query and one rewrite of the body (`resident.hd`),
+## plus the code of the parameters, a constant number of times each.
+use std.mem.replace
+use pkg.emit.cell
+use pkg.emit.closure
+use pkg.emit.code.{HEAP, I32}
+use pkg.emit.count.{Lies, count_address}
+use pkg.emit.emitter.Em
+use pkg.emit.frame.reserve
+use pkg.emit.op
+use pkg.emit.op.{Op, mem, plain, with}
+use pkg.emit.own
+use pkg.emit.own.{count_locals, count_portion, lent_portion}
+use pkg.emit.payload.specialize
+use pkg.emit.request.{CHECKED, READY}
+use pkg.emit.resident.{Saved, initial, live_after, load_op, resident, save_area, store_op}
+use pkg.emit.rt.frame.{
+    ACTIVE,
+    DONE,
+    EXITED,
+    F_CHILD,
+    F_FLAGS,
+    F_SAVED,
+    F_STATE,
+    UNWINDING,
+    guard,
+    has,
+    mark,
+}
+use pkg.emit.susp
+use pkg.emit.susp.{FRAME, FrameRefs, LOAD_ALL, release_ref, release_referent}
+use pkg.emit.decide.holds
+use pkg.emit.sym.{Helper, Reason, Sym}
+use pkg.emit.unit.{Edit, FrameSpill, Func, Ins}
+use pkg.tir.body.{BARE_LOCAL, PlaceRoot}
+use pkg.tir.exits.cancel_block
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.constant
+use pkg.wasm_opt.forward
+
+## What the instance's function was made of.
+pub struct Made:
+    ## The parameters that are locals of the source.
+    pub plocals: List[u32]
+    pub ret: u32
+    ## The `Closure` whose code it is.
+    pub closure: u32?
+    ## Whether each declared parameter arrives with its count.
+    pub transfers: List[bool]
+    pub ready: bool
+    ## A runtime scenario's: its body never runs, and its poll marks the
+    ## frame active when this says so.
+    pub held: bool?
+
+## Everything the frame's functions share: the instance's name, the body's
+## classes, each saved local's slot, and the flags and owners that a drop
+## before the first poll reads.
+struct Frame:
+    name: string
+    params: List[u8]
+    results: List[u8]
+    slots: List[(u32, u8)?]
+    flags: List[u32]
+    owned: List[u32]
+
+impl Frame:
+    ## The slot of local `l`, its offset and class.
+    fn at(&self, l: u32) -> (u32, u8)?:
+        self.slots.get(usize(l)).unwrap_or(.None)
+
+## Ends suspending function `em.code.f` and defines the frame's functions
+## beside it, leaving the cold constructor as the unit's own.
+pub fn finish(em: &mut Em, made: &Made) -> Result[void, string]:
+    points := !em.susp.states.is_empty()
+    start := if em.susp.slots == 0: F_SAVED else: em.susp.slots
+    let mut classes = em.code.f.params.clone()
+    classes.extend(em.code.f.locals.clone())
+    let (flags, owned) = cold_reads(em)
+    kept := saved(em, made, classes.len(), &flags)?
+    let (area, size) = save_area(&classes, &kept, start)
+    em.code.unit.edits.push(.Frame(em.key, size))
+    let mut slots: List[(u32, u8)?] = List::filled(classes.len(), .None)
+    for (l, at, v) in &area:
+        slots[usize(l)] = .Some((at, v))
+    let mut body = taken(em)
+    let mut results = body.results.clone()
+    _ := results.pop()
+    f := Frame {
+        name: body.name.clone(),
+        params: body.params.clone(),
+        results,
+        slots,
+        flags,
+        owned,
+    }
+    drop := release_glue(em, made, &f)?
+    cold := constructor(em, made, &f, false)?
+    let lent: Func? = .None
+    if !em.susp.refs.is_empty():
+        lent = .Some(constructor(em, made, &f, true)?)
+    spill_edit(em, &f, start, size, body.names_counts, points)?
+    # The body itself.
+    em.code.f = body
+    match em.frame:
+        .Some((base, below)) if base != NONE && points =>
+            over_frame(em, &area, start, size, base, below)
+        _ if points => over_frame(em, &area, start, size, em.code.local(em.code.ptr()), 0)
+        held =>
+            initial(&mut em.code.f, &area)
+            if !made.ready:
+                guard(&mut em.code)
+            match held:
+                .Some((base, below)) if base != NONE => reserve(&mut em.code, base, below)
+                _ => pass
+    _ := specialize(&mut em.code)
+    if made.ready:
+        direct(&mut em.code.f)
+    body = taken(em)
+    let poll = if made.ready: ready_poll(em, made, &f)? else: poll_frame(em, &f)
+    cancel := cancel_frame(em, made, &f)?
+    match made.held:
+        .Some(active) =>
+            poll = held_poll(em, &f, active)
+            body = held_body(em, &f)
+        .None => pass
+    define(em, .Part(em.key, .Body), body)
+    define(em, .Part(em.key, .Poll), poll)
+    if !made.ready:
+        define(em, .Part(em.key, .Cancel), cancel)
+    define(em, .Part(em.key, .Drop), drop)
+    match lent:
+        .Some(l) => define(em, .Part(em.key, .Lent), l)
+        .None => pass
+    em.code.f = cold
+    .Ok(())
+
+fn define(em: &mut Em, s: Sym, f: Func) -> void:
+    id := em.code.symbol(s)
+    em.code.unit.defines.push((id, f))
+
+## Starts function `name`, which `Em.code` then writes.
+fn begin(em: &mut Em, name: string, params: List[u8], results: List[u8], reason: Reason?) -> void:
+    em.code.f = Func {
+        name,
+        params,
+        results,
+        memory64: em.link.cx.wasm64,
+        reason,
+        names_counts: em.link.on(CHECKED),
+    }
+
+## The function just written. An empty one of the same address width takes
+## its place, so `Code.ptr` stays right between two functions.
+fn taken(em: &mut Em) -> Func:
+    replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
+
+# What the frame saves.
+
+## Whether each of the function's `n` locals has a slot: those that a
+## resume may read, and what the other functions read of a frame that never
+## ran, its arguments, providers and captures.
+fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> Result[List[bool], string]:
+    let at: usize? = .None
+    for k in 0..em.code.f.body.len():
+        match &em.code.f.body[k]:
+            .Op(o) if o.code == LOAD_ALL =>
+                at = .Some(k)
+                break
+            _ => pass
+    let mut out: List[bool] = List::filled(n, false)
+    match at:
+        .Some(k) =>
+            let .Some(live) = live_after(&em.code.f, k) else:
+                return .Err("a suspending body of unmatched labels")
+            out = live
+        .None => pass
+    for l in 1..em.code.f.params.len():
+        out[l] = true
+    for l in &em.susp.provs:
+        out[usize(*l)] = true
+    let mut locals = flags.clone()
+    for l in &exit_owners(em):
+        if made.plocals.contains(l) || is_captured(em, *l):
+            locals.push(*l)
+    locals.extend(made.plocals.clone())
+    for l in &locals:
+        match em.locals.get(l):
+            .Some(ls) =>
+                for x in ls:
+                    out[usize(*x)] = true
+            .None => pass
+    for r in &em.susp.refs:
+        for l in &r.held:
+            out[usize(*l)] = true
+    # The frame itself, this run's own state, and a parameter's arrival
+    # locals, which nothing reads once its cell holds it.
+    let mut skipped = [FRAME, em.susp.pc, em.susp.spill_base, em.susp.cancelled]
+    match em.susp.own:
+        .Some(l) => skipped.push(l)
+        .None => pass
+    match em.frame:
+        .Some((base, _)) if base != NONE => skipped.push(base)
+        _ => pass
+    for (_, ls) in &em.param_vals:
+        skipped.extend(ls.clone())
+    for l in &skipped:
+        out[usize(*l)] = false
+    .Ok(out)
+
+## The locals that this sub-body's exits release.
+fn exit_owners(em: &Em) -> List[u32]:
+    let mut out: List[u32] = []
+    for (sub, l) in &em.b.exit_drops:
+        if sub == em.sub:
+            out.push(l)
+    out.sort()
+    out.dedup()
+    out
+
+fn is_captured(em: &Em, l: u32) -> bool:
+    em.facts.captured.contains_key(&l)
+
+## The flag locals that the root's cancel block tests, and the locals it
+## releases: what a drop before the first poll reads (`Em::cold_reads`).
+fn cold_reads(em: &Em) -> (List[u32], List[u32]):
+    b := em.b
+    let mut flags: List[u32] = []
+    let mut owned: List[u32] = []
+    let mut stack: List[u32] = []
+    match cancel_block(&*b, b.sub_root[usize(em.sub)]):
+        .Some(blk) => stack.push(blk)
+        .None => pass
+    while true:
+        let .Some(blk) = stack.pop() else:
+            break
+        for m in &b.record(b.a[usize(blk)]):
+            i := usize(*m)
+            t := b.tags[i]
+            if t == tag.IF:
+                stack.extend(b.record(b.b[i]).filter(fn(x): *x != NONE))
+                continue
+            if t != tag.READ && t != tag.DROP:
+                continue
+            match b.decode_place(b.a[i]).map(fn(p): p.root):
+                .Some(.Local(l)) =>
+                    (if t == tag.READ: flags.push(l) else: owned.push(l))
+                _ => pass
+    for x in [&mut flags, &mut owned]:
+        x.sort()
+        x.dedup()
+    (flags, owned)
+
+# The body.
+
+## Gives the body, which may wait, its values' slots, in the frame or
+## before there is one in the local stack's `below` bytes past `base`.
+fn over_frame(
+    em: &mut Em,
+    area: &List[Saved],
+    start: u32,
+    size: u32,
+    base: u32,
+    below: u32,
+) -> void:
+    resident(&mut em.code.f, area, start, size, em.susp.spill_base, base, below)
+    guard(&mut em.code)
+    # Restoring an empty area could overwrite the cursor of a stack segment
+    # that a nested call grew.
+    if below + size - start != 0:
+        reserve(&mut em.code, base, below + size - start)
+    coalesce.run(&mut em.code.f)
+
+## Makes the body of an instance that completes at once a plain function:
+## over no frame, whose parameter and result go (`susp::direct_body`).
+fn direct(f: &mut Func) -> void:
+    np := u32(f.params.len())
+    _ := f.params.remove(0)
+    f.locals.insert(0, if f.memory64: 1 else: 0)
+    _ := f.results.pop()
+    body := replace(&mut f.body, [])
+    let mut out: List[Ins] = List::with_capacity(body.len() + 1)
+    for ins in &body:
+        let .Op(o) = ins else:
+            out.push(ins.clone())
+            continue
+        if o.code == op.LOCAL_GET || o.code == op.LOCAL_SET || o.code == op.LOCAL_TEE:
+            l := u32(o.a)
+            to := if l == FRAME: np - 1 else if l < np: l - 1 else: l
+            out.push(.Op(with(o.code, u64(to))))
+            continue
+        if o.code == op.RETURN:
+            out.push(.Op(plain(op.DROP)))
+        out.push(ins.clone())
+    out.push(.Op(plain(op.DROP)))
+    f.body = out
+    _ := constant.run(f, fn(a, b): .None, false)
+    _ := forward.drops(f)
+
+# The release glue.
+
+## Loads each of `ls` from the frame into a new local.
+fn load_saved(em: &mut Em, f: &Frame, ls: &List[u32]) -> Result[List[u32], string]:
+    let mut out: List[u32] = []
+    for l in ls:
+        let .Some((at, v)) = f.at(*l) else:
+            return .Err("a saved value of no slot")
+        x := em.code.local(v)
+        em.code.get(FRAME)
+        em.code.put(load_op(v, at))
+        em.code.set(x)
+        out.push(x)
+    .Ok(out)
+
+## Runs what `f` writes for reason `why`.
+fn because(em: &mut Em, why: Reason) -> Reason?:
+    replace(&mut em.code.f.reason, .Some(why))
+
+## Opens an `if` around code that a frame whose body left skips.
+fn unless_exited(em: &mut Em) -> void:
+    has(&mut em.code, FRAME, EXITED)
+    em.code.op(op.I32_EQZ)
+    em.code.block(op.IF)
+
+## The glue that releases a frame (`name.drop`): what a body that never ran
+## owns, then the objects, providers and child that the frame counts.
+fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
+    begin(em, "${f.name}.drop", [em.code.ptr()], [], .Some(.Conservative("frame drop")))
+    em.counting = true
+    unless_exited(em)
+    # A started frame is only ever traced, never freed.
+    if em.link.on(CHECKED):
+        em.code.get(FRAME)
+        em.code.put(mem(op.I32_LOAD, u64(F_STATE), 2, HEAP))
+        em.code.block(op.IF)
+        em.code.call(.Inst(em.link.marking))
+        em.code.op(op.I32_EQZ)
+        em.code.block(op.IF)
+        em.code.op(op.UNREACHABLE)
+        em.code.op(op.END)
+        em.code.op(op.END)
+    let mut places: List[(u32, List[u32])] = []
+    let mut owned = f.owned.clone()
+    owned.extend(f.flags.clone())
+    for l in &owned:
+        if em.loan_locals.contains_key(l) || em.borrowed.contains_key(l):
+            continue
+        match em.locals.get(l):
+            .Some(ls) => places.push((*l, ls.clone()))
+            .None => pass
+    for (l, ls) in &places:
+        em.locals[l] = load_saved(em, f, ls)?
+    match cancel_block(&*(em.b), em.b.sub_root[usize(em.sub)]):
+        .Some(blk) =>
+            was := because(em, .Cancelled)
+            em.enter(blk, NONE)
+            em.run()?
+            em.code.f.reason = was
+        .None => pass
+    for (l, ls) in &places:
+        em.locals[l] = ls.clone()
+    for k in 0..em.susp.refs.len():
+        let (local, held, conditional) = referents(em, k)
+        ls := load_saved(em, f, &held)?
+        stated(em, tag.RELEASE, own.AT_FRAME_DROP, own.PART_REFERENT, local)?
+        for j in 0..ls.len():
+            release_referent(em, ls[j], conditional[j])
+    em.code.op(op.END)
+    # What the body borrows from its frame outlives it, and the poll of a
+    # body that completes at once has released it.
+    if made.ready:
+        unless_exited(em)
+    for l in &made.plocals:
+        if !em.borrowed.contains_key(l):
+            continue
+        ls := em.computed_local(*l)
+        if [for x in &ls if f.at(*x).is_none() => *x].is_empty():
+            loaded := load_saved(em, f, &ls)?
+            was := because(em, .ByDesign)
+            release_locals(em, &loaded, em.b.local_ty[usize(*l)])?
+            em.code.f.reason = was
+    if made.ready:
+        em.code.op(op.END)
+    if !em.susp.provs.is_empty():
+        stated(em, tag.RELEASE, own.AT_FRAME_DROP, own.PART_ROW, 0)?
+        for l in &em.susp.provs.clone():
+            match f.at(*l):
+                .Some((at, v)) =>
+                    em.code.get(FRAME)
+                    em.code.put(load_op(v, at))
+                    release_ref(em)
+                .None => pass
+    if own.states_part(em, tag.RELEASE, own.AT_FRAME_DROP, own.PART_CHILD, 0):
+        em.code.get(FRAME)
+        em.code.addr_load(F_CHILD)
+        em.code.addr_nonzero()
+        em.code.block(op.IF)
+        em.code.get(FRAME)
+        em.code.addr_load(F_CHILD)
+        release_ref(em)
+        em.code.op(op.END)
+    .Ok(taken(em))
+
+## The parameter whose objects row `k` of the frame's references holds, the
+## local of each, and whether it may hold none.
+fn referents(em: &Em, k: usize) -> (u32, List[u32], List[bool]):
+    r := &em.susp.refs[k]
+    (r.local, r.held.clone(), r.conditional.clone())
+
+## Refuses a count that the function's boundary does not state.
+fn stated(em: &Em, t: u8, at: u32, part: u32, index: u32) -> Result[void, string]:
+    if own.states_part(em, t, at, part, index): .Ok(()) else: .Err("a frame that states no count")
+
+fn release_locals(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
+    if em.needs_drop(t): count_locals(em, ls, t, false) else: .Ok(())
+
+# The cold constructor.
+
+## The constructor of a cold frame (`name`): a count of each borrowed
+## argument, of the providers and of a closure's captures, stored in a new
+## frame. With `lent`, a caller whose own locals outlive the frame calls it,
+## and no object that a reference argument names is counted.
+fn constructor(em: &mut Em, made: &Made, f: &Frame, lent: bool) -> Result[Func, string]:
+    let mut params = f.params.clone()
+    _ := params.remove(0)
+    n := params.len()
+    name := if lent: "${f.name}.lent" else: f.name.clone()
+    begin(em, name, params, [em.code.ptr()], .Some(.Conservative("cold constructor")))
+    fr := em.code.local(em.code.ptr())
+    em.code.helper(.Frame(em.key))
+    em.code.set(fr)
+    for k in 0..made.plocals.len():
+        l := made.plocals[k]
+        t := em.b.local_ty[usize(l)]
+        ls := arrival(em, l)
+        if em.sub != 0 && transferred(em, made, k):
+            match lent_portion(em, t):
+                .Some(portion) =>
+                    stated(em, tag.RETAIN, own.AT_COLD, own.PART_LOCAL, l)?
+                    count_portion(em, &Lies.Locals(ls), t, portion, true)?
+                .None => pass
+            continue
+        if (
+            own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_LOCAL, l)
+            && !transferred(em, made, k)
+            && !em.link.cx.holds_drop(t)
+        ):
+            count_locals(em, &ls, t, true)?
+    for l in 0..n:
+        save(em, f, fr, u32(l) + 1, u32(l))
+    # A shared parameter is in its cell from the start, so the glue of a
+    # frame that never ran finds it where it does later.
+    for l in &made.plocals:
+        if em.param_vals.contains_key(l):
+            made_cell := cell.new_cell(em, *l, arrival(em, *l))?
+            save(em, f, fr, em.locals[l][0], made_cell)
+    if !lent:
+        for k in 0..em.susp.refs.len():
+            keep_referents(em, f, fr, k)?
+    # A cold frame's owners are whole.
+    for l in &f.flags:
+        match em.locals.get(l).map(fn(x): x.clone()):
+            .Some(ls) =>
+                for x in &ls:
+                    match f.at(*x):
+                        .Some((at, v)) =>
+                            em.code.get(fr)
+                            em.code.i32(1)
+                            em.code.put(store_op(v, at))
+                        .None => pass
+            .None => pass
+    if !em.susp.provs.is_empty():
+        stated(em, tag.RETAIN, own.AT_COLD, own.PART_ROW, 0)?
+        for l in &em.susp.provs.clone():
+            susp.retain_ref(em, *l - 1)
+    match made.closure:
+        .Some(ci) => keep_captures(em, f, fr, ci)?
+        .None => pass
+    em.code.get(fr)
+    .Ok(taken(em))
+
+## Stores local `from` in the slot of the body's local `l` in the frame in
+## local `fr`, if it has one.
+fn save(em: &mut Em, f: &Frame, fr: u32, l: u32, from: u32) -> void:
+    match f.at(l):
+        .Some((at, v)) =>
+            em.code.get(fr)
+            em.code.get(from)
+            em.code.put(store_op(v, at))
+        .None => pass
+
+## The constructor's locals that parameter `l` arrives in: the body's own
+## arrival locals, past its frame.
+fn arrival(em: &Em, l: u32) -> List[u32]:
+    let mut held: List[u32] = []
+    match em.param_vals.get(&l):
+        .Some(ls) => held = ls.clone()
+        .None => held = em.computed_local(l)
+    [for x in &held => *x - 1]
+
+## Whether declared parameter `k` arrives with its count.
+fn transferred(em: &Em, made: &Made, k: usize) -> bool:
+    if em.sub == 0:
+        return made.transfers.get(k).unwrap_or(false)
+    own.input_transfers(em, em.b.local_ty[usize(made.plocals[k])])
+
+## Counts and saves the objects that a parameter's local references name:
+## each variant test once, those inside another under it.
+fn keep_referents(em: &mut Em, f: &Frame, fr: u32, k: usize) -> Result[void, string]:
+    let (local, held, conditional) = referents(em, k)
+    values := arrival(em, local)
+    guards := em.susp.refs[k].guards.clone()
+    let mut active: List[u32] = []
+    for g in &guards:
+        match g.parent:
+            .Some(p) =>
+                em.code.get(active[p])
+                em.code.if_giving(I32)
+            .None => pass
+        em.code.get(values[usize(g.discr.value)])
+        holds(em, &g.discr.enc.is_of(g.variant))
+        if g.parent.is_some():
+            em.code.op(op.ELSE)
+            em.code.i32(0)
+            em.code.op(op.END)
+        x := em.code.local(I32)
+        em.code.set(x)
+        active.push(x)
+    stated(em, tag.RETAIN, own.AT_COLD, own.PART_REFERENT, local)?
+    for j in 0..held.len():
+        if conditional[j]:
+            match f.at(held[j]):
+                .Some((at, v)) =>
+                    em.code.get(fr)
+                    em.code.push_zero(v)
+                    em.code.put(store_op(v, at))
+                .None => pass
+    for (guarded, value, j) in &em.susp.refs[k].refs.clone():
+        match guarded:
+            .Some(g) =>
+                em.code.get(active[g])
+                em.code.block(op.IF)
+            .None => pass
+        from := values[usize(value)]
+        susp.retain_ref(em, from)
+        save(em, f, fr, held[j], from)
+        if guarded.is_some():
+            em.code.op(op.END)
+    .Ok(())
+
+## Reads closure `ci`'s captures from its environment, the constructor's
+## first parameter, into the frame, with a count of each.
+fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, string]:
+    copies := own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_CAPTURES, 0)
+    match em.facts.self_local.get(&ci).copied():
+        .Some(l) =>
+            # The closure's own value is no field of its environment.
+            for x in &em.computed_local(l):
+                save(em, f, fr, *x, 0)
+            if !copies:
+                return .Err("a closure's own value that states no count")
+            susp.retain_ref(em, 0)
+        .None => pass
+    held := closure.captured_leaves(em, ci)?
+    has_any := !held.is_empty()
+    for (l, leaves) in held:
+        let .Some(ls) = em.locals.get(&l).map(fn(x): x.clone()) else:
+            continue
+        loaded := em.code.load_locals(0, &leaves)
+        if copies:
+            count_capture(em, l, &loaded)?
+        for k in 0..ls.len():
+            save(em, f, fr, ls[k], loaded[k])
+    if closure.runs_once(em) && has_any:
+        closure.give_up(em, 0)
+    .Ok(())
+
+## One count more on captured local `l`, whose cell or value `ls` holds
+## (`Em::count_local`).
+fn count_capture(em: &mut Em, l: u32, ls: &List[u32]) -> Result[void, string]:
+    if em.is_cell(l):
+        em.code.get(ls[0])
+        count_address(&mut em.code, em.link.retain, true, true)
+        return .Ok(())
+    count_locals(em, ls, em.b.local_ty[usize(l)], true)
+
+## Tells the link how the frame's saved values move into a frame that a
+## body makes where it first waits.
+fn spill_edit(
+    em: &mut Em,
+    f: &Frame,
+    start: u32,
+    size: u32,
+    names_counts: bool,
+    points: bool,
+) -> Result[void, string]:
+    let mut row: List[u32] = []
+    let reason: Reason? = .None
+    if points:
+        for l in &em.susp.provs:
+            match f.at(*l):
+                .Some((at, _)) => row.push(at)
+                .None => pass
+        if !em.susp.provs.is_empty():
+            reason = own.stated_reason(em, tag.RETAIN, own.AT_MATERIALIZE, own.PART_ROW, 0)
+            if reason.is_none():
+                return .Err("a frame that states no count")
+    spill := FrameSpill { start, size, row, reason, origin: .None, names_counts }
+    em.code.unit.edits.push(.FrameSpill(em.key, spill))
+    .Ok(())
+
+# The poll and the cancel.
+
+## Starts the frame's poll, up to the runtime's checks.
+fn open_poll(em: &mut Em, f: &Frame, reason: Reason?) -> void:
+    let mut results = [I32]
+    results.extend(f.results.clone())
+    begin(em, "${f.name}.poll", [em.code.ptr()], results, reason)
+
+## Returns Pending from a poll.
+fn pending(em: &mut Em, f: &Frame) -> void:
+    push_pending(em, f)
+    em.code.op(op.RETURN)
+
+fn push_pending(em: &mut Em, f: &Frame) -> void:
+    em.code.i32(0)
+    for v in &f.results:
+        em.code.push_zero(*v)
+
+fn check_poll(em: &mut Em, f: &Frame) -> void:
+    em.code.get(FRAME)
+    em.code.helper(Helper.PollCheck)
+    em.code.block(op.IF)
+    pending(em, f)
+    em.code.op(op.END)
+    mark(&mut em.code, FRAME, ACTIVE, true)
+
+## Calls the body over the frame in local 0, whose arguments it holds: its
+## results into `into`, and the frame it gives into local `frame`.
+fn run_body(em: &mut Em, f: &Frame, into: &List[u32], frame: u32) -> void:
+    em.code.get(FRAME)
+    for k in 1..f.params.len():
+        em.code.push_zero(f.params[k])
+    em.code.call(.Part(em.key, .Body))
+    em.code.set(frame)
+    em.set_all(into)
+
+## The poll of a frame (`name.poll`): the runtime's checks, then the body.
+fn poll_frame(em: &mut Em, f: &Frame) -> Func:
+    open_poll(em, f, .None)
+    out := [for v in &f.results => em.code.local(*v)]
+    frame := em.code.local(em.code.ptr())
+    check_poll(em, f)
+    run_body(em, f, &out, frame)
+    mark(&mut em.code, FRAME, ACTIVE, false)
+    em.code.get(frame)
+    em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
+    em.code.block(op.IF)
+    mark(&mut em.code, FRAME, DONE, true)
+    em.code.i32(1)
+    for l in &out:
+        em.code.get(*l)
+    em.code.op(op.RETURN)
+    em.code.op(op.END)
+    pending(em, f)
+    taken(em)
+
+## The poll of an instance that completes at once (`susp::ready_poll`): the
+## body, a plain function, called with the arguments the frame holds. Those
+## it borrows end here.
+fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
+    open_poll(em, f, .Some(.Conservative("ready poll")))
+    out := [for v in &f.results => em.code.local(*v)]
+    check_poll(em, f)
+    let mut args: List[u32] = List::filled(f.params.len(), NONE)
+    let mut cells: Map[u32, u32] = {}
+    # A shared parameter's cell holds the value that the body takes.
+    for l in &made.plocals:
+        let .Some(arrives) = em.param_vals.get(l).map(fn(x): x.clone()) else:
+            continue
+        c := load_saved(em, f, &[em.locals[l][0]])?[0]
+        leaves := cell.cell_mem(em, *l)?.leaves
+        held := em.code.load_locals(c, &leaves)
+        for k in 0..arrives.len():
+            args[usize(arrives[k])] = held[k]
+        cells[*l] = c
+    for j in 1..args.len():
+        if args[j] == NONE:
+            args[j] = load_saved(em, f, &[u32(j)])?[0]
+        em.code.get(args[j])
+    em.code.call(.Part(em.key, .Body))
+    em.set_all(&out)
+    mark(&mut em.code, FRAME, ACTIVE, false)
+    mark(&mut em.code, FRAME, DONE | EXITED, true)
+    for k in 0..made.plocals.len():
+        l := made.plocals[k]
+        t := em.b.local_ty[usize(l)]
+        moved := transferred(em, made, k) || em.link.cx.holds_drop(t)
+        match cells.get(&l).copied():
+            .Some(c) =>
+                was := em.locals[&l].clone()
+                em.locals[l] = [c]
+                if moved:
+                    # The body took the value: the old cell keeps no count.
+                    cell.empty(em, l)?
+                    cell.init_slots(em, l, c, .Some(false))?
+                reason := because(em, .ByDesign)
+                cell.release_cell(em, l, c)?
+                em.code.f.reason = reason
+                em.locals[l] = was
+            .None =>
+                if !moved && own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_LOCAL, l):
+                    ls := [for x in &em.computed_local(l) => args[usize(*x)]]
+                    release_locals(em, &ls, t)?
+    # The body's own exit holds no reference's object: the cold counts end
+    # here.
+    for k in 0..em.susp.refs.len():
+        let (local, held, conditional) = referents(em, k)
+        stated(em, tag.RELEASE, own.AT_EXIT, own.PART_REFERENT, local)?
+        for j in 0..held.len():
+            x := load_saved(em, f, &[held[j]])?[0]
+            release_referent(em, x, conditional[j])
+    em.code.i32(1)
+    for l in &out:
+        em.code.get(*l)
+    guard(&mut em.code)
+    .Ok(taken(em))
+
+## The cancel of a frame (`name.cancel`): one that never started is only
+## marked, and a started one unwinds until its body leaves by its
+## cancellation. A body that completed after all gives its result up.
+fn cancel_frame(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
+    begin(em, "${f.name}.cancel", [em.code.ptr()], [], .Some(.Cancelled))
+    seen := em.code.local(I32)
+    out := [for v in &f.results => em.code.local(*v)]
+    back := em.code.local(em.code.ptr())
+    em.code.helper(Helper.CancelEnter)
+    em.code.set(seen)
+    em.code.block(op.BLOCK)
+    em.code.get(FRAME)
+    em.code.helper(Helper.CancelCheck)
+    em.code.op(op.I32_EQZ)
+    em.code.op1(op.BR_IF, 0)
+    em.code.get(FRAME)
+    em.code.put(mem(op.I32_LOAD, u64(F_STATE), 2, HEAP))
+    em.code.op(op.I32_EQZ)
+    em.code.op1(op.BR_IF, 0)
+    mark(&mut em.code, FRAME, UNWINDING, true)
+    run_body(em, f, &out, back)
+    em.code.get(back)
+    em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
+    em.code.block(op.IF)
+    susp.unwound(em)
+    release_locals(em, &out, made.ret)?
+    em.code.op(op.END)
+    em.code.op(op.END)
+    em.code.get(FRAME)
+    em.code.get(seen)
+    em.code.helper(Helper.CancelLeave)
+    .Ok(taken(em))
+
+## A held call's poll answers Pending, and marks the frame when `active`.
+fn held_poll(em: &mut Em, f: &Frame, active: bool) -> Func:
+    open_poll(em, f, .None)
+    if active:
+        mark(&mut em.code, FRAME, ACTIVE, true)
+    push_pending(em, f)
+    taken(em)
+
+## A held call's body gives back its cold frame as a child that waits.
+fn held_body(em: &mut Em, f: &Frame) -> Func:
+    let mut results = f.results.clone()
+    results.push(em.code.ptr())
+    begin(em, f.name.clone(), f.params.clone(), results, .None)
+    frame := em.code.local(em.code.ptr())
+    em.code.get(FRAME)
+    em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
+    em.code.block(op.IF)
+    for k in 1..f.params.len():
+        em.code.get(u32(k))
+    em.code.call(.Inst(em.key))
+    em.code.set(frame)
+    em.code.op(op.ELSE)
+    em.code.get(FRAME)
+    em.code.set(frame)
+    em.code.op(op.END)
+    for v in &f.results:
+        em.code.push_zero(*v)
+    em.code.get(frame)
+    taken(em)

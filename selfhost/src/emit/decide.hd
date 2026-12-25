@@ -19,6 +19,7 @@ use pkg.emit.layout.{Discr, Enc, Is}
 use pkg.emit.op
 use pkg.emit.ordering
 use pkg.emit.place
+use pkg.emit.susp
 use pkg.tir.body.{Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -89,6 +90,8 @@ fn sole_arm(em: &Em, blk: u32) -> u32?:
 ## The ladder `SwitchTag` `i` on `a` is on, and its first case there;
 ## `.None` where a variant is tested twice from there on.
 fn ladder(em: &mut Em, i: u32, a: u32) -> (*Ladder, usize)?:
+    if susp.range(em, i).is_some():
+        return .None
     if !em.ladders.of.contains_key(&i):
         climb(em, i, a)
     let (l, from) = em.ladders.of.get(&i).copied()?
@@ -374,6 +377,7 @@ pub fn case(em: &mut Em, i: u32, k: u32) -> Result[void, string]:
         em.comp(a, 0)?
         em.code.int(wide, u64(at))
         em.code.op(if wide: op.I64_EQ else: op.I32_EQ)
+    susp.resume_branch(em, i, r[usize(2 * k + 1)])
     em.open_if()
     em.work.push(.Case(i, k + 1))
     em.work.push(.Else)
@@ -385,7 +389,7 @@ pub fn case(em: &mut Em, i: u32, k: u32) -> Result[void, string]:
 fn int_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
     r := em.b.record(em.b.b[usize(i)])
     n := r.len() / 2
-    if n < 2 || r.len() % 2 == 0:
+    if n < 2 || r.len() % 2 == 0 || susp.range(em, i).is_some():
         return .Ok(false)
     for k in 0..n:
         if r[2 * k] != u32(k):

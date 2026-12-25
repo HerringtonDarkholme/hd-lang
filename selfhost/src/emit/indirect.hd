@@ -388,7 +388,8 @@ pub fn plan(em: &mut Em, tail: u32) -> Result[void, string]:
                 if is_inst(r) && uses(em, r) <= 1:
                     place_at(em, r, base, 0)?
         .None => pass
-    em.homes.keep = kept_results(em)
+    if !em.susp.on:
+        em.homes.keep = kept_results(em)
     em.homes.forward = forwarded(em)
     .Ok(())
 

@@ -1,0 +1,223 @@
+## Where a suspending body's values stay: a port of
+## `crates/hd_wasm/src/emit/susp_spill.rs` and of `live_after` in
+## `crates/hd_wasm/src/opt.rs`. A local that a resume reads has one slot of
+## the frame, which every read and write of it goes to, as rustc's
+## coroutine lowering maps a saved local to a field; the others stay Wasm
+## locals. Before there is a frame the slots lie on the local stack.
+##
+## Cost: one liveness query, a pass over the blocks past the resume and one
+## for each loop around it, then one rewrite of the body.
+use std.collections.Heap
+use std.mem.replace
+use pkg.emit.code.{HEAP, V128, vector_load, vector_store}
+use pkg.emit.op
+use pkg.emit.op.{Op, mem, plain, with}
+use pkg.emit.susp.{FRAME, LOAD_ALL, SPILL_BASE}
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.cfg.cfg
+use pkg.wasm_opt.sets.{EMPTY, Sets, sets}
+
+## A saved local: itself, its offset in the frame, and its class.
+pub type Saved = (u32, u32, u8)
+
+## A value class's size in bytes.
+pub fn bytes_of(v: u8) -> u32:
+    if v == V128: 16 else if v == 1 || v == 3: 8 else: 4
+
+## The load, or the store, of a whole `v` at `at` in the heap.
+pub fn load_op(v: u8, at: u32) -> Op:
+    let codes: List[u8] = [op.I32_LOAD, op.I64_LOAD, op.F32_LOAD, op.F64_LOAD]
+    if v == V128:
+        return vector_load(16, at, 4)
+    mem(codes[usize(v)], u64(at), bytes_of(v).trailing_zeros(), HEAP)
+
+pub fn store_op(v: u8, at: u32) -> Op:
+    let codes: List[u8] = [op.I32_STORE, op.I64_STORE, op.F32_STORE, op.F64_STORE]
+    if v == V128:
+        return vector_store(16, at, 4)
+    mem(codes[usize(v)], u64(at), bytes_of(v).trailing_zeros(), HEAP)
+
+## Each local of `vals` that is `kept`, in order, with its offset in the
+## frame from `start` on, and the frame's payload size (`susp::save_area`).
+pub fn save_area(vals: &List[u8], kept: &List[bool], start: u32) -> (List[Saved], u32):
+    let at = start
+    let mut out: List[Saved] = []
+    for l in 0..vals.len():
+        if !kept[l]:
+            continue
+        size := bytes_of(vals[l])
+        at = (at + size - 1) / size * size
+        out.push((u32(l), at, vals[l]))
+        at += size
+    (out, (at + 7) / 8 * 8)
+
+## The set a path's writes are, and what every path to a block wrote.
+fn meet(s: &mut Sets, slot: &mut List[u32?], at: usize, w: u32) -> void:
+    slot[at] = match slot[at]:
+        .Some(known) => .Some(s.intersection(known, w))
+        .None => .Some(w)
+
+## Which locals a run from just after instruction `at` may read before it
+## writes them (`opt::live_after`); `.None` when the body's branches are
+## not analysed.
+##
+## A local is live there exactly when some block reads it first while some
+## path to that block leaves it unwritten. One forward pass over the blocks
+## carries what every path to each wrote, met by intersection. A backedge
+## of a loop past `at` brings nothing new (Graham and Wegman 1976); a loop
+## around `at` is walked once more from its header, the innermost first.
+pub fn live_after(f: &Func, at: usize) -> List[bool]?:
+    let g = cfg(f)?
+    n := g.blocks()
+    let mut s = sets()
+    let mut live: List[bool] = List::filled(f.params.len() + f.locals.len(), false)
+    let mut seeds: List[u32?] = List::filled(n, .None)
+    let mut headers: Heap[u32] = Heap::new()
+    let mut source: (usize, usize, u32)? = .Some((usize(g.block_of[at]), at + 1, EMPTY))
+    while true:
+        let .Some((first, from, entry)) = source else:
+            break
+        let mut written: List[u32?] = List::filled(n, .None)
+        written[first] = .Some(entry)
+        for p in first..n:
+            let .Some(now) = written[p] else:
+                continue
+            let w = now
+            for k in (if p == first: from else: g.starts[p])..g.end(p):
+                match &f.body[k]:
+                    .Op(o) =>
+                        l := u32(o.a)
+                        if o.code == op.LOCAL_GET:
+                            if !live[usize(l)]:
+                                live[usize(l)] = !s.contains(w, l)
+                        else if o.code == op.LOCAL_SET || o.code == op.LOCAL_TEE:
+                            w = s.insert(w, l)
+                    _ => pass
+            for e in g.first[p]..g.first[p + 1]:
+                t := usize(g.succs[e])
+                if t > p:
+                    meet(&mut s, &mut written, t, w)
+                else if t < first || t == first && from != g.starts[first]:
+                    # A backedge of a loop around the source.
+                    if seeds[t].is_none():
+                        headers.push(u32(t))
+                    meet(&mut s, &mut seeds, t, w)
+        # The latest header first: it sees each of its seeds final.
+        source = match headers.pop():
+            .Some(t) =>
+                match seeds[usize(t)]:
+                    .Some(seed) => .Some((usize(t), g.starts[usize(t)], seed))
+                    .None => .None
+            .None => .None
+    .Some(live)
+
+fn put(out: &mut List[Ins], o: Op) -> void:
+    out.push(.Op(o))
+
+fn get(out: &mut List[Ins], l: u32) -> void:
+    put(out, with(op.LOCAL_GET, u64(l)))
+
+fn set(out: &mut List[Ins], l: u32) -> void:
+    put(out, with(op.LOCAL_SET, u64(l)))
+
+## An `i32` constant or operation, or an address's.
+fn addr(f: &Func, k: u32) -> Op:
+    with(if f.memory64: op.I64_CONST else: op.I32_CONST, u64(k))
+
+fn add(f: &Func) -> Op:
+    plain(if f.memory64: op.I64_ADD else: op.I32_ADD)
+
+## Loads the saved locals of `f`, a body that never waits, once, where it
+## starts over a cold frame (`susp_spill::initial`).
+pub fn initial(f: &mut Func, area: &List[Saved]) -> void:
+    let mut out: List[Ins] = List::with_capacity(f.body.len() + 3 * area.len())
+    for ins in &f.body:
+        match ins:
+            .Op(o) if o.code == LOAD_ALL =>
+                for (l, at, v) in area:
+                    get(&mut out, FRAME)
+                    put(&mut out, load_op(v, at))
+                    set(&mut out, l)
+            _ => out.push(ins.clone())
+    f.body = out
+
+## Gives each local of `area` its slot in `f`, a body that may wait
+## (`susp_spill::resident`): the slots lie `start` to `size` in the frame,
+## or before there is one `below` bytes past the address in local `stack`.
+## Local `base` holds their address.
+pub fn resident(
+    f: &mut Func,
+    area: &List[Saved],
+    start: u32,
+    size: u32,
+    base: u32,
+    stack: u32,
+    below: u32,
+) -> void:
+    let mut slot: List[(u32, u8)?] = List::filled(f.params.len() + f.locals.len(), .None)
+    for (l, at, v) in area:
+        slot[usize(l)] = .Some((at - start, v))
+    body := replace(&mut f.body, [])
+    let mut out: List[Ins] = List::with_capacity(body.len() + body.len() / 2)
+    # One test of the frame: its slots, or fresh ones, zeroed and given the
+    # arguments.
+    get(&mut out, FRAME)
+    if f.memory64:
+        put(&mut out, with(op.I64_CONST, 0))
+        put(&mut out, plain(op.I64_NE))
+    put(&mut out, with(op.IF, 0))
+    get(&mut out, FRAME)
+    put(&mut out, addr(f, start))
+    put(&mut out, add(f))
+    set(&mut out, base)
+    put(&mut out, plain(op.ELSE))
+    get(&mut out, stack)
+    put(&mut out, addr(f, below))
+    put(&mut out, add(f))
+    set(&mut out, base)
+    get(&mut out, base)
+    put(&mut out, with(op.I32_CONST, 0))
+    put(&mut out, addr(f, size - start))
+    put(&mut out, with(op.MEMORY_FILL, u64(HEAP)))
+    # A cold or resumed call has its arguments in the frame: its zeros must
+    # not overwrite them.
+    for (l, at, v) in area:
+        if usize(l) < f.params.len():
+            get(&mut out, base)
+            get(&mut out, l)
+            put(&mut out, store_op(v, at - start))
+    put(&mut out, plain(op.END))
+    let mut temps: Map[u8, u32] = {}
+    for ins in &body:
+        let .Op(o) = ins else:
+            out.push(ins.clone())
+            continue
+        if o.code == LOAD_ALL:
+            continue
+        if o.code == SPILL_BASE:
+            put(&mut out, addr(f, start))
+            put(&mut out, add(f))
+            continue
+        moves := o.code == op.LOCAL_SET || o.code == op.LOCAL_TEE
+        if !moves && o.code != op.LOCAL_GET:
+            put(&mut out, o)
+            continue
+        let .Some((at, v)) = slot.get(usize(o.a)).unwrap_or(.None) else:
+            put(&mut out, o)
+            continue
+        if !moves:
+            get(&mut out, base)
+            put(&mut out, load_op(v, at))
+            continue
+        temp := match temps.get(&v).copied():
+            .Some(t) => t
+            .None =>
+                t := u32(f.params.len() + f.locals.len())
+                f.locals.push(v)
+                temps[v] = t
+                t
+        put(&mut out, with(o.code, u64(temp)))
+        get(&mut out, base)
+        get(&mut out, temp)
+        put(&mut out, store_op(v, at))
+    f.body = out

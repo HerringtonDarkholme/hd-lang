@@ -109,7 +109,7 @@ pub fn through(
         .None => em.comp(receiver, 0)?
     for k in 1..args.len():
         params.extend(em.classes_of(em.ty_of(args[k]))?)
-        cold_operand(em, i, k, args[k], to.transfers.get(k).unwrap_or(false))?
+        cold_operand(em, i, k, args[k], to.transfers.get(k).unwrap_or(false), .None)?
     let made: u32? = .None
     match &to.row:
         .Some(row) =>
@@ -139,16 +139,41 @@ pub fn through(
     .Ok(())
 
 ## Pushes operand `k`, `r`, of cold call `i`, which `transfers` its count
-## into the frame (`Em::push_cold_operand`).
-pub fn cold_operand(em: &mut Em, i: u32, k: usize, r: u32, transfers: bool) -> Result[void, string]:
+## into the frame (`Em::push_cold_operand`). With `child`, a copy is only
+## made while that local is 0: a resumed call has its arguments.
+pub fn cold_operand(
+    em: &mut Em,
+    i: u32,
+    k: usize,
+    r: u32,
+    transfers: bool,
+    child: u32?,
+) -> Result[void, string]:
     if transfers:
         if !take(em, r, i) && r != NONE && !is_const(r) && em.link.cx.holds(em.ty_of(r), TRACKED):
             if !operation(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
                 return .Err("a cold operand that states no count")
-            retain_copy(em, r)?
+            match child:
+                .Some(c) => return copy_once(em, r, c)
+                .None => retain_copy(em, r)?
     else if em.link.cx.holds_drop(em.ty_of(r)):
         consume(em, r, i)?
     em.push(r)
+
+## Pushes a copy of value `r` with a count of its own when local `child` is
+## 0, else zeros (`Em::push_cold_copy`).
+fn copy_once(em: &mut Em, r: u32, child: u32) -> Result[void, string]:
+    copy := [for v in em.classes_of(em.ty_of(r))? => em.code.local(v)]
+    em.code.get(child)
+    em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
+    em.code.block(op.IF)
+    retain_copy(em, r)?
+    em.push(r)?
+    em.set_all(&copy)
+    em.code.op(op.END)
+    for l in &copy:
+        em.code.get(*l)
+    .Ok(())
 
 # Coercions and references.
 

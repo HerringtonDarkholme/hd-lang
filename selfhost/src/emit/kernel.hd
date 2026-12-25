@@ -7,6 +7,7 @@
 use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
 use pkg.emit.code.{EMPTY_STRING, F32, HEAP, I32, I64}
 use pkg.emit.discr.making
+use pkg.emit.drive
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
 use pkg.emit.layout.COUNTED
@@ -291,6 +292,8 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
             return .Ok(())
         ls := em.computed(args[0])
         return count_locals(em, &ls, em.ty_of(args[0]), key == "count_retain")
+    if drive.task(em, i, &key, args)?:
+        return .Ok(())
     .Err("intrinsic $key")
 
 ## Whether a proof cleared the bounds test of call `i`
