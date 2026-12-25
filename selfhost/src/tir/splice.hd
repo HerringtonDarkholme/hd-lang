@@ -10,6 +10,7 @@
 ##
 ## Cost: one pass over the columns and the operand words, and a sort of
 ## the edits.
+use std.cmp.min
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
@@ -24,7 +25,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.slots.{HOLDS_A, HOLDS_B, HOLDS_NONE, HOLDS_ONE, HOLDS_RECORD, Loc, Operand, slots}
+use pkg.tir.slots.{HOLDS_A, HOLDS_B, HOLDS_NONE, HOLDS_ONE, HOLDS_RECORD, Loc, record_words}
 use pkg.tir.tag.{BLOCK, DROP, FLAG_CLEAR, FLAG_SET, GUARD, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, PRIM}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
@@ -228,9 +229,18 @@ fn append(b: &mut Body, inserts: &List[Insert], past: &mut PastCloses) -> void:
     anchored := !b.anchors.is_empty() && inserts.any(fn(e: &Insert) -> bool: e.syn != NONE)
     let mut by_syn: Map[(u32, u32), u32] = {}
     if anchored:
+        # The positions the edits ask about, few beside the body's.
+        let mut asked: List[u32] = [for e in inserts if e.syn != NONE => e.syn]
+        asked.sort()
+        asked.dedup()
+        low := asked[0]
+        high := asked[asked.len() - 1]
         for i in 0..b.len():
             a := b.anchors[i]
-            if a != NONE && b.syn[i] != NONE:
+            syn := b.syn[i]
+            if a == NONE || syn < low || syn > high:
+                continue
+            if asked.binary_search(&syn).is_ok():
                 key := (b.syn[i], frame(b, a))
                 if !by_syn.contains_key(&key):
                     by_syn[key] = a
@@ -333,18 +343,23 @@ pub fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
 # deleted goes with it.
 pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
     let mut seen: List[bool] = List::filled(b.extra.len(), false)
-    let mut ops: List[Operand] = []
+    let mut spans: List[(usize, usize, usize)] = []
     for i in 0..b.len():
         # Most data words hold one operand, a place or none.
         first := HOLDS_A[usize(b.tags[i])]
         second := HOLDS_B[usize(b.tags[i])]
-        if first != HOLDS_RECORD && second != HOLDS_RECORD:
+        if first != HOLDS_NONE && first != HOLDS_RECORD:
             remap_word(b, i, 0, first, new_of, &mut seen)?
+        if second != HOLDS_NONE && second != HOLDS_RECORD:
             remap_word(b, i, 1, second, new_of, &mut seen)?
-        else:
-            slots(b, i, &mut ops)
-            for op in &ops:
-                remap(b, i, op.at, op.value, new_of, &mut seen)?
+        if first == HOLDS_RECORD || second == HOLDS_RECORD:
+            spans.clear()
+            record_words(b, i, &mut spans)
+            for (from, to, step) in &spans:
+                let x = from
+                while x < min(to, b.extra.len()):
+                    remap(b, i, .Extra(x), b.extra[x], new_of, &mut seen)?
+                    x += step
         # A drop flag statement's path names its root value without using
         # it; the renumbering maps that name all the same.
         flag := b.tags[i] == FLAG_SET || b.tags[i] == FLAG_CLEAR
@@ -411,8 +426,6 @@ fn remap_word(
     new_of: &List[u32],
     seen: &mut List[bool],
 ) -> Result[void, string]:
-    if kind == HOLDS_NONE:
-        return .Ok(())
     w := if k == 0: b.a[i] else: b.b[i]
     if w == NONE:
         return .Ok(())
