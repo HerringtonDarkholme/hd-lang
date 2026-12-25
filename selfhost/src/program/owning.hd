@@ -771,14 +771,13 @@ impl Asker for Counting:
             w.u32(1)
             return w.bytes
         w.u8(if self.settled: 1 else: 0)
-        # Its flags, two absent arguments, its addresses and its writes.
+        # Its flags, two absent arguments, its addresses, and no record of
+        # what it writes, so its declaration says it.
         w.u32(0)
         w.u8(0)
         w.u8(0)
         w.u32(0)
         w.u8(0)
-        w.u64(0)
-        w.u64(0)
         if self.settled:
             w.u32(2)
             w.u32(1)
@@ -814,13 +813,13 @@ tests:
         first := owning(&build, &kept, Job { summarizes: true })
         for _ in 0..3:
             assert(first.passes(&callee, 0, 2) == .Lent)
-        # The callee, and one argument.
-        assert_equal(driver.asked, 2)
-        assert(first.passes(&callee, 1, 2) == .Lent)
+        # The callee, its declaration, and one argument.
         assert_equal(driver.asked, 3)
+        assert(first.passes(&callee, 1, 2) == .Lent)
+        assert_equal(driver.asked, 4)
         second := owning(&build, &kept, Job { summarizes: true })
         assert(second.passes(&callee, 0, 2) == .Lent)
-        assert_equal(driver.asked, 5)
+        assert_equal(driver.asked, 6)
 
     it("asks once in the stage's life about a settled callee and all its arguments"):
         driver := box(Counting { settled: true })
@@ -832,11 +831,11 @@ tests:
             assert(job.passes(&callee, 0, 2) == .Lent && job.passes(&callee, 1, 2) == .Owned)
             assert(job.stores_arg(&callee, 0, 1) && !job.stores_arg(&callee, 1, 0))
             assert(!job.stores_arg(&callee, 0, 0) && !job.keeps(&callee, 0, 2))
-            assert_equal(driver.asked, 1)
+            assert_equal(driver.asked, 2)
         # A call of another arity is a question of its own.
         job := owning(&build, &kept, Job { summarizes: true })
         assert(job.passes(&callee, 0, 3) == .Lent)
-        assert_equal(driver.asked, 2)
+        assert_equal(driver.asked, 3)
         assert_equal(build.take_declined(), "")
 
     it("reads no settled callee in a recheck"):
@@ -849,7 +848,7 @@ tests:
         driver.settled = false
         again := owning(&build, &kept, Job { summarizes: true, rechecks: true })
         assert(again.passes(&callee, 0, 2) == .Lent)
-        assert_equal(driver.asked, 3)
+        assert_equal(driver.asked, 4)
 
     it("asks once in the stage's life however often a declaration is used"):
         driver := box(Counting {})
