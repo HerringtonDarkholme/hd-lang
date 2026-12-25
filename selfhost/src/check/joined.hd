@@ -1,0 +1,481 @@
+## Two questions about the code of several modules, asked once each of them is
+## checked: the order in which the statements of a module cycle run
+## (`module.init.cycle`, [`order`]), and whether a crossing closure reaches a
+## binding that another domain may not use (`fn.crossing.global`,
+## [`reached`]).
+##
+## The modules are not always checked in one run, so each gives its [`Flow`],
+## which `check.summary` makes, and a job of its own joins them
+## (`pkg.check.joint`).
+use std.collections.{Heap, Set}
+use pkg.resolve.scc.components
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## How a top-level binding is written and what it holds: with `:=`, with
+## `let mut`, by a value and no statement (`module.init.constant`), stored by
+## others than its own statement, and of a type that threads may not share
+## (`fn.crossing.global.send`).
+pub let SHORT: u8 = 1
+pub let MUTABLE: u8 = 2
+pub let CONSTANT: u8 = 4
+pub let WRITTEN: u8 = 8
+pub let UNSHARED: u8 = 16
+
+## An error of several modules: the number of the module, that of the place
+## there, and what is wrong.
+@derive(Eq, Clone, Debug)
+pub struct Told:
+    pub part: usize
+    pub place: usize
+    pub code: string
+    pub message: string
+
+## What some code reads, runs and dispatches on, each a number of
+## [`Flow.names`].
+@derive(Eq, Clone, Debug)
+pub struct Does:
+    pub reads: List[u32] = []
+    pub calls: List[u32] = []
+    pub dispatch: List[u32] = []
+
+## What the code of one module does.
+@derive(Eq, Clone, Debug)
+pub struct Flow:
+    ## The path of each definition that the rest names.
+    pub names: List[string] = []
+    ## Its top-level bindings: each, its statement and its flags.
+    pub bindings: List[(u32, u32, u8)] = []
+    ## Its statements, each its first instruction and what it does.
+    pub stmts: List[(u32, Does)] = []
+    ## Its bodies that do something.
+    pub fns: List[(u32, Does)] = []
+    ## Each trait, or method of one, that some code dispatches on, with the
+    ## methods of the module that answer it.
+    pub answers: List[(u32, List[u32])] = []
+    ## Its crossing closures: whether each is `Send`, and what it does.
+    pub roots: List[(bool, Does)] = []
+
+## A run of the statements `from..to` of the cycle's module `part`, whose
+## instructions are those from `first` to `end`, or to the last one.
+@derive(Eq, Clone, Debug)
+pub struct Run:
+    pub part: usize
+    pub from: usize
+    pub to: usize
+    pub first: u32
+    pub end: u32? = .None
+
+## How the statements of a module cycle run.
+@derive(Eq, Clone, Debug)
+pub enum Order:
+    Runs(of: List[Run])
+    ## No statement is ready (`module.init.cycle.stuck`): the first one that is
+    ## left, and what is wrong.
+    Stuck(told: Told)
+
+# In place of a module's number, for a body itself.
+let ITSELF: usize = 0xFFFF_FFFF
+
+# The bodies of several modules: what each reads, by the number of the binding,
+# and which it runs.
+struct Bodies:
+    number: Map[(string, usize), usize] = {}
+    reads: List[List[usize]] = []
+    runs: List[List[usize]] = []
+
+impl Bodies:
+    # The number of the body `name`, or of what the module `of` answers it with.
+    fn node(&mut self, name: string, of: usize) -> usize:
+        next := self.runs.len()
+        id := *self.number.get_or_insert((name, of), next)
+        if id == next:
+            self.runs.push([])
+            self.reads.push([])
+        id
+
+    # What `does` of the module `m` runs.
+    fn run(&mut self, part: &Flow, m: usize, does: &Does) -> List[usize]:
+        let mut out = [for c in &does.calls => self.node(part.names[usize(*c)], ITSELF)]
+        for d in &does.dispatch:
+            out.push(self.node(part.names[usize(*d)], m))
+        out
+
+## The order of the statements of a cycle of the modules `parts`, which are in
+## the order of their names. A statement waits for each binding of the cycle
+## that it or what it runs reads (`module.init.cycle.dependency`). The first
+## one that waits for none runs next (`module.init.cycle.step`), by module and
+## then by place (`module.init.cycle.earliest`).
+##
+## Cost: linear in what the parts hold, but for the heap of the statements
+## that are ready.
+pub fn order(parts: &List[Flow]) -> Order:
+    let mut steps: List[(usize, usize)] = []
+    # Each binding that a statement makes: that statement and its name.
+    let mut bound: List[(usize, string)] = []
+    let mut binding: Map[string, usize] = {}
+    for (m, part) in parts.iter().enumerate():
+        for (name, stmt, flags) in &part.bindings:
+            if flags & CONSTANT == 0:
+                path := part.names[usize(name)]
+                binding[path] = bound.len()
+                bound.push((steps.len() + usize(stmt), path))
+        for s in 0..part.stmts.len():
+            steps.push((m, s))
+    n := steps.len()
+    reads := fn(part: &Flow, does: &Does) -> List[usize]:
+        [for r in &does.reads for b in binding.get(&part.names[usize(*r)]).copied() => b]
+    let mut bodies = Bodies {}
+    # What each statement reads and runs itself.
+    let mut own: List[(List[usize], List[usize])] = []
+    for (m, part) in parts.iter().enumerate():
+        for (_, does) in &part.stmts:
+            own.push((reads(part, does), bodies.run(part, m, does)))
+        for (name, does) in &part.fns:
+            node := bodies.node(part.names[usize(name)], ITSELF)
+            bodies.reads[node].extend(reads(part, does))
+            runs := bodies.run(part, m, does)
+            bodies.runs[node].extend(runs)
+        for (key, methods) in &part.answers:
+            node := bodies.node(part.names[usize(key)], m)
+            for d in methods:
+                by := bodies.node(part.names[usize(*d)], ITSELF)
+                bodies.runs[node].push(by)
+    # Bodies that run each other are ready together: each such group follows the
+    # statements in one numbering.
+    let mut group: List[usize] = [for _ in &bodies.runs => 0]
+    groups := components(&bodies.runs)
+    for (k, nodes) in groups.iter().enumerate():
+        for v in nodes:
+            group[*v] = n + k
+    let mut waiting: List[usize] = [for _ in 0..n + groups.len() => 0]
+    let mut waiters: List[List[usize]] = [for _ in 0..n + groups.len() => []]
+    let mut wait = fn(by: usize, reads: &List[usize], runs: &List[usize]) -> void:
+        for b in reads:
+            waiting[by] += 1
+            waiters[bound[*b]._0].push(by)
+        for v in runs:
+            if group[*v] != by:
+                waiting[by] += 1
+                waiters[group[*v]].push(by)
+    for (k, (reads, runs)) in own.iter().enumerate():
+        wait(k, reads, runs)
+    for v in 0..bodies.runs.len():
+        wait(group[v], &bodies.reads[v], &bodies.runs[v])
+    let mut done: List[bool] = [for _ in &waiting => false]
+    # The least statement is the largest `n - k`.
+    let mut ready: Heap[usize] = Heap::new()
+    let mut open = [for k in 0..waiting.len() if waiting[k] == 0 => k]
+    let mut out: List[Run] = []
+    while true:
+        while true:
+            let .Some(k) = open.pop() else:
+                break
+            if k < n:
+                ready.push(n - k)
+                continue
+            done[k] = true
+            for w in &waiters[k]:
+                waiting[*w] -= 1
+                if waiting[*w] == 0:
+                    open.push(*w)
+        let .Some(last) = ready.pop() else:
+            break
+        k := n - last
+        done[k] = true
+        let (part, s) = steps[k]
+        follows := out.last().is_some_and(fn(r): r.part == part && r.to == s)
+        if follows:
+            at := out.len() - 1
+            out[at].to = s + 1
+        else:
+            out.push(Run { part, from: s, to: s + 1, first: 0 })
+        for w in &waiters[k]:
+            waiting[*w] -= 1
+            if waiting[*w] == 0:
+                open.push(*w)
+    for k in 0..n:
+        if done[k]:
+            continue
+        # The first binding that is not there of those that it reaches.
+        let mut met: Set[usize] = Set::new()
+        let mut first = bound.len()
+        let mut work = own[k]._1.clone()
+        let mut least = fn(reads: &List[usize]) -> void:
+            for b in reads:
+                if *b < first && !done[bound[*b]._0]:
+                    first = *b
+        least(&own[k]._0)
+        while true:
+            let .Some(v) = work.pop() else:
+                break
+            if met.insert(v):
+                least(&bodies.reads[v])
+                work.extend(bodies.runs[v].clone())
+        late := if first < bound.len(): bound[first]._1.split("/").last().unwrap_or("") else: ""
+        let (part, place) = steps[k]
+        code := "top-level-read-before-initialization"
+        message := "this statement reads `$late` before its initialization: the statements of its module cycle wait on each other"
+        return .Stuck(Told { part, place, code, message })
+    for r in &mut out:
+        stmts := &parts[r.part].stmts
+        r.first = if r.from == 0: 0 else: stmts[r.from]._0
+        r.end = if r.to < stmts.len(): .Some(stmts[r.to]._0) else: .None
+    .Runs(out)
+
+let CROSSING: string = "crossing-top-level-binding"
+let ASSIGNED: string = "this crossing closure reaches a top-level `let` binding, directly or through a callee; another domain would change only its own copy, so bind it with `:=` or pass the value in"
+let NOT_SHARED: string = "this crossing closure reaches a top-level binding whose type is not `Send` and `Sync`, directly or through a callee; another thread must not share it"
+
+## The crossing closures of the package's modules `parts` that reach a binding
+## another domain may not use, themselves or through what they run: the module,
+## the closure's number there, and what is wrong. One that is `Send` reaches
+## none of a type that threads may not share either.
+##
+## Cost: nothing without a crossing closure; else linear in what the parts
+## hold.
+pub fn reached(parts: &List[Flow]) -> List[Told]:
+    if parts.iter().all(fn(p): p.roots.is_empty()):
+        return []
+    # Why each binding is bad: 1 for one that is assigned, 2 for one that
+    # threads may not share.
+    let mut bad: Map[string, u8] = {}
+    for part in parts:
+        for (name, _, flags) in &part.bindings:
+            let why: u8 = if flags & SHORT == 0: 1 else: 0
+            if flags & UNSHARED != 0:
+                why += 2
+            if why != 0:
+                bad[part.names[usize(name)]] = why
+    # What runs each body, and why it is bad. A trait's method and what answers
+    # it are one here: a module may dispatch on a trait of another.
+    let mut number: Map[string, usize] = {}
+    let mut callers: List[List[usize]] = []
+    let mut whys: List[u8] = []
+    let mut node = fn(name: string) -> usize:
+        next := callers.len()
+        id := *number.get_or_insert(name, next)
+        if id == next:
+            callers.push([])
+            whys.push(0)
+        id
+    of := fn(part: &Flow, does: &Does) -> u8:
+        [for r in &does.reads => bad.get(&part.names[usize(*r)]).copied().unwrap_or(0)].iter()
+            .fold(u8(0), fn(a, b): a | *b)
+    let mut edges: List[(usize, usize)] = []
+    let mut found: List[(usize, u8)] = []
+    for part in parts:
+        for (name, does) in &part.fns:
+            by := node(part.names[usize(name)])
+            for list in [&does.calls, &does.dispatch]:
+                for c in list:
+                    edges.push((node(part.names[usize(*c)]), by))
+            found.push((by, of(part, does)))
+        for (key, methods) in &part.answers:
+            by := node(part.names[usize(key)])
+            for d in methods:
+                edges.push((node(part.names[usize(*d)]), by))
+    for (callee, by) in &edges:
+        callers[callee].push(by)
+    let mut work: List[usize] = []
+    for (v, why) in &found:
+        if whys[v] | why != whys[v]:
+            whys[v] = whys[v] | why
+            work.push(v)
+    while true:
+        let .Some(v) = work.pop() else:
+            break
+        for c in callers[v].clone():
+            if whys[c] | whys[v] != whys[c]:
+                whys[c] = whys[c] | whys[v]
+                work.push(c)
+    let mut out: List[Told] = []
+    for (k, part) in parts.iter().enumerate():
+        for (r, (send, does)) in part.roots.iter().enumerate():
+            let why = of(part, does)
+            for list in [&does.calls, &does.dispatch]:
+                for c in list:
+                    for v in number.get(&part.names[usize(*c)]).copied():
+                        why = why | whys[v]
+            if why & 1 != 0:
+                out.push(Told { part: k, place: r, code: CROSSING, message: ASSIGNED })
+            else if send && why != 0:
+                out.push(Told { part: k, place: r, code: CROSSING, message: NOT_SHARED })
+    out
+
+## Writes `flow`.
+pub fn write_flow(flow: &Flow, w: &mut Writer) -> void:
+    w.len(flow.names.len())
+    for name in &flow.names:
+        w.str(*name)
+    w.len(flow.bindings.len())
+    for (name, stmt, flags) in &flow.bindings:
+        w.u32(name)
+        w.u32(stmt)
+        w.u8(flags)
+    w.len(flow.stmts.len())
+    for (first, does) in &flow.stmts:
+        w.u32(first)
+        put_does(does, w)
+    w.len(flow.fns.len())
+    for (name, does) in &flow.fns:
+        w.u32(name)
+        put_does(does, w)
+    w.len(flow.answers.len())
+    for (key, methods) in &flow.answers:
+        w.u32(key)
+        put_list(methods, w)
+    w.len(flow.roots.len())
+    for (send, does) in &flow.roots:
+        w.u8(if send: 1 else: 0)
+        put_does(does, w)
+
+fn put_does(does: &Does, w: &mut Writer) -> void:
+    put_list(&does.reads, w)
+    put_list(&does.calls, w)
+    put_list(&does.dispatch, w)
+
+fn put_list(of: &List[u32], w: &mut Writer) -> void:
+    w.len(of.len())
+    for x in of:
+        w.u32(*x)
+
+## Reads what [`write_flow`] wrote.
+pub fn read_flow(r: &mut Reader) -> Flow:
+    let mut out = Flow {}
+    for _ in 0..r.count():
+        out.names.push(r.str())
+    for _ in 0..r.count():
+        name := r.u32()
+        stmt := r.u32()
+        out.bindings.push((name, stmt, r.u8()))
+    for _ in 0..r.count():
+        first := r.u32()
+        out.stmts.push((first, get_does(r)))
+    for _ in 0..r.count():
+        name := r.u32()
+        out.fns.push((name, get_does(r)))
+    for _ in 0..r.count():
+        key := r.u32()
+        out.answers.push((key, get_list(r)))
+    for _ in 0..r.count():
+        send := r.u8() == 1
+        out.roots.push((send, get_does(r)))
+    out
+
+fn get_does(r: &mut Reader) -> Does:
+    reads := get_list(r)
+    calls := get_list(r)
+    Does { reads, calls, dispatch: get_list(r) }
+
+fn get_list(r: &mut Reader) -> List[u32]:
+    [for _ in 0..r.count() => r.u32()]
+
+tests:
+    use std.testing.assert_equal
+
+    # The names of a module, each with its number.
+    struct Names:
+        list: List[string] = []
+        index: Map[string, u32] = {}
+
+    impl Names:
+        fn id(&mut self, name: string) -> u32:
+            next := u32(self.list.len())
+            k := *self.index.get_or_insert(name, next)
+            if k == next:
+                self.list.push(name)
+            k
+
+        fn does(&mut self, words: &List[string]) -> Does:
+            let mut of = Does {}
+            for w in words:
+                if w.starts_with("!"):
+                    of.dispatch.push(self.id(w.slice(1, w.len())))
+                else if "A" <= w.slice(0, 1) && w.slice(0, 1) <= "Z":
+                    of.reads.push(self.id(*w))
+                else:
+                    of.calls.push(self.id(*w))
+            of
+
+    # A module that `text` describes, a line for each thing: `let NAME`,
+    # `let NAME mut` and `odd NAME`, for one that threads may not share, before
+    # the `stmt WORD..` that makes it, `fn NAME WORD..`, `key KEY NAME..` and
+    # `root WORD..` or `send WORD..`. A word in capitals is a binding that is
+    # read, and `!KEY` is dispatched on.
+    fn flow(text: string) -> Flow:
+        let mut names = Names {}
+        let mut out = Flow {}
+        for line in text.split("\n"):
+            words := [for w in line.split(" ") if w != "" => w]
+            if words.is_empty():
+                continue
+            rest := words.slice(1, words.len())
+            stmt := u32(out.stmts.len())
+            if words[0] == "let":
+                let flags: u8 = if words.len() > 2: MUTABLE else: SHORT
+                out.bindings.push((names.id(words[1]), stmt, flags))
+            else if words[0] == "odd":
+                out.bindings.push((names.id(words[1]), stmt, SHORT + UNSHARED))
+            else if words[0] == "stmt":
+                out.stmts.push((10 * stmt, names.does(&rest)))
+            else if words[0] == "fn":
+                name := names.id(words[1])
+                out.fns.push((name, names.does(&words.slice(2, words.len()))))
+            else if words[0] == "key":
+                key := names.id(words[1])
+                out.answers.push((key, [for w in words.slice(2, words.len()) => names.id(w)]))
+            else:
+                out.roots.push((words[0] == "send", names.does(&rest)))
+        out.names = names.list
+        let mut w = writer()
+        write_flow(&out, &mut w)
+        assert_equal(&read_flow(&mut reader(w.bytes)), &out)
+        out
+
+    fn shown(parts: &List[string]) -> string:
+        match order(&[for p in parts => flow(*p)]):
+            .Runs(of) => [for r in &of => "${r.part}:${r.from}..${r.to}"].join(" ")
+            .Stuck(t) => "stuck ${t.part}:${t.place} ${t.message.split("`").nth(1).unwrap_or("")}"
+
+    it("runs the first statement that waits for no other (module.init.cycle.step)"):
+        for (parts, says) in [
+            (["let A\nstmt", "let B\nstmt A"], "0:0..1 1:0..1"),
+            (["let A\nstmt B", "let B\nstmt"], "1:0..1 0:0..1"),
+            # Through functions of either module, and through each other.
+            (
+                ["let A\nstmt f\nlet C\nstmt", "let B\nstmt\nfn f g\nfn g f B"],
+                "0:1..2 1:0..1 0:0..1",
+            ),
+            # What a module's own implementations read (module.init.definite.dispatch).
+            (["let A\nstmt !T.m\nkey T.m x.m", "let B\nstmt\nfn x.m B"], "1:0..1 0:0..1"),
+            (["let A\nstmt !T.m", "let B\nstmt\nfn x.m B\nkey T.m x.m"], "0:0..1 1:0..1"),
+            (["let A\nstmt B", "let B\nstmt A"], "stuck 0:0 B"),
+            (["let A\nstmt f", "let B\nstmt\nfn f A"], "stuck 0:0 A"),
+        ]:
+            assert_equal(shown(&parts), says, reason=parts.join(" | "))
+
+    it("says where the instructions of a run are"):
+        got := order(&[flow("let A\nstmt B\nstmt"), flow("let B\nstmt")])
+        assert_equal(
+            got,
+            .Runs(
+                [
+                    Run { part: 0, from: 1, to: 2, first: 10 },
+                    Run { part: 1, from: 0, to: 1, first: 0 },
+                    Run { part: 0, from: 0, to: 1, first: 0, end: .Some(10) },
+                ],
+            ),
+        )
+
+    it("finds the closures that reach a binding of one domain (fn.crossing.global)"):
+        for (parts, says) in [
+            (["let A mut\nroot A"], "0:0 let"),
+            (["let A\nroot A\nsend A"], ""),
+            (["odd A\nroot A\nsend A"], "0:1 Send"),
+            (["let A mut\nfn f A", "fn g f\nroot g\nroot h"], "1:0 let"),
+            (["let A mut\nfn x.m A\nkey T.m x.m", "root !T.m"], "1:0 let"),
+        ]:
+            got := [for t in reached(
+                &[for p in &parts => flow(*p)],
+            ) => "${t.part}:${t.place} ${t.message.split("`").nth(1).unwrap_or("")}"]
+            assert_equal(got.join(", "), says, reason=parts.join(" | "))

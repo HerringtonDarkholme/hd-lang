@@ -47,7 +47,7 @@ use pkg.check.writable.{no_callee_place, place_writable}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
-use pkg.resolve.state.{FN_PARAMS, Lower, Unit}
+use pkg.resolve.state.{FN_PARAMS, Lower, STATIC_LIFETIME, Unit}
 use pkg.syntax.kind.{
     BLOCK,
     CLOSURE_EXPR,
@@ -609,6 +609,12 @@ fn parameter(
             t = match own:
                 .Some(t) => t
                 .None => ck.lowered_ty(c)?
+            # An alias may write `'static` in its place (`ref.static.value`).
+            statics := ck.take_static()
+            if own.is_none() && seen == SEEN && !statics.is_empty():
+                written = List::filled(ck.names.pool.ref_slots(t), 0u16)
+                for k in statics:
+                    written[k] = STATIC_LIFETIME
         else if records:
             let (lowered, slots) = ck.annotated(c, lower_ty)?
             t = lowered

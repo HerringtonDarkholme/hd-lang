@@ -563,13 +563,20 @@ tests:
 
     it("reports once a proof that nests too many bounds (trait.bound.depth.limit)"):
         head := "trait Walk:\n    fn go(&self) -> i32\n\nstruct A: pass\n\nstruct S[T]:\n    of: T\n\nimpl Walk for A:\n    fn go(&self) -> i32: 0\n\nimpl[T < Walk] Walk for S[T]:\n    fn go(&self) -> i32: 1\n\nfn walk[T < Walk](_t: &T) -> i32: 1\n\n"
+        tail := "\ntrait Conv[T]:\n    fn conv(&self, f: fn(T) -> i32) -> i32\n\nimpl Conv[i32] for A:\n    fn conv(&self, _f: fn(i32) -> i32) -> i32: 1\n\nimpl Conv[string] for A:\n    fn conv(&self, _f: fn(string) -> i32) -> i32: 1\n"
         deep := "${"S[".repeat(70)}A${"]".repeat(70)}"
         for (body, says) in [
             ("d.go()", "18 trait-resolution-depth"),
             ("walk(d)", "18 trait-resolution-depth"),
             ("walk::[S[A]](&S { of: A {} })", ""),
+            # It is the one error of a call that several instantiations fit.
+            ("A {}.conv(fn(v): v + d.go())", "18 trait-resolution-depth"),
         ]:
-            assert_equal(told([], "${head}fn f(d: &$deep) -> i32:\n    $body\n"), says, reason=body)
+            assert_equal(
+                told([], "${head}fn f(d: &$deep) -> i32:\n    $body\n$tail"),
+                says,
+                reason=body,
+            )
 
     it("refuses a method of a type that a broken supertrait bounds for that error"):
         source := "trait First < Second:\n    fn first(self) -> i32\n\ntrait Second < First:\n    fn second(self) -> i32\n\nfn f[X < Second](x: X) -> i32:\n    x.first()\n"

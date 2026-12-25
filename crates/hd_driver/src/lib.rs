@@ -35,7 +35,7 @@ use hd_cache::{
 use hd_check::BodyCx;
 use hd_check::init::InputBinding;
 use hd_check::opt_ins::{self, Derived, HeadIndex, declaration_bodies, traitless, traitless_for};
-use hd_check::ported::{Growth, Ported};
+use hd_check::ported::{Flow, Joint, Ported};
 use hd_check::structure::FactBodies;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_intern::{PathTable, ShardedInterner};
@@ -75,6 +75,7 @@ pub mod diagnostics;
 pub mod ide;
 #[cfg(feature = "rust-resolve")]
 mod import_hints;
+mod joint;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -905,9 +906,11 @@ struct BodyOut {
     dbg: Vec<hd_check::DbgRef>,
     bindings: Vec<InputBinding>,
     generic_edges: Vec<hd_check::inst_cycles::Edge>,
-    /// In place of `generic_edges`, those of a module that the check stage
-    /// checked whole.
-    growth: Growth,
+    /// What hd's checks of several modules read of it, in place of
+    /// `generic_edges`, `summary` and `reach`: its part of its unit's, the
+    /// bindings that only their statement stores, and its flow.
+    joint: Joint,
+    flow: Option<(Vec<DefId>, Flow)>,
     reach: hd_check::crossing::Reach,
 }
 
@@ -941,7 +944,7 @@ struct CheckOut {
     content: Hash128,
     has_errors: bool,
     generic_edges: Vec<hd_check::inst_cycles::Edge>,
-    growth: Growth,
+    joint: Joint,
     /// The module's part of the package's crossing reach graph
     /// (`fn.crossing.global`), which the package join reads.
     reach: hd_check::crossing::Reach,
@@ -8132,6 +8135,14 @@ impl Run<'_> {
         let mut out = Vec::new();
         let mut stuck = false;
         for cycle in &cycles {
+            if selfhost::checks() {
+                match self.cycle_runs(cycle) {
+                    Ok(runs) => out.push(runs),
+                    Err(true) => stuck = true,
+                    Err(false) => return None,
+                }
+                continue;
+            }
             let mut sums = Vec::new();
             for (m, b) in cycle {
                 let Some(sum) = decode_summary(b, &names, &self.lines(*m)) else {
@@ -10261,7 +10272,10 @@ impl Run<'_> {
         // holds it (`cli.repl.package.lib`): a later input may reassign
         // one, so none of its `let` bindings is constant.
         let shared = input || self.lib_module() == Some(m);
+        let flow = selfhost::checks().then(|| hd_check::flow::of(&cx, &init_facts));
         let summary = hd_check::init::summary(&cx, init_facts, &same_unit, shared);
+        let flow = flow.map(|flow| (summary.constants.clone(), flow));
+        let joint = ported.map_or_default(|g| g.joint().clone());
         let dbg = cx.dbg_refs.take();
         let bindings = if shared {
             hd_check::init::input_bindings(&cx)
@@ -10278,7 +10292,8 @@ impl Run<'_> {
             dbg,
             bindings,
             generic_edges,
-            growth: Growth::default(),
+            joint,
+            flow,
             reach,
         }));
     }
@@ -11079,7 +11094,8 @@ impl Run<'_> {
             dbg,
             bindings,
             generic_edges,
-            growth,
+            joint,
+            flow,
             reach,
         })) = self.body[m].get()
         else {
@@ -11122,11 +11138,14 @@ impl Run<'_> {
         };
         // A module with errors has no TIR, so no statement to order.
         let empty = hd_check::init::InitSummary::default();
-        let summary = encode_summary(
-            if diags.has_errors() { &empty } else { summary },
-            &names,
-            &lines,
-        );
+        let summary = match flow {
+            Some((constants, flow)) => joint::encode_flow(constants, flow, &names, &lines),
+            None => encode_summary(
+                if diags.has_errors() { &empty } else { summary },
+                &names,
+                &lines,
+            ),
+        };
         // The init order of a module cycle reads the summary, and the
         // program runs that order: the summary is part of the content
         // `prog_key` reads.
@@ -11264,7 +11283,7 @@ impl Run<'_> {
                 Some(positions::code_line_of(lines.starts, text, at))
             });
         }
-        let generic_edges = encode_generic_edges((generic_edges, growth), reach, &lines);
+        let generic_edges = encode_generic_edges((generic_edges, joint), reach, &lines);
         let mut sections: Vec<&[u8]> = vec![
             &dw.bytes,
             &meta.bytes,
@@ -11517,7 +11536,7 @@ impl Run<'_> {
             let bindings = decode_bindings(b.as_ref(), &self.names()).unwrap_or_default();
             let _ = self.input_bindings[m].set(bindings);
         }
-        let Some((generic_edges, growth, reach)) = sections
+        let Some((generic_edges, joint, reach)) = sections
             .get(8)
             .and_then(|b| decode_generic_edges(b.as_ref(), &lines, file))
         else {
@@ -11555,7 +11574,7 @@ impl Run<'_> {
             content,
             has_errors,
             generic_edges,
-            growth,
+            joint,
             reach,
             has_opaque,
             has_init,
@@ -11782,13 +11801,9 @@ impl Run<'_> {
         hd_check::package::check_opaque_cycles(&self.pool, &facts, &mut lock(&self.diags));
     }
 
-    #[inline(never)]
-    fn package_result(&self, sp: &dyn Spawn) {
-        self.report_lock().ok(Stage::PackageResult);
-        if self.metadata_only {
-            return;
-        }
-        self.settle_poison();
+    /// The checks of several modules together, of what this checker found of
+    /// each.
+    fn rust_joins(&self) {
         self.inline_inputs();
         self.opaque_inputs();
         // Recompute the unit graph from current module summaries, including
@@ -11808,7 +11823,6 @@ impl Run<'_> {
         for edges in unit_edges.values() {
             hd_check::inst_cycles::growing_cycles(edges, &mut lock(&self.diags));
         }
-        self.growing_calls();
         // The package's crossing closures against its whole call graph
         // (`fn.crossing.global`), cache hits included.
         let reach: Vec<&hd_check::crossing::Reach> = (0..self.table.modules.len())
@@ -11817,6 +11831,21 @@ impl Run<'_> {
             .map(|c| &c.reach)
             .collect();
         hd_check::crossing::join(&reach, &mut lock(&self.diags));
+    }
+
+    #[inline(never)]
+    fn package_result(&self, sp: &dyn Spawn) {
+        self.report_lock().ok(Stage::PackageResult);
+        if self.metadata_only {
+            return;
+        }
+        self.settle_poison();
+        if selfhost::checks() {
+            self.unit_errors();
+            self.crossing_errors();
+        } else {
+            self.rust_joins();
+        }
         // `InitOrder(F)` reads the init summaries of the unit's modules,
         // so it runs once they are checked.
         let kept = self.kept.get();
@@ -15159,7 +15188,7 @@ impl Lines<'_> {
 
 /// Stable call-edge identities and anchored source positions, without TIR.
 fn encode_generic_edges(
-    (edges, growth): (&[hd_check::inst_cycles::Edge], &Growth),
+    (edges, joint): (&[hd_check::inst_cycles::Edge], &Joint),
     reach: &hd_check::crossing::Reach,
     lines: &Lines<'_>,
 ) -> Vec<u8> {
@@ -15178,12 +15207,12 @@ fn encode_generic_edges(
         lines.write(&mut w, edge.span.lo);
         lines.write(&mut w, edge.span.hi);
     }
-    w.len_of(&growth.calls);
-    for (lo, hi) in &growth.calls {
+    w.len_of(&joint.places);
+    for (lo, hi) in &joint.places {
         lines.write(&mut w, *lo);
         lines.write(&mut w, *hi);
     }
-    w.blob(&growth.part);
+    w.blob(&joint.part);
     // The module's crossing reach part (`fn.crossing.global`).
     let hashes = |w: &mut Writer, hs: &[Hash128]| {
         w.len_of(hs);
@@ -15219,7 +15248,7 @@ fn decode_generic_edges(
     file: FileId,
 ) -> Option<(
     Vec<hd_check::inst_cycles::Edge>,
-    Growth,
+    Joint,
     hd_check::crossing::Reach,
 )> {
     let mut r = Reader::new(bytes);
@@ -15243,8 +15272,8 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
-    let growth = Growth {
-        calls: (0..r.count())
+    let joint = Joint {
+        places: (0..r.count())
             .map(|_| (lines.read(&mut r), lines.read(&mut r)))
             .collect(),
         part: r.blob().to_vec(),
@@ -15273,7 +15302,7 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
-    r.ok().then_some((edges, growth, reach))
+    r.ok().then_some((edges, joint, reach))
 }
 
 /// A module's init summary in its `check` entry: the statement count
@@ -15344,6 +15373,10 @@ fn summary_constants(b: &[u8], names: &Names<'_>) -> Option<Vec<DefId>> {
     }
     let mut r = Reader::new(b);
     let _ = r.count();
+    if selfhost::checks() {
+        // The crossing closures of a flow (`joint::encode_flow`).
+        let _ = r.count();
+    }
     let t = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     (0..r.count()).map(|_| t.def(r.u32())).collect()
 }

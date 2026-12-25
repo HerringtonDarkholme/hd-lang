@@ -215,6 +215,8 @@ pub fn receivers(ck: &mut Ck, n: usize) -> Result[usize?, Declined]:
     let at = n
     # The operand of a `?` has an expected type, which the `?` gives it.
     let tried = ck.src.kind(n) == TRY_EXPR
+    # Whether a call calls what comes next, in parentheses or not.
+    let callee = is_call(ck.src.kind(n))
     while true:
         let .Some(next) = before(ck, at) else:
             break
@@ -222,11 +224,12 @@ pub fn receivers(ck: &mut Ck, n: usize) -> Result[usize?, Declined]:
             break
         kind := ck.src.kind(next)
         # What a call calls by its path is no value of its own.
-        called := is_call(ck.src.kind(at)) && kind == PATH_EXPR
+        called := callee && kind == PATH_EXPR
         value := is_call(kind) || kind == PATH_EXPR || kind == TRY_EXPR || kind == PIPE_EXPR
         if value && !called && !tried:
             links.push(next)
         tried = kind == TRY_EXPR || (tried && kind == PAREN_EXPR)
+        callee = is_call(kind) || (callee && kind == PAREN_EXPR)
         at = next
     ck.m.u.work += past_first(links.len())
     let last: usize? = .None

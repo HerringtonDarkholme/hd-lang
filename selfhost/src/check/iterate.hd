@@ -103,6 +103,10 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
             .Ok(.Item(ck.infer.resolve(&mut ck.names.pool, item)))
         .Fails(_, _) => .Ok(.None)
         .Waits(_) => .Ok(.Waits)
+        # The items of a declaration in error, which its own check reports.
+        _ if ck.names.pool.has_poison(goal.self_ty) =>
+            meet_declared(ck)
+            .Err(REPORTED)
         _ => .Err("loop over an open type")
 
 # The open literals of `t`, each with the default type it takes.
@@ -472,6 +476,15 @@ tests:
 """,
             ),
             "taken",
+        )
+
+    it("leaves the items of a type in error to that type's error"):
+        assert_equal(
+            told(
+                [],
+                "struct List[T]:\n    one: T\n\nfn items() -> List[Nope]: items()\n\nfn f() -> void:\n    for x in items():\n        _ := x\n",
+            ),
+            "",
         )
 
     it("advances the iterator that a `&mut` to a trait value refers to"):

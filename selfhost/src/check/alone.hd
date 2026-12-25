@@ -343,6 +343,18 @@ pub fn checked_alone(source: string) -> (List[Checked], usize):
 pub fn all_alone(source: string) -> (List[Checked], usize):
     checked_after([], source)
 
+## The unit of the module `source` with the modules `others`, and the source
+## and every body of each, `source` last.
+pub fn unit_bodies(
+    others: List[(string, string)],
+    source: string,
+) -> (*mut Unit, List[(*Src, List[Checked])]):
+    let (unit, built) = unit_after(others, source, false, .None)
+    let mut out: List[(*Src, List[Checked])] = []
+    for k in 0..unit.mods.len():
+        out.push((unit.mods[k].src, checked_in(&unit, &built, k)._1))
+    (built.unit, out)
+
 # Every body of the module `source` in a unit with the modules `others`,
 # each a path and a source, and what the lookups looked at.
 # `runs` is [`ModIn.runs`] of the module.

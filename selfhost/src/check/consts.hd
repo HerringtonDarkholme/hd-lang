@@ -312,5 +312,20 @@ tests:
                     "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nfn f() -> fn() -> Fixed[i32, 4]:\n    sized\n",
                     "taken",
                 ),
+                (
+                    "expr.paren.group",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nstruct Kit: pass\n\nimpl Kit:\n    fn sized[N < const usize]() -> Fixed[i32, N]:\n        Fixed { value: 1 }\n\nfn f() -> void:\n    let _x: Fixed[i32, 4] = ((sized))()\n",
+                    "cannot-infer-type",
+                ),
+                (
+                    "expr.paren.group",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nstruct Kit: pass\n\nimpl Kit:\n    fn sized[N < const usize]() -> Fixed[i32, N]:\n        Fixed { value: 1 }\n\nfn f() -> void:\n    let _x: Fixed[i32, 4] = (Kit::sized)()\n",
+                    "cannot-infer-type",
+                ),
+                (
+                    "expr.paren.group",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nstruct Kit: pass\n\nimpl Kit:\n    fn sized[N < const usize]() -> Fixed[i32, N]:\n        Fixed { value: 1 }\n\nfn f() -> void:\n    let _x: Fixed[i32, 4] = ((sized::[4]))()\n    let _y: Fixed[i32, 4] = (Kit::sized::[4])()\n",
+                    "taken",
+                ),
             ],
         )

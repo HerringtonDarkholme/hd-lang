@@ -181,17 +181,38 @@ fn global_holds(
     )
 }
 
+/// The top-level bindings whose type threads may not share
+/// (`fn.crossing.global.send`): it is not `Send` and `Sync`, as the solver
+/// answers them, explicit impls among them (`module.marker.explicit.only`).
+/// None of a runtime module's, whose storage is the instance's own
+/// (`fn.crossing.global.runtime`). Cost: two solver goals for each.
+pub(crate) fn unshared(cx: &BodyCx<'_>) -> HashSet<DefId> {
+    let init = cx.init.borrow();
+    let mut decls_local = crate::value::InlineDecls::default();
+    let decls = cx.decls(&mut decls_local);
+    let (mut memo, global) = Default::default();
+    init.globals
+        .values()
+        .filter(|g| !hd_resolve::runtime_module(&cx.names.module_of(g.def)))
+        .filter(|g| {
+            ![cx.names.known.send, cx.names.known.sync]
+                .into_iter()
+                .all(|m| {
+                    m == DefId::NONE || global_holds(cx, &decls, (&mut memo, &global), g.ty, m)
+                })
+        })
+        .map(|g| g.def)
+        .collect()
+}
+
 /// The module's [`Reach`]. A call through a dispatch key reaches the
 /// key's default and the module's implementations of it. Cost: the
 /// module's facts once, and one probe per dispatch key.
 #[must_use]
 pub fn summary(cx: &BodyCx<'_>) -> Reach {
     let init = cx.init.borrow();
-    let send_trait = cx.names.known.send;
-    let mut decls_local = crate::value::InlineDecls::default();
-    let decls = cx.decls(&mut decls_local);
     let hash = |d: DefId| cx.names.path_hash(d);
-    let (mut memo, global) = Default::default();
+    let unshared = unshared(cx);
     // Runtime modules' storage is the instance's own
     // (`fn.crossing.global.runtime`).
     let mut bad: Vec<(Hash128, u8)> = init
@@ -199,12 +220,7 @@ pub fn summary(cx: &BodyCx<'_>) -> Reach {
         .values()
         .filter(|g| !hd_resolve::runtime_module(&cx.names.module_of(g.def)))
         .map(|g| {
-            // `fn.crossing.global.send`: shared by every thread, so `Send`
-            // and `Sync`, as the solver answers them, explicit impls among
-            // them (`module.marker.explicit.only`).
-            let send = [send_trait, cx.names.known.sync].into_iter().all(|m| {
-                m == DefId::NONE || global_holds(cx, &decls, (&mut memo, &global), g.ty, m)
-            });
+            let send = !unshared.contains(&g.def);
             (hash(g.def), u8::from(!g.short) | (u8::from(!send) << 1))
         })
         .filter(|&(_, v)| v != 0)

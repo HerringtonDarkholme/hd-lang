@@ -45,6 +45,10 @@ pub fn expected_enum(ck: &mut Ck, want: u32?, v: usize) -> Result[u32?, Declined
                     # What is around it may still say (`types.lct.contextual`).
                     if !still_unknown(ck, t):
                         return expected_enum(ck, want, v)
+                    # Values that join go where a type may be expected.
+                    for outer in ck.awaited.get(&w).copied():
+                        if !still_unknown(ck, outer):
+                            return expected_enum(ck, .Some(outer), v)
                 .Fn(_, _, _, _, _, _) if text == "Some" || text == "None" =>
                     more = "; an optional function is `(fn(...) -> T)?`, while `fn(...) -> T?` returns an optional value"
                 _ => pass
@@ -309,6 +313,25 @@ fn f[T](n: i32) -> void:
 21 unknown-type: no type named `Self`
 22 unknown-type: no type named `T`""",
         )
+
+    it("expects of values that join what a bound says of their place (types.generic.infer.bound)"):
+        source := """trait Make[T]:
+    fn make(x: T) -> Self
+
+struct Held[T]:
+    x: T
+
+impl[T] Make[T] for Held[T]:
+    fn make(x: T) -> Self: Held { x: x }
+
+fn build[T, C < Make[T]](x: T) -> C: C::make(x)
+
+fn same[T](a: T, b: T) -> void: pass
+
+fn f(c: bool, o: i32?) -> void:
+    same(build::[i32?, Held[_]](o).x, if c: .None else: o)
+"""
+        assert_equal(errors(source), "")
 
     it("expects nothing of a value that only joins others"):
         source := """enum Option:

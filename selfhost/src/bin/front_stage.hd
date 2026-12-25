@@ -11,8 +11,8 @@
 #   column per section as the driver's store keeps one; what its uses
 #   report; one module of it as the checks read it; or its bodies
 #   (`pkg.check.give`);
-# - `cycles` and what the bodies of a unit's modules gave: which of its
-#   generic calls grow without end (`pkg.check.grow`).
+# - a question about several modules, with what the bodies of each gave
+#   (`pkg.check.joint`).
 #
 # What a job makes stays for the jobs after it, on this heap and in these
 # types: a file's parse, which its unit's resolution reads, a unit's
@@ -34,7 +34,7 @@
 # opens; an item of one is decoded when it is asked for. Memory: the trees and texts of the run's files and the items of its
 # units.
 use pkg.check.give.checked_bodies
-use pkg.check.grow.{asks_cycles, cycles}
+use pkg.check.joint.{answer, question}
 use pkg.check.members.{Asks, no_asks}
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
@@ -92,8 +92,10 @@ pub fn main() -> void $ Compiler:
             .Some(key) =>
                 file := driver.file(key, "-")
                 give(compiler, file.parse, &file.diagnostics, &file.skeleton)
-            .None if asks_cycles(&job) => compiler.bytes(1, &cycles(&job))
-            .None => resolve(compiler, driver, store, &mut built, job, asks)
+            .None =>
+                match question(&job):
+                    .Some(of) => compiler.bytes(1, &answer(&job, of))
+                    .None => resolve(compiler, driver, store, &mut built, job, asks)
 
 # The key of a file's job, `.None` for a unit's.
 fn file_key(job: &List[u8]) -> string?:
