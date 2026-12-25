@@ -87,6 +87,8 @@ use pkg.tir.tag.{
     REF_DYN,
     WITH as WITH_TAG,
 }
+use pkg.check.methods.ambiguous
+use pkg.check.soft.hinted
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
 use pkg.types.intern.{MEMBER, NONE}
@@ -1068,10 +1070,11 @@ fn selected(ck: &mut Ck, key: u32) -> u32:
 # --- Provider expressions ---
 
 ## `$.use(K, ...)`, `$.with(...)` (`Ck::context_expr`).
-pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+pub fn context_expr(ck: &mut Ck, n: usize, wanted: u32?) -> Result[Value, Declined]:
     form := ck.src.text(ck.first(n) + 2)
     if form == "with":
-        return with_expr(ck, n, want)
+        return with_expr(ck, n, wanted)
+    want := hinted(ck, wanted)
     if form == "context":
         # A context has one provider for each key its entries bind
         # (`req.context.create`, `req.context.row`).
@@ -1608,13 +1611,7 @@ pub fn dyn_method(
     for (other, _, _) in found.slice(1, found.len()):
         if other == def:
             return .Err("method of two instances of a supertrait")
-        # `trait.resolve.ambiguous`
-        called := ck.names.text(sym)
-        let mut both = [ck.names.display_name(def), ck.names.display_name(other)]
-        both.sort()
-        says := "`$called` on ${shown(ck, t)} is ambiguous: the traits `${both[0]}` and `${both[1]}` each supply it; write `Trait::$called(..)`"
-        report(ck, "ambiguous-method", n, says)
-        return .Err(REPORTED)
+        return .Err(ambiguous(ck, t, &[def, other], sym, n)?)
     let .Some(item) = ck.m.u.item(method) else:
         return .Err("callee")
     let .Method(_, sig, _, _) = &item.data else:

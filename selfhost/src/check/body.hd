@@ -278,7 +278,7 @@ use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{default_projected, stood, normal, rigid}
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
-use pkg.check.methods.{sole_trait, opaque_method, family_method, undecided}
+use pkg.check.methods.{ambiguous, sole_trait, opaque_method, family_method, undecided}
 use pkg.check.moves.mark_reads
 use pkg.check.literals.{SUFFIX, literal_call}
 use pkg.check.localfn.{
@@ -695,10 +695,6 @@ pub let ABSENT: string = "unknown-method: no method of the name"
 
 # Why a function without `self` is no method.
 let NO_RECEIVER: string = "unknown-method: associated function as a method"
-
-## Why a method of a type parameter is left to Rust when several of its
-## bounds declare one.
-pub let UNCLEAR: string = "method several bounds declare"
 
 let NO_TYPES: string = "a function value takes no type arguments"
 
@@ -4791,7 +4787,8 @@ impl Ck:
         self.assume()
         let .Some((_, trait_, args, def)) = self.m.bounds.bound_method(solved, sym) else:
             if self.m.bounds.unclear(solved, sym):
-                return .Err(UNCLEAR)
+                traits := self.m.bounds.declaring(solved, sym)
+                return .Err(ambiguous(self, solved, &traits, sym, n)?)
             # A trait in scope whose implementation covers every type that
             # meets its bounds, the parameter included
             # (`trait.target.sealed-blanket`, `Ck::blanket_method`).
@@ -4819,7 +4816,8 @@ impl Ck:
     # name: with more, one the port cannot see an implementation of would
     # make the call ambiguous.
     pub fn trait_method(&mut self, t0: u32, name: u32, n: usize) -> Result[Member, Declined]:
-        t := self.infer.resolve(&mut self.names.pool, t0)
+        # A written type may be a projection that a bound's binding gives.
+        t := self.normal(self.infer.resolve(&mut self.names.pool, t0))
         if self.is_open(t):
             return .Err("method of an open type")
         match promoted_part(self, t, name):
