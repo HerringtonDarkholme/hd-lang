@@ -10,6 +10,7 @@
 ##
 ## Cost: one check of each operand, one lookup and at most four solves for
 ## each step of the place, which the solver remembers.
+use pkg.check.report.no_deref
 use pkg.check.body.{Ck, Declined, compound_op}
 use pkg.check.goals.{choose, projected, trait_call}
 use pkg.check.index.{key_of, literal_key, place_receiver, writable}
@@ -144,7 +145,11 @@ pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
     at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
     v := ck.expr(at, .None)?
     ck.parked[at] = v
-    if kind == DEREF_EXPR: ck.ref_inner(v._1).ok_or("dereference of no reference") else: .Ok(v._1)
+    if kind != DEREF_EXPR:
+        return .Ok(v._1)
+    match ck.ref_inner(v._1):
+        .Some(inner) => .Ok(inner)
+        .None => .Ok(no_deref(ck, v._1, n)?._1)
 
 ## The `&mut self` of `IndexMut` or `IndexSet` for `base`: the address of a
 ## place, or the writable reference it gives (`Ck::store_receiver`).

@@ -24,6 +24,7 @@ use pkg.check.body.{
     plain,
     scope_generics,
 }
+use pkg.check.goals.unmet
 use pkg.check.part.{ERROR_CAUSE, ERROR_FROM, ERROR_MESSAGE}
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
@@ -283,6 +284,8 @@ fn cause(ck: &mut Ck, t: &Target, x: &Making, k: usize) -> Result[u32, Declined]
     ty := names.pool.subst_owner(t.fields[k][c].ty, t.ty, &x.args)
     # `annot.error.cause.type`.
     held := names.pool.sole_arg(ty, names.known.option)
+    if unmet(ck, names.known.error, held.unwrap_or(ty), []):
+        return .Err("cause that is not an error")
     ck.owed.push((held.unwrap_or(ty), names.pool.bare_trait(names.known.error)))
     let .Some(inner) = held else:
         let (r, found) = lent(ck, t, x, (k, c), ty, &[])

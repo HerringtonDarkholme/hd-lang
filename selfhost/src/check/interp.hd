@@ -5,6 +5,7 @@
 ## A format spec is constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
+use pkg.check.report.wrong_value
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.lends.Lent
 use pkg.check.literals.prefixed
@@ -565,7 +566,9 @@ fn read_count(ck: &mut Ck, count: &(Count?), n: usize) -> Result[u32?, Declined]
             solved := ck.shallow(t)
             if solved != u32(USIZE):
                 if ck.class(solved) != INT_LIT:
-                    return .Err("count of a format spec")
+                    # `expr.interp.spec.count.usize`
+                    v := wrong_value(ck, solved, "a width or a precision is a `usize`", n)?
+                    return .Ok(.Some(v._0))
                 ck.expect_ty(solved, u32(USIZE))?
             .Ok(.Some(r))
 

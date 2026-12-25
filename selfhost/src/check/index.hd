@@ -6,6 +6,8 @@
 ## the solver remembers.
 use pkg.check.body.{Ck, Declined, PlaceUse, Spot, Value}
 use pkg.check.goals.{judge, keys, trait_call}
+use pkg.check.operate.untaken
+use pkg.check.report.{error_value, report, shown, spoiled}
 use pkg.check.store.operands
 use pkg.syntax.kind.{FIELD_EXPR, INDEX_EXPR, PAREN_EXPR, RANGE_EXPR}
 use pkg.tir.tag.{INTRINSIC, I_STR_INDEX, P_CONV}
@@ -83,8 +85,11 @@ pub fn index_place(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Spot, Declin
         return .Err("place of a string's byte")
     k := key_of(ck, t, key)?
     let (r, rt) = element(ck, lent, t, k, n, mutable)?
-    let .Some(ty) = ck.ref_inner(rt) else:
-        return .Err("index that lends nothing")
+    let ty = rt
+    if !spoiled(ck, rt):
+        let .Some(inner) = ck.ref_inner(rt) else:
+            return .Err("index that lends nothing")
+        ty = inner
     .Ok(Spot { root: .Deref(r, rt), path: [], ty })
 
 ## The address of the place `base`, which an index of it borrows.
@@ -155,6 +160,12 @@ fn element(
 ) -> Result[Value, Declined]:
     known := &ck.names.known
     let (of, name) = if mutable: (known.index_mut, "index_mut") else: (known.index, "index")
+    if spoiled(ck, k._1) || spoiled(ck, t):
+        return .Ok(error_value(ck, n))
+    if !mutable && untaken(ck, of, t, k._1):
+        found := shown(ck, t)
+        report(ck, "type-mismatch", n, "$found has no `Index` implementation for this key")
+        return .Ok(error_value(ck, n))
     literal_key(ck, of, t, k._1)?
     made := trait_call(ck, of, name, (lent, t), &[k], n)?
     .Ok((made.value, made.ty))
@@ -183,6 +194,6 @@ pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, De
         asked := TraitRef { trait_: index, self_ty: t, args: ck.names.pool.list(&args) }
         match judge(ck, asked)?:
             .Proves(_) => return ck.expect_ty(key, *d)
-            .Fails => pass
+            .Fails(_) => pass
             _ => return .Err("index several implementations may take")
     .Ok(())

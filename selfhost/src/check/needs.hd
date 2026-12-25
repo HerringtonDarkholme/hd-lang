@@ -10,7 +10,19 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
-use pkg.check.report.{REFUSED, Refusal, in_order, report, shown}
+use pkg.check.apart.apart
+use pkg.check.goals.{judge, unmet}
+use pkg.check.report.{
+    REFUSED,
+    Refusal,
+    in_order,
+    mismatch,
+    position,
+    report,
+    shown,
+    shown_pair,
+    stand_in,
+}
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
 use pkg.resolve.assoc.with_super_bindings
@@ -44,8 +56,9 @@ use pkg.tir.tag.{
     REF_DYN,
     WITH as WITH_TAG,
 }
+use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, Pool, RowData, RowParam, VOID}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, Pool, RowData, RowParam, VOID}
 
 ## The kinds of a frame of the available-keys stack (`RowFrame`).
 pub let DECLARED: u8 = 0
@@ -247,15 +260,21 @@ fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]
         return .Ok(false)
     .Ok(true)
 
+# Whether what supplies the key `k` among `known` waits on an open type.
+fn open_key(ck: &Ck, k: u32, known: &List[u32]) -> bool:
+    pool := &ck.names.pool
+    k == POISON || pool.has_infer(k) || known.any(fn(h): *h == POISON || pool.has_infer(*h))
+
 ## A function value of row `got0` goes where one of row `want0` is expected
 ## (`Ck::fit_row`): an open variable of the wanted row takes the least
 ## solution, and a row that is not a part of the wanted one does not fit
-## (`req.row.subsume`, `req.row.least`).
-pub fn fit_row(ck: &mut Ck, got0: u32, want0: u32) -> Result[void, Declined]:
+## (`req.row.subsume`, `req.row.least`), which is reported at `n`. Whether it
+## fits.
+pub fn fit_row(ck: &mut Ck, got0: u32, want0: u32, n: usize) -> Result[bool, Declined]:
     got := ck.infer.resolve_row(&mut ck.names.pool, got0)
     want := ck.infer.resolve_row(&mut ck.names.pool, want0)
     if got == want:
-        return .Ok(())
+        return .Ok(true)
     let (g, w) = (ck.names.pool.row_data(got), ck.names.pool.row_data(want))
     let mut open: List[u32] = []
     let mut known: List[u32] = []
@@ -272,18 +291,31 @@ pub fn fit_row(ck: &mut Ck, got0: u32, want0: u32) -> Result[void, Declined]:
             _ := ck.infer.unify(&mut ck.names.pool, *k, none)
             continue
         if !key_among(ck, &known, *k)?:
-            if open.is_empty():
+            if open.is_empty() && open_key(ck, *k, &known):
                 return .Err("requirement of a function value")
             beyond.push(*k)
     params := [for p in &g.params if !w.params.contains(p) => p.clone()]
     if open.is_empty():
-        return if params.is_empty(): .Ok(()) else: .Err("requirement of a function value")
+        if beyond.is_empty() && params.is_empty():
+            return .Ok(true)
+        let mut names = [for k in &beyond => show_ty(ck.names, *k)]
+        for p in &params:
+            names.push(ck.names.param_name(p.owner, p.index))
+        names.sort()
+        what := position(ck, n)
+        report(
+            ck,
+            "type-mismatch",
+            n,
+            "in $what: the function's row lists `${names[0]}`, which the expected row does not",
+        )
+        return .Ok(false)
     row := ck.names.pool.row(&RowData { keys: beyond, params })
     let sol = ck.names.pool.intern_ty(&.Row(row))
     for v in &open:
         _ := ck.infer.unify(&mut ck.names.pool, *v, sol)
         sol = none
-    .Ok(())
+    .Ok(true)
 
 ## Whether the row patterns of a function's parameters each have one solution
 ## (`req.row.least.ambiguous`, `Ck::check_row_patterns`): a pattern lists at
@@ -803,6 +835,8 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
         inner := ck.zonk(t)?
         if ck.names.pool.ref_slots(inner) != 0:
             return .Err("provider that holds a reference")
+        if !stands_behind(ck, inner, key, n)?:
+            return stand_in(ck, r, key, n)
         ck.owed.push((inner, key))
         ret := ck.names.pool.reference(inner, true, true)
         list := ck.names.pool.list(&[inner])
@@ -841,6 +875,44 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
     ck.add_flags(l, L_CAPTURED)
     ck.b.emit(REF_DYN, addr, NONE, to, syn)
 
+# Whether the type `s` may stand behind the trait value `tv` at `n`: it
+# implements the trait (`trait.dyn.ref.convert.impl`), and its implementation
+# binds each associated type as `tv` does
+# (`trait.dyn.binding.reference-convert`). What is certainly wrong is
+# reported; any other proof is owed.
+fn stands_behind(ck: &mut Ck, s: u32, tv: u32, n: usize) -> Result[bool, Declined]:
+    let .TraitValue(trait_, args, bindings) = ck.names.pool.get(tv) else:
+        return .Err("trait value")
+    what := position(ck, n)
+    if unmet(ck, trait_, s, ck.names.pool.list_items(args)):
+        let (to, found) = (shown(ck, tv), shown(ck, s))
+        report(
+            ck,
+            "type-mismatch",
+            n,
+            "in $what: $found does not implement `${to.replace("dyn ", "")}`, so no reference to it becomes one to $to",
+        )
+        return .Ok(false)
+    # A literal in `s` may still take the type that a binding needs.
+    if bindings.is_empty() || ck.names.pool.has_infer(s):
+        return .Ok(true)
+    let .Ok(.Proves(p)) = judge(ck, TraitRef { trait_, self_ty: s, args }) else:
+        return .Ok(true)
+    for (assoc, bound) in &bindings:
+        let .Some(given) = ck.m.bounds.binding(&p, assoc) else:
+            continue
+        if apart(ck, given, bound) || apart(ck, bound, given):
+            name := ck.names.display_name(assoc)
+            let (has, wants) = shown_pair(ck, given, bound)
+            report(
+                ck,
+                "type-mismatch",
+                n,
+                "in $what: ${shown(ck, s)} binds `$name` to $has, but the trait value type binds it to $wants",
+            )
+            return .Ok(false)
+    .Ok(true)
+
 ## The reference `v` as one of type `to`, which refers to the trait value
 ## `tv` (`Ck::convert_to_dyn_ref`): the value it refers to is shared
 ## (`trait.dyn.ref.share`), or a trait value widens to a supertrait's
@@ -854,6 +926,14 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
         return .Err("value where a trait value reference goes")
     if ck.names.pool.has_infer(tv):
         return .Err("open type")
+    behind := ck.infer.resolve(&mut ck.names.pool, inner0)
+    if (
+        ck.names.pool.trait_value(behind).is_none()
+        && (from_counted || !counted)
+        && (from_mut || !mutable)
+        && !stands_behind(ck, behind, tv, n)?
+    ):
+        return stand_in(ck, r0, to, n)
     inner := ck.zonk(inner0)?
     if inner == NEVER || inner == VOID:
         return .Err("value where a trait value reference goes")
@@ -883,7 +963,8 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
             return .Err("trait value that holds a reference")
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
     if !ck.m.keys.supers_of(&mut *ck.m.u, inner).contains(&tv):
-        return .Err("widening of a trait value")
+        mismatch(ck, got0, to, n)?
+        return stand_in(ck, r, to, n)
     .Ok(dyn_ref(ck, r, got, tv, to, C_SUPERTRAIT, n))
 
 ## The method `sym` of the trait value `t`, its trait's or a supertrait's

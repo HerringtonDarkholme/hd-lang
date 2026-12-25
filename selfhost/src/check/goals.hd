@@ -11,11 +11,12 @@
 ## Cost: one solve a goal, which the solver remembers by its canonical form.
 use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
+use pkg.check.report.settled_type
 use pkg.resolve.item.FnSig
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.EMPTY_ROW
+use pkg.types.pool.{EMPTY_ROW, NEVER}
 use pkg.types.projection.PROJECTION_DEPTH
 use pkg.types.unify.GENERAL
 
@@ -62,6 +63,24 @@ pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
         return .Err("goal beside a local trait or implementation")
     ck.assume()
     .Ok(ck.m.bounds.judge(goal))
+
+## Whether it is certain that no implementation gives the type `t0` the trait
+## `trait_` with the first arguments `args`. False also where a derived one
+## lacks a bound: an error of its own (`trait.derive.bound-unmet`).
+pub fn unmet(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> bool:
+    let mut asked: List[u32] = []
+    for t in [t0, args...]:
+        found := settled_type(ck, t)
+        match found:
+            .Ok(at) if at != NEVER => asked.push(at)
+            _ => return false
+    self_ty := asked.remove(0)
+    arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
+    while asked.len() < arity:
+        asked.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
+    match judge(ck, TraitRef { trait_, self_ty, args: ck.names.pool.list(&asked) }):
+        .Ok(.Fails(derived)) => !derived
+        _ => false
 
 ## The first trait argument of each implementation that a declared type `t`
 ## may have of `trait_`, open where `t` fixes no part of it: a key's or a
@@ -138,7 +157,7 @@ pub fn settle_choice(ck: &mut Ck, from: usize) -> Result[void, Declined]:
             ck.b.body.extra[from + 5] = p.choice._0
             ck.b.body.extra[from + 6] = p.choice._1
         .Proves(_) => pass
-        .Fails if !waited => pass
+        .Fails(_) if !waited => pass
         _ => return .Err("choice of an implementation")
     .Ok(())
 

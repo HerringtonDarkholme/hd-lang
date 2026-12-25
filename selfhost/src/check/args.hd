@@ -9,7 +9,7 @@
 ## Cost: a visit an argument, and for a named one or a spread the
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
-use pkg.check.report.{error_value, joined, report, settled_type, shown, spoiled, stand_in}
+use pkg.check.report.{error_value, joined, report, settled_type, shown, spoiled, stand_in, valueless}
 use pkg.check.closures.{bounded, wanted}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
@@ -137,7 +137,7 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
         _ => pass
     let (r, t) = ck.expr(e, .Some(hint))?
     ck.lending = around
-    if ck.shallow(t) == NEVER || ck.shallow(t) == VOID:
+    if valueless(ck, t, .Some(formal)):
         return .Err("argument without a value")
     match &takes:
         .Some(w) =>

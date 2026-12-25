@@ -7,6 +7,8 @@
 ## element (`expr.comprehension`).
 ##
 ## Cost: one visit a node, as the loops it stands for.
+use pkg.check.apart.apart
+use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
 use pkg.check.body.{Ck, Declined, Spot, Value}
 use pkg.check.goals.judge
 use pkg.check.iterate.iterate
@@ -17,7 +19,7 @@ use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.IF
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+use pkg.types.pool.{BOOL, NEVER, POISON, USIZE, VOID}
 use pkg.types.unify.GENERAL
 
 ## A collection being built: the local that holds it, its type, and the
@@ -70,7 +72,12 @@ impl Builder:
         item := ck.infer.resolve(&mut ck.names.pool, from.item)
         elem := ck.infer.resolve(&mut ck.names.pool, self.targs[0])
         if item != elem:
-            return .Err("spread whose items convert")
+            # `expr.list.spread.expected`
+            if !spoiled(ck, elem) && !spoiled(ck, item):
+                if !apart(ck, item, elem):
+                    return .Err("spread whose items convert")
+                mismatch(ck, item, elem, from.at)?
+            return .Ok(())
         args := ck.names.pool.list(&[elem])
         ck.owed.push(
             (from.ty, ck.names.pool.intern_ty(&.TraitValue(ck.names.known.iterable, args, []))),
@@ -94,7 +101,7 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
     joins := ck.joins.contains_key(&elem)
     let (value, found) = ck.expr(e, if joins: .None else: .Some(list))?
     ty := ck.infer.resolve(&mut ck.names.pool, found)
-    if ty == NEVER || ty == VOID || ck.is_open(ty):
+    if ty == NEVER || (ck.is_open(ty) && ck.class(ty) == GENERAL):
         return .Err("spread of an unknown type")
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[item])
@@ -103,11 +110,24 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         .Proves(p) =>
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
                 return .Err("goal with no one proof")
+        # `expr.list.spread.type`
+        .Fails(_) =>
+            let (v, t) = wrong_value(ck, ty, "a spread in a list needs a list", e)?
+            return .Ok(Spread { value: v, ty: t, item: t, at: e })
         _ => return .Err("spread of no iterable value")
     if joins:
         # It contributes its item type (`expr.list.spread.inferred`).
-        if ck.is_open(item) || ck.infer.unify(&mut ck.names.pool, elem, item).is_some():
+        if ck.is_open(item):
             return .Err("no common type")
+        if ck.unjoined.contains(&elem) || spoiled(ck, item):
+            return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
+        if ck.infer.unify(&mut ck.names.pool, elem, item).is_some():
+            # Either may convert to the other (`types.lct.conversions`).
+            if !apart(ck, item, elem) || !apart(ck, elem, item):
+                return .Err("no common type")
+            no_common_type(ck, item, elem, e)?
+            _ := ck.unjoined.insert(elem)
+            return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
     .Ok(Spread { value, ty, item, at: e })
 
 ## What the literal or comprehension `n` builds where a `want` is expected

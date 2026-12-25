@@ -57,7 +57,7 @@ pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Decline
     # The synchronous protocol is taken where the type has both.
     awaits := match judge(ck, goal(ck, t, "Disposable"))?:
         .Proves(_) => false
-        .Fails => true
+        .Fails(_) => true
         _ => return .Err("protocol of an auto-closing value")
     dispose_suite(ck, l, t, awaits, at)?
     last := ck.cleanups.len() - 1
