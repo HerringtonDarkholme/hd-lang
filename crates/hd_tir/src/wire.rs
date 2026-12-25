@@ -511,9 +511,11 @@ fn encode(
     let mut extra = b.extra.clone();
     for i in 0..b.len() {
         if b.tags[i] == Tag::Coerce {
-            // RowAdapt evidence is remapped by tag_ids. Other coercions
-            // still carry no evidence.
+            // RowAdapt evidence is remapped by tag_ids. A closure in its
+            // maker's frame says so by a word that is no ID. Other
+            // coercions carry no evidence.
             if b.row_adaptation(i).is_none()
+                && !b.closure_to_frame_fn(i)
                 && b.record(b.data[i][1]).get(1).copied() != Some(crate::ir::NONE)
             {
                 return Err(NotImplemented::new(
@@ -1983,6 +1985,35 @@ mod tests {
         assert_ne!(moved, u64::from(at), "the unreached record left `extra`");
         let moved = u32::try_from(moved).expect("a place word");
         assert_eq!(back.decode_place(moved), Some(want));
+    }
+
+    /// The word that puts a function value's object in the maker's frame
+    /// (`Body::set_closure_in_frame`) is no ID, so it crosses as it is.
+    #[test]
+    fn a_closure_in_its_makers_frame_round_trips() {
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let mut b = TirBuilder::new(paths.item("app", "main", "f"), BodyKind::Fn);
+        let n = NodeIdx::from_raw(0);
+        let blk = b.open_block();
+        let x = b.local(Ty::I32, syms.intern("x"), local_flags::PARAM, n);
+        let v = b.get(x, crate::ir::ReadMode::Use, Ty::I32, n);
+        let kind = crate::ir::Coercion::ClosureToFn;
+        b.coerce(kind, crate::ir::NONE, v, Ty::I32, n);
+        let root = b.close_block(blk, None, Ty::VOID, n);
+        let mut body = b.finish(root, &[]).expect("verifies");
+        let at = (0..body.len())
+            .find(|&i| body.closure_to_fn(i))
+            .expect("the coercion");
+        body.set_closure_in_frame(at);
+        let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
+        let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
+        assert!(back.closure_to_frame_fn(at));
+        let again = write_body(&back, &pool, &paths, &syms).expect("wire");
+        assert_eq!(again, bytes);
     }
 
     /// `counter.count += 1` on a top-level binding: a `Read` and a `Store`
