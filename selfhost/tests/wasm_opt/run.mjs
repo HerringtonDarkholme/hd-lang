@@ -177,7 +177,8 @@ function run(m, s, kinds, seed, limit) {
         // The helper itself (`rt:retain_known`, `rt:release_known`): what
         // the inlined fast path leaves to it is part of the trace.
         const p = Number(given[0]);
-        if (p === 0 || (any && p > 0 && p < STATIC_END)) return undefined;
+        // Nothing below the heap owns a count, and no address is below 8.
+        if (p === 0 || (any && p >= 8 && p < HEAP)) return undefined;
         const view = new DataView(exports.m0.buffer);
         const at = p;
         if (at < 8 || at > SIZE) throw new WebAssembly.RuntimeError("memory access out of bounds");

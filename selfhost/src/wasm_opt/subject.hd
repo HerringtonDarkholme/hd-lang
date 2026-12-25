@@ -12,7 +12,7 @@ use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
 use pkg.emit.unit.{Func, Ins, LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.reader
-use pkg.wasm_opt.case.{body, classes}
+use pkg.wasm_opt.case.{fill, classes}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.encode.{
     RECORDS,
@@ -151,14 +151,14 @@ pub fn written(text: string) -> Link:
             .Some(id) => word.replace(name, "$id")
             .None => word
     for parts in &rows:
-        f := Func {
+        let mut f = Func {
             memory64: wide,
             name: parts[0usize],
             params: classes(parts[1usize]),
             locals: classes(parts[2usize]),
             results: classes(parts[3usize]),
-            body: body([for word in parts[4usize].split(" ") => named(word)].join(" ")),
         }
+        fill(&mut f, [for word in parts[4usize].split(" ") => named(word)].join(" "))
         l.syms.push(l.name(&syms[l.funcs.len()]))
         l.funcs.push(f)
     l.type_names()

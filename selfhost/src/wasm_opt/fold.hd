@@ -76,7 +76,7 @@ pub fn fold(f: &mut Func) -> bool:
                 changed = true
                 continue
         before := out.len()
-        size := window(&b, k, &mut out, &mut nest)
+        size := window(&b, k, &f.labels, &mut out, &mut nest)
         if size == 0:
             out.push(b[k])
             origins.copy(k, k + 1)
@@ -91,7 +91,13 @@ pub fn fold(f: &mut Func) -> bool:
 
 # Folds the window at `k` into `out`: how many instructions it took, 0 when
 # no rule holds there.
-fn window(b: &List[Ins], k: usize, out: &mut List[Ins], nest: &mut (Structure?)) -> usize:
+fn window(
+    b: &List[Ins],
+    k: usize,
+    labels: &List[List[u32]],
+    out: &mut List[Ins],
+    nest: &mut (Structure?),
+) -> usize:
     c0 := code(&b[k])
     # Each operation by its `i32` form: an address is an `i64` on a 64-bit
     # heap, and an operation takes operands of its own class.
@@ -101,7 +107,7 @@ fn window(b: &List[Ins], k: usize, out: &mut List[Ins], nest: &mut (Structure?))
     # the test never holds.
     if c1 == op.LOCAL_TEE && c2 == op.I32_EQZ && code_at(b, k + 3) == op.IF && nonzero(&b[k]):
         if nest.is_none():
-            *nest = .Some(scan(b, &[]))
+            *nest = .Some(scan(b, labels))
         let found: usize? = match &*nest:
             .Some(s) => s.plain_end(k + 3)
             .None => .None
@@ -360,6 +366,12 @@ tests:
             again = fold(&mut f)
             again = narrow(&mut f) || again
         text(&f)
+
+    it("a test that never holds goes, beside a jump table"):
+        assert_equal(
+            ran(1, 1, "i32 5; tee 1; I32Eqz; If; Unreachable; End; Block; get 0; table 0 1; End"),
+            "i32 5; set 1; Block; get 0; BrTable 0 1; End",
+        )
 
     it("two added constants become one"):
         assert_equal(ran(1, 0, "get 0; i32 3; I32Add; i32 4; I32Add"), "get 0; i32 7; I32Add")

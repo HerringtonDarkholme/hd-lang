@@ -6,7 +6,8 @@
 ## marked for the tail-call pass, `retain.any` and `release.any` count an
 ## address that may be null or static, `release.fresh` one just allocated,
 ## and `static D O`, `slot N` and `vtable K` are what the link places.
-use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, OP_NAMES, Op}
+## `table A B C` is a `br_table` of the depths `A` and `B`, and else `C`.
+use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, BR_TABLE, OP_NAMES, Op}
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Count, Func, Ins, Of, Site}
 use pkg.wasm_opt.ins
@@ -62,14 +63,30 @@ fn parse(text: string) -> Ins:
         op.b = op.b | given[2usize] << 32
     .Op(op)
 
-## The instructions `text` names.
+## The instructions `text` names, without a `table`.
 pub fn body(text: string) -> List[Ins]:
     [for part in text.split(";") if !part.trim().is_empty() => parse(part.trim())]
+
+## Gives `f` the body `text`.
+pub fn fill(f: &mut Func, text: string) -> void:
+    for part in text.split(";"):
+        words := part.split_whitespace().collect::[List[string]]()
+        if words.is_empty():
+            continue
+        if words[0usize] != "table":
+            f.body.push(parse(part.trim()))
+            continue
+        let mut depths = [for w in words.iter().skip(1) => w.parse::[u32]().unwrap()]
+        default := depths.pop().unwrap()
+        f.body.push(.Op(Op { code: BR_TABLE, a: u64(f.labels.len()), b: u64(default), simd: 0 }))
+        f.labels.push(depths)
 
 ## The function of `params` parameters and `locals` more locals, all `i32`,
 ## whose body is `text`.
 pub fn case(params: usize, locals: usize, text: string) -> Func:
-    Func { params: List::filled(params, 0), locals: List::filled(locals, 0), body: body(text) }
+    let mut f = Func { params: List::filled(params, 0), locals: List::filled(locals, 0) }
+    fill(&mut f, text)
+    f
 
 ## The value classes `text` names: a number of `i32`s, or a letter a value,
 ## `i`, `I`, `f`, `F` or `v` for an `i32`, `i64`, `f32`, `f64` or `v128`.
