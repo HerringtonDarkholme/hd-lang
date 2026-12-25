@@ -125,12 +125,7 @@ struct Opening:
 ## unused argument does not make a result recursive by naming an opaque type.
 ##
 ## Both may read types into `pool`, so nothing here holds it while one runs.
-pub fn reveal(
-    pool: *mut Pool,
-    t: u32,
-    hidden: Hidden,
-    prefix: Prefix,
-) -> Result[u32, OpaqueError]:
+pub fn reveal(pool: *mut Pool, t: u32, hidden: Hidden, prefix: Prefix) -> Result[u32, OpaqueError]:
     let mut opened = Opened {}
     let mut todo: List[u32] = [t]
     # The opaque types being opened, outermost first, and where each is.

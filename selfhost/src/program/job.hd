@@ -128,7 +128,9 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     max_insts := r.u32()
     max_depth := r.u32()
     cold_spill := spill(r.u32())
-    pipeline := box(Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } })
+    pipeline := box(
+        Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } },
+    )
     holds := (optimizes() || !(whole || pipeline.optimizes())) && (verifies() || !verify)
     build := new_build(asker, whole, wasm64)
     ready := build.learn(&mut r)

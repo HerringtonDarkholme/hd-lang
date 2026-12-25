@@ -36,7 +36,7 @@ use pkg.mono.subst.subst
 use pkg.mono.value.Defaults
 use pkg.opt.pipeline.{F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.build.Build
-use pkg.tir.body.{Body, CHOICE_IMPL, Callee}
+use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
 use pkg.tir.tag.{P_POW, P_REM}
 use pkg.tir.wire.tell_body
 use pkg.types.intern.NONE
@@ -365,6 +365,8 @@ impl Asked:
     # Takes the records of every declaration `b` calls.
     fn callees(&self, b: &Body, into: &mut List[u32]) -> void:
         for i in 0..b.len():
+            if !is_call(b.tags[i]):
+                continue
             match b.callee(i):
                 .Some(.Item(def, _)) => into.push(def)
                 .Some(.TraitMethod(trait_, method, _, _, choice, value)) =>
@@ -392,8 +394,10 @@ impl Asked:
         let mut q = self.question()
         let mut wanted: List[Item] = []
         for (def, args) in next:
-            known := if args == EMPTY_LIST: checked.contains_key(&def)
-            else: nodes.contains_key(&(def, args))
+            known := if args == EMPTY_LIST:
+                checked.contains_key(&def)
+            else:
+                nodes.contains_key(&(def, args))
             if !known && !wanted.contains(&(def, args)):
                 wanted.push((def, args))
                 q.def(def)
@@ -513,7 +517,9 @@ impl Planner for Asked:
         if !self.pipeline.has(F_PLAN):
             return .None
         d := self.of(def)
-        .Some(box(plan_of(b, fn(): d.intrinsic.is_none() && !d.has(SUSPENDS), &self.pipeline.knobs)?))
+        .Some(
+            box(plan_of(b, fn(): d.intrinsic.is_none() && !d.has(SUSPENDS), &self.pipeline.knobs)?)
+        )
 
     fn spec_depth(&self) -> u32:
         self.pipeline.spec_depth()

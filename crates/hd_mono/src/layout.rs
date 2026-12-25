@@ -557,7 +557,7 @@ pub struct InstanceTable {
     /// (§13.4). An instance with no type arguments starts a new chain;
     /// a call that shrinks its arguments, or drop glue reaching a part
     /// no deeper, inherits its parent's count.
-    chain: Vec<u32>,
+    pub(crate) chain: Vec<u32>,
     #[cfg(test)]
     request_work: std::cell::Cell<usize>,
     pub key: Vec<Hash128>,
@@ -565,7 +565,7 @@ pub struct InstanceTable {
     /// once after the whole-program pass ([`crate::Collected::decide_lending`]);
     /// empty until then.
     pub lent: Vec<u64>,
-    index: hd_base::HashMap<(DefId, Sub, TyList, Hash128), InstId>,
+    pub(crate) index: hd_base::HashMap<(DefId, Sub, TyList, Hash128), InstId>,
 }
 
 // Provenance is one 12-byte value per instance, not part of its key.

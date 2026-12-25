@@ -4066,7 +4066,7 @@ impl Env<'_> {
     pub(super) fn owned_instance(&self, node: Node) -> StageResult<Option<std::sync::Arc<Body>>> {
         let instances = &self.run.instances;
         if !lock(instances).contains_key(&node) {
-            self.run.owned_bottom_up(self.p, node);
+            self.run.owned_bottom_up(self.p, &[node]);
         }
         if let Some(owned) = lock(instances).get(&node).cloned().flatten() {
             self.render_lifted(node, &owned);
@@ -5615,11 +5615,11 @@ impl Run<'_> {
     /// set and one pending body per miss. A batch contains only previously
     /// unseen nodes, so at most one round per node on a chain. No SCCs,
     /// reverse edges, path sorting or depth levels (#3351).
-    fn own_independent(&self, p: &ProgramTables, root: Node) {
+    fn own_independent(&self, p: &ProgramTables, roots: Vec<Node>) {
         let mut seen = hd_base::HashSet::default();
-        let mut batch = vec![root];
-        seen.insert(root);
-        lock(&p.probes).seen.insert(root);
+        let mut batch = roots;
+        batch.retain(|&n| seen.insert(n));
+        lock(&p.probes).seen.extend(batch.iter().copied());
         let mut pending = Vec::new();
         while !batch.is_empty() {
             let serial = batch.len() == 1;
@@ -5713,7 +5713,7 @@ impl Run<'_> {
         self.inline_recorded(p, env, n, inline, facts)
     }
 
-    /// The inlined body of each unowned node a release walk from `root`
+    /// The inlined body of each unowned node a release walk from `roots`
     /// reaches. The inliner reads no summary the walk records
     /// ([`Env::resolved_effects`]), so a body is inlined as soon as it is
     /// found, and those found together are inlined at once on the task's
@@ -5724,11 +5724,11 @@ impl Run<'_> {
     /// Cost: each reached node once. A round takes every node the last one
     /// found, so a chain of calls has as many rounds as nodes, each round
     /// the work of its own nodes.
-    fn inline_reached(&self, p: &ProgramTables, root: Node) -> HashMap<Node, Walked> {
+    fn inline_reached(&self, p: &ProgramTables, roots: &[Node]) -> HashMap<Node, Walked> {
         let mut out = HashMap::default();
         let mut seen = hd_base::HashSet::default();
-        let mut batch = vec![root];
-        seen.insert(root);
+        let mut batch = roots.to_vec();
+        batch.retain(|&n| seen.insert(n));
         while !batch.is_empty() {
             let made = hd_sched::par_map(&batch, |&n| {
                 let _work = OwnWork::enter();
@@ -5767,7 +5767,7 @@ impl Run<'_> {
         }
     }
 
-    /// Owns the instances `root` reaches through the callee scan.
+    /// Owns the instances `roots` reach through the callee scan.
     /// Independent dev bodies use a worklist. Other walks process
     /// strongly connected components in callee-first order.
     /// Release records each body's summary (`crates/hd_opt/DESIGN.md` §9,
@@ -5791,9 +5791,10 @@ impl Run<'_> {
     /// taken, for the walks collection starts next.
     /// Cost: one store probe per dev node, and one lock per level's
     /// component.
-    pub(super) fn owned_bottom_up(&self, p: &ProgramTables, root: Node) {
+    pub(super) fn owned_bottom_up(&self, p: &ProgramTables, roots: &[Node]) {
         let owned = |n: Node| self.is_owned(p, n);
-        if owned(root) {
+        let roots: Vec<Node> = roots.iter().copied().filter(|&n| !owned(n)).collect();
+        if roots.is_empty() {
             return;
         }
         let _span = super::phase("collect: own bottom-up");
@@ -5803,7 +5804,7 @@ impl Run<'_> {
         // that wants them ([`reading`]).
         let nested = OWNING.get() || READS.with_borrow(|r| !r.is_empty());
         if !nested && self.keys_owned() && !self.gates.runs(Step::ArgPromote) {
-            self.own_independent(p, root);
+            self.own_independent(p, roots);
             return;
         }
         self.with_env(p, |env| {
@@ -5860,7 +5861,7 @@ impl Run<'_> {
             let mut made = if nested || self.summaries.is_none() {
                 HashMap::default()
             } else {
-                self.inline_reached(p, root)
+                self.inline_reached(p, &roots)
             };
             let mut callees = |n: Node| {
                 let key = keys.borrow().get(&n).copied();
@@ -6005,7 +6006,7 @@ impl Run<'_> {
                     bodies,
                 ))));
             };
-            hd_opt::inline::bottom_up(root, &done, &mut callees, &mut own);
+            hd_opt::inline::bottom_up(&roots, &done, &mut callees, &mut own);
             // The passes over a component read only its callees' summaries
             // and its own members' assumptions, so one level's components
             // run on the task's threads (LLVM's CGSCC order, a level at a

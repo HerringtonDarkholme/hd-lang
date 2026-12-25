@@ -20,6 +20,7 @@ pub use hd_tir::opaque;
 pub mod plan;
 pub mod rows;
 pub mod scalar;
+pub mod told;
 pub mod work;
 
 use hd_base::SliceSort as _;

@@ -67,6 +67,7 @@ pub mod bench;
 mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
+mod collect_stage;
 mod contexts;
 mod dbg;
 mod diag_rows;
@@ -11943,7 +11944,7 @@ impl Run<'_> {
         def: DefId,
         b: &'p LazyBody,
     ) -> Option<&'p (Body, Hash128)> {
-        self.owned_bottom_up(p, (def, TyList::EMPTY));
+        self.owned_bottom_up(p, &[(def, TyList::EMPTY)]);
         if let Some(owned) = b.owned.get() {
             return owned.as_ref();
         }
@@ -12556,19 +12557,15 @@ impl Run<'_> {
             }
         }
         let reach = phase("collect: reach");
-        let collected = hd_mono::collect(
-            &self.pool,
-            env,
-            &TableSolver,
-            root,
-            &all_inits,
-            &extra.roots,
-            self.session.is_some(),
+        let collected = env.collect(collect_stage::Roots {
+            entry: Some(root),
+            inits: &all_inits,
+            extra: &extra.roots,
+            joined_inputs: self.session.is_some(),
             // A REPL input's tables serve later inputs' calls too, as
             // the link's open world does (`hd_wasm` `Facts::open_world`).
-            self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
-            self.planner,
-        );
+            open_world: self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
+        });
         drop(reach);
         // Bodies decode as collection reaches them: a body whose bytes did
         // not decode fails the stage as a whole entry would.
@@ -12912,14 +12909,13 @@ impl Run<'_> {
                         .filter(|d| seen.insert(*d)),
                 );
             }
-            let result = hd_mono::collect_fixtures(
-                &self.pool,
-                env,
-                &TableSolver,
-                &inits,
-                &roots,
-                self.planner,
-            );
+            let result = env.collect(collect_stage::Roots {
+                entry: None,
+                inits: &inits,
+                extra: &roots,
+                joined_inputs: false,
+                open_world: false,
+            });
             let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
                 Err(NotImplemented::bug(
                     Stage::Collect,

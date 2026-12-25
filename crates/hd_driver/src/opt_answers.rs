@@ -38,7 +38,7 @@ pub(super) fn opt<T>(value: Option<T>, w: &mut Writer) -> Option<T> {
 }
 
 /// The bytes a request's hexadecimal digits spell.
-fn unhex(text: &str) -> Option<Vec<u8>> {
+pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
     let digit = |b: u8| {
         char::from(b)
             .to_digit(16)
@@ -88,7 +88,7 @@ pub(super) fn read_callee(r: &mut Reader<'_>, t: &Tables) -> Option<Callee> {
 
 impl Env<'_> {
     /// Tables, then item `def`'s row.
-    fn write_def(&self, def: DefId, w: &mut Message<'_>) {
+    pub(super) fn write_def(&self, def: DefId, w: &mut Message<'_>) {
         let mut tables = self.blank(w);
         let row = row_of(&mut tables, def);
         w.tell(tables.finish());
@@ -114,7 +114,11 @@ impl Env<'_> {
     }
 
     /// Tables, then an instance's item and arguments.
-    fn write_node(&self, (def, args): (DefId, TyList), w: &mut Message<'_>) -> Option<()> {
+    pub(super) fn write_node(
+        &self,
+        (def, args): (DefId, TyList),
+        w: &mut Message<'_>,
+    ) -> Option<()> {
         let mut tables = self.blank(w);
         let row = tables.def(def);
         let list = tables.list(args).ok()?;

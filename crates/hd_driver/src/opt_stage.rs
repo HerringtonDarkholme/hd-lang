@@ -9,9 +9,10 @@
 //! queries are asked. Every answer is a pure query of this run's tables, so
 //! a job gives the same body whichever instance takes it, and in any order.
 //!
-//! An answer never starts a job: a checked callee's guards are one scan of
+//! An answer to a body's job never starts another: a checked callee's guards are one scan of
 //! its body and the rest are declarations and layouts. So jobs do not nest,
-//! and no chain of calls in the input adds an instance or native stack.
+//! and no chain of calls in the input adds an instance or native stack. The
+//! one job whose answers own bodies is a collection's (`collect_stage.rs`).
 //!
 //! What an answer read of the program is recorded for the body being built
 //! (`own::reuse`), so that a later build knows when to build it again. An
@@ -48,6 +49,7 @@ pub(super) const KEPT: u8 = 2;
 pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
+pub(super) const COLLECT: u8 = 5;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -117,7 +119,7 @@ impl std::ops::DerefMut for Message<'_> {
 
 /// What an answer read of the program. A job that uses a kept answer reads
 /// it all again, as the one that asked did.
-struct Note {
+pub(super) struct Note {
     /// The queries, each with its answer (`own::reuse`).
     asks: CopyReads,
     /// The items outside std whose bodies it looked up, which a dev build
@@ -126,7 +128,8 @@ struct Note {
 }
 
 thread_local! {
-    /// Whether this thread runs a job, whose answers may start no other.
+    /// Whether this thread runs a body's job, whose answers may start no
+    /// other.
     static RUNNING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -284,18 +287,39 @@ impl Env<'_> {
             .map_err(|why| self.failed(body, &why))
     }
 
-    /// An instance that does not finish a job is not used again: it may have
-    /// stopped before it read all it was told.
     fn run_job<T>(
         &self,
         body: &Body,
         write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> Result<Made<T>, String> {
-        let runner = selfhost::opt()?;
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
         }
+        RUNNING.set(true);
+        let made = self.talk(
+            |w| write(body, w),
+            &mut |request, notes, told| self.noted_answer(request, notes, told),
+            read,
+        );
+        RUNNING.set(false);
+        hd_base::work::add(Counter::StageJobs, 1);
+        made
+    }
+
+    /// Runs the job `write` writes, whose questions `answer` answers with
+    /// the notes its instance keeps, and gives what `read` makes of its
+    /// result.
+    ///
+    /// An instance that does not finish a job is not used again: it may have
+    /// stopped before it read all it was told.
+    pub(super) fn talk<T>(
+        &self,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        answer: &mut dyn FnMut(&str, &mut Vec<Note>, &mut Told) -> Vec<u8>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
+    ) -> Result<Made<T>, String> {
+        let runner = selfhost::opt()?;
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
         let mut instance = if let Some(instance) = taken {
@@ -310,19 +334,16 @@ impl Env<'_> {
         };
         let Instance { stage, notes, told } = &mut instance;
         let mut job = Message::new(told);
-        write(body, &mut job)?;
+        write(&mut job)?;
         let words = job.finish();
-        RUNNING.set(true);
         let given = stage.run(words, Given::Unit(Box::default()), &mut |request| {
-            self.noted_answer(&String::from_utf8_lossy(request), notes, told)
+            answer(&String::from_utf8_lossy(request), notes, told)
         });
-        RUNNING.set(false);
         let Given::Unit(columns) = given? else {
             // ruled out: a job's columns stay the kind it was given.
             return Err("a body's job gave a file".to_owned());
         };
         hd_base::work::add(Counter::StageCalls, 1);
-        hd_base::work::add(Counter::StageJobs, 1);
         let [result, ..] = *columns;
         let result = result.ok_or("the stage gave no column 1")?;
         let mut r = Reader::new(&result);
@@ -392,7 +413,12 @@ impl Env<'_> {
     /// The questions are of the program, of declarations or of a settled
     /// callee, so what one body's answer read is what the next body's would;
     /// an unsettled callee's answer is kept for its job only.
-    fn noted_answer(&self, request: &str, notes: &mut Vec<Note>, told: &mut Told) -> Vec<u8> {
+    pub(super) fn noted_answer(
+        &self,
+        request: &str,
+        notes: &mut Vec<Note>,
+        told: &mut Told,
+    ) -> Vec<u8> {
         crate::work::stage_ask();
         reuse::open_frame();
         // A kept answer is the ownership view's, never a link's.

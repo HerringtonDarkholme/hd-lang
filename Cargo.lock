@@ -947,6 +947,7 @@ name = "hd_mono"
 version = "0.0.14"
 dependencies = [
  "hd_base",
+ "hd_intern",
  "hd_tir",
  "hd_types",
 ]
