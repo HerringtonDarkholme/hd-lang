@@ -48,8 +48,10 @@ test(
         new URL("../tools/tasks/build-web-compiler.hd", import.meta.url),
         join(root, "tools/tasks/build-web-compiler.hd"),
       );
-      // The builder's engine step loads the compiler through the playground's host.
+      // The builder's engine step loads the compiler through the playground's
+      // host, which runs the compiler's stages through host/stage.ts.
       for (const path of [
+        "host/stage.ts",
         "website/playground/src/compiler-host.ts",
         "website/playground/src/compiler-wire.ts",
         "website/src/std-assets.ts",
