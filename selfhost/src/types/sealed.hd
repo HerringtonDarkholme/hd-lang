@@ -943,7 +943,6 @@ fn static_row(pool: &Pool, self_ty: u32) -> Supplied:
     .Holds(.Static, kept)
 
 tests:
-    use pkg.types.context_map.context_maps
     use pkg.types.impls.{MemberStep, UnitImpls, owner_map, universe_impls, unseen}
     use pkg.types.intern.Paths
     use pkg.types.pool.{BOOL, I32, VOID, new_pool}
@@ -1013,7 +1012,6 @@ tests:
                 own: .None,
                 units,
                 universe: 0,
-                maps: box(context_maps()),
                 extra: universe_impls(),
                 arity: fn(d: u32) -> usize: 0,
                 hidden: box(unseen()),

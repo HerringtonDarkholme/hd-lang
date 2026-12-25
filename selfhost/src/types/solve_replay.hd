@@ -32,7 +32,6 @@ use pkg.types.answer.{
     proofs,
 }
 use pkg.types.canon.{CanonGoal, IMPLEMENTS, INSTANTIATIONS, TraitRef}
-use pkg.types.context_map.{ContextMaps, context_maps}
 use pkg.types.fuel.fuel
 use pkg.types.impls.{
     ImplOrigin,
@@ -245,7 +244,6 @@ impl Source:
     # their order.
     fn view(&mut self, pool: &Pool, paths: *mut Paths, seen: *mut Unseen) -> ImplView?:
         let mut tables: Map[u32, ImplTable] = {}
-        let mut maps = context_maps()
         let mut extra = universe_impls()
         for _ in 0..self.r.count():
             module := self.r.u32()
@@ -286,9 +284,9 @@ impl Source:
             )
             code := t.head_key[usize(at.row)].code()
             if found & UNOWNED != 0:
-                extra.unowned.insert(&mut maps, trait_, code, at)
+                extra.unowned.insert(trait_, code, at)
             if found & DIRECTORY != 0:
-                extra.directory.insert(&mut maps, trait_, code, at)
+                extra.directory.insert(trait_, code, at)
             self.rows.push(at)
         let own: (*ImplTable)? = .None
         let mut units: Map[u32, UnitImpls] = {}
@@ -327,7 +325,6 @@ impl Source:
                 own,
                 units,
                 universe: 0,
-                maps: box(maps),
                 extra,
                 arity: fn(d: u32) -> usize: arity.get(&d).copied().unwrap_or(0),
                 hidden: seen,
