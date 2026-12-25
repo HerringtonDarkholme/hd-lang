@@ -311,7 +311,6 @@ fn enter_transfer(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
 ## A part of a function value's argument whose count stays with the caller:
 ## where its values start, its type and the portion of its counts
 ## (`Carried`).
-@derive(Clone)
 struct Lent:
     at: u32
     ty: u32
@@ -319,7 +318,6 @@ struct Lent:
 
 ## An argument whose `Drop` ownership goes to the callee: the flag local
 ## that says it has, and what the caller still counts then.
-@derive(Clone)
 pub struct Ended:
     pub flag: u32
     lent: List[Lent]

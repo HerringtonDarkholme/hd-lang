@@ -338,7 +338,6 @@ fn leaf_object(em: &mut Em, t: u32) -> bool:
                         plain := em.counts.of(&mut em.link.cx, target, ALL) == .None
                         known && plain && !em.link.cx.holds_drop(target)
                     _ => false
-    false
 
 ## A list element of type `t` (`Em::elem_of`).
 fn element(em: &mut Em, t: u32) -> Result[Elem, string]:
