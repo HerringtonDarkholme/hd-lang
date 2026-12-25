@@ -321,6 +321,8 @@ pub fn chosen(em: &mut Em, i: u32) -> Result[void, string]:
 ## Whether `Match` `i` is a constant of its tag, which it then computes
 ## (`Em::match_value`).
 pub fn match_value(em: &mut Em, i: u32) -> Result[bool, string]:
+    if em.homes.placed.contains_key(&i):
+        return .Ok(false)
     let .Some((pre, s, plan)) = plan_of(em, i) else:
         return .Ok(false)
     match &plan:

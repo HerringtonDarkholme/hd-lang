@@ -510,8 +510,15 @@ pub fn const_arg<'a, S: Scope<'a>>(s: &mut S, argument: NodeRef<'_>, want: Optio
         }
         found
     };
-    let result =
-        crate::const_eval::const_argument(&src, argument, want, names.paths, target, &mut lookup);
+    let result = crate::const_eval::const_argument(
+        &src,
+        argument,
+        want,
+        names.paths,
+        target,
+        &tops,
+        &mut lookup,
+    );
     let pool = s.pool();
     match result {
         Ok(ConstArg::Value(v)) => pool.intern_ty(&TyData::Const(v)),

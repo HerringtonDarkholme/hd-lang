@@ -113,7 +113,9 @@ impl Ck<'_, '_> {
         trait_: hd_base::DefId,
     ) -> Option<(hd_base::DefId, Ty, Vec<Ty>)> {
         let pool = self.pool();
-        let imp = self.cx.lookup.literal_default_of(trait_)?;
+        let session = !self.cx.session.is_empty()
+            && (self.cx.session).contains(&self.cx.names.module_node(trait_));
+        let imp = self.cx.lookup.literal_default_of(trait_, session)?;
         let hd_resolve::ItemData::Impl {
             self_ty,
             trait_args,

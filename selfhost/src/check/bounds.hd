@@ -1,0 +1,508 @@
+## Whether a type meets a bound: the trait solver (`pkg.types.solver`) over
+## the implementations and declarations the checker reads, a port of
+## `impl_table` and `LookupDecls` (`crates/hd_resolve/src/iface.rs`).
+##
+## Rust hd gives the solver every unit of the closure. Here a unit is read
+## once a goal needs it: those that declare the goal's trait and types, then
+## those that declare what a failed goal ended at. More units only add
+## implementations, so an answer that holds stands, and any other leaves the
+## body to Rust hd.
+##
+## The solver changes the type pool while the declarations it reads are
+## reached through the names that hold the pool. [`Bounds.ask`] takes the
+## pool out for the length of one solve. A lookup then reads only units that
+## are open, since opening one interns its types; it notes any other, which
+## is opened once the pool is back, and the goal is asked again.
+##
+## Cost: each unit's implementations once, the solver's work, and one more
+## solve for each time a goal needs a unit not read yet.
+use std.collections.Set
+use pkg.resolve.item.{DELEGATED, DERIVATION, DERIVED, Item, TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.state.{STATIC_LIFETIME, Unit}
+use pkg.types.answer.{Answer, Evidence, NO_PROOF, proofs}
+use pkg.types.canon.{IMPLEMENTS, TraitRef}
+use pkg.types.context_map.context_maps
+use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.impls.{
+    ImplOrigin,
+    ImplRow,
+    ImplTable,
+    ImplView,
+    MemberStep,
+    PlanStep,
+    head_key,
+    impl_table,
+    owner_map,
+    unit_impls,
+    universe_impls,
+    unseen,
+}
+use pkg.types.intern.NONE
+use pkg.types.param_env.{ParamEnv, param_env}
+use pkg.types.pool.Pool
+use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
+use pkg.types.solver.{GlobalMemo, global_memo, solver}
+
+# The declarations a solve reads. None goes through the names' pool, which
+# is out: the methods that read a type take the pool.
+struct Decls:
+    u: *mut Unit
+    traits: SealedTraits
+    # The definitions whose unit is not open.
+    missing: *mut Set[u32]
+
+impl Decls:
+    fn item(&self, d: u32) -> (*Item)?:
+        let (known, item) = self.u.held_item(d)
+        if !known:
+            _ := self.missing.insert(d)
+        item
+
+impl Declarations for Decls:
+    fn sealed(&self) -> SealedTraits:
+        self.traits
+
+    fn type_decl(&self, def: u32) -> TypeDecl:
+        let .Some(item) = self.item(def) else:
+            return .Builtin
+        match &item.data:
+            .Enum(_, _, _) => .Enum
+            .Newtype(base, _) => .Newtype(base)
+            .Struct(_, _) => .Struct
+            _ => .Builtin
+
+    fn supertraits(&self, trait_: u32) -> List[u32]:
+        let .Some(item) = self.item(trait_) else:
+            return []
+        match &item.data:
+            .Trait(t) => t.supers.clone()
+            _ => []
+
+    # An associated function has no value to work through.
+    fn has_unavailable_member(&self, trait_: u32) -> bool:
+        let .Some(item) = self.item(trait_) else:
+            return false
+        let .Trait(t) = &item.data else:
+            return false
+        for (_, method) in &t.methods:
+            let .Some(m) = self.item(method) else:
+                continue
+            match &m.data:
+                .Method(_, sig, _, _) if !sig.receiver => return true
+                _ => pass
+        false
+
+    fn has_unavailable_reference_member(&self, pool: &Pool, trait_: u32, mutable: bool) -> bool:
+        let .Some(item) = self.item(trait_) else:
+            return false
+        let .Trait(t) = &item.data else:
+            return false
+        for (_, method) in &t.methods:
+            let .Some(m) = self.item(method) else:
+                continue
+            let .Method(_, sig, has_body, _) = &m.data else:
+                continue
+            if pool.has_opaque(sig.ret) || !sig.receiver || sig.params.is_empty():
+                return true
+            # A required member with parameters of its own, or one that
+            # takes `self` by value, has no body to run at the reference.
+            static_only := !sig.generics.is_empty() || !sig.wheres.is_empty()
+            by_ref := match pool.get(sig.params[0]._1):
+                .Ref(_, writes, _) =>
+                    if writes && !mutable:
+                        return true
+                    true
+                _ => false
+            if !has_body && (static_only || !by_ref):
+                return true
+        false
+
+    fn is_local(&self, def: u32) -> bool:
+        self.u.names.is_local(def)
+
+    fn is_const_slot(&self, def: u32, index: usize) -> bool:
+        match self.item(def):
+            .Some(item) =>
+                item.generics.get(index).is_some_and(fn(g): g.const_type.is_some())
+            .None => false
+
+    fn copy_decl(&self, def: u32) -> CopyDecl:
+        let .Some(item) = self.item(def) else:
+            return .Copies
+        let mut members: List[u32] = []
+        not_copy := match &item.data:
+            .Struct(fields, attrs) =>
+                members = [for f in fields => f.ty]
+                attrs.not_copy
+            .Enum(_, variants, attrs) =>
+                for v in variants:
+                    for f in &v.fields:
+                        members.push(f.ty)
+                attrs.not_copy
+            .Newtype(base, attrs) =>
+                members = [base]
+                attrs.not_copy
+            _ => return .Copies
+        if not_copy: .NotCopy(members) else: .Members(members)
+
+    fn excludes_auto_clone(&self, def: u32) -> bool:
+        let .Some(item) = self.item(def) else:
+            return false
+        match &item.data:
+            .Struct(_, attrs) => attrs.not_clone || attrs.has_drop
+            .Enum(_, _, attrs) => attrs.not_clone || attrs.has_drop
+            .Newtype(_, attrs) => attrs.not_clone || attrs.has_drop
+            _ => false
+
+    # `trait_implies_copy`: one visit a supertrait.
+    fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [trait_]
+        while true:
+            let .Some(at) = work.pop() else:
+                return false
+            if at == self.traits.copy:
+                return true
+            if !seen.insert(at):
+                continue
+            for s in self.supertraits(at):
+                match pool.trait_value(s):
+                    .Some((above, _)) => work.push(above)
+                    .None => pass
+        false
+
+# The implementations `items` as a table (`impl_table`). Rows of one trait
+# come together; within one, Rust hd orders them by path, which decides
+# only between heads that overlap, and no two of a closure do.
+fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
+    pool := &u.names.pool
+    known := &u.names.known
+    let mut by_trait: Map[u32, List[*Item]] = {}
+    for it in items:
+        match &it.data:
+            .Impl(data) =>
+                match by_trait.get_mut(&data.trait_def):
+                    .Some(list) => list.push(*it)
+                    .None => by_trait[data.trait_def] = [*it]
+            _ => pass
+    let mut table = impl_table()
+    for (trait_, list) in &by_trait:
+        for it in list:
+            let .Impl(data) = &it.data else:
+                continue
+            let mut plan: List[PlanStep] = []
+            for k in 0..it.generics.len():
+                param := u8(k)
+                for b in &it.generics[k].bounds:
+                    let .TraitValue(def, args, bindings) = pool.get(*b) else:
+                        continue
+                    plan.push(.Bound(param, def, args))
+                    if def == known.fn_trait || def == known.fn_mut_trait:
+                        plan.push(.Call(param, args, known.suspend))
+                    # A binding to a bare parameter fixes it.
+                    for (assoc, t) in &bindings:
+                        match pool.get(t):
+                            .Param(owner, index) if owner == it.def =>
+                                plan.push(.Bind(param, def, args, assoc, u8(index)))
+                            _ => pass
+            origin := if data.kind == TUPLE_TEMPLATE:
+                ImplOrigin.TupleTemplate
+            else if data.kind == UNION_TEMPLATE:
+                .UnionTemplate
+            else if data.kind == DELEGATED:
+                .Delegated(0)
+            else if data.kind == DERIVED || data.kind == DERIVATION:
+                .Derived(*trait_)
+            else:
+                .Written
+            outlives := (
+                data.self_lifetimes.contains(&STATIC_LIFETIME)
+                || data.trait_slots.contains(&STATIC_LIFETIME)
+            )
+            table.push(
+                pool,
+                ImplRow {
+                    trait_: *trait_,
+                    def: it.def,
+                    n_params: u8(it.generics.len()),
+                    head_self: data.self_ty,
+                    head_args: data.trait_args,
+                    head_outlives: outlives,
+                    self_head_params: data.self_head_params,
+                    plan,
+                    assoc: data.assoc.clone(),
+                    origin,
+                    rank: 0,
+                },
+            )
+    table.index()
+    table
+
+## How a call reaches a trait's method (`ChoiceKind`): an implementation,
+## by its definition; a clause of the environment, by its index; or one the
+## compiler supplies, by its number (`Builtin`) plus one.
+pub let CHOICE_IMPL: u32 = 0
+pub let CHOICE_BOUND: u32 = 1
+let CHOICE_BUILTIN: u32 = 3
+let BUILTIN_COPY: u32 = 14
+
+pub struct Bounds:
+    u: *mut Unit
+    view: *mut ImplView
+    decls: *Decls
+    global: *mut GlobalMemo
+    # What the body being checked assumes of its type parameters.
+    env: *mut ParamEnv
+    # The methods the assumed bounds of a type declare, by the type and the
+    # name: the first clause that declares each, and the method. A type is
+    # indexed when it is first asked about.
+    methods: Map[(u32, u32), (usize, u32)] = {}
+    indexed: Set[u32] = Set::new()
+    # The tuple and union templates whose steps for each member a solve asked
+    # for (`TuplePlans`), which the port does not make: an answer that went
+    # through one is not known to hold.
+    unplanned: *mut Set[u32]
+    # The units read, and each definition a goal named.
+    read: Set[string] = Set::new()
+    named: Set[u32] = Set::new()
+    ## The solves so far, for cost tests.
+    pub solves: usize = 0
+
+pub fn bounds(u: *mut Unit) -> Bounds:
+    known := &u.names.known
+    traits := SealedTraits {
+        any: known.any,
+        any_val: known.any_val,
+        any_ref: known.any_ref,
+        inspectable: known.inspectable,
+        tuple: known.tuple,
+        fn_trait: known.fn_trait,
+        fn_mut_trait: known.fn_mut_trait,
+        structure: known.structure,
+        union_type: known.union_type,
+        static_bound: known.static_bound,
+        copy: known.copy,
+        clone: known.clone,
+        list: known.list,
+        map: known.map,
+        suspend: known.suspend,
+        marker: known.marker,
+        send: known.send,
+        sync: known.sync,
+        wire: known.wire,
+        remote: known.remote,
+        ptr: known.ptr,
+    }
+    let unplanned: *mut Set[u32] = box(Set::new())
+    view := ImplView {
+        module_of: fn(d: u32) -> u32: u.names.module_node(d),
+        owners: owner_map(),
+        own: .None,
+        units: {},
+        universe: 0,
+        maps: box(context_maps()),
+        extra: universe_impls(),
+        # Only a goal with every argument is asked.
+        arity: fn(d: u32) -> usize: 0,
+        hidden: box(unseen()),
+        plans: fn(d: u32) -> List[MemberStep]?:
+            _ := unplanned.insert(d)
+            .None
+    }
+    Bounds {
+        u,
+        view: box(view),
+        decls: box(Decls { u, traits, missing: box(Set::new()) }),
+        global: box(global_memo()),
+        env: box(param_env()),
+        unplanned,
+    }
+
+impl Bounds:
+    ## Starts the environment of the body of the function or method `def`:
+    ## the bounds of its implementation's parameters, of its own, and its
+    ## `where` conditions.
+    pub fn assume(&mut self, def: u32) -> void:
+        self.env = box(param_env())
+        self.methods = {}
+        self.indexed = Set::new()
+        let .Some(item) = self.u.item(def) else:
+            return
+        match &item.data:
+            .Method(owner, _, _, _) => self.assume_params(owner)
+            _ => pass
+        self.assume_params(def)
+        let wheres = match &item.data:
+            .Fn(sig, _) => sig.wheres.clone()
+            .Method(_, sig, _, _) => sig.wheres.clone()
+            _ => []
+        for (t, bound) in &wheres:
+            self.add_bound(t, bound)
+
+    fn assume_params(&mut self, owner: u32) -> void:
+        let .Some(item) = self.u.item(owner) else:
+            return
+        gs := item.own_generics()
+        for k in 0..gs.len():
+            if gs[k].row || gs[k].lifetime || gs[k].const_type.is_some():
+                continue
+            t := self.u.names.pool.intern_ty(&.Param(owner, u16(k)))
+            for b in &gs[k].bounds:
+                self.add_bound(t, *b)
+
+    ## The method `name` that the assumed bounds of `t` give it: the first
+    ## clause whose trait declares it, that trait with its arguments, and
+    ## the method (`Ck::bound_clause`). Cost: a type's first ask visits
+    ## each method of its clauses' traits, and each ask is one probe.
+    pub fn bound_method(&mut self, t: u32, name: u32) -> (usize, u32, u32, u32)?:
+        if self.indexed.insert(t):
+            clauses := match self.env.clauses_of(t):
+                .Some(list) => list.clone()
+                .None => []
+            for i in clauses:
+                let .Some(item) = self.u.item(self.env.clause_trait[i]) else:
+                    continue
+                let .Trait(data) = &item.data else:
+                    continue
+                for (sym, method) in &data.methods:
+                    self.u.work += 1
+                    if !self.methods.contains_key(&(t, sym)):
+                        self.methods[(t, sym)] = (i, method)
+        let (i, method) = self.methods.get(&(t, name)).copied()?
+        .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
+
+    # The clause of a declared bound, then those of its supertraits, depth
+    # first in declared order (`add_bound`). A header's bounds carry their
+    # default arguments. Cost: a clause for each trait the bound reaches.
+    fn add_bound(&mut self, t: u32, bound: u32) -> void:
+        let mut work = [bound]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            pool := &mut self.u.names.pool
+            let .TraitValue(def, args, bindings) = pool.get(at) else:
+                continue
+            if !self.env.push(t, def, args, bindings):
+                continue
+            let .Some(item) = self.u.item(def) else:
+                continue
+            let .Trait(data) = &item.data else:
+                continue
+            known := self.u.names.pool.list_items(args)
+            for s in data.supers.iter().rev():
+                work.push(self.u.names.pool.subst_trait_params(*s, def, .Some(t), &known))
+
+    ## Whether the solved type `t` implements `bound`, a trait value. False
+    ## also when the port cannot tell.
+    pub fn holds(&mut self, t: u32, bound: u32) -> bool:
+        self.evidence(t, bound).is_some()
+
+    ## The implementation that gives the solved type `t` the trait `trait_`,
+    ## which has no parameters, as a call names it (`Ck::choice_of`).
+    pub fn choice(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
+        self.chosen(t, self.u.names.pool.bare_trait(trait_))
+
+    ## [`Bounds.choice`] for the trait value `bound`.
+    pub fn chosen(&mut self, t: u32, bound: u32) -> (u32, u32)?:
+        match self.evidence(t, bound)?:
+            .Impl(row, _) =>
+                table := self.view.units.get(&row.module)?.table
+                .Some((CHOICE_IMPL, table.def[usize(row.row)]))
+            # A type that copies clones by copying.
+            .Builtin(.Copy) => .Some((CHOICE_BUILTIN, 1 + BUILTIN_COPY))
+            _ => .None
+
+    # What proves that the solved type `t` implements `bound`, if it is
+    # known to.
+    fn evidence(&mut self, t: u32, bound: u32) -> Evidence?:
+        pool := &self.u.names.pool
+        let .TraitValue(trait_, args, bindings) = pool.get(bound) else:
+            return .None
+        if !bindings.is_empty() || pool.has_infer(t) || pool.has_infer(args):
+            return .None
+        goal := TraitRef { trait_, self_ty: t, args }
+        _ := self.read_goal(goal)
+        while true:
+            answer := self.ask(goal)
+            if !self.unplanned.is_empty():
+                self.unplanned.clear()
+                self.global.forget()
+                return .None
+            let grew = false
+            let mut missing: List[u32] = []
+            for d in &*self.decls.missing:
+                missing.push(*d)
+            for d in &missing:
+                grew = self.read_unit(*d) || grew
+            match answer:
+                .Holds(obligations, evidence, learned) if missing.is_empty() =>
+                    if obligations != NO_PROOF || !learned.is_empty() || evidence == .Poison:
+                        return .None
+                    return .Some(evidence)
+                .Fails(info) =>
+                    leaf := TraitRef {
+                        trait_: info.leaf.trait_,
+                        self_ty: info.leaf.self_ty,
+                        args: info.leaf.args,
+                    }
+                    grew = self.read_goal(leaf) || grew
+                _ => pass
+            if !grew:
+                return .None
+            # Its answers were for the units read before.
+            self.global.forget()
+        .None
+
+    # One solve, with the pool out of the names. Nothing between the take
+    # and the return leaves the function.
+    fn ask(&mut self, goal: TraitRef) -> Answer:
+        self.solves += 1
+        self.decls.missing.clear()
+        let mut s = solver(self.view, self.decls, self.global, box(proofs()))
+        let mut left = fuel(BODY_FUEL)
+        let mut pool = self.u.names.pool.take()
+        answer := s.solve(&mut pool, &mut *self.env, IMPLEMENTS, goal, true, &mut left)
+        self.u.names.pool = pool
+        answer
+
+    # Reads the units that declare what `goal` names; whether one is new.
+    fn read_goal(&mut self, goal: TraitRef) -> bool:
+        let grew = self.read_unit(goal.trait_)
+        let mut work = self.u.names.pool.list_items(goal.args)
+        work.push(goal.self_ty)
+        let mut seen: Set[u32] = Set::new()
+        while true:
+            let .Some(t) = work.pop() else:
+                break
+            if !seen.insert(t):
+                continue
+            head := head_key(&self.u.names.pool, t)
+            match head:
+                .Ctor(d) => grew = self.read_unit(d) || grew
+                _ => pass
+            match self.u.home_of(head):
+                .Some(d) => grew = self.read_unit(d) || grew
+                .None => pass
+            self.u.names.pool.children(t, &mut work)
+        grew
+
+    # Reads the implementations of the unit that declares `d`; whether they
+    # are new.
+    fn read_unit(&mut self, d: u32) -> bool:
+        if d == NONE || !self.named.insert(d):
+            return false
+        let .Some((unit, modules, impls)) = self.u.trait_impls(d) else:
+            return false
+        if !self.read.insert(unit):
+            return false
+        id := u32(self.read.len() - 1)
+        view := &mut *self.view
+        for m in &modules:
+            view.owners.insert(*m, id)
+        view.owners.insert(self.u.names.module_node(d), id)
+        table := table_of(&*self.u, &impls)
+        names := &self.u.names
+        rows := unit_impls(id, table, &names.pool, &names.paths, &view.owners)
+        view.extra.add(&mut *view.maps, id, &rows)
+        view.units[id] = rows
+        true

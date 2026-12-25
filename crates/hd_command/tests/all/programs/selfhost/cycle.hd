@@ -1,0 +1,4 @@
+use pkg.mNEXT.{callNEXT}
+
+pub fn callHERE(n: i32) -> i32:
+    if n == 0: 0 else: callNEXT(n - 1)

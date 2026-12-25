@@ -1,0 +1,186 @@
+## The types whose values the port carries: ones that hold no local
+## reference, function or trait value, so that no dependent result follows
+## from one, and whether a value of each copies (`ref.copy.structure`).
+##
+## The Copy rule is `Ck::copies` (`crates/hd_check/src/moves.rs`): a value
+## copies when each type it holds by value does. Every one it holds must be
+## carried too, so the walk is a reachability search rather than Rust's
+## post-order: a type that holds itself is met twice and adds nothing.
+##
+## Cost: one visit a distinct type a module's bodies mention and the types
+## it holds. The answers of the module tier's types are kept for the
+## module; a body's own types leave the pool with the body.
+use std.collections.Set
+use pkg.resolve.state.Unit
+use pkg.types.pool.{Pool, is_local}
+
+## Why the port leaves a type to the Rust checker.
+pub type Refused = string
+
+pub struct Carried:
+    # Whether a value of each carried type copies.
+    known: Map[u32, bool] = {}
+    refused: Map[u32, Refused] = {}
+
+# The deepest type the walk takes; Rust's `TYPE_DEPTH` is further.
+let DEPTH: u32 = 32
+
+# Whether `t` is solved, not deep, and names no function, opaque type or
+# local reference.
+fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
+    if pool.has_infer(t) || pool.has_poison(t) || pool.has_assoc(t):
+        return .Err("open type")
+    if pool.has_opaque(t) || pool.has_fn(t):
+        return .Err("function or opaque type")
+    if pool.ref_slots(t) != 0:
+        return .Err("local reference type")
+    if pool.depth(t) > DEPTH:
+        return .Err("deep type")
+    .Ok(())
+
+# `from`, and each type that holds one of them, by what holds each. Takes
+# the edges it follows.
+fn reach(from: List[u32], holders: &mut Map[u32, List[u32]]) -> Set[u32]:
+    let mut work = from
+    let mut met: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if met.insert(at):
+            work.extend(holders.remove(&at).unwrap_or([]))
+    met
+
+impl Carried:
+    pub fn new() -> Carried:
+        Carried {}
+
+    ## Whether a value of the solved type `t` copies, if it is carried. A
+    ## walk answers for every type it meets: one that holds a type which does
+    ## not copy does not copy either.
+    pub fn check(&mut self, u: &mut Unit, t: u32) -> Result[bool, Refused]:
+        match self.known.get(&t):
+            .Some(copies) => return .Ok(*copies)
+            .None => pass
+        match self.refused.get(&t):
+            .Some(why) => return .Err(*why)
+            .None => pass
+        # The types met, and for each type the ones that hold it.
+        let mut seen: Set[u32] = Set::new()
+        let mut holders: Map[u32, List[u32]] = {}
+        let mut moving: List[u32] = []
+        let mut work = [t]
+        let mut parts: List[u32] = []
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            match self.known.get(&at):
+                .Some(copies) =>
+                    if !*copies:
+                        moving.push(at)
+                    continue
+                .None => pass
+            if !seen.insert(at):
+                continue
+            u.work += 1
+            parts.clear()
+            step := match self.refused.get(&at):
+                .Some(why) => Result.Err(*why)
+                .None => self.step(u, at, &mut parts)
+            match step:
+                .Ok(own) =>
+                    if !own:
+                        moving.push(at)
+                .Err(why) =>
+                    # So is each type that holds it.
+                    for x in reach([at], &mut holders):
+                        if !is_local(x):
+                            self.refused[x] = why
+                    return .Err(why)
+            for p in &parts:
+                match holders.get_mut(p):
+                    .Some(list) => list.push(at)
+                    .None => holders[*p] = [at]
+                work.push(*p)
+        moves := reach(moving, &mut holders)
+        for s in &seen:
+            if !is_local(*s):
+                self.known[*s] = !moves.contains(s)
+        .Ok(!moves.contains(&t))
+
+    ## [`Carried.check`] of `t`, or of a local reference to a type whose
+    ## values the port may otherwise not carry: its referent is not read
+    ## whole. A `&mut` does not copy (`ref.move`).
+    pub fn check_lent(&mut self, u: &mut Unit, t: u32) -> Result[bool, Refused]:
+        pool := &u.names.pool
+        let .Ref(inner, mutable, false) = pool.get(t) else:
+            return self.check(u, t)
+        closed(pool, inner)?
+        match pool.get(inner):
+            .TraitValue(_, _, _) => .Err("trait value")
+            _ => .Ok(!mutable)
+
+    # Whether `t` copies by itself, if it is carried; `work` gets the types
+    # it holds by value.
+    fn step(&mut self, u: &mut Unit, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
+        names := u.names
+        pool := &names.pool
+        closed(pool, t)?
+        match pool.get(t):
+            .Prim(_) => .Ok(true)
+            .Never => .Ok(true)
+            .Const(_) => .Ok(true)
+            .Param(owner, index) => .Ok(u.param_copies(owner, index))
+            .Ref(inner, _, counted) =>
+                if !counted:
+                    return .Err("local reference type")
+                match pool.get(inner):
+                    .TraitValue(_, _, _) => .Err("trait value")
+                    _ => .Ok(true)
+            .Adt(id, args) =>
+                match id:
+                    .Declared(def) => self.declared(u, def, args, work)
+                    .Product(rest) =>
+                        if rest:
+                            return .Err("rest tuple type")
+                        work.extend(pool.list_items(args))
+                        .Ok(true)
+                    .Sum => .Err("union type")
+            _ => .Err("type")
+
+    fn declared(
+        &mut self,
+        u: &mut Unit,
+        def: u32,
+        args: u32,
+        work: &mut List[u32],
+    ) -> Result[bool, Refused]:
+        if def == u.names.known.suspend:
+            return .Err("suspension type")
+        let .Some(item) = u.item(def) else:
+            return .Err("type without a declaration")
+        # No binding, field or argument takes a value of an auto-closing type
+        # (`flow.auto-closing.binding`).
+        if u.implements(def, u.names.known.auto_closing):
+            return .Err("auto-closing type")
+        let mut members: List[u32] = []
+        copies := match &item.data:
+            .Struct(fields, attrs) =>
+                members = [for f in fields => f.ty]
+                !attrs.not_copy
+            .Enum(_, variants, attrs) =>
+                for v in variants:
+                    for f in &v.fields:
+                        members.push(f.ty)
+                !attrs.not_copy
+            .Newtype(inner, attrs) =>
+                members = [inner]
+                !attrs.not_copy
+            _ => true
+        # Its own mark answers for a type that does not copy.
+        if !copies:
+            return .Ok(false)
+        pool := &mut u.names.pool
+        types := pool.list_items(args)
+        for m in &members:
+            work.push(pool.subst_owner(*m, def, &types))
+        .Ok(true)

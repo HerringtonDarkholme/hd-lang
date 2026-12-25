@@ -1,5 +1,4 @@
 # test: Cursor's read_at! returns the bytes from any offset, at most max, and moves no position; size! is the length
-# fixture-target: wasm32
 # Spec std IO, Reading At An Offset: std-io.read-at.decl, std-io.read-at.bytes,
 # std-io.read-at.size, std-io.cursor.read-at.
 use std.io.{Cursor, IoError, Read, ReadAt}

@@ -1,0 +1,166 @@
+## One module as the checks read it (`ModOut`): its items, private ones
+## too, its scopes, and where its declarations and written names are. The
+## front stage gives it from the build of its unit, or lowers it over the
+## unit's finished interface (`crates/hd_resolve/DESIGN.md` §4.13).
+##
+## rustc's checks read the resolver's tables in place, as the ported ones
+## will; until then a module crosses once, for the one check of it.
+use pkg.resolve.anchor.encode_diags
+use pkg.resolve.diag.{Diag, Diags}
+use pkg.resolve.iface.encode_docs
+use pkg.resolve.item.encode_items
+use pkg.resolve.resolver.Written
+use pkg.resolve.scope.{ITEM, MODULE, ModuleScope, PRELUDE}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.uses.tests_block
+use pkg.resolve.world.UnitIn
+use pkg.types.wire.{TableWriter, Writer, table_writer, writer}
+
+# A binding of no item, or of one whose head kind nothing recorded.
+let NO_KIND: u8 = 0xFF
+
+## What the build of a unit recorded over all its modules, by the module
+## each is in, so that giving every module of an import cycle reads each
+## record once. Cost: one pass over the records and
+## one sort of the written names, at the first module.
+pub struct Parts:
+    use_diags: Map[usize, List[Diag]] = {}
+    sites: Map[usize, List[(u32, u32, u32)]] = {}
+    written: Map[usize, List[Written]] = {}
+    imports: Map[usize, List[Written]] = {}
+
+pub fn parts_of(built: &UnitOut) -> Parts:
+    u := built.unit
+    let mut parts = Parts {}
+    for d in &built.use_diags.rows:
+        parts.use_diags.get_or_insert(d.span.file, []).push(d.clone())
+    for (def, at) in &u.inline_sites:
+        parts.sites.get_or_insert(at.file, []).push((*def, at.lo, at.hi))
+    for x in &u.written:
+        parts.written.get_or_insert(x.span.file, []).push(x.clone())
+    for x in &u.r.imports:
+        parts.imports.get_or_insert(x.span.file, []).push(x.clone())
+    # A chain resolves a header or a `use` before its turn.
+    for lists in [&mut parts.written, &mut parts.imports]:
+        for (_, rows) in lists:
+            rows.sort_by(fn(a, b): a.span.lo.cmp(&b.span.lo))
+    parts
+
+## The columns of one module (`ModuleColumns`).
+pub struct ModuleOut:
+    ## The items, as an interface's blob holds them, and their docs.
+    pub items: List[u8]
+    pub docs: List[u8]
+    ## The scopes, anchors, inline sites, derivation blocks and written
+    ## names, over tables of their own.
+    pub facts: List[u8]
+    ## What the module's uses report when they name nothing.
+    pub use_diags: List[u8]
+    ## What its `tests:` block reports.
+    pub test_diags: List[u8]
+
+## Module `k` of the build `built` of `unit`; `.None` when an item holds a
+## type with no wire form. Cost: linear in the module, and for one with
+## its `tests:` block, one look at each diagnostic of the build, which is
+## then of that module alone.
+pub fn module_out(unit: &UnitIn, built: &UnitOut, parts: &Parts, k: usize) -> ModuleOut?:
+    src := unit.mods[k].src
+    mine := &built.modules[k]
+    items := encode_items(built.unit.names, mine, &[], &[])?
+    let mut test_diags = [for d in &built.test_diags[k].rows => d.clone()]
+    if unit.mods[k].with_tests:
+        # The rules over whole modules report with the module's own.
+        match tests_block(src):
+            .Some(at) =>
+                for d in &built.diags.rows:
+                    if d.span.file == at.file && at.lo <= d.span.lo && d.span.hi <= at.hi:
+                        test_diags.push(d.clone())
+            .None => pass
+    .Some(
+        ModuleOut {
+            items,
+            docs: encode_docs(mine),
+            facts: facts(built, parts, k, src.file),
+            use_diags: alone(src, rows_of(&parts.use_diags, src.file)),
+            test_diags: alone(src, test_diags),
+        },
+    )
+
+# The diagnostics `rows` of `src`, as of a unit's only module.
+fn alone(src: *Src, rows: List[Diag]) -> List[u8]:
+    let mut out = Diags::new()
+    for d in rows:
+        let mut d = d
+        d.span = Span { file: 0, lo: d.span.lo, hi: d.span.hi }
+        out.rows.push(d)
+    encode_diags(&[src], &out)
+
+fn rows_of[T < Clone](by_file: &Map[usize, List[T]], file: usize) -> List[T]:
+    match by_file.get(&file):
+        .Some(rows) => rows.clone()
+        .None => []
+
+fn facts(built: &UnitOut, parts: &Parts, k: usize, file: usize) -> List[u8]:
+    u := built.unit
+    let mut t = table_writer()
+    let mut w = writer()
+    scopes := &built.scopes[k]
+    scope(built, &mut t, &mut w, scopes.scope)
+    match scopes.test_scope:
+        .Some(inner) =>
+            w.u8(1)
+            scope(built, &mut t, &mut w, inner)
+        .None => w.u8(0)
+    w.len(built.anchors[k].len())
+    for row in &built.anchors[k]:
+        w.u32(t.def(&u.names.paths, row.def))
+        w.u32(row.slot)
+        row.at.encode(&mut w)
+    # In source order: the Rust stage's map has none.
+    let mut sites = rows_of(&parts.sites, file)
+    sites.sort_by(fn(a, b): a._1.cmp(&b._1))
+    w.len(sites.len())
+    for (def, lo, hi) in sites:
+        w.u32(t.def(&u.names.paths, def))
+        w.u32(lo)
+        w.u32(hi)
+    w.len(built.blocks[k].len())
+    for n in &built.blocks[k]:
+        w.len(*n)
+    written(built, &mut t, &mut w, &rows_of(&parts.written, file))
+    written(built, &mut t, &mut w, &rows_of(&parts.imports, file))
+    let mut out = writer()
+    t.write(&u.names.paths, &mut out)
+    out.bytes.extend(w.bytes)
+    out.bytes
+
+# A scope's rows, each with the head kind of the item it binds, then the
+# modules its bindings name.
+fn scope(built: &UnitOut, t: &mut TableWriter, w: &mut Writer, s: *ModuleScope) -> void:
+    u := built.unit
+    w.len(s.name.len())
+    for i in 0..s.name.len():
+        b := &s.binding[i]
+        w.u32(t.sym(u.names.sym(s.name[i])))
+        w.u8(b.kind)
+        w.u8(s.origin[i])
+        w.u32(s.use_row[i])
+        if b.kind == ITEM || b.kind == PRELUDE:
+            w.u32(t.def(&u.names.paths, b.value))
+            w.u8(u.kind_of(b.value).unwrap_or(NO_KIND))
+        else:
+            w.u32(b.value)
+            w.u8(NO_KIND)
+    w.len(s.modules.len())
+    for m in &s.modules:
+        w.str(*m)
+
+fn written(built: &UnitOut, t: &mut TableWriter, w: &mut Writer, rows: &List[Written]) -> void:
+    paths := &built.unit.names.paths
+    w.len(rows.len())
+    for x in rows:
+        w.u32(t.def(paths, x.owner))
+        w.u32(t.def(paths, x.def))
+        w.u32(x.span.lo)
+        w.u32(x.span.hi)

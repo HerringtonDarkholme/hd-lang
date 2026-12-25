@@ -1,0 +1,388 @@
+## Which trait declares an associated type, as
+## `crates/hd_resolve/src/assoc.rs`: a projection and a binding name the
+## declaring trait's item, which a trait may reach through its supertraits
+## (`trait.assoc.projection`, `trait.binding.name-reach`). Header lowering
+## and the body checker both read traits through these, each with its own
+## [`TraitView`].
+##
+## rustc's `elaborate` walks supertraits the same way: a worklist and a
+## set of the trait references seen, so a diamond is read once. Each walk
+## costs the distinct trait references above its trait.
+use pkg.resolve.names.Names
+use pkg.resolve.show.show_ty
+use pkg.types.pool.POISON
+
+## How the two callers see traits: each trait's direct supertraits, as
+## trait-value types over its `Self` (parameter 0) and its parameters, and
+## the items a trait itself declares as associated types.
+pub trait TraitView:
+    fn supers(&mut self, trait_def: u32) -> List[u32]
+    fn own_assoc(&mut self, trait_def: u32, name: u32) -> u32?
+    fn own_assocs(&mut self, trait_def: u32) -> List[u32]
+
+## A trait reference: the trait, its arguments and the type read as its
+## `Self`, kept when `.None`.
+pub struct TraitUse:
+    pub def: u32
+    pub args: u32
+    pub self_ty: u32?
+
+# The trait and arguments of a trait value.
+fn trait_of(names: *mut Names, t: u32) -> (u32, u32)?:
+    match names.pool.get(t):
+        .TraitValue(def, args, _) => .Some((def, args))
+        _ => .None
+
+## Every associated type `trait_def` declares or reaches through its
+## supertraits.
+pub fn reached_assocs[V < TraitView](names: *mut Names, view: &mut V, trait_def: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut seen: Map[u32, bool] = {}
+    let mut todo: List[u32] = [trait_def]
+    while true:
+        let .Some(t) = todo.pop() else:
+            break
+        if seen.contains_key(&t):
+            continue
+        seen[t] = true
+        out.extend(view.own_assocs(t))
+        for s in view.supers(t):
+            match trait_of(names, s):
+                .Some((def, _)) => todo.push(def)
+                .None => pass
+    out
+
+# Pushes the supertraits of `t` at arguments `a`, the first on top.
+fn push_supers[V < TraitView](
+    names: *mut Names,
+    view: &mut V,
+    t: u32,
+    a: u32,
+    self_ty: u32?,
+    todo: &mut List[(u32, u32)],
+) -> void:
+    known := names.pool.list_items(a)
+    supers := view.supers(t)
+    for k in 0..supers.len():
+        s := names.pool.subst_trait_params(supers[supers.len() - 1 - k], t, self_ty, &known)
+        match trait_of(names, s):
+            .Some(found) => todo.push(found)
+            .None => pass
+
+## The declarations of the associated type `name` that `u` declares or
+## reaches through its supertraits: each declaring trait at its arguments,
+## and the associated item. Arguments left implicit (`Self::X` in a trait)
+## stay implicit. A declaration reached twice, as through a diamond, is
+## listed once.
+pub fn assoc_decls[V < TraitView](
+    names: *mut Names,
+    view: &mut V,
+    u: TraitUse,
+    name: u32,
+) -> List[(u32, u32, u32)]:
+    let mut out: List[(u32, u32, u32)] = []
+    let mut listed: Map[u32, bool] = {}
+    let mut seen: Map[(u32, u32), bool] = {}
+    let mut todo: List[(u32, u32)] = [(u.def, u.args)]
+    while true:
+        let .Some((t, a)) = todo.pop() else:
+            break
+        if seen.contains_key(&(t, a)):
+            continue
+        seen[(t, a)] = true
+        match view.own_assoc(t, name):
+            .Some(d) =>
+                if !listed.contains_key(&d):
+                    listed[d] = true
+                    out.push((t, a, d))
+            .None => push_supers(names, view, t, a, u.self_ty, &mut todo)
+    out
+
+## A written binding that is wrong, as its diagnostic.
+pub struct BadBinding:
+    pub code: string
+    pub message: string
+
+## The written bindings of `u`, each keyed by the associated type its name
+## reaches (`trait.binding.name-reach`), the first of an associated type
+## kept (`trait.binding.once`). After a bad name, every associated type
+## left unbound is bound to poison, so the uses of its projections report
+## nothing more.
+pub fn resolve_bindings[V < TraitView](
+    names: *mut Names,
+    view: &mut V,
+    u: TraitUse,
+    written: &List[(u32, u32)],
+) -> (List[(u32, u32)], List[BadBinding]):
+    let mut bindings: List[(u32, u32)] = []
+    let mut bound: Map[u32, bool] = {}
+    let mut bad: List[BadBinding] = []
+    let unnamed = false
+    owner := names.display_name(u.def)
+    for (name, t) in written:
+        decls := assoc_decls(names, view, u, name)
+        text := names.text(name)
+        if decls.len() == 1:
+            assoc := decls[0]._2
+            if bound.contains_key(&assoc):
+                bad.push(
+                    BadBinding {
+                        code: "duplicate-associated-binding",
+                        message: "`$owner` binds twice the type named `$text`",
+                    },
+                )
+            else:
+                bound[assoc] = true
+                bindings.push((assoc, t))
+            continue
+        unnamed = true
+        if decls.is_empty():
+            bad.push(
+                BadBinding {
+                    code: "unknown-associated-type",
+                    message: "`$owner` reaches no associated type named `$text`",
+                },
+            )
+        else:
+            bad.push(
+                BadBinding {
+                    code: "ambiguous-associated-type",
+                    message: "`$owner` reaches two associated types named `$text`",
+                },
+            )
+    if unnamed:
+        for a in reached_assocs(names, view, u.def):
+            if !bound.contains_key(&a):
+                bound[a] = true
+                bindings.push((a, POISON))
+    (bindings, bad)
+
+# An associated type that a bound fixes, the arguments of the trait that
+# declares it (`Add[T]::Out` and `Add[Complex[T]]::Out` are two
+# projections, `trait.binding.once`), the type it gets, and a flag: for
+# `super_fixed` whether the type names a `Self` on the way, for
+# `bound_clashes` whether the binding is written.
+struct Fixed:
+    assoc: u32
+    at: u32
+    ty: u32
+    flag: bool
+
+# The arguments of the trait that declares `assoc`, reached from `u`
+# through supertraits: the trait reference of the projection a binding of
+# `assoc` fixes. `u`'s own when no trait on the way declares it.
+fn declaring_args[V < TraitView](names: *mut Names, view: &mut V, u: TraitUse, assoc: u32) -> u32:
+    let mut seen: Map[(u32, u32), bool] = {}
+    let mut todo: List[(u32, u32)] = [(u.def, u.args)]
+    while true:
+        let .Some((t, a)) = todo.pop() else:
+            break
+        if seen.contains_key(&(t, a)):
+            continue
+        seen[(t, a)] = true
+        if view.own_assocs(t).contains(&assoc):
+            return a
+        push_supers(names, view, t, a, u.self_ty, &mut todo)
+    u.args
+
+# Whether `t` names the `Self` (parameter 0) of one of `owners`.
+fn names_self(names: *mut Names, t: u32, owners: &Map[u32, bool]) -> bool:
+    if !names.pool.has_param(t):
+        return false
+    let mut seen: Map[u32, bool] = {}
+    let mut stack: List[u32] = [t]
+    while true:
+        let .Some(x) = stack.pop() else:
+            break
+        if seen.contains_key(&x) || !names.pool.has_param(x):
+            continue
+        seen[x] = true
+        match names.pool.get(x):
+            .Param(owner, index) =>
+                if index == 0 && owners.contains_key(&owner):
+                    return true
+            _ => names.pool.children(x, &mut stack)
+    false
+
+# The bindings the supertrait lists above `u` fix, each with whether it
+# names the `Self` of a trait on the way (`trait.binding.super.meaning`).
+fn super_fixed[V < TraitView](names: *mut Names, view: &mut V, u: TraitUse) -> List[Fixed]:
+    let mut out: List[Fixed] = []
+    let mut listed: Map[(u32, u32), bool] = {}
+    let mut seen: Map[(u32, u32), bool] = {}
+    let mut owners: Map[u32, bool] = {}
+    let mut todo: List[(u32, u32)] = [(u.def, u.args)]
+    while true:
+        let .Some((tr, a)) = todo.pop() else:
+            break
+        if seen.contains_key(&(tr, a)):
+            continue
+        seen[(tr, a)] = true
+        owners[tr] = true
+        known := names.pool.list_items(a)
+        for s in view.supers(tr):
+            at_self := names.pool.subst_trait_params(s, tr, u.self_ty, &known)
+            let .TraitValue(sd, sa, bindings) = names.pool.get(at_self) else:
+                continue
+            for (assoc, b) in &bindings:
+                at := declaring_args(
+                    names,
+                    view,
+                    TraitUse { def: sd, args: sa, self_ty: u.self_ty },
+                    assoc,
+                )
+                if !listed.contains_key(&(assoc, at)):
+                    listed[(assoc, at)] = true
+                    out.push(Fixed { assoc, at, ty: b, flag: names_self(names, b, &owners) })
+            todo.push((sd, sa))
+    out
+
+## A `dyn` type with the bindings its trait's supertrait lists fix added
+## (`trait.binding.super.meaning`): every implementation of the trait
+## binds them so, so `dyn PriceFeed` under `PriceFeed < Feed[Item = i32]`
+## is `dyn PriceFeed[Item = i32]` (`trait.dyn.binding.identity`). A binding
+## that names `Self` is not one a value can carry, and stays a projection.
+pub fn with_super_bindings[V < TraitView](names: *mut Names, view: &mut V, t: u32) -> u32:
+    let .TraitValue(def, args, written) = names.pool.get(t) else:
+        return t
+    let mut bindings = written
+    for f in super_fixed(names, view, TraitUse { def, args, self_ty: .None }):
+        if !f.flag && !binds(&bindings, f.assoc):
+            bindings.push((f.assoc, f.ty))
+    names.pool.intern_ty(&.TraitValue(def, args, bindings))
+
+fn binds(bindings: &List[(u32, u32)], assoc: u32) -> bool:
+    for (a, _) in bindings:
+        if a == assoc:
+            return true
+    false
+
+## The associated types a trait value type leaves unbound: those of its
+## trait and its supertraits that neither it nor a supertrait list binds
+## (`trait.dyn.binding.complete.reference-values`,
+## `req.key.binding.complete`). A binding that names `Self` still fixes its
+## type.
+pub fn unbound_assocs[V < TraitView](names: *mut Names, view: &mut V, t: u32) -> List[u32]:
+    let .TraitValue(def, args, bindings) = names.pool.get(t) else:
+        return []
+    let mut fixed: Map[u32, bool] = {}
+    for (a, _) in &bindings:
+        fixed[a] = true
+    for f in super_fixed(names, view, TraitUse { def, args, self_ty: .None }):
+        fixed[f.assoc] = true
+    let mut out: List[u32] = []
+    for a in reached_assocs(names, view, def):
+        if !fixed.contains_key(&a):
+            out.push(a)
+    out
+
+## The error for a trait value type that leaves associated types unbound,
+## or `.None` when it binds them all.
+pub fn incomplete_message[V < TraitView](names: *mut Names, view: &mut V, t: u32) -> string?:
+    unbound := unbound_assocs(names, view, t)
+    if unbound.is_empty():
+        return .None
+    list := [for a in unbound => names.display_name(a)].join("`, `")
+    .Some("`${show_ty(names, t)}` leaves `$list` unbound, so it is not a valid `dyn` type")
+
+## One associated type that two bounds of a list fix, in a generic
+## parameter's bounds or a trait's supertrait list.
+pub struct BoundClash:
+    pub assoc: u32
+    ## The two bounds' traits, in list order, and the types they give it.
+    pub first: (u32, u32)
+    pub second: (u32, u32)
+    ## Both bindings are written (`trait.binding.once.error`); otherwise two
+    ## supertrait paths bind it to different types
+    ## (`trait.binding.super.conflict`).
+    pub written: bool
+
+## The associated types that two bounds of one list both fix, `self_ty`
+## being the bounded type (`Self` of a trait for its supertrait list). A
+## written binding repeated in another bound is a clash even when it names
+## the same type; bindings that arrive through supertraits merge when they
+## name the same type and clash when they do not
+## (`trait.binding.once.elaborated`, `trait.binding.super.merge`).
+pub fn bound_clashes[V < TraitView](
+    names: *mut Names,
+    view: &mut V,
+    self_ty: u32,
+    bounds: &List[u32],
+) -> List[BoundClash]:
+    let mut out: List[BoundClash] = []
+    let mut clashed: Map[u32, bool] = {}
+    let mut fixed: List[(u32, List[Fixed])] = []
+    for b in bounds:
+        let .TraitValue(def, args, bindings) = names.pool.get(*b) else:
+            continue
+        u := TraitUse { def, args, self_ty: .Some(self_ty) }
+        let mut all: List[Fixed] = []
+        let mut listed: Map[(u32, u32), u32] = {}
+        for (a, t) in &bindings:
+            at := declaring_args(names, view, u, a)
+            all.push(Fixed { assoc: a, at, ty: t, flag: true })
+        # A binding written in the bound against one its own supertraits
+        # fix (`trait.binding.super.conflict.bound`).
+        supers := super_fixed(names, view, u)
+        for f in &supers:
+            listed[(f.assoc, f.at)] = f.ty
+        for f in &all:
+            match listed.get(&(f.assoc, f.at)).copied():
+                .Some(st) =>
+                    poisoned := names.pool.has_poison(f.ty) || names.pool.has_poison(st)
+                    if f.ty != st && !poisoned && !clashed.contains_key(&f.assoc):
+                        clashed[f.assoc] = true
+                        out.push(
+                            BoundClash {
+                                assoc: f.assoc,
+                                first: (def, f.ty),
+                                second: (def, st),
+                                written: false,
+                            },
+                        )
+                .None => pass
+        let mut written: Map[(u32, u32), bool] = {}
+        for f in &all:
+            written[(f.assoc, f.at)] = true
+        for f in supers:
+            if !written.contains_key(&(f.assoc, f.at)):
+                written[(f.assoc, f.at)] = true
+                all.push(Fixed { assoc: f.assoc, at: f.at, ty: f.ty, flag: false })
+        fixed.push((def, all))
+    for i in 0..fixed.len():
+        for j in i + 1..fixed.len():
+            for x in &fixed[i]._1:
+                let other: Fixed? = .None
+                for y in &fixed[j]._1:
+                    if y.assoc == x.assoc && y.at == x.at:
+                        other = .Some(*y)
+                        break
+                let .Some(y) = other else:
+                    continue
+                both := x.flag && y.flag
+                poisoned := names.pool.has_poison(x.ty) || names.pool.has_poison(y.ty)
+                if poisoned || (x.ty == y.ty && !both) || clashed.contains_key(&x.assoc):
+                    continue
+                clashed[x.assoc] = true
+                out.push(
+                    BoundClash {
+                        assoc: x.assoc,
+                        first: (fixed[i]._0, x.ty),
+                        second: (fixed[j]._0, y.ty),
+                        written: both,
+                    },
+                )
+    out
+
+## The error for a [`BoundClash`], naming both bounds.
+pub fn clash_message(names: *mut Names, c: &BoundClash) -> string:
+    name := names.display_name(c.assoc)
+    a := names.display_name(c.first._0)
+    b := names.display_name(c.second._0)
+    first := show_ty(names, c.first._1)
+    second := show_ty(names, c.second._1)
+    if c.written:
+        return "`$name` is bound in both `$a` and `$b`, and a projection is bound once"
+    if c.first._0 == c.second._0:
+        return "`$name` is bound to `$first` in `$a`, whose supertraits fix it to `$second`"
+    "`$name` is `$first` through `$a` and `$second` through `$b`"

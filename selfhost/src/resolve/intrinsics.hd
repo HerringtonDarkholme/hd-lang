@@ -1,0 +1,254 @@
+## The intrinsic table (`trait.impl.intrinsic.shape`), as
+## `crates/hd_resolve/src/intrinsics.rs`: every key a std declaration may
+## name in `@intrinsic("key")`, with the signature shapes the compiler
+## implements for it.
+##
+## A shape is written as text, one word per kind: the number of the
+## function's own type parameters, the parameters (the receiver first),
+## `->` and the result. `_` is any type, a lower-case name that primitive,
+## `void` or `never`, a capitalized one a declared type of that name with
+## any arguments, `&`, `&mut` and `*mut` a reference of that form, `?` any
+## option, `(2)` a pair, `=(u64,u64)` exactly that tuple and `fn` a
+## function type. LLVM's `Intrinsics.td` keeps the same facts as a table;
+## a check here reads one row, found by its key, in O(its words).
+use pkg.resolve.item.FnSig
+use pkg.resolve.names.Names
+use pkg.types.pool.{NEVER, PRIMS, PRIM_NAMES, U64, VOID}
+
+pub let INTRINSICS: Map[string, List[string]] = {
+    "block_on": ["1 Suspend -> BlockOn"],
+    "build_id": ["0 -> u64"],
+    "bytes_at": ["0 string usize -> u8"],
+    "bytes_index": ["0 string usize u8 -> usize"],
+    "bytes_index_pair": ["0 string usize u8 u8 usize -> usize"],
+    "bytes_index_set": ["0 string usize u64 u64 u64 u64 -> usize"],
+    "bytes_len": ["0 string -> usize"],
+    "bytes_mismatch": ["0 string string -> usize"],
+    "bytes_slice": ["0 string usize usize -> string"],
+    "caller_args": ["0 -> List"],
+    "caller_location": ["0 -> Location"],
+    "char_from_scalar": ["0 u32 -> ?"],
+    "char_scalar": ["0 char -> u32"],
+    "count_release": ["1 _ -> void"],
+    "count_retain": ["1 _ -> void"],
+    "crossing_run": ["0 u32 List -> ?"],
+    "crossing_sent": ["1 _ -> List"],
+    "crossing_unique": ["1 &mut -> void"],
+    "dbg_printer": ["1 -> fn"],
+    "dbg_write": ["0 string -> void"],
+    "debug_texts": ["1 _ List -> List"],
+    "descriptor_glue_mask": ["0 -> usize"],
+    "downcast_mut": ["1 &mut -> ?"],
+    "downcast_ref": ["1 & -> ?"],
+    "entry_write": ["0 string -> void"],
+    "f32_from_bits": ["0 u32 -> f32"],
+    "f32_to_bits": ["0 f32 -> u32"],
+    "f64_from_bits": ["0 u64 -> f64"],
+    "f64_to_bits": ["0 f64 -> u64"],
+    "facts_of": ["1 _ -> Facts"],
+    "fn_call": ["0 & _ -> _"],
+    "fn_mut_call": ["0 &mut _ -> _"],
+    "format_int": ["0 i64 Ptr -> (2)", "0 u64 Ptr -> (2)", "1 _ Ptr -> (2)"],
+    "held_locks_add": ["0 i32 -> void"],
+    "int_count_ones": ["0 _ -> u32"],
+    "int_leading_zeros": ["0 _ -> u32"],
+    "int_max": ["1 -> _"],
+    "int_min": ["1 -> _"],
+    "int_rotate_left": ["0 _ u32 -> _"],
+    "int_rotate_right": ["0 _ u32 -> _"],
+    "int_trailing_zeros": ["0 _ -> u32"],
+    "int_widening_mul": ["0 u64 u64 -> =(u64,u64)"],
+    "int_wrapping_add": ["0 _ _ -> _"],
+    "int_wrapping_mul": ["0 _ _ -> _"],
+    "int_wrapping_sub": ["0 _ _ -> _"],
+    "interface_of": ["1 -> u64"],
+    "is_copy": ["1 -> bool"],
+    "map_hash_seed": ["0 -> u64"],
+    "mem_atomic_add_u32": ["0 usize u32 -> u32"],
+    "mem_atomic_add_u64": ["0 usize u64 -> u64"],
+    "mem_atomic_and_u32": ["0 usize u32 -> u32"],
+    "mem_atomic_and_u64": ["0 usize u64 -> u64"],
+    "mem_atomic_cmpxchg_u32": ["0 usize u32 u32 -> u32"],
+    "mem_atomic_cmpxchg_u64": ["0 usize u64 u64 -> u64"],
+    "mem_atomic_fence": ["0 -> void"],
+    "mem_atomic_load_u32": ["0 usize -> u32"],
+    "mem_atomic_load_u64": ["0 usize -> u64"],
+    "mem_atomic_notify": ["0 usize u32 -> u32"],
+    "mem_atomic_or_u32": ["0 usize u32 -> u32"],
+    "mem_atomic_or_u64": ["0 usize u64 -> u64"],
+    "mem_atomic_store_u32": ["0 usize u32 -> void"],
+    "mem_atomic_store_u64": ["0 usize u64 -> void"],
+    "mem_atomic_sub_u32": ["0 usize u32 -> u32"],
+    "mem_atomic_sub_u64": ["0 usize u64 -> u64"],
+    "mem_atomic_swap_u32": ["0 usize u32 -> u32"],
+    "mem_atomic_swap_u64": ["0 usize u64 -> u64"],
+    "mem_atomic_wait_u32": ["0 usize u32 i64 -> u32"],
+    "mem_atomic_xor_u32": ["0 usize u32 -> u32"],
+    "mem_atomic_xor_u64": ["0 usize u64 -> u64"],
+    "mem_copy": ["0 usize usize usize -> void"],
+    "mem_fill": ["0 usize u8 usize -> void"],
+    "mem_grow": ["0 usize -> ?"],
+    "mem_load_u16": ["0 usize -> u16"],
+    "mem_load_u32": ["0 usize -> u32"],
+    "mem_load_u64": ["0 usize -> u64"],
+    "mem_load_u8": ["0 usize -> u8"],
+    "mem_new_string": ["0 usize -> string"],
+    "mem_pages": ["0 -> usize"],
+    "mem_ref_address": ["1 & -> usize"],
+    "mem_store_u16": ["0 usize u16 -> void"],
+    "mem_store_u32": ["0 usize u32 -> void"],
+    "mem_store_u64": ["0 usize u64 -> void"],
+    "mem_store_u8": ["0 usize u8 -> void"],
+    "mem_string_bytes": ["0 string -> Ptr"],
+    "panic": ["0 string string -> void", "0 string string -> never"],
+    "path_is_windows": ["0 -> bool"],
+    "ptr_align_of": ["1 -> usize"],
+    "ptr_mut": ["0 Ptr -> &mut"],
+    "ptr_needs_drop": ["1 -> bool"],
+    "ptr_offset": ["0 Ptr usize -> Ptr"],
+    "ptr_read": ["0 Ptr -> _"],
+    "ptr_ref": ["0 Ptr -> &"],
+    "ptr_size_of": ["1 -> usize"],
+    "ptr_write": ["0 Ptr _ -> void"],
+    "ref_identity": ["1 & -> RefIdentity"],
+    "repl_write": ["0 string -> void"],
+    "serve": ["1 &mut Served -> List"],
+    "simd_all": ["0 Mask -> bool"],
+    "simd_any": ["0 Mask -> bool"],
+    "simd_bitcast": ["2 Simd -> Simd"],
+    "simd_cast": ["1 Simd -> Simd"],
+    "simd_cast_mask": ["1 Mask -> Mask"],
+    "simd_count": ["0 Mask -> usize"],
+    "simd_dot_pairs": ["0 Simd Simd -> Simd"],
+    "simd_eq": ["0 Simd Simd -> Mask"],
+    "simd_first_n": ["0 usize -> Mask"],
+    "simd_first_set": ["0 Mask -> ?"],
+    "simd_ge": ["0 Simd Simd -> Mask"],
+    "simd_gt": ["0 Simd Simd -> Mask"],
+    "simd_interleave": ["0 Simd Simd -> (2)"],
+    "simd_lane": ["0 Simd usize -> _"],
+    "simd_le": ["0 Simd Simd -> Mask"],
+    "simd_load": ["0 & usize -> Simd"],
+    "simd_load_str": ["0 string usize -> Simd"],
+    "simd_lookup16": ["1 Simd Simd -> Simd"],
+    "simd_lt": ["0 Simd Simd -> Mask"],
+    "simd_mask_splat": ["0 bool -> Mask"],
+    "simd_max": ["0 Simd Simd -> Simd"],
+    "simd_min": ["0 Simd Simd -> Simd"],
+    "simd_ne": ["0 Simd Simd -> Mask"],
+    "simd_reduce_max": ["0 Simd -> _"],
+    "simd_reduce_min": ["0 Simd -> _"],
+    "simd_reduce_sum": ["0 Simd -> _"],
+    "simd_reverse": ["0 Simd -> Simd"],
+    "simd_saturating_add": ["0 Simd Simd -> Simd"],
+    "simd_saturating_sub": ["0 Simd Simd -> Simd"],
+    "simd_select": ["0 Mask Simd Simd -> Simd"],
+    "simd_set_lanes": ["0 Mask -> MaskLanes"],
+    "simd_splat": ["0 _ -> Simd"],
+    "simd_store": ["0 Simd &mut usize -> void"],
+    "simd_sum_pairs": ["0 Simd -> Simd"],
+    "simd_swizzle_dyn": ["0 Simd Simd -> Simd"],
+    "simd_test": ["0 Mask usize -> bool"],
+    "simd_to_bitmask": ["0 Mask -> u64"],
+    "simd_widen": ["0 Simd -> (2)"],
+    "simd_with_lane": ["0 Simd usize _ -> Simd", "0 Mask usize bool -> Mask"],
+    "snapshot_update": ["0 string -> bool"],
+    "step_foreign": ["1 -> string"],
+    "step_mode": ["0 -> u8"],
+    "step_pick": ["1 u32 List -> ?"],
+    "step_sent": ["2 _ -> List"],
+    "string_from_bytes": ["0 Buffer usize -> string", "0 string usize usize -> string"],
+    "string_lower": ["0 string -> string"],
+    "string_upper": ["0 string -> string"],
+    "stub_as": ["1 *mut -> *mut"],
+    "task_abandon": ["1 Suspend -> void"],
+    "task_all_frame": ["1 &mut Ptr usize -> Suspend"],
+    "task_cleanup_frame": ["1 Suspend -> Suspend"],
+    "task_idle_hook": ["0 fn -> void"],
+    "task_pending_frame": ["1 -> Suspend"],
+    "task_race_frame": ["1 &mut Ptr usize -> Suspend"],
+    "task_step_frame": ["0 List -> Suspend"],
+    "task_thread_frame": ["0 usize u32 -> Suspend"],
+    "task_wait_cell": ["0 -> *mut"],
+    "task_wait_frame": ["0 *mut -> Suspend"],
+    "task_wait_signal": ["0 *mut -> void"],
+    "thread_spawn": ["1 usize fn fn -> bool"],
+    "threads_reachable": ["0 -> bool"],
+    "type_id_of": ["1 -> TypeId"],
+    "type_number": ["1 -> u64"],
+    "wire_put": ["1 -> fn"],
+    "wire_take": ["1 -> fn"],
+}
+
+# Whether `t` has the kind the word `k` names.
+fn has_kind(names: &Names, t: u32, k: string) -> bool:
+    if k == "_":
+        return true
+    if k == "void":
+        return t == VOID
+    if k == "never":
+        return t == NEVER
+    match names.pool.get(t):
+        .Prim(p) => PRIM_NAMES[usize(p)] == k
+        .Ref(_, mutable, counted) =>
+            k == (if counted: "*" else: "&") + (if mutable: "mut" else: "")
+        .Fn(_, _, _, _, _, _) => k == "fn"
+        .Adt(.Product(false), elems) =>
+            if k == "=(u64,u64)":
+                return names.pool.list_items(elems) == [u32(U64), u32(U64)]
+            k == "(${names.pool.list_len(elems)})"
+        .Adt(.Declared(def), _) =>
+            if k == "?":
+                return def == names.known.option
+            # Only a word for a declared type starts with a capital.
+            names.display_name(def) == k
+        _ => false
+
+# Whether `sig` has the shape written in `words`.
+fn fits(names: &Names, sig: &FnSig, words: &List[string]) -> bool:
+    let own: usize = 0
+    for g in &sig.generics:
+        if !g.lifetime:
+            own += 1
+    # The words are the type parameter count, the parameters, `->` and the
+    # result.
+    if words[0] != "$own" || words.len() != sig.params.len() + 3:
+        return false
+    for i in 0..sig.params.len():
+        if !has_kind(names, sig.params[i]._1, words[i + 1]):
+            return false
+    has_kind(names, sig.ret, words[words.len() - 1])
+
+## Why the declaration `@intrinsic(key)` with signature `sig` does not fit
+## the table, if it does not.
+pub fn misfit(names: &Names, key: string, sig: &FnSig) -> string?:
+    let .Some(shapes) = INTRINSICS.get(&key) else:
+        return .Some("no intrinsic has the key `$key`")
+    let mut shown: List[string] = []
+    for shape in shapes:
+        words := [for w in shape.split(" ") => w]
+        if fits(names, sig, &words):
+            return .None
+        let mut params: List[string] = []
+        for i in 1..words.len() - 2:
+            params.push(words[i])
+        list := params.join(", ")
+        own := if words[0] == "0": "" else: "[${words[0]}]"
+        shown.push("fn$own($list) -> ${words[words.len() - 1]}")
+    text := shown.join("` or `")
+    .Some("the intrinsic `$key` has the signature `$text`")
+
+tests:
+    use pkg.resolve.names.new_names
+    use pkg.types.pool.{EMPTY_ROW, STRING, USIZE}
+
+    it("a signature fits its key's row or names the shapes"):
+        names := new_names()
+        s := names.sym("s")
+        good := FnSig { params: [(s, u32(STRING))], ret: u32(USIZE), row: EMPTY_ROW }
+        assert(misfit(names, "bytes_len", &good).is_none())
+        assert_equal(
+            misfit(names, "bytes_at", &good),
+            .Some("the intrinsic `bytes_at` has the signature `fn(string, usize) -> u8`"),
+        )
+        assert_equal(misfit(names, "nope", &good), .Some("no intrinsic has the key `nope`"))

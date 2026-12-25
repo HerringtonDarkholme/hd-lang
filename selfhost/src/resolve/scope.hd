@@ -1,6 +1,6 @@
 ## A module's scope, as `crates/hd_resolve/src/lib.rs`'s `ModuleScope`:
 ## one row per name, in binding order, and an index by name. A binding is
-## a kind and a value: an item's stable path, or a module's index in
+## a kind and a value: an item's definition, or a module's index in
 ## `modules`, or an ambiguous name's row.
 ##
 ## Go's types2 `Scope` is the same shape: a name map per block, chained to
@@ -10,9 +10,7 @@
 ## rustc's ribs serve bodies, which this stage does not reach. Cost: one
 ## hash probe per lookup or bind.
 ##
-## Definitions are their stable paths as text here (`pkg/mod.sub/Item`),
-## the text the views print; the interned path table replaces them with
-## the type pool (#3384 milestone 2).
+## An item's value is its definition's id in `Names.paths`.
 
 ## Binding kinds, as `BindingKind`.
 pub let ITEM: u8 = 0
@@ -30,20 +28,19 @@ pub let FROM_PRELUDE: u8 = 3
 ## No use row: a declaration's or the prelude's binding.
 pub let NO_ROW: u32 = 0xFFFFFFFF
 
-## What a name is bound to: `def` for an item, `value` for the rest.
+## What a name is bound to.
 @derive(Eq, Debug)
 pub struct Binding:
     pub kind: u8
     pub value: u32
-    pub def: string
 
 ## An item binding.
-pub fn item(def: string) -> Binding:
-    Binding { kind: ITEM, value: 0, def }
+pub fn item(def: u32) -> Binding:
+    Binding { kind: ITEM, value: def }
 
 ## A poisoned name: later references stay quiet.
 pub fn poison() -> Binding:
-    Binding { kind: POISON, value: 0, def: "" }
+    Binding { kind: POISON, value: 0 }
 
 pub struct ModuleScope:
     pub name: List[string] = []
@@ -53,6 +50,10 @@ pub struct ModuleScope:
     pub index: Map[string, u32] = {}
     ## Module paths that `MODULE` bindings name, by binding value.
     pub modules: List[string] = []
+    ## The names looked up so far, shared by every copy of the scope, while
+    ## a unit's interface is built: only a use whose name a lookup
+    ## consulted counts among the reads that key the interface (#248).
+    pub looked_up: (*mut Map[string, bool])? = .None
 
 impl ModuleScope:
     pub fn new() -> ModuleScope:
@@ -61,6 +62,14 @@ impl ModuleScope:
     ## The row of `name`, if bound.
     pub fn row(&self, name: string) -> u32?:
         self.index.get(&name).copied()
+
+    ## The path of the module that row `row` names, if it names one.
+    pub fn module_at(&self, row: u32) -> string?:
+        b := &self.binding[usize(row)]
+        if b.kind == MODULE && usize(b.value) < self.modules.len():
+            .Some(self.modules[usize(b.value)])
+        else:
+            .None
 
     ## Binds a name; a second binding from a different origin is
     ## ambiguous. Poison never replaces a binding, and anything replaces
@@ -77,7 +86,7 @@ impl ModuleScope:
                     self.use_row[r] = use_row
                     return
                 if self.binding[r] != b && self.origin[r] != OWN:
-                    self.binding[r] = Binding { kind: AMBIGUOUS, value: row, def: "" }
+                    self.binding[r] = Binding { kind: AMBIGUOUS, value: row }
             .None =>
                 row := u32(self.name.len())
                 self.name.push(name)
@@ -86,8 +95,16 @@ impl ModuleScope:
                 self.use_row.push(use_row)
                 self.index[name] = row
 
+    ## Starts noting each name [`ModuleScope.lookup`] is asked for, in
+    ## this scope and every copy of it.
+    pub fn track(&mut self) -> void:
+        self.looked_up = .Some(box({}))
+
     ## The binding of `name`.
     pub fn lookup(&self, name: string) -> Binding?:
+        match self.looked_up:
+            .Some(seen) => seen[name] = true
+            .None => pass
         match self.index.get(&name).copied():
             .Some(r) => .Some(self.binding[usize(r)].clone())
             .None => .None
@@ -128,17 +145,17 @@ impl ModuleScope:
 tests:
     it("a name from two uses is ambiguous, but its own declaration wins"):
         let mut scope = ModuleScope::new()
-        scope.bind("A", item("x/A"), USE, 0)
-        scope.bind("A", item("y/A"), USE, 1)
+        scope.bind("A", item(1), USE, 0)
+        scope.bind("A", item(2), USE, 1)
         assert_equal(scope.lookup("A").unwrap().kind, AMBIGUOUS)
-        scope.bind("B", item("x/B"), OWN, NO_ROW)
-        scope.bind("B", item("y/B"), USE, 2)
-        assert_equal(scope.lookup("B").unwrap().def, "x/B")
+        scope.bind("B", item(3), OWN, NO_ROW)
+        scope.bind("B", item(4), USE, 2)
+        assert_equal(scope.lookup("B").unwrap().value, 3)
 
     it("poison never replaces a binding, and anything replaces poison"):
         let mut scope = ModuleScope::new()
         scope.bind("A", poison(), USE, 0)
-        scope.bind("A", item("x/A"), USE, 1)
-        assert_equal(scope.lookup("A").unwrap().def, "x/A")
+        scope.bind("A", item(1), USE, 1)
+        assert_equal(scope.lookup("A").unwrap().value, 1)
         scope.bind("A", poison(), USE, 2)
         assert_equal(scope.lookup("A").unwrap().kind, ITEM)

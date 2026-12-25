@@ -7,7 +7,7 @@
 
 use hd_base::HashMap;
 
-use hd_base::{DefId, PathId, Span};
+use hd_base::{DefId, Span};
 use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_types::{Ty, TyData};
@@ -158,11 +158,7 @@ impl Lower<'_, '_, '_> {
         else {
             return false;
         };
-        let session: Vec<PathId> = (self.r.session_modules.get(self.module))
-            .map_or(&[][..], Vec::as_slice)
-            .iter()
-            .map(|m| self.names.module(m))
-            .collect();
+        let session = super::session_paths(&self.names, self.module, &self.r.session_modules);
         let problem = if !bare {
             Some("write bare `@literal_default`, without arguments or type arguments")
         } else if trait_ == DefId::NONE || kind != ImplKind::Written {
@@ -175,7 +171,7 @@ impl Lower<'_, '_, '_> {
             None
         };
         if let Some(msg) = problem {
-            if self.r.frozen.is_none() {
+            if self.reports {
                 self.diags.error(Code::InvalidLiteralDefault, span, msg);
             }
             return false;
@@ -1184,11 +1180,16 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    /// Checks every decorator of the module (`annot.decorator.*`,
-    /// `annot.target.*`, `annot.error.form.misplaced`).
-    pub(super) fn check_module_decorators(&mut self, items: &HashMap<DefId, &Item>) {
+    /// Checks every decorator of the declarations `nodes`, a module's or
+    /// its `tests:` block's (`annot.decorator.*`, `annot.target.*`,
+    /// `annot.error.form.misplaced`).
+    pub(super) fn check_module_decorators<'n>(
+        &mut self,
+        nodes: impl Iterator<Item = NodeRef<'n>>,
+        items: &HashMap<DefId, &Item>,
+    ) {
         let src = self.src;
-        for n in src.items() {
+        for n in nodes {
             let top = |k: u16| Place {
                 kind: k,
                 ..Place::default()

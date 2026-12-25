@@ -1,0 +1,44 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A loop over a list moves each element out of the iterator's room. For
+# an element that holds no count the move is a copy and writes nothing, so
+# the borrow of `l.src` that the release proofs read once before the loop
+# may live across it. The owned verifier took it for a write and stopped
+# the release build. An element that holds a count keeps its move.
+struct Src:
+    items: List[usize]
+
+struct Low:
+    src: *Src
+
+struct Pair:
+    at: usize
+    tag: u32
+
+fn numbers(l: &mut Low, node: usize) -> bool:
+    let found = false
+    for c in [node]:
+        if l.src.items[c] == 1:
+            found = true
+    found
+
+fn pairs(l: &mut Low, node: Pair) -> bool:
+    let found = false
+    for c in [node]:
+        if l.src.items[c.at] == 1:
+            found = true
+    found
+
+fn strings(l: &mut Low, node: string) -> bool:
+    let found = false
+    for c in [node]:
+        if l.src.items[c.len()] == 1:
+            found = true
+    found
+
+pub fn main() -> void $ Console:
+    src := box(Src { items: [1, 0, 0, 2, 0] })
+    let mut l = Low { src }
+    println("${numbers(&mut l, 0)} ${numbers(&mut l, 1)}")
+    println("${pairs(&mut l, Pair { at: 0, tag: 1 })}")
+    println("${strings(&mut l, "abc")}")

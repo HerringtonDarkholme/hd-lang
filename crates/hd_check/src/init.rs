@@ -750,18 +750,6 @@ fn init_steps(
             }
         }
     }
-    // Final types of the bindings, before the body's own sweep.
-    let mut globals: Vec<(Symbol, Global)> = cx
-        .init
-        .borrow()
-        .globals
-        .iter()
-        .map(|(k, v)| (*k, *v))
-        .collect();
-    for (_, g) in &mut globals {
-        g.ty = ck.zonk(g.ty);
-    }
-    cx.init.borrow_mut().globals = globals.into_iter().collect();
     let root = if script_try {
         // The statements ran to the end: `.Ok(void)`.
         let rec = ck.b.refs_record(&[]);
@@ -813,6 +801,18 @@ impl Ck<'_, '_> {
             proj: vec![],
         });
         self.b.emit(Tag::Store, word, v.0, Ty::VOID, at);
+    }
+
+    /// Gives the module's bindings their final types, once the body's
+    /// inference has ended: a goal still open after the last statement may
+    /// fix one, or give it its `@literal_default`
+    /// (`annot.literal-default.fallback`). Cost: O(the module's bindings).
+    pub(crate) fn settle_globals(&mut self) {
+        let mut globals = std::mem::take(&mut self.cx.init.borrow_mut().globals);
+        for g in globals.values_mut() {
+            g.ty = self.zonk(g.ty);
+        }
+        self.cx.init.borrow_mut().globals = globals;
     }
 
     /// The names a top-level statement binds: those of its pattern.
@@ -1277,7 +1277,7 @@ impl Ck<'_, '_> {
         let src = self.cx.src;
         let tops = self.cx.init.borrow_mut().top_bindings(&src);
         let mut lookup = |name: &str, _: bool| tops.get(&src, name).unwrap_or(ConstName::Runtime);
-        match const_initializer(&src, n, want, self.pool().target(), &mut lookup) {
+        match const_initializer(&src, n, want, self.pool().target(), &tops, &mut lookup) {
             Ok(Some(v)) => Some(v.bits()),
             Ok(None) => None,
             Err(e) => {

@@ -156,7 +156,38 @@ pub struct TokenBuf:
     ## of brackets left open before it (`grammar.recovery.unclosed`).
     pub resync: List[u32] = []
 
+# Whether `bytes` holds `word` at `lo..hi`.
+fn spells(bytes: &List[u8], lo: usize, hi: usize, word: string) -> bool:
+    if hi - lo != word.len():
+        return false
+    let at = lo
+    for b in word.bytes():
+        if bytes[at] != b:
+            return false
+        at += 1
+    true
+
 impl TokenBuf:
+    ## The number of tokens of the module's lifecycle line in the file
+    ## `source` (`grammar.annot.module-line`): the first line when it
+    ## starts at column 0 with `@deprecated` or `@experimental`; 0 when it
+    ## has none.
+    pub fn module_mark(&self, source: &List[u8]) -> usize:
+        if (
+            self.len() < 2
+            || self.kind[0] != AT
+            || self.start[0] != 0
+            || self.kind[1] != IDENT
+            || self.end[0] != self.start[1]
+        ):
+            return 0
+        lo := usize(self.start[1])
+        hi := usize(self.end[1])
+        if !spells(source, lo, hi, "deprecated") && !spells(source, lo, hi, "experimental"):
+            return 0
+        second_line := if self.line_start.len() > 1: self.line_start[1] else: NONE
+        self.start.partition_point(fn(start): *start < second_line)
+
     ## The number of tokens.
     pub fn len(&self) -> usize:
         self.kind.len()
@@ -1227,28 +1258,6 @@ impl Lexer:
         hi := usize(self.tokens.end[opener])
         self.error("unclosed-delimiter", lo, hi, "unclosed '${self.text(lo, hi)}' delimiter")
 
-    # The number of tokens of the module's lifecycle line
-    # (`grammar.annot.module-line`): the file's first line when it starts
-    # at column 0 with `@deprecated` or `@experimental`; 0 when it has none.
-    fn module_mark(&self) -> usize:
-        t := &self.tokens
-        if (
-            t.len() < 2
-            || t.kind[0] != AT
-            || t.start[0] != 0
-            || t.kind[1] != IDENT
-            || t.end[0] != t.start[1]
-        ):
-            return 0
-        word := self.text(usize(t.start[1]), usize(t.end[1]))
-        if word != "deprecated" && word != "experimental":
-            return 0
-        second_line := if t.line_start.len() > 1: t.line_start[1] else: NONE
-        let count: usize = 0
-        while count < t.len() && t.start[count] < second_line:
-            count += 1
-        count
-
     # Whether line `line` holds only ASCII whitespace.
     fn line_is_blank(&self, line: usize) -> bool:
         let at = usize(self.tokens.line_start[line])
@@ -1267,7 +1276,7 @@ impl Lexer:
     # any token but the module's lifecycle line and followed by a blank
     # line, documents the module.
     fn module_doc(&mut self) -> void:
-        mark := self.module_mark()
+        mark := self.tokens.module_mark(&self.bytes)
         first_token := if mark < self.tokens.len(): self.tokens.start[mark] else: NONE
         # A `##` after the lifecycle line, on its line, is commentary
         # (`lex.doc.trailing`).

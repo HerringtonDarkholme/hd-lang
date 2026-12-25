@@ -1,0 +1,50 @@
+# @dump: diagnostics
+# `made.hd` fails to import `Missing`, so every value `main.hd` reads from it
+# has an unknown type. That one report explains them all, whichever module
+# is checked first: each use is neither a second report nor a compiler bug.
+use pkg.made.{Alias, Holder, made, table}
+use pkg.passed.{passed, Outer}
+
+fn result() -> void:
+    value := made()
+    println(value.parts.len())
+
+fn field(holder: Holder) -> void:
+    println(holder.missing.parts)
+
+fn binding() -> void:
+    println(table.parts)
+
+fn alias(value: Alias) -> void:
+    println(value.parts)
+
+fn two_modules_away(outer: Outer) -> void:
+    println(passed().missing.parts)
+    println(outer.holder.missing.parts)
+
+pub fn main() -> void:
+    result()
+    binding()
+# @file: passed.hd
+use pkg.made.{Holder, made}
+
+pub struct Outer:
+    pub holder: Holder
+
+pub fn passed() -> Holder:
+    Holder { missing: made() }
+# @file: made.hd
+use pkg.shapes.Missing
+
+pub type Alias = List[Missing]
+
+pub struct Holder:
+    pub missing: Missing
+
+pub let table: Missing = made()
+
+pub fn made() -> Missing:
+    panic("none")
+# @file: shapes.hd
+pub struct Shape:
+    pub side: i32

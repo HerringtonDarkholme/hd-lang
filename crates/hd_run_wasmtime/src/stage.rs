@@ -1,6 +1,7 @@
 //! A compiler stage ported to hd, called in process (#3389,
 //! `hd_driver::selfhost`): a release image linked once per process, then
-//! one fresh instance per call.
+//! one fresh instance per call. A call is one run of the stage's `main`,
+//! which may serve many jobs ([`Stage::start`]).
 //!
 //! A stage reaches the compiler through its own package host trait
 //! (`@host`, `module.host.package.*`), whose native provider the caller
@@ -29,7 +30,7 @@
 //! contract); the run's own work is the stage's; each column crosses
 //! with one copy.
 
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_run::{Grants, RunEnd, artifact::Native};
@@ -59,7 +60,16 @@ pub struct Stage {
     /// Threads with a run's stack, each waiting for its next call. A call
     /// takes one, or starts one when all are busy, and puts it back: a
     /// process starts as many as it makes calls at once, not one per call.
-    idle: Mutex<Vec<Sender<Job>>>,
+    idle: Arc<Mutex<Vec<Sender<Job>>>>,
+}
+
+/// A stage's instance that runs on its own thread, until its `main`
+/// returns ([`Stage::start`]).
+pub struct StageCall {
+    name: String,
+    worker: Sender<Job>,
+    answered: Receiver<Answer>,
+    idle: Arc<Mutex<Vec<Sender<Job>>>>,
 }
 
 /// A call's providers, and where its answer goes.
@@ -182,7 +192,7 @@ impl Stage {
                 linked: prepared,
                 grants: Grants::resolve(&table, here, &[], here),
             }),
-            idle: Mutex::new(Vec::new()),
+            idle: Arc::default(),
         })
     }
 
@@ -191,30 +201,24 @@ impl Stage {
     /// status 0, with its standard error. What the stage gave back is
     /// the providers' to keep.
     pub fn call(&self, bind: Bind) -> Result<StageTimes, String> {
+        self.start(bind)?.finish()
+    }
+
+    /// Starts the stage with the providers `bind` registers, and returns
+    /// while it runs, so this thread can serve what a provider asks of it.
+    pub fn start(&self, bind: Bind) -> Result<StageCall, String> {
         let name = &self.core.name;
         let worker = self.worker()?;
         let (answer, answered) = channel();
         worker
             .send((bind, answer))
             .map_err(|_| format!("the `{name}` stage's thread ended"))?;
-        let ran = answered
-            .recv()
-            .map_err(|_| format!("the `{name}` stage's thread panicked"))?;
-        self.idle
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(worker);
-        let (end, times, mut stderr) = ran?;
-        match end {
-            RunEnd::Exit(0) => Ok(times),
-            other => {
-                let status = other.report(|text| stderr.extend_from_slice(text.as_bytes()))?;
-                Err(format!(
-                    "the `{name}` stage ended with status {status}: {}",
-                    String::from_utf8_lossy(&stderr).trim_end()
-                ))
-            }
-        }
+        Ok(StageCall {
+            name: name.clone(),
+            worker,
+            answered,
+            idle: Arc::clone(&self.idle),
+        })
     }
 
     /// The contract of the stage's package host traits, which a call's
@@ -254,6 +258,32 @@ impl Stage {
             })
             .map_err(|e| e.to_string())?;
         Ok(jobs)
+    }
+}
+
+impl StageCall {
+    /// Waits for the run's end: [`Stage::call`]'s answer.
+    pub fn finish(self) -> Result<StageTimes, String> {
+        let name = &self.name;
+        let ran = self
+            .answered
+            .recv()
+            .map_err(|_| format!("the `{name}` stage's thread panicked"))?;
+        self.idle
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(self.worker);
+        let (end, times, mut stderr) = ran?;
+        match end {
+            RunEnd::Exit(0) => Ok(times),
+            other => {
+                let status = other.report(|text| stderr.extend_from_slice(text.as_bytes()))?;
+                Err(format!(
+                    "the `{name}` stage ended with status {status}: {}",
+                    String::from_utf8_lossy(&stderr).trim_end()
+                ))
+            }
+        }
     }
 }
 

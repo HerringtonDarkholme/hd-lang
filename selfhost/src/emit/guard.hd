@@ -2,7 +2,8 @@
 ## A `bool` value implies the value of `threads_reachable()` through `!`,
 ## `&&` and `||`, and the emitter builds only the arm that runs.
 ##
-## Cost: one pass over the instructions of a body that calls the constant.
+## Cost: the call targets, and one pass over the instructions of a sub-body
+## that calls the constant.
 use pkg.emit.request.{CallKind, Target}
 use pkg.tir.body.{Body, is_const}
 use pkg.tir.tag
@@ -14,39 +15,35 @@ struct Implies:
     on_true: bool? = .None
     on_false: bool? = .None
 
-## Per instruction, what its value implies; empty when the body calls none.
+## What the values of a sub-body imply, by instruction; empty when it calls
+## the constant nowhere.
 pub struct Guards:
-    implied: List[Implies] = []
+    implied: Map[u32, Implies] = {}
 
 impl Guards:
     ## The guards of no body.
     pub fn none() -> Guards:
         Guards {}
 
-    pub fn new(b: &Body, calls: &Map[u32, Target]) -> Guards:
-        let mut guard: List[bool] = List::filled(b.len(), false)
-        let any = false
-        for i in 0..b.len():
-            if b.tags[i] != tag.CALL:
-                continue
-            match calls.get(&u32(i)):
-                .Some(.Call(c)) =>
+    ## Those of the sub-body whose instructions are `rows`.
+    pub fn new(b: &Body, rows: &List[u32], calls: &Map[u32, Target]) -> Guards:
+        let mut f: Map[u32, Implies] = {}
+        for (i, target) in calls:
+            match target:
+                .Call(c) =>
                     match &c.kind:
                         .Intrinsic(key, _) =>
-                            if key == "threads_reachable":
-                                guard[i] = true
-                                any = true
+                            if key == "threads_reachable" && b.tags[usize(*i)] == tag.CALL:
+                                f[*i] = Implies { on_true: .Some(true), on_false: .Some(false) }
                         _ => pass
                 _ => pass
-        if !any:
+        if f.is_empty():
             return Guards {}
-        let mut f: List[Implies] = List::with_capacity(b.len())
         # An operand comes before its user, so one forward pass sees it.
-        for i in 0..b.len():
+        for v in rows:
+            i := usize(*v)
             t := b.tags[i]
-            next := if guard[i]:
-                Implies { on_true: .Some(true), on_false: .Some(false) }
-            else if t == tag.PRIM && b.a[i] == tag.P_NOT:
+            next := if t == tag.PRIM && b.a[i] == tag.P_NOT:
                 x := at(&f, b.record(b.b[i]).first().unwrap_or(NONE))
                 Implies { on_true: x.on_false, on_false: x.on_true }
             else if t == tag.BLOCK:
@@ -66,8 +63,9 @@ impl Guards:
                     on_false: x.on_false.or(y.on_false),
                 }
             else:
-                Implies {}
-            f.push(next)
+                continue
+            if next.on_true.is_some() || next.on_false.is_some():
+                f[*v] = next
         Guards { implied: f }
 
     pub fn any(&self) -> bool:
@@ -78,7 +76,7 @@ impl Guards:
     pub fn value(&self, v: u32, g: bool) -> bool?:
         if !self.any() || v == NONE || is_const(v):
             return .None
-        f := self.implied.get(usize(v))?
+        f := self.implied.get(&v)?
         if f.on_true == .Some(!g):
             .Some(false)
         else if f.on_false == .Some(!g):
@@ -86,7 +84,7 @@ impl Guards:
         else:
             .None
 
-fn at(f: &List[Implies], v: u32) -> Implies:
-    if v == NONE || is_const(v):
-        return Implies {}
-    f.get(usize(v)).unwrap_or(Implies {})
+fn at(f: &Map[u32, Implies], v: u32) -> Implies:
+    match f.get(&v):
+        .Some(x) => Implies { on_true: x.on_true, on_false: x.on_false }
+        .None => Implies {}

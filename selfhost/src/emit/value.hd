@@ -7,9 +7,11 @@
 ##
 ## Cost: O(steps) a place, and O(values) a construction or a read. A type
 ## kept in locals has at most [`INDIRECT`] values.
+use pkg.emit.cell
 use pkg.emit.code.{Code, F32, F64, I32, V128}
 use pkg.emit.emitter.Em
-use pkg.emit.layout.{Disc, Enc, Flat, Leaf}
+use pkg.emit.indirect
+use pkg.emit.layout.{COUNTED, Disc, Enc, Flat, Leaf}
 use pkg.emit.op
 use pkg.emit.own
 use pkg.emit.place
@@ -19,7 +21,7 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 
 ## The bytes before an object's payload (`module::HEADER`).
-let HEADER: u32 = 8
+pub let HEADER: u32 = 8
 
 ## An enum on a part's way whose niche a move may break: its cell's place
 ## among the root's values, its type, the variant, the cell's place among
@@ -92,10 +94,15 @@ pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
             .Deref => return .None
     .Some(part)
 
-## The type and locals of place `p`'s root, when they hold its value.
+## The type and locals of place `p`'s root, when they hold its value: a
+## cell's hold its address.
 fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, List[u32])?, string]:
     match p.root:
-        .Local(l) => .Ok(.Some((em.b.local_ty[usize(l)], em.local(l)?)))
+        .Local(l) =>
+            if em.is_cell(l) || em.homes.locals.contains_key(&l):
+                .Ok(.None)
+            else:
+                .Ok(.Some((em.b.local_ty[usize(l)], em.local(l)?)))
         .Value(v) =>
             if is_const(v): .Ok(.None) else: .Ok(.Some((em.ty_of(v), em.computed(v))))
         _ => .Ok(.None)
@@ -118,6 +125,9 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
                         return em.store(i)
                     .None => pass
             .None => pass
+        match (p.root, place.fields(&p.proj)):
+            (.Local(l), .Some(path)) if em.is_cell(l) => return cell.move_part(em, i, l, &path)
+            _ => pass
     if p.proj.contains(&Proj.Deref):
         return place.read(em, i, p)
     match p.root:
@@ -138,7 +148,7 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
                 em.comp(v, usize(*s))?
             em.store(i)
         .Local(l) =>
-            ls := em.local(l)?
+            ls := cell.local_value(em, l)?
             let .Some(part) = place_part(em, em.b.local_ty[usize(l)], &p.proj) else:
                 return .Err("a part out of its local's locals")
             for s in &part.slots:
@@ -162,6 +172,15 @@ fn newtype_step(em: &Em, t: u32, proj: &List[Proj]) -> bool:
 ## (`Em::place_store`, `Em::replace`): the new value's count is taken
 ## before the old one's is given up.
 pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Result[void, string]:
+    if em.is_cell(l):
+        if em.diverges(v):
+            em.code.op(op.UNREACHABLE)
+            return .Ok(())
+        if proj.is_empty():
+            return cell.set(em, i, l, v)
+        let .Some(path) = place.fields(proj) else:
+            return .Err("a store to a payload")
+        return cell.set_part(em, i, l, &path, v)
     ls := em.local(l)?
     if proj.is_empty():
         if v != NONE && em.owned_refs.contains_key(&v):
@@ -198,6 +217,10 @@ pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
         .Value(_) =>
             if p.proj.is_empty():
                 return .Ok(())
+        .Local(l) =>
+            if p.proj.is_empty() && em.is_cell(l):
+                t := em.b.local_ty[usize(l)]
+                return if em.link.cx.holds(t, COUNTED): cell.empty(em, l) else: .Ok(())
         _ => pass
     let .Some((t, ls)) = root_locals(em, &p)? else:
         return .Ok(())
@@ -270,6 +293,8 @@ fn is_borrow(b: &Body, v: u32) -> bool:
 
 ## `NewStruct` `i` of `fields` (`Em::new_data`).
 pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, string]:
+    if em.homes.placed.contains_key(&i):
+        return indirect.write(em, i, fields)
     if em.link.cx.newtype(em.ty_of(i)).is_some():
         _ := take(em, fields[0], i)
         em.push(fields[0])?
@@ -316,7 +341,7 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
 ## (`Em::variant`): each of the enum's values, zero where the variant puts
 ## nothing.
 pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
-    if borrowed_alias(&*(em.b), i).is_none():
+    if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
         for r in fields:
             consume(em, *r, i)?
     let .Some(.Some(flat)) = em.link.cx.flat(em.ty_of(i)) else:

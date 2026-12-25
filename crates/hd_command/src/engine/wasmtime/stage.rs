@@ -43,6 +43,8 @@ enum Op {
     Bytes,
     Halves,
     Words,
+    Ask,
+    Answer,
 }
 
 impl Op {
@@ -59,6 +61,8 @@ impl Op {
             "bytes" => (Op::Bytes, vec![tag(), lent(Num::U8, false)]),
             "halves" => (Op::Halves, vec![tag(), lent(Num::U16, false)]),
             "words" => (Op::Words, vec![tag(), lent(Num::U32, false)]),
+            "ask" => (Op::Ask, vec![lent(Num::U8, false)]),
+            "answer" => (Op::Answer, vec![lent(Num::U8, true)]),
             _ => return None,
         })
     }
@@ -109,7 +113,7 @@ impl Ops {
                 ));
             };
             let result = match op {
-                Op::SourceLen => matches!(m.result, Value::Int { signed: false, .. }),
+                Op::SourceLen | Op::Ask => matches!(m.result, Value::Int { signed: false, .. }),
                 _ => m.result == Value::Void,
             };
             if !result || m.suspends || !m.params.iter().map(|p| &p.value).eq(&params) {
@@ -127,6 +131,11 @@ impl Ops {
             module: Box::leak(root.module.clone().into_boxed_str()),
             methods,
         })
+    }
+
+    /// The op of method `method`, unless the caller serves it.
+    fn op(&self, method: usize) -> Option<Op> {
+        self.methods.get(method).copied().flatten()
     }
 
     /// One call's registrations: `provider` serves the stage's trait
@@ -150,9 +159,14 @@ impl Taken {
     fn copied(&mut self, bytes: usize) {
         self.copies += 1;
         self.bytes += bytes as u64;
-        hd_base::work::add(hd_base::work::Counter::StageCopies, 1);
-        hd_base::work::add(hd_base::work::Counter::StageCopiedBytes, bytes as u64);
+        copied(bytes);
     }
+}
+
+/// Counts one copy of `bytes` between a stage and the compiler.
+fn copied(bytes: usize) {
+    hd_base::work::add(hd_base::work::Counter::StageCopies, 1);
+    hd_base::work::add(hd_base::work::Counter::StageCopiedBytes, bytes as u64);
 }
 
 /// One call of the syntax stage: the source it reads, and what it gives
@@ -167,7 +181,7 @@ impl SyntaxCall {
     /// Serves method `method` of the stage trait. cost: O(1), but for one
     /// copy of the source or of the column the call lends.
     fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
-        let Some(op) = self.ops.methods.get(method).copied().flatten() else {
+        let Some(op) = self.ops.op(method) else {
             return Err(wire::unknown_method(method).into());
         };
         let threw = Failure::Threw;
@@ -182,6 +196,7 @@ impl SyntaxCall {
             Op::Bytes => Some(Column::Bytes(borrowed.slice::<u8>(0).map_err(threw)?)),
             Op::Halves => Some(Column::Halves(borrowed.slice::<u16>(0).map_err(threw)?)),
             Op::Words => Some(Column::Words(borrowed.slice::<u32>(0).map_err(threw)?)),
+            Op::Ask | Op::Answer => return Err(wire::unknown_method(method).into()),
         };
         if let Some(column) = column {
             let tag = column_tag(d).map_err(threw)?;
@@ -311,6 +326,8 @@ impl SyntaxStage {
         Ok((syntax, cost))
     }
 }
+
+pub(crate) mod front;
 
 /// One call of the emit stage: the link's request, which it reads as its
 /// source, and its answer, column [`ANSWER`].

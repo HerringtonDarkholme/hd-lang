@@ -283,6 +283,7 @@ repl-hash-replay	cli.repl.rebuild,cli.repl.command.reload,cli.repl.host.once
 repl-declarations	cli.repl.declarations.bindings,cli.repl.redeclare.binding,cli.repl.redeclare.type
 repl-member	cli.repl.declarations.bindings,cli.repl.value
 repl-methods	cli.repl.declarations.bindings,cli.repl.value
+repl-templates	cli.repl.redefine.impl,cli.repl.value
 repl-typeid-descriptors	cli.repl.declarations.bindings,cli.repl.input-types,cli.repl.command.reload
 repl-bang	cli.repl.input.driver,cli.repl.host.cwd,cli.repl.host.default-profile
 repl-panic	cli.repl.panic,cli.repl.panic.binding,cli.repl.panic.mutations,cli.repl.panic.declarations,cli.repl.script.exit

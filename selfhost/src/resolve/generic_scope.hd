@@ -28,6 +28,9 @@ pub struct Scoped[T]:
     by_ty: Map[u32, usize] = {}
 
 impl[T < Entry] Scoped[T]:
+    pub fn new() -> Scoped[T]:
+        Scoped {}
+
     pub fn len(&self) -> usize:
         self.items.len()
 

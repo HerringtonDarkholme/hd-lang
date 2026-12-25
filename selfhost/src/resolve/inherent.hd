@@ -1,0 +1,88 @@
+## The implementations without a trait, by the head of the types they are
+## of: the inherent half of `MethodIndex` (`crates/hd_check/src/call.rs`).
+use pkg.resolve.item.Item
+use pkg.resolve.names.Names
+use pkg.types.impls.{HeadKey, head_key}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, PRIMS, STRING, is_float, is_integer, is_unsigned}
+
+## The methods of the implementations `blocks` by name: each one's block and
+## definition. Every candidate stays, in order, so a name with several has
+## them all (`MethodIndex::inherent_by_def`). Cost: one pass over the
+## methods.
+pub fn by_name(blocks: &List[*Item]) -> Map[u32, List[(*Item, u32)]]:
+    let mut out: Map[u32, List[(*Item, u32)]] = {}
+    for block in blocks:
+        let .Impl(data) = &block.data else:
+            continue
+        for (name, method) in &data.methods:
+            match out.get_mut(&name):
+                .Some(list) => list.push((*block, method))
+                .None => out[name] = [(*block, method)]
+    out
+
+## Those of `items` that implement no trait, by the type they are of.
+pub fn by_head(items: &List[*Item], names: &Names) -> Map[HeadKey, List[*Item]]:
+    let mut out: Map[HeadKey, List[*Item]] = {}
+    for it in items:
+        let .Impl(data) = &it.data else:
+            continue
+        if data.trait_def != NONE:
+            continue
+        for t in targets_of(names, *it, data.self_ty):
+            head := head_key(&names.pool, t)
+            match out.get_mut(&head):
+                .Some(list) => list.push(*it)
+                .None => out[head] = [*it]
+    out
+
+## The targets an inherent implementation stands for. A bare parameter
+## bounded by a trait, as in `impl[N < Integer] N`, is a numeric family and
+## stands for one implementation per type that implements the bound
+## (`trait.target.numeric-family.each`). Any other target stands for
+## itself.
+pub fn targets_of(names: &Names, imp: &Item, self_ty: u32) -> List[u32]:
+    let .Param(owner, index) = names.pool.get(self_ty) else:
+        return [self_ty]
+    if owner != imp.def || usize(index) >= imp.generics.len():
+        return [self_ty]
+    known := &names.known
+    let family: u32? = .None
+    let families: usize = 0
+    for b in &imp.generics[usize(index)].bounds:
+        match names.pool.trait_value(*b):
+            .Some((d, _)) =>
+                if known.is_numeric(d):
+                    families += 1
+                    family = .Some(d)
+            .None => pass
+    let .Some(f) = family else:
+        return [self_ty]
+    if families != 1:
+        return [self_ty]
+    let mut out: List[u32] = []
+    for p in 0..PRIMS:
+        inside := if f == known.integer:
+            is_integer(p)
+        else if f == known.float:
+            is_float(p)
+        else if f == known.signed:
+            is_integer(p) && !is_unsigned(p)
+        else if f == known.unsigned:
+            is_unsigned(p)
+        else:
+            is_integer(p) || is_float(p)
+        if inside:
+            out.push(u32(p))
+    out
+
+## The std module that holds the inherent implementations of a type of the
+## language.
+pub fn builtin_home(names: &Names, head: HeadKey) -> string?:
+    match head:
+        .Prim(p) if p == BOOL => .Some("std.core")
+        .Prim(p) if p == CHAR || p == STRING => .Some("std.text")
+        .Prim(_) => .Some("std.num")
+        .Ctor(def) if def == names.known.option => .Some("std.option")
+        .Ctor(def) if def == names.known.result => .Some("std.result")
+        _ => .None

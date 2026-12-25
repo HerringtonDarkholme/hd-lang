@@ -31,6 +31,7 @@ pub let REST: u8 = 2
 ## A shim's kinds, as a stored request numbers them (`shims::Shim`).
 let RETAIN: u8 = 0
 let RELEASE: u8 = 1
+let CELL_DROP: u8 = 2
 
 ## The most addresses a small value counts inline in runtime glue
 ## (`rt::GLUE_ADDRESSES`).
@@ -409,6 +410,17 @@ impl Counts:
             _ => pass
         .Ok(way)
 
+    ## The shim that releases a `t` value in a cell under the drop slots
+    ## after it, asked for in `code`'s unit.
+    pub fn cell_drop(&mut self, cx: &mut Cx, code: &mut Code, t: u32) -> Result[Hash128, string]:
+        at := self.facts(cx, t, ALL).shape.clone()?
+        key := shim_key(at, CELL_DROP, false)
+        if self.asked.insert(key, true).is_none():
+            code.unit.shims.push(
+                ShimRequest { at, ty: t, kind: CELL_DROP, portion: ALL, by_value: false, key },
+            )
+        .Ok(key)
+
     fn plan(&mut self, cx: &mut Cx, t: u32, portion: u8) -> Result[Counted, string]:
         of := self.facts(cx, t, portion)
         match &of.count:
@@ -452,7 +464,7 @@ impl Counts:
 fn shim_key(shape: Hash128, kind: u8, by_value: bool) -> Hash128:
     let mut h = hasher("count-shim")
     h.hash(shape)
-    let word: u32 = if kind == RETAIN: 1 else: 0
+    let word: u32 = if kind == RETAIN: 1 else if kind == CELL_DROP: 4 else: 0
     h.u32(if by_value: word | 2 else: word)
     xxh3_128(&h.bytes)
 

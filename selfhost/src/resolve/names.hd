@@ -1,0 +1,371 @@
+## The tables a run's name resolution interns into, shared by every stage
+## of it, as `hd_resolve::Names` (`crates/hd_resolve/src/iface.rs`): the
+## stable paths (with their symbols), the type pool, and the std items the
+## compiler recognizes (`known.rs`'s `KnownItems`).
+##
+## A definition is its path's id in `Paths`, so two definitions are one
+## when their ids are, and a known item is found by comparing ids, never
+## by rendering a path. rustc splits the same facts between `DefPathTable`
+## and `LangItems`; hd's known items are named by path, so one table
+## serves both. The table is one shared object (`*mut Names`), as Rust's
+## is behind interior mutability: each use borrows it for one call.
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{Pool, new_pool}
+
+## Path kinds, as `hd_intern::PathKind`.
+pub let PACKAGE: u8 = 0
+pub let MODULE: u8 = 1
+pub let ITEM: u8 = 2
+pub let MEMBER: u8 = 3
+pub let VARIANT: u8 = 4
+pub let IMPL_PATH: u8 = 5
+pub let HIDDEN: u8 = 6
+
+## The std items header lowering recognizes, each its path's id.
+pub struct Known:
+    pub any: u32
+    pub any_val: u32
+    pub any_ref: u32
+    pub option: u32
+    pub result: u32
+    pub list: u32
+    pub map: u32
+    pub simd: u32
+    pub mask: u32
+    pub ptr: u32
+    pub drop_trait: u32
+    pub fn_trait: u32
+    pub fn_mut_trait: u32
+    pub tuple: u32
+    pub structure: u32
+    pub union_type: u32
+    pub static_bound: u32
+    ## The owner of every alias body's parameters (`KnownItems::alias_params`).
+    pub alias_params: u32
+    pub facts: u32
+    pub fact_find: u32
+    pub fact_find_ref: u32
+    pub walker: u32
+    pub describer: u32
+    pub source: u32
+    pub fills_defaults: u32
+    pub skips: u32
+    pub inspectable: u32
+    pub num: u32
+    pub integer: u32
+    pub signed: u32
+    pub unsigned: u32
+    pub float: u32
+    pub default: u32
+    pub default_marker: u32
+    pub auto_closing: u32
+    pub copy: u32
+    pub clone: u32
+    pub eq: u32
+    pub partial_ord: u32
+    pub ord: u32
+    pub hash: u32
+    pub display: u32
+    pub debug: u32
+    pub iterator: u32
+    pub iterable: u32
+    pub from: u32
+    pub error: u32
+    pub marker: u32
+    pub send: u32
+    pub sync: u32
+    pub wire: u32
+    pub remote: u32
+    ## What a list and a map literal build through.
+    pub from_list_literal: u32
+    pub from_map_literal: u32
+    pub suspend: u32
+    pub annotate: u32
+    pub inline: u32
+    pub cold: u32
+    pub allocator: u32
+    pub step: u32
+    pub num_suffix: u32
+    pub str_prefix: u32
+    pub ops_module: u32
+    pub core_module: u32
+    ## The sealed traits named by path alone (`known::SEALED_BY_PATH`).
+    pub sealed_by_path: List[u32]
+
+impl Known:
+    ## Interns each known item's path.
+    pub fn new(paths: &mut Paths) -> Known:
+        core := module_in(paths, "std.core")
+        ops := module_in(paths, "std.ops")
+        meta := module_in(paths, "std.meta")
+        num := module_in(paths, "std.num")
+        hint := module_in(paths, "std.rt.hint")
+        memory := module_in(paths, "std.rt.memory")
+        simd := module_in(paths, "std.simd")
+        cmp := module_in(paths, "std.cmp")
+        format := module_in(paths, "std.format")
+        iter := module_in(paths, "std.iter")
+        remote := module_in(paths, "std.remote")
+        sync := module_in(paths, "std.sync")
+        list := module_in(paths, "std.collections.list")
+        map := module_in(paths, "std.collections.map")
+        runtime := module_in(paths, "std.rt")
+        convert := module_in(paths, "std.convert")
+        error := module_in(paths, "std.error")
+        task := module_in(paths, "std.task")
+        durable := module_in(paths, "std.durable")
+        facts := paths.intern(meta, IMPL_PATH, "impl Facts")
+        let mut sealed_by_path: List[u32] = []
+        for name in ["AtomicValue", "AtomicInt"]:
+            sealed_by_path.push(paths.intern(sync, ITEM, name))
+        for name in ["Lane", "IntLane", "FloatLane", "SignedLane"]:
+            sealed_by_path.push(paths.intern(simd, ITEM, name))
+        Known {
+            any: paths.intern(core, ITEM, "Any"),
+            any_val: paths.intern(core, ITEM, "AnyVal"),
+            any_ref: paths.intern(core, ITEM, "AnyRef"),
+            option: paths.intern(core, ITEM, "Option"),
+            result: paths.intern(core, ITEM, "Result"),
+            list: paths.intern(list, ITEM, "List"),
+            map: paths.intern(map, ITEM, "Map"),
+            simd: paths.intern(simd, ITEM, "Simd"),
+            mask: paths.intern(simd, ITEM, "Mask"),
+            ptr: paths.intern(memory, ITEM, "Ptr"),
+            drop_trait: paths.intern(runtime, ITEM, "Drop"),
+            fn_trait: paths.intern(ops, ITEM, "Fn"),
+            fn_mut_trait: paths.intern(ops, ITEM, "FnMut"),
+            tuple: paths.intern(ops, ITEM, "Tuple"),
+            structure: paths.intern(meta, ITEM, "Structure"),
+            union_type: paths.intern(meta, ITEM, "UnionType"),
+            static_bound: paths.intern(core, ITEM, "'static"),
+            alias_params: paths.intern(core, ITEM, "'alias"),
+            facts: paths.intern(meta, ITEM, "Facts"),
+            fact_find: paths.intern(facts, MEMBER, "find"),
+            fact_find_ref: paths.intern(facts, MEMBER, "find_ref"),
+            walker: paths.intern(meta, ITEM, "Walker"),
+            describer: paths.intern(meta, ITEM, "Describer"),
+            source: paths.intern(meta, ITEM, "Source"),
+            fills_defaults: paths.intern(meta, ITEM, "fills_defaults"),
+            skips: paths.intern(meta, ITEM, "skips"),
+            inspectable: paths.intern(meta, ITEM, "Inspectable"),
+            num: paths.intern(num, ITEM, "Num"),
+            integer: paths.intern(num, ITEM, "Integer"),
+            signed: paths.intern(num, ITEM, "Signed"),
+            unsigned: paths.intern(num, ITEM, "Unsigned"),
+            float: paths.intern(num, ITEM, "Float"),
+            default: paths.intern(ops, ITEM, "Default"),
+            default_marker: paths.intern(ops, ITEM, "default"),
+            auto_closing: paths.intern(ops, ITEM, "AutoClosing"),
+            copy: paths.intern(core, ITEM, "Copy"),
+            clone: paths.intern(core, ITEM, "Clone"),
+            eq: paths.intern(core, ITEM, "Eq"),
+            partial_ord: paths.intern(cmp, ITEM, "PartialOrd"),
+            ord: paths.intern(cmp, ITEM, "Ord"),
+            hash: paths.intern(core, ITEM, "Hash"),
+            display: paths.intern(format, ITEM, "Display"),
+            debug: paths.intern(format, ITEM, "Debug"),
+            iterator: paths.intern(iter, ITEM, "Iterator"),
+            iterable: paths.intern(iter, ITEM, "Iterable"),
+            from: paths.intern(convert, ITEM, "From"),
+            error: paths.intern(error, ITEM, "Error"),
+            marker: paths.intern(meta, ITEM, "Marker"),
+            send: paths.intern(meta, ITEM, "Send"),
+            sync: paths.intern(meta, ITEM, "Sync"),
+            wire: paths.intern(meta, ITEM, "Wire"),
+            remote: paths.intern(remote, ITEM, "Remote"),
+            from_list_literal: paths.intern(iter, ITEM, "FromListLiteral"),
+            from_map_literal: paths.intern(iter, ITEM, "FromMapLiteral"),
+            suspend: paths.intern(task, ITEM, "Suspend"),
+            annotate: paths.intern(meta, ITEM, "annotate"),
+            inline: paths.intern(hint, ITEM, "inline"),
+            cold: paths.intern(hint, ITEM, "cold"),
+            allocator: paths.intern(hint, ITEM, "allocator"),
+            step: paths.intern(durable, ITEM, "step"),
+            num_suffix: paths.intern(ops, ITEM, "num_suffix"),
+            str_prefix: paths.intern(ops, ITEM, "str_prefix"),
+            ops_module: ops,
+            core_module: core,
+            sealed_by_path,
+        }
+
+    ## Whether only the compiler implements the trait `d`
+    ## (`KnownItems::is_sealed`).
+    pub fn is_sealed(&self, d: u32) -> bool:
+        (
+            d == self.any
+            || d == self.any_val
+            || d == self.any_ref
+            || d == self.suspend
+            || d == self.inspectable
+            || d == self.structure
+            || d == self.union_type
+            || d == self.num
+            || d == self.integer
+            || d == self.signed
+            || d == self.float
+            || d == self.tuple
+            || d == self.fn_trait
+            || d == self.fn_mut_trait
+            || d == self.static_bound
+            || d == self.copy
+            || d == self.marker
+            || d == self.send
+            || d == self.sync
+            || d == self.wire
+            || d == self.remote
+        )
+
+    ## [`Known.is_sealed`], the numeric family, or a trait sealed by its
+    ## path (`KnownItems::is_sealed_trait`).
+    pub fn is_sealed_trait(&self, d: u32) -> bool:
+        self.is_sealed(d) || d == self.unsigned || self.sealed_by_path.contains(&d)
+
+    ## The declared variance of a collection the language fixes one for
+    ## (`KnownItems::language_variance`).
+    pub fn language_variance(&self, d: u32) -> List[i8]?:
+        if d == self.list:
+            return .Some([+1])
+        if d == self.map:
+            return .Some([+0, 1])
+        .None
+
+    ## `@num_suffix` (1) or `@str_prefix` (2), or 0 (`expr.literal-fn.marker`).
+    pub fn literal_marker(&self, d: u32) -> u8:
+        if d == self.num_suffix:
+            return 1
+        if d == self.str_prefix: 2 else: 0
+
+    ## Whether `d` bounds a standard-library numeric family
+    ## (`trait.target.numeric-family`).
+    pub fn is_numeric(&self, d: u32) -> bool:
+        (
+            d == self.num
+            || d == self.integer
+            || d == self.float
+            || d == self.signed
+            || d == self.unsigned
+        )
+
+    ## Whether a blanket implementation may range over the implementers of
+    ## `d` (`KnownItems::blanket_set`): a sealed trait whose implementers
+    ## std lists or are one signature's function types.
+    pub fn is_blanket(&self, d: u32) -> bool:
+        (
+            d == self.fn_trait
+            || d == self.fn_mut_trait
+            || d == self.num
+            || d == self.integer
+            || d == self.float
+            || (!self.is_sealed(d) && self.is_sealed_trait(d))
+        )
+
+    ## `Fn` or `FnMut` for std's function traits.
+    pub fn fn_trait_name(&self, d: u32) -> string?:
+        if d == self.fn_trait:
+            return .Some("Fn")
+        if d == self.fn_mut_trait:
+            return .Some("FnMut")
+        .None
+
+# The node of the dotted module path `module`; its first segment is the
+# package.
+fn module_in(paths: &mut Paths, module: string) -> u32:
+    let at = NONE
+    let kind = PACKAGE
+    for seg in module.split("."):
+        at = paths.intern(at, kind, seg)
+        kind = MODULE
+    at
+
+pub struct Names:
+    pub paths: Paths
+    pub pool: Pool
+    pub known: Known
+    ## The alias whose declaration is being lowered, whose positional
+    ## parameters messages name (`ShowAlias`), or `NONE`.
+    pub shown_alias: u32 = NONE
+
+## Fresh tables, which hold the known items' paths.
+pub fn new_names() -> *mut Names:
+    let mut paths = Paths::new()
+    known := Known::new(&mut paths)
+    box(Names { paths, pool: new_pool(), known })
+
+impl Names:
+    ## The node of a dotted module path: the first segment is the package.
+    pub fn module(&mut self, module: string) -> u32:
+        module_in(&mut self.paths, module)
+
+    ## The item `name` of module `module`.
+    pub fn item(&mut self, module: string, name: string) -> u32:
+        at := self.module(module)
+        self.paths.intern(at, ITEM, name)
+
+    ## The child `seg` of kind `kind` under `owner`.
+    pub fn child(&mut self, owner: u32, kind: u8, seg: string) -> u32:
+        self.paths.intern(owner, kind, seg)
+
+    ## The definition's path as text (`std/core/Option`).
+    pub fn path(&self, d: u32) -> string:
+        self.paths.display(d)
+
+    ## The definition's own name, its path's last segment.
+    pub fn display_name(&self, d: u32) -> string:
+        self.paths.segment(d)
+
+    ## A declared parameter as its user writes it (`T`), or by position
+    ## where no declaration was recorded.
+    pub fn param_name(&self, owner0: u32, index: u16) -> string:
+        let owner = owner0
+        if owner == self.known.alias_params && self.shown_alias != NONE:
+            owner = self.shown_alias
+        self.paths.param_name(owner, index).unwrap_or("${self.display_name(owner)}#$index")
+
+    ## `std.cmp.Eq`: the item with its module.
+    pub fn qualified_name(&self, d: u32) -> string:
+        "${self.module_of(d)}.${self.display_name(d)}"
+
+    pub fn sym(&mut self, text: string) -> u32:
+        self.paths.symbols.intern(text)
+
+    pub fn text(&self, symbol: u32) -> string:
+        self.paths.symbols.resolve(symbol)
+
+    ## The node of the module that declares `d`.
+    pub fn module_node(&self, d: u32) -> u32:
+        self.paths.def_module(d)
+
+    ## The dotted path of the module that declares `d`.
+    pub fn module_of(&self, d: u32) -> string:
+        let mut segs: List[string] = []
+        let at = self.module_node(d)
+        while at != NONE:
+            segs.push(self.paths.segment(at))
+            at = self.paths.parent(at)
+        segs.reverse()
+        segs.join(".")
+
+    ## The package node of the module that declares `d`.
+    pub fn package_node(&self, d: u32) -> u32:
+        let at = self.module_node(d)
+        while at != NONE && self.paths.kind(at) != PACKAGE:
+            at = self.paths.parent(at)
+        at
+
+    ## Whether `d` is declared inside a block: some node of its path is a
+    ## local scope (`is_local_path`).
+    pub fn is_local(&self, d: u32) -> bool:
+        let at = d
+        while at != NONE:
+            if self.paths.kind(at) == HIDDEN && self.paths.segment(at).starts_with("local#"):
+                return true
+            at = self.paths.parent(at)
+        false
+
+tests:
+    it("a known item is the item its module path names"):
+        names := new_names()
+        assert_equal(names.item("std.core", "Option"), names.known.option)
+        assert_equal(names.path(names.known.list), "std/collections.list/List")
+        assert_equal(names.module_of(names.known.list), "std.collections.list")
+        assert(!names.is_local(names.known.list))
