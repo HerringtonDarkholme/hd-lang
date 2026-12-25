@@ -35,7 +35,7 @@ use std.meta.Send
 use std.ops.FnMut
 use std.rt.{Drop}
 use std.rt.{panic_with}
-use std.rt.{abandon, new_block, release, run, run_here, running, share, take, wait}
+use std.rt.{abandon, new_block, release, run, run_here, running, share, state_of, take, wait}
 
 ## The threads of one [`scope`] call.
 ##
@@ -139,9 +139,9 @@ pub fn background![T < Send](code: fn() -> T + Send) -> T:
 fn ended!(thread: usize) -> void:
     let seen = running(thread)
     while seen != 0:
-        # The block's state word is its fifth (`std.rt.thread`'s STATE),
-        # a literal, so no load reads it.
-        let changed: Suspend[void] = watch(thread + 16, seen)
+        # The block's state word (`std.rt.thread`), at an offset, so no
+        # load reads it.
+        let changed: Suspend[void] = watch(state_of(thread), seen)
         changed!()
         seen = running(thread)
 

@@ -1,0 +1,2 @@
+use std.session_probe.read
+println("${read()}")

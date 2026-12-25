@@ -9,7 +9,7 @@ use hd_run::case::{Recorded, TestCase};
 #[derive(Clone, Default)]
 pub(crate) struct BodyState {
     /// The address of the case's draw buffer in the heap, once it names one.
-    pub(crate) buffer: Option<u32>,
+    pub(crate) buffer: Option<usize>,
     /// Whether the buffer was read: at `show`, or after a trap.
     pub(crate) read: bool,
     /// The buffer's bytes, header first, which the engine reads; `None`
@@ -258,13 +258,13 @@ impl State {
         Ok(request)
     }
 
-    pub fn set_buffer(&self, address: u32) {
+    pub fn set_buffer(&self, address: usize) {
         self.lock().body.buffer = Some(address);
     }
 
     /// The case's draw buffer, if it names one not read yet.
     #[must_use]
-    pub fn unread_buffer(&self) -> Option<u32> {
+    pub fn unread_buffer(&self) -> Option<usize> {
         let state = self.lock();
         state.body.buffer.filter(|_| !state.body.read)
     }
@@ -273,13 +273,16 @@ impl State {
     /// heap's bytes there (`std-testing.runner.buffer`): its 16-byte header,
     /// whose third word is its entries' length, and those entries. The
     /// engine reads them; with no readable heap the case has none.
-    pub fn read_buffer(&self, read: impl Fn(u32, u32) -> Option<Vec<u8>>) -> Result<(), String> {
+    pub fn read_buffer(
+        &self,
+        read: impl Fn(usize, usize) -> Option<Vec<u8>>,
+    ) -> Result<(), String> {
         let Some(address) = self.unread_buffer() else {
             return Ok(());
         };
         let bytes = read(address, 16).and_then(|header| {
             let length = u32::from_le_bytes(header[8..12].try_into().ok()?);
-            read(address, length.checked_add(16)?)
+            read(address, usize::try_from(length).ok()?.checked_add(16)?)
         });
         let mut state = self.lock();
         state.body.read = true;

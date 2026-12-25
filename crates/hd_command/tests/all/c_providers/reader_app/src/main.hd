@@ -5,6 +5,7 @@ use std.time.{Clock, ms, sleep}
 pub trait Reader:
     fn read!(&mut self, wait: u32) -> Result[List[u8], i32]
     fn total!(&mut self, n: i32) -> i64
+    fn size!(&mut self, n: usize) -> usize
     fn aborts(&self) -> i32
     fn discarded(&self) -> i32
 
@@ -24,6 +25,6 @@ pub fn main!() -> void $ Console + Clock + Reader:
     reader := $.use(Reader)
     println(show(reader.read!(5)))
     println(show(reader.read!(0)))
-    println("total ${reader.total!(40)}")
+    println("total ${reader.total!(40)} size ${reader.size!(9)}")
     println(show(race!(slow(60000), late(20))))
     println("aborts ${reader.aborts()} discarded ${reader.discarded()}")

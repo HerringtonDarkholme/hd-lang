@@ -244,9 +244,11 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: u
                         .instantiate(&mut store, &module)
                         .map_err(|e| format!("{e:#}"))?;
                     store.data_mut().memory = instance.get_memory(&mut store, "hd.x");
+                    // `hd.thread(block, stopped)`: the block is the
+                    // target's address class, an `i64` on Wasm64.
                     let start = instance
-                        .get_typed_func::<(i32, i32), ()>(&mut store, "hd.thread")
-                        .map_err(|e| format!("{e:#}"))?;
+                        .get_func(&mut store, "hd.thread")
+                        .ok_or_else(|| "the module exports no `hd.thread`".to_owned())?;
                     let held = instance.get_global(&mut store, "hd.held_locks");
                     Ok((store, start, held))
                 });
@@ -263,9 +265,22 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: u
                 }
             };
             let _ = tx.send(true);
-            // A wasm32 address crosses back as the `i32` of its bits.
-            let block = u32::try_from(block).unwrap_or_default().cast_signed();
-            if let Err(error) = start.call(&mut store, (block, 0)) {
+            // An address crosses back as the bits of its class: an `i32`
+            // on Wasm32, an `i64` on Wasm64.
+            let wide = start
+                .ty(&store)
+                .params()
+                .next()
+                .is_some_and(|t| matches!(t, wasmtime::ValType::I64));
+            let block = if wide {
+                wasmtime::Val::I64(u64::try_from(block).unwrap_or_default().cast_signed())
+            } else {
+                wasmtime::Val::I32(u32::try_from(block).unwrap_or_default().cast_signed())
+            };
+            let call = |store: &mut wasmtime::Store<_>, stopped: i32| {
+                start.call(store, &[block, wasmtime::Val::I32(stopped)], &mut [])
+            };
+            if let Err(error) = call(&mut store, 0) {
                 // `module.rt.thread.stop.held`: a thread that stops while it
                 // holds a lock stops every instance, with its report and
                 // the panic status, so no waiter on the lock hangs.
@@ -279,7 +294,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: u
                     std::process::exit(3);
                 }
                 // ruled out: a trap here leaves its waiters as they were.
-                let _ = start.call(&mut store, (block, 2));
+                let _ = call(&mut store, 2);
             }
         });
     started.is_ok() && rx.recv() == Ok(true)
