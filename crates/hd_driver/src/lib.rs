@@ -35,6 +35,7 @@ use hd_cache::{
 use hd_check::BodyCx;
 use hd_check::init::InputBinding;
 use hd_check::opt_ins::{self, Derived, HeadIndex, declaration_bodies, traitless, traitless_for};
+use hd_check::ported::Ported;
 use hd_check::structure::FactBodies;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_intern::{PathTable, ShardedInterner};
@@ -1986,6 +1987,9 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
+    /// Per unit: what the ported check stage gave of each of its modules
+    /// ([`Run::ported_bodies`]).
+    ported: Vec<OnceLock<Result<Option<Vec<Ported>>, NotImplemented>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
@@ -3722,6 +3726,7 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
+        ported: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Mutex::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
@@ -6260,7 +6265,7 @@ impl Run<'_> {
             unit_stage::UnitGoal::Module => {
                 hd_base::work::add(hd_base::work::Counter::StageModules, 1);
             }
-            unit_stage::UnitGoal::Uses => {}
+            unit_stage::UnitGoal::Uses | unit_stage::UnitGoal::Bodies => {}
         }
         let unit = &self.table.units[fi];
         let mods: Vec<_> = mods
@@ -9004,6 +9009,36 @@ impl Run<'_> {
         report.body_failures.push(format!("{name}: {message}"));
     }
 
+    /// The bodies of module `m` that the ported check stage gives, when
+    /// one is selected. The stage checks a unit's modules in one call, on
+    /// the first module that asks: a module that waits here for another's
+    /// call runs nothing meanwhile, and the call waits on no other task.
+    fn ported_bodies(&self, m: usize) -> Result<Option<&Ported>, NotImplemented> {
+        // A REPL input's functions see the bindings of the inputs before
+        // it, which a bundle does not hold.
+        if self.repl_number(m).is_some() {
+            return Ok(None);
+        }
+        let fi = self.table.modules[m].unit.idx();
+        let unit = &self.table.units[fi];
+        let given = self.ported[fi].get_or_init(|| {
+            selfhost::check(
+                &unit.path,
+                unit.modules.len(),
+                || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
+                &mut |request| self.unit_answer(fi, request),
+            )
+        });
+        match given {
+            Ok(None) => Ok(None),
+            Ok(Some(given)) => {
+                let at = unit.modules.iter().position(|x| x.idx() == m);
+                Ok(at.and_then(|k| given.get(k)))
+            }
+            Err(e) => Err(e.clone()),
+        }
+    }
+
     /// `Body(m)`: every body of the module, in source order.
     fn body(&self, m: usize, lowered: &ModOut, use_errors: bool) {
         if self.stop_source_error() {
@@ -9014,6 +9049,14 @@ impl Run<'_> {
             self.blocked(Stage::Body);
             let _ = self.body[m].set(None);
             return;
+        };
+        let ported = match self.ported_bodies(m) {
+            Ok(ported) => ported,
+            Err(e) => {
+                self.stage::<()>(Stage::Body, Err(e));
+                let _ = self.body[m].set(None);
+                return;
+            }
         };
         // A REPL input also sees `src/lib.hd`'s private items
         // (`cli.repl.package.lib`), which no interface carries.
@@ -9133,6 +9176,7 @@ impl Run<'_> {
             session: &session,
             fuel: self.fuel_of(m),
             verify_tir: self.verify_tir,
+            ported,
         });
         let mut diags = DiagBuf::default();
         hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
@@ -10405,6 +10449,7 @@ impl Run<'_> {
             session: &session,
             fuel: self.fuel_of(tm),
             verify_tir: self.verify_tir,
+            ported: None,
         };
         Some(f(&tcx, &theads))
     }
@@ -10478,6 +10523,7 @@ impl Run<'_> {
             session: &[],
             fuel: self.fuel_of(tm),
             verify_tir: self.verify_tir,
+            ported: None,
         };
         let ItemData::Impl { methods, .. } = &lookup.item(template)?.data else {
             return None;

@@ -41,6 +41,7 @@ pub struct BodyFork<'a> {
     session: &'a [hd_base::PathId],
     fuel: u64,
     verify_tir: bool,
+    ported: Option<&'a crate::ported::Ported>,
     collect_source_facts: bool,
     /// The completion probe the facts carry into each forked context,
     /// and whether they keep the facts of bodies with errors.
@@ -94,6 +95,7 @@ impl<'a> BodyCx<'a> {
             session: self.session,
             fuel: self.fuel,
             verify_tir: self.verify_tir,
+            ported: self.ported,
             collect_source_facts: self.source_facts.is_some(),
             probe: self.source_facts.as_ref().map_or((None, false), |f| {
                 let f = f.borrow();
@@ -186,6 +188,7 @@ impl<'a> BodyFork<'a> {
             session: self.session,
             fuel: self.fuel,
             verify_tir: self.verify_tir,
+            ported: self.ported,
         }
     }
 }

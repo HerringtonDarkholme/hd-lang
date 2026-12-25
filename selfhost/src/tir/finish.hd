@@ -1,0 +1,78 @@
+## The checker's last steps on a body, and the `tir-finish` view that
+## compares them with the Rust checker's: the run-time loans placed
+## ([`pkg.tir.loans`]), then every place rooted at its local
+## ([`pkg.tir.root`]). The view runs them on the body the Rust checker
+## recorded before them and compares the bytes, then prints the read-mark
+## verifier's findings (`tir_finish` in
+## `crates/hd_driver/tests/selfhost.rs` is the reference).
+use std.collections.Set
+use pkg.tir.body.{Body, READ_COPY, READ_MOVE}
+use pkg.tir.loans.{Holder, Loans, Site, place}
+use pkg.tir.marks.verify_marks
+use pkg.tir.root.root_places
+use pkg.tir.tag.READ
+use pkg.tir.wire.{read_body, write_body}
+use pkg.types.intern.Paths
+use pkg.types.pool.new_pool
+use pkg.types.wire.{Reader, reader}
+
+## Places `loans` in checked body `b` and roots its places. An error is a
+## compiler bug.
+pub fn finish_places(b: &mut Body, loans: &Loans) -> Result[void, string]:
+    place(b, loans)?
+    root_places(b)
+
+fn read_loans(r: &mut Reader) -> Loans:
+    let mut sites: List[Site] = []
+    for _ in 0..r.count():
+        at := r.u32()
+        word := r.u32()
+        sites.push(Site { at, word, activate: r.u32() })
+    let mut rows: List[(Holder, u32)] = []
+    for _ in 0..r.count():
+        local := r.u8() == 1
+        at := r.u32()
+        let holder: Holder = if local: .Local(at) else: .Value(at)
+        rows.push((holder, r.u32()))
+    let mut transfers: Set[u32] = Set::new()
+    for _ in 0..r.count():
+        _ := transfers.insert(r.u32())
+    Loans { sites, rows, transfers }
+
+# Every type copies: the view has no trait solver to ask.
+fn copies(t: u32) -> bool:
+    true
+
+fn findings(b: &Body, out: &mut List[string]) -> void:
+    let mut errs = verify_marks(b, copies)
+    errs.sort_by(fn(x, y): x.inst.cmp(&y.inst).then(x.what.cmp(&y.what)))
+    for e in &errs:
+        out.push("marks ${e.inst} ${e.what}\n")
+
+## The view of one body: `input` is what the checker recorded before its
+## last steps, and `finished` the bytes of the body they gave.
+pub fn view(input: List[u8], finished: List[u8]) -> string:
+    if input.is_empty() || finished.is_empty():
+        return "unrecorded\n"
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    let mut r = reader(input)
+    let .Some(body) = read_body(r.blob(), &mut pool, &mut paths) else:
+        return "malformed\n"
+    let mut b = body
+    b.cap_mode = [for _ in 0..r.count() => r.u8()]
+    loans := read_loans(&mut r)
+    match finish_places(&mut b, &loans):
+        .Ok(_) => pass
+        .Err(what) => return "$what\n"
+    same := match write_body(&b, &pool, &paths):
+        .Some(bytes) => bytes == finished
+        .None => false
+    let mut out: List[string] = [if same: "finish identical\n" else: "finish differs\n"]
+    findings(&b, &mut out)
+    # With each `copy` read a `move`, most bodies break the rules.
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.b[i] == READ_COPY:
+            b.b[i] = READ_MOVE
+    findings(&b, &mut out)
+    out.join("")

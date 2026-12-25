@@ -129,6 +129,12 @@ pub fn global_memo() -> GlobalMemo:
     GlobalMemo { table: {}, records: [], envs: env_keys(), hits: 0, misses: 0 }
 
 impl GlobalMemo:
+    ## Drops every answer, for a view that has got more implementations. The
+    ## keys of environments stand.
+    pub fn forget(&mut self) -> void:
+        self.table = {}
+        self.records = []
+
     ## The key of `env`, which keeps it.
     pub fn env_key(&mut self, env: &mut ParamEnv) -> u32:
         env.renew_key(&mut self.envs)
@@ -745,7 +751,7 @@ impl Solver:
             _ => (self_ty, false)
         let .Some((def, args)) = pool.trait_value(value) else:
             return .None
-        if moved && self.decls.trait_requires_copy(tref.trait_):
+        if moved && self.decls.trait_requires_copy(pool, tref.trait_):
             return .None
         learned := trait_value_holds(pool, self.decls, (def, args), self_ty, tref)?
         .Some(.Holds(NO_PROOF, .TraitValue(def), learned))
@@ -1312,7 +1318,7 @@ fn all_members_available(
             break
         missing := match reference:
             .None => decls.has_unavailable_member(t)
-            .Some(mutable) => decls.has_unavailable_reference_member(t, mutable)
+            .Some(mutable) => decls.has_unavailable_reference_member(pool, t, mutable)
         if missing:
             return false
         for s in decls.supertraits(t):
@@ -1403,7 +1409,7 @@ tests:
         fn has_unavailable_member(&self, trait_: u32) -> bool:
             false
 
-        fn has_unavailable_reference_member(&self, trait_: u32, mutable: bool) -> bool:
+        fn has_unavailable_reference_member(&self, pool: &Pool, trait_: u32, mutable: bool) -> bool:
             false
 
         fn is_local(&self, def: u32) -> bool:
@@ -1421,7 +1427,7 @@ tests:
         fn excludes_auto_clone(&self, def: u32) -> bool:
             false
 
-        fn trait_requires_copy(&self, trait_: u32) -> bool:
+        fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool:
             trait_ == 2
 
     # A world: `impl Show for i32`, `impl[T < Show] Show for Box[T]`, and the
@@ -1467,7 +1473,7 @@ tests:
         let mut units: Map[u32, UnitImpls] = {}
         units[0] = UnitImpls { table: box(table), arg_impls: [], unowned: [] }
         view := ImplView {
-            paths: box(paths),
+            module_of: fn(d: u32) -> u32: paths.def_module(d),
             owners,
             own: .None,
             units,

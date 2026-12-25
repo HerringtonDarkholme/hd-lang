@@ -5,14 +5,18 @@
 ## not answer is noted, and the view prints it, so it never passes as an
 ## answer. A run inside the compiler asks the driver instead
 ## ([`Questions`]).
+use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
+use pkg.resolve.inherent.by_head
 use pkg.resolve.item.{Generic, Item, Records, decode_items}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
+use pkg.types.impls.HeadKey
+use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
 
 ## One module of a unit.
@@ -75,6 +79,8 @@ pub enum Goal:
     Entry
     ## What its uses report, for an interface the run reused.
     Uses
+    ## Its function bodies, for the check stage.
+    Bodies
     ## One module of it, private items and all (`ModOut`).
     Module
 
@@ -269,6 +275,11 @@ pub struct Iface:
     pub modules: List[string] = []
     ## Its deep hash (`UnitIface::deep_hash`).
     pub deep: Hash128 = Hash128 { lo: 0, hi: 0 }
+    ## The answers of [`Iface.implementers`], by trait.
+    pub heads_of: Map[u32, *Set[u32]] = {}
+    ## The implementations without a trait, by the type they are of, once
+    ## [`Iface.inherent_of`] was asked.
+    pub inherent: Map[HeadKey, List[*Item]]? = .None
 
 impl Iface:
     ## The unit's item `def`.
@@ -281,6 +292,61 @@ impl Iface:
         it := box(records.item(def)?)
         self.keep(it)
         .Some(it)
+
+    ## The types the unit implements the trait `trait_def` for, each by its
+    ## head. Cost: the first ask reads each implementation once, and only
+    ## when a record names the trait.
+    pub fn implementers(&mut self, trait_def: u32, pool: &Pool) -> *Set[u32]:
+        match self.heads_of.get(&trait_def):
+            .Some(known) => return *known
+            .None => pass
+        let mut impls: List[*Item] = []
+        match &self.records:
+            .Some(records) =>
+                if records.names(trait_def):
+                    for def in records.of_traits.clone():
+                        match self.item(def):
+                            .Some(it) => impls.push(it)
+                            .None => pass
+            .None => impls = [for (_, it) in &self.items => *it]
+        let mut heads: Set[u32] = Set::new()
+        for it in impls:
+            match it.implements(trait_def, pool):
+                .Some(head) => _ := heads.insert(head)
+                .None => pass
+        found := box(heads)
+        self.heads_of[trait_def] = found
+        found
+
+    ## The implementations of a trait. Cost: the first ask reads each once.
+    pub fn trait_impls(&mut self) -> List[*Item]:
+        defs := match &self.records:
+            .Some(records) => records.of_traits.clone()
+            .None => return [for (_, it) in &self.items if it.of_trait() => *it]
+        let mut out: List[*Item] = []
+        for d in defs:
+            match self.item(d):
+                .Some(it) => out.push(it)
+                .None => pass
+        out
+
+    ## The implementations without a trait of the types `head`. Cost: the
+    ## first ask reads each such implementation of the unit once.
+    pub fn inherent_of(&mut self, head: HeadKey, names: &Names) -> List[*Item]:
+        if self.inherent.is_none():
+            let mut found: List[*Item] = []
+            match &self.records:
+                .Some(records) =>
+                    for d in records.inherent.clone():
+                        match self.item(d):
+                            .Some(it) => found.push(it)
+                            .None => pass
+                .None => found = [for (_, it) in &self.items => *it]
+            self.inherent = .Some(by_head(&found, names))
+        match &self.inherent:
+            .Some(index) =>
+                index.get(&head).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
+            .None => []
 
     ## The declared parameters of `def`, when it has some.
     pub fn generics_of(&mut self, def: u32) -> (*List[Generic])?:
@@ -453,6 +519,7 @@ pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) ->
     goal := match line:
         "goal entry" => Goal.Entry
         "goal uses" => Goal.Uses
+        "goal bodies" => Goal.Bodies
         "goal module" => Goal.Module
         _ => panic("expected a goal, found '$line'")
     match read_units(names, &mut c, .Some(live)):

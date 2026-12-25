@@ -1,0 +1,1047 @@
+## Bitset dataflow over the structured control flow: a port of
+## `hd_tir::ir::flow`. An analysis gives each instruction's transfer and
+## the walk gives the paths; a join is a union ("on any path"). The
+## backward walk ([`backward`]) solves generated/kept block transfers with
+## a worklist, as rustc's `MixedBitSet` gen/kill analyses do; the forward
+## one ([`forward`]) runs the blocks in order, each loop to its fixed
+## point. Both keep their continuations on the heap, so neither recurses
+## on the body's depth.
+##
+## Cost: one transfer an instruction, and one state of `bits / 64` words
+## for each control boundary, or for each round of a loop.
+use std.mem.replace
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.slots.{Operand, Role, Use, operands}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CONTINUE,
+    GUARD,
+    IF,
+    LOOP,
+    MATCH,
+    OR,
+    REF_DYN,
+    RETURN,
+    SCOPE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    WITH,
+}
+use pkg.tir.topo.{Topology, halts, is_await, runs_blocks}
+use pkg.types.intern.NONE
+
+## Bitset states of `words` words each in one arena, by start offset,
+## allocated and freed last in, first out.
+pub struct BitArena:
+    pub words: usize
+    cells: List[u64]
+    ## Words copied and bits touched: the counted tests' work.
+    pub work: usize
+
+fn mask(bit: u32) -> u64:
+    1u64 << u64(bit % 64)
+
+## Bit `bit` of a state's words.
+pub fn row_bit(row: &List[u64], bit: u32) -> bool:
+    row[usize(bit / 64)] & mask(bit) != 0
+
+impl BitArena:
+    ## Where the next state goes.
+    pub fn top(&self) -> usize:
+        self.cells.len()
+
+    ## A new empty state.
+    pub fn alloc(&mut self) -> usize:
+        self.work += self.words
+        at := self.cells.len()
+        self.cells.resize(at + self.words, 0)
+        at
+
+    ## A copy of state `from`.
+    pub fn alloc_copy(&mut self, from: usize) -> usize:
+        at := self.alloc()
+        self.copy(at, from)
+        at
+
+    ## Frees state `at` and every state allocated after it.
+    pub fn free(&mut self, at: usize) -> void:
+        self.cells.truncate(at)
+
+    pub fn copy(&mut self, to: usize, from: usize) -> void:
+        self.work += self.words
+        for k in 0..self.words:
+            self.cells[to + k] = self.cells[from + k]
+
+    pub fn fill(&mut self, at: usize, value: u64) -> void:
+        self.work += self.words
+        for k in 0..self.words:
+            self.cells[at + k] = value
+
+    ## `to |= from`; whether `to` grew.
+    pub fn union(&mut self, to: usize, from: usize) -> bool:
+        self.work += self.words
+        let grew = false
+        for k in 0..self.words:
+            old := self.cells[to + k]
+            new := old | self.cells[from + k]
+            if new != old:
+                grew = true
+                self.cells[to + k] = new
+        grew
+
+    ## Joins `from` into `to`: a copy when `to` holds no path yet.
+    fn join(&mut self, to: usize, any: bool, from: usize) -> void:
+        if any:
+            _ := self.union(to, from)
+        else:
+            self.copy(to, from)
+
+    pub fn set(&mut self, at: usize, bit: u32, on: bool) -> void:
+        self.work += 1
+        k := at + usize(bit / 64)
+        if on:
+            self.cells[k] |= mask(bit)
+        else:
+            self.cells[k] &= ~mask(bit)
+
+    pub fn get(&self, at: usize, bit: u32) -> bool:
+        self.cells[at + usize(bit / 64)] & mask(bit) != 0
+
+    ## State `at`'s words.
+    pub fn row(&self, at: usize) -> List[u64]:
+        self.cells.slice(at, at + self.words)
+
+# The states a `Break` and a `Continue` to a label carry, or `NONE`, each
+# with whether a forward walk's jump reached it yet.
+struct Jumps:
+    out: u32 = NONE
+    out_hit: bool = false
+    back: u32 = NONE
+    back_hit: bool = false
+
+## A walk's states: the arena, and what a jump to each open target carries.
+pub struct Flow:
+    pub arena: BitArena
+    jumps: List[Jumps] = []
+    # The open matches' arm states: the first arm's offset and the count,
+    # and whether a path reached each arm, innermost last.
+    arms: List[(usize, usize)] = []
+    hit: List[bool] = []
+    # With `Suites.FromExits`: the open scopes' exit states, innermost
+    # last, and per label how many were open when its target's walk began.
+    scopes: List[usize] = []
+    depth: List[usize] = []
+    touched: List[usize] = []
+    marked: List[bool] = []
+    ops: List[Use] = []
+    scratch: List[Operand] = []
+
+## A flow whose states hold `bits` bits, at least one word.
+pub fn flow(bits: usize) -> Flow:
+    words := if bits == 0: 1 else: (bits + 63) / 64
+    Flow { arena: BitArena { words, cells: [], work: 0 } }
+
+impl Flow:
+    # Empties what the last walk opened. Cost: the labels it opened.
+    fn reset(&mut self, b: &Body) -> void:
+        for l in &self.touched:
+            self.jumps[*l] = Jumps {}
+            self.depth[*l] = 0
+            self.marked[*l] = false
+        self.touched.clear()
+        n := b.label_inst.len()
+        self.jumps.resize(n, Jumps {})
+        self.depth.resize(n, 0)
+        self.marked.resize(n, false)
+        self.arms.clear()
+        self.hit.clear()
+        self.scopes.clear()
+
+    # Points a `Break` to `x`'s label, if it has one, at a new empty state
+    # and a `Continue` at state `back`: the label's states before.
+    fn open(&mut self, topo: &Topology, x: u32, back: u32) -> Jumps:
+        l := usize(topo.label_of[usize(x)])
+        if l >= self.jumps.len():
+            return Jumps {}
+        if !self.marked[l]:
+            self.marked[l] = true
+            self.touched.push(l)
+        self.depth[l] = self.scopes.len()
+        out := word(self.arena.alloc())
+        old := self.jumps[l]
+        self.jumps[l] = Jumps { out, back }
+        old
+
+    # Joins the jumps out of `x` into `st`, gives its label back its states
+    # `old`, and frees the states from `first` on: whether a path goes on.
+    fn close(
+        &mut self,
+        topo: &Topology,
+        x: u32,
+        old: Jumps,
+        first: usize,
+        st: usize,
+        falls: bool,
+    ) -> bool:
+        l := usize(topo.label_of[usize(x)])
+        let goes = falls
+        if l < self.jumps.len():
+            jump := self.jumps[l]
+            if jump.out_hit:
+                self.arena.join(st, goes, usize(jump.out))
+                goes = true
+            self.jumps[l] = old
+        self.arena.free(first)
+        goes
+
+## A backward analysis: one bit a fact in state `live` of `s`. A transfer
+## only sets or clears fixed bits, whatever the live ones are; it may
+## record what it sees while [`Backward.recording`] is on.
+pub trait Backward:
+    ## The solver probes each transfer with recording off, then records in
+    ## one lexical pass at the fixed point.
+    fn recording(&mut self, record: bool) -> void
+    ## Instruction `x` over what holds after it, before the walk enters its
+    ## blocks: what it defines and writes.
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void
+    ## A use of value `v`: an operand, or a block's tail at its end.
+    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void
+    ## What else `x` reads, after its operands' uses.
+    fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        pass
+    ## `x` once the walk has been through its blocks, before its operands.
+    fn ran(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        pass
+    ## The state at block `blk`'s start: observation only.
+    fn enter(&mut self, b: &Body, blk: u32, s: &mut BitArena, live: usize) -> void:
+        pass
+    ## Root block `blk`'s end, where a path falls out of its sub-body.
+    fn end(&mut self, b: &Body, blk: u32, s: &mut BitArena, live: usize) -> void:
+        pass
+
+enum Action:
+    Nothing
+    Enter(blk: u32)
+    Stmt(x: u32)
+    Finish(x: u32)
+    Tail(value: u32)
+    End(blk: u32)
+
+# Blocks and instructions still to link; `arms` is the match whose
+# decision tree a block lies in, or `NONE`.
+enum Link:
+    Block(blk: u32, arms: u32)
+    Inst(x: u32, arms: u32)
+    Finish(x: u32)
+
+# The control-flow graph: two nodes a block (its start, its end) and two
+# an instruction (its operands, then its own effect), each with the nodes
+# that run after it. `catalog` lists the nodes in lexical backward order.
+struct Graph:
+    index: List[u32] = []
+    visited: List[bool] = []
+    outside: Map[u32, u32] = {}
+    actions: List[Action] = []
+    next: List[List[u32]] = []
+    catalog: List[u32] = []
+
+fn is_block(b: &Body, x: u32) -> bool:
+    b.tags.get(usize(x)) == .Some(BLOCK)
+
+# The blocks a switch with record `w` may run: each case's, then the
+# default's.
+fn cases(b: &Body, w: u32) -> List[u32]:
+    n := b.record_len(w)
+    let mut out: List[u32] = []
+    let k: usize = 1
+    while k < n:
+        out.push(b.extra[usize(w) + 1 + k])
+        k += 2
+    if n % 2 == 1:
+        out.push(b.extra[usize(w) + n])
+    out
+
+fn exit_index(b: &Body, at: u32) -> usize?:
+    b.exits.binary_search_by_key(&at, fn(r: &(u32, u32)) -> u32: r._0).ok()
+
+# The exit chain `Return` `at` runs before it leaves: each node's block,
+# in the order they run.
+fn exit_chain(b: &Body, at: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    let .Some(k) = exit_index(b, at) else:
+        return out
+    let node = b.exits[k]._1
+    while out.len() < b.exit_tree.len():
+        let .Some((_, blk, up)) = b.exit_tree.get(usize(node)) else:
+            break
+        out.push(blk)
+        node = up
+    out
+
+fn cancel_block(b: &Body, at: u32) -> u32?:
+    k := b.cancel.binary_search_by_key(&at, fn(r: &(u32, u32)) -> u32: r._0).ok()?
+    .Some(b.cancel[k]._1)
+
+impl Graph:
+    fn known(&self, x: u32) -> u32?:
+        match self.index.get(usize(x)):
+            .Some(node) =>
+                if node == NONE: .None else: .Some(node)
+            .None => self.outside.get(&x).copied()
+
+    # The first of `x`'s two nodes, made when new.
+    fn node(&mut self, b: &Body, x: u32) -> usize:
+        match self.known(x):
+            .Some(node) => return usize(node)
+            .None => pass
+        node := self.actions.len()
+        self.next.push([])
+        self.next.push([])
+        if is_block(b, x):
+            self.actions.push(.Enter(x))
+            self.actions.push(.Nothing)
+        else:
+            self.actions.push(.Finish(x))
+            self.actions.push(.Stmt(x))
+            self.next[node].push(word(node + 1))
+        if usize(x) < self.index.len():
+            self.index[usize(x)] = word(node)
+        else:
+            # A malformed target does not size the table.
+            _ := self.outside.insert(x, word(node))
+        node
+
+    fn link(&mut self, from: usize, to: usize) -> void:
+        self.next[from].push(word(to))
+
+    # Cost: the instructions of `root`'s sub-body, and the entries the
+    # last sub-body touched.
+    fn build(&mut self, b: &Body, root: u32) -> void:
+        for action in &self.actions:
+            let x = NONE
+            match action:
+                .Enter(blk) => x = blk
+                .Stmt(i) => x = i
+                _ => pass
+            if usize(x) < self.index.len():
+                self.index[usize(x)] = NONE
+                self.visited[usize(x)] = false
+        self.index.resize(b.len(), NONE)
+        self.visited.resize(b.len(), false)
+        self.outside = {}
+        self.actions.clear()
+        self.next.clear()
+        self.catalog.clear()
+        let mut tasks: List[Link] = [.Block(root, NONE)]
+        while true:
+            let .Some(task) = tasks.pop() else:
+                break
+            match task:
+                .Finish(x) =>
+                    node := self.node(b, x)
+                    self.catalog.push(word(node))
+                .Block(blk, arms) => self.block(b, root, blk, arms, &mut tasks)
+                .Inst(x, arms) => self.inst(b, x, arms, &mut tasks)
+
+    fn block(&mut self, b: &Body, root: u32, blk: u32, arms: u32, tasks: &mut List[Link]) -> void:
+        if !is_block(b, blk) || self.visited[usize(blk)]:
+            return
+        i := usize(blk)
+        self.visited[i] = true
+        node := self.node(b, blk)
+        if blk == root:
+            self.actions[node + 1] = .End(blk)
+        self.catalog.push(word(node + 1))
+        tasks.push(.Finish(blk))
+        let end = node + 1
+        tail := b.b[i]
+        if !is_const(tail):
+            end = self.actions.len()
+            self.actions.push(.Tail(tail))
+            self.next.push([word(node + 1)])
+            self.catalog.push(word(end))
+        from := usize(b.a[i]) + 1
+        n := b.record_len(b.a[i])
+        for k in 0..n:
+            x := b.extra[from + n - 1 - k]
+            if b.tags[usize(x)] != BLOCK:
+                inst := self.node(b, x)
+                self.link(inst + 1, end)
+                end = inst
+        self.link(node, end)
+        for k in 0..n:
+            x := b.extra[from + k]
+            if b.tags[usize(x)] != BLOCK:
+                tasks.push(.Inst(x, arms))
+
+    # Links `x` to each of `children` and each child's end to `x`'s own
+    # effect; a child that is no block is a path past them.
+    fn branches(&mut self, b: &Body, x: u32, children: &List[u32]) -> void:
+        node := self.node(b, x)
+        self.next[node] = []
+        for c in children:
+            if is_block(b, *c):
+                child := self.node(b, *c)
+                self.link(node, child)
+                self.link(child + 1, node + 1)
+            else:
+                self.link(node, node + 1)
+
+    fn inst(&mut self, b: &Body, x: u32, arms: u32, tasks: &mut List[Link]) -> void:
+        i := usize(x)
+        node := self.node(b, x)
+        tag := b.tags[i]
+        p := b.a[i]
+        w := b.b[i]
+        self.catalog.push(word(node + 1))
+        tasks.push(.Finish(x))
+        if tag == IF:
+            r := b.record(w)
+            children := [r.get(0).unwrap_or(NONE), r.get(1).unwrap_or(NONE)]
+            self.branches(b, x, &children)
+            push_blocks(&children, arms, tasks)
+        else if tag == AND || tag == OR:
+            self.branches(b, x, &[w, NONE])
+            tasks.push(.Block(w, arms))
+        else if tag == WITH || tag == REF_DYN || tag == SCOPE:
+            child := if tag == WITH: w else: p
+            self.branches(b, x, &[child])
+            tasks.push(.Block(child, arms))
+        else if tag == LOOP:
+            self.next[node] = []
+            if is_block(b, p):
+                child := self.node(b, p)
+                self.link(node, child)
+                self.link(child + 1, child)
+            tasks.push(.Block(p, arms))
+        else if tag == MATCH:
+            r := b.record(w)
+            if r.is_empty():
+                return
+            self.next[node] = []
+            if is_block(b, r[0]):
+                decision := self.node(b, r[0])
+                self.link(node, decision)
+            children := r.slice(1, r.len())
+            for c in &children:
+                child := self.node(b, *c)
+                self.link(child + 1, node + 1)
+            tasks.push(.Block(r[0], x))
+            push_blocks(&children, arms, tasks)
+        else if tag == SWITCH_TAG || tag == SWITCH_INT:
+            children := cases(b, w)
+            self.branches(b, x, &children)
+            push_blocks(&children, arms, tasks)
+        else if tag == GUARD:
+            children := b.record(w)
+            self.branches(b, x, &children)
+            if is_block(b, p):
+                after := replace(&mut self.next[node], [])
+                child := self.node(b, p)
+                self.link(node, child)
+                for to in &after:
+                    self.link(child + 1, usize(*to))
+            tasks.push(.Block(p, arms))
+            push_blocks(&children, arms, tasks)
+        else if tag == BREAK || tag == CONTINUE:
+            self.next[node + 1] = []
+            let .Some(target) = b.label_inst.get(usize(p)) else:
+                return
+            if tag == CONTINUE:
+                if b.tags.get(usize(target)) == .Some(LOOP) && is_block(b, b.a[usize(target)]):
+                    to := self.node(b, b.a[usize(target)])
+                    self.link(node + 1, to)
+            else if usize(target) < b.len():
+                to := self.node(b, target)
+                self.link(node + 1, to + 1)
+        else if is_await(tag):
+            # A point's cancel exit leaves after its operands, before its
+            # value is made.
+            if halts(b, x):
+                self.next[node + 1] = []
+            match cancel_block(b, x):
+                .Some(c) =>
+                    to := self.node(b, c)
+                    self.link(node, to)
+                    tasks.push(.Block(c, arms))
+                .None => pass
+        else if tag == TO_ARM:
+            self.actions[node] = .Nothing
+            self.next[node + 1] = []
+            if arms != NONE:
+                match b.record(b.b[usize(arms)]).get(usize(p) + 1):
+                    .Some(arm) =>
+                        to := self.node(b, arm)
+                        self.link(node + 1, to)
+                    .None => pass
+        else if tag == RETURN && exit_index(b, x).is_some():
+            # Its exit chain's nodes run first, each linked once: a node
+            # already in the graph has its way on.
+            self.next[node + 1] = []
+            let from = node + 1
+            for blk in &exit_chain(b, x):
+                known := self.known(*blk).is_some()
+                to := self.node(b, *blk)
+                if !self.next[from].contains(&word(to)):
+                    self.link(from, to)
+                if known:
+                    break
+                tasks.push(.Block(*blk, arms))
+                from = to + 1
+        else if halts(b, x):
+            self.next[node + 1] = []
+
+    fn apply[A < Backward](&self, node: u32, b: &Body, s: &mut Flow, a: &mut A, at: usize) -> void:
+        match self.actions[usize(node)]:
+            .Nothing => pass
+            .Enter(blk) => a.enter(b, blk, &mut s.arena, at)
+            .Stmt(x) => a.stmt(b, x, &mut s.arena, at)
+            .Tail(v) => a.uses(b, v, &mut s.arena, at)
+            .End(blk) => a.end(b, blk, &mut s.arena, at)
+            .Finish(x) =>
+                a.ran(b, x, &mut s.arena, at)
+                operands(b, usize(x), &mut s.scratch, &mut s.ops)
+                for op in &s.ops:
+                    if op.role != .Dropped && op.role != .Tail:
+                        a.uses(b, op.value, &mut s.arena, at)
+                a.reads(b, x, &mut s.arena, at)
+
+# The children's tasks, so that the first is popped first.
+fn push_blocks(children: &List[u32], arms: u32, tasks: &mut List[Link]) -> void:
+    for k in 0..children.len():
+        tasks.push(.Block(children[children.len() - 1 - k], arms))
+
+# Straight-line nodes grouped where they are adjacent in the catalog, so a
+# state is kept for each control boundary, not for each instruction.
+struct Groups:
+    # Each group's range of the catalog.
+    ranges: List[(usize, usize)] = []
+    next: List[List[u32]] = []
+
+fn groups(g: &Graph) -> Groups:
+    let mut incoming: List[u32] = List::filled(g.actions.len(), 0)
+    for edges in &g.next:
+        for to in edges:
+            incoming[usize(*to)] += 1
+    let mut ranges: List[(usize, usize)] = []
+    let mut group: List[u32] = List::filled(g.actions.len(), NONE)
+    for i in 0..g.catalog.len():
+        node := usize(g.catalog[i])
+        joins := i > 0 && g.next[node].len() == 1 && g.next[node][0] == g.catalog[i - 1]
+        if joins && incoming[usize(g.catalog[i - 1])] == 1:
+            last := ranges.len() - 1
+            ranges[last] = (ranges[last]._0, i + 1)
+        else:
+            ranges.push((i, i + 1))
+        group[node] = word(ranges.len() - 1)
+    # A malformed jump outside the sub-body has no transfer.
+    for k in 0..group.len():
+        if group[k] == NONE:
+            group[k] = word(ranges.len())
+            ranges.push((0, 0))
+    let mut next: List[List[u32]] = List::with_capacity(ranges.len())
+    for (from, to) in &ranges:
+        let mut edges: List[u32] = []
+        if from < to:
+            for t in &g.next[usize(g.catalog[from])]:
+                edges.push(group[usize(*t)])
+        next.push(edges)
+    Groups { ranges, next }
+
+# Every group after the groups it runs before, by an explicit stack.
+fn postorder(next: &List[List[u32]]) -> List[u32]:
+    let mut out: List[u32] = List::with_capacity(next.len())
+    let mut seen: List[bool] = List::filled(next.len(), false)
+    let mut stack: List[(u32, bool)] = []
+    for root in 0..next.len():
+        stack.push((word(root), false))
+        while true:
+            let .Some((node, exit)) = stack.pop() else:
+                break
+            if exit:
+                out.push(node)
+                continue
+            if seen[usize(node)]:
+                continue
+            seen[usize(node)] = true
+            stack.push((node, true))
+            for to in &next[usize(node)]:
+                if !seen[usize(*to)]:
+                    stack.push((*to, false))
+    out
+
+## Walks each sub-body of `b` backward, from nothing live at its end, with
+## the states in `s`.
+pub fn backward[A < Backward](b: &Body, s: &mut Flow, a: &mut A) -> void:
+    let mut graph = Graph {}
+    for root in &b.sub_root:
+        graph.build(b, *root)
+        solve(b, s, a, &graph)
+
+fn solve[A < Backward](b: &Body, s: &mut Flow, a: &mut A, graph: &Graph) -> void:
+    s.reset(b)
+    s.arena.free(0)
+    g := groups(graph)
+    words := s.arena.words
+    count := g.ranges.len()
+    # Each group's transfer, by probes from no bit and from every bit:
+    # `live = generated | (out & keep)`.
+    let mut generated: List[u64] = List::with_capacity(count * words)
+    let mut keep: List[u64] = List::with_capacity(count * words)
+    at := s.arena.alloc()
+    for ones in [false, true]:
+        a.recording(false)
+        for (from, to) in &g.ranges:
+            s.arena.fill(at, if ones: ~0u64 else: 0)
+            for k in from..to:
+                graph.apply(graph.catalog[k], b, s, a, at)
+            for k in 0..words:
+                if ones:
+                    keep.push(s.arena.cells[at + k])
+                else:
+                    generated.push(s.arena.cells[at + k])
+    let mut before: List[List[u32]] = [for _ in 0..count => []]
+    for node in 0..count:
+        for to in &g.next[node]:
+            before[usize(*to)].push(word(node))
+    let mut queue = postorder(&g.next)
+    let mut queued: List[bool] = List::filled(count, true)
+    let mut live: List[u64] = List::filled(count * words, 0)
+    let head: usize = 0
+    while head < queue.len():
+        node := usize(queue[head])
+        head += 1
+        queued[node] = false
+        s.arena.work += words * (1 + g.next[node].len())
+        let changed = false
+        for k in 0..words:
+            let out: u64 = 0
+            for to in &g.next[node]:
+                out |= live[usize(*to) * words + k]
+            here := node * words + k
+            value := generated[here] | (out & keep[here])
+            if live[here] != value:
+                live[here] = value
+                changed = true
+        if changed:
+            for p in &before[node]:
+                if !queued[usize(*p)]:
+                    queued[usize(*p)] = true
+                    queue.push(*p)
+    a.recording(true)
+    for node in 0..count:
+        s.arena.fill(at, 0)
+        for to in &g.next[node]:
+            for k in 0..words:
+                s.arena.cells[at + k] |= live[usize(*to) * words + k]
+        let (from, end) = g.ranges[node]
+        for k in from..end:
+            graph.apply(graph.catalog[k], b, s, a, at)
+    s.arena.free(0)
+
+## Where a forward walk starts the cleanup suites of a `Scope`.
+pub enum Suites:
+    ## From the body's end, where a path reaches it. The scope's value is
+    ## the union of the body's end and every suite's end (`union`), or the
+    ## last suite's end that a path falls out of.
+    FromEnd(union: bool)
+    ## From the union of the states at the body's exits: its end and each
+    ## jump that leaves it.
+    FromExits
+
+## A forward analysis: one bit a fact in state `st` of `s`.
+pub trait Forward:
+    fn suites_from(&self) -> Suites
+    ## Whether what a loop's `Break`s carry joins over every round, not
+    ## only the last.
+    fn all_rounds(&self) -> bool:
+        false
+    ## Instruction `x`, unless it runs blocks: a jump before it leaves.
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void
+    ## The operands of `x`, which runs blocks, before it runs them.
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void
+    ## An `If`'s or a switch's chosen block (`NONE` for an absent arm).
+    fn case(&mut self, b: &Body, x: u32, blk: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+    ## `x`'s own value, where a path falls out of the blocks it runs.
+    fn leave(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+    ## Block `blk`'s tail, where what runs it has a value.
+    fn tail(&mut self, b: &Body, blk: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+    ## `x` goes round loop `lp` again: a `Continue`, or the body's end.
+    fn back(&mut self, b: &Body, x: u32, lp: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+    ## `Return` `x` leaves the sub-body.
+    fn exit(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+    ## Suspension point `x`'s cancel exit.
+    fn cancel(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+    ## Whether member `x` of a block is gone and the walk skips it.
+    fn skip(&self, x: u32) -> bool:
+        false
+    ## The walk enters a scope's cleanup suites, or leaves them.
+    fn suites(&mut self, inside: bool) -> void:
+        pass
+
+# A block being walked, and its next member.
+struct Members:
+    blk: u32
+    st: usize
+    first: usize
+    saved: Jumps
+    next: usize
+    valued: bool
+
+# Blocks of which one runs, each from a copy of state `from`, joined into
+# `st`; `case` is the branch that chooses, or `NONE`.
+struct Choice:
+    blocks: List[u32]
+    next: usize
+    st: usize
+    from: usize
+    at: usize
+    falls: bool
+    valued: bool
+    case: u32
+
+struct Repeat:
+    x: u32
+    st: usize
+    first: usize
+    head: usize
+    cont: usize
+    end: usize
+    saved: Jumps
+    round: usize
+
+struct Arms:
+    x: u32
+    st: usize
+    first: usize
+    saved: Jumps
+    arms: usize
+    hit: usize
+    next: usize
+    falls: bool
+
+struct Cleanup:
+    x: u32
+    st: usize
+    from: usize
+    at: usize
+    next: usize
+    falls: bool
+
+enum Task:
+    Block(blk: u32, st: usize, valued: bool)
+    Members(m: Members)
+    Inst(x: u32, st: usize)
+    Leave(x: u32, st: usize)
+    # A suspension point that goes on after its cancel block at state `at`.
+    Stmt(x: u32, st: usize, at: usize)
+    # A `Return` that leaves after its exit chain ran.
+    Jump(x: u32, st: usize)
+    ChoiceNext(c: Choice)
+    ChoiceJoin(c: Choice)
+    Guard(w: u32, st: usize)
+    LoopNext(r: Repeat)
+    LoopJoin(r: Repeat)
+    MatchStart(m: Arms)
+    MatchNext(m: Arms)
+    MatchJoin(m: Arms)
+    ScopeStart(x: u32, st: usize, from: usize)
+    ScopeNext(c: Cleanup)
+    ScopeJoin(c: Cleanup)
+
+## Walks block `blk` of `b` forward from state `st` of `s`; false when no
+## path falls out of its end. A loop runs at most once a bit, plus two
+## rounds.
+pub fn forward[A < Forward](
+    b: &Body,
+    topo: &Topology,
+    s: &mut Flow,
+    a: &mut A,
+    blk: u32,
+    st: usize,
+) -> bool:
+    s.reset(b)
+    let mut tasks: List[Task] = [.Block(blk, st, false)]
+    let falls = true
+    exits := match a.suites_from():
+        .FromExits => true
+        .FromEnd(_) => false
+    joins := match a.suites_from():
+        .FromExits => true
+        .FromEnd(union) => union
+    while true:
+        let .Some(task) = tasks.pop() else:
+            break
+        s.arena.work += 1
+        match task:
+            .Block(blk, st, valued) =>
+                falls = true
+                if is_block(b, blk):
+                    first := s.arena.top()
+                    saved := s.open(topo, blk, NONE)
+                    tasks.push(.Members(Members { blk, st, first, saved, next: 0, valued }))
+            .Members(m) =>
+                let mut frame = m
+                list := b.a[usize(frame.blk)]
+                n := b.record_len(list)
+                let next = NONE
+                while falls && next == NONE && frame.next < n:
+                    x := b.extra[usize(list) + 1 + frame.next]
+                    frame.next += 1
+                    if b.tags[usize(x)] != BLOCK && !a.skip(x):
+                        next = x
+                st := frame.st
+                if next != NONE:
+                    tasks.push(.Members(frame))
+                    tasks.push(.Inst(next, st))
+                else:
+                    falls = s.close(topo, frame.blk, frame.saved, frame.first, st, falls)
+                    if falls && frame.valued:
+                        a.tail(b, frame.blk, &mut s.arena, st)
+            .Inst(x, st) => falls = inst(b, topo, s, a, x, st, exits, &mut tasks, falls)
+            .Leave(x, st) =>
+                if falls:
+                    a.leave(b, x, &mut s.arena, st)
+            .Stmt(x, st, at) =>
+                s.arena.free(at)
+                falls = jump(b, s, a, x, st)
+            .Jump(x, st) =>
+                if falls:
+                    falls = jump(b, s, a, x, st)
+            .ChoiceNext(c) =>
+                let mut frame = c
+                if frame.next < frame.blocks.len():
+                    blk := frame.blocks[frame.next]
+                    frame.next += 1
+                    s.arena.copy(frame.at, frame.from)
+                    if frame.case != NONE:
+                        a.case(b, frame.case, blk, &mut s.arena, frame.at)
+                    at := frame.at
+                    valued := frame.valued
+                    tasks.push(.ChoiceJoin(frame))
+                    tasks.push(.Block(blk, at, valued))
+                else:
+                    s.arena.free(frame.from)
+                    falls = frame.falls
+            .ChoiceJoin(c) =>
+                let mut frame = c
+                if falls:
+                    s.arena.join(frame.st, frame.falls, frame.at)
+                    frame.falls = true
+                tasks.push(.ChoiceNext(frame))
+            .Guard(w, st) =>
+                if falls:
+                    tasks.push(choose(s, b.record(w), st, false, NONE))
+            .LoopNext(frame) =>
+                l := usize(topo.label_of[usize(frame.x)])
+                if l < s.jumps.len():
+                    let mut jumps = s.jumps[l]
+                    jumps.out_hit = jumps.out_hit && a.all_rounds()
+                    jumps.back_hit = false
+                    s.jumps[l] = jumps
+                s.arena.copy(frame.end, frame.head)
+                body := b.a[usize(frame.x)]
+                at := frame.end
+                tasks.push(.LoopJoin(frame))
+                tasks.push(.Block(body, at, false))
+            .LoopJoin(r) =>
+                let mut frame = r
+                let grew = false
+                if falls:
+                    a.back(b, frame.x, frame.x, &mut s.arena, frame.end)
+                    grew = s.arena.union(frame.head, frame.end)
+                l := usize(topo.label_of[usize(frame.x)])
+                if l < s.jumps.len() && s.jumps[l].back_hit:
+                    if s.arena.union(frame.head, frame.cont):
+                        grew = true
+                frame.round += 1
+                if grew && frame.round < s.arena.words * 64 + 2:
+                    tasks.push(.LoopNext(frame))
+                else:
+                    falls = s.close(topo, frame.x, frame.saved, frame.first, frame.st, false)
+            .MatchStart(frame) =>
+                _ := s.arms.pop()
+                tasks.push(.MatchNext(frame))
+            .MatchNext(m) =>
+                let mut frame = m
+                rec := b.b[usize(frame.x)]
+                n := b.record_len(rec)
+                let arm = NONE
+                while arm == NONE && frame.next + 1 < n:
+                    if s.hit[frame.hit + frame.next]:
+                        arm = b.extra[usize(rec) + 2 + frame.next]
+                    frame.next += 1
+                if arm != NONE:
+                    at := frame.arms + (frame.next - 1) * s.arena.words
+                    tasks.push(.MatchJoin(frame))
+                    tasks.push(.Block(arm, at, true))
+                else:
+                    s.hit.truncate(frame.hit)
+                    falls = s.close(topo, frame.x, frame.saved, frame.first, frame.st, frame.falls)
+            .MatchJoin(m) =>
+                let mut frame = m
+                if falls:
+                    at := frame.arms + (frame.next - 1) * s.arena.words
+                    s.arena.join(frame.st, frame.falls, at)
+                    frame.falls = true
+                tasks.push(.MatchNext(frame))
+            .ScopeStart(x, st, from) =>
+                if exits:
+                    _ := s.scopes.pop()
+                if falls:
+                    _ := s.arena.union(from, st)
+                if (falls || exits) && b.b[usize(x)] != NONE:
+                    at := s.arena.alloc()
+                    a.suites(true)
+                    tasks.push(.ScopeNext(Cleanup { x, st, from, at, next: 0, falls }))
+                else:
+                    s.arena.free(from)
+            .ScopeNext(c) =>
+                let mut frame = c
+                rec := b.b[usize(frame.x)]
+                if frame.next < b.record_len(rec):
+                    suite := b.extra[usize(rec) + 1 + frame.next]
+                    frame.next += 1
+                    s.arena.copy(frame.at, frame.from)
+                    at := frame.at
+                    tasks.push(.ScopeJoin(frame))
+                    tasks.push(.Block(suite, at, false))
+                else:
+                    a.suites(false)
+                    s.arena.free(frame.from)
+                    falls = frame.falls
+            .ScopeJoin(frame) =>
+                if falls && frame.falls:
+                    s.arena.join(frame.st, joins, frame.at)
+                tasks.push(.ScopeNext(frame))
+    falls
+
+# One of `blocks` runs from a copy of `st`, which takes their union.
+fn choose(s: &mut Flow, blocks: List[u32], st: usize, valued: bool, case: u32) -> Task:
+    from := s.arena.alloc_copy(st)
+    at := s.arena.alloc()
+    .ChoiceNext(Choice { blocks, next: 0, st, from, at, falls: false, valued, case })
+
+# Instruction `x` from state `st`: whether a path goes on, for the task on
+# top once what this pushes has run.
+fn inst[A < Forward](
+    b: &Body,
+    topo: &Topology,
+    s: &mut Flow,
+    a: &mut A,
+    x: u32,
+    st: usize,
+    exits: bool,
+    tasks: &mut List[Task],
+    falls: bool,
+) -> bool:
+    i := usize(x)
+    tag := b.tags[i]
+    p := b.a[i]
+    w := b.b[i]
+    if !runs_blocks(tag):
+        a.stmt(b, x, &mut s.arena, st)
+        cancel := if is_await(tag): cancel_block(b, x) else: .None
+        match cancel:
+            .Some(blk) =>
+                at := s.arena.alloc_copy(st)
+                a.cancel(b, x, &mut s.arena, at)
+                tasks.push(.Stmt(x, st, at))
+                tasks.push(.Block(blk, at, false))
+                return falls
+            .None => pass
+        if tag == RETURN && exit_index(b, x).is_some():
+            # Its exit chain's nodes run, in order, before it leaves.
+            tasks.push(.Jump(x, st))
+            chain := exit_chain(b, x)
+            for k in 0..chain.len():
+                tasks.push(.Block(chain[chain.len() - 1 - k], st, false))
+            return falls
+        return jump(b, s, a, x, st)
+    a.enter(b, x, &mut s.arena, st)
+    if tag != GUARD:
+        tasks.push(.Leave(x, st))
+    if tag == IF:
+        r := b.record(w)
+        tasks.push(choose(s, [r.get(0).unwrap_or(NONE), r.get(1).unwrap_or(NONE)], st, true, x))
+    else if tag == AND || tag == OR:
+        tasks.push(choose(s, [NONE, w], st, true, NONE))
+    else if tag == WITH || tag == REF_DYN:
+        tasks.push(.Block(if tag == WITH: w else: p, st, true))
+    else if tag == LOOP:
+        first := s.arena.top()
+        head := s.arena.alloc_copy(st)
+        cont := s.arena.alloc()
+        end := s.arena.alloc()
+        saved := s.open(topo, x, word(cont))
+        tasks.push(.LoopNext(Repeat { x, st, first, head, cont, end, saved, round: 0 }))
+    else if tag == MATCH:
+        n := b.record_len(w)
+        if n == 0:
+            return true
+        first := s.arena.top()
+        saved := s.open(topo, x, NONE)
+        arms := s.arena.top()
+        for _ in 1..n:
+            _ := s.arena.alloc()
+        hit := s.hit.len()
+        s.hit.resize(hit + n - 1, false)
+        s.arms.push((arms, n - 1))
+        tasks.push(.MatchStart(Arms { x, st, first, saved, arms, hit, next: 0, falls: false }))
+        tasks.push(.Block(b.extra[usize(w) + 1], st, false))
+    else if tag == SWITCH_TAG || tag == SWITCH_INT:
+        blocks := cases(b, w).filter(fn(c: &u32) -> bool: is_block(b, *c))
+        tasks.push(choose(s, blocks, st, true, x))
+    else if tag == SCOPE:
+        from := s.arena.alloc()
+        if exits:
+            s.scopes.push(from)
+        tasks.push(.ScopeStart(x, st, from))
+        tasks.push(.Block(p, st, true))
+    else:
+        tasks.push(.Guard(w, st))
+        tasks.push(.Block(p, st, true))
+    falls
+
+# Where statement `x` goes from `st`: whether a path goes on after it.
+fn jump[A < Forward](b: &Body, s: &mut Flow, a: &mut A, x: u32, st: usize) -> bool:
+    p := usize(b.a[usize(x)])
+    tag := b.tags[usize(x)]
+    if tag == TO_ARM:
+        match s.arms.last():
+            .Some((first, count)) =>
+                if p < count:
+                    hit := s.hit.len() - count + p
+                    s.arena.join(first + p * s.arena.words, s.hit[hit], st)
+                    s.hit[hit] = true
+            .None => pass
+        return false
+    if tag != BREAK && tag != CONTINUE && tag != RETURN:
+        return !halts(b, x)
+    from := if tag == RETURN: 0 else: s.depth.get(p).unwrap_or(0)
+    for k in from..s.scopes.len():
+        _ := s.arena.union(s.scopes[k], st)
+    if tag == RETURN:
+        a.exit(b, x, &mut s.arena, st)
+        return false
+    if tag == CONTINUE:
+        a.back(b, x, b.label_inst.get(p).unwrap_or(NONE), &mut s.arena, st)
+    if p < s.jumps.len():
+        let mut to = s.jumps[p]
+        if tag == BREAK && to.out != NONE:
+            s.arena.join(usize(to.out), to.out_hit, st)
+            to.out_hit = true
+        else if tag == CONTINUE && to.back != NONE:
+            s.arena.join(usize(to.back), to.back_hit, st)
+            to.back_hit = true
+        s.jumps[p] = to
+    false

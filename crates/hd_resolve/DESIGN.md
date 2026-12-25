@@ -578,6 +578,7 @@ The driver's jobs, each the answer to `next`:
 | `syntax KEY` | the file's token and tree columns |
 | `goal entry`, then a unit | the unit's interface entry |
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
+| `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
