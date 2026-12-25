@@ -5,7 +5,7 @@
 ## Cost: one check of the base and the key, and at most four solves, which
 ## the solver remembers.
 use pkg.check.body.{Ck, Declined, Operand, PlaceUse, Spot, Value}
-use pkg.check.goals.{judge, keys, trait_call}
+use pkg.check.goals.{UNPROVED, judge, keys, trait_call}
 use pkg.check.operate.{narrow, untaken}
 use pkg.check.report.{REPORTED, error_value, is_unknown, not_known, report, shown, spoiled}
 use pkg.check.store.operands
@@ -27,7 +27,7 @@ let LAST: u64 = 0xffff_ffff
 pub fn indexed(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[(usize, u32?, bool), Declined]:
     kids := ck.parts(n)
     if kids.len() != 2:
-        return .Err("index of several keys")
+        return .Err("ruled out: index of several keys (the parser builds no other)")
     mutable := match use_:
         .Read => false
         .Mut => true
@@ -68,7 +68,7 @@ pub fn element_step(
                 return .Err(REPORTED)
             lent := ck.make_ref(p, mutable, false, ck.syn(base))
             (t, lent, key_of(ck, t, key)?)
-        (.Some(_), .Value(_, _)) => return .Err("receiver place")
+        (.Some(_), .Value(_, _)) => return .Err("ruled out: receiver place (checked before)")
         (.None, _) =>
             let (r, found) = ck.operand_value(b, base)
             whole := ck.infer.resolve(&mut ck.names.pool, found)
@@ -89,7 +89,7 @@ pub fn element_step(
     let ty = rt
     if !spoiled(ck, rt):
         let .Some(inner) = ck.ref_inner(rt) else:
-            return .Err("index that lends nothing")
+            return .Err("ruled out: index that lends nothing (std declares it)")
         ty = inner
     .Ok(.Place(Spot { root: .Deref(r, rt), path: [], ty }))
 
@@ -104,7 +104,7 @@ fn byte(ck: &mut Ck, text: u32, key: usize, n: usize) -> Result[Operand, Decline
 pub fn place_receiver(ck: &mut Ck, base: usize, by: string?) -> Result[u32, Declined]:
     mutable := by.is_some()
     let .Place(p) = ck.place_for(base, .None, if mutable: .Mut else: .Read)? else:
-        return .Err("receiver place")
+        return .Err("ruled out: receiver place (checked before)")
     for name in by:
         if !place_writable(ck, &p, .Receiver(name), base):
             return .Err(REPORTED)
@@ -230,7 +230,7 @@ pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, De
         match judge(ck, asked)?:
             .Proves(_) => return ck.expect_ty(key, *d)
             .Fails(_, _) => pass
-            _ => return .Err("index several implementations may take")
+            _ => return .Err(UNPROVED)
     .Ok(())
 
 tests:

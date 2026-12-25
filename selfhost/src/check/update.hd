@@ -113,5 +113,5 @@ tests:
             assert_equal(verdict(head + text), want, reason=name)
         check("E.B", "taken")
         check(".B", "taken")
-        check("G.B", "pattern of another type")
+        check("G.B", "type-mismatch")
         check("B", "bare-variant-pattern")

@@ -28,7 +28,7 @@ pub fn step_body(
     m := ck.m
     let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
     let .Some(line) = line_of(&mut l, ck.node, ck.names.known.step) else:
-        return .Err("form of a step function")
+        return .Err("ruled out: form of a step function (the parser builds no other)")
     # `annot.step.wire`: each parameter is `Wire`, used or not, and so is the
     # result. The declaration's own check reports what is not (`marked`).
     wire := ck.names.pool.bare_trait(ck.names.known.wire)
@@ -36,7 +36,7 @@ pub fn step_body(
     for list in ck.src.child(ck.node, PARAMETER_LIST):
         at = ck.src.children_of(list, PARAMETER)
     if at.len() != sig.params.len():
-        return .Err("form of a step function")
+        return .Err("ruled out: form of a step function (the parser builds no other)")
     for k in 0..at.len():
         t := ck.normal(sig.params[k]._1)
         ck.owe_one(t, wire, .Declared, at[k])

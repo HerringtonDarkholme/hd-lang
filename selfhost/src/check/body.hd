@@ -97,6 +97,7 @@ use pkg.check.closures.{
     Built,
     OpenSub,
     adapt_rows,
+    fits_option,
     bounded,
     call_value,
     call_with,
@@ -165,7 +166,6 @@ use pkg.check.misuse.{
     hidden_field,
     hooks_member,
     is_enum,
-    is_templated,
     lookable,
     refutable,
     no_cast,
@@ -177,7 +177,6 @@ use pkg.check.misuse.{
     no_trailing,
     no_variant,
     payload_of,
-    plainly,
     takes,
     unknown_receiver,
 }
@@ -190,6 +189,7 @@ use pkg.check.report.{
     REFUSED,
     REPORTED,
     meet_declared,
+    not_known,
     meet_in,
     wrong_value,
     is_unknown,
@@ -241,6 +241,7 @@ use pkg.check.binds.{
     unpicked,
 }
 use pkg.check.goals.{
+    UNPROVED,
     choose,
     judge,
     one_impl,
@@ -280,6 +281,7 @@ use pkg.check.escapes.{
 use pkg.check.capture_fixes.CaptureFixes
 use pkg.check.capture_life.capture_life
 use pkg.check.fnref.{
+    only_generated,
     chosen,
     declaration,
     explicit,
@@ -310,7 +312,7 @@ use pkg.check.normal.{default_projected, stood, normal, rigid}
 use pkg.check.offered.note_receiver
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
-use pkg.check.methods.{ambiguous, sole_trait, opaque_method, family_method, too_deep, undecided}
+use pkg.check.methods.{ambiguous, sole_trait, opaque_may, family_method, too_deep, undecided}
 use pkg.check.moves.mark_reads
 use pkg.check.literals.{SUFFIX, literal_call, unmarked}
 use pkg.check.localfn.{
@@ -702,6 +704,7 @@ use pkg.types.pool.{
     is_unsigned,
     TyMap,
     RowData,
+    Pool,
 }
 use pkg.types.solver.variables
 use pkg.types.unify.{
@@ -953,7 +956,7 @@ pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Decline
             args.push(*c)
             continue
         if src.kind(*c) != ARGUMENT:
-            return .Err("form of an argument")
+            return .Err("ruled out: form of an argument (the parser builds no other)")
         args.push(src.children(*c)[0])
     .Ok(args)
 
@@ -1552,7 +1555,9 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
         waiting := callers.remove(&d).unwrap_or([])
         for i in waiting:
             if out[i].body.is_ok():
-                out[i].body = .Err("callee left to Rust")
+                out[i].body = .Err(
+                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                )
                 failed.push(out[i].def)
 
 # How a type meets those before it: it joins them, has no common type with
@@ -1775,6 +1780,8 @@ pub struct Ck:
     pub fn_body: usize
     # Whether it forwards a delegating block's method.
     pub forwards: bool = false
+    # Whether it writes an error's message.
+    pub tells: bool = false
     # What `Self` names, in an implementation.
     pub self_ty: u32?
     # The type parameters in scope, lent to the lowering of each type.
@@ -1939,9 +1946,9 @@ pub struct Ck:
     # The expression being checked, and how many are.
     pub at: usize = 0
     pub open: usize = 0
-    # The open types a pattern asked about, and whether a value of each was
-    # taken to move.
-    pub guessed: List[(u32, bool)] = []
+    # The open types of the names in patterns that were taken to copy though
+    # they may move, each with its pattern.
+    pub guessed: List[(u32, usize)] = []
     # The ranges of `owed` that calls took, each with its top-level
     # statement.
     pub called: List[CallBounds] = []
@@ -2067,15 +2074,18 @@ pub fn check_fn(
                 # A trait's default method: `Self` is its parameter 0.
                 .Trait(_) =>
                     if m.src.child(node, BLOCK).is_none():
-                        return .Err("no body")
+                        return .Err("ruled out: no body (the parser builds no other)")
                     self_ty := m.u.names.pool.intern_ty(&.Param(owner, 0))
                     Owner { def: owner, self_ty: .Some(self_ty), first: 1 }
-                _ => return .Err("method of no implementation")
+                _ =>
+                    return .Err(
+                        "ruled out: method of no implementation (name resolution gives each one it names)",
+                    )
             m.u.names.pool.begin_body()
             checked := fn_body(m, (def, node), sig, &attrs, &outer, &block.generics, uses, taken)
             m.u.names.pool.end_body()
             checked
-        _ => .Err("not a function")
+        _ => .Err("ruled out: not a function (name resolution gives each one it names)")
 
 ## What declares a method: an implementation or a trait, its `Self`, and the
 ## index of the first of its parameters.
@@ -2182,7 +2192,7 @@ pub fn fn_body(
     src := m.src
     let (def, node) = at
     let .Some(body) = src.child(node, BLOCK) else:
-        return .Err("no body")
+        return .Err("ruled out: no body (the parser builds no other)")
     omitted := src.type_child(node).is_none()
     # A public function that writes no result, which is an error of its
     # declaration (`fn.decl.result-required-pub`). `resolve.sig` reports a
@@ -2239,7 +2249,8 @@ pub fn fn_body(
                     named := src.direct_token(p, KW_SELF_VALUE).or(src.name(p))
                     match named:
                         .Some(t) => _ := changeable.insert(ck.sym(t))
-                        .None => return .Err("mutable parameter")
+                        .None =>
+                            return .Err("ruled out: mutable parameter (the parser builds no other)")
         .None => pass
     crossing := crossings_of(m.u, sig)
     if crossing.len() < sig.crossing.len():
@@ -2301,6 +2312,22 @@ pub fn fn_body(
     checked := ck.close(end, uses, taken)?
     m.results[def] = result
     .Ok(checked)
+
+# The variables that `t` holds, those of an opaque type's arguments and of a
+# projection among them.
+fn held_open(pool: &Pool, t: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut seen: Set[u32] = Set::new()
+    let mut work = [t]
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !pool.has_infer(at) || !seen.insert(at):
+            continue
+        match pool.get(at):
+            .Infer(_) => out.push(at)
+            _ => pool.children(at, &mut work)
+    out
 
 impl Ck:
     # The index of the field `name` of struct `def`, whose fields are
@@ -2578,7 +2605,8 @@ impl Ck:
         let .Some(inner) = self.option_arg(outer) else:
             return .Ok(.None)
         if self.is_open(plain) && self.class(plain) == GENERAL:
-            return .Err("open type in a join")
+            self.m.bounds.open_at = .Some(self.at)
+            return .Err(UNPROVED)
         if self.infer.unify_join(&mut self.names.pool, inner, plain).is_some():
             return .Ok(.None)
         full := self.infer.resolve(&mut self.names.pool, outer)
@@ -2592,7 +2620,12 @@ impl Ck:
         element := self.infer.resolve(&mut self.names.pool, inner)
         for t in reached:
             found := self.infer.resolve(&mut self.names.pool, t)
-            if found != full && weaker(&mut self.names.pool, found, element) != .Some(element):
+            fits := (
+                found == full
+                || weaker(&mut self.names.pool, found, element) == .Some(element)
+                || fits_option(self, (found, full))
+            )
+            if !fits:
                 return .Ok(.None)
         self.infer.rebind(&mut self.names.pool, var, full)
         .Ok(.Some(true))
@@ -2650,7 +2683,7 @@ impl Ck:
         # (`types.lct.conversions`).
         a := self.infer.resolve(&mut self.names.pool, got)
         b := self.infer.resolve(&mut self.names.pool, var)
-        functions := self.names.pool.has_fn(a) || self.names.pool.has_fn(b)
+        let functions = self.names.pool.has_fn(a) || self.names.pool.has_fn(b)
         if a != b && self.names.pool.has_ref(a) && !functions:
             # One optional layer less is wrapped, as the type inside.
             whole := self.option_layers(a) == self.option_layers(b)
@@ -2667,13 +2700,21 @@ impl Ck:
             if self.option_layers(a) == self.option_layers(b):
                 top := callable(&self.names.pool.get(a)) || callable(&self.names.pool.get(b))
                 # Rows meet only at the top (`types.lct.no-combine`).
-                if !top && self.option_layers(a) == 0:
-                    no_common_type(self, a, b, n)?
-                    _ := self.unjoined.insert(var)
-                    return .Ok(.Apart)
-                union_rows(self, var, (a, b))?
-            else if self.option_arg(a) != .Some(b) && self.option_arg(b) != .Some(a):
-                return .Err("functions without a common type")
+                if top || self.option_layers(a) != 0:
+                    functions = union_rows(self, var, (a, b))
+                else:
+                    met := weaker(&mut self.names.pool, a, b)
+                    functions = met.is_some()
+                    for t in met:
+                        if t != b:
+                            self.infer.rebind(&mut self.names.pool, var, t)
+            else:
+                wraps := self.option_layers(a) < self.option_layers(b)
+                functions = fits_option(self, if wraps: (a, b) else: (b, a))
+            if !functions:
+                no_common_type(self, a, b, n)?
+                _ := self.unjoined.insert(var)
+                return .Ok(.Apart)
         .Ok(.Joins)
 
     # A value of type `got`, of the node `n`, where `want` is expected
@@ -3065,7 +3106,7 @@ impl Ck:
                 v = self.coerce(r, t, result, kids[0])?
             _ := self.b.emit(BREAK, label, v, NEVER, self.syn(s))
             return .Ok(NEVER)
-        .Err("statement ${kind}")
+        .Err("ruled out: statement ${kind} (the parser builds no other)")
 
     # Whether a value of type `t` may not be dropped
     # (`flow.must-use.discard`).
@@ -3100,7 +3141,7 @@ impl Ck:
         annotated := kids.len() > 1 && is_type(self.src.kind(kids[1]))
         rest := if annotated: 2usize else: 1usize
         if kids.len() != rest + 1:
-            return .Err("let else")
+            return .Err("ruled out: let else (the parser builds no other)")
         let ty: u32? = if annotated: .Some(self.annotation(kids[1])?) else: .None
         self.bind(kids[0], ty, kids[rest], s)
 
@@ -3297,7 +3338,7 @@ impl Ck:
                 names[name] = u16(scope.push(entry) + 1)
             self.lifetime_scope = .Some((names, scope))
         let .Some((names, scope)) = replace(&mut self.lifetime_scope, .None) else:
-            return .Err("lifetime in a type")
+            return .Err("ruled out: lifetime in a type (checked before)")
         let .Some(written) = self.placed_lifetimes(n, &names) else:
             self.lifetime_scope = .Some((names, scope))
             self.lifetimes_not_yet(n)
@@ -3613,9 +3654,9 @@ impl Ck:
     # written, to `rhs`; `at` is the binding.
     pub fn bind(&mut self, pat: usize, want: u32?, rhs: usize, at: usize) -> Result[u32, Declined]:
         if self.src.kind(pat) != BINDING_PATTERN:
-            return .Err("binding pattern")
+            return .Err("ruled out: binding pattern (the parser builds no other)")
         let .Some(t) = self.src.name(pat) else:
-            return .Err("binding pattern")
+            return .Err("ruled out: binding pattern (the parser builds no other)")
         name := self.sym(t)
         statics := if want.is_some(): self.take_static() else: []
         # A closure that a statement binds may call the name, a local before
@@ -3673,7 +3714,7 @@ impl Ck:
             return assign_global(self, s, lhs, rhs)
         flags := self.b.body.local_flags[usize(l)]
         if flags & L_NOT_YET != 0:
-            return .Err("assignment to a later parameter")
+            return .Err("ruled out: assignment to a later parameter (the parser builds no other)")
         refused := flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l))
         if refused:
             report_constant(self, l, flags & L_PARAM != 0, lhs)
@@ -3711,7 +3752,7 @@ impl Ck:
         s: usize,
     ) -> Result[u32, Declined]:
         let .Some(op) = compound_op(self.assign_op(lhs)) else:
-            return .Err("shift")
+            return .Err("ruled out: shift (the parser builds no other)")
         let (v, vt) = with_left(self, op, Side { v: cur, t, held: false, n: lhs }, rhs, s)?
         if spoiled(self, vt):
             return .Ok(v)
@@ -3964,7 +4005,7 @@ impl Ck:
         if kind == ERROR_NODE:
             meet_declared(self)
             return .Ok(error_value(self, n))
-        .Err("expression ${kind}")
+        .Err("ruled out: expression ${kind} (the parser builds no other)")
 
     # The link `n` of a chain of [`is_postfix`], where the values that it goes
     # on from are checked.
@@ -4060,7 +4101,7 @@ impl Ck:
         if named && in_template(self):
             message := "a template body cannot name the top-level binding `$name`"
             report(self, "template-names-binding", self.at, message)
-            return .Err("what follows a binding that a template names")
+            return .Err(REPORTED)
         found
 
     fn found_global(&mut self, name: string) -> Result[(u32, u32)?, Declined]:
@@ -4074,7 +4115,7 @@ impl Ck:
         match m.tops.get(&name):
             .Some(at) if self.top.is_none() =>
                 if self.node < *at:
-                    return .Err("binding further down")
+                    return .Err("ruled out: binding further down (checked before)")
                 found := match m.globals.get(&name):
                     .Some(known) => *known
                     .None =>
@@ -4261,7 +4302,7 @@ impl Ck:
                 out.push(open_constant(self, t))
                 continue
             if !is_type(self.src.kind(t)):
-                return .Err("type argument form")
+                return .Err("ruled out: type argument form (the parser builds no other)")
             tokens := self.src.tokens(t)
             if self.src.kind(t) == REQUIREMENT_ROW:
                 # A row, for a slot that takes one.
@@ -4319,7 +4360,7 @@ impl Ck:
         let .Some((def, written)) = self.item_path(base)? else:
             return .Ok(.None)
         let .Some(item) = self.m.u.item(def) else:
-            return .Err("member of a type")
+            return .Err("ruled out: member of a type (name resolution gives each one it names)")
         match &item.data:
             .Enum(_, _, _) => pass
             .Struct(_, _) => pass
@@ -4368,7 +4409,7 @@ impl Ck:
     # variables.
     pub fn alias(&mut self, item: *Item, written: &List[u32], head: usize) -> Result[u32, Declined]:
         let .Alias(body, lifetimes, _) = &item.data else:
-            return .Err("alias")
+            return .Err("ruled out: alias (name resolution gives each one it names)")
         if lifetimes.contains(&STATIC_LIFETIME) || self.names_static(head):
             self.static_aliases[head] = item.def
         # Every alias's parameters have one owner.
@@ -4645,7 +4686,7 @@ impl Ck:
             shared_write(self, t, name, n)
             return .Err(REPORTED)
         let .Some((r, ft)) = shared_field(self, r, t, f, use_ != .Write, n) else:
-            return .Err("enum without variants")
+            return .Err("ruled out: shared field of no enum (checked before)")
         match self.ref_inner(ft):
             .Some(ty) if use_ != .Write => .Ok(.Place(Spot { root: .Deref(r, ft), path: [], ty }))
             _ => .Ok(.Value(r, ft))
@@ -4720,7 +4761,7 @@ impl Ck:
                 # `()` is no word, but `&()` refers to a new object too
                 # (`ref.expr.allocate`).
                 if v == NONE && found != VOID:
-                    return .Err("reference to no value")
+                    return .Err("ruled out: reference to no value (checked before)")
                 kind := self.src.kind(self.unwrapped(e))
                 if (
                     !mutable
@@ -4949,7 +4990,7 @@ impl Ck:
             .None => false
         if excl:
             let .Place(p) = self.place_for(base, .None, .Mut)? else:
-                return .Err("receiver place")
+                return .Err("ruled out: receiver place (checked before)")
             if !place_writable(self, &p, .Receiver(self.src.text(name)), base):
                 return .Ok(error_value(self, base)._0)
         .Ok(self.expr(base, .None)?._0)
@@ -5078,8 +5119,6 @@ impl Ck:
                     escaping(self, base, IN_COUNTED_SELF)
                 self.retype(v, self.names.pool.reference(vt, mutable, counted), self.syn(base))
             (.Some(_), .None) =>
-                if bound:
-                    return .Err("reference to a method that reads its receiver")
                 let (v, t) = match op:
                     .Some(v) => v
                     .None => self.expr(base, .None)?
@@ -5101,13 +5140,15 @@ impl Ck:
                 r := match op:
                     .Some((v, t)) =>
                         if bound:
-                            return .Err("reference to a method of a computed value")
+                            return .Err(
+                                "ruled out: reference to a method of a computed value (the parser builds no other)",
+                            )
                         spot := self.hold(v, t, self.syn(n))
                         self.make_ref(&spot, mutable, false, self.syn(n))
                     .None =>
                         use_ := if mutable: PlaceUse.Mut else: .Read
                         let .Place(p) = self.place_for(base, .None, use_)? else:
-                            return .Err("receiver place")
+                            return .Err("ruled out: receiver place (checked before)")
                         if (
                             mutable
                             && !place_writable(self, &p, .Receiver(self.src.text(name)), base)
@@ -5159,9 +5200,9 @@ impl Ck:
     # whether counted; `.None` when it takes the value.
     pub fn receiver_kind(&self, def: u32) -> Result[(bool, bool)?, Declined]:
         let .Some(item) = self.m.u.item(def) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let .Method(_, sig, _, _) = &item.data else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         if !sig.receiver:
             return .Err(NO_RECEIVER)
         match self.names.pool.get(sig.params[0]._1):
@@ -5230,11 +5271,12 @@ impl Ck:
         own := self.names.pool.get(solved) == .Param(trait_, 0)
         if !own && is_member_hook(self, trait_, def) && hooks_member(self, trait_, def):
             # `annot.walker.generic-member-hook-call`
-            says := "`${self.src.text(name)}` through a generic `${self.names.display_name(trait_)}` may only be called by generated code"
-            report(self, "generic-member-call", n, says)
+            report(self, "generic-member-call", n, only_generated(self, trait_, name))
             return .Err(REPORTED)
         if trait_ == self.names.known.structure && template_self(self, trait_).is_none():
-            return .Err("structure-outside-template")
+            # `annot.template.structure.outside`: its bound has the error.
+            meet_declared(self)
+            return .Err(REPORTED)
         .Ok(
             Member {
                 def,
@@ -5252,31 +5294,36 @@ impl Ck:
         # A written type may be a projection that a bound's binding gives.
         t := self.normal(self.infer.resolve(&mut self.names.pool, t0))
         if self.is_open(t):
-            return .Err("method of an open type")
+            return .Err(not_known(self, t, "receiver", n))
         match promoted_part(self, t, name):
             .Some((_, path)) => return .Err(beside_promoted(self, t, &path, name, n)?)
             .None => pass
         if !self.m.knows_traits:
-            return .Err("trait in scope that cannot be read")
+            return .Err(
+                "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+            )
         match self.names.pool.get(t):
-            .Opaque(_, _, _, _, bound) => return .Err(opaque_method(self, t, bound, name)?)
+            .Opaque(_, _, _, _, bound) =>
+                if !opaque_may(self, t, bound, name)?:
+                    return .Err(ABSENT)
             _ => pass
         crowded := is_crowded(self.m, name)
         found := if crowded: fewer(self, t, name) else: self.traits_with(name)
         if found.is_empty() && !crowded:
             if spoiled(self, t):
                 return .Err(REPORTED)
-            if is_templated(self, t):
-                return .Err("method of a template's type")
             if self.m.bounds.is_broken(t):
-                return .Err("method of an error's value")
+                meet_declared(self)
+                return .Err(REPORTED)
             return .Err(ABSENT)
         let (trait_, def) = if crowded || found.len() > 1:
             sole_trait(self, t, &found, name, n)?
         else:
             found[0]
         let .Some(vars) = trait_vars(self, trait_) else:
-            return .Err("trait in scope that cannot be read")
+            return .Err(
+                "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+            )
         # The one implementation that fits fixes the trait's arguments and
         # what is open of the receiver.
         if !vars.is_empty() || self.names.pool.has_infer(t):
@@ -5369,7 +5416,7 @@ impl Ck:
         if own.through.is_some() || self.traits_with(sym).is_empty():
             return .Ok(false)
         let .Some(block) = self.m.u.item(own.owner) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         for k in 0..block.generics.len():
             for b in &block.generics[k].bounds:
                 bound := self.names.pool.subst_owner(*b, own.owner, &own.owner_args)
@@ -5391,12 +5438,14 @@ impl Ck:
             .Ctor(d) => HeadKey.Ctor(d)
             .Prim(p) => .Prim(p)
             .Param => return family_method(self, solved, sym)
-            .Any => return .Err("method of a type not known yet")
+            .Any => return .Err(not_known(self, solved, "receiver", self.at))
             # Only a nominal type is the target of an implementation without
             # a trait (`trait.own.inherent.target-forms`).
             _ => return .Ok(.None)
         if !self.m.u.reads_inherent(head):
-            return .Err("type whose methods cannot be read")
+            return .Err(
+                "ruled out: type whose methods cannot be read (name resolution gives each one it names)",
+            )
         let mut found = [for f in self.m.u.inherent_named(head, sym) if !self.m.bounds.hides(
             f._0.def,
         ) => f]
@@ -5414,7 +5463,7 @@ impl Ck:
         # (`trait.inherent.unique-unifying`), and the first is meant.
         let (block, method) = found[0]
         let .Impl(data) = &block.data else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         # The bound of a numeric family holds for each member.
         owed := self.owed.len()
         vars := match self.names.pool.get(data.self_ty):
@@ -5463,7 +5512,8 @@ impl Ck:
         while self.ref_inner(t).is_some():
             (r, t) = self.deref(r, t, self.syn(at._0))
         for f in shared_param(self, t, name):
-            return shared_field(self, r, t, &f, false, at._1).ok_or("enum without variants")
+            return shared_field(self, r, t, &f, false, at._1)
+                .ok_or("ruled out: shared field of no enum (checked before)")
         for (k, ft) in &self.field_path(t, name, at._1)?:
             r = self.field_read(r, k, ft, self.syn(at._1))
             t = ft
@@ -5510,13 +5560,13 @@ impl Ck:
                 .Ok((k, self.names.pool.list_at(args, usize(k))))
             .Adt(.Declared(def), args) =>
                 let .Some(item) = self.m.u.item(def) else:
-                    return .Err("field")
+                    return .Err("ruled out: field (name resolution gives each one it names)")
                 sym := self.sym(name)
                 let .Struct(fields, _) = &item.data else:
                     match &item.data:
                         .Enum(_, _, _) => pass
                         .Newtype(_, _, _) => pass
-                        _ => return .Err("field of no struct")
+                        _ => return .Err("ruled out: field of no struct (checked before)")
                     no_field(self, t, name, n)
                     return .Ok((0, POISON))
                 let .Some(k) = self.field_index(def, fields, sym) else:
@@ -5537,7 +5587,10 @@ impl Ck:
             _ if spoiled(self, t) => .Ok((0, POISON))
             # A number literal has no type yet.
             .Infer(_) => .Err(unknown_receiver(self, t, name, n, false))
-            .Param(owner, at) if !self.m.bounds.is_broken(t) && !is_templated(self, t) =>
+            .Param(_, _) if self.m.bounds.is_broken(t) =>
+                meet_declared(self)
+                .Ok((0, POISON))
+            .Param(owner, at) =>
                 if at == 0 && self.is_trait(owner):
                     # The trait's own members are all a default method may name
                     # (`trait.default.no-self-members`).
@@ -5546,13 +5599,9 @@ impl Ck:
                 else:
                     no_field(self, t, name, n)
                 .Ok((0, POISON))
-            .Opaque(_, _, _, _, _) =>
+            _ =>
                 no_field(self, t, name, n)
                 .Ok((0, POISON))
-            .TraitValue(_, _, _) =>
-                no_field(self, t, name, n)
-                .Ok((0, POISON))
-            _ => .Err("field")
 
     fn is_trait(&self, def: u32) -> bool:
         match self.m.u.item(def):
@@ -5675,7 +5724,7 @@ impl Ck:
                     return .Ok((r, NEVER))
                 if self.names.pool.sole_arg(tail, self.names.known.list).is_none():
                     if is_unknown(self, tail):
-                        return .Err("spread of no list")
+                        return .Err(not_known(self, tail, "spread operand", operand))
                     needs := "in spread: expected a list"
                     return wrong_value(self, tail, needs, operand)
                 last = .Some(r)
@@ -5705,7 +5754,7 @@ impl Ck:
     ) -> Result[Value, Declined]:
         let .Some((def, item, targs)) = self.declared_type(t) else:
             if self.is_open(t):
-                return .Err("variant without a type")
+                return .Err(not_known(self, t, "variant's enum", n))
             if !spoiled(self, t):
                 no_variant(self, t, name, n)
             return .Ok(error_value(self, n))
@@ -5754,7 +5803,9 @@ impl Ck:
         let .Some((def, given)) = data_head(self, kids[0])? else:
             return unknown_data(self, kids[0], n)
         let .Some(item) = self.m.u.item(def) else:
-            return .Err("literal of an unknown type")
+            return .Err(
+                "ruled out: literal of an unknown type (name resolution gives each one it names)",
+            )
         let .Struct(fields, _) = &item.data else:
             return no_data(self, item, kids[0], n)
         types := self.fresh_vars(&item.generics, def, &given)?
@@ -5789,7 +5840,7 @@ impl Ck:
             a := inits[i]
             if self.src.kind(a) == SPREAD_EXPR:
                 if i != 0:
-                    return .Err("spread after a field")
+                    return .Err("ruled out: spread after a field (the parser builds no other)")
                 continue
             label := self.first(a)
             sym := self.sym(label)
@@ -5891,7 +5942,7 @@ impl Ck:
                 continue
             parts := if map: self.parts(*k) else: [*k]
             if parts.len() != arity:
-                return .Err("form of a literal")
+                return .Err("ruled out: form of a literal (the parser builds no other)")
             let mut parts_of: List[u32] = []
             for i in 0..arity:
                 parts_of.push(self.stored(parts[i], sites[i]._0)?)
@@ -5922,7 +5973,7 @@ impl Ck:
         bound := self.names.pool.intern_ty(&.TraitValue(trait_, list, []))
         self.assume()
         let .Some(found) = self.m.bounds.chosen(self.applied(of, list), bound) else:
-            return .Err("literal std does not build")
+            return .Err("ruled out: literal std does not build (std declares it)")
         self.m.builders[map] = found
         .Ok(found)
 
@@ -5967,9 +6018,9 @@ impl Ck:
         if token == CHAR_TOKEN:
             raw := self.src.text(t)
             let .Text(text) = decode_piece(raw.slice(1, raw.len() - 1))[0] else:
-                return .Err("character literal")
+                return .Err("ruled out: character literal (the parser builds no other)")
             let .Some(c) = text.chars().next() else:
-                return .Err("character literal")
+                return .Err("ruled out: character literal (the parser builds no other)")
             return .Ok((self.b.const_value(u32(CHAR), u64(c.to_u32())), u32(CHAR)))
         let ((r, lt), suffix) = self.number(t, n)?
         if suffix.is_empty():
@@ -5985,7 +6036,7 @@ impl Ck:
     # The number of the token `t` of `n` without its suffix, and that.
     fn number(&mut self, t: u32, n: usize) -> Result[(Value, string), Declined]:
         if self.src.tkind(t) != .Some(NUMBER):
-            return .Err("literal")
+            return .Err("ruled out: literal (the parser builds no other)")
         let (digits, suffix) = split_suffix(self.src.text(t))
         text := digits.replace("_", "")
         radix := radix_digits(text)
@@ -6000,7 +6051,7 @@ impl Ck:
                     (~0u64, INT_LIT, true)
                 else:
                     let .Ok(f) = text.parse::[f64]() else:
-                        return .Err("float literal")
+                        return .Err("ruled out: float literal (the parser builds no other)")
                     (f.to_bits(), FLOAT_LIT, false)
         lt := self.infer.fresh(&mut self.names.pool, class)
         r := self.b.const_value(lt, bits)
@@ -6018,12 +6069,12 @@ impl Ck:
     pub fn string_text(&self, n: usize) -> Result[string, Declined]:
         t := self.first(n)
         if self.src.span_tokens(n)._1 != t:
-            return .Err("interpolation")
+            return .Err("ruled out: interpolation (the parser builds no other)")
         let text = ""
         for piece in decode_piece(strip_piece(self.src.text(t), STRING_TOKEN)):
             match piece:
                 .Text(s) => text += s
-                _ => return .Err("interpolation")
+                _ => return .Err("ruled out: interpolation (the parser builds no other)")
         .Ok(text)
 
     # The prefix operator at `n` on the value `v` of its operand `e`.
@@ -6164,7 +6215,7 @@ impl Ck:
         kids := self.parts(n)
         listed := kids.len() == 2 && self.src.kind(kids[1]) == ARGUMENT_LIST
         if !listed && block.is_none():
-            return .Err("call form")
+            return .Err("ruled out: call form (the parser builds no other)")
         given := if listed: self.src.children(kids[1]) else: []
         let path = kids[0]
         let mut written: List[u32] = []
@@ -6213,8 +6264,10 @@ impl Ck:
                     .Some(l) => note_call(self, l, path, n)
                     .None => pass
             return await_value(self, path, n)
-        if callee == SUSPEND_EXPR || callee == TYPE_ARGS_EXPR:
-            return .Err("call of $callee")
+        if callee == TYPE_ARGS_EXPR:
+            # A list of type arguments after one, or after a value.
+            report(self, "argument-count", self.parts(path)[1], NO_TYPES)
+            return .Err(REPORTED)
         let mut args = given_args(self.src, &given)?
         # A trailing block supplies the last parameter, a function without
         # parameters (`fn.trailing.arguments`), which `closure` checks.
@@ -6278,7 +6331,7 @@ impl Ck:
             .None => pass
         match self.primitive(text):
             .Some(to) if written.is_empty() => self.conversion(to, args, n)
-            .Some(_) => .Err("callee")
+            .Some(_) => .Err("ruled out: callee (name resolution gives each one it names)")
             .None =>
                 match self.gn.ty_named(self.sym(name)):
                     .Some(to) => self.type_call(to, args, n, want)
@@ -6419,7 +6472,7 @@ impl Ck:
                 .Some(v) => return .Ok(v)
                 .None => pass
             if self.names.pool.has_assoc(found):
-                return .Err("call of a type")
+                return .Err("ruled out: call of a type (checked before)")
         .Ok(type_as_value(self, n))
 
     # A call of the item `c`, a function or a type (`Ck::call_item`).
@@ -6444,7 +6497,7 @@ impl Ck:
         want: u32?,
     ) -> Result[Value, Declined]:
         let .Some(item) = self.m.u.item(c.def) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let inner: u32? = match &item.data:
             .Newtype(inner, _, _) => .Some(inner)
             .Struct(_, _) => .None
@@ -6510,7 +6563,7 @@ impl Ck:
         let .Some((def, targs)) = self.names.pool.adt(from) else:
             return .Ok(.None)
         let .Some(item) = self.m.u.item(def) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let .Newtype(inner, _, _) = &item.data else:
             return .Ok(.None)
         types := self.names.pool.list_items(targs)
@@ -6532,7 +6585,7 @@ impl Ck:
         want: u32?,
     ) -> Result[Value, Declined]:
         let .Some(item) = self.m.u.item(c.def) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let must_use = false
         let tracked = false
         # Whether the record holds the arguments' texts.
@@ -6550,7 +6603,7 @@ impl Ck:
                 must_use = attrs.must_use.is_some()
                 (sig, attrs.call.intrinsic)
             .Method(_, sig, _, call) => (sig, call.intrinsic)
-            _ => return .Err("call of another item")
+            _ => return .Err("ruled out: call of another item (checked before)")
         accessor := intrinsic.map(fn(k): self.names.text(k))
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
         # A member's handle relates the type of the fact it reads to its own
@@ -6611,7 +6664,7 @@ impl Ck:
                 if has_form(key):
                     form = .Some(key)
                 else if key != "box" && accessor.is_none() && !self.plain_intrinsic(c.def, key):
-                    return .Err("call of an intrinsic")
+                    return .Err("ruled out: call of an intrinsic (std declares it)")
                 key == "box"
             .None => false
         let ret = result_of(self, c.def, sig.ret)?
@@ -6822,7 +6875,7 @@ impl Ck:
         while true:
             kids := self.parts(n)
             if kids.len() != 2:
-                return .Err("operator")
+                return .Err("ruled out: operator (the parser builds no other)")
             pending.push((n, kids[0], kids[1]))
             if !is_left_binary(self.src.kind(kids[0])):
                 break
@@ -6832,7 +6885,7 @@ impl Ck:
             let .Some((at, l, r)) = pending.pop() else:
                 break
             left = .Some(self.binary_step(at, l, r, left)?)
-        left.ok_or("operator")
+        left.ok_or("ruled out: operator (the parser builds no other)")
 
     pub fn binary_step(
         &mut self,
@@ -6869,7 +6922,7 @@ impl Ck:
         n: usize,
     ) -> Result[Value, Declined]:
         let .Some(prim) = prim_op(op) else:
-            return .Err("operator token ${op}")
+            return .Err("ruled out: operator token ${op} (the parser builds no other)")
         shift := prim == P_SHL || prim == P_SHR
         let (a, at) = left
         let (c, ct) = right
@@ -6992,8 +7045,8 @@ impl Ck:
         kids := self.parts(n)
         let (given, st) = self.expr(kids[0], .None)?
         subject := self.infer.resolve(&mut self.names.pool, st)
-        if given == NONE:
-            return .Err("match on no value")
+        if given == NONE && subject != VOID:
+            return .Err("ruled out: match on no value (checked before)")
         sr := self.matched_place(kids.slice(1, kids.len()), given, subject)?
         let (site, closes) = self.join_target(want)
         let mut seen = Patterns { subject }
@@ -7007,7 +7060,7 @@ impl Ck:
         for arm in kids.slice(1, kids.len()):
             self.paths.rejoin(entry)
             if self.src.kind(arm) != MATCH_ARM:
-                return .Err("match form")
+                return .Err("ruled out: match form (the parser builds no other)")
             parts := self.parts(arm)
             guarded := self.src.kind(parts[1]) == MATCH_GUARD
             body := parts[if guarded: 2usize else: 1usize]
@@ -7044,7 +7097,7 @@ impl Ck:
             )
         self.paths.rejoin(entry)
         if whole && !self.reads_local(sr):
-            return .Err("name bound to a computed value that moves")
+            return .Err("ruled out: name bound to a computed value that moves (checked before)")
         count := arms.len()
         if !spans.is_empty():
             self.guards.push(Guards { matched: sr, spans })
@@ -7127,6 +7180,7 @@ impl Ck:
         for t in &seen.met:
             solved := self.infer.resolve(&mut self.names.pool, *t)
             moving[solved] = self.may_move(solved)?
+        subject := self.infer.resolve(&mut self.names.pool, of._1)
         spans := if seen.ranges: spans(self, &seen.list) else: {}
         let mut tree = decision(
             &self.b,
@@ -7134,7 +7188,7 @@ impl Ck:
             arms,
             (moving, seen.borrowed),
             spans,
-            of,
+            (of._0, subject, of._2),
             self.fuel.left(),
         )
         while true:
@@ -7156,34 +7210,41 @@ impl Ck:
 
     # Whether a value of type `t` moves, as far as `t` is solved here: an
     # open part copies, as Rust hd takes it. The end of the body holds the
-    # answer to the solved type (`Ck.finish`).
-    pub fn moves(&mut self, t: u32) -> Result[bool, Declined]:
+    # answer to the solved type (`Ck.finish`), of the pattern at `n`.
+    pub fn moves(&mut self, t: u32, n: usize) -> Result[bool, Declined]:
         if self.class(t) != GENERAL:
             return .Ok(false)
         solved := self.infer.resolve(&mut self.names.pool, t)
         if !self.names.pool.has_infer(solved):
             return .Ok(!self.carry(solved)?)
-        # Each open part stands as a number for the question.
-        mark := self.infer.snapshot()
-        for v in variables(&self.names.pool, &[solved]):
-            var := self.names.pool.intern_ty(&.Infer(v))
-            as_ := literal_default(self.class(var)).unwrap_or(u32(I32))
-            _ := self.infer.unify(&mut self.names.pool, var, as_)
-        closed := self.infer.resolve(&mut self.names.pool, solved)
-        self.infer.rollback(mark)
-        moves := !self.carry(closed)?
-        self.guessed.push((solved, moves))
+        moves := !self.carries_with(solved, u32(I32))?
+        if !moves && self.may_move(solved)?:
+            self.guessed.push((solved, n))
         .Ok(moves)
 
-    # Whether a value of type `t` may move: one with a part still open may,
-    # and is taken out of its place as one that does, which a value that
+    # Whether a value of the type `t` copies when each open part of it that no
+    # literal decides is an `as_`.
+    fn carries_with(&mut self, t: u32, as_: u32) -> Result[bool, Declined]:
+        mark := self.infer.snapshot()
+        for var in held_open(&self.names.pool, t):
+            of := literal_default(self.class(var)).unwrap_or(as_)
+            _ := self.infer.unify(&mut self.names.pool, var, of)
+        closed := self.infer.resolve(&mut self.names.pool, t)
+        self.infer.rollback(mark)
+        # An open row takes no type: such a function is as `as_` is.
+        if self.names.pool.has_infer(closed): .Ok(as_ == u32(I32)) else: self.carry(closed)
+
+    # Whether a value of type `t` may move: one that would with a part still
+    # open is taken out of its place as one that does, which a value that
     # copies may be too.
     pub fn may_move(&mut self, t: u32) -> Result[bool, Declined]:
         if self.class(t) != GENERAL:
             return .Ok(false)
         # An open number has its default there, and copies.
         solved := defaulted(self, t)
-        if self.names.pool.has_infer(solved): .Ok(true) else: .Ok(!self.carry(solved)?)
+        if !self.names.pool.has_infer(solved):
+            return .Ok(!self.carry(solved)?)
+        .Ok(!self.carries_with(solved, self.names.pool.reference(u32(I32), true, false))?)
 
     # Declares the pattern at `p` against the type `t0` and binds its names
     # in the innermost scope (`Ck::declare_pattern`); its number in `seen`.
@@ -7243,7 +7304,7 @@ impl Ck:
         else if kind == SPREAD_PATTERN:
             stray_spread(self, p, t, seen)?
         else:
-            return .Err("pattern $kind")
+            return .Err("ruled out: pattern $kind (the parser builds no other)")
         seen.list.push(Pattern { at: word(p), what })
         .Ok(word(seen.list.len() - 1))
 
@@ -7268,7 +7329,7 @@ impl Ck:
     ) -> Result[u32, Declined]:
         solved := self.infer.resolve(&mut self.names.pool, t0)
         # Behind a reference the answer decides the name's own type.
-        moves := if below.is_some(): self.moves(solved)? else: self.may_move(solved)?
+        moves := if below.is_some(): self.moves(solved, p)? else: self.may_move(solved)?
         let t = t0
         let borrows = false
         match below:
@@ -7298,7 +7359,7 @@ impl Ck:
     # key that equal values share (`Ck::pattern_literal`, `Ck::lit_key`).
     pub fn literal_pattern(&mut self, p: usize, t: u32) -> Result[(u32, u32, string), Declined]:
         if !self.src.children(p).is_empty():
-            return .Err("literal pattern")
+            return .Err("ruled out: literal pattern (the parser builds no other)")
         first := self.first(p)
         token := self.src.tkind(first).unwrap_or(0)
         if token == STRING_TOKEN:
@@ -7346,7 +7407,10 @@ impl Ck:
         let value = f64::from_bits(bits)
         if subject == u32(F32):
             text := self.literals.last().map(fn(x): x.text).unwrap_or("")
-            value = f64(narrowed(text, bits).ok_or("float literal")?)
+            value = f64(
+                narrowed(text, bits)
+                    .ok_or("ruled out: float literal (the parser builds no other)")?,
+            )
         if value == 0.0:
             return .Ok("f0")
         signed := if negative: -value else: value
@@ -7470,7 +7534,7 @@ impl Ck:
         list := self.src.child(p, PATTERN_ARGUMENT_LIST)
         idents := self.src.idents(p)
         let .Some(name) = idents.last() else:
-            return .Err("variant pattern")
+            return .Err("ruled out: variant pattern (the parser builds no other)")
         if self.src.direct_token(p, DOT).is_none():
             return bare_variant(self, p, name, seen)
         let .Some((def, item, targs)) = self.declared_type(t) else:
@@ -7503,7 +7567,7 @@ impl Ck:
                 named = true
                 inner := self.src.children(sub)
                 if inner.is_empty():
-                    return .Err("named pattern")
+                    return .Err("ruled out: named pattern (the parser builds no other)")
                 token := self.first(sub)
                 own := self.sym(token)
                 sub = inner[0]
@@ -7518,7 +7582,7 @@ impl Ck:
                     strays.push((token, sub))
                     continue
             else if named:
-                return .Err("pattern order")
+                return .Err("ruled out: pattern order (the parser builds no other)")
             if slot >= fields.len():
                 extra = true
                 continue
@@ -7542,7 +7606,7 @@ impl Ck:
     fn variant_name(&mut self, p: usize, def: u32) -> Result[u32, Declined]:
         names := self.src.idents(p)
         if names.is_empty() || self.src.direct_token(p, DOT).is_none():
-            return .Err("bare variant pattern")
+            return .Err("ruled out: bare variant pattern (the parser builds no other)")
         last := names[names.len() - 1]
         if names.len() > 1:
             self.names_subject(&names.slice(0, names.len() - 1), def, p)
@@ -7618,14 +7682,17 @@ impl Ck:
                                 self.names_subject(&written, def, p)
                                 .Some(fields.len())
                             .Enum(_, _, _) => .None
-                            _ => return .Err("struct pattern")
-                    .None => return .Err("struct pattern")
+                            _ =>
+                                return .Err(
+                                    "ruled out: struct pattern (the parser builds no other)",
+                                )
+                    .None => return .Err("ruled out: struct pattern (the parser builds no other)")
             .None => .None
         for f in self.src.children(p):
             if self.src.kind(f) != DATA_PATTERN_FIELD:
                 continue
             let .Some(name) = self.src.name(f) else:
-                return .Err("struct pattern")
+                return .Err("ruled out: struct pattern (the parser builds no other)")
             if !named.insert(self.sym(name)):
                 repeated_field(self, name, f)
                 _ := reject(self, f, seen)?
@@ -7694,7 +7761,8 @@ impl Ck:
         for v in variables(&self.names.pool, &[r]):
             var := self.names.pool.intern_ty(&.Infer(v))
             let .Some(d) = literal_default(self.class(var)) else:
-                return .Err("unsolved type")
+                self.m.bounds.open_at = .Some(self.at)
+                return .Err(UNPROVED)
             self.note_fallback(var)
             _ := self.infer.unify(&mut self.names.pool, var, d)
         solved := self.normal(self.infer.resolve(&mut self.names.pool, r))
@@ -7768,13 +7836,17 @@ impl Ck:
             if t >= u32(BOOL):
                 if erring(self) || spoiled(self, t):
                     continue
-                return .Err("literal of a type parameter")
+                return .Err("ruled out: literal of a type parameter (checked before)")
             if is_float(u8(t)):
                 let value = f64::from_bits(bits)
                 if t == u32(F32):
                     # The decimal text converts to the final width at once,
                     # so the constant is rounded once.
-                    value = f64(narrowed(x.text, bits).ok_or("float literal")?).copysign(value)
+                    value = f64(
+                        narrowed(x.text, bits)
+                            .ok_or("ruled out: float literal (the parser builds no other)")?,
+                    )
+                        .copysign(value)
                     self.b.body.consts[at] = (open, value.to_bits())
                 if !value.is_finite():
                     out_of_range(self, &x, t)
@@ -7886,10 +7958,15 @@ impl Ck:
                 _ := self.carry(z)?
             self.b.body.local_ty[l] = z
         finish_crossings(self)?
-        for (t, moves) in replace(&mut self.guessed, []):
+        let unclear = false
+        for (t, n) in replace(&mut self.guessed, []):
             z := self.zonk(t)?
-            if self.carry(z)? == moves:
-                return .Err("pattern of a type solved after it")
+            if !self.carry(z)?:
+                # A name there is a reference, or not, as its type says.
+                _ := not_known(self, z, "pattern's value", n)
+                unclear = true
+        if unclear:
+            return .Err(REFUSED)
         taken.impls = self.prove_owed()?
         uses.bounds = replace(&mut self.uses.bounds, [])
         if self.unnormal && !erring(self):
@@ -7939,7 +8016,8 @@ impl Ck:
                 let mut done = body
                 erase_deps(&mut done, &mut self.names.pool)
                 .Ok(done)
-            .Err(errs) => .Err("verifier: ${errs[0].what}")
+            .Err(errs) =>
+                .Err("ruled out: verifier: ${errs[0].what} (the verifier takes each body)")
 
 # [`finish_places`] of a module's initialization, which adds and folds
 # instructions: `first`, the first one of each statement, is kept to their
@@ -7987,6 +8065,7 @@ fn fits(t: u32, bits: u64, below: bool, usize_bits: u32) -> bool:
 tests:
     use pkg.check.report.errors
     use pkg.check.alone.{
+        with_std,
         checked_alone,
         functions,
         linear,
@@ -8157,6 +8236,28 @@ tests:
         # A value that moves is taken once.
         twice := "fn both[T](v: T, w: T) -> i32:\n    1\n\nfn one[T](v: T) -> i32:\n    1\n\npub fn f[T](k: T) -> i32:\n    x := Option.None\n    match x:\n        .Some(v) => both(v, k) + one(v)\n        .None => 0\n"
         assert_equal(verdict(twice), "use-of-moved-value")
+
+    it("takes a value out of its place in the type that the arms solve"):
+        head := "fn mk[T]() -> List[T]: panic(\"x\")\n\nfn look[T](_x: &List[T]) -> void: pass\n\n"
+        body := fn(made: string):
+            "fn f() -> void:\n    match $made:\n        z =>\n            look(&z)\n            let _w: List[i32] = z\n"
+        shape := fn(made: string) -> string:
+            text := with_std("$head${body(made)}")[&"app/f 0"]
+            text.lines()
+                .filter(fn(l: &string): l.contains("Read "))
+                .collect::[List[string]]()
+                .join("\n")
+        assert_equal(shape("mk()"), shape("mk::[i32]()"))
+
+    it("copies a reference to a type that is not known yet"):
+        # A name that takes it is no name of a value that moves.
+        head := "fn mk[T]() -> List[T]: panic(\"x\")\n\nfn eq[T](_x: &List[T], _y: &List[T]) -> void: pass\n\n"
+        source := "fn f(y: &List[i32]) -> void:\n    x := mk()\n    match &x:\n        z => eq(z, y)\n"
+        assert(with_std("$head$source")[&"app/f 0"].contains("Match"))
+
+    it("matches a value that is nothing"):
+        source := "fn v() -> void: pass\n\nfn f() -> i32:\n    match v():\n        _ => pass\n    match ():\n        () => 1\n"
+        assert_equal(verdict(source), "taken")
 
     it("gives a value that is not known yet the shape of a tuple pattern"):
         head := "use std.collections.List\n\nfn one(x: i32) -> void: pass\n\nfn more(x: List[string]) -> void: pass\n\n"
@@ -8412,7 +8513,12 @@ tests:
         world.withheld = "two"
         let (out, _) = checked_in(world, "app", ["lib", "one", "two"], both)
         for c in &out:
-            assert_equal(c.body.clone().err(), .Some("trait in scope that cannot be read"))
+            assert_equal(
+                c.body.clone().err(),
+                .Some(
+                    "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+                ),
+            )
         # With `one`'s trait alone in scope the call has one meaning.
         world.withheld = ""
         single := "use dep.lib.S\nuse dep.one.Go\n$bodies"

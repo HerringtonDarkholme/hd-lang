@@ -387,6 +387,10 @@ pub struct Bounds:
     ## that its region check looks at what each call takes
     ## (`ref.generic.static.impl`).
     pub regional: bool = false
+    ## The last proof that asks for such a lifetime.
+    pub asks: u32 = NO_PROOF
+    ## The expression that asked for the last goal of the body.
+    pub open_at: usize? = .None
     ## Whether a goal of the body took more steps than it may.
     pub spent: bool = false
     # The types whose opaque parts have their bounds as clauses.
@@ -906,11 +910,14 @@ impl Bounds:
             _ => .None
 
     ## [`Bounds.judge`] for a declaration, whose own check asks of its proof
-    ## what a body's region check does.
+    ## what a body's region check does: `asks` is that proof where it needs a
+    ## lifetime that is `'static`, and else none.
     pub fn judge_declared(&mut self, goal: TraitRef) -> Found:
         before := replace(&mut self.regional, false)
+        self.asks = NO_PROOF
         found := self.judge(goal)
-        if replace(&mut self.regional, before): .Unsure else: found
+        self.regional = before
+        found
 
     ## What the solver says of a goal that may hold open types, as Rust hd's
     ## solver says it with every unit of the closure: a goal with one proof
@@ -927,7 +934,9 @@ impl Bounds:
             _ => true
         match answer:
             .Holds(obligations, evidence, learned) =>
-                self.regional = self.regional || self.asks_static(obligations, goal)
+                if self.asks_static(obligations, goal):
+                    self.regional = true
+                    self.asks = obligations
                 self.proved(evidence, learned)
             .Fails(_) if self.breaks() => .Unsure
             .Fails(_) if self.may_have_any(goal) =>

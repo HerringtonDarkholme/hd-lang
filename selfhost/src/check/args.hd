@@ -22,7 +22,7 @@ use pkg.check.report.{
 use std.collections.Set
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.resolve.show.show_ty
-use pkg.check.closures.{Built, FnWant, bounded, held, wanted}
+use pkg.check.closures.{Built, FnWant, bounded, held, may_borrow, wanted}
 use pkg.check.crossing.{crossing_argument, passed}
 use pkg.check.goals.open_parts
 use pkg.check.instantiate.{Contest, contest, names_open}
@@ -649,11 +649,10 @@ fn argument(
         .Some(w) if literal => hint = w.ty
         _ => pass
     around := ck.lending
-    match &takes:
-        # A bound method reference keeps its receiver, as a closure keeps
-        # what it captures.
-        .Some(w) if w.scoped && (literal || bound_local(ck, e)) => ck.lending = .Some((e, true))
-        _ => pass
+    # A bound method reference keeps its receiver, as a closure keeps what it
+    # captures.
+    if (literal || bound_local(ck, e)) && may_borrow(ck, c, &*f.sig, f.sig.params[k]._1):
+        ck.lending = .Some((e, true))
     let crosses: u32? = match f.crossing.get(&k):
         .Some(x) => .Some(crossing_argument(ck, x, e)?)
         .None => .None

@@ -228,7 +228,9 @@ fn member_ty(ck: &mut Ck, t: u32, variant: u32, j: usize) -> u32?:
 
 fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
     if ck.b.body.syn[i] == NONE:
-        return .Err("move-out-of-place: a read with no place in the source")
+        return .Err(
+            "ruled out: move-out-of-place: a read with no place in the source (checked before)",
+        )
     n := usize(ck.b.body.syn[i])
     t := ck.b.body.ty[i]
     why := why_not_copied(ck, t)?
@@ -252,7 +254,7 @@ fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
                 "cannot move shared field `$name` out of the data every value of its variant shares; $why. Borrow with `&`, or clone it"
             else:
                 "cannot move out of top-level binding `$name`, which every function may read; $why. Borrow with `&`, or clone it"
-        _ => return .Err("move-out-of-place: move out of a place")
+        _ => return .Err("ruled out: move-out-of-place: move out of a place (checked before)")
     report(ck, "move-out-of-place", n, message)
     match from:
         .Global(def) =>
@@ -274,7 +276,9 @@ pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
     if !takes(&ck.b.body):
         return .Ok(())
     let .Some(found) = reuses(&ck.b.body, life.uses) else:
-        return .Err("use-of-moved-value: a borrowed value whose place changed")
+        return .Err(
+            "ruled out: use-of-moved-value: a borrowed value whose place changed (checked before)",
+        )
     for r in &found:
         # A lifted literal's captures stand for what it captured
         # (`fn.crossing.lift`).
@@ -284,7 +288,9 @@ pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
         name := ck.names.text(ck.b.body.local_name[usize(local)])
         syn := ck.b.body.syn[usize(r.inst)]
         if syn == NONE:
-            return .Err("use-of-moved-value: a value with no name in the source")
+            return .Err(
+                "ruled out: use-of-moved-value: a value with no name in the source (checked before)",
+            )
         reused(ck, r, (local, part), name, usize(syn))?
     .Ok(())
 

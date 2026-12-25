@@ -331,7 +331,7 @@ fn wire_forms(names: *mut Names, c: &Checked) -> Result[(List[u8], List[u8]), De
                 write_beside(c.row, &taken, &c.taken.crossing, &names.pool, &names.paths),
             ):
                 (.Some(tir), .Some(beside)) => .Ok((tir, beside))
-                _ => .Err("type with no wire form")
+                _ => .Err("ruled out: type with no wire form (checked before)")
 
 tests:
     use std.testing.{assert, assert_equal}

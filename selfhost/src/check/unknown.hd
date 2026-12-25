@@ -146,7 +146,7 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
 ## (`Ck::type_as_value`).
 pub fn item_as_value(ck: &mut Ck, def: u32, n: usize) -> Result[Value, Declined]:
     let .Some(item) = ck.m.u.item(def) else:
-        return .Err("name of an item")
+        return .Err("ruled out: name of an item (name resolution gives each one it names)")
     match &item.data:
         .Trait(_) => .Ok(type_as_value(ck, n, what="a trait"))
         .Struct(_, _) => .Ok(type_as_value(ck, n))
@@ -154,7 +154,7 @@ pub fn item_as_value(ck: &mut Ck, def: u32, n: usize) -> Result[Value, Declined]
         .Newtype(_, _, _) => .Ok(type_as_value(ck, n))
         .Builtin(_) => .Ok(type_as_value(ck, n))
         .Alias(_, _, _) => .Ok(type_as_value(ck, n))
-        _ => .Err("name of an item")
+        _ => .Err("ruled out: name of an item (name resolution gives each one it names)")
 
 ## The node `n` names a type, an alias or a trait where a value is needed,
 ## and none has one (`names.type-as-value`).

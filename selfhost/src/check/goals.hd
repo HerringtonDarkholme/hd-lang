@@ -36,7 +36,8 @@ use pkg.types.unify.{GENERAL, SIGNED_INT_LIT}
 use std.collections.Set
 use std.mem.replace
 
-## Why a body is left to Rust hd where a goal has no proof, or several.
+## Why a body is left where a goal or a projection has no one answer: a type
+## in it is open, which [`report.outcome`] reports.
 pub let UNPROVED: Declined = "goal with no one proof"
 
 ## Proves `goal` and takes what it teaches.
@@ -350,9 +351,13 @@ pub fn derived_lacks(ck: &mut Ck, leaf: TraitRef, n: usize) -> void:
     says := "${shown(ck, leaf.self_ty)} does not implement $of, which the derived implementation requires of its type argument"
     report(ck, "missing-derived-bound", n, says)
 
-# Whether `t` is a map whose key type lacks the bound `leaf`: an error where
-# the map is made (`types.map-key.declared-bound`).
-fn keyed(ck: &mut Ck, t: u32, leaf: TraitRef) -> bool:
+## Whether `t` is a map whose key type lacks the bound `leaf`, one that every
+## map's key has: an error where the map is made
+## (`types.map-key.declared-bound`).
+pub fn keyed(ck: &mut Ck, t: u32, leaf: TraitRef) -> bool:
+    known := &ck.names.known
+    if leaf.trait_ != known.eq && leaf.trait_ != known.hash:
+        return false
     match ck.nominal(t):
         .Some((def, args)) if def == ck.names.known.map =>
             key := ck.names.pool.list_at(args, 0)
@@ -399,13 +404,14 @@ fn in_param(ck: &Ck, goal: TraitRef) -> bool:
 ## are known. Nothing is learned.
 pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
     ck.assume()
+    ck.m.bounds.open_at = .Some(ck.at)
     let of = goal
     if ck.names.pool.has_assoc(goal.self_ty) || ck.names.pool.has_assoc(goal.args):
         self_ty := stood(ck, goal.self_ty, ck.at)
         items := [for a in ck.names.pool.list_items(goal.args) => stood(ck, a, ck.at)]
         of = TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&items) }
         if [self_ty, items...].iter().any(fn(a): !rigid(&ck.names.pool, *(*a))):
-            return .Err("projection in a goal")
+            return .Err(UNPROVED)
     match ck.m.bounds.judge(of):
         .Deep =>
             too_deep(ck, of)
@@ -471,8 +477,9 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         ck.m.bounds.assume_projections(at)
         return .Ok(ck.m.bounds.clause_keys(at, trait_))
     if ck.names.pool.has_assoc(at):
-        return .Err("projection in a goal")
-    found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
+        return .Err(UNPROVED)
+    found := ck.m.bounds.keys(at, trait_)
+        .ok_or("ruled out: implementations of a trait (name resolution gives each one it names)")?
     let mut out: List[u32] = []
     for (def, fixed, first) in &found:
         let mut args: List[u32] = []
@@ -491,7 +498,8 @@ pub fn projected(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
         # The implementation that gives it does not bind it, an error there.
         meet_declared(ck)
         return .Err(REPORTED)
-    .Err("projection of a bound")
+    ck.m.bounds.open_at = .Some(ck.at)
+    .Err(UNPROVED)
 
 ## Finds the implementation of the call whose callee record starts at `from`
 ## once the body's types are solved, where none was named while they were open
@@ -534,7 +542,7 @@ pub fn settle_choice(ck: &mut Ck, from: usize, n: usize) -> Result[void, Decline
         .Fails(_, _) if !ck.names.pool.has_infer(goal.args) =>
             bound := ck.names.pool.intern_ty(&.TraitValue(trait_, goal.args, []))
             ck.owe_one(self_ty, bound, .Chosen, n)
-        _ => return .Err("choice of an implementation")
+        _ => return .Err(UNPROVED)
     .Ok(())
 
 ## The value of a trait's method called on `recv`, its type, and the
@@ -570,11 +578,11 @@ pub fn trait_call(
         .Some(item) =>
             match &item.data:
                 .Method(_, sig, _, _) => ck.m.known.declared(method, sig)
-                _ => return .Err("callee")
-        .None => return .Err("callee")
+                _ => return .Err("ruled out: callee (name resolution gives each one it names)")
+        .None => return .Err("ruled out: callee (name resolution gives each one it names)")
     plain := sig.generics.is_empty() && sig.wheres.is_empty() && sig.crossing.is_empty()
     if !plain || sig.suspends || sig.variadic || sig.row != EMPTY_ROW:
-        return .Err("method of a trait a form calls")
+        return .Err("ruled out: method of a trait a form calls (std declares it)")
     arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
     t := ck.infer.resolve(&mut ck.names.pool, recv._1)
     vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]

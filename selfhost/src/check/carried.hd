@@ -84,7 +84,7 @@ fn closed(pool: &Pool, t: u32, rigid: &mut Set[u32]) -> Result[void, Refused]:
     if pool.has_poison(t):
         return .Err(IN_ERROR)
     if pool.has_infer(t):
-        return .Err("open type")
+        return .Err("ruled out: open type (checked before)")
     if pool.depth(t) > PART_DEPTH:
         return .Err(DEEP)
     .Ok(())
@@ -244,9 +244,13 @@ impl Carried:
             # It copies where its declaration says so (`ref.copy.generic`).
             .Assoc(assoc, _, _, _) =>
                 let .Some(item) = u.item(assoc) else:
-                    return .Err("type without a declaration")
+                    return .Err(
+                        "ruled out: type without a declaration (name resolution gives each one it names)",
+                    )
                 let .AssocType(_, bounds, _) = &item.data else:
-                    return .Err("type without a declaration")
+                    return .Err(
+                        "ruled out: type without a declaration (name resolution gives each one it names)",
+                    )
                 for x in bounds:
                     match u.names.pool.trait_value(*x):
                         .Some((d, _)) if u.trait_implies(d, u.names.known.copy) => return .Ok(true)
@@ -261,7 +265,10 @@ impl Carried:
             .Opaque(_, _, _, _, bound) =>
                 match pool.trait_value(bound):
                     .Some((trait_, _)) => .Ok(u.trait_implies(trait_, names.known.copy))
-                    .None => .Err("opaque type of no trait")
+                    .None =>
+                        .Err(
+                            "ruled out: opaque type of no trait (name resolution gives each one it names)",
+                        )
             # A trait value, or a context, which shares its providers.
             _ => .Ok(true)
 
@@ -274,7 +281,9 @@ impl Carried:
     ) -> Result[bool, Refused]:
         let mut u = b.u
         let .Some(item) = u.item(def) else:
-            return .Err("type without a declaration")
+            return .Err(
+                "ruled out: type without a declaration (name resolution gives each one it names)",
+            )
         let mut members: List[u32] = []
         copies := match &item.data:
             .Struct(fields, attrs) =>

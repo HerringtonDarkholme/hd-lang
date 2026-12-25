@@ -14,13 +14,13 @@ use pkg.check.facts.{Attached, checker, fact_value}
 use pkg.check.fnref.own_fn_type
 use pkg.check.needs.{fit_row, key_among}
 use pkg.check.goals.too_deep
-use pkg.check.report.{REPORTED, meet_declared, report, shown}
+use pkg.check.report.{REPORTED, lacks, meet_declared, report, shown}
 use pkg.resolve.decorators.named_def
 use pkg.resolve.item.{Generic, Item}
 use pkg.resolve.state.Lower
 use pkg.types.canon.TraitRef
 use pkg.types.intern.HIDDEN
-use pkg.types.pool.{VOID, is_float}
+use pkg.types.pool.VOID
 use pkg.types.unify.GENERAL
 use std.collections.Set
 use std.mem.replace
@@ -67,33 +67,10 @@ pub fn typed_fact(
     ck.infer.rollback(mark)
     # A parameter of a declared variance takes a value of another argument.
     if varies(ck, fact):
-        return .Err("typed fact of a type with a declared variance")
-    for x in [t, want]:
-        solved := ck.infer.resolve(&mut ck.names.pool, x)
-        pool := &ck.names.pool
-        if pool.has_assoc(solved) || pool.has_opaque(solved):
-            return .Err("typed fact of a projection or an opaque type")
-        if !ck.is_open(solved) && has_literal(ck, solved):
-            return .Err("typed fact with a literal of no type yet")
+        return .Ok(.Is((ck.coerce(r, t, want, e)?, want)))
     to_shown := shown(ck, want)
     report(ck, "type-mismatch", e, "in fact: expected $to_shown, found ${shown(ck, t)}")
     .Ok(.Erring)
-
-# Whether `t` holds a literal's variable.
-fn has_literal(ck: &mut Ck, t: u32) -> bool:
-    let mut work = [t]
-    let mut met: Set[u32] = Set::new()
-    while true:
-        let .Some(at) = work.pop() else:
-            break
-        if !ck.names.pool.has_infer(at) || !met.insert(at):
-            continue
-        if ck.is_open(at):
-            if ck.class(at) != GENERAL:
-                return true
-            continue
-        ck.names.pool.children(at, &mut work)
-    false
 
 fn varies(ck: &Ck, def: u32) -> bool:
     match ck.m.u.generics_of(def):
@@ -261,7 +238,7 @@ fn matched(
 # reported at `e` (`annot.typed-fact.infer`).
 fn infer(ck: &mut Ck, fact: u32, target: u32, e: usize) -> Result[List[u32]?, Declined]:
     let (.Some(item), .Some(pattern)) = (ck.m.u.item(fact), pattern_of(ck, fact)) else:
-        return .Err("typed fact without its pattern")
+        return .Err("ruled out: typed fact without its pattern (checked before)")
     vars := [for _ in &item.generics => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
     want := ck.names.pool.subst_owner(pattern, fact, &vars)
     if ck.names.pool.has_poison(want) || ck.names.pool.has_poison(target):
@@ -270,8 +247,6 @@ fn infer(ck: &mut Ck, fact: u32, target: u32, e: usize) -> Result[List[u32]?, De
     mark := ck.infer.snapshot()
     if ck.infer.unify(&mut ck.names.pool, target, want).is_some():
         ck.infer.rollback(mark)
-        if ck.names.pool.has_assoc(target) || ck.names.pool.has_opaque(target):
-            return .Err("typed fact on a projection or an opaque type")
         name := ck.names.text(item.name)
         why := "the type ${shown(ck, target)} does not fit the pattern of the typed fact type `$name`"
         report(ck, "type-mismatch", e, why)
@@ -324,18 +299,16 @@ fn bounds_met(
             match ck.m.bounds.judge_declared(TraitRef { trait_, self_ty: t, args }):
                 .Proves(_) => pass
                 .Fails(_, _) =>
-                    float := match ck.names.pool.get(t):
-                        .Prim(p) => is_float(p)
-                        _ => false
-                    if float && trait_ == ck.names.known.ord:
-                        return .Err("typed fact with an unordered float")
                     good = false
-                    why := "${shown(ck, t)} does not implement ${shown(ck, bound)}"
-                    report(ck, "unsatisfied-trait-bound", e, why)
+                    asked := TraitRef { trait_, self_ty: t, args }
+                    report(ck, "unsatisfied-trait-bound", e, lacks(ck, asked, asked))
                 .Deep =>
                     too_deep(ck, TraitRef { trait_, self_ty: t, args })
                     good = false
-                _ => return .Err("unproved bound")
+                # A bound in error may be the one that it lacks.
+                _ =>
+                    meet_declared(ck)
+                    return .Err(REPORTED)
     .Ok(good)
 
 tests:
@@ -403,7 +376,7 @@ tests:
                 (with_facts("struct S[T < Whole]:\n    @bound\n    a: T\n"), []),
                 (
                     with_facts("struct S[T]:\n    @bound\n    a: T\n"),
-                    ["$lacks 45 T does not implement Whole"],
+                    ["$lacks 45 T does not implement Whole; declare that bound on T"],
                 ),
             ],
         )

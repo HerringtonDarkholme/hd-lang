@@ -247,7 +247,7 @@ pub fn pattern_field(ck: &mut Ck, t0: u32, name: u32, n: usize) -> Result[(u32, 
     match ck.names.pool.get(t):
         .Adt(.Declared(def), args) =>
             let .Some(item) = ck.m.u.item(def) else:
-                return .Err("struct pattern")
+                return .Err("ruled out: struct pattern (the parser builds no other)")
             match &item.data:
                 .Struct(fields, _) =>
                     match ck.field_index(def, fields, ck.sym(name)):

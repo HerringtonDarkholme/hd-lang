@@ -231,7 +231,7 @@ pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[
         # It fits every type (`types.never.assignable`), and nothing after it
         # runs.
         let .Some(prim) = prim_op(op) else:
-            return .Err("operator token ${op}")
+            return .Err("ruled out: operator token ${op} (the parser builds no other)")
         c := loaded(ck, &right)
         ty := if by_ref(op): u32(BOOL) else: NEVER
         return .Ok((ck.b.prim(prim, &[left.v, c._0], ty, ck.syn(n)), ty))
@@ -300,7 +300,7 @@ pub fn no_operator(ck: &mut Ck, op: u8, at: u32, ct: u32, n: usize) -> Result[Va
     else:
         (operator_of(ck, op)?._0, [ct])
     if !unmet(ck, trait_, at, args):
-        return .Err("operator trait")
+        return .Err("ruled out: operator trait (std declares it)")
     unanswered(ck, trait_, at, if by_ref(op): "" else: " for this operand", n)
 
 # Reports that the type `at` has no implementation of `trait_`.
@@ -576,7 +576,7 @@ fn operator_of(ck: &mut Ck, op: u8) -> Result[(u32, string), Declined]:
     else if op == SHR:
         ("Shr", "shr")
     else:
-        return .Err("operator token ${op}")
+        return .Err("ruled out: operator token ${op} (the parser builds no other)")
     .Ok((ck.names.child(ck.names.known.ops_module, ITEM, name), method))
 
 # `left op right` of a declared left type.
@@ -598,7 +598,7 @@ fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Resul
     counts := (op == SHL || op == SHR) && ck.is_number(right.t)
     if vector(ck, left.t) && (vector(ck, right.t) || counts):
         let .Some(prim) = prim_op(op) else:
-            return .Err("operator token ${op}")
+            return .Err("ruled out: operator token ${op} (the parser builds no other)")
         made := ck.b.prim(prim, &[left.v, right.v], left.t, ck.syn(n))
         return .Ok((made, left.t))
     made := trait_call(ck, trait_, method, (left.v, left.t), &[(right.v, right.t, right.n)], n)?

@@ -73,7 +73,7 @@ pub fn lowered(
 # (`expr.call.callee-place`).
 fn callee(ck: &mut Ck, r: u32, syn: u32) -> Result[u32, Declined]:
     if is_const(r):
-        return .Err("function value with no reference")
+        return .Err("ruled out: function value with no reference (std declares it)")
     at := usize(r)
     t := ck.b.body.ty[at]
     if ck.b.body.tags[at] == REF:

@@ -84,7 +84,10 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
     let mut taken = Taken {}
     names.pool.begin_body()
     let checked: Result[Body, Declined] = match (m.u.item(h.def), &work):
-        (.None, _) => .Err("facts of a declaration with no item")
+        (.None, _) =>
+            .Err(
+                "ruled out: facts of a declaration with no item (name resolution gives each one it names)",
+            )
         (.Some(item), .Annotations(lines)) =>
             annotate_body(m, &at, item, def, lines, &mut uses, &mut taken)
         (.Some(item), .Facts(sources, _)) =>

@@ -34,7 +34,7 @@ pub fn let_pattern(
     let (v0, found) = ck.expr(rhs, annot)?
     held := ck.shallow(found)
     if v0 == NONE && held != VOID:
-        return .Err("binding of no value")
+        return .Err("ruled out: binding of no value (checked before)")
     let (v, t) = match annot:
         .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
         .None => (v0, found)
