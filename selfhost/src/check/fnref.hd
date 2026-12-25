@@ -9,6 +9,7 @@
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.normal.rigid
+use pkg.check.facts.no_target
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
 use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.binds.default_of
@@ -331,6 +332,9 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         .Fn(sig, attrs) => (sig, attrs.call.clone())
         .Method(_, sig, _, call) => (sig, call.clone())
         _ => return .Err("name of an item")
+    if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "facts_of"):
+        no_target(ck, ck.at, "it is called, not used as a value")
+        return .Err(REPORTED)
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")
     if registers(ck, c.def):

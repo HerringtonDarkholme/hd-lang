@@ -22,6 +22,7 @@ use pkg.check.body.{Checked, Module}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_IMPL}
 use pkg.check.derive.{Covered, Places, edit, member_lines, members_covered}
 use pkg.check.held.{Held, declaration}
+use pkg.check.instance.Settled
 use pkg.check.report.REFUSED
 use pkg.resolve.anchor.Places as Spans
 use pkg.resolve.heads.{Head, IMPL}
@@ -71,6 +72,9 @@ struct Reads:
 ## those of its trait's template, which may be another module's.
 pub struct Asks:
     of: Map[u32, Result[Reads, string]] = {}
+    ## The checked bodies, which each derivation instantiates
+    ## ([`pkg.check.instance`]).
+    pub bodies: Map[u32, Result[*Body, string]] = {}
 
 ## No template's body read yet.
 pub fn no_asks() -> Asks:
@@ -85,6 +89,9 @@ impl Asks:
                 continue
             let .Some(owner) = template_method(m, c.def) else:
                 continue
+            self.bodies[c.def] = match &c.body:
+                .Ok(body) => .Ok(box(body.clone()))
+                .Err(why) => .Err(why.clone())
             self.of[c.def] = match &c.body:
                 .Ok(body) => asked(m, owner, c.def, body)
                 .Err(why) => .Err(why.clone())
@@ -123,10 +130,10 @@ impl Asks:
         .Some(out)
 
     ## The modules of the templates that the derivations of the module `m`
-    ## ask about and whose bodies are not read.
+    ## use and whose bodies are not read.
     pub fn missing(&self, m: *Module) -> List[string]:
         let mut out: List[string] = []
-        for (_, template) in owing(m):
+        for (_, template) in templated(m):
             let .Some(it) = m.u.item(template) else:
                 continue
             let .Impl(shape) = &it.data else:
@@ -137,24 +144,32 @@ impl Asks:
                 out.push(path)
         out
 
-# The derivations of the module `m` whose template asks something of their
-# members, each with the template.
-fn owing(m: *Module) -> List[(*Item, u32)]:
-    names := m.u.names
+## Whether `trait_` compares or hashes: every member then has it, whatever
+## the template says (`trait.derive.cmp-every-member`), which `check.optin`
+## checks.
+pub fn compared(names: &Names, trait_: u32) -> bool:
     known := &names.known
-    compared := [known.eq, known.partial_ord, known.ord, known.hash]
+    [known.eq, known.partial_ord, known.ord, known.hash].contains(&trait_)
+
+# The derivations of the module `m` that have a template, each with it.
+fn templated(m: *Module) -> List[(*Item, u32)]:
     let mut out: List[(*Item, u32)] = []
-    for it in &m.u.derivations_in(names.module(m.path)):
+    for it in &m.u.derivations_in(m.u.names.module(m.path)):
         let .Impl(data) = &it.data else:
             continue
         if data.trait_def == NONE || data.kind != DERIVED && data.kind != DERIVATION:
             continue
-        # `check.optin` has the members that a comparison or `Hash` covers.
-        if compared.contains(&data.trait_def):
-            continue
         for template in m.u.template_of(data.trait_def):
             out.push((*it, template))
     out
+
+# Those whose template asks something of their members.
+fn owing(m: *Module) -> List[(*Item, u32)]:
+    asks := fn(it: *Item) -> bool:
+        match &it.data:
+            .Impl(data) => !compared(m.u.names, data.trait_def)
+            _ => false
+    [for (it, template) in templated(m) if asks(it) => (it, template)]
 
 ## The template whose method `def` is.
 pub fn template_method(m: *Module, def: u32) -> u32?:
@@ -277,6 +292,9 @@ pub fn markers(h: &mut Held, heads: &List[Head], asks: &Asks) -> void:
         for (_, method) in &data.methods:
             match asks.of.get(&method):
                 .Some(.Ok(r)) => reads = reads || r.calls
+                # One with an error may owe it the missing call.
+                .Some(.Err(why)) if why == REFUSED =>
+                    reads = reads || names_traversal(h.m, head.node)
                 .Some(.Err(why)) => unknown = .Some(why.clone())
                 .None => pass
         if reads:
@@ -286,6 +304,10 @@ pub fn markers(h: &mut Held, heads: &List[Head], asks: &Asks) -> void:
             .None =>
                 why := "a template must have a body that calls `walk`, `describe`, or `build`"
                 h.error("marker-template", head.node, why)
+
+# Whether the block at `node` names `walk`, `describe` or `build`.
+fn names_traversal(m: *Module, node: usize) -> bool:
+    m.src.tokens(node).iter().any(fn(t): ["walk", "describe", "build"].contains(&m.src.text(*(*t))))
 
 # --- What a derivation owes ---
 
@@ -305,9 +327,17 @@ pub fn members_owed(h: &mut Held, asks: &Asks, at: &mut Spans) -> void:
             .None => false
         if rejects:
             continue
+        found := h.errors.rows.len()
         match one_derivation(h, asks, it, data, template, at):
-            .Ok(_) => pass
-            .Err(why) => _ := h.left.insert("member-not-derivable: $why")
+            # One with an error adds no body to the module.
+            .Ok(_) if h.errors.rows.len() > found => pass
+            .Ok(.Some(settled)) => m.derivations.settled[it.def] = .Ok(settled)
+            .Ok(.None) => pass
+            # The template's own module reports what is wrong with it.
+            .Err(why) if why == REFUSED => pass
+            .Err(why) =>
+                _ := h.left.insert("member-not-derivable: $why")
+                m.derivations.settled[it.def] = .Err(why)
 
 # A member that a derivation covers, with the facts it sees there: their
 # types, and whether some fact is known only when the program runs.
@@ -392,17 +422,17 @@ fn one_derivation(
     data: &ImplData,
     template: u32,
     at: &mut Spans,
-) -> Result[void, string]:
+) -> Result[Settled?, string]:
     m := h.m
     names := m.u.names
     let .Some((def, args)) = names.pool.adt(data.self_ty) else:
-        return .Ok(())
+        return .Ok(.None)
     let .Some(target) = m.u.item(def) else:
         return .Err("a type that cannot be read")
     is_struct := match &target.data:
         .Struct(_, _) => true
         .Enum(_, _, _) => false
-        _ => return .Ok(())
+        _ => return .Ok(.None)
     calls := calls_of(m, asks, data, template)
     # Derived JSON reads the facts of its members, whatever its walkers skip.
     known := [names.known.serialize, names.known.deserialize].contains(&data.trait_def)
@@ -443,11 +473,19 @@ fn one_derivation(
     for why in &failed:
         for message in why.as_ref():
             h.error_at("member-not-derivable", d.span, *message)
-    for c in calls?:
-        if c._1.builds:
-            no_defaults(h, &d, &skipped, data.trait_def == names.known.deserialize)
-            break
-    .Ok(())
+    let mut settled = Settled {}
+    for k in 0..skipped.len():
+        if skipped[k]:
+            settled.skipped[d.members[k].covered.place] = .None
+    asked := calls?
+    if asked.iter().any(fn(c): (*c)._1.builds):
+        no_defaults(h, &d, &skipped, data.trait_def == names.known.deserialize, &mut settled)
+    # Each member that declares a default is filled from it.
+    settled.fills_defaults = (
+        asked.iter().any(fn(c): (*c)._1.fills_defaults)
+        && d.members.iter().any(fn(x): (*x).covered.has_default)
+    )
+    .Ok(.Some(settled))
 
 fn skips_one(a: &Asked, x: &Member) -> bool:
     a.skips.iter().any(fn(s): x.facts.contains(*s))
@@ -475,6 +513,7 @@ fn calls_of(
             .Some(.Ok(found)) =>
                 for a in &found.asked:
                     calls.push((method, a.clone()))
+            .Some(.Err(why)) if why == REFUSED => return .Err(REFUSED)
             .Some(.Err(why)) => return .Err("a template's body: $why")
             .None => return .Err("the bodies of a template of another package")
     .Ok(calls)
@@ -546,8 +585,15 @@ fn shapes(names: *mut Names, d: &Derives, writes: bool, failed: &mut List[string
 
 # The members that `build` skips and has no value for: their declared
 # default, or with `by_type`, for `Deserialize`, the `Default` of an unnamed
-# payload's type (`std-serde.skip.positional-read-default`).
-fn no_defaults(h: &mut Held, d: &Derives, skipped: &List[bool], by_type: bool) -> void:
+# payload's type (`std-serde.skip.positional-read-default`), whose
+# implementation `settled` keeps.
+fn no_defaults(
+    h: &mut Held,
+    d: &Derives,
+    skipped: &List[bool],
+    by_type: bool,
+    settled: &mut Settled,
+) -> void:
     m := h.m
     names := m.u.names
     m.bounds.assume(d.it.def)
@@ -567,9 +613,10 @@ fn no_defaults(h: &mut Held, d: &Derives, skipped: &List[bool], by_type: bool) -
             .Fails(_, _) =>
                 why := "the positional member `${x.label}` is skipped but its type ${show_ty(names, x.ty)} does not implement `Default`, so `build` has no value to use and ${d.shown} cannot derive ${d.trait_}; implement `Default` for that type"
                 h.error_at("omitted-member-without-default", d.span, why)
+            .Proves(p) => settled.skipped[x.place] = .Some(p.choice)
             .Unsure =>
                 _ := h.left.insert("omitted-member-without-default: a goal the port cannot tell")
-            _ => pass
+            .Waits(_) => pass
 
 tests:
     use pkg.check.alone.judge_facts as judge
