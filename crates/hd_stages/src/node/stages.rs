@@ -19,7 +19,7 @@ use std::ffi::OsStr;
 use std::io::{self, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::{Front, Given, Program, StageRunner};
@@ -436,25 +436,38 @@ const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// Starts `command` on a thread that lives as long as this process: Linux
 /// ends a child with the thread that started it (`node_job`), and a job's
 /// thread may end long before the process it started has no more jobs.
+///
+/// The wait for the answer allocates nothing. `Receiver::recv` allocates only
+/// when it has to wait, so `HD_WORK`'s allocations would follow the scheduler.
 // cost: one message each way per process.
 fn spawn(command: Command) -> io::Result<NodeChild> {
-    type Start = (Command, Sender<io::Result<NodeChild>>);
+    type Start = (Command, Sender<io::Result<NodeChild>>, std::thread::Thread);
     static STARTER: OnceLock<Mutex<Sender<Start>>> = OnceLock::new();
     let starter = STARTER.get_or_init(|| {
         let (starter, starts) = channel::<Start>();
         // cost: one thread per `hd` that starts a stage's Node; it sleeps.
         std::thread::spawn(move || {
-            for (command, reply) in starts {
+            for (command, reply, waiting) in starts {
                 // cost: one Node process per instance alive at once.
                 let _ = reply.send(super::spawn(command, false));
+                waiting.unpark();
             }
         });
         Mutex::new(starter)
     });
     let gone = || io::Error::other("the thread that starts Node is gone");
     let (reply, child) = channel();
-    lock(starter).send((command, reply)).map_err(|_| gone())?;
-    child.recv().map_err(|_| gone())?
+    lock(starter)
+        .send((command, reply, std::thread::current()))
+        .map_err(|_| gone())?;
+    loop {
+        match child.try_recv() {
+            Ok(child) => return child,
+            Err(TryRecvError::Disconnected) => return Err(gone()),
+            // The timeout is for a starter that ended with no answer.
+            Err(TryRecvError::Empty) => std::thread::park_timeout(ENDS_WITHIN),
+        }
+    }
 }
 
 /// The text of a host's module.

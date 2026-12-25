@@ -317,10 +317,9 @@ fn native_executable_paths_preserve_non_utf8_bytes() {
     // libtest reads Unicode argv (including argv[0]) before handling --help;
     // using the test harness itself tests libtest instead of native spawning.
     // The system shell accepts the native byte name and provides a fixed oracle.
-    let executable = std::path::Path::new("/bin/sh");
-    if std::fs::hard_link(executable, &path).is_err() {
-        std::fs::copy(executable, &path).unwrap();
-    }
+    // A link, not a copy: a child another test forks while a copy is open for
+    // writing holds it open, and running it then fails with ETXTBSY.
+    std::os::unix::fs::symlink("/bin/sh", &path).unwrap();
     let mut req = request("logical-name", &shell("printf native-byte-path"), &[]);
     req.program = path.into_os_string();
     let (out, err, status, _) = run(req).unwrap();

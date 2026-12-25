@@ -2508,8 +2508,8 @@ impl Read for NodeOutput<'_> {
 /// the target directory, which [`run`] maps.
 #[cfg(feature = "wasmtime")]
 fn native_image(root: &Path, stage: &Stage, wasm: &[u8]) -> PathBuf {
-    let image = hd_run_wasmtime::precompile(wasm, 1, false).expect("precompile the stage");
-    let key = hd_run_wasmtime::precompile_key(false).expect("the native compiler's key");
+    let image = hd_run_wasmtime::precompile_stage(wasm, 1).expect("precompile the stage");
+    let key = hd_run_wasmtime::stage_key().expect("the native compiler's key");
     let bytes = hd_run::artifact::encode(image, wasm, key).expect("a native image");
     let dir =
         option_env!("CARGO_TARGET_TMPDIR").map_or_else(|| root.join("target/tmp"), PathBuf::from);
