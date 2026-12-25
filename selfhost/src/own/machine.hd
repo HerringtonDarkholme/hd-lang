@@ -86,6 +86,8 @@ use pkg.tir.tag.{
     LOAN_CLOSE,
     LOAN_END,
     LOOP,
+    OPS_A,
+    OP_PLACE,
     MATCH,
     NEW_STRUCT,
     NEW_TUPLE,
@@ -642,16 +644,26 @@ impl['a] Machine['a]:
         match self.globals.get(&def).copied():
             .Some(room) => return room
             .None => pass
-        # An initializer finds its binding empty, and fills it.
+        # An initializer finds its binding empty, and fills it; a later step
+        # of one that is split finds it filled.
         let held: Held = if !self.cx.counted(ty):
             .Plain
-        else if self.cx.declares_binding(self.b.item, def):
+        else if self.cx.declares_binding(self.b.item, def) && self.fills(def):
             .Empty
         else:
             self.fresh(ty, 1)
         room := self.room(held, ty, true)
         self.globals[def] = room
         room
+
+    # Whether what the body does first with binding `def` is a store.
+    fn fills(&self, def: u32) -> bool:
+        for i in 0..self.b.len():
+            if OPS_A[usize(self.b.tags[i])] == OP_PLACE:
+                match view(self.b, self.b.a[i]).root:
+                    .Global(d, _) if d == def => return self.b.tags[i] == STORE
+                    _ => pass
+        false
 
     # Value word `v`; a string or compound constant is static.
     fn value(&self, v: u32) -> Held:
@@ -724,7 +736,14 @@ impl['a] Machine['a]:
         if tag == IF:
             arms := b.record(w)
             arm := if self.truth(a): 0usize else: 1
-            return self.within(x, arms.get(arm).unwrap_or(NONE))
+            if param_owned(b, a).is_none():
+                return self.within(x, arms.get(arm).unwrap_or(NONE))
+            # The backend settles a parameter's own release, and with it
+            # whether the marked call before it jumps.
+            jumped := replace(&mut self.jumped, NONE)
+            out := self.within(x, arms.get(arm).unwrap_or(NONE))?
+            self.jumped = jumped
+            return .Ok(out)
         if tag == LOOP:
             while true:
                 let (end, held) = self.block(a)?
@@ -739,7 +758,7 @@ impl['a] Machine['a]:
                             return .Ok((end, held))
                     _ => return .Ok((end, held))
         if tag == SCOPE || tag == REF_DYN:
-            if tag == SCOPE && w != NONE:
+            if tag == SCOPE && b.record_len(w) != 0:
                 return .Err(.Skip("a cleanup scope"))
             let (end, held) = self.within(x, a)?
             if tag == REF_DYN && end.falls():
@@ -888,7 +907,7 @@ impl['a] Machine['a]:
         if tag == COERCE:
             held := self.value(a)
             if b.coercion(i) != C_WRAP_SOME:
-                return .Ok(held)
+                return self.viewed(held, b.value_ty(a).unwrap_or(VOID), ty)
             for v in 0..2u32:
                 match self.cx.parts(ty, .Some(v)):
                     .Some(parts) =>
@@ -921,6 +940,21 @@ impl['a] Machine['a]:
         if tag == IS || tag == VECTOR || tag == REF_IDENTITY:
             return .Ok(self.unknown(ty))
         .Err(.Skip("a ${TAG_NAMES[usize(tag)]}"))
+
+    # `held` of type `from` as a `ty`. A counted value lent as one that
+    # counts nothing is a view, which lives while the value does.
+    fn viewed(&mut self, held: Held, from: u32, ty: u32) -> Result[Held, Stop]:
+        let .Object(o) = held else:
+            return .Ok(held)
+        if self.objects[usize(o)].plain || self.cx.counted(ty):
+            return .Ok(held)
+        if self.objects[usize(o)].room == NONE && self.cx.reference_target(from).is_some():
+            room := self.room(held, from, false)
+            _ := self.target(&Spot { room, path: box([]), ty: from })?
+        view := usize(self.object(ty, 0))
+        self.objects[view].lenders = [o]
+        self.objects[view].room = self.objects[usize(o)].room
+        .Ok(.Object(word(view)))
 
     fn unknown(&mut self, ty: u32) -> Held:
         if ty == TRUTH: .Truth(self.pick(2) == 1) else: .Plain
@@ -967,8 +1001,19 @@ impl['a] Machine['a]:
         at := self.spot(a)?
         if !self.cx.counted(ty):
             return .Ok(.At(at.room, at.path))
-        if !self.cx.thin_counted_reference(ty) || !at.path.is_empty():
-            return .Err(.Skip("a counted reference to a part or of a trait value"))
+        match self.cx.reference_target(ty):
+            .Some(t) =>
+                if self.cx.trait_value(t):
+                    # It is the trait value itself, whose copy is stated.
+                    held := self.get(&at)?
+                    if !self.counted:
+                        self.retain(&held)?
+                    return .Ok(held)
+            .None => pass
+        if !self.cx.thin_counted_reference(ty):
+            return .Err(.Skip("a counted reference that is not thin"))
+        if !at.path.is_empty():
+            return .Err(.Skip("a counted reference to a part"))
         of := self.rooms[usize(at.room)].of
         if of == NONE:
             return .Err(.Skip("a counted reference to a place in no cell"))
@@ -1093,6 +1138,7 @@ impl['a] Machine['a]:
             if self.b.tags[i] == RETAIN:
                 return self.retain(&held)
             self.rooms[room].held = .Empty
+            self.jumped = NONE
             return self.release(&held)
         if info.part != PART_RESULT || info.at != AT_VALUE:
             return .Err(.Skip("a count of part ${info.part} at ${info.at}"))
@@ -1185,10 +1231,12 @@ impl['a] Machine['a]:
                     inner := self.get(&Spot { room, path, ty: VOID })?
                     self.live(&inner)?
                 _ => pass
+        # A copy that the call's ABI may own: the callee releases what it
+        # takes, and the caller keeps its own.
+        let mut copied: List[u32] = []
         for (row, info) in bundle:
             if info.part == PART_OPERAND && b.tags[usize(row)] == RETAIN:
-                held := self.value(args[usize(info.index)])
-                self.retain(&held)?
+                copied.push(info.index)
         # What the result borrows, before the call takes or writes anything.
         lenders := match &callee:
             .Some(c) =>
@@ -1199,7 +1247,7 @@ impl['a] Machine['a]:
         for k in 0..args.len():
             v := args[k]
             op := Use { value: v, role: .Arg(word(k)), at: .Data(0) }
-            if !is_const(v) && moves_value(b, self.cx, i, &op, NONE):
+            if !copied.contains(&word(k)) && !is_const(v) && moves_value(b, self.cx, i, &op, NONE):
                 held := self.value(v)
                 self.release(&held)?
         match &callee:

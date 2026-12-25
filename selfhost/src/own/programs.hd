@@ -692,8 +692,11 @@ pub fn dump(b: &Body) -> string:
         out += "%$x ${TAG_NAMES[usize(b.tags[i])]}"
         if b.tags[i] == BLOCK:
             list := b.record(b.a[i])
+            # A block in a list is shown where its owner runs it.
             for k in 0..list.len():
-                stack.push((list[list.len() - 1 - k], depth + 1))
+                x := list[list.len() - 1 - k]
+                if b.tags[usize(x)] != BLOCK:
+                    stack.push((x, depth + 1))
         else:
             a := if OPS_A[usize(b.tags[i])] == OP_PLACE: place_text(b, b.a[i]) else: "${b.a[i]}"
             w := b.b[i]
