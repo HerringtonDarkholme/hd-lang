@@ -13,7 +13,7 @@ use pkg.check.body.Ck
 use pkg.check.binds.unpicked
 use pkg.check.goals.{PENDING, judge, meet_all, open_parts}
 use pkg.check.normal.unstood
-use pkg.check.report.{is_unknown, report, shown}
+use pkg.check.report.{in_words, is_unknown, report, shown}
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
@@ -267,7 +267,7 @@ pub fn ambiguous_calls(ck: &mut Ck) -> void:
             # An operator's right operand is what is not known.
             continue
         shows := [for f in &fit => ck.names.pool.intern_ty(&.TraitValue(trait_, *f, []))]
-        named := [for v in shows => shown(ck, v)].join(", ")
+        named := in_words(ck, &shows)
         if trait_ == ck.names.known.iterable && !calls_by_name(ck, n):
             says := "nothing says which items this loop takes from ${shown(ck, t)}, which implements $named; use an item where its type is known"
             report(ck, "cannot-infer-type", n, says)
@@ -551,10 +551,14 @@ tests:
             # trait.resolve.many-apply
             (
                 "_ := p.pick(1)",
-                "2:10 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
+                "2:10 ambiguous-method: Money: Pick[bool], Pick[i32] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
             ),
             ("let _x: bool = p.pick(1)", ""),
-            ("x := p.pick(1)\n    let _y: i32 = x", ""),
+            # What the value meets later chooses nothing.
+            (
+                "x := p.pick(1)\n    let _y: i32 = x",
+                "2:10 ambiguous-method: Money: Pick[bool], Pick[i32] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
+            ),
         ]:
             source := "fn f(p: Money) -> void:\n    $body\n"
             assert_equal(placed_errors([], head, source), says, reason=body)
@@ -562,7 +566,7 @@ tests:
     it("does not let a literal's default choose between two instantiations"):
         head := "trait Pick[T]:\n    fn pick(self) -> T\n\npub struct Money: pass\n\nimpl Pick[i32] for Money:\n    fn pick(self) -> i32: 1\n\nimpl Pick[bool] for Money:\n    fn pick(self) -> bool: true\n\n"
         source := "fn f(p: Money) -> i32:\n    match p.pick():\n        1 => 2\n        _ => 3\n"
-        says := "2:11 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p)` or `Pick::[i32]::pick(p)`"
+        says := "2:11 ambiguous-method: Money: Pick[bool], Pick[i32] fit this call: choose `Pick::[bool]::pick(p)` or `Pick::[i32]::pick(p)`"
         assert_equal(placed_errors([], head, source), says)
 
     it("gives a type that only bounds know its literal default"):

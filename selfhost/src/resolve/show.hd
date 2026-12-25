@@ -104,7 +104,9 @@ fn lifetime_marks(names: *mut Names, t: u32, params: u32, result: u32, deps: u32
 struct Shower:
     names: *mut Names
     rows: bool
-    qualified: bool
+    # Whether an item is named by its path here, and how the message names items.
+    paths: bool = false
+    naming: Naming = Naming.Short
     out: *mut StringBuilder = StringBuilder.new()
     limit: usize
     max_depth: u32
@@ -142,7 +144,8 @@ impl Shower:
         let mut sub = Shower {
             names: self.names,
             rows,
-            qualified: self.qualified,
+            paths: self.paths,
+            naming: self.naming,
             limit: self.room(),
             max_depth: self.max_depth,
         }
@@ -155,7 +158,7 @@ impl Shower:
             self.cut = true
 
     fn seg(&mut self, d: u32) -> void:
-        self.put(if self.qualified: self.names.qualified_name(d) else: self.names.display_name(d))
+        self.put(if self.paths: self.names.qualified_name(d) else: self.names.display_name(d))
 
     fn list(&mut self, items: &List[u32], sep: string, depth: u32, marks: (*mut Marks)?) -> void:
         for i in 0..items.len():
@@ -340,15 +343,18 @@ impl Shower:
                 self.row(row, d)
                 self.close("]")
             .Opaque(owner, _, _, args, bound) =>
+                paths := self.paths
+                self.paths = self.naming == .Full
                 self.put("impl ")
                 shown := self.render(bound, d, self.rows)
                 self.put_rendered(shown)
-                if self.qualified:
+                if self.naming != .Short:
                     self.put(" returned by ")
                     self.seg(owner)
                     self.put("[")
                     self.list(&names.pool.list_items(args), ", ", d, marks)
                     self.close("]")
+                self.paths = paths
             .Param(owner, index) => self.put(names.param_name(owner, index))
             .Assoc(assoc, _, self_ty, _) =>
                 self.ty(self_ty, d, .None)
@@ -389,15 +395,28 @@ pub fn is_lifetime_arg(names: &Names, t: u32) -> bool:
 
 ## The type `t` as source text, cut to fit a message.
 pub fn show_ty(names: *mut Names, t: u32) -> string:
-    show_as(names, t, false, false)
+    show_as(names, t, false, .Short)
 
-## The same with the rows of its function types, and with each item's path when
-## `qualified`: two types that differ may have one short form.
-pub fn show_as(names: *mut Names, t: u32, rows: bool, qualified: bool) -> string:
+## How a message names the items of a type: two types that differ may have one
+## short form.
+@derive(Eq)
+pub enum Naming:
+    ## By their names alone.
+    Short
+    ## By their paths, and an opaque type by the function that returns it,
+    ## whose own names are short.
+    Told
+    ## By their paths throughout.
+    Full
+
+## The same with the rows of its function types when `rows`, and its items
+## named as `naming` says.
+pub fn show_as(names: *mut Names, t: u32, rows: bool, naming: Naming) -> string:
     let mut s = Shower {
         names,
         rows,
-        qualified,
+        paths: naming != .Short,
+        naming,
         limit: SHOWN_TYPE_BYTES,
         max_depth: SHOWN_TYPE_DEPTH,
     }
@@ -410,7 +429,6 @@ pub fn show_ty_full(names: *mut Names, t: u32) -> string:
     let mut s = Shower {
         names,
         rows: false,
-        qualified: false,
         limit: usize::max_value(),
         max_depth: u32::max_value(),
     }

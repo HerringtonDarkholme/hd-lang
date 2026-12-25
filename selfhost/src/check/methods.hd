@@ -68,6 +68,9 @@ pub fn ambiguous(
     n: usize,
 ) -> Result[Declined, Declined]:
     let mut names = [for d in traits => "`${ck.names.display_name(*d)}`"]
+    let mut said: Set[string] = Set::new()
+    if !names.iter().all(fn(x): said.insert(*(*x))):
+        names = [for d in traits => "`${ck.names.qualified_name(*d)}`"]
     names.sort()
     by := names.join(" and ")
     called := ck.names.text(name)

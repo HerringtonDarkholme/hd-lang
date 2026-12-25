@@ -47,6 +47,7 @@ use pkg.check.report.{
     report,
     shown,
     shown_pair,
+    unfit,
     stand_in,
     error_value,
     erring,
@@ -455,12 +456,7 @@ pub fn fit_row(
             names.push(ck.names.param_name(p.owner, p.index))
         names.sort()
         what := place.unwrap_or_else(fn(): position(ck, n))
-        report(
-            ck,
-            "type-mismatch",
-            n,
-            "in $what: the function's row lists `${names[0]}`, which the expected row does not",
-        )
+        report(ck, "type-mismatch", n, unfit(what, names[0]))
         return .Ok(false)
     row := ck.names.pool.row(&RowData { keys: beyond, params })
     let sol = ck.names.pool.intern_ty(&.Row(row))
@@ -928,11 +924,7 @@ fn hold(
                 why = .Some("callee left to Rust")
                 break
             for what in unsupplied(u, keys, row, need).get(0):
-                said.error(
-                    "type-mismatch",
-                    src.span(usize(n)),
-                    "in $place: the function's row lists `$what`, which the expected row does not",
-                )
+                said.error("type-mismatch", src.span(usize(n)), unfit(place, what))
         match unproved.get(&i):
             .Some(.Err(reason)) => why = .Some(reason)
             .Some(.Ok(lacking)) =>

@@ -14,7 +14,8 @@ use pkg.check.decide.What
 use pkg.check.misuse.{meant, respell, variants_of}
 use pkg.check.naming.check_bindable
 use pkg.check.repair.result_patterns
-use pkg.check.report.{report, settled_type, shown}
+use pkg.check.report.{above, not_known, report, shown, spoiled, told_type}
+use pkg.check.unsolved.still_unknown
 use pkg.resolve.src.Span
 use pkg.resolve.item.Field
 use pkg.resolve.suggest.did_you_mean
@@ -102,10 +103,7 @@ pub fn unknown_variant(
     seen: &mut Patterns,
 ) -> Result[What, Declined]:
     text := ck.src.text(name)
-    if ck.names.pool.has_infer(t):
-        # A bound still to prove, or the values of a join, may decide it.
-        if !ck.is_open(t) || ck.class(t) != GENERAL || !ck.owed.is_empty() || ck.joins.len() != 0:
-            return .Err("unknown variant of an open type")
+    if still_unknown(ck, t):
         report(
             ck,
             "cannot-infer-type",
@@ -161,8 +159,6 @@ pub fn variant_arity(ck: &mut Ck, p: usize, seen: &mut Patterns) -> Result[What,
 ## The pattern `()` at `p` for a value of the type `t`: it matches the one
 ## value of `void`, and no other (`flow.match.unit.type`).
 pub fn unit_pattern(ck: &mut Ck, p: usize, t: u32, seen: &mut Patterns) -> Result[What, Declined]:
-    if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
-        return .Err("unit pattern of a type still open")
     if ck.infer.unify(&mut ck.names.pool, u32(VOID), t).is_none():
         return .Ok(.Wild)
     report(ck, "type-mismatch", p, "in pattern: expected (), found ${shown(ck, t)}")
@@ -180,7 +176,8 @@ pub fn tuple_shape(
     written: (usize, bool),
     seen: &mut Patterns,
 ) -> Result[What, Declined]:
-    t := settled_type(ck, t0)?
+    let .Ok(t) = told_type(ck, t0, p) else:
+        return reject(ck, p, seen)
     let (count, spread) = written
     of := shown(ck, t)
     # `void` is the tuple of no elements.
@@ -206,7 +203,8 @@ pub fn tuple_shape(
 ## Reports the spread pattern `p` that no tuple pattern ends with, for a value
 ## of the type `t0` (`flow.match.spread.fixed-tuple`).
 pub fn stray_spread(ck: &mut Ck, p: usize, t0: u32, seen: &mut Patterns) -> Result[What, Declined]:
-    t := settled_type(ck, t0)?
+    let .Ok(t) = told_type(ck, t0, p) else:
+        return reject(ck, p, seen)
     of := shown(ck, t)
     report(ck, "type-mismatch", p, "a spread pattern needs a tuple with a rest element, not $of")
     reject(ck, p, seen)
@@ -233,14 +231,18 @@ pub fn unknown_payload(ck: &mut Ck, of: (u32, u32), fields: &List[Field], n: usi
     )
     respell(ck, token, best)
 
-## The field of the type `t` that the data pattern's field `n` names at the
-## token `name`, and its type; `.None` for one that `t` has not, which is
+## The field of the type `t0` that the data pattern's field `n` names at the
+## token `name`, and its type; `.None` for one that `t0` has not, which is
 ## reported (`flow.match.data.fields.unknown`). A field private to another
 ## module is an error, and matched all the same
 ## (`flow.match.data.public`).
-pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u32)?, Declined]:
-    if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t) || ck.is_open(t):
-        return .Err("struct pattern of a type still open")
+pub fn pattern_field(ck: &mut Ck, t0: u32, name: u32, n: usize) -> Result[(u32, u32)?, Declined]:
+    if still_unknown(ck, t0):
+        _ := not_known(ck, t0, "matched value", above(ck)[n])
+        return .Ok(.None)
+    if spoiled(ck, t0):
+        return .Ok(.None)
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
     let mut names: List[string] = []
     match ck.names.pool.get(t):
         .Adt(.Declared(def), args) =>
@@ -260,12 +262,8 @@ pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u
                             return .Ok(.Some((k, ck.names.pool.subst_owner(f.ty, def, &types))))
                         .None => pass
                     names = [for f in fields if ck.visible(def, f) => ck.names.text(f.name)]
-                .Enum(shared, _, _) if shared.is_empty() => pass
-                _ => return .Err("struct pattern")
-        .Param(_, _) => return .Err("struct pattern")
-        .Prim(_) => pass
-        .Adt(.Product(_), _) => pass
-        _ => return .Err("struct pattern")
+                _ => pass
+        _ => pass
     text := ck.src.text(name)
     best := meant(text, &names)
     report(ck, "unknown-field", n, "no field `$text` on ${shown(ck, t)}${did_you_mean(best)}")
