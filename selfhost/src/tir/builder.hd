@@ -7,11 +7,13 @@
 ## Each step costs its operands. A capture is found by its key, not by a
 ## scan of the open captures, and lifting captures finds each by its local.
 use std.collections.Set
+use std.mem.replace
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     CAP_SHARED,
+    CONST_BIT,
     Callee,
     GENERATED_PIECE,
     PROJ_FIELD,
@@ -20,6 +22,7 @@ use pkg.tir.body.{
     Providers,
     ROOT_LOCAL,
     ROOT_VALUE,
+    is_const,
     word,
 }
 use pkg.tir.tag.{
@@ -49,6 +52,7 @@ pub struct Checkpoint:
     insts: usize
     extra: usize
     scratch: usize
+    kept: usize
     locals: usize
     captures: usize
     subs: usize
@@ -57,18 +61,38 @@ pub struct Checkpoint:
     strings: usize
     cap_local: usize
 
-## An open sub-body, and where its captures begin.
+## An open sub-body, and where its captures and its `Defer`s begin.
 pub struct SubMark:
     pub sub: u32
     from: usize
+    defers: usize
 
 pub struct TirBuilder:
     pub body: Body
     scratch: List[u32] = []
     open: List[usize] = []
+    # What goes where an open block keeps a place, whose word on `scratch` is
+    # its number here with `CONST_BIT` ([`keep_place`]).
+    kept: List[List[u32]] = []
     open_caps: List[(u32, u32)] = []
     # The entries of `open_caps`: a sub-body and the local it captures.
     captured: Set[(u32, u32)] = Set::new()
+    # The `Defer`s of the open bodies, in order: a closed sub-body's are
+    # gone, since what runs it is its call.
+    defers: List[u32] = []
+    # The closed sub-bodies whose captures were renamed, in order.
+    scans: List[Scan] = []
+    # What renaming read and changed, which its cost test counts.
+    scanned: usize = 0
+    rerooted: usize = 0
+
+# The instructions `lo..hi` of a sub-body whose captures were renamed, and
+# where it still uses each local it captures: three times the instruction,
+# plus 0 for its place `a`, 1 for its place `b` and 2 for a closure.
+struct Scan:
+    lo: usize
+    hi: usize
+    uses: Map[u32, List[usize]]
 
 pub fn builder(item: u32, kind: u8) -> TirBuilder:
     TirBuilder { body: Body { item, kind, sub_root: [NONE], sub_params: [(0, 0)], sub_flags: [0] } }
@@ -206,6 +230,49 @@ impl TirBuilder:
         self.open.push(self.scratch.len())
         self.open.len()
 
+    ## Keeps a place in the open block for what is emitted later but runs
+    ## here, and gives its number: a call checks an argument after those that
+    ## solve its type, and still evaluates them in order.
+    pub fn keep_place(&mut self) -> usize:
+        k := self.kept.len()
+        self.kept.push([])
+        self.scratch.push(word(k) | CONST_BIT)
+        k
+
+    ## Where the open block goes on, for [`put_in_place`].
+    pub fn here(&self) -> usize:
+        self.scratch.len()
+
+    ## Moves what the open block runs from `from` on to the kept place `k`.
+    pub fn put_in_place(&mut self, k: usize, from: usize) -> void:
+        self.kept[k] = self.scratch.split_off(from)
+
+    # The instructions of `list` with those of its kept places where they
+    # run. Cost: one step for each, whatever is kept inside a kept place.
+    fn in_places(&self, list: List[u32]) -> List[u32]:
+        if self.kept.is_empty() || !list.iter().any(fn(x): is_const(*(*x))):
+            return list
+        let mut out: List[u32] = List::with_capacity(list.len())
+        let mut work = [list.into_iter()]
+        while true:
+            let .Some(last) = work.last_mut() else:
+                break
+            match last.next():
+                .None => _ := work.pop()
+                .Some(x) if is_const(x) =>
+                    work.push(self.kept[usize(x & ~CONST_BIT)].clone().into_iter())
+                .Some(x) => out.push(x)
+        out
+
+    ## How many blocks are open.
+    pub fn depth(&self) -> usize:
+        self.open.len()
+
+    ## Drops the open blocks past the first `depth`; their instructions join
+    ## the one around them.
+    pub fn leave(&mut self, depth: usize) -> void:
+        self.open.truncate(depth)
+
     ## Drops the innermost open block; its instructions join the outer one.
     pub fn cancel_block(&mut self, mark: usize) -> void:
         assert_equal(mark, self.open.len())
@@ -215,7 +282,7 @@ impl TirBuilder:
         assert_equal(mark, self.open.len())
         start := self.open.pop().unwrap_or(0)
         list := self.scratch.split_off(start)
-        r := self.record(&list)
+        r := self.record(&self.in_places(list))
         self.emit(BLOCK, r, tail, ty, syn)
 
     ## Where a scope begins, for [`TirBuilder.close_scope`].
@@ -223,14 +290,15 @@ impl TirBuilder:
         self.body.len()
 
     pub fn defer(&mut self, suite: u32, syn: u32) -> void:
-        _ := self.emit(DEFER, suite, NONE, VOID, syn)
+        at := self.emit(DEFER, suite, NONE, VOID, syn)
+        self.defers.push(at)
 
-    ## The scope's suites are the `Defer`s emitted since it opened.
+    ## The scope's suites are those of the `Defer`s emitted since it opened,
+    ## but for those of a sub-body, which its own scopes run. Cost: one step
+    ## for each suite.
     pub fn close_scope(&mut self, mark: usize, body: u32, ty: u32, syn: u32) -> u32:
-        let mut suites: List[u32] = []
-        for i in mark..self.body.len():
-            if self.body.tags[i] == DEFER:
-                suites.push(self.body.a[i])
+        from := self.defers.partition_point(fn(i): usize(*i) < mark)
+        suites := [for k in from..self.defers.len() => self.body.a[usize(self.defers[k])]]
         r := self.record(&suites)
         self.emit(SCOPE, body, r, ty, syn)
 
@@ -265,7 +333,7 @@ impl TirBuilder:
         self.body.sub_root.push(NONE)
         self.body.sub_params.push((at, word(params.len())))
         self.body.sub_flags.push(0)
-        SubMark { sub, from: self.open_caps.len() }
+        SubMark { sub, from: self.open_caps.len(), defers: self.defers.len() }
 
     ## The open sub-body `m` captures the outer local `outer`.
     pub fn capture(&mut self, m: &SubMark, outer: u32) -> void:
@@ -297,6 +365,7 @@ impl TirBuilder:
 
     pub fn close_sub(&mut self, m: &SubMark, root: u32, fn_ty: u32, syn: u32) -> u32:
         self.body.sub_root[usize(m.sub)] = root
+        self.defers.truncate(m.defers)
         let mut mine = self.take_captures(m)
         start := word(self.body.cap_local.len())
         r := self.record(&[start, word(mine.len())])
@@ -308,14 +377,13 @@ impl TirBuilder:
     ## leading tuple parameter `p`, as Swift's closure lifting makes
     ## captures parameters: each place emitted since instruction `from`
     ## rooted at `caps[i]` is rooted at `p .i`, a nested closure captures
-    ## `p` in their place, and `m` captures nothing. Cost: the
-    ## instructions since `from`, once.
+    ## `p` in their place, and `m` captures nothing. Cost: see `reroot`.
     pub fn lift_captures(&mut self, m: &SubMark, from: usize, caps: &List[u32], p: u32) -> void:
         let mut to: Map[u32, (u32, u32?)] = {}
         for i in 0..caps.len():
             if !to.contains_key(&caps[i]):
                 _ := to.insert(caps[i], (p, .Some(word(i))))
-        self.reroot(from, &to)
+        self.reroot(m, from, &to)
         let mut words: List[u32] = [p]
         words.append(&mut self.body.sub_param_locals(usize(m.sub)))
         at := self.record(&words)
@@ -324,13 +392,13 @@ impl TirBuilder:
 
     ## The open sub-body `m` captures `to[i]._1` in place of `to[i]._0`, in
     ## each place emitted since instruction `from` and in each nested
-    ## closure. Cost: the instructions since `from`, once.
+    ## closure. Cost: see `reroot`.
     pub fn rename_captures(&mut self, m: &SubMark, from: usize, to: &List[(u32, u32)]) -> void:
         let mut map: Map[u32, (u32, u32?)] = {}
         for (old, new) in to:
             if !map.contains_key(&old):
                 _ := map.insert(old, (new, .None))
-        self.reroot(from, &map)
+        self.reroot(m, from, &map)
         for k in m.from..self.open_caps.len():
             let (sub, local) = self.open_caps[k]
             if sub != m.sub:
@@ -343,19 +411,87 @@ impl TirBuilder:
                     self.open_caps[k] = key
                 .None => pass
 
-    # Each place emitted since instruction `from` rooted at a local that
-    # `to` maps to `(p, f)` is rooted at `p`, field `f` first if given, and
-    # a closure among them captures each such `p`, after its other
-    # captures, in place of those locals.
-    fn reroot(&mut self, from: usize, to: &Map[u32, (u32, u32?)]) -> void:
-        for i in from..self.body.len():
+    # Each place emitted since instruction `from`, where sub-body `m`
+    # begins, rooted at a local that `to` maps to `(p, f)` is rooted at `p`,
+    # field `f` first if given, and a closure among them captures each such
+    # `p`, after its other captures, in place of those locals.
+    #
+    # Cost: each instruction is read once however deep such sub-bodies nest,
+    # and each place and closure is changed only where its root is. The uses
+    # that a sub-body leaves at its captures are kept for the sub-body
+    # around it: any other local in it is its own, and nothing outside
+    # renames that one. A sub-body costs its captures besides.
+    fn reroot(&mut self, m: &SubMark, from: usize, to: &Map[u32, (u32, u32?)]) -> void:
+        let mut first = self.scans.len()
+        while first > 0 && self.scans[first - 1].lo >= from:
+            first -= 1
+        let mut uses: Map[u32, List[usize]] = {}
+        let at = from
+        for scan in self.scans.split_off(first):
+            self.scan(at, scan.lo, &mut uses)
+            at = scan.hi
+            let mut fewer = scan.uses
+            if fewer.len() > uses.len():
+                fewer = replace(&mut uses, fewer)
+            for (l, places) in fewer:
+                let mut short = places
+                known := uses.get_or_insert(l, [])
+                if short.len() > known.len():
+                    short = replace(known, short)
+                known.append(&mut short)
+        end := self.body.len()
+        self.scan(at, end, &mut uses)
+        let mut touched: List[usize] = []
+        for l in to.keys():
+            match uses.remove(l):
+                .Some(places) => touched.extend(places)
+                .None => pass
+        # In the order they are in the body, a closure once.
+        touched.sort()
+        touched.dedup()
+        self.rerooted += touched.len()
+        for use_ in &touched:
+            i := *use_ / 3
+            if *use_ % 3 == 0:
+                self.body.a[i] = self.moved(self.body.a[i], to)
+            else if *use_ % 3 == 1:
+                self.body.b[i] = self.moved(self.body.b[i], to)
+            else:
+                self.recapture(usize(self.body.b[i]), to)
+        let mut left: Map[u32, List[usize]] = {}
+        for l in self.open_captures(m):
+            match uses.remove(&l):
+                .Some(places) => _ := left.insert(l, places)
+                .None => pass
+        self.scans.push(Scan { lo: from, hi: end, uses: left })
+
+    # Adds the uses of each local in the instructions `lo..hi`.
+    fn scan(&mut self, lo: usize, hi: usize, uses: &mut Map[u32, List[usize]]) -> void:
+        for i in lo..hi:
+            self.scanned += 1
             tag := usize(self.body.tags[i])
             if OPS_A[tag] == OP_PLACE:
-                self.body.a[i] = self.moved(self.body.a[i], to)
+                match self.root_local(self.body.a[i]):
+                    .Some(l) => uses.get_or_insert(l, []).push(3 * i)
+                    .None => pass
             if OPS_B[tag] == OP_PLACE:
-                self.body.b[i] = self.moved(self.body.b[i], to)
+                match self.root_local(self.body.b[i]):
+                    .Some(l) => uses.get_or_insert(l, []).push(3 * i + 1)
+                    .None => pass
             if self.body.tags[i] == CLOSURE:
-                self.recapture(usize(self.body.b[i]), to)
+                r := usize(self.body.b[i])
+                start := usize(self.body.extra[r + 1])
+                for k in start..start + usize(self.body.extra[r + 2]):
+                    uses.get_or_insert(self.body.cap_local[k], []).push(3 * i + 2)
+
+    # The local that the place `w` is in, if it is in one.
+    fn root_local(&self, w: u32) -> u32?:
+        if w == NONE:
+            return .None
+        if w & BARE_LOCAL != 0:
+            return .Some(w & ~BARE_LOCAL)
+        at := usize(w)
+        if self.body.extra[at + 1] == ROOT_LOCAL: .Some(self.body.extra[at + 2]) else: .None
 
     fn moved(&mut self, w: u32, to: &Map[u32, (u32, u32?)]) -> u32:
         if w == NONE:
@@ -406,6 +542,7 @@ impl TirBuilder:
             insts: b.len(),
             extra: b.extra.len(),
             scratch: self.scratch.len(),
+            kept: self.kept.len(),
             locals: b.local_ty.len(),
             captures: self.open_caps.len(),
             subs: b.sub_root.len(),
@@ -436,6 +573,11 @@ impl TirBuilder:
         b.strings.truncate(c.strings)
         b.cap_local.truncate(c.cap_local)
         self.scratch.truncate(c.scratch)
+        self.kept.truncate(c.kept)
+        kept := self.defers.partition_point(fn(i): usize(*i) < c.insts)
+        self.defers.truncate(kept)
+        while self.scans.last().is_some_and(fn(s): s.hi > c.insts):
+            _ := self.scans.pop()
         while self.open_caps.len() > c.captures:
             match self.open_caps.pop():
                 .Some(key) => _ := self.captured.remove(&key)
@@ -509,6 +651,20 @@ tests:
         t.capture(&m, other)
         assert_equal(t.open_captures(&m), [l, other])
 
+    it("runs what is emitted late in the place that was kept for it"):
+        let (mut t, block, l) = body_with_local()
+        outer := t.keep_place()
+        last := t.get(l, 0, u32(I32), 0)
+        from := t.here()
+        inner := t.keep_place()
+        second := t.get(l, 0, u32(I32), 0)
+        at := t.here()
+        first := t.get(l, 0, u32(I32), 0)
+        t.put_in_place(inner, at)
+        t.put_in_place(outer, from)
+        r := t.close_block(block, last, u32(I32), 0)
+        assert_equal(t.body.record(t.body.a[usize(r)]), [first, second, last])
+
     it("captures each local once, in first-read order, at any count"):
         let mut t = builder(1, 0)
         _ := t.open_block()
@@ -525,6 +681,44 @@ tests:
         assert_equal(kept.len(), 2000)
         assert_equal(kept[7], 7)
 
+    it("reads each instruction once however deep renamed sub-bodies nest"):
+        # `depth` sub-bodies in one another, each with 10 reads of `kept`,
+        # which none renames before the outermost lifts it, and of `moved`,
+        # which each renames to a local of the one around it.
+        work := fn(depth: usize) -> (usize, usize, string):
+            let (mut t, _, kept) = body_with_local()
+            moved := t.local(u32(I32), 0, 0, 0)
+            let mut open: List[(SubMark, usize)] = []
+            for _ in 0..depth:
+                open.push((t.open_sub(&[]), t.body.len()))
+                for (m, _) in &open:
+                    t.capture(&m, kept)
+                    t.capture(&m, moved)
+                for _ in 0..10:
+                    _ := t.get(kept, 0, u32(I32), 0)
+                    _ := t.get(moved, 0, u32(I32), 0)
+            first := open[0]._1
+            while open.len() > 1:
+                let .Some((m, from)) = open.pop() else:
+                    break
+                own := t.local(u32(I32), 0, 0, 0)
+                t.rename_captures(&m, from, &[(moved, own)])
+                _ := t.close_sub(&m, 0, VOID, 0)
+            p := t.local(u32(I32), 0, 0, 0)
+            let (m, from) = open.pop().unwrap()
+            t.lift_captures(&m, from, &[kept, moved], p)
+            # The last read but one: of `kept`, in the innermost one.
+            deepest := first + 20 * depth - 2
+            text := t.body.decode_place(t.body.a[deepest]).unwrap().text()
+            assert_equal(t.scanned, t.body.len() - first)
+            (t.scanned, t.rerooted, text)
+        let (read, changed, text) = work(20)
+        let (read_twice, changed_twice, _) = work(40)
+        assert_equal((read, read_twice), (21 * 20 - 1, 21 * 40 - 1))
+        # Each read once, and each closure when its captures change.
+        assert_equal(changed_twice - changed, changed + 1)
+        assert(text.ends_with(".0]"), reason=text)
+
     it("lifts captures to the fields of one parameter"):
         let (mut t, _, l) = body_with_local()
         p := t.local(u32(I32), 0, 0, 0)
@@ -537,3 +731,16 @@ tests:
         assert_equal(moved.text(), "[\$$p .0]")
         assert_equal(t.body.sub_param_locals(usize(m.sub)), [p])
         assert_equal(t.open_captures(&m).len(), 0)
+
+    it("runs what a sub-body registers in the sub-body's own scope"):
+        let (mut t, _, _) = body_with_local()
+        scope := t.open_scope()
+        t.defer(t.const_value(u32(I32), 1), 0)
+        m := t.open_sub(&[])
+        within := t.open_scope()
+        t.defer(t.const_value(u32(I32), 2), 0)
+        inner := t.close_scope(within, 0, VOID, 0)
+        _ := t.close_sub(&m, inner, VOID, 0)
+        outer := t.close_scope(scope, 0, VOID, 0)
+        count := fn(r: u32): t.body.record(t.body.b[usize(r)]).len()
+        assert_equal((count(inner), count(outer)), (1, 1))

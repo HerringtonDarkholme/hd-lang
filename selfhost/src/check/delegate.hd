@@ -6,28 +6,32 @@
 ##
 ## Cost: a visit a method, and its parameters.
 use std.collections.Set
+use pkg.check.report.{REPORTED, meet_declared, outcome}
 use pkg.check.body.{
+    Member,
+    Through,
     Checked,
     Ck,
     Declined,
-    ImplUse,
     Module,
     Owner,
     Spot,
     generic_scope,
     plain,
     scope_generics,
+    move_to,
+    Taken,
 }
 use pkg.check.lends.Lent
-use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.needs.{DECLARED, Frame, call_needs, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.heads.{Head, IMPL, body_nodes}
 use pkg.resolve.item.{DELEGATED, FnSig, Generic}
 use pkg.tir.body.{Body, Callee, L_PARAM, Providers, READ_USE, word}
 use pkg.tir.builder.builder
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.tir.tag.AWAIT
+use pkg.types.fuel.fuel
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.EMPTY_ROW
 
 # What the methods of one block forward to: the trait and its arguments, and
 # the index and type of the embedded field.
@@ -82,10 +86,11 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
                 _ => pass
             names.pool.begin_body()
             let mut uses = Uses {}
-            let mut taken: List[ImplUse] = []
-            body := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
+            let mut taken = Taken {}
+            checked := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
             names.pool.end_body()
-            out.push(Checked { def, node: usize(NONE), body, uses, taken })
+            let (body, refusal) = outcome(m, (def, part.node), checked, &mut taken)
+            out.push(Checked { def, node: usize(NONE), body, refusal, uses, taken })
 
 # The index and type of the embedded field `by` of the struct type `t`.
 fn part_of(m: *Module, t: u32, by: u32?) -> (u32, u32)?:
@@ -107,20 +112,17 @@ fn forwarder(
     outer: &Owner,
     generics: &List[Generic],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     names := m.u.names
-    if !plain(generics) || !plain(&sig.generics):
-        return .Err("lifetime, row or constant parameter")
     method := names.child(part.trait_def, MEMBER, names.text(m.u.item(def).ok_or("no item")?.name))
     let .Some(declared) = m.u.item(method) else:
         return .Err("no item")
     let .Method(_, wanted, _, _) = &declared.data else:
         return .Err("callee")
-    if wanted.suspends || wanted.row != EMPTY_ROW || sig.row != EMPTY_ROW:
-        return .Err("forwarding method with a row")
     if wanted.params.len() != sig.params.len():
         return .Err("argument count")
+    move_to(m, part.node)
     let mut ck = Ck {
         m,
         names,
@@ -131,22 +133,30 @@ fn forwarder(
         ret: sig.ret,
         # It has no block of its own.
         fn_body: usize(NONE),
+        suspends: [sig.suspends],
+        forwards: true,
         node: part.node,
+        at: part.node,
+        stmt_at: usize(NONE),
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, generics, def, &sig.generics),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
     }
     scope_generics(&mut ck, outer, generics, def, &sig.generics)
-    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    ck.rows.push(Frame { kind: DECLARED, row: sig.row })
+
     at := word(part.node)
-    _ := ck.carry(sig.ret)?
+    gives := ck.normal(sig.ret)
+    ck.ret = gives
+    _ := ck.carry(gives)?
     root := ck.b.open_block()
     let mut locals: List[u32] = []
-    for (name, t) in &sig.params:
+    for (name, declared) in &sig.params:
+        t := ck.normal(declared)
         _ := ck.carry(t)?
         locals.push(ck.b.local(t, name, L_PARAM, at))
     # The receiver `self.E`, with the access `self` has.
-    own := sig.params[0]._1
+    own := ck.b.body.local_ty[usize(locals[0])]
     me := ck.b.get(locals[0], READ_USE, own, at)
     let mut refs = match names.pool.get(own):
         .Ref(_, mutable, _) =>
@@ -154,7 +164,7 @@ fn forwarder(
             [ck.make_ref(&spot, mutable, false, at)]
         _ => [ck.b.field(me, part.field, READ_USE, part.ty, at)]
     for k in 1..locals.len():
-        refs.push(ck.b.get(locals[k], READ_USE, sig.params[k]._1, at))
+        refs.push(ck.b.get(locals[k], READ_USE, ck.b.body.local_ty[usize(locals[k])], at))
     # `Tr::m` at the part: the trait's arguments, then the method's own
     # parameters as the forwarder's.
     given := names.pool.list_items(part.trait_args)
@@ -162,13 +172,24 @@ fn forwarder(
     bound := names.pool.intern_ty(&.TraitValue(part.trait_def, part.trait_args, []))
     ck.assume()
     let .Some((choice, value)) = m.bounds.chosen(part.ty, bound) else:
-        return .Err("part of an unproved trait")
+        # The declaration's check reports it (`trait.by.part-impl`).
+        meet_declared(&mut ck)
+        return .Err(REPORTED)
     out := names.pool.subst_trait_params(wanted.ret, part.trait_def, .Some(part.ty), &given)
     # `Self::Out` leaves the trait's arguments to the use.
     of := names.pool.with_assoc_args(out, part.trait_def, part.trait_args)
-    ret := names.pool.subst_owner(of, method, &vars)
-    let mut targs = given
-    targs.extend(vars)
+    ret := ck.normal(names.pool.subst_owner(of, method, &vars))
+    let mut targs = given.clone()
+    targs.extend(vars.clone())
+    by := Through { self_ty: part.ty, choice, value }
+    c := Member {
+        def: method,
+        owner: part.trait_def,
+        owner_args: given,
+        through: .Some(by),
+        written: [],
+    }
+    call_needs(&mut ck, &c, &sig.generics, &vars, wanted.row, part.node)?
     callee := Callee.TraitMethod(
         part.trait_def,
         method,
@@ -179,15 +200,16 @@ fn forwarder(
     )
     let none: Providers = .None
     v := ck.b.call(&callee, &refs, &none, ret, at)
+    if wanted.suspends:
+        ck.b.body.tags[usize(v)] = AWAIT
     for k in 0..refs.len():
         match names.pool.get(wanted.params[k]._1):
             .Ref(_, excl, false) =>
                 ck.lent.push(Lent { arg: refs[k], call: v, excl, receiver: k == 0 })
             _ => pass
-    r := ck.coerce(v, ret, sig.ret, part.node)?
-    end := ck.b.close_block(root, r, sig.ret, at)
-    *uses = taken_uses(&mut ck)?
-    ck.finish(end, taken)
+    r := ck.coerce(v, ret, gives, part.node)?
+    end := ck.b.close_block(root, r, gives, at)
+    ck.finish(end, uses, taken)
 
 tests:
     use std.testing.assert_equal
@@ -205,3 +227,12 @@ tests:
         # The reference to the part of `*self`, a read of `k`, the call and
         # the block.
         assert_equal(found, ["l2 i4"])
+
+    it("forwards a result that the part's implementation names"):
+        source := "trait T:\n    type Out\n    fn one(&self, x: Self::Out) -> Self::Out\n\nstruct P[A]:\n    value: A\n\nimpl[A] T for P[A]:\n    type Out = A\n    fn one(&self, x: A) -> A:\n        x\n\nstruct C[A]:\n    P[A]\n\nimpl[A] T for C[A] by P\n"
+        let (bodies, _) = all_alone(source)
+        found := [for c in &bodies => match &c.body:
+            .Ok(_) => "taken"
+            .Err(why) => why]
+        # The part's method and the forwarding one.
+        assert_equal(found, ["taken", "taken"])

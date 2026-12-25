@@ -1,0 +1,886 @@
+## What the stage works out of a type from its declarations: its layout, what
+## it counts, copies and drops, the references it holds, and how a parameter
+## of it takes its argument. These were the driver's answers; now it says
+## what each declaration is, once, and no question about a type crosses.
+##
+## This is the ownership view: a closure's own type is its signature's
+## function value, as its creator's passes see it before its captures have a
+## layout. An open type, one that names a type parameter, a projection or an
+## opaque result, has no layout, and its answers claim what any instance may
+## need.
+##
+## A type whose projections an impl decided reads that impl, so each type
+## keeps a frame of what its answers read (`pkg.program.reads`), and whoever
+## uses the type reads it again.
+##
+## Cost: each question is answered once per distinct type, from its parts'
+## answers, on explicit stacks: a chain of types costs its length.
+use std.cmp.{max, min}
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+
+use pkg.emit.dense.{Dense, new_dense}
+use pkg.emit.layout.{COUNTED, Cx, DROP, INDIRECT, LOCAL, Layout, THIN, TRACKED, cx_over, new_env}
+use pkg.layout.answers.{Answered, answered}
+use pkg.layout.facts.{
+    in_place_empty_variants,
+    in_place_parts,
+    lends,
+    lent_referent,
+    plain_reference,
+    reference_ownership,
+    rooted_referent,
+    thin_counted_reference,
+}
+use pkg.mono.declarations.{Declarations, StdKind}
+use pkg.mono.lanes.Shape
+use pkg.mono.subst.product_fields
+use pkg.opt.simd_legalize.Vectors
+use pkg.own.cx.{ParameterMode, Pass, Tri}
+use pkg.program.cost.{ONE, Size}
+use pkg.program.reads.{Reads, reads}
+use pkg.types.intern.NONE
+use pkg.types.pool.{
+    EMPTY_LIST,
+    EMPTY_ROW,
+    FIXED,
+    I32,
+    NO_DEPS,
+    Pool,
+    STRING,
+    TyData,
+    USIZE,
+    VOID,
+    new_pool,
+}
+use pkg.types.sealed.CopyDecl
+
+## What types read of the program beside a layout.
+pub trait Nominal < Declarations:
+    ## What a nominal type's own copy asks, over its own parameters.
+    fn copy_decl(&self, def: u32) -> CopyDecl
+    ## Whether a type parameter, a projection or an opaque result copies, by
+    ## the bounds written for it.
+    fn open_copies(&self, t: u32) -> Tri
+    fn is_struct(&self, def: u32) -> bool
+
+## The declarations a type's answers name.
+pub struct Names:
+    ## A `Ptr[T]`'s address makes a reference, and a `Suspend[R]` holds every
+    ## reference its call's arguments held: both hold more than they show.
+    pub ptr: u32 = NONE
+    pub suspend: u32 = NONE
+    pub vectors: Vectors = Vectors { simd: NONE, mask: NONE }
+    ## The trait values whose table every trait value already has.
+    pub any: u32 = NONE
+    pub inspectable: u32 = NONE
+    ## `List`, its `len` field, and the most bytes of a room.
+    pub list: u32 = NONE
+    pub len: u32 = NONE
+    pub room: u64 = 0
+
+# The references a value of a type may hold.
+#
+# `HOLDS`: it may hold one. A reference, a trait value, a function value,
+# whose closure may have captured one, or a `Ptr`. A type parameter's value
+# holds none into this body's locals: no expression makes a `T` of them
+# (`ref.generic.body`).
+let HOLDS: u8 = 1
+# It holds a counted one, and `OTHER`: one that is not, or that is not known.
+let REF_COUNTED: u8 = 2
+let OTHER: u8 = 4
+# It may hold a local one. A function value never captures one
+# (`ref.local.escape.fn-capture`).
+let REF_LOCAL: u8 = 8
+# It may hold a suspension.
+let SUSPENSION: u8 = 16
+
+pub struct Types:
+    cx: Cx
+    pub pool: *mut Pool
+    env: *dyn Nominal
+    names: Names
+    reads: *mut Reads
+    answered: Answered
+    # The frame of each type whose layout is answered, or `NONE`.
+    laid: Dense[u32]
+    copied: Dense[(Tri, u32)]
+    refs: Dense[u8]
+    modes: Dense[ParameterMode]
+    inputs: Dense[ParameterMode]
+    ## Types visited: the counted test's work.
+    pub work: usize
+
+pub fn types_over(
+    pool: *mut Pool,
+    env: *dyn Nominal,
+    names: Names,
+    reads: *mut Reads,
+    wasm64: bool,
+) -> Types:
+    Types {
+        cx: cx_over(pool, new_env(), wasm64),
+        pool,
+        env,
+        answered: answered(Vectors { simd: names.vectors.simd, mask: names.vectors.mask }),
+        names,
+        reads,
+        laid: new_dense(),
+        copied: new_dense(),
+        refs: new_dense(),
+        modes: new_dense(),
+        inputs: new_dense(),
+        work: 0,
+    }
+
+## The way a parameter of `mode` takes its argument.
+pub fn pass_of(mode: ParameterMode) -> Pass:
+    if mode == .Owned: .Owned else: .Lent
+
+fn or_no(on: bool) -> Tri:
+    if on: .Yes else: .No
+
+impl Types:
+    ## Whether `t` names a type parameter, a projection or an opaque result.
+    pub fn open(&self, t: u32) -> bool:
+        self.pool.has_param(t) || self.pool.has_assoc(t) || self.pool.has_opaque(t)
+
+    # The layouts, once they have `t`'s answers and those of all it holds.
+    fn lay(&mut self, t: u32) -> &mut Cx:
+        let known = self.laid.get(&t).copied()
+        if known.is_none():
+            known = .Some(self.answer(t))
+        self.reads.take_in(known.unwrap_or(NONE))
+        &mut self.cx
+
+    # Answers `t` and all it holds, parts first, and gives `t`'s frame.
+    fn answer(&mut self, t: u32) -> u32:
+        let env: *dyn Declarations = self.env
+        # The types whose parts are not all done, each with the frame of what
+        # its own answers read; `NONE` in `next` ends the parts of the last.
+        let mut open: List[(u32, u32, List[u32])] = []
+        let mut next = [t]
+        let last = NONE
+        while true:
+            let .Some(u) = next.pop() else:
+                break
+            if u == NONE:
+                let .Some((done, frame, parts)) = open.pop() else:
+                    break
+                # ruled out: a part with no frame, as a type holds no value
+                # of its own type.
+                last = self.reads.join(
+                    frame,
+                    [for p in &parts => self.laid.get(p).copied().unwrap_or(NONE)],
+                )
+                self.laid.put(done, last)
+                continue
+            if self.laid.contains_key(&u):
+                continue
+            self.work += 1
+            self.reads.begin()
+            parts := self.answered.one(&mut self.cx, env, u, 0)
+            frame := self.reads.end()
+            next.push(NONE)
+            for p in &parts:
+                next.push(*p)
+            open.push((u, frame, parts))
+        last
+
+    ## The layout of `t`, which names nothing open, or `.None` where it has
+    ## none.
+    pub fn layout(&mut self, t: u32) -> (*Layout)?:
+        self.lay(t).layout(t)
+
+    ## How many values one of `t` takes to move, and whether it is in
+    ## memory; and whether it holds a value that is.
+    pub fn size(&mut self, t: u32) -> (Size, bool):
+        if self.open(t):
+            return (ONE, false)
+        match self.layout(t):
+            .Some(l) =>
+                size := Size { scalars: usize(l.scalars), in_memory: l.by_address() }
+                (size, l.contains_memory)
+            .None => (ONE, false)
+
+    ## Whether a value of `t` holds one with a `std.rt.Drop`.
+    pub fn holds_drop(&mut self, t: u32) -> bool:
+        self.lay(t).holds_drop(t)
+
+    pub fn drops(&mut self, t: u32) -> Tri:
+        if self.open(t): .Maybe else: or_no(self.holds_drop(t))
+
+    ## Whether the ownership passes track a value of `t`: it holds a
+    ## reference of any kind or a `Drop` hook.
+    pub fn tracked(&mut self, t: u32) -> bool:
+        self.lay(t).holds(t, TRACKED)
+
+    pub fn counted(&mut self, t: u32) -> bool:
+        self.open(t) || self.holds_drop(t) || self.tracked(t)
+
+    ## Whether counting a value of `t` does anything.
+    pub fn counts(&mut self, t: u32) -> bool:
+        self.lay(t).holds(t, COUNTED)
+
+    ## Whether a value of `t` holds a local reference by value.
+    pub fn holds_local(&mut self, t: u32) -> bool:
+        self.lay(t).holds(t, LOCAL)
+
+    ## Whether `t` or a newtype layer of it has a `Drop` of its own.
+    pub fn own_drop(&mut self, t: u32) -> Tri:
+        cx := self.lay(t)
+        let layer = t
+        while true:
+            let .Adt(.Declared(_), _) = cx.pool.get(layer) else:
+                break
+            if cx.flag(layer, DROP):
+                return .Yes
+            let .Some(inner) = cx.newtype(layer) else:
+                return .No
+            layer = inner
+        if self.open(layer): .Maybe else: .No
+
+    ## Whether the type `t`'s newtypes strip to has a `Drop` of its own.
+    pub fn base_drops(&mut self, t: u32) -> bool:
+        cx := self.lay(t)
+        cx.flag(cx.strip(t), DROP)
+
+    pub fn strip(&mut self, t: u32) -> u32:
+        self.lay(t).strip(t)
+
+    ## A reference's stripped target, and whether that is a trait value.
+    pub fn target(&mut self, t: u32) -> (u32, bool)?:
+        self.lay(t).reference(t)
+
+    ## [`reference_ownership`].
+    pub fn ownership(&mut self, t: u32) -> bool?:
+        reference_ownership(self.lay(t), t)
+
+    pub fn mutable_ref(&mut self, t: u32) -> bool:
+        self.lay(t).ref_mutable(t)
+
+    pub fn single_counted_address(&mut self, t: u32) -> bool:
+        !self.open(t) && self.lay(t).direct(t)
+
+    pub fn thin_counted_reference(&mut self, t: u32) -> bool:
+        !self.open(t) && thin_counted_reference(self.lay(t), t)
+
+    pub fn plain_reference(&mut self, t: u32) -> bool:
+        !self.open(t) && plain_reference(self.lay(t), t)
+
+    ## The lanes of a vector, one that a rule refuses aside.
+    pub fn lanes(&mut self, t: u32) -> Shape?:
+        match self.lay(t).vector_shape(t):
+            .Some(.Ok(s)) => .Some(Shape { lane: s.lane, lanes: s.lanes, mask: s.mask })
+            _ => .None
+
+    ## The variants of an enum or a sum, by its own name.
+    pub fn variants(&mut self, t: u32) -> usize?:
+        match self.pool.get(t):
+            .Adt(.Sum, args) => .Some(self.pool.list_len(args))
+            .Adt(.Declared(def), _) => .Some(self.env.enum_declared(def)?.len())
+            _ => .None
+
+    ## The referent of `t` a copy may take by value, whether it holds a
+    ## counted part, and the one a copy reads only while its caller keeps it.
+    ##
+    ## A layout that fits in locals does not alone make a value copy. One
+    ## that does not would be read out of the caller's place, and another use
+    ## of that place can make the passes keep the read as a copy, so such a
+    ## referent is rooted: a value with a `std.rt.Drop`, or of a type that is
+    ## not `Copy`.
+    pub fn referents(&mut self, t: u32) -> (u32?, bool, u32?):
+        if self.open(t):
+            return (.None, true, .None)
+        # A reference's own layout reads no more than its target's name.
+        stripped := self.strip(t)
+        match self.pool.get(stripped):
+            .Ref(inner, _, _) => _ := self.lay(inner)
+            _ => return (.None, false, .None)
+        cx := &mut self.cx
+        lent := lent_referent(cx, t)
+        rooted := rooted_referent(cx, t)
+        let .Some(r) = lent else:
+            return (.None, false, rooted)
+        counted := cx.holds(r, TRACKED)
+        match self.copies(r):
+            .Yes => (lent, counted, rooted)
+            .No => (.None, counted, rooted.or(lent))
+            .Maybe => (.None, counted, rooted)
+
+    ## Whether a value of `t` copies, with a `&mut` read as reborrowed: the
+    ## checker holds its moves. A part that never copies decides before one
+    ## that only an instance does (`ref.copy.structure`).
+    pub fn copies(&mut self, t: u32) -> Tri:
+        let known = self.copied.get(&t).copied()
+        if known.is_none():
+            known = .Some(self.copy_of(t))
+        let (answer, frame) = known.unwrap_or((.Maybe, NONE))
+        self.reads.take_in(frame)
+        answer
+
+    fn copy_of(&mut self, t: u32) -> (Tri, u32):
+        let mut open: List[(u32, List[u32])] = []
+        let mut next = [t]
+        let last: (Tri, u32) = (.Yes, NONE)
+        while true:
+            let .Some(u) = next.pop() else:
+                break
+            if u == NONE:
+                let .Some((done, parts)) = open.pop() else:
+                    break
+                let answer: Tri = .Yes
+                let mut frames: List[u32] = []
+                for p in &parts:
+                    # ruled out: a part with no answer, as a type holds no
+                    # value of its own type.
+                    let .Some((of, frame)) = self.copied.get(p).copied() else:
+                        continue
+                    frames.push(frame)
+                    if of == .No || answer == .Yes:
+                        answer = of
+                last = (answer, self.reads.join(NONE, frames))
+                self.copied.put(done, last)
+                continue
+            if self.copied.contains_key(&u):
+                continue
+            self.work += 1
+            let parts: List[u32]? = .None
+            self.reads.begin()
+            answer := match self.pool.get(u):
+                .Adt(.Declared(def), args) =>
+                    match self.env.copy_decl(def):
+                        .Copies => Tri.Yes
+                        .NotCopy(_) => Tri.No
+                        .Members(ms) =>
+                            let mut pool = self.pool
+                            given := pool.list_items(args)
+                            parts = .Some([for m in ms => pool.subst_owner(m, def, &given)])
+                            Tri.Yes
+                .Adt(_, args) =>
+                    parts = .Some(self.pool.list_items(args))
+                    Tri.Yes
+                # A closure copies when its captures do (`fn.closure.copy`).
+                .Closure(_, _, _, _, captures, _) =>
+                    parts = .Some(self.pool.list_items(captures))
+                    Tri.Yes
+                .Param(_, _) => self.env.open_copies(u)
+                .Assoc(_, _, _, _) => self.env.open_copies(u)
+                .Opaque(_, _, _, _, _) => self.env.open_copies(u)
+                _ => Tri.Yes
+            frame := self.reads.end()
+            match parts:
+                .Some(held) =>
+                    next.push(NONE)
+                    for p in &held:
+                        next.push(*p)
+                    open.push((u, held))
+                .None =>
+                    last = (answer, frame)
+                    self.copied.put(u, last)
+        last
+
+    # What references a value of `t` may hold, by its kind and its arguments:
+    # a reference alone decides, not its referent.
+    fn held_refs(&mut self, t: u32) -> u8:
+        let mut stack = [(t, false)]
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if self.refs.contains_key(&u):
+                continue
+            let mut args: List[u32] = []
+            let own: u8 = 0
+            match self.pool.get(u):
+                .Ref(_, _, true) => own = HOLDS | REF_COUNTED
+                .Ref(_, _, false) => own = HOLDS | OTHER | REF_LOCAL
+                .TraitValue(_, _, _) => own = HOLDS | OTHER | REF_LOCAL
+                .Closure(_, _, _, _, _, _) => own = HOLDS | OTHER | REF_LOCAL
+                .Fn(_, _, _, _, _, _) => own = HOLDS | OTHER
+                .Param(_, _) => own = OTHER | REF_LOCAL
+                .Adt(id, l) =>
+                    args = self.pool.list_items(l)
+                    match id:
+                        .Declared(def) if def == self.names.suspend => own = OTHER | SUSPENSION
+                        .Declared(def) if def == self.names.ptr => own = HOLDS | OTHER | REF_LOCAL
+                        _ => pass
+                _ => pass
+            if !ready && !args.is_empty():
+                stack.push((u, true))
+                for a in &args:
+                    stack.push((*a, false))
+                continue
+            self.work += 1
+            for a in &args:
+                own = own | self.refs.get(a).copied().unwrap_or(HOLDS | OTHER | REF_LOCAL)
+            self.refs.put(u, own)
+        self.refs[&t]
+
+    pub fn holds_ref(&mut self, t: u32) -> bool:
+        self.held_refs(t) & HOLDS != 0
+
+    pub fn holds_local_ref(&mut self, t: u32) -> bool:
+        self.held_refs(t) & REF_LOCAL != 0
+
+    pub fn holds_suspension(&mut self, t: u32) -> bool:
+        self.held_refs(t) & SUSPENSION != 0
+
+    ## Whether every reference it may hold is counted, and it holds one.
+    pub fn counted_refs_only(&mut self, t: u32) -> bool:
+        self.held_refs(t) & (REF_COUNTED | OTHER) == REF_COUNTED
+
+    ## How a parameter of declared type `t` takes its argument. It owns a
+    ## value, and what may be one in an instance; it is lent a local
+    ## reference, and nothing is counted of what holds no count. Substitution
+    ## keeps both.
+    pub fn mode(&mut self, t: u32) -> ParameterMode:
+        match self.modes.get(&t).copied():
+            .Some(known) =>
+                _ := self.lay(t)
+                return known
+            .None => pass
+        got := self.classify(t, false)
+        self.modes.put(t, got)
+        got
+
+    ## The same for the input of a function value, which lends what copies
+    ## and what holds a thin reference: the adapter or the closure's entry
+    ## takes any count its body owns.
+    pub fn input_mode(&mut self, t: u32) -> ParameterMode:
+        match self.inputs.get(&t).copied():
+            .Some(known) =>
+                _ := self.lay(t)
+                _ := self.copies(t)
+                return known
+            .None => pass
+        got := self.classify(t, true)
+        self.inputs.put(t, got)
+        got
+
+    fn classify(&mut self, t: u32, function: bool) -> ParameterMode:
+        open := self.open(t)
+        let (counted, whole): (bool, bool?) = match self.pool.get(t):
+            .Ref(_, _, counted) => (counted, .Some(counted))
+            _ if open => (true, .None)
+            _ => (self.counted(t), self.ownership(t))
+        if whole == .Some(false) || function && whole.is_some():
+            return .Lent
+        if !counted:
+            return .Uncounted
+        if !function:
+            return .Owned
+        if self.copies(t) == .Yes || !open && self.lay(t).holds(t, THIN): .Lent else: .Owned
+
+    ## Whether the callee takes over the `Drop` of a function value's input.
+    pub fn input_transfers(&mut self, t: u32) -> bool:
+        u := self.strip(t)
+        match self.pool.get(u):
+            .Ref(_, _, _) => false
+            _ => self.copies(u) != .Yes
+
+    ## Whether a cold call moves its argument in: it holds a `Drop` value by
+    ## value, or may in an instance. A parameter bound by `Copy` holds none.
+    pub fn cold_moves(&mut self, t: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        while true:
+            let .Some(next) = work.pop() else:
+                break
+            u := self.strip(next)
+            if !seen.insert(u):
+                continue
+            if self.holds_drop(u):
+                return true
+            match self.pool.get(u):
+                .Param(_, _) =>
+                    if self.copies(u) != .Yes:
+                        return true
+                .Assoc(_, _, _, _) => return true
+                .Opaque(_, _, _, _, _) => return true
+                _ => work.extend(self.lay(u).parts_of(u))
+        false
+
+    ## Whether a value of `t` lives by address where the backend lays it out.
+    ## There a closure's own type is the tuple of its code and captures, so a
+    ## type that fits in locals here and holds one may not there.
+    pub fn by_address(&mut self, t: u32) -> Tri:
+        match self.pool.get(t):
+            # A function value is one address in every instance.
+            .Fn(_, _, _, _, _, _) => return .No
+            _ => pass
+        if self.open(t):
+            return .Maybe
+        if self.lay(t).by_address(t):
+            return .Yes
+        if self.pool.has_fn(t) && self.scalars(t) + self.widened(t) > INDIRECT: .Maybe else: .No
+
+    # The scalar values of `t` here, one more than fit for no layout.
+    fn scalars(&mut self, t: u32) -> u32:
+        match self.layout(t):
+            .Some(l) => l.scalars
+            .None => INDIRECT + 1
+
+    # The captures a closure's own type holds in the link; none for a generic
+    # item's, which stays a function value there.
+    fn captures(&self, t: u32) -> u32?:
+        match self.pool.get(t):
+            .Closure(_, _, args, _, captures, _) if args == EMPTY_LIST => .Some(captures)
+            _ => .None
+
+    # The most scalar values the closures `t` holds by value add in the link,
+    # saturated: each capture's, one at least, as a shared one is its cell's
+    # address, and one for the loan counter the passes may add to it.
+    fn widened(&mut self, t: u32) -> u32:
+        past := INDIRECT + 1
+        let mut extra: Map[u32, u32] = {}
+        let mut open: Set[u32] = Set::new()
+        let mut stack = [(t, false)]
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if extra.contains_key(&u):
+                continue
+            if !self.pool.has_fn(u):
+                extra[u] = 0
+                continue
+            captures := self.captures(u)
+            parts := match captures:
+                .Some(list) => self.pool.list_items(list)
+                .None =>
+                    s := self.strip(u)
+                    self.lay(s).parts_of(s)
+            if !ready:
+                # A part met while it is open is a recursive closure's own
+                # binding, a cell, whose address adds nothing.
+                _ := open.insert(u)
+                stack.push((u, true))
+                for p in &parts:
+                    if !open.contains(p):
+                        stack.push((*p, false))
+                continue
+            let added: u32 = 0
+            for p in &parts:
+                held := extra.get(p).copied().unwrap_or(0)
+                own := if captures.is_some(): max(self.scalars(*p) + held, 1) + 1 else: held
+                added = min(added + own, past)
+            _ := open.remove(&u)
+            extra[u] = added
+        extra.get(&t).copied().unwrap_or(0)
+
+    ## The field types of a declared struct, whose values the passes take
+    ## apart; `.None` for another type.
+    pub fn struct_fields(&mut self, t: u32) -> List[u32]?:
+        match self.pool.get(t):
+            .Adt(.Declared(def), args) if self.in_place_struct(t) =>
+                .Some(product_fields(self.pool, self.env, .Declared(def), args))
+            _ => .None
+
+    pub fn in_place_struct(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(.Declared(def), _) => def != self.names.suspend && self.env.is_struct(def)
+            _ => false
+
+    ## The type of field `k` of a struct, a tuple or a newtype.
+    pub fn field(&mut self, t: u32, k: u32) -> u32?:
+        match self.pool.get(t):
+            .Adt(.Product(_), args) => self.pool.list_items(args).get(usize(k))
+            .Adt(.Declared(def), args) =>
+                product_fields(self.pool, self.env, .Declared(def), args).get(usize(k))
+            _ => .None
+
+    ## The largest value field `k` of `t` can hold, where its type says less
+    ## than what makes one: a list's length is a room's bytes over an
+    ## element's (`module.rt.memory.pages.wasm32`).
+    pub fn field_max(&mut self, t: u32, k: u32) -> u64?:
+        list := self.strip(t)
+        elem := self.pool.sole_arg(list, self.names.list)?
+        if k != self.names.len:
+            return .None
+        size := self.lay(elem).layout(elem)?.size
+        if size > 0: .Some(self.names.room / u64(size)) else: .None
+
+    ## The parts of a value of `t` that a move or, with `drop`, its drop may
+    ## take one by one, at `variant` of an enum. An enum's own `Drop` runs for
+    ## an empty variant too, so its fields alone do not say what it owns.
+    pub fn parts(&mut self, t: u32, variant: u32?, drop: bool) -> List[u32]?:
+        if self.open(t) || !drop && variant.is_some() && self.base_drops(t):
+            return .None
+        in_place_parts(self.lay(t), t, variant)
+
+    ## Of an enum held in place, whether each variant holds nothing counted;
+    ## empty for any other type.
+    pub fn empty_variants(&mut self, t: u32) -> List[bool]:
+        if self.open(t) || self.base_drops(t):
+            return []
+        # A variant's field is a part, whose answers `t`'s layout holds.
+        in_place_empty_variants(
+            self.lay(t),
+            t,
+            fn(cx: &mut Cx, f: u32) -> bool: cx.holds_drop(f) || cx.holds(f, TRACKED)
+        )
+
+    ## Whether a coercion from `from` to `to` widens a trait value, which
+    ## reads what it erases. `Any` and `Inspectable` have each table's own.
+    pub fn widens(&self, from: u32, to: u32) -> bool:
+        if self.open(from) || self.open(to):
+            return false
+        match self.pool.get(to):
+            .TraitValue(def, _, _) if def == self.names.any || def == self.names.inspectable =>
+                return false
+            _ => pass
+        let t = from
+        while true:
+            match self.pool.get(t):
+                .Ref(inner, _, _) => t = inner
+                .TraitValue(_, _, _) => return true
+                _ => return false
+        false
+
+    ## [`lends`] between types that name nothing open.
+    pub fn lends(&mut self, from: u32, to: u32) -> bool:
+        if self.open(from) || self.open(to):
+            return false
+        _ := self.lay(to)
+        lends(self.lay(from), from, to)
+
+let SUSPEND: u32 = 90
+let PTR: u32 = 91
+let LIST: u32 = 92
+
+# A program of a few declarations: a struct's fields, an enum's payloads, or
+# a newtype's base, by item.
+struct Few:
+    pool: *mut Pool
+    reads: *mut Reads
+    fields: Map[u32, List[u32]] = {}
+    enums: Map[u32, List[List[u32]]] = {}
+    bases: Map[u32, u32] = {}
+    dropped: Set[u32] = Set::new()
+    unique: Set[u32] = Set::new()
+
+impl Declarations for Few:
+    fn data_fields(&self, def: u32) -> List[u32]?:
+        match self.bases.get(&def):
+            .Some(base) => return .Some([*base])
+            .None => pass
+        match self.fields.get(&def):
+            .Some(fields) => .Some(fields.clone())
+            .None => .None
+
+    fn enum_declared(&self, def: u32) -> List[List[u32]]?:
+        match self.enums.get(&def):
+            .Some(variants) => .Some(variants.clone())
+            .None => .None
+
+    fn std_kind(&self, def: u32) -> StdKind:
+        if def == SUSPEND: .Suspend else: .Other
+
+    fn raw_buffer(&self, _def: u32) -> bool:
+        false
+
+    fn is_vector(&self, _def: u32) -> bool:
+        false
+
+    fn has_drop(&self, def: u32) -> bool:
+        self.dropped.contains(&def)
+
+    fn newtype_base(&self, def: u32) -> u32?:
+        self.bases.get(&def).copied()
+
+    fn closure_repr(&self, _pool: *mut Pool, _t: u32) -> u32?:
+        .None
+
+    fn generics_owner(&self, def: u32) -> u32:
+        def
+
+    fn parent(&self, _def: u32) -> (u32, usize)?:
+        .None
+
+    fn impl_head(&self, _impl: u32) -> (u32, u32, usize)?:
+        .None
+
+    fn trait_arity(&self, _trait: u32) -> usize:
+        0
+
+    # Each projection is an `i32` by impl 7.
+    fn close(&self, _pool: *mut Pool, _t: u32) -> u32:
+        let mut reads = self.reads
+        reads.note(7)
+        u32(I32)
+
+impl Nominal for Few:
+    fn copy_decl(&self, def: u32) -> CopyDecl:
+        let mut members = self.data_fields(def).unwrap_or([])
+        for v in self.enum_declared(def).unwrap_or([]):
+            members.extend(v)
+        if self.unique.contains(&def): .NotCopy(members) else: .Members(members)
+
+    fn open_copies(&self, _t: u32) -> Tri:
+        .Maybe
+
+    fn is_struct(&self, def: u32) -> bool:
+        self.fields.contains_key(&def)
+
+fn few() -> Few:
+    let mut out = Few { pool: box(new_pool()), reads: box(reads()) }
+    out.fields[LIST] = [u32(USIZE), u32(USIZE)]
+    out
+
+fn over(program: &Few) -> Types:
+    names := Names { ptr: PTR, suspend: SUSPEND, list: LIST, len: 1, room: 4000 }
+    let env: *dyn Nominal = box(program.clone())
+    types_over(program.pool, env, names, program.reads, false)
+
+# Declared type `def` at `args`.
+fn at(program: &Few, def: u32, args: List[u32]) -> u32:
+    let mut pool = program.pool
+    list := pool.list(&args)
+    pool.intern_ty(&.Adt(.Declared(def), list))
+
+tests:
+    it("a parameter's mode follows what its type counts"):
+        let mut p = few()
+        let mut pool = p.pool
+        i := u32(I32)
+        text := u32(STRING)
+        hole := pool.generic_param(1, 0, false)
+        p.fields[1] = [i, hole]
+        p.fields[2] = [i]
+        _ := p.dropped.insert(2)
+        let mut types = over(&p)
+        held := at(&p, 1, [i])
+        texts := at(&p, 1, [text])
+        open := at(&p, 1, [hole])
+        guard := at(&p, 2, [])
+        local := pool.reference(text, false, false)
+        whole := pool.reference(text, false, true)
+        let modes: List[(u32, ParameterMode, ParameterMode)] = [
+            (held, .Uncounted, .Uncounted),
+            # What copies is lent to a function value, whose body counts it.
+            (texts, .Owned, .Lent),
+            (open, .Owned, .Owned),
+            (guard, .Owned, .Lent),
+            (local, .Lent, .Lent),
+            (whole, .Owned, .Lent),
+        ]
+        for (t, value, input) in modes:
+            # The second time from the memo.
+            for _ in 0..2:
+                assert(types.mode(t) == value && types.input_mode(t) == input, reason="type $t")
+        assert(types.cold_moves(guard) && types.cold_moves(open) && !types.cold_moves(texts))
+        assert(types.drops(open) == .Maybe && types.drops(guard) == .Yes)
+        assert(types.own_drop(guard) == .Yes && types.own_drop(held) == .No)
+
+    it("a part that never copies decides before one an instance decides"):
+        let mut p = few()
+        let mut pool = p.pool
+        i := u32(I32)
+        hole := pool.generic_param(1, 0, false)
+        p.fields[2] = [i]
+        _ := p.unique.insert(2)
+        only := at(&p, 2, [])
+        p.fields[3] = [hole, only]
+        p.fields[4] = [hole, i]
+        p.enums[5] = [[], [i], [only]]
+        to_only := pool.reference(only, true, false)
+        p.fields[6] = [to_only]
+        let mut types = over(&p)
+        copies := [for def in 2u32..7 => types.copies(at(&p, def, []))]
+        assert(copies == [.No, .No, .Maybe, .No, .Yes])
+        small := pool.reference(only, false, false)
+        # A copy may read it only while the caller keeps it.
+        assert_equal(types.referents(small), (.None, false, .Some(only)))
+        assert_equal(types.referents(pool.reference(i, false, false)), (.Some(i), false, .None))
+
+    it("a pointer and a suspension hold references their types do not show"):
+        p := few()
+        let mut pool = p.pool
+        i := u32(I32)
+        let mut types = over(&p)
+        ptr := at(&p, PTR, [i])
+        waiting := at(&p, SUSPEND, [i])
+        whole := pool.reference(i, false, true)
+        pair := pool.intern_ty(&.Adt(.Product(false), pool.list(&[whole, i])))
+        assert(types.holds_ref(ptr) && types.holds_local_ref(ptr))
+        assert(types.holds_suspension(waiting) && !types.holds_ref(waiting))
+        assert(types.counted_refs_only(pair) && !types.holds_local_ref(pair))
+        assert(!types.counted_refs_only(at(&p, SUSPEND, [whole])))
+
+    it("a value with a closure may live by address where its captures do"):
+        p := few()
+        let mut pool = p.pool
+        i := u32(I32)
+        sig := pool.intern_ty(&.Fn(EMPTY_LIST, VOID, EMPTY_ROW, false, FIXED, NO_DEPS))
+        for (captures, want) in [(4, Tri.No), (15, Tri.Maybe)]:
+            let mut types = over(&p)
+            held := pool.list(&[for _ in 0..captures => i])
+            t := pool.intern_ty(&.Closure(3, 0, EMPTY_LIST, sig, held, false))
+            pair := pool.intern_ty(&.Adt(.Product(false), pool.list(&[t, i])))
+            assert(types.by_address(pair) == want, reason="$captures captures")
+            assert(types.by_address(sig) == .No)
+
+    it("an enum's own drop keeps its parts whole, and a list's length has a bound"):
+        let mut p = few()
+        i := u32(I32)
+        p.enums[1] = [[], [u32(STRING), i]]
+        p.enums[2] = [[], [i]]
+        _ := p.dropped.insert(2)
+        let mut types = over(&p)
+        plain := at(&p, 1, [])
+        hooked := at(&p, 2, [])
+        assert_equal(types.empty_variants(plain), [true, false])
+        assert_equal(types.empty_variants(hooked), [])
+        assert_equal(types.parts(plain, .Some(1), drop=false), .Some([u32(STRING), i]))
+        assert_equal(types.parts(hooked, .Some(1), drop=false), .None)
+        assert_equal(types.parts(hooked, .Some(1), drop=true), .Some([i]))
+        list := at(&p, LIST, [i])
+        assert_equal((types.field_max(list, 1), types.field_max(list, 0)), (.Some(1000), .None))
+
+    it("each use of a type reads what decided its projections"):
+        let mut p = few()
+        let mut pool = p.pool
+        hole := pool.generic_param(1, 0, false)
+        p.fields[1] = [pool.intern_ty(&.Assoc(8, 9, hole, EMPTY_LIST))]
+        p.fields[2] = [at(&p, 1, [u32(STRING)])]
+        let mut types = over(&p)
+        let mut reads = p.reads
+        outer := at(&p, 2, [])
+        for _ in 0..2:
+            assert(!types.counted(outer))
+            assert_equal(reads.take(), [7])
+            assert(types.mode(outer) == .Uncounted)
+            assert_equal(reads.take(), [7])
+        assert(!types.tracked(u32(I32)))
+        assert_equal(reads.take(), [])
+
+    it("a chain of types costs its length"):
+        work := fn(n: u32) -> usize:
+            let mut p = few()
+            for k in 1u32..n:
+                next := at(&p, 100 + k, [])
+                p.fields[99 + k] = [next, next]
+            p.fields[99 + n] = [u32(STRING)]
+            let mut types = over(&p)
+            for k in 0u32..n:
+                t := at(&p, 100 + k, [])
+                assert(types.counted(t) && types.copies(t) == .Yes)
+                assert(!types.holds_ref(t) && types.mode(t) == .Owned)
+            types.work
+        assert_equal(work(4000) - work(3000), work(3000) - work(2000))
+
+    it("a type of 2^28 values costs its 28 types"):
+        let mut p = few()
+        p.fields[100] = [u32(I32), u32(I32)]
+        for k in 1u32..28:
+            half := at(&p, 99 + k, [])
+            p.fields[100 + k] = [half, half]
+        let mut types = over(&p)
+        t := at(&p, 127, [])
+        assert(!types.single_counted_address(t) && !types.thin_counted_reference(t))
+        assert(!types.holds_drop(t) && !types.counted(t) && types.copies(t) == .Yes)
+        assert(!types.holds_ref(t) && !types.cold_moves(t))
+        assert_equal((types.ownership(t), types.lanes(t).is_none()), (.None, true))
+        assert(types.mode(t) == .Uncounted && types.input_mode(t) == .Uncounted)
+        assert(types.by_address(t) == .Yes && types.size(t)._0.in_memory)
+        assert_equal(types.field_max(at(&p, LIST, [t]), 1), .Some(0))
+        assert(types.work < 100)

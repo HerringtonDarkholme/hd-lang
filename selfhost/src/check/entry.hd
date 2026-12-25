@@ -1,0 +1,145 @@
+## The rules of a program's entry point (`module.entry.*`), a port of
+## `entry_point` in `crates/hd_check/src/header.rs`: a public top-level `main`
+## or `main!` of an entry module takes nothing, asks of its row only what the
+## runtime profile's host gives, and has a result that says how the process
+## exits.
+##
+## The driver's job says which modules are entry modules and what the
+## profile's traits are ([`entries_of`]).
+##
+## Cost: one goal an entry point, and one lookup a key of its row.
+use std.collections.Set
+use pkg.check.boundary.{Hosts, hosts_of}
+use pkg.check.header.Heads
+use pkg.check.written.fails
+use pkg.resolve.item.{Item, ItemData}
+use pkg.resolve.names.Names
+use pkg.resolve.src.{Span, Src, is_type}
+use pkg.resolve.world.UnitIn
+use pkg.syntax.kind.REQUIREMENT_ROW
+use pkg.types.pool.POISON
+
+## What makes a `main` an entry point: the paths of the entry modules
+## (`module.entry.definition`), and the host capability traits of the selected
+## runtime profile (`module.profile.definition`).
+pub struct Entries:
+    pub modules: Set[string] = Set::new()
+    pub host: Set[u32] = Set::new()
+    ## The traits that a host binds (`module.boundary.*`).
+    pub hosts: *Hosts = box(Hosts {})
+
+## The entries of `unit`.
+pub fn entries_of(names: *mut Names, unit: &UnitIn) -> *Entries:
+    let mut out = Entries {}
+    for m in &unit.mods:
+        if m.entry:
+            _ := out.modules.insert(m.path)
+    for (module, name) in &unit.host:
+        _ := out.host.insert(names.item(module, name))
+    out.hosts = box(hosts_of(names, unit))
+    box(out)
+
+## Checks the entry point `it`, declared at `node`.
+pub fn entry_point(h: &mut Heads, src: &Src, node: usize, it: &Item, host: &Set[u32]) -> void:
+    let .Fn(sig, _) = &it.data else:
+        return
+    whole := src.span(node)
+    at := src.name(node).map(fn(t): src.token_span(t)).unwrap_or(whole)
+    name := if sig.suspends: "main!" else: "main"
+    # `module.entry.parameters`: one error, and its result and row wait.
+    if !sig.params.is_empty() || !sig.generics.is_empty():
+        why := "the entry point `$name` takes no parameters and no generic parameters"
+        h.report_at(at, "entry-point-parameters", why)
+        return
+    # `module.entry.row.host`
+    for key in h.names.pool.row_data(sig.row).keys:
+        # A key whose name the resolver reported.
+        if key == POISON:
+            continue
+        def := h.names.pool.trait_value(key).map(fn(v): v._0)
+        if def.is_some_and(fn(d): host.contains(&d)):
+            continue
+        why := "`${h.show(key)}` is not a host capability trait of the runtime profile, so the entry point `$name` cannot require it"
+        let to = at
+        for d in def:
+            to = key_span(src, node, h.names.display_name(d)).unwrap_or(at)
+        h.report_at(to, "nonhost-entry-requirement", why)
+    if h.names.pool.has_poison(sig.ret):
+        return
+    # `module.entry.result-termination`
+    termination := h.names.pool.bare_trait(h.names.item("std.process", "Termination"))
+    if fails(h, sig.ret, termination, 1):
+        why := "${h.show(sig.ret)} does not implement `Termination`, so the entry point `$name` cannot return it"
+        to := src.type_child(node).map(fn(t): src.span(t)).unwrap_or(at)
+        h.report_at(to, "unsatisfied-trait-bound", why)
+
+# The key of the row of `node` that names the trait `name`; none when it is
+# written under another name.
+fn key_span(src: &Src, node: usize, name: string) -> Span?:
+    row := src.child(node, REQUIREMENT_ROW)?
+    for k in src.children(row):
+        if !is_type(src.kind(k)):
+            continue
+        let last: string? = .None
+        for t in src.tokens(k):
+            if src.is_ident(t):
+                last = .Some(src.text(t))
+        if last == .Some(name):
+            return .Some(src.span(k))
+    .None
+
+tests:
+    use pkg.check.alone.judge_entry as judge
+
+    it("an entry point takes no parameter (module.entry.parameters)"):
+        why := fn(name: string) -> string:
+            "entry-point-parameters 1 the entry point `$name` takes no parameters and no generic parameters"
+        judge(
+            [
+                ("pub fn main() -> void: pass\n", []),
+                ("pub fn main(n: i32) -> void: pass\n", [why("main")]),
+                ("pub fn main[T]() -> void: pass\n", [why("main")]),
+                ("pub fn main!(n: i32) -> void: pass\n", [why("main!")]),
+                # Its result and row are not checked.
+                ("pub fn main(n: i32) -> string: \"\"\n", [why("main")]),
+                # `module.entry.private-main`
+                ("fn main(n: i32) -> void: pass\n", []),
+                ("pub fn run(n: i32) -> void: pass\n", []),
+            ],
+        )
+
+    it("each key of its row is one of the host's (module.entry.row.host)"):
+        head := "use std.process.Host\n\npub trait Db\n\npub trait Of[T]\n\n"
+        why := fn(key: string, name: string) -> string:
+            "nonhost-entry-requirement 7 `$key` is not a host capability trait of the runtime profile, so the entry point `$name` cannot require it"
+        judge(
+            [
+                ("${head}pub fn main() -> void \$ Host: pass\n", []),
+                ("${head}pub fn main() -> void \$ Db: pass\n", [why("Db", "main")]),
+                (
+                    "${head}pub fn main!() -> void \$ Of[i32] + Host + Db: pass\n",
+                    [why("Of[i32]", "main!"), why("Db", "main!")],
+                ),
+            ],
+        )
+
+    it("its result implements Termination (module.entry.result-termination)"):
+        head := "use std.process.ExitCode\nuse std.error.Error\n\npub struct Mine: pass\n\n"
+        why := fn(t: string) -> string:
+            "unsatisfied-trait-bound 6 $t does not implement `Termination`, so the entry point `main` cannot return it"
+        judge(
+            [
+                ("${head}pub fn main() -> ExitCode: ExitCode(0)\n", []),
+                ("${head}pub fn main() -> i32: 0\n", [why("i32")]),
+                ("${head}pub fn main() -> Mine: Mine {}\n", [why("Mine")]),
+                ("${head}pub fn main() -> Result[void, *dyn Error]: .Ok(())\n", []),
+                (
+                    "${head}pub fn main() -> Result[i32, *dyn Error]: .Ok(0)\n",
+                    [why("Result[i32, *dyn Error]")],
+                ),
+                (
+                    "${head}pub fn main() -> Result[void, string]: .Ok(())\n",
+                    [why("Result[(), string]")],
+                ),
+            ],
+        )

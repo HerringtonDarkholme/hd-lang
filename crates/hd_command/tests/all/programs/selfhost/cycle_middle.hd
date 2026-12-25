@@ -1,0 +1,3 @@
+use pkg.right.some
+
+pub fn count(n: i32) -> i32: some("many")

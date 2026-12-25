@@ -23,7 +23,7 @@
 ##   as `pkg.tir.finish` runs them again.
 use pkg.hash.xxh3.xxh3_128
 use pkg.tir.finish
-use pkg.tir.view as tir_view
+use pkg.tir.view.read as read_tir
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.replay
 use pkg.types.solve_replay
@@ -84,7 +84,7 @@ pub fn solve(bundle: List[u8]) -> string:
 
 ## The `tir-read` view of a bundle: each body's TIR.
 pub fn tir_read(bundle: List[u8]) -> string:
-    bodies(bundle, fn(r: Recorded) -> (usize, string?): (r.tir.len(), .Some(tir_view.read(r.tir))))
+    bodies(bundle, fn(r: Recorded) -> (usize, string?): (r.tir.len(), .Some(read_tir(r.tir))))
 
 ## The `tir-finish` view of a bundle: each body's last steps.
 pub fn tir_finish(bundle: List[u8]) -> string:

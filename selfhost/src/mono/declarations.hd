@@ -27,7 +27,7 @@ pub trait Declarations:
     fn newtype_base(&self, def: u32) -> u32?
     ## What a closure's own type is at run time: its code's slot and its
     ## captures as a tuple; `.None` keeps its signature's function value.
-    fn closure_repr(&self, pool: &mut Pool, t: u32) -> u32?
+    fn closure_repr(&self, pool: *mut Pool, t: u32) -> u32?
 
     ## Generics.
     ## The item whose parameters `def` uses.
@@ -43,4 +43,4 @@ pub trait Declarations:
     ## Projections.
     ## A concrete type with its opaque results opened and its projections
     ## normalized; `POISON` when one cannot be.
-    fn close(&self, pool: &mut Pool, t: u32) -> u32
+    fn close(&self, pool: *mut Pool, t: u32) -> u32

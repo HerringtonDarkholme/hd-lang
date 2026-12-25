@@ -95,7 +95,7 @@ pub fn header_parts(pool: &Pool, it: &Item, defs: &mut List[u32], tys: &mut List
 
 ## The items the type `t` names itself, onto `defs`, and the types it is
 ## made of, onto `tys` (`ty_parts`).
-fn ty_parts(pool: &Pool, t: u32, defs: &mut List[u32], tys: &mut List[u32]) -> void:
+pub fn ty_parts(pool: &Pool, t: u32, defs: &mut List[u32], tys: &mut List[u32]) -> void:
     match pool.get(t):
         .Adt(_, _) =>
             match pool.adt(t):
@@ -104,7 +104,7 @@ fn ty_parts(pool: &Pool, t: u32, defs: &mut List[u32], tys: &mut List[u32]) -> v
         .TraitValue(def, _, _) => defs.push(def)
         # The closure's item is its owner's, which names it.
         .Closure(item, _, _, _, _, _) => defs.push(item)
-        .Assoc(trait_def, _, _, _) => defs.push(trait_def)
+        .Assoc(_, trait_def, _, _) => defs.push(trait_def)
         _ => pass
     pool.children(t, tys)
 
@@ -403,13 +403,13 @@ pub fn write_iface(
         hidden = private_impl_items(&names.pool, &items)
         items = interface_items(&names.pool, &items)
     exports := &built.names.exports
-    blob := encode_items(names, &items, exports, &built.module_marks)
+    blob := encode_items(names, &items, exports, &built.unit.module_marks)
     api_items := [for it in &items if !hidden.contains_key(&it.def) => *it]
     let heads = xxh3_128(&blob)
     let api = heads
     let mut hidden_hash = writer()
     if !hidden.is_empty():
-        api = xxh3_128(&encode_items(names, &api_items, exports, &built.module_marks))
+        api = xxh3_128(&encode_items(names, &api_items, exports, &built.unit.module_marks))
         hidden_hash.hash(api)
     module_uses := encode_module_uses(&built.names.module_uses)
     if !built.names.module_uses.is_empty():
@@ -488,6 +488,7 @@ pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &IfaceOut) -> Iface:
     let mut i = built.names.iface()
     i.modules = [for m in &unit.mods => m.path]
     i.module_uses = built.names.module_uses.clone()
+    i.module_marks = built.unit.module_marks.clone()
     i.deep = out.deep
     for it in out.items.clone():
         if i.items.contains_key(&it.def):
@@ -497,6 +498,8 @@ pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &IfaceOut) -> Iface:
             i.of_traits.push(it.def)
         else if it.trait_less():
             i.without_trait.push(it.def)
+        else if it.is_template():
+            i.templates.push(it.def)
     i
 
 tests:

@@ -5,75 +5,123 @@
 ## Cost: for each reference level, one goal for each trait in scope that
 ## declares a method of the name.
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
-use pkg.check.goals.judge
+use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, CHOICE_TRAIT_VALUE}
+use pkg.check.goals.{PENDING, choose, fitting, judge, trait_vars}
+use pkg.check.methods.ambiguous
 use pkg.types.canon.TraitRef
-use pkg.types.unify.GENERAL
+use pkg.types.intern.NONE
 
-# The method `name` that a trait in scope gives the reference type `t`
-# itself, as an `impl Tr for &T` does; with `by_value`, only one that takes
-# the reference by value.
-fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Member?, Declined]:
+## The method `name` that a trait in scope gives the reference type `t`
+## itself, as an `impl Tr for &T` does; with `by_value`, only one that takes
+## the reference by value.
+pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Member?, Declined]:
     if !ck.m.knows_traits:
         return .Err("trait in scope that cannot be read")
     let mut found: Member? = .None
-    let .Some(declared) = (
-        ck.m.by_method.get(&name)
-            .map(fn(l: &List[(u32, u32)]) -> List[(u32, u32)]: l.clone())
-    ) else:
-        return .Ok(.None)
-    for (trait_, def) in declared:
+    for (trait_, def) in ck.traits_with(name):
         if by_value && ck.receiver_kind(def).is_err():
             # An associated function is no method.
             continue
         if by_value && ck.receiver_kind(def)?.is_some():
             continue
-        arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
-        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        let .Some(vars) = trait_vars(ck, trait_) else:
+            return .Err("trait in scope that cannot be read")
+        let written: u32? = .None
         match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
-            .Fails => continue
+            .Fails(_, _) => continue
+            .Proves(p) if p.choice._0 == CHOICE_TRAIT_VALUE =>
+                # The trait value that the reference refers to has the method,
+                # and the reference one of its own only by an `impl` for it.
+                match applying(ck, trait_, t)?:
+                    .Some(all) if all.is_empty() => continue
+                    .Some(all) if all.len() == 1 => written = .Some(all[0])
+                    _ =>
+                        return .Err(
+                            "method of a reference to a trait value with several implementations",
+                        )
             .Proves(_) => pass
-            _ => return .Err("method of a reference no one proof gives")
-        if arity != 0:
-            return .Err("method of a generic trait")
-        if found.is_some():
-            return .Err("method several traits declare")
-        let .Some((choice, value)) = ck.chosen_for(t, trait_) else:
-            return .Err("method of an unproved trait")
+            _ if applying(ck, trait_, t)?.is_some_and(fn(all): all.is_empty()) => continue
+            # What is open of the type decides about a bound of it later.
+            .Waits(_) => pass
+            # Several implementations fit: the call's types choose one.
+            _ => written = .Some(NONE)
+        match &found:
+            .Some(first) => return .Err(ambiguous(ck, t, &[first.owner, trait_], name, ck.at)?)
+            .None => pass
+        let (choice, value) = match written:
+            .Some(def) if def == NONE => (CHOICE_BUILTIN, PENDING)
+            .Some(def) => (CHOICE_IMPL, def)
+            .None if !vars.is_empty() || ck.names.pool.has_infer(t) =>
+                # The one implementation that fits fixes the trait's arguments
+                # and what is open of the type.
+                choose(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?
+            .None => ck.chosen_for(t, trait_).ok_or("method of an unproved trait")?
         found = .Some(
-            Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) },
+            Member {
+                def,
+                owner: trait_,
+                owner_args: [for v in vars => ck.infer.resolve(&mut ck.names.pool, v)],
+                through: .Some(Through { self_ty: t, choice, value }),
+            },
         )
     .Ok(found)
 
+# Each implementation of `trait_` that may be the one of the reference type
+# `t`, as [`fitting`] finds them.
+fn applying(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32]?, Declined]:
+    let .Some(open) = trait_vars(ck, trait_) else:
+        return .Ok(.None)
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&open) }
+    match fitting(ck, goal):
+        .Some(heads) => .Ok(.Some([for h in &heads => h.def]))
+        .None => .Ok(.None)
+
+## The receiver of a method call, read through its references.
+pub struct Reached:
+    ## The value, when one was read.
+    pub value: Value?
+    pub ty: u32
+    ## The method that `ty`, or what it refers to when `behind`, has itself as
+    ## a reference type.
+    pub own: Member? = .None
+    pub behind: bool = false
+
 ## Reads `op`, the receiver `base` of type `t0`, through its outer reference
-## levels down to the last reference (`ref.read.auto.levels`), and gives the
-## value, when one was read, and its type.
+## levels down to the last reference (`ref.read.auto.levels`), or to a level
+## whose type or referent is a reference with the method `name` itself.
 pub fn last_reference(
     ck: &mut Ck,
     base: usize,
     name: u32,
     op: Value?,
     t0: u32,
-) -> Result[(Value?, u32), Declined]:
+) -> Result[Reached, Declined]:
     let at = op
     let t = t0
     while true:
         let .Some(inner) = ck.ref_inner(t) else:
             break
-        match ck.names.pool.get(inner):
-            .Ref(_, writable, counted) =>
-                # A call stops at a level whose referent has the method
-                # itself (`ref.read.auto.method-level`).
-                if own_method(ck, inner, name, false)?.is_some():
-                    return .Err("method of a reference behind a reference")
-                if writable && !counted:
-                    return .Err("receiver behind a reference to a `&mut`")
-            _ => break
+        if ck.ref_inner(inner).is_none():
+            break
+        # The referent's method comes first where it takes `t` exactly
+        # (`ref.read.auto.by-value`).
+        behind := own_method(ck, inner, name, false)?
+        takes := match &behind:
+            .Some(m) => ck.receiver_kind(m.def)?
+            .None => .None
+        own := by_value(ck, t, name, takes)?
+        if own.is_some():
+            return .Ok(Reached { value: at, ty: t, own })
+        # A call stops at a level whose referent has the method
+        # (`ref.read.auto.method-level`).
+        if behind.is_some():
+            return .Ok(Reached { value: at, ty: t, own: behind, behind: true })
         let (v, of) = match at:
             .Some(v) => v
             .None => ck.expr(base, .None)?
         at = .Some(ck.deref(v, of, ck.syn(base)))
         t = inner
-    .Ok((at, t))
+    .Ok(Reached { value: at, ty: t })
 
 ## The method `name` that the reference type `t` has itself and that takes it
 ## by value: it comes before those of what `t` refers to
@@ -86,7 +134,7 @@ pub fn by_value(ck: &mut Ck, t: u32, name: u32, takes: (bool, bool)?) -> Result[
         _ => .Ok(.None)
 
 tests:
-    use pkg.check.alone.verdict
+    use pkg.check.alone.{told, verdict}
 
     it("reads a receiver taken by value through a reference"):
         head := """struct Tag:
@@ -115,7 +163,7 @@ fn f[T](b: &Bag[T]) -> T:
     b.into()
 """,
             ),
-            "move-out-of-place: move out of a place",
+            "move-out-of-place",
         )
 
     it("takes a reference's own method by value first"):
@@ -139,5 +187,137 @@ fn f(t: &Tag) -> i64:
     t.tell()
 """,
             ),
-            "reference's own method beside its referent's",
+            "taken",
         )
+
+    it("finds the methods that a reference type has itself"):
+        head := """struct Low:
+    n: i64
+
+trait Eat:
+    fn eat(self) -> i64
+
+impl Eat for &Low:
+    fn eat(self) -> i64: 1
+
+impl Eat for *Low:
+    fn eat(self) -> i64: 2
+
+trait Look:
+    fn look(&self) -> i64
+    fn grow(&mut self) -> void
+
+impl Look for *Low:
+    fn look(&self) -> i64: 3
+    fn grow(&mut self) -> void: pass
+
+trait Shown:
+    fn show(&self) -> i64
+
+impl Shown for *dyn Look:
+    fn show(&self) -> i64: 4
+
+fn made() -> *Low: box(Low { n: 1 })
+
+"""
+        for (body, says) in [
+            # ref.read.auto.by-value
+            ("fn f(t: &Low) -> i64: t.eat()", "taken"),
+            ("fn f(t: *Low) -> i64: t.eat()", "taken"),
+            ("fn f(t: &*Low) -> i64: t.eat()", "taken"),
+            ("fn f() -> i64: made().eat()", "taken"),
+            # A method that takes the reference by reference is none of these.
+            ("fn f(t: &Low) -> i64: t.look()", "unknown-method"),
+            ("fn f(t: *Low) -> i64: t.look()", "unknown-method"),
+            # ref.read.auto.method-level
+            ("fn f(t: &*Low) -> i64: t.look()", "taken"),
+            ("fn f(t: &mut *Low) -> void: t.grow()", "taken"),
+            ("fn f(t: &*Low) -> void: t.grow()", "not-writable"),
+            ("fn f(t: &*dyn Look) -> i64: t.look()", "taken"),
+            ("fn f(t: &*dyn Look) -> i64: t.show()", "taken"),
+            ("fn f(t: *dyn Look) -> i64: t.show()", "unknown-method"),
+        ]:
+            assert_equal(verdict("$head$body\n"), says, reason=body)
+
+    it("leaves out an implementation for a reference whose bounds fail"):
+        for (small, says) in [
+            ("i64", "taken"),
+            # Either of the two may hold the method, which the result tells.
+            ("Bag", "taken"),
+        ]:
+            source := """trait Small:
+    fn small(&self) -> i64
+
+struct Bag:
+    n: i64
+
+impl Bag:
+    fn tell(self, k: i64) -> i64:
+        k
+
+trait Tell[K]:
+    fn tell(self, k: K) -> K
+
+impl[T < Small] Tell[i64] for &T:
+    fn tell(self, k: i64) -> i64:
+        k
+
+impl[T < Small] Tell[bool] for &T:
+    fn tell(self, k: bool) -> bool:
+        k
+
+impl Small for $small:
+    fn small(&self) -> i64:
+        0
+
+fn f(b: &Bag) -> i64:
+    b.tell(1)
+"""
+            assert_equal(verdict(source), says, reason=small)
+
+    it("takes the place that a binding expression names"):
+        for (body, says) in [
+            # expr.bind.one-name
+            ("_ := (b := make()).see()\n    b.n", ""),
+            ("n := (b := make()).n\n    b.n + n", ""),
+            ("x := &(b := make())\n    x.n + b.n", ""),
+            ("(b := make()).eat()", ""),
+            ("(b := make()).change()\n    b.n", "12 not-writable"),
+            ("(b := make()).n = 3\n    b.n", "12 non-reassignable-binding"),
+        ]:
+            source := """struct Big:
+    n: i32
+
+impl Big:
+    fn see(&self) -> i32: self.n
+    fn change(&mut self) -> void: pass
+    fn eat(self) -> i32: 1
+
+fn make() -> Big: Big { n: 1 }
+
+fn f() -> i32:
+    $body
+"""
+            assert_equal(told([], source), says, reason=body)
+
+    it("takes the method of a reference to a trait value by value first"):
+        head := """trait Look:
+    fn look(&self) -> i64
+    fn eat(self) -> Self: self
+    fn twice(self) -> i64: 2
+    fn keep(&self) -> i64: 1
+
+impl[T < Look] Look for *mut T:
+    fn look(&self) -> i64: 7
+
+"""
+        for (body, says) in [
+            # ref.read.auto.by-value
+            ("fn f(e: *mut dyn Look) -> i64: e.eat().look()", ""),
+            ("fn f(e: *mut dyn Look) -> i64: e.twice()", ""),
+            ("fn f(e: *mut dyn Look) -> i64: e.keep()", ""),
+            # trait.dyn.ref.by-value-self
+            ("fn f(e: *dyn Look) -> i64: e.twice()", "10 move-out-of-place"),
+            ("fn f(e: &dyn Look) -> i64: e.eat().look()", "10 dyn-member-unavailable"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)

@@ -1,0 +1,162 @@
+## A method that implements a remote trait's (`module.remote.r2`): it is written
+## `-> Result[V, E]`, and its callers see `Result[V, E | CrossError]`, as the
+## trait declares it, since the call itself may fail. A port of
+## `crates/hd_check/src/remote.rs`.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.check.report.{report, shown}
+use pkg.resolve.item.Item
+use pkg.resolve.state.Unit
+use pkg.tir.body.READ_USE
+use pkg.tir.tag.{NEW_VARIANT, SWITCH_TAG}
+use pkg.types.canon.TraitRef
+use pkg.types.impls.head_key
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+use pkg.types.unify.GENERAL
+
+## Whether a trait above `trait_def` is `Remote` (`is_remote_trait`).
+## `.None` when a trait cannot be read.
+pub fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
+    remote := u.names.known.remote
+    let mut stack = [trait_def]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(def) = stack.pop() else:
+            break
+        if !seen.insert(def):
+            continue
+        let .Trait(data) = &u.item(def)?.data else:
+            return .None
+        for s in &data.supers:
+            match u.names.pool.get(*s):
+                .TraitValue(above, _, _) if above == remote => return .Some(true)
+                .TraitValue(above, _, _) => stack.push(above)
+                # One with an error, which the trait's header has.
+                _ => pass
+    .Some(false)
+
+## `module.remote.handle-call.root`: the root type `s` of a `handle_call!` call
+## at `n` implements a remote trait. A root that is a parameter is not asked:
+## its generated body serves what its instance implements. Cost: a goal for each
+## remote trait with an implementation for `s`'s head, and where the units read
+## have none, a pass over the closure's.
+pub fn served_root(ck: &mut Ck, s: u32, n: usize) -> Result[void, Declined]:
+    root := ck.infer.resolve(&mut ck.names.pool, s)
+    match head_key(&ck.names.pool, root):
+        .Param => return .Ok(())
+        .Any => return .Ok(())
+        _ => pass
+    for all in [false, true]:
+        for trait_ in ck.m.bounds.traits_of(root, all):
+            match is_remote(ck.m.u, trait_):
+                .Some(true) => pass
+                .Some(false) => continue
+                .None => return .Err("supertrait that cannot be read")
+            arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
+            args := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+            list := ck.names.pool.list(&args)
+            goal := TraitRef { trait_, self_ty: root, args: list }
+            match ck.m.bounds.judge(goal):
+                .Fails(_, _) => pass
+                _ => return .Ok(())
+    who := shown(ck, root)
+    says := "`handle_call!` serves a root that implements a remote trait, and `$who` implements none"
+    report(ck, "unsatisfied-trait-bound", n, says)
+    .Ok(())
+
+## `V` and `E` of a remote method's result `Result[V, E | CrossError]`
+## (`raw_result`).
+pub fn remote_result(u: &mut Unit, ret: u32) -> (u32, u32)?:
+    cross := u.names.item("std.remote", "CrossError")
+    pool := &u.names.pool
+    let (def, args) = pool.adt(ret)?
+    if def != u.names.known.result || pool.list_len(args) != 2:
+        return .None
+    let .Adt(.Sum, members) = pool.get(pool.list_at(args, 1)) else:
+        return .None
+    if pool.list_len(members) != 2:
+        return .None
+    let (last, _) = pool.adt(pool.list_at(members, 1))?
+    if last != cross:
+        return .None
+    .Some((pool.list_at(args, 0), pool.list_at(members, 0)))
+
+## What the callers of a method of the implementation `block` see of its written
+## result `raw`; `.None` when that is `raw` itself. Cost: the trait's
+## supertraits once.
+pub fn public_result(u: *mut Unit, block: *Item, raw: u32) -> u32?:
+    let .Impl(data) = &block.data else:
+        return .None
+    let (def, args) = u.names.pool.adt(raw)?
+    if data.trait_def == NONE || def != u.names.known.result:
+        return .None
+    if remote_result(u, raw).is_some() || is_remote(u, data.trait_def) != .Some(true):
+        return .None
+    cross := u.names.item("std.remote", "CrossError")
+    pool := &mut u.names.pool
+    let (value, error) = (pool.list_at(args, 0), pool.list_at(args, 1))
+    failure := pool.intern_ty(&.Adt(.Declared(cross), pool.list(&[])))
+    either := pool.intern_ty(&.Adt(.Sum, pool.list(&[error, failure])))
+    .Some(pool.intern_ty(&.Adt(.Declared(def), pool.list(&[value, either]))))
+
+## The value `r` that the function returns at `syn` as its written result
+## `target`, as its callers see it (`module.remote.r2.wrap`): `.Ok(v)` is made
+## again and `.Err(e)` is `.Err(._0(e))`. A closure's is `r`. Cost: one
+## `SwitchTag` for each exit.
+pub fn public_exit(ck: &mut Ck, r: u32, target: u32, syn: u32) -> u32:
+    let .Some((written, public)) = ck.public_ret else:
+        return r
+    if ck.suspends.len() != 1 || target != written:
+        return r
+    pool := &ck.names.pool
+    let .Some((_, raw)) = pool.adt(target) else:
+        return r
+    let .Some((_, wide)) = pool.adt(public) else:
+        return r
+    let (value, error) = (pool.list_at(raw, 0), pool.list_at(raw, 1))
+    either := pool.list_at(wide, 1)
+    first := ck.b.open_block()
+    kept := ck.b.payload(r, 0, 0, READ_USE, value, syn)
+    whole := ck.b.record(&[kept])
+    made := ck.b.emit(NEW_VARIANT, 0, whole, public, syn)
+    ok := ck.b.close_block(first, made, public, syn)
+    second := ck.b.open_block()
+    failed := ck.b.payload(r, 1, 0, READ_USE, error, syn)
+    own := ck.b.record(&[failed])
+    member := ck.b.emit(NEW_VARIANT, 0, own, either, syn)
+    held := ck.b.record(&[member])
+    lost := ck.b.emit(NEW_VARIANT, 1, held, public, syn)
+    err := ck.b.close_block(second, lost, public, syn)
+    sides := ck.b.record(&[0, ok, err])
+    ck.b.emit(SWITCH_TAG, r, sides, public, syn)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.told
+
+    it("serves only a root that implements a remote trait"):
+        # `module.remote.handle-call.root`
+        remote := "pub trait Remote:\n    pass\n\npub fn handle_call[S](root: &mut S) -> void:\n    pass\n"
+        head := "use std.remote.{Remote, handle_call}\n\ntrait Plain:\n    pass\n\ntrait Orders < Remote:\n    pass\n\ntrait Keyed[K] < Orders:\n    pass\n\nstruct Desk: pass\nstruct Shop: pass\nstruct Bare: pass\n\nimpl Orders for Desk:\n    pass\n\nimpl Orders for Shop:\n    pass\n\nimpl Keyed[i32] for Shop:\n    pass\n\nimpl Plain for Bare:\n    pass\n\n"
+        for (body, says) in [
+            ("let mut r = Desk {}\n    handle_call(&mut r)", ""),
+            ("let mut r = Shop {}\n    handle_call(&mut r)", ""),
+            ("let mut r = Bare {}\n    handle_call(&mut r)", "30 unsatisfied-trait-bound"),
+            ("let mut r = \"a\"\n    handle_call(&mut r)", "30 unsatisfied-trait-bound"),
+        ]:
+            found := told([("std.remote", remote)], "${head}fn f() -> void:\n    $body\n")
+            assert_equal(found, says, reason=body)
+        generic := "${head}fn f[S](r: &mut S) -> void:\n    handle_call(r)\n"
+        assert_equal(told([("std.remote", remote)], generic), "")
+
+    it("takes a trait that extends Remote as the argument of `remote`"):
+        # `module.remote.builtin.remote.trait`
+        remote := "pub trait Remote:\n    pass\n\npub fn remote[T < Remote](at: i32) -> *mut T:\n    panic(\"\")\n"
+        head := "use std.remote.{Remote, remote}\n\ntrait Plain:\n    pass\n\ntrait Orders < Remote:\n    pass\n\n"
+        for (name, says) in [("Orders", ""), ("Plain", "10 unsatisfied-trait-bound")]:
+            found := told(
+                [("std.remote", remote)],
+                "${head}fn f() -> void:\n    _ := remote::[$name](1)\n",
+            )
+            assert_equal(found, says, reason=name)

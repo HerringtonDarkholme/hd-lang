@@ -1,0 +1,71 @@
+## Whether two requirement keys can become one key for some type arguments
+## (`req.with.collision`), which may not be visible together: a port of
+## `crates/hd_check/src/collide.rs`.
+##
+## Cost: one step for each part of the two types, and one walk of what a
+## parameter is bound to, whose depth the pool's types limit.
+use pkg.types.pool.Pool
+
+# The type that `t` stands for once the parameters in `bound` have theirs.
+fn stands_for(pool: &Pool, bound: &Map[u32, u32], t: u32) -> u32:
+    let at = t
+    while true:
+        let .Param(_, _) = pool.get(at) else:
+            break
+        let .Some(to) = bound.get(&at).copied() else:
+            break
+        at = to
+    at
+
+# Whether the parameter `p` is a part of `t`: no type holds itself.
+fn mentions(pool: &Pool, bound: &Map[u32, u32], t: u32, p: u32) -> bool:
+    let mut work = [t]
+    while true:
+        let .Some(next) = work.pop() else:
+            break
+        if !pool.has_param(next):
+            continue
+        at := stands_for(pool, bound, next)
+        if at == p:
+            return true
+        match pool.get(at):
+            .Adt(_, args) => work.extend(pool.list_items(args))
+            .TraitValue(_, args, _) => work.extend(pool.list_items(args))
+            .Ref(inner, _, _) => work.push(inner)
+            _ => pass
+    false
+
+## Whether some types for the type parameters of `a` and `b`, one for each,
+## make the two one type.
+pub fn can_coincide(pool: &Pool, a: u32, b: u32) -> bool:
+    let mut bound: Map[u32, u32] = {}
+    let mut work = [(a, b)]
+    while true:
+        let .Some((left, right)) = work.pop() else:
+            break
+        x := stands_for(pool, &bound, left)
+        y := stands_for(pool, &bound, right)
+        if x == y:
+            continue
+        let (args, others) = match (pool.get(x), pool.get(y)):
+            (.Param(_, _), _) if !mentions(pool, &bound, y, x) =>
+                bound[x] = y
+                continue
+            (_, .Param(_, _)) if !mentions(pool, &bound, x, y) =>
+                bound[y] = x
+                continue
+            (.Adt(d, args), .Adt(e, others)) if d == e => (args, others)
+            (.TraitValue(d, args, fixed), .TraitValue(e, others, also)) if d == e =>
+                # The arguments bind the parameters first.
+                same := also.iter().map(fn(f): *f).collect::[Map[u32, u32]]()
+                for (item, t) in &fixed:
+                    match same.get(&item):
+                        .Some(other) => work.push((t, *other))
+                        .None => pass
+                (args, others)
+            _ => return false
+        if pool.list_len(args) != pool.list_len(others):
+            return false
+        for pair in pool.list_items(args).into_iter().zip(pool.list_items(others)):
+            work.push(pair)
+    true

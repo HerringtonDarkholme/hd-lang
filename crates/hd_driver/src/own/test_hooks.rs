@@ -21,7 +21,6 @@ use super::{ProgramTables, Run, lock};
 /// The checks armed on one test thread, shared with each build it starts.
 #[derive(Default)]
 pub(crate) struct Armed {
-    hide_guards: AtomicBool,
     verify_stored: AtomicBool,
     call_effects: AtomicBool,
     calls: Mutex<Vec<CallEffect>>,
@@ -118,15 +117,6 @@ pub fn nested_owning_keeps_assumptions() -> bool {
 
 pub use super::reuse::Kind as ReadKind;
 
-/// Simulate removing the guard intrinsic without editing any caller.
-pub fn hide_thread_guards(hide: bool) {
-    ARMED.with(|a| a.hide_guards.store(hide, Ordering::Relaxed));
-}
-
-pub(crate) fn hide_guards(run: &Run<'_>) -> bool {
-    run.armed.hide_guards.load(Ordering::Relaxed)
-}
-
 /// Leaves the read kinds `kinds` out of every record the next builds on
 /// this thread store: as if each read of them went
 /// unrecorded. A build that rechecks its cache hits then finds the
@@ -176,10 +166,10 @@ pub fn take_call_effects() -> Vec<CallEffect> {
     })
 }
 
-pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
+pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base::StageResult<()> {
     let armed = &env.run.armed;
     if !armed.call_effects.load(Ordering::Relaxed) {
-        return;
+        return Ok(());
     }
     let origin = env.run.names().path(body.item);
     if !origin
@@ -187,31 +177,33 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
         .next()
         .is_some_and(|s| s.starts_with("probe_"))
     {
-        return;
+        return Ok(());
     }
     // Collect outside the observation lock: effect queries can request bodies.
+    let effects = env.call_effects(body)?;
     let calls: Vec<_> = (0..body.len())
         .filter(|&i| body.tags[i] == hd_tir::ir::Tag::Call)
-        .filter_map(|i| body.callee(i).map(|callee| (i, callee)))
-        .map(|(i, callee)| {
+        .zip(effects)
+        .filter_map(|(i, does)| body.callee(i).map(|callee| (does, callee)))
+        .map(|([declared, owned, inliner, discardable], callee)| {
             let callee = env.chosen(&callee);
             let def = match callee {
                 hd_tir::ir::Callee::Item { def, .. } => def,
                 hd_tir::ir::Callee::TraitMethod { method, .. } => method,
             };
-            let effects = hd_tir::own::OwnCx::call_writes(env, &callee);
             CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
                 operation: env.builtin(def),
-                declared: env.declared_may_write(&callee),
-                owned: effects.any(),
-                inliner: super::Env::call_may_write(env, &callee),
-                discardable: env.discardable_target(&callee, body, i),
+                declared,
+                owned,
+                inliner,
+                discardable,
             }
         })
         .collect();
     lock(&armed.calls).extend(calls);
+    Ok(())
 }
 
 /// One instance's price, as hd's inliner prices the rows of a copy of it
@@ -269,10 +261,9 @@ pub(crate) fn observe_prices<'b>(
 }
 
 /// Check, for each instance body the next builds on this thread link,
-/// that pricing it and asking whether
-/// each of its values lives in memory (`Env::memory_value`) leave a
-/// link's layout cache alone: the inliner asks both on threads that also
-/// emit a link's units, whose emission would read what it left there.
+/// that pricing it leaves a link's layout cache alone: the inliner prices
+/// on threads that also emit a link's units, whose emission would read what
+/// it left there.
 pub fn arm_link_layouts() {
     ARMED.with(|a| {
         lock(&a.relaid).clear();
@@ -290,9 +281,8 @@ pub fn take_link_layouts() -> Vec<String> {
     })
 }
 
-/// Asks each of `bodies`' price and its values' memory answers inside a
-/// link's layout cache, and records each whose questions changed that
-/// cache, when [`arm_link_layouts`] armed the run.
+/// Asks each of `bodies`' price inside a link's layout cache, and records
+/// each whose questions changed that cache, when [`arm_link_layouts`] armed the run.
 pub(crate) fn observe_link_layouts<'b>(
     env: &super::Env<'_>,
     bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
@@ -306,9 +296,6 @@ pub(crate) fn observe_link_layouts<'b>(
             .filter(|(_, body)| {
                 let before = hd_layout::cached_answers();
                 let _ = price(env, body);
-                for &t in &body.ty {
-                    let _ = env.memory_value(t);
-                }
                 hd_layout::cached_answers() != before
             })
             .map(|(name, _)| name)

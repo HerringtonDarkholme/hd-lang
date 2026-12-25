@@ -1,0 +1,409 @@
+## A name that has no value: one that nothing declares (`unknown-name`,
+## `Ck::unknown_name`), with the std module to import it from or the name in
+## scope that it misspells, and one of a type or a trait
+## (`type-used-as-value`).
+##
+## The use goes on as a value of the type `POISON`, of which nothing more is
+## reported (`check.report`). A name that may be declared in a way this port
+## does not follow is declined instead.
+##
+## Cost: nothing for a name that is found. An error costs one pass over the
+## names in scope.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.caller.place
+use pkg.check.report.{error_value, meet_declared, report}
+use pkg.resolve.src.Span
+use pkg.resolve.hints.ImportHint
+use pkg.resolve.scope.{ITEM, MODULE, POISON as UNUSABLE}
+use pkg.resolve.suggest.{best_of, did_you_mean, near}
+use pkg.syntax.kind.{CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
+use pkg.syntax.token.IDENT
+use pkg.tir.tag.POISON as POISON_TAG
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, PRIM_NAMES}
+
+## What a use does with a name, which decides what the name may misspell.
+@derive(Eq)
+pub enum Role:
+    Value
+    Call
+    ## It names a binding, as an assignment does.
+    Binding
+
+# The names that register a test. One outside a `tests:` block has a message
+# of its own.
+let REGISTER: List[string] = ["it", "it_each", "it_prop"]
+
+# Why nothing certain can be said of `name` at the node `n`, which no local,
+# top-level binding or item of the scope has; `.None` when nothing declares
+# it.
+fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
+    sym := ck.names.sym(name)
+    # `Self` may build a newtype. A constant parameter is no value
+    # (`types.generic.const.no-runtime-value`).
+    if name == "Self" && ck.self_ty.is_some():
+        return .Some("unknown-name: `Self` as a value")
+    # An assignment sees bindings only.
+    if role == .Binding && !names_global(ck, name):
+        return .None
+    if ck.m.locals.at(sym, ck.src.span(n).lo).is_some():
+        return .Some("name of an item")
+    # A module is no value, and its name means nothing without a member's.
+    declared := ck.scope.lookup(name).is_some_and(fn(b): b.kind != MODULE)
+    if declared || names_builtin(ck, name):
+        return .Some("name of an item")
+    .None
+
+## Whether a `use` that failed is all that the scope has for `name`. The
+## `use` has an error of its own, for which the body is refused, and nothing
+## more is reported of the name.
+pub fn failed_use(ck: &mut Ck, name: string) -> bool:
+    failed := ck.scope.lookup(name).is_some_and(fn(b): b.kind == UNUSABLE)
+    if failed:
+        meet_declared(ck)
+    failed
+
+## Whether the scope has `name` as a top-level binding.
+pub fn names_global(ck: &mut Ck, name: string) -> bool:
+    match ck.scope.lookup(name):
+        .Some(b) if b.kind == ITEM =>
+            match ck.m.u.item(b.value):
+                .Some(item) =>
+                    match &item.data:
+                        .Binding(_) => true
+                        _ => false
+                .None => true
+        _ => false
+
+# Whether `name` is a type of the language.
+fn names_builtin(ck: &Ck, name: string) -> bool:
+    name == "never" || name == "void" || ck.primitive(name).is_some()
+
+## Reports that nothing declares `name`, which `$name` writes at `at` in the
+## string literal `n`. The literal goes on without it.
+pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Result[void, Declined]:
+    if failed_use(ck, name):
+        return .Ok(())
+    match uncertain(ck, name, n, .Value):
+        .Some(why) => return .Err(why)
+        .None => pass
+    best := misspelt(ck, name, n, .Binding)
+    report(ck, "unknown-name", n, "`$name` is not defined${did_you_mean(best)}")
+    match best:
+        .Some(b) => ck.m.reports.add_fix("write `$b`", true, at, b)
+        .None => pass
+    .Ok(())
+
+# The line at which the file's `tests:` block ended before the node `n`, which
+# registers a test by `name` and so is meant for it: that of the first token
+# after the block.
+fn tests_ended(ck: &mut Ck, name: string, n: usize) -> usize?:
+    let .Some(block) = ck.m.test_span.clone() else:
+        return .None
+    if !REGISTER.contains(&name) || ck.src.span(n).lo < block.hi:
+        return .None
+    starts := &ck.src.parse.tokens.start
+    after := starts.partition_point(fn(s): *s < block.hi)
+    let (line, _) = place(ck, starts.get(after).unwrap_or(block.hi))
+    .Some(line)
+
+## Reports that nothing declares `name`, which the node `n` uses, and gives
+## the value that stands for it.
+pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[Value, Declined]:
+    if failed_use(ck, name):
+        return .Ok(error_value(ck, n))
+    match uncertain(ck, name, n, role):
+        .Some(why) => return .Err(why)
+        .None => pass
+    first := ck.first(n)
+    for line in tests_ended(ck, name, n):
+        says := "`$name` is not defined here; this line is outside the `tests:` block, which ended at line $line"
+        report(ck, "unknown-name", n, says)
+        return .Ok(error_value(ck, n))
+    if name == "loop" && ck.src.kind(ck.at) == TRAILING_CALL_EXPR && ck.first(ck.at) == first:
+        says := "`loop` is not defined; write 'while true:' for an endless loop"
+        report(ck, "unknown-name", n, says)
+        # A name in backticks is no keyword of another language.
+        if ck.src.tkind(first) == .Some(IDENT):
+            title := "replace `loop:` with `while true:`"
+            ck.m.reports.add_fix(title, true, ck.src.token_span(first), "while true")
+        return .Ok(error_value(ck, n))
+    # Std takes no hint from itself.
+    hint := if ck.m.path == "std" || ck.m.path.starts_with("std."):
+        ImportHint {}
+    else:
+        ck.m.u.r.world.hint(name)
+    best := if hint.text.is_empty(): misspelt(ck, name, n, role) else: .None
+    report(ck, "unknown-name", n, "`$name` is not defined${hint.text}${did_you_mean(best)}")
+    hint.add_fix(ck.src, &mut *ck.m.reports)
+    match best:
+        .Some(b) if ck.src.text(first) == name =>
+            ck.m.reports.add_fix("write `$b`", true, ck.src.token_span(first), b)
+        _ => pass
+    .Ok(error_value(ck, n))
+
+## The declaration `def`, which the node `n` uses as a value
+## (`Ck::type_as_value`).
+pub fn item_as_value(ck: &mut Ck, def: u32, n: usize) -> Result[Value, Declined]:
+    let .Some(item) = ck.m.u.item(def) else:
+        return .Err("name of an item")
+    match &item.data:
+        .Trait(_) => .Ok(type_as_value(ck, n, what="a trait"))
+        .Struct(_, _) => .Ok(type_as_value(ck, n))
+        .Enum(_, _, _) => .Ok(type_as_value(ck, n))
+        .Newtype(_, _, _) => .Ok(type_as_value(ck, n))
+        .Builtin(_) => .Ok(type_as_value(ck, n))
+        .Alias(_, _, _) => .Ok(type_as_value(ck, n))
+        _ => .Err("name of an item")
+
+## The node `n` names a type, an alias or a trait where a value is needed,
+## and none has one (`names.type-as-value`).
+pub fn type_as_value(ck: &mut Ck, n: usize, what: string = "a type") -> Value:
+    name := named_by(ck, n)
+    report(ck, "type-used-as-value", n, "`$name` is $what, not a value")
+    error_value(ck, n)
+
+# The path that the node `n` begins with, a name, a call of one or either
+# with type arguments, as it is written.
+fn named_by(ck: &mut Ck, n: usize) -> string:
+    let at = n
+    while true:
+        kind := ck.src.kind(at)
+        if kind != CALL_EXPR && kind != TYPE_ARGS_EXPR && kind != PAREN_EXPR:
+            break
+        at = ck.parts(at)[0]
+    [for t in ck.src.tokens(at) => ck.src.text(t)].join("")
+
+## The value in scope at `n` that `name` most likely means for `role`: a
+## local, a top-level binding, or an item that is read as a value, or called
+## (`Ck::value_typo`).
+pub fn misspelt(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
+    call := role == .Call
+    let mut candidates: List[string] = []
+    for frame in &ck.scopes:
+        for (sym, _) in frame:
+            candidates.push(ck.names.text(*sym))
+    candidates.extend(ck.scope.name.clone())
+    for (top, _) in &ck.m.tops:
+        candidates.push(*top)
+    at := ck.src.span(n).lo
+    for l in &ck.m.locals.items:
+        if l.lo <= at && at < l.hi:
+            candidates.push(ck.names.text(l.name))
+    if call:
+        candidates.extend(PRIM_NAMES.clone())
+    ranked := near(name, &candidates)
+    let mut accepted: List[bool] = []
+    for (_, c) in &ranked:
+        accepted.push(names_value(ck, c, at, role))
+    best_of(&ranked, &accepted)
+
+# Whether `name` reads as a value at byte `at`, or is called for a call.
+fn names_value(ck: &mut Ck, name: string, at: u32, role: Role) -> bool:
+    sym := ck.names.sym(name)
+    if ck.find_local(sym).is_some() || ck.m.tops.contains_key(&name):
+        return true
+    if role == .Binding:
+        return false
+    call := role == .Call
+    let def: u32? = match ck.m.locals.at(sym, at):
+        .Some((d, _)) => .Some(d)
+        .None =>
+            match ck.scope.lookup(name):
+                .Some(b) if b.kind == ITEM => .Some(b.value)
+                _ => .None
+    item := match def:
+        .Some(d) => ck.m.u.item(d)
+        .None => .None
+    match item:
+        .Some(it) =>
+            match &it.data:
+                .Fn(_, _) => return true
+                .Struct(fields, _) => return call || fields.is_empty()
+                .Newtype(_, _, _) => return call
+                _ => pass
+        .None => pass
+    call && PRIM_NAMES.contains(&name)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.report.errors
+
+    it("reports a name that nothing declares, once for each use"):
+        assert_equal(
+            errors(
+                "fn f(n: i32) -> i32:\n    a := nowhere\n    b := elsewhere + n\n    c := a + 1\n    n\n",
+            ),
+            """2 unknown-name: `nowhere` is not defined
+3 unknown-name: `elsewhere` is not defined""",
+        )
+
+    it("names the value that a use misspells, by what the use does with it"):
+        assert_equal(
+            errors(
+                "fn total(n: i32) -> i32: n\n\nfn f(count: i32) -> i32:\n    let sum = cuont\n    summ = 1\n    totl(sum)\n",
+            ),
+            """4 unknown-name: `cuont` is not defined; did you mean `count`?
+  fix: let sum = count
+5 unknown-name: `summ` is not defined; did you mean `sum`?
+  fix: sum = 1
+6 unknown-name: `totl` is not defined; did you mean `total`?
+  fix: total(sum)""",
+        )
+
+    it("reports the name of a call, a base and a method's receiver, and nothing after it"):
+        assert_equal(
+            errors(
+                "fn f(n: i32) -> i32:\n    a := nowhere(n, missing)\n    b := lost.field\n    c := gone.method(n)\n    n\n",
+            ),
+            """2 unknown-name: `nowhere` is not defined
+3 unknown-name: `lost` is not defined
+4 unknown-name: `gone` is not defined""",
+        )
+
+    it("reports a name in a string literal, with the fix after its `$`"):
+        got := errors(
+            "fn f(count: i32) -> string:\n    let a = \"é \$cuont and \$zzz\"\n    \"\${missing} \$count\"\n",
+        )
+        # Its parts need the methods of `StringBuilder`, which this source
+        # has not.
+        assert_equal(
+            got.split("\n  then: ").next().unwrap(),
+            """2 unknown-name: `cuont` is not defined; did you mean `count`?
+  fix: let a = "é \$count and \$zzz"
+2 unknown-name: `zzz` is not defined
+3 unknown-name: `missing` is not defined""",
+        )
+
+    it("checks the other operand and the arguments of a value that is lost"):
+        assert_equal(
+            errors(
+                "fn f(n: i32) -> i32:\n    let g = gone\n    a := g(lost)\n    b := g + missing\n    c := g.size(nothing)\n    d := -g\n    n\n",
+            ),
+            """2 unknown-name: `gone` is not defined
+3 unknown-name: `lost` is not defined
+4 unknown-name: `missing` is not defined
+5 unknown-name: `nothing` is not defined""",
+        )
+
+    it("hides no error that is independent of an unknown name"):
+        assert_equal(
+            errors(
+                """fn g(a: i32, b: string) -> i32: a
+
+fn f(n: i32) -> string:
+    let before: bool = n
+    x := gone + 1
+    let y: bool = n
+    g(x, n)
+    let z: string = x
+    let w: string = g(gone, "b")
+    n
+""",
+            ),
+            """4 type-mismatch: in binding: expected bool, found i32
+5 unknown-name: `gone` is not defined
+6 type-mismatch: in binding: expected bool, found i32
+7 type-mismatch: in argument: expected string, found i32
+9 unknown-name: `gone` is not defined
+10 type-mismatch: in result: expected string, found i32""",
+        )
+
+    it("takes a constant parameter for no value"):
+        # `types.generic.const.no-runtime-value`
+        source := "fn f[N < const usize](k: i32) -> i32:\n    a := N\n    k\n"
+        assert_equal(
+            errors(source).split("\n").next().unwrap_or(""),
+            "2 unknown-name: `N` is not defined",
+        )
+
+    it("says of a misplaced registration where the `tests:` block ended"):
+        block := "tests:\n    it(\"a\"):\n        pass\n\n"
+        for (source, says) in [
+            (
+                "${block}fn f() -> void:\n    it(\"b\", 1)\n",
+                "6 unknown-name: `it` is not defined here; this line is outside the `tests:` block, which ended at line 5",
+            ),
+            (
+                "fn f() -> void:\n    it_each(\"b\", 1)\n\n$block",
+                "2 unknown-name: `it_each` is not defined",
+            ),
+        ]:
+            assert_equal(errors(source), says, reason=source)
+
+    it("says nothing of a name whose `use` failed"):
+        for line in ["GONE = 1", "_ := GONE", "GONE(1).x", "_ := 1GONE", "_ := GONE\"a\""]:
+            assert_equal(
+                errors("use pkg.gone.GONE\n\nfn f() -> void:\n    $line\n"),
+                "line 2: refused for another",
+                reason=line,
+            )
+
+    it("reports a type, an alias and a trait that stand where a value does"):
+        source := """struct User:
+    name: string
+trait Named:
+    fn name(&self) -> string
+type Many = User
+
+fn f(n: i32) -> i32:
+    a := User
+    let b = Many
+    c := Named
+    d := User()
+    e := User(1, n)
+    h := User(2)
+    i := i32
+    g := User(name="x").name
+    n
+"""
+        assert_equal(
+            errors(source),
+            """8 type-used-as-value: `User` is a type, not a value
+9 type-used-as-value: `Many` is a type, not a value
+10 type-used-as-value: `Named` is a trait, not a value
+11 type-used-as-value: `User` is a type, not a value
+12 type-used-as-value: `User` is a type, not a value
+13 type-used-as-value: `User` is a type, not a value
+14 type-used-as-value: `i32` is a type, not a value
+15 type-used-as-value: `User` is a type, not a value""",
+        )
+
+    it("reports a parameter, a type and a function where a value or a binding goes"):
+        source := """struct P:
+    x: i32
+
+fn g() -> void:
+    pass
+
+fn f[T](x: T) -> void:
+    _ := T
+    _ := self
+    _ := Self
+    P = 1
+    g = 2
+    _ := P
+    _ := loop
+    loop:
+        pass
+    loop(1):
+        pass
+    loop()
+"""
+        assert_equal(
+            errors(source),
+            """8 unknown-name: `T` is not defined
+9 unknown-name: `self` is not defined
+10 unknown-name: `Self` is not defined
+11 unknown-name: `P` is not defined; did you mean `x`?
+  fix: x = 1
+12 unknown-name: `g` is not defined; did you mean `x`?
+  fix: x = 2
+13 type-used-as-value: `P` is a type, not a value
+14 unknown-name: `loop` is not defined
+15 unknown-name: `loop` is not defined; write 'while true:' for an endless loop
+  fix: while true:
+17 unknown-name: `loop` is not defined; write 'while true:' for an endless loop
+  fix: while true(1):
+19 unknown-name: `loop` is not defined""",
+        )

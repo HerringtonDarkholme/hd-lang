@@ -2599,7 +2599,9 @@ lang/lexical/comments/strings-and-comments-hide-keywords-and-operators.hd	358962
 lang/lexical/comments/trailing-doc-comments-are-commentary.hd	92	1
 lang/lexical/format-specs/a-brace-is-no-fill.hd	64	0
 lang/lexical/format-specs/a-literal-precision-above-100-is-invalid.hd	82	1
+lang/lexical/format-specs/a-literal-precision-longer-than-any-integer.hd	92	0
 lang/lexical/format-specs/a-literal-width-fits-in-32-bits.hd	92	0
+lang/lexical/format-specs/a-literal-width-longer-than-any-integer.hd	92	0
 lang/lexical/format-specs/a-parenthesised-inline-if-takes-a-spec.hd	703276	1
 lang/lexical/format-specs/a-spec-is-scanned-raw-to-the-closing-brace.hd	409918	0
 lang/lexical/format-specs/a-spec-never-crosses-a-line.hd	102	0
@@ -2712,6 +2714,8 @@ lang/lexical/operators-and-delimiters/power-compound-assignment.hd	89	1
 lang/lexical/operators-and-delimiters/range-glued-to-spread.hd	58	0
 lang/lexical/operators-and-delimiters/semicolon.hd	93	1
 lang/lexical/physical-and-logical-lines/backslash-line-continuation.hd	62	1
+lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-multiline-string.hd	104	0
+lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-prefixed-string.hd	104	0
 lang/lexical/physical-and-logical-lines/bare-carriage-return.hd	104	0
 lang/lexical/physical-and-logical-lines/bracketed-for-multi-name-binding.hd	71	0
 lang/lexical/physical-and-logical-lines/bracketed-suite-header-line.hd	300	1

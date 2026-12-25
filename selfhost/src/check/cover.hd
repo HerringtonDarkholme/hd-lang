@@ -1,0 +1,371 @@
+## The errors of the values a pattern leaves (`Ck::check_match`,
+## `Ck::irrefutable_loop_pattern`): an arm that no value reaches and a value
+## that no arm takes, of a `match`, of a `let` with or without an `else`, and
+## of a `for`. `check.useful` finds them, in one pass over the patterns.
+##
+## Cost: that of the pass, within its limit, and one visit of the matched
+## type's variants for a match that leaves a value.
+use pkg.check.body.{Ck, Declined, PAST_FUEL, SIGNED_BITS, UNSIGNED_BITS}
+use pkg.check.decide.Pattern
+use pkg.check.report.report
+use pkg.check.useful.{Domain, Gaps, MATCH_WORK, Verdict, counted, usefulness, values_of}
+use pkg.tir.body.word
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, POISON, is_integer, is_unsigned}
+use pkg.types.unify.GENERAL
+
+## An arm: its pattern, whether it has a guard, the pattern's node, and
+## whether that has an error of its own.
+pub struct Row:
+    pub pattern: u32
+    pub guarded: bool
+    pub at: usize
+    pub rejected: bool = false
+
+# The values of the solved type `t` that literals name.
+fn domain(t: u32) -> Domain:
+    if t == u32(BOOL):
+        return .Named(2)
+    if t >= u32(CHAR) || !is_integer(u8(t)):
+        return .Named(0)
+    prim := u8(t)
+    if is_unsigned(prim):
+        .Integer(UNSIGNED_BITS[usize(prim) - 4], false)
+    else:
+        .Integer(SIGNED_BITS[usize(prim)] + 1, true)
+
+## The first and last value of each integer pattern of `patterns`, by its
+## number.
+pub fn spans(ck: &mut Ck, patterns: &List[Pattern]) -> Map[u32, (u64, u64)]:
+    let mut out: Map[u32, (u64, u64)] = {}
+    for k in 0..patterns.len():
+        what := &patterns[k].what
+        t := match what:
+            .Literal(_, t) => t
+            .Range(_, _, _, t) => t
+            _ => continue
+        match domain(ck.infer.resolve(&mut ck.names.pool, t)):
+            .Integer(bits, signed) =>
+                for span in values_of(what, bits, signed):
+                    out[word(k)] = span
+            .Named(_) => pass
+    out
+
+# What the arms `rows`, a pattern of `patterns` and whether it has a guard,
+# leave, within the limit of Rust hd; `.None` past it.
+fn verdict(
+    ck: &mut Ck,
+    patterns: &List[Pattern],
+    rows: &List[(u32, bool)],
+) -> Result[Gaps?, Declined]:
+    let mut values: Map[u32, Domain] = {}
+    for p in patterns:
+        t := match &p.what:
+            .Literal(_, t) => t
+            .Range(_, _, _, t) => t
+            _ => continue
+        # An open number's literal has no value yet.
+        if ck.class(t) == GENERAL:
+            solved := ck.infer.resolve(&mut ck.names.pool, t)
+            # A literal of another type than its value's is one more value.
+            if solved != POISON:
+                values[t] = domain(solved)
+    left := ck.fuel.left()
+    limit := if left < MATCH_WORK: left else: MATCH_WORK
+    let (found, work) = match usefulness(patterns, rows, &values, limit):
+        .Covered(work) => (Gaps { useful: List::filled(rows.len(), true), tops: [] }, work)
+        .Gaps(found, work) => (found, work)
+        .TooComplex =>
+            return if left < MATCH_WORK: .Err(PAST_FUEL) else: .Ok(.None)
+    if ck.fuel.charge(work): .Ok(.Some(found)) else: .Err(PAST_FUEL)
+
+## Reports the values of the type `t` that the arms `rows` of the match `n`
+## leave (`flow.match.exhaustive`), and each arm that no value reaches
+## (`flow.match.unreachable`).
+pub fn check_match(
+    ck: &mut Ck,
+    patterns: &List[Pattern],
+    rows: &List[Row],
+    t: u32,
+    n: usize,
+) -> Result[void, Declined]:
+    kept := [for r in rows if !r.rejected => (r.pattern, r.guarded)]
+    nodes := [for r in rows if !r.rejected => r.at]
+    let .Some(found) = verdict(ck, patterns, &kept)? else:
+        # `flow.match.limit`.
+        report(
+            ck,
+            "match-too-complex",
+            n,
+            "checking this match's arms needs more steps than the compiler allows; split it into smaller matches",
+        )
+        return .Ok(())
+    # An arm with an error may be the one that takes what is left.
+    whole := !rows.iter().any(fn(r): r.rejected && !r.guarded)
+    if whole && found.tops.iter().any(fn(top): top._1):
+        left := missing(ck, patterns, &found, t)
+        report(ck, "nonexhaustive-match", n, "no arm matches $left")
+    for k in 0..nodes.len():
+        # One with a bound outside the type is an error by itself
+        # (`flow.match.range.bound-type`).
+        if !found.useful[k] && !outside(ck, &patterns[usize(kept[k]._0)]):
+            report(
+                ck,
+                "unreachable-match-arm",
+                nodes[k],
+                "the arms before this one match all of its values",
+            )
+    .Ok(())
+
+# Whether the pattern `p` is an integer or a range that the matched value's
+# type does not hold (`Ck::bound_outside`).
+fn outside(ck: &mut Ck, p: &Pattern) -> bool:
+    let (keys, t) = match &p.what:
+        .Literal(key, t) => ([key], t)
+        .Range(lo, hi, _, t) => ([lo, hi], t)
+        _ => return false
+    match domain(ck.infer.resolve(&mut ck.names.pool, t)):
+        .Integer(bits, signed) =>
+            keys.any(
+                fn(key: &string) -> bool: !key.is_empty() && counted(*key, bits, signed)._1 != 0
+            )
+        .Named(_) => false
+
+## Reports a `let` pattern, `first` at the node `pat`, that may fail without
+## an `else` (`flow.let.refutable.else`), or that cannot fail before the
+## clause `els` (`flow.let.else.unreachable`).
+pub fn check_let(
+    ck: &mut Ck,
+    patterns: &List[Pattern],
+    first: u32,
+    pat: usize,
+    els: usize?,
+) -> Result[void, Declined]:
+    let .Some(may_fail) = refutable(ck, patterns, first)? else:
+        return .Err(PAST_FUEL)
+    match els:
+        .None if may_fail =>
+            report(
+                ck,
+                "refutable-let-pattern",
+                pat,
+                "this pattern can fail to match; add an `else` block",
+            )
+        .Some(clause) if !may_fail =>
+            report(
+                ck,
+                "unreachable-match-arm",
+                clause,
+                "the pattern always matches, so `else` never runs",
+            )
+        _ => pass
+    .Ok(())
+
+## Reports the pattern `first` of a `for`, at the node `pat`, that may fail
+## (`flow.for.pattern.irrefutable`).
+pub fn check_for(
+    ck: &mut Ck,
+    patterns: &List[Pattern],
+    first: u32,
+    pat: usize,
+) -> Result[void, Declined]:
+    let .Some(may_fail) = refutable(ck, patterns, first)? else:
+        return .Err(PAST_FUEL)
+    if may_fail:
+        report(ck, "refutable-let-pattern", pat, "a `for` pattern must match every item")
+    .Ok(())
+
+# Whether some value does not match the pattern `p`.
+fn refutable(ck: &mut Ck, patterns: &List[Pattern], p: u32) -> Result[bool?, Declined]:
+    let .Some(found) = verdict(ck, patterns, &[(p, false)])? else:
+        return .Ok(.None)
+    .Ok(.Some(found.tops.iter().any(fn(top): top._1)))
+
+# The variants of the type `t` that have a value no arm takes, `_` for one of
+# a type whose values have no names (`Ck::missing`).
+fn missing(ck: &mut Ck, patterns: &List[Pattern], found: &Gaps, t: u32) -> string:
+    let .Some(names) = value_names(ck, t) else:
+        return "_"
+    let mut named: Map[string, bool] = {}
+    let other = false
+    for (p, open) in &found.tops:
+        if p == NONE:
+            other = other || open
+            continue
+        name := match &patterns[usize(p)].what:
+            .Variant(k, _, _, _) => names[usize(k)]
+            .Literal(key, _) => key
+            _ => names[0]
+        named[name] = open
+    [for x in names if named.get(&x).copied().unwrap_or(other) => x].join(", ")
+
+# The names of what a value of the type `t` may be: the variants of an enum,
+# `true` and `false`, or the one form of a tuple or struct.
+fn value_names(ck: &mut Ck, t: u32) -> List[string]?:
+    st := ck.stripped(t)
+    if st == u32(BOOL):
+        return .Some(["true", "false"])
+    if ck.names.pool.product_parts(st).is_some():
+        return .Some(["()"])
+    let (_, item, _) = ck.declared_type(st)?
+    match &item.data:
+        .Enum(_, variants, _) => .Some([for v in variants => ck.names.text(v.name)])
+        .Struct(_, _) => .Some(["{}"])
+        _ => .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.report.errors
+
+    it("names the values that no arm takes, and each arm that none reaches"):
+        source := """enum Shape:
+    Dot
+    Line(n: i32)
+    Box(a: bool, b: bool)
+
+fn f(s: Shape, b: bool, n: i32, t: (bool, bool)) -> i32:
+    match s:
+        .Dot => 1
+        .Box(true, _) => 2
+    match b:
+        true => 1
+    match n:
+        0 => 1
+        1 => 2
+        0 => 3
+    match t:
+        (true, _) => 1
+        (_, true) => 2
+        (true, true) => 3
+    match n:
+        _ => 1
+        2 => 2
+"""
+        assert_equal(
+            errors(source),
+            """7 nonexhaustive-match: no arm matches Line, Box
+10 nonexhaustive-match: no arm matches false
+12 nonexhaustive-match: no arm matches _
+15 unreachable-match-arm: the arms before this one match all of its values
+16 nonexhaustive-match: no arm matches ()
+19 unreachable-match-arm: the arms before this one match all of its values
+22 unreachable-match-arm: the arms before this one match all of its values""",
+        )
+
+    it("counts an arm with a guard for no value"):
+        source := """fn f(b: bool) -> i32:
+    match b:
+        true if b => 1
+        false => 2
+"""
+        assert_equal(errors(source), "2 nonexhaustive-match: no arm matches true")
+
+    it("neither counts an arm with an error nor hides one by it"):
+        source := """enum Shape:
+    Dot
+    Line
+
+fn f(s: Shape) -> i32:
+    match s:
+        .Dto => 1
+        .Dot => 2
+"""
+        assert_equal(
+            errors(source),
+            "7 unknown-variant: no variant `.Dto` of Shape; did you mean `.Dot`?\n  fix: .Dot => 1",
+        )
+
+    it("reports a `let` that may fail, and an `else` that never runs"):
+        source := """enum Shape:
+    Dot
+    Line(n: i32)
+
+fn f(s: Shape, t: (i32, i32)) -> i32:
+    let .Line(k) = s
+    let (a, b) = t else:
+        return 0
+    let (1, c) = t
+    k + a + b + c
+"""
+        assert_equal(
+            errors(source),
+            """6 refutable-let-pattern: this pattern can fail to match; add an `else` block
+7 unreachable-match-arm: the pattern always matches, so `else` never runs
+9 refutable-let-pattern: this pattern can fail to match; add an `else` block""",
+        )
+
+    it("gives each integer pattern the values its type has, and no other"):
+        source := """fn ints(n: u8, i: i8) -> i32:
+    match n:
+        0..=300 => 1
+    match n:
+        256 => 1
+        _ => 0
+    match n:
+        -1 => 1
+        _ => 0
+    match n:
+        -1..5 => 1
+        _ => 0
+    match i:
+        -129 => 1
+        -128..=127 => 2
+        -128 => 3
+    match i:
+        -128..0 => 1
+        1..=127 => 2
+    match n:
+        0..100 => 1
+        100..=255 => 2
+        7 => 3
+    match n:
+        5..5 => 1
+        3..=1 => 2
+        ..=255 => 3
+"""
+        assert_equal(
+            errors(source),
+            """3 integer-literal-range: literal 300 does not fit u8
+5 integer-literal-range: literal 256 does not fit u8
+8 type-mismatch: a negated literal does not fit unsigned u8
+11 integer-literal-range: a negated literal does not fit unsigned u8
+14 integer-literal-range: literal -129 does not fit i8
+16 unreachable-match-arm: the arms before this one match all of its values
+17 nonexhaustive-match: no arm matches _
+23 unreachable-match-arm: the arms before this one match all of its values
+25 unreachable-match-arm: the arms before this one match all of its values
+26 unreachable-match-arm: the arms before this one match all of its values""",
+        )
+
+    it("compares floats by value, and reports a literal its type has not"):
+        source := """fn floats(f: f32, g: f64, b: bool) -> i32:
+    match f:
+        1.5 => 1
+        1.50 => 2
+        0.0 => 3
+        -0.0 => 4
+        _ => 5
+    match g:
+        1e999 => 1
+        1 => 2
+        _ => 0
+    match f:
+        -1e39 => 1
+        _ => 0
+    match g:
+        1.5 => 1
+    match b:
+        0 => 1
+        true => 2
+        false => 3
+"""
+        assert_equal(
+            errors(source),
+            """4 unreachable-match-arm: the arms before this one match all of its values
+6 unreachable-match-arm: the arms before this one match all of its values
+9 float-literal-range: floating-point literal is out of range for f64
+10 type-mismatch: in pattern: expected f64, found an integer literal
+13 float-literal-range: floating-point literal is out of range for f32
+15 nonexhaustive-match: no arm matches _
+18 type-mismatch: in pattern: expected bool, found an integer literal""",
+        )

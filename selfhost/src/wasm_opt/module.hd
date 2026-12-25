@@ -19,6 +19,7 @@ use std.mem.replace
 use pkg.emit.op
 use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
+use pkg.opt.builds.verifies
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
 use pkg.wasm_opt.coalesce
@@ -100,7 +101,7 @@ pub struct Module:
 
 ## Checks every body of `m` as `step` left them, in a build that verifies.
 pub fn verify(m: &mut Module, step: &string) -> void:
-    if m.check.on:
+    if verifies() && m.check.on:
         env := environment(m)
         check_all(m, step, &env)
 

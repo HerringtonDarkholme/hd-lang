@@ -481,7 +481,12 @@ impl Lexer:
             0x0A =>
                 self.pos += 1
                 self.new_line()
-            0x0D => self.carriage_return()
+            0x0D =>
+                if self.peek(1) == 0x0A:
+                    self.pos += 2
+                    self.new_line()
+                else:
+                    self.bare_return()
             0x23 => self.comment()
             0x60 => self.raw_identifier()
             0x22 => self.open_string(self.pos, false)
@@ -493,20 +498,16 @@ impl Lexer:
                 else:
                     self.punctuation_or_error()
 
-    # The carriage return at the cursor, in code or in a multiline literal:
-    # with a line feed one line ending, alone an error (`lex.line.bare-cr`).
-    # The line table ends a line there in both cases.
-    fn carriage_return(&mut self) -> void:
-        if self.peek(1) == 0x0A:
-            self.pos += 2
-        else:
-            self.error(
-                "invalid-token",
-                self.pos,
-                self.pos + 1,
-                "a bare carriage return is not a line ending",
-            )
-            self.pos += 1
+    # Reports the bare carriage return at the cursor (`lex.line.bare-cr`) and
+    # crosses it as a line ending.
+    fn bare_return(&mut self) -> void:
+        self.error(
+            "invalid-token",
+            self.pos,
+            self.pos + 1,
+            "a bare carriage return is not a line ending",
+        )
+        self.pos += 1
         self.new_line()
 
     # Crosses a line ending; inside a string frame the new line continues it.
@@ -864,8 +865,14 @@ impl Lexer:
                 self.new_line()
                 f.escaped = false
                 continue
+            if byte == 0x0D && self.peek(1) == 0x0A:
+                self.pos += 2
+                self.new_line()
+                f.escaped = false
+                continue
             if byte == 0x0D:
-                self.carriage_return()
+                # The line table ends a line here, and so does the cursor.
+                self.bare_return()
                 f.escaped = false
                 continue
             if !f.prefixed && byte == 0x5C && !f.escaped:
@@ -1335,22 +1342,6 @@ tests:
         over := lex(List::filled(FILE_SIZE + 1, 0x20))
         assert_equal(over.diagnostics[0].code, "file-too-large")
 
-    it("refuses a bare carriage return in a multiline literal, and counts its line"):
-        # `x := """a`, the ending, `b"""`, a line feed, `y`.
-        around := fn(ending: List[u8]) -> List[u8]:
-            let mut source = [0x78, 0x20, 0x3A, 0x3D, 0x20, 0x22, 0x22, 0x22, 0x61]
-            source.extend(ending)
-            source.extend([0x62, 0x22, 0x22, 0x22, 0x0A, 0x79])
-            source
-        for ending in [[0x0A], [0x0D, 0x0A]]:
-            assert_equal(lex(around(ending)).diagnostics.len(), 0)
-        bare := lex(around([0x0D]))
-        assert_equal(bare.diagnostics.len(), 1)
-        assert_equal(bare.diagnostics[0].code, "invalid-token")
-        assert_equal(bare.diagnostics[0].lo, 9)
-        # `y` begins the third line, after `x`, `:=` and the literal.
-        assert_equal(bare.tokens.line_tok[2], 3)
-
     it("answers a line of tabs in one scan"):
         # Without the remembered answer, each tab would rescan the tabs
         # before it: 10^10 steps for this line.
@@ -1373,3 +1364,16 @@ tests:
                 deep += 1
         assert(deep > 1)
         assert_equal(lexed.diagnostics[0].code, "nesting-too-deep")
+
+    it("a bare carriage return is an error in a string too, and ends its line"):
+        for source in [
+            "a := 1\rb := 2\n",
+            "a := \"\"\"x\r\"\"\"\nb := 2\n",
+            "a := p\"\"\"x\r\"\"\"\nb := 2\n",
+        ]:
+            lexed := lex(source.to_utf8())
+            assert_equal([for d in &lexed.diagnostics => d.code], ["invalid-token"])
+            # `b` starts the line that the line table gives it.
+            t := &lexed.tokens
+            let b: usize = 3
+            assert_equal(t.line_tok[t.line_of(t.start[b])], u32(b))

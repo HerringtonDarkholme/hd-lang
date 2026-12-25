@@ -1,5 +1,6 @@
 pub use self.{
     admit,
+    asked,
     boundary,
     boundary_cases,
     close,
@@ -10,6 +11,7 @@ pub use self.{
     dyn_graph,
     effects,
     env,
+    exclusive,
     facts_of,
     folds,
     folds_cases,
@@ -23,6 +25,7 @@ pub use self.{
     origins_cases,
     plan,
     program,
+    told,
     recorded,
     replay,
     rows,

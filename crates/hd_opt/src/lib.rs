@@ -1,17 +1,13 @@
 //! `hd_opt`: the optimizer. It holds the pipelines as data, with their
 //! flags, knobs and content key, and the table that picks one per (engine
-//! target, level); `plan`, the body passes each pipeline that plans runs
-//! as `hd_mono::plan::Planner`; and the optimizations that rewrite
+//! target, level); the optimizations that rewrite
 //! TIR before the ownership passes (`inline`), and after them (`prove`,
 //! `select`); and the whole-program
 //! analyses whose result a backend consumes (`whole`). It depends on `hd_mono`, never the
 //! reverse, and never on `hd_wasm`.
 
 pub mod inline;
-pub mod known_ctor;
 pub mod passes;
-pub mod prove;
 pub mod static_data;
 pub mod steps;
-pub mod value_flow;
 pub mod whole;

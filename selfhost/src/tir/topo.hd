@@ -36,10 +36,13 @@ use pkg.tir.tag.{
     DEFER,
     GUARD,
     IF,
+    IS,
     LOOP,
     MATCH,
     OR,
+    PRIM,
     REF_DYN,
+    REF_IDENTITY,
     RETURN,
     SCOPE,
     SWITCH_INT,
@@ -173,6 +176,21 @@ pub fn runs_blocks(tag: u8) -> bool:
         || tag == GUARD
         || tag == SWITCH_TAG
         || tag == SWITCH_INT
+    )
+
+## Whether an instruction `tag` only computes from its operands or branches on
+## them (SIL's `MemoryBehavior::None`).
+pub fn writes_nothing(tag: u8) -> bool:
+    (
+        tag == PRIM
+        || tag == AND
+        || tag == OR
+        || tag == IS
+        || tag == IF
+        || tag == MATCH
+        || tag == SWITCH_TAG
+        || tag == SWITCH_INT
+        || tag == REF_IDENTITY
     )
 
 ## The block structure of a body, a column per instruction.

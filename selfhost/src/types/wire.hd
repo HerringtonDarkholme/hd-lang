@@ -759,16 +759,19 @@ impl TableWriter:
 
 ## What a checked body has beside its TIR, on its own: the tables, the row
 ## `row`, then each of `taken`, a statement, a trait and an implementation of
-## it or `NONE` (`hd_types::wire::read_beside`). With neither it is empty.
-## Cost: one visit of each part of the row's keys and of each implementation.
+## it or `NONE`, then each of `crossing`, the sub-body of a crossing closure
+## and whether its marker is `Send` (`hd_types::wire::read_beside`). With none
+## of them it is empty. Cost: one visit of each part of the row's keys, of each
+## implementation and of each closure.
 pub fn write_beside(
     row: u32,
     taken: &List[(u32, u32, u32)],
+    crossing: &List[(u32, bool)],
     pool: &Pool,
     paths: &Paths,
 ) -> List[u8]?:
     let mut w = writer()
-    if row == EMPTY_ROW && taken.is_empty():
+    if row == EMPTY_ROW && taken.is_empty() && crossing.is_empty():
         return .Some(w.bytes)
     let mut t = table_writer()
     at := t.row_id(pool, paths, row)?
@@ -784,6 +787,10 @@ pub fn write_beside(
         w.u32(stmt)
         w.u32(trait_)
         w.u32(impl_)
+    w.len(crossing.len())
+    for (sub, send) in crossing:
+        w.u32(sub)
+        w.u8(if send: 1 else: 0)
     .Some(w.bytes)
 
 ## A blob's rows re-interned into this run (`Tables`): each path, symbol

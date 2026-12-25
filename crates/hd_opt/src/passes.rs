@@ -1,22 +1,9 @@
 //! The pipelines (`docs/compiler/tiering.md` §6): one [`Pipeline`] per
-//! (engine target, level), and [`plan`], which runs the body passes
-//! `value_flow`, `devirt_known` and `closure_spec` over one generic body
-//! and gives collection their decisions (`crates/hd_opt/DESIGN.md`
-//! (optimization pipelines) §2.1). The driver reads a pipeline's
-//! [`flags`] to run its instance passes and its link's `inline_counts`.
+//! (engine target, level). The driver reads a pipeline's [`flags`] for its
+//! link's `inline_counts`, and tells them to the stage, which runs the
+//! passes they name (`selfhost/src/opt/pipeline.hd`).
 
-use std::sync::Arc;
-
-use hd_base::SliceSort as _;
-use hd_base::{
-    DefId, EngineTarget, Fuel, Hash128, NotImplemented, OptLevel, StableHasher, Stage, StageResult,
-};
-use hd_mono::ProgramEnv;
-use hd_mono::plan::{BodyPlan, Planner, Source};
-use hd_tir::ir::{Body, Callee, Tag};
-use hd_tir::replay::observe;
-
-use crate::value_flow::ValueFlow;
+use hd_base::{EngineTarget, Hash128, OptLevel, StableHasher};
 
 /// Which loops may trade a persistent address for scalar locals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,21 +22,20 @@ impl hd_tir::replay::Put for ColdSpill {
 /// What a pipeline runs besides suspension lowering, which every
 /// pipeline runs ([`Pipeline::flags`]).
 pub mod flags {
-    /// The body passes, [`super::plan`].
+    /// The body passes, `pkg.opt.pipeline.plan`.
     pub const PLAN: u32 = 1;
-    /// Constant decisions after inlining (#1518, `hd_mono::defaults::
-    /// specialize`): the driver folds each instance body's `if` and
+    /// Constant decisions after inlining (#1518, `pkg.mono.folds`): the driver folds each instance body's `if` and
     /// `match` whose operand its own values decide, an inlined trait
     /// method's constant result among them, and drops what they no longer
     /// run before collection reaches it.
     pub const CONST_FOLD: u32 = 2;
-    /// Scalar replacement after inlining (#2365, `crate::sroa`): the
+    /// Scalar replacement after inlining (#2365, `pkg.opt.sroa`): the
     /// driver forwards each instance body's references to its own local
     /// storage, so an inlined `&mut self` method leaves the local in Wasm
     /// locals ([`super::Knobs::cold_spill`]).
     pub const SROA: u32 = 4;
     /// Case of a known constructor after inlining (#2367,
-    /// `crate::known_ctor`): the driver sends each way out of an inlined
+    /// `pkg.opt.known_ctor`): the driver sends each way out of an inlined
     /// body that builds an enum straight to the arm of the match on it.
     pub const KNOWN_CTOR: u32 = 8;
     /// The release summaries (`crates/hd_opt/DESIGN.md` §9): the driver
@@ -98,7 +84,7 @@ pub mod flags {
     /// Calls lowered as tail calls (`pkg.own.tail`, #2422).
     pub const TAIL_CALLS: u32 = 8192;
     /// Collection proves fact lookups and folds them to their source
-    /// (`hd_mono::facts`).
+    /// (`pkg.mono.origins`).
     pub const FACT_PROOFS: u32 = 16384;
     /// Emission's optimized forms (`hd_wasm`'s `optimized` input).
     pub const EMIT_OPTIMIZED: u32 = 32768;
@@ -151,37 +137,6 @@ impl Pipeline {
             h.u32(word);
         }
         h.finish()
-    }
-}
-
-impl Planner for Pipeline {
-    fn plan(&self, def: DefId, body: &Body, env: &dyn ProgramEnv) -> Option<Arc<BodyPlan>> {
-        self.has(flags::PLAN)
-            .then(|| {
-                observe(
-                    || env.names(),
-                    "plan",
-                    body,
-                    |body, rec| {
-                        rec.given("def", def);
-                        rec.given("max_insts", self.knobs.max_insts);
-                        rec.given("intrinsic", env.intrinsic(def).is_some());
-                        rec.given("suspends", env.suspends(def));
-                        plan(def, body, env, &self.knobs)
-                    },
-                )
-            })?
-            .map(Arc::new)
-    }
-
-    /// `max_depth` when the pipeline plans, else 0: no specialized
-    /// instance is made.
-    fn spec_depth(&self) -> u32 {
-        if self.has(flags::PLAN) {
-            self.knobs.max_depth
-        } else {
-            0
-        }
     }
 }
 
@@ -266,196 +221,10 @@ pub const fn pipeline(target: EngineTarget, level: OptLevel) -> &'static Pipelin
     }
 }
 
-/// The body passes' decisions for `body`, the body of `def` (or a body
-/// the compiler generated for it), in order: `value_flow`, then
-/// `devirt_known` where the body calls a value, then `closure_spec`.
-/// `None` for a body that calls nothing, or one whose passes decide
-/// nothing. A body past its fuel (`Fuel::BODY_DEFAULT`, one step per
-/// instruction each pass walks) is unplanned, which is plain code.
-#[must_use]
-pub fn plan(def: DefId, body: &Body, env: &dyn ProgramEnv, knobs: &Knobs) -> Option<BodyPlan> {
-    let calls = body.tags.contains(&Tag::Call);
-    let calls_values = body.tags.contains(&Tag::CallValue);
-    if !calls && !calls_values {
-        return None;
-    }
-    let mut fuel = Fuel::new(Fuel::BODY_DEFAULT);
-    charge_body(body, &mut fuel).ok()?;
-    let flow = ValueFlow::new(body);
-    let mut plan = BodyPlan::default();
-    if calls_values {
-        devirt_known(body, &flow, &mut plan, &mut fuel).ok()?;
-    }
-    closure_spec(def, body, env, knobs, &flow, &mut plan, &mut fuel).ok()?;
-    plan.direct.sort_stable_by_key(|d| d.0);
-    (plan != BodyPlan::default()).then_some(plan)
-}
-
-/// One fuel step per instruction a body pass walks.
-fn charge_body(body: &Body, fuel: &mut Fuel) -> StageResult<()> {
-    if fuel.charge(body.len() as u64) {
-        Ok(())
-    } else {
-        Err(NotImplemented::new(Stage::Collect, "pass budget"))
-    }
-}
-
-/// `devirt_known`, option A1 of `crates/hd_opt/DESIGN.md` (known closure
-/// calls): each `CallValue` whose callee is a closure value made in the
-/// call's own sub-body (`ValueFlow::made`) has that instruction as its
-/// callee's source. Collection makes the call direct where that
-/// instruction is a closure.
-fn devirt_known(
-    body: &Body,
-    flow: &ValueFlow,
-    plan: &mut BodyPlan,
-    fuel: &mut Fuel,
-) -> StageResult<()> {
-    charge_body(body, fuel)?;
-    // cost: one existing instruction scan, retaining each u32 id.
-    for (at, &tag) in (0u32..).zip(&body.tags) {
-        let i = at as usize;
-        if tag != Tag::CallValue {
-            continue;
-        }
-        if let Some(made) = flow.made(body, body.data[i][0], i) {
-            plan.direct.push((at, Source::Made(made)));
-        }
-    }
-    Ok(())
-}
-
-/// `closure_spec`, option A2 of `crates/hd_opt/DESIGN.md` (known closure
-/// calls): a small callee that calls a parameter is worth one instance
-/// per closure literal passed for it, in which the parameter's calls are
-/// direct.
-///
-/// - As a callee, the body's `spec_params` are the parameters it calls,
-///   itself or in a closure it creates (`ValueFlow::called_under` sub 0).
-///   None for a body over the `max_insts` knob (TIR instructions, their
-///   sub-bodies included; `crates/hd_opt/DESIGN.md` (known closure calls)
-///   §3.1, owner Q2), an intrinsic, a suspending function, or one that
-///   calls no parameter.
-/// - Per `Call` of an item, each argument's source: a value made in the
-///   call's sub-body (`ValueFlow::made`) or a parameter passed on
-///   unchanged (`ValueFlow::param`).
-/// - Per `Closure`, the parameters its sub-body calls, which a specialized
-///   instance carries into it.
-/// - Per `CallValue` of a parameter, `Source::Param`, which is direct in an
-///   instance specialized on it.
-fn closure_spec(
-    def: DefId,
-    body: &Body,
-    env: &dyn ProgramEnv,
-    knobs: &Knobs,
-    flow: &ValueFlow,
-    plan: &mut BodyPlan,
-    fuel: &mut Fuel,
-) -> StageResult<()> {
-    charge_body(body, fuel)?;
-    let n = flow.param_count();
-    if body.len() <= knobs.max_insts as usize && env.intrinsic(def).is_none() && !env.suspends(def)
-    {
-        // cost: the same parameter scan, retaining its u32 ordinals.
-        let called: Vec<bool> = (0u32..).take(n).map(|p| flow.called_under(p, 0)).collect();
-        plan.spec_params = called.contains(&true).then_some(called);
-    }
-    // cost: one existing instruction scan, retaining each u32 id.
-    for (at, &tag) in (0u32..).zip(&body.tags) {
-        let i = at as usize;
-        let [a, b] = body.data[i];
-        match tag {
-            Tag::CallValue => {
-                if let Some(p) = flow.param(body, a) {
-                    plan.direct.push((at, Source::Param(p)));
-                }
-            }
-            Tag::Call if matches!(body.callee(i), Some(Callee::Item { .. })) => {
-                let rec = body.record(b);
-                let sources: Vec<Option<Source>> = rec[..rec.len().saturating_sub(3)]
-                    .iter()
-                    .map(|&w| match flow.made(body, w, i) {
-                        Some(m) => Some(Source::Made(m)),
-                        None => flow.param(body, w).map(Source::Param),
-                    })
-                    .collect();
-                if sources.iter().any(Option::is_some) {
-                    plan.spec_args.push((at, sources));
-                }
-            }
-            Tag::Closure => {
-                // cost: keep the existing per-closure parameter scan and bound.
-                let listed: Vec<u32> = (0u32..)
-                    .take(n)
-                    .filter(|&p| flow.called_under(p, a))
-                    .collect();
-                if !listed.is_empty() {
-                    plan.carry.push((at, listed));
-                }
-            }
-            // No closure-specialization action: non-item calls and all
-            // other instruction roles retain their existing plan entries.
-            Tag::ItemRef
-            | Tag::ProviderGet
-            | Tag::Hole
-            | Tag::Poison
-            | Tag::Prim
-            | Tag::And
-            | Tag::Or
-            | Tag::Call
-            | Tag::Is
-            | Tag::Intrinsic
-            | Tag::DefaultCall
-            | Tag::Coerce
-            | Tag::Await
-            | Tag::AwaitValue
-            | Tag::AwaitAll
-            | Tag::NewStruct
-            | Tag::CopyStruct
-            | Tag::NewVariant
-            | Tag::NewTuple
-            | Tag::RefDyn
-            | Tag::RefIdentity
-            | Tag::Read
-            | Tag::Store
-            | Tag::Ref
-            | Tag::Drop
-            | Tag::FlagSet
-            | Tag::FlagClear
-            | Tag::Box
-            | Tag::With
-            | Tag::ContextNew
-            | Tag::Block
-            | Tag::Scope
-            | Tag::Defer
-            | Tag::If
-            | Tag::Loop
-            | Tag::Break
-            | Tag::Continue
-            | Tag::Return
-            | Tag::Unreachable
-            | Tag::Match
-            | Tag::SwitchTag
-            | Tag::SwitchInt
-            | Tag::Guard
-            | Tag::ToArm
-            | Tag::LoanEnd
-            | Tag::Retain
-            | Tag::Release
-            | Tag::LoanBegin
-            | Tag::LoanClose
-            | Tag::OwnLoans
-            | Tag::Vector => {}
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::{DEV, Knobs, OPTIMIZED, Pipeline, flags, pipeline};
     use hd_base::{EngineTarget, OptLevel};
-    use hd_mono::plan::Planner;
 
     /// The key is content: a knob or a flag changes it, the name does not.
     #[test]
@@ -531,8 +300,8 @@ mod tests {
                 pipeline(target, OptLevel::Optimized),
             );
             assert_eq!((dev.name, optimized.name), (DEV.name, OPTIMIZED.name));
-            assert_eq!(dev.spec_depth(), 0);
-            assert_eq!(optimized.spec_depth(), OPTIMIZED.knobs.max_depth);
+            assert!(!dev.has(flags::PLAN));
+            assert!(optimized.has(flags::PLAN));
         }
     }
 }

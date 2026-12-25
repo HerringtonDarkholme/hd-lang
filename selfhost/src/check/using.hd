@@ -7,11 +7,14 @@
 ##
 ## Cost: one or two goals and a constant number of instructions a
 ## registration.
-use pkg.check.body.{Ck, Declined, Member, Spot, Through}
+use pkg.check.noted.note_using
+use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
 use pkg.check.bounds.Found
-use pkg.check.goals.{judge, prove}
+use pkg.check.goals.{UNPROVED, derived_lacks, judge, prove, unmet}
 use pkg.check.needs.{call_needs, dyn_method}
+use pkg.check.report.{REPORTED, is_unknown, not_known, report, shown, spoiled}
 use pkg.check.suspend.bang_context
+use pkg.check.writable.read_only_receiver
 use pkg.syntax.kind.{BINDING_PATTERN, CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR}
 use pkg.syntax.token.BANG
 use pkg.tir.body.{Callee, L_READ, L_SHORT, Providers, READ_USE}
@@ -24,12 +27,14 @@ use pkg.types.unify.GENERAL
 ## `using[!] name [: T] = e`: a binding that no later statement assigns
 ## (`flow.using.binding.v2`), and the suite that disposes it.
 pub fn using_stmt(ck: &mut Ck, s: usize) -> Result[void, Declined]:
-    if ck.cleanups.is_empty():
-        return .Err("cleanup outside a scope")
     awaits := ck.src.direct_token(s, BANG).is_some()
     parts := ck.parts(s)
     l := ck.let_parts(s, &parts)?
+    if ck.cleanups.is_empty():
+        no_scope(ck, s)
+        return .Ok(())
     ck.add_flags(l, L_SHORT | L_READ)
+    note_using(ck, l)
     dispose_suite(ck, l, ck.b.body.local_ty[usize(l)], awaits, s)
 
 ## The call that the expression statement `e0` may use as its direct
@@ -47,22 +52,35 @@ pub fn direct_call(ck: &Ck, e0: usize) -> usize?:
 ## has it, else by the suspending one (`Ck::register_auto_closing`).
 pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Declined]:
     if ck.cleanups.is_empty():
-        return .Err("cleanup outside a scope")
+        no_scope(ck, at)
+        return .Ok(())
     let .Local(l) = ck.hold(v, t0, ck.syn(at)).root else:
         return .Err("cleanup of no local")
     _ := ck.closers.insert(v)
     _ := ck.closer_locals.insert(l)
     ck.add_flags(l, L_SHORT | L_READ)
+    ck.settle_literal(t0)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
+    if spoiled(ck, t):
+        return .Ok(())
+    if is_unknown(ck, t):
+        return .Err(not_known(ck, t, "auto-closing value", at))
     # The synchronous protocol is taken where the type has both.
     awaits := match judge(ck, goal(ck, t, "Disposable"))?:
         .Proves(_) => false
-        .Fails => true
+        # `flow.auto-closing.protocol`: its declaration reports one of neither.
+        .Fails(_, _) if unmet(ck, ck.names.item("std.ops", "AsyncDisposable"), t, []) =>
+            return .Ok(())
+        .Fails(_, _) => true
         _ => return .Err("protocol of an auto-closing value")
     dispose_suite(ck, l, t, awaits, at)?
     last := ck.cleanups.len() - 1
     ck.cleanups[last] = true
     .Ok(())
+
+# Reports that the cleanup at `n` is in no scope (`flow.cleanup.outside`).
+fn no_scope(ck: &mut Ck, n: usize) -> void:
+    report(ck, "cleanup-outside-scope", n, "a module's top level is not a cleanup scope")
 
 # That `t` has the std trait `name`, for a row that its implementation fixes.
 fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
@@ -72,10 +90,12 @@ fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
 
 # The method `dispose` of the std trait `name` for a value of the solved
 # type `t`. The trait's row argument is what its implementation fixes.
-fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
+fn disposal(ck: &mut Ck, t: u32, name: string, s: usize) -> Result[Member, Declined]:
     asked := goal(ck, t, name)
     let (trait_, args) = (asked.trait_, asked.args)
-    p := prove(ck, asked)?
+    p := match prove(ck, asked):
+        .Err(why) if why == UNPROVED => return .Err(unprovided(ck, asked, name, s)?)
+        found => found?
     row := ck.names.pool.list_at(args, 0)
     .Ok(
         Member {
@@ -86,10 +106,27 @@ fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
         },
     )
 
+# Why nothing proves `asked`, the protocol `name` for the value of the
+# statement `s`, which is reported.
+fn unprovided(ck: &mut Ck, asked: TraitRef, name: string, s: usize) -> Result[Declined, Declined]:
+    match judge(ck, asked)?:
+        .Fails(leaf, true) => derived_lacks(ck, leaf, s)
+        .Fails(_, false) => undisposable(ck, shown(ck, asked.self_ty), name, s)
+        _ => return .Ok(UNPROVED)
+    .Ok(REPORTED)
+
+# Reports that the value of the statement `s`, a `shown`, lacks the protocol
+# `name` (`flow.using.binding.v2`).
+fn undisposable(ck: &mut Ck, shown: string, name: string, s: usize) -> void:
+    word := if name == "Disposable": "using" else: "using!"
+    says := "$shown does not implement $name, so `$word` cannot dispose it"
+    report(ck, "unsatisfied-trait-bound", s, says)
+
 # Registers the suite that disposes local `l` of type `t0` at `s`: one call
 # of `dispose` on the local's own place, or on the reference that it holds
 # (`flow.using.place.v2`, `flow.using.reference.v2`).
 fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result[void, Declined]:
+    ck.settle_literal(t0)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     name := if awaits: "AsyncDisposable" else: "Disposable"
     let of = t
@@ -99,18 +136,26 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
             of = ck.infer.resolve(&mut ck.names.pool, inner)
             held = .Some((mutable, counted))
         _ => pass
+    if spoiled(ck, of):
+        return .Ok(())
+    if is_unknown(ck, of):
+        value := ck.src.children(s).last().unwrap_or(s)
+        return .Err(not_known(ck, of, "auto-closing value", value))
+    at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
+    if unmet(ck, ck.names.item("std.ops", name), of, []):
+        undisposable(ck, shown(ck, of), name, s)
+        return .Ok(())
+    if held.is_some_and(fn(h): !h._0):
+        # `flow.using.reference.read-only.v2`
+        read_only_receiver(ck, "dispose", t, at)
+        return .Ok(())
     by_value := ck.names.pool.trait_value(of).is_some()
     m := if by_value:
         # Of the trait value's traits, only the protocol's method is meant.
-        found := dyn_method(ck, of, t, ck.names.sym("dispose"))?
-        if found.owner != ck.names.item("std.ops", name):
-            return .Err("disposal of a trait value")
-        found
+        protocol := ck.names.item("std.ops", name)
+        dyn_method(ck, of, t, ck.names.sym("dispose"), s, of=.Some(protocol))?
     else:
-        disposal(ck, of, name)?
-    if held.is_some_and(fn(h): !h._0):
-        return .Err("disposal through a shared reference")
-    at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
+        disposal(ck, of, name, s)?
     block := ck.b.open_block()
     recv := match held:
         .Some((_, counted)) =>
@@ -126,8 +171,8 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
     let .Method(_, sig, _, _) = &item.data else:
         return .Err("callee")
     if sig.suspends:
-        bang_context(ck)?
-    call_needs(ck, &m, &sig.generics, &[], sig.row)?
+        bang_context(ck, s)?
+    call_needs(ck, &m, &sig.generics, &[], sig.row, s)?
     let .Some(by) = &m.through else:
         return .Err("callee")
     callee := Callee.TraitMethod(
@@ -151,6 +196,7 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.check.alone.{checked_after, functions}
+    use pkg.check.report.placed_errors
     use pkg.tir.tag.{CALL, DEFER, SCOPE}
     use pkg.tir.verify.verify_checked
 
@@ -188,6 +234,28 @@ tests:
     fn says(rows: List[(string, string)]) -> void:
         for (source, want) in rows:
             assert_equal(shape(source), want, reason=source)
+
+    it("runs the suites of a function and of a closure in it each by its own scope"):
+        says(
+            [
+                (
+                    "fn f() -> i32:\n    guard(1)\n    f := fn() -> void:\n        guard(2)\n    f()\n    3\n",
+                    "call call defer call call defer scope scope",
+                ),
+                # A nested block's suites are listed by the scope around it.
+                (
+                    "fn f() -> i32:\n    guard(1)\n    if true:\n        guard(2)\n    3\n",
+                    "call call defer call call defer scope scope",
+                ),
+            ],
+        )
+
+    it("names the value that `using` cannot dispose, and goes on"):
+        source := "fn f() -> void:\n    using a = 5\n    using b = Plain { n: 1 }\n"
+        assert_equal(
+            placed_errors([("std.ops", ops())], head(), source),
+            "2:5 unsatisfied-trait-bound: usize does not implement Disposable, so `using` cannot dispose it\n3:5 unsatisfied-trait-bound: Plain does not implement Disposable, so `using` cannot dispose it",
+        )
 
     # Why each source is declined: every row that says otherwise is listed.
     fn refused(rows: List[(string, string)]) -> void:
@@ -234,36 +302,66 @@ tests:
         )
         refused(
             [
-                ("fn f() -> void:\n    using a = Plain { n: 1 }\n", "goal with no one proof"),
-                ("fn f() -> void:\n    using a = Conn { n: 1 }\n", "goal with no one proof"),
-                ("fn f!() -> void:\n    using! a = open()\n", "goal with no one proof"),
+                ("fn f() -> void:\n    using a = Plain { n: 1 }\n", "refused"),
+                ("fn f() -> void:\n    using a = Conn { n: 1 }\n", "refused"),
+                ("fn f!() -> void:\n    using! a = open()\n", "refused"),
                 # `flow.using.reference.read-only.v2`.
-                (
-                    "fn f(x: &File) -> void:\n    using a = x\n",
-                    "disposal through a shared reference",
-                ),
+                ("fn f(x: &File) -> void:\n    using a = x\n", "refused"),
                 # `flow.using.async.driver`.
-                (
-                    "fn f() -> void:\n    using! a = Conn { n: 1 }\n",
-                    "bang call outside a suspending function",
-                ),
+                ("fn f() -> void:\n    using! a = Conn { n: 1 }\n", "refused"),
             ],
         )
+
+    it("says why nothing disposes a value"):
+        lacks := "does not implement"
+        for (source, says) in [
+            # flow.using.protocol.required-row
+            (
+                "fn f(x: Plain) -> void:\n    using a = x\n",
+                "2:5 unsatisfied-trait-bound: Plain $lacks Disposable, so `using` cannot dispose it",
+            ),
+            (
+                "fn f(x: &mut Conn) -> void:\n    using a = x\n",
+                "2:5 unsatisfied-trait-bound: Conn $lacks Disposable, so `using` cannot dispose it",
+            ),
+            (
+                "fn f!() -> void:\n    using! a = open()\n",
+                "2:5 unsatisfied-trait-bound: File $lacks AsyncDisposable, so `using!` cannot dispose it",
+            ),
+            (
+                "trait Odd\n\nfn f(x: &mut dyn Odd) -> void:\n    using a = x\n",
+                "4:5 unsatisfied-trait-bound: Odd $lacks Disposable, so `using` cannot dispose it",
+            ),
+            # flow.using.reference.read-only.v2
+            (
+                "fn f(x: &File) -> void:\n    using a = x\n",
+                "2:11 not-writable: `dispose` takes `&mut self`, but the receiver is a read-only reference &File; take it with `&mut` to change what it refers to",
+            ),
+            (
+                "fn f(x: &dyn Disposable) -> void:\n    using a = x\n",
+                "2:11 not-writable: `dispose` takes `&mut self`, but the receiver is a read-only reference &dyn Disposable[\$()]; take it with `&mut` to change what it refers to",
+            ),
+            ("fn f(x: &mut dyn Disposable) -> void:\n    using a = x\n", ""),
+            # flow.cleanup.outside, flow.auto-closing.scope
+            (
+                "using a = open()\n",
+                "1:1 cleanup-outside-scope: `using` needs a function's scope to end in",
+            ),
+            (
+                "guard(1)\n",
+                "1:1 cleanup-outside-scope: a module's top level is not a cleanup scope",
+            ),
+        ]:
+            assert_equal(placed_errors([("std.ops", ops())], head(), source), says, reason=source)
 
     it("keeps a `using` binding as it is"):
         refused(
             [
                 # `flow.using.binding.v2`, `flow.using.place.v2`.
-                (
-                    "fn f() -> void:\n    using a = open()\n    a = open()\n",
-                    "assignment to a constant binding",
-                ),
-                ("fn f() -> void:\n    using a = open()\n    a.touch()\n", "receiver not writable"),
+                ("fn f() -> void:\n    using a = open()\n    a = open()\n", "refused"),
+                ("fn f() -> void:\n    using a = open()\n    a.touch()\n", "refused"),
                 # `flow.using.scopes.v2`: only its own suite holds the name.
-                (
-                    "fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n",
-                    "member of a type",
-                ),
+                ("fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n", "refused"),
             ],
         )
 
@@ -286,10 +384,10 @@ tests:
         refused(
             [
                 # `flow.auto-closing.call-value`, `flow.auto-closing.binding`.
-                ("fn f() -> void:\n    a := guard(1)\n", "call of an auto-closing function"),
-                ("fn f() -> void:\n    _ := guard(1)\n", "call of an auto-closing function"),
-                ("fn f() -> void:\n    using a = guard(1)\n", "call of an auto-closing function"),
-                ("fn f() -> i32:\n    guard(1).n\n", "call of an auto-closing function"),
-                ("fn f() -> void:\n    slow(1)\n", "bang call outside a suspending function"),
+                ("fn f() -> void:\n    a := guard(1)\n", "refused"),
+                ("fn f() -> void:\n    _ := guard(1)\n", "refused"),
+                ("fn f() -> void:\n    using a = guard(1)\n", "refused"),
+                ("fn f() -> i32:\n    guard(1).n\n", "refused"),
+                ("fn f() -> void:\n    slow(1)\n", "refused"),
             ],
         )

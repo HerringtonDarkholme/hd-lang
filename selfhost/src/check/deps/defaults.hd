@@ -1,0 +1,115 @@
+## The references that a parameter's default may give
+## (`fn.default.earlier-borrows`): the map of a call of the default, and what
+## its value may not keep.
+##
+## A default is written once and evaluated in each call that omits its
+## argument, so the caller knows of it what the parameter's type says. A
+## slot whose lifetime the call's result, or a place the callee stores in,
+## may depend on holds what an earlier parameter of that lifetime refers to,
+## static data, or a temporary where the signature says that the default
+## makes one (resolve/fresh.hd). Any other slot is read only until the call ends, and may
+## refer to the earlier arguments and to what the default makes.
+##
+## Cost: the slots of the signature's types, and the origins of the slots of
+## the default's value.
+use std.collections.Set
+use pkg.check.deps.bound.Lives
+use pkg.check.deps.gen.{Gen, Results}
+use pkg.check.deps.layout.{Layouts, bare_parts, under_mut}
+use pkg.check.deps.place.is_mut
+use pkg.check.deps.regions.Solution
+use pkg.check.deps.sig.{ANY, DepSig, NO_SOURCE, STATIC, dep_of}
+use pkg.check.deps.words.Row
+use pkg.resolve.item.FnSig
+
+# A lifetime that no parameter has: that of a field, whose default has
+# nothing to borrow from.
+let OWNER: u32 = STATIC - 1
+
+## The map of the default of parameter `k` of `sig`: all the parameters, the
+## parameter's type as the result, and the lifetime of each of its slots,
+## [`NO_SOURCE`] for one that only the call reads.
+pub fn default_map(ls: &mut Layouts, lives: &mut Lives, sig: &FnSig, k: usize) -> DepSig:
+    let mut own = dep_of(ls, sig)
+    lives.with_wholes(ls, &mut own)
+    omitted_map(ls, own, k)
+
+## The map of the default of parameter `k` of a function whose own map is
+## `own`: as [`default_map`], which a declaration has.
+pub fn omitted_map(ls: &mut Layouts, own: DepSig, k: usize) -> DepSig:
+    let mut seen: Set[u32] = Set::new()
+    for l in &own.outs:
+        _ := seen.insert(*l)
+    for l in &own.whole:
+        _ := seen.insert(*l)
+    match &own.elided:
+        # No lifetime elides to a type parameter's value
+        # (`ref.generic.call`).
+        .Lifetime(l) if bare_parts(&ls.u.names.pool, own.ret)._1 => _ := seen.insert(l)
+        _ => pass
+    # A lifetime behind a `&mut` is one of a place that the caller owns.
+    for (t, ids) in &own.params:
+        lay := ls.of(t)
+        for s in 0..ids.len():
+            if under_mut(ls, lay, s):
+                _ := seen.insert(ids[s])
+    let (ret, ids) = own.params[k].clone()
+    lay := ls.of(ret)
+    let mut outs: List[u32] = []
+    for s in 0..lay.slots.len():
+        l := ids.get(s).unwrap_or(NO_SOURCE)
+        slot := &lay.slots[s]
+        kept := slot.whole || l == STATIC || seen.contains(&l) || seen.contains(&ANY)
+        outs.push(if (slot.fun && !slot.hold) || !kept: NO_SOURCE else: l)
+    DepSig { params: own.params, outs, ret, elided: .Missing }
+
+## The map of a field's default of type `ret`: a value of the field lives as
+## long as the lifetimes of its type say, and the default sees no parameter.
+pub fn field_map(ls: &mut Layouts, ret: u32) -> DepSig:
+    outs := [for s in &ls.of(ret).slots => if s.fun || s.whole: NO_SOURCE else: OWNER]
+    DepSig { params: [], outs, ret, elided: .Missing }
+
+## The value of a default borrows an argument that the call moves, or lends
+## as `&mut` (`ref.excl.move`, `ref.excl.args`). `taken` has the locals of the
+## parameters whose value the call moves, and `mine` those of all it sees.
+pub fn borrowed_twice(
+    g: &Gen,
+    sol: &Solution,
+    of: &Results,
+    mine: &List[u32],
+    taken: &Set[u32],
+) -> List[Row]:
+    b := g.f.b
+    let mut seen: Set[u32] = Set::new()
+    for v in &of.values:
+        let .Some(view) = g.val(*v) else:
+            continue
+        for r in &view.r:
+            if !seen.insert(sol.component(*r)):
+                continue
+            for l in sol.loans(*r):
+                let (p, how) = match &g.loans[usize(l)]:
+                    .Local(p) if taken.contains(&p) => (p, "takes")
+                    .Param(p, s) if mine.contains(&p) && lent(g, p, s) => (p, "takes as `&mut`")
+                    _ => continue
+                name := g.ls.u.names.text(b.local_name[usize(p)])
+                return [
+                    (
+                        b.syn[usize(*v)],
+                        "conflicting-access",
+                        "this default borrows from `$name`, which the call $how while the borrow is in use",
+                    ),
+                ]
+    []
+
+# Whether slot `s` of parameter `p` is a `&mut` that the callee writes
+# through: one behind a `&` only reads.
+fn lent(g: &Gen, p: u32, s: usize) -> bool:
+    lay := g.ls.of(g.f.b.local_ty[usize(p)])
+    pool := &g.ls.u.names.pool
+    if s >= lay.slots.len() || !is_mut(pool, lay.slots[s].ty):
+        return false
+    for k in 0..s:
+        if lay.slots[k].end > s && !is_mut(pool, lay.slots[k].ty):
+            return false
+    true

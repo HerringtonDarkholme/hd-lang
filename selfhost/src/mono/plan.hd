@@ -1,5 +1,5 @@
-## What collection reads of a body's optimization plan: a port of
-## `hd_mono::plan` (`crates/hd_opt/DESIGN.md`, optimization pipelines). The
+## What collection reads of a body's optimization plan
+## (`crates/hd_opt/DESIGN.md`, optimization pipelines). The
 ## passes that decide a plan belong to the optimizer; collection applies a
 ## plan by generic rules that name no pass.
 

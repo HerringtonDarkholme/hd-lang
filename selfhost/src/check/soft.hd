@@ -1,0 +1,194 @@
+## Expected types that only hint (`expr.expected.hint`): what a newtype or a
+## `?` needs of its operand, and what a call's hinted result needs of an
+## argument. A hint gives closures, literals and variants their types; the
+## value keeps its own, which its context converts or wraps later. A port of
+## `Ck::with_expectation` of `crates/hd_check/src/join.rs`.
+##
+## A hint travels as the variable of a place where values join, through the
+## expressions that pass their expected type on.
+##
+## Cost: a hint costs the variable, and one unification with what the value
+## leaves open; a call's one walk of its result type and its parameters'.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.syntax.kind.{
+    BINDING_EXPR,
+    BLOCK,
+    CALL_EXPR,
+    CONTEXT_EXPR,
+    FOR_EXPR,
+    IF_EXPR,
+    MATCH_EXPR,
+    PAREN_EXPR,
+    PIPE_EXPR,
+    TRAILING_CALL_EXPR,
+    TRY_EXPR,
+    WHILE_EXPR,
+}
+use pkg.types.unify.GENERAL
+
+# Whether an expression of the kind `kind` passes its expected type on, or
+# has a result that its arguments decide. Any other reads the hint as the
+# type it needs.
+fn passes_on(kind: u16) -> bool:
+    (
+        kind == BINDING_EXPR
+        || kind == BLOCK
+        || kind == CALL_EXPR
+        || kind == CONTEXT_EXPR
+        || kind == FOR_EXPR
+        || kind == IF_EXPR
+        || kind == MATCH_EXPR
+        || kind == PAREN_EXPR
+        || kind == PIPE_EXPR
+        || kind == TRAILING_CALL_EXPR
+        || kind == TRY_EXPR
+        || kind == WHILE_EXPR
+    )
+
+## The type that `want` hints, when it only does.
+pub fn hint_of(ck: &Ck, want: u32?) -> u32?:
+    if ck.hints.is_empty(): .None else: ck.hints.get(&want?).copied()
+
+## The type that `want` stands for: what it hints, when it only does.
+pub fn hinted(ck: &Ck, want: u32?) -> u32?:
+    hint_of(ck, want).or(want)
+
+## [`hinted`] for an expression of the kind `kind`, unless it passes `want` on.
+pub fn needed(ck: &Ck, want: u32?, kind: u16) -> u32?:
+    if ck.hints.is_empty() || passes_on(kind): want else: hinted(ck, want)
+
+## The variable of a place that `hint` gives a type until [`close_soft`].
+pub fn open_soft(ck: &mut Ck, hint: u32) -> u32:
+    var := ck.open_join()
+    ck.hints[var] = hint
+    var
+
+## Ends the hint `var`: it solves what the values there left open.
+pub fn close_soft(ck: &mut Ck, var: u32) -> void:
+    let .Some(hint) = ck.hints.remove(&var) else:
+        return
+    finish(ck, var, hint)
+    ck.close_join(var)
+
+## Solves what is still open in `t` by the hint, where the two fit.
+pub fn finish(ck: &mut Ck, t: u32, hint: u32) -> void:
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    if ck.names.pool.has_infer(found):
+        fit(ck, found, hint)
+
+# Unifies `t` with the hint, or else each argument of the two that fits:
+# `?` can convert an error whatever the success type is
+# (`expr.try.expected.result`).
+fn fit(ck: &mut Ck, t: u32, hint: u32) -> void:
+    mark := ck.infer.snapshot()
+    if ck.infer.unify(&mut ck.names.pool, t, hint).is_none():
+        return
+    ck.infer.rollback(mark)
+    a := ck.shallow(t)
+    b := ck.shallow(hint)
+    let (.Some((def, had)), .Some((of, wanted))) = (
+        ck.names.pool.adt(a),
+        ck.names.pool.adt(b),
+    ) else:
+        return
+    if def != of:
+        return
+    each := ck.names.pool.list_items(had)
+    for (one, other) in each.into_iter().zip(ck.names.pool.list_items(wanted)):
+        ck.meet(one, other)
+
+## What the hint for a call's result `ret` hints for each of `types`, its
+## parameters, without solving any.
+pub fn hints_of(ck: &mut Ck, ret: u32, types: &List[u32], hint: u32) -> List[u32?]:
+    mark := ck.infer.snapshot()
+    fit(ck, ret, hint)
+    let mut out: List[u32?] = []
+    for t in types:
+        found := ck.infer.resolve(&mut ck.names.pool, *t)
+        out.push(if found != *t: .Some(found) else: .None)
+    ck.infer.rollback(mark)
+    out
+
+## The value of the expression `e`, for which `hint` is a type that hints.
+pub fn softly(ck: &mut Ck, e: usize, hint: u32) -> Result[Value, Declined]:
+    if !passes_on(ck.src.kind(e)):
+        return ck.expr(e, .Some(hint))
+    var := open_soft(ck, hint)
+    v := ck.expr(e, .Some(var))
+    close_soft(ck, var)
+    v
+
+## Whether the hint for the values that join `var` says all of their type:
+## then `got`, the first of them, which fits it, is that type.
+pub fn settles(ck: &mut Ck, var: u32, got: u32) -> bool:
+    let .Some(hint) = ck.hints.get(&var).copied() else:
+        return false
+    if ck.names.pool.has_infer(hint) || ck.joins.get(&var).is_some_and(fn(v): !v.is_empty()):
+        return false
+    found := ck.infer.resolve(&mut ck.names.pool, got)
+    if found != hint && !(ck.is_open(found) && ck.class(found) != GENERAL):
+        return false
+    mark := ck.infer.snapshot()
+    if (
+        ck.infer.unify(&mut ck.names.pool, got, hint).is_some()
+        || ck.infer.unify(&mut ck.names.pool, var, hint).is_some()
+    ):
+        ck.infer.rollback(mark)
+        return false
+    true
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{verdict, with_std}
+
+    fn head() -> string:
+        """type Name(string)
+type Outer(Name)
+type Action(fn(u8) -> u8)
+
+struct Pair[T]:
+    a: T
+    b: T
+
+fn same[T](x: T) -> T:
+    x
+
+fn some[T](x: T) -> T?:
+    .Some(x)
+
+fn tried[T](x: T) -> Result[T, bool]:
+    .Ok(x)
+
+"""
+
+    it("wraps a value or unwraps one, whatever joins or calls give it"):
+        for (body, says) in [
+            ("fn f(o: Outer, c: bool) -> Name:\n    Name(if c: \"a\" else: \"b\")\n", "taken"),
+            ("fn f(o: Outer, c: bool) -> Name:\n    Name(if c: o else: o)\n", "taken"),
+            ("fn f(o: Outer, c: bool) -> Name:\n    Name(if c: \"a\" else: o)\n", "type-mismatch"),
+            ("fn f(o: Outer) -> Name:\n    Name(same(o))\n", "taken"),
+            ("fn f(o: Outer) -> Name:\n    Name(\$.with():\n        o\n    )\n", "taken"),
+            ("fn f(o: Outer) -> Name:\n    Name((o,)...)\n", "taken"),
+            ("fn f(o: Outer) -> Name:\n    Name((\"a\",)...)\n", "taken"),
+            ("fn f(o: Outer) -> Name:\n    Name((1,)...)\n", "type-mismatch"),
+            ("fn f(o: Outer) -> Name:\n    Name(same(\"a\"))\n", "taken"),
+            ("fn f(o: Outer) -> Name:\n    Name(same(1))\n", "type-mismatch"),
+            ("fn f(o: Outer) -> Name?:\n    .Some(Name(some(o)?))\n", "taken"),
+            ("fn f(o: Outer) -> Name?:\n    .Some(Name(some(\"a\")?))\n", "taken"),
+        ]:
+            assert_equal(verdict("${head()}$body"), says, reason=body)
+
+    it("gives a closure below a call its parameters' types"):
+        for (body, says) in [
+            ("fn f() -> Action:\n    Action(same(fn(x): x + 1))\n", "taken"),
+            ("fn f(c: bool) -> Action:\n    Action(if c: fn(x): x + 1 else: fn(x): x)\n", "taken"),
+            ("fn f() -> Result[Action, bool]:\n    .Ok(Action(tried(fn(x): x + 1)?))\n", "taken"),
+            ("fn f() -> Action:\n    Action(same(fn(x): \"\"))\n", "type-mismatch"),
+        ]:
+            assert_equal(verdict("${head()}$body"), says, reason=body)
+
+    it("gives closures that one bounded parameter joins the type that hints"):
+        source := "use std.ops.Fn\n\ntype Action(fn(u8) -> u8)\n\nfn first[F < Fn(u8) -> u8](a: F, b: F) -> F: a\n\nfn f() -> Action:\n    Action(first(fn(x): x + 1, fn(x): x))\n"
+        assert(
+            with_std(source).get(&"app/f 0").is_some_and(fn(b): b.starts_with("reencode identical"))
+        )

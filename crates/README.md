@@ -340,18 +340,18 @@ The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
 Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
 runs their embedded stages: the front stage
 ([crates/hd_iface/DESIGN.md §4.13](hd_iface/DESIGN.md#413-the-stage-frame))
-and the code stage. The checker and the optimizer of TIR have an hd version
-beside the Rust one, which `HD_SELFHOST=check,opt` puts in its place, for a
-test or a measurement: `hd` then builds the optimizer from `selfhost/` (or
-`HD_SELFHOST_PATH`), and what the stage declines the Rust one takes.
-`HD_SELFHOST=code` builds the code stage from there too, in place of the
-embedded one.
+the optimizer stage and the code stage. The checker has an hd version beside
+the Rust one, which `HD_SELFHOST=check` puts in its place, for a test or a
+measurement, and what it declines the Rust one takes. `HD_SELFHOST=opt,code`
+builds the optimizer and the code stage from `selfhost/` (or
+`HD_SELFHOST_PATH`), in place of the embedded ones.
 
-- **Nothing stands in for the front stage or the code stage.** What the front
-  stage fails on is an internal error that names the file or the unit.
+- **Nothing stands in for a stage.** What it fails on is an internal error
+  that names the stage and the file or the unit.
 - **Without `--features wasmtime`** the stages run in one Node process, which
   starts with the first file to parse (`hd_stages/src/node/stages.rs`,
-  `host/stage-node.ts`).
+  `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
+  the wide arithmetic that a module for Wasmtime may use.
 - **The ownership passes**, the bounds proofs and selects over an owned body,
   its verifier and the SIMD legalization run in the optimizer stage
   (`selfhost/src/program/job.hd`) in every build, native and web. The Rust

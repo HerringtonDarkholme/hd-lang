@@ -446,7 +446,7 @@ impl Passes for Passing:
             def,
             args,
             b,
-            fn(_pool: &mut Pool, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
+            fn(trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
                 t.select_choice(trait_, self_ty, targs)
         )
 

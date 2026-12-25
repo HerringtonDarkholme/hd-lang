@@ -1,0 +1,556 @@
+## Which raw addresses of a body name storage that only the body reaches: a
+## block it allocated and has not yet given away, or the room of a buffer it
+## or a parameter owns. A write through one is no write to other memory. LLVM
+## calls the first `noalias` and `isNonEscapingLocalObject`.
+##
+## An address is **fresh** when every value it may be comes from an allocation
+## of this body (a greatest fixed point over the locals' stores) and no value
+## that may be that allocation's address (a least one) was given to anything
+## that may keep it. In a loop that the allocation is outside of, what any part
+## of the loop gives away counts, as a later turn's write follows it.
+##
+## Cost: rows, operands and locals. Each value loses its first property once
+## and gains at most two allocations, and an edge carries each change once; a
+## question is one binary search over the loops open at its row.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+
+use pkg.inline.allocations.CallMemory
+use pkg.own.memory_effects.Origin
+use pkg.program.sources.{Sources, sources_of}
+use pkg.tir.body.{
+    Body,
+    Callee,
+    KIND_FN,
+    L_CAPTURED,
+    L_PARAM,
+    Place,
+    READ_COPY,
+    REF_LOCAL,
+    is_call,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.{in_place, stored_local}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{
+    BLOCK,
+    CALL,
+    COERCE,
+    COPY_STRUCT,
+    LOOP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    PRIM,
+    P_ADD,
+    P_CONV,
+    P_SUB,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, USIZE, VOID}
+
+## What a call does to raw memory, for a callee as the body names it.
+pub trait Addresses:
+    fn memory(&self, c: &Callee) -> CallMemory
+    ## Whether a call of `c` keeps no argument, nor gives one back but as
+    ## `memory` says.
+    fn lends_all(&self, c: &Callee) -> bool
+    ## Whether item `def` gives a fresh block.
+    fn allocates(&self, def: u32) -> bool
+    ## Whether a place holds the pointer of a writable buffer's room.
+    fn room_pointer(&self, b: &Body, w: u32) -> bool
+
+# What an address may be of: no allocation, more than one, or the row that
+# makes the one.
+let MANY: u32 = NONE - 1
+
+fn merged(a: u32, b: u32) -> u32:
+    if a == NONE || a == b:
+        return b
+    if b == NONE: a else: MANY
+
+# How a node is made: by nothing known; as an allocation; from any of its
+# sources, which are a value's parts; or as each of them, a local's stores.
+let UNKNOWN: u8 = 0
+let SEED: u8 = 1
+let PARTS: u8 = 2
+let STORES: u8 = 3
+
+pub struct Freshness:
+    # Per value: the storage whose buffer's room it points into.
+    rooms: List[Origin] = []
+    # Per value, then per local: whether it is of this body's allocations
+    # alone, and which it may be of.
+    safe: List[bool] = []
+    seeds: List[u32] = []
+    # Per allocation, the first row that gives it away, or `NONE`; that of an
+    # address that may be of several; and the first of any.
+    given: List[u32] = []
+    given_many: u32 = NONE
+    given_any: u32 = NONE
+    # The loops, each its first row and its own, by the first, outer ones
+    # before those inside; how many of them are passed; and those open at the
+    # last row asked about.
+    loops: List[(u32, u32)] = []
+    passed: usize = 0
+    open: List[(u32, u32)] = []
+    ## Steps taken: the counted tests' work.
+    pub work: usize = 0
+
+# The value graph: who uses each node.
+struct Graph:
+    kinds: List[u8]
+    # Per node, the last of its uses; each use, its user and the one before.
+    last: List[u32]
+    uses: List[(u32, u32)]
+    # Per node, its sources that may still be fresh.
+    left: List[u32]
+    # Per local, whether something but an allocation may be in it.
+    spoiled: List[bool]
+
+impl Graph:
+    fn from(&mut self, node: usize, source: u32) -> void:
+        if source == NONE || is_const(source):
+            return
+        self.uses.push((word(node), self.last[usize(source)]))
+        self.last[usize(source)] = word(self.uses.len() - 1)
+        self.left[node] += 1
+
+    fn users(&self, node: usize) -> List[u32]:
+        let mut out: List[u32] = []
+        let at = self.last[node]
+        while at != NONE:
+            let (user, before) = self.uses[usize(at)]
+            out.push(user)
+            at = before
+        out
+
+pub fn freshness_of(b: &Body, s: &Sources, ask: &dyn Addresses) -> Freshness:
+    let mut out = Freshness { rooms: rooms_of(b, s, ask) }
+    let mut g = graph_of(b, s, ask)
+    out.settle(&mut g)
+    out.escapes(b, s, ask)
+    out.open_loops(b)
+    out
+
+# The room each value points into. A `Buffer` owns its room, so a write there
+# is one to the storage that holds the buffer.
+fn rooms_of(b: &Body, s: &Sources, ask: &dyn Addresses) -> List[Origin]:
+    n := b.len()
+    let mut rooms: List[Origin] = List::filled(n, Origin.External)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        a := b.a[i]
+        if tag == READ:
+            if ask.room_pointer(b, a):
+                rooms[i] = s.at(b, a, i)
+                continue
+            p := view(b, a)
+            if !in_place(b, &p):
+                continue
+            rooms[i] = match p.root:
+                .Local(l) => room(&rooms, s.held(b, l, i).unwrap_or(NONE))
+                .Value(v) => room(&rooms, v)
+                _ => .External
+        else if tag == CALL:
+            match derived(b, i, ask):
+                .Some(v) => rooms[i] = room(&rooms, v)
+                .None => pass
+        else if tag == BLOCK:
+            rooms[i] = room(&rooms, b.b[i])
+        else if tag == SCOPE:
+            rooms[i] = room(&rooms, b.wrapper_value(i).unwrap_or(NONE))
+        else if tag == COERCE:
+            if b.row_adaptation(i).is_none():
+                rooms[i] = room(&rooms, a)
+        else if keeps_address(b, i) || tag == PRIM && a == P_CONV:
+            # An offset or a capacity points into no room.
+            operands(b, i, &mut scratch, &mut ops)
+            let found: Origin? = .None
+            for op in &ops:
+                at := room(&rooms, op.value)
+                found = match (at, found):
+                    (.External, _) => found
+                    (_, .None) => .Some(at)
+                    (_, .Some(known)) => .Some(if same(&at, &known): at else: .External)
+            rooms[i] = found.unwrap_or(.External)
+    rooms
+
+fn room(rooms: &List[Origin], v: u32) -> Origin:
+    if v == NONE || is_const(v): .External else: rooms.get(usize(v)).unwrap_or(.External)
+
+fn same(a: &Origin, b: &Origin) -> bool:
+    match (a, b):
+        (.Private, .Private) => true
+        (.Parameter(j), .Parameter(k)) => j == k
+        _ => false
+
+# The argument that the address call `i` gives is in the block of.
+fn derived(b: &Body, i: usize, ask: &dyn Addresses) -> u32?:
+    match ask.memory(&b.callee(i)?):
+        .Derive(k) => b.call_args(i).get(usize(k))
+        _ => .None
+
+# Whether row `i` gives an address its operands hold, or a value of them.
+fn keeps_address(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == PRIM:
+        return b.a[i] == P_ADD || b.a[i] == P_SUB
+    tag == NEW_STRUCT || tag == NEW_TUPLE || tag == COPY_STRUCT
+
+fn graph_of(b: &Body, s: &Sources, ask: &dyn Addresses) -> Graph:
+    n := b.len()
+    nodes := n + b.local_ty.len()
+    let mut g = Graph {
+        kinds: List::filled(nodes, UNKNOWN),
+        last: List::filled(nodes, NONE),
+        uses: [],
+        left: List::filled(nodes, 0),
+        spoiled: List::filled(nodes - n, false),
+    }
+    # An inlined copy of an allocator keeps what its declaration promises of
+    # its result, as LLVM's inliner keeps a call's `noalias`.
+    let mut copies: Set[u32] = Set::new()
+    for (_, _, callee, call) in &b.inlined.frames:
+        if ask.allocates(callee):
+            copies.insert(call)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        a := b.a[i]
+        if tag == CALL:
+            let .Some(c) = b.callee(i) else:
+                continue
+            match ask.memory(&c):
+                .Allocate => g.kinds[i] = SEED
+                .Derive(k) =>
+                    g.kinds[i] = PARTS
+                    g.from(i, b.call_args(i).get(usize(k)).unwrap_or(NONE))
+                _ => pass
+        else if tag == READ:
+            p := view(b, a)
+            if !in_place(b, &p):
+                continue
+            g.kinds[i] = PARTS
+            match p.root:
+                .Local(l) => g.from(i, word(n + usize(l)))
+                .Value(v) => g.from(i, v)
+                _ => pass
+        else if tag == BLOCK:
+            g.kinds[i] = PARTS
+            g.from(i, b.b[i])
+        else if tag == SCOPE:
+            if !copies.is_empty() && b.anchors.get(i).is_some_and(fn(at): copies.contains(&at)):
+                g.kinds[i] = SEED
+        else if tag == COERCE:
+            if b.row_adaptation(i).is_none():
+                g.kinds[i] = PARTS
+                g.from(i, a)
+        else if keeps_address(b, i):
+            g.kinds[i] = PARTS
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                g.from(i, op.value)
+        else if tag == STORE:
+            let .Some((l, whole)) = stored_local(b, i) else:
+                continue
+            at := n + usize(l)
+            changes := s.changes[usize(l)] || b.local_flags[usize(l)] & L_PARAM != 0
+            g.kinds[at] = STORES
+            if !whole || changes || is_const(b.b[i]):
+                g.spoiled[at - n] = true
+            if whole:
+                g.from(at, b.b[i])
+    g
+
+# Whether row `i`'s use of a value gives it to something that may keep it. A
+# row that only makes another value of it, which the graph follows, does not.
+fn gives(b: &Body, i: usize, op: &Use, ask: &dyn Addresses) -> bool:
+    match op.role:
+        .Lend => false
+        .Dropped => false
+        .Tail => true
+        .Arg(_) =>
+            if !is_call(b.tags[i]):
+                return true
+            match b.callee(i):
+                .Some(c) => !ask.lends_all(&c)
+                .None => true
+        .Consume => !(keeps_address(b, i) || b.tags[i] == COERCE && b.row_adaptation(i).is_none())
+
+impl Freshness:
+    # Both fixed points.
+    fn settle(&mut self, g: &mut Graph) -> void:
+        nodes := g.kinds.len()
+        locals := nodes - g.spoiled.len()
+        self.safe = List::filled(nodes, true)
+        self.seeds = List::filled(nodes, NONE)
+        let mut todo: List[u32] = []
+        for k in 0..nodes:
+            kind := g.kinds[k]
+            spoiled := k >= locals && g.spoiled[k - locals]
+            if kind == UNKNOWN || spoiled || kind != SEED && g.left[k] == 0:
+                self.safe[k] = false
+                todo.push(word(k))
+        while true:
+            let .Some(k) = todo.pop() else:
+                break
+            for user in g.users(usize(k)):
+                self.work += 1
+                u := usize(user)
+                g.left[u] -= 1
+                if self.safe[u] && (g.kinds[u] == STORES || g.kinds[u] == PARTS && g.left[u] == 0):
+                    self.safe[u] = false
+                    todo.push(user)
+        for k in 0..nodes:
+            if g.kinds[k] == SEED:
+                self.seeds[k] = word(k)
+                todo.push(word(k))
+        while true:
+            let .Some(k) = todo.pop() else:
+                break
+            for user in g.users(usize(k)):
+                self.work += 1
+                u := usize(user)
+                found := merged(self.seeds[u], self.seeds[usize(k)])
+                if g.kinds[u] != SEED && found != self.seeds[u]:
+                    self.seeds[u] = found
+                    todo.push(user)
+
+    fn give(&mut self, value: usize, i: usize) -> void:
+        seed := self.seeds[value]
+        if seed == NONE:
+            return
+        if self.given_any == NONE:
+            self.given_any = word(i)
+        if seed == MANY:
+            if self.given_many == NONE:
+                self.given_many = word(i)
+        else if self.given[usize(seed)] == NONE:
+            self.given[usize(seed)] = word(i)
+
+    # The first row that gives each allocation away.
+    fn escapes(&mut self, b: &Body, s: &Sources, ask: &dyn Addresses) -> void:
+        n := b.len()
+        self.given = List::filled(n, NONE)
+        let mut scratch: List[Operand] = []
+        let mut ops: List[Use] = []
+        for i in 0..n:
+            tag := b.tags[i]
+            if tag == STORE:
+                match stored_local(b, i):
+                    # The local carries it, unless something else reads or
+                    # changes that.
+                    .Some((l, true)) =>
+                        others := s.changes[usize(l)] || b.local_flags[usize(l)] & L_CAPTURED != 0
+                        if others && !is_const(b.b[i]):
+                            self.give(usize(b.b[i]), i)
+                        continue
+                    _ => pass
+            else if tag == REF:
+                # Whoever has the reference reads what is behind it.
+                match view(b, b.a[i]).root:
+                    .Local(l) => self.give(n + usize(l), i)
+                    .Value(v) => self.give(usize(v), i)
+                    _ => pass
+                continue
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                self.work += 1
+                if gives(b, i, op, ask):
+                    self.give(usize(op.value), i)
+
+    fn open_loops(&mut self, b: &Body) -> void:
+        if !b.tags.contains(&LOOP):
+            return
+        t := topology(b)
+        for i in 0..b.len():
+            if b.tags[i] == LOOP:
+                self.loops.push((t.first[i], word(i)))
+        self.loops.sort_by_key(fn(l): (l._0, NONE - l._1))
+
+    # The last row that runs before row `i` may run again with the same
+    # allocation `seed`: `i`, or the end of the outermost loop around it that
+    # the allocation is before.
+    fn until(&mut self, i: u32, seed: u32) -> u32:
+        while self.passed < self.loops.len() && self.loops[self.passed]._0 <= i:
+            let (first, end) = self.loops[self.passed]
+            self.passed += 1
+            self.close(first)
+            self.open.push((first, end))
+        self.close(i)
+        from := if seed == MANY:
+            0
+        else:
+            self.open.partition_point(fn(l: &(u32, u32)) -> bool: l._0 <= seed)
+        match self.open.get(from):
+            .Some((_, end)) => end
+            .None => i
+
+    # Leaves the loops that end before row `i`.
+    fn close(&mut self, i: u32) -> void:
+        while !self.open.is_empty() && self.open[self.open.len() - 1]._1 < i:
+            self.work += 1
+            _ := self.open.pop()
+
+    ## Whether address `v` is of storage that only this body reaches when row
+    ## `i` runs. The rows are asked about in order.
+    pub fn fresh(&mut self, v: u32, i: usize) -> bool:
+        if is_const(v) || !self.safe[usize(v)] || self.seeds[usize(v)] == NONE:
+            return false
+        seed := self.seeds[usize(v)]
+        until := self.until(word(i), seed)
+        if seed == MANY:
+            return self.given_any >= until
+        self.given[usize(seed)] >= until && self.given_many >= until
+
+    ## The storage whose buffer's room address `v` points into.
+    pub fn room(&self, v: u32) -> Origin:
+        room(&self.rooms, v)
+
+# Item 1 allocates, 2 offsets an address, 3 lends its argument, and any other
+# keeps it. The tests' buffers have type 50.
+struct Raw:
+    unused: bool = false
+
+impl Addresses for Raw:
+    fn memory(&self, c: &Callee) -> CallMemory:
+        match c:
+            .Item(1, _) => .Allocate
+            .Item(2, _) => .Derive(0)
+            _ => .None
+
+    fn lends_all(&self, c: &Callee) -> bool:
+        match c:
+            .Item(def, _) => def == 2 || def == 3
+            _ => false
+
+    fn allocates(&self, def: u32) -> bool:
+        def == 1
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        match view(b, w).root:
+            .Local(l) => b.local_ty[usize(l)] == 50 && view(b, w).to != view(b, w).from
+            _ => false
+
+let ADDRESS: u32 = u32(USIZE)
+
+fn call(t: &mut TirBuilder, def: u32, args: &List[u32]) -> u32:
+    t.call(&.Item(def, EMPTY_LIST), args, &.None, ADDRESS, NONE)
+
+fn finished(mut t: TirBuilder, block: usize) -> Body:
+    root := t.close_block(block, NONE, u32(VOID), NONE)
+    match t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed body")
+
+fn fresh_of(b: &Body) -> Freshness:
+    freshness_of(b, &sources_of(b), &Raw {})
+
+tests:
+    it("holds until something may keep the address"):
+        # What follows the allocation: nothing, a lending call, one that
+        # keeps it, a store outside, and a reference to its local.
+        for (how, expected) in [(0, true), (1, true), (2, false), (3, false), (4, false)]:
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            outside := t.local(ADDRESS, NONE, L_PARAM, NONE)
+            l := t.local(ADDRESS, NONE, 0, NONE)
+            made := call(&mut t, 1, &[])
+            t.set(l, made, NONE)
+            v := t.get(l, READ_COPY, ADDRESS, NONE)
+            if how == 1:
+                _ := call(&mut t, 3, &[v])
+            else if how == 2:
+                _ := call(&mut t, 4, &[v])
+            else if how == 3:
+                to := t.place(&Place { root: .Local(outside), proj: [.Deref] })
+                _ := t.emit(STORE, to, v, u32(VOID), NONE)
+            else if how == 4:
+                whole := t.place(&Place { root: .Local(l), proj: [] })
+                _ := t.emit(REF, whole, REF_LOCAL, ADDRESS, NONE)
+            again := t.get(l, READ_COPY, ADDRESS, NONE)
+            at := call(&mut t, 2, &[again])
+            end := call(&mut t, 3, &[at])
+            b := finished(t, block)
+            assert_equal(fresh_of(&b).fresh(at, usize(end)), expected, reason="case ${how}")
+
+    it("needs every store of a local to be an allocation"):
+        for other in [1u32, 4]:
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            l := t.local(ADDRESS, NONE, 0, NONE)
+            for def in [1u32, other]:
+                made := call(&mut t, def, &[])
+                t.set(l, made, NONE)
+            v := t.get(l, READ_COPY, ADDRESS, NONE)
+            end := call(&mut t, 3, &[v])
+            b := finished(t, block)
+            assert_equal(fresh_of(&b).fresh(v, usize(end)), other == 1)
+
+    it("counts what a later part of the loop gives away"):
+        # The allocation is before the loop, or in it.
+        for inside in [false, true]:
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            l := t.local(ADDRESS, NONE, 0, NONE)
+            if !inside:
+                made := call(&mut t, 1, &[])
+                t.set(l, made, NONE)
+            turn := t.open_block()
+            if inside:
+                made := call(&mut t, 1, &[])
+                t.set(l, made, NONE)
+            v := t.get(l, READ_COPY, ADDRESS, NONE)
+            written := call(&mut t, 3, &[v])
+            again := t.get(l, READ_COPY, ADDRESS, NONE)
+            _ := call(&mut t, 4, &[again])
+            body := t.close_block(turn, NONE, u32(VOID), NONE)
+            _ := t.emit(LOOP, body, NONE, u32(VOID), NONE)
+            b := finished(t, block)
+            assert_equal(fresh_of(&b).fresh(v, usize(written)), inside)
+
+    it("reads a room through the storage that holds its buffer"):
+        for (flag, expected) in [(0u16, true), (L_PARAM, false)]:
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            l := t.local(50, NONE, flag, NONE)
+            pointer := t.place(&Place { root: .Local(l), proj: [.Deref, .Field(0)] })
+            own := t.place(&Place { root: .Local(l), proj: [.Field(0)] })
+            v := t.emit(READ, if flag == 0: own else: pointer, READ_COPY, ADDRESS, NONE)
+            one := t.const_value(ADDRESS, 1)
+            next := t.prim(P_ADD, &[v, one], ADDRESS, NONE)
+            at := call(&mut t, 2, &[next])
+            b := finished(t, block)
+            private := match fresh_of(&b).room(at):
+                .Private => true
+                .Parameter(k) =>
+                    assert_equal(k, 0)
+                    false
+                .External => panic("no room")
+            assert_equal(private, expected)
+
+    it("is linear in values, stores and depth"):
+        for (width, depth) in [(1usize, 1usize), (2000, 1), (1, 2000), (100, 100)]:
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            for _ in 0..width:
+                let v = call(&mut t, 1, &[])
+                l := t.local(ADDRESS, NONE, 0, NONE)
+                for _ in 0..depth:
+                    t.set(l, v, NONE)
+                    read := t.get(l, READ_COPY, ADDRESS, NONE)
+                    v = call(&mut t, 2, &[read])
+                _ := call(&mut t, 4, &[v])
+            b := finished(t, block)
+            f := fresh_of(&b)
+            assert(f.work <= 4 * b.len(), reason="${f.work} steps for ${b.len()} rows")

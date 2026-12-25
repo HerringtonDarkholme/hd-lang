@@ -65,6 +65,9 @@ pub struct FnSig:
     pub generics: List[Generic] = []
     pub params: List[(u32, u32)] = []
     pub defaults: List[bool] = []
+    ## The parameters whose default makes what a place outside the call may
+    ## refer to (resolve/fresh.hd).
+    pub fresh: List[u16] = []
     pub ret: u32
     pub row: u32
     pub suspends: bool = false
@@ -86,6 +89,9 @@ pub struct Field:
     pub public: bool = true
     pub has_default: bool = false
     pub embedded: bool = false
+    ## Whether its default makes what its value may refer to
+    ## (resolve/fresh.hd).
+    pub fresh: bool = false
     pub lifetimes: List[u16] = []
     pub fn_lifetimes: List[u16] = []
 
@@ -156,6 +162,11 @@ pub let DELEGATED: u8 = 1
 pub let TEMPLATE: u8 = 2
 pub let TUPLE_TEMPLATE: u8 = 3
 pub let UNION_TEMPLATE: u8 = 4
+
+## Whether an implementation of the kind `kind` is a template
+## (`annot.template.form`), of declared types, tuples or unions.
+pub fn is_template(kind: u8) -> bool:
+    kind == TEMPLATE || kind == TUPLE_TEMPLATE || kind == UNION_TEMPLATE
 pub let DERIVATION: u8 = 5
 pub let DERIVED: u8 = 6
 pub let ERROR_IMPL: u8 = 7
@@ -184,6 +195,13 @@ pub struct ImplData:
 ## (`ImplKind::is_impl`).
 pub fn is_impl(kind: u8) -> bool:
     kind != TEMPLATE && kind != POISON_IMPL
+
+## Whether `it` is an implementation that did not parse or whose trait is
+## unknown, so that what it holds is unknown too.
+pub fn is_poisoned(it: &Item) -> bool:
+    match &it.data:
+        .Impl(data) => data.kind == POISON_IMPL
+        _ => false
 
 @derive(Eq, Clone)
 pub enum ItemData:
@@ -232,6 +250,13 @@ impl Item:
         match &self.data:
             .Trait(_) => true
             _ => false
+
+    ## A callable's signature.
+    pub fn sig(&self) -> (&FnSig)?:
+        match &self.data:
+            .Fn(sig, _) => .Some(sig)
+            .Method(_, sig, _, _) => .Some(sig)
+            _ => .None
 
     ## The generic parameters the item's own path owns: a callable's are
     ## its signature's (`param_names`).
@@ -298,6 +323,12 @@ impl Item:
     pub fn of_trait(&self) -> bool:
         match &self.data:
             .Impl(data) => data.trait_def != NONE && is_impl(data.kind)
+            _ => false
+
+    ## Whether it is a derive template for declared types.
+    pub fn is_template(&self) -> bool:
+        match &self.data:
+            .Impl(data) => data.kind == TEMPLATE
             _ => false
 
     ## Whether it is an implementation without a trait.
@@ -433,7 +464,8 @@ impl ItemWriter:
             let (name, ty) = s.params[i]
             self.sym(name)
             self.ty(ty)
-            self.flag(i < s.defaults.len() && s.defaults[i])
+            has := i < s.defaults.len() && s.defaults[i]
+            self.out.u8(bit(has, 0) | bit(s.fresh.contains(&u16(i)), 1))
         self.ty(s.ret)
         row := self.tables.row_id(&self.names.pool, &self.names.paths, s.row)
         self.row(row)
@@ -473,7 +505,9 @@ impl ItemWriter:
         for f in fs:
             self.sym(f.name)
             self.ty(f.ty)
-            self.out.u8(bit(f.public, 0) | bit(f.has_default, 1) | bit(f.embedded, 2))
+            self.out.u8(
+                bit(f.public, 0) | bit(f.has_default, 1) | bit(f.embedded, 2) | bit(f.fresh, 3),
+            )
             self.lifetimes(&f.lifetimes)
             self.lifetimes(&f.fn_lifetimes)
 
@@ -689,6 +723,9 @@ pub struct Decoded:
     pub exports: List[Export]
     pub of_traits: List[u32]
     pub without_trait: List[u32]
+    ## The derive templates for declared types (`TEMPLATE`), in order.
+    pub templates: List[u32]
+    pub module_marks: List[ModuleMark]
 
 impl Records:
     ## The item `def`, read from its record; `.None` when the unit has no
@@ -717,6 +754,7 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> Decoded?:
     let mut offsets: Map[u32, u32] = {}
     let mut without_trait: List[u32] = []
     let mut of_traits: List[u32] = []
+    let mut templates: List[u32] = []
     for _ in 0..r.count():
         def := tables.def(r.u32())?
         at := r.u32()
@@ -727,6 +765,8 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> Decoded?:
             without_trait.push(def)
         else if tag < 0x80 && is_impl(tag):
             of_traits.push(def)
+        else if tag == TEMPLATE:
+            templates.push(def)
         let index: u16 = 0
         if r.u8() & 1 != 0:
             names.paths.set_param_name(def, 0, "Self")
@@ -746,10 +786,16 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> Decoded?:
         name := names.text(tables.sym(r.u32())?)
         def := tables.def(r.u32())?
         exports.push(Export { module, name, def, kind: r.u8() })
+    let mut module_marks: List[ModuleMark] = []
+    for _ in 0..r.count():
+        module := tables.def(r.u32())?
+        experimental := r.u8() & 1 != 0
+        message := opt_sym(&mut r, &tables)?
+        module_marks.push(ModuleMark { module, mark: Mark { experimental, message } })
     if !r.ok():
         return .None
     records := Records { blob: r, tables, base, offsets }
-    .Some(Decoded { records, exports, of_traits, without_trait })
+    .Some(Decoded { records, exports, of_traits, templates, without_trait, module_marks })
 
 fn count_u16(r: &mut Reader) -> u16?:
     v := r.u32()
@@ -840,10 +886,14 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
     generics := get_generics(r, t)?
     let mut params: List[(u32, u32)] = []
     let mut defaults: List[bool] = []
-    for _ in 0..r.count():
+    let mut fresh: List[u16] = []
+    for k in 0..r.count():
         name := t.sym(r.u32())?
         params.push((name, t.ty(r.u32())?))
-        defaults.push(r.u8() != 0)
+        given := r.u8()
+        defaults.push(given != 0)
+        if given & 2 != 0:
+            fresh.push(u16(k))
     ret := t.ty(r.u32())?
     row := t.rows.get(usize(r.u32()))?
     flags := r.u8()
@@ -876,6 +926,7 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
             generics,
             params,
             defaults,
+            fresh,
             ret,
             row,
             suspends: flags & 1 != 0,
@@ -906,6 +957,7 @@ fn get_fields(r: &mut Reader, t: &Tables) -> List[Field]?:
                 public: flags & 1 != 0,
                 has_default: flags & 2 != 0,
                 embedded: flags & 4 != 0,
+                fresh: flags & 8 != 0,
                 lifetimes,
                 fn_lifetimes,
             },

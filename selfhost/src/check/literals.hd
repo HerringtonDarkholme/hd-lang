@@ -5,7 +5,11 @@
 ##
 ## Cost: that of the call, and one pass over a string's text.
 use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.report.{error_value, report}
+use pkg.check.unknown.failed_use
 use pkg.check.vararg.list_of
+use pkg.resolve.hints.numeric_type_hint
+use pkg.resolve.item.Item
 use pkg.resolve.literal.{normalize_line_endings, strip_piece}
 use pkg.resolve.scope.ITEM
 use pkg.syntax.kind.INTERPOLATION
@@ -27,18 +31,29 @@ pub fn literal_call(
     kind: u8,
     want: u32?,
 ) -> Result[Value, Declined]:
+    if failed_use(ck, name):
+        return .Ok(error_value(ck, n))
     let .Some(b) = ck.scope.lookup(name) else:
-        return .Err("literal of no function")
-    if b.kind != ITEM:
-        return .Err("literal of no function")
-    marked := match ck.m.u.item(b.value):
-        .Some(item) =>
-            match &item.data:
+        # A suffix of std such as `ms` is imported like any other name.
+        hint := ck.m.u.r.world.hint(name)
+        said := "`$name` is not defined${numeric_type_hint(name)}${hint.text}"
+        report(ck, "unknown-name", n, said)
+        hint.add_fix(ck.src, &mut *ck.m.reports)
+        return .Ok(error_value(ck, n))
+    let item: *Item? = if b.kind == ITEM: ck.m.u.item(b.value) else: .None
+    marked := match item:
+        .Some(it) =>
+            match &it.data:
                 .Fn(_, attrs) => attrs.literal_fn == kind
                 _ => false
         .None => false
     if !marked:
-        return .Err("literal of no function")
+        let (code, what) = if kind == SUFFIX:
+            ("invalid-literal-suffix", "suffix")
+        else:
+            ("invalid-string-prefix", "prefix")
+        report(ck, code, n, "$code: `$name` is not a function marked for a literal $what")
+        return .Ok(error_value(ck, n))
     # The argument is the literal itself, which is then read as one.
     ck.lit_arg = .Some(n)
     v := ck.call_member(&Member { def: b.value }, .None, &[n], n, want)?
@@ -114,9 +129,12 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
             inner := ck.src.children(ip)
             if ck.src.kind(ip) != INTERPOLATION || inner.is_empty():
                 return .Err("interpolation form")
-            if ck.src.direct_token(ip, FORMAT_SPEC).is_some():
+            match ck.src.direct_token(ip, FORMAT_SPEC):
                 # `expr.interp.spec.template`
-                return .Err("format spec in a template")
+                .Some(spec) =>
+                    says := "a prefixed string takes no format spec: its function receives the values, not their text"
+                    ck.m.reports.error("format-spec-in-template", ck.src.token_span(spec), says)
+                .None => pass
             texts.push(ck.b.const_str(cur))
             cur = ""
             v := ck.expr(inner[0], .Some(elem))?
@@ -126,11 +144,13 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
                 .Text(s) => cur += s
                 .Name(name) =>
                     sym := ck.names.sym(name)
-                    v := match ck.bound_local(sym)?:
+                    v := match ck.bound_local(sym, n)?:
                         .Some(l) => ck.read_local(l, n)
                         .None =>
                             let .Some(v) = ck.global_value(name, n)? else:
-                                return .Err("interpolated name")
+                                if !failed_use(ck, name):
+                                    report(ck, "unknown-name", n, "`$name` is not defined")
+                                continue
                             v
                     texts.push(ck.b.const_str(cur))
                     cur = ""
@@ -167,6 +187,7 @@ fn template_value(ck: &mut Ck, v: Value, elem: u32, n: usize) -> Result[u32, Dec
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.told
 
     it("keeps a prefixed string's text as written, and splits it at each name"):
         shown := fn(raw: string) -> string:
@@ -180,3 +201,25 @@ tests:
         assert_equal(shown("a \$b_1 c"), "'a ' b_1 ' c'")
         assert_equal(shown("\$a\$b"), "'' a '' b ''")
         assert_equal(shown("\\\$a \\n \$5"), "'\\\$a \\n \$5'")
+
+    it("reports a suffix or a prefix that names no function marked for it"):
+        head := "fn plain(n: i32) -> i32: n\n\nstruct Held:\n    n: i32\n\nfn f(n: i32) -> void:\n"
+        for (e, says) in [
+            # expr.literal-fn.not-marked
+            ("1plain", "7 invalid-literal-suffix"),
+            ("1Held", "7 invalid-literal-suffix"),
+            ("plain\"a\"", "7 invalid-string-prefix"),
+            ("1nope", "7 unknown-name"),
+            ("nope\"a \$n\"", "7 unknown-name"),
+            ("plain(1nope + true)", "7 unknown-name"),
+        ]:
+            assert_equal(told([], "$head    _ := $e\n"), says, reason=e)
+
+    it("reports a format spec in a prefixed string"):
+        # expr.interp.spec.template
+        ops := "pub struct Template[T]:\n    pub n: T\n"
+        source := "use std.ops.Template\n\n@str_prefix\nfn sql(t: Template[i32]) -> i32: 1\n\nfn f(n: i32) -> void:\n    _ := sql\"a \${n:>4}\"\n"
+        assert_equal(
+            told([("std.ops", ops)], source),
+            "7 invalid-string-prefix, declined: `Facts` without its items",
+        )

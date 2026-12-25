@@ -1,0 +1,391 @@
+## What the bound of a type parameter fixes at a use: the arguments of its
+## trait that only the bound names (`types.generic.infer.bound`), and the
+## associated types that it binds (`trait.binding.use-site`), as `E` in
+## `T < Parse[Error = E]`.
+##
+## rustc solves the same with a pending projection goal in its fulfillment
+## context. Here each bound that a body owes is such a goal: it is asked when
+## the call's arguments are known, again when another bound decided a part of
+## it, and last with every type solved, where one that does not hold is an
+## error.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.check.conform.mentions
+use pkg.check.goals.{judge, meet_all, one_impl, signature}
+use pkg.check.report.{Owing, is_unknown, position, report, shown}
+use pkg.resolve.item.{FnSig, Generic}
+use pkg.types.canon.TraitRef
+use pkg.types.pool.{EMPTY_ROW, NEVER, POISON}
+use pkg.types.solver.variables
+use pkg.types.unify.GENERAL
+use std.mem.replace
+
+## A type parameter that only bounds name and that they leave open: its
+## variable, the node of its call, and whether a bound allows several types.
+pub struct Unpicked:
+    pub var: u32
+    pub at: usize
+    several: bool
+
+# What the bounds that name a parameter allow it to be.
+enum Pick:
+    # A type that one of them bounds is not known yet.
+    Waits
+    # One of them allows none, which is that bound's own error.
+    Nothing
+    Several
+    # What each of them says of what is open: types that are one.
+    One(learned: List[(u32, u32)])
+
+## Solves the type parameters of the call `n` of `def`, `sig`, that only
+## bounds name: one that several of them name is solved once each allows one
+## type, and all the same (`types.generic.infer.bound.several-bounds`). It is
+## repeated, since one parameter may tell the type that another's bound is of.
+## What stays open is noted, for the end of the body to report. Cost: a goal
+## for each bound of such a parameter, again for each that is solved.
+pub fn solve_named_in_bounds(
+    ck: &mut Ck,
+    def: u32,
+    sig: &FnSig,
+    vars: &List[u32],
+    n: usize,
+) -> void:
+    gs := &sig.generics
+    let mut only: List[usize] = []
+    for i in 0..gs.len():
+        if gs[i].row || gs[i].lifetime || !is_unknown(ck, vars[i]):
+            continue
+        k := u16(i)
+        if sig.params.iter().any(fn(p): mentions(&ck.names.pool, p._1, def, k)):
+            continue
+        if !naming(ck, def, gs, i).is_empty():
+            only.push(i)
+    let mut several: Set[usize] = Set::new()
+    let mut known: Set[usize] = Set::new()
+    let again = !only.is_empty()
+    while again:
+        again = false
+        for i in only.clone():
+            if !is_unknown(ck, vars[i]):
+                continue
+            match allowed(ck, def, gs, vars, i):
+                .Waits => pass
+                .Nothing => _ := known.remove(&i)
+                .Several =>
+                    _ := several.insert(i)
+                    _ := known.insert(i)
+                .One(learned) =>
+                    mark := ck.infer.snapshot()
+                    if !meet_all(ck, &learned):
+                        ck.infer.rollback(mark)
+                        _ := known.insert(i)
+                    else if !is_unknown(ck, vars[i]):
+                        again = true
+    for i in only.clone():
+        # A declared default comes after the bounds
+        # (`types.generic.infer.bound.default`).
+        if known.contains(&i) && gs[i].default.is_none() && is_unknown(ck, vars[i]):
+            ck.unpicked.push(Unpicked { var: vars[i], at: n, several: several.contains(&i) })
+
+# The bounds on the parameters `gs` of `def` that name parameter `i` of it,
+# each with the parameter it is of.
+fn naming(ck: &Ck, def: u32, gs: &List[Generic], i: usize) -> List[(usize, u32)]:
+    let mut out: List[(usize, u32)] = []
+    for j in 0..gs.len():
+        if j == i:
+            continue
+        for b in &gs[j].bounds:
+            if mentions(&ck.names.pool, *b, def, u16(i)):
+                out.push((j, *b))
+    out
+
+fn allowed(ck: &mut Ck, def: u32, gs: &List[Generic], vars: &List[u32], i: usize) -> Pick:
+    let mut learned: List[(u32, u32)] = []
+    let several = false
+    let nothing = false
+    for (j, b) in naming(ck, def, gs, i):
+        t := ck.normal(ck.infer.resolve(&mut ck.names.pool, vars[j]))
+        bound := ck.names.pool.subst_owner(b, def, vars)
+        at := ck.infer.resolve(&mut ck.names.pool, bound)
+        let .Some((trait_, wanted)) = ck.names.pool.trait_value(at) else:
+            continue
+        # One that names it in a binding alone: [`fills_from`].
+        if !ck.names.pool.has_infer(wanted):
+            continue
+        if t == NEVER || ck.names.pool.has_poison(t) || ck.is_open(t):
+            return .Waits
+        match signature(ck, trait_, t):
+            .Some(given) =>
+                pairs := given.into_iter().zip(ck.names.pool.list_items(wanted)).collect()
+                mark := ck.infer.snapshot()
+                nothing = !meet_all(ck, &pairs) || nothing
+                ck.infer.rollback(mark)
+                learned.extend(pairs)
+                continue
+            .None => pass
+        match judge(ck, TraitRef { trait_, self_ty: t, args: wanted }):
+            .Ok(.Proves(p)) =>
+                named := variables(&ck.names.pool, &ck.names.pool.list_items(wanted))
+                for (v, to) in p.learned:
+                    if named.contains(&v):
+                        learned.push((ck.names.pool.intern_ty(&.Infer(v)), to))
+            .Ok(.Waits(_)) => several = true
+            .Ok(.Fails(_, _)) => nothing = true
+            _ => return .Waits
+    if nothing: .Nothing else if several: .Several else: .One(learned)
+
+## What the parameter `g` of `owner` is when nothing says: its default, over
+## the arguments `whole` of `owner`'s parameters, and for a row the empty one
+## (`types.generic.default.fill`, `req.row.least.examples`).
+pub fn default_of(ck: &mut Ck, g: &Generic, owner: u32, whole: &List[u32]) -> u32?:
+    match g.default:
+        .Some(d) => .Some(ck.names.pool.subst_owner(d, owner, whole))
+        .None if g.row => .Some(ck.names.pool.intern_ty(&.Row(EMPTY_ROW)))
+        .None => .None
+
+## Gives each parameter of `gs` that nothing solved its default, in order:
+## one may name an earlier parameter. `vars` are those of `gs` and `whole`
+## those of every parameter of `owner`.
+pub fn fill_defaults(
+    ck: &mut Ck,
+    gs: &List[Generic],
+    vars: &List[u32],
+    owner: u32,
+    whole: &List[u32],
+) -> void:
+    for k in 0..gs.len():
+        if (gs[k].default.is_none() && !gs[k].row) || !is_unknown(ck, vars[k]):
+            continue
+        for d in default_of(ck, &gs[k], owner, whole):
+            _ := ck.infer.unify(&mut ck.names.pool, vars[k], d)
+
+## The variables that are open of the parameters that bounds left so. The
+## others are forgotten.
+pub fn unpicked(ck: &mut Ck) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    if ck.unpicked.is_empty():
+        return out
+    ck.unpicked = [for p in replace(&mut ck.unpicked, []) if is_unknown(ck, p.var) => p]
+    for k in 0..ck.unpicked.len():
+        of := ck.infer.resolve(&mut ck.names.pool, ck.unpicked[k].var)
+        for v in variables(&ck.names.pool, &[of]):
+            _ := out.insert(v)
+    out
+
+## Reports the parameters that the body's end finds as the bounds left them
+## (`types.generic.infer.bound.no-default`).
+pub fn report_unpicked(ck: &mut Ck) -> void:
+    for p in replace(&mut ck.unpicked, []):
+        if !is_unknown(ck, p.var):
+            continue
+        if p.several:
+            says := "a type argument has several instantiations through its bound; write it explicitly"
+            report(ck, "ambiguous-type", p.at, says)
+        else:
+            says := "a type argument named only in bounds has no solution; write it explicitly"
+            report(ck, "cannot-infer-type", p.at, says)
+        _ := ck.infer.unify(&mut ck.names.pool, p.var, POISON)
+
+## Whether the bound `bound` of the type `t`, which is known but for parts of
+## it, decided something that was open of either. It decides none of `held`
+## ([`unpicked`]).
+pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
+    of := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    at := ck.infer.resolve(&mut ck.names.pool, bound)
+    if of == NEVER || of == POISON || (ck.is_open(of) && ck.class(of) == GENERAL):
+        return false
+    if !ck.names.pool.has_infer(at) && !ck.names.pool.has_infer(of):
+        return false
+    let .TraitValue(trait_, args, bindings) = ck.names.pool.get(at) else:
+        return false
+    if ck.is_open(of):
+        # `types.literal.local.obligation.one-impl`: an open number has the
+        # type of the one implementation whose arguments fit.
+        goal := TraitRef { trait_, self_ty: of, args }
+        return ck.names.pool.has_infer(args) && one_impl(ck, goal)
+    let mut wanted: Set[u32] = Set::new()
+    for v in variables(&ck.names.pool, &ck.names.pool.list_items(args)):
+        if !held.contains(&v):
+            _ := wanted.insert(v)
+    own := signature(ck, trait_, of)
+    if own.is_none() && !wanted.is_empty():
+        let learned: List[(u32, u32)] = match judge(ck, TraitRef { trait_, self_ty: of, args }):
+            .Ok(.Proves(p)) => p.learned.clone()
+            .Ok(.Waits(some)) => some
+            _ => []
+        # What is open of `t` itself is for its own uses to decide.
+        taken := [for x in learned if wanted.contains(&x._0) => x]
+        if !taken.is_empty():
+            _ := ck.infer.unify_batch(&mut ck.names.pool, &taken)
+    else if ck.names.pool.has_infer(args):
+        # A function type `of` says what is open. Else only a row is, and the
+        # one bound that gives `of` the trait says it.
+        ck.assume()
+        given := match own:
+            .Some(items) => [ck.names.pool.list(&items)]
+            .None => ck.m.bounds.clause_args(of, trait_)
+        if given.len() == 1:
+            mark := ck.infer.snapshot()
+            let fits = true
+            for k in 0..ck.names.pool.list_len(args):
+                let (a, b) = (ck.names.pool.list_at(given[0], k), ck.names.pool.list_at(args, k))
+                fits = fits && ck.infer.unify(&mut ck.names.pool, b, a).is_none()
+            if !fits:
+                ck.infer.rollback(mark)
+    for (assoc, want) in &bindings:
+        to := ck.infer.resolve(&mut ck.names.pool, want)
+        given := projected(ck, of, (trait_, args), assoc)
+        if given == to || ck.names.pool.has_assoc(given):
+            continue
+        mark := ck.infer.snapshot()
+        if ck.infer.unify(&mut ck.names.pool, given, to).is_some():
+            ck.infer.rollback(mark)
+    # A variable that another replaced is no more known.
+    now := [for t in [of, at] => ck.infer.resolve(&mut ck.names.pool, t)]
+    before := variables(&ck.names.pool, &[of, at]).len()
+    left := variables(&ck.names.pool, &now).len()
+    left < before || (ck.names.pool.has_infer(at) && !ck.names.pool.has_infer(now[1]))
+
+# The type that `of` binds `assoc` of the trait `goal` to, normalized.
+fn projected(ck: &mut Ck, of: u32, goal: (u32, u32), assoc: u32) -> u32:
+    open := ck.names.pool.intern_ty(&.Assoc(assoc, goal._0, of, goal._1))
+    found := ck.normal(ck.infer.resolve(&mut ck.names.pool, open))
+    ck.infer.resolve(&mut ck.names.pool, found)
+
+## Checks what `bound` binds against the type `t`, both solved, which a call
+## or a written type at the node `n` needs.
+pub fn misbound(ck: &mut Ck, t: u32, bound: u32, why: Owing, n: usize) -> Result[void, Declined]:
+    let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
+        return .Ok(())
+    if t == NEVER || ck.names.pool.has_poison(t) || ck.names.pool.has_poison(bound):
+        return .Ok(())
+    for (assoc, want) in &bindings:
+        given := projected(ck, t, (trait_, args), assoc)
+        if given == want || ck.names.pool.has_poison(given):
+            continue
+        match ck.names.pool.get(given):
+            # The bound itself reports that nothing implements the trait.
+            .Assoc(_, _, of, _) =>
+                match ck.names.pool.get(of):
+                    .Param(_, _) => pass
+                    _ => continue
+            _ => pass
+        if ck.names.pool.has_assoc(given) && ck.names.pool.has_assoc(want):
+            return .Err("projection that a bound binds")
+        if why == .Projected:
+            # What was inferred for the projection is not what it stands for.
+            head := ck.names.pool.intern_ty(&.Assoc(assoc, trait_, t, args))
+            says := "in ${position(ck, n)}: expected ${shown(ck, given)} for ${shown(ck, head)}, found ${shown(ck, want)}"
+            report(ck, "type-mismatch", n, says)
+            continue
+        report(
+            ck,
+            "unsatisfied-trait-bound",
+            n,
+            "${shown(ck, t)} does not satisfy ${ck.names.display_name(trait_)}: its `${ck.names.display_name(assoc)}` is ${shown(ck, given)}, not ${shown(ck, want)}",
+        )
+    .Ok(())
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{told, verdict, with_std}
+
+    # The function `f` whose body is `line`, beside a trait with an associated
+    # type, two types that bind it apart, and functions that ask for it.
+    fn asking(line: string) -> string:
+        head := "trait Parse:\n    type Error\n    fn parse(&self) -> i32\n\nstruct One:\n    x: i32\n\nimpl Parse for One:\n    type Error = string\n    fn parse(&self) -> i32: 1\n\n"
+        uses := "fn failed[T < Parse[Error = E], E](x: T, y: E?) -> E?: y\n\nfn stated[T < Parse[Error = bool]](x: T) -> void: pass\n\n"
+        "$head${uses}pub fn f() -> void:\n    $line\n"
+
+    it("infers what only a bound names, and checks what a bound states"):
+        for (line, says) in [
+            ("let e: string? = failed(One { x: 1 }, .None)", "taken"),
+            ("e := failed(One { x: 1 }, .None)", "taken"),
+            ("let e: bool? = failed(One { x: 1 }, .None)", "unsatisfied-trait-bound"),
+            ("stated(One { x: 1 })", "unsatisfied-trait-bound"),
+        ]:
+            assert_equal(verdict(asking(line)), says, reason=line)
+
+    # The function `f` whose body is `line`, beside types that have one trait
+    # for one type or for two.
+    fn picking(line: string) -> string:
+        have := "trait Source[T]:\n    fn take(self) -> T\n\nstruct Label:\n    x: i32\n\nstruct Name:\n    x: i32\n\nstruct Count:\n    x: i32\n\nstruct Both:\n    x: i32\n\nstruct Bare:\n    x: i32\n\nstruct Of[A]:\n    x: A\n\n"
+        impls := [for (t, of) in [
+            ("Label", "string"),
+            ("Name", "string"),
+            ("Count", "i32"),
+            ("Both", "i32"),
+            ("Both", "string"),
+            ("Of[i32]", "Count"),
+        ] => "impl Source[$of] for $t:\n    fn take(self) -> $of: panic(\"\")\n\n"]
+        uses := "fn joined[U, A < Source[U], B < Source[U]](x: A, y: B) -> U: x.take()\n\nfn chain[U, V < Source[U], A < Source[V]](x: A) -> U: x.take().take()\n\n"
+        "$have${impls.join("")}${uses}pub fn f() -> void:\n    $line\n"
+
+    it("solves a parameter that several bounds name once all allow one type"):
+        both := "Both { x: 1 }"
+        let (label, count) = ("Label { x: 1 }", "Count { x: 1 }")
+        for (rule, line, says) in [
+            ("agree", "let s: string = joined($label, Name { x: 1 })", "taken"),
+            ("agree", "s := joined($label, Name { x: 1 })", "taken"),
+            ("fixed-point", "let n: i32 = chain(Of { x: 1i32 })", "taken"),
+            ("precedence", "let s: string = joined($label, $both)", "taken"),
+            ("disagree", "s := joined($label, $count)", "cannot-infer-type"),
+            ("ambiguous", "s := joined($label, $both)", "ambiguous-type"),
+            ("ambiguous", "s := joined($both, $label)", "ambiguous-type"),
+        ]:
+            assert_equal(verdict(picking(line)), says, reason="$rule: $line")
+
+    it("solves a parameter that only a function's type tells"):
+        ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
+        head := "use std.ops.Fn\n\nfn held[T, E, F < Fn() -> Result[T, E]](f: F) -> F: f\n\nfn run[T, F < Fn(T) -> T](f: F) -> F: f\n\n"
+        for (line, says) in [
+            ("_ := held(fn() -> Result[i32, string]: .Ok(base))", ""),
+            ("g := fn() -> Result[i32, string]: .Ok(base)\n    _ := held(g)", ""),
+            ("g := fn(n: i32) -> i32: n + base\n    _ := run(g)", ""),
+            ("g := fn(n: i32) -> bool: n == base\n    _ := run(g)", "9 unsatisfied-trait-bound"),
+        ]:
+            source := "${head}pub fn f(base: i32) -> void:\n    $line\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=line)
+
+    it("holds a call to the bounds on its owner's parameters"):
+        head := "trait Low:\n    fn low(&self) -> i32\n\nimpl Low for i32:\n    fn low(&self) -> i32: 1\n\ntrait Item[U]:\n    fn item(self) -> U\n\nimpl Item[bool] for i32:\n    fn item(self) -> bool: true\n\ntrait Many[T]:\n    fn one(&self) -> T\n    fn least(&self) -> i32 where T < Low: self.one().low()\n    fn items[U](&self) -> U where T < Item[U]: self.one().item()\n    fn both(&self) -> i32 where T < Low: self.least()\n\nstruct Of[T]:\n    v: T\n\nimpl[T] Many[T] for Of[T]:\n    fn one(&self) -> T: panic(\"\")\n\n"
+        for (body, says) in [
+            # trait.where.call
+            ("_ := Of { v: 1i32 }.least()", ""),
+            ("_ := Of { v: true }.least()", "26 unsatisfied-trait-bound"),
+            # types.generic.infer.bound.one
+            ("let _b: bool = Of { v: 1i32 }.items()", ""),
+            ("b := Of { v: 1i32 }.items()\n    let _c: bool = b", ""),
+        ]:
+            source := "${head}fn f() -> void:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)
+
+    it("takes an open row from the one bound of the callback"):
+        # `req.row.infer.bound`: `each` passes its callback on with its own row.
+        ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n"
+        head := "use std.ops.FnMut\n\npub trait Log:\n    fn log(&self) -> void\n\nfn each[F < FnMut(i32) -> void \$ R, \$ R](f: F) -> void \$ R:\n    pass\n\n"
+        for (needs, says) in [
+            ("fn f[F < FnMut(i32) -> void \$ R, \$ R](g: F) -> void \$ R:", ""),
+            ("fn f[F < FnMut(i32) -> void \$ Log](g: F) -> void \$ Log:", ""),
+            ("pub fn f[F < FnMut(i32) -> void \$ Log](g: F) -> void:", "10 missing-requirement"),
+        ]:
+            source := "${head}$needs\n    each(g)\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=needs)
+
+    it("tells a trait value from one that binds another type"):
+        # `trait.dyn.binding.identity`
+        head := "trait Sink:\n    type Error\n    fn put(&mut self) -> Error?\n\nstruct Held[E]:\n    out: *mut dyn Sink[Error = E]\n    last: E?\n\nfn texts(x: *mut dyn Sink[Error = string]) -> void:\n    pass\n\n"
+        for (line, says) in [
+            ("texts(x)", ""),
+            ("let e: string? = Held { out: x, last: .None }.last", ""),
+            ("let e: i32? = Held { out: x, last: .None }.last", "13 type-mismatch"),
+        ]:
+            source := "${head}fn f(x: *mut dyn Sink[Error = string], y: *mut dyn Sink[Error = i32]) -> void:\n    $line\n"
+            assert_equal(told([], source), says, reason=line)
+
+    it("solves a parameter by the type of a function that comes later"):
+        source := "use std.ops.Fn\n\nfn invoke[F, T, R](call: fn(&F, (T,)) -> R, f: F, value: T) -> R:\n    call(&f, (value,))\n\nfn inc(value: i32) -> i32:\n    value\n\nfn small() -> i32:\n    invoke(Fn::call, inc, 12)\n\nfn signed() -> i32:\n    invoke(Fn::call, inc, +12)\n"
+        found := with_std(source)
+        for name in ["small", "signed"]:
+            key := "app/$name 0"
+            assert(found[&key].starts_with("reencode identical"), reason=name)

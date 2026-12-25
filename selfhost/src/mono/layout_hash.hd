@@ -40,8 +40,8 @@ impl Layouts:
     ## `layout_hash(t)`.
     pub fn of(
         &mut self,
-        pool: &mut Pool,
-        paths: &Paths,
+        pool: *mut Pool,
+        paths: *mut Paths,
         env: *dyn ProgramEnv,
         canons: &mut Canons,
         t: u32,
@@ -56,8 +56,8 @@ impl Layouts:
     # distinct type is hashed once at any nesting depth.
     fn reach(
         &mut self,
-        pool: &mut Pool,
-        paths: &Paths,
+        pool: *mut Pool,
+        paths: *mut Paths,
         env: *dyn ProgramEnv,
         canons: &mut Canons,
         t: u32,
@@ -94,8 +94,8 @@ impl Layouts:
     ## outside themselves: Tarjan's algorithm.
     pub fn declarations(
         &mut self,
-        pool: &mut Pool,
-        paths: &Paths,
+        pool: *mut Pool,
+        paths: *mut Paths,
         env: *dyn ProgramEnv,
         canons: &mut Canons,
         root: u32,
@@ -190,8 +190,8 @@ impl Layouts:
 
 # An item's own hash and the items its declared types name, each once.
 fn declaration(
-    pool: &mut Pool,
-    paths: &Paths,
+    pool: *mut Pool,
+    paths: *mut Paths,
     env: *dyn ProgramEnv,
     canons: &mut Canons,
     def: u32,
@@ -223,7 +223,7 @@ fn declaration(
 # An item's declared types that layouts read: a data type's fields, an
 # enum's payloads, or a trait's supertraits (a vtable's parent fields, with
 # the bindings they fix) and its methods' parameters, results and row keys.
-fn declared_types(pool: &mut Pool, env: *dyn ProgramEnv, def: u32) -> List[u32]:
+fn declared_types(pool: *mut Pool, env: *dyn ProgramEnv, def: u32) -> List[u32]:
     match env.data_fields(def):
         .Some(fields) => return fields
         .None => pass
@@ -285,7 +285,7 @@ fn type_parts(pool: &Pool, t: u32) -> (u32?, List[u32]):
 
 ## Adds the data types `t` holds to `out`, by path hash and definition: its
 ## own, and those its fields as declared are.
-pub fn note_data(pool: &Pool, env: *dyn ProgramEnv, t: u32, out: &mut Set[u32]) -> void:
+pub fn note_data(pool: *mut Pool, env: *dyn ProgramEnv, t: u32, out: &mut Set[u32]) -> void:
     let mut todo = [t]
     while true:
         let .Some(t) = todo.pop() else:
@@ -307,8 +307,8 @@ tests:
     # The hash of the first of `names`, each a struct of the next, the last
     # of the first and of `leaf`; made in reverse order when `flip`.
     fn ring(names: &List[string], leaf: u32, flip: bool) -> (Hash128, usize):
-        let mut pool = new_pool()
-        let mut paths = Paths::new()
+        pool := box(new_pool())
+        paths := box(Paths::new())
         order := if flip: names.reversed() else: names.clone()
         for name in &order:
             _ := paths.item("app", "main", *name)
@@ -319,10 +319,10 @@ tests:
             next := pool.intern_ty(&.Adt(.Declared(defs[if last: 0 else: k + 1]), EMPTY_LIST))
             link := pool.reference(next, false, true)
             tables.fields[defs[k]] = if last: [link, leaf] else: [link]
-        env := table_env(&paths, &defs, tables)
+        env := table_env(paths, &defs, tables)
         first := pool.intern_ty(&.Adt(.Declared(defs[0]), EMPTY_LIST))
         let mut l = layouts()
-        h := l.of(&mut pool, &paths, env, &mut canons(), first)
+        h := l.of(pool, paths, env, &mut canons(), first)
         (h, l.work)
 
     it("a layout's hash reads every declaration it reaches, not their ids"):

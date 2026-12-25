@@ -15,18 +15,28 @@ use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.inherent.{builtin_home, by_head, by_name}
-use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
+use pkg.resolve.item.{
+    AliasUse,
+    DERIVED,
+    Generic,
+    Item,
+    ModuleMark,
+    POISON_IMPL,
+    ResultPath,
+    is_poisoned,
+}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
-use pkg.resolve.world.Store
+use pkg.resolve.world.{Iface, Implemented, Store, templates_by_trait}
+use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
-use pkg.types.impls.HeadKey
+use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.NONE
-use pkg.types.pool.PRIM_NAMES
+use pkg.types.pool.{POISON as POISONED, PRIM_NAMES}
 
 ## Lifetime number of `'static` (`iface::STATIC_LIFETIME`).
 pub let STATIC_LIFETIME: u16 = 0xFFFF
@@ -75,11 +85,20 @@ pub fn item_kind(it: &Item) -> u8?:
         .Method(_, _, _, _) => .None
         .AssocType(_, _, _) => .None
 
+## What the derive templates of tuples and unions ask of each member, which
+## the check of their bodies tells (`TuplePlans`).
+pub trait MemberPlans:
+    ## The steps of `template`, or `.None` when they cannot be told.
+    fn steps(&mut self, template: u32) -> List[MemberStep]?
+
 ## One unit's lookups and the facts its headers record.
 pub struct Unit:
     pub names: *mut Names
     pub store: *mut Store
     pub r: *mut Resolver
+    ## The member steps of the templates that a goal's proof goes through, for
+    ## the check of the unit.
+    pub plans: (*mut dyn MemberPlans)? = .None
     ## The width of `usize` in bits (`types.usize.behavior`).
     pub ptr_bits: u32 = 32
     ## The head kind of each of the unit's own declarations.
@@ -114,15 +133,42 @@ pub struct Unit:
     pub inline_sites: Map[u32, Span] = {}
     # The unit's own types that implement a trait, by trait.
     own_heads: Map[u32, *Set[u32]] = {}
+    # The unit's own implementations of traits, once a check read them all.
+    implemented: (*mut Implemented)? = .None
     # The unit's own implementations without a trait, by their type.
     own_inherent: Map[HeadKey, List[*Item]]? = .None
+    # The unit's own derivations, `@derive`d implementations and derivation
+    # blocks with or without a trait, by the node of their module.
+    own_derivations: Map[u32, List[*Item]]? = .None
+    # The unit's own derive templates, by the trait each is for.
+    templates: Map[u32, u32]? = .None
+    # By trait, its template in another unit, and how many units were open
+    # when they were asked: one opened since may have it.
+    beyond: Map[u32, (u32?, usize)] = {}
+    ## Which declarations of the unit's closure name each other.
+    pub mutual: *mut Mutual
     # The answers of [`Unit.inherent_of`], by the methods' names.
     methods: Map[HeadKey, Map[u32, List[(*Item, u32)]]] = {}
     ## The methods and the literals that name lookups and negations looked
     ## at so far, for cost tests (`work::scan_work`).
     pub work: usize = 0
+    # The most expressions of a body whose checks were open at once, each a
+    # native call: no more than the source nests brackets, however long a
+    # chain is.
+    pub deepest: usize = 0
     ## What the headers' written paths name (`ModOut::uses`).
     pub written: List[Written] = []
+    ## The lifecycle lines of the unit's modules.
+    pub module_marks: List[ModuleMark] = []
+    # The marked members of the declarations and modules asked of so far, the
+    # empty path for the declaration itself, and the units whose modules are.
+    marked: Map[u32, Set[List[u32]]] = {}
+    marks_read: Set[string] = Set::new()
+    ## Whether the unit is built: its items stay as they are, and a lookup
+    ## no longer decides what a use of the unit is keyed by.
+    pub built: bool = false
+    # From then on, what [`Unit.item`] said of each item of another unit.
+    others: Map[u32, (*Item)?] = {}
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
@@ -135,7 +181,7 @@ pub struct Unit:
 
 impl Unit:
     pub fn new(store: *mut Store, r: *mut Resolver) -> Unit:
-        Unit { names: store.names, store, r }
+        Unit { names: store.names, store, r, mutual: box(mutual()) }
 
     # The unit of the module node `module`, asked of the world once.
     fn unit_of(&mut self, module: u32) -> string?:
@@ -212,30 +258,75 @@ impl Unit:
             .Some(i) => (true, i.item(d))
             .None => (false, .None)
 
-    ## The implementations of traits the unit that declares `d` holds, with
-    ## its name and its modules. Cost: the first ask of a unit reads each
-    ## such implementation once.
-    pub fn trait_impls(&mut self, d: u32) -> (string, List[u32], List[*Item])?:
-        self.impls_in(self.unit_of(self.names.module_node(d))?)
+    ## Whether the definitions `a` and `b` are in one module, as those of a REPL
+    ## input's session are (`names.visible.field-method`).
+    pub fn one_module(&self, a: u32, b: u32) -> bool:
+        x := self.names.module_node(a)
+        y := self.names.module_node(b)
+        if x == y:
+            return true
+        for (_, nodes) in &self.r.sessions:
+            if nodes.contains(&x) && nodes.contains(&y):
+                return true
+        false
+
+    ## The unit that declares `d`, for [`Unit.impls_in`].
+    pub fn declaring(&mut self, d: u32) -> string?:
+        self.unit_of(self.names.module_node(d))
 
     ## The units of the closure with an implementation that neither its
     ## trait nor its type leads to (`Metadata::universe`).
     pub fn universe(&mut self) -> List[string]:
-        self.r.world.universe(self.r.unit)
+        self.r.world.universe(self.r.home)
 
-    ## [`Unit.trait_impls`] of the unit `unit`.
-    pub fn impls_in(&mut self, unit: string) -> (string, List[u32], List[*Item])?:
-        if unit == self.r.unit:
-            let mut modules: Set[u32] = Set::new()
+    ## Every unit of the closure.
+    pub fn closure(&mut self) -> List[string]:
+        self.r.world.closure(self.r.home)
+
+    ## The implementations of traits that the unit `unit` holds. Cost: the
+    ## first ask of a unit reads each such implementation once, for every unit
+    ## that asks when it is another's.
+    pub fn impls_in(&mut self, unit: string) -> (*mut Implemented)?:
+        mine := unit == self.r.home
+        if mine && self.implemented.is_some():
+            return self.implemented
+        let mut modules: Set[u32] = Set::new()
+        let mut impls: List[*Item] = []
+        if mine:
             for (def, _) in &self.own:
                 _ := modules.insert(self.names.module_node(*def))
-            impls := [for (_, it) in &self.own if it.of_trait() => *it]
-            return .Some((unit, [for m in &modules => *m], impls))
-        if !self.store.open(&mut self.r.world, unit):
-            return .None
-        i := self.store.units.get_mut(&unit)?
-        modules := [for m in &i.modules => self.names.module(*m)]
-        .Some((unit, modules, i.trait_impls()))
+            impls = [for (_, it) in &self.own if it.of_trait() => *it]
+        # A finished interface holds the module lowered over it too.
+        if unit != self.r.unit:
+            if !self.store.open(&mut self.r.world, unit):
+                return .None
+            i := self.store.units.get_mut(&unit)?
+            if !mine && i.implemented.is_some():
+                return i.implemented
+            for m in &i.modules:
+                _ := modules.insert(self.names.module(*m))
+            impls.extend(
+                [for it in i.trait_impls() if !mine || !self.own.contains_key(&it.def) => it],
+            )
+        let found: *mut Implemented = box(Implemented { modules: [for m in &modules => *m], impls })
+        if mine:
+            self.implemented = .Some(found)
+        else:
+            for i in self.store.units.get_mut(&unit):
+                i.implemented = .Some(found)
+        .Some(found)
+
+    ## The targets of this unit's implementations that name no trait: such a
+    ## type may have any trait, so that the unknown name stays the one error
+    ## (`grammar.recovery.item`). [`Unit.poisons`] finds those of the unit that
+    ## declares a type.
+    pub fn poisoned_targets(&self) -> List[u32]:
+        let mut out: List[u32] = []
+        for (_, it) in &self.own:
+            match &it.data:
+                .Impl(data) if data.kind == POISON_IMPL => out.push(data.self_ty)
+                _ => pass
+        out
 
     ## The std module that holds a language type's implementations, as a
     ## definition of it, when the unit is there.
@@ -252,17 +343,58 @@ impl Unit:
         match self.seeds.get(&d).copied():
             .Some(it) => return .Some(it)
             .None => pass
-        unit := self.iface_unit(d)?
-        match self.store.units.get_mut(&unit):
-            .Some(i) => i.item(d)
+        match self.others.get(&d).copied():
+            .Some(known) => return known
+            .None => pass
+        found := match self.iface_unit(d):
+            .Some(unit) =>
+                self.store.units.get_mut(&unit).and_then(fn(i): i.item(d))
             .None => .None
+        if self.built:
+            self.others[d] = found
+        found
+
+    ## Whether a lifecycle line marks `d`, an item or a module's path, or its
+    ## member `member`, by its names below `d` (`Lookup::marks_of`). Cost: the
+    ## first ask of an item reads its lines once, and the first of a module
+    ## those of its unit's modules.
+    pub fn is_marked(&mut self, d: u32, member: &List[u32]) -> bool:
+        if !self.marked.contains_key(&d):
+            let mut of: Set[List[u32]] = Set::new()
+            match self.item(d):
+                .Some(it) =>
+                    self.work += it.marks.len()
+                    for m in &it.marks:
+                        _ := of.insert(m.member.clone())
+                .None => self.read_module_marks(d)
+            if !self.marked.contains_key(&d):
+                self.marked[d] = of
+        self.marked.get(&d).is_some_and(fn(of: &Set[List[u32]]): of.contains(member))
+
+    # Reads the lines of every module of the unit that holds the module `d`.
+    fn read_module_marks(&mut self, d: u32) -> void:
+        let .Some(unit) = self.unit_of(self.names.module_node(d)) else:
+            return
+        if !self.marks_read.insert(unit):
+            return
+        lines := if unit == self.r.unit:
+            self.module_marks.clone()
+        else if self.store.open(&mut self.r.world, unit):
+            self.store.units.get(&unit).map(fn(i): i.module_marks.clone()).unwrap_or([])
+        else:
+            []
+        self.work += lines.len()
+        for m in lines:
+            _ := self.marked.get_or_insert(m.module, Set::new()).insert(m.mark.member)
 
     ## Whether the nominal type `d` implements the trait `trait_def` in the
     ## unit that declares it, where an implementation of a foreign trait
     ## without arguments has to be. Cost: one pass over that unit's
     ## implementations, once a trait.
     pub fn implements(&mut self, d: u32, trait_def: u32) -> bool:
-        let .Some(unit) = self.iface_unit(d) else:
+        found := self.iface_unit(d)
+        # Over a finished interface, the module lowered may declare it.
+        if found.is_none() || self.kinds.contains_key(&d):
             if self.own_heads.get(&trait_def).is_none():
                 let mut heads: Set[u32] = Set::new()
                 for (_, it) in &self.own:
@@ -271,6 +403,8 @@ impl Unit:
                         .None => pass
                 self.own_heads[trait_def] = box(heads)
             return self.own_heads.get(&trait_def).is_some_and(fn(h: &*Set[u32]): h.contains(&d))
+        let .Some(unit) = found else:
+            return false
         match self.store.units.get_mut(&unit):
             .Some(i) => i.implementers(trait_def, &self.names.pool).contains(&d)
             .None => false
@@ -299,9 +433,83 @@ impl Unit:
             _ => pass
         for unit in &units:
             match self.store.units.get_mut(unit):
-                .Some(i) => out.extend(i.inherent_of(head, self.names))
+                .Some(i) =>
+                    # A finished interface holds the module lowered over it too.
+                    out.extend(
+                        [for it in i.inherent_of(head, self.names) if !self.own.contains_key(
+                            &it.def,
+                        ) => it],
+                    )
                 .None => pass
         out
+
+    ## The derivations of the unit's own module `module`, its node, in the
+    ## order of their declarations. Cost: the first ask of a unit reads its
+    ## items once.
+    pub fn derivations_in(&mut self, module: u32) -> List[*Item]:
+        if self.own_derivations.is_none():
+            let mut index: Map[u32, List[*Item]] = {}
+            for (d, it) in &self.own:
+                match &it.data:
+                    .Impl(data) if data.kind == DERIVED || data.by.is_some() =>
+                        index.get_or_insert(self.names.module_node(*d), []).push(*it)
+                    _ => pass
+            self.own_derivations = .Some(index)
+        match &self.own_derivations:
+            .Some(index) =>
+                index.get(&module).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
+            .None => []
+
+    ## The derive template of `trait_def` for declared types
+    ## (`annot.template.form`). It is in the trait's module or one of its
+    ## package that re-exports the trait (`annot.template.module`): the unit's
+    ## own, else that of the unit that declares the trait, else that of an
+    ## open unit of its package, through which a derivation names the trait.
+    ## Cost: the first ask of a unit reads its items once, and the first of
+    ## another unit its templates; each later one is a probe, until another
+    ## unit is open.
+    pub fn template_of(&mut self, trait_def: u32) -> u32?:
+        if self.templates.is_none():
+            own := [for (_, it) in &self.own if it.is_template() => *it]
+            self.templates = .Some(templates_by_trait(&own))
+        match self.templates.as_ref()?.get(&trait_def).copied():
+            .Some(own) => return .Some(own)
+            .None => pass
+        match self.beyond.get(&trait_def).copied():
+            .Some((found, asked)) if asked == self.store.units.len() => return found
+            _ => pass
+        found := self.template_beyond(trait_def)
+        self.beyond[trait_def] = (found, self.store.units.len())
+        found
+
+    ## Whether an implementation of the types `head` is broken, so that it may
+    ## hold any member (`grammar.recovery.item`); its error is reported where
+    ## it stands. Cost: the candidates, when an error asks.
+    pub fn poisons(&mut self, head: HeadKey) -> bool:
+        let mut all = self.inherent_of(head)
+        all.extend(self.inherent_of(.Param))
+        all.extend(self.inherent_of(.Prim(u8(POISONED))))
+        all.iter().any(fn(it): is_poisoned(*(*it)))
+
+    # The template of `trait_def` in another unit.
+    fn template_beyond(&mut self, trait_def: u32) -> u32?:
+        home := self.unit_of(self.names.module_node(trait_def))?
+        if home != self.r.unit:
+            _ := self.store.open(&mut self.r.world, home)
+        package := home.split(".").next()
+        let mut asked = [home]
+        for (path, _) in &self.store.units:
+            if *path != home && path.split(".").next() == package:
+                asked.push(*path)
+        self.work += asked.len()
+        for path in &asked:
+            match self.store.units.get_mut(path):
+                .Some(i) =>
+                    match i.template_of(trait_def):
+                        .Some(found) => return .Some(found)
+                        .None => pass
+                .None => pass
+        .None
 
     ## Whether the unit that declares `d` can be read.
     pub fn reads(&mut self, d: u32) -> bool:
@@ -745,6 +953,9 @@ pub struct ResultPaths:
     pub ins: usize
     pub paths: List[ResultPath] = []
 
+## The owner of the parameters that stand for the types a body's uses solve.
+pub let HOLES: u32 = NONE - 1
+
 ## One module's headers being lowered.
 pub struct Lower:
     pub u: *mut Unit
@@ -768,6 +979,18 @@ pub struct Lower:
     pub fn_written: FnWritten = FnWritten::new()
     ## The lifetime each `Suspend` names.
     pub held: List[u16]? = .None
+    ## In a body, each written argument whose parameter has a bound: its node,
+    ## the argument and the bound, which the body proves. A header's are those
+    ## of its items (`pkg.check.written`).
+    pub bounded: List[(usize, u32, u32)]? = .None
+    ## In a body, how many types the uses solve (`types.generic.placeholder.local`):
+    ## a `_`, and in an expression's type arguments, where `infers`, one left
+    ## out (`types.generic.short-list`). The type of each is [`Lower.hole`]'s.
+    pub holes: usize? = .None
+    pub infers: bool = false
+    ## In a body, the values in scope by name, the innermost block last. None
+    ## is a const argument (`types.generic.const.nonconstant`).
+    pub values: List[Map[u32, u32]] = []
     ## The declared type of the const parameter a const argument named.
     pub const_declared: u8? = .None
     ## While a field's type is lowered.
@@ -804,6 +1027,12 @@ impl Lower:
 
     pub fn error(&mut self, code: string, span: Span, message: string) -> void:
         self.diags.error(code, span, message)
+
+    ## A type for the uses to solve: the parameter of [`HOLES`] of its number.
+    pub fn hole(&mut self) -> u32:
+        made := self.holes.unwrap_or(0)
+        self.holes = .Some(made + 1)
+        self.names.pool.intern_ty(&.Param(HOLES, u16(made)))
 
     ## How many slots are recorded, while a signature or a field is lowered.
     pub fn slot_count(&self) -> usize?:
@@ -913,6 +1142,8 @@ impl ConstScope for Lower:
                     self.const_declared = prim
                     return .Param(owner, index)
                 _ => pass
+            if self.values.iter().any(fn(names): names.contains_key(&sym)):
+                return .Runtime
         for p in &PRIM_NAMES:
             if *p == name:
                 return .Type

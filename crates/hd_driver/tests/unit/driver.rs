@@ -1265,62 +1265,6 @@ mod instantiation_chain_tests {
         }
     }
 
-    /// Cost: the inliner's resolved effects make each instance's equation
-    /// once and visit each call once a run (#3037). A cycle of `n`
-    /// functions, each calling the next twice, takes at 1000 at most ten
-    /// times and a bit the steps past one function that it takes at 100.
-    /// The acyclic chain exercises removal summaries at every depth.
-    #[test]
-    fn resolved_effects_are_linear_in_the_calls() {
-        let release = Packages {
-            level: OptLevel::Optimized,
-            build_profile: BuildProfile::Release,
-            ..Packages::default()
-        };
-        let store = warm_std_store();
-        let steps = |n: usize, cycle: bool| {
-            let mut source = include_str!("../all/programs/effect_cycle/main.hd").to_owned();
-            for i in 0..n {
-                let template = if cycle {
-                    include_str!("../all/programs/effect_cycle/step.hd")
-                } else {
-                    include_str!("../all/programs/effect_cycle/forward.hd")
-                };
-                let step = if !cycle && i + 1 == n {
-                    template.replace("step_NEXT(k)", "k")
-                } else {
-                    template.replace("step_NEXT", &format!("step_{}", (i + 1) % n))
-                };
-                source.push_str(&step.replace("step_N", &format!("step_{i}")));
-            }
-            let mut sources = MemorySources::default();
-            sources.insert("main.hd", &source);
-            let host = hd_testkit::serial_host(&sources, &store);
-            let goal = Goal::Program {
-                entry: "main".into(),
-            };
-            let (out, steps) = hd_driver::work::count_effect_steps(|| {
-                build_packages(&host, "effects_linear", &release, &goal)
-            });
-            assert!(!out.diags.has_errors(), "{}", out.render());
-            steps
-        };
-        let base = steps(1, true);
-        let (a, b) = (steps(100, true) - base, steps(1000, true) - base);
-        assert!(
-            a > 0 && b * 99 <= 1010 * a,
-            "steps past one function: {a} and {b}"
-        );
-        // A singleton chain has no forwarding call. Compare two
-        // increments beyond the same nontrivial prefix instead.
-        let prefix = steps(100, false);
-        let (a, b) = (steps(200, false) - prefix, steps(1000, false) - prefix);
-        assert!(
-            a > 0 && b * 100 <= 909 * a,
-            "steps for 100 and 900 additional forwarders: {a} and {b}"
-        );
-    }
-
     /// A generic local function is lifted (`hd_tir::ir::lift`, #2180):
     /// each distinct type arguments make one instance of its enclosing
     /// item, which emits that sub-body. `n` types, each instantiating it

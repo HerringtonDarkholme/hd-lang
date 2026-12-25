@@ -786,7 +786,7 @@ impl<'a> Link<'a> {
             body: None,
             sub: sub.map_or(0, u32::from),
             flags: item_flags(input, m, id, key, item),
-            lends: t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]),
+            lends: t.lent(id) | hd_mono::marks::promoted_mask(&t.defaults[id.idx()]),
             ret,
             args: input.pool.list_items(args).to_vec(),
             shown_args: self.shown_args(input, args),
@@ -962,9 +962,8 @@ impl<'a> Link<'a> {
                     key: ct.key,
                     item: ct.item,
                     flags: id.map_or(0, |id| item_flags(input, m, id, ct.key, ct.item)),
-                    promoted: id.map_or(0, |id| {
-                        hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
-                    }),
+                    promoted: id
+                        .map_or(0, |id| hd_mono::marks::promoted_mask(&t.defaults[id.idx()])),
                     args: input.pool.list_items(ct.args).to_vec(),
                     params: crate::emit::params_of(input, id, ct.item, ct.args),
                     row: hd_mono::declared_row_keys(input.pool, input.env, ct.item, ct.args),

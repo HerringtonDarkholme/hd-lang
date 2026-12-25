@@ -94,11 +94,6 @@ pub trait Sizes:
     fn intrinsic(&self, def: u32) -> string?
     ## The [`Size`] of a closed type; [`ONE`] for an open one.
     fn size(&self, t: u32) -> Size
-    ## How many captured values a call of a closure of type `t` stores into
-    ## the caller's frame as the callee's environment: its image's leaves
-    ## past the table slot, or 0 for a function value that passes its
-    ## environment as it is.
-    fn closure_image(&self, t: u32) -> usize
 
 # An intrinsic whose result is an argument's value or one of its words, or
 # whose call is dropped.
@@ -494,15 +489,9 @@ impl[S < Sizes] Lowered[S]:
         if tag == NEW_VARIANT:
             return 3 + self.built(b.ty[i])
         # The function's table slot and its environment from the closure
-        # value, then `call_indirect`; a closure whose image is its captures'
-        # values first stores each into the frame's image area: the area's
-        # address and its `local.set`, a `local.get` of it, the value and the
-        # store per capture, and the address again as the argument.
+        # value, then `call_indirect`.
         if tag == CALL_VALUE:
-            n := match b.value_ty(a):
-                .Some(t) => self.sizes.closure_image(t)
-                .None => 0
-            return 3 + (if n == 0: 0 else: 5 + 3 * n)
+            return 3
         # The function's slot; a capturing one its environment's allocation,
         # a call.
         if tag == CLOSURE:
@@ -586,8 +575,7 @@ impl[S < Sizes] Lowered[S]:
         if derefs == 0 && !ptr: self.moved(t) else: from + self.size(t).scalars
 
 # A program whose item 1 is `ptr_offset`, 2 `box` and 3 an ordinary
-# function, type 70 a pair in locals, 71 one in memory, and 72 a closure of
-# two captures.
+# function, type 70 a pair in locals and 71 one in memory.
 struct Some3: pass
 
 impl Sizes for Some3:
@@ -598,9 +586,6 @@ impl Sizes for Some3:
 
     fn size(&self, t: u32) -> Size:
         if t == 70 || t == 71: Size { scalars: 2, in_memory: t == 71 } else: ONE
-
-    fn closure_image(&self, t: u32) -> usize:
-        if t == 72: 2 else: 0
 
 let PLAIN: Lowered[Some3] = Lowered { sizes: Some3 {} }
 

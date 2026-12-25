@@ -9,9 +9,10 @@
 //! queries are asked. Every answer is a pure query of this run's tables, so
 //! a job gives the same body whichever instance takes it, and in any order.
 //!
-//! An answer never starts a job: a checked callee's guards are one scan of
+//! An answer to a body's job never starts another: a checked callee's guards are one scan of
 //! its body and the rest are declarations and layouts. So jobs do not nest,
-//! and no chain of calls in the input adds an instance or native stack.
+//! and no chain of calls in the input adds an instance or native stack. The
+//! one job whose answers own bodies is a collection's (`collect_stage.rs`).
 //!
 //! What an answer read of the program is recorded for the body being built
 //! (`own::reuse`), so that a later build knows when to build it again. An
@@ -34,11 +35,12 @@ use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
 use hd_opt::inline::CopyReads;
 use hd_tir::ir::Body;
+use hd_tir::own::Writes;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::own::{note_reads, reuse};
+use super::own::{Node, note_reads, reuse, walk};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -48,6 +50,11 @@ pub(super) const KEPT: u8 = 2;
 pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
+pub(super) const COLLECT: u8 = 5;
+const EFFECTS: u8 = 6;
+const MEMORY: u8 = 7;
+#[cfg(feature = "testing")]
+pub(super) const CALLS: u8 = 8;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -115,9 +122,13 @@ impl std::ops::DerefMut for Message<'_> {
     }
 }
 
+/// What answers a job's question, with the notes and the types its
+/// instance keeps.
+type Answer<'a> = dyn FnMut(&str, &mut Vec<Note>, &mut Told) -> Vec<u8> + 'a;
+
 /// What an answer read of the program. A job that uses a kept answer reads
 /// it all again, as the one that asked did.
-struct Note {
+pub(super) struct Note {
     /// The queries, each with its answer (`own::reuse`).
     asks: CopyReads,
     /// The items outside std whose bodies it looked up, which a dev build
@@ -126,7 +137,8 @@ struct Note {
 }
 
 thread_local! {
-    /// Whether this thread runs a job, whose answers may start no other.
+    /// Whether this thread runs a body's job, whose answers may start no
+    /// other.
     static RUNNING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -158,7 +170,7 @@ impl Env<'_> {
     /// One with arguments takes its own capture modes first.
     /// The result's hash: the fold is a function of the bodies it reads, whose
     /// hashes go into it, and of the pipeline, whose hash every code key
-    /// carries.
+    /// carries. In release, what the result writes too.
     ///
     /// # Errors
     /// A pass refused the body, the stage failed, or it gave a body that
@@ -169,7 +181,7 @@ impl Env<'_> {
         args: TyList,
         hash: Hash128,
         shared: Shared,
-    ) -> StageResult<Hash128> {
+    ) -> StageResult<(Hash128, Option<walk::Equation>)> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(INSTANCE);
             w.hash(hash);
@@ -178,23 +190,99 @@ impl Env<'_> {
             self.tell_body(body, w)?;
             (self.write_list(args, w)).ok_or_else(|| "its arguments have no wire form".to_owned())
         };
-        let work = |r: &mut Reader<'_>, _: &mut Told| {
+        let after = |r: &mut Reader<'_>, told: &mut Told| {
             let mut n = || usize::try_from(r.u64()).ok();
-            Some(super::InlineWork {
+            let work = super::InlineWork {
                 preparations: n()?,
                 simplified: n()?,
                 rows: n()?,
                 depth: n()?,
-            })
+            };
+            let equation = if self.run.summarizes() {
+                let t = self.read_told(r, told)?;
+                Some(walk::Equation::read(r, &t)?)
+            } else {
+                None
+            };
+            Some((work, equation))
         };
-        let (hash, work) = self.stage(body, job, work)?;
+        let (hash, (work, equation)) = self.stage(body, job, after)?;
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
         total.simplified += work.simplified;
         total.rows += work.rows;
         total.depth = total.depth.max(work.depth);
-        Ok(hash)
+        Ok((hash, equation))
+    }
+
+    /// The digest of what every call below `node` does, which the inliner
+    /// reads of its callees (`pkg.program.effects`): a function of the
+    /// program, as a query of rustc's is, never of the walk's timing.
+    /// Cost: a lookup, but for the first instance to reach a callee, whose
+    /// job reads each body below it that none has read yet.
+    pub(super) fn effects_digest(&self, node: Node) -> StageResult<Hash128> {
+        if let Some(found) = (self.run.summaries.as_ref()).and_then(|all| all.effects_of(node)) {
+            return Ok(super::own::effects_digest(&found));
+        }
+        let ask = |w: &mut Message<'_>| {
+            w.u8(EFFECTS);
+            (self.write_node(node, w)).ok_or_else(|| "an instance has no wire form".to_owned())
+        };
+        self.plain_job("the effects", ask, |r| Some(r.hash()))
+    }
+
+    /// What each of the bodies `equations` writes, a callee among them named
+    /// by its place, and any other by what is recorded of it. Cost: linear
+    /// in the calls (`pkg.program.memory`).
+    pub(super) fn solved_writes(
+        &self,
+        equations: &[(Node, &walk::Equation)],
+    ) -> StageResult<Vec<Writes>> {
+        let place: hd_base::HashMap<Node, u32> =
+            (0..).zip(equations).map(|(k, (n, _))| (*n, k)).collect();
+        let ask = |w: &mut Message<'_>| {
+            w.u8(MEMORY);
+            w.len_of(equations);
+            for (_, equation) in equations {
+                walk::put_writes(w, equation.direct);
+                w.len_of(&equation.calls);
+                for (callee, transfer) in &equation.calls {
+                    let known = place.get(callee).copied();
+                    w.u32(known.unwrap_or(hd_tir::ir::NONE));
+                    if known.is_none() {
+                        walk::put_writes(w, self.memory_of(*callee));
+                    }
+                    w.len_of(transfer);
+                    for &word in transfer {
+                        w.u32(word);
+                    }
+                }
+            }
+            Ok(())
+        };
+        let read =
+            |r: &mut Reader<'_>| Some(equations.iter().map(|_| walk::get_writes(r)).collect());
+        self.plain_job("the writes of a walk", ask, read)
+    }
+
+    /// Runs a job that is about no one body.
+    fn plain_job<T>(
+        &self,
+        what: &str,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<T> {
+        let failed = |why: String| {
+            NotImplemented::bug(
+                Stage::Collect,
+                format!("the `opt` stage failed on {what}: {why}"),
+            )
+        };
+        match self.run_job(write, |r, _| read(r)).map_err(failed)? {
+            Made::Done(done) => Ok(done),
+            Made::Refused(why) => Err(failed(why)),
+        }
     }
 
     /// Runs the job `write` makes of `body`, and leaves its result in `body`:
@@ -217,6 +305,7 @@ impl Env<'_> {
         *body = self
             .checked_made(body, made)
             .map_err(|e| self.failed(body, &e))?;
+        hd_base::stage_log::made();
         Ok((hash, after))
     }
 
@@ -280,22 +369,41 @@ impl Env<'_> {
         write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<Made<T>> {
-        self.run_job(body, write, read)
+        self.run_job(|w| write(body, w), read)
             .map_err(|why| self.failed(body, &why))
     }
 
-    /// An instance that does not finish a job is not used again: it may have
-    /// stopped before it read all it was told.
     fn run_job<T>(
         &self,
-        body: &Body,
-        write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> Result<Made<T>, String> {
-        let runner = selfhost::opt()?;
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
         }
+        RUNNING.set(true);
+        let made = self.talk(
+            write,
+            &mut |request, notes, told| self.noted_answer(request, notes, told),
+            read,
+        );
+        RUNNING.set(false);
+        made
+    }
+
+    /// Runs the job `write` writes, whose questions `answer` answers with
+    /// the notes its instance keeps, and gives what `read` makes of its
+    /// result.
+    ///
+    /// An instance that does not finish a job is not used again: it may have
+    /// stopped before it read all it was told.
+    pub(super) fn talk<T>(
+        &self,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        answer: &mut Answer<'_>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
+    ) -> Result<Made<T>, String> {
+        let runner = selfhost::opt()?;
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
         let mut instance = if let Some(instance) = taken {
@@ -310,13 +418,11 @@ impl Env<'_> {
         };
         let Instance { stage, notes, told } = &mut instance;
         let mut job = Message::new(told);
-        write(body, &mut job)?;
+        write(&mut job)?;
         let words = job.finish();
-        RUNNING.set(true);
         let given = stage.run(words, Given::Unit(Box::default()), &mut |request| {
-            self.noted_answer(&String::from_utf8_lossy(request), notes, told)
+            answer(&String::from_utf8_lossy(request), notes, told)
         });
-        RUNNING.set(false);
         let Given::Unit(columns) = given? else {
             // ruled out: a job's columns stay the kind it was given.
             return Err("a body's job gave a file".to_owned());
@@ -392,7 +498,12 @@ impl Env<'_> {
     /// The questions are of the program, of declarations or of a settled
     /// callee, so what one body's answer read is what the next body's would;
     /// an unsettled callee's answer is kept for its job only.
-    fn noted_answer(&self, request: &str, notes: &mut Vec<Note>, told: &mut Told) -> Vec<u8> {
+    pub(super) fn noted_answer(
+        &self,
+        request: &str,
+        notes: &mut Vec<Note>,
+        told: &mut Told,
+    ) -> Vec<u8> {
         crate::work::stage_ask();
         reuse::open_frame();
         // A kept answer is the ownership view's, never a link's.

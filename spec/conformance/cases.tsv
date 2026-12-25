@@ -1597,6 +1597,7 @@ lang/references/matching-through-a-reference/match-reference-payload-borrow-type
 lang/control-flow/match-expressions/match-guard-reads-binding.hd	type	accept	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/match-guards-pick-the-first-arm-whose-guard-holds.hd	runtime	accept	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/a-guard-that-two-arms-fall-to-owns-its-temporary.hd	runtime	accept	lang/06-control-flow.md#match-expressions
+lang/control-flow/match-expressions/a-later-guard-moves-its-temporary-on-every-path.hd	runtime	accept	lang/06-control-flow.md#match-expressions
 lang/types/optional-types/optional-propagation.hd	runtime	accept	lang/04-type-system.md#optional-types
 lang/types/result-types/result-propagation.hd	runtime	accept	lang/04-type-system.md#result-types
 lang/modules/use-forms/result-pattern-nested-enum.hd	runtime	accept	lang/10-modules.md#use-forms
@@ -4663,6 +4664,8 @@ lang/lexical/whitespace-and-indentation/no-final-line-ending.hd	runtime	accept	l
 lang/lexical/whitespace-and-indentation/tab-only-as-content.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.tab.content
 lang/lexical/physical-and-logical-lines/bare-carriage-return.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
 lang/lexical/physical-and-logical-lines/a-bare-carriage-return-in-a-multiline-literal.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
+lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-multiline-string.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
+lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-prefixed-string.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
 lang/lexical/identifiers/non-nfc-identifier.hd	parse	reject	lang/01-lexical-structure.md#r-lex.ident.non-nfc
 lang/lexical/processing-model/bom-inside-comment.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.encoding.stray-bom
 lang/lexical/physical-and-logical-lines/implicit-continuation-in-delimiters.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.continue.delimiters
@@ -6310,6 +6313,7 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/function-va
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-alias-parameter.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-through-an-alias.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-a-newtype.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-input-is-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-annotation.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-in-tuple.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
@@ -8076,6 +8080,8 @@ lang/lexical/format-specs/an-empty-spec-is-invalid.hd	parse	reject	lang/01-lexic
 lang/lexical/format-specs/parts-out-of-order-are-an-invalid-spec.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.grammar
 lang/lexical/format-specs/a-brace-is-no-fill.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.fill
 lang/lexical/format-specs/a-literal-width-fits-in-32-bits.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.count
+lang/lexical/format-specs/a-literal-precision-longer-than-any-integer.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.count
+lang/lexical/format-specs/a-literal-width-longer-than-any-integer.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.count
 lang/lexical/format-specs/a-literal-precision-above-100-is-invalid.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.precision-max
 lang/lexical/format-specs/a-spec-never-crosses-a-line.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.raw
 lang/expressions/format-specs/fill-align-and-width-pad-every-type.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.spec.pad

@@ -49,6 +49,33 @@ pub enum Builtin:
     ## Member-wise clone through the standard Structure template.
     StructuralClone
 
+## Each [`Builtin`] at the number that the wire and a call's choice give it.
+pub let BUILTINS: List[Builtin] = [
+    .Any,
+    .AnyVal,
+    .AnyRef,
+    .Inspectable,
+    .Tuple,
+    .Union,
+    .Num,
+    .Integer,
+    .Float,
+    .Suspend,
+    .Structure,
+    .Static,
+    .Fn,
+    .FnMut,
+    .Copy,
+    .Marker,
+    .Clone,
+    .StructuralClone,
+]
+
+impl Builtin:
+    ## The number of the implementation, as `BUILTINS` lists them.
+    pub fn number(&self) -> u32:
+        u32(BUILTINS.iter().position(fn(b): b == self).unwrap_or(0))
+
 ## What a `Holds` answer carries (§8.1).
 @derive(Eq, Hash, Debug)
 pub enum Evidence:
