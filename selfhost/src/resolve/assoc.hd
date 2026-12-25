@@ -251,6 +251,17 @@ pub fn with_super_bindings[V < TraitView](names: *mut Names, view: &mut V, t: u3
             bindings.push((f.assoc, f.ty))
     names.pool.intern_ty(&.TraitValue(def, args, bindings))
 
+## Whether a supertrait list above the trait value type `t` binds `assoc` to
+## a type that names `Self`, which the value does not carry
+## (`trait.dyn.binding.self-fixed`).
+pub fn self_fixed[V < TraitView](names: *mut Names, view: &mut V, t: u32, assoc: u32) -> bool:
+    let .TraitValue(def, args, written) = names.pool.get(t) else:
+        return false
+    if binds(&written, assoc):
+        return false
+    fixed := super_fixed(names, view, TraitUse { def, args, self_ty: .None })
+    fixed.iter().any(fn(f): f.flag && f.assoc == assoc)
+
 fn binds(bindings: &List[(u32, u32)], assoc: u32) -> bool:
     for (a, _) in bindings:
         if a == assoc:

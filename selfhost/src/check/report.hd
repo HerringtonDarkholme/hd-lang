@@ -29,7 +29,7 @@ use pkg.check.escapes.not_static
 use pkg.check.body.{Ck, Declined, Literal, Module, PAST_FUEL, SCRIPT, Taken}
 use pkg.check.goals.{UNPROVED, judge, keyed, refuted, unmet}
 use pkg.check.lacks.{field_note, float_note, marked_fields}
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.repair.{boxed, made_at, missing_else, one_element, other_family, void_try}
 use pkg.check.rows.pending.{named, type_to_name, unnamed, waits_name}
 use pkg.check.rows.solve.Lacking

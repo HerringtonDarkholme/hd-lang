@@ -9,7 +9,7 @@
 ## with each field of the struct (`suggest.near`).
 use pkg.check.advice.unknown_method
 use pkg.check.body.{Ck, Declined}
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.report.{REPORTED, above, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span

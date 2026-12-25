@@ -1,0 +1,190 @@
+## Types with their projections replaced by what these stand for, by the bounds
+## of a body or of the functions whose rows are found together
+## (`trait.assoc.projection`).
+##
+## Cost: each distinct part that holds a projection once per depth it is
+## reached at, and one solve for each projection of a type that is no
+## parameter, which the solver remembers.
+use std.collections.Set
+use pkg.check.bounds.Bounds
+use pkg.types.pool.{EMPTY_ROW, POISON, Pool, RowData}
+use pkg.types.projection.{Back, PROJECTION_DEPTH, Parts}
+
+enum Step:
+    Enter(t: u32, depth: u32)
+    Exit(t: u32, depth: u32, parts: usize)
+    # The last type done is what `t` stands for.
+    Keep(t: u32, depth: u32)
+
+## Whether each projection in `t` is one of a type parameter or an opaque
+## type, which no implementation gives.
+pub fn rigid(pool: &Pool, t: u32) -> bool:
+    stuck(pool, t, &mut Set::new()).is_empty()
+
+## [`rigid`] of the parts of `t` that are not in `seen` yet, which gets them.
+pub fn rigid_past(pool: &Pool, t: u32, seen: &mut Set[u32]) -> bool:
+    stuck(pool, t, seen).is_empty()
+
+# The projections in `t` of a type that is no parameter, projection or opaque
+# type, each as its trait, the type and the trait's arguments. Cost: each
+# distinct part with a projection once, which `seen` then holds.
+pub fn stuck(pool: &Pool, t: u32, seen: &mut Set[u32]) -> List[(u32, u32, u32)]:
+    let mut out: List[(u32, u32, u32)] = []
+    if !pool.has_assoc(t):
+        return out
+    let mut work = [t]
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !pool.has_assoc(at) || !seen.insert(at):
+            continue
+        match pool.get(at):
+            .Assoc(_, trait_, base, args) =>
+                match pool.get(base):
+                    .Assoc(_, _, _, _) => pass
+                    .Param(_, _) => pass
+                    .Opaque(_, _, _, _, _) => pass
+                    _ => out.push((trait_, base, args))
+                work.push(base)
+                work.extend(pool.list_items(args))
+            _ => pool.children(at, &mut work)
+    out
+
+## The resolved type `t0` with its projections normalized as far as they are
+## known; `learned` gets what a proof fixes of the open types. The bounds'
+## environment is the body's. [`Bounds.unsettled`] tells whether a projection
+## stays because its bindings do not end.
+pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32:
+    normal_with(b, t0, learned, &mut {})
+
+## The normal form of each part met, by the part and its depth.
+pub type Normals = Map[(u32, u32), u32]
+
+## [`normal_in`] where `known` holds the parts that it was asked before, in the
+## same environment.
+pub fn normal_with(
+    b: &mut Bounds,
+    t0: u32,
+    learned: &mut List[(u32, u32)],
+    known: &mut Normals,
+) -> u32:
+    let mut steps: List[Step] = [.Enter(t0, 0)]
+    let mut done: List[u32] = []
+    let mut parts = Parts { out: [] }
+    # The projections whose bindings are being normalized, each inside the
+    # one before it: at most [`PROJECTION_DEPTH`].
+    let mut active: List[u32] = []
+    b.unsettled = .None
+    while true:
+        let .Some(step) = steps.pop() else:
+            break
+        match step:
+            .Enter(t, depth) =>
+                match b.normal_of(t):
+                    .Some(n) if depth == 0 =>
+                        done.push(n)
+                        continue
+                    _ => pass
+                pool := &mut b.u.names.pool
+                if !pool.has_assoc(t):
+                    done.push(t)
+                    continue
+                match known.get(&(t, depth)):
+                    .Some(n) =>
+                        done.push(*n)
+                        continue
+                    .None => pass
+                b.u.work += 1
+                parts.out.clear()
+                match pool.get(t):
+                    .Assoc(_, _, self_ty, args) =>
+                        parts.out.push(self_ty)
+                        parts.out.extend(pool.list_items(args))
+                    # A union keeps its identity.
+                    .Adt(.Sum, _) => pass
+                    .Adt(_, _) => _ := pool.map_children(t, &mut parts)
+                    .Ref(_, _, _) => _ := pool.map_children(t, &mut parts)
+                    .Fn(_, _, _, _, _, _) => _ := pool.map_children(t, &mut parts)
+                    _ => pass
+                let k = parts.out.len()
+                if k == 0:
+                    done.push(t)
+                    continue
+                steps.push(.Exit(t, depth, k))
+                while k > 0:
+                    k -= 1
+                    steps.push(.Enter(parts.out[k], depth))
+            .Exit(t, depth, n) =>
+                items := done.split_off(done.len() - n)
+                pool := &mut b.u.names.pool
+                match pool.get(t):
+                    .Assoc(assoc, trait_def, _, _) =>
+                        args := pool.list(&items.slice(1, n))
+                        head := pool.intern_ty(&.Assoc(assoc, trait_def, items[0], args))
+                        let (at, follow) = b.project(head, learned)
+                        cycle := follow && active.contains(&head)
+                        if follow && b.unsettled.is_none():
+                            if cycle:
+                                b.unsettled = .Some((head, true))
+                            else if depth >= PROJECTION_DEPTH:
+                                b.unsettled = .Some((active[0], false))
+                        if follow && !cycle && depth < PROJECTION_DEPTH:
+                            active.push(head)
+                            steps.push(.Keep(t, depth))
+                            steps.push(.Enter(at, depth + 1))
+                        else:
+                            # What does not end is an error, which has no type.
+                            to := if follow: u32(POISON) else: at
+                            known[(t, depth)] = to
+                            done.push(to)
+                    _ =>
+                        r := pool.map_children(t, &mut Back { items, at: 0 })
+                        known[(t, depth)] = r
+                        done.push(r)
+                        if depth == 0 && b.unsettled.is_none():
+                            b.keep_normal(t, r)
+            .Keep(t, depth) =>
+                _ := active.pop()
+                known[(t, depth)] = done[done.len() - 1]
+    done[0]
+
+## The row `row` with the types in its keys normalized: a key is the trait
+## instance that its projections stand for (`req.key.binding.identity`).
+pub fn normal_row(b: &mut Bounds, row: u32) -> u32:
+    let mut to: List[u32] = []
+    for part in projecting(&mut b.u.names.pool, row):
+        to.push(normal_in(b, part, &mut []))
+    with_parts(&mut b.u.names.pool, row, to)
+
+## The arguments of the keys of `row` that hold a projection.
+## Cost: a visit to each.
+pub fn projecting(pool: &mut Pool, row: u32) -> List[u32]:
+    if row == EMPTY_ROW:
+        return []
+    let mut out: List[u32] = []
+    for k in pool.row_data(row).keys:
+        if pool.has_assoc(k):
+            for (_, args) in pool.trait_value(k):
+                out.extend([for a in pool.list_items(args) if pool.has_assoc(a) => a])
+    out
+
+## `row` with `to` in place of what [`projecting`] gives of it.
+pub fn with_parts(pool: &mut Pool, row: u32, to: List[u32]) -> u32:
+    if to.is_empty():
+        return row
+    d := pool.row_data(row)
+    let mut keys: List[u32] = []
+    let at: usize = 0
+    for k in d.keys:
+        match pool.get(k):
+            .TraitValue(trait_, args, bindings) if pool.has_assoc(k) =>
+                let mut made: List[u32] = []
+                for a in pool.list_items(args):
+                    if pool.has_assoc(a):
+                        made.push(to[at])
+                        at += 1
+                    else:
+                        made.push(a)
+                keys.push(pool.intern_ty(&.TraitValue(trait_, pool.list(&made), bindings)))
+            _ => keys.push(k)
+    pool.row(&RowData { keys, params: d.params })
